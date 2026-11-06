@@ -1,9 +1,9 @@
 # Project Tracker
 
-Task tracker for **ulbi-project-group-12**: a Jira-lite with a Kanban board, tickets, comments, attachments with paste-in screenshots, watchers, notifications, FTS5 search and per-user API tokens.
+Task tracker for **ulbi-project-group-12**: a Jira-lite with a Kanban board, tickets, comments, attachments with paste-in screenshots, watchers, notifications, FTS5 search, per-user API tokens and an **MCP endpoint** (`/mcp`) for AI clients. See [_docs/MCP-SETUP.md](_docs/MCP-SETUP.md).
 
 Based on SkuTickr (April 2026). Roadmap:
-- **P1:** MCP endpoint, so AI clients can read and update tickets.
+- **P1:** ✅ MCP endpoint (10 tools). Next: an observer role and self-service token docs.
 - **P2:** sprints, GitHub integration (PR/branch → ticket links, automatic status changes), and the Friday weekly-report generator.
 
 ## Quick start (local)

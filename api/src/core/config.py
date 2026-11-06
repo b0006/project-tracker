@@ -35,6 +35,16 @@ class Settings(BaseSettings):
     # --- Rate limiting ---
     LOGIN_RATE_LIMIT: str = "5/minute"
 
+    # --- MCP (Model Context Protocol) endpoint at /mcp ---
+    # Public URL of the API (issuer / resource URL the MCP auth metadata advertises).
+    PUBLIC_API_URL: str = "http://localhost:8100"
+    # Public URL of the web UI, used for ticket links returned by MCP tools.
+    PUBLIC_UI_URL: str = "http://localhost:5173"
+    # DNS-rebinding protection: comma-separated Host values and Origin values the
+    # MCP endpoint accepts. Add your domain in prod (e.g. "tracker.example.com").
+    MCP_ALLOWED_HOSTS: str = "localhost:8100,127.0.0.1:8100,test"
+    MCP_ALLOWED_ORIGINS: str = "http://localhost:8100,http://localhost:5173,https://claude.ai"
+
     @property
     def database_url(self) -> str:
         return self.DATABASE_URL

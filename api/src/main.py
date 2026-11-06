@@ -12,6 +12,54 @@ from slowapi.errors import RateLimitExceeded
 from .api.v1 import router as api_v1_router
 from .api.v1.auth import limiter
 from .core.config import settings
+from .mcp_server import build_mcp_app, mcp
+
+import logging
+
+
+class _TokenInPath:
+    """`/mcp/t/<token>/` -> `/mcp/` with `Authorization: Bearer <token>` injected.
+
+    For MCP clients whose connector UI has a URL field but no header field. The token
+    is the user's normal `skut_` API token, so revoking it in Settings kills the URL too.
+
+    ⚠ A secret in a URL is acceptable only because uvicorn's access log is filtered
+    below, and the reverse proxy must not log request paths for /mcp/t/. Do not add
+    logging that prints request paths without extending that filter.
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] in ("http", "websocket"):
+            # Under Starlette's Mount, scope["path"] is the FULL path and
+            # scope["root_path"] is the mount prefix ("/mcp").
+            root = scope.get("root_path", "") or ""
+            path = scope.get("path", "") or ""
+            rel = path[len(root):] if path.startswith(root) else path
+            if rel.startswith("/t/"):
+                token = rel[3:].split("/", 1)[0]
+                rest = rel[3 + len(token):] or "/"
+                new_path = root + rest
+                headers = [(k, v) for k, v in scope["headers"] if k != b"authorization"]
+                headers.append((b"authorization", f"Bearer {token}".encode()))
+                scope = dict(scope, path=new_path, raw_path=new_path.encode(), headers=headers)
+        await self.app(scope, receive, send)
+
+
+class _DropTokenPaths(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:  # noqa: D102
+        try:
+            return "/mcp/t/" not in record.getMessage()
+        except Exception:  # noqa: BLE001
+            return True
+
+
+logging.getLogger("uvicorn.access").addFilter(_DropTokenPaths())
+
+# Built once at import so `mcp.session_manager` exists before the lifespan runs.
+_mcp_app = _TokenInPath(build_mcp_app())
 
 
 @asynccontextmanager
@@ -27,14 +75,17 @@ async def lifespan(_app: FastAPI):
         count = (await db.execute(select(func.count()).select_from(User))).scalar_one()
     if count == 0:
         print("=" * 72)
-        print("SkuTickr: no users exist yet. Create the first one with:")
+        print("Project Tracker: no users exist yet. Create the first one with:")
         print("  docker exec -it skutickr-api python -m src.cli create-user \\")
         print("    --email you@example.com --name 'You' --password 'YourPass123!'")
         print("Or seed demo users + tickets with:")
         print("  docker exec -it skutickr-api python -m src.cli seed")
         print("=" * 72)
 
-    yield
+    # ⚠ Starlette does not run a mounted sub-app's lifespan. The MCP session manager
+    # MUST be entered here or /mcp fails with "Task group is not initialized".
+    async with mcp.session_manager.run():
+        yield
 
 
 app = FastAPI(
@@ -64,3 +115,6 @@ app.add_middleware(
 )
 
 app.include_router(api_v1_router, prefix="/api/v1")
+
+# MCP over streamable HTTP at /mcp. Bearer = the user's own `skut_` API token.
+app.mount("/mcp", _mcp_app)

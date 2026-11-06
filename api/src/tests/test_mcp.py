@@ -1,0 +1,166 @@
+"""MCP server: tool behaviour (called directly, identity monkeypatched) and the HTTP
+auth gate (real ASGI requests against /mcp)."""
+from __future__ import annotations
+
+import pytest
+from httpx import AsyncClient
+from sqlalchemy import select
+
+from src import mcp_server as m
+from src.core.db import SessionLocal
+from src.core.security import generate_api_token
+from src.models import ActivityEvent, ApiToken, Notification
+
+from .conftest import _mk_user
+
+
+@pytest.fixture
+async def alice():
+    return await _mk_user("alice", "Alice")
+
+
+@pytest.fixture
+async def bob():
+    return await _mk_user("bob", "Bob")
+
+
+@pytest.fixture
+def as_user(monkeypatch):
+    """Act as the given user for subsequent tool calls."""
+    def _set(user):
+        monkeypatch.setattr(m, "_token_user_id", lambda: user.id if user else None)
+    return _set
+
+
+async def test_no_identity_is_refused(as_user):
+    as_user(None)
+    with pytest.raises(m.ToolError, match="Not authenticated"):
+        await m.whoami()
+
+
+async def test_whoami_lists_values_and_teammates(as_user, alice, bob):
+    as_user(alice)
+    r = await m.whoami()
+    assert r["me"]["username"] == "alice"
+    assert {u["username"] for u in r["teammates"]} == {"alice", "bob"}
+    assert "FRONTEND" in r["areas"] and "IN_REVIEW" in r["statuses"]
+
+
+async def test_create_ticket_attributed_and_assigned_by_username(as_user, alice, bob):
+    as_user(alice)
+    t = await m.create_ticket(title="Login form", area="FRONTEND", assignees=["bob", "me"],
+                              labels=["auth"], body_md="Build it")
+    assert t["reporter"] == "alice"
+    assert sorted(t["assignees"]) == ["alice", "bob"]
+    assert t["url"].endswith(f"/tickets/{t['id']}")
+    # Same side effects as the REST API: a CREATE event and a notification for bob.
+    async with SessionLocal() as db:
+        kinds = (await db.execute(select(ActivityEvent.kind).where(ActivityEvent.ticket_id == t["id"]))).scalars().all()
+        assert "CREATE" in kinds
+        notes = (await db.execute(select(Notification).where(Notification.user_id == bob.id))).scalars().all()
+        assert len(notes) >= 1
+
+
+async def test_create_ticket_validation_errors_are_readable(as_user, alice):
+    as_user(alice)
+    with pytest.raises(m.ToolError, match="area"):
+        await m.create_ticket(title="x", area="NOPE")
+    with pytest.raises(m.ToolError, match="Unknown user 'zed'.*alice"):
+        await m.create_ticket(title="x", area="BACKEND", assignees=["zed"])
+
+
+async def test_update_ticket_status_and_history(as_user, alice, bob):
+    as_user(alice)
+    t = await m.create_ticket(title="API pagination", area="BACKEND")
+    as_user(bob)
+    u = await m.update_ticket(t["id"], status="IN_PROGRESS", assignees=["me"])
+    assert u["status"] == "IN_PROGRESS" and u["assignees"] == ["bob"]
+    done = await m.update_ticket(t["id"], status="DONE")
+    assert done["closed_at"] is not None
+    hist = await m.ticket_history(t["id"])
+    assert hist[0]["actor"] == "bob"
+    assert {"STATUS_CHANGE", "ASSIGNEE_CHANGE", "CLOSE", "CREATE"} <= {h["kind"] for h in hist}
+
+
+async def test_update_ticket_requires_a_field_and_valid_status(as_user, alice):
+    as_user(alice)
+    t = await m.create_ticket(title="t", area="QA")
+    with pytest.raises(m.ToolError, match="Nothing to change"):
+        await m.update_ticket(t["id"])
+    with pytest.raises(m.ToolError, match="status"):
+        await m.update_ticket(t["id"], status="FINISHED")
+    with pytest.raises(m.ToolError, match="not found"):
+        await m.update_ticket(99999, status="DONE")
+
+
+async def test_my_work_board_and_list_filters(as_user, alice, bob):
+    as_user(alice)
+    a = await m.create_ticket(title="mine", area="FRONTEND", assignees=["me"], status="IN_PROGRESS")
+    await m.create_ticket(title="bobs", area="BACKEND", assignees=["bob"], status="TODO")
+    await m.create_ticket(title="closed", area="FRONTEND", assignees=["me"], status="DONE")
+
+    mw = await m.my_work()
+    assert mw["total"] == 1 and mw["by_status"]["IN_PROGRESS"][0]["id"] == a["id"]
+
+    b = await m.board()
+    assert b["counts"] == {"TODO": 1, "IN_PROGRESS": 1, "IN_REVIEW": 0, "BLOCKED": 0}
+    assert (await m.board(assignee="bob"))["counts"]["TODO"] == 1
+
+    assert (await m.list_tickets(view="archive"))["total"] == 1
+    assert (await m.list_tickets(assignee="me"))["total"] == 2
+    assert (await m.list_tickets(area="BACKEND"))["items"][0]["title"] == "bobs"
+    with pytest.raises(m.ToolError, match="Unknown view"):
+        await m.list_tickets(view="sprint")
+
+
+async def test_comment_get_ticket_and_search(as_user, alice):
+    as_user(alice)
+    t = await m.create_ticket(title="Kanban drag and drop", area="FRONTEND", body_md="use dnd-kit")
+    await m.add_comment(t["id"], "Remember keyboard accessibility")
+    full = await m.get_ticket(t["id"])
+    assert full["comments"][0]["author"] == "alice"
+    assert [h["id"] for h in await m.search("kanban")] == [t["id"]]
+    assert [h["id"] for h in await m.search("accessibility")] == [t["id"]]  # via comment
+    assert await m.search("nonexistentword") == []
+    with pytest.raises(m.ToolError, match="empty"):
+        await m.add_comment(t["id"], "   ")
+
+
+# ── HTTP gate ────────────────────────────────────────────────────────────────
+
+_INIT = {
+    "jsonrpc": "2.0", "id": 1, "method": "initialize",
+    "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+               "clientInfo": {"name": "pytest", "version": "0"}},
+}
+_HDRS = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
+
+
+async def _issue_token(user_id: int) -> str:
+    raw, digest = generate_api_token()
+    async with SessionLocal() as db:
+        db.add(ApiToken(user_id=user_id, name="mcp", token_hash=digest))
+        await db.commit()
+    return raw
+
+
+async def test_http_requires_token(client: AsyncClient):
+    r = await client.post("/mcp/", json=_INIT, headers=_HDRS)
+    assert r.status_code == 401
+    r = await client.post("/mcp/", json=_INIT, headers={**_HDRS, "Authorization": "Bearer skut_bogus"})
+    assert r.status_code == 401
+    r = await client.post("/mcp/t/skut_bogus/", json=_INIT, headers=_HDRS)
+    assert r.status_code == 401
+
+
+async def test_http_valid_token_passes_auth(client: AsyncClient, alice):
+    raw = await _issue_token(alice.id)
+    # Without the lifespan-managed session manager the handler itself errors, but
+    # anything other than 401/403 proves both auth forms were accepted.
+    for path, hdrs in (("/mcp/", {**_HDRS, "Authorization": f"Bearer {raw}"}),
+                       (f"/mcp/t/{raw}/", _HDRS)):
+        try:
+            r = await client.post(path, json=_INIT, headers=hdrs)
+            assert r.status_code not in (401, 403)
+        except RuntimeError as e:  # "Task group is not initialized" = past the auth gate
+            assert "initialized" in str(e).lower() or "task group" in str(e).lower()

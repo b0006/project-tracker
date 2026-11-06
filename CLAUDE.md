@@ -1,8 +1,8 @@
-# SkuTickr
+# Project Tracker
 
-Internal Jira-lite ticket tracker for the 3-person Skuware team. Single access level (everyone is admin), no roles, no sprints. Lives **inside** the Skuware-WMS repo at `SkuTickr/`; shares git history with Skuware-WMS but deploys independently.
+Jira-lite ticket tracker for team **ulbi-project-group-12** (~9 people), based on SkuTickr (built for Skuware, Apr 2026). Single access level (everyone is admin), no roles, no sprints yet. Repo: `ulbi-project-group-12/project-tracker`. Not deployed yet (target: Contabo VPS, Caddy, **no Cloudflare**; most of the team is in Russia).
 
-**Live**: `https://skutickr.soadap.com` (deployed via aaPanel reverse proxy → Docker on the team's server). The currently-issued API token for Claude Code lives in user memory at `reference_skutickr_api.md`.
+Roadmap and rationale: `../skutickr-team-plan.md` (outside this repo).
 
 ## Why it exists
 
@@ -22,7 +22,7 @@ SkuTickr/
 - **Auth**: access JWT (12h) + refresh JWT (7d in httpOnly cookie). Same dual-token shape as Skuware `auth_service`, minus Redis sessions and impersonation. **Argon2id** passwords (matches Skuware `services/shared/shared/auth/password.py`).
 - **Everyone is admin**: no roles, no permission checks. If you're logged in, you can do anything.
 - **Username, not email**: `users.username` is a free-form string (loose regex `^\S+$`); login is `{username, password}`. No email format enforcement, no SMTP.
-- **Area is an enum**, not a table: `UI | MOBILE | BACKEND | INFRA | DESIGN | QA | IAP`. Ticket IDs are global `#42`.
+- **Area is an enum**, not a table: `FRONTEND | BACKEND | FULLSTACK | INFRA | DESIGN | QA | DOCS | TRACKER`. It is mirrored in `ui/src/entities/Ticket/model/types.ts`, so keep the two in sync. Ticket IDs are global `#42`.
 - **Status enum**: `IDEA / BACKLOG / TODO / IN_PROGRESS / IN_REVIEW / BLOCKED / DONE / WONTFIX`.
   - Backend "view" filter shortcuts: `view=current` (TODO/IN_PROGRESS/IN_REVIEW/BLOCKED), `view=icebox` (IDEA/BACKLOG), `view=archive` (DONE/WONTFIX).
 - **Multi-assignee**: `tickets.assignees` is a M2M (`ticket_assignees` table). 0..N users per ticket.
@@ -30,7 +30,8 @@ SkuTickr/
 - **Notifications = in-app bell only** (no email). `Notification(user_id, event_id, read_at)` pointing at an existing `ActivityEvent` row — zero duplication.
 - **Attachments**: 25 MB cap, any type, **clipboard-paste screenshots** (essential for QA). Files stored by UUID under `/data/attachments/`; original name only used for `Content-Disposition`. Served auth-gated via `/api/v1/attachments/{id}` (browsers can't pass Bearer on `<img src>`, so the UI fetches as blob and renders from object URLs).
 - **Search**: SQLite FTS5 over `tickets(title, body_md)` + `comments(body_md)` with sync triggers.
-- **Claude access**: any user can issue API tokens in Settings → API tokens. Tokens are sha256-hashed in DB, prefixed `skut_`, accepted alongside JWTs by `get_current_user`.
+- **API tokens**: any user can issue API tokens in Settings → API tokens. Tokens are sha256-hashed in DB, prefixed `skut_`, accepted alongside JWTs by `get_current_user`.
+- **MCP** (`api/src/mcp_server.py`, mounted at `/mcp` in `main.py`): streamable HTTP. Bearer = the user's `skut_` token, also accepted as `/mcp/t/<token>/` for header-less clients (those paths are filtered from the access log). Writes are attributed to the token owner. There is no fallback identity and there are no delete tools. Tools go through `ticket_service` and `log_event`, the same as REST. Raise `ToolError` (it subclasses the SDK's), or the model only sees "Error executing tool". ⚠ `main.py`'s lifespan must enter `mcp.session_manager.run()`. Client setup for the team, in Russian: `_docs/MCP-SETUP.md`.
 
 ## Pages (current shape)
 
