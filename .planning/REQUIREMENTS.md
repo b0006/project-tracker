@@ -1,0 +1,207 @@
+# Requirements: Project Tracker (ulbi-project-group-12)
+
+**Defined:** 2026-11-06
+**Core Value:** The board must reflect reality with near-zero effort, so the lead can run the team and produce the Friday report «Что сделано / Что планируем / Сложности» without chasing anyone or clicking through Jira-style ceremony.
+
+Cross-cutting rule for every requirement:
+- It ships as **service + REST + MCP + UI** together, with business logic only in services.
+- It follows `docs/pattern-library/`.
+
+## v1 Requirements
+
+### Security (gate before any teammate logs in)
+
+- [ ] **SEC-01**: Changing passwords:
+  - A user can change only their own password, and must enter the current one.
+  - Only a lead can reset someone else's password.
+- [ ] **SEC-02**: These events immediately invalidate that user's existing sessions (access and refresh tokens):
+  - a password change;
+  - an admin reset;
+  - deactivation.
+- [ ] **SEC-03**: Attachments are served safely:
+  - the type is detected from the file's content, not the uploader's claim;
+  - only allowlisted images are shown inline, and everything else downloads;
+  - `nosniff` and sandbox CSP are set, and no uploaded file can run script on the tracker's origin.
+- [ ] **SEC-04**: The web app is served with a Content-Security-Policy that blocks inline or injected scripts. It ships report-only first, then enforced.
+- [ ] **SEC-05**: Production refuses unsafe defaults:
+  - the API won't start with the default JWT secret;
+  - the demo/seed command refuses to run in production.
+- [ ] **SEC-06**: Usernames are unique regardless of case. Login and every lookup (UI, REST, MCP) are case-insensitive.
+
+### Accounts & Roles
+
+- [ ] **ACCT-01**: A lead can create an account for a teammate. The tracker generates a temporary password and shows it once.
+- [ ] **ACCT-02**: A user with a temporary password must change it before doing anything else. This is enforced server-side for the UI, REST, API-token creation and MCP.
+- [ ] **ACCT-03**: A lead can reset a member's password and deactivate or reactivate a user.
+- [ ] **ROLE-01**: There are exactly two roles:
+  - **lead**: manages users, cycles and labels, and posts the team report;
+  - **member**: does everything ticket-related.
+  - There is no permission configurator.
+- [ ] **ROLE-02**: Role checks behave identically in the UI, REST and MCP (a member gets "forbidden" on lead-only actions through every surface).
+- [ ] **ROLE-03**: The tracker can never be left without a lead (a last-lead guard), and there is a CLI recovery command to grant the lead role.
+
+### Ticket keys & mentions
+
+- [ ] **KEY-01**: Every ticket has a `UL-n` key, shown and accepted everywhere: UI, REST, MCP and search. A bare number also works as input.
+- [ ] **KEY-02**: A user can copy a ready-made branch name from a ticket (`git checkout -b feat/UL-42-<slug>`).
+- [ ] **MENT-01**: Writing `@username` in a comment notifies that person (bell, and Telegram when linked), even if they don't watch the ticket.
+
+### Weekly Cycles
+
+- [ ] **CYC-01**: Work runs in one cycle per ISO week:
+  - planning runs Monday to Friday, Europe/Moscow time;
+  - cycles are created automatically, and exactly one is active at a time.
+- [ ] **CYC-02**: A lead can plan the current or next cycle (add and remove tickets), with a preview before applying when done over MCP.
+- [ ] **CYC-03**: A member can see the unassigned tickets in the current cycle and take one with a single action.
+- [ ] **CYC-04**: Moving a ticket to IN_PROGRESS adds it to the current cycle automatically, marked "added mid-cycle".
+- [ ] **CYC-05**: At the end of the week the cycle closes automatically:
+  - unfinished tickets carry over to the next cycle;
+  - closing is idempotent and safe to repeat.
+- [ ] **CYC-06**: Carry-over tracking:
+  - tickets that slipped show a "carried ×N" badge;
+  - the cycle history (what was planned, added and slipped) is kept per cycle.
+- [ ] **CYC-07**: The board and lists can be filtered to "This week" and "Next week".
+
+### Friday Report
+
+- [ ] **REP-01**: Each member gets a Friday draft «Что сделано / Что планируем / Сложности»:
+  - it is built deterministically from that week's activity, one line per `UL-n` ticket;
+  - «Сложности» always asks for the member's own words.
+- [ ] **REP-02**: A member can edit and submit their report:
+  - submit checks that every referenced `UL-n` exists;
+  - the submitted report is stored as an unchangeable snapshot.
+- [ ] **REP-03**: The team report is assembled from the submissions and can be copied in the format of the «Еженедельные отчёты» channel.
+- [ ] **REP-04**: The lead sees who has and hasn't submitted (e.g. "6/8 submitted").
+- [ ] **REP-05**: Drafts are generated automatically on Friday at 15:00 MSK, and members get a reminder (bell, and Telegram when linked).
+- [ ] **REP-06**: The draft includes GitHub facts: merged PRs, and PRs stuck in review or failing CI.
+- [ ] **REP-07**: A member can draft, polish and submit their report entirely from an AI client over MCP.
+
+### Dashboard
+
+- [ ] **DASH-01**: Everyone sees the **team view**. For each person it shows:
+  - current tickets, in review and blocked;
+  - their open PRs;
+  - last activity (day granularity).
+  
+  It shows no per-person metrics or rankings.
+- [ ] **DASH-02**: Everyone has a **personal view**: their cycle tickets, what's waiting on them (reviews, mentions) and their report status.
+- [ ] **DASH-03**: Stuck work is flagged on tickets, not people:
+  - tickets with no status movement for N days;
+  - PRs waiting for review.
+- [ ] **DASH-04**: The dashboard shows the current cycle's progress (done/total) and progress per spec label (`spec:*`, closed/total).
+- [ ] **DASH-05**: A person with nothing in progress shows as "free", with a suggested next unassigned ticket from the cycle.
+- [ ] **DASH-06**: All dashboard data is available over REST and MCP (team status, my work, spec progress).
+
+### GitHub Integration
+
+- [ ] **GH-01**: The tracker receives GitHub org webhooks:
+  - each request is verified (HMAC over the raw body);
+  - each delivery is processed once, however often it is redelivered.
+- [ ] **GH-02**: The lead records a teammate's GitHub handle when creating or editing their account. No "Sign in with GitHub" is needed:
+  - mappings are stored by GitHub's numeric user id, so renames don't break them;
+  - optionally, the same step sends the GitHub org invite.
+- [ ] **GH-07**: Activity from an unmapped GitHub account in the org still updates tickets, credited to a `github` system user. The lead gets a one-click "map @login → user" prompt, with suggested matches.
+- [ ] **GH-03**: Status follows the code automatically, from `UL-n` in the branch name or PR title:
+  - branch created / draft PR → IN_PROGRESS;
+  - PR ready for review → IN_REVIEW;
+  - merged into the default branch → DONE;
+  - closed unmerged → IN_PROGRESS.
+  
+  Keys in PR bodies and commits only link, unless next to a closing keyword.
+- [ ] **GH-04**: Automation never fights people:
+  - it never touches BLOCKED or WONTFIX;
+  - it never reopens DONE;
+  - with multiple PRs, DONE waits until no closing PR is open;
+  - revert PRs only link and flag.
+- [ ] **GH-05**: Each ticket has a Development panel: branches, PRs with state, review status and CI result. Board cards show a PR badge.
+- [ ] **GH-06**: A lead can resync GitHub state for a ticket or the whole team (reconcile), and missed deliveries are recovered.
+
+### Telegram
+
+- [ ] **TG-01**: A user can link Telegram with a one-time `/start` deep link from Settings, and can unlink or stop at any time.
+- [ ] **TG-02**: A linked user gets a Telegram DM when they are assigned, requested for review or @mentioned.
+- [ ] **TG-03**: A lead can post the team Friday report to the team Telegram chat with one click. Long reports are split cleanly.
+- [ ] **TG-04**: A Telegram failure never breaks a tracker action. The in-app bell always receives every notification.
+
+### MCP & API
+
+- [ ] **MCP-01**: Every v1 feature is available as REST endpoints and as flat, verb-named MCP tools (about 20–25 in total). Tools take human keys: `UL-42`, usernames, `2026-W46`, `spec:auth`.
+- [ ] **MCP-02**: Bulk or irreversible MCP actions (plan cycle, close cycle, submit report, post report) require a preview or an explicit confirm step.
+- [ ] **MCP-03**: Untrusted text (ticket bodies, PR titles, comments) is clearly delimited as data in MCP results. The MCP setup guide documents all tools.
+
+### Docs & Conventions
+
+- [ ] **DOCS-01**: The UI has a **Docs** section that renders markdown pages:
+  - the pattern library (frontend, backend and infra);
+  - the tracker architecture;
+  - ADRs;
+  - the MCP setup guide.
+  
+  It has a page tree, full-text search and deep links to sections. Tickets can link to a doc section.
+- [ ] **DOCS-02**: A lead can create and edit doc pages in the UI or over MCP. Every edit is versioned, with author and history. Members read and comment.
+- [ ] **DOCS-03**: Members' AI clients can read the docs over MCP:
+  - list, get and search;
+  - `get_conventions(topic)` returns the relevant pattern-library rules (e.g. `fsd`, `api-layer`, `migrations`, `testing`), so the AI follows the team's patterns while coding the product.
+- [ ] **DOCS-04**: The team's product gets an architecture space:
+  - architecture pages and ADRs with a status (proposed / accepted / superseded), edited by the lead;
+  - pages are linked to `spec:*` labels;
+  - spec progress on the dashboard links to the matching architecture section.
+
+### Platform
+
+- [ ] **PLAT-01**: CI runs on every push and PR to the tracker repo: lint, type checks, backend and UI tests, build, and migration checks (single head, upgrade from empty).
+- [ ] **PLAT-02**: The UI's API client is generated from the OpenAPI schema, and CI fails when the schema and client drift apart.
+- [ ] **PLAT-03**: `docs/ARCHITECTURE.md` describes:
+  - the components;
+  - the data model;
+  - request flows (UI, REST, MCP, webhooks, worker);
+  - the deploy topology.
+  
+  It is updated by every phase that changes the architecture, and `CLAUDE.md` no longer describes the Skuware era.
+- [ ] **PLAT-04**: New code follows `docs/pattern-library/`, and every deviation is recorded as an ADR in `docs/adr/`.
+- [ ] **PLAT-05**: The tracker shows no "database is locked" errors under concurrent use (UI + MCP + webhooks + worker). This is verified by a load test.
+- [ ] **PLAT-06**: A single background worker container runs the scheduled jobs and the GitHub and Telegram queues. Migrations run in a one-shot step before the api and worker start.
+
+## v2 Requirements
+
+Deferred. Tracked, but not in the current roadmap.
+
+- **GH2-01**: Revert handling beyond flagging (e.g. reopen on revert merge, with confirmation).
+- **GH2-02**: Auto-assign the PR author when a PR links an unassigned ticket.
+- **GH2-03**: A GitHub App with write-back (PR comment showing the ticket, a "ticket linked" check) and Sign in with GitHub.
+- **MCP2-01**: Read-only MCP tokens and MCP prompts (once client support in Cline, OpenCode and Zed is verified).
+- **TG2-01**: A stale-work digest over Telegram, and interactive bot actions.
+- **CYC2-01**: A cycle focus line/goal, and spec links attached to labels.
+
+## Out of Scope
+
+| Feature | Reason |
+|---------|--------|
+| Workflow / scheme / screen configurators | One fixed status flow; configurability is what made Jira a monstrosity |
+| Custom fields | Field bloat; a ticket keeps its current fixed fields |
+| Story points, velocity, burndown, epic/story/subtask hierarchy | Scrum ceremony; weekly cycles and labels cover the need |
+| Per-person metrics, rankings, time tracking | Surveillance for an unpaid, mostly junior team |
+| Server-side LLM report writing | Cost, Russian access to model providers, non-deterministic output; members polish via their own AI client |
+| Auto-posting the report without the lead | The lead decides what goes to the channel |
+| Two-way GitHub Issues sync | The tracker is the source of truth; Issues are disabled in product repos |
+| Russian UI / i18n | The team is fine with English; only the report text is Russian |
+| Email notifications | The bell and Telegram cover it; SMTP adds a dependency |
+| Multi-tenant / productizing | Internal tool for one team |
+| Mobile app | The responsive web UI is enough |
+| Telegram as a full UI | The bot notifies and posts; work happens in the tracker or over MCP |
+| A full wiki / Confluence (spaces, page permissions, WYSIWYG, real-time co-editing) | Markdown pages with versions cover the need; a wiki is Jira-scale scope |
+
+## Traceability
+
+Which phases cover which requirements. Updated during roadmap creation.
+
+| Requirement | Phase | Status |
+|-------------|-------|--------|
+
+**Coverage:**
+- v1 requirements: 59 total
+- Mapped to phases: 0 (roadmap pending)
+
+---
+*Requirements defined: 2026-11-06*
+*Last updated: 2026-11-06 after initial definition*
