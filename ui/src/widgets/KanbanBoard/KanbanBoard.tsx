@@ -1,0 +1,261 @@
+import { App, Card, Dropdown, Select, Space, Tag, Tooltip, Typography } from 'antd'
+import { Link } from 'react-router-dom'
+import {
+  DndContext,
+  useDraggable,
+  useDroppable,
+  PointerSensor,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from '@dnd-kit/core'
+import { CSS } from '@dnd-kit/utilities'
+import {
+  PRIORITIES,
+  STATUSES,
+  usePatchTicketMutation,
+  type Ticket,
+  type TicketPriority,
+  type TicketStatus,
+} from '@/entities/Ticket'
+import { useMeQuery } from '@/entities/User'
+import { getRouteTicket } from '@/shared/const/router'
+import { PRIORITY_COLOR, STATUS_COLOR, TYPE_COLOR } from '@/shared/lib/tickets/display'
+import { useThemeContext } from '@/shared/lib/theme'
+import { useUsersById } from '@/shared/lib/tickets/useUsersById'
+import { UserAvatar } from '@/shared/ui/UserAvatar'
+
+const { Text } = Typography
+
+// The "current" view set is what we display on the Board. Finished tickets go to Archive.
+const COLUMNS: TicketStatus[] = ['TODO', 'IN_PROGRESS', 'IN_REVIEW', 'BLOCKED']
+
+// URGENT → HIGH → MEDIUM → LOW within each column.
+const PRIORITY_RANK: Record<TicketPriority, number> = {
+  URGENT: 0,
+  HIGH: 1,
+  MEDIUM: 2,
+  LOW: 3,
+}
+
+interface Props {
+  tickets: Ticket[]
+}
+
+interface TicketCardProps {
+  ticket: Ticket
+  isMine: boolean
+  mineBg: string
+  mineBorder: string
+  nameOf: (id: number) => string
+  colorOf: (id: number) => string | undefined
+  onPriorityChange: (id: number, priority: TicketPriority) => void
+  onStatusChange: (id: number, status: TicketStatus) => void
+}
+
+function TicketCard({
+  ticket: t,
+  isMine,
+  mineBg,
+  mineBorder,
+  nameOf,
+  colorOf,
+  onPriorityChange,
+  onStatusChange,
+}: TicketCardProps) {
+  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
+    id: `ticket-${t.id}`,
+    data: { ticketId: t.id, status: t.status },
+  })
+
+  const style: React.CSSProperties = {
+    transform: CSS.Translate.toString(transform),
+    cursor: isDragging ? 'grabbing' : 'grab',
+    zIndex: isDragging ? 10 : undefined,
+    boxShadow: isDragging ? '0 8px 24px rgba(0,0,0,0.18)' : undefined,
+    touchAction: 'none',
+    ...(isMine ? { background: mineBg, borderLeft: `3px solid ${mineBorder}` } : {}),
+  }
+
+  return (
+    <div ref={setNodeRef} {...attributes} {...listeners}>
+      <Card key={t.id} size="small" bodyStyle={{ padding: 12 }} style={style}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
+          <Text code>#{t.id}</Text>
+          <Space size={4}>
+            <Tag color={TYPE_COLOR[t.type]}>{t.type}</Tag>
+            <Dropdown
+              trigger={['click']}
+              menu={{
+                items: PRIORITIES.map((p) => ({
+                  key: p,
+                  label: <Tag color={PRIORITY_COLOR[p]} style={{ margin: 0 }}>{p}</Tag>,
+                })),
+                onClick: ({ key }) => onPriorityChange(t.id, key as TicketPriority),
+                selectedKeys: [t.priority],
+              }}
+            >
+              <Tag
+                color={PRIORITY_COLOR[t.priority]}
+                style={{ cursor: 'pointer', margin: 0 }}
+                onPointerDown={(e) => e.stopPropagation()}
+              >
+                {t.priority}
+              </Tag>
+            </Dropdown>
+          </Space>
+        </div>
+        <Link to={getRouteTicket(t.id)} onPointerDown={(e) => e.stopPropagation()}>
+          <strong>{t.title}</strong>
+        </Link>
+        <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 8 }}>
+          <span
+            style={{ flex: 1 }}
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <Select
+              size="small"
+              value={t.status}
+              style={{ width: '100%' }}
+              options={STATUSES.map((s) => ({ label: s, value: s }))}
+              onChange={(v) => onStatusChange(t.id, v as TicketStatus)}
+            />
+          </span>
+          {t.assignees.length > 0 && (
+            <Space size={-6}>
+              {t.assignees.map((uid) => (
+                <Tooltip key={uid} title={nameOf(uid)}>
+                  <span><UserAvatar name={nameOf(uid)} color={colorOf(uid)} size="small" /></span>
+                </Tooltip>
+              ))}
+            </Space>
+          )}
+        </div>
+      </Card>
+    </div>
+  )
+}
+
+interface ColumnProps {
+  status: TicketStatus
+  items: Ticket[]
+  columnHeaderBg: string
+  children: React.ReactNode
+}
+
+function Column({ status, items, columnHeaderBg, children }: ColumnProps) {
+  const { setNodeRef, isOver } = useDroppable({
+    id: `column-${status}`,
+    data: { status },
+  })
+
+  const dropStyle: React.CSSProperties = {
+    display: 'grid',
+    gap: 8,
+    minHeight: 40,
+    padding: 4,
+    borderRadius: 6,
+    background: isOver ? 'rgba(82, 196, 26, 0.08)' : 'transparent',
+    transition: 'background 0.15s ease',
+  }
+
+  return (
+    <div>
+      <div style={{ padding: '8px 12px', background: columnHeaderBg, borderRadius: 6, marginBottom: 8 }}>
+        <Space>
+          <Tag color={STATUS_COLOR[status]}>{status}</Tag>
+          <Text type="secondary">{items.length}</Text>
+        </Space>
+      </div>
+      <div ref={setNodeRef} style={dropStyle}>
+        {children}
+        {items.length === 0 && (
+          <Text type="secondary" style={{ fontSize: 12, padding: 8 }}>—</Text>
+        )}
+      </div>
+    </div>
+  )
+}
+
+export const KanbanBoard = ({ tickets }: Props) => {
+  const { message } = App.useApp()
+  const [patchTicket] = usePatchTicketMutation()
+  const { isDarkMode } = useThemeContext()
+  const { data: me } = useMeQuery()
+  const { nameOf, colorOf } = useUsersById()
+  const columnHeaderBg = isDarkMode ? '#1f1f1f' : '#fafafa'
+
+  // Distance activation keeps clicks (on the title link, priority dropdown,
+  // status select) working — only a real drag gesture (≥5px) starts DnD.
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+  )
+
+  // Tinted background + left accent border to make "my tickets" pop out at a glance.
+  const mineBg = isDarkMode ? '#2b2611' : '#fffbe6'
+  const mineBorder = isDarkMode ? '#d89614' : '#faad14'
+
+  const columns = COLUMNS.map((status) => ({
+    status,
+    items: tickets
+      .filter((t) => t.status === status)
+      .slice()
+      .sort((a, b) => PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority]),
+  }))
+
+  const changeStatus = async (id: number, status: TicketStatus) => {
+    try {
+      await patchTicket({ id, patch: { status } }).unwrap()
+      message.success(`#${id} → ${status}`)
+    } catch {
+      message.error('Failed to update status')
+    }
+  }
+
+  const changePriority = async (id: number, priority: TicketPriority) => {
+    try {
+      await patchTicket({ id, patch: { priority } }).unwrap()
+      message.success(`#${id} → ${priority}`)
+    } catch {
+      message.error('Failed to update priority')
+    }
+  }
+
+  const handleDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event
+    if (!over) return
+    const sourceStatus = active.data.current?.status as TicketStatus | undefined
+    const targetStatus = over.data.current?.status as TicketStatus | undefined
+    const ticketId = active.data.current?.ticketId as number | undefined
+    if (!sourceStatus || !targetStatus || !ticketId) return
+    if (sourceStatus === targetStatus) return
+    changeStatus(ticketId, targetStatus)
+  }
+
+  return (
+    <DndContext sensors={sensors} onDragEnd={handleDragEnd}>
+      <div style={{ display: 'grid', gridTemplateColumns: `repeat(${COLUMNS.length}, 1fr)`, gap: 12 }}>
+        {columns.map(({ status, items }) => (
+          <Column key={status} status={status} items={items} columnHeaderBg={columnHeaderBg}>
+            {items.map((t) => {
+              const isMine = me ? t.assignees.includes(me.id) : false
+              return (
+                <TicketCard
+                  key={t.id}
+                  ticket={t}
+                  isMine={isMine}
+                  mineBg={mineBg}
+                  mineBorder={mineBorder}
+                  nameOf={nameOf}
+                  colorOf={colorOf}
+                  onPriorityChange={changePriority}
+                  onStatusChange={changeStatus}
+                />
+              )
+            })}
+          </Column>
+        ))}
+      </div>
+    </DndContext>
+  )
+}

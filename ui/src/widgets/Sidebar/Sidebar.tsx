@@ -1,0 +1,140 @@
+import { useState } from 'react'
+import { Layout, Menu, theme } from 'antd'
+import {
+  DashboardOutlined,
+  AppstoreOutlined,
+  UnorderedListOutlined,
+  InboxOutlined,
+  ContainerOutlined,
+  TeamOutlined,
+  SettingOutlined,
+  ThunderboltOutlined,
+  MenuFoldOutlined,
+  MenuUnfoldOutlined,
+} from '@ant-design/icons'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { useThemeContext } from '@/shared/lib/theme'
+import { APP_NAME } from '@/shared/const/app'
+import {
+  getRouteActive,
+  getRouteArchive,
+  getRouteBacklog,
+  getRouteBoard,
+  getRouteDashboard,
+  getRouteMyBacklog,
+  getRouteSettings,
+  getRouteUsers,
+} from '@/shared/const/router'
+import {
+  HEADER_HEIGHT,
+  SIDEBAR_WIDTH,
+  SIDEBAR_COLLAPSED_WIDTH,
+} from '@/shared/const/layout'
+import './Sidebar.css'
+
+const { Sider } = Layout
+
+interface Props {
+  collapsed: boolean
+  onToggleCollapse: () => void
+}
+
+export const Sidebar = ({ collapsed, onToggleCollapse }: Props) => {
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
+  const { token } = theme.useToken()
+  const { tokens } = useThemeContext()
+  const [logoHovered, setLogoHovered] = useState(false)
+
+  const items = [
+    { key: getRouteDashboard(), icon: <DashboardOutlined />,    label: 'Dashboard' },
+    { key: getRouteBoard(),     icon: <AppstoreOutlined />,     label: 'Board' },
+    { key: getRouteActive(),    icon: <ThunderboltOutlined />,  label: 'Active' },
+    { key: getRouteMyBacklog(), icon: <InboxOutlined />,        label: 'My Backlog' },
+    { key: getRouteBacklog(),   icon: <UnorderedListOutlined />, label: 'Backlog' },
+    { key: getRouteArchive(),   icon: <ContainerOutlined />,    label: 'Archive' },
+    { key: getRouteUsers(),     icon: <TeamOutlined />,         label: 'Users' },
+    { key: getRouteSettings(),  icon: <SettingOutlined />,      label: 'Settings' },
+  ]
+
+  // Prefix match keeps the active item highlighted on sub-routes like /tickets/42 → Board.
+  const selectedKey = items.map((i) => i.key).find((k) => pathname.startsWith(k)) ?? getRouteDashboard()
+
+  return (
+    <Sider
+      collapsible
+      collapsed={collapsed}
+      trigger={null}
+      width={SIDEBAR_WIDTH}
+      collapsedWidth={SIDEBAR_COLLAPSED_WIDTH}
+      style={{
+        overflow: 'auto',
+        height: '100vh',
+        position: 'fixed',
+        left: 0,
+        top: 0,
+        bottom: 0,
+        zIndex: 101,
+        background: tokens.colorBgSidebar,
+        borderRight: `1px solid ${token.colorBorderSecondary}`,
+      }}
+    >
+      {/* Logo + collapse toggle — click logo to go home when expanded; when
+          collapsed, hovering turns the logo into an unfold trigger. */}
+      <div
+        style={{
+          height: HEADER_HEIGHT,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: collapsed ? 'center' : 'space-between',
+          padding: collapsed ? 0 : '0 16px',
+          cursor: 'pointer',
+          borderBottom: `1px solid ${token.colorBorderSecondary}`,
+        }}
+        onMouseEnter={() => setLogoHovered(true)}
+        onMouseLeave={() => setLogoHovered(false)}
+        onClick={collapsed && logoHovered ? onToggleCollapse : () => navigate(getRouteDashboard())}
+      >
+        {collapsed ? (
+          logoHovered ? (
+            <MenuUnfoldOutlined style={{ fontSize: 16, color: token.colorPrimary }} />
+          ) : (
+            <span style={{ fontSize: 18, fontWeight: 'bold', color: token.colorPrimary }}>
+              ST
+            </span>
+          )
+        ) : (
+          <>
+            <span
+              style={{
+                fontSize: 18,
+                fontWeight: 'bold',
+                color: token.colorPrimary,
+                whiteSpace: 'nowrap',
+              }}
+              onClick={(e) => { e.stopPropagation(); navigate(getRouteDashboard()) }}
+            >
+              {APP_NAME}
+            </span>
+            <MenuFoldOutlined
+              style={{ fontSize: 16, color: token.colorTextSecondary, cursor: 'pointer' }}
+              onClick={(e) => { e.stopPropagation(); setLogoHovered(false); onToggleCollapse() }}
+            />
+          </>
+        )}
+      </div>
+
+      <Menu
+        mode="inline"
+        className="sidebar-menu"
+        selectedKeys={[selectedKey]}
+        items={items}
+        onClick={({ key }) => navigate(key as string)}
+        style={{
+          borderRight: 'none',
+          background: tokens.colorBgSidebar,
+        }}
+      />
+    </Sider>
+  )
+}

@@ -1,0 +1,51 @@
+"""Enum-ish string constants. Stored as TEXT; validated at the Pydantic boundary."""
+from __future__ import annotations
+
+# Team areas. TRACKER = work on this tracker itself (kept separate so it can be time-boxed).
+# Mirrored in ui/src/entities/Ticket/model/types.ts — keep both in sync.
+AREAS = ["FRONTEND", "BACKEND", "FULLSTACK", "INFRA", "DESIGN", "QA", "DOCS", "TRACKER"]
+
+STATUSES = ["IDEA", "BACKLOG", "TODO", "IN_PROGRESS", "IN_REVIEW", "BLOCKED", "DONE", "WONTFIX"]
+
+PRIORITIES = ["LOW", "MEDIUM", "HIGH", "URGENT"]
+
+TYPES = ["BUG", "FEATURE", "TASK", "IDEA"]
+
+# View buckets (used by ?view=… on list endpoints).
+#   active  — TODO/IN_PROGRESS/IN_REVIEW/BLOCKED (anything scheduled or in flight,
+#             blocked included because blocked work still needs attention).
+#   backlog — IDEA/BACKLOG (not scheduled yet; grooming surface).
+#   archive — DONE/WONTFIX (closed).
+#
+# TODO sits in Active because "TODO" means scheduled-but-not-started; Backlog is
+# for items that haven't been accepted into the plan. BACKLOG is distinct from
+# TODO by "someone might pick this up eventually" vs "this is next".
+VIEWS: dict[str, list[str]] = {
+    "active":  ["TODO", "IN_PROGRESS", "IN_REVIEW", "BLOCKED"],
+    "backlog": ["IDEA", "BACKLOG"],
+    "archive": ["DONE", "WONTFIX"],
+}
+
+# Which statuses close a ticket? (Sets closed_at on transition in.)
+CLOSED_STATUSES = {"DONE", "WONTFIX"}
+
+# Kinds of ActivityEvent
+EVENT_KINDS = [
+    "CREATE",
+    "EDIT",
+    "STATUS_CHANGE",
+    "ASSIGNEE_CHANGE",
+    "LABEL_CHANGE",
+    "AREA_CHANGE",
+    "PRIORITY_CHANGE",
+    "TYPE_CHANGE",
+    "COMMENT_ADD",
+    "COMMENT_EDIT",
+    "COMMENT_DELETE",
+    "ATTACHMENT_ADD",
+    "ATTACHMENT_DELETE",
+    "CLOSE",
+    "REOPEN",
+    "WATCH",
+    "UNWATCH",
+]

@@ -1,0 +1,143 @@
+import { useMemo } from 'react'
+import { Button, Space, Typography } from 'antd'
+import { PlusOutlined } from '@ant-design/icons'
+import { useSearchParams } from 'react-router-dom'
+import { useState } from 'react'
+import {
+  useListLabelsQuery,
+  useListTicketsQuery,
+  type TicketArea,
+  type TicketListParams,
+  type TicketPriority,
+  type TicketStatus,
+  type TicketType,
+} from '@/entities/Ticket'
+import { TicketFilterBar, type Filters } from '@/widgets/TicketFilterBar'
+import { TicketList } from '@/widgets/TicketList'
+import { CreateTicketModal } from '@/features/CreateTicket'
+
+const { Title } = Typography
+
+type SortField = 'id' | 'title' | 'area' | 'type' | 'status' | 'priority' | 'updated_at' | 'created_at'
+type SortOrder = 'ascend' | 'descend'
+
+const SORT_FIELDS: SortField[] = [
+  'id', 'title', 'area', 'type', 'status', 'priority', 'updated_at', 'created_at',
+]
+
+const DEFAULT_SORT = '-updated_at'
+
+function parseSort(raw: string | null): { field: SortField; order: SortOrder } {
+  const value = raw || DEFAULT_SORT
+  const desc = value.startsWith('-')
+  const field = (desc ? value.slice(1) : value) as SortField
+  if (!SORT_FIELDS.includes(field)) return { field: 'updated_at', order: 'descend' }
+  return { field, order: desc ? 'descend' : 'ascend' }
+}
+
+function serializeSort(field: SortField | undefined, order: SortOrder | undefined): string {
+  if (!field || !order) return DEFAULT_SORT
+  return order === 'descend' ? `-${field}` : field
+}
+
+/**
+ * My Backlog — backlog view (IDEA + BACKLOG) intersected with assignee=me.
+ *
+ * Can't compose from TicketListView because that widget pairs `view=` with
+ * no assignee filter. Copying the structure here keeps TicketListView simple.
+ * If a third personal-filtered list shows up, lift this to a prop.
+ */
+export const MyBacklogPage = () => {
+  const [params, setParams] = useSearchParams()
+  const [createOpen, setCreateOpen] = useState(false)
+
+  const filters: Filters = useMemo(() => ({
+    q: params.get('q') || undefined,
+    area: (params.get('area') as TicketArea) || undefined,
+    status: (params.get('status') as TicketStatus) || undefined,
+    priority: (params.get('priority') as TicketPriority) || undefined,
+    type: (params.get('type') as TicketType) || undefined,
+    assignee_id: params.get('assignee_id') ? Number(params.get('assignee_id')) : undefined,
+    label: params.get('label') || undefined,
+  }), [params])
+
+  const page = Number(params.get('page') || 1)
+  const pageSize = Number(params.get('pageSize') || 50)
+  const sort = parseSort(params.get('sort'))
+
+  const queryParams: TicketListParams = {
+    ...filters,
+    view: 'backlog',
+    assignee: 'me',
+    limit: pageSize,
+    offset: (page - 1) * pageSize,
+    order: serializeSort(sort.field, sort.order),
+  }
+
+  const { data, isFetching, refetch } = useListTicketsQuery(queryParams)
+  const { data: labelOptions } = useListLabelsQuery()
+
+  const updateFilters = (next: Filters) => {
+    const n = new URLSearchParams(params)
+    for (const k of ['q', 'area', 'status', 'priority', 'type', 'assignee_id', 'label']) n.delete(k)
+    for (const [k, v] of Object.entries(next)) {
+      if (v !== undefined && v !== null && v !== '') n.set(k, String(v))
+    }
+    n.set('page', '1')
+    setParams(n, { replace: true })
+  }
+
+  const changePage = (p: number, ps: number) => {
+    const n = new URLSearchParams(params)
+    n.set('page', String(p))
+    n.set('pageSize', String(ps))
+    setParams(n, { replace: true })
+  }
+
+  const changeSort = (field: SortField | undefined, order: SortOrder | undefined) => {
+    const n = new URLSearchParams(params)
+    if (!field || !order) n.delete('sort')
+    else n.set('sort', serializeSort(field, order))
+    n.set('page', '1')
+    setParams(n, { replace: true })
+  }
+
+  return (
+    <div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+        <Title level={3} style={{ margin: 0 }}>My Backlog</Title>
+        <Space>
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
+            New ticket
+          </Button>
+        </Space>
+      </div>
+
+      <TicketFilterBar
+        value={filters}
+        onChange={updateFilters}
+        labelOptions={labelOptions ?? []}
+      />
+
+      <TicketList
+        tickets={data?.items ?? []}
+        loading={isFetching}
+        total={data?.total ?? 0}
+        page={page}
+        pageSize={pageSize}
+        onPageChange={changePage}
+        onChanged={() => refetch()}
+        sortField={sort.field}
+        sortOrder={sort.order}
+        onSortChange={changeSort}
+      />
+
+      <CreateTicketModal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        defaultArea={filters.area ?? 'FRONTEND'}
+        defaultStatus="BACKLOG"
+      />
+    </div>
+  )
+}

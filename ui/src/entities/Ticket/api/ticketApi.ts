@@ -1,0 +1,114 @@
+import { rtkApi } from '@/shared/api'
+import type { Attachment } from '@/entities/Attachment'
+import type { ActivityEvent } from '@/entities/Notification'
+import type {
+  BulkPatchItem,
+  BulkPatchResponse,
+  Ticket,
+  TicketCreateBody,
+  TicketListParams,
+  TicketListResponse,
+  TicketPatchBody,
+} from '../model/types'
+
+function toQuery(params: TicketListParams): Record<string, string | number> {
+  const out: Record<string, string | number> = {}
+  for (const [k, v] of Object.entries(params)) {
+    if (v === undefined || v === null || v === '') continue
+    out[k] = v as string | number
+  }
+  return out
+}
+
+export const ticketApi = rtkApi.injectEndpoints({
+  endpoints: (b) => ({
+    listTickets: b.query<TicketListResponse, TicketListParams>({
+      query: (params) => ({ url: '/tickets', params: toQuery(params) }),
+      providesTags: (res) =>
+        res
+          ? [
+              ...res.items.map((t) => ({ type: 'Ticket' as const, id: t.id })),
+              { type: 'TicketList' as const, id: 'LIST' },
+            ]
+          : [{ type: 'TicketList' as const, id: 'LIST' }],
+    }),
+    getTicket: b.query<Ticket, number>({
+      query: (id) => `/tickets/${id}`,
+      providesTags: (_r, _e, id) => [{ type: 'Ticket', id }],
+    }),
+    createTicket: b.mutation<Ticket, TicketCreateBody>({
+      query: (body) => ({ url: '/tickets', method: 'POST', body }),
+      invalidatesTags: [
+        { type: 'TicketList', id: 'LIST' },
+        { type: 'Dashboard', id: 'ME' },
+      ],
+    }),
+    patchTicket: b.mutation<Ticket, { id: number; patch: TicketPatchBody }>({
+      query: ({ id, patch }) => ({ url: `/tickets/${id}`, method: 'PATCH', body: patch }),
+      invalidatesTags: (_r, _e, { id }) => [
+        { type: 'Ticket', id },
+        { type: 'TicketList', id: 'LIST' },
+        { type: 'Dashboard', id: 'ME' },
+        { type: 'Notification', id: 'LIST' },
+      ],
+    }),
+    deleteTicket: b.mutation<void, number>({
+      query: (id) => ({ url: `/tickets/${id}`, method: 'DELETE' }),
+      invalidatesTags: (_r, _e, id) => [
+        { type: 'Ticket', id },
+        { type: 'TicketList', id: 'LIST' },
+      ],
+    }),
+    bulkPatchTickets: b.mutation<BulkPatchResponse, BulkPatchItem[]>({
+      query: (items) => ({ url: '/tickets/bulk', method: 'PATCH', body: { items } }),
+      invalidatesTags: [
+        { type: 'TicketList', id: 'LIST' },
+        { type: 'Dashboard', id: 'ME' },
+      ],
+    }),
+    watchTicket: b.mutation<void, number>({
+      query: (id) => ({ url: `/tickets/${id}/watch`, method: 'POST' }),
+      invalidatesTags: (_r, _e, id) => [
+        { type: 'Ticket', id },
+        { type: 'Ticket', id: `WATCHERS-${id}` },
+      ],
+    }),
+    unwatchTicket: b.mutation<void, number>({
+      query: (id) => ({ url: `/tickets/${id}/watch`, method: 'DELETE' }),
+      invalidatesTags: (_r, _e, id) => [
+        { type: 'Ticket', id },
+        { type: 'Ticket', id: `WATCHERS-${id}` },
+      ],
+    }),
+    listLabels: b.query<string[], void>({
+      query: () => '/labels',
+    }),
+    listEvents: b.query<ActivityEvent[], number>({
+      query: (id) => `/tickets/${id}/events`,
+      providesTags: (_r, _e, id) => [{ type: 'Ticket', id: `EVENTS-${id}` }],
+    }),
+    listWatchers: b.query<number[], number>({
+      query: (id) => `/tickets/${id}/watchers`,
+      providesTags: (_r, _e, id) => [{ type: 'Ticket', id: `WATCHERS-${id}` }],
+    }),
+    listTicketAttachments: b.query<Attachment[], number>({
+      query: (id) => `/tickets/${id}/attachments`,
+      providesTags: (_r, _e, id) => [{ type: 'Attachment', id: `TICKET-${id}` }],
+    }),
+  }),
+})
+
+export const {
+  useListTicketsQuery,
+  useGetTicketQuery,
+  useCreateTicketMutation,
+  usePatchTicketMutation,
+  useDeleteTicketMutation,
+  useBulkPatchTicketsMutation,
+  useWatchTicketMutation,
+  useUnwatchTicketMutation,
+  useListLabelsQuery,
+  useListEventsQuery,
+  useListWatchersQuery,
+  useListTicketAttachmentsQuery,
+} = ticketApi

@@ -1,0 +1,318 @@
+"""/api/v1/tickets — list, create, get, patch, delete, bulk, watch."""
+from __future__ import annotations
+
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import and_, delete, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ...core.db import get_db
+from ...core.deps import get_current_user
+from ...core.enums import VIEWS
+from ...models import ActivityEvent, Attachment, Ticket, TicketAssignee, User, Watcher
+from ...schemas import (
+    AttachmentResponse,
+    BulkPatchRequest,
+    EventResponse,
+    TicketCreate,
+    TicketListResponse,
+    TicketPatch,
+    TicketResponse,
+)
+from ...services.ticket_service import create_ticket, update_ticket
+
+router = APIRouter()
+
+
+def _parse_csv(v: Optional[str]) -> Optional[list[str]]:
+    if not v:
+        return None
+    return [s.strip() for s in v.split(",") if s.strip()]
+
+
+def _ticket_to_response(t: Ticket) -> TicketResponse:
+    return TicketResponse(
+        id=t.id,
+        title=t.title,
+        body_md=t.body_md,
+        area=t.area,
+        status=t.status,
+        priority=t.priority,
+        type=t.type,
+        assignees=[u.id for u in (t.assignees or [])],
+        reporter_id=t.reporter_id,
+        labels=t.labels,
+        due_date=t.due_date,
+        created_at=t.created_at,
+        updated_at=t.updated_at,
+        closed_at=t.closed_at,
+    )
+
+
+async def _validate_assignees(db: AsyncSession, user_ids: list[int]) -> None:
+    if not user_ids:
+        return
+    result = await db.execute(select(User.id).where(User.id.in_(user_ids), User.is_active.is_(True)))
+    found = set(result.scalars().all())
+    missing = set(user_ids) - found
+    if missing:
+        raise HTTPException(status_code=400, detail=f"Invalid or inactive assignees: {sorted(missing)}")
+
+
+@router.get("", response_model=TicketListResponse)
+async def list_tickets(
+    area: Optional[str] = None,
+    status: Optional[str] = None,
+    assignee_id: Optional[int] = None,
+    assignee: Optional[str] = None,          # "me"
+    reporter: Optional[str] = None,          # "me"
+    watcher: Optional[str] = None,           # "me"
+    label: Optional[str] = None,
+    type: Optional[str] = None,
+    priority: Optional[str] = None,
+    q: Optional[str] = None,
+    view: Optional[str] = None,
+    order: str = "-updated_at",
+    limit: int = Query(50, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> TicketListResponse:
+    stmt = select(Ticket)
+
+    if area:
+        areas = _parse_csv(area) or []
+        if areas:
+            stmt = stmt.where(Ticket.area.in_(areas))
+    if status:
+        statuses = _parse_csv(status) or []
+        if statuses:
+            stmt = stmt.where(Ticket.status.in_(statuses))
+    if view and view in VIEWS:
+        stmt = stmt.where(Ticket.status.in_(VIEWS[view]))
+    # Assignee filters hit the M2M table
+    if assignee_id is not None:
+        sub = select(TicketAssignee.ticket_id).where(TicketAssignee.user_id == assignee_id)
+        stmt = stmt.where(Ticket.id.in_(sub))
+    if assignee == "me":
+        sub = select(TicketAssignee.ticket_id).where(TicketAssignee.user_id == current_user.id)
+        stmt = stmt.where(Ticket.id.in_(sub))
+    if reporter == "me":
+        stmt = stmt.where(Ticket.reporter_id == current_user.id)
+    if watcher == "me":
+        sub = select(Watcher.ticket_id).where(Watcher.user_id == current_user.id)
+        stmt = stmt.where(Ticket.id.in_(sub))
+    if type:
+        stmt = stmt.where(Ticket.type == type)
+    if priority:
+        stmt = stmt.where(Ticket.priority == priority)
+    if label:
+        # SQLite stores JSON as text; simplest reliable check is substring match on the serialized
+        # array. At 3-person scale, the cardinality is tiny and this is plenty fast.
+        stmt = stmt.where(func.instr(func.json(Ticket.labels), f'"{label}"') > 0)
+    if q:
+        like = f"%{q}%"
+        stmt = stmt.where(or_(Ticket.title.ilike(like), Ticket.body_md.ilike(like)))
+
+    # Count total (before limit/offset)
+    count_stmt = select(func.count()).select_from(stmt.subquery())
+    total = (await db.execute(count_stmt)).scalar_one()
+
+    # Order
+    desc = order.startswith("-")
+    col_name = order.lstrip("-") or "updated_at"
+    col = getattr(Ticket, col_name, Ticket.updated_at)
+    stmt = stmt.order_by(col.desc() if desc else col.asc()).limit(limit).offset(offset)
+
+    items = (await db.execute(stmt)).scalars().all()
+    return TicketListResponse(
+        items=[_ticket_to_response(t) for t in items],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.post("", response_model=TicketResponse, status_code=status.HTTP_201_CREATED)
+async def create_ticket_endpoint(
+    data: TicketCreate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> TicketResponse:
+    await _validate_assignees(db, data.assignees)
+
+    ticket = await create_ticket(
+        db,
+        actor=current_user,
+        title=data.title,
+        body_md=data.body_md,
+        area=data.area,
+        status=data.status,
+        priority=data.priority,
+        type=data.type,
+        assignees=data.assignees,
+        labels=data.labels,
+        due_date=data.due_date,
+    )
+    await db.commit()
+    await db.refresh(ticket, attribute_names=["assignees"])
+    return _ticket_to_response(ticket)
+
+
+# NB: /bulk must come before /{ticket_id} or FastAPI will route "bulk" as a ticket_id path param.
+@router.patch("/bulk")
+async def bulk_patch(
+    data: BulkPatchRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    updated = 0
+    not_found: list[int] = []
+    for item in data.items:
+        ticket = await db.get(Ticket, item.id)
+        if not ticket:
+            not_found.append(item.id)
+            continue
+        patch = item.model_dump(exclude_unset=True, exclude={"id"})
+        if not patch:
+            continue
+        if "assignees" in patch:
+            await _validate_assignees(db, patch["assignees"] or [])
+        await update_ticket(db, actor=current_user, ticket=ticket, patch=patch)
+        updated += 1
+    await db.commit()
+    return {"updated": updated, "not_found": not_found}
+
+
+@router.get("/{ticket_id}", response_model=TicketResponse)
+async def get_ticket(
+    ticket_id: int,
+    _: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> TicketResponse:
+    ticket = await db.get(Ticket, ticket_id)
+    if not ticket:
+        raise HTTPException(status_code=404, detail="Ticket not found")
+    return _ticket_to_response(ticket)
+
+
+@router.patch("/{ticket_id}", response_model=TicketResponse)
+async def patch_ticket(
+    ticket_id: int,
+    data: TicketPatch,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> TicketResponse:
+    ticket = await db.get(Ticket, ticket_id)
+    if not ticket:
+        raise HTTPException(status_code=404, detail="Ticket not found")
+
+    patch = data.model_dump(exclude_unset=True)
+    if "assignees" in patch:
+        await _validate_assignees(db, patch["assignees"] or [])
+
+    await update_ticket(db, actor=current_user, ticket=ticket, patch=patch)
+    await db.commit()
+    await db.refresh(ticket, attribute_names=["assignees"])
+    return _ticket_to_response(ticket)
+
+
+@router.delete("/{ticket_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_ticket(
+    ticket_id: int,
+    _: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    ticket = await db.get(Ticket, ticket_id)
+    if not ticket:
+        raise HTTPException(status_code=404, detail="Ticket not found")
+    await db.delete(ticket)
+    await db.commit()
+
+
+@router.get("/{ticket_id}/events", response_model=list[EventResponse])
+async def list_events(
+    ticket_id: int,
+    _: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[EventResponse]:
+    ticket = await db.get(Ticket, ticket_id)
+    if not ticket:
+        raise HTTPException(status_code=404, detail="Ticket not found")
+    rows = (
+        await db.execute(
+            select(ActivityEvent).where(ActivityEvent.ticket_id == ticket_id)
+            .order_by(ActivityEvent.created_at.asc())
+        )
+    ).scalars().all()
+    return [EventResponse.model_validate(e) for e in rows]
+
+
+@router.get("/{ticket_id}/watchers", response_model=list[int])
+async def list_watchers(
+    ticket_id: int,
+    _: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[int]:
+    rows = (
+        await db.execute(select(Watcher.user_id).where(Watcher.ticket_id == ticket_id))
+    ).scalars().all()
+    return list(rows)
+
+
+@router.get("/{ticket_id}/attachments", response_model=list[AttachmentResponse])
+async def list_ticket_attachments(
+    ticket_id: int,
+    _: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[AttachmentResponse]:
+    rows = (
+        await db.execute(
+            select(Attachment).where(Attachment.ticket_id == ticket_id)
+            .order_by(Attachment.created_at.asc())
+        )
+    ).scalars().all()
+    return [
+        AttachmentResponse(
+            id=a.id,
+            ticket_id=a.ticket_id,
+            comment_id=a.comment_id,
+            uploader_id=a.uploader_id,
+            filename=a.filename,
+            mime_type=a.mime_type,
+            size_bytes=a.size_bytes,
+            url=f"/api/v1/attachments/{a.id}",
+            created_at=a.created_at,
+        )
+        for a in rows
+    ]
+
+
+@router.post("/{ticket_id}/watch", status_code=status.HTTP_204_NO_CONTENT)
+async def watch_ticket(
+    ticket_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    ticket = await db.get(Ticket, ticket_id)
+    if not ticket:
+        raise HTTPException(status_code=404, detail="Ticket not found")
+    exists = await db.execute(
+        select(Watcher).where(Watcher.user_id == current_user.id, Watcher.ticket_id == ticket_id)
+    )
+    if exists.scalar_one_or_none() is None:
+        db.add(Watcher(user_id=current_user.id, ticket_id=ticket_id))
+        await db.commit()
+
+
+@router.delete("/{ticket_id}/watch", status_code=status.HTTP_204_NO_CONTENT)
+async def unwatch_ticket(
+    ticket_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    await db.execute(
+        delete(Watcher).where(and_(Watcher.user_id == current_user.id, Watcher.ticket_id == ticket_id))
+    )
+    await db.commit()

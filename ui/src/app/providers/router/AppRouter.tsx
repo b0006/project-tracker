@@ -1,0 +1,53 @@
+import { Navigate, Route, Routes } from 'react-router-dom'
+import { LoginPage } from '@/pages/LoginPage'
+import { DashboardPage } from '@/pages/DashboardPage'
+import { BoardPage } from '@/pages/BoardPage'
+import { ActivePage } from '@/pages/ActivePage'
+import { MyBacklogPage } from '@/pages/MyBacklogPage'
+import { BacklogPage } from '@/pages/BacklogPage'
+import { ArchivePage } from '@/pages/ArchivePage'
+import { TicketPage } from '@/pages/TicketPage'
+import { UsersPage } from '@/pages/UsersPage'
+import { SettingsPage } from '@/pages/SettingsPage'
+import { HealthPage } from '@/pages/HealthPage'
+import { AppShell } from '@/widgets/AppShell'
+import { AuthGuard } from './AuthGuard'
+import {
+  getRouteActive,
+  getRouteArchive,
+  getRouteBacklog,
+  getRouteBoard,
+  getRouteDashboard,
+  getRouteHealth,
+  getRouteLogin,
+  getRouteMyBacklog,
+  getRouteRoot,
+  getRouteSettings,
+  getRouteUsers,
+} from '@/shared/const/router'
+
+export const AppRouter = () => (
+  <Routes>
+    <Route path={getRouteLogin()} element={<LoginPage />} />
+    <Route path={getRouteHealth()} element={<HealthPage />} />
+    <Route
+      element={
+        <AuthGuard>
+          <AppShell />
+        </AuthGuard>
+      }
+    >
+      <Route path={getRouteRoot()} element={<Navigate to={getRouteDashboard()} replace />} />
+      <Route path={getRouteDashboard()} element={<DashboardPage />} />
+      <Route path={getRouteBoard()} element={<BoardPage />} />
+      <Route path={getRouteActive()} element={<ActivePage />} />
+      <Route path={getRouteMyBacklog()} element={<MyBacklogPage />} />
+      <Route path={getRouteBacklog()} element={<BacklogPage />} />
+      <Route path={getRouteArchive()} element={<ArchivePage />} />
+      <Route path="/tickets/:id" element={<TicketPage />} />
+      <Route path={getRouteUsers()} element={<UsersPage />} />
+      <Route path={getRouteSettings()} element={<SettingsPage />} />
+    </Route>
+    <Route path="*" element={<Navigate to={getRouteRoot()} replace />} />
+  </Routes>
+)

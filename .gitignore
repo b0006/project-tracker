@@ -1,0 +1,49 @@
+# --- Secrets & env ---
+.env
+.env.local
+.env.*.local
+
+# --- iCloud: keep heavy dirs out of sync (real dirs are *.nosync, symlinked) ---
+*.nosync
+node_modules
+.venv
+
+# --- Python ---
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# --- Node / Vite ---
+node_modules/
+dist/
+dist-ssr/
+*.local
+.vite/
+
+# --- Editor / OS ---
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# --- Runtime data (never commit the DB or uploads) ---
+/data/
+/api/data/
+/api/*.db
+/api/*.db-journal
+/api/*.db-wal
+/api/*.db-shm
+/attachments/
+
+# --- Coverage ---
+coverage/
+htmlcov/
+.coverage
+*.lcov

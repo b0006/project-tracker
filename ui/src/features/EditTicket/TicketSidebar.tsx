@@ -1,0 +1,143 @@
+import { App, Button, Card, Select, Space, Tag, Typography } from 'antd'
+import { EyeOutlined } from '@ant-design/icons'
+import { useSelector } from 'react-redux'
+import {
+  AREAS,
+  PRIORITIES,
+  STATUSES,
+  TYPES,
+  useListWatchersQuery,
+  usePatchTicketMutation,
+  useUnwatchTicketMutation,
+  useWatchTicketMutation,
+  type Ticket,
+  type TicketArea,
+  type TicketPriority,
+  type TicketStatus,
+  type TicketType,
+} from '@/entities/Ticket'
+import { selectUser } from '@/entities/User'
+import { useUsersById } from '@/shared/lib/tickets/useUsersById'
+
+const { Text } = Typography
+
+interface Props {
+  ticket: Ticket
+}
+
+export const TicketSidebar = ({ ticket }: Props) => {
+  const { message } = App.useApp()
+  const me = useSelector(selectUser)
+  const { users, nameOf } = useUsersById()
+  const [patch] = usePatchTicketMutation()
+  const [watch] = useWatchTicketMutation()
+  const [unwatch] = useUnwatchTicketMutation()
+  const { data: watchers = [] } = useListWatchersQuery(ticket.id)
+
+  const amWatching = me ? watchers.includes(me.id) : false
+
+  const updatePatch = async (body: Record<string, unknown>) => {
+    try {
+      await patch({ id: ticket.id, patch: body }).unwrap()
+    } catch {
+      message.error('Update failed')
+    }
+  }
+
+  const toggleWatch = async () => {
+    try {
+      if (amWatching) await unwatch(ticket.id).unwrap()
+      else await watch(ticket.id).unwrap()
+    } catch {
+      message.error('Could not update watch state')
+    }
+  }
+
+  return (
+    <Card size="small">
+      <Space direction="vertical" style={{ width: '100%' }}>
+        <Button
+          block
+          type={amWatching ? 'default' : 'primary'}
+          icon={<EyeOutlined />}
+          onClick={toggleWatch}
+        >
+          {amWatching ? 'Watching' : 'Watch'}
+        </Button>
+
+        <div>
+          <Text type="secondary" style={{ fontSize: 12 }}>Status</Text>
+          <Select
+            value={ticket.status}
+            style={{ width: '100%' }}
+            options={STATUSES.map((s) => ({ label: s, value: s }))}
+            onChange={(v) => updatePatch({ status: v as TicketStatus })}
+          />
+        </div>
+        <div>
+          <Text type="secondary" style={{ fontSize: 12 }}>Priority</Text>
+          <Select
+            value={ticket.priority}
+            style={{ width: '100%' }}
+            options={PRIORITIES.map((p) => ({ label: p, value: p }))}
+            onChange={(v) => updatePatch({ priority: v as TicketPriority })}
+          />
+        </div>
+        <div>
+          <Text type="secondary" style={{ fontSize: 12 }}>Type</Text>
+          <Select
+            value={ticket.type}
+            style={{ width: '100%' }}
+            options={TYPES.map((t) => ({ label: t, value: t }))}
+            onChange={(v) => updatePatch({ type: v as TicketType })}
+          />
+        </div>
+        <div>
+          <Text type="secondary" style={{ fontSize: 12 }}>Area</Text>
+          <Select
+            value={ticket.area}
+            style={{ width: '100%' }}
+            options={AREAS.map((a) => ({ label: a, value: a }))}
+            onChange={(v) => updatePatch({ area: v as TicketArea })}
+          />
+        </div>
+        <div>
+          <Text type="secondary" style={{ fontSize: 12 }}>Assignees</Text>
+          <Select<number[]>
+            mode="multiple"
+            value={ticket.assignees}
+            allowClear
+            showSearch
+            optionFilterProp="label"
+            style={{ width: '100%' }}
+            placeholder="Unassigned"
+            options={users.map((u) => ({ label: u.name, value: u.id }))}
+            onChange={(v) => updatePatch({ assignees: v })}
+          />
+        </div>
+        <div>
+          <Text type="secondary" style={{ fontSize: 12 }}>Reporter</Text>
+          <div>{nameOf(ticket.reporter_id)}</div>
+        </div>
+        <div>
+          <Text type="secondary" style={{ fontSize: 12 }}>Labels</Text>
+          <Select
+            mode="tags"
+            value={ticket.labels}
+            style={{ width: '100%' }}
+            onChange={(v) => updatePatch({ labels: v })}
+            tokenSeparators={[',', ' ']}
+          />
+        </div>
+        {watchers.length > 0 && (
+          <div>
+            <Text type="secondary" style={{ fontSize: 12 }}>Watchers</Text>
+            <div>
+              {watchers.map((id) => <Tag key={id}>{nameOf(id)}</Tag>)}
+            </div>
+          </div>
+        )}
+      </Space>
+    </Card>
+  )
+}

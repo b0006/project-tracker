@@ -1,0 +1,165 @@
+"""Shared fixtures. Point the app at an in-memory sqlite DB and build the schema + FTS5 once per session.
+
+If you add a new table, remember to add it to the truncate list in `_truncate` below so tests stay isolated.
+
+We use a *shared* in-memory DB (via `cache=shared`) so the fixture DDL and the request handlers
+see the same data. Without it, each aiosqlite connection would get its own empty `:memory:`.
+"""
+from __future__ import annotations
+
+import asyncio
+import os
+from pathlib import Path
+
+import pytest
+from httpx import ASGITransport, AsyncClient
+
+# IMPORTANT: set env BEFORE src.* imports. Use assignment (not setdefault) because the
+# docker-compose env_file already pre-populates these in the container — we need to override.
+os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///file::memory:?cache=shared&uri=true"
+os.environ["ATTACHMENTS_DIR"] = str(Path.cwd() / "_test_attachments")
+os.environ["JWT_SECRET"] = "test-secret-please-ignore-and-it-is-long-enough-32bytes"
+os.environ["MAX_UPLOAD_SIZE_BYTES"] = "26214400"
+# slowapi — loosen login rate limit during tests (the prod default of 5/min is too tight for a suite)
+os.environ["LOGIN_RATE_LIMIT"] = "1000/minute"
+
+from src.core.db import SessionLocal, engine  # noqa: E402
+from src.core.security import hash_password  # noqa: E402
+from src.main import app  # noqa: E402
+from src.models import Base, User  # noqa: E402
+
+
+@pytest.fixture(scope="session")
+def event_loop():
+    loop = asyncio.new_event_loop()
+    yield loop
+    loop.close()
+
+
+_FTS_DDL = [
+    "CREATE VIRTUAL TABLE IF NOT EXISTS tickets_fts USING fts5("
+    "title, body_md, content='tickets', content_rowid='id', tokenize='porter unicode61')",
+    "CREATE VIRTUAL TABLE IF NOT EXISTS comments_fts USING fts5("
+    "body_md, content='comments', content_rowid='id', tokenize='porter unicode61')",
+    """CREATE TRIGGER IF NOT EXISTS tickets_ai AFTER INSERT ON tickets BEGIN
+         INSERT INTO tickets_fts(rowid, title, body_md) VALUES (new.id, new.title, new.body_md);
+       END""",
+    """CREATE TRIGGER IF NOT EXISTS tickets_ad AFTER DELETE ON tickets BEGIN
+         INSERT INTO tickets_fts(tickets_fts, rowid, title, body_md)
+         VALUES ('delete', old.id, old.title, old.body_md);
+       END""",
+    """CREATE TRIGGER IF NOT EXISTS tickets_au AFTER UPDATE ON tickets BEGIN
+         INSERT INTO tickets_fts(tickets_fts, rowid, title, body_md)
+         VALUES ('delete', old.id, old.title, old.body_md);
+         INSERT INTO tickets_fts(rowid, title, body_md) VALUES (new.id, new.title, new.body_md);
+       END""",
+    """CREATE TRIGGER IF NOT EXISTS comments_ai AFTER INSERT ON comments BEGIN
+         INSERT INTO comments_fts(rowid, body_md) VALUES (new.id, new.body_md);
+       END""",
+    """CREATE TRIGGER IF NOT EXISTS comments_ad AFTER DELETE ON comments BEGIN
+         INSERT INTO comments_fts(comments_fts, rowid, body_md)
+         VALUES ('delete', old.id, old.body_md);
+       END""",
+    """CREATE TRIGGER IF NOT EXISTS comments_au AFTER UPDATE ON comments BEGIN
+         INSERT INTO comments_fts(comments_fts, rowid, body_md)
+         VALUES ('delete', old.id, old.body_md);
+         INSERT INTO comments_fts(rowid, body_md) VALUES (new.id, new.body_md);
+       END""",
+]
+
+
+@pytest.fixture(autouse=True, scope="session")
+async def _init_db():
+    from sqlalchemy import text as sa_text
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+        for ddl in _FTS_DDL:
+            await conn.execute(sa_text(ddl))
+    yield
+
+
+@pytest.fixture(autouse=True)
+async def _truncate(_init_db):
+    """Between tests, wipe all non-FTS tables so each test sees a fresh DB."""
+    from sqlalchemy import text as sa_text
+    async with engine.begin() as conn:
+        await conn.execute(sa_text("PRAGMA foreign_keys=OFF"))
+        for table in (
+            "notifications",
+            "activity_events",
+            "watchers",
+            "attachments",
+            "comments",
+            "ticket_assignees",
+            "tickets",
+            "api_tokens",
+            "users",
+        ):
+            await conn.execute(sa_text(f"DELETE FROM {table}"))
+        # Also reset FTS mirrors
+        await conn.execute(sa_text("DELETE FROM tickets_fts"))
+        await conn.execute(sa_text("DELETE FROM comments_fts"))
+        await conn.execute(sa_text("PRAGMA foreign_keys=ON"))
+    yield
+
+
+@pytest.fixture
+async def client():
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        yield c
+
+
+async def _mk_user(username: str, name: str = "U", password: str = "pw-12345678") -> User:
+    async with SessionLocal() as db:
+        u = User(username=username, name=name, password_hash=hash_password(password), is_active=True)
+        db.add(u)
+        await db.commit()
+        await db.refresh(u)
+        return u
+
+
+@pytest.fixture
+async def alice(_truncate) -> User:
+    return await _mk_user("alice", "Alice")
+
+
+@pytest.fixture
+async def bob() -> User:
+    return await _mk_user("bob", "Bob")
+
+
+@pytest.fixture
+async def carol() -> User:
+    return await _mk_user("carol", "Carol")
+
+
+async def _login(client: AsyncClient, username: str, password: str = "pw-12345678") -> dict:
+    r = await client.post("/api/v1/auth/login", json={"username": username, "password": password})
+    assert r.status_code == 200, r.text
+    return {"Authorization": f"Bearer {r.json()['access_token']}"}
+
+
+@pytest.fixture
+async def alice_auth(client: AsyncClient, alice: User) -> dict:
+    return await _login(client, alice.username)
+
+
+@pytest.fixture
+async def bob_auth(client: AsyncClient, bob: User) -> dict:
+    return await _login(client, bob.username)
+
+
+@pytest.fixture
+async def carol_auth(client: AsyncClient, carol: User) -> dict:
+    return await _login(client, carol.username)
+
+
+# Re-export the helper as a fixture too for ad-hoc users in individual tests
+@pytest.fixture
+def mk_user():
+    return _mk_user
+
+
+@pytest.fixture
+def login():
+    return _login

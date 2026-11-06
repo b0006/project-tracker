@@ -1,0 +1,35 @@
+[project]
+name = "skutickr-api"
+version = "0.1.0"
+description = "SkuTickr internal ticket tracker — API"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    # Capped below 2.1 and greenlet named explicitly: SQLAlchemy 2.1 no longer installs
+    # greenlet, and the asyncio extension crashes on import without it (Affini fork, 2026-10-03).
+    "sqlalchemy[asyncio]>=2.0.36,<2.1",
+    "greenlet>=3.0",
+    "aiosqlite>=0.20.0",
+    "alembic>=1.14.0",
+    "pydantic>=2.10.0",
+    "pydantic-settings>=2.7.0",
+    "pyjwt>=2.10.0",
+    "argon2-cffi>=23.1.0",
+    "python-multipart>=0.0.20",
+    "slowapi>=0.1.9",
+    "email-validator>=2.2.0",
+    "typer>=0.15.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.24.0",
+    "httpx>=0.28.0",
+    "ruff>=0.8.0",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["src/tests"]

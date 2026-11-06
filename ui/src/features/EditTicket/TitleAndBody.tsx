@@ -1,0 +1,70 @@
+import { useState } from 'react'
+import { App, Button, Input, Space, Typography } from 'antd'
+import { EditOutlined } from '@ant-design/icons'
+import { usePatchTicketMutation, type Ticket } from '@/entities/Ticket'
+import { MarkdownEditor } from '@/features/MarkdownEditor'
+import { Markdown } from '@/shared/ui/Markdown'
+
+const { Title } = Typography
+
+interface Props {
+  ticket: Ticket
+}
+
+export const TitleAndBody = ({ ticket }: Props) => {
+  const { message } = App.useApp()
+  const [editing, setEditing] = useState(false)
+  const [title, setTitle] = useState(ticket.title)
+  const [body, setBody] = useState(ticket.body_md)
+  const [patch, { isLoading }] = usePatchTicketMutation()
+
+  const start = () => {
+    setTitle(ticket.title)
+    setBody(ticket.body_md)
+    setEditing(true)
+  }
+
+  const save = async () => {
+    if (!title.trim()) {
+      message.warning('Title is required')
+      return
+    }
+    try {
+      await patch({ id: ticket.id, patch: { title, body_md: body } }).unwrap()
+      setEditing(false)
+    } catch {
+      message.error('Save failed')
+    }
+  }
+
+  if (editing) {
+    return (
+      <div>
+        <Input
+          size="large"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          style={{ marginBottom: 12 }}
+          placeholder="Title"
+        />
+        <MarkdownEditor value={body} onChange={setBody} ticketId={ticket.id} rows={12} />
+        <Space style={{ marginTop: 12 }}>
+          <Button type="primary" loading={isLoading} onClick={save}>Save</Button>
+          <Button onClick={() => setEditing(false)}>Cancel</Button>
+        </Space>
+      </div>
+    )
+  }
+
+  return (
+    <div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+        <Title level={3} style={{ margin: 0 }}>
+          #{ticket.id} — {ticket.title}
+        </Title>
+        <Button icon={<EditOutlined />} onClick={start}>Edit</Button>
+      </div>
+      <Markdown>{ticket.body_md}</Markdown>
+    </div>
+  )
+}

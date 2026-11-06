@@ -1,0 +1,294 @@
+# SkuTickr — Operations & Migrations
+
+This document covers:
+
+1. How database migrations work
+2. How to add a migration (and keep user data)
+3. Backup + restore
+4. Routine maintenance
+5. Troubleshooting
+
+---
+
+## 1. How migrations work
+
+SkuTickr uses **Alembic** (the SQLAlchemy migration tool) against a single-file SQLite database. Every schema change is a numbered Python file under [`api/alembic/versions/`](../api/alembic/versions/).
+
+Three migrations exist today:
+
+| ID | What it does |
+|---|---|
+| `0001_initial_users_and_api_tokens` | Creates `users` + `api_tokens`. |
+| `0002_tickets_and_friends` | Creates `tickets`, `comments`, `attachments`, `watchers`, `activity_events`, `notifications`, plus FTS5 virtual tables + sync triggers. |
+| `0003_username_multi_assignee` | Renames `users.email` → `users.username`, drops `users.avatar_url`, creates the `ticket_assignees` M2M (backfilling from the old single `tickets.assignee_id`), drops `tickets.assignee_id`. |
+
+### Where Alembic tracks state
+
+Alembic writes a single row to the `alembic_version` table recording the **currently-applied** revision. On every startup (`alembic upgrade head`) it compares that row to the list of migration files and applies only what's missing. Data in other tables is untouched.
+
+### What runs on startup
+
+[`api/Dockerfile`](../api/Dockerfile) ends with:
+
+```dockerfile
+CMD ["sh", "-c", "alembic upgrade head && uvicorn src.main:app --host 0.0.0.0 --port 8100"]
+```
+
+So every container start (prod and dev) is:
+
+1. Apply any new migrations.
+2. Start the API.
+
+**That means a normal deploy ships migrations for you** — no separate step.
+
+---
+
+## 2. Adding a migration
+
+The schema is defined by the SQLAlchemy models under [`api/src/models/`](../api/src/models/). When you change a model, you must write a migration or the DB will drift.
+
+### Option A: autogenerate (recommended for trivial changes)
+
+1. Edit the model. Example: add `tickets.estimate_hours: int` in [`api/src/models/ticket.py`](../api/src/models/ticket.py).
+
+2. Let the running container generate a skeleton migration from the diff:
+   ```bash
+   docker exec -it skutickr-api alembic revision --autogenerate -m "add tickets.estimate_hours"
+   ```
+   A new file appears at `api/alembic/versions/0004_add_tickets_estimate_hours.py` on the host (the container volume-mounts `alembic/` in dev; in prod you'd generate this locally or on a dev server and commit it).
+
+3. **Read the generated file.** Autogen is not always right — it can miss:
+   - Index renames (treats them as drop+create).
+   - Column renames (treats them as drop+create → data loss).
+   - Check constraints.
+   - Server-side defaults.
+
+4. Apply locally:
+   ```bash
+   docker compose restart api      # `alembic upgrade head` runs on startup
+   ```
+
+### Option B: handwritten (required for data-touching migrations)
+
+When you need to preserve data — renames, backfills, M2M extractions — don't trust autogen. Write the migration yourself. Migration [`0003_username_multi_assignee`](../api/alembic/versions/0003_username_multi_assignee.py) is the canonical example:
+
+```python
+def upgrade() -> None:
+    # 1. Rename column (SQLite needs batch_alter_table)
+    op.drop_index("ix_users_email", table_name="users")
+    with op.batch_alter_table("users") as b:
+        b.alter_column("email", new_column_name="username")
+    op.create_index("ix_users_username", "users", ["username"], unique=True)
+
+    # 2. Create new M2M table
+    op.create_table("ticket_assignees", ...)
+
+    # 3. Backfill before dropping the old column
+    op.execute(
+        "INSERT INTO ticket_assignees (ticket_id, user_id, created_at) "
+        "SELECT id, assignee_id, created_at FROM tickets WHERE assignee_id IS NOT NULL"
+    )
+
+    # 4. Drop the old column
+    with op.batch_alter_table("tickets") as b:
+        b.drop_column("assignee_id")
+```
+
+**Rules for data migrations:**
+- **Backfill before dropping**. The INSERT above must run before `drop_column`; otherwise the source column is already gone.
+- **Always write a `downgrade()`** — even if imperfect. It's your escape hatch.
+- **SQLite needs `batch_alter_table`** for anything beyond `ADD COLUMN` — SQLite can't drop/rename columns in place; Alembic rebuilds the whole table under the hood.
+- **Test on a copy** of production data:
+  ```bash
+  docker exec skutickr-api cp /data/skutickr.db /data/test.db
+  DATABASE_URL=sqlite+aiosqlite:////data/test.db docker exec skutickr-api alembic upgrade head
+  ```
+
+### Naming
+
+`NNNN_short_description.py` where `NNNN` is the next 4-digit id (`0004`, `0005`, ...). The `revision` string inside the file should match (`revision: str = "0004"`), and `down_revision` points at the previous one (`down_revision = "0003"`).
+
+### Rollback
+
+```bash
+docker exec -it skutickr-api alembic downgrade -1          # undo last migration
+docker exec -it skutickr-api alembic downgrade 0002        # jump to specific revision
+docker exec -it skutickr-api alembic current               # show applied revision
+docker exec -it skutickr-api alembic history --verbose     # show everything
+```
+
+If a migration fails halfway, Alembic leaves `alembic_version` pointing at the previous revision (everything wrapped in a transaction). You can edit the migration and re-run `alembic upgrade head`.
+
+---
+
+## 3. Keeping data across updates (the answer to "can I deploy new code and keep my tickets?")
+
+**Yes.** The entire update flow is:
+
+```bash
+# 1. Pull new code
+cd Skuware-WMS && git pull
+
+# 2. Rebuild + restart (alembic upgrade head runs automatically on boot)
+cd SkuTickr
+docker compose up -d --build
+```
+
+Because your `skutickr-data` named volume is not touched by `up -d --build`, the SQLite DB and attachments persist. Alembic sees the new revisions in the image and applies only the unapplied ones to your live DB.
+
+The only way you'd lose data with a normal deploy is:
+- You manually `docker volume rm skutickr-data`.
+- You `docker compose down -v` (the `-v` flag nukes volumes).
+
+**Neither happens in the deploy recipe.**
+
+---
+
+## 4. Backup + restore
+
+### Backup (on the server)
+
+SkuTickr state is entirely in two Docker volumes:
+
+| Volume | Contents |
+|---|---|
+| `skutickr-data` | `skutickr.db` (SQLite) — users, tickets, comments, notifications, everything |
+| `skutickr-attachments` | Uploaded files (UUID-named, served via `/api/v1/attachments/{id}`) |
+
+**Ad-hoc before update:**
+
+```bash
+docker cp skutickr-api:/data/skutickr.db ~/backups/skutickr-$(date +%F).db
+docker cp skutickr-api:/data/attachments ~/backups/attachments-$(date +%F)
+```
+
+**Daily cron** (on the host, not inside a container):
+
+```cron
+# db — use sqlite's online-backup so no lock conflicts with the running api
+0 2 * * * docker exec skutickr-api sqlite3 /data/skutickr.db ".backup /data/backup-$(date +\%F).db"
+
+# attachments — just rsync the host-side volume mount
+5 2 * * * rsync -a /var/lib/docker/volumes/skutickr-attachments/_data/ /backups/skutickr-attachments/
+```
+
+**Keep N days** (simple housekeeping):
+
+```bash
+find /backups -name 'backup-*.db' -mtime +30 -delete
+```
+
+### Restore
+
+```bash
+# Stop the API so nothing writes
+docker compose stop api
+
+# Replace the DB file inside the volume
+docker cp ~/backups/skutickr-2026-04-20.db skutickr-api:/data/skutickr.db
+
+# Start — alembic confirms the schema is at head, then serves
+docker compose up -d api
+```
+
+For attachments: `docker cp -r ~/backups/attachments-2026-04-20/. skutickr-api:/data/attachments/`.
+
+---
+
+## 5. Routine maintenance
+
+### Create a new user on the server
+
+```bash
+docker exec -it skutickr-api python -m src.cli create-user \
+  --username andrey --name "Andrey" --password 'real-password-here'
+```
+
+### Reset someone's password
+
+```bash
+docker exec -it skutickr-api python -m src.cli reset-password \
+  --username andrey --password 'new-password'
+```
+
+### Seed demo data (dev only — never in prod)
+
+```bash
+docker exec -it skutickr-api python -m src.cli seed
+```
+
+Creates `admin` / `claude` / `qa` users and a handful of demo tickets. **Idempotent** — skips users that already exist and won't re-seed tickets if there are any.
+
+### Prune old notifications
+
+The `notifications` table grows forever. If it gets fat (>100k rows) you can wipe old read rows:
+
+```bash
+docker exec -it skutickr-api sqlite3 /data/skutickr.db \
+  "DELETE FROM notifications WHERE read_at IS NOT NULL AND read_at < datetime('now', '-90 days');"
+```
+
+Or do this on a cron. Not urgent until you've been running for months.
+
+### Rebuild FTS5 search index
+
+If search starts returning stale results (shouldn't happen — triggers keep FTS in sync, but just in case):
+
+```bash
+docker exec -it skutickr-api sqlite3 /data/skutickr.db <<'SQL'
+INSERT INTO tickets_fts(tickets_fts) VALUES('rebuild');
+INSERT INTO comments_fts(comments_fts) VALUES('rebuild');
+SQL
+```
+
+### Check disk usage
+
+```bash
+docker exec skutickr-api du -sh /data /data/attachments /data/skutickr.db
+```
+
+---
+
+## 6. Troubleshooting
+
+### "alembic.util.exc.CommandError: Target database is not up to date"
+
+Something applied a migration outside of Alembic (rare). Force re-sync:
+```bash
+docker exec -it skutickr-api alembic stamp head
+```
+This updates `alembic_version` to the current code's head without running migrations. Only use when you know the schema already matches head.
+
+### API won't start, logs show "no such column: users.username"
+
+Your DB is on migration 0002 but the code expects 0003. Run:
+```bash
+docker exec -it skutickr-api alembic upgrade head
+```
+If that fails, the schema drifted. Restore from backup and try again.
+
+### Login failing with "Invalid username or password"
+
+1. User might have been deactivated: `SELECT username, is_active FROM users;`
+2. Password was changed via Settings: reset via CLI (see above).
+3. Rate limit: default is 5/min per IP — if you've been brute-forcing, wait 60s.
+
+### "Cookie rejected" / login succeeds but every page reload logs you out
+
+- `COOKIE_SECURE=true` but you're accessing over HTTP (the cookie gets dropped). Use HTTPS or set `COOKIE_SECURE=false` for local testing.
+- Wrong `CORS_ORIGINS` — must match the domain exactly, including scheme, no trailing slash.
+- Clock skew — if the server clock is off by >5 minutes, JWT timestamps fail verification.
+
+### Attachments returning 410 ("Underlying file missing")
+
+The DB row exists but the file was deleted from disk. Either:
+- Restore the file to `/data/attachments/` by its UUID (match `attachments.stored_path` in the DB).
+- Delete the dangling DB row: `DELETE FROM attachments WHERE id = N;`
+
+---
+
+## See also
+
+- [DEPLOYMENT.md](./DEPLOYMENT.md) — initial deploy + update-with-migrations recipe for aaPanel.
+- [CHANGELOG.md](../CHANGELOG.md) — per-version feature log.
+- [CLAUDE.md](../CLAUDE.md) — architecture overview for the agent.

@@ -1,0 +1,178 @@
+import { useMemo, useState } from 'react'
+import { Space, Table, Tag, Typography } from 'antd'
+import type { TableColumnsType, TableProps } from 'antd'
+import type { SorterResult } from 'antd/es/table/interface'
+import { Link } from 'react-router-dom'
+import type { Ticket } from '@/entities/Ticket'
+import { getRouteTicket } from '@/shared/const/router'
+import { PRIORITY_COLOR, STATUS_COLOR, TYPE_COLOR } from '@/shared/lib/tickets/display'
+import { useUsersById } from '@/shared/lib/tickets/useUsersById'
+import { BulkActions } from '@/widgets/BulkActions'
+
+const { Text } = Typography
+
+type SortField = 'id' | 'title' | 'area' | 'type' | 'status' | 'priority' | 'updated_at' | 'created_at'
+type SortOrder = 'ascend' | 'descend'
+
+interface Props {
+  tickets: Ticket[]
+  loading?: boolean
+  total?: number
+  page?: number
+  pageSize?: number
+  onPageChange?: (page: number, pageSize: number) => void
+  onChanged?: () => void  // notify after a bulk op so the caller can refetch
+  sortField?: SortField
+  sortOrder?: SortOrder
+  onSortChange?: (field: SortField | undefined, order: SortOrder | undefined) => void
+}
+
+export const TicketList = ({
+  tickets,
+  loading,
+  total,
+  page = 1,
+  pageSize = 50,
+  onPageChange,
+  onChanged,
+  sortField,
+  sortOrder,
+  onSortChange,
+}: Props) => {
+  const { nameOf } = useUsersById()
+  const [selectedIds, setSelectedIds] = useState<number[]>([])
+
+  // Helper — tells AntD which column shows the sort arrow right now.
+  const orderFor = (field: SortField): SortOrder | null =>
+    sortField === field && sortOrder ? sortOrder : null
+
+  const columns: TableColumnsType<Ticket> = useMemo(
+    () => [
+      {
+        title: '#',
+        dataIndex: 'id',
+        width: 72,
+        sorter: true,
+        sortOrder: orderFor('id'),
+        render: (id) => <Text code>#{id}</Text>,
+      },
+      {
+        title: 'Title',
+        dataIndex: 'title',
+        sorter: true,
+        sortOrder: orderFor('title'),
+        render: (title, t) => <Link to={getRouteTicket(t.id)}>{title}</Link>,
+      },
+      {
+        title: 'Area',
+        dataIndex: 'area',
+        width: 110,
+        sorter: true,
+        sortOrder: orderFor('area'),
+        render: (a) => <Tag>{a}</Tag>,
+      },
+      {
+        title: 'Type',
+        dataIndex: 'type',
+        width: 110,
+        sorter: true,
+        sortOrder: orderFor('type'),
+        render: (x) => <Tag color={TYPE_COLOR[x as keyof typeof TYPE_COLOR]}>{x}</Tag>,
+      },
+      {
+        title: 'Status',
+        dataIndex: 'status',
+        width: 130,
+        sorter: true,
+        sortOrder: orderFor('status'),
+        render: (x) => <Tag color={STATUS_COLOR[x as keyof typeof STATUS_COLOR]}>{x}</Tag>,
+      },
+      {
+        title: 'Priority',
+        dataIndex: 'priority',
+        width: 110,
+        sorter: true,
+        sortOrder: orderFor('priority'),
+        render: (x) => <Tag color={PRIORITY_COLOR[x as keyof typeof PRIORITY_COLOR]}>{x}</Tag>,
+      },
+      {
+        title: 'Assignees',
+        dataIndex: 'assignees',
+        width: 200,
+        render: (ids: number[]) => (
+          ids.length === 0
+            ? <Text type="secondary">—</Text>
+            : <Text>{ids.map(nameOf).join(', ')}</Text>
+        ),
+      },
+      {
+        title: 'Labels',
+        dataIndex: 'labels',
+        render: (labels: string[]) =>
+          labels.length === 0 ? <Text type="secondary">—</Text> : (
+            <Space size={4} wrap>{labels.map((l) => <Tag key={l}>{l}</Tag>)}</Space>
+          ),
+      },
+      {
+        title: 'Updated',
+        dataIndex: 'updated_at',
+        width: 150,
+        sorter: true,
+        sortOrder: orderFor('updated_at'),
+        render: (d: string) => <Text type="secondary">{new Date(d).toLocaleString()}</Text>,
+      },
+    ],
+    [nameOf, sortField, sortOrder],
+  )
+
+  const rowSelection: TableProps<Ticket>['rowSelection'] = {
+    selectedRowKeys: selectedIds,
+    onChange: (keys) => setSelectedIds(keys as number[]),
+  }
+
+  // AntD fires onChange on pagination / filter / sort. We only dispatch
+  // sort from here — pagination is wired via props.onPageChange and would
+  // otherwise get clobbered (the sort callback resets ?page=1 in the URL).
+  // The `extra.action` flag tells us which interaction triggered the event.
+  const handleTableChange: TableProps<Ticket>['onChange'] = (_pagination, _filters, sorterArg, extra) => {
+    if (!onSortChange) return
+    if (extra.action !== 'sort') return
+    const s = sorterArg as SorterResult<Ticket>
+    const field = (s.field as SortField | undefined) ?? undefined
+    const order = s.order ?? undefined
+    onSortChange(order ? field : undefined, order as SortOrder | undefined)
+  }
+
+  return (
+    <>
+      <BulkActions
+        ticketIds={selectedIds}
+        onClear={() => setSelectedIds([])}
+        onDone={() => {
+          setSelectedIds([])
+          onChanged?.()
+        }}
+      />
+      <Table<Ticket>
+        rowKey="id"
+        loading={loading}
+        dataSource={tickets}
+        columns={columns}
+        rowSelection={rowSelection}
+        size="middle"
+        onChange={handleTableChange}
+        pagination={
+          onPageChange
+            ? {
+                current: page,
+                pageSize,
+                total: total ?? tickets.length,
+                showSizeChanger: true,
+                onChange: onPageChange,
+              }
+            : false
+        }
+      />
+    </>
+  )
+}

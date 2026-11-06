@@ -1,0 +1,240 @@
+# SkuTickr Changelog
+
+## 0.6.10 — Kanban: drag-drop tickets across columns (shipped 2026-04-22, closes #13)
+
+- **Drag tickets between Kanban columns** to change status. Lifts the same `@dnd-kit/core` pattern Skuware's WarehouseBuilder uses: per-ticket `useDraggable` + per-column `useDroppable`, with a `PointerSensor` activation-distance of 5px so a click still opens the ticket / priority menu / status select without triggering a drag.
+- Column drop zones tint green while hovered with a draggable. Dropping onto the same column is a no-op; dropping onto a different column fires `PATCH /tickets/{id}` with the new status.
+- Existing per-card status dropdown stays in place as a fallback (accessibility + non-mouse users).
+- New dep: `@dnd-kit/core` (~50 KB min+gzip).
+
+## 0.6.9 — Kanban: inline priority edit + sort HIGH→LOW (shipped 2026-04-22)
+
+- **Click a ticket's priority Tag on the Board** to change it — AntD `Dropdown` with all four priorities (URGENT / HIGH / MEDIUM / LOW), color-swatched. Fires `PATCH /tickets/{id}` + toast on change.
+- **Each Kanban column now sorts by priority** (URGENT → HIGH → MEDIUM → LOW top-to-bottom) instead of backend insertion order. Makes "what's most important in this status" visible at a glance.
+
+## 0.6.8 — Per-user avatar color (shipped 2026-04-22)
+
+- **New Settings card "Avatar color"** with an AntD `ColorPicker` + live preview. Save persists the hex; "Reset to auto" clears it and the UI falls back to the deterministic hash-from-name color.
+- **Backend**: new `avatar_color VARCHAR(7)` column on `users` (migration 0005, nullable). `UserResponse.avatar_color` + `UserPatchRequest.avatar_color` added; patch accepts `null` to clear, validates `^#[0-9a-fA-F]{6}$` otherwise.
+- **Threaded through** every avatar call site — Board card assignees, Header dropdown, Users page, CommentsFeed — via a new `colorOf(userId)` helper on `useUsersById`.
+- Tests: 3 new auth tests (default-null, set+clear roundtrip, invalid-hex → 422).
+
+## 0.6.7 — Board card assignees + highlight mine (shipped 2026-04-22)
+
+- **Board cards show assignee avatars** (bottom-right of each card, next to the status select). Letter avatars with deterministic color per user; tooltip on hover shows the full name.
+- **"My tickets" highlight**: any card where the current user is an assignee gets a tinted background + gold left-border accent. Scanning the Board for "what's on me right now" is now instant.
+- Colors adapt to light/dark theme (`#fffbe6` / `#2b2611` background, `#faad14` / `#d89614` accent).
+
+## 0.6.6 — Pagination fix (shipped 2026-04-21)
+
+- Fixed: clicking "next page" or changing "items per page" on Active / Backlog / My Backlog / Archive did nothing.
+- Cause: the sort handler added in 0.6.4 was firing on every `Table.onChange` call (pagination + filter + sort all trigger it), and the sort path always resets `?page=1`. So any pagination click was immediately clobbered.
+- Fix: gate the sort dispatch on `extra.action === 'sort'` — AntD passes that flag so you can tell which interaction triggered the change.
+
+## 0.6.5 — My Backlog + HMR reconnect fix (shipped 2026-04-21)
+
+- **My Backlog page** (sidebar item above "Backlog"). Shows `view=backlog` (IDEA + BACKLOG) intersected with `assignee=me`. Full filter bar + sort + URL-driven like the other list pages.
+- **Dashboard stat swap**: "Done this week" → **"My backlog"** (clickable, navigates to the new page). Backend `DashboardStats.done_this_week` removed; `my_backlog` added.
+- **Fixed intermittent full page reload** when returning to the tab from another app. Root cause: Vite's HMR websocket had no pinned host/port, so on reconnect after a background-throttled tab it would sometimes fail and trigger a full page reload as fallback. Added explicit `server.hmr.host/port` (defaults to `localhost:5173`, overridable via `VITE_HMR_HOST`/`VITE_HMR_PORT` env vars for reverse-proxy deploys). Matches Skuware-WMS's dev setup.
+
+## 0.6.4 — Sortable list columns (shipped 2026-04-20)
+
+- **Click any column header** on Active / Backlog / Archive to sort: #, Title, Area, Type, Status, Priority, Updated. Three-state toggle (asc → desc → off). Default is `-updated_at` (newest first).
+- Sort is **server-side** via the existing `/tickets?order=…` param — pagination stays correct. URL-driven (`?sort=-priority`) so you can bookmark views.
+- **Known limit**: Priority and Status sort alphabetically (HIGH < LOW < MEDIUM < URGENT), not by severity. If that bites, we'd need a CASE expression in the backend or a numeric rank column — flag it and I'll wire it.
+- Columns without sort: Assignees and Labels (JSON / M2M, no natural single-column order).
+
+## 0.6.3 — Dashboard simplification + Skuware WMS backlog import (shipped 2026-04-20)
+
+- **Dashboard**: dropped the "My recent activity" lane (I already know what I just did). Promoted "Updates on tickets I watch" to the second slot next to "My open tickets". Fewer panels, tighter signal.
+- **API**: `DashboardResponse.my_recent_activity` removed; `dashboard.py` no longer queries for the actor's own events. No migration needed (no DB columns touched).
+- **Data**: bulk-imported the full Skuware-WMS backlog into SkuTickr as **BACKLOG** status, area per the source (UI / BACKEND / MOBILE / INFRA / QA), no assignees. Sources: `Skuware-WMS/ui/TODO.md`, inline `TODO/FIXME/HACK/XXX` markers across `services/` + `ui/` + `mobile-react-native/`, and deferred-scope items from `ui/_docs/design/MVP*.md` + `PRD_WAREHOUSE_FRONTEND.md`. SkuTickr-only items stay in the SKUTICKR area; this batch is everything else.
+
+## 0.6.2 — Status/view semantics reverted (shipped 2026-04-20)
+
+- **`BACKLOG` status restored** to the enum. 0.6.0 folded it into TODO; 0.6.2 brings it back because the distinction turns out to be useful: **TODO = scheduled but not started yet, BACKLOG = not yet scheduled**.
+- **View buckets tweaked**: `active` now includes TODO (alongside IN_PROGRESS / IN_REVIEW / BLOCKED). `backlog` = IDEA + BACKLOG. Rationale: the Board / Active page naturally wants to see scheduled work you haven't picked up yet.
+- **Status enum** (8 values, was 7): IDEA, BACKLOG, TODO, IN_PROGRESS, IN_REVIEW, BLOCKED, DONE, WONTFIX.
+- **Board page** reverts to `view=active` (no more hardcoded status CSV — the view bucket now matches what the Kanban shows).
+- **New-ticket default status**: from Active → TODO (fresh scheduled work); from Backlog → BACKLOG (not scheduled).
+- Migration 0004 stays as historical record (the BACKLOG→TODO data migration it ran is irreversible). BACKLOG re-entering the valid-status list is code-only — no schema change, no migration 0005. Existing tickets that were previously BACKLOG and got migrated to TODO can be flipped back via API patches.
+- Tests updated: `test_enums_views.py` asserts BACKLOG is accepted, `view=active` includes TODO, `view=backlog` contains IDEA+BACKLOG. `test_phase2.py` restored to the original shape.
+
+## 0.6.1 — Sidebar cosmetics match Skuware (shipped 2026-04-20)
+
+- Sidebar rewritten to mirror Skuware's widget exactly: **fixed position**, custom `trigger={null}` (no AntD default bottom collapse button), **logo + fold icon at top** (click brand → home; click fold → collapse; when collapsed, hover the "ST" logo to unfold). Uses `tokens.colorBgSidebar` + `token.colorBorderSecondary`. `Sidebar.css` added for submenu indent parity.
+- Header rewritten to mirror Skuware's: fixed position, shifts `left` when sidebar collapses, `tokens.colorBgHeader` bg, includes a **quick light/dark Switch** (in addition to the full 3-way selector in Settings).
+- AppShell moves from flex layout to the Skuware pattern: fixed Sidebar + fixed Header + `Content` with `marginLeft` offset (`SIDEBAR_WIDTH` / `SIDEBAR_COLLAPSED_WIDTH`) and `marginTop: HEADER_HEIGHT`. Smooth 0.2s transition on collapse.
+- New `shared/const/layout.ts` with `HEADER_HEIGHT=64`, `SIDEBAR_WIDTH=220`, `SIDEBAR_COLLAPSED_WIDTH=48` (matches Skuware's values except width, bumped for the slightly-longer nav labels).
+
+## 0.6.0 — Sidebar shape + dark mode + SKUTICKR area (shipped 2026-04-20)
+
+- **Sidebar restructure**: added `/active` page (sidebar item "Active") showing `IN_PROGRESS` + `IN_REVIEW` + `BLOCKED`. `/backlog` now holds `TODO` + `IDEA` with no toggle (Active/Unscheduled segmented control removed). `BLOCKED` belongs in Active because blocked work is what most needs attention. Final sidebar: Dashboard · Board · Active · Backlog · Archive · Users · Settings.
+- **`BACKLOG` status collapsed into `TODO`**. With the new Active/Backlog split, `BACKLOG` was a synonym for `TODO`. Migration 0004 rewrites any existing `BACKLOG` rows to `TODO`. Status enum is now: IDEA / TODO / IN_PROGRESS / IN_REVIEW / BLOCKED / DONE / WONTFIX (7 values, was 8).
+- **View buckets renamed** on the list endpoint: `?view=active|backlog|archive` (was `current|icebox|archive`). Semantically: **active** = IN_PROGRESS/IN_REVIEW/BLOCKED, **backlog** = TODO/IDEA, **archive** = DONE/WONTFIX. `view=current` / `view=icebox` are no longer recognized.
+- **Board page** now asks for the 4 Kanban statuses via `status=TODO,IN_PROGRESS,IN_REVIEW,BLOCKED` CSV instead of the old `view=current` (Board needs TODO on top of the Active statuses).
+- **New `SKUTICKR` area** — for work on the SkuTickr app itself (soadap owns it). Existing areas untouched: UI / MOBILE / BACKEND / INFRA / DESIGN / QA / IAP / SKUTICKR.
+- **Status tag colors revised** for readability: IDEA default, TODO blue, IN_PROGRESS **gold**, IN_REVIEW purple, BLOCKED red, DONE green, WONTFIX default. (Was: IDEA blue, BACKLOG default, TODO default, IN_PROGRESS processing, IN_REVIEW purple, BLOCKED error, DONE success.) Duplicated color map in `MyTicketsPanel` removed — everyone now imports from `shared/lib/tickets/display.ts`.
+- **Dark mode** ported from Skuware: system/light/dark toggle in Settings → Appearance. Uses AntD's `ConfigProvider` `darkAlgorithm`. Implementation mirrors Skuware's exactly (`shared/const/themes.ts`, `shared/lib/hooks/useTheme.ts`, `app/providers/ThemeProvider/`, `features/ThemeSwitcher/`, re-export barrel at `shared/lib/theme/`). Theme choice persisted in `localStorage.theme`. `useThemeContext()` is how any component opts into the tokens (`colorBgHeader` / `colorBgSidebar` / `colorBgContent`) — Header, Sidebar, and Kanban column headers now follow. Rest of the app inherits from AntD algorithm.
+- **Persistent sidebar collapse**: collapse state survives reload via `localStorage.sidebarCollapsed` (same pattern as Skuware's MainLayout).
+- **Tests**: backend `test_enums_views.py` (5 tests: BACKLOG rejected, SKUTICKR accepted, view=active/backlog/icebox shapes). Frontend `useTheme.test.ts` (6 tests), `themeConfig.test.ts` (5 tests), `ThemeSwitcher.test.tsx` (2 tests).
+- **Breaking for any external consumers of the REST list API**: `?view=current` and `?view=icebox` silently return unfiltered results (no crash) — bump to `view=active`/`view=backlog`. Only in-house tooling hits this; grepped Skuware-WMS for cross-references and found none.
+
+## 0.5.5 — Docs pass + live deployment (shipped 2026-04-20)
+
+- **First production deploy** at `https://skutickr.soadap.com` via aaPanel reverse proxy → Docker on the team server. First user (`soadap`) created, second user (`MadBeee`) joined, two test tickets exchanged with multi-assignee + comments + status transitions exercised end-to-end.
+- **Live API smoke** with the issued bearer token: `/auth/me`, `/users`, `/tickets` list/create/comment/delete, `/dashboard`, `/labels` — all green.
+- **`SkuTickr/CLAUDE.md` rewritten** to reflect current shape: dropped Icebox, Backlog Active/Unscheduled toggle, no templates, no "Open ticket after create", multi-assignee M2M, username (not email), live URL, key file paths for common changes, API examples for Claude.
+- **`SkuTickr/TODO.md` created** — backlog for the team (Now / Soon / Later / Operational chores / Won't-do), tagged with (BE)/(FE)/(infra)/(QA).
+- **`Skuware-WMS/CLAUDE.md` updated** — added "SkuTickr — the team's ticket tracker" section so future Claude sessions know the sub-project exists, where it lives, how to call its API.
+- **`Skuware-WMS/_architecture/INDEX.md` updated** — added "Sub-projects" section pointing at `SkuTickr/` (its docs stay with the project, not in `_architecture/`).
+- **Bug fix during deploy**: Vite blocked the public Host header → added `server.allowedHosts: true` in `vite.config.ts` (safe because the dev server is bound to 127.0.0.1 — only the local nginx reaches it).
+
+## 0.5.4 — Create-ticket UX simplification (shipped 2026-04-20)
+
+- **Removed Bug/Feature/Task/Idea body templates** from the New Ticket modal — too prescriptive for a 3-person team that knows what it's writing. Description is now a plain markdown box.
+- **Removed "Open ticket after create" toggle** — Create always navigates to the new ticket's detail page (the previous default). One less thing to think about.
+- Deleted `features/CreateTicket/templates.ts` (now unused).
+
+## 0.5.3 — Deployment docs + archive (shipped 2026-04-20)
+
+- Added [`_docs/DEPLOYMENT.md`](./_docs/DEPLOYMENT.md) — full aaPanel + Let's Encrypt deploy recipe (10 steps), update-with-migrations flow, rollback, common gotchas (CORS / cookie / 502 / 413 / stale bundle), optional prod-build stage sketch.
+- Added [`_docs/MIGRATIONS.md`](./_docs/MIGRATIONS.md) — how Alembic is wired, how to add data-preserving migrations (using 0003 as the canonical example), backup + restore recipes, routine maintenance, troubleshooting.
+- Deployment archive built: `~/Desktop/skutickr-deploy-YYYYMMDD-HHMM.tar.gz` (~150 KB, 271 files). Excludes `node_modules`, `.env`, `*.db`, caches.
+- Final deploy-readiness check: pytest 25/25, backend health, login → dashboard → toggle between Active / Unscheduled, attachments gallery, bell notifications — all live-smoke green.
+
+## 0.5.2 — Icebox merged into Backlog (shipped 2026-04-20)
+
+- Dropped the `/icebox` page + `IceboxPage` folder + sidebar entry. The `BACKLOG` status was previously stuck in Icebox even though the page next door was called "Backlog" — the naming was a trap.
+- **Backlog page now has an "Active / Unscheduled" segmented control** at the top. Default = Active (`view=current`: TODO / IN_PROGRESS / IN_REVIEW / BLOCKED). Flip to Unscheduled (`view=icebox`: IDEA / BACKLOG) when you want to groom the top of the funnel.
+- `getRouteIcebox()` + `RoutePaths.icebox` removed from `shared/const/router.ts`.
+- `TicketListView` gained a `viewToggle` prop (mutually exclusive with the fixed `view` prop); when true, URL param `?view=current|icebox` drives the active view.
+- Verified live: `?view=current` returns active statuses, `?view=icebox` returns IDEA/BACKLOG, `?view=archive` returns DONE/WONTFIX.
+
+## 0.5.1 — Pre-deployment tuning (shipped 2026-04-20)
+
+- **Username instead of email**: renamed `users.email` → `users.username` (migration 0003), dropped email-format validation. Relaxed pattern (`^\S+$`) so `claude`, `you@local`, `qa` all work. Login form renamed, CLI flag renamed (`--username` / `-u`), Settings now lets you edit your own username (409 if taken).
+- **Avatars**: removed URL-based avatars; new `shared/ui/UserAvatar` renders first initial + deterministic color per name. Dropped `users.avatar_url` column (migration 0003) and `avatar_url` from API schemas. Used in Header, UsersPage, CommentsFeed.
+- **"(edited)" drift fix**: `TimestampMixin` defaults fired `_utcnow()` twice per INSERT, producing µs difference → fresh rows looked edited. Added `Session.before_flush` hook that forces `updated_at = created_at` on any new instance with both columns. Frontend still applies a 1-second tolerance as belt-and-suspenders.
+- **Multi-assignee**: new `ticket_assignees` M2M table (`(ticket_id, user_id)` PK), `Ticket.assignees` relationship (lazy selectin), dropped `tickets.assignee_id`. Existing data backfilled. Event fan-out walks all assignees + reporter + watchers minus actor. Frontend: multi-select in CreateTicketModal / TicketSidebar / BulkActions. Filter `assignee_id=X` now matches any ticket where X is one of the assignees. Dashboard "My open tickets" shows every ticket where I'm an assignee.
+- **CLI seed** rewritten for new schema — creates users `admin` / `claude` / `qa` (no more `@local`) and one ticket with two assignees to show off the feature.
+- **pytest**: conftest + tests updated for username + multi-assignee; 25/25 passing end-to-end.
+- **Live smoke**: migration 0003 runs on boot, existing `you@local` user preserved, filter by assignee_id returns correct tickets, dashboard includes multi-assignee rows.
+
+---
+
+## 0.1.0 — Phase 1: Scaffold + auth shell (shipped 2026-04-20)
+
+Smoke-tested end-to-end:
+- `docker compose up --build` comes up clean (api + ui).
+- Alembic migration `0001_initial_users_and_api_tokens` runs automatically on api startup.
+- `python -m src.cli create-user` creates the first user.
+- `POST /auth/login` returns access token + user + sets httpOnly refresh cookie.
+- `GET /auth/me` with Bearer token returns user.
+- `POST /auth/refresh` mints a new access token from the refresh cookie alone.
+- Unauthenticated `/auth/me` + wrong password `/auth/login` both return 401.
+- pytest 6/6 passing (health, login success/fail, me with/without token, refresh).
+- UI at http://localhost:5173 serves Vite dev server; login form + dashboard route guard wired.
+
+**Implementation notes from smoke test:**
+- Switched password hashing from `passlib[bcrypt]` to `argon2-cffi` to match Skuware's shared auth utils and dodge the passlib/bcrypt 4.x incompatibility.
+- Relaxed Pydantic `EmailStr` to plain string + regex so internal-only emails like `claude@local` work.
+- Cleaned `.env.example` — inline `# comment` on the same line as a value was being parsed as part of the value.
+
+
+- Project directory created at `Skuware-WMS/SkuTickr/`.
+- `api/` — FastAPI + SQLite + Alembic; User model; access (12h) + refresh (7d httpOnly cookie) JWT pair; `/auth/login|refresh|logout|me` endpoints; bcrypt passwords via passlib; `get_current_user` dependency; `/health` endpoint; slowapi rate limit on `/auth/login` (5/min/IP); `python -m src.cli create-user | reset-password` CLI.
+- `ui/` — Vite 7 + React 19 + AntD 6 + RTK Query + FSD skeleton forked from Skuware `ui/`; `LoginPage`, `AuthGuard`, empty `DashboardPage`, `HealthPage`; memory-only access-token store + HTTP-only-cookie refresh flow; Theme + Lang switchers (en only for v1).
+- `docker-compose.yml` + `docker-compose.dev.yml` — api + ui + volumes (`skutickr-data` for sqlite + `skutickr-attachments` for uploads).
+- Top-level docs: `CLAUDE.md`, `README.md`, `CHANGELOG.md`, `.env.example`, `.gitignore`.
+
+## 0.2.0 — Phase 2: Tickets backend + pytest (shipped 2026-04-20)
+
+- Models + Alembic 0002: `tickets`, `comments`, `attachments`, `watchers`, `activity_events`, `notifications` (+ FK cascades, indexes, `ck_attachment_target` check constraint).
+- SQLite **FTS5** virtual tables (`tickets_fts`, `comments_fts`) with porter/unicode61 tokenizer + triggers that keep them in sync on INSERT/UPDATE/DELETE.
+- `event_logger` — single entry point for every ticket mutation; writes an `ActivityEvent` and fans out `Notification` rows to `{assignee, reporter, watchers} - {actor}`.
+- `ticket_service` — create/update with per-field activity events, auto-watch on reporter + assignee, closed_at transitions, `CLOSE`/`REOPEN` event emission.
+- `attachment_service` — writes UUID-named files under `/data/attachments`, enforces size cap, sanitized filename metadata.
+- API routes:
+  - `/tickets` — list with filters (`area`, `status`, `view=icebox|current|archive`, `assignee=me`, `reporter=me`, `watcher=me`, `label`, `type`, `priority`, `q`, `order`, `limit/offset`), POST create.
+  - `/tickets/bulk` — grooming endpoint (Claude-friendly).
+  - `/tickets/{id}` — GET / PATCH / DELETE + `/watch` + `/unwatch`.
+  - `/tickets/{id}/comments` + `/comments/{id}` — add / edit / delete; writes `COMMENT_ADD|EDIT|DELETE` events.
+  - `/attachments` — multipart upload (ticket_id OR comment_id), auth-gated GET stream, DELETE.
+  - `/notifications` — list (with unread filter), `/unread-count`, `/read`, `/read-all`.
+  - `/dashboard` — my_open_tickets + my_recent_activity + my_watched_updates + stats.
+  - `/search?q=…` — FTS5-backed over tickets+comments with bm25 ranking and snippet highlighting.
+  - `/labels` — distinct labels across all tickets.
+  - `/auth/api-tokens` — issue (raw shown once) / list / revoke per-user long-lived tokens (sha256 hashed in DB).
+  - `/users` — list / create / detail / PATCH / soft-deactivate.
+- Pytest: 25/25 passing — auth suite (6) + Phase 2 surface (19): ticket CRUD, filters, bulk, comments, watcher + fan-out rules (actor never notifies self), attachments upload/download/auth, FTS5 search hits on title + comments, dashboard, API token issue/use/revoke, users CRUD.
+- End-to-end smoke via curl: create ticket → list view=current → search → labels → dashboard, all green.
+
+**Fixes surfaced during smoke test:**
+- Route order: `/tickets/bulk` must precede `/tickets/{ticket_id}` or FastAPI matches "bulk" as the path param.
+- Test env override: conftest uses `os.environ[...] = …` not `setdefault` because docker-compose `env_file` pre-populates container env vars.
+
+## 0.3.0 — Phase 3: Frontend entities + Sidebar + Dashboard + notification bell (shipped 2026-04-20)
+
+- **Entities** (RTK Query slices): `Ticket` (list/get/create/patch/delete/bulk/watch + labels), `Comment` (list/add/edit/delete), `Notification` (list/unread-count/mark-read), `Attachment` (upload/delete), `Dashboard` (get), `User` (login/logout/me/list/create/patch/deactivate). All under `entities/<X>/` with `index.ts` public API.
+- **`widgets/Sidebar`** — collapsible AntD `Sider` with Dashboard / Board / Backlog / Icebox / Archive / Users / Settings, active-item highlighting by path prefix.
+- **`widgets/AppShell`** now composes `Sidebar` + `Header` in an AntD `Layout` (sticky header + sticky sider, scrolling content).
+- **`widgets/NotificationBell` + `widgets/NotificationsPanel`** — header badge polls `/notifications/unread-count` every 30s; click opens a side drawer that lists unread events, click-through marks-read + navigates to the ticket, "Mark all read" button.
+- **`pages/DashboardPage`** — stats strip (open / in_progress / blocked / done_this_week) + MyTicketsPanel + RecentActivityPanel (x2: "My recent activity" + "Updates on tickets I watch") + "New ticket" CTA.
+- **Page placeholders** for Board / Backlog / Icebox / Archive / Ticket / Users / Settings so sidebar links route correctly; bodies ship in Phase 4/5.
+- **Router expansion** — new routes under `AuthGuard`: `/dashboard`, `/board`, `/backlog`, `/icebox`, `/archive`, `/tickets/:id`, `/users`, `/settings`.
+
+**Simplification per user request:** removed i18next / i18next-browser-languagedetector / i18next-http-backend / react-i18next deps; dropped `shared/config/i18n.ts` and `public/locales/*`; replaced every `useTranslation` + `t()` with literal English strings. English-only interface going forward.
+
+**Smoke-tested:** login as `you@local`, dashboard loads populated (1 open ticket, 2 recent activity events, stats), sidebar navigation works, notification bell renders badge, Vite transforms every page file cleanly.
+
+## 0.4.0 — Phase 4: Board + lists + ticket detail + markdown editor (shipped 2026-04-20)
+
+**Backend additions:** `GET /tickets/{id}/events`, `GET /tickets/{id}/watchers`, `GET /tickets/{id}/attachments` for the ticket detail page.
+
+**Widgets**
+- `TicketList` — AntD Table with row-select + status/priority/type tags + assignee name resolution + pagination.
+- `TicketFilterBar` — search / area / status / priority / type / assignee / label filters with optional status-lock (used by Icebox + Archive).
+- `TicketListView` — shared page widget used by Backlog + Icebox + Archive; URL-driven filters (saved-view-by-bookmark).
+- `KanbanBoard` — 4 columns (TODO / IN_PROGRESS / IN_REVIEW / BLOCKED) with per-card status dropdown (no drag in v1).
+- `BulkActions` — set status / priority / assignee / delete across many selected tickets via `/tickets/bulk`.
+- `CommentsFeed` — per-comment edit + delete with author check.
+- `ActivityTimeline` — human-readable summaries of every `ActivityEvent` kind.
+- `AttachmentsPanel` — grid; auth-gated image rendering via blob URLs (browsers can't pass Bearer on `<img src>`, so we fetch-as-blob and hand off an object URL).
+
+**Features**
+- `MarkdownEditor` — `Input.TextArea` with `onPaste` interceptor that uploads image/file paste → inserts `![name](/api/v1/attachments/{id})` at the cursor. Also supports a manual "Attach file" button.
+- `CreateTicketModal` — quick-capture with Bug / Feature / Task / Idea body templates (pre-filled based on Type select). Bound to `Cmd/Ctrl+K` globally via `AppShell` keyboard listener.
+- `EditTicket` (split): `TitleAndBody` (inline edit with markdown editor + image paste) + `TicketSidebar` (status / priority / type / area / assignee / labels / reporter / watchers — each mutation is a PATCH). Watch/Unwatch button toggles the current user's watcher row.
+- `CommentForm` — wraps `MarkdownEditor` + submit button; paste-to-upload works out of the box.
+
+**Pages**
+- `BacklogPage`, `IceboxPage`, `ArchivePage` — all compose `TicketListView` with different `view` args.
+- `BoardPage` — `KanbanBoard` + `TicketFilterBar` (status locked, area/priority/type/assignee/label filters).
+- `TicketPage` — full layout: two-column detail / sidebar, body (markdown rendered via `react-markdown` + `remark-gfm` + `rehype-sanitize` with `#42` autolinks in a custom wrapper), attachments gallery, comments feed + form, activity timeline in right rail.
+
+**Shared**
+- `shared/ui/Markdown` — renderer that sanitizes HTML, linkifies external URLs to `target=_blank rel=noreferrer`, autolinks `#42` into React-Router `<Link>`s.
+- `shared/lib/tickets/display.ts` — status/priority/type color tables.
+- `shared/lib/tickets/useUsersById.ts` — shared users-by-id resolver hook (also used in filters + sidebar + tables + comments).
+
+**Dependencies added**: `react-markdown`, `remark-gfm`, `rehype-raw`, `rehype-sanitize`.
+
+**Smoke**: create 3 tickets with label "phase4" → filter → bulk → DONE → archive view shows 3. Backend `/events` returns CREATE + STATUS_CHANGE + CLOSE chain; `/watchers` returns reporter by default. Vite transforms every new page + widget file at 200.
+
+## 0.5.0 — Phase 5: Users + Settings + seed + deployment (shipped 2026-04-20)
+
+- **UsersPage** — table of all users (avatar / name / email / active tag) + "New user" modal + per-row "Deactivate" button (disabled for yourself).
+- **SettingsPage** — 3 cards:
+  1. **Profile** — edit name + avatar URL (email read-only).
+  2. **Change password** — enter new password, commits via `PATCH /users/{my_id}`.
+  3. **API tokens** — list existing with last-used timestamp, issue new via modal (raw token shown ONCE with copy-to-clipboard), revoke.
+- **Entity** `ApiToken` — list / issue / revoke RTK Query hooks + types.
+- **Feature** `UserForm` — modal used by UsersPage.
+- **Feature** `ApiTokens/IssueApiTokenModal` — two-step modal (name → token-display with copy button, then "I've saved the token" close).
+- **Feature** `User` entity extended with `useListUsersQuery`, `useCreateUserMutation`, `usePatchUserMutation`, `useDeactivateUserMutation`.
+- **CLI** gained `seed` subcommand — idempotent creation of `admin@local` / `claude@local` / `qa@local` demo users + ~5 demo tickets spanning areas. Skips ticket seed if tickets already exist.
+- **Bootstrap hint in API logs**: if the `users` table is empty at startup, the lifespan prints a banner telling you exactly how to create the first user (CLI command).
+- **README rewrite** — full deployment guide for aaPanel + Nginx reverse proxy + Let's Encrypt, including CORS/cookie prod settings, backup cron for SQLite + attachments, restore recipe, and Claude-API-token usage.
+
+**Smoke (live, Phase 5):** login as `you@local` → issue API token `smoke-test` → `/auth/me` with raw token returns user → list → revoke → reusing revoked token returns 401 → `POST /users` creates `tester@local` → `PATCH /users/{me}` renames profile. All green.

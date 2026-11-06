@@ -1,0 +1,25 @@
+services:
+  api:
+    volumes:
+      - skutickr-data:/data
+      - ./api/src:/app/src
+      - ./api/alembic:/app/alembic
+      - ./api/alembic.ini:/app/alembic.ini
+    command: >
+      sh -c "alembic upgrade head && uvicorn src.main:app --host 0.0.0.0 --port 8100 --reload"
+
+  ui:
+    environment:
+      # Pin the HMR websocket. Overridable when running behind a reverse proxy
+      # on the server (then set VITE_HMR_HOST=skutickr.soadap.com / PORT=443).
+      VITE_HMR_HOST: ${VITE_HMR_HOST:-localhost}
+      VITE_HMR_PORT: ${VITE_HMR_PORT:-5173}
+    volumes:
+      - ./ui/src:/app/src
+      - ./ui/index.html:/app/index.html
+      - ./ui/vite.config.ts:/app/vite.config.ts
+      - ./ui/tsconfig.json:/app/tsconfig.json
+      - ./ui/tsconfig.app.json:/app/tsconfig.app.json
+      - ./ui/tsconfig.node.json:/app/tsconfig.node.json
+      # Anonymous volume — keeps container's own node_modules isolated from host
+      - /app/node_modules

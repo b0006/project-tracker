@@ -1,0 +1,33 @@
+services:
+  api:
+    build: ./api
+    image: skutickr-api:latest
+    container_name: skutickr-api
+    ports:
+      - "8100:8100"
+    env_file:
+      - .env
+    volumes:
+      - skutickr-data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8100/api/v1/health"]
+      interval: 30s
+      timeout: 3s
+      retries: 5
+
+  ui:
+    build: ./ui
+    image: skutickr-ui:latest
+    container_name: skutickr-ui
+    ports:
+      - "5173:5173"
+    environment:
+      VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8100}
+    depends_on:
+      - api
+    restart: unless-stopped
+
+volumes:
+  skutickr-data:
+    name: skutickr-data
