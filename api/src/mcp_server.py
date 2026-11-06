@@ -17,8 +17,8 @@ initialized". Do not "clean that up".
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
-from typing import Any, Optional
+from datetime import UTC, datetime
+from typing import Any
 
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import AccessToken, TokenVerifier
@@ -75,12 +75,12 @@ class ApiTokenVerifier(TokenVerifier):
             user = await db.get(User, row.user_id)
             if not user or not user.is_active:
                 return None
-            row.last_used_at = datetime.now(timezone.utc)
+            row.last_used_at = datetime.now(UTC)
             await db.commit()
             return AccessToken(token=token, client_id=str(user.id), scopes=["tracker"])
 
 
-def _token_user_id() -> Optional[int]:
+def _token_user_id() -> int | None:
     """User id of the verified token on this request (None outside a request).
     Tests monkeypatch this."""
     try:
@@ -121,7 +121,7 @@ def _ticket_brief(t: Ticket) -> dict[str, Any]:
     }
 
 
-def _ticket_full(t: Ticket, reporter: Optional[User]) -> dict[str, Any]:
+def _ticket_full(t: Ticket, reporter: User | None) -> dict[str, Any]:
     d = _ticket_brief(t)
     d.update({
         "body_md": t.body_md,
@@ -179,9 +179,8 @@ def _limit(n: int) -> int:
 mcp = MCPServer(
     "project-tracker",
     instructions=(
-        "The team's task tracker. Tickets have: status ("
-        + " → ".join(["BACKLOG", "TODO", "IN_PROGRESS", "IN_REVIEW", "DONE"])
-        + ", plus IDEA, BLOCKED, WONTFIX), area, type, priority, labels and assignees "
+        "The team's task tracker. Tickets have: status (BACKLOG → TODO → IN_PROGRESS → "
+        "IN_REVIEW → DONE, plus IDEA, BLOCKED, WONTFIX), area, type, priority, labels and assignees "
         "(usernames). You act as the person whose token you use, and every change "
         "shows in the ticket history under their name.\n\n"
         "Start with whoami (valid values and teammates) or my_work. Use board for "
@@ -238,12 +237,12 @@ async def my_work() -> dict[str, Any]:
 
 @mcp.tool()
 async def list_tickets(
-    status: Optional[str] = None,
-    view: Optional[str] = None,
-    area: Optional[str] = None,
-    type: Optional[str] = None,
-    assignee: Optional[str] = None,
-    label: Optional[str] = None,
+    status: str | None = None,
+    view: str | None = None,
+    area: str | None = None,
+    type: str | None = None,
+    assignee: str | None = None,
+    label: str | None = None,
     limit: int = 50,
     offset: int = 0,
 ) -> dict[str, Any]:
@@ -341,7 +340,7 @@ async def search(q: str, limit: int = 20) -> list[dict[str, Any]]:
 
 
 @mcp.tool()
-async def board(area: Optional[str] = None, assignee: Optional[str] = None) -> dict[str, Any]:
+async def board(area: str | None = None, assignee: str | None = None) -> dict[str, Any]:
     """The Kanban board: TODO / IN_PROGRESS / IN_REVIEW / BLOCKED columns with their
     tickets. Optional filters: area, assignee (username or "me")."""
     async with SessionLocal() as db:
@@ -368,8 +367,8 @@ async def create_ticket(
     type: str = "TASK",
     priority: str = "MEDIUM",
     status: str = "TODO",
-    assignees: Optional[list[str]] = None,
-    labels: Optional[list[str]] = None,
+    assignees: list[str] | None = None,
+    labels: list[str] | None = None,
 ) -> dict[str, Any]:
     """File a new ticket as yourself. `assignees` are usernames ("me" = you).
     Search first to avoid duplicates. Returns the created ticket with its url."""
@@ -395,14 +394,14 @@ async def create_ticket(
 @mcp.tool()
 async def update_ticket(
     ticket_id: int,
-    status: Optional[str] = None,
-    title: Optional[str] = None,
-    body_md: Optional[str] = None,
-    area: Optional[str] = None,
-    type: Optional[str] = None,
-    priority: Optional[str] = None,
-    assignees: Optional[list[str]] = None,
-    labels: Optional[list[str]] = None,
+    status: str | None = None,
+    title: str | None = None,
+    body_md: str | None = None,
+    area: str | None = None,
+    type: str | None = None,
+    priority: str | None = None,
+    assignees: list[str] | None = None,
+    labels: list[str] | None = None,
 ) -> dict[str, Any]:
     """Change a ticket. Only the fields you pass change. `assignees` and `labels`
     REPLACE the whole list (pass the full new list). Closing = status DONE or WONTFIX."""

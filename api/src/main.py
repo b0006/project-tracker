@@ -1,6 +1,7 @@
 """SkuTickr API entry point."""
 from __future__ import annotations
 
+import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -13,8 +14,6 @@ from .api.v1 import router as api_v1_router
 from .api.v1.auth import limiter
 from .core.config import settings
 from .mcp_server import build_mcp_app, mcp
-
-import logging
 
 
 class _TokenInPath:
@@ -37,7 +36,7 @@ class _TokenInPath:
             # scope["root_path"] is the mount prefix ("/mcp").
             root = scope.get("root_path", "") or ""
             path = scope.get("path", "") or ""
-            rel = path[len(root):] if path.startswith(root) else path
+            rel = path.removeprefix(root)
             if rel.startswith("/t/"):
                 token = rel[3:].split("/", 1)[0]
                 rest = rel[3 + len(token):] or "/"
@@ -49,7 +48,7 @@ class _TokenInPath:
 
 
 class _DropTokenPaths(logging.Filter):
-    def filter(self, record: logging.LogRecord) -> bool:  # noqa: D102
+    def filter(self, record: logging.LogRecord) -> bool:
         try:
             return "/mcp/t/" not in record.getMessage()
         except Exception:  # noqa: BLE001
@@ -68,6 +67,7 @@ async def lifespan(_app: FastAPI):
 
     # Bootstrap hint: if there are no users yet, print a friendly how-to on every start.
     from sqlalchemy import func, select
+
     from .core.db import SessionLocal
     from .models import User
 

@@ -47,3 +47,6 @@ coverage/
 htmlcov/
 .coverage
 *.lcov
+
+# --- Test artefacts ---
+/api/_test_attachments/
