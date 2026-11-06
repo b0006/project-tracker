@@ -19,7 +19,7 @@ browser / MCP client --https--> Cloudflare (proxied) --https--> edge (caddy, /sr
 
 ## Deploy
 
-DNS, zone `soadap.com`: `A  ulbi  164.90.135.230  Proxied`. The zone's SSL/TLS mode stays Full (strict).
+DNS, zone `soadap.com`: `A  ulbi  164.90.135.230  Proxied`. It was created 2026-11-06 with `CLOUDFLARE_EMAIL=<account e-mail> deploy/scripts/dns.sh`, which reads the Global API Key from `~/.cloudflare/globalApiKey` and is idempotent (`--check` only lists). The zone's SSL/TLS mode stays Full (strict).
 
 ```bash
 deploy/scripts/deploy.sh --dry-run   # the plan, no ssh
@@ -27,6 +27,11 @@ deploy/scripts/deploy.sh             # ssh key to root@164.90.135.230
 ```
 
 The first run writes the env file, starts the stack, installs the edge site and creates the admin user. Later runs ship a new release and keep the env file and the data.
+
+## Notes
+
+- MCP URL: use `/mcp/` with the trailing slash. `/mcp` answers 307 to `/mcp/`.
+- The 401 advertises `/.well-known/oauth-protected-resource/mcp`, but the SDK serves it under `/mcp/.well-known/…`, so the advertised path is 404. This is harmless: auth is a personal token, not OAuth, and the client configs send the `Authorization` header.
 
 ## Day to day
 

@@ -14,7 +14,7 @@
 
 Claude (claude.ai, Claude Code), ChatGPT, Cursor и Copilot **недоступны из России**, а за вход через VPN Anthropic блокирует аккаунты. Поэтому ниже описаны клиенты с открытым кодом. Они работают с любой моделью: DeepSeek, Qwen, GLM, Mistral или локальной через Ollama / LM Studio.
 
-Адрес MCP-сервера: `https://ulbi.soadap.com/mcp`. Если в клиенте есть поле только для URL, а для заголовков нет, используйте `https://ulbi.soadap.com/mcp/t/skut_ВАШ_ТОКЕН/`.
+Адрес MCP-сервера: `https://ulbi.soadap.com/mcp/`. Если в клиенте есть поле только для URL, а для заголовков нет, используйте `https://ulbi.soadap.com/mcp/t/skut_ВАШ_ТОКЕН/`.
 
 ### Cline (VS Code)
 Панель Cline → иконка **MCP Servers** → **Configure** → **Configure MCP Servers**, затем добавьте:
@@ -23,7 +23,7 @@ Claude (claude.ai, Claude Code), ChatGPT, Cursor и Copilot **недоступн
   "mcpServers": {
     "tracker": {
       "type": "streamableHttp",
-      "url": "https://ulbi.soadap.com/mcp",
+      "url": "https://ulbi.soadap.com/mcp/",
       "headers": { "Authorization": "Bearer skut_ВАШ_ТОКЕН" },
       "disabled": false,
       "autoApprove": ["whoami", "my_work", "board", "list_tickets", "get_ticket", "search", "ticket_history"]
@@ -40,7 +40,7 @@ Claude (claude.ai, Claude Code), ChatGPT, Cursor и Copilot **недоступн
   "mcpServers": {
     "tracker": {
       "type": "streamable-http",
-      "url": "https://ulbi.soadap.com/mcp",
+      "url": "https://ulbi.soadap.com/mcp/",
       "headers": { "Authorization": "Bearer skut_ВАШ_ТОКЕН" },
       "alwaysAllow": ["whoami", "my_work", "board", "list_tickets", "get_ticket", "search", "ticket_history"]
     }
@@ -56,7 +56,7 @@ Claude (claude.ai, Claude Code), ChatGPT, Cursor и Copilot **недоступн
   "mcp": {
     "tracker": {
       "type": "remote",
-      "url": "https://ulbi.soadap.com/mcp",
+      "url": "https://ulbi.soadap.com/mcp/",
       "oauth": false,
       "headers": { "Authorization": "Bearer {env:TRACKER_TOKEN}" }
     }
@@ -71,7 +71,7 @@ Settings → AI → MCP Servers → **Add Remote Server**, или прямо в 
 {
   "context_servers": {
     "tracker": {
-      "url": "https://ulbi.soadap.com/mcp",
+      "url": "https://ulbi.soadap.com/mcp/",
       "headers": { "Authorization": "Bearer skut_ВАШ_ТОКЕН" }
     }
   }
@@ -80,7 +80,7 @@ Settings → AI → MCP Servers → **Add Remote Server**, или прямо в 
 
 ### Claude Code (только для тех, у кого есть легальный доступ)
 ```bash
-claude mcp add --transport http tracker https://ulbi.soadap.com/mcp --header "Authorization: Bearer skut_ВАШ_ТОКЕН"
+claude mcp add --transport http tracker https://ulbi.soadap.com/mcp/ --header "Authorization: Bearer skut_ВАШ_ТОКЕН"
 ```
 
 ### SourceCraft Code Assistant / GigaCode
