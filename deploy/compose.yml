@@ -1,0 +1,64 @@
+# ============================================================================
+# Project tracker on the shared droplet (deploy/README.md). Every compose call:
+#   docker compose -p ulbi-tracker -f deploy/compose.yml --env-file /etc/ulbi-tracker/ulbi-tracker.env ...
+# No host ports. The shared Caddy edge (/srv/edge, container `edge`) reaches the UI as
+# `ulbi-web:80` on the external `edge` network (deploy/edge/ulbi.caddy). nginx in the UI
+# image serves the SPA and proxies /api and /mcp to the API on this project's own network.
+# ============================================================================
+name: ulbi-tracker
+
+x-log: &log
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }
+
+services:
+  api:
+    build: ../api
+    image: ulbi-tracker-api:${RELEASE:-latest}
+    env_file: /etc/ulbi-tracker/ulbi-tracker.env
+    environment:
+      DATABASE_URL: sqlite+aiosqlite:////data/tracker.db
+      ATTACHMENTS_DIR: /data/attachments
+    # --proxy-headers: rate limits key on the visitor's address from X-Forwarded-For.
+    # The API is only reachable from nginx on the project network.
+    command: >
+      sh -c "alembic upgrade head &&
+             uvicorn src.main:app --host 0.0.0.0 --port 8100 --proxy-headers --forwarded-allow-ips='*'"
+    volumes:
+      - type: bind
+        source: ${TRACKER_DATA_DIR:-/var/lib/ulbi-tracker/data}
+        target: /data
+        bind: { create_host_path: false }
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8100/api/v1/health"]
+      interval: 30s
+      timeout: 3s
+      retries: 5
+      start_period: 20s
+    logging: *log
+
+  ui:
+    build:
+      context: ../ui
+      dockerfile: Dockerfile.prod
+      args:
+        # Empty = same origin: the SPA calls /api/v1 on whatever host served it.
+        VITE_API_BASE_URL: ""
+        VITE_APP_NAME: ${TRACKER_APP_NAME:-Project Tracker}
+    image: ulbi-tracker-ui:${RELEASE:-latest}
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      default: {}
+      edge:
+        aliases: [ulbi-web]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    logging: *log
+
+networks:
+  edge:
+    external: true

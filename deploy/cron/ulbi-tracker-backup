@@ -1,0 +1,4 @@
+# Nightly backup of the project tracker (installed by remote-install.sh as /etc/cron.d/ulbi-tracker-backup).
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+40 4 * * * root /opt/ulbi-tracker/current/deploy/scripts/backup.sh >> /var/log/ulbi-tracker-backup.log 2>&1

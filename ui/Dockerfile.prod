@@ -1,10 +1,10 @@
 # syntax=docker/dockerfile:1
 #
-# Production image for the SkuTickr UI.
+# Production image for the tracker UI.
 #
 # ⚠ The sibling `Dockerfile` is DEV ONLY — it runs `npm run dev`, the Vite dev
-# server, which must never face the internet. This file is what project.affini.us
-# serves: a static build behind nginx, mirroring the landing site's shape.
+# server, which must never face the internet. This file is what production serves:
+# a static build behind nginx, which also proxies /api and /mcp to the API.
 #
 # VITE_API_BASE_URL is baked at BUILD time (Vite inlines it), so it is a build
 # arg rather than a runtime env var. Pass it in CI.
@@ -22,7 +22,9 @@ COPY vite.config.ts vitest.config.ts index.html ./
 COPY src ./src
 
 ARG VITE_API_BASE_URL
+ARG VITE_APP_NAME
 ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
+ENV VITE_APP_NAME=${VITE_APP_NAME}
 RUN npm run build
 
 # ---- Stage 2: serve with nginx ----
