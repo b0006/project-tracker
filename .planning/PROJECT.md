@@ -4,7 +4,7 @@
 
 A lean, deliberately anti-Jira task tracker for the 8-person **ulbi-project-group-12** team: 6 frontend-leaning devs, 2 backend devs and the team lead. Most of the team is in Russia. It is a brownfield fork of SkuTickr, live at https://ulbi.soadap.com.
 
-The team plans and runs work in **weekly cycles**. GitHub moves tickets **automatically**. The lead gets a **ready-to-paste Friday report** and an at-a-glance view of who's doing what and what's stuck. Everything can also be driven from AI clients over **MCP**.
+The team plans and runs work in **weekly cycles**. GitHub moves tickets **automatically**. The lead gets a **ready-to-paste Friday report** and an at-a-glance view of who's doing what and what's stuck. **MCP and the REST API are the main way people work with it**, because most of the team works through AI clients. The web UI must still be fully workable for everything.
 
 It is an internal tool for this team only, not a product.
 
@@ -46,10 +46,10 @@ The board must reflect reality with near-zero effort, so the lead can run the te
   - the lead plans the cycle and members pick up unassigned work in it;
   - closing a cycle carries unfinished work over.
 - [ ] Friday report generator: drafts «Что сделано / Что планируем / Сложности» per person and for the team from that week's activity, editable and copyable.
-- [ ] Lead dashboard:
-  - who's doing what (in progress, in review, blocked, idle people);
-  - stuck work (no movement for N days, PRs waiting for review);
-  - progress per spec label.
+- [ ] Complete team dashboard ("who runs what"), in the UI and via MCP and the API:
+  - per person: current ticket(s), in review, blocked, idle, linked open PRs, and last activity;
+  - stuck work: no movement for N days, PRs waiting for review;
+  - the current cycle's progress and progress per spec label.
 - [ ] Spec progress via **labels** (e.g. `spec:auth`): closed/total per label. No epic/story hierarchy.
 - [ ] GitHub integration, fully automatic:
   - org/repo webhook with HMAC verification;
@@ -61,9 +61,12 @@ The board must reflect reality with near-zero effort, so the lead can run the te
   - personal notifications (assigned, review requested, mentioned);
   - the Friday report posted to the team chat;
   - the in-app bell stays as the always-working fallback.
-- [ ] MCP-first:
-  - every new feature has MCP tools (cycles, report draft and submit, lead view, spec progress);
-  - "draft my Friday report" and "plan next week" work from an AI client.
+- [ ] MCP + API first, UI complete:
+  - every feature ships as REST API + MCP tools first (cycles, report draft and submit, dashboard, spec progress, GitHub links);
+  - "draft my Friday report" and "plan next week" work from an AI client;
+  - every feature is also fully usable from the web UI.
+- [ ] Architecture summary: `docs/ARCHITECTURE.md` in the repo (components, data model, request flows for UI/REST/MCP/webhooks, deploy topology). It is updated in each phase that changes the architecture, and replaces the stale Skuware-era parts of `CLAUDE.md`.
+- [ ] Pattern library adopted: `docs/pattern-library/frontend.md` and `docs/pattern-library/backend-and-infra.md` are the conventions for this repo (FSD layers, API layer, module layout, migrations, testing, deploy). New code follows them, and deviations are recorded as decisions.
 - [ ] CI for the tracker repo itself (pytest + vitest + build on every PR).
 
 ### Out of Scope
@@ -116,6 +119,8 @@ The board must reflect reality with near-zero effort, so the lead can run the te
 - **Simplicity:** every feature must keep tickets to 1–2 clicks per common action and add no configuration surface (the anti-Jira rule).
 - **Mutations:** every ticket change goes through `ticket_service` / `log_event` (history and notifications), from REST, MCP and webhooks alike.
 - **Single maintainer:** the lead plus Claude maintain it. Keep the code small, tested and documented.
+- **Interface priority:** API + MCP is the primary surface and the UI is the complete secondary surface. Business logic lives once in services, and REST, MCP and webhooks are thin adapters over it.
+- **Conventions:** follow `docs/pattern-library/`. It is the user's own pattern library, distilled from royalCRM, apple-tree, kopkocrm and Affini.
 
 ## Key Decisions
 
@@ -130,7 +135,8 @@ The board must reflect reality with near-zero effort, so the lead can run the te
 | English UI; Friday report in Russian | i18n cost isn't worth it for devs | — Pending |
 | Light roles (lead/admin vs member) | "Lead plans, team self-serves" without a permission system | — Pending |
 | Telegram bot with the in-app bell as fallback | The team chats in Telegram, but it is ~95% blocked in Russia | — Pending |
-| MCP-first feature design | Members use AI clients (Cline/OpenCode + open models) | — Pending |
+| MCP + API as the primary interface, UI fully workable | Members work through AI clients (Cline/OpenCode + open models); the UI covers everyone else | — Pending |
+| Pattern library as repo conventions | One set of conventions across the user's projects; planners and executors can cite it | — Pending |
 | Shared DO droplet behind Cloudflare | Reuses the existing edge pattern; Russian reachability is a known risk | ⚠️ Revisit after the team tests from Russia |
 
 ## Evolution
