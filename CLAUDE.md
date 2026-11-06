@@ -1,6 +1,6 @@
 # Project Tracker
 
-Jira-lite ticket tracker for team **ulbi-project-group-12** (~9 people), based on SkuTickr (built for Skuware, Apr 2026). Single access level (everyone is admin), no roles, no sprints yet. Repo: `ulbi-project-group-12/project-tracker`. Not deployed yet (target: Contabo VPS, Caddy, **no Cloudflare**; most of the team is in Russia).
+Jira-lite ticket tracker for team **ulbi-project-group-12** (~9 people), based on SkuTickr (built for Skuware, Apr 2026). Single access level (everyone is admin), no roles, no sprints yet. Repo: `ulbi-project-group-12/project-tracker`. Live at https://ulbi.soadap.com on the shared DigitalOcean droplet behind the Cloudflare-proxied Caddy edge. Deploy with `deploy/scripts/deploy.sh`; see `deploy/README.md`. Most of the team is in Russia, so Cloudflare throttling there is a known risk.
 
 Roadmap and rationale: `../skutickr-team-plan.md` (outside this repo).
 
