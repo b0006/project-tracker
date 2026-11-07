@@ -1,10 +1,10 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { authReducer } from '@/entities/User'
+import { authReducer, setUser, type User } from '@/entities/User'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { RoutePaths } from '@/shared/const/router'
 import { TicketPage } from './TicketPage'
@@ -48,11 +48,24 @@ const urlOf = (input: unknown) => (input instanceof Request ? input.url : String
 
 const Location = () => <div data-testid="location">{useLocation().pathname}</div>
 
-const renderAt = (path: string) => {
+const renderAt = (path: string, role?: 'lead' | 'member') => {
   const store = configureStore({
     reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
     middleware: (gDM) => gDM().concat(rtkApi.middleware),
   })
+  if (role) {
+    store.dispatch(
+      setUser({
+        id: role === 'lead' ? 1 : 2,
+        username: role,
+        name: role === 'lead' ? 'Lena' : 'Max',
+        role,
+        is_active: true,
+        must_change_password: false,
+        avatar_color: null,
+      } as User),
+    )
+  }
   render(
     <Provider store={store}>
       <MemoryRouter initialEntries={[path]}>
@@ -111,5 +124,201 @@ describe('TicketPage /tickets/:ref', () => {
     renderAt('/tickets/UL-7')
     expect(await screen.findByText("UL-7 doesn't exist. It may have been deleted.")).toBeInTheDocument()
     expect(screen.getByTestId('location')).toHaveTextContent('/tickets/UL-7')
+  })
+})
+
+const cycleDetail = (key: string, over: Record<string, unknown> = {}) => ({
+  cycle: {
+    id: Number(key.slice(-2)),
+    key,
+    iso_year: 2026,
+    iso_week: Number(key.slice(-2)),
+    status: 'active',
+    starts_at: '2026-11-08T21:00:00Z',
+    ends_at: '2026-11-15T21:00:00Z',
+    first_day: '2026-11-09',
+    last_day: '2026-11-13',
+    closed_at: null,
+    is_current: true,
+    is_next: false,
+    summary: null,
+    ...over,
+  },
+  tickets: [],
+  counts: { tickets: 0, done: 0, unassigned: 0 },
+})
+
+const USERS = [
+  { id: 1, username: 'lead', name: 'Lena', role: 'lead', is_active: true, must_change_password: false, avatar_color: null },
+  { id: 2, username: 'member', name: 'Max', role: 'member', is_active: true, must_change_password: false, avatar_color: null },
+]
+
+describe('TicketPage: cycle, badges, plan links and Take', () => {
+  const fetchMock = vi.fn()
+  let current: Record<string, unknown> = {}
+
+  // `ticket` is mutable so a take can change what the next GET returns.
+  const serveTicket = (over: Record<string, unknown>) => {
+    current = { ...TICKET, cycle_key: null, added_mid_cycle: false, carry_count: 0, ...over }
+    fetchMock.mockImplementation(async (input: unknown) => {
+      const req = input as Request
+      const path = new URL(urlOf(input)).pathname.replace(/^\/api\/v1/, '')
+      if (req.method === 'POST' && path === '/tickets/UL-42/take') {
+        current = { ...current, assignees: [2] }
+        return json(200, current)
+      }
+      if (path === '/tickets/42') return json(200, current)
+      if (path === '/cycles/current') return json(200, cycleDetail('2026-W46'))
+      if (path === '/cycles/next') {
+        return json(200, cycleDetail('2026-W47', { status: 'planned', is_current: false, is_next: true }))
+      }
+      if (path === '/users') return json(200, USERS)
+      return json(200, [])
+    })
+  }
+
+  // The sidebar's Cycle row: the label and its value, after Assignees.
+  const cycleRow = () => screen.getByText('Cycle', { selector: 'span' }).parentElement as HTMLElement
+
+  beforeEach(() => {
+    fetchMock.mockReset()
+    vi.stubGlobal('fetch', fetchMock)
+    setAccessToken(freshToken())
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    clearAccessToken()
+  })
+
+  it('shows the badges and a "This week · 2026-W46" link under the title', async () => {
+    serveTicket({ cycle_key: '2026-W46', added_mid_cycle: true, carry_count: 2 })
+    renderAt('/tickets/UL-42', 'member')
+    expect(await screen.findByText('UL-42 — Fix login')).toBeInTheDocument()
+    expect(screen.getByLabelText('Added mid-cycle')).toBeInTheDocument()
+    expect(screen.getByLabelText('Carried over 2 times')).toBeInTheDocument()
+    const links = await screen.findAllByRole('link', { name: 'This week · 2026-W46' })
+    // One in the meta row under the title, one in the sidebar Cycle row.
+    expect(links).toHaveLength(2)
+    for (const l of links) expect(l).toHaveAttribute('href', '/cycles')
+  })
+
+  it('the sidebar Cycle row reads "This week · 2026-W46" for an active-cycle ticket', async () => {
+    serveTicket({ cycle_key: '2026-W46' })
+    renderAt('/tickets/UL-42', 'member')
+    await screen.findByText('UL-42 — Fix login')
+    await waitFor(() =>
+      expect(within(cycleRow()).getByRole('link', { name: 'This week · 2026-W46' })).toHaveAttribute(
+        'href',
+        '/cycles',
+      ),
+    )
+  })
+
+  it('a next-week ticket links to /cycles/next, and a past key to its page', async () => {
+    serveTicket({ cycle_key: '2026-W47' })
+    renderAt('/tickets/UL-42', 'member')
+    await screen.findByText('UL-42 — Fix login')
+    await waitFor(() =>
+      expect(within(cycleRow()).getByRole('link', { name: 'Next week · 2026-W47' })).toHaveAttribute(
+        'href',
+        '/cycles/next',
+      ),
+    )
+  })
+
+  it('a ticket in a past cycle links to that cycle by key', async () => {
+    serveTicket({ cycle_key: '2026-W44', status: 'DONE', assignees: [1] })
+    renderAt('/tickets/UL-42', 'member')
+    await screen.findByText('UL-42 — Fix login')
+    await waitFor(() =>
+      expect(within(cycleRow()).getByRole('link', { name: '2026-W44' })).toHaveAttribute(
+        'href',
+        '/cycles/2026-W44',
+      ),
+    )
+  })
+
+  it('"Not in a cycle" for a ticket with none; a member sees no plan links', async () => {
+    serveTicket({ cycle_key: null })
+    renderAt('/tickets/UL-42', 'member')
+    await screen.findByText('UL-42 — Fix login')
+    expect(within(cycleRow()).getByText('Not in a cycle')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Add to this week' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Add to next week' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Remove from cycle' })).not.toBeInTheDocument()
+  })
+
+  it('a lead on an open ticket with no cycle gets Add to this week / Add to next week', async () => {
+    serveTicket({ cycle_key: null })
+    renderAt('/tickets/UL-42', 'lead')
+    await screen.findByText('UL-42 — Fix login')
+    expect(screen.getByRole('link', { name: 'Add to this week' })).toHaveAttribute(
+      'href',
+      '/cycles?plan=1&add=UL-42',
+    )
+    expect(screen.getByRole('link', { name: 'Add to next week' })).toHaveAttribute(
+      'href',
+      '/cycles/next?plan=1&add=UL-42',
+    )
+    expect(screen.queryByRole('link', { name: 'Remove from cycle' })).not.toBeInTheDocument()
+  })
+
+  it('a lead on an active-cycle ticket gets Remove from cycle', async () => {
+    serveTicket({ cycle_key: '2026-W46', assignees: [1] })
+    renderAt('/tickets/UL-42', 'lead')
+    await screen.findByText('UL-42 — Fix login')
+    expect(await screen.findByRole('link', { name: 'Remove from cycle' })).toHaveAttribute(
+      'href',
+      '/cycles?plan=1&remove=UL-42',
+    )
+    expect(screen.queryByRole('link', { name: 'Add to this week' })).not.toBeInTheDocument()
+  })
+
+  it('a lead on a next-week ticket removes it through next week\'s Plan mode', async () => {
+    serveTicket({ cycle_key: '2026-W47', assignees: [1] })
+    renderAt('/tickets/UL-42', 'lead')
+    await screen.findByText('UL-42 — Fix login')
+    expect(await screen.findByRole('link', { name: 'Remove from cycle' })).toHaveAttribute(
+      'href',
+      '/cycles/next?plan=1&remove=UL-42',
+    )
+  })
+
+  it('a lead on a DONE ticket with no cycle gets no Add links', async () => {
+    serveTicket({ cycle_key: null, status: 'DONE', assignees: [1] })
+    renderAt('/tickets/UL-42', 'lead')
+    await screen.findByText('UL-42 — Fix login')
+    expect(screen.queryByRole('link', { name: 'Add to this week' })).not.toBeInTheDocument()
+  })
+
+  it('Take shows for an open unassigned ticket; after a take it disappears and the assignee shows', async () => {
+    serveTicket({ cycle_key: '2026-W46', assignees: [] })
+    renderAt('/tickets/UL-42', 'member')
+    await screen.findByText('UL-42 — Fix login')
+    const take = screen.getByRole('button', { name: 'Take UL-42' })
+    // Under Watch, in the sidebar.
+    const watch = screen.getByRole('button', { name: /Watch/ })
+    expect(watch.compareDocumentPosition(take) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    fireEvent.click(take)
+    expect(await screen.findByText('UL-42 is yours.')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Take UL-42' })).not.toBeInTheDocument(),
+    )
+    expect(await screen.findByTitle('Max')).toBeInTheDocument()
+  })
+
+  it('no Take for an assigned ticket or a DONE one', async () => {
+    serveTicket({ assignees: [1] })
+    renderAt('/tickets/UL-42', 'member')
+    await screen.findByText('UL-42 — Fix login')
+    expect(screen.queryByRole('button', { name: 'Take UL-42' })).not.toBeInTheDocument()
+  })
+
+  it('no Take for a DONE unassigned ticket', async () => {
+    serveTicket({ status: 'DONE', assignees: [] })
+    renderAt('/tickets/UL-42', 'member')
+    await screen.findByText('UL-42 — Fix login')
+    expect(screen.queryByRole('button', { name: 'Take UL-42' })).not.toBeInTheDocument()
   })
 })

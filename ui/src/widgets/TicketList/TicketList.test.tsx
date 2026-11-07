@@ -1,0 +1,85 @@
+import { configureStore } from '@reduxjs/toolkit'
+import { render, screen, within } from '@testing-library/react'
+import { App } from 'antd'
+import { Provider } from 'react-redux'
+import { MemoryRouter } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { authReducer } from '@/entities/User'
+import type { Ticket } from '@/entities/Ticket'
+import { rtkApi } from '@/shared/api'
+import { TicketList } from './TicketList'
+
+class NoopResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+globalThis.ResizeObserver ??= NoopResizeObserver as unknown as typeof ResizeObserver
+
+const ticket = (id: number, over: Partial<Ticket> = {}): Ticket =>
+  ({
+    id,
+    key: `UL-${id}`,
+    title: `Ticket ${id}`,
+    body_md: '',
+    area: 'FRONTEND',
+    status: 'TODO',
+    priority: 'MEDIUM',
+    type: 'TASK',
+    assignees: [],
+    reporter_id: 1,
+    labels: [],
+    due_date: null,
+    created_at: '2026-11-01T10:00:00Z',
+    updated_at: '2026-11-01T10:00:00Z',
+    closed_at: null,
+    cycle_key: '2026-W46',
+    added_mid_cycle: false,
+    carry_count: 0,
+    ...over,
+  }) as Ticket
+
+const renderList = (tickets: Ticket[], emptyText?: string) => {
+  const store = configureStore({
+    reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
+    middleware: (gDM) => gDM().concat(rtkApi.middleware),
+  })
+  render(
+    <Provider store={store}>
+      <MemoryRouter>
+        <App>
+          <TicketList tickets={tickets} emptyText={emptyText} />
+        </App>
+      </MemoryRouter>
+    </Provider>,
+  )
+}
+
+beforeEach(() => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } })))
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('TicketList', () => {
+  it('shows the badges after the title link, and none on a plain row', () => {
+    renderList([ticket(1, { added_mid_cycle: true, carry_count: 3 }), ticket(2)])
+    const row1 = screen.getByRole('link', { name: 'Ticket 1' }).closest('tr') as HTMLElement
+    const link = within(row1).getByRole('link', { name: 'Ticket 1' })
+    const carried = within(row1).getByLabelText('Carried over 3 times')
+    expect(carried).toHaveTextContent('Carried ×3')
+    expect(within(row1).getByLabelText('Added mid-cycle')).toBeInTheDocument()
+    expect(link.compareDocumentPosition(carried) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+    const row2 = screen.getByRole('link', { name: 'Ticket 2' }).closest('tr') as HTMLElement
+    expect(within(row2).queryByText('Mid-cycle')).not.toBeInTheDocument()
+    expect(within(row2).queryByText(/Carried/)).not.toBeInTheDocument()
+  })
+
+  it('uses the emptyText it is given', () => {
+    renderList([], "No tickets in this week's cycle match these filters.")
+    expect(screen.getByText("No tickets in this week's cycle match these filters.")).toBeInTheDocument()
+  })
+})
