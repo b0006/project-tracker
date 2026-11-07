@@ -11,6 +11,7 @@ from . import (
     health,
     labels,
     notifications,
+    reports,
     search,
     tickets,
     users,
@@ -29,5 +30,7 @@ router.include_router(search.router, prefix="/search", tags=["search"])
 router.include_router(labels.router, prefix="/labels", tags=["labels"])
 # No prefix: the paths carry /cycles, and /tickets/{ticket_ref}/take lands here in plan 02-04.
 router.include_router(cycles.router, tags=["cycles"])
+# No prefix: /reports/me and /reports/{report_id}/… (int ids, so /reports/team stays free).
+router.include_router(reports.router, tags=["reports"])
 router.include_router(health.router, tags=["health"])
 router.include_router(csp_report.router, tags=["csp"])

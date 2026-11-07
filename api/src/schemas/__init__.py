@@ -26,6 +26,15 @@ from .cycle import (
 )
 from .dashboard import DashboardResponse, DashboardStats
 from .event import EventResponse, MarkReadRequest, NotificationResponse, UnreadCountResponse
+from .report import (
+    ReportCycleInfo,
+    ReportResponse,
+    ReportSaveRequest,
+    ReportSubmission,
+    ReportSubmitRequest,
+    ReportSubmitResponse,
+    TicketRef,
+)
 from .search import SearchHit, SearchResponse
 from .ticket import (
     BulkPatchItem,
@@ -73,6 +82,12 @@ __all__ = [
     "PlanRequest",
     "PlanResponse",
     "RefreshResponse",
+    "ReportCycleInfo",
+    "ReportResponse",
+    "ReportSaveRequest",
+    "ReportSubmission",
+    "ReportSubmitRequest",
+    "ReportSubmitResponse",
     "RoleChangeRequest",
     "SearchHit",
     "SearchResponse",
@@ -80,6 +95,7 @@ __all__ = [
     "TicketCreate",
     "TicketListResponse",
     "TicketPatch",
+    "TicketRef",
     "TicketResponse",
     "UnassignedResponse",
     "UnreadCountResponse",

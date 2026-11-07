@@ -70,6 +70,21 @@ _FTS_DDL = [
        END""",
 ]
 
+# Migration 0011's append-only triggers (ADR 0005 follow-up: a trigger added by a migration is
+# mirrored here). `_truncate` drops them around its DELETEs and re-creates them.
+_APPEND_ONLY_TRIGGERS = (
+    "weekly_report_submissions_no_update",
+    "weekly_report_submissions_no_delete",
+)
+_APPEND_ONLY_DDL = [
+    "CREATE TRIGGER IF NOT EXISTS weekly_report_submissions_no_update "
+    "BEFORE UPDATE ON weekly_report_submissions "
+    "BEGIN SELECT RAISE(ABORT, 'weekly_report_submissions is append-only'); END;",
+    "CREATE TRIGGER IF NOT EXISTS weekly_report_submissions_no_delete "
+    "BEFORE DELETE ON weekly_report_submissions "
+    "BEGIN SELECT RAISE(ABORT, 'weekly_report_submissions is append-only'); END;",
+]
+
 
 @pytest.fixture(autouse=True, scope="session")
 async def _init_db():
@@ -77,7 +92,7 @@ async def _init_db():
 
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
-        for ddl in _FTS_DDL:
+        for ddl in _FTS_DDL + _APPEND_ONLY_DDL:
             await conn.execute(sa_text(ddl))
     yield
 
@@ -91,8 +106,13 @@ async def _truncate(_init_db):
         await conn.execute(sa_text("PRAGMA foreign_keys=OFF"))
         # Children before parents: the PRAGMA above is a no-op inside the BEGIN IMMEDIATE
         # transaction, so foreign keys are still enforced here. `cycles` goes after `tickets`
-        # (tickets.cycle_id references it).
+        # (tickets.cycle_id references it). The append-only triggers would abort the DELETE of
+        # the report snapshots, so they are dropped first and re-created after the loop.
+        for trigger in _APPEND_ONLY_TRIGGERS:
+            await conn.execute(sa_text(f"DROP TRIGGER IF EXISTS {trigger}"))
         for table in (
+            "weekly_report_submissions",
+            "weekly_reports",
             "cycle_tickets",
             "notifications",
             "activity_events",
@@ -108,6 +128,8 @@ async def _truncate(_init_db):
             "users",
         ):
             await conn.execute(sa_text(f"DELETE FROM {table}"))
+        for ddl in _APPEND_ONLY_DDL:
+            await conn.execute(sa_text(ddl))
         # Also reset FTS mirrors
         await conn.execute(sa_text("DELETE FROM tickets_fts"))
         await conn.execute(sa_text("DELETE FROM comments_fts"))

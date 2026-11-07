@@ -1163,6 +1163,295 @@
         "title": "RefreshResponse",
         "type": "object"
       },
+      "ReportCycleInfo": {
+        "properties": {
+          "first_day": {
+            "format": "date",
+            "title": "First Day",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "last_day": {
+            "format": "date",
+            "title": "Last Day",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "first_day",
+          "last_day"
+        ],
+        "title": "ReportCycleInfo",
+        "type": "object"
+      },
+      "ReportResponse": {
+        "properties": {
+          "blocked_hints": {
+            "items": {
+              "$ref": "#/components/schemas/TicketRef"
+            },
+            "title": "Blocked Hints",
+            "type": "array"
+          },
+          "cycle": {
+            "$ref": "#/components/schemas/ReportCycleInfo"
+          },
+          "done": {
+            "title": "Done",
+            "type": "string"
+          },
+          "editable": {
+            "title": "Editable",
+            "type": "boolean"
+          },
+          "generated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generated At"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "latest_submission": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportSubmission"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "planned": {
+            "title": "Planned",
+            "type": "string"
+          },
+          "problems": {
+            "title": "Problems",
+            "type": "string"
+          },
+          "problems_hint": {
+            "title": "Problems Hint",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "not_started",
+              "draft",
+              "submitted",
+              "edited_after_submit"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "submitted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted At"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "week": {
+            "enum": [
+              "current",
+              "previous",
+              "past"
+            ],
+            "title": "Week",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "cycle",
+          "week",
+          "editable",
+          "status",
+          "done",
+          "planned",
+          "problems",
+          "revision",
+          "problems_hint",
+          "blocked_hints",
+          "generated_at",
+          "updated_at",
+          "submitted_at",
+          "latest_submission"
+        ],
+        "title": "ReportResponse",
+        "type": "object"
+      },
+      "ReportSubmission": {
+        "properties": {
+          "done": {
+            "title": "Done",
+            "type": "string"
+          },
+          "planned": {
+            "title": "Planned",
+            "type": "string"
+          },
+          "problems": {
+            "title": "Problems",
+            "type": "string"
+          },
+          "rendered_text": {
+            "title": "Rendered Text",
+            "type": "string"
+          },
+          "submitted_at": {
+            "format": "date-time",
+            "title": "Submitted At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "submitted_at",
+          "done",
+          "planned",
+          "problems",
+          "rendered_text"
+        ],
+        "title": "ReportSubmission",
+        "type": "object"
+      },
+      "ReportSubmitRequest": {
+        "properties": {
+          "confirm": {
+            "default": false,
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "done": {
+            "maxLength": 50000,
+            "title": "Done",
+            "type": "string"
+          },
+          "planned": {
+            "maxLength": 50000,
+            "title": "Planned",
+            "type": "string"
+          },
+          "problems": {
+            "maxLength": 50000,
+            "title": "Problems",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "done",
+          "planned",
+          "problems",
+          "revision"
+        ],
+        "title": "ReportSubmitRequest",
+        "type": "object"
+      },
+      "ReportSubmitResponse": {
+        "properties": {
+          "applied": {
+            "title": "Applied",
+            "type": "boolean"
+          },
+          "rendered_text": {
+            "title": "Rendered Text",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "submitted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted At"
+          },
+          "ticket_refs": {
+            "items": {
+              "$ref": "#/components/schemas/TicketRef"
+            },
+            "title": "Ticket Refs",
+            "type": "array"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "applied",
+          "rendered_text",
+          "ticket_refs",
+          "version",
+          "revision",
+          "submitted_at"
+        ],
+        "title": "ReportSubmitResponse",
+        "type": "object"
+      },
       "RoleChangeRequest": {
         "additionalProperties": false,
         "description": "PATCH /users/{id}/role. The schema advertises `lead | member` to the generated client, but\nthe value is checked in `user_service.set_role`, after the lead check: a member gets\n`forbidden` before any validation error, the same as over MCP (ROLE-02). A lead sending any\nother value gets 400 `role_invalid`.",
@@ -1445,6 +1734,24 @@
           }
         },
         "title": "TicketPatch",
+        "type": "object"
+      },
+      "TicketRef": {
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title"
+        ],
+        "title": "TicketRef",
         "type": "object"
       },
       "TicketResponse": {
@@ -2890,6 +3197,116 @@
         "summary": "Unread Count",
         "tags": [
           "notifications"
+        ]
+      }
+    },
+    "/reports/me": {
+      "get": {
+        "description": "My report for a week; the draft is created from my activity on first open.",
+        "operationId": "get_my_report",
+        "parameters": [
+          {
+            "description": "current | previous | 2026-W45",
+            "in": "query",
+            "name": "cycle",
+            "required": false,
+            "schema": {
+              "default": "current",
+              "description": "current | previous | 2026-W45",
+              "maxLength": 16,
+              "title": "Cycle",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get My Report",
+        "tags": [
+          "reports"
+        ]
+      }
+    },
+    "/reports/{report_id}/submit": {
+      "post": {
+        "description": "Preview (`confirm=false`, nothing written) or submit an unchangeable snapshot.",
+        "operationId": "submit_report",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "report_id",
+            "required": true,
+            "schema": {
+              "title": "Report Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportSubmitRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportSubmitResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Submit Report",
+        "tags": [
+          "reports"
         ]
       }
     },

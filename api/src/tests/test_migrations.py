@@ -16,7 +16,7 @@ import pytest
 
 API_ROOT = Path(__file__).resolve().parents[2]
 
-HEAD = "0010"
+HEAD = "0011"
 
 ALL_TRIGGERS = {
     "tickets_ai",
@@ -25,6 +25,11 @@ ALL_TRIGGERS = {
     "comments_ai",
     "comments_ad",
     "comments_au",
+}
+# 0011: the report snapshots are append-only. A downgrade below 0011 drops these two.
+APPEND_ONLY_TRIGGERS = {
+    "weekly_report_submissions_no_update",
+    "weekly_report_submissions_no_delete",
 }
 
 
@@ -399,7 +404,7 @@ def test_0009_downgrade_drops_only_the_cycle_schema(db: Path):
     assert not {"cycles", "cycle_tickets"} & _names(db, "table")
     assert "cycle_id" not in _columns(db, "tickets")
     assert "ix_tickets_cycle_id" not in _names(db, "index")
-    assert _names(db, "trigger") == triggers
+    assert _names(db, "trigger") == triggers - APPEND_ONLY_TRIGGERS
     assert _q(db, "SELECT username FROM users") == [("andrew",)]
 
     _ok(db, "upgrade", "head")
@@ -471,12 +476,92 @@ def test_0010_downgrade_drops_only_the_watermark(db: Path):
 
     assert _version(db) == "0009"
     assert "ticket_key_watermark" not in _names(db, "table")
-    assert _names(db, "trigger") == triggers
+    assert _names(db, "trigger") == triggers - APPEND_ONLY_TRIGGERS
     assert _q(db, "SELECT id, title FROM tickets") == [(1, "Kept")]
 
     _ok(db, "upgrade", "head")
     assert _version(db) == HEAD
     assert _q(db, "SELECT high_water FROM ticket_key_watermark") == [(1,)]
+
+
+# ── 0011: weekly reports, append-only snapshots, notifications.reason (D-25) ──
+
+_INSERT_W46 = (
+    "INSERT INTO cycles (iso_year, iso_week, starts_at, ends_at, status, created_at) "
+    "VALUES (2026, 46, '2026-11-08 21:00:00', '2026-11-15 21:00:00', 'active', datetime('now'))"
+)
+_INSERT_REPORT = (
+    "INSERT INTO weekly_reports (user_id, cycle_id, generated_at, updated_at) "
+    "VALUES (1, 1, datetime('now'), datetime('now'))"
+)
+_INSERT_SUBMISSION = (
+    "INSERT INTO weekly_report_submissions (report_id, user_id, cycle_id, version, done_text, "
+    "planned_text, problems_text, rendered_text, ticket_refs_json, submitted_at, submitted_by) "
+    "VALUES (1, 1, 1, 1, '- UL-1 Kept', '', 'Нет', 'Andrew (@andrew)', '[]', datetime('now'), 1)"
+)
+
+
+def test_0011_upgrade_from_0010_state_adds_reports_and_reason(db: Path):
+    _ok(db, "upgrade", "0010")
+    _exec(
+        db,
+        (_INSERT_USER, ("andrew", "Andrew")),
+        (_INSERT_TICKET, ("Kept",)),
+        (
+            "INSERT INTO activity_events (ticket_id, actor_id, kind, payload_json, created_at) "
+            "VALUES (1, 1, 'CREATE', '{}', datetime('now'))",
+            (),
+        ),
+        (
+            "INSERT INTO notifications (user_id, event_id, created_at) "
+            "VALUES (1, 1, datetime('now'))",
+            (),
+        ),
+    )
+    triggers = _names(db, "trigger")
+    assert triggers >= ALL_TRIGGERS
+
+    _ok(db, "upgrade", "0011")
+
+    assert _version(db) == "0011"
+    assert {"weekly_reports", "weekly_report_submissions"} <= _names(db, "table")
+    assert _names(db, "trigger") == triggers | APPEND_ONLY_TRIGGERS
+    assert "ix_weekly_report_submissions_cycle_user" in _names(db, "index")
+    # The old notification row gets the default reason; tickets are untouched.
+    assert _q(db, "SELECT id, reason FROM notifications") == [(1, "watching")]
+    assert _q(db, "SELECT id, title FROM tickets") == [(1, "Kept")]
+
+    _exec(db, (_INSERT_W46, ()), (_INSERT_REPORT, ()), (_INSERT_SUBMISSION, ()))
+    assert _q(
+        db, "SELECT done_text, planned_text, problems_text, revision FROM weekly_reports"
+    ) == [("", "", "", 1)]
+    with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+        _exec(db, ("UPDATE weekly_report_submissions SET problems_text = 'changed'", ()))
+    with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+        _exec(db, ("DELETE FROM weekly_report_submissions", ()))
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+        _exec(db, (_INSERT_REPORT, ()))
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+        _exec(db, (_INSERT_SUBMISSION, ()))
+    assert _q(db, "SELECT version, problems_text FROM weekly_report_submissions") == [(1, "Нет")]
+
+
+def test_0011_downgrade_drops_only_the_report_schema(db: Path):
+    _ok(db, "upgrade", "head")
+    _exec(db, (_INSERT_USER, ("andrew", "Andrew")), (_INSERT_TICKET, ("Kept",)))
+
+    _ok(db, "downgrade", "-1")
+
+    assert _version(db) == "0010"
+    assert not {"weekly_reports", "weekly_report_submissions"} & _names(db, "table")
+    assert not APPEND_ONLY_TRIGGERS & _names(db, "trigger")
+    assert _names(db, "trigger") >= ALL_TRIGGERS
+    assert "reason" not in _columns(db, "notifications")
+    assert _q(db, "SELECT id, title FROM tickets") == [(1, "Kept")]
+
+    _ok(db, "upgrade", "head")
+    assert _version(db) == HEAD
+    assert _names(db, "trigger") >= ALL_TRIGGERS | APPEND_ONLY_TRIGGERS
 
 
 def test_check_and_single_head(db: Path):
