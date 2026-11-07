@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 2
 current_phase_name: Weekly Cycles and Ticket Keys
 status: executing
-stopped_at: Completed 02-03-PLAN.md
-last_updated: "2026-11-07T08:42:20.508Z"
+stopped_at: Completed 02-04-PLAN.md
+last_updated: "2026-11-07T09:06:18.870Z"
 last_activity: 2026-11-07
 last_activity_desc: Phase 2 execution started
-state_head: fbb75b2fb256f041f82890dc107d4c2b3c1ffcbb
+state_head: f3e55832ef196ff96434d3da81647cb559deba51
 progress:
   total_phases: 6
   completed_phases: 1
   total_plans: 15
-  completed_plans: 12
+  completed_plans: 13
   percent: 17
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-06)
 ## Current Position
 
 Phase: 2 (Weekly Cycles and Ticket Keys) — EXECUTING
-Plan: 4 of 6
+Plan: 5 of 6
 Status: Ready to execute
 Last activity: 2026-11-07 — Phase 2 execution started
 
@@ -68,6 +68,7 @@ Progress: [██░░░░░░░░] 17% (1/6 phases; Phase 1: 9/9 plans)
 | Phase 02 P01 | 25min | 3 tasks | 23 files |
 | Phase 02 P02 | 15min | 3 tasks | 36 files |
 | Phase 02 P03 | 25min | 4 tasks | 44 files |
+| Phase 02 P04 | 25min | 4 tasks | 28 files |
 
 ## Accumulated Context
 
@@ -119,6 +120,11 @@ Recent decisions affecting current work:
 - [Phase 02]: Cycles: lazy ensure_current on every cycle-aware request; adapters commit (GETs too); successor never creates past weeks (ADR 0014)
 - [Phase 02]: Carry-over goes through update_ticket(cycle_reason=carry_over) with log_event(notify=False); lazy carries are SYSTEM (NULL actor), early-close carries are the lead
 - [Phase 02]: test _truncate deletes cycles after tickets: PRAGMA foreign_keys=OFF is a no-op inside BEGIN IMMEDIATE
+- [Phase 02]: plan_cycle is one service call for preview and apply (require_lead first, refs validated before DB work, only current/next, skip reasons ticket_closed/already_in_cycle/not_in_cycle/in_current_cycle/not_found)
+- [Phase 02]: take_ticket reads assignees inside BEGIN IMMEDIATE: exactly-the-caller is a no-op, any other owner 409 already_taken, closed 409 ticket_closed
+- [Phase 02]: IN_PROGRESS auto-add lives in ticket_service via a function-level cycle_service import (ensure_current before the patch, auto_add after)
+- [Phase 02]: Ticket reads (GET /tickets, /tickets/{ref}, /dashboard, MCP read tools) run ensure_current and commit; badges come from one ticket_cycle_info call per list (MCP field name: cycle)
+- [Phase 02]: cycle_filter: none also matches closed cycles; next/unknown week never creates a row and matches nothing
 
 ### Pending Todos
 
@@ -142,6 +148,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-07T08:42:20.344Z
-Stopped at: Completed 02-03-PLAN.md
+Last session: 2026-11-07T09:06:18.775Z
+Stopped at: Completed 02-04-PLAN.md
 Resume file: None
