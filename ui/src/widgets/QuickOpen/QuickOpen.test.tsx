@@ -81,6 +81,12 @@ const renderQuickOpen = (onClose = vi.fn()) => {
 const input = () => screen.getByRole('combobox', { name: 'Search tickets or jump to a key' })
 const type = (value: string) => fireEvent.change(input(), { target: { value } })
 const pressEnter = () => fireEvent.keyDown(input(), { key: 'Enter', code: 'Enter', keyCode: 13 })
+// AntD's test-mode ids are all "test-id", so the dialog's aria-labelledby can't name it; find the
+// create modal by its title instead.
+const createDialog = async () =>
+  (await screen.findByText('New ticket', { selector: '.ant-modal-title' })).closest(
+    '[role="dialog"]',
+  ) as HTMLElement
 const listbox = () => document.querySelector('.ant-select-dropdown') as HTMLElement
 
 describe('QuickOpen', () => {
@@ -105,7 +111,7 @@ describe('QuickOpen', () => {
     expect(listbox().querySelectorAll('.ant-select-item-option')).toHaveLength(1)
     pressEnter()
     expect(onClose).toHaveBeenCalled()
-    expect(await screen.findByRole('dialog', { name: 'New ticket' })).toBeInTheDocument()
+    expect(await createDialog()).toBeInTheDocument()
   })
 
   it.each(['UL-42', 'ul-42', '42', '#42'])('a ref query %j shows UL-42 first and Enter opens /tickets/UL-42', async (q) => {
@@ -173,7 +179,7 @@ describe('QuickOpen', () => {
     expect(options[options.length - 1]).toHaveTextContent('New ticket “login”')
 
     fireEvent.click(within(box).getByText('New ticket “login”'))
-    const dialog = await screen.findByRole('dialog', { name: 'New ticket' })
+    const dialog = await createDialog()
     await waitFor(() => expect(within(dialog).getByPlaceholderText('Short, imperative title')).toHaveValue('login'))
   })
 

@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Outlet } from 'react-router-dom'
 import { Layout } from 'antd'
 import { Header } from '@/widgets/Header'
 import { Sidebar } from '@/widgets/Sidebar'
-import { CreateTicketModal } from '@/features/CreateTicket'
+import { QuickOpen, useQuickOpenShortcut } from '@/widgets/QuickOpen'
 import { useThemeContext } from '@/shared/lib/theme'
 import { STORAGE_KEYS } from '@/shared/const/storageKeys'
 import {
@@ -20,20 +20,9 @@ function getStoredCollapsed(): boolean {
 
 export const AppShell = () => {
   const [collapsed, setCollapsed] = useState(getStoredCollapsed)
-  const [createOpen, setCreateOpen] = useState(false)
+  // Cmd/Ctrl+K toggles Quick open; New ticket is its first row, so Cmd+K, Enter still creates one.
+  const { open: quickOpen, setOpen: setQuickOpen, restoreFocus } = useQuickOpenShortcut()
   const { tokens } = useThemeContext()
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const isCmd = e.metaKey || e.ctrlKey
-      if (isCmd && e.key === 'k') {
-        e.preventDefault()
-        setCreateOpen(true)
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
 
   const onToggleCollapse = () => {
     const next = !collapsed
@@ -44,7 +33,7 @@ export const AppShell = () => {
   return (
     <Layout style={{ minHeight: '100vh' }}>
       <Sidebar collapsed={collapsed} onToggleCollapse={onToggleCollapse} />
-      <Header collapsed={collapsed} />
+      <Header collapsed={collapsed} onOpenSearch={() => setQuickOpen(true)} />
       <Content
         style={{
           marginLeft: collapsed ? SIDEBAR_COLLAPSED_WIDTH : SIDEBAR_WIDTH,
@@ -57,7 +46,7 @@ export const AppShell = () => {
       >
         <Outlet />
       </Content>
-      <CreateTicketModal open={createOpen} onClose={() => setCreateOpen(false)} />
+      <QuickOpen open={quickOpen} onClose={() => setQuickOpen(false)} afterClose={restoreFocus} />
     </Layout>
   )
 }

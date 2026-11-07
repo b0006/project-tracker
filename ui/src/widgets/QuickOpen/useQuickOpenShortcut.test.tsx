@@ -35,3 +35,21 @@ describe('useQuickOpenShortcut', () => {
     expect(e.defaultPrevented).toBe(true)
   })
 })
+
+describe('useQuickOpenShortcut focus return', () => {
+  it('restoreFocus puts focus back where it was when the palette opened', () => {
+    const button = document.createElement('button')
+    document.body.appendChild(button)
+    button.focus()
+    const { result } = renderHook(() => useQuickOpenShortcut())
+    press({ key: 'k', ctrlKey: true })
+    const other = document.createElement('input')
+    document.body.appendChild(other)
+    other.focus()
+    press({ key: 'k', ctrlKey: true })
+    act(() => result.current.restoreFocus())
+    expect(button).toHaveFocus()
+    button.remove()
+    other.remove()
+  })
+})

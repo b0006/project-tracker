@@ -1,5 +1,5 @@
 import { Button, Dropdown, Grid, Layout, Space, Switch, Typography, theme } from 'antd'
-import { LogoutOutlined, MoonOutlined, SettingOutlined, SunOutlined } from '@ant-design/icons'
+import { LogoutOutlined, MoonOutlined, SearchOutlined, SettingOutlined, SunOutlined } from '@ant-design/icons'
 import { useSelector } from 'react-redux'
 import { useNavigate } from 'react-router-dom'
 import { RoleTag, isLeadUser, selectUser } from '@/entities/User'
@@ -16,9 +16,16 @@ const { Text } = Typography
 
 interface Props {
   collapsed: boolean
+  /** Opens Quick open (UI-SPEC U4: a visible trigger for the Cmd/Ctrl+K palette). */
+  onOpenSearch?: () => void
 }
 
-export const Header = ({ collapsed }: Props) => {
+// The hint only; a wrong guess changes the label, not the shortcut (both keys work everywhere).
+const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.userAgent)
+const SHORTCUT_HINT = IS_MAC ? '⌘K' : 'Ctrl K'
+const SEARCH_LABEL = `Search tickets (${IS_MAC ? '⌘K' : 'Ctrl+K'})`
+
+export const Header = ({ collapsed, onOpenSearch }: Props) => {
   const user = useSelector(selectUser)
   const navigate = useNavigate()
   const handleLogout = useLogout()
@@ -45,6 +52,20 @@ export const Header = ({ collapsed }: Props) => {
     >
       <Text strong style={{ fontSize: 16 }}>{APP_NAME}</Text>
       <Space size={16}>
+        {onOpenSearch && (
+          <Button
+            icon={<SearchOutlined />}
+            aria-label={SEARCH_LABEL}
+            title={screens.sm ? undefined : SEARCH_LABEL}
+            onClick={onOpenSearch}
+          >
+            {screens.sm && (
+              <>
+                Search <Text keyboard>{SHORTCUT_HINT}</Text>
+              </>
+            )}
+          </Button>
+        )}
         <Switch
           checked={isDarkMode}
           onChange={toggleTheme}

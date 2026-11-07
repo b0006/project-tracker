@@ -22,6 +22,8 @@ interface Props {
   onClose: () => void
   defaultArea?: TicketArea
   defaultStatus?: TicketStatus
+  /** Prefills the title, e.g. Quick open's "New ticket “{query}”" row. */
+  defaultTitle?: string
 }
 
 interface FormValues {
@@ -34,7 +36,13 @@ interface FormValues {
   body_md: string
 }
 
-export const CreateTicketModal = ({ open, onClose, defaultArea = 'FRONTEND', defaultStatus = 'TODO' }: Props) => {
+export const CreateTicketModal = ({
+  open,
+  onClose,
+  defaultArea = 'FRONTEND',
+  defaultStatus = 'TODO',
+  defaultTitle,
+}: Props) => {
   const { message } = App.useApp()
   const [form] = Form.useForm<FormValues>()
   const navigate = useNavigate()
@@ -45,6 +53,7 @@ export const CreateTicketModal = ({ open, onClose, defaultArea = 'FRONTEND', def
     if (open) {
       form.resetFields()
       form.setFieldsValue({
+        title: defaultTitle,
         type: 'TASK',
         area: defaultArea,
         status: defaultStatus,
@@ -53,7 +62,7 @@ export const CreateTicketModal = ({ open, onClose, defaultArea = 'FRONTEND', def
         body_md: '',
       })
     }
-  }, [open, form, defaultArea, defaultStatus])
+  }, [open, form, defaultArea, defaultStatus, defaultTitle])
 
   const handleSubmit = async () => {
     const values = await form.validateFields()

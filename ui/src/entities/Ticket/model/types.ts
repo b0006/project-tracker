@@ -81,6 +81,26 @@ export interface BulkPatchResponse {
   not_found: number[]
 }
 
+// GET /search (hand-written: the search tag is outside the codegen filter). Snippets carry FTS5
+// `<b>…</b>` markers around matches and are user-authored text: render them as text, never HTML.
+export interface SearchHit {
+  kind: 'ticket' | 'comment'
+  ticket_id: number
+  ticket_key: string
+  id: number            // ticket_id for a ticket hit, the comment id for a comment hit
+  title: string         // the ticket title (the parent ticket's for a comment hit)
+  snippet: string
+  rank: number
+  created_at: string
+  exact: boolean        // the query named this ticket by key or number; always first (D-04)
+}
+
+export interface SearchResponse {
+  items: SearchHit[]
+  total: number
+  limit: number
+}
+
 export const AREAS: TicketArea[] = ['FRONTEND', 'BACKEND', 'FULLSTACK', 'INFRA', 'DESIGN', 'QA', 'DOCS', 'TRACKER']
 export const STATUSES: TicketStatus[] = [
   'IDEA', 'BACKLOG', 'TODO', 'IN_PROGRESS', 'IN_REVIEW', 'BLOCKED', 'DONE', 'WONTFIX',

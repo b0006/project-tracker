@@ -11,6 +11,8 @@ export type {
   TicketPatchBody,
   BulkPatchItem,
   BulkPatchResponse,
+  SearchHit,
+  SearchResponse,
 } from './model/types'
 export { AREAS, STATUSES, PRIORITIES, TYPES } from './model/types'
 export {
@@ -26,6 +28,7 @@ export {
   useListEventsQuery,
   useListWatchersQuery,
   useListTicketAttachmentsQuery,
+  useSearchTicketsQuery,
 } from './api/ticketApi'
 export { TicketKey } from './ui/TicketKey'
 export { TICKET_KEY_PREFIX, formatTicketKey, parseTicketRef } from '@/shared/lib/tickets/ticketKey'

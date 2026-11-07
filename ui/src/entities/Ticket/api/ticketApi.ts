@@ -4,6 +4,7 @@ import type { ActivityEvent } from '@/entities/Notification'
 import type {
   BulkPatchItem,
   BulkPatchResponse,
+  SearchResponse,
   Ticket,
   TicketCreateBody,
   TicketListParams,
@@ -95,6 +96,11 @@ export const ticketApi = rtkApi.injectEndpoints({
       query: (id) => `/tickets/${id}/attachments`,
       providesTags: (_r, _e, id) => [{ type: 'Attachment', id: `TICKET-${id}` }],
     }),
+    // Quick open (D-04). Results are short-lived, so they are cached per query string only.
+    searchTickets: b.query<SearchResponse, { q: string; limit?: number }>({
+      query: ({ q, limit }) => ({ url: '/search', params: limit ? { q, limit } : { q } }),
+      keepUnusedDataFor: 30,
+    }),
   }),
 })
 
@@ -111,4 +117,5 @@ export const {
   useListEventsQuery,
   useListWatchersQuery,
   useListTicketAttachmentsQuery,
+  useSearchTicketsQuery,
 } = ticketApi
