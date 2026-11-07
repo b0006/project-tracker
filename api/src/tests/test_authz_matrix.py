@@ -29,6 +29,7 @@ LEAD_ONLY_REST: list[tuple[str, str, dict | None]] = [
     ("PATCH", "/api/v1/users/{other}", {"name": "x"}),
     # A preview: the lead case must be valid (< 400) and write nothing.
     ("POST", "/api/v1/cycles/current/close", {"confirm": False}),
+    ("POST", "/api/v1/cycles/current/plan", {"add": [], "remove": [], "apply": False}),
 ]
 
 # (tool name, arguments). `{other}` is replaced by the other member's username.
@@ -37,6 +38,7 @@ LEAD_ONLY_MCP: list[tuple[str, dict]] = [
     ("set_user_active", {"username": "{other}", "active": False}),
     # A preview: the lead case must succeed and write nothing.
     ("close_cycle", {"cycle": "current", "confirm": False}),
+    ("plan_cycle", {"cycle": "current", "add": [], "remove": [], "apply": False}),
 ]
 
 # The cases that look a user up, for the missing-user precedence tests.

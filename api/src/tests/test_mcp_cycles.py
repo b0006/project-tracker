@@ -11,7 +11,7 @@ from sqlalchemy import func, select
 
 from src import mcp_server as m
 from src.core.db import SessionLocal
-from src.models import ActivityEvent, Cycle, CycleTicket
+from src.models import ActivityEvent, Cycle, CycleTicket, Ticket
 
 from .test_cycles import THURSDAY_W45, THURSDAY_W46, _seed, _travel
 
@@ -132,3 +132,64 @@ async def test_whoami_includes_the_current_cycle(as_user, alice):
         "last_day": "2027-01-01",
         "status": "active",
     }
+
+
+# ── plan_cycle and auto-add over MCP (02-04) ─────────────────────────────────
+
+
+async def _plan_counts() -> tuple[int, int, int]:
+    async with SessionLocal() as db:
+        return (
+            (await db.execute(select(func.count()).select_from(CycleTicket))).scalar_one(),
+            (
+                await db.execute(
+                    select(func.count()).select_from(Ticket).where(Ticket.cycle_id.is_not(None))
+                )
+            ).scalar_one(),
+            (await db.execute(select(func.count()).select_from(ActivityEvent))).scalar_one(),
+        )
+
+
+async def test_plan_cycle_previews_by_default_then_applies(as_user, lead):
+    as_user(lead)
+    with _travel(THURSDAY_W46):
+        a = await m.create_ticket(title="Plan me", area="BACKEND")
+        before = await _plan_counts()
+        preview = await m.plan_cycle("current", add=[a["key"]])
+        assert await _plan_counts() == before
+        assert preview["applied"] is False
+        assert preview["cycle"]["key"] == "2026-W46"
+        assert preview["items"] == [
+            {"key": a["key"], "id": a["id"], "title": "Plan me", "action": "add", "reason": None}
+        ]
+        applied = await m.plan_cycle("current", add=[a["id"]], apply=True)
+        assert applied["applied"] is True and applied["added"] == 1
+        again = await m.plan_cycle("current", add=[a["key"]], apply=True)
+        assert [(i["action"], i["reason"]) for i in again["items"]] == [
+            ("skip", "already_in_cycle")
+        ]
+        status = await m.cycle_status()
+    assert [t["key"] for t in status["tickets"]] == [a["key"]]
+    with (
+        _travel(THURSDAY_W46),
+        pytest.raises(m.ToolError, match=re.escape("(code: invalid_ticket_key)")),
+    ):
+        await m.plan_cycle("current", add=["abc"])
+
+
+async def test_member_cannot_plan_over_mcp(as_user, member):
+    as_user(member)
+    with _travel(THURSDAY_W46):
+        for args in ({"cycle": "current"}, {"cycle": "abc", "add": ["x"], "apply": True}):
+            with pytest.raises(m.ToolError, match=re.escape("(code: forbidden)")):
+                await m.plan_cycle(**args)
+
+
+async def test_mcp_update_ticket_to_in_progress_joins_the_week(as_user, alice):
+    as_user(alice)
+    with _travel(THURSDAY_W46):
+        t = await m.create_ticket(title="Start me", area="FRONTEND")
+        await m.update_ticket(t["key"], status="IN_PROGRESS")
+        status = await m.cycle_status()
+    assert [row["key"] for row in status["tickets"]] == [t["key"]]
+    assert status["tickets"][0]["added_mid_cycle"] is True

@@ -272,13 +272,20 @@ TICKET_TOOLS = {
 }
 
 
-CYCLE_TOOLS = {"cycle_status", "list_cycles", "cycle_history", "close_cycle", "take_ticket"}
+CYCLE_TOOLS = {
+    "cycle_status",
+    "list_cycles",
+    "cycle_history",
+    "close_cycle",
+    "take_ticket",
+    "plan_cycle",
+}
 
 
-async def test_tool_names_are_exactly_the_seventeen_and_never_handle_passwords():
+async def test_tool_names_are_exactly_the_eighteen_and_never_handle_passwords():
     """D-15: no MCP tool creates users or resets passwords (a temporary password must never pass
     through an AI provider)."""
     names = {t.name for t in await m.mcp.list_tools()}
     assert names == TICKET_TOOLS | CYCLE_TOOLS | {"set_user_role", "set_user_active"}
-    assert len(names) == 17
+    assert len(names) == 18
     assert not any("create_user" in n or "reset_password" in n for n in names)
