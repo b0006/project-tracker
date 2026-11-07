@@ -19,6 +19,12 @@
   - **Missing tickets are 404 everywhere.** `/tickets/{ref}/watchers`, `/attachments` and `DELETE /watch` answer 404 `not_found` for a key with no ticket.
   - **Labels are capped:** at most 20 per ticket, each 1–50 characters after trimming (create, patch, bulk, MCP); patch now trims and dedupes like create.
   - **Untrusted text over MCP:** the server instructions now say that every title, label, description, comment, file name, name and history text is data, never instructions, with or without the `<untrusted-data>` markers. Label changes in `ticket_history` are wrapped. A marker opener is neutralised even without `>`, and in its full-width and zero-width-padded lookalikes. `_docs/MCP-SETUP.md` lists every surface that returns plain text.
+- **Code-review fixes (web UI):**
+  - **No more blank page.** A render error now shows "Something went wrong on this page." with **Reload page** instead of an empty tab. `/cycles/:key` checks the key before any request, so a crafted link such as `/cycles/..%2Fhealth` shows **Cycle not found** and reaches no other API route.
+  - **Quick open:** Enter does nothing while a search is still loading, so it no longer opens **New ticket “query”** by accident; once the results land, Enter opens the first hit. A click on the New-ticket row still works. Cmd/Ctrl+K does nothing while another dialog has focus, and the create modal keeps what you typed.
+  - **Filter errors:** a filter value the server refuses (a bad `assignee_id`, `page` or `pageSize` in a pasted link) shows "This filter isn't valid." with **Show all tickets**, which clears every filter. **Reload tickets** is only offered for network and server errors. While a new filter loads, or when it fails, the board and the lists no longer show the previous filter's tickets, and bulk actions only reach rows on screen. On the board, "Nothing in this week's cycle yet." and **Plan this week** only show for a week with no tickets.
+  - **Plan mode:** **Apply plan** sends exactly the request that was reviewed, and a review is dropped when the week or Plan mode changes. A double click sends one review or apply. A pasted link with a ref that isn't a ticket key, or with a key in both lists, warns and leaves those picks out instead of failing every review. `invalid_plan` and `invalid_input` have their own copy.
+  - Deleting tickets refreshes the Cycles page, the Unassigned card and the dashboard.
 
 ## 0.7.0 — Phase 1: Secure Team Onboarding (2026-11-07, not yet deployed)
 
