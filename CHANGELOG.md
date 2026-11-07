@@ -1,5 +1,24 @@
 # SkuTickr Changelog
 
+## 0.7.0 — Phase 1: Secure Team Onboarding (2026-11-07, not yet deployed)
+
+The tracker is now safe to invite the team into: lead-created accounts, two roles and immediate session revocation.
+
+- **Accounts and roles:** two roles, `lead` and `member` (migration 0006 makes `andrew` the lead). There is no self-signup. A lead creates accounts on the Users page and sees a one-time temporary password, shown once and stored only as an Argon2id hash. A teammate must set their own password before anything else works (REST, API-token requests and MCP all refuse until then). Leads can reset passwords (revokes sessions and API tokens), deactivate and reactivate users, and change roles over the UI, REST, MCP (`set_user_role`, `set_user_active`) and the CLI (`set-role`). The last active lead can never be removed. Usernames are unique regardless of letter case.
+- **Security hardening:**
+  - Every JWT carries `tv` = `users.token_version`, so a password change, reset or deactivation ends old sessions at once.
+  - `PATCH /users/{id}` no longer changes passwords. Use `POST /auth/change-password`, which requires the current one.
+  - Attachments are served by their sniffed type: only PNG, JPEG, GIF and WebP render inline, everything else downloads, with `nosniff` and a sandbox CSP.
+  - The SPA ships a Report-Only CSP with a `/api/v1/csp-report` sink. The enforced header follows after a production bake.
+  - With `ENVIRONMENT=production`, the API refuses the dev JWT secret and refuses `seed`.
+  - SQLite transactions are BEGIN IMMEDIATE, and the tickets FTS triggers are restored.
+  - Errors carry stable codes (`{detail, code}`), and the UI shows mapped copy.
+- **CI:** GitHub Actions jobs `api` (uv-locked deps, ruff, migration checks, pytest), `ui` (ESLint, vitest, build) and `contract` (OpenAPI export + codegen drift check). The api image installs the same `uv.lock` set.
+- **Generated client:** `api/openapi.json` plus `@rtk-query/codegen-openapi` generate the auth and users endpoints in `ui/src/shared/api/generated/`.
+- **MCP:** now the `src/mcp_server/` package with 12 tools. Comments and search go through shared services.
+- **Docs:** new `docs/ARCHITECTURE.md`, ADRs `docs/adr/0001`–`0011` for the pattern-library deviations, and a rewritten `CLAUDE.md`.
+- Every existing browser session is logged out once after deploy (old JWTs have no `tv`). Existing API tokens keep working.
+
 ## 0.6.10 — Kanban: drag-drop tickets across columns (shipped 2026-04-22, closes #13)
 
 - **Drag tickets between Kanban columns** to change status. Lifts the same `@dnd-kit/core` pattern Skuware's WarehouseBuilder uses: per-ticket `useDraggable` + per-column `useDroppable`, with a `PointerSensor` activation-distance of 5px so a click still opens the ticket / priority menu / status select without triggering a drag.
