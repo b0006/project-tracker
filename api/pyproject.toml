@@ -28,8 +28,12 @@ dev = [
     "pytest>=8.3.0",
     "pytest-asyncio>=0.24.0",
     "httpx>=0.28.0",
-    "ruff>=0.8.0",
+    "ruff==0.17.2",
 ]
+
+[tool.uv]
+# D-39 supply-chain rule: nothing in the lock may be younger than ~14 days at lock time.
+exclude-newer = "2026-10-23T00:00:00Z"
 
 [tool.ruff]
 line-length = 100
