@@ -8,7 +8,7 @@ import {
   selectLogoutReason,
   type LogoutReason,
 } from '@/entities/User'
-import { getRouteDashboard } from '@/shared/const/router'
+import { getRouteRoot } from '@/shared/const/router'
 import { APP_NAME } from '@/shared/const/app'
 
 const { Title, Text } = Typography
@@ -40,7 +40,7 @@ export const LoginPage = () => {
   const logoutReason = useSelector(selectLogoutReason)
 
   if (!isInitializing && isAuthenticated) {
-    return <Navigate to={getRouteDashboard()} replace />
+    return <Navigate to={getRouteRoot()} replace />
   }
 
   const banner = logoutReason ? LOGOUT_BANNER[logoutReason] : null

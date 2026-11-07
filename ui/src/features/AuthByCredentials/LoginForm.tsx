@@ -4,7 +4,7 @@ import { useNavigate, useLocation } from 'react-router-dom'
 import { setUser, useLoginMutation } from '@/entities/User'
 import { errorMessage, getErrorCode, setAccessToken } from '@/shared/api'
 import { useAppDispatch } from '@/shared/lib/hooks'
-import { getRouteDashboard } from '@/shared/const/router'
+import { getRouteRoot } from '@/shared/const/router'
 
 interface LocationState {
   from?: { pathname?: string; search?: string }
@@ -47,7 +47,7 @@ export const LoginForm = () => {
       setAccessToken(res.access_token)
       dispatch(setUser(res.user))
       const from = (location.state as LocationState | null)?.from
-      navigate(from?.pathname ? `${from.pathname}${from.search ?? ''}` : getRouteDashboard(), {
+      navigate(from?.pathname ? `${from.pathname}${from.search ?? ''}` : getRouteRoot(), {
         replace: true,
       })
     } catch (e: unknown) {

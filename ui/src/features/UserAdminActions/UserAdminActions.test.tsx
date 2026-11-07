@@ -60,7 +60,7 @@ const renderActions = (target: User, activeLeadCount = 2) =>
             path="/users"
             element={<UserAdminActions user={target} me={me} activeLeadCount={activeLeadCount} />}
           />
-          <Route path="/dashboard" element={<div>Dashboard page</div>} />
+          <Route path="/" element={<div>Dashboard page</div>} />
         </Routes>
       </App>
     </MemoryRouter>,

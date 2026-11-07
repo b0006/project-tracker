@@ -34,7 +34,9 @@ const COPY: Record<ReportStatus, ReportStatusCopy> = {
     icon: 'EditOutlined',
     color: undefined,
     sentence: ({ timestamp }) =>
-      `Your draft was last saved ${timestamp ?? ''}. It isn't submitted yet.`,
+      timestamp
+        ? `Your draft was last saved ${timestamp}. It isn't submitted yet.`
+        : `Your draft isn't submitted yet.`,
     button: 'Open my report',
     primary: true,
   },

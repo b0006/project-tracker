@@ -193,7 +193,7 @@ Extended by: Phase 4 (webhook signature checks), Phase 6 (Telegram bot token han
 - **Carry-over notifies nobody** (D-13): a carried ticket's watchers see the "Tracker" event on the dashboard and in the history, but their bell does not ring. Carry notifications are deferred.
 - **Cycles close lazily** on the first cycle-aware request after Monday 00:00 MSK, not at the instant itself; a GET can therefore write. The worker close lands in Phase 4 (ADR 0014). Carried tickets get a new `updated_at`.
 - **PR slots stay empty until Phase 4:** `open_prs` on person cards, `prs_waiting_review` on the team status and `reviews` on My work are always `[]`, and the UI renders nothing for them (no empty "PRs" headers).
-- **`GET /dashboard` remains only for "Updates on tickets I watch"** on My work; its `stats` and `my_open_tickets` are no longer shown anywhere in the UI (the statistic tiles were dropped, DASH-02), and `widgets/MyTicketsPanel` is unused.
+- **`GET /dashboard` remains only for "Updates on tickets I watch"** on My work; its `stats` and `my_open_tickets` are no longer shown anywhere in the UI (the statistic tiles were dropped, DASH-02).
 - **The assembled team report text can exceed Telegram's message size** (4096 characters; up to 9 members × 10 000 characters each). Phase 6 posting must split it at member-block boundaries (RESEARCH A11).
 - Most of the hand-written RTK endpoints (tickets, comments, attachments…) are not yet on the generated client; they migrate incrementally.
 

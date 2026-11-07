@@ -13,7 +13,7 @@ import {
 } from '@/entities/User'
 import { useAppDispatch } from '@/shared/lib/hooks'
 import { getAccessToken, refreshAccessToken } from '@/shared/api'
-import { getRouteChangePassword, getRouteDashboard, getRouteLogin } from '@/shared/const/router'
+import { getRouteChangePassword, getRouteRoot, getRouteLogin } from '@/shared/const/router'
 
 interface Props {
   children: ReactNode
@@ -98,7 +98,7 @@ export const AuthGuard = ({ children }: Props) => {
   if (!user?.must_change_password && onChangePasswordPage) {
     // Same target as the page's own success navigation, so whichever runs first wins cleanly.
     const from = (location.state as LocationState | null)?.from
-    const target = from?.pathname ? `${from.pathname}${from.search ?? ''}` : getRouteDashboard()
+    const target = from?.pathname ? `${from.pathname}${from.search ?? ''}` : getRouteRoot()
     return <Navigate to={target} replace />
   }
 

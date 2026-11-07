@@ -1,1 +1,0 @@
-export { MyTicketsPanel } from './MyTicketsPanel'

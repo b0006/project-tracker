@@ -20,7 +20,7 @@ import {
   type User,
 } from '@/entities/User'
 import { errorMessage, getErrorCode } from '@/shared/api'
-import { getRouteDashboard } from '@/shared/const/router'
+import { getRouteRoot } from '@/shared/const/router'
 import { OneTimeSecret } from '@/shared/ui/OneTimeSecret'
 
 const { Text } = Typography
@@ -123,7 +123,7 @@ export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
           // The auth slice picks up the refetched /auth/me, so the nav and guards follow.
           await fetchMe().unwrap().catch(() => undefined)
           message.success(`${name} is now a member`)
-          navigate(getRouteDashboard(), { replace: true })
+          navigate(getRouteRoot(), { replace: true })
           return
         }
         message.success(role === 'lead' ? `${name} is now a lead` : `${name} is now a member`)

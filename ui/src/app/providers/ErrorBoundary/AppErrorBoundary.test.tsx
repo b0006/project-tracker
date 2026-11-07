@@ -26,7 +26,7 @@ const renderApp = (path: string, onReload = vi.fn(), dashboard = <p>Dashboard</p
       </nav>
       <AppErrorBoundary onReload={onReload}>
         <Routes>
-          <Route path="/dashboard" element={dashboard} />
+          <Route path="/" element={dashboard} />
           <Route path="/board" element={<p>Board</p>} />
           <Route path="/broken" element={<Thrower />} />
         </Routes>
@@ -57,7 +57,7 @@ describe('AppErrorBoundary', () => {
     expect(screen.getByText('Something went wrong on this page.')).toBeInTheDocument()
     expect(
       screen.getByText(
-        "Go to the dashboard or reload the page. Your saved work is not affected, but anything you hadn't saved on this page yet may be lost.",
+        "Go to My work or reload the page. Your saved work is not affected, but anything you hadn't saved on this page yet may be lost.",
       ),
     ).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Reload page' }))
@@ -73,23 +73,23 @@ describe('AppErrorBoundary', () => {
     expect(screen.queryByText('Something went wrong on this page.')).not.toBeInTheDocument()
   })
 
-  it('Go to the dashboard is the primary action and opens the dashboard', () => {
+  it('Go to My work is the primary action and opens My work', () => {
     const onReload = renderApp('/broken')
-    const home = screen.getByRole('button', { name: 'Go to the dashboard' })
+    const home = screen.getByRole('button', { name: 'Go to My work' })
     expect(home).toHaveClass('ant-btn-primary')
     expect(screen.getByRole('button', { name: 'Reload page' })).not.toHaveClass('ant-btn-primary')
     fireEvent.click(home)
-    expect(screen.getByTestId('location')).toHaveTextContent('/dashboard')
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/$/)
     expect(screen.getByText('Dashboard')).toBeInTheDocument()
     expect(onReload).not.toHaveBeenCalled()
   })
 
-  it('Go to the dashboard retries even when the dashboard itself was the page that failed', () => {
+  it('Go to My work retries even when My work itself was the page that failed', () => {
     flakyBroken = true
-    renderApp('/dashboard', vi.fn(), <Flaky />)
+    renderApp('/', vi.fn(), <Flaky />)
     expect(screen.getByText('Something went wrong on this page.')).toBeInTheDocument()
     flakyBroken = false
-    fireEvent.click(screen.getByRole('button', { name: 'Go to the dashboard' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Go to My work' }))
     expect(screen.getByText('Dashboard')).toBeInTheDocument()
   })
 

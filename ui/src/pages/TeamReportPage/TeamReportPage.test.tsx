@@ -222,7 +222,7 @@ describe('TeamReportPage: states', () => {
     )
     renderAt()
     expect(
-      await screen.findByText(/1 person haven't submitted yet\. Copying now leaves them out\./),
+      await screen.findByText(/1 person hasn't submitted yet\. Copying now leaves them out\./),
     ).toBeInTheDocument()
   })
 

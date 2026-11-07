@@ -56,7 +56,7 @@ const renderAt = (path: string, store: ReturnType<typeof makeStore>) =>
               }
             />
             <Route
-              path="/dashboard"
+              path="/"
               element={
                 <AuthGuard>
                   <div>Dashboard page</div>

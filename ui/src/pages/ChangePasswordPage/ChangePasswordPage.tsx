@@ -5,7 +5,7 @@ import { ChangePasswordForm } from '@/features/ChangePassword'
 import { useLogout } from '@/features/Logout'
 import { selectUser } from '@/entities/User'
 import { APP_NAME } from '@/shared/const/app'
-import { getRouteDashboard } from '@/shared/const/router'
+import { getRouteRoot } from '@/shared/const/router'
 
 const { Title, Text } = Typography
 
@@ -28,7 +28,7 @@ export const ChangePasswordPage = () => {
   const handleLogout = useLogout()
 
   const from = (location.state as LocationState | null)?.from
-  const target = from?.pathname ? `${from.pathname}${from.search ?? ''}` : getRouteDashboard()
+  const target = from?.pathname ? `${from.pathname}${from.search ?? ''}` : getRouteRoot()
 
   const handleSuccess = () => {
     message.success(`Password set. Welcome to ${APP_NAME}!`)

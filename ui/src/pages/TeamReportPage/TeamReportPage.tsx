@@ -208,7 +208,7 @@ const TeamWeekView = ({ cycleRef }: { cycleRef: string }) => {
             <Text type="secondary">
               {HELPER}
               {team.missing.length > 0 &&
-                ` ${plural(team.missing.length, 'person', 'people')} haven't submitted yet.` +
+                ` ${plural(team.missing.length, 'person', 'people')} ${team.missing.length === 1 ? "hasn't" : "haven't"} submitted yet.` +
                   ' Copying now leaves them out.'}
             </Text>
             {empty ? (
