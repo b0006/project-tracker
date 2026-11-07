@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { App, Button, Space, Typography } from 'antd'
+import { App, Button, Space, Tooltip, Typography, theme } from 'antd'
 import { DeleteOutlined, EditOutlined } from '@ant-design/icons'
 import { useSelector } from 'react-redux'
 import {
@@ -37,7 +37,7 @@ export const CommentsFeed = ({ ticketId }: Props) => {
   }
 
   return (
-    <Space direction="vertical" size={16} style={{ width: '100%' }}>
+    <Space orientation="vertical" size={16} style={{ width: '100%' }}>
       {comments.map((c) => (
         <CommentItem
           key={c.id}
@@ -53,6 +53,7 @@ export const CommentsFeed = ({ ticketId }: Props) => {
 
 const CommentItem = ({ ticketId, comment, authorName, authorColor }: { ticketId: number; comment: Comment; authorName: string; authorColor?: string }) => {
   const { message, modal } = App.useApp()
+  const { token } = theme.useToken()
   const me = useSelector(selectUser)
   const [edit, { isLoading: editing }] = useEditCommentMutation()
   const [del] = useDeleteCommentMutation()
@@ -82,21 +83,45 @@ const CommentItem = ({ ticketId, comment, authorName, authorColor }: { ticketId:
   }
 
   return (
-    <div style={{ border: '1px solid #f0f0f0', borderRadius: 6, padding: 12 }}>
+    // Theme tokens, never raw colors, so the card follows dark mode (UI-REVIEW fix 1).
+    <div
+      style={{
+        border: `1px solid ${token.colorBorderSecondary}`,
+        borderRadius: token.borderRadius,
+        padding: 16,
+      }}
+    >
       <Space style={{ width: '100%', justifyContent: 'space-between', marginBottom: 8 }}>
         <Space>
           <UserAvatar name={authorName} color={authorColor} size="small" />
           <Text strong>{authorName}</Text>
-          <Text type="secondary" style={{ fontSize: 12 }}>
+          <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
             {new Date(comment.created_at).toLocaleString()}
             {wasEdited(comment) && ' (edited)'}
           </Text>
         </Space>
         <Space>
           {canEdit && !editOpen && (
-            <Button type="text" size="small" icon={<EditOutlined />} onClick={() => setEditOpen(true)} />
+            <Tooltip title="Edit comment">
+              <Button
+                type="text"
+                size="small"
+                icon={<EditOutlined />}
+                aria-label={`Edit comment by ${authorName}`}
+                onClick={() => setEditOpen(true)}
+              />
+            </Tooltip>
           )}
-          <Button type="text" danger size="small" icon={<DeleteOutlined />} onClick={confirmDelete} />
+          <Tooltip title="Delete comment">
+            <Button
+              type="text"
+              danger
+              size="small"
+              icon={<DeleteOutlined />}
+              aria-label={`Delete comment by ${authorName}`}
+              onClick={confirmDelete}
+            />
+          </Tooltip>
         </Space>
       </Space>
       {editOpen ? (

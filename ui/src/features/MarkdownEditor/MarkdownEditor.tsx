@@ -182,7 +182,7 @@ export const MarkdownEditor = ({
           aria-describedby={describedBy}
         />
       )}
-      <Space style={{ marginTop: 6 }}>
+      <Space style={{ marginTop: 8 }}>
         <Button
           size="small"
           icon={<PaperClipOutlined />}

@@ -66,13 +66,17 @@ export const NotificationsPanel = ({ open, onClose }: Props) => {
                 tabIndex={0}
                 style={{
                   cursor: 'pointer',
-                  background: n.read_at ? undefined : 'rgba(250, 219, 20, 0.10)',
-                  padding: 12,
+                  // Theme tokens so unread rows follow dark mode (UI-REVIEW fix 1).
+                  background: n.read_at ? undefined : token.colorWarningBg,
+                  padding: 16,
                   borderTop: i === 0 ? undefined : `1px solid ${token.colorBorderSecondary}`,
                 }}
                 onClick={() => clickThrough(n)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') clickThrough(n)
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    clickThrough(n)
+                  }
                 }}
               >
                 <span>

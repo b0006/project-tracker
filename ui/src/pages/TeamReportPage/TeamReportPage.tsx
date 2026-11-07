@@ -56,7 +56,7 @@ const MissingList = ({ missing }: { missing: MissingMember[] }) => {
   const { token } = theme.useToken()
   return (
     <Flex vertical gap={8}>
-      <Text type="secondary" style={{ fontSize: 12 }}>
+      <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
         Not submitted yet:
       </Text>
       <Flex vertical>
@@ -199,11 +199,8 @@ const TeamWeekView = ({ cycleRef }: { cycleRef: string }) => {
     body = (
       <>
         <Card
-          title={
-            <span style={{ fontSize: 16, fontWeight: 600 }}>
-              {`${team.submitted}/${team.expected} submitted`}
-            </span>
-          }
+          // AntD's Card head is already the contract's 16/600 heading style (UI-REVIEW fix 3).
+          title={`${team.submitted}/${team.expected} submitted`}
           extra={
             team.editable ? (
               <CreateMissingDraftsButton cycle={cycleRef} disabled={!lacksDraft} />
@@ -213,7 +210,7 @@ const TeamWeekView = ({ cycleRef }: { cycleRef: string }) => {
           <Submissions team={team} />
         </Card>
         <Card title="Channel text" extra={screens.md ? copy : undefined}>
-          <Flex vertical gap={12}>
+          <Flex vertical gap={16}>
             {!screens.md && <div>{copy}</div>}
             <Text type="secondary">
               {HELPER}
