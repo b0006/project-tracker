@@ -17,6 +17,7 @@ export {
   selectIsLead,
   isLeadUser,
 } from './model/selectors'
+export { RoleTag } from './ui/RoleTag'
 // Auth + users endpoints are generated from the OpenAPI schema (D-33). Hook names follow the
 // backend handler names; run `npm run codegen` after changing an endpoint.
 export {

@@ -1,0 +1,136 @@
+import { configureStore } from '@reduxjs/toolkit'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { App } from 'antd'
+import { Provider } from 'react-redux'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { authReducer, setUser, type User } from '@/entities/User'
+import { SettingsPage } from './SettingsPage'
+
+const patchUser = vi.fn()
+const changePassword = vi.fn()
+
+vi.mock('@/entities/User', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/entities/User')>()),
+  usePatchUserMutation: () => [patchUser, { isLoading: false }],
+  useChangePasswordMutation: () => [changePassword, { isLoading: false }],
+}))
+
+vi.mock('@/entities/ApiToken', () => ({
+  useListApiTokensQuery: () => ({ data: [], isLoading: false }),
+  useRevokeApiTokenMutation: () => [vi.fn()],
+}))
+
+vi.mock('@/features/ApiTokens', () => ({ IssueApiTokenModal: () => null }))
+vi.mock('@/features/ThemeSwitcher', () => ({ ThemeSwitcher: () => null }))
+
+const baseUser: User = {
+  id: 3,
+  username: 'andrey',
+  name: 'Andrey',
+  role: 'member',
+  is_active: true,
+  must_change_password: false,
+  avatar_color: null,
+} as User
+
+const renderSettings = (over: Partial<User> = {}) => {
+  const store = configureStore({ reducer: { auth: authReducer } })
+  store.dispatch(setUser({ ...baseUser, ...over }))
+  render(
+    <Provider store={store}>
+      <App>
+        <SettingsPage />
+      </App>
+    </Provider>,
+  )
+  return store
+}
+
+// AntD's Table and ColorPicker measure themselves; jsdom has no ResizeObserver.
+class NoopResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+globalThis.ResizeObserver ??= NoopResizeObserver as unknown as typeof ResizeObserver
+
+const tagOf = (text: string) => screen.getByText(text).closest('.ant-tag')
+
+describe('SettingsPage', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('shows a lead as a purple lead tag', () => {
+    renderSettings({ role: 'lead' })
+    expect(tagOf('lead')).toHaveClass('ant-tag-purple')
+    expect(screen.getByText('Roles are managed by a lead on the Users page.')).toBeInTheDocument()
+  })
+
+  it('shows a member as a neutral member tag', () => {
+    renderSettings({ role: 'member' })
+    expect(tagOf('member')).not.toHaveClass('ant-tag-purple')
+    expect(screen.queryByText('lead')).not.toBeInTheDocument()
+  })
+
+  it('saves a display-name change for an unchanged legacy username without a username error', async () => {
+    patchUser.mockReturnValue({
+      unwrap: () => Promise.resolve({ ...baseUser, username: 'john doe', name: 'John D' }),
+    })
+    renderSettings({ username: 'john doe', name: 'John' })
+    fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'John D' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save profile' }))
+    await waitFor(() => expect(patchUser).toHaveBeenCalledTimes(1))
+    expect(patchUser).toHaveBeenCalledWith({ userId: 3, userPatchRequest: { name: 'John D' } })
+    expect(
+      screen.queryByText('Use 2–32 letters, numbers, dots, dashes or underscores.'),
+    ).not.toBeInTheDocument()
+  })
+
+  it('rejects a changed username "a" with the charset copy', async () => {
+    renderSettings()
+    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'a' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save profile' }))
+    expect(
+      await screen.findByText('Use 2–32 letters, numbers, dots, dashes or underscores.'),
+    ).toBeInTheDocument()
+    expect(patchUser).not.toHaveBeenCalled()
+  })
+
+  it('sends a changed username trimmed and shows username_taken under the field', async () => {
+    patchUser.mockReturnValue({
+      unwrap: () =>
+        Promise.reject({ status: 409, data: { detail: 'raw text', code: 'username_taken' } }),
+    })
+    renderSettings()
+    fireEvent.change(screen.getByLabelText('Username'), { target: { value: '  Boris ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save profile' }))
+    expect(
+      await screen.findByText('Username already taken, regardless of letter case. Choose a different one.'),
+    ).toBeInTheDocument()
+    expect(patchUser).toHaveBeenCalledWith({ userId: 3, userPatchRequest: { username: 'Boris' } })
+  })
+
+  it('the change-password card requires the current password', async () => {
+    renderSettings()
+    fireEvent.click(screen.getByRole('button', { name: 'Change password' }))
+    expect(await screen.findByText('Enter your current password.')).toBeInTheDocument()
+    expect(changePassword).not.toHaveBeenCalled()
+  })
+
+  it('a successful change swaps the session in place and shows the toast', async () => {
+    changePassword.mockReturnValue({
+      unwrap: () => Promise.resolve({ access_token: 'x.e30.y', expires_in: 3600, user: baseUser }),
+    })
+    renderSettings()
+    fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'old-password-1' } })
+    fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'new-password-22' } })
+    fireEvent.change(screen.getByLabelText('Confirm new password'), {
+      target: { value: 'new-password-22' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Change password' }))
+    expect(
+      await screen.findByText('Password changed. Other devices have been logged out.'),
+    ).toBeInTheDocument()
+  })
+})

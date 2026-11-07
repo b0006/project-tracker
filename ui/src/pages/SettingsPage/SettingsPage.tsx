@@ -5,12 +5,13 @@ import type { Color } from 'antd/es/color-picker'
 import type { TableColumnsType } from 'antd'
 import { useSelector } from 'react-redux'
 import {
+  isLeadUser,
+  RoleTag,
   selectUser,
   setUser,
-  useChangePasswordMutation,
   usePatchUserMutation,
 } from '@/entities/User'
-import { setAccessToken } from '@/shared/api'
+import { errorMessage, getErrorCode } from '@/shared/api'
 import { useAppDispatch } from '@/shared/lib/hooks'
 import {
   useListApiTokensQuery,
@@ -18,23 +19,29 @@ import {
   type ApiTokenListItem,
 } from '@/entities/ApiToken'
 import { IssueApiTokenModal } from '@/features/ApiTokens'
+import { ChangePasswordForm } from '@/features/ChangePassword'
 import { ThemeSwitcher } from '@/features/ThemeSwitcher'
 import { UserAvatar } from '@/shared/ui/UserAvatar'
 
 const { Title, Text } = Typography
+
+// D-19: trimmed, 2–32 of [A-Za-z0-9._-]. Checked only when the username changes, so an
+// unchanged legacy username (e.g. with a space) never blocks a display-name edit.
+const USERNAME_RE = /^[A-Za-z0-9._-]{2,32}$/
+const USERNAME_INVALID = 'Use 2–32 letters, numbers, dots, dashes or underscores.'
+// Server codes shown under the Username field instead of as a toast.
+const USERNAME_CODES = new Set(['username_taken', 'username_invalid'])
 
 export const SettingsPage = () => {
   const { message, modal } = App.useApp()
   const me = useSelector(selectUser)
   const dispatch = useAppDispatch()
   const [patchUser, { isLoading: savingProfile }] = usePatchUserMutation()
-  const [changePassword, { isLoading: changingPassword }] = useChangePasswordMutation()
   const { data: tokens = [], isLoading: loadingTokens } = useListApiTokensQuery()
   const [revoke] = useRevokeApiTokenMutation()
   const [issueOpen, setIssueOpen] = useState(false)
 
   const [profileForm] = Form.useForm<{ username: string; name: string }>()
-  const [passwordForm] = Form.useForm<{ current_password: string; new_password: string }>()
   const [pendingColor, setPendingColor] = useState<string | undefined>(undefined)
 
   useEffect(() => {
@@ -55,10 +62,13 @@ export const SettingsPage = () => {
 
   const saveProfile = async () => {
     if (!me) return
-    const values = await profileForm.validateFields()
+    // A failed validation already shows its field errors; it is not an error to report.
+    const values = await profileForm.validateFields().catch(() => null)
+    if (!values) return
     try {
       const patch: { username?: string; name?: string } = {}
-      if (values.username !== me.username) patch.username = values.username
+      const username = values.username.trim()
+      if (username !== me.username) patch.username = username
       if (values.name !== me.name) patch.name = values.name
       if (Object.keys(patch).length === 0) {
         message.info('Nothing to save')
@@ -68,30 +78,12 @@ export const SettingsPage = () => {
       dispatch(setUser(updated))
       message.success('Profile updated')
     } catch (e: unknown) {
-      const detail = (e as { data?: { detail?: string } })?.data?.detail
-      message.error(typeof detail === 'string' ? detail : 'Profile update failed')
-    }
-  }
-
-  const savePassword = async () => {
-    if (!me) return
-    const values = await passwordForm.validateFields()
-    try {
-      // The change bumps the session version, so every older token is dead. Keep the
-      // fresh access token the response carries (the refresh cookie is rotated too).
-      const res = await changePassword({
-        changePasswordRequest: {
-          current_password: values.current_password,
-          new_password: values.new_password,
-        },
-      }).unwrap()
-      setAccessToken(res.access_token)
-      dispatch(setUser(res.user))
-      passwordForm.resetFields()
-      message.success('Password changed')
-    } catch (e: unknown) {
-      const detail = (e as { data?: { detail?: string } })?.data?.detail
-      message.error(typeof detail === 'string' ? detail : 'Password change failed')
+      const code = getErrorCode(e)
+      if (code !== undefined && USERNAME_CODES.has(code)) {
+        profileForm.setFields([{ name: 'username', errors: [errorMessage(code)] }])
+      } else {
+        message.error(errorMessage(code))
+      }
     }
   }
 
@@ -144,18 +136,18 @@ export const SettingsPage = () => {
   ]
 
   return (
-    <Space direction="vertical" size={16} style={{ width: '100%' }}>
+    <Space orientation="vertical" size={16} style={{ width: '100%' }}>
       <Title level={3} style={{ marginBottom: 0 }}>Settings</Title>
 
       <Card title="Appearance" size="small">
-        <Text type="secondary" style={{ display: 'block', marginBottom: 12 }}>
+        <Text type="secondary" style={{ display: 'block', marginBottom: 8 }}>
           Choose a theme. "System" follows your OS preference.
         </Text>
         <ThemeSwitcher />
       </Card>
 
       <Card title="Avatar color" size="small">
-        <Text type="secondary" style={{ display: 'block', marginBottom: 12 }}>
+        <Text type="secondary" style={{ display: 'block', marginBottom: 8 }}>
           Pick a color for your avatar. Leave it as "auto" to use a color derived from your name.
         </Text>
         {me && (
@@ -186,11 +178,43 @@ export const SettingsPage = () => {
       </Card>
 
       <Card title="Profile" size="small">
+        {me && (
+          <Space size={8} align="center" wrap style={{ marginBottom: 16 }}>
+            <Text strong>Role:</Text>
+            <RoleTag isLead={isLeadUser(me)} />
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              Roles are managed by a lead on the Users page.
+            </Text>
+          </Space>
+        )}
         <Form form={profileForm} layout="vertical" style={{ maxWidth: 480 }}>
-          <Form.Item label="Username (used for login)" name="username" rules={[{ required: true, max: 320 }]}>
-            <Input />
+          <Form.Item
+            label="Username"
+            name="username"
+            extra="Used to log in. 2–32 letters, numbers, dots, dashes or underscores. Letter case is ignored."
+            rules={[
+              { required: true, whitespace: true, message: 'Enter a username.' },
+              {
+                validator: (_, value: string | undefined) => {
+                  const trimmed = (value ?? '').trim()
+                  if (!trimmed || trimmed === me?.username || USERNAME_RE.test(trimmed)) {
+                    return Promise.resolve()
+                  }
+                  return Promise.reject(new Error(USERNAME_INVALID))
+                },
+              },
+            ]}
+          >
+            <Input autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
           </Form.Item>
-          <Form.Item label="Display name" name="name" rules={[{ required: true, max: 200 }]}>
+          <Form.Item
+            label="Display name"
+            name="name"
+            rules={[
+              { required: true, whitespace: true, message: 'Enter a display name.' },
+              { max: 200, message: 'Use at most 200 characters.' },
+            ]}
+          >
             <Input />
           </Form.Item>
           <Button type="primary" onClick={saveProfile} loading={savingProfile}>
@@ -200,25 +224,17 @@ export const SettingsPage = () => {
       </Card>
 
       <Card title="Change password" size="small">
-        <Form form={passwordForm} layout="vertical" style={{ maxWidth: 480 }}>
-          <Form.Item
-            label="Current password"
-            name="current_password"
-            rules={[{ required: true, message: 'Enter your current password' }]}
-          >
-            <Input.Password autoComplete="current-password" />
-          </Form.Item>
-          <Form.Item
-            label="New password"
-            name="new_password"
-            rules={[{ required: true, min: 10, max: 200, message: 'Use at least 10 characters' }]}
-          >
-            <Input.Password autoComplete="new-password" />
-          </Form.Item>
-          <Button type="primary" onClick={savePassword} loading={changingPassword}>
-            Change password
-          </Button>
-        </Form>
+        <Text type="secondary" style={{ display: 'block', marginBottom: 8 }}>
+          Changing your password logs you out on every other device and browser. Your API tokens
+          keep working; revoke them below if you need to.
+        </Text>
+        {me && (
+          <ChangePasswordForm
+            mode="settings"
+            username={me.username}
+            onSuccess={() => message.success('Password changed. Other devices have been logged out.')}
+          />
+        )}
       </Card>
 
       <Card
@@ -230,7 +246,7 @@ export const SettingsPage = () => {
           </Button>
         }
       >
-        <Text type="secondary" style={{ display: 'block', marginBottom: 12 }}>
+        <Text type="secondary" style={{ display: 'block', marginBottom: 8 }}>
           Long-lived bearer tokens for scripts / Claude Code. Revoke any time.
         </Text>
         <Table<ApiTokenListItem>
