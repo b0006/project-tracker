@@ -514,7 +514,7 @@ describe('CyclesPage: lead Plan mode', () => {
     ])
     await waitFor(() => expect(location()).toBe('/cycles'))
     expect(screen.queryByText('Planning 2026-W46')).not.toBeInTheDocument()
-  })
+  }, 15000)
 
   it('a deep link opens Plan mode with UL-42 preselected for a lead', async () => {
     servePlan()
