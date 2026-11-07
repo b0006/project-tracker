@@ -129,3 +129,13 @@ blocked: 0
 - After a teammate sets their own password, the lead's Users list still shows the teammate's "temp password" tag until the list refetches (reload or any users mutation). It is cosmetic and filed as backlog todo `2026-11-07-users-list-temp-password-tag.md`.
 - The app shell is not responsive on phones; filed as `2026-11-07-responsive-app-shell.md` (see test 18).
 - The login rate limit (5/min per IP) tripped during UAT, because scripted curl checks and the browser shared one IP. That is correct behaviour.
+
+## Addendum — review iteration 2 (release 20261107-000210-6ef425d, migration 0008)
+
+These checks ran after code-review iteration 2 changed session and transaction logic (WR-31/32/33) and the header menu (UI audit). They used the rebuilt same-origin UI under the enforced CSP and a local DB migrated to 0008.
+
+- **Racing tabs (WR-31/IN-32):** two parallel `/auth/refresh` calls with the same cookie both returned 200 inside the grace window, and both tabs stayed signed in after reload. `token_version` was unchanged, so there was no false theft response. **pass**
+- **Logout in one tab (WR-33):** "Log out" from the header menu went to Login with no banner. The other tab's reload also landed on Login, so the session could not be revived. **pass**
+- **Header menu reachable by keyboard (UI audit 1):** it is now `button "Account menu for Andrew"`, opened by click. **pass**
+- **Production after the 0008 deploy:** alembic 0008, `andrew` lead, `revoked_refresh_tokens.successor_jti` present, edge and API healthy, enforced CSP still served. **pass**
+- **Not exercised by hand:** a refresh response lost in transit and replayed after the grace window. The scenario can't be produced from a browser; it is covered by `test_refresh_denylist.py` (successor unused → only that browser gets 401, no `token_version` bump).
