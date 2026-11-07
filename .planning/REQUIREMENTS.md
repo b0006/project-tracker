@@ -51,8 +51,8 @@ Cross-cutting rule for every requirement:
 - [x] **CYC-01**: Work runs in one cycle per ISO week:
   - planning runs Monday to Friday, Europe/Moscow time;
   - cycles are created automatically, and exactly one is active at a time.
-- [ ] **CYC-02**: A lead can plan the current or next cycle (add and remove tickets), with a preview before applying when done over MCP.
-- [ ] **CYC-03**: A member can see the unassigned tickets in the current cycle and take one with a single action.
+- [x] **CYC-02**: A lead can plan the current or next cycle (add and remove tickets), with a preview before applying when done over MCP.
+- [x] **CYC-03**: A member can see the unassigned tickets in the current cycle and take one with a single action.
 - [ ] **CYC-04**: Moving a ticket to IN_PROGRESS adds it to the current cycle automatically, marked "added mid-cycle".
 - [x] **CYC-05**: At the end of the week the cycle closes automatically:
   - unfinished tickets carry over to the next cycle;
@@ -213,8 +213,8 @@ Which phases cover which requirements. Updated during roadmap creation.
 | KEY-02 | Phase 2 | Complete |
 | MENT-01 | Phase 3 | Pending |
 | CYC-01 | Phase 2 | Complete |
-| CYC-02 | Phase 2 | Pending |
-| CYC-03 | Phase 2 | Pending |
+| CYC-02 | Phase 2 | Complete |
+| CYC-03 | Phase 2 | Complete |
 | CYC-04 | Phase 2 | Pending |
 | CYC-05 | Phase 2 | Complete |
 | CYC-06 | Phase 2 | Pending |
