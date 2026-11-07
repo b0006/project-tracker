@@ -1,5 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter } from 'react-router-dom'
@@ -161,5 +161,40 @@ describe('CycleHistory', () => {
     expect(await screen.findByText("Couldn't load this cycle's history.")).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Reload history' }))
     expect(await screen.findByRole('tab', { name: 'Planned (2)' })).toBeInTheDocument()
+  })
+
+  it("switching weeks never shows the previous week's history under the new one (IN-UI-09)", async () => {
+    let release: (r: Response) => void = () => {}
+    fetchMock.mockImplementation(async (input: unknown) => {
+      const path = new URL((input as Request).url).pathname
+      if (path === '/api/v1/cycles/2026-W45/history') return json(200, HISTORY)
+      if (path === '/api/v1/cycles/2026-W44/history') return new Promise<Response>((r) => (release = r))
+      return json(200, [])
+    })
+    const store = configureStore({
+      reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
+      middleware: (gDM) => gDM().concat(rtkApi.middleware),
+    })
+    const ui = (cycleKey: string) => (
+      <Provider store={store}>
+        <MemoryRouter>
+          <App>
+            <CycleHistory cycleKey={cycleKey} />
+          </App>
+        </MemoryRouter>
+      </Provider>
+    )
+    const view = render(ui('2026-W45'))
+    expect(await screen.findByRole('tab', { name: 'Planned (2)' })).toBeInTheDocument()
+    view.rerender(ui('2026-W44'))
+    expect(screen.queryByRole('tab', { name: 'Planned (2)' })).not.toBeInTheDocument()
+    expect(screen.queryByText('UL-1')).not.toBeInTheDocument()
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(([r]) => (r as Request).url.endsWith('/cycles/2026-W44/history')),
+      ).toBe(true),
+    )
+    release(json(200, { ...HISTORY, cycle: { ...W45, key: '2026-W44' }, planned: [] }))
+    expect(await screen.findByRole('tab', { name: 'Planned (0)' })).toBeInTheDocument()
   })
 })

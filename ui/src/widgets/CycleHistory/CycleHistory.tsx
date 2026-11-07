@@ -1,4 +1,4 @@
-import { Alert, Button, Table, Tabs, Tag, Typography } from 'antd'
+import { Alert, Button, Flex, Spin, Table, Tabs, Tag, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
 import { Link } from 'react-router-dom'
 import { useCycleHistoryQuery, type CycleHistoryRow } from '@/entities/Cycle'
@@ -39,7 +39,9 @@ const formatDate = (iso: string | null) =>
  * carried) and removed. Read-only for everyone. Only counts in the tab labels, no metrics (U16).
  */
 export const CycleHistory = ({ cycleKey }: Props) => {
-  const { data, isLoading, isError, refetch } = useCycleHistoryQuery({ cycle: cycleKey })
+  // currentData, not data: data keeps the previous week's history while the next one loads, and
+  // the page stays mounted across week switches (IN-UI-09, as CyclesPage does).
+  const { currentData: data, isError, refetch } = useCycleHistoryQuery({ cycle: cycleKey })
   const { nameOf } = useUsersById()
 
   if (isError && !data) {
@@ -50,6 +52,14 @@ export const CycleHistory = ({ cycleKey }: Props) => {
         title="Couldn't load this cycle's history."
         action={<Button onClick={() => void refetch()}>Reload history</Button>}
       />
+    )
+  }
+
+  if (!data) {
+    return (
+      <Flex justify="center" style={{ padding: 24 }}>
+        <Spin />
+      </Flex>
     )
   }
 
@@ -121,7 +131,7 @@ export const CycleHistory = ({ cycleKey }: Props) => {
   return (
     <Tabs
       items={GROUPS.map((g) => {
-        const rows = data?.[g.key] ?? []
+        const rows = data[g.key] ?? []
         return {
           key: g.key,
           label: `${g.label} (${rows.length})`,
@@ -133,7 +143,6 @@ export const CycleHistory = ({ cycleKey }: Props) => {
               columns={columnsFor(g.key)}
               pagination={false}
               scroll={{ x: 720 }}
-              loading={isLoading}
               locale={{ emptyText: g.empty }}
             />
           ),
