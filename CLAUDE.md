@@ -9,7 +9,7 @@ Lean, anti-Jira task tracker for team **ulbi-project-group-12** (the lead plus 8
 ```
 api/   FastAPI + SQLAlchemy 2 async + SQLite (WAL, FTS5) + Alembic; MCP server at /mcp
   src/core/        config (prod guard), db (BEGIN IMMEDIATE), deps (auth), errors (AppError codes), security
-  src/services/    business rules shared by REST, MCP and CLI (user, auth, ticket, comment, search, attachment, cycle, report, authz, event_logger)
+  src/services/    business rules shared by REST, MCP and CLI (user, auth, ticket, comment, search, attachment, cycle, report, team_query, mentions, authz, event_logger)
   src/api/v1/      REST adapters        src/mcp_server/   MCP package (server, auth, serializers, tools/)
   src/cli.py       Typer CLI            alembic/versions/ 0001..0011
 ui/    React 19 + Vite 7 + AntD 6 + RTK Query, FSD; generated client in src/shared/api/generated/
@@ -139,6 +139,11 @@ curl -s -X POST "$BASE/tickets" -H "Authorization: Bearer $TOKEN" -H 'Content-Ty
 | Auth guard, lead-only routes | `ui/src/app/providers/router/AuthGuard.tsx`, `RequireLead.tsx` |
 | Role selector | `ui/src/entities/User/model/selectors.ts` (`selectIsLead`) |
 | Users admin page | `ui/src/pages/UsersPage/` |
+| My work (Home `/`; `/dashboard` redirects here) and its cards | `ui/src/pages/MyWorkPage/`, `ui/src/widgets/MyWork/` |
+| Team page (`/team`) | `ui/src/pages/TeamPage/`, `ui/src/widgets/TeamView/`, `ui/src/entities/Team/` |
+| My report (`/report`) and the report editor (autosave, regenerate, submit) | `ui/src/pages/ReportPage/`, `ui/src/features/EditReport/`, `ui/src/entities/Report/` |
+| Team report (`/report/team`, lead only) | `ui/src/pages/TeamReportPage/` |
+| App shell (phone Drawer below `md`), sidebar, header | `ui/src/widgets/AppShell/`, `ui/src/widgets/Sidebar/`, `ui/src/widgets/Header/` |
 | CSP and security headers | `ui/nginx.conf` |
 
 ## See also
