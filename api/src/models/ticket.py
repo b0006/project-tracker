@@ -39,6 +39,10 @@ class Ticket(Base, TimestampMixin):
     labels: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
     due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Current-cycle pointer (D-08, D-15); the history lives in cycle_tickets. No `ondelete`: an
+    # inline REFERENCES option is not reflected on SQLite, so `alembic check` would drift
+    # (migration 0009). Cycles are never deleted. Written only by cycle_service.
+    cycle_id: Mapped[int | None] = mapped_column(ForeignKey("cycles.id"), nullable=True, index=True)
 
     assignees: Mapped[list[User]] = relationship(
         User,

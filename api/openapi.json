@@ -429,6 +429,146 @@
         "title": "CommentResponse",
         "type": "object"
       },
+      "CycleCounts": {
+        "properties": {
+          "done": {
+            "title": "Done",
+            "type": "integer"
+          },
+          "tickets": {
+            "title": "Tickets",
+            "type": "integer"
+          },
+          "unassigned": {
+            "title": "Unassigned",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tickets",
+          "done",
+          "unassigned"
+        ],
+        "title": "CycleCounts",
+        "type": "object"
+      },
+      "CycleDetailResponse": {
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/CycleCounts"
+          },
+          "cycle": {
+            "$ref": "#/components/schemas/CycleResponse"
+          },
+          "tickets": {
+            "items": {
+              "$ref": "#/components/schemas/TicketResponse"
+            },
+            "title": "Tickets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "cycle",
+          "tickets",
+          "counts"
+        ],
+        "title": "CycleDetailResponse",
+        "type": "object"
+      },
+      "CycleResponse": {
+        "properties": {
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "ends_at": {
+            "format": "date-time",
+            "title": "Ends At",
+            "type": "string"
+          },
+          "first_day": {
+            "format": "date",
+            "title": "First Day",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "is_current": {
+            "title": "Is Current",
+            "type": "boolean"
+          },
+          "is_next": {
+            "title": "Is Next",
+            "type": "boolean"
+          },
+          "iso_week": {
+            "title": "Iso Week",
+            "type": "integer"
+          },
+          "iso_year": {
+            "title": "Iso Year",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "last_day": {
+            "format": "date",
+            "title": "Last Day",
+            "type": "string"
+          },
+          "starts_at": {
+            "format": "date-time",
+            "title": "Starts At",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "iso_year",
+          "iso_week",
+          "status",
+          "starts_at",
+          "ends_at",
+          "first_day",
+          "last_day",
+          "closed_at",
+          "is_current",
+          "is_next",
+          "summary"
+        ],
+        "title": "CycleResponse",
+        "type": "object"
+      },
       "DashboardResponse": {
         "properties": {
           "my_open_tickets": {
@@ -1854,6 +1994,57 @@
         "summary": "Patch Comment",
         "tags": [
           "comments"
+        ]
+      }
+    },
+    "/cycles/{cycle}": {
+      "get": {
+        "description": "A cycle with its tickets and counts. `current` exists without anyone creating it.",
+        "operationId": "get_cycle",
+        "parameters": [
+          {
+            "description": "current | next | 2026-W46",
+            "in": "path",
+            "name": "cycle",
+            "required": true,
+            "schema": {
+              "description": "current | next | 2026-W46",
+              "maxLength": 16,
+              "title": "Cycle",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CycleDetailResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Cycle",
+        "tags": [
+          "cycles"
         ]
       }
     },

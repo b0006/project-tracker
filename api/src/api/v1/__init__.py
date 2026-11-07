@@ -6,6 +6,7 @@ from . import (
     auth,
     comments,
     csp_report,
+    cycles,
     dashboard,
     health,
     labels,
@@ -26,5 +27,7 @@ router.include_router(notifications.router, prefix="/notifications", tags=["noti
 router.include_router(dashboard.router, prefix="/dashboard", tags=["dashboard"])
 router.include_router(search.router, prefix="/search", tags=["search"])
 router.include_router(labels.router, prefix="/labels", tags=["labels"])
+# No prefix: the paths carry /cycles, and /tickets/{ticket_ref}/take lands here in plan 02-04.
+router.include_router(cycles.router, tags=["cycles"])
 router.include_router(health.router, tags=["health"])
 router.include_router(csp_report.router, tags=["csp"])

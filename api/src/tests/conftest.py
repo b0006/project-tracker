@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 # IMPORTANT: set env BEFORE src.* imports. Use assignment (not setdefault) because the
 # docker-compose env_file already pre-populates these in the container — we need to override.
@@ -25,7 +26,7 @@ os.environ["MAX_UPLOAD_SIZE_BYTES"] = "26214400"
 os.environ["LOGIN_RATE_LIMIT"] = "1000/minute"
 os.environ["LOGIN_GLOBAL_RATE_LIMIT"] = "100000/minute"
 
-from src.core.db import SessionLocal, engine
+from src.core.db import SessionLocal, engine, make_engine
 from src.core.security import hash_password
 from src.main import app
 from src.models import Base, User
@@ -89,6 +90,8 @@ async def _truncate(_init_db):
     async with engine.begin() as conn:
         await conn.execute(sa_text("PRAGMA foreign_keys=OFF"))
         for table in (
+            "cycle_tickets",
+            "cycles",
             "notifications",
             "activity_events",
             "watchers",
@@ -106,6 +109,25 @@ async def _truncate(_init_db):
         await conn.execute(sa_text("DELETE FROM comments_fts"))
         await conn.execute(sa_text("PRAGMA foreign_keys=ON"))
     yield
+
+
+@pytest.fixture
+async def file_db(tmp_path):
+    """Two engines on one temp *file* DB, for real races (the shared in-memory test engine uses
+    StaticPool, so it has a single connection and cannot interleave two transactions). Yields two
+    session factories; the schema comes from `create_all` (ADR 0005)."""
+    url = f"sqlite+aiosqlite:///{tmp_path / 'race.db'}"
+    first, second = make_engine(url), make_engine(url)
+    async with first.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    try:
+        yield (
+            async_sessionmaker(first, expire_on_commit=False, class_=AsyncSession),
+            async_sessionmaker(second, expire_on_commit=False, class_=AsyncSession),
+        )
+    finally:
+        await first.dispose()
+        await second.dispose()
 
 
 @pytest.fixture

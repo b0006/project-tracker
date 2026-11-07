@@ -16,7 +16,7 @@ import pytest
 
 API_ROOT = Path(__file__).resolve().parents[2]
 
-HEAD = "0008"
+HEAD = "0009"
 
 ALL_TRIGGERS = {
     "tickets_ai",
@@ -327,6 +327,84 @@ def test_0008_downgrade_drops_only_the_column(db: Path):
     _ok(db, "upgrade", "head")
     assert _version(db) == HEAD
     assert _q(db, "SELECT jti, successor_jti FROM revoked_refresh_tokens") == [("jti-1", None)]
+
+
+# ── 0009: weekly cycles (D-08, D-15) ─────────────────────────────────────────
+
+_INSERT_CYCLE = (
+    "INSERT INTO cycles (iso_year, iso_week, starts_at, ends_at, status, created_at) "
+    "VALUES (2026, ?, datetime('now'), datetime('now', '+7 days'), ?, datetime('now'))"
+)
+
+
+def test_0009_upgrade_from_0008_state_keeps_rows_and_triggers(db: Path):
+    _ok(db, "upgrade", "0008")
+    _exec(
+        db,
+        (_INSERT_USER, ("andrew", "Andrew")),
+        (
+            "INSERT INTO tickets (title, body_md, area, status, reporter_id, "
+            "created_at, updated_at) SELECT 'Kept ticket', 'body', 'BACKEND', 'TODO', "
+            "id, datetime('now'), datetime('now') FROM users WHERE username = 'andrew'",
+            (),
+        ),
+    )
+    before = _q(db, "SELECT id, title, body_md, area, status, reporter_id FROM tickets")
+
+    _ok(db, "upgrade", "head")
+
+    assert _version(db) == "0009"
+    assert _q(db, "SELECT id, title, body_md, area, status, reporter_id FROM tickets") == before
+    assert _q(db, "SELECT cycle_id FROM tickets") == [(None,)]
+    assert {"tickets_ai", "tickets_ad", "tickets_au"} <= _names(db, "trigger")
+    assert _names(db, "trigger") >= ALL_TRIGGERS
+    fks = {r[2] for r in _q(db, "PRAGMA foreign_key_list(tickets)")}
+    assert "cycles" in fks
+    assert {"cycles", "cycle_tickets"} <= _names(db, "table")
+    assert {
+        "uq_cycles_one_active",
+        "ix_cycles_starts_at",
+        "ix_cycle_tickets_ticket_id",
+        "ix_tickets_cycle_id",
+    } <= _names(db, "index")
+    assert _q(db, "SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH 'Kept'") == [(1,)]
+
+    # Exactly one active cycle; any number of closed ones.
+    _exec(db, (_INSERT_CYCLE, (45, "active")))
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+        _exec(db, (_INSERT_CYCLE, (46, "active")))
+    _exec(db, (_INSERT_CYCLE, (43, "closed")), (_INSERT_CYCLE, (44, "closed")))
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+        _exec(db, (_INSERT_CYCLE, (44, "planned")))
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        _exec(db, (_INSERT_CYCLE, (47, "archived")))
+    insert_row = (
+        "INSERT INTO cycle_tickets (cycle_id, ticket_id, added_at, outcome) "
+        "VALUES (1, 1, datetime('now'), ?)"
+    )
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        _exec(db, (insert_row, ("lost",)))
+    _exec(db, (insert_row, (None,)))
+    assert _q(db, "SELECT added_mid_cycle, outcome FROM cycle_tickets") == [(0, None)]
+
+
+def test_0009_downgrade_drops_only_the_cycle_schema(db: Path):
+    _ok(db, "upgrade", "head")
+    _exec(db, (_INSERT_USER, ("andrew", "Andrew")))
+    triggers = _names(db, "trigger")
+
+    _ok(db, "downgrade", "-1")
+
+    assert _version(db) == "0008"
+    assert not {"cycles", "cycle_tickets"} & _names(db, "table")
+    assert "cycle_id" not in _columns(db, "tickets")
+    assert "ix_tickets_cycle_id" not in _names(db, "index")
+    assert _names(db, "trigger") == triggers
+    assert _q(db, "SELECT username FROM users") == [("andrew",)]
+
+    _ok(db, "upgrade", "head")
+    assert _version(db) == HEAD
+    assert "cycle_id" in _columns(db, "tickets")
 
 
 def test_check_and_single_head(db: Path):

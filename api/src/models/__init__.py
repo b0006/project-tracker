@@ -4,6 +4,7 @@ from .api_token import ApiToken
 from .attachment import Attachment
 from .base import Base
 from .comment import Comment
+from .cycle import Cycle, CycleTicket
 from .event import ActivityEvent
 from .notification import Notification
 from .revoked_refresh_token import RevokedRefreshToken
@@ -17,6 +18,8 @@ __all__ = [
     "Attachment",
     "Base",
     "Comment",
+    "Cycle",
+    "CycleTicket",
     "Notification",
     "RevokedRefreshToken",
     "Ticket",

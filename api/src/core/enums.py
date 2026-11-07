@@ -30,6 +30,10 @@ VIEWS: dict[str, list[str]] = {
 # Which statuses close a ticket? (Sets closed_at on transition in.)
 CLOSED_STATUSES = {"DONE", "WONTFIX"}
 
+# Weekly cycles (D-08, D-15). Stored as TEXT with CHECK constraints (migration 0009).
+CYCLE_STATUSES = ["planned", "active", "closed"]
+CYCLE_OUTCOMES = ["done", "wontfix", "carried", "removed"]
+
 # Kinds of ActivityEvent
 EVENT_KINDS = [
     "CREATE",
