@@ -52,6 +52,33 @@ jobs:
       - name: Tests
         run: uv run pytest -q
 
+  ui:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: ESLint
+        run: npm run lint
+
+      - name: Tests
+        run: npm test
+
+      # tsc -b (types) + vite build
+      - name: Build
+        run: npm run build
+
   # PLAT-02: api/openapi.json and the generated UI client are committed. Re-export the schema
   # from the app, regenerate the client and fail if either differs from what is committed.
   contract:

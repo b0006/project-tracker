@@ -27,7 +27,7 @@ const attachment = (over: Partial<Attachment>): Attachment => ({
 
 describe('AttachmentsPanel', () => {
   const fetchMock = vi.fn()
-  const createObjectURL = vi.fn((_obj: Blob | MediaSource) => 'blob:mock-preview')
+  const createObjectURL = vi.fn<(obj: Blob | MediaSource) => string>(() => 'blob:mock-preview')
   const revokeObjectURL = vi.fn()
 
   beforeEach(() => {
