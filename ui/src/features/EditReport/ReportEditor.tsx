@@ -137,6 +137,12 @@ export const ReportEditor = ({ report, cycle, onReportChange, onReadOnly, ref }:
   // the hints and the latest submission come from here.
   const [latest, setLatest] = useState<Report>(report)
   const [problem, setProblem] = useState<Problem | null>(null)
+  // The submit flow (flush → preview → confirm or Back to editing) freezes the textareas and the
+  // autosave timer, so the request is built from the text on screen after the flush and the
+  // applied submit never meets newer, unsent words (UI1-CR-02). The ref refuses a change that
+  // lands before the read-only render.
+  const [submitting, setSubmitting] = useState(false)
+  const submittingRef = useRef(false)
   const [regenerateReport] = useRegenerateReportMutation()
   const [fetchReport, { isFetching: reloading }] = useLazyGetMyReportQuery()
   const reportId = report.id ?? 0
@@ -163,7 +169,23 @@ export const ReportEditor = ({ report, cycle, onReportChange, onReadOnly, ref }:
     adopt(fresh)
   }
 
-  const setField = (field: Field, text: string) => setValues((v) => ({ ...v, [field]: text }))
+  const setField = (field: Field, text: string) => {
+    if (submittingRef.current) return
+    setValues((v) => ({ ...v, [field]: text }))
+  }
+
+  const startSubmit = () => {
+    submittingRef.current = true
+    setSubmitting(true)
+    autosave.pause()
+    setProblem(null)
+  }
+
+  const endSubmit = () => {
+    submittingRef.current = false
+    setSubmitting(false)
+    autosave.resume()
+  }
 
   // Preview, confirm and regenerate errors all land here, in the editor (never in the modal).
   const handleError = (e: unknown) => {
@@ -180,7 +202,8 @@ export const ReportEditor = ({ report, cycle, onReportChange, onReadOnly, ref }:
 
   const handleSubmitted = (result: SubmitResult, request: SubmitRequest) => {
     const again = latest.latest_submission !== null
-    autosave.reset(request.sections, result.revision)
+    // The textareas keep what they show; the server now holds the submitted sections.
+    autosave.reset(request.sections, result.revision, { replaceValues: false })
     const submittedAt = result.submitted_at ?? new Date().toISOString()
     adopt({
       ...latest,
@@ -268,8 +291,10 @@ export const ReportEditor = ({ report, cycle, onReportChange, onReadOnly, ref }:
         await autosave.flush()
         return !autosave.isStale()
       }}
-      getRequest={() => ({ sections: values, revision: autosave.getRevision() })}
-      onStart={() => setProblem(null)}
+      // Read after the flush, from the live text (the textareas are read-only by now).
+      getRequest={() => ({ sections: autosave.getValues(), revision: autosave.getRevision() })}
+      onStart={startSubmit}
+      onEnd={endSubmit}
       onSubmitted={handleSubmitted}
       onError={handleError}
     />
@@ -318,6 +343,7 @@ export const ReportEditor = ({ report, cycle, onReportChange, onReadOnly, ref }:
               aria-invalid={hasError || undefined}
               status={hasError ? 'error' : undefined}
               value={values[s.field]}
+              readOnly={submitting}
               placeholder={s.placeholder}
               autoSize={{ minRows: 4, maxRows: 16 }}
               count={{

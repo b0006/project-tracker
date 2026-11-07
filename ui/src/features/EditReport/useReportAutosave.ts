@@ -61,6 +61,9 @@ export const useReportAutosave = ({ report, values, onSaved, onReadOnly }: Optio
   const valuesRef = useRef<ReportSections>(values)
   const revisionRef = useRef(report.revision)
   const staleRef = useRef(false)
+  // The submit flow (flush → preview → confirm or cancel) holds the textareas read-only and the
+  // timer off, so the request is built from the text on screen (UI1-CR-02).
+  const pausedRef = useRef(false)
   const timerRef = useRef<Timer | null>(null)
   const runningRef = useRef<Promise<boolean> | null>(null)
   const callbacks = useRef({ onSaved, onReadOnly })
@@ -124,12 +127,17 @@ export const useReportAutosave = ({ report, values, onSaved, onReadOnly }: Optio
     return runningRef.current
   }, [drain])
 
+  // Arms the 1500 ms timer when the text differs from what the server holds.
+  const schedule = useCallback(() => {
+    stopTimer(timerRef)
+    if (pausedRef.current || staleRef.current || same(valuesRef.current, savedRef.current)) return
+    timerRef.current = setTimeout(() => void flush(), AUTOSAVE_DELAY_MS)
+  }, [flush])
+
   useEffect(() => {
     valuesRef.current = values
-    if (staleRef.current || same(values, savedRef.current)) return
-    stopTimer(timerRef)
-    timerRef.current = setTimeout(() => void flush(), AUTOSAVE_DELAY_MS)
-  }, [values, flush])
+    schedule()
+  }, [values, schedule])
 
   // Leaving the page inside the app cannot be blocked (no data router), so a pending edit is
   // sent on unmount instead of waiting for the timer.
@@ -166,18 +174,39 @@ export const useReportAutosave = ({ report, values, onSaved, onReadOnly }: Optio
   }, [])
 
   /** Starts over from a server copy (Reload draft, Regenerate, an applied submit): its texts
-   * are what the server holds, its revision is current, and saving resumes. */
-  const reset = useCallback((sections: ReportSections, nextRevision: number) => {
+   * are what the server holds, its revision is current, and saving resumes. With
+   * `replaceValues: false` (an applied submit) the text on screen stays what the editor shows;
+   * if it differs from what was submitted, it is saved as usual. */
+  const reset = useCallback(
+    (sections: ReportSections, nextRevision: number, { replaceValues = true } = {}) => {
+      stopTimer(timerRef)
+      const copy = sectionsOf(sections)
+      savedRef.current = copy
+      if (replaceValues) valuesRef.current = copy
+      revisionRef.current = nextRevision
+      staleRef.current = false
+      setSaved(copy)
+      setRevisionState(nextRevision)
+      setStatus((s) => (s === 'stale' || s === 'error' ? 'idle' : s))
+      schedule()
+    },
+    [schedule],
+  )
+
+  /** The text as the member has it right now (read at call time, never from a stale render). */
+  const getValues = useCallback(() => valuesRef.current, [])
+
+  /** Holds the timer off (the submit flow); `flush` still saves on demand. */
+  const pause = useCallback(() => {
+    pausedRef.current = true
     stopTimer(timerRef)
-    const copy = sectionsOf(sections)
-    savedRef.current = copy
-    valuesRef.current = copy
-    revisionRef.current = nextRevision
-    staleRef.current = false
-    setSaved(copy)
-    setRevisionState(nextRevision)
-    setStatus((s) => (s === 'stale' || s === 'error' ? 'idle' : s))
   }, [])
+
+  /** Ends a pause; anything still unsaved is scheduled as usual. */
+  const resume = useCallback(() => {
+    pausedRef.current = false
+    schedule()
+  }, [schedule])
 
   /** True while saving is paused by a conflict (or a week that turned read-only). */
   const isStale = useCallback(() => staleRef.current, [])
@@ -196,8 +225,11 @@ export const useReportAutosave = ({ report, values, onSaved, onReadOnly }: Optio
     dirty,
     flush,
     getRevision,
+    getValues,
     setRevision,
     reset,
+    pause,
+    resume,
     markStale,
     isStale,
   }

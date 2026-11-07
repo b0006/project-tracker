@@ -6,7 +6,8 @@ import { ChannelText } from '@/shared/ui/ChannelText'
 
 const { Text } = Typography
 
-/** Exactly what the preview was built from; the confirm sends this, never the live textareas. */
+/** Exactly what the preview was built from; the confirm sends this. The editor keeps its
+ * textareas read-only for the whole flow, so it is also what the textareas show. */
 export interface SubmitRequest {
   sections: ReportSections
   revision: number
@@ -23,8 +24,12 @@ interface Props {
   prepare: () => Promise<boolean>
   /** The sections and revision to submit, read after `prepare`. */
   getRequest: () => SubmitRequest
-  /** Called when a preview starts, so the editor can clear the previous validation errors. */
+  /** Called when a preview starts, so the editor can clear the previous validation errors and
+   * freeze its textareas. */
   onStart?: () => void
+  /** Called once the flow is over, however it ended (no preview, an error, Back to editing,
+   * a submit), after `onSubmitted` / `onError`. */
+  onEnd?: () => void
   onSubmitted: (result: SubmitResult, request: SubmitRequest) => void
   /** Any preview or confirm error. The modal closes; the editor shows it (UI-SPEC U7). */
   onError: (error: unknown) => void
@@ -49,6 +54,7 @@ export const SubmitReportModal = ({
   prepare,
   getRequest,
   onStart,
+  onEnd,
   onSubmitted,
   onError,
 }: Props) => {
@@ -66,6 +72,7 @@ export const SubmitReportModal = ({
     inFlight.current = true
     setPreviewing(true)
     onStart?.()
+    let opened = false
     try {
       if (!(await prepare())) return
       const request = getRequest()
@@ -75,9 +82,11 @@ export const SubmitReportModal = ({
       }).unwrap()
       setPreview({ request, result })
       setOpen(true)
+      opened = true
     } catch (e: unknown) {
       onError(e)
     } finally {
+      if (!opened) onEnd?.()
       inFlight.current = false
       setPreviewing(false)
     }
@@ -102,6 +111,7 @@ export const SubmitReportModal = ({
     } finally {
       inFlight.current = false
       setConfirming(false)
+      onEnd?.()
     }
   }
 
@@ -126,7 +136,11 @@ export const SubmitReportModal = ({
         cancelText="Back to editing"
         confirmLoading={confirming}
         onOk={confirm}
-        onCancel={() => setOpen(false)}
+        onCancel={() => {
+          // Esc or the mask while the confirm is on the wire: the confirm's own end applies.
+          setOpen(false)
+          if (!inFlight.current) onEnd?.()
+        }}
       >
         <Flex vertical gap={16}>
           <Text type="secondary">

@@ -342,6 +342,97 @@ describe('EditReport: conflicts and failed saves never lose text', () => {
   })
 })
 
+describe('EditReport: the submit flow uses the text on screen (UI1-CR-02)', () => {
+  const APPLIED = {
+    applied: true,
+    rendered_text: 'x',
+    ticket_refs: [],
+    version: 1,
+    revision: 9,
+    submitted_at: '2026-11-13T13:25:00Z',
+  }
+  const submitInDialog = () =>
+    within(openDialogs()[0])
+      .getAllByRole('button')
+      .find((b) => b.textContent === 'Submit report')!
+
+  it('typing during the flush is refused; preview and confirm send exactly what the textareas show', async () => {
+    let release: (() => void) | null = null
+    serve((_path, { method, body }) => {
+      if (method === 'PUT' && puts().length === 1) {
+        return new Promise<Response>((resolve) => {
+          release = () => resolve(json(200, report({ ...(body as Partial<Report>), revision: 2 })))
+        })
+      }
+      if (method === 'POST' && (body as { confirm?: boolean })?.confirm) return json(200, APPLIED)
+      return undefined
+    })
+    renderEditor()
+    typeInto('Сложности', 'Мешал CI')
+    fireEvent.click(screen.getByRole('button', { name: /Submit report/ }))
+    await waitFor(() => expect(release).not.toBeNull())
+
+    // The flush is on the wire: the textareas are read-only and a change is not taken.
+    for (const name of ['Что сделано', 'Что планируем', 'Сложности']) {
+      expect(section(name)).toHaveAttribute('readonly')
+    }
+    typeInto('Что сделано', 'late words')
+    await act(async () => release!())
+    await waitFor(() => expect(openDialogs()).toHaveLength(1))
+
+    const shown = {
+      done: section('Что сделано').value,
+      planned: section('Что планируем').value,
+      problems: section('Сложности').value,
+    }
+    expect(shown.problems).toBe('Мешал CI')
+    expect(puts()).toHaveLength(1)
+    expect(submits()[0].body).toEqual({ ...shown, revision: 2, confirm: false })
+
+    fireEvent.click(submitInDialog())
+    expect(await screen.findByText('Report submitted for 2026-W46.')).toBeInTheDocument()
+    expect(submits()[1].body).toEqual({ ...shown, revision: 2, confirm: true })
+
+    // Editing again: the textareas are writable and the next save carries the submit's revision.
+    expect(section('Что сделано')).not.toHaveAttribute('readonly')
+    typeInto('Что сделано', 'after submit')
+    fireEvent.blur(section('Что сделано'))
+    await waitFor(() => expect(puts()).toHaveLength(2))
+    expect(puts()[1].body).toMatchObject({ done: 'after submit', problems: 'Мешал CI', revision: 9 })
+  })
+
+  it('while the preview is open autosave is paused; Back to editing resumes it', async () => {
+    useFakeTimers()
+    serve(() => undefined)
+    renderEditor()
+    fireEvent.click(screen.getByRole('button', { name: /Submit report/ }))
+    await waitFor(() => expect(openDialogs()).toHaveLength(1))
+
+    expect(section('Что сделано')).toHaveAttribute('readonly')
+    typeInto('Что сделано', 'typed under the modal')
+    await act(() => vi.advanceTimersByTimeAsync(3000))
+    expect(puts()).toHaveLength(0)
+    expect(section('Что сделано').value).toBe('- UL-3 Login page\n- UL-9 Ghost ticket')
+
+    fireEvent.click(within(openDialogs()[0]).getByRole('button', { name: 'Back to editing' }))
+    await waitFor(() => expect(section('Что сделано')).not.toHaveAttribute('readonly'))
+    typeInto('Что сделано', 'back to it')
+    await act(() => vi.advanceTimersByTimeAsync(1600))
+    await waitFor(() => expect(puts()).toHaveLength(1))
+    expect(puts()[0].body).toMatchObject({ done: 'back to it', revision: 1 })
+  })
+
+  it('a preview error ends the flow and the textareas are writable again', async () => {
+    serve((path) =>
+      path === '/reports/7/submit' ? json(422, { detail: 'x', code: 'report_too_long' }) : undefined,
+    )
+    renderEditor()
+    fireEvent.click(screen.getByRole('button', { name: /Submit report/ }))
+    expect(await screen.findByText(/Your report is too long/)).toBeInTheDocument()
+    expect(section('Что сделано')).not.toHaveAttribute('readonly')
+  })
+})
+
 describe('EditReport: regenerate, hints and resubmission', () => {
   it('Regenerate asks first: Keep my text sends nothing, Rebuild draft replaces all three sections', async () => {
     serve((path) =>
