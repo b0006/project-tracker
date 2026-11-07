@@ -14,6 +14,8 @@ const COPY: Record<string, string> = {
   invalid_credentials: 'Invalid username or password.',
   rate_limited: 'Too many login attempts. Wait a minute and try again.',
   network_error: "Couldn't reach the server. Check your connection and try again.",
+  invalid_ticket_key: 'Use a ticket key like UL-42, or just the number.',
+  not_found: "We couldn't find that. It may have been deleted.",
 }
 
 describe('getErrorCode', () => {
@@ -21,6 +23,13 @@ describe('getErrorCode', () => {
     expect(getErrorCode({ status: 409, data: { detail: 'x', code: 'username_taken' } })).toBe(
       'username_taken',
     )
+  })
+
+  it('reads the ticket-key codes from 422 and 404 bodies', () => {
+    expect(getErrorCode({ status: 422, data: { detail: 'x', code: 'invalid_ticket_key' } })).toBe(
+      'invalid_ticket_key',
+    )
+    expect(getErrorCode({ status: 404, data: { detail: 'x', code: 'not_found' } })).toBe('not_found')
   })
 
   it('maps 429 and network failures to client codes', () => {
