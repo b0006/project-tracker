@@ -20,7 +20,7 @@ router = APIRouter()
 
 @router.get("/tickets/{ticket_ref}/comments", response_model=list[CommentResponse])
 async def list_comments(
-    ticket_ref: str = Path(max_length=32),
+    ticket_ref: str = Path(description="Ticket key like UL-42, or the bare number"),
     _: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[CommentResponse]:
@@ -46,7 +46,7 @@ async def list_comments(
 )
 async def add_comment(
     data: CommentCreate,
-    ticket_ref: str = Path(max_length=32),
+    ticket_ref: str = Path(description="Ticket key like UL-42, or the bare number"),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> CommentResponse:

@@ -284,7 +284,9 @@ export type ValidationError = {
   type: string;
 };
 export type HttpValidationError = {
-  detail?: ValidationError[];
+  code: string;
+  detail: string;
+  errors?: ValidationError[];
 };
 export type ChangePasswordRequest = {
   current_password: string;

@@ -93,10 +93,14 @@ class UnassignedResponse(BaseModel):
 
 class PlanRequest(BaseModel):
     """D-19: the same body previews (`apply: false`) and applies (`apply: true`), so the preview
-    is exactly what applies. Refs are `UL-42`, `42` or `#42`; each list holds at most 200."""
+    is exactly what applies. Refs are `UL-42`, `42` or `#42`; each list holds at most 200.
 
-    add: list[str | int] = Field(default_factory=list, max_length=200)
-    remove: list[str | int] = Field(default_factory=list, max_length=200)
+    WR-API-01: no length limit here. `cycle_service.plan_cycle` enforces the 200 cap
+    (`invalid_plan`) and parses every ref (`invalid_ticket_key`) after `require_lead`, so a member
+    gets 403 first and REST answers the same codes as MCP."""
+
+    add: list[str | int] = Field(default_factory=list)
+    remove: list[str | int] = Field(default_factory=list)
     apply: bool = False
 
 

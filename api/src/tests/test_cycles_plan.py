@@ -155,7 +155,8 @@ async def test_invalid_plans_are_422(client, login, lead):
         )
     assert (bad.status_code, bad.json()["code"]) == (422, "invalid_ticket_key")
     assert (both.status_code, both.json()["code"]) == (422, "invalid_plan")
-    assert big.status_code == 422, big.text
+    # WR-API-01: the 200 cap is the service's `invalid_plan`, the same code MCP gets.
+    assert (big.status_code, big.json()["code"]) == (422, "invalid_plan"), big.text
 
 
 async def test_service_caps_each_list_at_200(lead):

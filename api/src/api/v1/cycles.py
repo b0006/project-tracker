@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Path, Query
+from fastapi import APIRouter, Body, Depends, Path, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...core.cycle_calendar import first_last_day
@@ -40,8 +40,10 @@ from .ticket_responses import ticket_response, tickets_to_responses
 
 router = APIRouter()
 
-_CYCLE_REF = Path(max_length=16, description="current | next | 2026-W46")
-_TICKET_REF = Path(max_length=32, description="Ticket key like UL-42, or the bare number")
+# No length limit on the refs (WR-API-01): the service parses them after its role check, so a
+# member gets 403 and anyone else `invalid_cycle_key` / `invalid_ticket_key`, never a bare 422.
+_CYCLE_REF = Path(description="current | next | 2026-W46")
+_TICKET_REF = Path(description="Ticket key like UL-42, or the bare number")
 
 
 def cycle_to_response(view: cycle_service.CycleView) -> CycleResponse:
@@ -148,15 +150,17 @@ async def cycle_history(
 
 @router.post("/cycles/{cycle}/close", response_model=CloseCycleResponse)
 async def close_cycle(
-    data: CloseCycleRequest,
+    # Optional body (WR-API-01): a bare POST previews. `Body(default=None)` keeps the schema a
+    # plain $ref, so the generated client keeps its `closeCycleRequest` argument.
+    data: CloseCycleRequest = Body(default=None),
     cycle: str = _CYCLE_REF,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> CloseCycleResponse:
-    """Lead-only. Without `confirm: true` this only previews. Closing a closed cycle returns its
-    stored summary; closing a planned cycle is 409 `cycle_not_active`."""
+    """Lead-only. Without `confirm: true` (or without a body) this only previews. Closing a closed
+    cycle returns its stored summary; closing a planned cycle is 409 `cycle_not_active`."""
     result = await cycle_service.close_cycle(
-        db, actor=current_user, cycle_ref=cycle, confirm=data.confirm
+        db, actor=current_user, cycle_ref=cycle, confirm=bool(data and data.confirm)
     )
     await db.commit()
     return CloseCycleResponse(

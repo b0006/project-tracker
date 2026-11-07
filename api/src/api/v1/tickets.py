@@ -78,7 +78,7 @@ async def list_tickets(
     priority: str | None = None,
     q: str | None = None,
     view: str | None = None,
-    cycle: str | None = Query(None, max_length=16, description="current | next | none | 2026-W46"),
+    cycle: str | None = Query(None, description="current | next | none | 2026-W46"),
     order: str = "-updated_at",
     limit: int = Query(50, ge=1, le=500),
     offset: int = Query(0, ge=0),
@@ -199,7 +199,8 @@ async def bulk_patch(
 
 # `ticket_ref` is `UL-42`, `ul-42`, `42` or `#42` (D-05). A malformed ref is 422
 # `invalid_ticket_key`, a missing ticket 404 `not_found`. Ids inside request bodies stay ints.
-TicketRef = Path(max_length=32, description="Ticket key like UL-42, or the bare number")
+# No length limit (WR-API-01): `parse_ticket_ref` rejects a long ref with its own code.
+TicketRef = Path(description="Ticket key like UL-42, or the bare number")
 
 
 @router.get("/{ticket_ref}", response_model=TicketResponse)

@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from slowapi.errors import RateLimitExceeded
@@ -120,6 +121,83 @@ async def app_error_handler(_request: Request, exc: AppError):
         content={"detail": exc.detail, "code": exc.code},
         headers=headers,
     )
+
+
+# WR-API-01: a FastAPI/Pydantic validation failure keeps the `{detail, code}` contract too. The
+# code is the domain code the service would raise for that field when there is one (the UI error
+# map reads only `code`), else `invalid_input`. Keyed by the field name right after the location
+# (`body`, `path`, `query`): `("path", "ticket_ref")`, `("body", "add", 3)`, `("body", "username")`.
+_VALIDATION_FIELD_CODES = {
+    "ticket_ref": "invalid_ticket_key",
+    "cycle": "invalid_cycle_key",
+    "add": "invalid_plan",
+    "remove": "invalid_plan",
+    "username": "username_invalid",
+    "new_password": "password_too_short",
+}
+_VALIDATION_DETAIL_MAX = 5  # field messages joined into `detail`
+
+
+def _validation_code(errs: list[dict]) -> str:
+    for err in errs:
+        loc = err.get("loc") or ()
+        field = loc[1] if len(loc) > 1 else None
+        if isinstance(field, str) and field in _VALIDATION_FIELD_CODES:
+            return _VALIDATION_FIELD_CODES[field]
+    return "invalid_input"
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error_handler(_request: Request, exc: RequestValidationError):
+    """`{detail, code, errors}`: `detail` is one readable line, `errors` the per-field list
+    (`loc`, `msg`, `type`; never the submitted input)."""
+    errs = [
+        {"loc": list(e.get("loc", ())), "msg": str(e.get("msg", "")), "type": str(e.get("type"))}
+        for e in exc.errors()
+    ]
+    parts = [
+        f"{'.'.join(str(p) for p in e['loc'][1:]) or e['loc'][0]}: {e['msg']}"
+        for e in errs[:_VALIDATION_DETAIL_MAX]
+        if e["loc"]
+    ]
+    return JSONResponse(
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        content={
+            "detail": "; ".join(parts) or "The request is not valid.",
+            "code": _validation_code(errs),
+            "errors": errs,
+        },
+    )
+
+
+_default_openapi = app.openapi
+
+
+def _openapi() -> dict:
+    """Document the 422 body the handler above really sends (FastAPI's default component says
+    `detail` is the error list)."""
+    if app.openapi_schema is None:
+        schema = _default_openapi()
+        comps = schema.get("components", {}).get("schemas", {})
+        if "HTTPValidationError" in comps:
+            comps["HTTPValidationError"] = {
+                "title": "HTTPValidationError",
+                "type": "object",
+                "required": ["detail", "code"],
+                "properties": {
+                    "detail": {"title": "Detail", "type": "string"},
+                    "code": {"title": "Code", "type": "string"},
+                    "errors": {
+                        "title": "Errors",
+                        "type": "array",
+                        "items": {"$ref": "#/components/schemas/ValidationError"},
+                    },
+                },
+            }
+    return app.openapi_schema
+
+
+app.openapi = _openapi  # type: ignore[method-assign]
 
 
 app.add_middleware(

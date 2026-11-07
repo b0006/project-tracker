@@ -226,7 +226,7 @@ async def test_malformed_ref_is_422(client: AsyncClient, alice_auth, ref):
 
 async def test_too_long_ref_is_422_not_500(client: AsyncClient, alice_auth):
     r = await client.get("/api/v1/tickets/" + "9" * 40, headers=alice_auth)
-    assert r.status_code == 422, r.text
+    _assert_code(r, 422, "invalid_ticket_key")  # WR-API-01: the parser's code, not a bare 422
 
 
 async def test_missing_ticket_is_404_not_found(client: AsyncClient, alice_auth):
