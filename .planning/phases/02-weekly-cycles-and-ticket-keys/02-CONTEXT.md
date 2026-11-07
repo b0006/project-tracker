@@ -125,3 +125,4 @@ Out of scope (later phases): the Friday report and dashboard cycle progress (Pha
 
 *Phase: 02-weekly-cycles-and-ticket-keys*
 *Context gathered: 2026-11-07*
+- 2026-11-07 — ui-phase: UI-SPEC approved after 1 revision (checker BLOCK on a generic "Cancel" label → "Exit plan mode"; "Retry" → specific "Reload …" labels). Researcher picks U1–U21 accepted as-is, notably U3: Cmd+K becomes a Quick-open palette (first row "New ticket"), with a visible "Search ⌘K" header button. UI probe run post-approval; two missing rows added (clipboard failure, history loading).
