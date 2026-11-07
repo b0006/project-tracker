@@ -1,0 +1,19 @@
+# Architecture Decision Records
+
+Each ADR records a deviation from `docs/pattern-library/` (or another decision worth keeping), in the pattern library §11 template: front matter `id`, `title`, `status`, `date`, `deciders`, then Context, Options considered, Decision, Consequences, Follow-ups. One page at most, title under 10 words.
+
+New deviations take the **next number** (`0012-…`). Never reuse or renumber. To replace a decision, add a new ADR and set the old one's status to `superseded by NNNN`. The architecture overview is [`../ARCHITECTURE.md`](../ARCHITECTURE.md).
+
+| # | Title | Status | Link |
+|---|---|---|---|
+| 0001 | Keep the layer-first backend layout | accepted | [0001](0001-layer-first-backend-layout.md) |
+| 0002 | ADRs live in docs/adr | accepted | [0002](0002-adr-location.md) |
+| 0003 | Error envelope is {detail, code} | accepted | [0003](0003-error-envelope-detail-code.md) |
+| 0004 | Stateless JWTs revoked by token_version | accepted | [0004](0004-stateless-jwt-with-token-version.md) |
+| 0005 | Tests build the schema with create_all | accepted | [0005](0005-tests-build-schema-with-create-all.md) |
+| 0006 | Migrations run in the api command until Phase 4 | accepted | [0006](0006-migrations-in-api-container-command.md) |
+| 0007 | Generate the client with @rtk-query/codegen-openapi | accepted | [0007](0007-rtk-query-codegen-openapi.md) |
+| 0008 | Keep NNNN_slug migration file names | accepted | [0008](0008-migration-file-naming.md) |
+| 0009 | English UI strings without i18n | accepted | [0009](0009-english-ui-without-i18n.md) |
+| 0010 | Two fixed roles, no permission catalog | accepted | [0010](0010-two-fixed-roles-no-permission-catalog.md) |
+| 0011 | Defer FSD boundary lint | accepted | [0011](0011-fsd-boundary-lint-deferred.md) |
