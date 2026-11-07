@@ -7,6 +7,7 @@ import {
   useMarkReadMutation,
   type Notification,
 } from '@/entities/Notification'
+import { formatTicketKey } from '@/entities/Ticket'
 import { getRouteTicket } from '@/shared/const/router'
 
 const { Text } = Typography
@@ -27,6 +28,8 @@ const KIND_LABEL: Record<string, string> = {
   REOPEN: 'reopened',
 }
 
+const keyOf = (n: Notification) => n.event.ticket_key || formatTicketKey(n.event.ticket_id)
+
 function summarize(n: Notification): string {
   const kind = KIND_LABEL[n.event.kind] ?? n.event.kind.toLowerCase()
   const p = n.event.payload_json as Record<string, unknown>
@@ -45,7 +48,7 @@ export const NotificationsPanel = ({ open, onClose }: Props) => {
 
   const clickThrough = async (n: Notification) => {
     if (!n.read_at) await markRead([n.id]).unwrap().catch(() => {})
-    navigate(getRouteTicket(n.event.ticket_id))
+    navigate(getRouteTicket(keyOf(n)))
     onClose()
   }
 
@@ -78,7 +81,7 @@ export const NotificationsPanel = ({ open, onClose }: Props) => {
               <List.Item.Meta
                 title={
                   <span>
-                    <Tag color="blue">#{n.event.ticket_id}</Tag>
+                    <Tag color="blue">{keyOf(n)}</Tag>
                     <Text>{summarize(n)}</Text>
                   </span>
                 }

@@ -28,6 +28,8 @@ const ERROR_COPY: Record<string, string> = {
   session_revoked: "You've been logged out.",
   rate_limited: 'Too many login attempts. Wait a minute and try again.',
   network_error: "Couldn't reach the server. Check your connection and try again.",
+  invalid_ticket_key: 'Use a ticket key like UL-42, or just the number.',
+  not_found: "We couldn't find that. It may have been deleted.",
 }
 
 // Field name in a 422 `loc` → the domain code the service would have returned for it.

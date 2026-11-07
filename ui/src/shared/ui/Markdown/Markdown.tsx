@@ -3,14 +3,15 @@ import remarkGfm from 'remark-gfm'
 import rehypeSanitize from 'rehype-sanitize'
 import { Link } from 'react-router-dom'
 import { getRouteTicket } from '@/shared/const/router'
+import { formatTicketKey, parseTicketRef } from '@/shared/lib/tickets/ticketKey'
 
 interface Props {
   children: string
 }
 
 /**
- * Renders markdown. Autolinks `#42` ticket refs to their detail pages.
- * Paragraphs get wrapped so that raw `#42` tokens resolve to React Router Links instead of text.
+ * Renders markdown. Autolinks `UL-42`, `ul-42` and `#42` ticket refs to their detail pages.
+ * Paragraphs get wrapped so that raw ref tokens resolve to React Router Links instead of text.
  */
 export const Markdown = ({ children }: Props) => {
   if (!children) return <span style={{ color: '#999' }}>—</span>
@@ -39,7 +40,7 @@ export const Markdown = ({ children }: Props) => {
 
 /**
  * Walks the React children produced by react-markdown and, in any string leaf,
- * replaces tokens like `#42` with <Link to="/tickets/42">#42</Link>.
+ * replaces tokens like `#42` or `ul-42` with <Link to="/tickets/UL-42">UL-42</Link> (D-27).
  */
 function autolinkTickets(children: React.ReactNode): React.ReactNode {
   if (typeof children === 'string') return replaceTicketRefs(children)
@@ -49,18 +50,22 @@ function autolinkTickets(children: React.ReactNode): React.ReactNode {
   return children
 }
 
-const TICKET_RE = /#(\d+)/g
+// A standalone `UL-n` or `#n`: no letter, digit, `_`, `#` or `-` right before it (so `abc#42` and
+// `XUL-42` stay text) and no word character right after it (so `UL-42x` stays text). The number
+// must also pass parseTicketRef, so `#0` and over-long ids are not links.
+const TICKET_RE = /(?<![\w#-])(?:UL-|#)([0-9]+)(?!\w)/gi
 
 function replaceTicketRefs(text: string): React.ReactNode {
   const parts: React.ReactNode[] = []
   let last = 0
   for (const m of text.matchAll(TICKET_RE)) {
     const idx = m.index ?? 0
+    const id = parseTicketRef(m[1])
+    if (id === null) continue
     if (idx > last) parts.push(text.slice(last, idx))
-    const id = Number(m[1])
     parts.push(
       <Link key={`${idx}-${id}`} to={getRouteTicket(id)}>
-        #{id}
+        {formatTicketKey(id)}
       </Link>
     )
     last = idx + m[0].length

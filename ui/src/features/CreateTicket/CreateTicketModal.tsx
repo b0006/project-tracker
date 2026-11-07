@@ -6,6 +6,7 @@ import {
   PRIORITIES,
   STATUSES,
   TYPES,
+  formatTicketKey,
   useCreateTicketMutation,
   type TicketArea,
   type TicketPriority,
@@ -66,13 +67,12 @@ export const CreateTicketModal = ({ open, onClose, defaultArea = 'FRONTEND', def
         type: values.type,
         assignees: values.assignees ?? [],
       }).unwrap()
-      message.success(`Created #${ticket.id}`)
+      message.success(`Created ${ticket.key || formatTicketKey(ticket.id)}`)
       onClose()
-      navigate(getRouteTicket(ticket.id))
+      navigate(getRouteTicket(ticket.key || ticket.id))
     } catch (e: unknown) {
       // Mapped copy only; the server's raw `detail` is never shown (UI-SPEC error map, T-01-31).
-      const code = getErrorCode(e)
-      message.error(code ? errorMessage(code) : 'Failed to create ticket')
+      message.error(errorMessage(getErrorCode(e)))
     }
   }
 

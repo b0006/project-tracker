@@ -6,6 +6,7 @@ export type EventKind =
 export interface ActivityEvent {
   id: number
   ticket_id: number
+  ticket_key: string   // UL-42, computed by the server (D-01)
   actor_id: number | null
   kind: EventKind
   payload_json: Record<string, unknown>

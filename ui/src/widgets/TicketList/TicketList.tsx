@@ -3,7 +3,7 @@ import { Space, Table, Tag, Typography } from 'antd'
 import type { TableColumnsType, TableProps } from 'antd'
 import type { SorterResult } from 'antd/es/table/interface'
 import { Link } from 'react-router-dom'
-import type { Ticket } from '@/entities/Ticket'
+import { TicketKey, type Ticket } from '@/entities/Ticket'
 import { getRouteTicket } from '@/shared/const/router'
 import { PRIORITY_COLOR, STATUS_COLOR, TYPE_COLOR } from '@/shared/lib/tickets/display'
 import { useUsersById } from '@/shared/lib/tickets/useUsersById'
@@ -49,19 +49,19 @@ export const TicketList = ({
   const columns: TableColumnsType<Ticket> = useMemo(
     () => [
       {
-        title: '#',
-        dataIndex: 'id',
-        width: 72,
+        title: 'Key',
+        dataIndex: 'id',  // still sorts by id: UL-9 before UL-10
+        width: 96,
         sorter: true,
         sortOrder: orderFor('id'),
-        render: (id) => <Text code>#{id}</Text>,
+        render: (id: number, t) => <TicketKey id={id} ticketKey={t.key} />,
       },
       {
         title: 'Title',
         dataIndex: 'title',
         sorter: true,
         sortOrder: orderFor('title'),
-        render: (title, t) => <Link to={getRouteTicket(t.id)}>{title}</Link>,
+        render: (title, t) => <Link to={getRouteTicket(t.key || t.id)}>{title}</Link>,
       },
       {
         title: 'Area',

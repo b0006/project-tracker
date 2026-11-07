@@ -1,4 +1,4 @@
-import { App, Card, Dropdown, Select, Space, Tag, Tooltip, Typography } from 'antd'
+import { App, Card, Dropdown, Select, Space, Tag, Tooltip, Typography, theme } from 'antd'
 import { Link } from 'react-router-dom'
 import {
   DndContext,
@@ -13,12 +13,15 @@ import { CSS } from '@dnd-kit/utilities'
 import {
   PRIORITIES,
   STATUSES,
+  TicketKey,
+  formatTicketKey,
   usePatchTicketMutation,
   type Ticket,
   type TicketPriority,
   type TicketStatus,
 } from '@/entities/Ticket'
 import { useMeQuery } from '@/entities/User'
+import { errorMessage, getErrorCode } from '@/shared/api'
 import { getRouteTicket } from '@/shared/const/router'
 import { PRIORITY_COLOR, STATUS_COLOR, TYPE_COLOR } from '@/shared/lib/tickets/display'
 import { useThemeContext } from '@/shared/lib/theme'
@@ -63,6 +66,7 @@ function TicketCard({
   onPriorityChange,
   onStatusChange,
 }: TicketCardProps) {
+  const { token } = theme.useToken()
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
     id: `ticket-${t.id}`,
     data: { ticketId: t.id, status: t.status },
@@ -79,9 +83,9 @@ function TicketCard({
 
   return (
     <div ref={setNodeRef} {...attributes} {...listeners}>
-      <Card key={t.id} size="small" bodyStyle={{ padding: 12 }} style={style}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
-          <Text code>#{t.id}</Text>
+      <Card key={t.id} size="small" styles={{ body: { padding: token.paddingSM } }} style={style}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
+          <TicketKey id={t.id} ticketKey={t.key} />
           <Space size={4}>
             <Tag color={TYPE_COLOR[t.type]}>{t.type}</Tag>
             <Dropdown
@@ -105,7 +109,7 @@ function TicketCard({
             </Dropdown>
           </Space>
         </div>
-        <Link to={getRouteTicket(t.id)} onPointerDown={(e) => e.stopPropagation()}>
+        <Link to={getRouteTicket(t.key || t.id)} onPointerDown={(e) => e.stopPropagation()}>
           <strong>{t.title}</strong>
         </Link>
         <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -144,6 +148,7 @@ interface ColumnProps {
 }
 
 function Column({ status, items, columnHeaderBg, children }: ColumnProps) {
+  const { token } = theme.useToken()
   const { setNodeRef, isOver } = useDroppable({
     id: `column-${status}`,
     data: { status },
@@ -170,7 +175,7 @@ function Column({ status, items, columnHeaderBg, children }: ColumnProps) {
       <div ref={setNodeRef} style={dropStyle}>
         {children}
         {items.length === 0 && (
-          <Text type="secondary" style={{ fontSize: 12, padding: 8 }}>—</Text>
+          <Text type="secondary" style={{ fontSize: token.fontSizeSM, padding: 8 }}>—</Text>
         )}
       </div>
     </div>
@@ -205,19 +210,19 @@ export const KanbanBoard = ({ tickets }: Props) => {
 
   const changeStatus = async (id: number, status: TicketStatus) => {
     try {
-      await patchTicket({ id, patch: { status } }).unwrap()
-      message.success(`#${id} → ${status}`)
-    } catch {
-      message.error('Failed to update status')
+      const res = await patchTicket({ id, patch: { status } }).unwrap()
+      message.success(`${res.key || formatTicketKey(id)} → ${status}`)
+    } catch (e) {
+      message.error(errorMessage(getErrorCode(e)))
     }
   }
 
   const changePriority = async (id: number, priority: TicketPriority) => {
     try {
-      await patchTicket({ id, patch: { priority } }).unwrap()
-      message.success(`#${id} → ${priority}`)
-    } catch {
-      message.error('Failed to update priority')
+      const res = await patchTicket({ id, patch: { priority } }).unwrap()
+      message.success(`${res.key || formatTicketKey(id)} → ${priority}`)
+    } catch (e) {
+      message.error(errorMessage(getErrorCode(e)))
     }
   }
 

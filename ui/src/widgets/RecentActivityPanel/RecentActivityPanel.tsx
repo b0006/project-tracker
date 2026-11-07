@@ -1,6 +1,7 @@
 import { Card, Empty, List, Tag, Typography } from 'antd'
 import { Link } from 'react-router-dom'
 import type { ActivityEvent } from '@/entities/Notification'
+import { formatTicketKey } from '@/entities/Ticket'
 import { getRouteTicket } from '@/shared/const/router'
 
 const { Text } = Typography
@@ -10,6 +11,8 @@ interface Props {
   events: ActivityEvent[]
   emptyText: string
 }
+
+const keyOf = (e: ActivityEvent) => e.ticket_key || formatTicketKey(e.ticket_id)
 
 function summarize(e: ActivityEvent): string {
   const p = (e.payload_json ?? {}) as Record<string, unknown>
@@ -35,8 +38,8 @@ export const RecentActivityPanel = ({ title, events, emptyText }: Props) => (
         dataSource={events}
         renderItem={(e) => (
           <List.Item>
-            <Link to={getRouteTicket(e.ticket_id)} style={{ flex: 1 }}>
-              <Tag color="blue">#{e.ticket_id}</Tag>
+            <Link to={getRouteTicket(keyOf(e))} style={{ flex: 1 }}>
+              <Tag color="blue">{keyOf(e)}</Tag>
               <Text>{summarize(e)}</Text>
             </Link>
             <Text type="secondary">{new Date(e.created_at).toLocaleString()}</Text>
