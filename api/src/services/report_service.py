@@ -318,11 +318,30 @@ def _status_of(report: WeeklyReport | None, latest: WeeklyReportSubmission | Non
     return "submitted" if same else "edited_after_submit"
 
 
-async def report_status(db: AsyncSession, *, user: User, cycle: Cycle) -> str:
-    """`not_started | draft | submitted | edited_after_submit` for `user` in `cycle` (D-08, D-18)."""
+@dataclass
+class ReportSummary:
+    """A member's report status for one cycle, with the draft's timestamps (None before the
+    member opened it). Read only: building it never creates a draft (D-18)."""
+
+    status: str
+    updated_at: datetime | None
+    submitted_at: datetime | None
+
+
+async def report_summary(db: AsyncSession, *, user: User, cycle: Cycle) -> ReportSummary:
+    """`report_status` plus `updated_at` / `submitted_at`, for My work (D-18)."""
     report = await _get_own_row(db, user, cycle)
     latest = await _latest_submission(db, report.id) if report is not None else None
-    return _status_of(report, latest)
+    return ReportSummary(
+        status=_status_of(report, latest),
+        updated_at=report.updated_at if report is not None else None,
+        submitted_at=report.submitted_at if report is not None else None,
+    )
+
+
+async def report_status(db: AsyncSession, *, user: User, cycle: Cycle) -> str:
+    """`not_started | draft | submitted | edited_after_submit` for `user` in `cycle` (D-08, D-18)."""
+    return (await report_summary(db, user=user, cycle=cycle)).status
 
 
 async def _view(

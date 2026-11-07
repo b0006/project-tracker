@@ -22,8 +22,9 @@ from ...core.enums import AREAS, PRIORITIES, STATUSES, TYPES, VIEWS
 from ...core.errors import NotFoundError
 from ...core.ticket_keys import format_ticket_key, parse_ticket_ref
 from ...models import ActivityEvent, Comment, Ticket, TicketAssignee, User
+from ...schemas.team import my_work_response
 from ...schemas.ticket import TicketCreate, TicketPatch, TicketRefInput
-from ...services import comment_service, cycle_service, search_service
+from ...services import comment_service, cycle_service, search_service, team_query_service
 from ...services.ticket_service import create_ticket as svc_create_ticket
 from ...services.ticket_service import update_ticket as svc_update_ticket
 from ...services.user_service import get_user_by_username_ci
@@ -129,10 +130,17 @@ async def whoami() -> dict[str, Any]:
 @mcp.tool()
 @mcp_adapter
 async def my_work() -> dict[str, Any]:
-    """My open tickets (assigned to me, not DONE/WONTFIX), grouped by status."""
+    """My work. `by_status`: my open tickets (assigned to me, not DONE/WONTFIX), grouped by
+    status, and `total`, their number. Then this week's view, the same as the web's My work:
+    `this_week` (my tickets in this week's cycle grouped IN_PROGRESS, IN_REVIEW, BLOCKED, TODO,
+    BACKLOG, DONE; `stuck_days` is set on a ticket whose status has not moved for a while),
+    `waiting_on_you` (unread comments that mention me from the last 14 days, newest first; the
+    `excerpt` is the comment author's text), `report` (my Friday report status for this week:
+    not_started, draft, submitted or edited_after_submit; this tool never creates a draft) and
+    `cycle_progress` (the week's done over total). `reviews` stays empty for now."""
     async with SessionLocal() as db:
         me = await _actor(db)
-        await cycle_service.ensure_current(db)
+        work = await team_query_service.my_work(db, actor=me)
         sub = select(TicketAssignee.ticket_id).where(TicketAssignee.user_id == me.id)
         rows = (
             (
@@ -151,7 +159,10 @@ async def my_work() -> dict[str, Any]:
         grouped: dict[str, list[dict[str, Any]]] = {}
         for t in rows:
             grouped.setdefault(t.status, []).append(_ticket_brief(t, info[t.id]))
-        return {"me": me.username, "total": len(rows), "by_status": grouped}
+        week = my_work_response(work).model_dump(mode="json")
+        for row in week["waiting_on_you"]:
+            row["excerpt"] = untrusted(row["excerpt"])  # comment text (MCP-03)
+        return {"me": me.username, "total": len(rows), "by_status": grouped, **week}
 
 
 @mcp.tool()

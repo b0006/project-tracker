@@ -1,10 +1,10 @@
 """/api/v1 team views — who runs what this week, what is stuck, the week's and each spec's
-progress (D-13..D-17, D-19).
+progress, and my work (D-13..D-19).
 
 Every handler calls `team_query_service` (the same functions as the MCP tools, so both surfaces
 return the same data) and commits, GETs included: the service runs `cycle_service.ensure_current`,
 which may close a due cycle (ADR 0014). Everyone sees the team view by design; nothing here
-carries a per-person number (D-14).
+carries a per-person number (D-14); `/me/work` is the caller's own data only.
 
 The handler names drive the generated hook names (`useTeamStatusQuery`, …); keep them distinct
 from the hand-written RTK endpoints. The service module is imported whole so a handler name never
@@ -19,8 +19,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ...core.db import get_db
 from ...core.deps import get_current_user
 from ...models import User
-from ...schemas import SpecProgressResponse, TeamStatusResponse
-from ...schemas.team import spec_progress_response, team_status_response
+from ...schemas import MyWorkResponse, SpecProgressResponse, TeamStatusResponse
+from ...schemas.team import my_work_response, spec_progress_response, team_status_response
 from ...services import cycle_service, team_query_service
 
 router = APIRouter()
@@ -49,3 +49,15 @@ async def spec_progress(
     rows = await team_query_service.spec_progress(db)
     await db.commit()
     return spec_progress_response(rows)
+
+
+@router.get("/me/work", response_model=MyWorkResponse)
+async def get_my_work(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> MyWorkResponse:
+    """My week: my active-cycle tickets by status, the unread mentions waiting on me (last 14
+    days), my report status (never creates a draft) and the week's progress."""
+    work = await team_query_service.my_work(db, actor=current_user)
+    await db.commit()  # persist any lazy close (ADR 0014)
+    return my_work_response(work)

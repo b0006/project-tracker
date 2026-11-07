@@ -17,7 +17,7 @@ Rules:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import case, func, select
@@ -27,14 +27,18 @@ from sqlalchemy.orm import selectinload
 from ..core.config import settings
 from ..core.cycle_calendar import first_last_day
 from ..core.ticket_keys import format_ticket_key
-from ..models import ActivityEvent, Cycle, Ticket, User
-from . import cycle_service
+from ..models import ActivityEvent, Cycle, Notification, Ticket, TicketAssignee, User
+from . import cycle_service, report_service
 
 PRIORITY_ORDER = ["URGENT", "HIGH", "MEDIUM", "LOW"]
 # What a person card shows: assigned tickets in these statuses (D-14).
 ACTIVE_STATUSES = ("IN_PROGRESS", "IN_REVIEW", "BLOCKED")
 # What a free person may be offered (RESEARCH A5): never IDEA, never a closed ticket.
 SUGGEST_STATUSES = ("TODO", "BACKLOG")
+# My work's "This week" groups, in display order (D-18); IDEA and WONTFIX are not listed.
+MY_WORK_GROUPS = ["IN_PROGRESS", "IN_REVIEW", "BLOCKED", "TODO", "BACKLOG", "DONE"]
+# "Waiting on you" lists unread mention notifications at most this many days old (edge row 15).
+MENTION_WINDOW_DAYS = 14
 
 
 # ── Time helpers: the only place that turns instants into team days ──────────
@@ -384,5 +388,128 @@ async def team_status(db: AsyncSession, *, now: datetime | None = None) -> TeamS
         people=people,
         stuck=stuck_rows,
         stuck_after_days=settings.STUCK_AFTER_DAYS,
+        cycle_progress=await cycle_progress(db, active),
+    )
+
+
+# ── My work (D-18, DASH-02) ──────────────────────────────────────────────────
+
+
+@dataclass
+class MentionRow:
+    notification_id: int
+    ticket_id: int
+    ticket_key: str
+    title: str
+    actor: User | None
+    excerpt: str
+    day: date
+    created_at: datetime
+
+
+@dataclass
+class MyWorkGroup:
+    status: str
+    tickets: list[TicketRow]
+
+
+@dataclass
+class MyReport:
+    status: str  # not_started | draft | submitted | edited_after_submit
+    cycle_key: str
+    updated_at: datetime | None
+    submitted_at: datetime | None
+
+
+@dataclass
+class MyWork:
+    today: date
+    cycle: CycleRef
+    this_week: list[MyWorkGroup]
+    waiting_on_you: list[MentionRow]
+    report: MyReport
+    cycle_progress: CycleProgress
+    reviews: list = field(default_factory=list)  # Phase 4 fills it (review requests)
+
+
+async def _my_cycle_tickets(db: AsyncSession, actor: User, active: Cycle) -> list[Ticket]:
+    mine = select(TicketAssignee.ticket_id).where(TicketAssignee.user_id == actor.id)
+    rows = (
+        (
+            await db.execute(
+                select(Ticket).where(
+                    Ticket.cycle_id == active.id,
+                    Ticket.id.in_(mine),
+                    Ticket.status.in_(MY_WORK_GROUPS),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return sorted(rows, key=_ticket_order)
+
+
+async def _waiting_on(db: AsyncSession, actor: User, now: datetime) -> list[MentionRow]:
+    """Unread mention notifications of the last MENTION_WINDOW_DAYS days, newest first. Marking
+    one read (`POST /notifications/read`) removes it. The bound is a UTC instant (Pattern 1)."""
+    since = now - timedelta(days=MENTION_WINDOW_DAYS)
+    rows = (
+        await db.execute(
+            select(Notification, ActivityEvent, Ticket, User)
+            .join(ActivityEvent, ActivityEvent.id == Notification.event_id)
+            .join(Ticket, Ticket.id == ActivityEvent.ticket_id)
+            .outerjoin(User, User.id == ActivityEvent.actor_id)
+            .where(
+                Notification.user_id == actor.id,
+                Notification.reason == "mention",
+                Notification.read_at.is_(None),
+                Notification.created_at >= since,
+            )
+            .order_by(Notification.created_at.desc(), Notification.id.desc())
+        )
+    ).all()
+    out: list[MentionRow] = []
+    for note, ev, ticket, who in rows:
+        excerpt = (ev.payload_json or {}).get("excerpt")
+        out.append(
+            MentionRow(
+                notification_id=note.id,
+                ticket_id=ticket.id,
+                ticket_key=format_ticket_key(ticket.id),
+                title=ticket.title,
+                actor=who,
+                excerpt=excerpt if isinstance(excerpt, str) else "",
+                day=team_date(note.created_at),
+                created_at=_aware(note.created_at),
+            )
+        )
+    return out
+
+
+async def my_work(db: AsyncSession, *, actor: User, now: datetime | None = None) -> MyWork:
+    """The caller's week: their active-cycle tickets grouped by status (with `stuck_days`), the
+    unread mentions waiting on them, their report status for the week (read only: this never
+    creates a draft) and the week's progress. Only the caller's data: there is no user argument."""
+    now = _now(now)
+    active = await cycle_service.ensure_current(db, now)
+    tickets = await _my_cycle_tickets(db, actor, active)
+    stuck = await _stuck_days(db, tickets, now)
+    groups = [
+        MyWorkGroup(status=s, tickets=[_row(t, stuck) for t in tickets if t.status == s])
+        for s in MY_WORK_GROUPS
+    ]
+    summary = await report_service.report_summary(db, user=actor, cycle=active)
+    return MyWork(
+        today=team_date(now),
+        cycle=_cycle_ref(active),
+        this_week=[g for g in groups if g.tickets],  # only non-empty groups (UI-SPEC)
+        waiting_on_you=await _waiting_on(db, actor, now),
+        report=MyReport(
+            status=summary.status,
+            cycle_key=active.key,
+            updated_at=summary.updated_at,
+            submitted_at=summary.submitted_at,
+        ),
         cycle_progress=await cycle_progress(db, active),
     )

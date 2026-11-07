@@ -1,16 +1,16 @@
 """Team read-model shapes (D-13..D-19): team status (people, stuck tickets, cycle progress), spec
-progress, and the converters from `team_query_service` results.
+progress, my work, and the converters from `team_query_service` results.
 
 REST returns these models and MCP returns their JSON dump (plus its own extra keys), so both
 surfaces carry the same fields and values (DASH-06). No person carries a count, score, percentage
 or ranking (D-14): a person is their tickets, their last active day and whether they are free.
 Stuck is a flag on tickets only (`stuck_days`), never on a person (D-15). `open_prs` and
-`prs_waiting_review` stay empty until Phase 4 (GitHub).
+`prs_waiting_review` (and My work's `reviews`) stay empty until Phase 4 (GitHub).
 """
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
@@ -23,11 +23,15 @@ if TYPE_CHECKING:
     )
     from ..services.team_query_service import (
         CycleRef,
+        MyWork,
         PersonRow,
         SpecRow,
         StuckRow,
         TeamStatus,
         TicketRow,
+    )
+    from ..services.team_query_service import (
+        MentionRow as MentionRowData,
     )
 
 
@@ -105,6 +109,50 @@ class SpecProgressResponse(BaseModel):
     items: list[SpecProgressRow]
 
 
+class MentionActor(BaseModel):
+    username: str
+    name: str
+
+
+class MentionRow(BaseModel):
+    """An unread mention of the caller (at most 14 days old). `excerpt` is the comment's first
+    120 characters; `day` is its TEAM_TZ date."""
+
+    notification_id: int
+    ticket_id: int
+    ticket_key: str
+    title: str
+    actor: MentionActor | None
+    excerpt: str
+    day: date
+    created_at: datetime
+
+
+class MyReportStatus(BaseModel):
+    status: str  # not_started | draft | submitted | edited_after_submit
+    cycle_key: str
+    updated_at: datetime | None
+    submitted_at: datetime | None
+
+
+class MyWorkGroup(BaseModel):
+    status: str
+    tickets: list[TeamTicket]
+
+
+class MyWorkResponse(BaseModel):
+    """The caller's week. `this_week` lists only non-empty groups, in the order IN_PROGRESS,
+    IN_REVIEW, BLOCKED, TODO, BACKLOG, DONE."""
+
+    today: date
+    cycle: ReportCycleInfo
+    this_week: list[MyWorkGroup]
+    waiting_on_you: list[MentionRow]
+    reviews: list[dict[str, Any]] = []
+    report: MyReportStatus
+    cycle_progress: CycleProgress
+
+
 # ── Converters (the service returns dataclasses; REST and MCP share these) ───
 
 
@@ -172,4 +220,37 @@ def team_status_response(ts: TeamStatus) -> TeamStatusResponse:
 def spec_progress_response(rows: list[SpecRow]) -> SpecProgressResponse:
     return SpecProgressResponse(
         items=[SpecProgressRow(label=r.label, closed=r.closed, total=r.total) for r in rows]
+    )
+
+
+def mention_row(r: MentionRowData) -> MentionRow:
+    return MentionRow(
+        notification_id=r.notification_id,
+        ticket_id=r.ticket_id,
+        ticket_key=r.ticket_key,
+        title=r.title,
+        actor=MentionActor(username=r.actor.username, name=r.actor.name) if r.actor else None,
+        excerpt=r.excerpt,
+        day=r.day,
+        created_at=r.created_at,
+    )
+
+
+def my_work_response(w: MyWork) -> MyWorkResponse:
+    return MyWorkResponse(
+        today=w.today,
+        cycle=team_cycle(w.cycle),
+        this_week=[
+            MyWorkGroup(status=g.status, tickets=[team_ticket(t) for t in g.tickets])
+            for g in w.this_week
+        ],
+        waiting_on_you=[mention_row(r) for r in w.waiting_on_you],
+        reviews=list(w.reviews),
+        report=MyReportStatus(
+            status=w.report.status,
+            cycle_key=w.report.cycle_key,
+            updated_at=w.report.updated_at,
+            submitted_at=w.report.submitted_at,
+        ),
+        cycle_progress=cycle_progress(w.cycle_progress),
     )

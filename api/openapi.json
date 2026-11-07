@@ -1016,6 +1016,81 @@
         "title": "MarkReadRequest",
         "type": "object"
       },
+      "MentionActor": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "name"
+        ],
+        "title": "MentionActor",
+        "type": "object"
+      },
+      "MentionRow": {
+        "description": "An unread mention of the caller (at most 14 days old). `excerpt` is the comment's first\n120 characters; `day` is its TEAM_TZ date.",
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MentionActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "excerpt": {
+            "title": "Excerpt",
+            "type": "string"
+          },
+          "notification_id": {
+            "title": "Notification Id",
+            "type": "integer"
+          },
+          "ticket_id": {
+            "title": "Ticket Id",
+            "type": "integer"
+          },
+          "ticket_key": {
+            "title": "Ticket Key",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "notification_id",
+          "ticket_id",
+          "ticket_key",
+          "title",
+          "actor",
+          "excerpt",
+          "day",
+          "created_at"
+        ],
+        "title": "MentionRow",
+        "type": "object"
+      },
       "MissingMember": {
         "description": "A roster member who has not submitted for the week. No timestamps or counts (D-11).",
         "properties": {
@@ -1055,6 +1130,123 @@
           "has_draft"
         ],
         "title": "MissingMember",
+        "type": "object"
+      },
+      "MyReportStatus": {
+        "properties": {
+          "cycle_key": {
+            "title": "Cycle Key",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "submitted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted At"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "status",
+          "cycle_key",
+          "updated_at",
+          "submitted_at"
+        ],
+        "title": "MyReportStatus",
+        "type": "object"
+      },
+      "MyWorkGroup": {
+        "properties": {
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "tickets": {
+            "items": {
+              "$ref": "#/components/schemas/TeamTicket"
+            },
+            "title": "Tickets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "status",
+          "tickets"
+        ],
+        "title": "MyWorkGroup",
+        "type": "object"
+      },
+      "MyWorkResponse": {
+        "description": "The caller's week. `this_week` lists only non-empty groups, in the order IN_PROGRESS,\nIN_REVIEW, BLOCKED, TODO, BACKLOG, DONE.",
+        "properties": {
+          "cycle": {
+            "$ref": "#/components/schemas/ReportCycleInfo"
+          },
+          "cycle_progress": {
+            "$ref": "#/components/schemas/CycleProgress"
+          },
+          "report": {
+            "$ref": "#/components/schemas/MyReportStatus"
+          },
+          "reviews": {
+            "default": [],
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Reviews",
+            "type": "array"
+          },
+          "this_week": {
+            "items": {
+              "$ref": "#/components/schemas/MyWorkGroup"
+            },
+            "title": "This Week",
+            "type": "array"
+          },
+          "today": {
+            "format": "date",
+            "title": "Today",
+            "type": "string"
+          },
+          "waiting_on_you": {
+            "items": {
+              "$ref": "#/components/schemas/MentionRow"
+            },
+            "title": "Waiting On You",
+            "type": "array"
+          }
+        },
+        "required": [
+          "today",
+          "cycle",
+          "this_week",
+          "waiting_on_you",
+          "report",
+          "cycle_progress"
+        ],
+        "title": "MyWorkResponse",
         "type": "object"
       },
       "NotificationResponse": {
@@ -3533,6 +3725,33 @@
         "summary": "List Labels",
         "tags": [
           "labels"
+        ]
+      }
+    },
+    "/me/work": {
+      "get": {
+        "description": "My week: my active-cycle tickets by status, the unread mentions waiting on me (last 14\ndays), my report status (never creates a draft) and the week's progress.",
+        "operationId": "get_my_work",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyWorkResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get My Work",
+        "tags": [
+          "team"
         ]
       }
     },

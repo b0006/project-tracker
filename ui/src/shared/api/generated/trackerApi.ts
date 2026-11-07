@@ -2,8 +2,8 @@ import { rtkApi as api } from "../rtkApi";
 export const addTagTypes = [
   "auth",
   "cycles",
-  "reports",
   "team",
+  "reports",
   "users",
 ] as const;
 const injectedRtkApi = api
@@ -89,6 +89,10 @@ const injectedRtkApi = api
       >({
         query: (queryArg) => ({ url: `/cycles/${queryArg.cycle}/unassigned` }),
         providesTags: ["cycles"],
+      }),
+      getMyWork: build.query<GetMyWorkApiResponse, GetMyWorkApiArg>({
+        query: () => ({ url: `/me/work` }),
+        providesTags: ["team"],
       }),
       getMyReport: build.query<GetMyReportApiResponse, GetMyReportApiArg>({
         query: (queryArg) => ({
@@ -289,6 +293,9 @@ export type CycleUnassignedApiArg = {
   /** current | next | 2026-W46 */
   cycle: string;
 };
+export type GetMyWorkApiResponse =
+  /** status 200 Successful Response */ MyWorkResponse;
+export type GetMyWorkApiArg = void;
 export type GetMyReportApiResponse =
   /** status 200 Successful Response */ ReportResponse;
 export type GetMyReportApiArg = {
@@ -526,14 +533,64 @@ export type UnassignedResponse = {
   cycle: CycleResponse;
   items: TicketResponse[];
 };
-export type TicketRef = {
-  key: string;
-  title: string;
-};
 export type ReportCycleInfo = {
   first_day: string;
   key: string;
   last_day: string;
+};
+export type CycleProgress = {
+  done: number;
+  first_day: string;
+  key: string;
+  last_day: string;
+  total: number;
+};
+export type MyReportStatus = {
+  cycle_key: string;
+  status: string;
+  submitted_at: string | null;
+  updated_at: string | null;
+};
+export type TeamTicket = {
+  id: number;
+  key: string;
+  priority: string;
+  status: string;
+  stuck_days: number | null;
+  title: string;
+};
+export type MyWorkGroup = {
+  status: string;
+  tickets: TeamTicket[];
+};
+export type MentionActor = {
+  name: string;
+  username: string;
+};
+export type MentionRow = {
+  actor: MentionActor | null;
+  created_at: string;
+  day: string;
+  excerpt: string;
+  notification_id: number;
+  ticket_id: number;
+  ticket_key: string;
+  title: string;
+};
+export type MyWorkResponse = {
+  cycle: ReportCycleInfo;
+  cycle_progress: CycleProgress;
+  report: MyReportStatus;
+  reviews?: {
+    [key: string]: any;
+  }[];
+  this_week: MyWorkGroup[];
+  today: string;
+  waiting_on_you: MentionRow[];
+};
+export type TicketRef = {
+  key: string;
+  title: string;
 };
 export type ReportSubmission = {
   done: string;
@@ -611,21 +668,6 @@ export type SpecProgressRow = {
 export type SpecProgressResponse = {
   items: SpecProgressRow[];
 };
-export type CycleProgress = {
-  done: number;
-  first_day: string;
-  key: string;
-  last_day: string;
-  total: number;
-};
-export type TeamTicket = {
-  id: number;
-  key: string;
-  priority: string;
-  status: string;
-  stuck_days: number | null;
-  title: string;
-};
 export type TeamPerson = {
   avatar_color: string | null;
   blocked: TeamTicket[];
@@ -699,6 +741,8 @@ export const {
   usePlanCycleMutation,
   useCycleUnassignedQuery,
   useLazyCycleUnassignedQuery,
+  useGetMyWorkQuery,
+  useLazyGetMyWorkQuery,
   useGetMyReportQuery,
   useLazyGetMyReportQuery,
   useGetTeamReportQuery,
