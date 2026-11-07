@@ -112,10 +112,26 @@ async def client():
         yield c
 
 
-async def _mk_user(username: str, name: str = "U", password: str = "pw-12345678") -> User:
+# Temporary password of the `pending_user` fixture (must_change_password=True).
+PENDING_PW = "Temp-Pass-2345abcd"
+
+
+async def _mk_user(
+    username: str,
+    name: str = "U",
+    password: str = "pw-12345678",
+    *,
+    role: str = "member",
+    must_change_password: bool = False,
+) -> User:
     async with SessionLocal() as db:
         u = User(
-            username=username, name=name, password_hash=hash_password(password), is_active=True
+            username=username,
+            name=name,
+            password_hash=hash_password(password),
+            is_active=True,
+            role=role,
+            must_change_password=must_change_password,
         )
         db.add(u)
         await db.commit()
@@ -157,6 +173,36 @@ async def bob_auth(client: AsyncClient, bob: User) -> dict:
 @pytest.fixture
 async def carol_auth(client: AsyncClient, carol: User) -> dict:
     return await _login(client, carol.username)
+
+
+@pytest.fixture
+async def lead(_truncate) -> User:
+    return await _mk_user("lead", "Lead", role="lead")
+
+
+@pytest.fixture
+async def lead_auth(client: AsyncClient, lead: User) -> dict:
+    return await _login(client, lead.username)
+
+
+@pytest.fixture
+async def member(_truncate) -> User:
+    return await _mk_user("member", "Member")
+
+
+@pytest.fixture
+async def member_auth(client: AsyncClient, member: User) -> dict:
+    return await _login(client, member.username)
+
+
+@pytest.fixture
+async def pending_user(_truncate) -> User:
+    return await _mk_user("newbie", "Newbie", PENDING_PW, must_change_password=True)
+
+
+@pytest.fixture
+async def pending_auth(client: AsyncClient, pending_user: User) -> dict:
+    return await _login(client, pending_user.username, PENDING_PW)
 
 
 # Re-export the helper as a fixture too for ad-hoc users in individual tests
