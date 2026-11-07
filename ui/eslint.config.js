@@ -9,7 +9,7 @@ import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
-  globalIgnores(['dist', 'src/shared/api/generated']),
+  globalIgnores(['dist', 'src/shared/api/generated', '**/*.nosync']),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [
