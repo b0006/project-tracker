@@ -41,6 +41,7 @@ from .schemas.ticket import TicketCreate, TicketPatch
 from .services.event_logger import log_event
 from .services.ticket_service import create_ticket as svc_create_ticket
 from .services.ticket_service import update_ticket as svc_update_ticket
+from .services.user_service import get_user_by_username_ci
 
 _API_URL = settings.PUBLIC_API_URL.rstrip("/")
 _UI_URL = settings.PUBLIC_UI_URL.rstrip("/")
@@ -179,13 +180,7 @@ async def _resolve_usernames(db, usernames: list[str], actor: User) -> list[int]
         if name.lower() == "me":
             ids.append(actor.id)
             continue
-        u = (
-            await db.execute(
-                select(User).where(
-                    func.lower(User.username) == name.lower(), User.is_active.is_(True)
-                )
-            )
-        ).scalar_one_or_none()
+        u = await get_user_by_username_ci(db, name, active_only=True)
         if u is None:
             valid = (
                 (

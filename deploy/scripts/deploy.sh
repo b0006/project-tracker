@@ -56,7 +56,7 @@ log "release $REL -> $HOST, public host https://$PUBLIC_HOST"
 if [ "$DRY_RUN" -eq 1 ]; then
   echo "  [dry-run] tar api ui deploy | ssh $HOST tar -x -C /opt/ulbi-tracker/releases/$REL"
   echo "  [dry-run] ssh $HOST bash /opt/ulbi-tracker/releases/$REL/deploy/scripts/remote-install.sh $REL $PUBLIC_HOST"
-  echo "  [dry-run] if no users exist: create '$ADMIN_USER', password into $ACCESS_FILE"
+  echo "  [dry-run] if no users exist: create lead '$ADMIN_USER', temporary password into $ACCESS_FILE"
   exit 0
 fi
 
@@ -91,22 +91,29 @@ async def n():
         return (await db.execute(select(func.count()).select_from(User))).scalar_one()
 print(asyncio.run(n()))'" | tr -d '[:space:]')"
 if [ "$users" = "0" ]; then
-  log "no users yet: creating admin '$ADMIN_USER'"
-  PW="$(openssl rand -base64 18 | tr -d '/+=' | cut -c1-20)"
+  log "no users yet: creating lead '$ADMIN_USER'"
+  # The CLI generates a one-time temporary password and prints it once; it takes no --password
+  # (01-04, T-01-20). Capture it straight into the access file, never to the terminal.
+  out="$(ssh "$HOST" "$DC_REMOTE exec -T api python -m src.cli create-user --username $ADMIN_USER --name \"$ADMIN_NAME\" --role lead")"
+  PW="$(printf '%s\n' "$out" | sed -n 's/^Temporary password (shown once): //p')"
+  unset out
+  if [ -z "$PW" ]; then
+    log "ERROR: create-user did not return a temporary password"
+    exit 1
+  fi
   umask 077
   mkdir -p "$(dirname "$ACCESS_FILE")"
   {
-    echo "# Project tracker: first admin login"
+    echo "# Project tracker: first lead login"
     echo
     echo "- URL: https://$PUBLIC_HOST"
     echo "- Username: $ADMIN_USER"
-    echo "- Password: $PW"
+    echo "- Temporary password: $PW"
     echo
-    echo "Created by deploy.sh $(date '+%Y-%m-%d %H:%M'). Move this to a password manager,"
-    echo "change the password after the first login (Settings), then delete this file."
+    echo "Created by deploy.sh $(date '+%Y-%m-%d %H:%M'). The tracker asks you to set your own"
+    echo "password at the first sign-in. Then delete this file."
   } >"$ACCESS_FILE"
   chmod 600 "$ACCESS_FILE"
-  printf '%s' "$PW" | ssh "$HOST" "$DC_REMOTE exec -T api sh -c 'python -m src.cli create-user --username $ADMIN_USER --name \"$ADMIN_NAME\" --password \"\$(cat)\"'"
   unset PW
   log "admin password written to $ACCESS_FILE (not printed)"
 else

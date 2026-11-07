@@ -38,7 +38,7 @@ The first run writes the env file, starts the stack, installs the edge site and 
 - Logs: `ssh root@164.90.135.230 docker logs --tail 100 ulbi-tracker-api-1` (or `ulbi-tracker-ui-1`).
 - Health: `curl https://ulbi.soadap.com/api/v1/health`.
 - Create a user: Users page in the UI, or
-  `docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file /etc/ulbi-tracker/ulbi-tracker.env exec api python -m src.cli create-user -u <login> -n "<Name>" -p '<temp password>'`
+  `docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file /etc/ulbi-tracker/ulbi-tracker.env exec api python -m src.cli create-user -u <login> -n "<Name>" --role member` (prints a one-time temporary password; `reset-password -u <login>` issues a new one)
 - Backups: `/etc/cron.d/ulbi-tracker-backup` runs at 04:40. It makes a SQLite online backup and an attachments tarball, and keeps 14 days in `/var/lib/ulbi-tracker/data/backups`.
 
 ## Rollback and removal

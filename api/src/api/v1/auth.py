@@ -65,9 +65,8 @@ async def login(
     data: LoginRequest,
     db: AsyncSession = Depends(get_db),
 ) -> LoginResponse:
+    # Raises invalid_credentials / account_deactivated; the lookup is case-insensitive (D-19).
     user = await authenticate_user(db, data.username, data.password)
-    if not user:
-        raise AuthenticationError("invalid_credentials", "Invalid username or password.")
 
     access, _, access_ttl = create_access_token(
         user.id, user.username, user.name, user.token_version

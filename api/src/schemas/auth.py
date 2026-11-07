@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 # Loose rule — any non-blank, no-whitespace identifier. Previously enforced an email shape
 # (`foo@bar`); relaxed per product decision so usernames like "claude" or "qa" are fine too.
@@ -24,6 +24,12 @@ class UserResponse(BaseModel):
 class LoginRequest(BaseModel):
     username: str = Field(pattern=USERNAME_RE, min_length=1, max_length=320)
     password: str = Field(min_length=1, max_length=200)
+
+    @field_validator("username", mode="before")
+    @classmethod
+    def _username(cls, v: object) -> object:
+        # Trim before the pattern check, so " lead " signs in as "lead" and "   " is a 422 (D-19).
+        return v.strip() if isinstance(v, str) else v
 
 
 class LoginResponse(BaseModel):

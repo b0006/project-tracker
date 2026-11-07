@@ -12,8 +12,9 @@ HEX_COLOR_RE = r"^#[0-9a-fA-F]{6}$"
 
 class UserCreateRequest(BaseModel):
     # The new-username rule (2-32 of [A-Za-z0-9._-]) is checked in user_service so the client
-    # gets the `username_invalid` code. No password: the server generates a temporary one (D-10).
-    username: str = Field(min_length=1, max_length=64)
+    # gets the `username_invalid` code, including for an empty or blank name (no min_length here).
+    # No password: the server generates a temporary one (D-10).
+    username: str = Field(max_length=64)
     name: str = Field(min_length=1, max_length=200)
     role: Literal["lead", "member"] = "member"
 
@@ -32,7 +33,8 @@ class UserPatchRequest(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    username: str | None = Field(default=None, min_length=1, max_length=64)
+    # No min_length: an empty or blank rename reaches user_service and gets `username_invalid`.
+    username: str | None = Field(default=None, max_length=64)
     name: str | None = Field(default=None, min_length=1, max_length=200)
     # Explicitly-null value clears the picked color (fall back to hash in UI).
     avatar_color: str | None = Field(default=None, pattern=HEX_COLOR_RE)

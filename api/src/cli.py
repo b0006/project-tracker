@@ -1,4 +1,10 @@
-"""Admin CLI: `python -m src.cli create-user | reset-password | seed`."""
+"""Admin CLI: `python -m src.cli create-user | reset-password | seed`.
+
+The operator (shell access on the box) acts as `SYSTEM`, which passes the lead checks in
+`user_service`. Passwords are never taken on the command line, where they would land in shell
+history (T-01-20): `create-user` and `reset-password` generate a one-time temporary password and
+print it once. The user must replace it at first sign-in.
+"""
 
 from __future__ import annotations
 
@@ -9,58 +15,74 @@ from sqlalchemy import func, select
 
 from .core.config import settings
 from .core.db import SessionLocal
+from .core.errors import AppError, NotFoundError
 from .core.security import hash_password
 from .models import Ticket, User
+from .services import user_service
+from .services.authz import SYSTEM
 from .services.ticket_service import create_ticket
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 
 
-async def _create_user(username: str, name: str, password: str) -> User:
+def _fail(e: AppError) -> typer.Exit:
+    typer.echo(f"error: {e.detail} (code: {e.code})", err=True)
+    return typer.Exit(1)
+
+
+def _print_temp(temp: str) -> None:
+    typer.echo(f"Temporary password (shown once): {temp}")
+    typer.echo("They must change it when they first sign in.")
+
+
+async def _create_user(username: str, name: str, role: str) -> tuple[User, str]:
     async with SessionLocal() as db:
-        existing = await db.execute(select(User).where(User.username == username))
-        if existing.scalar_one_or_none():
-            raise typer.BadParameter(f"User with username {username} already exists")
-        user = User(
-            username=username, name=name, password_hash=hash_password(password), is_active=True
+        user, temp = await user_service.create_user(
+            db, actor=SYSTEM, username=username, name=name, role=role
         )
-        db.add(user)
         await db.commit()
         await db.refresh(user)
-        return user
+        return user, temp
 
 
-async def _reset_password(username: str, password: str) -> User:
+async def _reset_password(username: str) -> tuple[User, str]:
     async with SessionLocal() as db:
-        result = await db.execute(select(User).where(User.username == username))
-        user = result.scalar_one_or_none()
-        if not user:
-            raise typer.BadParameter(f"No user with username {username}")
-        user.password_hash = hash_password(password)
+        found = await user_service.get_user_by_username_ci(db, username)
+        if found is None:
+            raise NotFoundError("not_found", f"No user named {username.strip()!r}.")
+        user, temp = await user_service.reset_password(db, actor=SYSTEM, user_id=found.id)
         await db.commit()
         await db.refresh(user)
-        return user
+        return user, temp
 
 
 @app.command("create-user")
 def create_user(
     username: str = typer.Option(..., "--username", "-u"),
     name: str = typer.Option(..., "--name", "-n"),
-    password: str = typer.Option(..., "--password", "-p"),
+    role: str = typer.Option("member", "--role", "-r", help="lead or member"),
 ) -> None:
-    """Create a new user. Every user is admin (no roles)."""
-    user = asyncio.run(_create_user(username, name, password))
-    typer.echo(f"Created user #{user.id}: {user.username} ({user.name})")
+    """Create an account and print a one-time temporary password."""
+    try:
+        user, temp = asyncio.run(_create_user(username, name, role))
+    except AppError as e:
+        raise _fail(e) from None
+    typer.echo(f"Created user #{user.id}: {user.username} ({user.role})")
+    _print_temp(temp)
 
 
 @app.command("reset-password")
 def reset_password(
     username: str = typer.Option(..., "--username", "-u"),
-    password: str = typer.Option(..., "--password", "-p"),
 ) -> None:
-    """Reset a user's password."""
-    user = asyncio.run(_reset_password(username, password))
+    """Reset a password (any letter case). Prints a one-time temporary password; the user's
+    sessions and API tokens are revoked."""
+    try:
+        user, temp = asyncio.run(_reset_password(username))
+    except AppError as e:
+        raise _fail(e) from None
     typer.echo(f"Password reset for #{user.id}: {user.username}")
+    _print_temp(temp)
 
 
 async def _seed() -> list[str]:
@@ -74,8 +96,7 @@ async def _seed() -> list[str]:
             ("qa", "QA Teammate", "QaPass123!"),
         ]
         for username, name, password in demo_users:
-            existing = await db.execute(select(User).where(User.username == username))
-            user = existing.scalar_one_or_none()
+            user = await user_service.get_user_by_username_ci(db, username)
             if user is None:
                 user = User(
                     username=username,
