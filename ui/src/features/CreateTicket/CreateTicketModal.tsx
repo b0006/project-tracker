@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { App, Form, Input, Modal, Select } from 'antd'
 import { useNavigate } from 'react-router-dom'
 import {
@@ -49,8 +49,13 @@ export const CreateTicketModal = ({
   const [createTicket, { isLoading }] = useCreateTicketMutation()
   const { users } = useUsersById()
 
+  // Fill the defaults only when the modal opens. A default that changes while it is open (Quick
+  // open's New-ticket rows pass a different title) must never wipe what the user typed (WR-UI-04).
+  const wasOpen = useRef(false)
   useEffect(() => {
-    if (open) {
+    const opening = open && !wasOpen.current
+    wasOpen.current = open
+    if (opening) {
       form.resetFields()
       form.setFieldsValue({
         title: defaultTitle,

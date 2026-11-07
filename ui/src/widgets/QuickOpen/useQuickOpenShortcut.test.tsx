@@ -36,6 +36,45 @@ describe('useQuickOpenShortcut', () => {
   })
 })
 
+describe('useQuickOpenShortcut inside another modal (WR-UI-04)', () => {
+  it('does nothing while focus is inside another modal or drawer, and leaves the key alone', () => {
+    const { result } = renderHook(() => useQuickOpenShortcut())
+    for (const markup of [
+      '<div class="ant-modal-wrap"><div role="dialog"><input /></div></div>',
+      '<div class="ant-drawer"><textarea></textarea></div>',
+    ]) {
+      const host = document.createElement('div')
+      host.innerHTML = markup
+      document.body.appendChild(host)
+      const field = host.querySelector('input, textarea') as HTMLElement
+      field.focus()
+      const e = new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true })
+      act(() => {
+        field.dispatchEvent(e)
+      })
+      expect(result.current.open).toBe(false)
+      expect(e.defaultPrevented).toBe(false)
+      host.remove()
+    }
+  })
+
+  it('still closes the palette from inside the palette', () => {
+    const { result } = renderHook(() => useQuickOpenShortcut())
+    press({ key: 'k', metaKey: true })
+    expect(result.current.open).toBe(true)
+    const host = document.createElement('div')
+    host.innerHTML = '<div class="ant-modal-wrap"><div role="dialog"><input /></div></div>'
+    document.body.appendChild(host)
+    const field = host.querySelector('input') as HTMLElement
+    field.focus()
+    act(() => {
+      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true }))
+    })
+    expect(result.current.open).toBe(false)
+    host.remove()
+  })
+})
+
 describe('useQuickOpenShortcut focus return', () => {
   it('restoreFocus puts focus back where it was when the palette opened', () => {
     const button = document.createElement('button')
