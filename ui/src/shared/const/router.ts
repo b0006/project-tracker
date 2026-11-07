@@ -13,6 +13,7 @@ export const RoutePaths = {
   backlog: '/backlog',
   archive: '/archive',
   ticket: '/tickets/:ref',
+  report: '/report',
   users: '/users',
   settings: '/settings',
   health: '/health',
@@ -34,6 +35,10 @@ export const getRouteArchive = () => RoutePaths.archive
 // A number is formatted as its key (`/tickets/UL-42`, D-05); a string (a key) passes through.
 export const getRouteTicket = (ref: number | string) =>
   `/tickets/${typeof ref === 'number' ? formatTicketKey(ref) : ref}`
+// `cycle` is `previous` or an ISO key (`2026-W44`); this week is plain `/report` (UI-SPEC
+// Interaction Contract 1). Encoded, so a value can never add query parameters.
+export const getRouteReport = (cycle?: string) =>
+  cycle ? `${RoutePaths.report}?cycle=${encodeURIComponent(cycle)}` : RoutePaths.report
 export const getRouteUsers = () => RoutePaths.users
 export const getRouteSettings = () => RoutePaths.settings
 export const getRouteHealth = () => RoutePaths.health

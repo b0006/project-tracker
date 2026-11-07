@@ -1,0 +1,21 @@
+import './api/cacheTags'
+
+export type {
+  Report,
+  SubmitResult,
+  TicketRef,
+  ReportSubmission,
+  ReportCycleInfo,
+  ReportStatus,
+  ReportWeek,
+  ReportSections,
+} from './model/types'
+// Report endpoints are generated from the OpenAPI schema (tag `reports`); the rest of the UI
+// reaches them only through this barrel. Run `npm run codegen` after changing a report route.
+export {
+  useGetMyReportQuery,
+  useLazyGetMyReportQuery,
+  useSaveReportMutation,
+  useRegenerateReportMutation,
+  useSubmitReportMutation,
+} from '@/shared/api'

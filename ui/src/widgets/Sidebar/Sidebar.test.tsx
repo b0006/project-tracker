@@ -57,4 +57,11 @@ describe('Sidebar', () => {
     const item = screen.getAllByRole('menuitem').find((el) => el.textContent === 'Cycles')
     expect(item).toHaveClass('ant-menu-item-selected')
   })
+
+  it('shows Report (FileTextOutlined) at the top, opening /report', () => {
+    renderAs('member')
+    const item = screen.getAllByRole('menuitem')[0]
+    expect(item).toHaveTextContent('Report')
+    expect(item.querySelector('.anticon-file-text')).not.toBeNull()
+  })
 })

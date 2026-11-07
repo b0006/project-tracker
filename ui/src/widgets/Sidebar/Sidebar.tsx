@@ -12,6 +12,7 @@ import {
   MenuFoldOutlined,
   MenuUnfoldOutlined,
   ScheduleOutlined,
+  FileTextOutlined,
 } from '@ant-design/icons'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useSelector } from 'react-redux'
@@ -26,6 +27,7 @@ import {
   getRouteCycles,
   getRouteDashboard,
   getRouteMyBacklog,
+  getRouteReport,
   getRouteSettings,
   getRouteUsers,
 } from '@/shared/const/router'
@@ -53,7 +55,10 @@ export const Sidebar = ({ collapsed, onToggleCollapse }: Props) => {
   // only after the session boot has set the user, so the item never flashes for a member.
   const isLead = useSelector(selectIsLead)
 
+  // Report sits at the top (D-24); My work and Team join above it later in this phase (UI-SPEC
+  // "Sidebar and routes"). The prefix match below also lights it on /report/team.
   const items = [
+    { key: getRouteReport(),    icon: <FileTextOutlined />,     label: 'Report' },
     { key: getRouteDashboard(), icon: <DashboardOutlined />,    label: 'Dashboard' },
     { key: getRouteBoard(),     icon: <AppstoreOutlined />,     label: 'Board' },
     { key: getRouteCycles(),    icon: <ScheduleOutlined />,     label: 'Cycles' },
