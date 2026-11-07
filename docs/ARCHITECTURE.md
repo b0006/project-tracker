@@ -100,7 +100,7 @@ browser / MCP client → Cloudflare (proxied, Full strict)
 - **Migrations:** the api command runs `alembic upgrade head` before uvicorn, until Phase 4 moves it to a one-shot `migrate` service (ADR 0006).
 - **Production guard:** `deploy/compose.yml` sets `ENVIRONMENT: production`, so the api, Alembic and the CLI refuse the dev `JWT_SECRET` or one shorter than 32 chars, and `seed` refuses to run.
 - **Image:** `api/Dockerfile` installs the hash-pinned `uv export` of `api/uv.lock` (Python 3.12), the same set CI uses.
-- **Data and backups:** bind mount `/var/lib/ulbi-tracker/data` → `/data` (`tracker.db`, `attachments/`). `deploy/cron/ulbi-tracker-backup` runs `deploy/scripts/backup.sh` nightly: SQLite online backup + attachments tarball, 14 days kept.
+- **Data and backups:** bind mount `/var/lib/ulbi-tracker/data` → `/data` (`tracker.db`, `attachments/`). `deploy/cron/ulbi-tracker-backup` runs `deploy/scripts/backup.sh` nightly: SQLite online backup + attachments tarball, 14 days kept. Every deploy also snapshots the DB before `compose up` runs the migration (`pre-deploy-<release>.sqlite`, last 5 kept; restore steps in `deploy/README.md`).
 - **Russia:** most of the team is in Russia, where Cloudflare-proxied sites are throttled; see `deploy/README.md`.
 
 Full runbook: `deploy/README.md`. `_docs/DEPLOYMENT.md` is the old SkuTickr (aaPanel) recipe and does not describe this box. Extended by Phase 4 (worker + `migrate` services in compose).

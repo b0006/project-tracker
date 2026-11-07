@@ -49,6 +49,25 @@ find "$RDIR" -name '._*' -type f -delete 2>/dev/null || true
 # --- build + start -------------------------------------------------------------
 log "compose build (release $REL)"
 RELEASE="$REL" $DC build --pull -q
+
+# --- pre-deploy DB snapshot (WR-12) --------------------------------------------------
+# `compose up` starts the new api, whose command runs `alembic upgrade head` at once. Take a
+# restore point first, so a release that fails after the migration can go back to the old code
+# with the matching schema (deploy/README.md "Rollback"). Runs in a throwaway, network-less
+# container from the image just built; touches only $DATA. A failed snapshot stops the deploy
+# before anything changed.
+if [ -f "$DATA/tracker.db" ]; then
+  SNAP="pre-deploy-$REL.sqlite"
+  log "snapshot $DATA/backups/$SNAP"
+  docker run --rm -i --network none -v "$DATA:/data" "ulbi-tracker-api:$REL" \
+    python - /data/tracker.db "/data/backups/$SNAP" <"$RDIR/deploy/scripts/snapshot_db.py" \
+    || die "pre-deploy snapshot failed; nothing was changed"
+  # keep the last 5 pre-deploy snapshots (the nightly backups have their own 14-day rotation)
+  ls -1t "$DATA"/backups/pre-deploy-*.sqlite 2>/dev/null | tail -n +6 | while read -r old; do rm -f "$old"; done
+else
+  log "no database yet (first deploy): no snapshot"
+fi
+
 log "compose up"
 RELEASE="$REL" $DC up -d --remove-orphans
 

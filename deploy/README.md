@@ -40,10 +40,22 @@ The first run writes the env file, starts the stack, installs the edge site and 
 - Create a user: Users page in the UI, or
   `docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file /etc/ulbi-tracker/ulbi-tracker.env exec api python -m src.cli create-user -u <login> -n "<Name>" --role member` (prints a one-time temporary password; `reset-password -u <login>` issues a new one)
 - Backups: `/etc/cron.d/ulbi-tracker-backup` runs at 04:40. It makes a SQLite online backup and an attachments tarball, and keeps 14 days in `/var/lib/ulbi-tracker/data/backups`.
+- Pre-deploy snapshots: before `compose up` (when the new api runs `alembic upgrade head`), `remote-install.sh` writes `/var/lib/ulbi-tracker/data/backups/pre-deploy-<release>.sqlite`. It uses the SQLite online backup in a throwaway container from the new api image, checks integrity, and keeps the last 5. The deploy log prints the alembic revision of each snapshot. If the snapshot fails, the deploy stops before anything changed.
 
 ## Rollback and removal
 
 - Previous release: `cd /opt/ulbi-tracker/releases/<older> && RELEASE=<older> docker compose -p ulbi-tracker -f deploy/compose.yml --env-file /etc/ulbi-tracker/ulbi-tracker.env up -d --build`.
+- **Previous release when the failed one migrated the schema:** the old code must also get the old schema back. Restore the snapshot taken right before the failed release (`pre-deploy-<failed-release>.sqlite`). Writes made since that deploy are lost, so check the time first. Then start the older release:
+  ```bash
+  DC="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file /etc/ulbi-tracker/ulbi-tracker.env"
+  D=/var/lib/ulbi-tracker/data
+  $DC stop api                                   # nothing may write while the file is swapped
+  cp -p "$D/tracker.db" "$D/backups/before-restore-$(date +%Y%m%d-%H%M%S).sqlite"
+  cp "$D/backups/pre-deploy-<failed-release>.sqlite" "$D/tracker.db"
+  rm -f "$D/tracker.db-wal" "$D/tracker.db-shm"  # they belong to the replaced file
+  # then the "Previous release" command above, with <older> = the release before the failed one
+  ```
+  If `current` already points at the failed release, the `$DC` path still works: only the api service is stopped.
 - Take the site off the edge (never restart the edge itself):
   `flock /run/lock/edge-reload.lock sh -c 'rm -f /srv/edge/caddy/sites/ulbi.caddy && docker exec edge caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile'`
 
