@@ -41,7 +41,7 @@ Each phase is a vertical slice: service + REST + MCP + UI, with business logic l
 
 Decimal phases appear between their surrounding integers in numeric order.
 
-- [ ] **Phase 1: Secure Team Onboarding** - Hardened auth and attachments, lead-created accounts with forced password change, lead/member roles, CI and architecture docs (the gate before any invite)
+- [x] **Phase 1: Secure Team Onboarding** - Hardened auth and attachments, lead-created accounts with forced password change, lead/member roles, CI and architecture docs (the gate before any invite) (completed 2026-11-07)
 - [ ] **Phase 2: Weekly Cycles and Ticket Keys** - `UL-n` keys everywhere, Mon–Fri ISO-week cycles with planning, take-a-ticket, auto-add and carry-over, and the MCP tool conventions
 - [ ] **Phase 3: Friday Report and Team Dashboard** - Deterministic Russian Friday draft → edit → submit → team copy, plus the team and personal dashboard with stuck work, cycle and spec progress, and @mentions
 - [ ] **Phase 4: GitHub Automation and Background Worker** - One worker container, a scheduled Friday draft, a verified org webhook that drives ticket status from `UL-n`, a Development panel, and GitHub facts in the dashboard and report
@@ -67,7 +67,7 @@ Decimal phases appear between their surrounding integers in numeric order.
      - production refuses to start with the default JWT secret and refuses to run the seed command.
   5. Every push and PR to the tracker repo runs CI: lint, type checks, backend and UI tests, build, migration checks, and an OpenAPI-vs-client drift check that fails on drift. `docs/ARCHITECTURE.md` describes the components, data model, request flows and deploy topology. `CLAUDE.md` no longer describes the Skuware era. The first pattern-library deviation (the layer-first backend layout) is recorded as an ADR in `docs/adr/`.
 
-**Plans:** 9/9 plans executed in 5 waves
+**Plans:** 9/9 plans complete in 5 waves
 
 Plans:
 **Wave 1**
@@ -258,7 +258,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Secure Team Onboarding | 9/9 | In Progress | - |
+| 1. Secure Team Onboarding | 9/9 | Complete    | 2026-11-07 |
 | 2. Weekly Cycles and Ticket Keys | 0/TBD | Not started | - |
 | 3. Friday Report and Team Dashboard | 0/TBD | Not started | - |
 | 4. GitHub Automation and Background Worker | 0/TBD | Not started | - |

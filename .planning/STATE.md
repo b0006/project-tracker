@@ -1,19 +1,19 @@
 ---
 gsd_state_version: "1.0"
-current_phase: 1
-current_phase_name: Secure Team Onboarding
-status: verifying
-stopped_at: Completed 01-09-PLAN.md
-last_updated: "2026-11-07T03:58:16.533Z"
-last_activity: 2026-11-06
-last_activity_desc: Phase 1 execution started
-state_head: bf7ea13e767bb5a9aec4d51ad81b1ca3f6f4ecd9
+current_phase: 2
+current_phase_name: Weekly Cycles and Ticket Keys
+status: planning
+stopped_at: Phase 1 complete, ready to plan Phase 2
+last_updated: "2026-11-07T06:14:01.290Z"
+last_activity: 2026-11-07
+last_activity_desc: Phase 1 complete, transitioned to Phase 2
+state_head: 45f1063bc9180eab436547e60fdd5ee1986fd54a
 progress:
   total_phases: 6
-  completed_phases: 0
+  completed_phases: 1
   total_plans: 9
   completed_plans: 9
-  percent: 0
+  percent: 17
 ---
 
 # Project State
@@ -27,17 +27,17 @@ See: .planning/PROJECT.md (updated 2026-11-06)
 
 ## Current Position
 
-Phase: 1 (Secure Team Onboarding) — EXECUTING
-Plan: 9 of 9
-Status: Phase complete — ready for verification
-Last activity: 2026-11-06 — Phase 1 execution started
+Phase: 2 — Weekly Cycles and Ticket Keys
+Plan: Not started
+Status: Ready to plan
+Last activity: 2026-11-07 — Phase 1 complete, transitioned to Phase 2
 
-Progress: [░░░░░░░░░░] 0%
+Progress: [██░░░░░░░░] 17% (1/6 phases; Phase 1: 9/9 plans)
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 0
+- Total plans completed: 9
 - Average duration: -
 - Total execution time: 0.0 hours
 
@@ -45,7 +45,7 @@ Progress: [░░░░░░░░░░] 0%
 
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
-| - | - | - | - |
+| 1 | 9 | - | - |
 
 **Recent Trend:**
 - Last 5 plans: -
@@ -78,6 +78,7 @@ Recent decisions affecting current work:
 - [Roadmap]: Cycles keep `tickets.cycle_id` as the current pointer, plus a `cycle_tickets` history table (Phase 2).
 - [Roadmap]: GitHub status uses snapshot + recompute. The branch name and PR title drive status; the body and commits only link, unless next to a closing keyword (Phase 4).
 - [Roadmap]: Telegram inbound uses `getUpdates` long polling from the worker. There is no webhook (Phase 6).
+- [Phase 1 close]: CSP enforced in production after the Report-Only bake; script-src also allows https://static.cloudflareinsights.com (edge-injected beacon). Migrations at 0008 (refresh-JWT denylist + successor_jti, ADR 0012). Two code-review rounds: 32/32 critical+warning fixed; Info items deferred in 01-REVIEW-DISPOSITION.md.
 - [Phase 1]: 01-01: ruff isort treats alembic as third-party (local api/alembic/ dir would make it first-party)
 - [Phase 1]: 01-01: User.must_change_password/token_version carry server_default too, so create_all test DBs match migration 0006
 - [Phase 1]: 01-02: Settings uses hide_input_in_errors=True so the production guard's ValidationError never echoes JWT_SECRET
@@ -111,7 +112,8 @@ None yet.
 
 ### Blockers/Concerns
 
-- [Phase 1]: Before inviting anyone, audit the production `users` table for seed accounts and case-duplicate usernames, and measure Cloudflare ~16 KB throttling from teammates' Russian connections.
+- [Before invites — user action]: measure Cloudflare ~16 KB throttling from teammates' Russian connections (the main JS bundle is 1.6 MB raw / ~534 KB compressed; if it stalls, code-split or revisit serving through Cloudflare). The production `users` audit was done on 2026-11-07: only `andrew`, id 1, no case duplicates, now `lead`.
+- [UI backlog]: `.planning/todos/pending/` has 2 low-priority items from Phase 1 UAT (phone-width app shell; stale "temp password" tag in the Users list).
 - [Phase 3]: The first team Friday is a deadline. If it is close, build the report half of Phase 3 before the dashboard.
 - [Phase 4]: Needs `gh auth refresh -s admin:org_hook` (or the hook created in the GitHub UI) and a product or test repo in the org. Today only `project-tracker` exists.
 - [Phase 6]: It is unknown whether «Еженедельные отчёты» is a Telegram group, a supergroup topic or a channel. Resolve this in research.
@@ -126,6 +128,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-07T03:58:16.517Z
-Stopped at: Completed 01-09-PLAN.md
+Last session: 2026-11-07
+Stopped at: Phase 1 complete (verified, deployed to https://ulbi.soadap.com, release 20261107-000210-6ef425d), ready to plan Phase 2
 Resume file: None

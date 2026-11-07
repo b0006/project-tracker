@@ -28,19 +28,15 @@ The board must reflect reality with near-zero effort, so the lead can run the te
 - ✓ MCP endpoint `/mcp` with 10 tools. Writes are attributed to the token owner. There are no delete tools. (v0 work, 2026-11-06)
 - ✓ Production deploy to the shared DigitalOcean droplet behind the Cloudflare-proxied Caddy edge. Nightly backups. `deploy/scripts/deploy.sh`. (v0 work, 2026-11-06)
 - ✓ Team areas (FRONTEND/BACKEND/FULLSTACK/INFRA/DESIGN/QA/DOCS/TRACKER) and a configurable app name. (v0 work, 2026-11-06)
+- ✓ Security hardening before any invite: password changes only by the owner (with the current password) or a lead reset; `token_version` revocation of access and refresh JWTs (single-use refresh JWTs with a denylist); safe attachments (magic-byte type, inline allowlist, nosniff + sandbox CSP); an ENFORCED SPA CSP; production refuses the dev JWT secret and `seed`; usernames unique regardless of case. — Phase 1
+- ✓ Team onboarding: a lead creates accounts on the Users page (or with the CLI), a one-time temporary password is shown once, and the user must set their own password before the UI, REST, API-token creation or MCP work. Lead reset, deactivate and reactivate. — Phase 1 (temporary passwords instead of invite links)
+- ✓ Light roles `lead` / `member`, enforced inside services so UI, REST and MCP refuse members identically; last-lead guard; `cli set-role` recovery. No permission configurator. — Phase 1
+- ✓ Platform: CI (api / ui / contract jobs), a client generated from the OpenAPI schema with a drift check, `docs/ARCHITECTURE.md`, ADRs 0001–0012, a rewritten CLAUDE.md, BEGIN IMMEDIATE SQLite transactions, the `src/mcp_server/` package (12 tools). — Phase 1
 
 ### Active
 
 <!-- This milestone. Core-first: the team must be able to start using it ASAP. -->
 
-- [ ] Security hardening before any teammate logs in:
-  - users cannot change other users' passwords;
-  - refresh tokens are revoked on password change;
-  - attachments are served safely (no script execution from uploads, CSP);
-  - the seed command is guarded in production;
-  - usernames are unique regardless of case.
-- [ ] Team onboarding: the lead creates accounts or invite links for 8 people with temporary passwords, and users must change the password on first login.
-- [ ] Light roles: **lead/admin** manages users, cycles and labels; **member** does everything ticket-related. No permission configurator.
 - [ ] Weekly cycles:
   - one active cycle at a time, Monday to Friday;
   - the lead plans the cycle and members pick up unassigned work in it;
@@ -133,10 +129,12 @@ The board must reflect reality with near-zero effort, so the lead can run the te
 | GitHub drives status fully automatically via `UL-n` keys | The board reflects the code with zero manual status updates | — Pending |
 | Ticket key `UL-n` (not `#n`) in Git | `#n` collides with GitHub issue/PR numbers | — Pending |
 | English UI; Friday report in Russian | i18n cost isn't worth it for devs | — Pending |
-| Light roles (lead/admin vs member) | "Lead plans, team self-serves" without a permission system | — Pending |
+| Light roles (lead/admin vs member) | "Lead plans, team self-serves" without a permission system | ✓ Good (Phase 1: `role IN ('lead','member')`, `require_lead` in services, ADR 0010) |
 | Telegram bot with the in-app bell as fallback | The team chats in Telegram, but it is ~95% blocked in Russia | — Pending |
 | MCP + API as the primary interface, UI fully workable | Members work through AI clients (Cline/OpenCode + open models); the UI covers everyone else | — Pending |
-| Pattern library as repo conventions | One set of conventions across the user's projects; planners and executors can cite it | — Pending |
+| Pattern library as repo conventions | One set of conventions across the user's projects; planners and executors can cite it | ✓ Good (Phase 1: deviations recorded as ADRs 0001–0012) |
+| Lead-issued temporary passwords instead of invite links | No email/SMTP; the lead hands the one-time password over directly | ✓ Good (Phase 1; accepted risk AR-03: the lead sees the temp password) |
+| Enforced CSP allowing Cloudflare's injected analytics beacon | The edge injects it; Cloudflare already terminates TLS, so no new trusted party | ✓ Good (Phase 1, after a Report-Only bake) |
 | Shared DO droplet behind Cloudflare | Reuses the existing edge pattern; Russian reachability is a known risk | ⚠️ Revisit after the team tests from Russia |
 
 ## Evolution
@@ -157,4 +155,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-11-06 after initialization*
+*Last updated: 2026-11-07 after Phase 1*

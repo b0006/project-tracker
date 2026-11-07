@@ -87,8 +87,8 @@ note: The security audit found the root README still Skuware-era. It was rewritt
 
 ### 15. deploy.sh first-lead bootstrap (only on an empty DB) (01-04)
 expected: on an empty DB it creates a lead and saves the printed temporary password to the 0600 access file without printing it.
-result: skipped
-reason: This branch only runs when the production DB has no users; it has one, andrew. Exercising it would mean wiping production. Checked instead by reading the code and with `bash -n`; the CLI behaviour it wraps is covered by test_cli.py.
+result: pass
+evidence: Production never runs this branch because it has users, so I replayed the script's exact branch, extracted verbatim from deploy/scripts/deploy.sh, against an empty scratch DB migrated to head. Only the ssh hop was replaced by a local shell. users=0 led to "creating lead 'andrew'". The 16-char temporary password was captured by the script's `sed` into a `-rw-------` access file and printed nowhere. The DB then held andrew as `lead` with must_change_password=1. The scratch files were deleted afterwards.
 
 ### 16. Production: migration on real data, andrew becomes lead
 expected: the deploy snapshot runs before migrating; alembic goes 0005→0007; `users` holds andrew id 1 with role=lead; the ticket FTS triggers come back; the old browser session is logged out once.
@@ -114,10 +114,10 @@ evidence: In the production Report-Only bake, the only violation was Cloudflare'
 ## Summary
 
 total: 20
-passed: 19
+passed: 20
 issues: 0
 pending: 0
-skipped: 1
+skipped: 0
 blocked: 0
 
 ## Gaps
@@ -139,3 +139,4 @@ These checks ran after code-review iteration 2 changed session and transaction l
 - **Header menu reachable by keyboard (UI audit 1):** it is now `button "Account menu for Andrew"`, opened by click. **pass**
 - **Production after the 0008 deploy:** alembic 0008, `andrew` lead, `revoked_refresh_tokens.successor_jti` present, edge and API healthy, enforced CSP still served. **pass**
 - **Not exercised by hand:** a refresh response lost in transit and replayed after the grace window. The scenario can't be produced from a browser; it is covered by `test_refresh_denylist.py` (successor unused → only that browser gets 401, no `token_version` bump).
+- **Header with a long display name (verifier's last human item, 01-08 E7):** a 45-character display name at 1024px fits in the account-menu button: it is cut to 160px with an ellipsis (`text-overflow: ellipsis`, `nowrap`), the button stays 32px tall, and the `title` holds the full name. At 560px, below the `sm` breakpoint, only the avatar `A` is visible. **pass**
