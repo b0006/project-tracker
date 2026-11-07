@@ -44,9 +44,19 @@ export const SettingsPage = () => {
   const [profileForm] = Form.useForm<{ username: string; name: string }>()
   const [pendingColor, setPendingColor] = useState<string | undefined>(undefined)
 
+  // Seed the profile form from `me`, keyed on the values, not the object: `me` gets a new
+  // reference on every refetch and after an avatar-color save. A field the user is editing is
+  // never overwritten, so unsaved typing survives (WR-UI-08). Seeded through `setFields` with
+  // `touched: false`, because `setFieldsValue` marks fields touched in this form version.
+  const meId = me?.id
+  const meUsername = me?.username
+  const meName = me?.name
   useEffect(() => {
-    if (me) profileForm.setFieldsValue({ username: me.username, name: me.name })
-  }, [me, profileForm])
+    if (meId === undefined) return
+    const seed = (name: 'username' | 'name', value: string | undefined) =>
+      profileForm.isFieldTouched(name) ? [] : [{ name, value, touched: false }]
+    profileForm.setFields([...seed('username', meUsername), ...seed('name', meName)])
+  }, [meId, meUsername, meName, profileForm])
 
   const saveAvatarColor = async (color: string | null) => {
     if (!me) return
@@ -75,6 +85,11 @@ export const SettingsPage = () => {
         return
       }
       const updated = await patchUser({ userId: me.id, userPatchRequest: patch }).unwrap()
+      // Saved: the fields hold the server's values again and count as untouched.
+      profileForm.setFields([
+        { name: 'username', value: updated.username, touched: false },
+        { name: 'name', value: updated.name, touched: false },
+      ])
       dispatch(setUser(updated))
       message.success('Profile updated')
     } catch (e: unknown) {

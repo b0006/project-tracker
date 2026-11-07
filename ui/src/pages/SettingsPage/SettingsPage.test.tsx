@@ -1,5 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -135,5 +135,29 @@ describe('SettingsPage', () => {
     expect(
       await screen.findByText('Password changed. Other devices have been logged out.'),
     ).toBeInTheDocument()
+  })
+
+  it('a new me object (avatar save, refetch) keeps unsaved profile edits (WR-UI-08)', async () => {
+    const store = renderSettings()
+    fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'Typed, not saved' } })
+    act(() => {
+      store.dispatch(setUser({ ...baseUser, username: 'renamed', avatar_color: '#ff0000' }))
+    })
+    await waitFor(() => expect(screen.getByLabelText('Username')).toHaveValue('renamed'))
+    expect(screen.getByLabelText('Display name')).toHaveValue('Typed, not saved')
+  })
+
+  it('after a profile save, a later change to me updates the saved fields again', async () => {
+    patchUser.mockReturnValue({
+      unwrap: () => Promise.resolve({ ...baseUser, name: 'Saved Name' }),
+    })
+    const store = renderSettings()
+    fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'Saved Name' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save profile' }))
+    expect(await screen.findByText('Profile updated')).toBeInTheDocument()
+    act(() => {
+      store.dispatch(setUser({ ...baseUser, name: 'Renamed by a refetch' }))
+    })
+    await waitFor(() => expect(screen.getByLabelText('Display name')).toHaveValue('Renamed by a refetch'))
   })
 })
