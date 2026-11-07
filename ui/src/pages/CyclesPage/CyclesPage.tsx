@@ -1,12 +1,25 @@
 import { useState, type ReactNode } from 'react'
-import { Alert, App, Button, Empty, Flex, Result, Segmented, Spin, Tag, Typography } from 'antd'
-import { CalendarOutlined } from '@ant-design/icons'
+import {
+  Alert,
+  App,
+  Button,
+  Empty,
+  Flex,
+  Result,
+  Segmented,
+  Select,
+  Spin,
+  Tag,
+  Typography,
+} from 'antd'
+import { CalendarOutlined, HistoryOutlined } from '@ant-design/icons'
 import { useSelector } from 'react-redux'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
   formatCycleRange,
   useCycleLabels,
   useGetCycleQuery,
+  useListCyclesQuery,
   usePlanCycleMutation,
   type Cycle,
   type CycleCounts,
@@ -15,6 +28,8 @@ import {
 import { selectIsLead } from '@/entities/User'
 import { CycleTicketTable } from '@/widgets/CycleTicketTable'
 import { UnassignedPanel } from '@/widgets/UnassignedPanel'
+import { CycleHistory } from '@/widgets/CycleHistory'
+import { CloseCycleButton } from '@/features/CloseCycle'
 import { PlanBar, PlanCandidates, PlanReviewModal, usePlanMode } from '@/features/PlanCycle'
 import { errorMessage, getErrorCode } from '@/shared/api'
 import { getRouteCycle, getRouteCycles } from '@/shared/const/router'
@@ -51,6 +66,20 @@ const countLine = (counts: CycleCounts, kind: Kind) => {
   if (kind === 'current') parts.push(`${counts.unassigned} unassigned`)
   return parts.join(' · ')
 }
+
+// "Closed Nov 6, 2026", plus " · closed early" when a lead closed it before its window ended.
+const closedLine = (c: Cycle) => {
+  if (!c.closed_at) return null
+  const date = new Date(c.closed_at).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  })
+  const early = new Date(c.closed_at).getTime() < new Date(c.ends_at).getTime()
+  return `Closed ${date}${early ? ' · closed early' : ''}`
+}
+
+const PAST_LIMIT = 20
 
 const EMPTY_COPY: Record<'current' | 'next', { heading: string; lead: string; member: string }> = {
   current: {
@@ -107,6 +136,10 @@ export const CyclesPage = () => {
   const plan = usePlanMode()
   const [previewPlan, { isLoading: reviewing }] = usePlanCycleMutation()
   const [preview, setPreview] = useState<PlanResult | null>(null)
+  const { data: past, isLoading: pastLoading } = useListCyclesQuery({
+    status: 'closed',
+    limit: PAST_LIMIT,
+  })
 
   if (isError && !currentData) {
     if (isMissingCycle(error)) {
@@ -187,11 +220,22 @@ export const CyclesPage = () => {
           </Flex>
           {/* Lead buttons are hidden, not disabled, for members (UI-SPEC §1), and hide in Plan
               mode so the bar holds the only primary button. */}
-          {canPlan && !planning && <Flex gap={8}>{planButton}</Flex>}
+          {canPlan && !planning && (
+            <Flex gap={8} wrap>
+              {planButton}
+              {/* Only the active week can be closed (D-14). */}
+              {cycle.status === 'active' && <CloseCycleButton cycle={cycle} />}
+            </Flex>
+          )}
         </Flex>
         {kind !== 'past' && counts.tickets > 0 && (
           <Text type="secondary" style={{ display: 'block', marginTop: 4 }}>
             {countLine(counts, kind)}
+          </Text>
+        )}
+        {kind === 'past' && closedLine(cycle) && (
+          <Text type="secondary" style={{ display: 'block', marginTop: 4 }}>
+            {closedLine(cycle)}
           </Text>
         )}
       </div>
@@ -205,6 +249,20 @@ export const CyclesPage = () => {
             { label: 'Next week', value: 'next', tooltip: tooltipOf(labels.next) },
           ]}
           onChange={(v) => navigate(v === 'next' ? getRouteCycle('next') : getRouteCycles())}
+        />
+        <Select
+          aria-label="Past cycles"
+          prefix={<HistoryOutlined />}
+          placeholder="Past cycles"
+          style={{ minWidth: 220 }}
+          value={kind === 'past' ? cycle.key : undefined}
+          loading={pastLoading}
+          notFoundContent="No past cycles yet."
+          options={(past?.items ?? []).map((c) => ({
+            value: c.key,
+            label: `${c.key} · ${formatCycleRange(c.first_day, c.last_day)}`,
+          }))}
+          onChange={(key: string) => navigate(getRouteCycle(key))}
         />
       </Flex>
 
@@ -228,7 +286,10 @@ export const CyclesPage = () => {
           )}
           <PlanCandidates active selected={plan.add} onChange={plan.setAdd} />
         </>
-      ) : kind !== 'past' && tickets.length === 0 ? (
+      ) : kind === 'past' ? (
+        // Past weeks are read-only for everyone: history only, no Plan, Close or Take (D-17).
+        <CycleHistory cycleKey={cycle.key} />
+      ) : tickets.length === 0 ? (
         <CycleEmpty kind={kind} isLead={isLead} action={planButton} />
       ) : (
         <>

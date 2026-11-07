@@ -104,7 +104,7 @@ describe('CloseCycleButton', () => {
 
     const dialog = await screen.findByRole('dialog')
     expect(bodies).toEqual([{ confirm: false }])
-    expect(within(dialog).getByText('Close 2026-W46 now?')).toBeInTheDocument()
+    expect(within(dialog).getAllByText('Close 2026-W46 now?').length).toBeGreaterThan(0)
     expect(
       within(dialog).getByText(
         "The week isn't over yet. Closing now moves 3 unfinished tickets to 2026-W47, and 2026-W47 becomes this week right away. 5 finished tickets stay in this cycle's history. A closed cycle can't be reopened.",

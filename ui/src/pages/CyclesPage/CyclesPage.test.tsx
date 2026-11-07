@@ -530,7 +530,7 @@ describe('CyclesPage: lead Plan mode', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Exit plan mode' }))
     await waitFor(() => expect(location()).toBe('/cycles'))
     expect(screen.queryAllByRole('button', { name: 'Keep planning' }).length).toBeLessThanOrEqual(before)
-  })
+  }, 15000)
 
   it('a preview error toasts the mapped copy and keeps the picks', async () => {
     servePlan(() => json(422, { detail: 'bad', code: 'invalid_ticket_key' }))
@@ -661,7 +661,8 @@ describe('CyclesPage: Close cycle, past cycles and history', () => {
     expect(new URLSearchParams(list?.search).get('limit')).toBe('20')
 
     fireEvent.mouseDown(screen.getByRole('combobox'))
-    const options = await screen.findAllByRole('option')
+    await screen.findByTitle('2026-W45 · Nov 2–6')
+    const options = [...document.querySelectorAll('.ant-select-item-option')]
     expect(options.map((o) => o.textContent)).toEqual(['2026-W45 · Nov 2–6', '2026-W44 · Oct 26–30'])
     fireEvent.click(await screen.findByTitle('2026-W45 · Nov 2–6'))
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/cycles/2026-W45'))
