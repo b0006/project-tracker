@@ -95,6 +95,9 @@ app = FastAPI(
     description="Internal ticket tracker — single access level, no roles.",
     version="0.1.0",
     lifespan=lifespan,
+    # Operation ids are the handler names (`list_users`, `me`, ...). The UI's generated
+    # RTK Query hooks are named after them, so renaming a handler renames its hook (D-33).
+    generate_unique_id_function=lambda route: route.name,
 )
 
 app.state.limiter = limiter

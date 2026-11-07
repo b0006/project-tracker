@@ -18,7 +18,7 @@ router = APIRouter()
 
 
 @router.post("", response_model=ApiTokenCreateResponse, status_code=status.HTTP_201_CREATED)
-async def issue(
+async def issue_api_token(
     data: ApiTokenCreateRequest,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -37,7 +37,7 @@ async def issue(
 
 
 @router.get("", response_model=list[ApiTokenListItem])
-async def list_tokens(
+async def list_api_tokens(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[ApiTokenListItem]:
@@ -56,7 +56,7 @@ async def list_tokens(
 
 
 @router.delete("/{token_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def revoke(
+async def revoke_api_token(
     token_id: int,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),

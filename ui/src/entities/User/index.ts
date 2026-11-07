@@ -9,10 +9,10 @@ export {
 export {
   useLoginMutation,
   useLogoutMutation,
-  useMeQuery,
-  useLazyMeQuery,
   useListUsersQuery,
   useCreateUserMutation,
   usePatchUserMutation,
   useDeactivateUserMutation,
 } from './api/userApi'
+// Generated from the OpenAPI schema (D-33).
+export { useMeQuery, useLazyMeQuery } from '@/shared/api'

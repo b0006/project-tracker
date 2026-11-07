@@ -51,3 +51,32 @@ jobs:
 
       - name: Tests
         run: uv run pytest -q
+
+  # PLAT-02: api/openapi.json and the generated UI client are committed. Re-export the schema
+  # from the app, regenerate the client and fail if either differs from what is committed.
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: astral-sh/setup-uv@v10.3.2
+        with:
+          version: "0.13.5"
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: api/uv.lock
+
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Export OpenAPI schema
+        run: cd api && uv sync --locked && uv run python -m src.export_openapi openapi.json
+
+      - name: Regenerate client
+        run: cd ui && npm ci && npm run codegen
+
+      - name: Fail on drift
+        run: git diff --exit-code -- api/openapi.json ui/src/shared/api/generated/

@@ -31,10 +31,6 @@ export const userApi = rtkApi.injectEndpoints({
     logout: b.mutation<{ message: string }, void>({
       query: () => ({ url: '/auth/logout', method: 'POST' }),
     }),
-    me: b.query<User, void>({
-      query: () => '/auth/me',
-      providesTags: [{ type: 'User', id: 'ME' }],
-    }),
     listUsers: b.query<User[], void>({
       query: () => '/users',
       providesTags: (res) =>
@@ -70,8 +66,6 @@ export const userApi = rtkApi.injectEndpoints({
 export const {
   useLoginMutation,
   useLogoutMutation,
-  useMeQuery,
-  useLazyMeQuery,
   useListUsersQuery,
   useCreateUserMutation,
   usePatchUserMutation,

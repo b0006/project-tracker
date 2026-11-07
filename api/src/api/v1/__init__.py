@@ -17,7 +17,7 @@ from . import (
 
 router = APIRouter()
 router.include_router(auth.router, prefix="/auth", tags=["auth"])
-router.include_router(api_tokens.router, prefix="/auth/api-tokens", tags=["auth"])
+router.include_router(api_tokens.router, prefix="/auth/api-tokens", tags=["api-tokens"])
 router.include_router(users.router, prefix="/users", tags=["users"])
 router.include_router(tickets.router, prefix="/tickets", tags=["tickets"])
 router.include_router(comments.router, tags=["comments"])  # paths are already nested
