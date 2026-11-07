@@ -20,7 +20,9 @@ class Attachment(Base, TimestampMixin):
         ForeignKey("users.id", ondelete="SET NULL"), nullable=False
     )
     filename: Mapped[str] = mapped_column(String(500), nullable=False)
-    stored_path: Mapped[str] = mapped_column(String(500), nullable=False, unique=True)
+    # unique=True + index=True renders the unique INDEX ix_attachments_stored_path that 0002 created;
+    # a bare unique=True would be a UNIQUE constraint and `alembic check` would report drift.
+    stored_path: Mapped[str] = mapped_column(String(500), nullable=False, unique=True, index=True)
     mime_type: Mapped[str] = mapped_column(
         String(120), nullable=False, default="application/octet-stream"
     )

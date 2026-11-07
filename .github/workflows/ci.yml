@@ -40,5 +40,14 @@ jobs:
       - name: Ruff format
         run: uv run ruff format --check .
 
+      # Upgrade an empty DB through every revision, prove the models match the migrated
+      # schema, and fail if two Alembic heads exist (exactly one "(head)" line).
+      - name: migrations
+        run: |
+          export DATABASE_URL="sqlite+aiosqlite:///$RUNNER_TEMP/ci.db"
+          uv run alembic upgrade head
+          uv run alembic check
+          test "$(uv run alembic heads | grep -c '(head)')" -eq 1
+
       - name: Tests
         run: uv run pytest -q
