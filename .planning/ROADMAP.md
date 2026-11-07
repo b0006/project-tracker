@@ -172,7 +172,7 @@ Plans:
   4. Each user's personal view shows their cycle tickets, what's waiting on them and their report status. Writing `@username` in a comment notifies that person through the bell, even if they don't watch the ticket, and the mention shows up in their "waiting on you" list.
   5. The dashboard flags tickets with no status movement for N days. It shows the cycle's progress (done/total) and progress per `spec:*` label (closed/total). The same team status, my-work and spec-progress data is available over REST and MCP.
 
-**Plans:** 4/7 plans executed in 7 waves (sequential on main; the report loop first because the first team Friday is close)
+**Plans:** 5/7 plans executed in 7 waves (sequential on main; the report loop first because the first team Friday is close)
 
 Plans:
 **Wave 1**
@@ -188,7 +188,7 @@ Plans:
 - [x] 03-04-PLAN.md — @mentions end to end: parser, `log_event(extra_recipients)` with reason precedence, edit diff, "mentioned you" in the bell, `@` autocomplete in comment editors
 
 **Wave 5** *(blocked on Wave 4 completion)*
-- [ ] 03-05-PLAN.md — Read model over REST + MCP: `team_query_service` (team status, Free + suggested next, last active by day, stuck, cycle and spec progress, my work), MCP `team_status` / `spec_progress` + extended `my_work` (23 tools)
+- [x] 03-05-PLAN.md — Read model over REST + MCP: `team_query_service` (team status, Free + suggested next, last active by day, stuck, cycle and spec progress, my work), MCP `team_status` / `spec_progress` + extended `my_work` (23 tools)
 
 **Wave 6** *(blocked on Wave 5 completion)*
 - [ ] 03-06-PLAN.md — UI: `/team` page (person cards, Free + Take on my card, Stuck panel, cycle and spec progress)
@@ -306,7 +306,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 |-------|----------------|--------|-----------|
 | 1. Secure Team Onboarding | 9/9 | Complete    | 2026-11-07 |
 | 2. Weekly Cycles and Ticket Keys | 7/7 | Complete    | 2026-11-07 |
-| 3. Friday Report and Team Dashboard | 4/7 | In Progress | - |
+| 3. Friday Report and Team Dashboard | 5/7 | In Progress | - |
 | 4. GitHub Automation and Background Worker | 0/TBD | Not started | - |
 | 5. Team Docs and Architecture Space | 0/TBD | Not started | - |
 | 6. Telegram Notifications | 0/TBD | Not started | - |

@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 3
 current_phase_name: Friday Report and Team Dashboard
 status: executing
-stopped_at: Completed 03-04-PLAN.md
-last_updated: "2026-11-07T20:20:42.062Z"
+stopped_at: Completed 03-05-PLAN.md
+last_updated: "2026-11-07T20:40:05.595Z"
 last_activity: 2026-11-07
 last_activity_desc: Phase 3 execution started
-state_head: 4ebeb44f731de9dfab8cd56bcdd194b49ec4d8ad
+state_head: a6d61d17f84bfda497bae95044fcff9bf046f067
 progress:
   total_phases: 6
   completed_phases: 2
   total_plans: 23
-  completed_plans: 20
+  completed_plans: 21
   percent: 33
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-06)
 ## Current Position
 
 Phase: 3 (Friday Report and Team Dashboard) — EXECUTING
-Plan: 5 of 7
+Plan: 6 of 7
 Status: Ready to execute
 Last activity: 2026-11-07 — Phase 3 execution started
 
@@ -77,6 +77,7 @@ Progress: [███░░░░░░░] 33% (1/6 phases; Phase 1: 9/9 plans)
 | Phase 03 P02 | 14 min | 3 tasks | 32 files |
 | Phase 03 P03 | 15 min | 3 tasks | 36 files |
 | Phase 03 P04 | 12 min | 3 tasks | 19 files |
+| Phase 03 P05 | 16 min | 3 tasks | 27 files |
 
 ## Accumulated Context
 
@@ -156,6 +157,9 @@ Recent decisions affecting current work:
 - [Phase 03]: 03-03: MCP has 21 tools; team_report is read-only and lead-only and may be auto-approved in the guide; create_missing_drafts never overwrites and is reused by the Phase 4 Friday job as SYSTEM
 - [Phase 03]: Mentions go through log_event(extra_recipients={uid: mention}); every notification has a reason ranked mention > review_requested > assigned > watching (unknown reasons rank last); a mention never subscribes a watcher
 - [Phase 03]: Mention parser strips inline code and fences, MENTION_RE rejects tokens over 32 chars via a lookahead, an exact username wins before the trailing . - _ retry, and an edit pings only names it adds
+- [Phase 03]: Team read model: REST and MCP parity by construction; MCP returns the REST model's JSON dump from shared converters in schemas/team.py
+- [Phase 03]: Stuck = IN_PROGRESS/IN_REVIEW/BLOCKED with latest STATUS_CHANGE (or creation) >= STUCK_AFTER_DAYS (default 3, 1-60) TEAM_TZ days ago, inclusive; flag on tickets only
+- [Phase 03]: My work this_week lists only non-empty groups; waiting_on_you = unread mention notifications <= 14 days; report via read-only report_service.report_summary
 
 ### Pending Todos
 
@@ -179,6 +183,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-07T20:20:35.573Z
-Stopped at: Completed 03-04-PLAN.md
+Last session: 2026-11-07T20:40:05.375Z
+Stopped at: Completed 03-05-PLAN.md
 Resume file: None

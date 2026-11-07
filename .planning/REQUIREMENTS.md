@@ -90,7 +90,7 @@ Cross-cutting rule for every requirement:
   - PRs waiting for review.
 - [ ] **DASH-04**: The dashboard shows the current cycle's progress (done/total) and progress per spec label (`spec:*`, closed/total).
 - [ ] **DASH-05**: A person with nothing in progress shows as "free", with a suggested next unassigned ticket from the cycle.
-- [ ] **DASH-06**: All dashboard data is available over REST and MCP (team status, my work, spec progress).
+- [x] **DASH-06**: All dashboard data is available over REST and MCP (team status, my work, spec progress).
 
 ### GitHub Integration
 
@@ -231,7 +231,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | DASH-03 | Phase 3 | Pending |
 | DASH-04 | Phase 3 | Pending |
 | DASH-05 | Phase 3 | Pending |
-| DASH-06 | Phase 3 | Pending |
+| DASH-06 | Phase 3 | Complete |
 | GH-01 | Phase 4 | Pending |
 | GH-02 | Phase 4 | Pending |
 | GH-07 | Phase 4 | Pending |
