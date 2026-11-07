@@ -104,9 +104,8 @@ const renderEditor = (r: Report = report(), onReadOnly = vi.fn()) => {
 }
 
 const section = (name: string) => screen.getByRole('textbox', { name }) as HTMLTextAreaElement
-const hasErrorStatus = (el: HTMLElement) =>
-  el.className.includes('status-error') ||
-  !!el.closest('[class*="affix-wrapper-status-error"]')
+// AntD puts the status class on the TextArea's count wrapper.
+const hasErrorStatus = (el: HTMLElement) => !!el.closest('.ant-input-status-error')
 
 const openDialogs = () =>
   screen.queryAllByRole('dialog').filter((d) => !d.className.includes('-leave'))
@@ -353,18 +352,21 @@ describe('EditReport: regenerate, hints and resubmission', () => {
     renderEditor()
 
     fireEvent.click(screen.getByRole('button', { name: /Regenerate from activity/ }))
-    expect(await screen.findByText("Rebuild the draft from this week's activity?")).toBeInTheDocument()
+    await waitFor(() => expect(openDialogs()).toHaveLength(1))
+    const confirm = openDialogs()[0]
+    expect(confirm).toHaveTextContent("Rebuild the draft from this week's activity?")
     expect(
-      screen.getByText(
+      within(confirm).getByText(
         "This replaces all three sections with a fresh draft, including what you wrote yourself, and clears «Сложности». Your submitted reports don't change.",
       ),
     ).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Keep my text' }))
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Keep my text' }))
     await waitFor(() => expect(openDialogs()).toHaveLength(0))
     expect(regenerates()).toHaveLength(0)
 
     fireEvent.click(screen.getByRole('button', { name: /Regenerate from activity/ }))
-    const rebuild = await screen.findByRole('button', { name: 'Rebuild draft' })
+    await waitFor(() => expect(openDialogs()).toHaveLength(1))
+    const rebuild = within(openDialogs()[0]).getByRole('button', { name: 'Rebuild draft' })
     expect(rebuild).toHaveClass('ant-btn-dangerous')
     fireEvent.click(rebuild)
     expect(await screen.findByText('Draft rebuilt from your activity.')).toBeInTheDocument()

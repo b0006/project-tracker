@@ -19,3 +19,5 @@ export {
   useRegenerateReportMutation,
   useSubmitReportMutation,
 } from '@/shared/api'
+export { reportStatusCopy, type ReportStatusCopy } from './lib/reportStatusCopy'
+export { ReportStatusTag } from './ui/ReportStatusTag'

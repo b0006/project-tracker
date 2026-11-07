@@ -268,5 +268,7 @@ describe('ReportPage: this week', () => {
       expect(requests.filter((r) => r.path === '/reports/me').length).toBeGreaterThan(1),
     )
     expect(screen.getByRole('button', { name: /Submit again/ })).toBeInTheDocument()
+    // The title row's tag follows the editor's copy of the report, not the refetch.
+    expect(screen.getByText('Submitted').closest('.ant-tag')).toHaveClass('ant-tag-success')
   })
 })

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Alert, Button, Flex, Spin, Typography } from 'antd'
 import { formatCycleRange } from '@/entities/Cycle'
-import { useGetMyReportQuery, type Report } from '@/entities/Report'
+import { ReportStatusTag, useGetMyReportQuery, type Report } from '@/entities/Report'
 import { ReportEditor } from '@/features/EditReport'
 
 const { Title, Text } = Typography
@@ -48,11 +48,13 @@ export const ReportPage = () => {
         <Text type="secondary">
           {cycle.key} · {formatCycleRange(cycle.first_day, cycle.last_day)}
         </Text>
+        <ReportStatusTag status={report.status} />
       </Flex>
       {currentData.editable && (
         <ReportEditor
           key={currentData.id ?? cycle.key}
           report={currentData}
+          cycle="current"
           onReportChange={setLive}
           onReadOnly={() => void refetch()}
         />

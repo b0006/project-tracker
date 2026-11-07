@@ -17,6 +17,8 @@ interface Props {
   cycleKey: string
   /** A version was submitted before: the button reads Submit again and the copy says "updated". */
   again: boolean
+  /** Full-width button (the phone action row). */
+  block?: boolean
   /** Saves pending edits first; resolves false when the submit must not go (a conflict). */
   prepare: () => Promise<boolean>
   /** The sections and revision to submit, read after `prepare`. */
@@ -43,6 +45,7 @@ export const SubmitReportModal = ({
   reportId,
   cycleKey,
   again,
+  block,
   prepare,
   getRequest,
   onStart,
@@ -106,6 +109,7 @@ export const SubmitReportModal = ({
     <>
       <Button
         type="primary"
+        block={block}
         icon={<SendOutlined />}
         loading={previewing}
         onClick={() => void start()}

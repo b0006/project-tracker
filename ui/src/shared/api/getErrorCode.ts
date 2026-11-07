@@ -38,6 +38,15 @@ const ERROR_COPY: Record<string, string> = {
   invalid_plan:
     "That plan can't be applied. A ticket can't be both added and removed, and each list takes at most 200 tickets.",
   invalid_labels: 'A ticket can have at most 20 labels, each up to 50 characters long.',
+  // Friday report (D-09). The unknown keys themselves come from the body's `keys` field
+  // (getErrorKeys), never interpolated into this copy.
+  unknown_ticket_keys:
+    "Some ticket keys in your report don't exist. Fix or remove them, then submit again.",
+  problems_required: 'Write a few words about what got in the way. If nothing did, write «Нет».',
+  report_too_long:
+    'Your report is too long. Each section can have up to 4,000 characters and the whole report up to 10,000.',
+  stale_draft:
+    'This draft changed somewhere else, for example in another tab or your AI client. Reload it to get the latest version.',
   // The server's generic 422 for a request body or parameter it can't read.
   invalid_input: "Some of the values sent aren't valid. Check them and try again.",
 }
@@ -74,3 +83,13 @@ export const getErrorCode = (error: unknown): string | undefined => {
 /** The UI-SPEC copy for a code; GENERIC_ERROR for a missing or unknown one. */
 export const errorMessage = (code: string | undefined): string =>
   code !== undefined && Object.hasOwn(ERROR_COPY, code) ? ERROR_COPY[code] : GENERIC_ERROR
+
+/**
+ * The ticket keys a 422 `unknown_ticket_keys` body lists in its additive `keys` field (ADR 0015),
+ * e.g. `['UL-9', 'UL-7']`; `[]` for any other error or a malformed field.
+ */
+export const getErrorKeys = (error: unknown): string[] => {
+  if (!isRecord(error) || error.status !== 422 || !isRecord(error.data)) return []
+  const { keys } = error.data
+  return Array.isArray(keys) && keys.every((k) => typeof k === 'string') ? keys : []
+}

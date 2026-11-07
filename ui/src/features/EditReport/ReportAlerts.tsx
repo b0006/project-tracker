@@ -1,0 +1,63 @@
+import { Alert, Button, Flex, Typography } from 'antd'
+import { errorMessage, getErrorCode, getErrorKeys } from '@/shared/api'
+
+const { Text } = Typography
+
+// Each alert takes its copy from the error map (UI-SPEC "Validation and conflict errors"), never
+// from the server's `detail`. AntD's Alert carries role="alert", so screen readers announce it.
+
+/** 422 `unknown_ticket_keys`: the copy, then the keys from the body's `keys` field as code. */
+export const UnknownKeysAlert = ({ error }: { error: unknown }) => {
+  const keys = getErrorKeys(error)
+  return (
+    <Alert
+      type="error"
+      showIcon
+      title={errorMessage(getErrorCode(error))}
+      description={
+        keys.length > 0 ? (
+          <Flex gap={8} wrap>
+            {keys.map((k) => (
+              <Text code key={k}>
+                {k}
+              </Text>
+            ))}
+          </Flex>
+        ) : undefined
+      }
+    />
+  )
+}
+
+/** 422 `report_too_long`: the counters past the limit are already red. */
+export const ReportTooLongAlert = ({ error }: { error: unknown }) => (
+  <Alert type="error" showIcon title={errorMessage(getErrorCode(error))} />
+)
+
+interface StaleProps {
+  onCopy: () => void
+  onReload: () => void
+  reloading: boolean
+}
+
+/**
+ * 409 `stale_draft`: someone else (another tab, an AI client) saved this draft. Autosave is
+ * paused; Copy my text comes first so the member's words survive the reload.
+ */
+export const StaleDraftAlert = ({ onCopy, onReload, reloading }: StaleProps) => (
+  <Alert
+    type="warning"
+    showIcon
+    title={errorMessage('stale_draft')}
+    action={
+      <Flex gap={8} wrap>
+        <Button size="small" onClick={onCopy}>
+          Copy my text
+        </Button>
+        <Button size="small" loading={reloading} onClick={onReload}>
+          Reload draft
+        </Button>
+      </Flex>
+    }
+  />
+)

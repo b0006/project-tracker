@@ -1,14 +1,31 @@
-import { useId, useImperativeHandle, useState, type Ref } from 'react'
-import { App, Flex, Input, Typography, theme } from 'antd'
-import type { Report, ReportSections, SubmitResult } from '@/entities/Report'
-import { errorMessage, getErrorCode } from '@/shared/api'
+import { useId, useImperativeHandle, useRef, useState, type Ref } from 'react'
+import { App, Button, Flex, Grid, Input, Typography, theme } from 'antd'
+import type { TextAreaRef } from 'antd/es/input/TextArea'
+import { SyncOutlined } from '@ant-design/icons'
+import {
+  useLazyGetMyReportQuery,
+  useRegenerateReportMutation,
+  type Report,
+  type ReportSections,
+  type SubmitResult,
+} from '@/entities/Report'
+import { TicketKey } from '@/entities/Ticket'
+import { errorMessage, getErrorCode, getErrorKeys } from '@/shared/api'
+import { getRouteTicket } from '@/shared/const/router'
+import { formatTimestamp } from '@/shared/lib/formatTimestamp'
+import { ReportTooLongAlert, StaleDraftAlert, UnknownKeysAlert } from './ReportAlerts'
 import { SubmitReportModal, type SubmitRequest } from './SubmitReportModal'
 import { sectionsOf, useReportAutosave, type SaveStatus } from './useReportAutosave'
 
 const { Title, Text } = Typography
 
-/** The per-section limit the server enforces on submit (D-09). The UI only shows it. */
+/** The limits the server enforces on submit (D-09). The UI shows them and never truncates. */
 const SECTION_MAX = 4000
+const TOTAL_MAX = 10000
+/** The total line appears only once the report gets close to its limit. */
+const TOTAL_SHOW_FROM = 9000
+
+const fmt = (n: number) => n.toLocaleString('en-US')
 
 type Field = keyof ReportSections
 
@@ -37,6 +54,17 @@ const SECTIONS: SectionSpec[] = [
   { field: 'problems', title: 'Сложности' },
 ]
 
+// The same `UL-n` tokens the server checks (case-insensitive), compared upper-cased.
+const KEY_RE = /UL-\d+/gi
+const holdsAnyKey = (text: string, keys: Set<string>) =>
+  (text.match(KEY_RE) ?? []).some((k) => keys.has(k.toUpperCase()))
+
+/** A submit answer the editor shows next to the textareas (UI-SPEC U7). */
+type Problem =
+  | { code: 'unknown_ticket_keys'; error: unknown }
+  | { code: 'report_too_long'; error: unknown }
+  | { code: 'problems_required' }
+
 export interface ReportEditorHandle {
   /** Saves pending edits; the page awaits it before switching weeks. */
   flush: () => Promise<boolean>
@@ -44,7 +72,9 @@ export interface ReportEditorHandle {
 
 interface Props {
   report: Report
-  /** Each newer copy of the report the editor holds (a save, a submit), for the page's tag. */
+  /** The `cycle` argument the page loaded the report with (`current`, `previous` or a key). */
+  cycle: string
+  /** Each newer copy of the report the editor holds (a save, a submit, a regenerate). */
   onReportChange?: (report: Report) => void
   /** The week turned read-only under the member (409 `cycle_read_only`): refetch the page. */
   onReadOnly?: () => void
@@ -53,13 +83,13 @@ interface Props {
 
 const SAVE_ERROR = "Couldn't save. Your text is still here; we'll try again when you type."
 
-const SaveStatusLine = ({ status }: { status: SaveStatus }) => {
+const SaveStatusLine = ({ status, savedAt }: { status: SaveStatus; savedAt: string | null }) => {
   const { token } = theme.useToken()
   const text =
     status === 'saving'
       ? 'Saving…'
-      : status === 'saved'
-        ? 'Saved'
+      : status === 'saved' && savedAt
+        ? `Saved ${formatTimestamp(savedAt)}`
         : status === 'error'
           ? SAVE_ERROR
           : ''
@@ -77,47 +107,75 @@ const SaveStatusLine = ({ status }: { status: SaveStatus }) => {
   )
 }
 
+const submittedLine = (r: Report): string | null => {
+  const s = r.latest_submission
+  if (!s) return null
+  const at = formatTimestamp(s.submitted_at)
+  if (r.status === 'edited_after_submit') {
+    return `Submitted ${at}. You've changed it since; submit again so your lead sees the changes.`
+  }
+  return `Submitted ${at}${s.version >= 2 ? ` · version ${s.version}` : ''}`
+}
+
 /**
- * The member's report for an editable week (D-04, UI-SPEC "My report", Interaction Contract 2):
- * the three sections with the server's draft, autosave keyed on `revision`, and Submit report
- * through the preview. The editor owns its text between loads: refetches of the report never
- * overwrite what the member typed. Report text is shown exactly as the server sent it.
+ * The member's report for an editable week (D-04, D-05, D-08..D-10; UI-SPEC "My report",
+ * Interaction Contract 2): the three sections with the server's draft, autosave keyed on
+ * `revision`, Regenerate from activity behind a danger confirm, and Submit report through the
+ * preview. Every server answer has a visible state, and none of them throws the member's text
+ * away: refetches never overwrite it, a conflict pauses saving and offers Copy my text first,
+ * and the limits are shown, never enforced by truncating.
  */
-export const ReportEditor = ({ report, onReportChange, onReadOnly, ref }: Props) => {
-  const { message } = App.useApp()
+export const ReportEditor = ({ report, cycle, onReportChange, onReadOnly, ref }: Props) => {
+  const { message, modal } = App.useApp()
   const { token } = theme.useToken()
+  const screens = Grid.useBreakpoint()
+  const phone = !screens.md
   const baseId = useId()
+  const problemsRef = useRef<TextAreaRef>(null)
   const [values, setValues] = useState<ReportSections>(() => sectionsOf(report))
-  // The newest server copy (initial load, then each save or submit): status, hints, submission.
+  // The newest server copy (initial load, then each save, submit or regenerate): the status,
+  // the hints and the latest submission come from here.
   const [latest, setLatest] = useState<Report>(report)
+  const [problem, setProblem] = useState<Problem | null>(null)
+  const [regenerateReport] = useRegenerateReportMutation()
+  const [fetchReport, { isFetching: reloading }] = useLazyGetMyReportQuery()
+  const reportId = report.id ?? 0
 
   const adopt = (next: Report) => {
     setLatest(next)
     onReportChange?.(next)
   }
 
-  const autosave = useReportAutosave({
-    report,
-    values,
-    onSaved: adopt,
-    onReadOnly: () => {
-      message.error(errorMessage('cycle_read_only'))
-      onReadOnly?.()
-    },
-  })
+  const readOnly = () => {
+    message.error(errorMessage('cycle_read_only'))
+    onReadOnly?.()
+  }
+
+  const autosave = useReportAutosave({ report, values, onSaved: adopt, onReadOnly: readOnly })
 
   useImperativeHandle(ref, () => ({ flush: autosave.flush }), [autosave.flush])
 
+  /** Starts over from a server copy: its texts replace the textareas, its revision is current. */
+  const replaceWith = (fresh: Report) => {
+    autosave.reset(fresh, fresh.revision)
+    setValues(sectionsOf(fresh))
+    setProblem(null)
+    adopt(fresh)
+  }
+
   const setField = (field: Field, text: string) => setValues((v) => ({ ...v, [field]: text }))
 
-  const handleSubmitError = (e: unknown) => {
+  // Preview, confirm and regenerate errors all land here, in the editor (never in the modal).
+  const handleError = (e: unknown) => {
     const code = getErrorCode(e)
-    if (code === 'stale_draft') {
-      autosave.markStale()
-      return
-    }
-    message.error(errorMessage(code))
-    if (code === 'cycle_read_only') onReadOnly?.()
+    if (code === 'unknown_ticket_keys') setProblem({ code, error: e })
+    else if (code === 'report_too_long') setProblem({ code, error: e })
+    else if (code === 'problems_required') {
+      setProblem({ code })
+      problemsRef.current?.focus()
+    } else if (code === 'stale_draft') autosave.markStale()
+    else if (code === 'cycle_read_only') readOnly()
+    else message.error(errorMessage(code))
   }
 
   const handleSubmitted = (result: SubmitResult, request: SubmitRequest) => {
@@ -144,14 +202,104 @@ export const ReportEditor = ({ report, onReportChange, onReadOnly, ref }: Props)
     )
   }
 
+  const regenerate = async () => {
+    await autosave.flush()
+    modal.confirm({
+      title: "Rebuild the draft from this week's activity?",
+      content:
+        "This replaces all three sections with a fresh draft, including what you wrote yourself, and clears «Сложности». Your submitted reports don't change.",
+      okText: 'Rebuild draft',
+      okButtonProps: { danger: true },
+      cancelText: 'Keep my text',
+      // Returning the promise keeps Rebuild draft loading until the new draft lands.
+      onOk: async () => {
+        try {
+          replaceWith(await regenerateReport({ reportId }).unwrap())
+          message.success('Draft rebuilt from your activity.')
+        } catch (e: unknown) {
+          handleError(e)
+        }
+      },
+    })
+  }
+
+  const copyText = async () => {
+    const text = SECTIONS.map((s) => `${s.title}\n${values[s.field]}`).join('\n\n')
+    try {
+      await navigator.clipboard.writeText(text)
+      message.success('Your text copied.')
+    } catch {
+      message.error("Couldn't copy. Select the text below and copy it by hand.")
+    }
+  }
+
+  // Reload draft: the server copy (with the revision another writer bumped) replaces local edits.
+  const reload = async () => {
+    try {
+      const fresh = await fetchReport({ cycle }).unwrap()
+      if (!fresh.editable || fresh.id !== report.id) {
+        onReadOnly?.()
+        return
+      }
+      replaceWith(fresh)
+    } catch (e: unknown) {
+      message.error(errorMessage(getErrorCode(e)))
+    }
+  }
+
+  const unknownKeys = new Set(
+    problem?.code === 'unknown_ticket_keys' ? getErrorKeys(problem.error) : [],
+  )
+  const problemsMissing = problem?.code === 'problems_required' && values.problems.trim() === ''
+  const total = values.done.length + values.planned.length + values.problems.length
+  const submitted = submittedLine(latest)
+
+  const submitButton = (
+    <SubmitReportModal
+      key="submit"
+      reportId={reportId}
+      cycleKey={report.cycle.key}
+      again={latest.latest_submission !== null}
+      block={phone}
+      prepare={async () => {
+        await autosave.flush()
+        return !autosave.isStale()
+      }}
+      getRequest={() => ({ sections: values, revision: autosave.getRevision() })}
+      onStart={() => setProblem(null)}
+      onSubmitted={handleSubmitted}
+      onError={handleError}
+    />
+  )
+  const regenerateButton = (
+    <Button key="regenerate" block={phone} icon={<SyncOutlined />} onClick={() => void regenerate()}>
+      Regenerate from activity
+    </Button>
+  )
+
   return (
     <Flex vertical gap={24} style={{ maxWidth: 880 }}>
-      <SaveStatusLine status={autosave.status} />
+      <Flex vertical gap={16}>
+        <SaveStatusLine status={autosave.status} savedAt={autosave.savedAt} />
+        {autosave.status === 'stale' && (
+          <StaleDraftAlert
+            onCopy={() => void copyText()}
+            onReload={() => void reload()}
+            reloading={reloading}
+          />
+        )}
+        {problem?.code === 'unknown_ticket_keys' && <UnknownKeysAlert error={problem.error} />}
+        {problem?.code === 'report_too_long' && <ReportTooLongAlert error={problem.error} />}
+      </Flex>
 
       {SECTIONS.map((s) => {
         const headingId = `${baseId}-${s.field}-title`
         const helperId = `${baseId}-${s.field}-helper`
-        const helper = s.field === 'problems' ? latest.problems_hint : s.helper
+        const errorId = `${baseId}-${s.field}-error`
+        const isProblems = s.field === 'problems'
+        const helper = isProblems ? latest.problems_hint : s.helper
+        const fieldError = isProblems && problemsMissing
+        const hasError = fieldError || holdsAnyKey(values[s.field], unknownKeys)
         return (
           <Flex vertical gap={4} key={s.field}>
             <Title level={5} id={headingId} style={{ margin: 0 }}>
@@ -161,36 +309,76 @@ export const ReportEditor = ({ report, onReportChange, onReadOnly, ref }: Props)
               {helper}
             </Text>
             <Input.TextArea
+              ref={isProblems ? problemsRef : undefined}
               aria-labelledby={headingId}
-              aria-describedby={helperId}
+              aria-describedby={fieldError ? `${helperId} ${errorId}` : helperId}
+              aria-invalid={hasError || undefined}
+              status={hasError ? 'error' : undefined}
               value={values[s.field]}
               placeholder={s.placeholder}
               autoSize={{ minRows: 4, maxRows: 16 }}
               count={{
-                show: ({ count }) =>
-                  `${count.toLocaleString('en-US')} / ${SECTION_MAX.toLocaleString('en-US')}`,
+                show: ({ count }) => `${fmt(count)} / ${fmt(SECTION_MAX)}`,
                 max: SECTION_MAX,
               }}
               onChange={(e) => setField(s.field, e.target.value)}
               onBlur={() => void autosave.flush()}
             />
+            {fieldError && (
+              <div
+                id={errorId}
+                role="alert"
+                style={{ color: token.colorError, fontSize: token.fontSizeSM, marginTop: 16 }}
+              >
+                {errorMessage('problems_required')}
+              </div>
+            )}
+            {isProblems && latest.blocked_hints.length > 0 && (
+              <Flex vertical gap={4} style={{ marginTop: fieldError ? 8 : 16 }}>
+                <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
+                  Your blocked tickets, in case they belong here:
+                </Text>
+                {latest.blocked_hints.map((h) => (
+                  <Flex key={h.key} align="center" gap={8} style={{ minWidth: 0 }}>
+                    <TicketKey id={0} ticketKey={h.key} />
+                    {/* A new tab: there is no in-app navigation blocker for unsaved text. */}
+                    <a
+                      href={getRouteTicket(h.key)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title={h.title}
+                      style={{
+                        minWidth: 0,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {h.title}
+                    </a>
+                  </Flex>
+                ))}
+              </Flex>
+            )}
           </Flex>
         )
       })}
 
-      <Flex justify="flex-end" gap={8} wrap style={{ marginTop: 8 }}>
-        <SubmitReportModal
-          reportId={report.id ?? 0}
-          cycleKey={report.cycle.key}
-          again={latest.latest_submission !== null}
-          prepare={async () => {
-            await autosave.flush()
-            return !autosave.isStale()
-          }}
-          getRequest={() => ({ sections: values, revision: autosave.getRevision() })}
-          onSubmitted={handleSubmitted}
-          onError={handleSubmitError}
-        />
+      <Flex vertical gap={8} style={{ marginTop: 8 }}>
+        {total > TOTAL_SHOW_FROM && (
+          <Text
+            style={{
+              fontSize: token.fontSizeSM,
+              color: total > TOTAL_MAX ? token.colorError : token.colorTextSecondary,
+            }}
+          >
+            {`Total ${fmt(total)} / ${fmt(TOTAL_MAX)}`}
+          </Text>
+        )}
+        {submitted && <Text type="secondary">{submitted}</Text>}
+        <Flex vertical={phone} justify="flex-end" gap={8}>
+          {phone ? [submitButton, regenerateButton] : [regenerateButton, submitButton]}
+        </Flex>
       </Flex>
     </Flex>
   )
