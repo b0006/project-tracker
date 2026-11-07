@@ -24,6 +24,7 @@ from ...models import User
 from ...schemas import (
     ReportCycleInfo,
     ReportResponse,
+    ReportSaveRequest,
     ReportSubmission,
     ReportSubmitRequest,
     ReportSubmitResponse,
@@ -88,9 +89,44 @@ async def get_my_report(
     me: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> ReportResponse:
-    """My report for a week; the draft is created from my activity on first open."""
+    """My report for a week (`current`, `previous` or a key such as `2026-W45`). The draft is
+    created from my activity on first open; weeks before the previous one are read-only."""
     view = await report_service.open_report(db, actor=me, cycle_ref=cycle)
     await db.commit()  # the new draft row and any lazy close (ADR 0014)
+    return report_to_response(view)
+
+
+@router.put("/reports/{report_id}", response_model=ReportResponse)
+async def save_report(
+    report_id: int,
+    data: ReportSaveRequest,
+    me: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> ReportResponse:
+    """Autosave my draft. A stale `revision` is 409 `stale_draft`; the response carries the new
+    one."""
+    view = await report_service.save_report(
+        db,
+        actor=me,
+        report_id=report_id,
+        done=data.done,
+        planned=data.planned,
+        problems=data.problems,
+        revision=data.revision,
+    )
+    await db.commit()
+    return report_to_response(view)
+
+
+@router.post("/reports/{report_id}/regenerate", response_model=ReportResponse)
+async def regenerate_report(
+    report_id: int,
+    me: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> ReportResponse:
+    """Rebuild «Что сделано» and «Что планируем» from my activity and clear «Сложности»."""
+    view = await report_service.regenerate_report(db, actor=me, report_id=report_id)
+    await db.commit()
     return report_to_response(view)
 
 

@@ -114,11 +114,12 @@ async def rate_limit_handler(_request: Request, exc: RateLimitExceeded):
 
 @app.exception_handler(AppError)
 async def app_error_handler(_request: Request, exc: AppError):
-    """Every domain error reaches REST clients as `{detail, code}` with its status (D-07)."""
+    """Every domain error reaches REST clients as `{detail, code}` with its status (D-07), plus the
+    error's additive `extra` fields (ADR 0015), which can never override `detail` or `code`."""
     headers = {"WWW-Authenticate": "Bearer"} if exc.status_code == 401 else None
     return JSONResponse(
         status_code=exc.status_code,
-        content={"detail": exc.detail, "code": exc.code},
+        content={**exc.extra, "detail": exc.detail, "code": exc.code},
         headers=headers,
     )
 
@@ -136,6 +137,8 @@ _VALIDATION_FIELD_CODES = {
     "new_password": "password_too_short",
 }
 _VALIDATION_DETAIL_MAX = 5  # field messages joined into `detail`
+# Report sections over the schema cap are the service's `report_too_long` too (D-09).
+_REPORT_SECTIONS = {"done", "planned", "problems"}
 
 
 def _validation_code(errs: list[dict]) -> str:
@@ -144,6 +147,8 @@ def _validation_code(errs: list[dict]) -> str:
         field = loc[1] if len(loc) > 1 else None
         if isinstance(field, str) and field in _VALIDATION_FIELD_CODES:
             return _VALIDATION_FIELD_CODES[field]
+        if field in _REPORT_SECTIONS and err.get("type") == "string_too_long":
+            return "report_too_long"
         # A label list over the schema's hard cap, in a ticket body, a patch or a bulk item
         # (`items.3.labels`). A null or a non-list stays `invalid_input`.
         if "labels" in loc[1:] and err.get("type") in ("too_long", "value_error"):

@@ -53,6 +53,13 @@ def next_week(iso_year: int, iso_week: int) -> tuple[int, int]:
     return y, w
 
 
+def prev_week(iso_year: int, iso_week: int) -> tuple[int, int]:
+    """The mirror of `next_week`: `prev_week(2027, 1) == (2026, 53)`."""
+    preceding = date.fromisocalendar(iso_year, iso_week, 1) - timedelta(days=7)
+    y, w, _ = preceding.isocalendar()
+    return y, w
+
+
 def parse_cycle_key(value: str) -> tuple[int, int]:
     """`2026-W46` (case-insensitive, trimmed) → (2026, 46). Anything else, including a week the
     ISO year does not have (`2027-W53`, `W00`, `W54`), is 422 `invalid_cycle_key`."""

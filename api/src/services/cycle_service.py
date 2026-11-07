@@ -31,7 +31,14 @@ from sqlalchemy import ColumnElement, exists, false, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.config import settings
-from ..core.cycle_calendar import bounds, cycle_key, next_week, parse_cycle_key, week_of
+from ..core.cycle_calendar import (
+    bounds,
+    cycle_key,
+    next_week,
+    parse_cycle_key,
+    prev_week,
+    week_of,
+)
 from ..core.enums import CLOSED_STATUSES, CYCLE_STATUSES
 from ..core.errors import ConflictError, NotFoundError, UnprocessableError
 from ..core.ticket_keys import format_ticket_key, parse_ticket_ref
@@ -340,6 +347,40 @@ async def resolve_cycle(db: AsyncSession, ref: str, now: datetime | None = None)
     if existing is None:
         raise NotFoundError("not_found", f"Cycle {cycle_key(*parsed)} doesn't exist.")
     return existing
+
+
+async def resolve_report_cycle(
+    db: AsyncSession, ref: str, now: datetime | None = None
+) -> tuple[Cycle, str]:
+    """`current` | `previous` | `2026-W45` → (cycle, week) for a Friday report (D-02).
+
+    `week` is `current` (the active cycle), `previous` (the week before it, which stays editable
+    for late Monday submissions) or `past` (any other existing cycle, read-only). After an early
+    close the active cycle is next week, so `previous` is the week just closed (Pitfall 12).
+
+    Never creates a row: past weeks are never created (ADR 0014), and next week is not a report
+    week. `previous` with no row for last week, or a key for a week that never existed, is 404
+    `not_found`; `next` and anything unparseable are 422 `invalid_cycle_key`.
+    """
+    now = _at(now)
+    value = ref.strip().lower() if isinstance(ref, str) else ""
+    parsed = None if value in ("current", "previous") else parse_cycle_key(ref)
+
+    active = await ensure_current(db, now)
+    preceding = prev_week(active.iso_year, active.iso_week)
+    if value == "current" or parsed == (active.iso_year, active.iso_week):
+        return active, "current"
+    if value == "previous" or parsed == preceding:
+        row = await _find(db, *preceding)
+        if row is None:
+            raise NotFoundError("not_found", "There was no cycle last week.")
+        return row, "previous"
+
+    assert parsed is not None
+    existing = await _find(db, *parsed)
+    if existing is None:
+        raise NotFoundError("not_found", f"Cycle {cycle_key(*parsed)} doesn't exist.")
+    return existing, "past"
 
 
 @dataclass

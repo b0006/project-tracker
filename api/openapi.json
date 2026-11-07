@@ -1321,6 +1321,37 @@
         "title": "ReportResponse",
         "type": "object"
       },
+      "ReportSaveRequest": {
+        "properties": {
+          "done": {
+            "maxLength": 50000,
+            "title": "Done",
+            "type": "string"
+          },
+          "planned": {
+            "maxLength": 50000,
+            "title": "Planned",
+            "type": "string"
+          },
+          "problems": {
+            "maxLength": 50000,
+            "title": "Problems",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "done",
+          "planned",
+          "problems",
+          "revision"
+        ],
+        "title": "ReportSaveRequest",
+        "type": "object"
+      },
       "ReportSubmission": {
         "properties": {
           "done": {
@@ -3202,7 +3233,7 @@
     },
     "/reports/me": {
       "get": {
-        "description": "My report for a week; the draft is created from my activity on first open.",
+        "description": "My report for a week (`current`, `previous` or a key such as `2026-W45`). The draft is\ncreated from my activity on first open; weeks before the previous one are read-only.",
         "operationId": "get_my_report",
         "parameters": [
           {
@@ -3247,6 +3278,112 @@
           }
         ],
         "summary": "Get My Report",
+        "tags": [
+          "reports"
+        ]
+      }
+    },
+    "/reports/{report_id}": {
+      "put": {
+        "description": "Autosave my draft. A stale `revision` is 409 `stale_draft`; the response carries the new\none.",
+        "operationId": "save_report",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "report_id",
+            "required": true,
+            "schema": {
+              "title": "Report Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportSaveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Save Report",
+        "tags": [
+          "reports"
+        ]
+      }
+    },
+    "/reports/{report_id}/regenerate": {
+      "post": {
+        "description": "Rebuild «Что сделано» and «Что планируем» from my activity and clear «Сложности».",
+        "operationId": "regenerate_report",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "report_id",
+            "required": true,
+            "schema": {
+              "title": "Report Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Regenerate Report",
         "tags": [
           "reports"
         ]

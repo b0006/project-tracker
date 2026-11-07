@@ -7,17 +7,27 @@ Do not rename them. Codes in use:
 
 - 401: not_authenticated, invalid_token, session_revoked, account_deactivated, invalid_credentials
 - 403: forbidden, password_change_required
-- 409: username_taken, last_lead, cycle_not_active, already_taken, ticket_closed, cycle_read_only
+- 409: username_taken, last_lead, cycle_not_active, already_taken, ticket_closed, cycle_read_only,
+  stale_draft (a report saved or submitted with an old `revision`)
 - 400: username_invalid, invalid_current_password, password_too_short, password_matches_username,
   password_reused, cannot_deactivate_self, cannot_reset_self, role_invalid
 - 404: not_found
 - 422: invalid_ticket_key, invalid_cycle_key, invalid_plan, invalid_labels (more than 20 labels
   or a new label over 50 characters, see `ticket_service.check_labels`), invalid_input (any other value that
   is not valid; also every schema-level validation failure that has no more specific code, see
-  `validation_error_handler` in `main.py`)
+  `validation_error_handler` in `main.py`); unknown_ticket_keys (a report names `UL-n` keys that
+  do not exist; the REST body adds `keys`, the list in first-appearance order), problems_required
+  (a report submitted with an empty «Сложности»), report_too_long (a report section over 4000
+  characters, all three over 10000, or a field over the schema cap)
+
+`extra` (ADR 0015) carries additive fields for one error, such as `keys`. The REST handler merges
+it into the body without ever overriding `detail` or `code`; MCP shows only `detail`, so anything
+in `extra` is also named in `detail`.
 """
 
 from __future__ import annotations
+
+from typing import Any
 
 
 class AppError(Exception):
@@ -25,7 +35,14 @@ class AppError(Exception):
     code: str = "error"
     detail: str = "Something went wrong."
 
-    def __init__(self, code: str | None = None, detail: str | None = None) -> None:
+    def __init__(
+        self,
+        code: str | None = None,
+        detail: str | None = None,
+        *,
+        extra: dict[str, Any] | None = None,
+    ) -> None:
+        self.extra: dict[str, Any] = dict(extra or {})
         if code is not None:
             self.code = code
         if detail is not None:

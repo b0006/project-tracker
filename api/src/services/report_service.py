@@ -3,7 +3,8 @@
 Rules:
 - the draft is deterministic and built only from the member's own tracker activity: no LLM, no
   network, no filler. Two builds over the same data are byte-identical; an empty week gives empty
-  sections. «Сложности» always starts empty: the member writes it (D-04);
+  sections. «Сложности» always starts empty: the member writes it, and BLOCKED tickets are only
+  separate hints (D-04);
 - "done" is the timestamp of the STATUS_CHANGE event into DONE inside the cycle window
   `[starts_at, ends_at)`, never `updated_at` (D-01). `activity_events.created_at` reads back naive
   UTC and SQLAlchemy binds a datetime by its wall-clock digits, so only UTC values are ever bound
@@ -12,8 +13,12 @@ Rules:
   `cycle_service.ensure_current`, so every adapter commits, GETs included (ADR 0014);
 - a report belongs to its user: another user's report id is 404 `not_found`, never 403, so ids
   cannot be enumerated. Ownership is checked here because MCP has no router;
+- every write checks, in this order: ownership (404) → the week is editable (current or previous,
+  else 409 `cycle_read_only`) → `revision` (409 `stale_draft`) → validation (422). Writers are
+  serialised by BEGIN IMMEDIATE, so the read-check-write on `revision` cannot lose an update;
+- one `validate_sections` serves REST and MCP, preview and confirm (D-09);
 - `weekly_report_submissions` is insert-only (the database refuses UPDATE and DELETE); a
-  resubmission appends version N+1.
+  resubmission appends version N+1 (D-07, D-08).
 """
 
 from __future__ import annotations
@@ -21,11 +26,13 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core import report_format
-from ..core.errors import ConflictError, NotFoundError
+from ..core.cycle_calendar import next_week, prev_week
+from ..core.errors import ConflictError, NotFoundError, UnprocessableError
+from ..core.ticket_keys import _MAX_ID, format_ticket_key
 from ..models import (
     ActivityEvent,
     Cycle,
@@ -40,6 +47,12 @@ from . import cycle_service
 PROBLEMS_HINT = (
     "Опишите своими словами, что мешало или может помешать. Если сложностей нет — напишите «Нет»."
 )
+SECTION_MAX = 4000
+TOTAL_MAX = 10_000
+# «Что планируем» order (D-04): status rank, then priority, then id.
+STATUS_ORDER = ["IN_PROGRESS", "IN_REVIEW", "BLOCKED", "TODO", "BACKLOG"]
+PRIORITY_ORDER = ["URGENT", "HIGH", "MEDIUM", "LOW"]
+_NOT_PLANNED = ("DONE", "WONTFIX", "IDEA")
 
 
 def _at(now: datetime | None) -> datetime:
@@ -50,10 +63,14 @@ def _at(now: datetime | None) -> datetime:
     return now.astimezone(UTC)
 
 
+def _rank(order: list[str], value: str) -> int:
+    return order.index(value) if value in order else len(order)
+
+
 @dataclass
 class DraftSections:
-    """What `build_draft` derives from activity. `blocked_hints` are (ticket id, title) pairs shown
-    next to «Сложности», never inside it."""
+    """What `build_draft` derives from activity. `blocked_hints` are (ticket id, one-line title)
+    pairs shown next to «Сложности», never inside it."""
 
     done: str
     planned: str
@@ -96,7 +113,8 @@ class ReportView:
 
 @dataclass
 class SubmitResult:
-    """A preview (`applied=False`, nothing written) or a stored submission."""
+    """A preview (`applied=False`, nothing written) or a stored submission. `ticket_refs` are
+    (key, title) pairs in first-appearance order."""
 
     applied: bool
     rendered_text: str
@@ -113,24 +131,54 @@ def _mine(user: User):
     return select(TicketAssignee.ticket_id).where(TicketAssignee.user_id == user.id)
 
 
-def _moved_into(target: str, cycle: Cycle):
-    """Per ticket, the latest STATUS_CHANGE into `target` inside the cycle window."""
+def _moved_into(target: str, cycle: Cycle, *, user: User | None = None):
+    """Per ticket, the latest STATUS_CHANGE into `target` inside the cycle window. With `user`,
+    only moves the user made or moves of a ticket the user is assigned to now (RESEARCH A2)."""
     to = ActivityEvent.payload_json["to"].as_string()
+    conditions = [
+        ActivityEvent.kind == "STATUS_CHANGE",
+        to == target,
+        ActivityEvent.created_at >= cycle.starts_at,  # UTC (UTCDateTime), half-open window
+        ActivityEvent.created_at < cycle.ends_at,
+    ]
+    if user is not None:
+        conditions.append(
+            or_(ActivityEvent.actor_id == user.id, ActivityEvent.ticket_id.in_(_mine(user)))
+        )
     return (
         select(ActivityEvent.ticket_id, func.max(ActivityEvent.created_at).label("at"))
-        .where(
-            ActivityEvent.kind == "STATUS_CHANGE",
-            to == target,
-            ActivityEvent.created_at >= cycle.starts_at,  # UTC (UTCDateTime), half-open window
-            ActivityEvent.created_at < cycle.ends_at,
-        )
+        .where(*conditions)
         .group_by(ActivityEvent.ticket_id)
         .subquery()
     )
 
 
+async def _blocked_hints(db: AsyncSession, user: User) -> list[tuple[int, str]]:
+    rows = (
+        await db.execute(
+            select(Ticket.id, Ticket.title, Ticket.priority).where(
+                Ticket.id.in_(_mine(user)), Ticket.status == "BLOCKED"
+            )
+        )
+    ).all()
+    rows = sorted(rows, key=lambda r: (_rank(PRIORITY_ORDER, r.priority), r.id))
+    return [(r.id, report_format.one_line_title(r.title)) for r in rows]
+
+
 async def build_draft(db: AsyncSession, *, user: User, cycle: Cycle) -> DraftSections:
-    """«Что сделано» and «Что планируем» for `user` in `cycle`, from activity only."""
+    """«Что сделано» and «Что планируем» for `user` in `cycle`, from activity only (D-04).
+
+    - Сделано: tickets assigned to `user` now and still DONE whose move into DONE falls in the
+      window, by that move's time then id; then tickets still IN_REVIEW that moved into
+      IN_REVIEW in the window (by `user`, or while `user` is an assignee), suffixed ` (на ревью)`.
+      A ticket reopened after its DONE move is not done (RESEARCH A4).
+    - Планируем: tickets assigned to `user`, not DONE / WONTFIX / IDEA, in the active cycle or
+      the week after it (relative to the active cycle at build time, also for a previous-week
+      report), minus everything in Сделано, by `STATUS_ORDER`, `PRIORITY_ORDER`, id.
+    - BLOCKED assigned tickets come back as `blocked_hints`, never as text.
+
+    Read-only: the caller has run `cycle_service.ensure_current`.
+    """
     done_ev = _moved_into("DONE", cycle)
     done_rows = (
         await db.execute(
@@ -140,11 +188,94 @@ async def build_draft(db: AsyncSession, *, user: User, cycle: Cycle) -> DraftSec
             .order_by(done_ev.c.at, Ticket.id)
         )
     ).all()
-    done_lines = [report_format.draft_line(tid, title) for tid, title in done_rows]
-    return DraftSections(done="\n".join(done_lines), planned="", blocked_hints=[])
+    review_ev = _moved_into("IN_REVIEW", cycle, user=user)
+    review_rows = (
+        await db.execute(
+            select(Ticket.id, Ticket.title)
+            .join(review_ev, review_ev.c.ticket_id == Ticket.id)
+            .where(Ticket.status == "IN_REVIEW")
+            .order_by(review_ev.c.at, Ticket.id)
+        )
+    ).all()
+    done_lines = [report_format.draft_line(r.id, r.title) for r in done_rows]
+    done_lines += [
+        report_format.draft_line(r.id, r.title, report_format.IN_REVIEW_SUFFIX) for r in review_rows
+    ]
+    taken = {r.id for r in done_rows} | {r.id for r in review_rows}
+
+    cycle_ids: list[int] = []
+    active = await cycle_service._active(db)
+    if active is not None:
+        cycle_ids.append(active.id)
+        following = await cycle_service._find(db, *next_week(active.iso_year, active.iso_week))
+        if following is not None:
+            cycle_ids.append(following.id)
+    planned_rows = (
+        (
+            await db.execute(
+                select(Ticket.id, Ticket.title, Ticket.status, Ticket.priority).where(
+                    Ticket.id.in_(_mine(user)),
+                    Ticket.status.notin_(_NOT_PLANNED),
+                    Ticket.cycle_id.in_(cycle_ids),
+                )
+            )
+        ).all()
+        if cycle_ids
+        else []
+    )
+    planned_rows = sorted(
+        (r for r in planned_rows if r.id not in taken),
+        key=lambda r: (_rank(STATUS_ORDER, r.status), _rank(PRIORITY_ORDER, r.priority), r.id),
+    )
+    return DraftSections(
+        done="\n".join(done_lines),
+        planned="\n".join(report_format.draft_line(r.id, r.title) for r in planned_rows),
+        blocked_hints=await _blocked_hints(db, user),
+    )
 
 
-# ── Open, submit ─────────────────────────────────────────────────────────────
+# ── Validation (D-09) ────────────────────────────────────────────────────────
+
+
+async def validate_sections(
+    db: AsyncSession, *, done: str, planned: str, problems: str
+) -> list[tuple[str, str]]:
+    """The one submit check for every surface, preview and confirm: lengths (422
+    `report_too_long`), then a non-empty «Сложности» (422 `problems_required`), then every `UL-n`
+    key names an existing ticket (422 `unknown_ticket_keys`, the keys listed once each in
+    first-appearance order). Returns the referenced (key, title) pairs in that order."""
+    sections = (done, planned, problems)
+    if any(len(s) > SECTION_MAX for s in sections) or sum(map(len, sections)) > TOTAL_MAX:
+        raise UnprocessableError(
+            "report_too_long",
+            f"Each section can be at most {SECTION_MAX} characters, and the report at most "
+            f"{TOTAL_MAX}.",
+        )
+    if not problems.strip():
+        raise UnprocessableError(
+            "problems_required",
+            "Write «Сложности» in your own words. If nothing got in the way, write «Нет».",
+        )
+    ids = report_format.find_ticket_keys(done, planned, problems)
+    queryable = [i for i in ids if 1 <= i <= _MAX_ID]  # larger ids can never exist
+    titles: dict[int, str] = {}
+    if queryable:
+        titles = dict(
+            (await db.execute(select(Ticket.id, Ticket.title).where(Ticket.id.in_(queryable))))
+            .tuples()
+            .all()
+        )
+    unknown = [format_ticket_key(i) for i in ids if i not in titles]
+    if unknown:
+        raise UnprocessableError(
+            "unknown_ticket_keys",
+            f"Unknown ticket keys: {', '.join(unknown)}.",
+            extra={"keys": unknown},
+        )
+    return [(format_ticket_key(i), titles[i]) for i in ids]
+
+
+# ── Rows, status, views ──────────────────────────────────────────────────────
 
 
 async def _get_own_row(db: AsyncSession, user: User, cycle: Cycle) -> WeeklyReport | None:
@@ -169,6 +300,7 @@ async def _latest_submission(db: AsyncSession, report_id: int) -> WeeklyReportSu
 
 
 def _status_of(report: WeeklyReport | None, latest: WeeklyReportSubmission | None) -> str:
+    """D-08: compare the draft texts with the latest snapshot."""
     if report is None:
         return "not_started"
     if latest is None:
@@ -181,9 +313,22 @@ def _status_of(report: WeeklyReport | None, latest: WeeklyReportSubmission | Non
     return "submitted" if same else "edited_after_submit"
 
 
+async def report_status(db: AsyncSession, *, user: User, cycle: Cycle) -> str:
+    """`not_started | draft | submitted | edited_after_submit` for `user` in `cycle` (D-08, D-18)."""
+    report = await _get_own_row(db, user, cycle)
+    latest = await _latest_submission(db, report.id) if report is not None else None
+    return _status_of(report, latest)
+
+
 async def _view(
-    db: AsyncSession, *, cycle: Cycle, report: WeeklyReport | None, week: str, editable: bool
+    db: AsyncSession,
+    *,
+    user: User,
+    cycle: Cycle,
+    report: WeeklyReport | None,
+    week: str,
 ) -> ReportView:
+    editable = week in ("current", "previous")
     latest = await _latest_submission(db, report.id) if report is not None else None
     return ReportView(
         cycle=cycle,
@@ -191,8 +336,21 @@ async def _view(
         week=week,
         editable=editable,
         status=_status_of(report, latest),
+        blocked_hints=await _blocked_hints(db, user) if editable else [],
         latest_submission=latest,
     )
+
+
+async def _week_of(db: AsyncSession, report: WeeklyReport, now: datetime) -> tuple[Cycle, str]:
+    """The report's cycle and where it sits now (`current`, `previous` or `past`)."""
+    active = await cycle_service.ensure_current(db, now)
+    cycle = await db.get(Cycle, report.cycle_id)
+    assert cycle is not None
+    if cycle.id == active.id:
+        return cycle, "current"
+    if (cycle.iso_year, cycle.iso_week) == prev_week(active.iso_year, active.iso_week):
+        return cycle, "previous"
+    return cycle, "past"
 
 
 async def _create_row(db: AsyncSession, *, user: User, cycle: Cycle, now: datetime) -> WeeklyReport:
@@ -212,16 +370,57 @@ async def _create_row(db: AsyncSession, *, user: User, cycle: Cycle, now: dateti
     return report
 
 
+async def _regenerate(db: AsyncSession, *, user: User, report: WeeklyReport, cycle: Cycle, now):
+    sections = await build_draft(db, user=user, cycle=cycle)
+    report.done_text = sections.done
+    report.planned_text = sections.planned
+    report.problems_text = ""
+    report.revision += 1
+    report.generated_at = now
+    report.updated_at = now
+    await db.flush()
+
+
+# ── Open (D-02, D-05) ────────────────────────────────────────────────────────
+
+
 async def open_report(
     db: AsyncSession, *, actor: User, cycle_ref: str = "current", now: datetime | None = None
 ) -> ReportView:
-    """My report for the current week, created from `build_draft` on first open (D-05)."""
+    """My report for `cycle_ref` (`current | previous | 2026-W45`). The current and the previous
+    week are editable: the draft row is created from `build_draft` on first open. Any older week
+    is read-only and never written: its row's texts and latest submission, if there are any."""
     now = _at(now)
-    cycle = await cycle_service.ensure_current(db, now)
+    cycle, week = await cycle_service.resolve_report_cycle(db, cycle_ref, now)
+    report = await _get_own_row(db, actor, cycle)
+    if report is None and week != "past":
+        report = await _create_row(db, user=actor, cycle=cycle, now=now)
+    return await _view(db, user=actor, cycle=cycle, report=report, week=week)
+
+
+async def draft_for(
+    db: AsyncSession,
+    *,
+    actor: User,
+    cycle_ref: str = "current",
+    regenerate: bool = False,
+    now: datetime | None = None,
+) -> ReportView:
+    """The MCP draft: like `open_report`, but a past week is 409 `cycle_read_only` and
+    `regenerate=True` rebuilds an existing draft (like `regenerate_report`)."""
+    now = _at(now)
+    cycle, week = await cycle_service.resolve_report_cycle(db, cycle_ref, now)
+    if week == "past":
+        raise ConflictError("cycle_read_only", "Past cycles can't be changed.")
     report = await _get_own_row(db, actor, cycle)
     if report is None:
         report = await _create_row(db, user=actor, cycle=cycle, now=now)
-    return await _view(db, cycle=cycle, report=report, week="current", editable=True)
+    elif regenerate:
+        await _regenerate(db, user=actor, report=report, cycle=cycle, now=now)
+    return await _view(db, user=actor, cycle=cycle, report=report, week=week)
+
+
+# ── Writes: save, regenerate, submit (D-06..D-10) ────────────────────────────
 
 
 async def _load_own(db: AsyncSession, actor: User, report_id: int) -> WeeklyReport:
@@ -229,6 +428,58 @@ async def _load_own(db: AsyncSession, actor: User, report_id: int) -> WeeklyRepo
     if report is None or report.user_id != actor.id:
         raise NotFoundError("not_found", "Report not found.")
     return report
+
+
+async def _ensure_editable(db: AsyncSession, report: WeeklyReport, now: datetime):
+    cycle, week = await _week_of(db, report, now)
+    if week == "past":
+        raise ConflictError("cycle_read_only", "Past cycles can't be changed.")
+    return cycle, week
+
+
+def _check_revision(report: WeeklyReport, revision: int) -> None:
+    if revision != report.revision:
+        raise ConflictError(
+            "stale_draft", "This draft changed somewhere else. Reload it to get the latest version."
+        )
+
+
+async def save_report(
+    db: AsyncSession,
+    *,
+    actor: User,
+    report_id: int,
+    done: str,
+    planned: str,
+    problems: str,
+    revision: int,
+    now: datetime | None = None,
+) -> ReportView:
+    """Autosave: write the three sections and bump `revision` (D-06). No content validation:
+    a draft may be anything while it is edited; submit validates."""
+    now = _at(now)
+    report = await _load_own(db, actor, report_id)
+    cycle, week = await _ensure_editable(db, report, now)
+    _check_revision(report, revision)
+    report.done_text = done
+    report.planned_text = planned
+    report.problems_text = problems
+    report.revision += 1
+    report.updated_at = now
+    await db.flush()
+    return await _view(db, user=actor, cycle=cycle, report=report, week=week)
+
+
+async def regenerate_report(
+    db: AsyncSession, *, actor: User, report_id: int, now: datetime | None = None
+) -> ReportView:
+    """Rebuild «Сделано» and «Планируем» from activity, clear «Сложности», bump `revision`
+    (D-05). Stored submissions are never touched."""
+    now = _at(now)
+    report = await _load_own(db, actor, report_id)
+    cycle, week = await _ensure_editable(db, report, now)
+    await _regenerate(db, user=actor, report=report, cycle=cycle, now=now)
+    return await _view(db, user=actor, cycle=cycle, report=report, week=week)
 
 
 async def submit_report(
@@ -243,20 +494,21 @@ async def submit_report(
     confirm: bool,
     now: datetime | None = None,
 ) -> SubmitResult:
-    """Preview (`confirm=False`: nothing is written) or submit: save the three sections and
-    append the next snapshot version in the same transaction (D-07, D-10)."""
+    """Preview (`confirm=False`: validated, nothing written) or submit: save the three sections
+    and append the next snapshot version in the same transaction (D-07, D-10). The snapshot keeps
+    the rendered member block and every referenced key with its title at submit time; the new
+    `revision` comes back so the next autosave is not stale."""
     now = _at(now)
     report = await _load_own(db, actor, report_id)
-    if revision != report.revision:
-        raise ConflictError(
-            "stale_draft", "This draft changed somewhere else. Reload it to get the latest version."
-        )
+    await _ensure_editable(db, report, now)
+    _check_revision(report, revision)
+    refs = await validate_sections(db, done=done, planned=planned, problems=problems)
     rendered = report_format.render_member_block(
         actor.name, actor.username, done, planned, problems
     )
     if not confirm:
         return SubmitResult(
-            applied=False, rendered_text=rendered, ticket_refs=[], revision=report.revision
+            applied=False, rendered_text=rendered, ticket_refs=refs, revision=report.revision
         )
 
     report.done_text = done
@@ -269,7 +521,7 @@ async def submit_report(
             )
         )
     ).scalar_one_or_none()
-    version = (last or 0) + 1
+    version = (last or 0) + 1  # the unique (report_id, version) constraint is the backstop
     db.add(
         WeeklyReportSubmission(
             report_id=report.id,
@@ -280,7 +532,7 @@ async def submit_report(
             planned_text=planned,
             problems_text=problems,
             rendered_text=rendered,
-            ticket_refs_json=[],
+            ticket_refs_json=[{"key": key, "title": title} for key, title in refs],
             submitted_at=now,
             submitted_by=actor.id,
         )
@@ -292,7 +544,7 @@ async def submit_report(
     return SubmitResult(
         applied=True,
         rendered_text=rendered,
-        ticket_refs=[],
+        ticket_refs=refs,
         revision=report.revision,
         version=version,
         submitted_at=now,

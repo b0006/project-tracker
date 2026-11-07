@@ -10,6 +10,9 @@ The tests in `tests/test_report_format.py` pin the format.
 
 from __future__ import annotations
 
+import re
+from datetime import date
+
 from .ticket_keys import format_ticket_key
 
 HEAD_DONE = "Что сделано:"
@@ -19,6 +22,28 @@ EMPTY_SECTION = "—"  # an em dash: what an empty section renders as in the cha
 IN_REVIEW_SUFFIX = " (на ревью)"
 TITLE_LIMIT = 120
 _ELLIPSIS = "…"
+# The en dash of a date range, written as an escape: ruff RUF001 flags the literal character.
+EN_DASH = "\u2013"
+TEAM_TITLE = "Еженедельный отчёт"
+RU_MONTHS_GENITIVE = (
+    "января",
+    "февраля",
+    "марта",
+    "апреля",
+    "мая",
+    "июня",
+    "июля",
+    "августа",
+    "сентября",
+    "октября",
+    "ноября",
+    "декабря",
+)
+
+# A `UL-n` key inside report text (D-09), case-insensitive. Only a whole key counts: no letter or
+# digit right before it (`XUL-12`, `SOUL-5` are not keys) and no digit right after it, so `UL-123`
+# names ticket 123 and never 12 (RESEARCH A3).
+TICKET_KEY_IN_TEXT = re.compile(r"(?<![A-Za-z0-9])UL-(\d+)(?!\d)", re.IGNORECASE)
 
 
 def one_line_title(title: str) -> str:
@@ -70,3 +95,36 @@ def render_member_block(name: str, username: str, done: str, planned: str, probl
             _section(problems),
         ]
     )
+
+
+def ru_range(first_day: date, last_day: date) -> str:
+    """`2<en dash>6 ноября` within a month; `30 ноября <en dash> 4 декабря` across months and
+    `28 декабря <en dash> 1 января` across years (spaced dash between full dates)."""
+    last = f"{last_day.day} {RU_MONTHS_GENITIVE[last_day.month - 1]}"
+    if (first_day.year, first_day.month) == (last_day.year, last_day.month):
+        return f"{first_day.day}{EN_DASH}{last}"
+    first = f"{first_day.day} {RU_MONTHS_GENITIVE[first_day.month - 1]}"
+    return f"{first} {EN_DASH} {last}"
+
+
+def team_header(cycle_key: str, first_day: date, last_day: date) -> str:
+    """`Еженедельный отчёт · 2026-W45 (<ru_range>)`."""
+    return f"{TEAM_TITLE} · {cycle_key} ({ru_range(first_day, last_day)})"
+
+
+def render_team_text(header: str, blocks: list[str]) -> str:
+    """The header, a blank line, then the member blocks separated by blank lines; `""` when
+    nobody submitted. The blocks are the stored snapshots, so the text is what each member
+    previewed."""
+    if not blocks:
+        return ""
+    return header + "\n\n" + "\n\n".join(blocks)
+
+
+def find_ticket_keys(*texts: str) -> list[int]:
+    """Ticket ids named by `UL-n` keys in `texts`, deduplicated in first-appearance order."""
+    seen: dict[int, None] = {}
+    for text in texts:
+        for match in TICKET_KEY_IN_TEXT.finditer(text):
+            seen.setdefault(int(match.group(1)), None)
+    return list(seen)
