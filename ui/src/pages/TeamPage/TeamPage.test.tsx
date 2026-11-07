@@ -1,5 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -78,6 +78,23 @@ const teamStatus = (over: Record<string, unknown> = {}) => ({
   cycle_progress: { ...W46, done: 12, total: 30 },
   ...over,
 })
+
+// Me and Anna are Free, each with a suggestion; only my card may offer Take (U12).
+const freeStatus = () =>
+  teamStatus({
+    people: [
+      person(1, 'Me', {
+        free: true,
+        suggested_next: ticket(31, 'Fix the login page', { status: 'TODO' }),
+      }),
+      person(2, 'Anna', {
+        free: true,
+        suggested_next: ticket(32, 'Write the docs', { status: 'TODO' }),
+      }),
+    ],
+  })
+
+const teamGets = () => requests.filter((r) => r.method === 'GET' && r.path === '/team/status').length
 
 type Handler = (path: string, method: string) => Response | undefined
 
@@ -218,5 +235,49 @@ describe('TeamPage', () => {
     renderPage()
     expect(await screen.findByText("Couldn't load the team.")).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Reload team' })).toBeInTheDocument()
+  })
+
+  it('offers Take only on my own Free card', async () => {
+    serve((path) => (path === '/team/status' ? json(200, freeStatus()) : undefined))
+    renderPage()
+    await screen.findByText('@me')
+    expect(
+      within(cardOf('me')).getByRole('button', { name: 'Take UL-31: Fix the login page' }),
+    ).toBeInTheDocument()
+    expect(within(cardOf('anna')).getByRole('link', { name: 'Write the docs' })).toBeInTheDocument()
+    expect(within(cardOf('anna')).queryByRole('button')).not.toBeInTheDocument()
+  })
+
+  it('takes the suggestion from my card, says it is mine and refetches the team', async () => {
+    serve((path, method) => {
+      if (path === '/team/status') return json(200, freeStatus())
+      if (method === 'POST' && path === '/tickets/UL-31/take') {
+        return json(200, { id: 31, key: 'UL-31', assignees: [1] })
+      }
+      return undefined
+    })
+    renderPage()
+    const take = await screen.findByRole('button', { name: 'Take UL-31: Fix the login page' })
+    expect(teamGets()).toBe(1)
+    fireEvent.click(take)
+    expect(await screen.findByText('UL-31 is yours.')).toBeInTheDocument()
+    expect(requests.some((r) => r.method === 'POST' && r.path === '/tickets/UL-31/take')).toBe(true)
+    await waitFor(() => expect(teamGets()).toBeGreaterThanOrEqual(2))
+  })
+
+  it('explains already_taken and refetches the team', async () => {
+    serve((path, method) => {
+      if (path === '/team/status') return json(200, freeStatus())
+      if (method === 'POST' && path === '/tickets/UL-31/take') {
+        return json(409, { detail: 'taken', code: 'already_taken' })
+      }
+      return undefined
+    })
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Take UL-31: Fix the login page' }))
+    expect(
+      await screen.findByText('Someone else already took this ticket. Pick another one.'),
+    ).toBeInTheDocument()
+    await waitFor(() => expect(teamGets()).toBeGreaterThanOrEqual(2))
   })
 })
