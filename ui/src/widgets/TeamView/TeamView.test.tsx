@@ -1,9 +1,12 @@
 import type { ReactNode } from 'react'
-import { render, screen, within } from '@testing-library/react'
+import { configureStore } from '@reduxjs/toolkit'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { Provider } from 'react-redux'
 import { MemoryRouter } from 'react-router-dom'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StuckTicket, TeamPerson, TeamTicket } from '@/entities/Team'
-import { PersonCard, StuckPanel } from './index'
+import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
+import { PersonCard, SpecProgressPanel, StuckPanel } from './index'
 
 const ticket = (id: number, title: string, over: Partial<TeamTicket> = {}): TeamTicket => ({
   id,
@@ -172,5 +175,97 @@ describe('StuckPanel', () => {
         'Nothing is stuck. Every ticket in progress, in review or blocked changed status in the last 4 days.',
       ),
     ).toBeInTheDocument()
+  })
+})
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+
+const freshToken = () => {
+  const b64 = (o: object) => btoa(JSON.stringify(o)).replace(/=+$/, '')
+  return `${b64({ alg: 'none' })}.${b64({ exp: Math.floor(Date.now() / 1000) + 3600 })}.sig`
+}
+
+describe('SpecProgressPanel', () => {
+  const fetchMock = vi.fn()
+
+  beforeEach(() => {
+    fetchMock.mockReset()
+    vi.stubGlobal('fetch', fetchMock)
+    setAccessToken(freshToken())
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    clearAccessToken()
+  })
+
+  const renderPanel = () => {
+    const store = configureStore({
+      reducer: { [rtkApi.reducerPath]: rtkApi.reducer },
+      middleware: (gDM) => gDM().concat(rtkApi.middleware),
+    })
+    return render(
+      <Provider store={store}>
+        <MemoryRouter>
+          <SpecProgressPanel />
+        </MemoryRouter>
+      </Provider>,
+    )
+  }
+
+  it('lists open specs as returned, then closed ones, each linking to the board filter', async () => {
+    fetchMock.mockResolvedValue(
+      json(200, {
+        items: [
+          { label: 'spec:login', closed: 3, total: 7 },
+          { label: 'spec:search', closed: 1, total: 2 },
+          { label: 'spec:done', closed: 4, total: 4 },
+        ],
+      }),
+    )
+    renderPanel()
+    expect(await screen.findByText('3 / 7 closed')).toBeInTheDocument()
+    expect(screen.getByText('Specs')).toBeInTheDocument()
+    const labels = screen.getAllByRole('link').map((a) => a.textContent)
+    expect(labels).toEqual(['spec:login', 'spec:search', 'spec:done'])
+    expect(screen.getByRole('link', { name: 'spec:login' })).toHaveAttribute(
+      'href',
+      '/board?label=spec%3Alogin',
+    )
+    expect(screen.getByLabelText('spec:login: 3 of 7 closed')).toBeInTheDocument()
+    expect(screen.getByText('1 / 2 closed')).toBeInTheDocument()
+    // A fully closed spec says so instead of the count, in secondary text.
+    const allClosed = screen.getByText('All closed')
+    expect(allClosed).toHaveClass('ant-typography-secondary')
+    expect(screen.queryByText('4 / 4 closed')).not.toBeInTheDocument()
+    expect(document.body.textContent).not.toContain('%')
+  })
+
+  it('explains how to start following a spec when there are none', async () => {
+    fetchMock.mockResolvedValue(json(200, { items: [] }))
+    renderPanel()
+    expect(
+      await screen.findByText(
+        'No spec labels yet. Add a label like spec:login to tickets to follow a spec here.',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('fails on its own with Reload specs, which asks again', async () => {
+    fetchMock.mockResolvedValue(json(500, { detail: 'boom' }))
+    renderPanel()
+    expect(await screen.findByText("Couldn't load spec progress.")).toBeInTheDocument()
+    const calls = fetchMock.mock.calls.length
+    fetchMock.mockResolvedValue(json(200, { items: [{ label: 'spec:login', closed: 3, total: 7 }] }))
+    fireEvent.click(screen.getByRole('button', { name: 'Reload specs' }))
+    await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(calls))
+    expect(await screen.findByText('3 / 7 closed')).toBeInTheDocument()
+  })
+
+  it('shows a skeleton on first load', () => {
+    fetchMock.mockReturnValue(new Promise(() => {}))
+    const { container } = renderPanel()
+    expect(container.querySelector('.ant-skeleton')).not.toBeNull()
   })
 })

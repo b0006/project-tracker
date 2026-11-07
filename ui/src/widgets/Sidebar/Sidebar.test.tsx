@@ -93,4 +93,14 @@ describe('Sidebar', () => {
     const board = labels.indexOf('Board')
     expect(labels.slice(board, board + 3)).toEqual(['Board', 'Cycles', 'Active'])
   })
+
+  it('orders the top of the menu Team, Report, Board, Cycles, Active', () => {
+    renderAs('member')
+    const labels = screen.getAllByRole('menuitem').map((el) => el.textContent)
+    const team = labels.indexOf('Team')
+    expect(labels.slice(team, team + 2)).toEqual(['Team', 'Report'])
+    const board = labels.indexOf('Board')
+    expect(labels.slice(board, board + 3)).toEqual(['Board', 'Cycles', 'Active'])
+    expect(team).toBeLessThan(board)
+  })
 })

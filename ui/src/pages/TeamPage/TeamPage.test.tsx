@@ -280,4 +280,38 @@ describe('TeamPage', () => {
     ).toBeInTheDocument()
     await waitFor(() => expect(teamGets()).toBeGreaterThanOrEqual(2))
   })
+
+  it('keeps the people when the spec call fails, and says so in the Specs card', async () => {
+    serve((path) => (path === '/specs/progress' ? json(500, { detail: 'boom' }) : undefined))
+    renderPage()
+    expect(await screen.findByText("Couldn't load spec progress.")).toBeInTheDocument()
+    expect(screen.getByText('@boris')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Reload specs' })).toBeInTheDocument()
+    expect(screen.queryByText("Couldn't load the team.")).not.toBeInTheDocument()
+  })
+
+  it('shows the week progress above the people, then Stuck and Specs', async () => {
+    serve((path) =>
+      path === '/specs/progress'
+        ? json(200, { items: [{ label: 'spec:login', closed: 3, total: 7 }] })
+        : undefined,
+    )
+    renderPage()
+    expect(await screen.findByLabelText('This week: 12 of 30 tickets done')).toBeInTheDocument()
+    expect(screen.getByText('12 of 30 tickets done')).toBeInTheDocument()
+    expect(await screen.findByText('3 / 7 closed')).toBeInTheDocument()
+    const order = ['This week', '@boris', 'Stuck', 'Specs'].map((t) => screen.getByText(t))
+    for (let i = 1; i < order.length; i++) {
+      expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    }
+  })
+
+  it('shows skeletons in the cards on first load', () => {
+    fetchMock.mockReturnValue(new Promise(() => {}))
+    renderPage()
+    expect(document.querySelectorAll('.ant-skeleton').length).toBeGreaterThanOrEqual(4)
+    expect(screen.getByText('This week')).toBeInTheDocument()
+    expect(screen.getByText('Stuck')).toBeInTheDocument()
+    expect(screen.getByText('Specs')).toBeInTheDocument()
+  })
 })
