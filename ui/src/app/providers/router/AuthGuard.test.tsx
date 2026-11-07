@@ -1,14 +1,15 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChangePasswordPage } from '@/pages/ChangePasswordPage'
-import { authReducer, passwordChangeRequired, setUser, type User } from '@/entities/User'
-import { clearAccessToken, rtkApi } from '@/shared/api'
+import { authReducer, passwordChangeRequired, selectIsLead, setUser, type User } from '@/entities/User'
+import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { getRouteChangePassword } from '@/shared/const/router'
 import { AuthGuard } from './AuthGuard'
+import { RequireLead } from './RequireLead'
 
 const user = (over: Partial<User> = {}): User =>
   ({
@@ -71,6 +72,21 @@ const renderAt = (path: string, store: ReturnType<typeof makeStore>) =>
 const b64 = (o: object) => btoa(JSON.stringify(o)).replace(/=+$/, '')
 const fakeJwt = () => `${b64({ alg: 'none' })}.${b64({ exp: Math.floor(Date.now() / 1000) + 3600 })}.s`
 
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+
+const urlOf = (call: unknown[]) => {
+  const input = call[0]
+  return input instanceof Request ? input.url : String(input)
+}
+
+// A probe endpoint on a non-auth path, standing in for any lead-only request.
+const probeApi = rtkApi.injectEndpoints({
+  endpoints: (build) => ({
+    probe: build.query<unknown, void>({ query: () => '/tickets' }),
+  }),
+})
+
 describe('AuthGuard forced password change', () => {
   const fetchMock = vi.fn()
 
@@ -85,12 +101,13 @@ describe('AuthGuard forced password change', () => {
   })
 
   it('holds a must_change_password user on /change-password, then returns them to where they were', async () => {
-    fetchMock.mockImplementation(async () =>
-      new Response(
-        JSON.stringify({ access_token: fakeJwt(), expires_in: 3600, user: user() }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } },
-      ),
-    )
+    // The session-long `me` subscription reads /auth/me; change-password answers with a token.
+    let changed = false
+    fetchMock.mockImplementation(async (...call: unknown[]) => {
+      if (urlOf(call).endsWith('/auth/me')) return json(200, user({ must_change_password: !changed }))
+      changed = true
+      return json(200, { access_token: fakeJwt(), expires_in: 3600, user: user() })
+    })
     renderAt('/board', makeStore(user({ must_change_password: true })))
 
     expect(await screen.findByText('Set your password')).toBeInTheDocument()
@@ -121,5 +138,66 @@ describe('AuthGuard forced password change', () => {
   it('a user without the flag who opens /change-password goes to the dashboard', async () => {
     renderAt('/change-password', makeStore(user()))
     expect(await screen.findByText('Dashboard page')).toBeInTheDocument()
+  })
+})
+
+describe('AuthGuard keeps me current for the whole session (CR-UI-02)', () => {
+  const fetchMock = vi.fn()
+
+  beforeEach(() => {
+    fetchMock.mockReset()
+    vi.stubGlobal('fetch', fetchMock)
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    clearAccessToken()
+  })
+
+  it('a lead signed in through Login (no boot) and demoted mid-session loses the lead UI after a 403 forbidden', async () => {
+    let role: 'lead' | 'member' = 'lead'
+    fetchMock.mockImplementation(async (...call: unknown[]) => {
+      const url = urlOf(call)
+      if (url.endsWith('/auth/me')) return json(200, user({ role }))
+      if (url.endsWith('/tickets')) return json(403, { detail: 'Only a lead can do that.', code: 'forbidden' })
+      return json(404, { detail: 'unexpected', code: 'not_found' })
+    })
+    setAccessToken(fakeJwt())
+    // Exactly what LoginForm does: setUser, so isInitializing is false and AuthGuard never boots.
+    const store = makeStore(user({ role: 'lead' }))
+    render(
+      <Provider store={store}>
+        <MemoryRouter initialEntries={['/users']}>
+          <App>
+            <Routes>
+              <Route
+                path="/users"
+                element={
+                  <AuthGuard>
+                    <RequireLead>
+                      <div>Users page</div>
+                    </RequireLead>
+                  </AuthGuard>
+                }
+              />
+            </Routes>
+          </App>
+        </MemoryRouter>
+      </Provider>,
+    )
+    expect(screen.getByText('Users page')).toBeInTheDocument()
+    const meCalls = () => fetchMock.mock.calls.filter((c) => urlOf(c).endsWith('/auth/me')).length
+    await waitFor(() => expect(meCalls()).toBe(1))
+
+    // Another lead demotes this user; the next lead-only request answers 403 `forbidden`.
+    role = 'member'
+    await act(async () => {
+      await store.dispatch(probeApi.endpoints.probe.initiate())
+    })
+
+    await waitFor(() => expect(meCalls()).toBe(2))
+    await waitFor(() => expect(selectIsLead(store.getState())).toBe(false))
+    expect(await screen.findByText('Leads only')).toBeInTheDocument()
+    expect(screen.queryByText('Users page')).not.toBeInTheDocument()
   })
 })

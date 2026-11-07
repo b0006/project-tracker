@@ -8,6 +8,7 @@ import {
   selectUser,
   setUser,
   useLazyMeQuery,
+  useMeQuery,
 } from '@/entities/User'
 import { useAppDispatch } from '@/shared/lib/hooks'
 import { getAccessToken, setAccessToken } from '@/shared/api'
@@ -76,6 +77,13 @@ export const AuthGuard = ({ children }: Props) => {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // Keep one `me` subscription alive for the whole signed-in session, however it began (boot,
+  // login, forced change). Tag invalidation only refetches subscribed queries, so without this
+  // the base query's `auth` invalidation on a 403 `forbidden` would refetch nothing, and a user
+  // demoted mid-session would keep the lead nav until a reload (UI-SPEC §1). The slice picks up
+  // the result through `me.matchFulfilled`.
+  useMeQuery(undefined, { skip: !isAuthenticated || isInitializing })
 
   if (isInitializing) {
     return (
