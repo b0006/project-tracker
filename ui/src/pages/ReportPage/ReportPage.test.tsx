@@ -474,6 +474,46 @@ describe('ReportPage: last week, older weeks and the week link', () => {
     expect(put).toBeLessThan(previous)
     expect(requests[put].body).toMatchObject({ done: 'typed just now', revision: 1 })
   })
+
+  // UI1-CR-01: the week toggle (or leaving and coming back) must not remount the editor from the
+  // first cached copy, with the text from before the edits and an old revision.
+  it('coming back to this week shows the saved text and carries the saved revision', async () => {
+    // A server that keeps what was saved.
+    let held = report()
+    serve((path, { method, body, search }) => {
+      if (method === 'PUT' && path === '/reports/7') {
+        if (body!.revision !== held.revision) return json(409, { detail: 'x', code: 'stale_draft' })
+        held = report({ ...body, revision: held.revision + 1 })
+        return json(200, held)
+      }
+      if (path === '/reports/me' && search === '?cycle=previous') {
+        return json(200, report({ id: 8, cycle: W45, week: 'previous' }))
+      }
+      if (path === '/reports/me') return json(200, held)
+      return undefined
+    })
+    renderAt()
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Что сделано' }), {
+      target: { value: 'my edit' },
+    })
+    fireEvent.blur(section('Что сделано'))
+    await waitFor(() => expect(puts()).toHaveLength(1))
+    expect(await screen.findByText(/^Saved/)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByText('Last week'))
+    await waitFor(() => expect(location()).toBe('/report?cycle=previous'))
+    expect(await screen.findByText('2026-W45 · Nov 2–6')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('This week'))
+    await waitFor(() => expect(location()).toBe('/report'))
+
+    await waitFor(() => expect(section('Что сделано').value).toBe('my edit'))
+    fireEvent.change(section('Сложности'), { target: { value: 'Нет' } })
+    fireEvent.blur(section('Сложности'))
+    await waitFor(() => expect(puts()).toHaveLength(2))
+    expect(puts()[1].body).toMatchObject({ done: 'my edit', problems: 'Нет', revision: 2 })
+    await waitFor(() => expect(screen.getAllByText(/^Saved/).length).toBeGreaterThan(0))
+    expect(screen.queryByText(/This draft changed somewhere else/)).not.toBeInTheDocument()
+  })
 })
 
 describe('ReportPage: the lead link to the team report', () => {

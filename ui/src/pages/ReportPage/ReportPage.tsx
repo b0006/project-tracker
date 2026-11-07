@@ -118,7 +118,17 @@ const ReportWeekView = ({ cycleRef }: { cycleRef: string }) => {
   const editor = useRef<ReportEditorHandle>(null)
   // Opening an editable week creates its draft on the server (D-05); a past week only reads.
   // `currentData` belongs to this week only, and later refetches never cover the editor.
-  const { currentData, error, isError, refetch } = useGetMyReportQuery({ cycle: cycleRef })
+  // Every mount asks again (UI1-CR-01): the editor takes its text and revision from the copy it
+  // mounts with, so it waits for this fresh copy instead of a cached one that another writer (an
+  // AI client, another tab) may have moved on from.
+  const { currentData, error, isError, isFetching, refetch } = useGetMyReportQuery(
+    { cycle: cycleRef },
+    { refetchOnMountOrArgChange: true },
+  )
+  // Latched once the mount's own answer is in, so a later refetch (after a submit, a read-only
+  // turn) never unmounts an editor that is already showing.
+  const [settled, setSettled] = useState(false)
+  if (!settled && currentData && !isFetching) setSettled(true)
   // The editor's newest copy of the report (a save, a submit), for the title row's tag.
   const [live, setLive] = useState<Report | null>(null)
 
@@ -152,7 +162,7 @@ const ReportWeekView = ({ cycleRef }: { cycleRef: string }) => {
         }
       />
     )
-  } else if (!currentData || !report) {
+  } else if (!currentData || !report || !settled) {
     content = (
       <Flex justify="center" style={{ padding: 48 }}>
         <Spin />
