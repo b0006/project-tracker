@@ -35,6 +35,29 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+const renderTable = (props: Partial<Parameters<typeof CycleTicketTable>[0]> = {}) => {
+  const store = configureStore({
+    reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
+    middleware: (gDM) => gDM().concat(rtkApi.middleware),
+  })
+  return render(
+    <Provider store={store}>
+      <MemoryRouter>
+        <CycleTicketTable tickets={[row(1, { carry_count: 1 })]} {...props} />
+      </MemoryRouter>
+    </Provider>,
+  )
+}
+
+// G-02-14: the geometry the browser lays out, read from the rendered <table> and <col> styles.
+// In the fixed layout the width-less Title column gets the table width minus the fixed columns.
+const geometry = () => {
+  const table = screen.getByRole('table')
+  const cols = [...table.querySelectorAll('colgroup > col')] as HTMLElement[]
+  const fixed = cols.reduce((sum, c) => sum + (parseFloat(c.style.width) || 0), 0)
+  return { table, cols, remainder: parseFloat(table.style.width) - fixed }
+}
+
 describe('CycleTicketTable', () => {
   it('shows the Mid-cycle and Carried badges after the title link', () => {
     const store = configureStore({
@@ -57,5 +80,30 @@ describe('CycleTicketTable', () => {
       'Carried ×1',
     )
     expect(within(rowOf('Ticket 3')).queryByText(/Mid-cycle|Carried/)).not.toBeInTheDocument()
+  })
+
+  it('reserves 260px for Title: the table is 808px wide and scrolls on narrow screens', () => {
+    renderTable()
+    const { table, cols, remainder } = geometry()
+    expect(table).toHaveStyle({ tableLayout: 'fixed', width: '808px' })
+    expect(remainder).toBe(260)
+    expect(cols[1].style.width).toBe('')
+  })
+
+  it('in Plan mode the Remove column widens the table to 920px and Title still keeps 260px', () => {
+    renderTable({ onToggleRemove: vi.fn() })
+    const { table, cols, remainder } = geometry()
+    expect(table).toHaveStyle({ tableLayout: 'fixed', width: '920px' })
+    expect(remainder).toBe(260)
+    expect(cols[1].style.width).toBe('')
+  })
+
+  it('the title cell wraps, so the badges and "Will remove" drop under the title', () => {
+    renderTable({ onToggleRemove: vi.fn(), planRemove: ['UL-1'] })
+    const link = screen.getByRole('link', { name: 'Ticket 1' })
+    expect(link).toHaveAttribute('title', 'Ticket 1')
+    expect(link.parentElement).toHaveClass('ant-flex-wrap-wrap')
+    expect(within(link.parentElement as HTMLElement).getByText('Will remove')).toBeInTheDocument()
+    expect(within(link.parentElement as HTMLElement).getByLabelText('Carried over 1 time')).toBeInTheDocument()
   })
 })

@@ -86,7 +86,7 @@ function TicketCard({
   return (
     <div ref={setNodeRef} {...attributes} {...listeners}>
       <Card key={t.id} size="small" styles={{ body: { padding: token.paddingSM } }} style={style}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, justifyContent: 'space-between', marginBottom: 8 }}>
           <TicketKey id={t.id} ticketKey={t.key} />
           <Space size={4}>
             <Tag color={TYPE_COLOR[t.type]}>{t.type}</Tag>

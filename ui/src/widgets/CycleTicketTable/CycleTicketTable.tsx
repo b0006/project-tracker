@@ -12,6 +12,12 @@ import { byStatusThenPriority, type CycleTableTicket } from './sortTickets'
 
 const { Text } = Typography
 
+// The Title column's `ellipsis` makes AntD lay the table out with `table-layout: fixed`, where a
+// column `minWidth` is ignored. Title has no width, so it gets what is left after the fixed
+// columns: `scroll.x` reserves 260px for it, and narrow screens scroll instead of crushing
+// titles to "Stan…" (G-02-14).
+const TITLE_MIN_WIDTH = 260
+
 export const AssigneeList = ({ ids }: { ids: number[] }) => {
   const { nameOf, colorOf } = useUsersById()
   if (ids.length === 0) return <Text type="secondary">—</Text>
@@ -84,7 +90,7 @@ export const CycleTicketTable = ({ tickets, loading = false, planRemove, onToggl
       render: (_, t) => {
         const removing = willRemove(t)
         return (
-          <Flex gap={8} align="center" style={{ minWidth: 0 }}>
+          <Flex wrap gap={8} align="center" style={{ minWidth: 0 }}>
             <Link
               to={getRouteTicket(t.key || t.id)}
               title={t.title}
@@ -139,6 +145,9 @@ export const CycleTicketTable = ({ tickets, loading = false, planRemove, onToggl
         ]
       : []),
   ]
+  const scrollX =
+    TITLE_MIN_WIDTH +
+    columns.reduce((sum, c) => sum + (typeof c.width === 'number' ? c.width : 0), 0)
 
   return (
     <Table<CycleTableTicket>
@@ -147,7 +156,7 @@ export const CycleTicketTable = ({ tickets, loading = false, planRemove, onToggl
       dataSource={rows}
       columns={columns}
       pagination={false}
-      scroll={{ x: 720 }}
+      scroll={{ x: scrollX }}
       loading={loading}
     />
   )

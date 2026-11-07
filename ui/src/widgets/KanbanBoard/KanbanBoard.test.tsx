@@ -156,6 +156,16 @@ describe('KanbanBoard: badges', () => {
     expect(within(card).queryByText('Mid-cycle')).not.toBeInTheDocument()
     expect(within(card).queryByText(/Carried/)).not.toBeInTheDocument()
   })
+
+  it('the card header wraps its tags under the key instead of squeezing it (G-02-13)', () => {
+    serve()
+    renderBoard([ticket(43)])
+    const key = within(cardOf('Ticket 43')).getByText('UL-43').closest('.ant-typography') as HTMLElement
+    // TicketKey is the header's direct flex child, so its flex-shrink: 0 applies.
+    const header = key.parentElement as HTMLElement
+    expect(header).toHaveStyle({ display: 'flex', flexWrap: 'wrap' })
+    expect(key).toHaveStyle({ whiteSpace: 'nowrap', flexShrink: '0' })
+  })
 })
 
 describe('KanbanBoard: the auto-add toast', () => {
