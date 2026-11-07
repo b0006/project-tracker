@@ -115,10 +115,17 @@ export const UserForm = ({ open, onClose }: Props) => {
       open={open}
       title="Create account"
       onCancel={onClose}
+      // No way out while the request is in flight: closing now would hide the reveal that the
+      // response opens, and the new account's temporary password would never be seen.
+      closable={!isLoading}
+      maskClosable={!isLoading}
+      keyboard={!isLoading}
       destroyOnHidden
       footer={
         <Space size={8}>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={onClose} disabled={isLoading}>
+            Cancel
+          </Button>
           <Button type="primary" loading={isLoading} onClick={() => void handleSubmit()}>
             Create account
           </Button>

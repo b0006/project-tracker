@@ -74,4 +74,35 @@ describe('UserForm against the real store', () => {
     await waitFor(() => expect(JSON.stringify(store.getState())).not.toContain(SECRET))
     expect(Object.keys(store.getState().api.mutations)).toHaveLength(0)
   })
+
+  it('while the create request is in flight the modal cannot be closed, so the reveal is not lost (WR-UI-04)', async () => {
+    let respond: (r: Response) => void = () => {}
+    fetchMock.mockImplementation(() => new Promise<Response>((resolve) => (respond = resolve)))
+    const onClose = vi.fn()
+    render(
+      <Provider store={makeStore()}>
+        <App>
+          <UserForm open onClose={onClose} />
+        </App>
+      </Provider>,
+    )
+    const dialog = screen.getByRole('dialog')
+    expect(document.querySelector('.ant-modal-close')).not.toBeNull()
+    fireEvent.change(within(dialog).getByLabelText('Username'), { target: { value: 'andrey' } })
+    fireEvent.change(within(dialog).getByLabelText('Display name'), { target: { value: 'Andrey' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create account' }))
+
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled())
+    expect(document.querySelector('.ant-modal-close')).toBeNull()
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    expect(onClose).not.toHaveBeenCalled()
+
+    respond(
+      json(201, {
+        user: { id: 9, username: 'andrey', name: 'Andrey', role: 'member', is_active: true, must_change_password: true, avatar_color: null },
+        temporary_password: SECRET,
+      }),
+    )
+    expect(await screen.findByText('Account created for Andrey')).toBeInTheDocument()
+  })
 })
