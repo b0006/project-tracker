@@ -1,0 +1,17 @@
+import './api/cacheTags'
+
+export type {
+  TeamStatus,
+  TeamPerson,
+  TeamTicket,
+  TeamAssignee,
+  StuckTicket,
+  CycleProgress,
+  SpecProgressRow,
+  MyWork,
+  MyWorkGroup,
+  MentionRow,
+} from './model/types'
+// Team endpoints are generated from the OpenAPI schema (tag `team`); the rest of the UI reaches
+// them only through this barrel. Run `npm run codegen` after changing a team route.
+export { useTeamStatusQuery, useSpecProgressQuery, useGetMyWorkQuery } from '@/shared/api'

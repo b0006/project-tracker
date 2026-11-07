@@ -58,11 +58,26 @@ describe('Sidebar', () => {
     expect(item).toHaveClass('ant-menu-item-selected')
   })
 
-  it('shows Report (FileTextOutlined) at the top, opening /report', () => {
+  it('shows Team (TeamOutlined) then Report (FileTextOutlined) at the top', () => {
     renderAs('member')
-    const item = screen.getAllByRole('menuitem')[0]
-    expect(item).toHaveTextContent('Report')
-    expect(item.querySelector('.anticon-file-text')).not.toBeNull()
+    const [team, report] = screen.getAllByRole('menuitem')
+    expect(team).toHaveTextContent('Team')
+    expect(team.querySelector('.anticon-team')).not.toBeNull()
+    expect(report).toHaveTextContent('Report')
+    expect(report.querySelector('.anticon-file-text')).not.toBeNull()
+  })
+
+  it('highlights Team on /team', () => {
+    renderAs('member', '/team')
+    const item = screen.getAllByRole('menuitem').find((el) => el.textContent === 'Team')
+    expect(item).toHaveClass('ant-menu-item-selected')
+  })
+
+  it('gives Users the IdcardOutlined icon, so it never looks like Team (U11)', () => {
+    renderAs('lead')
+    const users = screen.getAllByRole('menuitem').find((el) => el.textContent === 'Users')
+    expect(users?.querySelector('.anticon-idcard')).not.toBeNull()
+    expect(users?.querySelector('.anticon-team')).toBeNull()
   })
 
   it.each(['/report', '/report/team', '/report?cycle=previous'])('highlights Report on %s', (path) => {

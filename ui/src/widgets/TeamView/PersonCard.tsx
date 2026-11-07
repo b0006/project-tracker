@@ -1,0 +1,91 @@
+import type { CSSProperties, ReactNode } from 'react'
+import { Card, Flex, Tag, Typography, theme } from 'antd'
+import type { TeamPerson, TeamTicket } from '@/entities/Team'
+import { formatTeamDay } from '@/shared/lib/formatTeamDay'
+import { UserAvatar } from '@/shared/ui/UserAvatar'
+import { TeamTicketRow } from './TeamTicketRow'
+
+const { Text } = Typography
+
+interface Props {
+  person: TeamPerson
+  /** The server's TEAM_TZ day (`TeamStatus.today`), so day labels need no browser time zone. */
+  today: string
+  isMe: boolean
+  /** The page passes a Take button for the current user's own card only (U12). */
+  renderTake?: (ticket: TeamTicket) => ReactNode
+}
+
+const ELLIPSIS: CSSProperties = {
+  minWidth: 0,
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  whiteSpace: 'nowrap',
+}
+
+/** `Active today`, `Active yesterday`, `Last active Tue, Nov 3` or `No activity yet` (U13, U17). */
+const activityLine = (lastActiveOn: string | null, today: string) => {
+  if (!lastActiveOn) return 'No activity yet'
+  const day = formatTeamDay(lastActiveOn, today)
+  return day === 'today' || day === 'yesterday' ? `Active ${day}` : `Last active ${day}`
+}
+
+const GROUPS = [
+  { field: 'current', label: 'In progress' },
+  { field: 'in_review', label: 'In review' },
+  { field: 'blocked', label: 'Blocked' },
+] as const
+
+/**
+ * One teammate on the Team page (D-14, UI-SPEC "Team (/team)"): who they are, the day they were
+ * last active, and what they run, grouped In progress / In review / Blocked, each group only when
+ * non-empty. No counts, no percentages, no ranking: the card says what, never how much.
+ * `open_prs` is a Phase 4 slot and renders nothing until then.
+ */
+export const PersonCard = ({ person, today, isMe }: Props) => {
+  const { token } = theme.useToken()
+  const label: CSSProperties = { fontSize: token.fontSizeSM }
+
+  return (
+    <Card size="small" style={{ height: '100%' }}>
+      <Flex vertical gap={16}>
+        <Flex align="center" justify="space-between" gap={8} wrap>
+          <Flex align="center" gap={8} style={{ flex: '1 1 160px', minWidth: 0 }}>
+            <UserAvatar name={person.name} color={person.avatar_color} />
+            <Flex vertical style={{ minWidth: 0 }}>
+              <Flex align="center" gap={4} style={{ minWidth: 0 }}>
+                <Text strong title={person.name} style={ELLIPSIS}>
+                  {person.name}
+                </Text>
+                {isMe && <Tag style={{ marginInlineEnd: 0 }}>You</Tag>}
+              </Flex>
+              <Text type="secondary" title={`@${person.username}`} style={ELLIPSIS}>
+                @{person.username}
+              </Text>
+            </Flex>
+          </Flex>
+          <Text type="secondary" style={label}>
+            {activityLine(person.last_active_on, today)}
+          </Text>
+        </Flex>
+
+        {GROUPS.map(({ field, label: groupLabel }) => {
+          const tickets = person[field]
+          if (tickets.length === 0) return null
+          return (
+            <Flex key={field} vertical gap={8}>
+              <Text type="secondary" style={label}>
+                {groupLabel}
+              </Text>
+              <Flex vertical>
+                {tickets.map((t, i) => (
+                  <TeamTicketRow key={t.id} ticket={t} first={i === 0} />
+                ))}
+              </Flex>
+            </Flex>
+          )
+        })}
+      </Flex>
+    </Card>
+  )
+}

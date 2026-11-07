@@ -9,6 +9,7 @@ import { BacklogPage } from '@/pages/BacklogPage'
 import { ArchivePage } from '@/pages/ArchivePage'
 import { TicketPage } from '@/pages/TicketPage'
 import { UsersPage } from '@/pages/UsersPage'
+import { TeamPage } from '@/pages/TeamPage'
 import { ReportPage } from '@/pages/ReportPage'
 import { TeamReportPage } from '@/pages/TeamReportPage'
 import { SettingsPage } from '@/pages/SettingsPage'
@@ -31,6 +32,7 @@ import {
   getRouteReport,
   getRouteRoot,
   getRouteSettings,
+  getRouteTeam,
   getRouteTeamReport,
   getRouteUsers,
   RoutePaths,
@@ -66,6 +68,7 @@ export const AppRouter = () => (
       <Route path={getRouteBacklog()} element={<BacklogPage />} />
       <Route path={getRouteArchive()} element={<ArchivePage />} />
       <Route path={RoutePaths.ticket} element={<TicketPage />} />
+      <Route path={getRouteTeam()} element={<TeamPage />} />
       <Route path={getRouteReport()} element={<ReportPage />} />
       <Route
         path={getRouteTeamReport()}

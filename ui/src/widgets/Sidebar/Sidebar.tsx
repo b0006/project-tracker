@@ -13,6 +13,7 @@ import {
   MenuUnfoldOutlined,
   ScheduleOutlined,
   FileTextOutlined,
+  IdcardOutlined,
 } from '@ant-design/icons'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useSelector } from 'react-redux'
@@ -29,6 +30,7 @@ import {
   getRouteMyBacklog,
   getRouteReport,
   getRouteSettings,
+  getRouteTeam,
   getRouteUsers,
 } from '@/shared/const/router'
 import {
@@ -55,9 +57,12 @@ export const Sidebar = ({ collapsed, onToggleCollapse }: Props) => {
   // only after the session boot has set the user, so the item never flashes for a member.
   const isLead = useSelector(selectIsLead)
 
-  // Report sits at the top (D-24); My work and Team join above it later in this phase (UI-SPEC
-  // "Sidebar and routes"). The prefix match below also lights it on /report/team.
+  // Team and Report sit at the top (D-24); My work joins above them later in this phase (UI-SPEC
+  // "Sidebar and routes"). The prefix match below also lights Report on /report/team. Team owns
+  // TeamOutlined, so Users moved to IdcardOutlined: two equal icons in the collapsed sidebar
+  // would be ambiguous (U11).
   const items = [
+    { key: getRouteTeam(),      icon: <TeamOutlined />,         label: 'Team' },
     { key: getRouteReport(),    icon: <FileTextOutlined />,     label: 'Report' },
     { key: getRouteDashboard(), icon: <DashboardOutlined />,    label: 'Dashboard' },
     { key: getRouteBoard(),     icon: <AppstoreOutlined />,     label: 'Board' },
@@ -66,7 +71,7 @@ export const Sidebar = ({ collapsed, onToggleCollapse }: Props) => {
     { key: getRouteMyBacklog(), icon: <InboxOutlined />,        label: 'My Backlog' },
     { key: getRouteBacklog(),   icon: <UnorderedListOutlined />, label: 'Backlog' },
     { key: getRouteArchive(),   icon: <ContainerOutlined />,    label: 'Archive' },
-    ...(isLead ? [{ key: getRouteUsers(), icon: <TeamOutlined />, label: 'Users' }] : []),
+    ...(isLead ? [{ key: getRouteUsers(), icon: <IdcardOutlined />, label: 'Users' }] : []),
     { key: getRouteSettings(),  icon: <SettingOutlined />,      label: 'Settings' },
   ]
 

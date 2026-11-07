@@ -1,0 +1,222 @@
+import { configureStore } from '@reduxjs/toolkit'
+import { render, screen, within } from '@testing-library/react'
+import { App } from 'antd'
+import { Provider } from 'react-redux'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { authReducer, setUser, type User } from '@/entities/User'
+import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
+import { RoutePaths } from '@/shared/const/router'
+import { TeamPage } from './TeamPage'
+
+// AntD measures some components; jsdom has no ResizeObserver.
+class NoopResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+globalThis.ResizeObserver ??= NoopResizeObserver as unknown as typeof ResizeObserver
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+
+const freshToken = () => {
+  const b64 = (o: object) => btoa(JSON.stringify(o)).replace(/=+$/, '')
+  return `${b64({ alg: 'none' })}.${b64({ exp: Math.floor(Date.now() / 1000) + 3600 })}.sig`
+}
+
+const W46 = { key: '2026-W46', first_day: '2026-11-09', last_day: '2026-11-13' }
+
+const ticket = (id: number, title: string, over: Record<string, unknown> = {}) => ({
+  id,
+  key: `UL-${id}`,
+  title,
+  status: 'IN_PROGRESS',
+  priority: 'MEDIUM',
+  stuck_days: null,
+  ...over,
+})
+
+const person = (id: number, name: string, over: Record<string, unknown> = {}) => ({
+  id,
+  username: name.toLowerCase(),
+  name,
+  avatar_color: null,
+  current: [],
+  in_review: [],
+  blocked: [],
+  last_active_on: null,
+  free: false,
+  suggested_next: null,
+  open_prs: [],
+  ...over,
+})
+
+// Not alphabetical by load: Zoe runs the most, Anna nothing. The UI must keep this order.
+const teamStatus = (over: Record<string, unknown> = {}) => ({
+  today: '2026-11-12',
+  cycle: W46,
+  people: [
+    person(3, 'Boris', {
+      current: [ticket(11, 'Login page')],
+      last_active_on: '2026-11-12',
+    }),
+    person(1, 'Me', {
+      in_review: [ticket(12, 'Search API', { status: 'IN_REVIEW' })],
+      last_active_on: '2026-11-11',
+    }),
+    person(7, 'Zoe', {
+      current: [ticket(13, 'Board filters'), ticket(14, 'Avatars')],
+      blocked: [ticket(15, 'Deploy script', { status: 'BLOCKED' })],
+      last_active_on: '2026-11-03',
+    }),
+    person(2, 'Anna', { free: true }),
+  ],
+  stuck: [],
+  stuck_after_days: 3,
+  prs_waiting_review: [],
+  cycle_progress: { ...W46, done: 12, total: 30 },
+  ...over,
+})
+
+type Handler = (path: string, method: string) => Response | undefined
+
+const fetchMock = vi.fn()
+const requests: { method: string; path: string }[] = []
+
+const serve = (handler: Handler = () => undefined) => {
+  fetchMock.mockImplementation(async (input: unknown) => {
+    const req = input as Request
+    const url = new URL(req.url)
+    const path = url.pathname.replace(/^\/api\/v1/, '')
+    requests.push({ method: req.method, path })
+    const res = handler(path, req.method)
+    if (res) return res
+    if (path === '/team/status') return json(200, teamStatus())
+    if (path === '/specs/progress') return json(200, { items: [] })
+    return json(404, { detail: 'nope', code: 'not_found' })
+  })
+}
+
+const renderPage = () => {
+  const store = configureStore({
+    reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
+    middleware: (gDM) => gDM().concat(rtkApi.middleware),
+  })
+  store.dispatch(
+    setUser({
+      id: 1,
+      username: 'me',
+      name: 'Me',
+      role: 'member',
+      is_active: true,
+      must_change_password: false,
+      avatar_color: null,
+    } as User),
+  )
+  render(
+    <Provider store={store}>
+      <MemoryRouter initialEntries={['/team']}>
+        <App>
+          <Routes>
+            <Route path={RoutePaths.team} element={<TeamPage />} />
+          </Routes>
+        </App>
+      </MemoryRouter>
+    </Provider>,
+  )
+  return store
+}
+
+/** The person card that holds `@username`. */
+const cardOf = (username: string) => {
+  const handle = screen.getByText(`@${username}`)
+  const card = handle.closest('.ant-card')
+  if (!card) throw new Error(`no card for ${username}`)
+  return card as HTMLElement
+}
+
+beforeEach(() => {
+  fetchMock.mockReset()
+  requests.length = 0
+  vi.stubGlobal('fetch', fetchMock)
+  setAccessToken(freshToken())
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  clearAccessToken()
+})
+
+describe('TeamPage', () => {
+  it('titles the page Team with the cycle key and range', async () => {
+    serve()
+    renderPage()
+    expect(await screen.findByText('2026-W46 · Nov 9–13')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Team' })).toBeInTheDocument()
+  })
+
+  it("renders people in the server's order, not by name or load", async () => {
+    serve()
+    renderPage()
+    await screen.findByText('@boris')
+    const handles = screen.getAllByText(/^@/).map((el) => el.textContent)
+    expect(handles).toEqual(['@boris', '@me', '@zoe', '@anna'])
+  })
+
+  it('marks my own card with You, and only mine', async () => {
+    serve()
+    renderPage()
+    await screen.findByText('@me')
+    expect(within(cardOf('me')).getByText('You')).toBeInTheDocument()
+    expect(screen.getAllByText('You')).toHaveLength(1)
+  })
+
+  it('shows the day each person was last active, from the server days', async () => {
+    serve()
+    renderPage()
+    await screen.findByText('@boris')
+    expect(within(cardOf('boris')).getByText('Active today')).toBeInTheDocument()
+    expect(within(cardOf('me')).getByText('Active yesterday')).toBeInTheDocument()
+    expect(within(cardOf('zoe')).getByText('Last active Tue, Nov 3')).toBeInTheDocument()
+    expect(within(cardOf('anna')).getByText('No activity yet')).toBeInTheDocument()
+  })
+
+  it('shows only the non-empty groups, with plain labels and no counts', async () => {
+    serve()
+    renderPage()
+    await screen.findByText('@zoe')
+    const zoe = within(cardOf('zoe'))
+    expect(zoe.getByText('In progress')).toBeInTheDocument()
+    expect(zoe.getByText('Blocked')).toBeInTheDocument()
+    expect(zoe.queryByText('In review')).not.toBeInTheDocument()
+    expect(zoe.getByRole('link', { name: 'Board filters' })).toHaveAttribute('href', '/tickets/UL-13')
+    expect(zoe.getByRole('link', { name: 'Board filters' })).toHaveAttribute('title', 'Board filters')
+
+    const anna = within(cardOf('anna'))
+    expect(anna.queryByText('In progress')).not.toBeInTheDocument()
+    expect(anna.queryByText('In review')).not.toBeInTheDocument()
+    expect(anna.queryByText('Blocked')).not.toBeInTheDocument()
+
+    // Neither the group labels nor anything else carry a number: Zoe runs 2 and has 1 blocked.
+    for (const label of ['In progress', 'Blocked']) {
+      expect(zoe.getByText(label).textContent).toBe(label)
+    }
+    const text = cardOf('zoe').textContent ?? ''
+    expect(text.replace(/UL-\d+/g, '').replace(/Nov 3/, '')).not.toMatch(/\d/)
+  })
+
+  it('never mentions PRs before Phase 4', async () => {
+    serve()
+    renderPage()
+    await screen.findByText('@boris')
+    expect(document.body.textContent).not.toMatch(/\bPRs?\b|pull request/i)
+  })
+
+  it('shows "Couldn\'t load the team." with Reload team when the status call fails', async () => {
+    serve((path) => (path === '/team/status' ? json(500, { detail: 'boom' }) : undefined))
+    renderPage()
+    expect(await screen.findByText("Couldn't load the team.")).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Reload team' })).toBeInTheDocument()
+  })
+})
