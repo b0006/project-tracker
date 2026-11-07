@@ -14,3 +14,10 @@ if (typeof window !== 'undefined' && !window.matchMedia) {
     media: '',
   })
 }
+
+// jsdom has no scrollIntoView. AntD Mentions (@rc-component/mentions DropdownMenu) calls it on the
+// active option in an effect, so a test that opens the @ list could throw an unhandled error after
+// it finished, depending on timing (CI flake on 97401d1). A no-op is enough for jsdom.
+if (typeof Element !== 'undefined' && !Element.prototype.scrollIntoView) {
+  Element.prototype.scrollIntoView = function scrollIntoView() {}
+}
