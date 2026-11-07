@@ -39,6 +39,14 @@ class ApiTokenVerifier(TokenVerifier):
                 return None
             if touch_api_token(row, utcnow()):
                 await db.commit()
+                # WR-01, kept symmetric with `deps._authenticate`: never trust rows read before
+                # a commit. (`_actor` re-reads the owner in its own session anyway.)
+                row = await db.get(ApiToken, row.id, populate_existing=True)
+                if row is None or row.revoked_at is not None:
+                    return None
+                user = await db.get(User, row.user_id, populate_existing=True)
+                if not user or not user.is_active:
+                    return None
             return AccessToken(token=token, client_id=str(user.id), scopes=["tracker"])
 
 

@@ -266,6 +266,93 @@ async def test_mcp_touch_is_throttled(client: AsyncClient, member_auth, monkeypa
     assert (await _token_row(api_token)).last_used_at == t0 + timedelta(minutes=5)
 
 
+# ── WR-01: the touch commit must not leave the handler on stale rows ─────────
+
+
+@pytest.fixture
+def interleave_after_touch():
+    """Override `get_db` so a change from another session lands right after the request's first
+    commit (the API-token touch) and before the handler runs. Yields a setter for that change."""
+    from src.core.db import get_db
+    from src.main import app
+
+    box: dict = {}
+
+    async def _get_db():
+        async with SessionLocal() as db:
+            original = db.commit
+            fired = False
+
+            async def commit():
+                nonlocal fired
+                await original()
+                if not fired and "change" in box:
+                    fired = True
+                    await box["change"]()
+
+            db.commit = commit
+            yield db
+
+    app.dependency_overrides[get_db] = _get_db
+    try:
+        yield lambda change: box.__setitem__("change", change)
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+
+
+async def _update_user(user_id: int, **values) -> None:
+    async with SessionLocal() as other:
+        u = await other.get(User, user_id)
+        for k, v in values.items():
+            setattr(u, k, v)
+        await other.commit()
+
+
+async def test_demotion_after_touch_commit_blocks_the_lead_action(
+    client: AsyncClient, lead, lead_auth, member, interleave_after_touch
+):
+    api_token = await _issue_api_token(client, lead_auth)
+    interleave_after_touch(lambda: _update_user(lead.id, role="member"))
+    r = await client.post(f"/api/v1/users/{member.id}/reset-password", headers=_bearer(api_token))
+    _assert_code(r, 403, "forbidden")
+    async with SessionLocal() as db:
+        assert (await db.get(User, member.id)).must_change_password is False
+
+
+async def test_deactivation_after_touch_commit_is_seen(
+    client: AsyncClient, lead, lead_auth, member, interleave_after_touch
+):
+    api_token = await _issue_api_token(client, lead_auth)
+    interleave_after_touch(lambda: _update_user(lead.id, is_active=False))
+    r = await client.post(f"/api/v1/users/{member.id}/reset-password", headers=_bearer(api_token))
+    _assert_code(r, 401, "account_deactivated")
+
+
+async def test_revocation_after_touch_commit_is_seen(
+    client: AsyncClient, lead, lead_auth, member, interleave_after_touch
+):
+    api_token = await _issue_api_token(client, lead_auth)
+
+    async def revoke():
+        async with SessionLocal() as other:
+            row = await other.get(ApiToken, (await _token_row(api_token)).id)
+            row.revoked_at = datetime.now(UTC)
+            await other.commit()
+
+    interleave_after_touch(revoke)
+    r = await client.get("/api/v1/auth/me", headers=_bearer(api_token))
+    _assert_code(r, 401, "invalid_token")
+
+
+async def test_forced_change_after_touch_commit_is_seen(
+    client: AsyncClient, member, member_auth, interleave_after_touch
+):
+    api_token = await _issue_api_token(client, member_auth)
+    interleave_after_touch(lambda: _update_user(member.id, must_change_password=True))
+    r = await client.get("/api/v1/tickets", headers=_bearer(api_token))
+    _assert_code(r, 403, "password_change_required")
+
+
 def test_touch_api_token_unit():
     row = ApiToken(user_id=1, name="x", token_hash="h")
     now = datetime(2026, 11, 6, 9, 0, tzinfo=UTC)

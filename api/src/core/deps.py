@@ -67,6 +67,32 @@ def check_session(user: User | None, token_version: int) -> User:
     return user
 
 
+async def _resolve_api_token(
+    db: AsyncSession, hashed: str, *, fresh: bool = False
+) -> tuple[ApiToken, User]:
+    """The live API token with this hash and its active owner, or a 401.
+
+    `fresh=True` re-SELECTs both rows and overwrites what the identity map holds
+    (`populate_existing`). Use it after a commit: `expire_on_commit=False` keeps the old values,
+    and `db.get` would hand them back without asking the DB."""
+    opts = {"populate_existing": True} if fresh else {}
+    api_token = (
+        await db.execute(
+            select(ApiToken)
+            .where(ApiToken.token_hash == hashed, ApiToken.revoked_at.is_(None))
+            .execution_options(**opts)
+        )
+    ).scalar_one_or_none()
+    if not api_token:
+        raise AuthenticationError("invalid_token", "Invalid or revoked API token.")
+    user = await db.get(User, api_token.user_id, populate_existing=fresh)
+    if not user:
+        raise AuthenticationError("invalid_token", "Invalid or revoked API token.")
+    if not user.is_active:
+        raise AuthenticationError("account_deactivated", "This account has been deactivated.")
+    return api_token, user
+
+
 async def _authenticate(db: AsyncSession, creds: HTTPAuthorizationCredentials | None) -> User:
     if creds is None or not creds.credentials.strip():
         raise AuthenticationError("not_authenticated", "Not authenticated.")
@@ -75,20 +101,15 @@ async def _authenticate(db: AsyncSession, creds: HTTPAuthorizationCredentials | 
     # 1) API token (prefix-matched so random strings are not decoded as JWTs)
     if raw.startswith("skut_"):
         hashed = hash_api_token(raw)
-        result = await db.execute(
-            select(ApiToken).where(ApiToken.token_hash == hashed, ApiToken.revoked_at.is_(None))
-        )
-        api_token = result.scalar_one_or_none()
-        if not api_token:
-            raise AuthenticationError("invalid_token", "Invalid or revoked API token.")
-        user = await db.get(User, api_token.user_id)
-        if not user:
-            raise AuthenticationError("invalid_token", "Invalid or revoked API token.")
-        if not user.is_active:
-            raise AuthenticationError("account_deactivated", "This account has been deactivated.")
+        api_token, user = await _resolve_api_token(db, hashed)
         if touch_api_token(api_token, utcnow()):
             # Commit now: a GET route never commits, and the touch would be rolled back with it.
             await db.commit()
+            # WR-01: the commit ended the transaction those rows were read in. The handler runs
+            # in a new one, so re-read the token and its owner there: a role change, deactivation,
+            # reset or revocation that landed in between must be what `require_lead`,
+            # the forced-change gate and the password checks see.
+            api_token, user = await _resolve_api_token(db, hashed, fresh=True)
         return user
 
     # 2) JWT access token
