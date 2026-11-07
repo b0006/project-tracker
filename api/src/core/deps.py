@@ -15,7 +15,7 @@ the version, so every older JWT of that user stops working on its next request.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import jwt
 from fastapi import Depends
@@ -32,6 +32,25 @@ from .security import decode_token, hash_api_token
 _bearer = HTTPBearer(auto_error=False)
 
 _INVALID_TOKEN = "Your session is not valid. Sign in again."
+
+# D-18: write api_tokens.last_used_at at most once per interval per token (REST and MCP alike),
+# so a chatty MCP client does not turn every read into a write.
+TOKEN_TOUCH_INTERVAL = timedelta(minutes=5)
+
+
+def utcnow() -> datetime:
+    """Clock for the token-touch throttle. Tests monkeypatch it."""
+    return datetime.now(UTC)
+
+
+def touch_api_token(row: ApiToken, now: datetime) -> bool:
+    """Set `last_used_at` if it is unset or older than TOKEN_TOUCH_INTERVAL. Returns True when it
+    changed, so the caller knows to commit. `last_used_at` is UTCDateTime, so it is always aware."""
+    last = row.last_used_at
+    if last is not None and now - last < TOKEN_TOUCH_INTERVAL:
+        return False
+    row.last_used_at = now
+    return True
 
 
 def check_session(user: User | None, token_version: int) -> User:
@@ -67,9 +86,9 @@ async def _authenticate(db: AsyncSession, creds: HTTPAuthorizationCredentials | 
             raise AuthenticationError("invalid_token", "Invalid or revoked API token.")
         if not user.is_active:
             raise AuthenticationError("account_deactivated", "This account has been deactivated.")
-        # last_used_at is a cheap write-through; don't flush in the request path if it becomes hot.
-        api_token.last_used_at = datetime.now(UTC)
-        await db.flush()
+        if touch_api_token(api_token, utcnow()):
+            # Commit now: a GET route never commits, and the touch would be rolled back with it.
+            await db.commit()
         return user
 
     # 2) JWT access token

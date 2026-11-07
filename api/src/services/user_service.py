@@ -1,11 +1,13 @@
-"""Account lifecycle: create, self password change, lead reset, profile edits, case-insensitive
-lookup.
+"""Account lifecycle: create, self password change, lead reset, deactivate/reactivate, profile
+edits, case-insensitive lookup.
 
 Rules (D-06, D-08, D-10, D-12, D-13):
 - authorization is checked here (`require_lead`), not only in the adapters;
 - functions only `flush()`; the REST handler, MCP tool or CLI command owns `commit()`;
 - a temporary password is returned once to the caller and never logged, stored in plaintext or
-  attached to an activity event.
+  attached to an activity event;
+- deactivation only blocks access (ACCT-03). It never deletes, anonymizes or reassigns a user's
+  tickets, comments, attachments, watches or history.
 """
 
 from __future__ import annotations
@@ -140,6 +142,53 @@ async def reset_password(db: AsyncSession, *, actor: Actor, user_id: int) -> tup
     )
     await db.flush()
     return target, temp
+
+
+async def _ensure_not_last_active_lead(db: AsyncSession, target: User) -> None:
+    """D-03: the team always keeps one active lead. BEGIN IMMEDIATE (D-27) holds the write lock
+    from the first statement, so this count and the caller's update cannot interleave with another
+    request doing the same."""
+    if not (target.is_active and target.role == "lead"):
+        return
+    active_leads = (
+        await db.execute(
+            select(func.count())
+            .select_from(User)
+            .where(User.role == "lead", User.is_active.is_(True))
+        )
+    ).scalar_one()
+    if active_leads <= 1:
+        raise ConflictError(
+            "last_lead", "The team needs at least one lead. Make someone else a lead first."
+        )
+
+
+async def deactivate_user(db: AsyncSession, *, actor: Actor, user_id: int) -> User:
+    """Lead-only. Blocks sign-in, JWTs (token_version bump) and API tokens (is_active), and keeps
+    every row the user ever touched."""
+    require_lead(actor)
+    target = await db.get(User, user_id)
+    if target is None:
+        raise NotFoundError("not_found", "User not found.")
+    if isinstance(actor, User) and actor.id == target.id:
+        raise BadRequestError("cannot_deactivate_self", "You can't deactivate your own account.")
+    await _ensure_not_last_active_lead(db, target)
+    target.is_active = False
+    target.token_version = (target.token_version or 0) + 1
+    await db.flush()
+    return target
+
+
+async def reactivate_user(db: AsyncSession, *, actor: Actor, user_id: int) -> User:
+    """Lead-only. No token_version bump: the password and API tokens are unchanged, so the old API
+    tokens work again (D-17). A lead who suspects compromise resets the password instead."""
+    require_lead(actor)
+    target = await db.get(User, user_id)
+    if target is None:
+        raise NotFoundError("not_found", "User not found.")
+    target.is_active = True
+    await db.flush()
+    return target
 
 
 async def update_profile(

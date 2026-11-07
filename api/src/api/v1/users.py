@@ -1,4 +1,4 @@
-"""/api/v1/users — list, create, detail, patch, reset password, deactivate.
+"""/api/v1/users — list, create, detail, patch, reset password, deactivate, reactivate.
 
 Creating accounts is lead-only; the check lives in `user_service` (D-06). Members keep read access
 to the list for assignee pickers (D-05).
@@ -104,10 +104,19 @@ async def deactivate_user(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> None:
-    u = await db.get(User, user_id)
-    if not u:
-        raise HTTPException(status_code=404, detail="User not found")
-    if u.id == current_user.id:
-        raise HTTPException(status_code=400, detail="Cannot deactivate yourself")
-    u.is_active = False
+    """Lead-only; never yourself, never the last active lead (D-03). History is kept."""
+    await user_service.deactivate_user(db, actor=current_user, user_id=user_id)
     await db.commit()
+
+
+@router.post("/{user_id}/reactivate", response_model=UserResponse)
+async def reactivate_user(
+    user_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> UserResponse:
+    """Lead-only. The user's password and API tokens work again."""
+    u = await user_service.reactivate_user(db, actor=current_user, user_id=user_id)
+    await db.commit()
+    await db.refresh(u)
+    return UserResponse.model_validate(u)

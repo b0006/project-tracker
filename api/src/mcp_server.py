@@ -18,7 +18,6 @@ initialized". Do not "clean that up".
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from typing import Any
 
 from mcp.server.auth.middleware.auth_context import get_access_token
@@ -34,6 +33,7 @@ from sqlalchemy.orm import selectinload
 from .api.v1.search import _fts_escape
 from .core.config import settings
 from .core.db import SessionLocal
+from .core.deps import touch_api_token, utcnow
 from .core.enums import AREAS, PRIORITIES, STATUSES, TYPES, VIEWS
 from .core.security import hash_api_token
 from .models import ActivityEvent, ApiToken, Comment, Ticket, TicketAssignee, User
@@ -79,8 +79,8 @@ class ApiTokenVerifier(TokenVerifier):
             user = await db.get(User, row.user_id)
             if not user or not user.is_active:
                 return None
-            row.last_used_at = datetime.now(UTC)
-            await db.commit()
+            if touch_api_token(row, utcnow()):
+                await db.commit()
             return AccessToken(token=token, client_id=str(user.id), scopes=["tracker"])
 
 
