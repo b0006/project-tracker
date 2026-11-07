@@ -2,17 +2,17 @@
 gsd_state_version: "1.0"
 current_phase: 1
 current_phase_name: Secure Team Onboarding
-status: executing
-stopped_at: Completed 01-08-PLAN.md
-last_updated: "2026-11-07T03:48:47.692Z"
+status: verifying
+stopped_at: Completed 01-09-PLAN.md
+last_updated: "2026-11-07T03:58:16.533Z"
 last_activity: 2026-11-06
 last_activity_desc: Phase 1 execution started
-state_head: fe0c32234def524ad2413a75d63b6f3a0f84ba95
+state_head: bf7ea13e767bb5a9aec4d51ad81b1ca3f6f4ecd9
 progress:
   total_phases: 6
   completed_phases: 0
   total_plans: 9
-  completed_plans: 8
+  completed_plans: 9
   percent: 0
 ---
 
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-11-06)
 
 Phase: 1 (Secure Team Onboarding) — EXECUTING
 Plan: 9 of 9
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-11-06 — Phase 1 execution started
 
 Progress: [░░░░░░░░░░] 0%
@@ -64,6 +64,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 01 P06 | 8 min | 3 tasks | 28 files |
 | Phase 01 P07 | 8 min | 3 tasks | 25 files |
 | Phase 01 P08 | 8 min | 2 tasks | 17 files |
+| Phase 01 P09 | 7 min | 3 tasks | 15 files |
 
 ## Accumulated Context
 
@@ -101,6 +102,8 @@ Recent decisions affecting current work:
 - [Phase 01]: getErrorCode folds 429, network errors and schema 422s (username, new_password) into codes; errorMessage is the only source of user-facing error copy
 - [Phase 01]: 01-08: temporary passwords live only in component state; mutation reset() runs right after unwrap() so the RTK mutation cache never keeps them
 - [Phase 01]: 01-08: buildLoginMessage lives in entities/User so UserForm and UserAdminActions share it without a feature-to-feature import
+- [Phase 1]: 01-09: root CLAUDE.md is the current brief; .claude/CLAUDE.md stays GSD-generated until /gsd-map-codebase; root CLAUDE.md and docs/ARCHITECTURE.md win on conflict
+- [Phase 1]: 01-09: pattern-library deviations are ADRs in docs/adr/ (0001-0011 so far); the next deviation takes 0012; docs/ARCHITECTURE.md is updated by every phase that changes a seam
 
 ### Pending Todos
 
@@ -123,6 +126,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-07T03:48:47.676Z
-Stopped at: Completed 01-08-PLAN.md
+Last session: 2026-11-07T03:58:16.517Z
+Stopped at: Completed 01-09-PLAN.md
 Resume file: None

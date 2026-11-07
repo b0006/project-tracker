@@ -151,14 +151,14 @@ Cross-cutting rule for every requirement:
 
 - [x] **PLAT-01**: CI runs on every push and PR to the tracker repo: lint, type checks, backend and UI tests, build, and migration checks (single head, upgrade from empty).
 - [x] **PLAT-02**: The UI's API client is generated from the OpenAPI schema, and CI fails when the schema and client drift apart.
-- [ ] **PLAT-03**: `docs/ARCHITECTURE.md` describes:
+- [x] **PLAT-03**: `docs/ARCHITECTURE.md` describes:
   - the components;
   - the data model;
   - request flows (UI, REST, MCP, webhooks, worker);
   - the deploy topology.
   
   It is updated by every phase that changes the architecture, and `CLAUDE.md` no longer describes the Skuware era.
-- [ ] **PLAT-04**: New code follows `docs/pattern-library/`, and every deviation is recorded as an ADR in `docs/adr/`.
+- [x] **PLAT-04**: New code follows `docs/pattern-library/`, and every deviation is recorded as an ADR in `docs/adr/`.
 - [ ] **PLAT-05**: The tracker shows no "database is locked" errors under concurrent use (UI + MCP + webhooks + worker). This is verified by a load test.
 - [ ] **PLAT-06**: A single background worker container runs the scheduled jobs and the GitHub and Telegram queues. Migrations run in a one-shot step before the api and worker start.
 
@@ -252,8 +252,8 @@ Which phases cover which requirements. Updated during roadmap creation.
 | DOCS-04 | Phase 5 | Pending |
 | PLAT-01 | Phase 1 | Complete |
 | PLAT-02 | Phase 1 | Complete |
-| PLAT-03 | Phase 1 | Pending |
-| PLAT-04 | Phase 1 | Pending |
+| PLAT-03 | Phase 1 | Complete |
+| PLAT-04 | Phase 1 | Complete |
 | PLAT-05 | Phase 4 | Pending |
 | PLAT-06 | Phase 4 | Pending |
 
