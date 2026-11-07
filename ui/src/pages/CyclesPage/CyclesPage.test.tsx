@@ -123,6 +123,7 @@ const serve = (handler: Handler) => {
     if (path === '/users') return json(200, USERS)
     if (path === '/cycles/current') return json(200, detail(W46, []))
     if (path === '/cycles/next') return json(200, detail(W47, []))
+    if (path === '/cycles') return json(200, { items: [] })
     return json(404, { detail: 'nope', code: 'not_found' })
   })
 }
@@ -565,5 +566,142 @@ describe('CyclesPage: lead Plan mode', () => {
     const buttons = screen.getAllByRole('button', { name: /Plan cycle/ })
     fireEvent.click(buttons[buttons.length - 1])
     expect(await screen.findByText('Planning 2026-W46')).toBeInTheDocument()
+  })
+})
+
+describe('CyclesPage: Close cycle, past cycles and history', () => {
+  const W45 = cycle({
+    id: 45,
+    key: '2026-W45',
+    iso_week: 45,
+    status: 'closed',
+    starts_at: '2026-11-01T21:00:00Z',
+    ends_at: '2026-11-08T21:00:00Z',
+    first_day: '2026-11-02',
+    last_day: '2026-11-06',
+    closed_at: '2026-11-05T12:00:00Z',
+    is_current: false,
+  })
+  const W44 = cycle({
+    id: 44,
+    key: '2026-W44',
+    iso_week: 44,
+    status: 'closed',
+    first_day: '2026-10-26',
+    last_day: '2026-10-30',
+    closed_at: '2026-11-01T21:00:00Z',
+    ends_at: '2026-11-01T21:00:00Z',
+    is_current: false,
+  })
+  const historyRow = (id: number, over: Record<string, unknown> = {}) => ({
+    ticket_id: id,
+    key: `UL-${id}`,
+    title: `Ticket ${id}`,
+    status: 'DONE',
+    assignees: [],
+    added_at: '2026-11-02T09:00:00Z',
+    added_mid_cycle: false,
+    outcome: 'done',
+    carried_to: null,
+    removed_at: null,
+    ...over,
+  })
+
+  const servePast = () =>
+    serve((path) => {
+      if (path === '/cycles/current') {
+        return json(200, detail(W46, TICKETS, { tickets: 4, done: 1, unassigned: 1 }))
+      }
+      if (path === '/cycles/2026-W46/unassigned') return json(200, { cycle: W46, items: [] })
+      if (path === '/cycles') return json(200, { items: [W45, W44] })
+      if (path === '/cycles/2026-W45') return json(200, detail(W45, [], { tickets: 0, done: 0, unassigned: 0 }))
+      if (path === '/cycles/2026-W45/history') {
+        return json(200, {
+          cycle: W45,
+          planned: [historyRow(1)],
+          added_mid_cycle: [],
+          done: [historyRow(1)],
+          slipped: [],
+          removed: [],
+          summary: null,
+        })
+      }
+      return undefined
+    })
+
+  it('a lead sees Close cycle beside Plan cycle on this week only', async () => {
+    servePast()
+    renderAt('/cycles', 'lead')
+    expect(await screen.findByRole('button', { name: /Plan cycle/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Close cycle/ })).toHaveClass('ant-btn-dangerous')
+  })
+
+  it('next week offers Plan cycle but no Close cycle; members see neither', async () => {
+    servePast()
+    renderAt('/cycles/next', 'lead')
+    // The header and the empty state each offer Plan cycle on an empty next week.
+    expect((await screen.findAllByRole('button', { name: /Plan cycle/ })).length).toBeGreaterThan(0)
+    expect(screen.queryByRole('button', { name: /Close cycle/ })).not.toBeInTheDocument()
+  })
+
+  it('a member sees no Plan or Close controls on this week', async () => {
+    servePast()
+    renderAt('/cycles', 'member')
+    expect(await screen.findByRole('heading', { name: 'This week' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Plan cycle/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Close cycle/ })).not.toBeInTheDocument()
+  })
+
+  it('the Past cycles select lists closed weeks newest first and navigates to one', async () => {
+    servePast()
+    renderAt('/cycles')
+    await screen.findByRole('heading', { name: 'This week' })
+    const list = requests.find((r) => r.path === '/cycles')
+    expect(new URLSearchParams(list?.search).get('status')).toBe('closed')
+    expect(new URLSearchParams(list?.search).get('limit')).toBe('20')
+
+    fireEvent.mouseDown(screen.getByRole('combobox'))
+    const options = await screen.findAllByRole('option')
+    expect(options.map((o) => o.textContent)).toEqual(['2026-W45 · Nov 2–6', '2026-W44 · Oct 26–30'])
+    fireEvent.click(await screen.findByTitle('2026-W45 · Nov 2–6'))
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/cycles/2026-W45'))
+  })
+
+  it('the Past cycles select says when there are none', async () => {
+    serve(() => undefined)
+    renderAt('/cycles')
+    await screen.findByRole('heading', { name: 'This week' })
+    fireEvent.mouseDown(screen.getByRole('combobox'))
+    expect(await screen.findByText('No past cycles yet.')).toBeInTheDocument()
+  })
+
+  it('a closed cycle shows its range, Closed tag, closed-early meta and the history, with no lead controls', async () => {
+    servePast()
+    renderAt('/cycles/2026-W45?plan=1', 'lead')
+    expect(await screen.findByRole('heading', { name: '2026-W45' })).toBeInTheDocument()
+    expect(screen.getByText('Nov 2–6')).toBeInTheDocument()
+    expect(screen.getByText('Closed').closest('.ant-tag')).not.toHaveClass('ant-tag-success')
+    expect(screen.getByText('Closed Nov 5, 2026 · closed early')).toBeInTheDocument()
+    expect(await screen.findByRole('tab', { name: 'Planned (1)' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Plan cycle/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Close cycle/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Take/ })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Planning/)).not.toBeInTheDocument()
+    expect(screen.queryByText('Unassigned in this cycle')).not.toBeInTheDocument()
+    expect(selectedSegment()).toBeNull()
+  })
+
+  it('a cycle closed on time has no "closed early"', async () => {
+    serve((path) => {
+      if (path === '/cycles/2026-W44') return json(200, detail(W44, []))
+      if (path === '/cycles/2026-W44/history') {
+        return json(200, { cycle: W44, planned: [], added_mid_cycle: [], done: [], slipped: [], removed: [], summary: null })
+      }
+      return undefined
+    })
+    renderAt('/cycles/2026-W44')
+    expect(await screen.findByRole('heading', { name: '2026-W44' })).toBeInTheDocument()
+    expect(screen.getByText(/^Closed Nov 1, 2026$|^Closed Nov 2, 2026$/)).toBeInTheDocument()
+    expect(screen.queryByText(/closed early/)).not.toBeInTheDocument()
   })
 })
