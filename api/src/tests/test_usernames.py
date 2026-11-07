@@ -7,7 +7,8 @@ import pytest
 from httpx import AsyncClient
 
 from src import mcp_server as m
-from src.services import auth_service
+from src.core.db import SessionLocal
+from src.services import auth_service, user_service
 
 _PW = "pw-12345678"
 
@@ -117,6 +118,30 @@ async def test_rename_to_case_variant_of_own_name_succeeds(
     assert r.json()["username"] == "Member"
     # And they can still sign in as "member".
     assert (await _login(client, "member")).status_code == 200
+
+
+# ── WR-03: one folding rule (SQLite lower(), ASCII only) on both sides ─────────
+
+
+async def test_legacy_non_ascii_username_is_reachable(client: AsyncClient, mk_user):
+    # D-19 keeps legacy names as typed; new names are ASCII-only and cannot be created like this.
+    legacy = await mk_user("Иван", "Ivan")
+    r = await _login(client, " Иван ")
+    assert r.status_code == 200, r.text
+    assert r.json()["user"]["id"] == legacy.id
+    async with SessionLocal() as db:
+        assert (await user_service.get_user_by_username_ci(db, "Иван")).id == legacy.id
+        # ASCII-only folding: the Cyrillic lowercase spelling is a different name.
+        assert await user_service.get_user_by_username_ci(db, "иван") is None
+
+
+async def test_unicode_lowercasing_never_reaches_an_ascii_account(client: AsyncClient, mk_user):
+    kate = await mk_user("kate", "Kate")
+    async with SessionLocal() as db:
+        # U+212A KELVIN SIGN: Python lowers it to ASCII 'k', SQLite lower() keeps it.
+        assert await user_service.get_user_by_username_ci(db, "\u212aate") is None
+        assert (await user_service.get_user_by_username_ci(db, "KATE")).id == kate.id
+    _assert_code(await _login(client, "\u212aate"), 401, "invalid_credentials")
 
 
 # ── MCP ──────────────────────────────────────────────────────────────────────

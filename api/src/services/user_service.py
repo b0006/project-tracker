@@ -53,7 +53,10 @@ def validate_new_username(raw: str) -> str:
 async def get_user_by_username_ci(
     db: AsyncSession, username: str, *, active_only: bool = False
 ) -> User | None:
-    stmt = select(User).where(func.lower(User.username) == normalize_username(username).lower())
+    """Case-insensitive lookup. Both sides fold in SQLite (WR-03): its `lower()` folds ASCII only,
+    the same rule as `uq_users_username_lower` and 0006's duplicate check. Python's `str.lower()`
+    folds Unicode, so a legacy `Иван` was unreachable and `\u212aate` (Kelvin sign) matched `kate`."""
+    stmt = select(User).where(func.lower(User.username) == func.lower(normalize_username(username)))
     if active_only:
         stmt = stmt.where(User.is_active.is_(True))
     return (await db.execute(stmt)).scalar_one_or_none()
