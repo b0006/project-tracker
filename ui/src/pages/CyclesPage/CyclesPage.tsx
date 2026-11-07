@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import {
   Alert,
   App,
@@ -168,7 +168,10 @@ const CycleWeek = ({ cycleRef: ref }: { cycleRef: string }) => {
   const labels = useCycleLabels()
   const { message } = App.useApp()
   const plan = usePlanMode()
-  const [previewPlan, { isLoading: reviewing }] = usePlanCycleMutation()
+  const [previewPlan] = usePlanCycleMutation()
+  // Stops a double click on Review changes before the loading state renders (WR-UI-05).
+  const reviewInFlight = useRef(false)
+  const [reviewing, setReviewing] = useState(false)
   const [preview, setPreview] = useState<PlanPreview | null>(null)
   // A preview belongs to one week and one Plan-mode session. When the week changes (another
   // route, or `current` rolling over on the refetch the preview itself triggers) or Plan mode is
@@ -226,6 +229,9 @@ const CycleWeek = ({ cycleRef: ref }: { cycleRef: string }) => {
   // The preview is the same request as the apply, with `apply: false` (D-19). The request is
   // stored with the result, and Apply sends exactly that.
   const review = async () => {
+    if (reviewInFlight.current) return
+    reviewInFlight.current = true
+    setReviewing(true)
     const request = { cycleKey: cycle.key, add: plan.add, remove: plan.remove }
     try {
       const result = await previewPlan({
@@ -235,6 +241,9 @@ const CycleWeek = ({ cycleRef: ref }: { cycleRef: string }) => {
       setPreview({ ...request, result })
     } catch (e: unknown) {
       message.error(errorMessage(getErrorCode(e)))
+    } finally {
+      reviewInFlight.current = false
+      setReviewing(false)
     }
   }
 

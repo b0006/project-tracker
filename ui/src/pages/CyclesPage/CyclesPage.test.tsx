@@ -579,6 +579,18 @@ describe('CyclesPage: lead Plan mode', () => {
     expect(planBodies()).toEqual([{ add: ['UL-42'], remove: [], apply: false }])
   })
 
+  it('a double click on Review changes sends one preview (WR-UI-05)', async () => {
+    servePlan()
+    renderAt('/cycles?plan=1&add=UL-42', 'lead')
+    const review = await screen.findByRole('button', { name: 'Review changes' })
+    act(() => {
+      fireEvent.click(review)
+      fireEvent.click(review)
+    })
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    expect(planBodies()).toHaveLength(1)
+  })
+
   it('invalid_plan from the server has its own copy (WR-UI-03)', async () => {
     servePlan(() => json(422, { detail: 'bad', code: 'invalid_plan' }))
     renderAt('/cycles?plan=1&add=UL-42', 'lead')

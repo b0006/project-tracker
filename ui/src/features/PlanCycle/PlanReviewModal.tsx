@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { App, Button, Flex, Modal, Typography } from 'antd'
 import {
   planSkipReasonCopy,
@@ -76,7 +76,13 @@ const Section = ({
  */
 export const PlanReviewModal = ({ open, preview, onClose, onApplied }: Props) => {
   const { message } = App.useApp()
-  const [planCycle, { isLoading: applying }] = usePlanCycleMutation()
+  const [planCycle] = usePlanCycleMutation()
+  // The ref stops a double click before the loading state renders (as TakeButton and
+  // CloseCycleButton do), and a preview that was applied can't be applied again while the modal
+  // animates out (WR-UI-05).
+  const inFlight = useRef(false)
+  const appliedPreview = useRef<PlanPreview | null>(null)
+  const [applying, setApplying] = useState(false)
   // The last preview stays on screen while the modal animates out after it was dropped.
   const [shown, setShown] = useState(preview)
   if (preview && preview !== shown) setShown(preview)
@@ -88,7 +94,9 @@ export const PlanReviewModal = ({ open, preview, onClose, onApplied }: Props) =>
   const actionable = willAdd.length + willRemove.length > 0
 
   const apply = async () => {
-    if (!preview) return
+    if (!preview || inFlight.current || appliedPreview.current === preview) return
+    inFlight.current = true
+    setApplying(true)
     try {
       const result = await planCycle({
         cycle: preview.cycleKey,
@@ -97,9 +105,13 @@ export const PlanReviewModal = ({ open, preview, onClose, onApplied }: Props) =>
       message.success(appliedText(result))
       const late = result.skipped - preview.result.skipped
       if (late > 0) message.warning(lateSkipText(late))
+      appliedPreview.current = preview
       onApplied()
     } catch (e: unknown) {
       message.error(errorMessage(getErrorCode(e)))
+    } finally {
+      inFlight.current = false
+      setApplying(false)
     }
   }
 

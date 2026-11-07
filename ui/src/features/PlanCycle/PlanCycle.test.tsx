@@ -400,6 +400,30 @@ describe('PlanReviewModal', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument()
   })
 
+  it('a double click on Apply plan sends one apply, even before the loading state renders (WR-UI-05)', async () => {
+    const p = preview([item(3, 'UL-3', 'add')])
+    let release: (r: Response) => void = () => {}
+    fetchMock.mockImplementation(async (input: unknown) => {
+      bodies.push(JSON.parse(await (input as Request).clone().text()))
+      return new Promise<Response>((resolve) => (release = resolve))
+    })
+    const { onApplied } = renderModal(p, ['UL-3'], [])
+    const apply = await screen.findByRole('button', { name: 'Apply plan' })
+    act(() => {
+      fireEvent.click(apply)
+      fireEvent.click(apply)
+    })
+    await waitFor(() => expect(apply).toHaveClass('ant-btn-loading'))
+    fireEvent.click(apply)
+    release(json(200, { ...p, applied: true }))
+    expect(await screen.findByText('Plan applied: 1 added.')).toBeInTheDocument()
+    // After a success the same preview can't be applied again while the modal closes.
+    fireEvent.click(apply)
+    await act(async () => {})
+    expect(bodies).toHaveLength(1)
+    expect(onApplied).toHaveBeenCalledTimes(1)
+  })
+
   it('Back to editing closes without a request', async () => {
     const p = preview([item(3, 'UL-3', 'add')])
     const { onClose } = renderModal(p, ['UL-3'], [])
