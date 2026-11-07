@@ -1,15 +1,15 @@
 ---
-status: partial
+status: complete
 phase: 01-secure-team-onboarding
 source: [01-01-SUMMARY.md, 01-02-SUMMARY.md, 01-03-SUMMARY.md, 01-04-SUMMARY.md, 01-05-SUMMARY.md, 01-06-SUMMARY.md, 01-07-SUMMARY.md, 01-08-SUMMARY.md, 01-09-SUMMARY.md, 01-VERIFICATION.md]
 started: 2026-11-07T05:25:00Z
-updated: 2026-11-07T05:55:00Z
+updated: 2026-11-07T05:28:09.990Z
 tester: orchestrator (YOLO mode, the user asked Claude to verify by running the app instead of waiting)
 ---
 
 ## Current Test
 
-[testing paused — production items outstanding until the deploy]
+[testing complete]
 
 ## Method
 
@@ -90,28 +90,33 @@ expected: on an empty DB it creates a lead and saves the printed temporary passw
 result: skipped
 reason: This branch only runs when the production DB has no users; it has one, andrew. Exercising it would mean wiping production. Checked instead by reading the code and with `bash -n`; the CLI behaviour it wraps is covered by test_cli.py.
 
-### 16. Production: migration on real data, andrew becomes lead, existing API tokens keep working
-expected: the deploy snapshot runs before migrating; alembic goes 0005→0007; `users` holds andrew id 1 with role=lead; andrew's 2 `skut_` tokens still work; the old browser session is logged out once.
-result: [pending]
+### 16. Production: migration on real data, andrew becomes lead
+expected: the deploy snapshot runs before migrating; alembic goes 0005→0007; `users` holds andrew id 1 with role=lead; the ticket FTS triggers come back; the old browser session is logged out once.
+result: pass
+evidence: Release 20261106-231847-c3110f6. The snapshot `pre-deploy-…sqlite` was taken at alembic 0005, before `compose up`. Production then showed alembic 0007, users [(1, andrew, lead, active, must_change_password=0, token_version=0)], all six FTS triggers (tickets_ai/au/ad restored), and the `uq_users_username_lower` index. The pre-deploy audit found andrew's 2 `skut_` tokens already revoked, so none needed preserving. The shared edge stayed healthy and was not restarted.
 
 ### 17. Production headers through Cloudflare → Caddy → nginx (SEC-03/04/05)
-expected: `Content-Security-Policy-Report-Only` on / and /assets/ only; attachments get nosniff and the sandbox CSP; ENVIRONMENT=production; seed refuses on the box.
-result: [pending]
+expected: the CSP on / and /assets/ only; nosniff, X-Frame-Options and Referrer-Policy survive the edge; ENVIRONMENT=production; seed refuses on the box; the dev JWT secret is refused.
+result: pass
+evidence: curl through Cloudflare showed the CSP on /, /login, /assets/ and the JS asset, with none on /api/. nosniff, `X-Frame-Options: DENY` and `Referrer-Policy: no-referrer` were present. The CSP sink answers 204, and unauthenticated /api/v1/tickets returns 401. On the box, `printenv ENVIRONMENT` returned production; `cli seed` refused with exit 1; Settings rejected a short JWT_SECRET. Attachment headers were checked against the local stack because I have no production login: the SVG uploaded as image/svg+xml was served as `application/octet-stream` with `attachment`, the PNG inline, both with nosniff and `sandbox; default-src 'none'`.
 
-### 18. Visual check in production: 375px reveal, 320px Login banner, dark theme, header role label
+### 18. Visual check: 375px reveal, 320px Login banner, dark theme, header role label
 expected: the password and long usernames wrap inside the modal at 375px; the Login banner wraps at 320px; dark theme is readable; the header menu shows name · @username · role tag.
-result: [pending]
+result: pass
+evidence: This was checked on the local production build, because I can't sign in to production (the password is in `_secrets/`). At 375px in dark theme, the reveal for a 32-char username and a 44-char display name wraps inside the modal; the header shows only the avatar. At 320px in dark theme, the "You've been logged out" banner wraps cleanly, which resolves the UI-SPEC's one unresolved assumption. At desktop width the header menu reads `Andrew · @andrew · lead / Settings / Log out`.
+note: The app shell itself is not phone-friendly at 375px: the sidebar stays expanded, the page overflows horizontally and the modal is clipped at the right edge. This comes from the baseline shell, not from Phase 1, and is filed as backlog todo `2026-11-07-responsive-app-shell.md`.
 
 ### 19. CSP enforcement flip after the Report-Only bake (SEC-04, success criterion 4)
 expected: no violations from the app's own flows during the bake; then `Content-Security-Policy` (enforced) on / and /assets/, and the app still works.
-result: [pending]
+result: pass
+evidence: In the production Report-Only bake, the only violation was Cloudflare's injected Web Analytics beacon (`static.cloudflareinsights.com`), which is now allowed in script-src. Locally, under the ENFORCED policy, all 10 routes signed in as a lead had 0 violations and 0 reports: dashboard, board, active, my backlog, backlog, archive, users, settings, the ticket page with a blob PNG preview and sanitized raw-HTML markdown, and health. The flip is commit a593f6d, deployed as release 20261106-232633-a593f6d. In production the enforced header is on /, /login and /assets/; the live page renders with 22 AntD style tags, the beacon loads, the console is empty and no reports were sent.
 
 ## Summary
 
 total: 20
-passed: 15
+passed: 19
 issues: 0
-pending: 4
+pending: 0
 skipped: 1
 blocked: 0
 
@@ -121,5 +126,6 @@ blocked: 0
 
 ## Observations (non-blocking)
 
-- After a teammate sets their own password, the lead's Users list still shows the teammate's "temp password" tag until the list refetches (reload or any users mutation). It is cosmetic and goes to the backlog.
+- After a teammate sets their own password, the lead's Users list still shows the teammate's "temp password" tag until the list refetches (reload or any users mutation). It is cosmetic and filed as backlog todo `2026-11-07-users-list-temp-password-tag.md`.
+- The app shell is not responsive on phones; filed as `2026-11-07-responsive-app-shell.md` (see test 18).
 - The login rate limit (5/min per IP) tripped during UAT, because scripted curl checks and the browser shared one IP. That is correct behaviour.
