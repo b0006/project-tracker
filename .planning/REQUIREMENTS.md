@@ -78,18 +78,18 @@ Cross-cutting rule for every requirement:
 
 ### Dashboard
 
-- [ ] **DASH-01**: Everyone sees the **team view**. For each person it shows:
+- [x] **DASH-01**: Everyone sees the **team view**. For each person it shows:
   - current tickets, in review and blocked;
   - their open PRs;
   - last activity (day granularity).
   
   It shows no per-person metrics or rankings.
 - [ ] **DASH-02**: Everyone has a **personal view**: their cycle tickets, what's waiting on them (reviews, mentions) and their report status.
-- [ ] **DASH-03**: Stuck work is flagged on tickets, not people:
+- [x] **DASH-03**: Stuck work is flagged on tickets, not people:
   - tickets with no status movement for N days;
   - PRs waiting for review.
 - [ ] **DASH-04**: The dashboard shows the current cycle's progress (done/total) and progress per spec label (`spec:*`, closed/total).
-- [ ] **DASH-05**: A person with nothing in progress shows as "free", with a suggested next unassigned ticket from the cycle.
+- [x] **DASH-05**: A person with nothing in progress shows as "free", with a suggested next unassigned ticket from the cycle.
 - [x] **DASH-06**: All dashboard data is available over REST and MCP (team status, my work, spec progress).
 
 ### GitHub Integration
@@ -226,11 +226,11 @@ Which phases cover which requirements. Updated during roadmap creation.
 | REP-05 | Phase 4 | Pending |
 | REP-06 | Phase 4 | Pending |
 | REP-07 | Phase 3 | Complete |
-| DASH-01 | Phase 3 | Pending |
+| DASH-01 | Phase 3 | Complete |
 | DASH-02 | Phase 3 | Pending |
-| DASH-03 | Phase 3 | Pending |
+| DASH-03 | Phase 3 | Complete |
 | DASH-04 | Phase 3 | Pending |
-| DASH-05 | Phase 3 | Pending |
+| DASH-05 | Phase 3 | Complete |
 | DASH-06 | Phase 3 | Complete |
 | GH-01 | Phase 4 | Pending |
 | GH-02 | Phase 4 | Pending |
