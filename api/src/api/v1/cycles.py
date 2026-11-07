@@ -29,6 +29,9 @@ from ...schemas import (
     CycleHistoryRow,
     CycleListResponse,
     CycleResponse,
+    PlanItem,
+    PlanRequest,
+    PlanResponse,
     TicketResponse,
     UnassignedResponse,
 )
@@ -163,4 +166,33 @@ async def close_cycle(
         finished=result.finished,
         successor_key=result.successor_key,
         summary=result.summary,
+    )
+
+
+@router.post("/cycles/{cycle}/plan", response_model=PlanResponse)
+async def plan_cycle(
+    data: PlanRequest,
+    cycle: str = _CYCLE_REF,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> PlanResponse:
+    """Lead-only. Plan the current or the next cycle: per ticket `add`, `remove` or `skip` with a
+    reason. `apply: false` (the default) only previews; the same body with `apply: true` applies
+    exactly that (D-19). Past cycles are 409 `cycle_read_only`."""
+    result = await cycle_service.plan_cycle(
+        db,
+        actor=current_user,
+        cycle_ref=cycle,
+        add=data.add,
+        remove=data.remove,
+        apply=data.apply,
+    )
+    await db.commit()
+    return PlanResponse(
+        cycle=cycle_to_response(result.view),
+        items=[PlanItem(**i.__dict__) for i in result.items],
+        applied=result.applied,
+        added=result.added,
+        removed=result.removed,
+        skipped=result.skipped,
     )

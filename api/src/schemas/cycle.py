@@ -5,8 +5,9 @@ window in TEAM_TZ, as UTC instants."""
 from __future__ import annotations
 
 from datetime import date, datetime
+from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .ticket import TicketResponse
 
@@ -88,3 +89,30 @@ class UnassignedResponse(BaseModel):
 
     cycle: CycleResponse
     items: list[TicketResponse]
+
+
+class PlanRequest(BaseModel):
+    """D-19: the same body previews (`apply: false`) and applies (`apply: true`), so the preview
+    is exactly what applies. Refs are `UL-42`, `42` or `#42`; each list holds at most 200."""
+
+    add: list[str | int] = Field(default_factory=list, max_length=200)
+    remove: list[str | int] = Field(default_factory=list, max_length=200)
+    apply: bool = False
+
+
+class PlanItem(BaseModel):
+    key: str  # UL-42, also for a ticket that does not exist
+    ticket_id: int | None  # None when the ticket does not exist
+    title: str | None
+    action: Literal["add", "remove", "skip"]
+    # Skip reason: ticket_closed | already_in_cycle | not_in_cycle | in_current_cycle | not_found
+    reason: str | None
+
+
+class PlanResponse(BaseModel):
+    cycle: CycleResponse
+    items: list[PlanItem]
+    applied: bool  # true when the request applied the plan (apply: true)
+    added: int
+    removed: int
+    skipped: int

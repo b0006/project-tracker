@@ -69,6 +69,14 @@ const injectedRtkApi = api
         query: (queryArg) => ({ url: `/cycles/${queryArg.cycle}/history` }),
         providesTags: ["cycles"],
       }),
+      planCycle: build.mutation<PlanCycleApiResponse, PlanCycleApiArg>({
+        query: (queryArg) => ({
+          url: `/cycles/${queryArg.cycle}/plan`,
+          method: "POST",
+          body: queryArg.planRequest,
+        }),
+        invalidatesTags: ["cycles"],
+      }),
       cycleUnassigned: build.query<
         CycleUnassignedApiResponse,
         CycleUnassignedApiArg
@@ -194,6 +202,13 @@ export type CycleHistoryApiResponse =
 export type CycleHistoryApiArg = {
   /** current | next | 2026-W46 */
   cycle: string;
+};
+export type PlanCycleApiResponse =
+  /** status 200 Successful Response */ PlanResponse;
+export type PlanCycleApiArg = {
+  /** current | next | 2026-W46 */
+  cycle: string;
+  planRequest: PlanRequest;
 };
 export type CycleUnassignedApiResponse =
   /** status 200 Successful Response */ UnassignedResponse;
@@ -369,6 +384,26 @@ export type CycleHistoryResponse = {
     [key: string]: any;
   } | null;
 };
+export type PlanItem = {
+  action: "add" | "remove" | "skip";
+  key: string;
+  reason: string | null;
+  ticket_id: number | null;
+  title: string | null;
+};
+export type PlanResponse = {
+  added: number;
+  applied: boolean;
+  cycle: CycleResponse;
+  items: PlanItem[];
+  removed: number;
+  skipped: number;
+};
+export type PlanRequest = {
+  add?: (string | number)[];
+  apply?: boolean;
+  remove?: (string | number)[];
+};
 export type UnassignedResponse = {
   cycle: CycleResponse;
   items: TicketResponse[];
@@ -404,6 +439,7 @@ export const {
   useCloseCycleMutation,
   useCycleHistoryQuery,
   useLazyCycleHistoryQuery,
+  usePlanCycleMutation,
   useCycleUnassignedQuery,
   useLazyCycleUnassignedQuery,
   useTakeTicketMutation,

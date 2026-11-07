@@ -1043,6 +1043,147 @@
         "title": "NotificationResponse",
         "type": "object"
       },
+      "PlanItem": {
+        "properties": {
+          "action": {
+            "enum": [
+              "add",
+              "remove",
+              "skip"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "ticket_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticket Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "key",
+          "ticket_id",
+          "title",
+          "action",
+          "reason"
+        ],
+        "title": "PlanItem",
+        "type": "object"
+      },
+      "PlanRequest": {
+        "description": "D-19: the same body previews (`apply: false`) and applies (`apply: true`), so the preview\nis exactly what applies. Refs are `UL-42`, `42` or `#42`; each list holds at most 200.",
+        "properties": {
+          "add": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "maxItems": 200,
+            "title": "Add",
+            "type": "array"
+          },
+          "apply": {
+            "default": false,
+            "title": "Apply",
+            "type": "boolean"
+          },
+          "remove": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "maxItems": 200,
+            "title": "Remove",
+            "type": "array"
+          }
+        },
+        "title": "PlanRequest",
+        "type": "object"
+      },
+      "PlanResponse": {
+        "properties": {
+          "added": {
+            "title": "Added",
+            "type": "integer"
+          },
+          "applied": {
+            "title": "Applied",
+            "type": "boolean"
+          },
+          "cycle": {
+            "$ref": "#/components/schemas/CycleResponse"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PlanItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "removed": {
+            "title": "Removed",
+            "type": "integer"
+          },
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cycle",
+          "items",
+          "applied",
+          "added",
+          "removed",
+          "skipped"
+        ],
+        "title": "PlanResponse",
+        "type": "object"
+      },
       "RefreshResponse": {
         "properties": {
           "access_token": {
@@ -2482,6 +2623,67 @@
           }
         ],
         "summary": "Cycle History",
+        "tags": [
+          "cycles"
+        ]
+      }
+    },
+    "/cycles/{cycle}/plan": {
+      "post": {
+        "description": "Lead-only. Plan the current or the next cycle: per ticket `add`, `remove` or `skip` with a\nreason. `apply: false` (the default) only previews; the same body with `apply: true` applies\nexactly that (D-19). Past cycles are 409 `cycle_read_only`.",
+        "operationId": "plan_cycle",
+        "parameters": [
+          {
+            "description": "current | next | 2026-W46",
+            "in": "path",
+            "name": "cycle",
+            "required": true,
+            "schema": {
+              "description": "current | next | 2026-W46",
+              "maxLength": 16,
+              "title": "Cycle",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Plan Cycle",
         "tags": [
           "cycles"
         ]

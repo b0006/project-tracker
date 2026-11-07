@@ -1,5 +1,5 @@
-"""Weekly cycle tools (D-14, D-24): read the week, list past weeks, read a week's history, and,
-lead-only, close the week early.
+"""Weekly cycle tools (D-14, D-20, D-24): read the week, list past weeks, read a week's history,
+take a free ticket, and, lead-only, plan the week (preview, then apply) and close it early.
 
 Cycles are named `current`, `next` or an ISO week key like `2026-W46` (Monday to Friday, Moscow
 time by default). Every tool calls the same `cycle_service` functions as the REST handlers, after
@@ -149,3 +149,45 @@ async def take_ticket(ticket: str | int) -> dict[str, Any]:
             )
         ).scalar_one()
         return _ticket_full(t, await db.get(User, t.reporter_id))
+
+
+@mcp.tool(annotations=ToolAnnotations(idempotent_hint=True))
+@mcp_adapter
+async def plan_cycle(
+    cycle: str,
+    add: list[str | int] | None = None,
+    remove: list[str | int] | None = None,
+    apply: bool = False,
+) -> dict[str, Any]:
+    """Lead-only. Preview by default: shows what would be added, removed or skipped and why.
+    Call again with apply=true only after the user agreed.
+
+    - cycle: `current` or `next` (or that week's key like 2026-W47); past weeks are read-only
+    - add / remove: ticket keys like UL-42 (bare numbers work), at most 200 each
+    - skip reasons: ticket_closed, already_in_cycle, not_in_cycle, in_current_cycle (planning
+      next with a ticket of this week: it carries over by itself), not_found
+    Calling apply=true twice changes nothing the second time.
+    """
+    async with SessionLocal() as db:
+        me = await _actor(db)
+        result = await cycle_service.plan_cycle(
+            db, actor=me, cycle_ref=cycle, add=add or [], remove=remove or [], apply=apply
+        )
+        await db.commit()
+        return {
+            "cycle": _cycle(result.view),
+            "applied": result.applied,
+            "added": result.added,
+            "removed": result.removed,
+            "skipped": result.skipped,
+            "items": [
+                {
+                    "key": i.key,
+                    "id": i.ticket_id,
+                    "title": i.title,  # plain short title, like every list row (D-25)
+                    "action": i.action,
+                    "reason": i.reason,
+                }
+                for i in result.items
+            ],
+        }

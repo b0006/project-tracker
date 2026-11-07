@@ -4,6 +4,10 @@
 carry-over. A `cycle_id` key in the patch is the only way to move a ticket between cycles; it is
 not an editable field (`TicketPatch` / `BulkPatchItem` never carry it), and only `cycle_service`
 passes it, together with `cycle_reason`.
+
+The one implicit cycle write besides carry-over (D-22): a status change into IN_PROGRESS, here or
+at creation, adds the ticket to the active cycle through `cycle_service.auto_add`.
+`cycle_service` imports this module, so it is imported inside the functions that need it.
 """
 
 from __future__ import annotations
@@ -117,6 +121,11 @@ async def create_ticket(
         kind="CREATE",
         payload={"title": title, "assignees": deduped},
     )
+    if status == "IN_PROGRESS":  # D-22: started work joins the active cycle
+        from . import cycle_service
+
+        active = await cycle_service.ensure_current(db)
+        await cycle_service.auto_add(db, actor=actor, ticket=ticket, active=active)
     return ticket
 
 
@@ -154,11 +163,21 @@ async def update_ticket(
     - A `cycle_id` key moves the ticket between cycles and writes one CYCLE_CHANGE event
       `{from, to, reason: cycle_reason}` with cycle keys. Only `reason == "plan"` notifies;
       carry_over and auto_add never do (D-13, D-22). Called only by cycle_service.
+    - A status change into IN_PROGRESS (from any other status) adds the ticket to the active
+      cycle (`cycle_service.auto_add`, D-22). No other transition does.
     - Unknown fields are ignored (caller should have validated via Pydantic).
     - `actor` may be SYSTEM (cycle carry-over); its events record `actor_id` NULL.
     """
     actor_id = None if isinstance(actor, SystemActor) else actor.id
     changed: dict[str, tuple[Any, Any]] = {}
+
+    # D-22: a transition into IN_PROGRESS adds the ticket to the active cycle. The lazy lifecycle
+    # runs first, so a due close (which may carry this very ticket) happens before the patch.
+    active = None
+    if patch.get("status") == "IN_PROGRESS" and ticket.status != "IN_PROGRESS":
+        from . import cycle_service
+
+        active = await cycle_service.ensure_current(db)
 
     cycle_change: tuple[int | None, int | None] | None = None
     if "cycle_id" in patch:
@@ -241,6 +260,11 @@ async def update_ticket(
             },
             notify=cycle_reason == "plan",
         )
+
+    if active is not None:
+        from . import cycle_service
+
+        await cycle_service.auto_add(db, actor=actor, ticket=ticket, active=active)
 
     return ticket
 

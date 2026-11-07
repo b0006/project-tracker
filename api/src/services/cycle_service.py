@@ -34,7 +34,7 @@ from ..core.config import settings
 from ..core.cycle_calendar import bounds, cycle_key, next_week, parse_cycle_key, week_of
 from ..core.enums import CLOSED_STATUSES, CYCLE_STATUSES
 from ..core.errors import ConflictError, NotFoundError, UnprocessableError
-from ..core.ticket_keys import format_ticket_key
+from ..core.ticket_keys import format_ticket_key, parse_ticket_ref
 from ..models import Cycle, CycleTicket, Ticket, TicketAssignee, User
 from .authz import SYSTEM, Actor, require_lead
 from .ticket_service import _add_watcher, get_ticket_by_ref, update_ticket
@@ -658,3 +658,146 @@ async def cycle_unassigned(
         .all()
     )
     return cycle, list(tickets)
+
+
+# ── Planning with a preview (D-18, D-19) and the IN_PROGRESS auto-add (D-22) ──
+
+PLAN_MAX_REFS = 200  # per list (RESEARCH A5; T-02-18)
+
+
+@dataclass
+class PlanItem:
+    key: str
+    ticket_id: int | None
+    title: str | None
+    action: str  # add | remove | skip
+    reason: str | None  # skip reason: ticket_closed | already_in_cycle | not_in_cycle |
+    # in_current_cycle | not_found
+
+
+@dataclass
+class PlanResult:
+    view: CycleView
+    items: list[PlanItem]
+    applied: bool
+    added: int
+    removed: int
+    skipped: int
+
+
+def _plan_ids(refs: list[str | int] | None) -> list[int]:
+    """Parse and deduplicate (keeping order). A malformed ref fails the whole plan with 422
+    `invalid_ticket_key`; more than PLAN_MAX_REFS refs is 422 `invalid_plan`."""
+    refs = list(refs or [])
+    if len(refs) > PLAN_MAX_REFS:
+        raise UnprocessableError("invalid_plan", f"Plan at most {PLAN_MAX_REFS} tickets per list.")
+    return list(dict.fromkeys(parse_ticket_ref(r) for r in refs))
+
+
+def _item(ticket_id: int, ticket: Ticket | None, action: str, reason: str | None) -> PlanItem:
+    return PlanItem(
+        key=format_ticket_key(ticket_id),
+        ticket_id=ticket.id if ticket is not None else None,
+        title=ticket.title if ticket is not None else None,
+        action=action,
+        reason=reason,
+    )
+
+
+async def plan_cycle(
+    db: AsyncSession,
+    *,
+    actor: Actor,
+    cycle_ref: str,
+    add: list[str | int] | None,
+    remove: list[str | int] | None,
+    apply: bool,
+    now: datetime | None = None,
+) -> PlanResult:
+    """Lead-only planning of the current or the next cycle (D-18). The same call previews
+    (`apply=False`, writes nothing to `cycle_tickets` or `tickets.cycle_id`) and applies, so the
+    preview is exactly what applies (D-19). Applying twice gives the same state; the second call
+    reports `already_in_cycle` / `not_in_cycle` skips.
+
+    - add: a closed ticket is skipped (`ticket_closed`), one already in the target
+      (`already_in_cycle`), one in the active cycle while planning next (`in_current_cycle`:
+      carry-over handles it), a missing one (`not_found`). A ticket in no cycle, or in a closed
+      one (Pitfall 9), is added; planning current with a ticket in next moves it (A3).
+    - remove: a ticket not in the target is `not_in_cycle`, a missing one `not_found`.
+
+    Every move goes through `add_ticket` / `remove_ticket` → `update_ticket` (CYCLE_CHANGE,
+    reason `plan`). Each ticket is read inside this BEGIN IMMEDIATE transaction right before it is
+    classified and applied, so a concurrent change shows up as a skip, never a lost update.
+    """
+    require_lead(actor)  # first: a member gets forbidden even for a bad key (T-02-16)
+    now = _at(now)
+    add_ids = _plan_ids(add)
+    remove_ids = _plan_ids(remove)
+    if set(add_ids) & set(remove_ids):
+        raise UnprocessableError("invalid_plan", "A ticket can't be added and removed in one plan.")
+
+    target = await resolve_cycle(db, cycle_ref, now)
+    if target.status == "closed":
+        raise ConflictError("cycle_read_only", "Past cycles can't be changed.")
+    active = await ensure_current(db, now)
+    view = await view_of(db, target)
+    if not (view.is_current or view.is_next):
+        raise ConflictError("cycle_read_only", "Past cycles can't be changed.")
+
+    items: list[PlanItem] = []
+    for ticket_id in add_ids:
+        ticket = await db.get(Ticket, ticket_id)
+        if ticket is None:
+            items.append(_item(ticket_id, None, "skip", "not_found"))
+        elif ticket.status in CLOSED_STATUSES:
+            items.append(_item(ticket_id, ticket, "skip", "ticket_closed"))
+        elif ticket.cycle_id == target.id:
+            items.append(_item(ticket_id, ticket, "skip", "already_in_cycle"))
+        elif view.is_next and ticket.cycle_id == active.id:
+            items.append(_item(ticket_id, ticket, "skip", "in_current_cycle"))
+        else:
+            # No cycle, a closed cycle, or next week while planning current: all are adds.
+            items.append(_item(ticket_id, ticket, "add", None))
+            if apply:
+                await add_ticket(
+                    db, actor=actor, cycle=target, ticket=ticket, reason="plan", now=now
+                )
+
+    for ticket_id in remove_ids:
+        ticket = await db.get(Ticket, ticket_id)
+        if ticket is None:
+            items.append(_item(ticket_id, None, "skip", "not_found"))
+        elif ticket.cycle_id != target.id:  # target is never closed here
+            items.append(_item(ticket_id, ticket, "skip", "not_in_cycle"))
+        else:
+            items.append(_item(ticket_id, ticket, "remove", None))
+            if apply:
+                await remove_ticket(db, actor=actor, cycle=target, ticket=ticket, now=now)
+
+    return PlanResult(
+        view=view,
+        items=items,
+        applied=apply,
+        added=sum(1 for i in items if i.action == "add"),
+        removed=sum(1 for i in items if i.action == "remove"),
+        skipped=sum(1 for i in items if i.action == "skip"),
+    )
+
+
+async def auto_add(
+    db: AsyncSession,
+    *,
+    actor: Actor,
+    ticket: Ticket,
+    active: Cycle,
+    now: datetime | None = None,
+) -> CycleTicket | None:
+    """D-22: a ticket that moved into IN_PROGRESS joins the active cycle. A ticket already in it
+    gets nothing. Otherwise `add_ticket(reason="auto_add")`: one CYCLE_CHANGE, no notification
+    of its own, `added_mid_cycle` once the cycle has started, and a planned next-week row marked
+    `removed`. Called only by `ticket_service` (update_ticket, create_ticket)."""
+    if ticket.cycle_id == active.id:
+        return None
+    return await add_ticket(
+        db, actor=actor, cycle=active, ticket=ticket, reason="auto_add", now=now
+    )
