@@ -103,6 +103,12 @@ async def _actor(db) -> User:
         raise ToolError(
             "Not authenticated: use a valid personal API token (Settings → API tokens)."
         )
+    if user.must_change_password:
+        # D-14: a pending user can do nothing over MCP until they set their own password.
+        raise ToolError(
+            "Password change required: sign in to the web UI and set your own password first. "
+            "(code: password_change_required)"
+        )
     return user
 
 

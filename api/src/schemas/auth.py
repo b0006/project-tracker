@@ -15,6 +15,8 @@ class UserResponse(BaseModel):
     name: str
     is_active: bool
     avatar_color: str | None = None
+    role: str
+    must_change_password: bool
 
     model_config = {"from_attributes": True}
 
@@ -29,6 +31,13 @@ class LoginResponse(BaseModel):
     token_type: str = "bearer"
     expires_in: int
     user: UserResponse
+
+
+class ChangePasswordRequest(BaseModel):
+    # Lengths only. The password policy lives in user_service, so the client gets stable codes
+    # (password_too_short, ...) instead of a 422.
+    current_password: str = Field(min_length=1, max_length=200)
+    new_password: str = Field(min_length=1, max_length=200)
 
 
 class RefreshResponse(BaseModel):

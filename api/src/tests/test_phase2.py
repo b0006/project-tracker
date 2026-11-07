@@ -423,15 +423,18 @@ async def test_dashboard_lists_my_open(client: AsyncClient, alice, alice_auth, b
 # --------------------------------------------------------------------
 
 
-async def test_users_list_and_create(client: AsyncClient, alice_auth):
+async def test_users_list_and_create(client: AsyncClient, lead_auth):
     r = await client.post(
         "/api/v1/users",
-        json={"username": "newbie", "name": "New", "password": "newpass12"},
-        headers=alice_auth,
+        json={"username": "newbie", "name": "New"},
+        headers=lead_auth,
     )
     assert r.status_code == 201
+    body = r.json()
+    assert len(body["temporary_password"]) == 16
+    assert body["user"]["must_change_password"] is True
 
-    lst = await client.get("/api/v1/users", headers=alice_auth)
+    lst = await client.get("/api/v1/users", headers=lead_auth)
     assert lst.status_code == 200
     usernames = [u["username"] for u in lst.json()]
     assert "newbie" in usernames

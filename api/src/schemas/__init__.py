@@ -3,6 +3,7 @@ from .auth import (
     ApiTokenCreateRequest,
     ApiTokenCreateResponse,
     ApiTokenListItem,
+    ChangePasswordRequest,
     LoginRequest,
     LoginResponse,
     RefreshResponse,
@@ -21,7 +22,7 @@ from .ticket import (
     TicketResponse,
     UserLite,
 )
-from .user import UserCreateRequest, UserPatchRequest
+from .user import TemporaryPasswordResponse, UserCreateRequest, UserPatchRequest
 
 __all__ = [
     "ApiTokenCreateRequest",
@@ -30,6 +31,7 @@ __all__ = [
     "AttachmentResponse",
     "BulkPatchItem",
     "BulkPatchRequest",
+    "ChangePasswordRequest",
     "CommentCreate",
     "CommentPatch",
     "CommentResponse",
@@ -43,6 +45,7 @@ __all__ = [
     "RefreshResponse",
     "SearchHit",
     "SearchResponse",
+    "TemporaryPasswordResponse",
     "TicketCreate",
     "TicketListResponse",
     "TicketPatch",

@@ -1,0 +1,69 @@
+"""Domain errors with stable codes (D-07). No FastAPI import: services raise these, and each
+adapter translates them once: REST via the `AppError` handler in `main.py` (body `{detail, code}`),
+MCP via `ToolError`.
+
+The `code` strings are a contract read by the UI error map, the generated client and MCP clients.
+Do not rename them. Codes used in phase 1:
+
+- 401: not_authenticated, invalid_token, session_revoked, account_deactivated, invalid_credentials
+- 403: forbidden, password_change_required
+- 409: username_taken, last_lead
+- 400: username_invalid, invalid_current_password, password_too_short, password_matches_username,
+  password_reused, cannot_deactivate_self, cannot_reset_self, role_invalid
+- 404: not_found
+"""
+
+from __future__ import annotations
+
+
+class AppError(Exception):
+    status_code: int = 400
+    code: str = "error"
+    detail: str = "Something went wrong."
+
+    def __init__(self, code: str | None = None, detail: str | None = None) -> None:
+        if code is not None:
+            self.code = code
+        if detail is not None:
+            self.detail = detail
+        super().__init__(self.detail)
+
+    @property
+    def message(self) -> str:
+        return self.detail
+
+
+class NotFoundError(AppError):
+    status_code = 404
+    code = "not_found"
+    detail = "Not found."
+
+
+class ForbiddenError(AppError):
+    status_code = 403
+    code = "forbidden"
+    detail = "Only a lead can do that."
+
+
+class ConflictError(AppError):
+    status_code = 409
+    code = "conflict"
+    detail = "That conflicts with existing data."
+
+
+class BadRequestError(AppError):
+    status_code = 400
+    code = "bad_request"
+    detail = "The request is not valid."
+
+
+class AuthenticationError(AppError):
+    status_code = 401
+    code = "not_authenticated"
+    detail = "Not authenticated."
+
+
+class PasswordChangeRequiredError(AppError):
+    status_code = 403
+    code = "password_change_required"
+    detail = "Set your own password before doing anything else."

@@ -1,0 +1,220 @@
+"""Account lifecycle (ACCT-01, ACCT-02, SEC-01): lead-only create with a one-time temporary
+password, the forced change, self password change and its policy codes."""
+
+from __future__ import annotations
+
+import logging
+
+import pytest
+from httpx import AsyncClient
+from sqlalchemy import select
+
+from src import mcp_server as m
+from src.core.config import settings
+from src.core.db import SessionLocal
+from src.core.security import TEMP_PASSWORD_ALPHABET, verify_password
+from src.models import ActivityEvent, User
+from src.services import user_service
+
+from .conftest import PENDING_PW
+
+NEW_PW = "my-own-password-42"
+
+
+def _bearer(token: str) -> dict:
+    return {"Authorization": f"Bearer {token}"}
+
+
+async def _db_user(username: str) -> User:
+    async with SessionLocal() as db:
+        return (await db.execute(select(User).where(User.username == username))).scalar_one()
+
+
+async def _create(client: AsyncClient, headers: dict, username: str = "teammate", **extra):
+    return await client.post(
+        "/api/v1/users", json={"username": username, "name": "Team Mate", **extra}, headers=headers
+    )
+
+
+# ── Tracer: lead creates → forced change (REST + MCP) → normal work ──────────
+
+
+async def test_tracer_create_forced_change_then_work(
+    client: AsyncClient, lead_auth, monkeypatch, caplog
+):
+    caplog.set_level(logging.DEBUG)
+
+    # 1. The lead creates the account and sees the temporary password once.
+    r = await _create(client, lead_auth)
+    assert r.status_code == 201, r.text
+    body = r.json()
+    temp = body["temporary_password"]
+    assert len(temp) == 16
+    assert set(temp) <= set(TEMP_PASSWORD_ALPHABET)
+    assert not set(temp) & set("0O1lI")
+    assert body["user"]["username"] == "teammate"
+    assert body["user"]["role"] == "member"
+    assert body["user"]["must_change_password"] is True
+
+    stored = await _db_user("teammate")
+    assert stored.password_hash != temp
+    assert stored.password_hash.startswith("$argon2")
+    assert verify_password(temp, stored.password_hash)
+
+    # 2. The teammate signs in with it; the flag is visible to the client.
+    r = await client.post("/api/v1/auth/login", json={"username": "teammate", "password": temp})
+    assert r.status_code == 200, r.text
+    assert r.json()["user"]["must_change_password"] is True
+    pending = _bearer(r.json()["access_token"])
+
+    # 3. Nothing else works over REST.
+    r = await client.get("/api/v1/tickets", headers=pending)
+    assert r.status_code == 403
+    assert r.json()["code"] == "password_change_required"
+
+    # 4. Nothing works over MCP either.
+    monkeypatch.setattr(m, "_token_user_id", lambda: stored.id)
+    with pytest.raises(m.ToolError, match="Password change required"):
+        await m.whoami()
+
+    # 5. The teammate sets their own password and gets a fresh session.
+    r = await client.post(
+        "/api/v1/auth/change-password",
+        json={"current_password": temp, "new_password": NEW_PW},
+        headers=pending,
+    )
+    assert r.status_code == 200, r.text
+    data = r.json()
+    assert data["access_token"]
+    assert data["user"]["must_change_password"] is False
+    assert settings.REFRESH_TOKEN_COOKIE_NAME in r.cookies  # rotated refresh cookie
+    fresh = _bearer(data["access_token"])
+
+    # 6. Normal work.
+    r = await client.get("/api/v1/tickets", headers=fresh)
+    assert r.status_code == 200, r.text
+    r = await m.whoami()
+    assert r["me"]["username"] == "teammate"
+
+    # 7. /me shows the flag cleared; the token version moved on.
+    r = await client.get("/api/v1/auth/me", headers=fresh)
+    assert r.status_code == 200
+    assert r.json()["must_change_password"] is False
+    after = await _db_user("teammate")
+    assert after.token_version == stored.token_version + 1
+    assert verify_password(NEW_PW, after.password_hash)
+
+    # The temporary password never reaches a log line or an activity event.
+    assert temp not in caplog.text
+    async with SessionLocal() as db:
+        payloads = (await db.execute(select(ActivityEvent.payload_json))).scalars().all()
+    assert all(temp not in str(p) for p in payloads)
+
+
+async def test_member_cannot_create_accounts(client: AsyncClient, member_auth):
+    r = await _create(client, member_auth)
+    assert r.status_code == 403
+    assert r.json() == {"detail": "Only a lead can do that.", "code": "forbidden"}
+    async with SessionLocal() as db:
+        found = await user_service.get_user_by_username_ci(db, "teammate")
+    assert found is None
+
+
+async def test_create_as_lead_role(client: AsyncClient, lead_auth):
+    r = await _create(client, lead_auth, username="second.lead", role="lead")
+    assert r.status_code == 201, r.text
+    assert r.json()["user"]["role"] == "lead"
+
+
+async def test_create_rejects_bad_role_and_username(client: AsyncClient, lead_auth):
+    r = await _create(client, lead_auth, role="admin")
+    assert r.status_code == 422
+    for bad in ("a", "has space", "x" * 33, "кириллица"):
+        r = await _create(client, lead_auth, username=bad)
+        assert r.status_code == 400, bad
+        assert r.json()["code"] == "username_invalid"
+
+
+async def test_duplicate_username_any_case_is_409_and_keeps_first(client: AsyncClient, lead_auth):
+    r = await _create(client, lead_auth)
+    assert r.status_code == 201
+    before = (await _db_user("teammate")).password_hash
+
+    r = await _create(client, lead_auth, username="Teammate")
+    assert r.status_code == 409
+    assert r.json()["code"] == "username_taken"
+    assert (await _db_user("teammate")).password_hash == before
+
+
+async def test_create_race_integrity_error_is_409(client: AsyncClient, lead_auth, monkeypatch):
+    r = await _create(client, lead_auth)
+    assert r.status_code == 201
+    before = (await _db_user("teammate")).password_hash
+
+    async def _miss(*_a, **_kw):
+        return None  # the pre-check lost the race; the unique index must catch it
+
+    monkeypatch.setattr(user_service, "get_user_by_username_ci", _miss)
+    r = await _create(client, lead_auth, username="TEAMMATE")
+    assert r.status_code == 409, r.text
+    assert r.json()["code"] == "username_taken"
+    assert (await _db_user("teammate")).password_hash == before
+
+
+# ── Self password change ─────────────────────────────────────────────────────
+
+
+async def _change(client: AsyncClient, headers: dict, current: str, new: str):
+    return await client.post(
+        "/api/v1/auth/change-password",
+        json={"current_password": current, "new_password": new},
+        headers=headers,
+    )
+
+
+async def test_wrong_current_password_is_400_not_401(client: AsyncClient, pending_auth):
+    r = await _change(client, pending_auth, "not-the-password", NEW_PW)
+    assert r.status_code == 400
+    assert r.json() == {"detail": "That password is incorrect.", "code": "invalid_current_password"}
+    assert (await _db_user("newbie")).must_change_password is True
+
+
+@pytest.mark.parametrize(
+    ("new_password", "code"),
+    [
+        ("short-pw", "password_too_short"),
+        (PENDING_PW, "password_reused"),
+    ],
+)
+async def test_policy_codes(client: AsyncClient, pending_auth, new_password, code):
+    r = await _change(client, pending_auth, PENDING_PW, new_password)
+    assert r.status_code == 400
+    assert r.json()["code"] == code
+    assert (await _db_user("newbie")).must_change_password is True
+
+
+async def test_password_matching_username_any_case(client: AsyncClient, mk_user, login):
+    await mk_user("longusername", "Long", "pw-12345678")
+    headers = await login(client, "longusername")
+    r = await _change(client, headers, "pw-12345678", "LongUserName")
+    assert r.status_code == 400
+    assert r.json()["code"] == "password_matches_username"
+
+
+async def test_member_can_change_own_password(client: AsyncClient, member, member_auth):
+    r = await _change(client, member_auth, "pw-12345678", NEW_PW)
+    assert r.status_code == 200, r.text
+    r = await client.post("/api/v1/auth/login", json={"username": "member", "password": NEW_PW})
+    assert r.status_code == 200
+
+
+async def test_error_envelope_on_401(client: AsyncClient):
+    r = await client.get("/api/v1/auth/me")
+    assert r.status_code == 401
+    assert r.json()["code"] == "not_authenticated"
+    assert r.headers["www-authenticate"] == "Bearer"
+    r = await client.get("/api/v1/auth/me", headers=_bearer("garbage"))
+    assert r.json()["code"] == "invalid_token"
+    r = await client.post("/api/v1/auth/login", json={"username": "ghost", "password": "x"})
+    assert r.status_code == 401
+    assert r.json()["code"] == "invalid_credentials"

@@ -43,6 +43,14 @@ def verify_password(plain: str, hashed: str) -> bool:
         return False
 
 
+# Temporary passwords (D-10): 16 characters, no look-alikes (0 O 1 l I), ~92 bits.
+TEMP_PASSWORD_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789"
+
+
+def generate_temp_password(length: int = 16) -> str:
+    return "".join(secrets.choice(TEMP_PASSWORD_ALPHABET) for _ in range(length))
+
+
 # --------------------------------------------------------------------
 # JWT access + refresh
 # --------------------------------------------------------------------

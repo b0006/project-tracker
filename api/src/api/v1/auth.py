@@ -1,24 +1,36 @@
-"""/api/v1/auth — login, refresh, logout, me. Forked from Skuware auth_service, Redis-free, impersonation-free."""
+"""/api/v1/auth — login, refresh, logout, me, change-password. Forked from Skuware auth_service,
+Redis-free, impersonation-free.
+
+`me` and `change_password` use `get_current_user_allow_pending`, so a user who still has to set
+their own password can reach them (D-14). `login`, `refresh` and `logout` take no user dependency.
+"""
 
 from __future__ import annotations
 
 import jwt
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Cookie, Depends, Request, Response
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...core.config import settings
 from ...core.db import get_db
-from ...core.deps import AuthError, get_current_user
+from ...core.deps import get_current_user_allow_pending
+from ...core.errors import AuthenticationError
 from ...core.security import (
     create_access_token,
     create_refresh_token,
     decode_token,
 )
 from ...models import User
-from ...schemas import LoginRequest, LoginResponse, RefreshResponse, UserResponse
-from ...services import authenticate_user
+from ...schemas import (
+    ChangePasswordRequest,
+    LoginRequest,
+    LoginResponse,
+    RefreshResponse,
+    UserResponse,
+)
+from ...services import authenticate_user, user_service
 
 router = APIRouter()
 limiter = Limiter(key_func=get_remote_address)
@@ -55,9 +67,7 @@ async def login(
 ) -> LoginResponse:
     user = await authenticate_user(db, data.username, data.password)
     if not user:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid username or password"
-        )
+        raise AuthenticationError("invalid_credentials", "Invalid username or password.")
 
     access, _, access_ttl = create_access_token(user.id, user.username, user.name)
     refresh, _, _ = create_refresh_token(user.id, user.username, user.name)
@@ -77,16 +87,18 @@ async def refresh(
     refresh_token: str | None = Cookie(None, alias=settings.REFRESH_TOKEN_COOKIE_NAME),
 ) -> RefreshResponse:
     if not refresh_token:
-        raise AuthError("Missing refresh token")
+        raise AuthenticationError("not_authenticated", "Missing refresh token.")
     try:
         payload = decode_token(refresh_token)
     except jwt.PyJWTError as exc:
-        raise AuthError(f"Invalid refresh token: {exc}") from exc
+        raise AuthenticationError("invalid_token", "Invalid refresh token.") from exc
     if payload.typ != "refresh":
-        raise AuthError("Wrong token type (expected refresh)")
+        raise AuthenticationError("invalid_token", "Invalid refresh token.")
     user = await db.get(User, payload.sub)
-    if not user or not user.is_active:
-        raise AuthError("User is inactive")
+    if not user:
+        raise AuthenticationError("invalid_token", "Invalid refresh token.")
+    if not user.is_active:
+        raise AuthenticationError("account_deactivated", "This account has been deactivated.")
 
     # Rotate: issue new access AND new refresh (same identity, new exp)
     access, _, access_ttl = create_access_token(user.id, user.username, user.name)
@@ -103,5 +115,36 @@ async def logout(response: Response) -> dict:
 
 
 @router.get("/me", response_model=UserResponse)
-async def me(current_user: User = Depends(get_current_user)) -> UserResponse:
+async def me(current_user: User = Depends(get_current_user_allow_pending)) -> UserResponse:
     return UserResponse.model_validate(current_user)
+
+
+@router.post("/change-password", response_model=LoginResponse)
+@limiter.limit(settings.LOGIN_RATE_LIMIT)
+async def change_password(
+    request: Request,
+    response: Response,
+    data: ChangePasswordRequest,
+    current_user: User = Depends(get_current_user_allow_pending),
+    db: AsyncSession = Depends(get_db),
+) -> LoginResponse:
+    """Change the caller's own password (D-12). A wrong current password is a 400
+    `invalid_current_password`, never a 401, so the UI does not treat it as a dead session.
+    Returns a fresh access token and rotates the refresh cookie."""
+    user = await user_service.change_password(
+        db,
+        user=current_user,
+        current_password=data.current_password,
+        new_password=data.new_password,
+    )
+    await db.commit()
+    await db.refresh(user)
+
+    access, _, access_ttl = create_access_token(user.id, user.username, user.name)
+    new_refresh, _, _ = create_refresh_token(user.id, user.username, user.name)
+    _set_refresh_cookie(response, new_refresh)
+    return LoginResponse(
+        access_token=access,
+        expires_in=access_ttl,
+        user=UserResponse.model_validate(user),
+    )

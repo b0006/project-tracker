@@ -14,6 +14,7 @@ from slowapi.errors import RateLimitExceeded
 from .api.v1 import router as api_v1_router
 from .api.v1.auth import limiter
 from .core.config import settings
+from .core.errors import AppError
 from .mcp_server import build_mcp_app, mcp
 
 
@@ -104,6 +105,17 @@ async def rate_limit_handler(_request: Request, exc: RateLimitExceeded):
     return JSONResponse(
         status_code=status.HTTP_429_TOO_MANY_REQUESTS,
         content={"detail": f"Rate limit exceeded: {exc.detail}"},
+    )
+
+
+@app.exception_handler(AppError)
+async def app_error_handler(_request: Request, exc: AppError):
+    """Every domain error reaches REST clients as `{detail, code}` with its status (D-07)."""
+    headers = {"WWW-Authenticate": "Bearer"} if exc.status_code == 401 else None
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"detail": exc.detail, "code": exc.code},
+        headers=headers,
     )
 
 

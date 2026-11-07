@@ -1,17 +1,28 @@
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
-from .auth import USERNAME_RE
+from .auth import USERNAME_RE, UserResponse
 
 # 7-char hex with leading hash, e.g. `#faad14`. Pass empty string / null to reset.
 HEX_COLOR_RE = r"^#[0-9a-fA-F]{6}$"
 
 
 class UserCreateRequest(BaseModel):
-    username: str = Field(pattern=USERNAME_RE, min_length=1, max_length=320)
+    # The new-username rule (2-32 of [A-Za-z0-9._-]) is checked in user_service so the client
+    # gets the `username_invalid` code. No password: the server generates a temporary one (D-10).
+    username: str = Field(min_length=1, max_length=64)
     name: str = Field(min_length=1, max_length=200)
-    password: str = Field(min_length=8, max_length=200)
+    role: Literal["lead", "member"] = "member"
+
+
+class TemporaryPasswordResponse(BaseModel):
+    """The only response that ever carries a temporary password. Shown once."""
+
+    user: UserResponse
+    temporary_password: str
 
 
 class UserPatchRequest(BaseModel):

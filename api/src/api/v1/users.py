@@ -1,4 +1,8 @@
-"""/api/v1/users — list, create, detail, patch, deactivate. All users are admin."""
+"""/api/v1/users — list, create, detail, patch, deactivate.
+
+Creating accounts is lead-only; the check lives in `user_service` (D-06). Members keep read access
+to the list for assignee pickers (D-05).
+"""
 
 from __future__ import annotations
 
@@ -10,7 +14,13 @@ from ...core.db import get_db
 from ...core.deps import get_current_user
 from ...core.security import hash_password
 from ...models import User
-from ...schemas import UserCreateRequest, UserPatchRequest, UserResponse
+from ...schemas import (
+    TemporaryPasswordResponse,
+    UserCreateRequest,
+    UserPatchRequest,
+    UserResponse,
+)
+from ...services import user_service
 
 router = APIRouter()
 
@@ -28,25 +38,19 @@ async def list_users(
     return [UserResponse.model_validate(u) for u in rows]
 
 
-@router.post("", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
+@router.post("", response_model=TemporaryPasswordResponse, status_code=status.HTTP_201_CREATED)
 async def create_user(
     data: UserCreateRequest,
-    _: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
-) -> UserResponse:
-    existing = await db.execute(select(User).where(User.username == data.username))
-    if existing.scalar_one_or_none():
-        raise HTTPException(status_code=409, detail="Username already in use")
-    u = User(
-        username=data.username,
-        name=data.name,
-        password_hash=hash_password(data.password),
-        is_active=True,
+) -> TemporaryPasswordResponse:
+    """Lead-only. The temporary password is in this response body and nowhere else (D-10)."""
+    u, temp = await user_service.create_user(
+        db, actor=current_user, username=data.username, name=data.name, role=data.role
     )
-    db.add(u)
     await db.commit()
     await db.refresh(u)
-    return UserResponse.model_validate(u)
+    return TemporaryPasswordResponse(user=UserResponse.model_validate(u), temporary_password=temp)
 
 
 @router.get("/{user_id}", response_model=UserResponse)
