@@ -29,6 +29,8 @@ interface Props {
    * shows a menu button that opens the navigation Drawer. */
   isPhone?: boolean
   onOpenNav?: () => void
+  /** Whether the phone navigation Drawer is open (for the menu button's aria-expanded). */
+  navOpen?: boolean
 }
 
 // The hint only; a wrong guess changes the label, not the shortcut (both keys work everywhere).
@@ -36,7 +38,7 @@ const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(
 const SHORTCUT_HINT = IS_MAC ? '⌘K' : 'Ctrl K'
 const SEARCH_LABEL = `Search tickets (${IS_MAC ? '⌘K' : 'Ctrl+K'})`
 
-export const Header = ({ collapsed, onOpenSearch, isPhone = false, onOpenNav }: Props) => {
+export const Header = ({ collapsed, onOpenSearch, isPhone = false, onOpenNav, navOpen = false }: Props) => {
   const user = useSelector(selectUser)
   const navigate = useNavigate()
   const handleLogout = useLogout()
@@ -63,7 +65,13 @@ export const Header = ({ collapsed, onOpenSearch, isPhone = false, onOpenNav }: 
     >
       <Space size={8}>
         {isPhone && (
-          <Button type="text" icon={<MenuOutlined />} aria-label="Open navigation" onClick={onOpenNav} />
+          <Button
+            type="text"
+            icon={<MenuOutlined />}
+            aria-label="Open navigation"
+            aria-expanded={navOpen}
+            onClick={onOpenNav}
+          />
         )}
         {/* Below sm the title is hidden; it used to wrap letter by letter there (U27). */}
         {screens.sm !== false && (

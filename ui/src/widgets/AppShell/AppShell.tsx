@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Outlet } from 'react-router-dom'
+import { Outlet, useLocation } from 'react-router-dom'
 import { Drawer, Grid, Layout } from 'antd'
 import { Header } from '@/widgets/Header'
 import { Sidebar } from '@/widgets/Sidebar'
@@ -28,12 +28,22 @@ function getStoredCollapsed(): boolean {
  */
 export const AppShell = () => {
   const [collapsed, setCollapsed] = useState(getStoredCollapsed)
-  const [navOpen, setNavOpen] = useState(false)
+  const location = useLocation()
+  // The Drawer is open only for the location it was opened on, and only while the viewport is a
+  // phone: Back, a link outside the menu or rotating to md+ closes it, and it never reopens by
+  // itself afterwards (UI2-WR-03). Derived, not synced in an effect.
+  const [navOpenAt, setNavOpenAt] = useState<string | null>(null)
   // Cmd/Ctrl+K toggles Quick open; New ticket is its first row, so Cmd+K, Enter still creates one.
   const { open: quickOpen, setOpen: setQuickOpen, restoreFocus } = useQuickOpenShortcut()
   const { tokens } = useThemeContext()
   const screens = Grid.useBreakpoint()
   const isPhone = screens.md === false
+  const [wasPhone, setWasPhone] = useState(isPhone)
+  if (wasPhone !== isPhone) {
+    setWasPhone(isPhone)
+    if (!isPhone) setNavOpenAt(null)
+  }
+  const navOpen = isPhone && navOpenAt === location.key
 
   const onToggleCollapse = () => {
     const next = !collapsed
@@ -41,7 +51,7 @@ export const AppShell = () => {
     localStorage.setItem(STORAGE_KEYS.sidebarCollapsed, String(next))
   }
 
-  const closeNav = () => setNavOpen(false)
+  const closeNav = () => setNavOpenAt(null)
   const contentLeft = isPhone ? 0 : collapsed ? SIDEBAR_COLLAPSED_WIDTH : SIDEBAR_WIDTH
 
   return (
@@ -50,6 +60,7 @@ export const AppShell = () => {
         <Drawer
           open={navOpen}
           onClose={closeNav}
+          aria-label="Navigation"
           placement="left"
           title={null}
           closable={false}
@@ -63,7 +74,8 @@ export const AppShell = () => {
       <Header
         collapsed={collapsed}
         isPhone={isPhone}
-        onOpenNav={() => setNavOpen(true)}
+        navOpen={navOpen}
+        onOpenNav={() => setNavOpenAt(location.key)}
         onOpenSearch={() => setQuickOpen(true)}
       />
       <Content

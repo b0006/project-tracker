@@ -2,7 +2,7 @@ import { configureStore } from '@reduxjs/toolkit'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { authReducer, setUser, type User } from '@/entities/User'
 import { STORAGE_KEYS } from '@/shared/const/storageKeys'
@@ -59,7 +59,16 @@ const renderShell = (role: 'lead' | 'member' = 'member', path = '/') => {
         <App>
           <Routes>
             <Route element={<AppShell />}>
-              <Route path="/" element={<div>Home page</div>} />
+              <Route
+                path="/"
+                element={
+                  <>
+                    <div>Home page</div>
+                    {/* Stands in for any navigation that is not a menu click (Back, a link). */}
+                    <Link to="/board">elsewhere</Link>
+                  </>
+                }
+              />
               <Route path="/board" element={<div>Board page</div>} />
             </Route>
           </Routes>
@@ -124,6 +133,28 @@ describe('AppShell at phone width (below md, U27)', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Close navigation' }))
     await waitFor(() => expect(document.querySelector('.ant-drawer-open')).toBeNull())
     expect(screen.getByText('Home page')).toBeInTheDocument()
+  })
+
+  // UI2-WR-03: Back, or any link outside the menu, must not leave the Drawer over the new page.
+  it('closes the Drawer on any route change, not only a menu click', async () => {
+    viewport(375)
+    renderShell()
+    fireEvent.click(screen.getByRole('button', { name: 'Open navigation' }))
+    await waitFor(() => expect(document.querySelector('.ant-drawer-open')).not.toBeNull())
+    fireEvent.click(screen.getByRole('link', { name: 'elsewhere', hidden: true }))
+    expect(await screen.findByText('Board page')).toBeInTheDocument()
+    await waitFor(() => expect(document.querySelector('.ant-drawer-open')).toBeNull())
+  })
+
+  // UI2-IN-06: the menu button says whether the Drawer is open, and the Drawer has a name.
+  it('marks the menu button expanded and names the Drawer', async () => {
+    viewport(375)
+    renderShell()
+    const btn = screen.getByRole('button', { name: 'Open navigation' })
+    expect(btn).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(btn)
+    await waitFor(() => expect(btn).toHaveAttribute('aria-expanded', 'true'))
+    expect(document.querySelector('[role="dialog"][aria-label="Navigation"]')).not.toBeNull()
   })
 
   it('ignores the stored collapsed state on a phone', () => {
