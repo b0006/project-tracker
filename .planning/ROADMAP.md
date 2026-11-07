@@ -121,7 +121,7 @@ Plans:
   4. When the week ends, the cycle closes on its own, and repeating the close changes nothing. Unfinished tickets appear in the next cycle with a "carried ×N" badge. The cycle history shows what was planned, what was added mid-cycle and what slipped. This also holds across the 2026-W53 New Year week.
   5. An AI client (Cline, OpenCode or Zed) can do all of the above with flat, verb-named tools that take human keys (`UL-42`, usernames, `2026-W46`). Closing a cycle requires an explicit confirm. Ticket bodies and comments come back clearly delimited as untrusted data, and the MCP setup guide lists every tool.
 
-**Plans:** 5/6 plans executed in 6 waves (sequential on main)
+**Plans:** 6/6 plans executed in 6 waves (sequential on main)
 
 Plans:
 **Wave 1**
@@ -140,7 +140,7 @@ Plans:
 - [x] 02-05-PLAN.md — UI: Cycles page (this/next week, Unassigned + Take, Plan mode with review, Close cycle, history)
 
 **Wave 6** *(blocked on Wave 5 completion)*
-- [ ] 02-06-PLAN.md — UI: cycle filter on board and lists, badges, ticket-page Cycle row + Take, auto-add toast, `describeEvent` with `CYCLE_CHANGE`
+- [x] 02-06-PLAN.md — UI: cycle filter on board and lists, badges, ticket-page Cycle row + Take, auto-add toast, `describeEvent` with `CYCLE_CHANGE`
 
 **UI hint**: yes
 **Research flag**: no (standard patterns).
@@ -279,7 +279,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Secure Team Onboarding | 9/9 | Complete    | 2026-11-07 |
-| 2. Weekly Cycles and Ticket Keys | 5/6 | In Progress | - |
+| 2. Weekly Cycles and Ticket Keys | 6/6 | In Progress | - |
 | 3. Friday Report and Team Dashboard | 0/TBD | Not started | - |
 | 4. GitHub Automation and Background Worker | 0/TBD | Not started | - |
 | 5. Team Docs and Architecture Space | 0/TBD | Not started | - |

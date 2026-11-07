@@ -2,17 +2,17 @@
 gsd_state_version: "1.0"
 current_phase: 2
 current_phase_name: Weekly Cycles and Ticket Keys
-status: executing
-stopped_at: Completed 02-05-PLAN.md
-last_updated: "2026-11-07T09:31:57.554Z"
+status: verifying
+stopped_at: Completed 02-06-PLAN.md
+last_updated: "2026-11-07T09:51:25.900Z"
 last_activity: 2026-11-07
 last_activity_desc: Phase 2 execution started
-state_head: 7543f3a24c187061770ccd0394d3785b9577f8ee
+state_head: f0001a655ac51036577ea25a33d47fde21707f3e
 progress:
   total_phases: 6
   completed_phases: 1
   total_plans: 15
-  completed_plans: 14
+  completed_plans: 15
   percent: 17
 ---
 
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-11-06)
 
 Phase: 2 (Weekly Cycles and Ticket Keys) — EXECUTING
 Plan: 6 of 6
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-11-07 — Phase 2 execution started
 
 Progress: [██░░░░░░░░] 17% (1/6 phases; Phase 1: 9/9 plans)
@@ -70,6 +70,7 @@ Progress: [██░░░░░░░░] 17% (1/6 phases; Phase 1: 9/9 plans)
 | Phase 02 P03 | 25min | 4 tasks | 44 files |
 | Phase 02 P04 | 25min | 4 tasks | 28 files |
 | Phase 02 P05 | 19min | 4 tasks | 40 files |
+| Phase 02 P06 | 16min | 3 tasks | 38 files |
 
 ## Accumulated Context
 
@@ -130,6 +131,10 @@ Recent decisions affecting current work:
 - [Phase 02]: 02-05: Plan mode lives in ?plan=1&add=&remove= (usePlanMode, lead-only via selectIsLead); valid refs normalize to UL-n, invalid refs go to the server so invalid_ticket_key shows
 - [Phase 02]: 02-05: Unassigned card shows only on the active week with tickets and hides in Plan mode; PlanCandidates uses rowKey=key with preserved controlled selection (AntD 6 deprecates onSelectAll and List)
 - [Phase 02]: 02-05: marked CYC-02 and CYC-03 complete; CYC-06 waits for the Carried xN badge in 02-06
+- [Phase 02]: 02-06: an out-of-options Segmented value ('') shows no selection in AntD 6.3.6; unrecognised ?cycle= values get a closable tag
+- [Phase 02]: 02-06: the board auto-add toast needs a real cycle_key change into the current week; 'mid-cycle work' only when added_mid_cycle
+- [Phase 02]: 02-06: describeEvent in entities/Notification is the one event summary; system actor is Tracker; drawer and dashboard now show the actor
+- [Phase 02]: 02-06: the ticket page fills TicketSidebar cycleSlot/takeSlot and TitleAndBody meta; EditTicket imports no other feature
 
 ### Pending Todos
 
@@ -153,6 +158,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-07T09:31:57.461Z
-Stopped at: Completed 02-05-PLAN.md
+Last session: 2026-11-07T09:51:25.787Z
+Stopped at: Completed 02-06-PLAN.md
 Resume file: None

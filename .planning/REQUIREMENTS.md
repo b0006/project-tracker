@@ -53,14 +53,14 @@ Cross-cutting rule for every requirement:
   - cycles are created automatically, and exactly one is active at a time.
 - [x] **CYC-02**: A lead can plan the current or next cycle (add and remove tickets), with a preview before applying when done over MCP.
 - [x] **CYC-03**: A member can see the unassigned tickets in the current cycle and take one with a single action.
-- [ ] **CYC-04**: Moving a ticket to IN_PROGRESS adds it to the current cycle automatically, marked "added mid-cycle".
+- [x] **CYC-04**: Moving a ticket to IN_PROGRESS adds it to the current cycle automatically, marked "added mid-cycle".
 - [x] **CYC-05**: At the end of the week the cycle closes automatically:
   - unfinished tickets carry over to the next cycle;
   - closing is idempotent and safe to repeat.
-- [ ] **CYC-06**: Carry-over tracking:
+- [x] **CYC-06**: Carry-over tracking:
   - tickets that slipped show a "carried ×N" badge;
   - the cycle history (what was planned, added and slipped) is kept per cycle.
-- [ ] **CYC-07**: The board and lists can be filtered to "This week" and "Next week".
+- [x] **CYC-07**: The board and lists can be filtered to "This week" and "Next week".
 
 ### Friday Report
 
@@ -215,10 +215,10 @@ Which phases cover which requirements. Updated during roadmap creation.
 | CYC-01 | Phase 2 | Complete |
 | CYC-02 | Phase 2 | Complete |
 | CYC-03 | Phase 2 | Complete |
-| CYC-04 | Phase 2 | Pending |
+| CYC-04 | Phase 2 | Complete |
 | CYC-05 | Phase 2 | Complete |
-| CYC-06 | Phase 2 | Pending |
-| CYC-07 | Phase 2 | Pending |
+| CYC-06 | Phase 2 | Complete |
+| CYC-07 | Phase 2 | Complete |
 | REP-01 | Phase 3 | Pending |
 | REP-02 | Phase 3 | Pending |
 | REP-03 | Phase 3 | Pending |
