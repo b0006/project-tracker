@@ -121,7 +121,7 @@ Plans:
   4. When the week ends, the cycle closes on its own, and repeating the close changes nothing. Unfinished tickets appear in the next cycle with a "carried ×N" badge. The cycle history shows what was planned, what was added mid-cycle and what slipped. This also holds across the 2026-W53 New Year week.
   5. An AI client (Cline, OpenCode or Zed) can do all of the above with flat, verb-named tools that take human keys (`UL-42`, usernames, `2026-W46`). Closing a cycle requires an explicit confirm. Ticket bodies and comments come back clearly delimited as untrusted data, and the MCP setup guide lists every tool.
 
-**Plans:** 6/6 plans executed in 6 waves (sequential on main)
+**Plans:** 7 plans in 7 waves (6/6 executed, sequential on main; 02-07 is a UAT gap closure)
 
 Plans:
 **Wave 1**
@@ -141,6 +141,9 @@ Plans:
 
 **Wave 6** *(blocked on Wave 5 completion)*
 - [x] 02-06-PLAN.md — UI: cycle filter on board and lists, badges, ticket-page Cycle row + Take, auto-add toast, `describeEvent` with `CYCLE_CHANGE`
+
+**Wave 7** *(gap closure, blocked on Wave 6 completion)*
+- [ ] 02-07-PLAN.md — UAT gaps G-02-13/14/18: the UL-n key never wraps on board cards, the Cycles table keeps 260px for titles at 768 px, and row checkboxes are named ("Add UL-n to the plan", "Select UL-n")
 
 **UI hint**: yes
 **Research flag**: no (standard patterns).
