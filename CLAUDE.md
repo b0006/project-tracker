@@ -11,7 +11,7 @@ api/   FastAPI + SQLAlchemy 2 async + SQLite (WAL, FTS5) + Alembic; MCP server a
   src/core/        config (prod guard), db (BEGIN IMMEDIATE), deps (auth), errors (AppError codes), security
   src/services/    business rules shared by REST, MCP and CLI (user, auth, ticket, comment, search, attachment, authz, event_logger)
   src/api/v1/      REST adapters        src/mcp_server/   MCP package (server, auth, serializers, tools/)
-  src/cli.py       Typer CLI            alembic/versions/ 0001..0007
+  src/cli.py       Typer CLI            alembic/versions/ 0001..0008
 ui/    React 19 + Vite 7 + AntD 6 + RTK Query, FSD; generated client in src/shared/api/generated/
 deploy/  compose.yml, edge/ulbi.caddy, scripts/ (deploy, backup, edge install, dns), cron/
 docs/    ARCHITECTURE.md, adr/, pattern-library/      _docs/  MIGRATIONS.md, MCP-SETUP.md (Russian)
@@ -20,7 +20,7 @@ docs/    ARCHITECTURE.md, adr/, pattern-library/      _docs/  MIGRATIONS.md, MCP
 - **Roles:** exactly `lead` and `member` (`users.role`). Leads manage accounts (create, reset password, deactivate/reactivate, change role). Members do everything else. The last active lead can never be demoted or deactivated (`last_lead`).
 - **Accounts:** no self-signup. A lead creates the account on the Users page or with `python -m src.cli create-user --role`. The server generates a one-time temporary password (shown once, only the Argon2id hash is stored) and sets `must_change_password`. Until the user sets their own password, every route, API-token request and MCP tool refuses them.
 - **Usernames** are kept as typed but unique case-insensitively; new ones match `[A-Za-z0-9._-]{2,32}`. Login is `{username, password}`; no email, no SMTP.
-- **Sessions:** access JWT (12 h) + refresh JWT (7 d, httpOnly cookie), both carrying `tv` = `users.token_version`. Password change, lead reset and deactivation bump it, so old sessions die immediately (ADR 0004).
+- **Sessions:** access JWT (12 h) + refresh JWT (7 d by default, 14 d in production; httpOnly cookie, single-use with a denylist, ADR 0012), both carrying `tv` = `users.token_version`. Password change, lead reset and deactivation bump it, so old sessions die immediately (ADR 0004).
 - **API tokens** (`skut_…`, Settings → API tokens): sha256-hashed, used for MCP and scripts. A lead reset revokes them; deactivation blocks them; a self password change keeps them.
 - **MCP** (`api/src/mcp_server/`, mounted at `/mcp`): 12 tools, every write attributed to the token owner. No delete tools, no user-creation or password-reset tools. `set_user_role` and `set_user_active` are lead-only. Team setup guide: `_docs/MCP-SETUP.md`.
 - **Tickets:** global ids `#42`; enums in `api/src/core/enums.py` (area `FRONTEND | BACKEND | FULLSTACK | INFRA | DESIGN | QA | DOCS | TRACKER`, status `IDEA / BACKLOG / TODO / IN_PROGRESS / IN_REVIEW / BLOCKED / DONE / WONTFIX`), mirrored by hand in `ui/src/entities/Ticket/model/types.ts`. Multi-assignee, watchers, in-app notifications only, FTS5 search, attachments up to 25 MB with clipboard-paste screenshots.
@@ -40,7 +40,7 @@ Everything requires auth except: `GET /api/v1/health`, `POST /api/v1/auth/login`
 - **No temporary passwords over MCP.** Creating users and resetting passwords stay UI/REST/CLI-only.
 - **Attachments** are stored by UUID, never by original name; served by sniffed type, inline only for PNG/JPEG/GIF/WebP, with `nosniff` and a sandbox CSP.
 - **SQLite transactions are BEGIN IMMEDIATE and short.** End the transaction before streaming a response.
-- **Migrations are deploy-safe and data-preserving** (`_docs/MIGRATIONS.md`). **Never use Alembic batch mode (`batch_alter_table`) on `tickets` or `comments`**: it drops the FTS5 triggers. Plain `op.add_column` is fine. Next revision is `0008_<slug>.py`.
+- **Migrations are deploy-safe and data-preserving** (`_docs/MIGRATIONS.md`). **Never use Alembic batch mode (`batch_alter_table`) on `tickets` or `comments`**: it drops the FTS5 triggers. Plain `op.add_column` is fine. Next revision is `0009_<slug>.py`.
 - **Contract:** after changing any route or schema, export the OpenAPI schema and run codegen, and commit both; the CI `contract` job fails on drift. Never hand-edit `ui/src/shared/api/generated/`.
 - **No secrets in the repo or in docs.** Name env var keys only; never copy `.env` values or tokens.
 - **iCloud Drive:** `api/.venv` → `.venv.nosync` and `ui/node_modules` → `node_modules.nosync` are symlinks so iCloud does not sync them. Never delete or replace the symlinks, never commit them (both are gitignored).
@@ -118,7 +118,7 @@ curl -s -X POST "$BASE/tickets" -H "Authorization: Bearer $TOKEN" -H 'Content-Ty
 | Attachment serving policy | `api/src/services/attachment_service.py` |
 | MCP tools and auth | `api/src/mcp_server/tools/`, `api/src/mcp_server/auth.py` |
 | CLI | `api/src/cli.py` |
-| Migrations (latest `0007_revoked_refresh_tokens.py`) | `api/alembic/versions/` |
+| Migrations (latest `0008_refresh_successor_jti.py`) | `api/alembic/versions/` |
 | Route-by-route forced-change and role matrices | `api/src/tests/test_forced_change.py`, `api/src/tests/test_authz_matrix.py` |
 | RTK Query base (refresh, 403 handling) | `ui/src/shared/api/rtkApi.ts` |
 | Error copy map | `ui/src/shared/api/getErrorCode.ts` |

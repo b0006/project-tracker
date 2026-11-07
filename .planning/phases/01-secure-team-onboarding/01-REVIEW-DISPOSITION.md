@@ -243,3 +243,25 @@ total: 46
 | IN-UI-09 | info | deferred | Info, outside the critical_warning fix scope; kept in 01-REVIEW.md for a later pass |
 
 Dispositions: `open` (recorded, not yet triaged), `fixed`, `skipped`, `deferred`.
+
+## Iteration 2 (review of the fix commits + CSP flip) and UI audit
+
+| Finding | Severity | Disposition | Source |
+|---------|----------|-------------|--------|
+| WR-30 | warning | fixed | iteration 2 — f6c4d68 |
+| WR-31 | warning | fixed | iteration 2 — 5e0bb90 (migration 0008) |
+| WR-32 | warning | fixed | iteration 2 — ec19033 |
+| WR-33 | warning | fixed | iteration 2 — 64b47c1 |
+| IN-32 | info | fixed | iteration 2 — folded into WR-31 (5e0bb90) |
+| IN-33 | info | fixed | iteration 2 — docs only (d45fe8c) |
+| IN-30 | info | deferred | iteration 2 — reason in 01-REVIEW-FIX.md (Iteration 2 pass) |
+| IN-31 | info | deferred | iteration 2 — reason in 01-REVIEW-FIX.md (Iteration 2 pass) |
+| IN-34 | info | deferred | iteration 2 — reason in 01-REVIEW-FIX.md (Iteration 2 pass) |
+| IN-35 | info | deferred | iteration 2 — reason in 01-REVIEW-FIX.md (Iteration 2 pass) |
+| IN-36 | info | deferred | iteration 2 — reason in 01-REVIEW-FIX.md (Iteration 2 pass) |
+| IN-37 | info | deferred | iteration 2 — reason in 01-REVIEW-FIX.md (Iteration 2 pass) |
+| IN-38 | info | deferred | iteration 2 — reason in 01-REVIEW-FIX.md (Iteration 2 pass) |
+| IN-39 | info | deferred | iteration 2 — reason in 01-REVIEW-FIX.md (Iteration 2 pass) |
+| UI-AUDIT-1 | warning | fixed | 01-UI-REVIEW.md — f1f3a8d |
+| UI-AUDIT-2 | warning | fixed | 01-UI-REVIEW.md — ba4a444 |
+| UI-AUDIT-3 | warning | fixed | 01-UI-REVIEW.md — 99b81c4 |

@@ -1,22 +1,35 @@
 ---
 phase: 01-secure-team-onboarding
-fixed_at: 2026-11-07T04:51:20Z
+fixed_at: 2026-11-07T05:59:15Z
 review_path: .planning/phases/01-secure-team-onboarding/01-REVIEW.md
-iteration: 1
-# Both passes: UI (CR-UI-01, CR-UI-02, WR-UI-01..08 = 10) + backend/infra (WR-01..WR-13 = 13).
-findings_in_scope: 23
-fixed: 23
+iteration: 2
+# Totals cover both iterations.
+# Iteration 1: UI (CR-UI-01, CR-UI-02, WR-UI-01..08 = 10) + backend/infra (WR-01..WR-13 = 13) = 23.
+# Iteration 2: WR-30..WR-33 (4) + IN-32 (folded into WR-31) + IN-33 (docs only) + the UI audit's
+#   three priority fixes (UI-AUDIT-1..3) = 9.
+findings_in_scope: 32
+fixed: 32
 skipped: 0
 status: all_fixed
+iterations:
+  - iteration: 1
+    findings_in_scope: 23
+    fixed: 23
+    skipped: 0
+  - iteration: 2
+    findings_in_scope: 9
+    fixed: 9
+    skipped: 0
+    deferred_info: [IN-30, IN-31, IN-34, IN-35, IN-36, IN-37, IN-38, IN-39]
 ---
 
 # Phase 1: Code Review Fix Report
 
 **Fixed at:** 2026-11-07T04:26:35Z (UI pass), 2026-11-07T04:51:20Z (backend pass)
 **Source review:** .planning/phases/01-secure-team-onboarding/01-REVIEW.md
-**Iteration:** 1
+**Iteration:** 1 (below), then 2 (see [Iteration 2 pass](#iteration-2-pass) at the end)
 
-**Totals (both passes):** 23 findings in scope (2 critical, 21 warnings); 23 fixed; 0 skipped. The Info findings (IN-*) were out of scope (`critical_warning`).
+**Totals (iteration 1, both passes):** 23 findings in scope (2 critical, 21 warnings); 23 fixed; 0 skipped. The Info findings (IN-*) were out of scope (`critical_warning`).
 
 ## UI pass
 
@@ -324,8 +337,176 @@ New service-level race tests check that the caller's transaction is still open, 
 - `.env.example` does not list the two new optional settings, `LOGIN_GLOBAL_RATE_LIMIT` and `CSP_REPORT_GLOBAL_RATE_LIMIT`. Their defaults are fine for production.
 - WR-02 adds DB writes to `/auth/refresh` and `/auth/logout`, as short BEGIN IMMEDIATE transactions. If a refresh response is lost after the server rotated (network blip), that user's sessions end on their next refresh more than 30 s later. This is recorded in ADR 0012.
 
+
+## Iteration 2 pass
+
+**Fixed at:** 2026-11-07T05:59:15Z
+**Source review:** 01-REVIEW.md, iteration 2 (WR-30..WR-33, IN-30..IN-39), plus the "Top 3 Priority Fixes" from 01-UI-REVIEW.md.
+**Scope:** `critical_warning` (WR-30, WR-31, WR-32, WR-33) plus the three UI audit priority fixes. IN-32 was fixed as part of WR-31 (the new design changes its documented consequence), and IN-33 was fixed docs-only, as instructed. The other Info findings are deferred (listed below).
+
+**Summary:**
+- Findings in scope: 9 (4 warnings, IN-32, IN-33, 3 UI audit fixes)
+- Fixed: 9 (WR-31, WR-32 and WR-33 flagged "requires human verification": session and transaction logic)
+- Skipped: 0
+
+**Verification:** everything ran in the **main checkout** on `main`, with no worktree, branch switch, stash or reset (as instructed).
+- API: `.venv/bin/python -m pytest -q` → 416 passed (399 before this pass). `uvx ruff@0.17.2 check .` and `format --check .` are clean.
+- UI: `npm test` → 126/126 (120 before), `npm run lint` 0 errors (the old `TicketList.tsx:125` warning remains), `npm run build` passes.
+- Contract: `python -m src.export_openapi openapi.json` + `npm run codegen`, then `git status --porcelain`, which is empty. Only route docstrings changed (`/auth/refresh`, `/auth/change-password`), so `api/openapi.json` gained two `description` changes, committed with WR-31 and WR-32. The generated client is byte-identical.
+- Each new test was also run against the pre-fix file, restored temporarily from `HEAD` into the scratchpad and then put back. Each one failed there.
+
+### Fixed Issues
+
+#### WR-30: The all-clients CSP-report limit is checked before the per-address limit
+
+**Files modified:** `api/src/api/v1/csp_report.py`, `api/src/core/config.py`, `api/src/tests/test_csp_report.py`, `.env.example`, `docs/ARCHITECTURE.md`
+**Commit:** f6c4d68
+**Applied fix:** The per-address decorator now sits closest to the function, so slowapi evaluates it first. A client over its own budget is refused before it takes a slot from the shared bucket. `CSP_REPORT_RATE_LIMIT` is now `20/minute;60/hour`, so draining the global 300/hour takes at least five addresses. The box env file does not set this key, so production picks up the new default.
+
+**Tests:**
+- One address sends 400 reports and gets 20 x 204 and 380 x 429. A second address still gets 204.
+- The runtime order of `limiter._route_limits` is pinned: `_global_key` is last, and the per-address set has an hourly limit.
+- `global hourly / per-address hourly >= 5` is pinned.
+- The old tests now use 20/minute, and the global test uses 15 addresses x 20.
+
+The two behaviour tests fail with the decorators in the old order.
+
+#### WR-31: The refresh "theft" response also fires on a lost refresh response
+
+**Files modified:** `api/alembic/versions/0008_refresh_successor_jti.py` (new), `api/src/models/revoked_refresh_token.py`, `api/src/services/auth_service.py`, `api/src/api/v1/auth.py`, `api/openapi.json`, `api/src/tests/test_refresh_denylist.py`, `api/src/tests/test_migrations.py`, `docs/adr/0012-refresh-jwt-denylist.md`, `docs/ARCHITECTURE.md`
+**Commit:** 5e0bb90
+**Status:** fixed: requires human verification (session logic; try a lost refresh, two tabs and a logout in a real browser after deploy)
+**Applied fix:** I used the reviewer's successor-jti design.
+- **Migration 0008:** adds `revoked_refresh_tokens.successor_jti` (nullable) with a plain `op.add_column`. No batch mode, and tickets/comments are not touched. The downgrade is a plain `op.drop_column` (SQLite 3.35+ drops in place).
+- **Route:** `/auth/refresh` generates the new jti first and passes it to `spend_refresh_token(..., successor_jti=)`. The service returns a `RefreshGrant(user, jti)`, and the route issues the refresh JWT with that jti.
+- **Reuse after the 30 s grace window:**
+  - **Successor used** (a row for it exists with `rotated` or `logout`): two holders, so theft. `token_version` is bumped, as before, and the response is 401 `session_revoked`.
+  - **Successor never used** (the lost-response case): nothing is bumped. The successor is listed as `reason='superseded'`, so a thief who spent the JWT first cannot keep it. The response is 401 `invalid_token`, so AuthGuard shows Login with no banner, on that browser only. A `superseded` row does not count as "used", so presenting the stale cookie again is still not theft.
+  - **Rows written before 0008** (no successor): the same `invalid_token`, without the cancel.
+- **Inside the window (IN-32):** the re-issued JWT carries the existing `successor_jti`, so racing tabs share one chain and a later replay of either copy is still detected. A row from before 0008 is linked to the new jti on first reuse. If the successor was logged out meanwhile, the reuse is refused (`session_revoked`).
+- **Commit before re-raise:** both refusals that write (`RefreshTokenReusedError`, `RefreshTokenSupersededError`) subclass `RefreshRefusedAfterWriteError`. The adapter commits before re-raising, so neither the bump nor the cancel is rolled back.
+- **Pruning margin:** rows are pruned 60 s after their `exp`. Copies of one successor issued inside the grace window carry slightly later `exp` values than the copy whose row was written.
+
+**Tests:**
+- Lost response: only this browser is refused, `token_version` stays 0, the other device keeps its access JWT and refresh cookie, the undelivered successor is dead, and a repeat is still not theft.
+- Theft: the successor was used, so all sessions die and `tv` becomes 1.
+- The spent row records its successor.
+- Grace re-issue keeps one chain, and a later replay of the other copy is caught (IN-32).
+- Grace does not re-arm a logged-out successor.
+- A pre-0008 row is linked in the window and is not theft after it.
+- Five of these fail against the old code.
+
+**Migration tests:**
+- Empty DB → head has `successor_jti`.
+- A 0007 state with a denylist row → 0008 keeps the row with `successor_jti NULL`, triggers and indexes are unchanged, and FTS search still works.
+- Downgrade 0008 → 0007 drops only the column and keeps rows, indexes and triggers, then re-upgrades.
+- The 0007 tests now target `0007` explicitly, and the head assertions use `HEAD = "0008"`. `alembic check` and the single-head check pass.
+
+**Docs:** the ADR 0012 Decision and Consequences are rewritten for the new rule. The lost-response consequence now says "that browser only". The ADR also records the residual case: a thief who spends a stolen JWT and then stops is cut off, not reported. In ARCHITECTURE.md: the components row (0001..0008), the data-model row (`superseded`, `successor_jti`), the Sessions bullet and rule 10.
+
+#### WR-32: change-password holds the global SQLite write lock across three Argon2id runs
+
+**Files modified:** `api/src/services/user_service.py`, `api/src/api/v1/auth.py`, `api/openapi.json`, `api/src/tests/test_argon2_offload.py`, `docs/ARCHITECTURE.md`
+**Commit:** ec19033
+**Status:** fixed: requires human verification (transaction/race logic)
+**Applied fix:** `user_service.change_password` is split in two:
+- **`prepare_password_change(user, current, new)`:** DB-free. It snapshots `password_hash` and `token_version`, then runs verify current → D-13 rules including the `password_reused` verify → hash new. All three Argon2 runs are in worker threads.
+- **`apply_password_change(db, prepared)`:** re-reads the row with `populate_existing=True`. Under BEGIN IMMEDIATE, that first statement takes the write lock, so the check and the write cannot interleave with another writer. It writes only if both snapshot values are unchanged.
+  - The user is gone or inactive → 401 `account_deactivated`.
+  - Either value changed → 401 `session_revoked`, nothing written. Every concurrent reset, password change or deactivation bumps `token_version`, so this session really is dead.
+- **Route:** commits the auth lookup's transaction before `prepare_…`. It uses commit, not rollback, because `expire_on_commit=False` keeps `current_user` loaded. It then runs `apply_…`, commits and refreshes.
+- **Contract:** the adapter still owns every `commit()`, and the service never ends a transaction (`test_layering` passes). The old `change_password` had no other caller and was removed.
+
+**Tests:**
+- No transaction is open during any of the three Argon2 calls, and none runs on the loop.
+- WR-01 race: a lead reset landing during the hash is not undone. The response is 401 `session_revoked`, and the DB keeps the reset's hash, `must_change_password=True` and the reset's `tv`.
+- A deactivation landing mid-change is not undone (401 `account_deactivated`).
+- An unrelated writer, with `busy_timeout=200`, completes during the hash.
+- All four fail against the old code.
+
+**UI note:** `/auth/change-password` falls under the D24 `/auth/` 401 exemption. On this rare race the form shows the mapped "You've been logged out." copy, and the base query does not log out until the next non-auth request does. That is acceptable for a race that only happens during a lead reset or deactivation. Logging out at once would need a dedicated handler in ChangePasswordForm.
+
+#### WR-33: A logout that races an in-flight refresh still leaves a valid session
+
+**Files modified:** `ui/src/shared/api/tokenManager.ts`, `ui/src/shared/api/rtkApi.ts`, `ui/src/shared/api/index.ts`, `ui/src/features/Logout/useLogout.ts`, `ui/src/features/Logout/useLogout.test.tsx`, `ui/src/shared/api/rtkApi.test.ts`, `api/src/services/auth_service.py`, `api/src/tests/test_refresh_denylist.py`, `docs/adr/0012-refresh-jwt-denylist.md`, `docs/ARCHITECTURE.md`
+**Commit:** 64b47c1
+**Status:** fixed: requires human verification (session state across the UI and server)
+**Applied fix:**
+- **UI epoch:** `clearAccessToken()` bumps a session epoch (`getEpoch()`). The refresh IIFE records the epoch it started in. If the epoch has moved, then:
+  - on success it does not call `setAccessToken`;
+  - on failure it does not clear a newer session;
+  - in `finally` it does not null the shared slot, which may now hold a newer refresh.
+  A `settled` flag also stops a synchronously finished refresh from being parked in the slot forever.
+- **UI logout:** `useLogout` awaits `getRefreshPromise()` (newly exported from `@/shared/api`) before it clears the token and calls logout, so the logout presents the newest cookie.
+- **Server, defense in depth (beyond the review's suggestion):** a logout that presents an already spent JWT also lists the newest still-valid link of its chain (`_revoke_live_successor`, which follows `successor_jti` with a hop bound). This covers a refresh that starts during the logout (for example a 401 retry from a query in flight) and that no client-side wait can see. It needs WR-31's `successor_jti`.
+
+**Tests:**
+- UI: with a refresh held open while Log out is clicked, the request order is refresh sent → refresh answered → logout sent, and no token is in memory afterwards.
+- UI: a refresh that lands after `clearAccessToken()` resolves to `{token: null}`, leaves no token, and does not drop a newer in-flight refresh (a third caller still joins it).
+- Server: logout with spent A revokes B. With A → B → C, logout with A revokes C. `tv` stays 0 (other devices are unaffected).
+- All four fail against the old code.
+
+#### IN-32: Reuse inside the grace window forks an independent refresh chain
+
+**Commit:** 5e0bb90 (part of WR-31). The grace window re-issues `jti=row.successor_jti`, and ADR 0012's consequence now holds for replays inside the window. Tested by `test_grace_window_reissues_the_same_chain`.
+
+#### IN-33: Docs say the refresh JWT lasts 7 days; production issues 14
+
+**Files modified:** `docs/adr/0004-stateless-jwt-with-token-version.md`, `docs/adr/0012-refresh-jwt-denylist.md`, `docs/ARCHITECTURE.md`, `deploy/scripts/remote-install.sh` (comment only)
+**Commit:** d45fe8c
+**Applied fix:** Docs only, as instructed. The docs now state 14 d in production (`JWT_REFRESH_TOKEN_EXPIRE_DAYS=14` in the box env file) and 7 d as the code default. `remote-install.sh` has a comment next to the template; the template value itself is unchanged, and `bash -n` passes. The live env file was not touched. Root `CLAUDE.md` still says "7 d" (see notes).
+
+#### UI-AUDIT-1: The Header user-menu trigger can't be reached by keyboard
+
+**Files modified:** `ui/src/widgets/Header/Header.tsx`, `ui/src/widgets/Header/Header.test.tsx` (new)
+**Commit:** f1f3a8d
+**Applied fix:** The trigger is now an AntD `<Button type="text" aria-label="Account menu for {name}">`, inline-flex with an 8px gap, holding the same avatar and the ellipsized name. The Dropdown has `trigger={['click']}`, like the row-actions menu, which also fixes hover-only behaviour on touch.
+
+**Tests:** the named button takes focus, and a click opens the menu with Settings and Log out (Log out calls `useLogout`). Both fail against the old Header.
+
+#### UI-AUDIT-2: Reactivate has no loading state or double-submit guard
+
+**Files modified:** `ui/src/features/UserAdminActions/UserAdminActions.tsx`, `ui/src/features/UserAdminActions/UserAdminActions.test.tsx`
+**Commit:** ba4a444
+**Applied fix:** `reactivate` returns early while a request is in flight. A `useRef` guards synchronously, because hook state only updates after a render. A `reactivating` state sets `loading` on the row trigger button and `disabled` on the Reactivate menu item. The guard is cleared in `finally`. The existing success and error toasts (`run`) are unchanged.
+
+**Test:** with a held request, the trigger shows `ant-btn-loading`, a second pick does not call the mutation again, and the loading state clears after the success toast. It fails against the old code (two calls).
+
+#### UI-AUDIT-3: Settings cards are `size="small"` (12px body padding)
+
+**Files modified:** `ui/src/pages/SettingsPage/SettingsPage.tsx`, `ui/src/pages/SettingsPage/SettingsPage.test.tsx`
+**Commit:** 99b81c4
+**Applied fix:** I removed `size="small"` from all five cards (Appearance, Avatar color, Profile, Change password, API tokens). They now use AntD's default 24px body padding, which matches the spacing table. No spec exception was needed. The small Revoke button inside the token table is unchanged; the spec allows small table buttons.
+
+**Test:** every card renders without `ant-card-small`. It fails against the old page.
+
+### Deferred (Info, out of scope for this pass)
+
+| ID | Disposition |
+|---|---|
+| IN-30 | Deferred. Narrowing `script-src` to the beacon path, or turning off Cloudflare auto-injection, needs a dashboard decision and a pinned-CSP test update. |
+| IN-31 | Deferred. It belongs with IN-02, which gives the attachment and ticket routes `AppError` codes. |
+| IN-34 | Deferred. Upload cleanup on a `CancelledError` after the commit. A real but narrow window; it needs its own test harness. |
+| IN-35 | Deferred. Warming `_dummy_hash` at startup is a one-line lifespan change in a file this pass did not touch. |
+| IN-36 | Deferred. Replacing the global login counter with a semaphore changes a documented trade-off; that needs a decision. |
+| IN-37 | Deferred. A runbook note about the snapshot window and attachments belongs with the next deploy-docs change. |
+| IN-38 | Deferred. The attachment download refresh-and-retry is a UI change outside these files. |
+| IN-39 | Deferred. The `?order=` tiebreaker and priority rank touch the ticket list contract; that needs its own fix and tests. |
+
+Further UI audit recommendations (the hard-coded `fontSize: 12`, the legacy Settings toasts, the Table overlay on refetch, competing primary buttons) were not in the Top 3 and are not done.
+
+### Notes for later (not fixed, outside this pass)
+
+- **Root `CLAUDE.md` is stale after this pass.** I did not edit it, because it is the project instructions file. It says:
+  - `alembic/versions/ 0001..0007` → should be `0001..0008`;
+  - "Migrations (latest `0007_revoked_refresh_tokens.py`)" → should be `0008_refresh_successor_jti.py`;
+  - "Next revision is `0008_<slug>.py`" → **now `0009`**, so a future agent following it could create a second 0008;
+  - "refresh JWT (7 d, httpOnly cookie)" → should be 14 d in production (IN-33).
+- Deploying 0008 logs nobody out: the column is nullable, and existing spent rows behave as "successor unknown".
+- `.claude/CLAUDE.md` is GSD-generated and still describes the old tracker. Not touched.
+
 ---
 
-_Fixed: 2026-11-07T04:26:35Z (UI pass), 2026-11-07T04:51:20Z (backend pass)_
-_Fixer: Claude (gsd-code-fixer), UI pass + backend pass_
-_Iteration: 1_
+_Fixed: 2026-11-07T04:26:35Z (UI pass), 2026-11-07T04:51:20Z (backend pass), 2026-11-07T05:59:15Z (iteration 2)_
+_Fixer: Claude (gsd-code-fixer), UI pass + backend pass, iteration 2 pass_
+_Iteration: 2_
