@@ -140,6 +140,8 @@ Recent decisions affecting current work:
 - [Phase 02]: 02-07: Cycles table Title floor via scroll.x = 260 + fixed column widths (table-layout fixed ignores minWidth) (G-02-14)
 - [Phase 02]: 02-07: row-selection checkboxes named via getCheckboxProps with a local LabelledCheckbox type (G-02-18)
 
+- [Phase 2 close]: Deployed release 20261107-064958-7e50a5a (pre-deploy snapshot at 0008; production now at alembic 0010). 7 plans incl. gap closure 02-07; two code-review iterations (22/22 critical+warning fixed); 02-SECURITY threats_open 0; 02-VERIFICATION passed 99/99; UAT 19/19 (3 minor gaps closed). MCP surface is 18 tools. Next migration 0011.
+
 ### Pending Todos
 
 None yet.

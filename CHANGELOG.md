@@ -1,6 +1,6 @@
 # SkuTickr Changelog
 
-## 0.8.0 — Phase 2: Weekly Cycles and Ticket Keys (2026-11-07, not yet deployed)
+## 0.8.0 — Phase 2: Weekly Cycles and Ticket Keys (2026-11-07, deployed as release 20261107-064958-7e50a5a; migrations 0009–0010)
 
 - **Ticket keys:** every ticket is now `UL-42`, derived from its id (no migration, nothing renumbered). REST routes `/tickets/{ticket_ref}…` and `/tickets/{ticket_ref}/comments` and the MCP ticket tools accept `UL-42`, `ul-42`, `42` or `#42`. A malformed key is 422 `invalid_ticket_key`; a missing ticket is 404 `not_found` (now with a code). Tickets, events, notifications and search hits carry the key, and searching `UL-42` or `42` puts that ticket first.
 - **Branch names:** every ticket response has a server-computed `branch_name`, `feat/UL-42-<slug>` (`fix/` for a BUG), with Russian titles transliterated and the slug limited to `[a-z0-9-]`.
@@ -32,7 +32,7 @@
   - **The error screen has a way out.** "Something went wrong on this page." now offers **Go to the dashboard** and **Reload page**, clears itself on any navigation (browser Back, a link), and warns that unsaved input on that page may be lost.
   - **A failed refresh keeps the list.** When the board, Active, Backlog, Archive or My backlog list fails to refresh after an edit (or a Reload fails again), the tickets and your selection stay on screen under "Couldn't refresh the tickets." with **Reload tickets**. A new filter that fails still shows no old rows.
 
-## 0.7.0 — Phase 1: Secure Team Onboarding (2026-11-07, not yet deployed)
+## 0.7.0 — Phase 1: Secure Team Onboarding (2026-11-07, deployed as release 20261107-000210-6ef425d)
 
 The tracker is now safe to invite the team into: lead-created accounts, two roles and immediate session revocation.
 
