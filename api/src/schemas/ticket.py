@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Optional
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -17,7 +16,7 @@ class TicketBase(BaseModel):
     type: str = "TASK"
     assignees: list[int] = Field(default_factory=list)
     labels: list[str] = Field(default_factory=list)
-    due_date: Optional[date] = None
+    due_date: date | None = None
 
     @field_validator("area")
     @classmethod
@@ -77,40 +76,40 @@ class TicketCreate(TicketBase):
 
 
 class TicketPatch(BaseModel):
-    title: Optional[str] = Field(default=None, min_length=1, max_length=500)
-    body_md: Optional[str] = Field(default=None, max_length=100_000)
-    area: Optional[str] = None
-    status: Optional[str] = None
-    priority: Optional[str] = None
-    type: Optional[str] = None
-    assignees: Optional[list[int]] = None
-    labels: Optional[list[str]] = None
-    due_date: Optional[date] = None
+    title: str | None = Field(default=None, min_length=1, max_length=500)
+    body_md: str | None = Field(default=None, max_length=100_000)
+    area: str | None = None
+    status: str | None = None
+    priority: str | None = None
+    type: str | None = None
+    assignees: list[int] | None = None
+    labels: list[str] | None = None
+    due_date: date | None = None
 
     @field_validator("area")
     @classmethod
-    def _area(cls, v: Optional[str]) -> Optional[str]:
+    def _area(cls, v: str | None) -> str | None:
         if v is not None and v not in AREAS:
             raise ValueError(f"area must be one of {AREAS}")
         return v
 
     @field_validator("status")
     @classmethod
-    def _status(cls, v: Optional[str]) -> Optional[str]:
+    def _status(cls, v: str | None) -> str | None:
         if v is not None and v not in STATUSES:
             raise ValueError(f"status must be one of {STATUSES}")
         return v
 
     @field_validator("priority")
     @classmethod
-    def _priority(cls, v: Optional[str]) -> Optional[str]:
+    def _priority(cls, v: str | None) -> str | None:
         if v is not None and v not in PRIORITIES:
             raise ValueError(f"priority must be one of {PRIORITIES}")
         return v
 
     @field_validator("type")
     @classmethod
-    def _type(cls, v: Optional[str]) -> Optional[str]:
+    def _type(cls, v: str | None) -> str | None:
         if v is not None and v not in TYPES:
             raise ValueError(f"type must be one of {TYPES}")
         return v
@@ -140,13 +139,13 @@ class TicketResponse(BaseModel):
     status: str
     priority: str
     type: str
-    assignees: list[int]     # user IDs
+    assignees: list[int]  # user IDs
     reporter_id: int
     labels: list[str]
-    due_date: Optional[date]
+    due_date: date | None
     created_at: datetime
     updated_at: datetime
-    closed_at: Optional[datetime]
+    closed_at: datetime | None
 
 
 class TicketListResponse(BaseModel):

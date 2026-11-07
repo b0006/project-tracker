@@ -5,9 +5,10 @@ SQLite quirks we care about:
 - WAL mode via PRAGMA on connect — enables concurrent reads while a writer holds the lock.
 - FOREIGN KEYS ON — not default in sqlite; required for cascade behavior to work.
 """
+
 from __future__ import annotations
 
-from typing import AsyncGenerator
+from collections.abc import AsyncGenerator
 
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine

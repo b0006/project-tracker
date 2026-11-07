@@ -1,7 +1,8 @@
 """/api/v1/auth/api-tokens — issue/list/revoke per-user API tokens."""
+
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
@@ -28,7 +29,10 @@ async def issue(
     await db.commit()
     await db.refresh(rec)
     return ApiTokenCreateResponse(
-        id=rec.id, name=rec.name, token=raw, created_at=rec.created_at,
+        id=rec.id,
+        name=rec.name,
+        token=raw,
+        created_at=rec.created_at,
     )
 
 
@@ -38,11 +42,16 @@ async def list_tokens(
     db: AsyncSession = Depends(get_db),
 ) -> list[ApiTokenListItem]:
     rows = (
-        await db.execute(
-            select(ApiToken).where(ApiToken.user_id == current_user.id)
-            .order_by(ApiToken.created_at.desc())
+        (
+            await db.execute(
+                select(ApiToken)
+                .where(ApiToken.user_id == current_user.id)
+                .order_by(ApiToken.created_at.desc())
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     return [ApiTokenListItem.model_validate(r) for r in rows]
 
 
@@ -56,5 +65,5 @@ async def revoke(
     if not rec or rec.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Token not found")
     if rec.revoked_at is None:
-        rec.revoked_at = datetime.now(timezone.utc)
+        rec.revoked_at = datetime.now(UTC)
         await db.commit()

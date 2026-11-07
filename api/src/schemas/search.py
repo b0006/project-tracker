@@ -9,8 +9,8 @@ from pydantic import BaseModel
 class SearchHit(BaseModel):
     kind: Literal["ticket", "comment"]
     ticket_id: int
-    id: int             # ticket_id when kind==ticket; comment_id when kind==comment
-    title: str          # ticket title (for comment hits, the parent ticket's title)
+    id: int  # ticket_id when kind==ticket; comment_id when kind==comment
+    title: str  # ticket title (for comment hits, the parent ticket's title)
     snippet: str
     rank: float
     created_at: datetime

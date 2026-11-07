@@ -1,7 +1,8 @@
 """Ticket CRUD + auto-watch + event fan-out."""
+
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import delete, select
@@ -20,7 +21,9 @@ async def _add_watcher(db: AsyncSession, *, user_id: int, ticket_id: int) -> Non
         db.add(Watcher(user_id=user_id, ticket_id=ticket_id))
 
 
-async def _set_assignees(db: AsyncSession, *, ticket: Ticket, user_ids: list[int]) -> tuple[set[int], set[int]]:
+async def _set_assignees(
+    db: AsyncSession, *, ticket: Ticket, user_ids: list[int]
+) -> tuple[set[int], set[int]]:
     """Replace the ticket's assignees with `user_ids`. Returns (added, removed) user-id sets."""
     result = await db.execute(
         select(TicketAssignee.user_id).where(TicketAssignee.ticket_id == ticket.id)
@@ -35,7 +38,7 @@ async def _set_assignees(db: AsyncSession, *, ticket: Ticket, user_ids: list[int
                 TicketAssignee.ticket_id == ticket.id, TicketAssignee.user_id.in_(removed)
             )
         )
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     for uid in added:
         db.add(TicketAssignee(ticket_id=ticket.id, user_id=uid, created_at=now))
     return added, removed
@@ -65,13 +68,13 @@ async def create_ticket(
         reporter_id=actor.id,
         labels=labels,
         due_date=due_date,
-        closed_at=datetime.now(timezone.utc) if status in CLOSED_STATUSES else None,
+        closed_at=datetime.now(UTC) if status in CLOSED_STATUSES else None,
     )
     db.add(ticket)
     await db.flush()
 
     # Assignees
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     deduped = list(dict.fromkeys(assignees))
     for uid in deduped:
         db.add(TicketAssignee(ticket_id=ticket.id, user_id=uid, created_at=now))
@@ -85,7 +88,10 @@ async def create_ticket(
     await db.refresh(ticket, attribute_names=["assignees"])
 
     await log_event(
-        db, ticket=ticket, actor_id=actor.id, kind="CREATE",
+        db,
+        ticket=ticket,
+        actor_id=actor.id,
+        kind="CREATE",
         payload={"title": title, "assignees": deduped},
     )
     return ticket
@@ -144,7 +150,7 @@ async def update_ticket(
     if "status" in changed:
         new_status = changed["status"][1]
         if new_status in CLOSED_STATUSES and ticket.closed_at is None:
-            ticket.closed_at = datetime.now(timezone.utc)
+            ticket.closed_at = datetime.now(UTC)
         elif new_status not in CLOSED_STATUSES and ticket.closed_at is not None:
             ticket.closed_at = None
 
@@ -163,12 +169,17 @@ async def update_ticket(
         if field == "status" and new in CLOSED_STATUSES:
             await log_event(db, ticket=ticket, actor_id=actor.id, kind="CLOSE", payload={"to": new})
         if field == "status" and old in CLOSED_STATUSES and new not in CLOSED_STATUSES:
-            await log_event(db, ticket=ticket, actor_id=actor.id, kind="REOPEN", payload={"to": new})
+            await log_event(
+                db, ticket=ticket, actor_id=actor.id, kind="REOPEN", payload={"to": new}
+            )
 
     if assignee_change is not None:
         before, after = assignee_change
         await log_event(
-            db, ticket=ticket, actor_id=actor.id, kind="ASSIGNEE_CHANGE",
+            db,
+            ticket=ticket,
+            actor_id=actor.id,
+            kind="ASSIGNEE_CHANGE",
             payload={"from": before, "to": after},
         )
 

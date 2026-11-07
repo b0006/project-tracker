@@ -6,6 +6,7 @@
 - backlog view = IDEA/BACKLOG (unscheduled / grooming surface).
 - archive view = DONE/WONTFIX.
 """
+
 from __future__ import annotations
 
 from httpx import AsyncClient
@@ -32,21 +33,45 @@ async def test_tracker_area_accepted(client: AsyncClient, alice_auth):
 
 
 async def test_view_active_includes_todo(client: AsyncClient, alice_auth):
-    await client.post("/api/v1/tickets", json={"title": "a", "area": "FRONTEND", "status": "TODO"}, headers=alice_auth)
-    await client.post("/api/v1/tickets", json={"title": "b", "area": "FRONTEND", "status": "IN_PROGRESS"}, headers=alice_auth)
-    await client.post("/api/v1/tickets", json={"title": "c", "area": "FRONTEND", "status": "BACKLOG"}, headers=alice_auth)
+    await client.post(
+        "/api/v1/tickets",
+        json={"title": "a", "area": "FRONTEND", "status": "TODO"},
+        headers=alice_auth,
+    )
+    await client.post(
+        "/api/v1/tickets",
+        json={"title": "b", "area": "FRONTEND", "status": "IN_PROGRESS"},
+        headers=alice_auth,
+    )
+    await client.post(
+        "/api/v1/tickets",
+        json={"title": "c", "area": "FRONTEND", "status": "BACKLOG"},
+        headers=alice_auth,
+    )
 
     r = await client.get("/api/v1/tickets?view=active", headers=alice_auth)
     titles = {t["title"] for t in r.json()["items"]}
-    assert "a" in titles        # TODO → Active
-    assert "b" in titles        # IN_PROGRESS → Active
-    assert "c" not in titles    # BACKLOG stays in Backlog
+    assert "a" in titles  # TODO → Active
+    assert "b" in titles  # IN_PROGRESS → Active
+    assert "c" not in titles  # BACKLOG stays in Backlog
 
 
 async def test_view_backlog_holds_idea_and_backlog(client: AsyncClient, alice_auth):
-    await client.post("/api/v1/tickets", json={"title": "b1", "area": "FRONTEND", "status": "BACKLOG"}, headers=alice_auth)
-    await client.post("/api/v1/tickets", json={"title": "i1", "area": "FRONTEND", "status": "IDEA"}, headers=alice_auth)
-    await client.post("/api/v1/tickets", json={"title": "t1", "area": "FRONTEND", "status": "TODO"}, headers=alice_auth)
+    await client.post(
+        "/api/v1/tickets",
+        json={"title": "b1", "area": "FRONTEND", "status": "BACKLOG"},
+        headers=alice_auth,
+    )
+    await client.post(
+        "/api/v1/tickets",
+        json={"title": "i1", "area": "FRONTEND", "status": "IDEA"},
+        headers=alice_auth,
+    )
+    await client.post(
+        "/api/v1/tickets",
+        json={"title": "t1", "area": "FRONTEND", "status": "TODO"},
+        headers=alice_auth,
+    )
 
     r = await client.get("/api/v1/tickets?view=backlog", headers=alice_auth)
     titles = {t["title"] for t in r.json()["items"]}

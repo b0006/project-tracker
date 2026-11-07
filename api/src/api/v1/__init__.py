@@ -1,6 +1,18 @@
 from fastapi import APIRouter
 
-from . import api_tokens, attachments, auth, comments, dashboard, health, labels, notifications, search, tickets, users
+from . import (
+    api_tokens,
+    attachments,
+    auth,
+    comments,
+    dashboard,
+    health,
+    labels,
+    notifications,
+    search,
+    tickets,
+    users,
+)
 
 router = APIRouter()
 router.include_router(auth.router, prefix="/auth", tags=["auth"])

@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from typing import Optional
-
 from sqlalchemy import Boolean, String
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -18,4 +16,4 @@ class User(Base, TimestampMixin):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     # Chosen avatar color as a 7-char hex string (`#faad14`). NULL = fall back to
     # deterministic hash from the display name in the UI.
-    avatar_color: Mapped[Optional[str]] = mapped_column(String(7), nullable=True)
+    avatar_color: Mapped[str | None] = mapped_column(String(7), nullable=True)

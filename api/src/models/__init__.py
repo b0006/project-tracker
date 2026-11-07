@@ -1,4 +1,5 @@
 """Models are imported here so Alembic picks them all up via Base.metadata."""
+
 from .api_token import ApiToken
 from .attachment import Attachment
 from .base import Base
@@ -10,14 +11,14 @@ from .user import User
 from .watcher import Watcher
 
 __all__ = [
-    "Base",
-    "User",
+    "ActivityEvent",
     "ApiToken",
+    "Attachment",
+    "Base",
+    "Comment",
+    "Notification",
     "Ticket",
     "TicketAssignee",
-    "Comment",
-    "Attachment",
+    "User",
     "Watcher",
-    "ActivityEvent",
-    "Notification",
 ]

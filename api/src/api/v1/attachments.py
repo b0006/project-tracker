@@ -1,8 +1,9 @@
 """/api/v1/attachments — upload + auth-gated stream + delete."""
+
 from __future__ import annotations
 
+import contextlib
 from pathlib import Path
-from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from fastapi.responses import FileResponse
@@ -34,8 +35,8 @@ def _to_response(a: Attachment) -> AttachmentResponse:
 
 @router.post("", response_model=AttachmentResponse, status_code=status.HTTP_201_CREATED)
 async def upload_attachment(
-    ticket_id: Optional[int] = Form(None),
-    comment_id: Optional[int] = Form(None),
+    ticket_id: int | None = Form(None),
+    comment_id: int | None = Form(None),
     file: UploadFile = File(...),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -49,14 +50,21 @@ async def upload_attachment(
         parent_ticket_id = c.ticket_id
 
     attachment = await save_upload(
-        db, uploader=current_user, upload=file, ticket_id=ticket_id, comment_id=comment_id,
+        db,
+        uploader=current_user,
+        upload=file,
+        ticket_id=ticket_id,
+        comment_id=comment_id,
     )
 
     if parent_ticket_id is not None:
         ticket = await db.get(Ticket, parent_ticket_id)
         if ticket is not None:
             await log_event(
-                db, ticket=ticket, actor_id=current_user.id, kind="ATTACHMENT_ADD",
+                db,
+                ticket=ticket,
+                actor_id=current_user.id,
+                kind="ATTACHMENT_ADD",
                 payload={"attachment_id": attachment.id, "filename": attachment.filename},
             )
 
@@ -96,10 +104,8 @@ async def delete_attachment(
         if c:
             parent_ticket_id = c.ticket_id
 
-    try:
+    with contextlib.suppress(OSError):
         Path(a.stored_path).unlink(missing_ok=True)
-    except OSError:
-        pass
 
     await db.delete(a)
     await db.flush()
@@ -108,7 +114,10 @@ async def delete_attachment(
         ticket = await db.get(Ticket, parent_ticket_id)
         if ticket is not None:
             await log_event(
-                db, ticket=ticket, actor_id=current_user.id, kind="ATTACHMENT_DELETE",
+                db,
+                ticket=ticket,
+                actor_id=current_user.id,
+                kind="ATTACHMENT_DELETE",
                 payload={"attachment_id": attachment_id, "filename": filename},
             )
     await db.commit()

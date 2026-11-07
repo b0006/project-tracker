@@ -1,7 +1,8 @@
 """Runtime configuration. All values come from environment variables."""
+
 from __future__ import annotations
 
-from typing import List, Literal
+from typing import Literal
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -24,7 +25,7 @@ class Settings(BaseSettings):
     MAX_UPLOAD_SIZE_BYTES: int = 25 * 1024 * 1024
 
     # --- CORS ---
-    CORS_ORIGINS: List[str] = ["http://localhost:5173"]
+    CORS_ORIGINS: list[str] = ["http://localhost:5173"]
 
     # --- Refresh token cookie ---
     REFRESH_TOKEN_COOKIE_NAME: str = "skutickr_refresh_token"

@@ -1,4 +1,5 @@
 """/api/v1/labels — distinct labels across all tickets (for autocomplete)."""
+
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends
@@ -21,9 +22,7 @@ async def list_labels(
     rows = (
         await db.execute(
             text(
-                "SELECT DISTINCT je.value "
-                "FROM tickets t, json_each(t.labels) je "
-                "ORDER BY je.value"
+                "SELECT DISTINCT je.value FROM tickets t, json_each(t.labels) je ORDER BY je.value"
             )
         )
     ).all()

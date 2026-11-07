@@ -15,6 +15,7 @@ API, so it lands in the activity log and fans out notifications like a UI edit d
 `mcp.session_manager.run()`, or every request fails with "Task group is not
 initialized". Do not "clean that up".
 """
+
 from __future__ import annotations
 
 from datetime import UTC, datetime
@@ -66,10 +67,13 @@ class ApiTokenVerifier(TokenVerifier):
         if not token.startswith("skut_"):
             return None
         async with SessionLocal() as db:
-            row = (await db.execute(
-                select(ApiToken).where(ApiToken.token_hash == hash_api_token(token),
-                                       ApiToken.revoked_at.is_(None))
-            )).scalar_one_or_none()
+            row = (
+                await db.execute(
+                    select(ApiToken).where(
+                        ApiToken.token_hash == hash_api_token(token), ApiToken.revoked_at.is_(None)
+                    )
+                )
+            ).scalar_one_or_none()
             if not row:
                 return None
             user = await db.get(User, row.user_id)
@@ -85,7 +89,7 @@ def _token_user_id() -> int | None:
     Tests monkeypatch this."""
     try:
         tok = get_access_token()
-    except Exception:  # noqa: BLE001 (outside a request context)
+    except Exception:
         return None
     if tok and tok.client_id and tok.client_id.isdigit():
         return int(tok.client_id)
@@ -96,7 +100,9 @@ async def _actor(db) -> User:
     uid = _token_user_id()
     user = await db.get(User, uid) if uid is not None else None
     if user is None or not user.is_active:
-        raise ToolError("Not authenticated: use a valid personal API token (Settings → API tokens).")
+        raise ToolError(
+            "Not authenticated: use a valid personal API token (Settings → API tokens)."
+        )
     return user
 
 
@@ -113,8 +119,13 @@ def _user(u: User) -> dict[str, Any]:
 
 def _ticket_brief(t: Ticket) -> dict[str, Any]:
     return {
-        "id": t.id, "title": t.title, "status": t.status, "area": t.area, "type": t.type,
-        "priority": t.priority, "labels": t.labels,
+        "id": t.id,
+        "title": t.title,
+        "status": t.status,
+        "area": t.area,
+        "type": t.type,
+        "priority": t.priority,
+        "labels": t.labels,
         "assignees": [u.username for u in (t.assignees or [])],
         "updated_at": t.updated_at.isoformat() if t.updated_at else None,
         "url": _url(t.id),
@@ -123,13 +134,15 @@ def _ticket_brief(t: Ticket) -> dict[str, Any]:
 
 def _ticket_full(t: Ticket, reporter: User | None) -> dict[str, Any]:
     d = _ticket_brief(t)
-    d.update({
-        "body_md": t.body_md,
-        "reporter": reporter.username if reporter else None,
-        "due_date": t.due_date.isoformat() if t.due_date else None,
-        "created_at": t.created_at.isoformat() if t.created_at else None,
-        "closed_at": t.closed_at.isoformat() if t.closed_at else None,
-    })
+    d.update(
+        {
+            "body_md": t.body_md,
+            "reporter": reporter.username if reporter else None,
+            "due_date": t.due_date.isoformat() if t.due_date else None,
+            "created_at": t.created_at.isoformat() if t.created_at else None,
+            "closed_at": t.closed_at.isoformat() if t.closed_at else None,
+        }
+    )
     return d
 
 
@@ -141,9 +154,11 @@ def _validation_message(e: ValidationError) -> str:
 
 
 async def _get_ticket(db, ticket_id: int) -> Ticket:
-    t = (await db.execute(
-        select(Ticket).options(selectinload(Ticket.assignees)).where(Ticket.id == ticket_id)
-    )).scalar_one_or_none()
+    t = (
+        await db.execute(
+            select(Ticket).options(selectinload(Ticket.assignees)).where(Ticket.id == ticket_id)
+        )
+    ).scalar_one_or_none()
     if t is None:
         raise ToolError(f"Ticket {ticket_id} not found.")
     return t
@@ -158,13 +173,25 @@ async def _resolve_usernames(db, usernames: list[str], actor: User) -> list[int]
         if name.lower() == "me":
             ids.append(actor.id)
             continue
-        u = (await db.execute(
-            select(User).where(func.lower(User.username) == name.lower(), User.is_active.is_(True))
-        )).scalar_one_or_none()
+        u = (
+            await db.execute(
+                select(User).where(
+                    func.lower(User.username) == name.lower(), User.is_active.is_(True)
+                )
+            )
+        ).scalar_one_or_none()
         if u is None:
-            valid = (await db.execute(
-                select(User.username).where(User.is_active.is_(True)).order_by(User.username)
-            )).scalars().all()
+            valid = (
+                (
+                    await db.execute(
+                        select(User.username)
+                        .where(User.is_active.is_(True))
+                        .order_by(User.username)
+                    )
+                )
+                .scalars()
+                .all()
+            )
             raise ToolError(f"Unknown user '{name}'. Valid usernames: {', '.join(valid)}")
         ids.append(u.id)
     return list(dict.fromkeys(ids))
@@ -206,13 +233,18 @@ async def whoami() -> dict[str, Any]:
     status, area, type and priority. Call this first if unsure about any value."""
     async with SessionLocal() as db:
         me = await _actor(db)
-        users = (await db.execute(
-            select(User).where(User.is_active.is_(True)).order_by(User.username)
-        )).scalars().all()
+        users = (
+            (await db.execute(select(User).where(User.is_active.is_(True)).order_by(User.username)))
+            .scalars()
+            .all()
+        )
         return {
             "me": _user(me),
             "teammates": [_user(u) for u in users],
-            "statuses": STATUSES, "areas": AREAS, "types": TYPES, "priorities": PRIORITIES,
+            "statuses": STATUSES,
+            "areas": AREAS,
+            "types": TYPES,
+            "priorities": PRIORITIES,
             "views": {k: v for k, v in VIEWS.items()},
             "tracker_url": _UI_URL,
         }
@@ -224,11 +256,18 @@ async def my_work() -> dict[str, Any]:
     async with SessionLocal() as db:
         me = await _actor(db)
         sub = select(TicketAssignee.ticket_id).where(TicketAssignee.user_id == me.id)
-        rows = (await db.execute(
-            select(Ticket).options(selectinload(Ticket.assignees))
-            .where(Ticket.id.in_(sub), Ticket.status.notin_(["DONE", "WONTFIX"]))
-            .order_by(Ticket.updated_at.desc())
-        )).scalars().all()
+        rows = (
+            (
+                await db.execute(
+                    select(Ticket)
+                    .options(selectinload(Ticket.assignees))
+                    .where(Ticket.id.in_(sub), Ticket.status.notin_(["DONE", "WONTFIX"]))
+                    .order_by(Ticket.updated_at.desc())
+                )
+            )
+            .scalars()
+            .all()
+        )
         grouped: dict[str, list[dict[str, Any]]] = {}
         for t in rows:
             grouped.setdefault(t.status, []).append(_ticket_brief(t))
@@ -272,16 +311,26 @@ async def list_tickets(
             conds.append(Ticket.type == type)
         if assignee:
             uid = (await _resolve_usernames(db, [assignee], me))[0]
-            conds.append(Ticket.id.in_(select(TicketAssignee.ticket_id).where(TicketAssignee.user_id == uid)))
+            conds.append(
+                Ticket.id.in_(select(TicketAssignee.ticket_id).where(TicketAssignee.user_id == uid))
+            )
         if label:
             conds.append(func.instr(func.json(Ticket.labels), f'"{label}"') > 0)
         for c in conds:
             stmt = stmt.where(c)
             count = count.where(c)
         total = (await db.execute(count)).scalar_one()
-        rows = (await db.execute(
-            stmt.order_by(Ticket.updated_at.desc()).limit(_limit(limit)).offset(max(0, offset))
-        )).scalars().all()
+        rows = (
+            (
+                await db.execute(
+                    stmt.order_by(Ticket.updated_at.desc())
+                    .limit(_limit(limit))
+                    .offset(max(0, offset))
+                )
+            )
+            .scalars()
+            .all()
+        )
         return {"total": total, "items": [_ticket_brief(t) for t in rows]}
 
 
@@ -294,13 +343,21 @@ async def get_ticket(ticket_id: int, include_comments: bool = True) -> dict[str,
         reporter = await db.get(User, t.reporter_id)
         out = _ticket_full(t, reporter)
         if include_comments:
-            rows = (await db.execute(
-                select(Comment, User).join(User, User.id == Comment.author_id)
-                .where(Comment.ticket_id == ticket_id).order_by(Comment.created_at)
-            )).all()
+            rows = (
+                await db.execute(
+                    select(Comment, User)
+                    .join(User, User.id == Comment.author_id)
+                    .where(Comment.ticket_id == ticket_id)
+                    .order_by(Comment.created_at)
+                )
+            ).all()
             out["comments"] = [
-                {"id": c.id, "author": u.username, "body_md": c.body_md,
-                 "created_at": c.created_at.isoformat() if c.created_at else None}
+                {
+                    "id": c.id,
+                    "author": u.username,
+                    "body_md": c.body_md,
+                    "created_at": c.created_at.isoformat() if c.created_at else None,
+                }
                 for c, u in rows
             ]
         return out
@@ -332,9 +389,15 @@ async def search(q: str, limit: int = 20) -> list[dict[str, Any]]:
         ids = [r[0] for r in (await db.execute(ids_sql, {"q": match, "limit": lim})).all()]
         if not ids:
             return []
-        rows = (await db.execute(
-            select(Ticket).options(selectinload(Ticket.assignees)).where(Ticket.id.in_(ids))
-        )).scalars().all()
+        rows = (
+            (
+                await db.execute(
+                    select(Ticket).options(selectinload(Ticket.assignees)).where(Ticket.id.in_(ids))
+                )
+            )
+            .scalars()
+            .all()
+        )
         by_id = {t.id: t for t in rows}
         return [_ticket_brief(by_id[i]) for i in ids if i in by_id]
 
@@ -345,13 +408,18 @@ async def board(area: str | None = None, assignee: str | None = None) -> dict[st
     tickets. Optional filters: area, assignee (username or "me")."""
     async with SessionLocal() as db:
         me = await _actor(db)
-        stmt = (select(Ticket).options(selectinload(Ticket.assignees))
-                .where(Ticket.status.in_(BOARD_COLUMNS)))
+        stmt = (
+            select(Ticket)
+            .options(selectinload(Ticket.assignees))
+            .where(Ticket.status.in_(BOARD_COLUMNS))
+        )
         if area:
             stmt = stmt.where(Ticket.area == area)
         if assignee:
             uid = (await _resolve_usernames(db, [assignee], me))[0]
-            stmt = stmt.where(Ticket.id.in_(select(TicketAssignee.ticket_id).where(TicketAssignee.user_id == uid)))
+            stmt = stmt.where(
+                Ticket.id.in_(select(TicketAssignee.ticket_id).where(TicketAssignee.user_id == uid))
+            )
         rows = (await db.execute(stmt.order_by(Ticket.updated_at.desc()))).scalars().all()
         cols: dict[str, list[dict[str, Any]]] = {c: [] for c in BOARD_COLUMNS}
         for t in rows:
@@ -376,15 +444,30 @@ async def create_ticket(
         me = await _actor(db)
         assignee_ids = await _resolve_usernames(db, assignees or [], me)
         try:
-            data = TicketCreate(title=title, body_md=body_md, area=area, status=status,
-                                priority=priority, type=type, assignees=assignee_ids,
-                                labels=labels or [])
+            data = TicketCreate(
+                title=title,
+                body_md=body_md,
+                area=area,
+                status=status,
+                priority=priority,
+                type=type,
+                assignees=assignee_ids,
+                labels=labels or [],
+            )
         except ValidationError as e:
             raise ToolError(_validation_message(e)) from e
         t = await svc_create_ticket(
-            db, actor=me, title=data.title, body_md=data.body_md, area=data.area,
-            status=data.status, priority=data.priority, type=data.type,
-            assignees=data.assignees, labels=data.labels, due_date=data.due_date,
+            db,
+            actor=me,
+            title=data.title,
+            body_md=data.body_md,
+            area=data.area,
+            status=data.status,
+            priority=data.priority,
+            type=data.type,
+            assignees=data.assignees,
+            labels=data.labels,
+            due_date=data.due_date,
         )
         await db.commit()
         t = await _get_ticket(db, t.id)
@@ -408,10 +491,19 @@ async def update_ticket(
     async with SessionLocal() as db:
         me = await _actor(db)
         t = await _get_ticket(db, ticket_id)
-        raw: dict[str, Any] = {k: v for k, v in {
-            "status": status, "title": title, "body_md": body_md, "area": area,
-            "type": type, "priority": priority, "labels": labels,
-        }.items() if v is not None}
+        raw: dict[str, Any] = {
+            k: v
+            for k, v in {
+                "status": status,
+                "title": title,
+                "body_md": body_md,
+                "area": area,
+                "type": type,
+                "priority": priority,
+                "labels": labels,
+            }.items()
+            if v is not None
+        }
         if assignees is not None:
             raw["assignees"] = await _resolve_usernames(db, assignees, me)
         if not raw:
@@ -439,8 +531,13 @@ async def add_comment(ticket_id: int, body_md: str) -> dict[str, Any]:
         c = Comment(ticket_id=t.id, author_id=me.id, body_md=body)
         db.add(c)
         await db.flush()
-        await log_event(db, ticket=t, actor_id=me.id, kind="COMMENT_ADD",
-                        payload={"comment_id": c.id, "excerpt": body[:120]})
+        await log_event(
+            db,
+            ticket=t,
+            actor_id=me.id,
+            kind="COMMENT_ADD",
+            payload={"comment_id": c.id, "excerpt": body[:120]},
+        )
         await db.commit()
         return {"comment_id": c.id, "ticket_id": t.id, "author": me.username, "url": _url(t.id)}
 
@@ -451,15 +548,22 @@ async def ticket_history(ticket_id: int, limit: int = 50) -> list[dict[str, Any]
     async with SessionLocal() as db:
         await _actor(db)
         await _get_ticket(db, ticket_id)
-        rows = (await db.execute(
-            select(ActivityEvent, User).outerjoin(User, User.id == ActivityEvent.actor_id)
-            .where(ActivityEvent.ticket_id == ticket_id)
-            .order_by(ActivityEvent.created_at.desc(), ActivityEvent.id.desc())
-            .limit(_limit(limit))
-        )).all()
+        rows = (
+            await db.execute(
+                select(ActivityEvent, User)
+                .outerjoin(User, User.id == ActivityEvent.actor_id)
+                .where(ActivityEvent.ticket_id == ticket_id)
+                .order_by(ActivityEvent.created_at.desc(), ActivityEvent.id.desc())
+                .limit(_limit(limit))
+            )
+        ).all()
         return [
-            {"kind": e.kind, "actor": u.username if u else None, "payload": e.payload_json,
-             "at": e.created_at.isoformat() if e.created_at else None}
+            {
+                "kind": e.kind,
+                "actor": u.username if u else None,
+                "payload": e.payload_json,
+                "at": e.created_at.isoformat() if e.created_at else None,
+            }
             for e, u in rows
         ]
 

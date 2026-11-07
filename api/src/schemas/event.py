@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any
 
 from pydantic import BaseModel
 
@@ -9,7 +9,7 @@ from pydantic import BaseModel
 class EventResponse(BaseModel):
     id: int
     ticket_id: int
-    actor_id: Optional[int]
+    actor_id: int | None
     kind: str
     payload_json: dict[str, Any]
     created_at: datetime
@@ -21,7 +21,7 @@ class NotificationResponse(BaseModel):
     id: int
     user_id: int
     event_id: int
-    read_at: Optional[datetime]
+    read_at: datetime | None
     created_at: datetime
     event: EventResponse
 

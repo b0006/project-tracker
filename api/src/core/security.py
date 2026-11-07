@@ -2,14 +2,14 @@
 
 Uses Argon2id (same as Skuware) — avoids the passlib/bcrypt 4.x breakage.
 """
+
 from __future__ import annotations
 
 import hashlib
 import secrets
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
-from typing import Optional
+from datetime import UTC, datetime, timedelta
 
 import jwt
 from argon2 import PasswordHasher
@@ -30,6 +30,7 @@ _hasher = PasswordHasher(
 # Password hashing
 # --------------------------------------------------------------------
 
+
 def hash_password(plain: str) -> str:
     return _hasher.hash(plain)
 
@@ -46,11 +47,12 @@ def verify_password(plain: str, hashed: str) -> bool:
 # JWT access + refresh
 # --------------------------------------------------------------------
 
+
 @dataclass
 class TokenPayload:
     jti: str
-    sub: int            # user_id
-    typ: str            # "access" or "refresh"
+    sub: int  # user_id
+    typ: str  # "access" or "refresh"
     username: str
     name: str
     exp: datetime
@@ -63,9 +65,9 @@ def _encode(
     name: str,
     typ: str,
     expires_delta: timedelta,
-    jti: Optional[str] = None,
+    jti: str | None = None,
 ) -> tuple[str, str]:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     token_jti = jti or str(uuid.uuid4())
     payload = {
         "jti": token_jti,
@@ -87,7 +89,9 @@ def create_access_token(user_id: int, username: str, name: str) -> tuple[str, st
     return token, jti, int(delta.total_seconds())
 
 
-def create_refresh_token(user_id: int, username: str, name: str, jti: Optional[str] = None) -> tuple[str, str, int]:
+def create_refresh_token(
+    user_id: int, username: str, name: str, jti: str | None = None
+) -> tuple[str, str, int]:
     """Return (token, jti, expires_in_seconds)."""
     delta = timedelta(days=settings.JWT_REFRESH_TOKEN_EXPIRE_DAYS)
     token, jti_out = _encode(user_id, username, name, "refresh", delta, jti=jti)
@@ -103,8 +107,8 @@ def decode_token(token: str) -> TokenPayload:
         typ=payload.get("typ", "access"),
         username=payload.get("username", ""),
         name=payload.get("name", ""),
-        iat=datetime.fromtimestamp(payload["iat"], tz=timezone.utc),
-        exp=datetime.fromtimestamp(payload["exp"], tz=timezone.utc),
+        iat=datetime.fromtimestamp(payload["iat"], tz=UTC),
+        exp=datetime.fromtimestamp(payload["exp"], tz=UTC),
     )
 
 

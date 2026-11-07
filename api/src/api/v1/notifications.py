@@ -1,13 +1,12 @@
 """/api/v1/notifications — inbox + mark-read + unread-count."""
+
 from __future__ import annotations
 
-from datetime import datetime, timezone
-from typing import Optional
+from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
 from ...core.db import get_db
 from ...core.deps import get_current_user
@@ -24,7 +23,7 @@ router = APIRouter()
 
 @router.get("", response_model=list[NotificationResponse])
 async def list_notifications(
-    unread: Optional[bool] = None,
+    unread: bool | None = None,
     limit: int = Query(50, ge=1, le=200),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -45,8 +44,10 @@ async def list_notifications(
     events_by_id: dict[int, ActivityEvent] = {}
     if ids:
         ev_rows = (
-            await db.execute(select(ActivityEvent).where(ActivityEvent.id.in_(ids)))
-        ).scalars().all()
+            (await db.execute(select(ActivityEvent).where(ActivityEvent.id.in_(ids))))
+            .scalars()
+            .all()
+        )
         events_by_id = {e.id: e for e in ev_rows}
 
     out: list[NotificationResponse] = []
@@ -96,7 +97,7 @@ async def mark_read(
             Notification.id.in_(data.ids),
             Notification.read_at.is_(None),
         )
-        .values(read_at=datetime.now(timezone.utc))
+        .values(read_at=datetime.now(UTC))
     )
     await db.commit()
 
@@ -109,6 +110,6 @@ async def mark_all_read(
     await db.execute(
         update(Notification)
         .where(Notification.user_id == current_user.id, Notification.read_at.is_(None))
-        .values(read_at=datetime.now(timezone.utc))
+        .values(read_at=datetime.now(UTC))
     )
     await db.commit()

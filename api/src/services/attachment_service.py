@@ -1,10 +1,10 @@
 """Attachment uploads: store under /data/attachments/ by UUID, stream back auth-gated."""
+
 from __future__ import annotations
 
 import re
 import uuid
 from pathlib import Path
-from typing import Optional
 
 from fastapi import HTTPException, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -26,8 +26,8 @@ async def save_upload(
     *,
     uploader: User,
     upload: UploadFile,
-    ticket_id: Optional[int] = None,
-    comment_id: Optional[int] = None,
+    ticket_id: int | None = None,
+    comment_id: int | None = None,
 ) -> Attachment:
     if ticket_id is None and comment_id is None:
         raise HTTPException(status_code=400, detail="ticket_id or comment_id is required")

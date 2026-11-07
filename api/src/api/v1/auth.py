@@ -1,8 +1,6 @@
 """/api/v1/auth — login, refresh, logout, me. Forked from Skuware auth_service, Redis-free, impersonation-free."""
-from __future__ import annotations
 
-from datetime import datetime, timezone
-from typing import Optional
+from __future__ import annotations
 
 import jwt
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response, status
@@ -57,7 +55,9 @@ async def login(
 ) -> LoginResponse:
     user = await authenticate_user(db, data.username, data.password)
     if not user:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid username or password")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid username or password"
+        )
 
     access, _, access_ttl = create_access_token(user.id, user.username, user.name)
     refresh, _, _ = create_refresh_token(user.id, user.username, user.name)
@@ -74,7 +74,7 @@ async def login(
 async def refresh(
     response: Response,
     db: AsyncSession = Depends(get_db),
-    refresh_token: Optional[str] = Cookie(None, alias=settings.REFRESH_TOKEN_COOKIE_NAME),
+    refresh_token: str | None = Cookie(None, alias=settings.REFRESH_TOKEN_COOKIE_NAME),
 ) -> RefreshResponse:
     if not refresh_token:
         raise AuthError("Missing refresh token")

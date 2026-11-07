@@ -1,4 +1,5 @@
 """Admin CLI: `python -m src.cli create-user | reset-password | seed`."""
+
 from __future__ import annotations
 
 import asyncio
@@ -19,7 +20,9 @@ async def _create_user(username: str, name: str, password: str) -> User:
         existing = await db.execute(select(User).where(User.username == username))
         if existing.scalar_one_or_none():
             raise typer.BadParameter(f"User with username {username} already exists")
-        user = User(username=username, name=name, password_hash=hash_password(password), is_active=True)
+        user = User(
+            username=username, name=name, password_hash=hash_password(password), is_active=True
+        )
         db.add(user)
         await db.commit()
         await db.refresh(user)
@@ -65,22 +68,29 @@ async def _seed() -> list[str]:
     async with SessionLocal() as db:
         users_by_username: dict[str, User] = {}
         demo_users = [
-            ("admin",  "Admin",        "Admin123!"),
-            ("claude", "Claude Code",  "ClaudePass123!"),
-            ("qa",     "QA Teammate",  "QaPass123!"),
+            ("admin", "Admin", "Admin123!"),
+            ("claude", "Claude Code", "ClaudePass123!"),
+            ("qa", "QA Teammate", "QaPass123!"),
         ]
         for username, name, password in demo_users:
             existing = await db.execute(select(User).where(User.username == username))
             user = existing.scalar_one_or_none()
             if user is None:
-                user = User(username=username, name=name, password_hash=hash_password(password), is_active=True)
+                user = User(
+                    username=username,
+                    name=name,
+                    password_hash=hash_password(password),
+                    is_active=True,
+                )
                 db.add(user)
                 await db.flush()
                 lines.append(f"  user {username} / {password}")
             users_by_username[username] = user
         await db.commit()
 
-        existing_ticket_count = (await db.execute(select(func.count()).select_from(Ticket))).scalar_one()
+        existing_ticket_count = (
+            await db.execute(select(func.count()).select_from(Ticket))
+        ).scalar_one()
         if existing_ticket_count > 0:
             lines.append(f"  {existing_ticket_count} existing tickets — skipping ticket seed")
             return lines
@@ -90,25 +100,56 @@ async def _seed() -> list[str]:
         qa = users_by_username["qa"]
 
         demo_tickets = [
-            {"title": "Set up CI for SkuTickr", "area": "INFRA", "type": "TASK", "status": "TODO",
-             "priority": "MEDIUM", "assignees": [claude.id], "labels": ["ci", "devops"],
-             "body_md": "### Goal\nWire a GitHub Actions workflow for pytest + vitest."},
-            {"title": "Kanban column shows wrong count after bulk ops",
-             "area": "FRONTEND", "type": "BUG", "status": "IN_PROGRESS", "priority": "HIGH",
-             "assignees": [admin.id, qa.id], "labels": ["kanban", "bug"],
-             "body_md": "### Steps\n1. Select 3 in backlog, mark DONE.\n\n### Expected\nColumn count updates.\n\n### Actual\nCount stays stale until refresh."},
-            {"title": "Screenshot paste fails on Safari iOS",
-             "area": "FRONTEND", "type": "BUG", "status": "BACKLOG", "priority": "MEDIUM",
-             "assignees": [qa.id], "labels": ["safari", "attachments"],
-             "body_md": "Clipboard API differs on iOS. Need fallback UI."},
-            {"title": "Standup daily view",
-             "area": "FRONTEND", "type": "FEATURE", "status": "IDEA", "priority": "LOW",
-             "assignees": [], "labels": ["pm"],
-             "body_md": "### User story\nAs a PM, I want a page that shows each person's last 24h + open tickets + blocked, so standup is async."},
-            {"title": "Import Skuware-WMS TODO.md",
-             "area": "BACKEND", "type": "TASK", "status": "BACKLOG", "priority": "LOW",
-             "assignees": [claude.id], "labels": ["import"],
-             "body_md": "One-shot parse of `Skuware-WMS/ui/TODO.md` into tickets."},
+            {
+                "title": "Set up CI for SkuTickr",
+                "area": "INFRA",
+                "type": "TASK",
+                "status": "TODO",
+                "priority": "MEDIUM",
+                "assignees": [claude.id],
+                "labels": ["ci", "devops"],
+                "body_md": "### Goal\nWire a GitHub Actions workflow for pytest + vitest.",
+            },
+            {
+                "title": "Kanban column shows wrong count after bulk ops",
+                "area": "FRONTEND",
+                "type": "BUG",
+                "status": "IN_PROGRESS",
+                "priority": "HIGH",
+                "assignees": [admin.id, qa.id],
+                "labels": ["kanban", "bug"],
+                "body_md": "### Steps\n1. Select 3 in backlog, mark DONE.\n\n### Expected\nColumn count updates.\n\n### Actual\nCount stays stale until refresh.",
+            },
+            {
+                "title": "Screenshot paste fails on Safari iOS",
+                "area": "FRONTEND",
+                "type": "BUG",
+                "status": "BACKLOG",
+                "priority": "MEDIUM",
+                "assignees": [qa.id],
+                "labels": ["safari", "attachments"],
+                "body_md": "Clipboard API differs on iOS. Need fallback UI.",
+            },
+            {
+                "title": "Standup daily view",
+                "area": "FRONTEND",
+                "type": "FEATURE",
+                "status": "IDEA",
+                "priority": "LOW",
+                "assignees": [],
+                "labels": ["pm"],
+                "body_md": "### User story\nAs a PM, I want a page that shows each person's last 24h + open tickets + blocked, so standup is async.",
+            },
+            {
+                "title": "Import Skuware-WMS TODO.md",
+                "area": "BACKEND",
+                "type": "TASK",
+                "status": "BACKLOG",
+                "priority": "LOW",
+                "assignees": [claude.id],
+                "labels": ["import"],
+                "body_md": "One-shot parse of `Skuware-WMS/ui/TODO.md` into tickets.",
+            },
         ]
         for t in demo_tickets:
             await create_ticket(

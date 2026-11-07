@@ -1,10 +1,8 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Optional
 
 from pydantic import BaseModel, Field
-
 
 # Loose rule — any non-blank, no-whitespace identifier. Previously enforced an email shape
 # (`foo@bar`); relaxed per product decision so usernames like "claude" or "qa" are fine too.
@@ -16,7 +14,7 @@ class UserResponse(BaseModel):
     username: str
     name: str
     is_active: bool
-    avatar_color: Optional[str] = None
+    avatar_color: str | None = None
 
     model_config = {"from_attributes": True}
 
@@ -54,8 +52,8 @@ class ApiTokenListItem(BaseModel):
     id: int
     name: str
     created_at: datetime
-    last_used_at: Optional[datetime] = None
-    revoked_at: Optional[datetime] = None
+    last_used_at: datetime | None = None
+    revoked_at: datetime | None = None
 
     model_config = {"from_attributes": True}
 

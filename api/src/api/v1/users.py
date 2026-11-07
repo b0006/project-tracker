@@ -1,4 +1,5 @@
 """/api/v1/users — list, create, detail, patch, deactivate. All users are admin."""
+
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -20,8 +21,10 @@ async def list_users(
     db: AsyncSession = Depends(get_db),
 ) -> list[UserResponse]:
     rows = (
-        await db.execute(select(User).order_by(User.is_active.desc(), User.name.asc()))
-    ).scalars().all()
+        (await db.execute(select(User).order_by(User.is_active.desc(), User.name.asc())))
+        .scalars()
+        .all()
+    )
     return [UserResponse.model_validate(u) for u in rows]
 
 

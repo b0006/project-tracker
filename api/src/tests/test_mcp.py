@@ -1,5 +1,6 @@
 """MCP server: tool behaviour (called directly, identity monkeypatched) and the HTTP
 auth gate (real ASGI requests against /mcp)."""
+
 from __future__ import annotations
 
 import pytest
@@ -27,8 +28,10 @@ async def bob():
 @pytest.fixture
 def as_user(monkeypatch):
     """Act as the given user for subsequent tool calls."""
+
     def _set(user):
         monkeypatch.setattr(m, "_token_user_id", lambda: user.id if user else None)
+
     return _set
 
 
@@ -48,16 +51,29 @@ async def test_whoami_lists_values_and_teammates(as_user, alice, bob):
 
 async def test_create_ticket_attributed_and_assigned_by_username(as_user, alice, bob):
     as_user(alice)
-    t = await m.create_ticket(title="Login form", area="FRONTEND", assignees=["bob", "me"],
-                              labels=["auth"], body_md="Build it")
+    t = await m.create_ticket(
+        title="Login form",
+        area="FRONTEND",
+        assignees=["bob", "me"],
+        labels=["auth"],
+        body_md="Build it",
+    )
     assert t["reporter"] == "alice"
     assert sorted(t["assignees"]) == ["alice", "bob"]
     assert t["url"].endswith(f"/tickets/{t['id']}")
     # Same side effects as the REST API: a CREATE event and a notification for bob.
     async with SessionLocal() as db:
-        kinds = (await db.execute(select(ActivityEvent.kind).where(ActivityEvent.ticket_id == t["id"]))).scalars().all()
+        kinds = (
+            (await db.execute(select(ActivityEvent.kind).where(ActivityEvent.ticket_id == t["id"])))
+            .scalars()
+            .all()
+        )
         assert "CREATE" in kinds
-        notes = (await db.execute(select(Notification).where(Notification.user_id == bob.id))).scalars().all()
+        notes = (
+            (await db.execute(select(Notification).where(Notification.user_id == bob.id)))
+            .scalars()
+            .all()
+        )
         assert len(notes) >= 1
 
 
@@ -65,7 +81,7 @@ async def test_create_ticket_validation_errors_are_readable(as_user, alice):
     as_user(alice)
     with pytest.raises(m.ToolError, match="area"):
         await m.create_ticket(title="x", area="NOPE")
-    with pytest.raises(m.ToolError, match="Unknown user 'zed'.*alice"):
+    with pytest.raises(m.ToolError, match=r"Unknown user 'zed'.*alice"):
         await m.create_ticket(title="x", area="BACKEND", assignees=["zed"])
 
 
@@ -129,9 +145,14 @@ async def test_comment_get_ticket_and_search(as_user, alice):
 # ── HTTP gate ────────────────────────────────────────────────────────────────
 
 _INIT = {
-    "jsonrpc": "2.0", "id": 1, "method": "initialize",
-    "params": {"protocolVersion": "2025-06-18", "capabilities": {},
-               "clientInfo": {"name": "pytest", "version": "0"}},
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
+    "params": {
+        "protocolVersion": "2025-06-18",
+        "capabilities": {},
+        "clientInfo": {"name": "pytest", "version": "0"},
+    },
 }
 _HDRS = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
 
@@ -147,7 +168,9 @@ async def _issue_token(user_id: int) -> str:
 async def test_http_requires_token(client: AsyncClient):
     r = await client.post("/mcp/", json=_INIT, headers=_HDRS)
     assert r.status_code == 401
-    r = await client.post("/mcp/", json=_INIT, headers={**_HDRS, "Authorization": "Bearer skut_bogus"})
+    r = await client.post(
+        "/mcp/", json=_INIT, headers={**_HDRS, "Authorization": "Bearer skut_bogus"}
+    )
     assert r.status_code == 401
     r = await client.post("/mcp/t/skut_bogus/", json=_INIT, headers=_HDRS)
     assert r.status_code == 401
@@ -157,8 +180,10 @@ async def test_http_valid_token_passes_auth(client: AsyncClient, alice):
     raw = await _issue_token(alice.id)
     # Without the lifespan-managed session manager the handler itself errors, but
     # anything other than 401/403 proves both auth forms were accepted.
-    for path, hdrs in (("/mcp/", {**_HDRS, "Authorization": f"Bearer {raw}"}),
-                       (f"/mcp/t/{raw}/", _HDRS)):
+    for path, hdrs in (
+        ("/mcp/", {**_HDRS, "Authorization": f"Bearer {raw}"}),
+        (f"/mcp/t/{raw}/", _HDRS),
+    ):
         try:
             r = await client.post(path, json=_INIT, headers=hdrs)
             assert r.status_code not in (401, 403)

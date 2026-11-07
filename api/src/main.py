@@ -1,4 +1,5 @@
 """SkuTickr API entry point."""
+
 from __future__ import annotations
 
 import logging
@@ -39,7 +40,7 @@ class _TokenInPath:
             rel = path.removeprefix(root)
             if rel.startswith("/t/"):
                 token = rel[3:].split("/", 1)[0]
-                rest = rel[3 + len(token):] or "/"
+                rest = rel[3 + len(token) :] or "/"
                 new_path = root + rest
                 headers = [(k, v) for k, v in scope["headers"] if k != b"authorization"]
                 headers.append((b"authorization", f"Bearer {token}".encode()))
@@ -51,7 +52,7 @@ class _DropTokenPaths(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         try:
             return "/mcp/t/" not in record.getMessage()
-        except Exception:  # noqa: BLE001
+        except Exception:
             return True
 
 

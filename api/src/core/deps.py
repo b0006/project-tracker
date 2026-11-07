@@ -3,9 +3,10 @@
 `get_current_user` accepts EITHER a JWT access token OR a long-lived API token.
 Both resolve to the same User row.
 """
+
 from __future__ import annotations
 
-from typing import Optional
+from datetime import UTC
 
 import jwt
 from fastapi import Depends, Header, HTTPException, status
@@ -39,15 +40,16 @@ async def _resolve_user(
         if not user or not user.is_active:
             raise AuthError("User is inactive")
         # last_used_at is a cheap write-through; don't flush in the request path if it becomes hot.
-        from datetime import datetime, timezone
-        api_token.last_used_at = datetime.now(timezone.utc)
+        from datetime import datetime
+
+        api_token.last_used_at = datetime.now(UTC)
         await db.flush()
         return user
 
     # 2) Otherwise, try as a JWT access token
     try:
         payload = decode_token(raw)
-    except jwt.PyJWTError as exc:  # noqa: BLE001 — PyJWTError covers all decode failures
+    except jwt.PyJWTError as exc:
         raise AuthError(f"Invalid token: {exc}") from exc
     if payload.typ != "access":
         raise AuthError("Wrong token type (expected access)")
@@ -58,7 +60,7 @@ async def _resolve_user(
 
 
 async def get_current_user(
-    authorization: Optional[str] = Header(None, alias="Authorization"),
+    authorization: str | None = Header(None, alias="Authorization"),
     db: AsyncSession = Depends(get_db),
 ) -> User:
     if not authorization or not authorization.startswith("Bearer "):

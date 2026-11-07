@@ -2,16 +2,16 @@
 
 Uses the sync sqlite URL even though the app uses aiosqlite — Alembic wants sync.
 """
+
 from __future__ import annotations
 
-import os
 from logging.config import fileConfig
 
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
 from src.core.config import settings
-from src.models import Base  # noqa: F401 — imports all models so they register on Base.metadata
+from src.models import Base  # importing src.models registers every model on Base.metadata
 
 config = context.config
 

@@ -5,6 +5,7 @@ If you add a new table, remember to add it to the truncate list in `_truncate` b
 We use a *shared* in-memory DB (via `cache=shared`) so the fixture DDL and the request handlers
 see the same data. Without it, each aiosqlite connection would get its own empty `:memory:`.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -23,10 +24,10 @@ os.environ["MAX_UPLOAD_SIZE_BYTES"] = "26214400"
 # slowapi — loosen login rate limit during tests (the prod default of 5/min is too tight for a suite)
 os.environ["LOGIN_RATE_LIMIT"] = "1000/minute"
 
-from src.core.db import SessionLocal, engine  # noqa: E402
-from src.core.security import hash_password  # noqa: E402
-from src.main import app  # noqa: E402
-from src.models import Base, User  # noqa: E402
+from src.core.db import SessionLocal, engine
+from src.core.security import hash_password
+from src.main import app
+from src.models import Base, User
 
 
 @pytest.fixture(scope="session")
@@ -71,6 +72,7 @@ _FTS_DDL = [
 @pytest.fixture(autouse=True, scope="session")
 async def _init_db():
     from sqlalchemy import text as sa_text
+
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
         for ddl in _FTS_DDL:
@@ -82,6 +84,7 @@ async def _init_db():
 async def _truncate(_init_db):
     """Between tests, wipe all non-FTS tables so each test sees a fresh DB."""
     from sqlalchemy import text as sa_text
+
     async with engine.begin() as conn:
         await conn.execute(sa_text("PRAGMA foreign_keys=OFF"))
         for table in (
@@ -111,7 +114,9 @@ async def client():
 
 async def _mk_user(username: str, name: str = "U", password: str = "pw-12345678") -> User:
     async with SessionLocal() as db:
-        u = User(username=username, name=name, password_hash=hash_password(password), is_active=True)
+        u = User(
+            username=username, name=name, password_hash=hash_password(password), is_active=True
+        )
         db.add(u)
         await db.commit()
         await db.refresh(u)

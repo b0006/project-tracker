@@ -1,4 +1,5 @@
 """/api/v1/dashboard — my open tickets + watched updates + stats."""
+
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends
@@ -41,7 +42,9 @@ async def dashboard(
     active_statuses = VIEWS["active"]
 
     # "My open tickets" → any ticket where I'm in the assignees list, in the active bucket.
-    my_assigned_sub = select(TicketAssignee.ticket_id).where(TicketAssignee.user_id == current_user.id)
+    my_assigned_sub = select(TicketAssignee.ticket_id).where(
+        TicketAssignee.user_id == current_user.id
+    )
     my_open_stmt = (
         select(Ticket)
         .where(Ticket.id.in_(my_assigned_sub), Ticket.status.in_(active_statuses))
@@ -75,12 +78,14 @@ async def dashboard(
 
     # "My backlog" = tickets assigned to me whose status is in the backlog view bucket.
     backlog_statuses = VIEWS["backlog"]
-    my_backlog = (await db.execute(
-        _count_where(
-            Ticket.id.in_(my_assigned_sub),
-            Ticket.status.in_(backlog_statuses),
+    my_backlog = (
+        await db.execute(
+            _count_where(
+                Ticket.id.in_(my_assigned_sub),
+                Ticket.status.in_(backlog_statuses),
+            )
         )
-    )).scalar_one()
+    ).scalar_one()
 
     return DashboardResponse(
         my_open_tickets=[_ticket_to_response(t) for t in my_open],

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Optional
 
 from sqlalchemy import JSON, Date, DateTime, ForeignKey, Index, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -12,6 +11,7 @@ from .user import User
 
 class TicketAssignee(Base):
     """M2M join between tickets and users (ticket can have 0..N assignees)."""
+
     __tablename__ = "ticket_assignees"
 
     ticket_id: Mapped[int] = mapped_column(
@@ -37,8 +37,8 @@ class Ticket(Base, TimestampMixin):
         ForeignKey("users.id", ondelete="SET NULL"), nullable=False, index=True
     )
     labels: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
-    due_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
-    closed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     assignees: Mapped[list[User]] = relationship(
         User,
@@ -46,6 +46,4 @@ class Ticket(Base, TimestampMixin):
         lazy="selectin",
     )
 
-    __table_args__ = (
-        Index("ix_tickets_status_updated", "status", "updated_at"),
-    )
+    __table_args__ = (Index("ix_tickets_status_updated", "status", "updated_at"),)

@@ -3,9 +3,8 @@
 **Rule**: every ticket mutation must go through `log_event`. Never write ActivityEvent rows directly;
 centralizing the fan-out is how we guarantee the assignee+reporter+watchers minus actor get notified.
 """
-from __future__ import annotations
 
-from typing import Optional
+from __future__ import annotations
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,9 +16,9 @@ async def log_event(
     db: AsyncSession,
     *,
     ticket: Ticket,
-    actor_id: Optional[int],
+    actor_id: int | None,
     kind: str,
-    payload: Optional[dict] = None,
+    payload: dict | None = None,
 ) -> ActivityEvent:
     event = ActivityEvent(
         ticket_id=ticket.id,
@@ -42,11 +41,11 @@ async def _recipients_for(
     db: AsyncSession,
     *,
     ticket: Ticket,
-    actor_id: Optional[int],
+    actor_id: int | None,
 ) -> set[int]:
     recipients: set[int] = set()
     # assignees is a list now (multi-assignee)
-    for u in (ticket.assignees or []):
+    for u in ticket.assignees or []:
         recipients.add(u.id)
     if ticket.reporter_id:
         recipients.add(ticket.reporter_id)

@@ -1,4 +1,5 @@
 """Enum-ish string constants. Stored as TEXT; validated at the Pydantic boundary."""
+
 from __future__ import annotations
 
 # Team areas. TRACKER = work on this tracker itself (kept separate so it can be time-boxed).
@@ -21,7 +22,7 @@ TYPES = ["BUG", "FEATURE", "TASK", "IDEA"]
 # for items that haven't been accepted into the plan. BACKLOG is distinct from
 # TODO by "someone might pick this up eventually" vs "this is next".
 VIEWS: dict[str, list[str]] = {
-    "active":  ["TODO", "IN_PROGRESS", "IN_REVIEW", "BLOCKED"],
+    "active": ["TODO", "IN_PROGRESS", "IN_REVIEW", "BLOCKED"],
     "backlog": ["IDEA", "BACKLOG"],
     "archive": ["DONE", "WONTFIX"],
 }

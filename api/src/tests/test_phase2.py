@@ -1,15 +1,15 @@
 """Phase 2 backend surface: tickets, comments, attachments, notifications, search, API tokens."""
+
 from __future__ import annotations
 
 import io
 
-import pytest
 from httpx import AsyncClient
-
 
 # --------------------------------------------------------------------
 # Tickets — CRUD, filters, bulk
 # --------------------------------------------------------------------
+
 
 async def test_create_ticket_minimal(client: AsyncClient, alice_auth):
     r = await client.post(
@@ -36,9 +36,21 @@ async def test_create_ticket_invalid_area(client: AsyncClient, alice_auth):
 
 
 async def test_list_tickets_filters(client: AsyncClient, alice_auth):
-    await client.post("/api/v1/tickets", json={"title": "a", "area": "FRONTEND",     "status": "TODO"}, headers=alice_auth)
-    await client.post("/api/v1/tickets", json={"title": "b", "area": "BACKEND","status": "DONE"}, headers=alice_auth)
-    await client.post("/api/v1/tickets", json={"title": "c", "area": "FRONTEND",     "status": "BACKLOG"}, headers=alice_auth)
+    await client.post(
+        "/api/v1/tickets",
+        json={"title": "a", "area": "FRONTEND", "status": "TODO"},
+        headers=alice_auth,
+    )
+    await client.post(
+        "/api/v1/tickets",
+        json={"title": "b", "area": "BACKEND", "status": "DONE"},
+        headers=alice_auth,
+    )
+    await client.post(
+        "/api/v1/tickets",
+        json={"title": "c", "area": "FRONTEND", "status": "BACKLOG"},
+        headers=alice_auth,
+    )
 
     r = await client.get("/api/v1/tickets?area=FRONTEND", headers=alice_auth)
     assert r.status_code == 200
@@ -105,23 +117,31 @@ async def test_bulk_patch(client: AsyncClient, alice_auth):
 
 
 async def test_list_label_filter(client: AsyncClient, alice_auth):
-    await client.post("/api/v1/tickets",
-                      json={"title": "a", "area": "FRONTEND", "labels": ["backend", "urgent"]},
-                      headers=alice_auth)
-    await client.post("/api/v1/tickets",
-                      json={"title": "b", "area": "FRONTEND", "labels": ["frontend"]},
-                      headers=alice_auth)
+    await client.post(
+        "/api/v1/tickets",
+        json={"title": "a", "area": "FRONTEND", "labels": ["backend", "urgent"]},
+        headers=alice_auth,
+    )
+    await client.post(
+        "/api/v1/tickets",
+        json={"title": "b", "area": "FRONTEND", "labels": ["frontend"]},
+        headers=alice_auth,
+    )
     r = await client.get("/api/v1/tickets?label=backend", headers=alice_auth)
     assert r.json()["total"] == 1
 
 
 async def test_labels_endpoint(client: AsyncClient, alice_auth):
-    await client.post("/api/v1/tickets",
-                      json={"title": "a", "area": "FRONTEND", "labels": ["alpha", "beta"]},
-                      headers=alice_auth)
-    await client.post("/api/v1/tickets",
-                      json={"title": "b", "area": "FRONTEND", "labels": ["beta", "gamma"]},
-                      headers=alice_auth)
+    await client.post(
+        "/api/v1/tickets",
+        json={"title": "a", "area": "FRONTEND", "labels": ["alpha", "beta"]},
+        headers=alice_auth,
+    )
+    await client.post(
+        "/api/v1/tickets",
+        json={"title": "b", "area": "FRONTEND", "labels": ["beta", "gamma"]},
+        headers=alice_auth,
+    )
     r = await client.get("/api/v1/labels", headers=alice_auth)
     labels = r.json()
     assert set(labels) == {"alpha", "beta", "gamma"}
@@ -131,8 +151,11 @@ async def test_labels_endpoint(client: AsyncClient, alice_auth):
 # Comments
 # --------------------------------------------------------------------
 
+
 async def test_comment_crud_on_ticket(client: AsyncClient, alice_auth):
-    t = await client.post("/api/v1/tickets", json={"title": "t", "area": "FRONTEND"}, headers=alice_auth)
+    t = await client.post(
+        "/api/v1/tickets", json={"title": "t", "area": "FRONTEND"}, headers=alice_auth
+    )
     tid = t.json()["id"]
     c = await client.post(
         f"/api/v1/tickets/{tid}/comments",
@@ -161,8 +184,13 @@ async def test_comment_crud_on_ticket(client: AsyncClient, alice_auth):
 # Watchers + notification fan-out
 # --------------------------------------------------------------------
 
+
 async def test_notification_fanout_to_assignee_not_actor(
-    client: AsyncClient, alice, alice_auth, bob, bob_auth,
+    client: AsyncClient,
+    alice,
+    alice_auth,
+    bob,
+    bob_auth,
 ):
     # Alice creates a ticket assigned to Bob. Bob should get a notification. Alice (actor) should not.
     r = await client.post(
@@ -186,7 +214,13 @@ async def test_notification_fanout_to_assignee_not_actor(
 
 
 async def test_watcher_gets_change_notifications(
-    client: AsyncClient, alice_auth, alice, bob, bob_auth, carol, carol_auth,
+    client: AsyncClient,
+    alice_auth,
+    alice,
+    bob,
+    bob_auth,
+    carol,
+    carol_auth,
 ):
     # Alice creates a ticket assigned to Bob. Carol watches.
     t = await client.post(
@@ -199,7 +233,9 @@ async def test_watcher_gets_change_notifications(
     assert w.status_code == 204
 
     # Alice changes status. Bob + Carol should both be notified (not Alice).
-    before_count = lambda auth: client.get("/api/v1/notifications/unread-count", headers=auth)
+    def before_count(auth):
+        return client.get("/api/v1/notifications/unread-count", headers=auth)
+
     bob_pre = (await before_count(bob_auth)).json()["count"]
     carol_pre = (await before_count(carol_auth)).json()["count"]
     alice_pre = (await before_count(alice_auth)).json()["count"]
@@ -229,7 +265,9 @@ async def test_mark_read_clears_unread(client: AsyncClient, alice, alice_auth, b
     inbox = await client.get("/api/v1/notifications?unread=true", headers=bob_auth)
     ids = [n["id"] for n in inbox.json()]
     r = await client.post(
-        "/api/v1/notifications/read", json={"ids": ids}, headers=bob_auth,
+        "/api/v1/notifications/read",
+        json={"ids": ids},
+        headers=bob_auth,
     )
     assert r.status_code == 204
     count = await client.get("/api/v1/notifications/unread-count", headers=bob_auth)
@@ -240,8 +278,11 @@ async def test_mark_read_clears_unread(client: AsyncClient, alice, alice_auth, b
 # Attachments
 # --------------------------------------------------------------------
 
+
 async def test_attachment_upload_and_download(client: AsyncClient, alice_auth):
-    t = await client.post("/api/v1/tickets", json={"title": "t", "area": "FRONTEND"}, headers=alice_auth)
+    t = await client.post(
+        "/api/v1/tickets", json={"title": "t", "area": "FRONTEND"}, headers=alice_auth
+    )
     tid = t.json()["id"]
 
     payload = b"hello sku-tickr"
@@ -263,7 +304,9 @@ async def test_attachment_upload_and_download(client: AsyncClient, alice_auth):
 
 
 async def test_attachment_requires_auth(client: AsyncClient, alice_auth):
-    t = await client.post("/api/v1/tickets", json={"title": "t", "area": "FRONTEND"}, headers=alice_auth)
+    t = await client.post(
+        "/api/v1/tickets", json={"title": "t", "area": "FRONTEND"}, headers=alice_auth
+    )
     tid = t.json()["id"]
     files = {"file": ("h.txt", io.BytesIO(b"hi"), "text/plain")}
     r = await client.post(
@@ -278,13 +321,18 @@ async def test_attachment_requires_auth(client: AsyncClient, alice_auth):
 # FTS5 search
 # --------------------------------------------------------------------
 
+
 async def test_search_finds_title_and_body(client: AsyncClient, alice_auth):
-    await client.post("/api/v1/tickets",
-                      json={"title": "Kanban board", "body_md": "about drag and drop", "area": "FRONTEND"},
-                      headers=alice_auth)
-    await client.post("/api/v1/tickets",
-                      json={"title": "Unrelated ticket", "body_md": "nothing to see", "area": "FRONTEND"},
-                      headers=alice_auth)
+    await client.post(
+        "/api/v1/tickets",
+        json={"title": "Kanban board", "body_md": "about drag and drop", "area": "FRONTEND"},
+        headers=alice_auth,
+    )
+    await client.post(
+        "/api/v1/tickets",
+        json={"title": "Unrelated ticket", "body_md": "nothing to see", "area": "FRONTEND"},
+        headers=alice_auth,
+    )
 
     r = await client.get("/api/v1/search?q=kanban", headers=alice_auth)
     assert r.status_code == 200
@@ -294,7 +342,8 @@ async def test_search_finds_title_and_body(client: AsyncClient, alice_auth):
 
 async def test_search_finds_in_comments(client: AsyncClient, alice_auth):
     t = await client.post(
-        "/api/v1/tickets", json={"title": "generic ticket", "body_md": "", "area": "FRONTEND"},
+        "/api/v1/tickets",
+        json={"title": "generic ticket", "body_md": "", "area": "FRONTEND"},
         headers=alice_auth,
     )
     tid = t.json()["id"]
@@ -312,11 +361,10 @@ async def test_search_finds_in_comments(client: AsyncClient, alice_auth):
 # API tokens
 # --------------------------------------------------------------------
 
+
 async def test_api_token_issue_and_use(client: AsyncClient, alice_auth):
     # Issue a long-lived token
-    r = await client.post(
-        "/api/v1/auth/api-tokens", json={"name": "claude"}, headers=alice_auth
-    )
+    r = await client.post("/api/v1/auth/api-tokens", json={"name": "claude"}, headers=alice_auth)
     assert r.status_code == 201
     raw = r.json()["token"]
     assert raw.startswith("skut_")
@@ -347,11 +395,17 @@ async def test_api_token_issue_and_use(client: AsyncClient, alice_auth):
 # Dashboard
 # --------------------------------------------------------------------
 
+
 async def test_dashboard_lists_my_open(client: AsyncClient, alice, alice_auth, bob, bob_auth):
     # Alice creates a ticket assigned to herself; Bob creates one assigned to Alice.
     await client.post(
         "/api/v1/tickets",
-        json={"title": "mine", "area": "FRONTEND", "status": "IN_PROGRESS", "assignees": [alice.id]},
+        json={
+            "title": "mine",
+            "area": "FRONTEND",
+            "status": "IN_PROGRESS",
+            "assignees": [alice.id],
+        },
         headers=alice_auth,
     )
     await client.post(
@@ -367,6 +421,7 @@ async def test_dashboard_lists_my_open(client: AsyncClient, alice, alice_auth, b
 # --------------------------------------------------------------------
 # Users
 # --------------------------------------------------------------------
+
 
 async def test_users_list_and_create(client: AsyncClient, alice_auth):
     r = await client.post(

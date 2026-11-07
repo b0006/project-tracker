@@ -1,7 +1,6 @@
 """/api/v1/tickets — list, create, get, patch, delete, bulk, watch."""
-from __future__ import annotations
 
-from typing import Optional
+from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import and_, delete, func, or_, select
@@ -25,7 +24,7 @@ from ...services.ticket_service import create_ticket, update_ticket
 router = APIRouter()
 
 
-def _parse_csv(v: Optional[str]) -> Optional[list[str]]:
+def _parse_csv(v: str | None) -> list[str] | None:
     if not v:
         return None
     return [s.strip() for s in v.split(",") if s.strip()]
@@ -53,26 +52,30 @@ def _ticket_to_response(t: Ticket) -> TicketResponse:
 async def _validate_assignees(db: AsyncSession, user_ids: list[int]) -> None:
     if not user_ids:
         return
-    result = await db.execute(select(User.id).where(User.id.in_(user_ids), User.is_active.is_(True)))
+    result = await db.execute(
+        select(User.id).where(User.id.in_(user_ids), User.is_active.is_(True))
+    )
     found = set(result.scalars().all())
     missing = set(user_ids) - found
     if missing:
-        raise HTTPException(status_code=400, detail=f"Invalid or inactive assignees: {sorted(missing)}")
+        raise HTTPException(
+            status_code=400, detail=f"Invalid or inactive assignees: {sorted(missing)}"
+        )
 
 
 @router.get("", response_model=TicketListResponse)
 async def list_tickets(
-    area: Optional[str] = None,
-    status: Optional[str] = None,
-    assignee_id: Optional[int] = None,
-    assignee: Optional[str] = None,          # "me"
-    reporter: Optional[str] = None,          # "me"
-    watcher: Optional[str] = None,           # "me"
-    label: Optional[str] = None,
-    type: Optional[str] = None,
-    priority: Optional[str] = None,
-    q: Optional[str] = None,
-    view: Optional[str] = None,
+    area: str | None = None,
+    status: str | None = None,
+    assignee_id: int | None = None,
+    assignee: str | None = None,  # "me"
+    reporter: str | None = None,  # "me"
+    watcher: str | None = None,  # "me"
+    label: str | None = None,
+    type: str | None = None,
+    priority: str | None = None,
+    q: str | None = None,
+    view: str | None = None,
     order: str = "-updated_at",
     limit: int = Query(50, ge=1, le=500),
     offset: int = Query(0, ge=0),
@@ -241,11 +244,16 @@ async def list_events(
     if not ticket:
         raise HTTPException(status_code=404, detail="Ticket not found")
     rows = (
-        await db.execute(
-            select(ActivityEvent).where(ActivityEvent.ticket_id == ticket_id)
-            .order_by(ActivityEvent.created_at.asc())
+        (
+            await db.execute(
+                select(ActivityEvent)
+                .where(ActivityEvent.ticket_id == ticket_id)
+                .order_by(ActivityEvent.created_at.asc())
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     return [EventResponse.model_validate(e) for e in rows]
 
 
@@ -256,8 +264,10 @@ async def list_watchers(
     db: AsyncSession = Depends(get_db),
 ) -> list[int]:
     rows = (
-        await db.execute(select(Watcher.user_id).where(Watcher.ticket_id == ticket_id))
-    ).scalars().all()
+        (await db.execute(select(Watcher.user_id).where(Watcher.ticket_id == ticket_id)))
+        .scalars()
+        .all()
+    )
     return list(rows)
 
 
@@ -268,11 +278,16 @@ async def list_ticket_attachments(
     db: AsyncSession = Depends(get_db),
 ) -> list[AttachmentResponse]:
     rows = (
-        await db.execute(
-            select(Attachment).where(Attachment.ticket_id == ticket_id)
-            .order_by(Attachment.created_at.asc())
+        (
+            await db.execute(
+                select(Attachment)
+                .where(Attachment.ticket_id == ticket_id)
+                .order_by(Attachment.created_at.asc())
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     return [
         AttachmentResponse(
             id=a.id,
@@ -313,6 +328,8 @@ async def unwatch_ticket(
     db: AsyncSession = Depends(get_db),
 ) -> None:
     await db.execute(
-        delete(Watcher).where(and_(Watcher.user_id == current_user.id, Watcher.ticket_id == ticket_id))
+        delete(Watcher).where(
+            and_(Watcher.user_id == current_user.id, Watcher.ticket_id == ticket_id)
+        )
     )
     await db.commit()

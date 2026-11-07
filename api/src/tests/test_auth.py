@@ -1,4 +1,5 @@
 """Auth-layer tests (login, refresh, me, 401s)."""
+
 from __future__ import annotations
 
 from httpx import AsyncClient
@@ -11,7 +12,9 @@ async def test_health(client: AsyncClient):
 
 
 async def test_login_success(client: AsyncClient, alice):
-    r = await client.post("/api/v1/auth/login", json={"username": alice.username, "password": "pw-12345678"})
+    r = await client.post(
+        "/api/v1/auth/login", json={"username": alice.username, "password": "pw-12345678"}
+    )
     assert r.status_code == 200
     data = r.json()
     assert data["access_token"]
@@ -19,7 +22,9 @@ async def test_login_success(client: AsyncClient, alice):
 
 
 async def test_login_wrong_password(client: AsyncClient, alice):
-    r = await client.post("/api/v1/auth/login", json={"username": alice.username, "password": "nope"})
+    r = await client.post(
+        "/api/v1/auth/login", json={"username": alice.username, "password": "nope"}
+    )
     assert r.status_code == 401
 
 
@@ -36,7 +41,9 @@ async def test_me_with_token(client: AsyncClient, alice_auth, alice):
 
 async def test_refresh_with_cookie(client: AsyncClient, alice):
     # Login sets the refresh cookie; httpx preserves it on the same client
-    login = await client.post("/api/v1/auth/login", json={"username": alice.username, "password": "pw-12345678"})
+    login = await client.post(
+        "/api/v1/auth/login", json={"username": alice.username, "password": "pw-12345678"}
+    )
     assert login.status_code == 200
     r = await client.post("/api/v1/auth/refresh")
     assert r.status_code == 200

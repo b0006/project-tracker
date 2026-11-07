@@ -1,4 +1,5 @@
 """/api/v1/search — FTS5 full-text over tickets + comments."""
+
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Query

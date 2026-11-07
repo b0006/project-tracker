@@ -1,4 +1,5 @@
 """/api/v1/tickets/{ticket_id}/comments + /api/v1/comments/{id}."""
+
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -24,10 +25,16 @@ async def list_comments(
     if not ticket:
         raise HTTPException(status_code=404, detail="Ticket not found")
     rows = (
-        await db.execute(
-            select(Comment).where(Comment.ticket_id == ticket_id).order_by(Comment.created_at.asc())
+        (
+            await db.execute(
+                select(Comment)
+                .where(Comment.ticket_id == ticket_id)
+                .order_by(Comment.created_at.asc())
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     return [CommentResponse.model_validate(c) for c in rows]
 
 
@@ -49,7 +56,10 @@ async def add_comment(
     db.add(c)
     await db.flush()
     await log_event(
-        db, ticket=ticket, actor_id=current_user.id, kind="COMMENT_ADD",
+        db,
+        ticket=ticket,
+        actor_id=current_user.id,
+        kind="COMMENT_ADD",
         payload={"comment_id": c.id, "excerpt": data.body_md[:120]},
     )
     await db.commit()
@@ -72,7 +82,10 @@ async def patch_comment(
     c.body_md = data.body_md
     ticket = await db.get(Ticket, c.ticket_id)
     await log_event(
-        db, ticket=ticket, actor_id=current_user.id, kind="COMMENT_EDIT",
+        db,
+        ticket=ticket,
+        actor_id=current_user.id,
+        kind="COMMENT_EDIT",
         payload={"comment_id": c.id},
     )
     await db.commit()
@@ -95,7 +108,10 @@ async def delete_comment(
     await db.flush()
     if ticket:
         await log_event(
-            db, ticket=ticket, actor_id=current_user.id, kind="COMMENT_DELETE",
+            db,
+            ticket=ticket,
+            actor_id=current_user.id,
+            kind="COMMENT_DELETE",
             payload={"comment_id": comment_id},
         )
     await db.commit()

@@ -1,15 +1,14 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Optional
 
 from pydantic import BaseModel
 
 
 class AttachmentResponse(BaseModel):
     id: int
-    ticket_id: Optional[int]
-    comment_id: Optional[int]
+    ticket_id: int | None
+    comment_id: int | None
     uploader_id: int
     filename: str
     mime_type: str
