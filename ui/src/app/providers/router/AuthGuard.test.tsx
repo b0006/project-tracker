@@ -201,3 +201,67 @@ describe('AuthGuard keeps me current for the whole session (CR-UI-02)', () => {
     expect(screen.queryByText('Users page')).not.toBeInTheDocument()
   })
 })
+
+describe('AuthGuard boot keeps the logout reason (WR-UI-02)', () => {
+  const fetchMock = vi.fn()
+
+  beforeEach(() => {
+    fetchMock.mockReset()
+    vi.stubGlobal('fetch', fetchMock)
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    clearAccessToken()
+  })
+
+  const bootAt = () => {
+    // No setUser: a hard reload, so AuthGuard boots through /auth/refresh.
+    const store = configureStore({
+      reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
+      middleware: (gDM) => gDM().concat(rtkApi.middleware),
+    })
+    render(
+      <Provider store={store}>
+        <MemoryRouter initialEntries={['/board']}>
+          <Routes>
+            <Route
+              path="/board"
+              element={
+                <AuthGuard>
+                  <div>Board page</div>
+                </AuthGuard>
+              }
+            />
+            <Route path="/login" element={<div>Login page</div>} />
+          </Routes>
+        </MemoryRouter>
+      </Provider>,
+    )
+    return store
+  }
+
+  it.each([
+    ['session_revoked', 'session_revoked'],
+    ['account_deactivated', 'account_deactivated'],
+    ['invalid_token', null],
+  ])('a refresh refused with %s on reload lands on Login with reason %s', async (code, reason) => {
+    fetchMock.mockResolvedValue(json(401, { detail: 'raw', code }))
+    const store = bootAt()
+    expect(await screen.findByText('Login page')).toBeInTheDocument()
+    expect(store.getState().auth.logoutReason).toBe(reason)
+    expect(store.getState().auth.isInitializing).toBe(false)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('a valid refresh cookie boots into the session through /auth/me', async () => {
+    fetchMock.mockImplementation(async (...call: unknown[]) =>
+      urlOf(call).endsWith('/auth/refresh')
+        ? json(200, { access_token: fakeJwt(), expires_in: 3600 })
+        : json(200, user()),
+    )
+    const store = bootAt()
+    expect(await screen.findByText('Board page')).toBeInTheDocument()
+    expect(store.getState().auth.user?.username).toBe('masha.ivanova')
+  })
+})

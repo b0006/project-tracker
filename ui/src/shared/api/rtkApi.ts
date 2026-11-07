@@ -29,7 +29,8 @@ const reasonFrom = async (r: Response): Promise<LogoutReason> => {
   return 'expired'
 }
 
-async function refreshAccessToken(): Promise<RefreshResult> {
+// Single-flight: concurrent callers (the base query, AuthGuard's boot) share one request.
+export async function refreshAccessToken(): Promise<RefreshResult> {
   const existing = getRefreshPromise()
   if (existing) return existing
 

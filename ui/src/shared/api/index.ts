@@ -1,5 +1,5 @@
-export { rtkApi } from './rtkApi'
-export type { LogoutReason } from './tokenManager'
+export { rtkApi, refreshAccessToken } from './rtkApi'
+export type { LogoutReason, RefreshResult } from './tokenManager'
 // Generated from api/openapi.json by `npm run codegen`; do not edit the generated file.
 export * from './generated/trackerApi'
 export { api, API_BASE_URL } from './apiConfig'

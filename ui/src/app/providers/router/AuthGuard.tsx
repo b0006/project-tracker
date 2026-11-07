@@ -6,13 +6,13 @@ import {
   selectIsAuthenticated,
   selectIsInitializing,
   selectUser,
+  sessionExpired,
   setUser,
   useLazyMeQuery,
   useMeQuery,
 } from '@/entities/User'
 import { useAppDispatch } from '@/shared/lib/hooks'
-import { getAccessToken, setAccessToken } from '@/shared/api'
-import { api } from '@/shared/api'
+import { getAccessToken, refreshAccessToken } from '@/shared/api'
 import { getRouteChangePassword, getRouteDashboard, getRouteLogin } from '@/shared/const/router'
 
 interface Props {
@@ -45,19 +45,13 @@ export const AuthGuard = ({ children }: Props) => {
 
     const boot = async () => {
       if (!getAccessToken()) {
-        // Try silent refresh via the cookie
-        try {
-          const r = await fetch(api('/auth/refresh'), {
-            method: 'POST',
-            credentials: 'include',
-            headers: { 'Content-Type': 'application/json' },
-          })
-          if (r.ok) {
-            const data = await r.json()
-            if (data.access_token) setAccessToken(data.access_token)
-          }
-        } catch {
-          // noop — will fall through to /login
+        // Silent refresh via the cookie, through the base query's single-flight refresh. A
+        // session killed by a lead reset or a deactivation keeps its reason for the Login
+        // banner (UI-SPEC §6); a plain miss (first visit, expired cookie) shows no banner.
+        const { token, reason } = await refreshAccessToken()
+        if (!token) {
+          if (!cancelled) dispatch(reason === 'expired' ? setUser(null) : sessionExpired({ reason }))
+          return
         }
       }
 
