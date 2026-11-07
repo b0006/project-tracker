@@ -3236,6 +3236,25 @@
             }
           },
           {
+            "description": "current | next | none | 2026-W46",
+            "in": "query",
+            "name": "cycle",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 16,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "current | next | none | 2026-W46",
+              "title": "Cycle"
+            }
+          },
+          {
             "in": "query",
             "name": "order",
             "required": false,

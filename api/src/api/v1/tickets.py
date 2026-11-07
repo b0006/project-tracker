@@ -78,6 +78,7 @@ async def list_tickets(
     priority: str | None = None,
     q: str | None = None,
     view: str | None = None,
+    cycle: str | None = Query(None, max_length=16, description="current | next | none | 2026-W46"),
     order: str = "-updated_at",
     limit: int = Query(50, ge=1, le=500),
     offset: int = Query(0, ge=0),
@@ -89,6 +90,10 @@ async def list_tickets(
     await cycle_service.ensure_current(db)
     stmt = select(Ticket)
 
+    # D-23: 422 invalid_cycle_key for a bad value; no param (or a blank one) changes nothing.
+    in_cycle = await cycle_service.cycle_filter(db, cycle)
+    if in_cycle is not None:
+        stmt = stmt.where(in_cycle)
     if area:
         areas = _parse_csv(area) or []
         if areas:

@@ -163,6 +163,7 @@ async def list_tickets(
     type: str | None = None,
     assignee: str | None = None,
     label: str | None = None,
+    cycle: str | None = None,
     limit: int = 50,
     offset: int = 0,
 ) -> dict[str, Any]:
@@ -172,6 +173,7 @@ async def list_tickets(
     - view: "active" (TODO/IN_PROGRESS/IN_REVIEW/BLOCKED), "backlog" (IDEA/BACKLOG), "archive" (DONE/WONTFIX)
     - assignee: a username, or "me"
     - area / type / label: exact values (see whoami)
+    - cycle: current | next | none | 2026-W46 (this week, next week, in no current week, a week)
     """
     async with SessionLocal() as db:
         me = await _actor(db)
@@ -198,6 +200,9 @@ async def list_tickets(
             )
         if label:
             conds.append(func.instr(func.json(Ticket.labels), f'"{label}"') > 0)
+        in_cycle = await cycle_service.cycle_filter(db, cycle)
+        if in_cycle is not None:
+            conds.append(in_cycle)
         for c in conds:
             stmt = stmt.where(c)
             count = count.where(c)
@@ -285,9 +290,12 @@ async def search(q: str, limit: int = 20) -> list[dict[str, Any]]:
 
 @mcp.tool()
 @mcp_adapter
-async def board(area: str | None = None, assignee: str | None = None) -> dict[str, Any]:
+async def board(
+    area: str | None = None, assignee: str | None = None, cycle: str | None = None
+) -> dict[str, Any]:
     """The Kanban board: TODO / IN_PROGRESS / IN_REVIEW / BLOCKED columns with their
-    tickets. Optional filters: area, assignee (username or "me")."""
+    tickets. Optional filters: area, assignee (username or "me"), cycle: current | next | none |
+    2026-W46 (e.g. cycle="current" for this week's board)."""
     async with SessionLocal() as db:
         me = await _actor(db)
         await cycle_service.ensure_current(db)
@@ -303,6 +311,9 @@ async def board(area: str | None = None, assignee: str | None = None) -> dict[st
             stmt = stmt.where(
                 Ticket.id.in_(select(TicketAssignee.ticket_id).where(TicketAssignee.user_id == uid))
             )
+        in_cycle = await cycle_service.cycle_filter(db, cycle)
+        if in_cycle is not None:
+            stmt = stmt.where(in_cycle)
         rows = (await db.execute(stmt.order_by(Ticket.updated_at.desc()))).scalars().all()
         info = await cycle_service.ticket_cycle_info(db, list(rows))
         await db.commit()  # persist any lazy close (ADR 0014)

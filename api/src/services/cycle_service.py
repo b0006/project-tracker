@@ -27,7 +27,7 @@ from datetime import UTC, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import exists, select
+from sqlalchemy import ColumnElement, exists, false, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.config import settings
@@ -801,3 +801,36 @@ async def auto_add(
     return await add_ticket(
         db, actor=actor, cycle=active, ticket=ticket, reason="auto_add", now=now
     )
+
+
+# ── The ?cycle= filter (D-23) ────────────────────────────────────────────────
+
+
+async def cycle_filter(
+    db: AsyncSession, value: str | None, now: datetime | None = None
+) -> ColumnElement[bool] | None:
+    """`current | next | none | 2026-W46` → a condition on `Ticket`, or None for no filter.
+
+    - None or blank: no filter, so an unfiltered list is exactly what it was before;
+    - `current`: the active cycle (after the lazy lifecycle);
+    - `next`: the week after the active one (no row yet → nothing matches; a read never creates
+      it);
+    - `none`: no cycle, or a closed one (a finished ticket of a past week is in no current plan,
+      Pitfall 9);
+    - a key: that cycle; a well-formed key that never existed matches nothing (an empty list,
+      not an error). Anything else is 422 `invalid_cycle_key`.
+    """
+    if value is None or not value.strip():
+        return None
+    word = value.strip().lower()
+    active = await ensure_current(db, now)
+    if word == "current":
+        return Ticket.cycle_id == active.id
+    if word == "next":
+        found = await _find(db, *next_week(active.iso_year, active.iso_week))
+    elif word == "none":
+        closed = select(Cycle.id).where(Cycle.status == "closed")
+        return or_(Ticket.cycle_id.is_(None), Ticket.cycle_id.in_(closed))
+    else:
+        found = await _find(db, *parse_cycle_key(value))
+    return Ticket.cycle_id == found.id if found is not None else false()
