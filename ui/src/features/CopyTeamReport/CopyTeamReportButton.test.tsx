@@ -1,0 +1,57 @@
+import { fireEvent, render, screen } from '@testing-library/react'
+import { App } from 'antd'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { CopyTeamReportButton } from './CopyTeamReportButton'
+
+const stubClipboard = (writeText: (text: string) => Promise<void>) => {
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+}
+
+const TEXT = 'Еженедельный отчёт · 2026-W46 (9–13 ноября)\n\nЛена (@lena)\n  trailing  \n'
+
+const renderButton = (text = TEXT, disabled = false) =>
+  render(
+    <App>
+      <CopyTeamReportButton text={text} disabled={disabled} />
+    </App>,
+  )
+
+const button = () => screen.getByRole('button', { name: /Copy team report/ })
+
+describe('CopyTeamReportButton', () => {
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, 'clipboard')
+  })
+
+  it('copies the server text byte for byte and says where to paste it', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    stubClipboard(writeText)
+    renderButton()
+    fireEvent.click(button())
+    expect(
+      await screen.findByText('Team report copied. Paste it into «Еженедельные отчёты».'),
+    ).toBeInTheDocument()
+    expect(writeText).toHaveBeenCalledTimes(1)
+    expect(writeText).toHaveBeenCalledWith(TEXT)
+  })
+
+  it('shows the manual-copy copy when the clipboard refuses', async () => {
+    stubClipboard(vi.fn().mockRejectedValue(new Error('denied')))
+    renderButton()
+    fireEvent.click(button())
+    expect(
+      await screen.findByText("Couldn't copy. Select the text below and copy it by hand."),
+    ).toBeInTheDocument()
+  })
+
+  it('is disabled with "Nothing to copy yet." and copies nothing', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    stubClipboard(writeText)
+    renderButton('', true)
+    expect(button()).toBeDisabled()
+    fireEvent.click(button())
+    expect(writeText).not.toHaveBeenCalled()
+    fireEvent.mouseEnter(button().parentElement as HTMLElement)
+    expect(await screen.findByText('Nothing to copy yet.')).toBeInTheDocument()
+  })
+})

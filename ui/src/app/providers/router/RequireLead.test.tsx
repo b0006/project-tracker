@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest'
 import { authReducer, setUser, type User } from '@/entities/User'
 import { RequireLead } from './RequireLead'
 
-const renderAs = (role: 'lead' | 'member') => {
+const renderAs = (role: 'lead' | 'member', variant: 'users' | 'report' = 'users') => {
   const store = configureStore({ reducer: { auth: authReducer } })
   store.dispatch(
     setUser({
@@ -22,7 +22,7 @@ const renderAs = (role: 'lead' | 'member') => {
   )
   render(
     <Provider store={store}>
-      <MemoryRouter initialEntries={['/users']}>
+      <MemoryRouter initialEntries={[variant === 'users' ? '/users' : '/report/team']}>
         <App>
           <Routes>
             <Route
@@ -33,6 +33,18 @@ const renderAs = (role: 'lead' | 'member') => {
                 </RequireLead>
               }
             />
+            <Route
+              path="/report/team"
+              element={
+                <RequireLead
+                  subTitle="Only a team lead can see the team report. Your own report is under Report."
+                  action={{ label: 'Go to my report', to: '/report' }}
+                >
+                  <div>Team report page</div>
+                </RequireLead>
+              }
+            />
+            <Route path="/report" element={<div>My report page</div>} />
             <Route path="/dashboard" element={<div>Dashboard page</div>} />
           </Routes>
         </App>
@@ -48,6 +60,27 @@ describe('RequireLead', () => {
     expect(screen.queryByText('Users page')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Go to dashboard' }))
     expect(screen.getByText('Dashboard page')).toBeInTheDocument()
+  })
+
+  it('keeps the users copy by default', () => {
+    renderAs('member')
+    expect(
+      screen.getByText(
+        "Only a team lead can manage users. Ask your lead if a teammate's account needs changing.",
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('a member on /report/team gets the report copy and Go to my report', () => {
+    renderAs('member', 'report')
+    expect(screen.getByText('Leads only')).toBeInTheDocument()
+    expect(
+      screen.getByText('Only a team lead can see the team report. Your own report is under Report.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('Team report page')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Go to dashboard' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Go to my report' }))
+    expect(screen.getByText('My report page')).toBeInTheDocument()
   })
 
   it('a lead sees the page', () => {

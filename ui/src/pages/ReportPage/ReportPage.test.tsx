@@ -116,7 +116,7 @@ const Location = () => {
   return <div data-testid="location">{loc.pathname + loc.search}</div>
 }
 
-const renderAt = (path = '/report') => {
+const renderAt = (path = '/report', role: 'lead' | 'member' = 'member') => {
   const store = configureStore({
     reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
     middleware: (gDM) => gDM().concat(rtkApi.middleware),
@@ -126,7 +126,7 @@ const renderAt = (path = '/report') => {
       id: 2,
       username: 'lena',
       name: 'Lena',
-      role: 'member',
+      role,
       is_active: true,
       must_change_password: false,
       avatar_color: null,
@@ -138,6 +138,7 @@ const renderAt = (path = '/report') => {
         <App>
           <Routes>
             <Route path={RoutePaths.report} element={<ReportPage />} />
+            <Route path={RoutePaths.teamReport} element={<div>Team report page</div>} />
           </Routes>
           <Location />
         </App>
@@ -472,5 +473,22 @@ describe('ReportPage: last week, older weeks and the week link', () => {
     expect(put).toBeGreaterThanOrEqual(0)
     expect(put).toBeLessThan(previous)
     expect(requests[put].body).toMatchObject({ done: 'typed just now', revision: 1 })
+  })
+})
+
+describe('ReportPage: the lead link to the team report', () => {
+  it('a lead sees See the team report with the same cycle param', async () => {
+    serve((path) => (path === '/reports/me' ? json(200, report({ week: 'previous', cycle: W45 })) : undefined))
+    renderAt('/report?cycle=previous', 'lead')
+    const link = await screen.findByRole('button', { name: 'See the team report' })
+    fireEvent.click(link)
+    await waitFor(() => expect(location()).toBe('/report/team?cycle=previous'))
+  })
+
+  it('a member does not see it', async () => {
+    serve(() => undefined)
+    renderAt()
+    expect(await screen.findByText('2026-W46 · Nov 9–13')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'See the team report' })).toBeNull()
   })
 })

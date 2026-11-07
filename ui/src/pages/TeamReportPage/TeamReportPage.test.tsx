@@ -1,5 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
@@ -162,5 +162,212 @@ describe('TeamReportPage', () => {
     ).toBeInTheDocument()
     expect(writeText).toHaveBeenCalledTimes(1)
     expect(writeText).toHaveBeenCalledWith(TEAM_TEXT)
+  })
+})
+
+const W45 = { key: '2026-W45', first_day: '2026-11-02', last_day: '2026-11-06' }
+const W44 = { key: '2026-W44', first_day: '2026-10-26', last_day: '2026-10-30' }
+
+const location = () => screen.getByTestId('location').textContent
+const teamGets = () => requests.filter((r) => r.method === 'GET' && r.path === '/reports/team')
+const draftPosts = () => requests.filter((r) => r.method === 'POST' && r.path === '/reports/team/drafts')
+const channelText = () =>
+  Array.from(document.querySelectorAll('.ant-typography')).find((el) => el.textContent === TEAM_TEXT)
+
+describe('TeamReportPage: states', () => {
+  it('shows a Skeleton in both cards on first load', async () => {
+    serve((path) => (path === '/reports/team' ? undefined : undefined))
+    fetchMock.mockImplementation(() => new Promise<Response>(() => {}))
+    renderAt()
+    await waitFor(() => expect(document.querySelectorAll('.ant-card .ant-skeleton')).toHaveLength(2))
+    expect(screen.getByText('Submissions')).toBeInTheDocument()
+    expect(screen.getByText('Channel text')).toBeInTheDocument()
+  })
+
+  it('shows the load error with Reload team report', async () => {
+    let fail = true
+    serve((path) =>
+      path === '/reports/team' && fail ? json(500, { detail: 'boom', code: 'internal' }) : undefined,
+    )
+    renderAt()
+    expect(await screen.findByText("Couldn't load the team report.")).toBeInTheDocument()
+    fail = false
+    fireEvent.click(screen.getByRole('button', { name: 'Reload team report' }))
+    expect(await screen.findByText('6/8 submitted')).toBeInTheDocument()
+    expect(teamGets().length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('lists the missing members with Draft started / No draft yet and warns in the helper', async () => {
+    serve()
+    renderAt()
+    expect(await screen.findByText('Not submitted yet:')).toBeInTheDocument()
+    expect(screen.getByText('Petya')).toBeInTheDocument()
+    expect(screen.getByText('Vasya')).toBeInTheDocument()
+    expect(screen.getByText('Draft started')).toBeInTheDocument()
+    expect(screen.getByText('No draft yet')).toBeInTheDocument()
+    expect(
+      screen.getByText(/2 people haven't submitted yet\. Copying now leaves them out\./),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/This is the text for «Еженедельные отчёты»\. It includes only submitted reports\./),
+    ).toBeInTheDocument()
+    expect(channelText()).toBeTruthy()
+  })
+
+  it('pluralises the helper for one missing person', async () => {
+    serve((path) =>
+      path === '/reports/team'
+        ? json(200, team({ submitted: 7, missing: [team().missing[1]] }))
+        : undefined,
+    )
+    renderAt()
+    expect(
+      await screen.findByText(/1 person haven't submitted yet\. Copying now leaves them out\./),
+    ).toBeInTheDocument()
+  })
+
+  it('says everyone submitted, with a success check icon', async () => {
+    serve((path) =>
+      path === '/reports/team' ? json(200, team({ submitted: 8, missing: [] })) : undefined,
+    )
+    renderAt()
+    expect(await screen.findByText('Everyone on the roster has submitted.')).toBeInTheDocument()
+    expect(document.querySelector('.anticon-check-circle')).toBeTruthy()
+    expect(screen.queryByText('Not submitted yet:')).toBeNull()
+    expect(screen.queryByText(/haven't submitted yet/)).toBeNull()
+  })
+
+  it('explains an empty roster', async () => {
+    serve((path) =>
+      path === '/reports/team'
+        ? json(200, team({ submitted: 0, expected: 0, missing: [] }))
+        : undefined,
+    )
+    renderAt()
+    expect(
+      await screen.findByText("No members on the roster yet. Leads' reports still appear in the text."),
+    ).toBeInTheDocument()
+  })
+
+  it('nobody submitted: Empty in the card and Copy disabled with "Nothing to copy yet."', async () => {
+    serve((path) =>
+      path === '/reports/team'
+        ? json(200, team({ submitted: 0, team_text: '' }))
+        : undefined,
+    )
+    renderAt()
+    expect(
+      await screen.findByText('Nobody has submitted a report for 2026-W46 yet.'),
+    ).toBeInTheDocument()
+    const copy = screen.getByRole('button', { name: /Copy team report/ })
+    expect(copy).toBeDisabled()
+    fireEvent.mouseEnter(copy.parentElement as HTMLElement)
+    expect(await screen.findByText('Nothing to copy yet.')).toBeInTheDocument()
+  })
+
+  it('a refused clipboard shows the failure toast and keeps the text on screen', async () => {
+    serve()
+    stubClipboard(vi.fn().mockRejectedValue(new Error('denied')))
+    renderAt()
+    fireEvent.click(await screen.findByRole('button', { name: /Copy team report/ }))
+    expect(
+      await screen.findByText("Couldn't copy. Select the text below and copy it by hand."),
+    ).toBeInTheDocument()
+    expect(channelText()).toBeTruthy()
+  })
+})
+
+describe('TeamReportPage: Create missing drafts', () => {
+  it('creates the drafts, toasts and the rows switch to Draft started after the refetch', async () => {
+    let created = false
+    serve((path, { method }) => {
+      if (path === '/reports/team/drafts' && method === 'POST') {
+        created = true
+        return json(200, { created: 1 })
+      }
+      if (path === '/reports/team' && created) {
+        return json(200, team({ missing: team().missing.map((m) => ({ ...m, has_draft: true })) }))
+      }
+      return undefined
+    })
+    renderAt()
+    const button = await screen.findByRole('button', { name: /Create missing drafts/ })
+    fireEvent.click(button)
+    fireEvent.click(button)
+    expect(await screen.findByText('Created drafts for 1 person.')).toBeInTheDocument()
+    expect(draftPosts()).toHaveLength(1)
+    expect(draftPosts()[0].body).toEqual({ cycle: 'current' })
+    await waitFor(() => expect(screen.getAllByText('Draft started')).toHaveLength(2))
+    expect(screen.queryByText('No draft yet')).toBeNull()
+    expect(screen.getByRole('button', { name: /Create missing drafts/ })).toBeDisabled()
+  })
+
+  it('is disabled with the reason when every missing member has a draft', async () => {
+    serve((path) =>
+      path === '/reports/team'
+        ? json(200, team({ missing: team().missing.map((m) => ({ ...m, has_draft: true })) }))
+        : undefined,
+    )
+    renderAt()
+    const button = await screen.findByRole('button', { name: /Create missing drafts/ })
+    expect(button).toBeDisabled()
+    fireEvent.mouseEnter(button.parentElement as HTMLElement)
+    expect(await screen.findByText('Everyone missing already has a draft.')).toBeInTheDocument()
+  })
+
+  it('shows it for last week', async () => {
+    serve((path, { search }) => {
+      if (path !== '/reports/team') return undefined
+      if (search === '?cycle=previous') return json(200, team({ week: 'previous', cycle: W45 }))
+      return json(200, team({ week: 'past', editable: false, cycle: W44 }))
+    })
+    renderAt('/report/team?cycle=previous')
+    expect(await screen.findByRole('button', { name: /Create missing drafts/ })).toBeInTheDocument()
+  })
+
+  it('hides it for a past week', async () => {
+    serve((path) =>
+      path === '/reports/team' ? json(200, team({ week: 'past', editable: false, cycle: W44 })) : undefined,
+    )
+    renderAt('/report/team?cycle=2026-W44')
+    expect(await screen.findByText('6/8 submitted')).toBeInTheDocument()
+    expect(teamGets()[0].search).toBe('?cycle=2026-W44')
+    expect(screen.queryByRole('button', { name: /Create missing drafts/ })).toBeNull()
+  })
+})
+
+describe('TeamReportPage: weeks and links', () => {
+  it('switches to last week through the week selector', async () => {
+    serve((path, { search }) =>
+      path === '/reports/team' && search === '?cycle=previous'
+        ? json(200, team({ week: 'previous', cycle: W45 }))
+        : undefined,
+    )
+    renderAt()
+    expect(await screen.findByText('6/8 submitted')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('Last week'))
+    await waitFor(() => expect(location()).toBe('/report/team?cycle=previous'))
+    expect(await screen.findByText('2026-W45 · Nov 2–6')).toBeInTheDocument()
+    expect(teamGets().some((r) => r.search === '?cycle=previous')).toBe(true)
+  })
+
+  it('an invalid key shows the same warning as My report and sends nothing', async () => {
+    serve()
+    renderAt('/report/team?cycle=sprint')
+    expect(
+      await screen.findByText("That week isn't valid. Cycle keys look like 2026-W46."),
+    ).toBeInTheDocument()
+    expect(teamGets()).toHaveLength(0)
+    fireEvent.click(screen.getByRole('button', { name: 'Show this week' }))
+    await waitFor(() => expect(location()).toBe('/report/team'))
+  })
+
+  it('Open my report keeps the cycle param', async () => {
+    serve((path) =>
+      path === '/reports/team' ? json(200, team({ week: 'previous', cycle: W45 })) : undefined,
+    )
+    renderAt('/report/team?cycle=previous')
+    fireEvent.click(await screen.findByRole('button', { name: 'Open my report' }))
+    await waitFor(() => expect(location()).toBe('/report?cycle=previous'))
   })
 })
