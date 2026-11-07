@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 3
+open_count: 5
 waived_count: 0
 fixed_count: 0
-total_count: 3
-last_updated: 2026-11-07T09:49:40.587Z
+total_count: 5
+last_updated: 2026-11-07T20:52:25.653Z
 ---
 
 # Broken Windows Ledger
@@ -18,6 +18,8 @@ last_updated: 2026-11-07T09:49:40.587Z
 | 1 | 02 | unrun-verify | ui/src/features/PlanCycle/PlanBar.tsx |  | Backstop: Plan-mode Affix bar wraps to two lines under the header without covering the first row at 768px; needs a visual check | open |  | 2026-11-07T09:31:57.924Z |  |
 | 2 | 02 | unrun-verify | ui/src/widgets/KanbanBoard/KanbanBoard.tsx |  | Backstop: 'Carried ×12' + 'Mid-cycle' badges wrap inside a board card without overflowing at 1280px and 1024px; needs a visual check | open |  | 2026-11-07T09:49:40.480Z |  |
 | 3 | 02 | unrun-verify | ui/src/widgets/TicketFilterBar/TicketFilterBar.tsx |  | Backstop: the board cycle Segmented round-trips through the URL (?cycle=current) and survives a real browser reload; needs a browser check | open |  | 2026-11-07T09:49:40.587Z |  |
+| 4 | 3 | unrun-verify | ui/src/widgets/TeamView/PersonCard.tsx |  | 03-06 backstop: person cards with long Russian names/usernames at ~330px card width (1280px and 768px) not checked visually yet | open |  | 2026-11-07T20:52:25.551Z |  |
+| 5 | 3 | unrun-verify | ui/src/pages/TeamPage/TeamPage.tsx |  | 03-06 backstop: nine person cards with one person holding 8+ in-progress tickets (no inner or horizontal scroll) not checked visually yet | open |  | 2026-11-07T20:52:25.653Z |  |
 
 ````json
 [
@@ -57,6 +59,32 @@ last_updated: 2026-11-07T09:49:40.587Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-11-07T09:49:40.587Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 4,
+    "kind": "unrun-verify",
+    "phase": "3",
+    "file": "ui/src/widgets/TeamView/PersonCard.tsx",
+    "line": null,
+    "description": "03-06 backstop: person cards with long Russian names/usernames at ~330px card width (1280px and 768px) not checked visually yet",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-11-07T20:52:25.551Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 5,
+    "kind": "unrun-verify",
+    "phase": "3",
+    "file": "ui/src/pages/TeamPage/TeamPage.tsx",
+    "line": null,
+    "description": "03-06 backstop: nine person cards with one person holding 8+ in-progress tickets (no inner or horizontal scroll) not checked visually yet",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-11-07T20:52:25.653Z",
     "resolved_at": null,
     "milestone": null
   }
