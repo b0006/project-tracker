@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 1
 current_phase_name: Secure Team Onboarding
 status: executing
-stopped_at: Completed 01-05-PLAN.md
-last_updated: "2026-11-07T03:11:10.541Z"
+stopped_at: Completed 01-06-PLAN.md
+last_updated: "2026-11-07T03:25:26.048Z"
 last_activity: 2026-11-06
 last_activity_desc: Phase 1 execution started
-state_head: f1d1897db09ede04ef70512e1ae4b2c3a85a9013
+state_head: 56176ba2ba1c9308d6ba75d95cadde9c0423ac09
 progress:
   total_phases: 6
   completed_phases: 0
   total_plans: 9
-  completed_plans: 5
+  completed_plans: 6
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-06)
 ## Current Position
 
 Phase: 1 (Secure Team Onboarding) — EXECUTING
-Plan: 6 of 9
+Plan: 7 of 9
 Status: Ready to execute
 Last activity: 2026-11-06 — Phase 1 execution started
 
@@ -61,6 +61,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 1 P03 | 6 min | 2 tasks | 16 files |
 | Phase 1 P04 | 10 min | 3 tasks | 16 files |
 | Phase 1 P05 | 8 min | 3 tasks | 21 files |
+| Phase 01 P06 | 8 min | 3 tasks | 28 files |
 
 ## Accumulated Context
 
@@ -89,6 +90,10 @@ Recent decisions affecting current work:
 - [Phase 1]: 01-05: generated auth/users hooks are named after FastAPI handler names (generate_unique_id_function=route.name); after any auth/users route change run export_openapi + npm run codegen and commit both, or the CI contract job fails
 - [Phase 1]: 01-05: generated endpoints tag by OpenAPI tag ('auth','users'); cache-tag tweaks go in entities/User/api/cacheTags.ts via enhanceEndpoints (patchUser invalidates users+auth), never in the generated file
 - [Phase 1]: 01-05: the UI must store the access token returned by /auth/change-password (tv bump kills the old one)
+- [Phase 01]: 01-06: RoleChangeRequest.role is str with a schema enum (TS type stays 'lead'|'member'); set_role validates after require_lead so members get 403 forbidden, not 422, matching MCP (ROLE-02 ordering)
+- [Phase 01]: 01-06: authorization before existence everywhere for lead-only ops (update_profile, MCP user tools): a member gets forbidden for a missing user, a lead gets not_found
+- [Phase 01]: 01-06: MCP is the src/mcp_server/ package; _actor raises AppErrors and mcp_adapter is the single ToolError translation; tests patch src.mcp_server.auth._token_user_id
+- [Phase 01]: 01-06: search_service has search (REST snippet hits) and search_ticket_ids (MCP dedup best-first) to keep both outputs identical
 
 ### Pending Todos
 
@@ -111,6 +116,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-07T03:11:10.522Z
-Stopped at: Completed 01-05-PLAN.md
+Last session: 2026-11-07T03:25:26.032Z
+Stopped at: Completed 01-06-PLAN.md
 Resume file: None

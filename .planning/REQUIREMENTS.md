@@ -150,7 +150,7 @@ Cross-cutting rule for every requirement:
 ### Platform
 
 - [x] **PLAT-01**: CI runs on every push and PR to the tracker repo: lint, type checks, backend and UI tests, build, and migration checks (single head, upgrade from empty).
-- [ ] **PLAT-02**: The UI's API client is generated from the OpenAPI schema, and CI fails when the schema and client drift apart.
+- [x] **PLAT-02**: The UI's API client is generated from the OpenAPI schema, and CI fails when the schema and client drift apart.
 - [ ] **PLAT-03**: `docs/ARCHITECTURE.md` describes:
   - the components;
   - the data model;
@@ -251,7 +251,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | DOCS-03 | Phase 5 | Pending |
 | DOCS-04 | Phase 5 | Pending |
 | PLAT-01 | Phase 1 | Complete |
-| PLAT-02 | Phase 1 | Pending |
+| PLAT-02 | Phase 1 | Complete |
 | PLAT-03 | Phase 1 | Pending |
 | PLAT-04 | Phase 1 | Pending |
 | PLAT-05 | Phase 4 | Pending |

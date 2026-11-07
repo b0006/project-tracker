@@ -67,7 +67,7 @@ Decimal phases appear between their surrounding integers in numeric order.
      - production refuses to start with the default JWT secret and refuses to run the seed command.
   5. Every push and PR to the tracker repo runs CI: lint, type checks, backend and UI tests, build, migration checks, and an OpenAPI-vs-client drift check that fails on drift. `docs/ARCHITECTURE.md` describes the components, data model, request flows and deploy topology. `CLAUDE.md` no longer describes the Skuware era. The first pattern-library deviation (the layer-first backend layout) is recorded as an ADR in `docs/adr/`.
 
-**Plans:** 5/9 plans executed in 5 waves
+**Plans:** 6/9 plans executed in 5 waves
 
 Plans:
 **Wave 1**
@@ -82,7 +82,7 @@ Plans:
 - [x] 01-05-PLAN.md — Wave 3: OpenAPI export + generated client + drift check, ESLint, CI ui/contract jobs
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 01-06-PLAN.md — Wave 4: roles over REST/MCP/CLI with last-lead guard, mcp_server/ package split, comment/search services
+- [x] 01-06-PLAN.md — Wave 4: roles over REST/MCP/CLI with last-lead guard, mcp_server/ package split, comment/search services
 - [ ] 01-07-PLAN.md — Wave 4: UI forced change-password, logout reasons, Settings change-password + role
 
 **Wave 5** *(blocked on Wave 4 completion)*
@@ -258,7 +258,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Secure Team Onboarding | 5/9 | In Progress | - |
+| 1. Secure Team Onboarding | 6/9 | In Progress | - |
 | 2. Weekly Cycles and Ticket Keys | 0/TBD | Not started | - |
 | 3. Friday Report and Team Dashboard | 0/TBD | Not started | - |
 | 4. GitHub Automation and Background Worker | 0/TBD | Not started | - |
