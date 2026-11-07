@@ -121,7 +121,7 @@ Plans:
   4. When the week ends, the cycle closes on its own, and repeating the close changes nothing. Unfinished tickets appear in the next cycle with a "carried ×N" badge. The cycle history shows what was planned, what was added mid-cycle and what slipped. This also holds across the 2026-W53 New Year week.
   5. An AI client (Cline, OpenCode or Zed) can do all of the above with flat, verb-named tools that take human keys (`UL-42`, usernames, `2026-W46`). Closing a cycle requires an explicit confirm. Ticket bodies and comments come back clearly delimited as untrusted data, and the MCP setup guide lists every tool.
 
-**Plans:** 2/6 plans executed in 6 waves (sequential on main)
+**Plans:** 3/6 plans executed in 6 waves (sequential on main)
 
 Plans:
 **Wave 1**
@@ -131,7 +131,7 @@ Plans:
 - [x] 02-02-PLAN.md — UI: `UL-n` everywhere, `/tickets/UL-42` route, Copy branch, Cmd+K quick open
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 02-03-PLAN.md — cycle core: ISO-week module tested first (W53), migration 0009, lazy `ensure_current`, idempotent close + carry-over, early close with confirm, history + carry counts, MCP `cycle_status`/`list_cycles`/`cycle_history`/`close_cycle`, ADRs 0013–0014
+- [x] 02-03-PLAN.md — cycle core: ISO-week module tested first (W53), migration 0009, lazy `ensure_current`, idempotent close + carry-over, early close with confirm, history + carry counts, MCP `cycle_status`/`list_cycles`/`cycle_history`/`close_cycle`, ADRs 0013–0014
 
 **Wave 4** *(blocked on Wave 3 completion)*
 - [ ] 02-04-PLAN.md — take (race-proof), unassigned, plan preview → apply, IN_PROGRESS auto-add, badge fields on every ticket, `?cycle=` filters, MCP `take_ticket`/`plan_cycle` (18 tools), membership invariant
@@ -279,7 +279,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Secure Team Onboarding | 9/9 | Complete    | 2026-11-07 |
-| 2. Weekly Cycles and Ticket Keys | 2/6 | In Progress | - |
+| 2. Weekly Cycles and Ticket Keys | 3/6 | In Progress | - |
 | 3. Friday Report and Team Dashboard | 0/TBD | Not started | - |
 | 4. GitHub Automation and Background Worker | 0/TBD | Not started | - |
 | 5. Team Docs and Architecture Space | 0/TBD | Not started | - |

@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 2
 current_phase_name: Weekly Cycles and Ticket Keys
 status: executing
-stopped_at: Completed 02-02-PLAN.md
-last_updated: "2026-11-07T08:15:11.685Z"
+stopped_at: Completed 02-03-PLAN.md
+last_updated: "2026-11-07T08:42:20.508Z"
 last_activity: 2026-11-07
 last_activity_desc: Phase 2 execution started
-state_head: a5c332df14de243e19ca1d38563760c211c98053
+state_head: fbb75b2fb256f041f82890dc107d4c2b3c1ffcbb
 progress:
   total_phases: 6
   completed_phases: 1
   total_plans: 15
-  completed_plans: 11
+  completed_plans: 12
   percent: 17
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-06)
 ## Current Position
 
 Phase: 2 (Weekly Cycles and Ticket Keys) — EXECUTING
-Plan: 3 of 6
+Plan: 4 of 6
 Status: Ready to execute
 Last activity: 2026-11-07 — Phase 2 execution started
 
@@ -67,6 +67,7 @@ Progress: [██░░░░░░░░] 17% (1/6 phases; Phase 1: 9/9 plans)
 | Phase 01 P09 | 7 min | 3 tasks | 15 files |
 | Phase 02 P01 | 25min | 3 tasks | 23 files |
 | Phase 02 P02 | 15min | 3 tasks | 36 files |
+| Phase 02 P03 | 25min | 4 tasks | 44 files |
 
 ## Accumulated Context
 
@@ -115,6 +116,9 @@ Recent decisions affecting current work:
 - [Phase 02]: TicketPage reads currentData so the /tickets/42 -> /tickets/UL-42 replace can never target the previous ticket
 - [Phase 02]: Markdown ticket autolinks use a lookbehind guard plus parseTicketRef instead of \b, so abc#42 and #0 stay text
 - [Phase 02]: Cmd/Ctrl+K toggles Quick open via useQuickOpenShortcut (widgets/QuickOpen), which also returns focus after close; New ticket stays the default first row
+- [Phase 02]: Cycles: lazy ensure_current on every cycle-aware request; adapters commit (GETs too); successor never creates past weeks (ADR 0014)
+- [Phase 02]: Carry-over goes through update_ticket(cycle_reason=carry_over) with log_event(notify=False); lazy carries are SYSTEM (NULL actor), early-close carries are the lead
+- [Phase 02]: test _truncate deletes cycles after tickets: PRAGMA foreign_keys=OFF is a no-op inside BEGIN IMMEDIATE
 
 ### Pending Todos
 
@@ -138,6 +142,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-07T08:15:11.601Z
-Stopped at: Completed 02-02-PLAN.md
+Last session: 2026-11-07T08:42:20.344Z
+Stopped at: Completed 02-03-PLAN.md
 Resume file: None
