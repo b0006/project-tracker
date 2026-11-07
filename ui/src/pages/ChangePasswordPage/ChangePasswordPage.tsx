@@ -2,11 +2,10 @@ import { App, Button, Card, Typography, theme } from 'antd'
 import { useSelector } from 'react-redux'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { ChangePasswordForm } from '@/features/ChangePassword'
-import { clear, selectUser, useLogoutMutation } from '@/entities/User'
-import { clearAccessToken } from '@/shared/api'
+import { useLogout } from '@/features/Logout'
+import { selectUser } from '@/entities/User'
 import { APP_NAME } from '@/shared/const/app'
-import { getRouteDashboard, getRouteLogin } from '@/shared/const/router'
-import { useAppDispatch } from '@/shared/lib/hooks'
+import { getRouteDashboard } from '@/shared/const/router'
 
 const { Title, Text } = Typography
 
@@ -23,10 +22,10 @@ export const ChangePasswordPage = () => {
   const { message } = App.useApp()
   const { token } = theme.useToken()
   const user = useSelector(selectUser)
-  const dispatch = useAppDispatch()
   const navigate = useNavigate()
   const location = useLocation()
-  const [logout] = useLogoutMutation()
+  // Same as the Header logout: no banner on Login.
+  const handleLogout = useLogout()
 
   const from = (location.state as LocationState | null)?.from
   const target = from?.pathname ? `${from.pathname}${from.search ?? ''}` : getRouteDashboard()
@@ -34,18 +33,6 @@ export const ChangePasswordPage = () => {
   const handleSuccess = () => {
     message.success(`Password set. Welcome to ${APP_NAME}!`)
     navigate(target, { replace: true })
-  }
-
-  // Same as the Header logout: no banner on Login.
-  const handleLogout = async () => {
-    try {
-      await logout().unwrap()
-    } catch {
-      // noop
-    }
-    clearAccessToken()
-    dispatch(clear())
-    navigate(getRouteLogin(), { replace: true })
   }
 
   if (!user) return null

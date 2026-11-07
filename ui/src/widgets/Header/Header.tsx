@@ -2,11 +2,10 @@ import { Dropdown, Grid, Layout, Space, Switch, Typography, theme } from 'antd'
 import { LogoutOutlined, MoonOutlined, SettingOutlined, SunOutlined } from '@ant-design/icons'
 import { useSelector } from 'react-redux'
 import { useNavigate } from 'react-router-dom'
-import { RoleTag, clear, isLeadUser, selectUser, useLogoutMutation } from '@/entities/User'
-import { useAppDispatch } from '@/shared/lib/hooks'
+import { RoleTag, isLeadUser, selectUser } from '@/entities/User'
+import { useLogout } from '@/features/Logout'
 import { useThemeContext } from '@/shared/lib/theme'
-import { clearAccessToken } from '@/shared/api'
-import { getRouteLogin, getRouteSettings } from '@/shared/const/router'
+import { getRouteSettings } from '@/shared/const/router'
 import { NotificationBell } from '@/widgets/NotificationBell'
 import { UserAvatar } from '@/shared/ui/UserAvatar'
 import { SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_WIDTH } from '@/shared/const/layout'
@@ -21,23 +20,11 @@ interface Props {
 
 export const Header = ({ collapsed }: Props) => {
   const user = useSelector(selectUser)
-  const dispatch = useAppDispatch()
   const navigate = useNavigate()
-  const [logout] = useLogoutMutation()
+  const handleLogout = useLogout()
   const { isDarkMode, toggleTheme, tokens } = useThemeContext()
   const { token } = theme.useToken()
   const screens = Grid.useBreakpoint()
-
-  const handleLogout = async () => {
-    try {
-      await logout().unwrap()
-    } catch {
-      // noop
-    }
-    clearAccessToken()
-    dispatch(clear())
-    navigate(getRouteLogin(), { replace: true })
-  }
 
   return (
     <AntHeader
