@@ -163,7 +163,7 @@ def _ticket_brief(t: Ticket, info: TicketCycleInfo | None = None) -> dict[str, A
         "area": t.area,
         "type": t.type,
         "priority": t.priority,
-        "labels": t.labels,
+        "labels": t.label_list,
         "assignees": [u.username for u in (t.assignees or [])],
         "updated_at": t.updated_at.isoformat() if t.updated_at else None,
         "cycle": info.cycle_key if info is not None else None,

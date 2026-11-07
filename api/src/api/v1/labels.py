@@ -18,11 +18,14 @@ async def list_labels(
     _: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[str]:
-    # SQLite JSON1's json_each unnests array elements row-by-row.
+    # SQLite JSON1's json_each unnests array elements row-by-row. Only string items of an array
+    # count (WR-R2-02): a row stored as JSON null, a string or an object, or a non-string item,
+    # must not 500 the autocomplete for everyone.
     rows = (
         await db.execute(
             text(
-                "SELECT DISTINCT je.value FROM tickets t, json_each(t.labels) je ORDER BY je.value"
+                "SELECT DISTINCT je.value FROM tickets t, json_each(t.labels) je"
+                " WHERE json_type(t.labels) = 'array' AND je.type = 'text' ORDER BY je.value"
             )
         )
     ).all()

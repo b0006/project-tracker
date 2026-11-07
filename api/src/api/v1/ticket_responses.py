@@ -31,7 +31,7 @@ def ticket_to_response(
         type=t.type,
         assignees=[u.id for u in (t.assignees or [])],
         reporter_id=t.reporter_id,
-        labels=t.labels,
+        labels=t.label_list,
         due_date=t.due_date,
         created_at=t.created_at,
         updated_at=t.updated_at,

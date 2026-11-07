@@ -51,3 +51,13 @@ class Ticket(Base, TimestampMixin):
     )
 
     __table_args__ = (Index("ix_tickets_status_updated", "status", "updated_at"),)
+
+    @property
+    def label_list(self) -> list[str]:
+        """`labels` for a response, whatever is stored (WR-R2-02): a JSON `null` written by a
+        `{"labels": null}` patch before CR-API-01, or any other non-list, reads as [], and
+        non-string items are skipped, so one bad row can never make a list endpoint 500. Every
+        REST and MCP serializer reads this, never `labels` directly."""
+        if not isinstance(self.labels, list):
+            return []
+        return [x for x in self.labels if isinstance(x, str)]

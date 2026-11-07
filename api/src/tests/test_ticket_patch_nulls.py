@@ -80,3 +80,59 @@ async def test_omitted_fields_still_unchanged(client: AsyncClient, alice_auth):
     body = r.json()
     assert body["title"] == "New"
     assert body["labels"] == ["keep"] and body["status"] == t["status"]
+
+
+# ── WR-R2-02: rows stored before the fix still read ──────────────────────────────────────────
+
+# What a pre-fix `{"labels": null}` patch left behind (JSON null; the column is NOT NULL, so a SQL
+# NULL cannot be stored), plus other shapes a hand edit could leave.
+POISONED = {
+    "json null": ("null", []),
+    "a string": ('"oops"', []),
+    "an object": ('{"a": 1}', []),
+    "mixed items": ('[1, "ok", null]', ["ok"]),
+}
+
+
+@pytest.mark.parametrize("name", list(POISONED))
+async def test_a_poisoned_labels_row_still_lists(
+    client: AsyncClient, alice_auth, monkeypatch, name
+):
+    from sqlalchemy import text
+
+    from src import mcp_server as m
+    from src.core.db import SessionLocal
+    from src.models import User
+
+    raw, expected = POISONED[name]
+    t = await _mk(client, alice_auth)
+    async with SessionLocal() as db:
+        await db.execute(
+            text("UPDATE tickets SET labels = :l WHERE id = :i"), {"l": raw, "i": t["id"]}
+        )
+        await db.commit()
+
+    r = await client.get("/api/v1/tickets", headers=alice_auth)
+    assert r.status_code == 200, r.text
+    assert [i["labels"] for i in r.json()["items"]] == [expected]
+    r = await client.get(f"/api/v1/tickets/{t['key']}", headers=alice_auth)
+    assert r.status_code == 200, r.text
+    assert r.json()["labels"] == expected
+    r = await client.get("/api/v1/dashboard", headers=alice_auth)
+    assert r.status_code == 200, r.text
+    r = await client.get("/api/v1/labels", headers=alice_auth)
+    assert r.status_code == 200, r.text
+    assert r.json() == expected
+
+    async with SessionLocal() as db:
+        alice = await db.get(User, t["reporter_id"])
+    monkeypatch.setattr("src.mcp_server.auth._token_user_id", lambda: alice.id)
+    assert (await m.list_tickets())["items"][0]["labels"] == expected
+    assert (await m.get_ticket(t["key"]))["labels"] == expected
+
+    # The ticket can be repaired from the UI or MCP.
+    r = await client.patch(
+        f"/api/v1/tickets/{t['key']}", json={"labels": ["fixed"]}, headers=alice_auth
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["labels"] == ["fixed"]
