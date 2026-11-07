@@ -1,0 +1,43 @@
+{
+  "contract": "1.0.0",
+  "flavor": "core",
+  "milestone": null,
+  "phases": [
+    {
+      "number": "1",
+      "name": "Secure Team Onboarding",
+      "status": "in_progress"
+    },
+    {
+      "number": "2",
+      "name": "Weekly Cycles and Ticket Keys",
+      "status": "pending"
+    },
+    {
+      "number": "3",
+      "name": "Friday Report and Team Dashboard",
+      "status": "pending"
+    },
+    {
+      "number": "4",
+      "name": "GitHub Automation and Background Worker",
+      "status": "pending"
+    },
+    {
+      "number": "5",
+      "name": "Team Docs and Architecture Space",
+      "status": "pending"
+    },
+    {
+      "number": "6",
+      "name": "Telegram Notifications",
+      "status": "pending"
+    }
+  ],
+  "next": {
+    "command": "/gsd-progress --next",
+    "label": "Advance to the next step",
+    "reason": "Phase 1 of 6 · 0% · executing"
+  },
+  "updated_at": "2026-11-07T02:14:26.547Z"
+}
