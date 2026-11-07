@@ -30,6 +30,35 @@ const HINT =
 
 const W46 = { key: '2026-W46', first_day: '2026-11-09', last_day: '2026-11-13' }
 
+const CYCLE_W46 = {
+  id: 46,
+  key: '2026-W46',
+  iso_year: 2026,
+  iso_week: 46,
+  status: 'active',
+  starts_at: '2026-11-08T21:00:00Z',
+  ends_at: '2026-11-15T21:00:00Z',
+  first_day: '2026-11-09',
+  last_day: '2026-11-13',
+  closed_at: null,
+  is_current: true,
+  is_next: false,
+  summary: null,
+}
+const closedCycle = (week: number, first: string, last: string) => ({
+  ...CYCLE_W46,
+  id: week,
+  key: `2026-W${week}`,
+  iso_week: week,
+  status: 'closed',
+  first_day: first,
+  last_day: last,
+  is_current: false,
+})
+
+const W45 = { key: '2026-W45', first_day: '2026-11-02', last_day: '2026-11-06' }
+const W44 = { key: '2026-W44', first_day: '2026-10-26', last_day: '2026-10-30' }
+
 const report = (over: Record<string, unknown> = {}) => ({
   id: 7,
   cycle: W46,
@@ -72,6 +101,9 @@ const serve = (handler: Handler) => {
     if (res) return res
     if (path === '/reports/me') return json(200, report())
     if (path === '/cycles') return json(200, { items: [] })
+    if (path === '/cycles/current') {
+      return json(200, { cycle: CYCLE_W46, tickets: [], counts: { tickets: 0, done: 0, unassigned: 0 } })
+    }
     return json(404, { detail: 'nope', code: 'not_found' })
   })
 }
@@ -114,6 +146,10 @@ const renderAt = (path = '/report') => {
   )
   return store
 }
+
+const selectedSegment = () =>
+  document.querySelector('.ant-segmented-item-selected')?.textContent ?? null
+const location = () => screen.getByTestId('location').textContent
 
 const section = (name: string) => screen.getByRole('textbox', { name }) as HTMLTextAreaElement
 
@@ -270,5 +306,171 @@ describe('ReportPage: this week', () => {
     expect(screen.getByRole('button', { name: /Submit again/ })).toBeInTheDocument()
     // The title row's tag follows the editor's copy of the report, not the refetch.
     expect(screen.getByText('Submitted').closest('.ant-tag')).toHaveClass('ant-tag-success')
+  })
+})
+
+describe('ReportPage: last week, older weeks and the week link', () => {
+  it('?cycle=previous selects Last week, says it is still editable and shows the editor', async () => {
+    serve((path, { search }) =>
+      path === '/reports/me' && search === '?cycle=previous'
+        ? json(200, report({ id: 8, cycle: W45, week: 'previous', done: '- UL-2 Old' }))
+        : undefined,
+    )
+    renderAt('/report?cycle=previous')
+
+    expect(await screen.findByText('2026-W45 · Nov 2–6')).toBeInTheDocument()
+    expect(selectedSegment()).toBe('Last week')
+    expect(
+      screen.getByText(
+        "This is last week's report. You can still edit and submit it until this week ends.",
+      ),
+    ).toBeInTheDocument()
+    expect(section('Что сделано').value).toBe('- UL-2 Old')
+  })
+
+  it('?cycle=<this week key> renders the This week view', async () => {
+    serve(() => undefined)
+    renderAt('/report?cycle=2026-w46')
+    expect(await screen.findByRole('textbox', { name: 'Что сделано' })).toBeInTheDocument()
+    expect(requests.find((r) => r.path === '/reports/me')?.search).toBe('?cycle=2026-W46')
+    expect(selectedSegment()).toBe('This week')
+    expect(screen.queryByText(/This is last week's report/)).not.toBeInTheDocument()
+  })
+
+  it('an older week is read-only: the latest submission, its version, no textarea or button', async () => {
+    serve((path) =>
+      path === '/reports/me'
+        ? json(
+            200,
+            report({
+              id: 3,
+              cycle: W44,
+              week: 'past',
+              editable: false,
+              status: 'submitted',
+              blocked_hints: [],
+              latest_submission: {
+                version: 2,
+                submitted_at: '2026-10-30T13:20:00Z',
+                done: '- UL-1 Shipped',
+                planned: '- UL-2 Next',
+                problems: 'Нет',
+                rendered_text: 'x',
+              },
+            }),
+          )
+        : undefined,
+    )
+    renderAt('/report?cycle=2026-W44')
+
+    expect(
+      await screen.findByText(
+        "Reports for 2026-W44 are read-only. You can change this week's and last week's reports.",
+      ),
+    ).toBeInTheDocument()
+    for (const name of ['Что сделано', 'Что планируем', 'Сложности']) {
+      expect(screen.getByRole('heading', { name })).toBeInTheDocument()
+    }
+    expect(screen.getByText('- UL-1 Shipped')).toBeInTheDocument()
+    expect(screen.getByText(/^Submitted .+ · version 2$/)).toBeInTheDocument()
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Submit|Regenerate/ })).not.toBeInTheDocument()
+    expect(selectedSegment()).toBeNull()
+    // Only the read view was called: nothing was saved, regenerated or submitted.
+    expect(requests.filter((r) => r.method !== 'GET')).toHaveLength(0)
+  })
+
+  it('an older week that was never submitted says so', async () => {
+    serve((path) =>
+      path === '/reports/me'
+        ? json(200, report({ id: null, cycle: W44, week: 'past', editable: false, status: 'not_started', revision: 0 }))
+        : undefined,
+    )
+    renderAt('/report?cycle=2026-W44')
+    expect(await screen.findByText("You didn't submit a report for 2026-W44.")).toBeInTheDocument()
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+  })
+
+  it('a missing last week (404) shows "No report for last week."', async () => {
+    serve((path) =>
+      path === '/reports/me'
+        ? json(404, { detail: 'There was no cycle last week.', code: 'not_found' })
+        : undefined,
+    )
+    renderAt('/report?cycle=previous')
+    expect(await screen.findByText('No report for last week.')).toBeInTheDocument()
+    expect(screen.queryByText('There was no cycle last week.')).not.toBeInTheDocument()
+  })
+
+  it('a failed load offers Reload report', async () => {
+    serve((path) => (path === '/reports/me' ? json(500, { detail: 'boom' }) : undefined))
+    renderAt()
+    expect(await screen.findByText("Couldn't load your report.")).toBeInTheDocument()
+    serve(() => undefined)
+    fireEvent.click(screen.getByRole('button', { name: 'Reload report' }))
+    expect(await screen.findByRole('textbox', { name: 'Что сделано' })).toBeInTheDocument()
+  })
+
+  it.each(['sprint', 'next'])('?cycle=%s is invalid: a warning, no request with it, Show this week', async (bad) => {
+    serve(() => undefined)
+    renderAt(`/report?cycle=${bad}`)
+
+    expect(
+      await screen.findByText("That week isn't valid. Cycle keys look like 2026-W46."),
+    ).toBeInTheDocument()
+    expect(requests.some((r) => (r.path + r.search).includes(bad))).toBe(false)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show this week' }))
+    await waitFor(() => expect(location()).toBe('/report'))
+    expect(await screen.findByRole('textbox', { name: 'Что сделано' })).toBeInTheDocument()
+    expect(requests.some((r) => (r.path + r.search).includes(bad))).toBe(false)
+  })
+
+  it('Past weeks lists older closed weeks and opens one read-only', async () => {
+    serve((path, { search }) => {
+      if (path === '/cycles') {
+        return json(200, {
+          items: [
+            closedCycle(45, '2026-11-02', '2026-11-06'),
+            closedCycle(44, '2026-10-26', '2026-10-30'),
+          ],
+        })
+      }
+      if (path === '/reports/me' && search === '?cycle=2026-W44') {
+        return json(200, report({ id: 3, cycle: W44, week: 'past', editable: false, status: 'not_started' }))
+      }
+      return undefined
+    })
+    renderAt()
+    await screen.findByRole('textbox', { name: 'Что сделано' })
+
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Past weeks' }))
+    const option = await screen.findByText('2026-W44 · Oct 26–30')
+    expect(screen.queryByText('2026-W45 · Nov 2–6')).not.toBeInTheDocument()
+    fireEvent.click(option)
+    await waitFor(() => expect(location()).toBe('/report?cycle=2026-W44'))
+    expect(await screen.findByText("You didn't submit a report for 2026-W44.")).toBeInTheDocument()
+  })
+
+  it('switching weeks saves the pending edit first', async () => {
+    serve((path, { method, body, search }) => {
+      if (method === 'PUT') return json(200, report({ ...body, revision: 2 }))
+      if (path === '/reports/me' && search === '?cycle=previous') {
+        return json(200, report({ id: 8, cycle: W45, week: 'previous' }))
+      }
+      return undefined
+    })
+    renderAt()
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Что сделано' }), {
+      target: { value: 'typed just now' },
+    })
+    fireEvent.click(screen.getByText('Last week'))
+
+    await waitFor(() => expect(location()).toBe('/report?cycle=previous'))
+    const put = requests.findIndex((r) => r.method === 'PUT')
+    const previous = requests.findIndex((r) => r.search === '?cycle=previous')
+    expect(put).toBeGreaterThanOrEqual(0)
+    expect(put).toBeLessThan(previous)
+    expect(requests[put].body).toMatchObject({ done: 'typed just now', revision: 1 })
   })
 })

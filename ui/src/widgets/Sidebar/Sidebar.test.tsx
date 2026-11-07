@@ -64,4 +64,18 @@ describe('Sidebar', () => {
     expect(item).toHaveTextContent('Report')
     expect(item.querySelector('.anticon-file-text')).not.toBeNull()
   })
+
+  it.each(['/report', '/report/team', '/report?cycle=previous'])('highlights Report on %s', (path) => {
+    renderAs('member', path)
+    const item = screen.getAllByRole('menuitem').find((el) => el.textContent === 'Report')
+    expect(item).toHaveClass('ant-menu-item-selected')
+  })
+
+  it('keeps Board → Cycles → Active contiguous below Report', () => {
+    renderAs('lead')
+    const labels = screen.getAllByRole('menuitem').map((el) => el.textContent)
+    expect(labels.indexOf('Report')).toBeLessThan(labels.indexOf('Board'))
+    const board = labels.indexOf('Board')
+    expect(labels.slice(board, board + 3)).toEqual(['Board', 'Cycles', 'Active'])
+  })
 })
