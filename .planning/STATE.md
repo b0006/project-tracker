@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 2
 current_phase_name: Weekly Cycles and Ticket Keys
 status: executing
-stopped_at: Phase 2 UI-SPEC approved
-last_updated: "2026-11-07T07:43:52.185Z"
+stopped_at: Completed 02-01-PLAN.md
+last_updated: "2026-11-07T07:56:47.398Z"
 last_activity: 2026-11-07
-last_activity_desc: Phase 1 complete, transitioned to Phase 2
-state_head: 34b657623f2cec9087955b6b2dd1c75dfdb06a24
+last_activity_desc: Phase 2 execution started
+state_head: 8277466976affe54efa169f421cc6880b7752f37
 progress:
   total_phases: 6
   completed_phases: 1
   total_plans: 15
-  completed_plans: 9
+  completed_plans: 10
   percent: 17
 ---
 
@@ -23,14 +23,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-06)
 
 **Core value:** The board must reflect reality with near-zero effort, so the lead can run the team and produce the Friday report «Что сделано / Что планируем / Сложности» without chasing anyone or clicking through Jira-style ceremony.
-**Current focus:** Phase 1 — Secure Team Onboarding
+**Current focus:** Phase 2 — Weekly Cycles and Ticket Keys
 
 ## Current Position
 
-Phase: 2 (Weekly Cycles and Ticket Keys) — READY TO EXECUTE
-Plan: Not started
+Phase: 2 (Weekly Cycles and Ticket Keys) — EXECUTING
+Plan: 2 of 6
 Status: Ready to execute
-Last activity: 2026-11-07 — Phase 1 complete, transitioned to Phase 2
+Last activity: 2026-11-07 — Phase 2 execution started
 
 Progress: [██░░░░░░░░] 17% (1/6 phases; Phase 1: 9/9 plans)
 
@@ -65,6 +65,7 @@ Progress: [██░░░░░░░░] 17% (1/6 phases; Phase 1: 9/9 plans)
 | Phase 01 P07 | 8 min | 3 tasks | 25 files |
 | Phase 01 P08 | 8 min | 2 tasks | 17 files |
 | Phase 01 P09 | 7 min | 3 tasks | 15 files |
+| Phase 02 P01 | 25min | 3 tasks | 23 files |
 
 ## Accumulated Context
 
@@ -105,6 +106,10 @@ Recent decisions affecting current work:
 - [Phase 01]: 01-08: buildLoginMessage lives in entities/User so UserForm and UserAdminActions share it without a feature-to-feature import
 - [Phase 1]: 01-09: root CLAUDE.md is the current brief; .claude/CLAUDE.md stays GSD-generated until /gsd-map-codebase; root CLAUDE.md and docs/ARCHITECTURE.md win on conflict
 - [Phase 1]: 01-09: pattern-library deviations are ADRs in docs/adr/ (0001-0011 so far); the next deviation takes 0012; docs/ARCHITECTURE.md is updated by every phase that changes a seam
+- [Phase 02]: invalid_ticket_key is 422 via UnprocessableError (not 400 BadRequestError); invalid_cycle_key reuses it
+- [Phase 02]: untrusted() always returns a wrapper; None/empty give an empty wrapper, never null
+- [Phase 02]: Untrusted marker regex also neutralises tags with attributes
+- [Phase 02]: ticket_to_response in api/v1/ticket_responses.py is the one REST ticket mapper; cycle fields go there in 02-03
 
 ### Pending Todos
 
@@ -128,6 +133,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-07T06:32:14.769Z
-Stopped at: Phase 2 UI-SPEC approved
-Resume file: .planning/phases/02-weekly-cycles-and-ticket-keys/02-UI-SPEC.md
+Last session: 2026-11-07T07:56:47.305Z
+Stopped at: Completed 02-01-PLAN.md
+Resume file: None
