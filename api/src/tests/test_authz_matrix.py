@@ -35,7 +35,12 @@ LEAD_ONLY_REST: list[tuple[str, str, dict | None]] = [
 LEAD_ONLY_MCP: list[tuple[str, dict]] = [
     ("set_user_role", {"username": "{other}", "role": "lead"}),
     ("set_user_active", {"username": "{other}", "active": False}),
+    # A preview: the lead case must succeed and write nothing.
+    ("close_cycle", {"cycle": "current", "confirm": False}),
 ]
+
+# The cases that look a user up, for the missing-user precedence tests.
+LEAD_ONLY_MCP_USERS = [c for c in LEAD_ONLY_MCP if "{other}" in c[1].values()]
 
 
 def _rest_id(case: tuple[str, str, dict | None]) -> str:
@@ -183,7 +188,7 @@ async def test_member_is_forbidden_on_mcp(as_user, member, other, case):
         await m.mcp.call_tool(tool, _fill(args, other.username))
 
 
-@pytest.mark.parametrize("case", LEAD_ONLY_MCP, ids=_mcp_id)
+@pytest.mark.parametrize("case", LEAD_ONLY_MCP_USERS, ids=_mcp_id)
 async def test_member_is_forbidden_on_mcp_for_a_missing_user(as_user, member, case):
     tool, args = case
     as_user(member)
@@ -191,7 +196,7 @@ async def test_member_is_forbidden_on_mcp_for_a_missing_user(as_user, member, ca
         await m.mcp.call_tool(tool, _fill(args, "nobody-here"))
 
 
-@pytest.mark.parametrize("case", LEAD_ONLY_MCP, ids=_mcp_id)
+@pytest.mark.parametrize("case", LEAD_ONLY_MCP_USERS, ids=_mcp_id)
 async def test_lead_gets_not_found_on_mcp_for_a_missing_user(as_user, lead, case):
     tool, args = case
     as_user(lead)

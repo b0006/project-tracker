@@ -25,6 +25,9 @@ AUTO_APPROVE_OK = {
     "get_ticket",
     "search",
     "ticket_history",
+    "cycle_status",
+    "list_cycles",
+    "cycle_history",
 }
 
 _ARRAY_RE = re.compile(r'"(?:autoApprove|alwaysAllow)"\s*:\s*(\[[^\]]*\])')
