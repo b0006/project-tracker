@@ -32,6 +32,9 @@ export const AppShell = () => {
   // The Drawer is open only for the location it was opened on, and only while the viewport is a
   // phone: Back, a link outside the menu or rotating to md+ closes it, and it never reopens by
   // itself afterwards (UI2-WR-03). Derived, not synced in an effect.
+  // Keyed by the history entry and the URL: entries created outside the router (or the initial
+  // entry) share the key "default", so the path keeps them apart.
+  const here = `${location.key}|${location.pathname}${location.search}`
   const [navOpenAt, setNavOpenAt] = useState<string | null>(null)
   // Cmd/Ctrl+K toggles Quick open; New ticket is its first row, so Cmd+K, Enter still creates one.
   const { open: quickOpen, setOpen: setQuickOpen, restoreFocus } = useQuickOpenShortcut()
@@ -43,7 +46,7 @@ export const AppShell = () => {
     setWasPhone(isPhone)
     if (!isPhone) setNavOpenAt(null)
   }
-  const navOpen = isPhone && navOpenAt === location.key
+  const navOpen = isPhone && navOpenAt === here
 
   const onToggleCollapse = () => {
     const next = !collapsed
@@ -75,7 +78,7 @@ export const AppShell = () => {
         collapsed={collapsed}
         isPhone={isPhone}
         navOpen={navOpen}
-        onOpenNav={() => setNavOpenAt(location.key)}
+        onOpenNav={() => setNavOpenAt(here)}
         onOpenSearch={() => setQuickOpen(true)}
       />
       <Content
