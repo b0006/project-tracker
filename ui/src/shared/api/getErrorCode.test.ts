@@ -16,6 +16,11 @@ const COPY: Record<string, string> = {
   network_error: "Couldn't reach the server. Check your connection and try again.",
   invalid_ticket_key: 'Use a ticket key like UL-42, or just the number.',
   not_found: "We couldn't find that. It may have been deleted.",
+  already_taken: 'Someone else already took this ticket. Pick another one.',
+  ticket_closed: 'This ticket is already closed.',
+  invalid_cycle_key: 'Cycle keys look like 2026-W46.',
+  cycle_read_only: "Past cycles can't be changed.",
+  cycle_not_active: 'Only the active cycle can be closed.',
 }
 
 describe('getErrorCode', () => {
@@ -30,6 +35,15 @@ describe('getErrorCode', () => {
       'invalid_ticket_key',
     )
     expect(getErrorCode({ status: 404, data: { detail: 'x', code: 'not_found' } })).toBe('not_found')
+  })
+
+  it('reads the cycle codes from 409 and 422 bodies', () => {
+    for (const code of ['already_taken', 'ticket_closed', 'cycle_read_only', 'cycle_not_active']) {
+      expect(getErrorCode({ status: 409, data: { detail: 'x', code } })).toBe(code)
+    }
+    expect(getErrorCode({ status: 422, data: { detail: 'x', code: 'invalid_cycle_key' } })).toBe(
+      'invalid_cycle_key',
+    )
   })
 
   it('maps 429 and network failures to client codes', () => {

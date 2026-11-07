@@ -297,3 +297,95 @@ describe('CyclesPage: this week, next week, unknown keys', () => {
     expect(await screen.findByRole('heading', { name: 'This week' })).toBeInTheDocument()
   })
 })
+
+describe('CyclesPage: Unassigned in this cycle', () => {
+  const unassigned = (items: unknown[]) => json(200, { cycle: W46, items })
+
+  it('lists the free tickets with Take; a take posts /tickets/UL-9/take and the row leaves the card', async () => {
+    let taken = false
+    serve((path, { method }) => {
+      if (path === '/cycles/current') {
+        return json(200, detail(W46, TICKETS, { tickets: 4, done: 1, unassigned: taken ? 0 : 1 }))
+      }
+      if (path === '/cycles/2026-W46/unassigned') {
+        return unassigned(taken ? [] : [ticket(9, { priority: 'URGENT', area: 'BACKEND' })])
+      }
+      if (path === '/tickets/UL-9/take' && method === 'POST') {
+        taken = true
+        return json(200, ticket(9, { assignees: [2] }))
+      }
+      return undefined
+    })
+    renderAt('/cycles')
+
+    const card = (await screen.findByText('Unassigned in this cycle')).closest('.ant-card') as HTMLElement
+    expect(await within(card).findByText('(1)')).toBeInTheDocument()
+    expect(within(card).getByText('UL-9')).toBeInTheDocument()
+    expect(within(card).getByText('URGENT')).toBeInTheDocument()
+    expect(within(card).getByText('BACKEND')).toBeInTheDocument()
+
+    fireEvent.click(within(card).getByRole('button', { name: 'Take UL-9: Ticket 9' }))
+    expect(await screen.findByText('UL-9 is yours.')).toBeInTheDocument()
+    expect(requests.some((r) => r.method === 'POST' && r.path === '/tickets/UL-9/take')).toBe(true)
+    expect(await within(card).findByText('Everything in this cycle has an owner.')).toBeInTheDocument()
+    expect(within(card).queryByText('UL-9')).not.toBeInTheDocument()
+    expect(within(card).getByText('(0)')).toBeInTheDocument()
+  })
+
+  it('a lost race refetches the list, then warns', async () => {
+    let unassignedCalls = 0
+    serve((path, { method }) => {
+      if (path === '/cycles/current') {
+        return json(200, detail(W46, TICKETS, { tickets: 4, done: 1, unassigned: 1 }))
+      }
+      if (path === '/cycles/2026-W46/unassigned') {
+        unassignedCalls += 1
+        return unassigned(unassignedCalls === 1 ? [ticket(9)] : [])
+      }
+      if (path === '/tickets/UL-9/take' && method === 'POST') {
+        return json(409, { detail: 'taken', code: 'already_taken' })
+      }
+      return undefined
+    })
+    renderAt('/cycles')
+    const card = (await screen.findByText('Unassigned in this cycle')).closest('.ant-card') as HTMLElement
+    fireEvent.click(await within(card).findByRole('button', { name: 'Take UL-9: Ticket 9' }))
+    expect(
+      await screen.findByText('Someone else already took this ticket. Pick another one.'),
+    ).toBeInTheDocument()
+    expect(await within(card).findByText('Everything in this cycle has an owner.')).toBeInTheDocument()
+    expect(unassignedCalls).toBeGreaterThanOrEqual(2)
+  })
+
+  it('an unassigned load error stays inside the card while the table still renders', async () => {
+    let calls = 0
+    serve((path) => {
+      if (path === '/cycles/current') {
+        return json(200, detail(W46, TICKETS, { tickets: 4, done: 1, unassigned: 1 }))
+      }
+      if (path === '/cycles/2026-W46/unassigned') {
+        calls += 1
+        return calls === 1 ? json(500, { detail: 'boom' }) : unassigned([ticket(9)])
+      }
+      return undefined
+    })
+    renderAt('/cycles')
+    const card = (await screen.findByText('Unassigned in this cycle')).closest('.ant-card') as HTMLElement
+    expect(await within(card).findByText("Couldn't load unassigned tickets.")).toBeInTheDocument()
+    expect(screen.getByRole('table')).toBeInTheDocument()
+    fireEvent.click(within(card).getByRole('button', { name: 'Reload unassigned tickets' }))
+    expect(await within(card).findByText('UL-9')).toBeInTheDocument()
+  })
+
+  it('next week has no Unassigned card', async () => {
+    serve((path) =>
+      path === '/cycles/next'
+        ? json(200, detail(W47, [ticket(11)], { tickets: 1, done: 0, unassigned: 1 }))
+        : undefined,
+    )
+    renderAt('/cycles/next')
+    expect(await screen.findByRole('heading', { name: 'Next week' })).toBeInTheDocument()
+    expect(screen.queryByText('Unassigned in this cycle')).not.toBeInTheDocument()
+    expect(requests.some((r) => r.path.endsWith('/unassigned'))).toBe(false)
+  })
+})

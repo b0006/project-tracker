@@ -1,0 +1,110 @@
+import { configureStore } from '@reduxjs/toolkit'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { App } from 'antd'
+import { Provider } from 'react-redux'
+import { MemoryRouter } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { authReducer } from '@/entities/User'
+import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
+import { TakeButton } from './TakeButton'
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+
+const freshToken = () => {
+  const b64 = (o: object) => btoa(JSON.stringify(o)).replace(/=+$/, '')
+  return `${b64({ alg: 'none' })}.${b64({ exp: Math.floor(Date.now() / 1000) + 3600 })}.sig`
+}
+
+const TICKET = { id: 42, key: 'UL-42', title: 'Fix login' }
+
+const fetchMock = vi.fn()
+const takes = () =>
+  fetchMock.mock.calls.filter(([input]) => {
+    const req = input as Request
+    return req.method === 'POST' && new URL(req.url).pathname.endsWith('/tickets/UL-42/take')
+  })
+
+const renderButton = (onConflict?: () => unknown) => {
+  const store = configureStore({
+    reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
+    middleware: (gDM) => gDM().concat(rtkApi.middleware),
+  })
+  render(
+    <Provider store={store}>
+      <MemoryRouter>
+        <App>
+          <TakeButton ticket={TICKET} size="small" onConflict={onConflict} />
+        </App>
+      </MemoryRouter>
+    </Provider>,
+  )
+}
+
+const button = () => screen.getByRole('button', { name: 'Take UL-42: Fix login' })
+
+describe('TakeButton', () => {
+  beforeEach(() => {
+    fetchMock.mockReset()
+    vi.stubGlobal('fetch', fetchMock)
+    setAccessToken(freshToken())
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    clearAccessToken()
+  })
+
+  it('posts /tickets/UL-42/take and says the ticket is yours', async () => {
+    fetchMock.mockResolvedValue(json(200, { id: 42, key: 'UL-42', assignees: [2] }))
+    renderButton()
+    expect(button()).toHaveTextContent('Take')
+    fireEvent.click(button())
+    expect(await screen.findByText('UL-42 is yours.')).toBeInTheDocument()
+    expect(takes()).toHaveLength(1)
+  })
+
+  it('on already_taken refetches through onConflict first, then warns', async () => {
+    fetchMock.mockResolvedValue(json(409, { detail: 'taken', code: 'already_taken' }))
+    const warning = 'Someone else already took this ticket. Pick another one.'
+    const seenBefore: boolean[] = []
+    const onConflict = vi.fn(async () => {
+      seenBefore.push(document.body.textContent?.includes(warning) ?? false)
+    })
+    renderButton(onConflict)
+    fireEvent.click(button())
+    expect(await screen.findByText(warning)).toBeInTheDocument()
+    expect(onConflict).toHaveBeenCalledTimes(1)
+    expect(seenBefore).toEqual([false])
+  })
+
+  it('on ticket_closed shows the closed copy', async () => {
+    fetchMock.mockResolvedValue(json(409, { detail: 'closed', code: 'ticket_closed' }))
+    renderButton()
+    fireEvent.click(button())
+    expect(await screen.findByText('This ticket is already closed.')).toBeInTheDocument()
+  })
+
+  it('maps any other error through the copy map', async () => {
+    fetchMock.mockResolvedValue(json(404, { detail: 'gone', code: 'not_found' }))
+    renderButton()
+    fireEvent.click(button())
+    expect(await screen.findByText("We couldn't find that. It may have been deleted.")).toBeInTheDocument()
+  })
+
+  it('ignores a second click while the first take is in flight', async () => {
+    let release: (r: Response) => void = () => {}
+    fetchMock.mockImplementation(
+      () => new Promise<Response>((resolve) => (release = resolve)),
+    )
+    renderButton()
+    fireEvent.click(button())
+    fireEvent.click(button())
+    fireEvent.click(button())
+    await waitFor(() => expect(takes()).toHaveLength(1))
+    await waitFor(() => expect(button()).toHaveClass('ant-btn-loading'))
+    release(json(200, { id: 42, key: 'UL-42', assignees: [2] }))
+    expect(await screen.findByText('UL-42 is yours.')).toBeInTheDocument()
+    expect(takes()).toHaveLength(1)
+  })
+})
