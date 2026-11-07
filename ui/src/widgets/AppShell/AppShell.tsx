@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Outlet } from 'react-router-dom'
-import { Layout } from 'antd'
+import { Drawer, Grid, Layout } from 'antd'
 import { Header } from '@/widgets/Header'
 import { Sidebar } from '@/widgets/Sidebar'
 import { QuickOpen, useQuickOpenShortcut } from '@/widgets/QuickOpen'
@@ -18,11 +18,22 @@ function getStoredCollapsed(): boolean {
   return localStorage.getItem(STORAGE_KEYS.sidebarCollapsed) === 'true'
 }
 
+/**
+ * The signed-in chrome: sidebar, header, content, Quick open. Below `md` (U27, closes the Phase 1
+ * phone-width todo) the fixed Sider is not rendered: the Header gets a menu button that opens the
+ * same menu in a left Drawer, which closes on navigation, and the content uses the full width with
+ * 16px padding. `screens.md === false` decides, so a desktop never flashes the phone layout while
+ * the breakpoints are still unknown. At `md` and above nothing changes, including the stored
+ * collapsed state.
+ */
 export const AppShell = () => {
   const [collapsed, setCollapsed] = useState(getStoredCollapsed)
+  const [navOpen, setNavOpen] = useState(false)
   // Cmd/Ctrl+K toggles Quick open; New ticket is its first row, so Cmd+K, Enter still creates one.
   const { open: quickOpen, setOpen: setQuickOpen, restoreFocus } = useQuickOpenShortcut()
   const { tokens } = useThemeContext()
+  const screens = Grid.useBreakpoint()
+  const isPhone = screens.md === false
 
   const onToggleCollapse = () => {
     const next = !collapsed
@@ -30,18 +41,40 @@ export const AppShell = () => {
     localStorage.setItem(STORAGE_KEYS.sidebarCollapsed, String(next))
   }
 
+  const closeNav = () => setNavOpen(false)
+  const contentLeft = isPhone ? 0 : collapsed ? SIDEBAR_COLLAPSED_WIDTH : SIDEBAR_WIDTH
+
   return (
     <Layout style={{ minHeight: '100vh' }}>
-      <Sidebar collapsed={collapsed} onToggleCollapse={onToggleCollapse} />
-      <Header collapsed={collapsed} onOpenSearch={() => setQuickOpen(true)} />
+      {isPhone ? (
+        <Drawer
+          open={navOpen}
+          onClose={closeNav}
+          placement="left"
+          title={null}
+          closable={false}
+          styles={{ body: { padding: 0, background: tokens.colorBgSidebar } }}
+        >
+          <Sidebar variant="drawer" onNavigate={closeNav} onClose={closeNav} />
+        </Drawer>
+      ) : (
+        <Sidebar collapsed={collapsed} onToggleCollapse={onToggleCollapse} />
+      )}
+      <Header
+        collapsed={collapsed}
+        isPhone={isPhone}
+        onOpenNav={() => setNavOpen(true)}
+        onOpenSearch={() => setQuickOpen(true)}
+      />
       <Content
         style={{
-          marginLeft: collapsed ? SIDEBAR_COLLAPSED_WIDTH : SIDEBAR_WIDTH,
+          marginLeft: contentLeft,
           marginTop: HEADER_HEIGHT,
           transition: 'margin-left 0.2s',
           background: tokens.colorBgContent,
-          padding: 24,
+          padding: isPhone ? 16 : 24,
           minHeight: `calc(100vh - ${HEADER_HEIGHT}px)`,
+          minWidth: 0,
         }}
       >
         <Outlet />

@@ -1,5 +1,12 @@
 import { Button, Dropdown, Grid, Layout, Space, Switch, Typography, theme } from 'antd'
-import { LogoutOutlined, MoonOutlined, SearchOutlined, SettingOutlined, SunOutlined } from '@ant-design/icons'
+import {
+  LogoutOutlined,
+  MenuOutlined,
+  MoonOutlined,
+  SearchOutlined,
+  SettingOutlined,
+  SunOutlined,
+} from '@ant-design/icons'
 import { useSelector } from 'react-redux'
 import { useNavigate } from 'react-router-dom'
 import { RoleTag, isLeadUser, selectUser } from '@/entities/User'
@@ -18,6 +25,10 @@ interface Props {
   collapsed: boolean
   /** Opens Quick open (UI-SPEC U4: a visible trigger for the Cmd/Ctrl+K palette). */
   onOpenSearch?: () => void
+  /** Phone width (below `md`, U27): no fixed sidebar, so the header starts at the left edge and
+   * shows a menu button that opens the navigation Drawer. */
+  isPhone?: boolean
+  onOpenNav?: () => void
 }
 
 // The hint only; a wrong guess changes the label, not the shortcut (both keys work everywhere).
@@ -25,7 +36,7 @@ const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(
 const SHORTCUT_HINT = IS_MAC ? '⌘K' : 'Ctrl K'
 const SEARCH_LABEL = `Search tickets (${IS_MAC ? '⌘K' : 'Ctrl+K'})`
 
-export const Header = ({ collapsed, onOpenSearch }: Props) => {
+export const Header = ({ collapsed, onOpenSearch, isPhone = false, onOpenNav }: Props) => {
   const user = useSelector(selectUser)
   const navigate = useNavigate()
   const handleLogout = useLogout()
@@ -38,10 +49,10 @@ export const Header = ({ collapsed, onOpenSearch }: Props) => {
       style={{
         position: 'fixed',
         top: 0,
-        left: collapsed ? SIDEBAR_COLLAPSED_WIDTH : SIDEBAR_WIDTH,
+        left: isPhone ? 0 : collapsed ? SIDEBAR_COLLAPSED_WIDTH : SIDEBAR_WIDTH,
         right: 0,
         zIndex: 100,
-        padding: '0 24px',
+        padding: isPhone ? '0 16px' : '0 24px',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
@@ -50,8 +61,18 @@ export const Header = ({ collapsed, onOpenSearch }: Props) => {
         borderBottom: `1px solid ${token.colorBorderSecondary}`,
       }}
     >
-      <Text strong style={{ fontSize: 16 }}>{APP_NAME}</Text>
-      <Space size={16}>
+      <Space size={8}>
+        {isPhone && (
+          <Button type="text" icon={<MenuOutlined />} aria-label="Open navigation" onClick={onOpenNav} />
+        )}
+        {/* Below sm the title is hidden; it used to wrap letter by letter there (U27). */}
+        {screens.sm !== false && (
+          <Text strong style={{ fontSize: 16, whiteSpace: 'nowrap' }}>
+            {APP_NAME}
+          </Text>
+        )}
+      </Space>
+      <Space size={isPhone ? 8 : 16}>
         {onOpenSearch && (
           <Button
             icon={<SearchOutlined />}

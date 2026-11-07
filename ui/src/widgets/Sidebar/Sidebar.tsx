@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Layout, Menu, theme } from 'antd'
+import { Button, Layout, Menu, theme } from 'antd'
 import {
   HomeOutlined,
   AppstoreOutlined,
@@ -14,6 +14,7 @@ import {
   ScheduleOutlined,
   FileTextOutlined,
   IdcardOutlined,
+  CloseOutlined,
 } from '@ant-design/icons'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useSelector } from 'react-redux'
@@ -43,11 +44,24 @@ import './Sidebar.css'
 const { Sider } = Layout
 
 interface Props {
-  collapsed: boolean
-  onToggleCollapse: () => void
+  /** `sider` (default): the fixed, collapsible desktop sidebar. `drawer`: the same logo row and
+   * menu for the phone Drawer (U27), without the fixed Sider and without the collapse toggle. */
+  variant?: 'sider' | 'drawer'
+  collapsed?: boolean
+  onToggleCollapse?: () => void
+  /** Called after a navigation from the menu or the logo (the phone Drawer closes on it). */
+  onNavigate?: () => void
+  /** Drawer only: the close button in the logo row (the Drawer covers a 320px screen whole). */
+  onClose?: () => void
 }
 
-export const Sidebar = ({ collapsed, onToggleCollapse }: Props) => {
+export const Sidebar = ({
+  variant = 'sider',
+  collapsed = false,
+  onToggleCollapse = () => {},
+  onNavigate,
+  onClose,
+}: Props) => {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const { token } = theme.useToken()
@@ -81,6 +95,59 @@ export const Sidebar = ({ collapsed, onToggleCollapse }: Props) => {
     pathname === root
       ? root
       : (items.map((i) => i.key).find((k) => k !== root && pathname.startsWith(k)) ?? '')
+
+  const go = (to: string) => {
+    navigate(to)
+    onNavigate?.()
+  }
+
+  const menu = (
+    <Menu
+      mode="inline"
+      className="sidebar-menu"
+      selectedKeys={[selectedKey]}
+      items={items}
+      onClick={({ key }) => go(key as string)}
+      style={{
+        borderRight: 'none',
+        background: tokens.colorBgSidebar,
+      }}
+    />
+  )
+
+  if (variant === 'drawer') {
+    // One item list and one selectedKey for both variants, so members never get Users here either.
+    return (
+      <nav aria-label="Navigation">
+        <div
+          style={{
+            height: HEADER_HEIGHT,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            padding: '0 16px',
+            borderBottom: `1px solid ${token.colorBorderSecondary}`,
+          }}
+        >
+          <span
+            role="link"
+            tabIndex={0}
+            style={{ fontSize: 18, fontWeight: 'bold', color: token.colorPrimary, cursor: 'pointer' }}
+            onClick={() => go(getRouteRoot())}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') go(getRouteRoot())
+            }}
+          >
+            {APP_NAME}
+          </span>
+          {onClose && (
+            <Button type="text" icon={<CloseOutlined />} aria-label="Close navigation" onClick={onClose} />
+          )}
+        </div>
+        {menu}
+      </nav>
+    )
+  }
 
   return (
     <Sider
@@ -146,17 +213,7 @@ export const Sidebar = ({ collapsed, onToggleCollapse }: Props) => {
         )}
       </div>
 
-      <Menu
-        mode="inline"
-        className="sidebar-menu"
-        selectedKeys={[selectedKey]}
-        items={items}
-        onClick={({ key }) => navigate(key as string)}
-        style={{
-          borderRight: 'none',
-          background: tokens.colorBgSidebar,
-        }}
-      />
+      {menu}
     </Sider>
   )
 }
