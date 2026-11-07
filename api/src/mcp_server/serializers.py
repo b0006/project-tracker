@@ -32,37 +32,70 @@ UNTRUSTED_CLOSE = "</untrusted-data>"
 
 # WR-API-03: a marker opener is neutralised whether or not a `>` follows (a model can read
 # `</untrusted-data` plus a newline as the end of the block, and comment excerpts are cut at 120
-# characters), in any case or spacing, spelled with `-`, `_` or a space, and in its NFKC lookalikes
-# (full-width U+FF1C `<`, U+FF0F `/` and letters, small U+FE64 `<`). The check runs on a per-character NFKC view of the
-# text with format characters (zero-width space, soft hyphen) dropped, and only the opener's `<`
+# characters), in any case or spacing, spelled with `-`, `_` or a space (or with nothing, when no
+# letter follows `data`), and in its NFKC lookalikes (full-width U+FF1C `<`, U+FF0F `/` and
+# letters, small U+FE64 `<`). The check runs on the text itself and on a per-character NFKC view
+# of it with format characters (zero-width space, soft hyphen) dropped, and only the opener's `<`
 # (or lookalike) in the ORIGINAL text becomes `&lt;`; everything else is kept as written.
+#
+# CR-R2-01: the work is linear in the text. The pattern has no two adjacent `\s*` runs (so one
+# start position costs at most one pass over its window), every match is bounded to `_WINDOW`
+# characters after the `<`, and the NFKC view is built once per text, not once per `<`.
+# `test_mcp_untrusted.py` times the adversarial inputs.
 _LT_CHARS = "<\ufe64\uff1c"  # every character whose NFKC form is `<` (pinned by a test)
 _LT_RE = re.compile(f"[{_LT_CHARS}]")
-_MARKER_RE = re.compile(r"<\s*/?\s*untrusted[\s_-]*data", re.IGNORECASE)
+# `untrusted` + separator(s) + `data`, or `untrusteddata` not followed by a letter, so that
+# `<UntrustedDataView/>` in a code sample stays as written (IN-R2-01).
+_MARKER_RE = re.compile(r"<\s*(?:/\s*)?untrusted(?:[\s_-]+data|data(?![a-z]))", re.IGNORECASE)
 _WINDOW = 64  # characters after a `<` that are looked at: room for any plausible spacing
 
 
-def _nfkc_view(text: str) -> str:
-    """`text` with each character NFKC-normalised and format characters (category Cf) dropped."""
-    if text.isascii():
-        return text
+def _nfkc_char(c: str) -> str:
+    """One character NFKC-normalised, or "" for a format character (category Cf)."""
+    if unicodedata.category(c) == "Cf":
+        return ""
+    return unicodedata.normalize("NFKC", c)
+
+
+def _nfkc_view(text: str) -> tuple[str, list[int]]:
+    """The per-character NFKC view of a non-ASCII `text`, and `starts`, where `starts[i]` is the
+    view offset of original character `i` (`starts[len(text)]` is the view's length), so the view
+    of `text[i:j]` is `view[starts[i]:starts[j]]`."""
+    cache: dict[str, str] = {}
     out: list[str] = []
+    starts: list[int] = []
+    pos = 0
     for c in text:
+        starts.append(pos)
         if c.isascii():
             out.append(c)
-        elif unicodedata.category(c) != "Cf":
-            out.append(unicodedata.normalize("NFKC", c))
-    return "".join(out)
-
-
-def _is_opener(text: str, i: int) -> bool:
-    if text[i] == "<" and _MARKER_RE.match(text, i):  # the common case, at C speed
-        return True
-    return _MARKER_RE.match(_nfkc_view(text[i : i + _WINDOW])) is not None
+            pos += 1
+            continue
+        n = cache.get(c)
+        if n is None:
+            n = cache[c] = _nfkc_char(c)
+        out.append(n)
+        pos += len(n)
+    starts.append(pos)
+    return "".join(out), starts
 
 
 def _neutralise(text: str) -> str:
-    hits = [m.start() for m in _LT_RE.finditer(text) if _is_opener(text, m.start())]
+    candidates = [m.start() for m in _LT_RE.finditer(text)]
+    if not candidates:
+        return text
+    size = len(text)
+    view: str | None = None
+    starts: list[int] = []
+    if not text.isascii():
+        view, starts = _nfkc_view(text)
+    hits: list[int] = []
+    for i in candidates:
+        end = min(i + _WINDOW, size)
+        if (text[i] == "<" and _MARKER_RE.match(text, i, end)) or (
+            view is not None and _MARKER_RE.match(view, starts[i], starts[end])
+        ):
+            hits.append(i)
     if not hits:
         return text
     parts: list[str] = []

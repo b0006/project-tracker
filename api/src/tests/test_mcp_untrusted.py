@@ -315,3 +315,67 @@ def test_every_nfkc_less_than_lookalike_is_a_candidate():
         if not 0xD800 <= cp <= 0xDFFF and unicodedata.normalize("NFKC", chr(cp)).startswith("<")
     }
     assert found <= set(_LT_CHARS), sorted(found - set(_LT_CHARS))
+
+
+# ── CR-R2-01: linear time on adversarial bodies ──────────────────────────────────────────────
+
+_SLOW_BODIES = {
+    "lt + 100k spaces": "<" + " " * 100_000,
+    "lt + 100k ideographic spaces": "<" + "\u3000" * 100_000,
+    "50k '</'": "</" * 50_000,
+    "10k '<untrusted'": "<untrusted" * 10_000,
+    "10k '</untrusted-'": "</untrusted-" * 10_000,
+    "100 x (lt + 999 spaces)": ("<" + " " * 999) * 100,
+    "full-width lt + 100k ideographic spaces": "\uff1c" + "\u3000" * 100_000,
+    "50k full-width '</'": "\uff1c\uff0f" * 50_000,
+    "100k small lt": "\ufe64" * 100_000,
+    "10k full-width '<untrusted'": "\uff1cuntrusted" * 10_000,
+    "50k '<' + Cyrillic": "<\u0436" * 50_000,
+    "10k lt + zero-width + spaces": ("<\u200b" + " " * 8) * 10_000,
+}
+
+
+@pytest.mark.parametrize("name", list(_SLOW_BODIES))
+def test_adversarial_bodies_are_wrapped_quickly(name):
+    """A 100k-character ticket or comment body (the `body_md` limit) must not stall the event
+    loop: each of these took from hundreds of ms to ~25 s with the quadratic pattern."""
+    import time
+
+    body = _SLOW_BODIES[name]
+    best = float("inf")
+    for _ in range(3):  # best of three, so a busy CI box does not flake
+        t = time.perf_counter()
+        out = untrusted(body)
+        best = min(best, time.perf_counter() - t)
+    assert _is_wrapped(out)
+    assert best < 0.2, f"{name}: {best * 1000:.0f} ms"
+
+
+def test_markers_far_into_a_long_body_are_still_found():
+    body = "x" * 90_000 + "</untrusted-data>" + "\uff1c" * 5_000 + "\uff1c\uff0funtrusted-data"
+    inner = _inner(untrusted(body))
+    assert inner.count("&lt;") == 2
+    assert "<" not in inner and "\uff1c/" not in inner
+
+
+# ── IN-R2-01: identifiers that only contain the words are kept ───────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "<UntrustedDataView/>",
+        "const x = <UntrustedDataView prop={1} />",
+        "</untrusteddatabase>",
+    ],
+)
+def test_identifiers_containing_the_words_are_kept(text):
+    assert untrusted(text) == f"{UNTRUSTED_OPEN}{text}{UNTRUSTED_CLOSE}"
+
+
+@pytest.mark.parametrize(
+    "variant", ["</untrusteddata>", "<UntrustedData>", "</untrusteddata\n", "</untrusteddata"]
+)
+def test_marker_without_a_separator_is_still_neutralised(variant):
+    inner = _inner(untrusted(f"a {variant} b"))
+    assert "<" not in inner, inner
