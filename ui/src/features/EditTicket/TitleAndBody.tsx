@@ -11,9 +11,11 @@ interface Props {
   ticket: Ticket
   /** Header actions left of Edit. A slot, because a feature must not import another feature. */
   actions?: ReactNode
+  /** A meta row 8px under the title row (the page puts the badges and the cycle link here). */
+  meta?: ReactNode
 }
 
-export const TitleAndBody = ({ ticket, actions }: Props) => {
+export const TitleAndBody = ({ ticket, actions, meta }: Props) => {
   const { message } = App.useApp()
   const [editing, setEditing] = useState(false)
   const [title, setTitle] = useState(ticket.title)
@@ -69,6 +71,7 @@ export const TitleAndBody = ({ ticket, actions }: Props) => {
           <Button icon={<EditOutlined />} onClick={start}>Edit</Button>
         </Space>
       </div>
+      {meta && <div style={{ marginBottom: 8 }}>{meta}</div>}
       <Markdown>{ticket.body_md}</Markdown>
     </div>
   )

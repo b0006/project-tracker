@@ -31,4 +31,5 @@ export {
   useSearchTicketsQuery,
 } from './api/ticketApi'
 export { TicketKey } from './ui/TicketKey'
+export { TicketBadges } from './ui/TicketBadges'
 export { TICKET_KEY_PREFIX, formatTicketKey, parseTicketRef } from '@/shared/lib/tickets/ticketKey'

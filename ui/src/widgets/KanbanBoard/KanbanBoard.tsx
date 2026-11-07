@@ -13,6 +13,7 @@ import { CSS } from '@dnd-kit/utilities'
 import {
   PRIORITIES,
   STATUSES,
+  TicketBadges,
   TicketKey,
   formatTicketKey,
   usePatchTicketMutation,
@@ -20,6 +21,7 @@ import {
   type TicketPriority,
   type TicketStatus,
 } from '@/entities/Ticket'
+import { useCycleLabels } from '@/entities/Cycle'
 import { useMeQuery } from '@/entities/User'
 import { errorMessage, getErrorCode } from '@/shared/api'
 import { getRouteTicket } from '@/shared/const/router'
@@ -112,6 +114,12 @@ function TicketCard({
         <Link to={getRouteTicket(t.key || t.id)} onPointerDown={(e) => e.stopPropagation()}>
           <strong>{t.title}</strong>
         </Link>
+        {/* The badge row renders only when a badge applies, so plain cards keep their height. */}
+        {(t.added_mid_cycle || t.carry_count > 0) && (
+          <div style={{ marginTop: 4 }}>
+            <TicketBadges ticket={t} />
+          </div>
+        )}
         <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 8 }}>
           <span
             style={{ flex: 1 }}
@@ -188,6 +196,7 @@ export const KanbanBoard = ({ tickets }: Props) => {
   const { isDarkMode } = useThemeContext()
   const { data: me } = useMeQuery()
   const { nameOf, colorOf } = useUsersById()
+  const { current: currentCycle } = useCycleLabels()
   const columnHeaderBg = isDarkMode ? '#1f1f1f' : '#fafafa'
 
   // Distance activation keeps clicks (on the title link, priority dropdown,
@@ -209,9 +218,22 @@ export const KanbanBoard = ({ tickets }: Props) => {
   }))
 
   const changeStatus = async (id: number, status: TicketStatus) => {
+    const before = tickets.find((t) => t.id === id)?.cycle_key ?? null
     try {
       const res = await patchTicket({ id, patch: { status } }).unwrap()
-      message.success(`${res.key || formatTicketKey(id)} → ${status}`)
+      const moved = `${res.key || formatTicketKey(id)} → ${status}`
+      // A move into IN_PROGRESS adds the ticket to the active week (D-22). Say so only when the
+      // server's cycle_key actually changed to this week, and claim mid-cycle work only when the
+      // server says added_mid_cycle (an early-activated next week joins as planned work).
+      const thisWeek = currentCycle?.key
+      const joined =
+        status === 'IN_PROGRESS' &&
+        !!res.cycle_key &&
+        res.cycle_key !== before &&
+        (!thisWeek || res.cycle_key === thisWeek)
+      if (!joined) message.success(moved)
+      else if (res.added_mid_cycle) message.success(`${moved}. Added to this week as mid-cycle work.`)
+      else message.success(`${moved}. Added to this week.`)
     } catch (e) {
       message.error(errorMessage(getErrorCode(e)))
     }

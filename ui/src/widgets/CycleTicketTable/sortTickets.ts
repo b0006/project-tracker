@@ -9,6 +9,10 @@ export interface CycleTableTicket {
   status: string
   priority: string
   assignees: number[]
+  // Badge fields (optional: every ticket response carries them, but the table works without).
+  cycle_key?: string | null
+  added_mid_cycle?: boolean
+  carry_count?: number
 }
 
 const rank = (list: readonly string[], value: string) => {

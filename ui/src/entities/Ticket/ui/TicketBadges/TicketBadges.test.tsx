@@ -2,6 +2,14 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { TicketBadges } from '@/entities/Ticket'
 
+// The Tooltip measures its trigger; jsdom has no ResizeObserver.
+class NoopResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+globalThis.ResizeObserver ??= NoopResizeObserver as unknown as typeof ResizeObserver
+
 const tagOf = (text: string) => screen.getByText(text).closest('.ant-tag') as HTMLElement
 
 describe('TicketBadges', () => {

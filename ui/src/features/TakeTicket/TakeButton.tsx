@@ -11,6 +11,8 @@ interface Props {
   block?: boolean
   /** Runs before the `already_taken` warning, so the list already shows the new owner. */
   onConflict?: () => unknown
+  /** Overrides `Take UL-42: {title}`; the ticket page, where the title is the heading, uses `Take UL-42`. */
+  ariaLabel?: string
 }
 
 /**
@@ -19,7 +21,7 @@ interface Props {
  * closed ticket gets its own copy. The ref guard stops a double click before the loading state
  * has rendered; other rows' buttons stay clickable.
  */
-export const TakeButton = ({ ticket, size = 'middle', block, onConflict }: Props) => {
+export const TakeButton = ({ ticket, size = 'middle', block, onConflict, ariaLabel }: Props) => {
   const { message } = App.useApp()
   const screens = Grid.useBreakpoint()
   const [takeTicket] = useTakeTicketMutation()
@@ -53,7 +55,7 @@ export const TakeButton = ({ ticket, size = 'middle', block, onConflict }: Props
       size={size === 'small' && screens.md ? 'small' : 'middle'}
       block={block}
       loading={loading}
-      aria-label={`Take ${ticket.key}: ${ticket.title}`}
+      aria-label={ariaLabel ?? `Take ${ticket.key}: ${ticket.title}`}
       onClick={() => void take()}
     >
       Take

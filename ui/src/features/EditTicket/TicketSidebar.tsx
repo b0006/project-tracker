@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { App, Button, Card, Select, Space, Tag, Typography, theme } from 'antd'
 import { EyeOutlined } from '@ant-design/icons'
 import { useSelector } from 'react-redux'
@@ -23,9 +24,15 @@ const { Text } = Typography
 
 interface Props {
   ticket: Ticket
+  /**
+   * Slots the page fills, because a feature must not import another feature (FSD): `cycleSlot`
+   * is the Cycle row's value after Assignees, `takeSlot` sits under Watch (Take, D-20).
+   */
+  cycleSlot?: ReactNode
+  takeSlot?: ReactNode
 }
 
-export const TicketSidebar = ({ ticket }: Props) => {
+export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
   const { message } = App.useApp()
   const { token } = theme.useToken()
   const me = useSelector(selectUser)
@@ -65,6 +72,7 @@ export const TicketSidebar = ({ ticket }: Props) => {
         >
           {amWatching ? 'Watching' : 'Watch'}
         </Button>
+        {takeSlot}
 
         <div>
           <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>Status</Text>
@@ -116,6 +124,12 @@ export const TicketSidebar = ({ ticket }: Props) => {
             onChange={(v) => updatePatch({ assignees: v })}
           />
         </div>
+        {cycleSlot && (
+          <div>
+            <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>Cycle</Text>
+            <div>{cycleSlot}</div>
+          </div>
+        )}
         <div>
           <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>Reporter</Text>
           <div>{nameOf(ticket.reporter_id)}</div>

@@ -3,7 +3,7 @@ import { Button, Flex, Grid, Space, Table, Tag, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
 import { MinusCircleOutlined, UndoOutlined } from '@ant-design/icons'
 import { Link } from 'react-router-dom'
-import { TicketKey, type TicketPriority, type TicketStatus } from '@/entities/Ticket'
+import { TicketBadges, TicketKey, type TicketPriority, type TicketStatus } from '@/entities/Ticket'
 import { getRouteTicket } from '@/shared/const/router'
 import { PRIORITY_COLOR, STATUS_COLOR } from '@/shared/lib/tickets/display'
 import { useUsersById } from '@/shared/lib/tickets/useUsersById'
@@ -63,8 +63,8 @@ const RemoveToggle = ({
 
 /**
  * The tickets of this week or next week. At most a few dozen rows, so there is no pagination and
- * no user sorting: the order is fixed (status, then priority). Plan 02-06 adds the badges after
- * the title link.
+ * no user sorting: the order is fixed (status, then priority). The Mid-cycle / Carried badges
+ * follow the title link.
  */
 export const CycleTicketTable = ({ tickets, loading = false, planRemove, onToggleRemove }: Props) => {
   const rows = useMemo(() => [...tickets].sort(byStatusThenPriority), [tickets])
@@ -97,6 +97,7 @@ export const CycleTicketTable = ({ tickets, loading = false, planRemove, onToggl
             >
               {removing ? <Text type="secondary">{t.title}</Text> : t.title}
             </Link>
+            <TicketBadges ticket={t} />
             {removing && <Tag icon={<MinusCircleOutlined />}>Will remove</Tag>}
           </Flex>
         )

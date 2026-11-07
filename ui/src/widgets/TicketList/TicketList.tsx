@@ -3,7 +3,7 @@ import { Space, Table, Tag, Typography } from 'antd'
 import type { TableColumnsType, TableProps } from 'antd'
 import type { SorterResult } from 'antd/es/table/interface'
 import { Link } from 'react-router-dom'
-import { TicketKey, type Ticket } from '@/entities/Ticket'
+import { TicketBadges, TicketKey, type Ticket } from '@/entities/Ticket'
 import { getRouteTicket } from '@/shared/const/router'
 import { PRIORITY_COLOR, STATUS_COLOR, TYPE_COLOR } from '@/shared/lib/tickets/display'
 import { useUsersById } from '@/shared/lib/tickets/useUsersById'
@@ -63,7 +63,12 @@ export const TicketList = ({
         dataIndex: 'title',
         sorter: true,
         sortOrder: orderFor('title'),
-        render: (title, t) => <Link to={getRouteTicket(t.key || t.id)}>{title}</Link>,
+        render: (title, t) => (
+          <Space size={8} wrap>
+            <Link to={getRouteTicket(t.key || t.id)}>{title}</Link>
+            <TicketBadges ticket={t} />
+          </Space>
+        ),
       },
       {
         title: 'Area',

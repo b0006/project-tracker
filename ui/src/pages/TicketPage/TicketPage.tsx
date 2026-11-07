@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { Card, Col, Empty, Row, Space, Spin, Typography } from 'antd'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
+  TicketBadges,
   formatTicketKey,
   parseTicketRef,
   useGetTicketQuery,
@@ -10,14 +11,18 @@ import {
 } from '@/entities/Ticket'
 import { TicketSidebar, TitleAndBody } from '@/features/EditTicket'
 import { CopyBranchButton } from '@/features/CopyBranch'
+import { TakeButton } from '@/features/TakeTicket'
 import { CommentsFeed } from '@/widgets/CommentsFeed'
 import { CommentForm } from '@/features/CommentForm'
 import { ActivityTimeline } from '@/widgets/ActivityTimeline'
 import { AttachmentsPanel } from '@/widgets/AttachmentsPanel'
 import { errorMessage, getErrorCode } from '@/shared/api'
 import { getRouteTicket } from '@/shared/const/router'
+import { TicketCycleLink, TicketCycleRow } from './ui/TicketCycleRow'
 
 const { Title } = Typography
+
+const CLOSED = ['DONE', 'WONTFIX']
 
 const isNotFound = (error: unknown) =>
   getErrorCode(error) === 'not_found' ||
@@ -57,6 +62,18 @@ export const TicketPage = () => {
     return <Empty description={description} />
   }
 
+  const hasBadges = data.added_mid_cycle || data.carry_count > 0
+  // Badges and the cycle link sit muted under the title (UI-SPEC "Badges", ticket page).
+  const meta = hasBadges || data.cycle_key ? (
+    <Space size={8} wrap>
+      <TicketBadges ticket={data} />
+      {data.cycle_key && <TicketCycleLink cycleKey={data.cycle_key} />}
+    </Space>
+  ) : undefined
+  // Anyone may take an open ticket nobody owns (D-20, U10); the slot keeps EditTicket free of
+  // the TakeTicket feature.
+  const canTake = !CLOSED.includes(data.status) && data.assignees.length === 0
+
   return (
     <Row gutter={[16, 16]}>
       <Col xs={24} lg={17}>
@@ -65,6 +82,7 @@ export const TicketPage = () => {
             <TitleAndBody
               ticket={data}
               actions={<CopyBranchButton branchName={data.branch_name} />}
+              meta={meta}
             />
           </Card>
           <AttachmentsPanel attachments={attachments} onChanged={refetchAttachments} />
@@ -79,7 +97,19 @@ export const TicketPage = () => {
       </Col>
       <Col xs={24} lg={7}>
         <Space orientation="vertical" size={16} style={{ width: '100%' }}>
-          <TicketSidebar ticket={data} />
+          <TicketSidebar
+            ticket={data}
+            cycleSlot={<TicketCycleRow ticket={data} />}
+            takeSlot={
+              canTake ? (
+                <TakeButton
+                  ticket={{ id: data.id, key: data.key, title: data.title }}
+                  block
+                  ariaLabel={`Take ${data.key}`}
+                />
+              ) : undefined
+            }
+          />
           <Card size="small" title="Activity">
             <ActivityTimeline events={events} />
           </Card>
