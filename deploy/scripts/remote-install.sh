@@ -20,6 +20,8 @@ if [ ! -f "$ENV_FILE" ]; then
   log "writing $ENV_FILE (first deploy)"
   umask 077
   mkdir -p "$ENV_DIR"
+  # JWT_REFRESH_TOKEN_EXPIRE_DAYS=14 is the production session length (the code default is 7);
+  # ADR 0004/0012 and docs/ARCHITECTURE.md document 14. This file is written on first deploy only.
   cat >"$ENV_FILE" <<ENVF
 # Project tracker production settings (root 0600). Created by remote-install.sh $(date -u +%FT%TZ).
 JWT_SECRET=$(openssl rand -hex 32)

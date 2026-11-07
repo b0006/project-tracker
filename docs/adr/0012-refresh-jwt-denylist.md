@@ -7,7 +7,7 @@ deciders: Andrew (lead), Claude
 ---
 
 ## Context
-- ADR 0004 made both JWTs stateless and revoked them only by bumping `token_version`. Logout only cleared the cookie in one browser, and `/auth/refresh` issued a new refresh JWT while the old one stayed valid for its full 7 days (code review WR-02).
+- ADR 0004 made both JWTs stateless and revoked them only by bumping `token_version`. Logout only cleared the cookie in one browser, and `/auth/refresh` issued a new refresh JWT while the old one stayed valid for its full lifetime: 14 days in production (`JWT_REFRESH_TOKEN_EXPIRE_DAYS=14` in the box env file), 7 days by default (code review WR-02). The denylist rows live as long as the JWT they block.
 - So a copied refresh cookie kept working after "Log out" (borrowed machine, profile export, malicious extension), and only a password change, a lead reset or a deactivation could stop it.
 - Constraints: there are nine users and one SQLite DB, and deploys must be data-preserving. A deploy must not log everyone out.
 

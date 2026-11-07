@@ -8,7 +8,7 @@ deciders: Andrew (lead), Claude
 
 ## Context
 - Pattern library §5.1: 15-minute access JWT, a random refresh token stored sha256-hashed in the DB, rotation with reuse detection, optional Redis sessions for instant revocation.
-- The tracker has a 12 h access JWT and a 7 d refresh JWT in an httpOnly cookie, no session store, and needed immediate revocation for password change, lead reset and deactivation (SEC-02, D-16).
+- The tracker has a 12 h access JWT and a refresh JWT in an httpOnly cookie (code default 7 d; production sets 14 d via `JWT_REFRESH_TOKEN_EXPIRE_DAYS`), no session store, and needed immediate revocation for password change, lead reset and deactivation (SEC-02, D-16).
 - Nine users, one SQLite DB, no Redis. Every request already loads the user row.
 
 ## Options considered
