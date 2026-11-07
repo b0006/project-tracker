@@ -593,16 +593,19 @@ async def team_status() -> dict[str, Any]:
 | A10 | Mentions in indented (4-space) code blocks are not stripped; only fenced blocks and inline code | Pattern 7 | Very low |
 | A11 | Telegram's per-message limit (4096 characters, training knowledge) is a Phase 6 concern; the team text here can exceed it (9 × up to 10 000 chars) | Open Questions | Phase 6 must split; nothing to do now |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
 1. **UI empty state for "Last week" when that cycle row does not exist**
    - What we know: past weeks are never created (ADR 0014), so a team that did not touch the tracker last week has no row.
    - What's unclear: UI-SPEC has no copy for it.
    - Recommendation: render `Empty` "There was no cycle last week." on the Last week segment for `not_found`; planner adds it as a small UI task (no UI-SPEC re-approval needed in YOLO mode).
+   - **RESOLVED:** adopted (CONTEXT gate log, research entry); 03-02 renders the Last week `not_found` Empty state.
 2. **Should the team report text include members' blocks for leads who did not submit?**
    - D-11/D-12: only submissions. Recommendation: only submitted blocks; leads never listed missing.
+   - **RESOLVED:** adopted (D-11/D-12); 03-03 renders only latest submissions, leads never missing.
 3. **Telegram length (Phase 6)**
    - Recommendation: nothing now; note in ARCHITECTURE known gaps that Phase 6 posting must split at block boundaries.
+   - **RESOLVED:** deferred to Phase 6 (A11); 03-07 records it in docs/ARCHITECTURE.md known gaps.
 
 ## Environment Availability
 
