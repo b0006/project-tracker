@@ -26,19 +26,19 @@ Cross-cutting rule for every requirement:
 - [x] **SEC-05**: Production refuses unsafe defaults:
   - the API won't start with the default JWT secret;
   - the demo/seed command refuses to run in production.
-- [ ] **SEC-06**: Usernames are unique regardless of case. Login and every lookup (UI, REST, MCP) are case-insensitive.
+- [x] **SEC-06**: Usernames are unique regardless of case. Login and every lookup (UI, REST, MCP) are case-insensitive.
 
 ### Accounts & Roles
 
-- [ ] **ACCT-01**: A lead can create an account for a teammate. The tracker generates a temporary password and shows it once.
+- [x] **ACCT-01**: A lead can create an account for a teammate. The tracker generates a temporary password and shows it once.
 - [x] **ACCT-02**: A user with a temporary password must change it before doing anything else. This is enforced server-side for the UI, REST, API-token creation and MCP.
-- [ ] **ACCT-03**: A lead can reset a member's password and deactivate or reactivate a user.
-- [ ] **ROLE-01**: There are exactly two roles:
+- [x] **ACCT-03**: A lead can reset a member's password and deactivate or reactivate a user.
+- [x] **ROLE-01**: There are exactly two roles:
   - **lead**: manages users, cycles and labels, and posts the team report;
   - **member**: does everything ticket-related.
   - There is no permission configurator.
-- [ ] **ROLE-02**: Role checks behave identically in the UI, REST and MCP (a member gets "forbidden" on lead-only actions through every surface).
-- [ ] **ROLE-03**: The tracker can never be left without a lead (a last-lead guard), and there is a CLI recovery command to grant the lead role.
+- [x] **ROLE-02**: Role checks behave identically in the UI, REST and MCP (a member gets "forbidden" on lead-only actions through every surface).
+- [x] **ROLE-03**: The tracker can never be left without a lead (a last-lead guard), and there is a CLI recovery command to grant the lead role.
 
 ### Ticket keys & mentions
 
@@ -202,13 +202,13 @@ Which phases cover which requirements. Updated during roadmap creation.
 | SEC-03 | Phase 1 | Complete |
 | SEC-04 | Phase 1 | Complete |
 | SEC-05 | Phase 1 | Complete |
-| SEC-06 | Phase 1 | Pending |
-| ACCT-01 | Phase 1 | Pending |
+| SEC-06 | Phase 1 | Complete |
+| ACCT-01 | Phase 1 | Complete |
 | ACCT-02 | Phase 1 | Complete |
-| ACCT-03 | Phase 1 | Pending |
-| ROLE-01 | Phase 1 | Pending |
-| ROLE-02 | Phase 1 | Pending |
-| ROLE-03 | Phase 1 | Pending |
+| ACCT-03 | Phase 1 | Complete |
+| ROLE-01 | Phase 1 | Complete |
+| ROLE-02 | Phase 1 | Complete |
+| ROLE-03 | Phase 1 | Complete |
 | KEY-01 | Phase 2 | Pending |
 | KEY-02 | Phase 2 | Pending |
 | MENT-01 | Phase 3 | Pending |

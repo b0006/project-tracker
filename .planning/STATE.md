@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 1
 current_phase_name: Secure Team Onboarding
 status: executing
-stopped_at: Completed 01-07-PLAN.md
-last_updated: "2026-11-07T03:37:33.735Z"
+stopped_at: Completed 01-08-PLAN.md
+last_updated: "2026-11-07T03:48:47.692Z"
 last_activity: 2026-11-06
 last_activity_desc: Phase 1 execution started
-state_head: 5301ec566e6c9db004dff653b647f16af57ca46f
+state_head: fe0c32234def524ad2413a75d63b6f3a0f84ba95
 progress:
   total_phases: 6
   completed_phases: 0
   total_plans: 9
-  completed_plans: 7
+  completed_plans: 8
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-06)
 ## Current Position
 
 Phase: 1 (Secure Team Onboarding) — EXECUTING
-Plan: 8 of 9
+Plan: 9 of 9
 Status: Ready to execute
 Last activity: 2026-11-06 — Phase 1 execution started
 
@@ -63,6 +63,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 1 P05 | 8 min | 3 tasks | 21 files |
 | Phase 01 P06 | 8 min | 3 tasks | 28 files |
 | Phase 01 P07 | 8 min | 3 tasks | 25 files |
+| Phase 01 P08 | 8 min | 2 tasks | 17 files |
 
 ## Accumulated Context
 
@@ -98,6 +99,8 @@ Recent decisions affecting current work:
 - [Phase 01]: Base query invalidates 'auth' on a forbidden 403 and the auth slice adopts any fulfilled /auth/me while signed in, so a role change reaches the nav without a reload
 - [Phase 01]: AuthGuard's flag-false redirect off /change-password targets state.from or dashboard, the same as the page's success navigation, so the two cannot race
 - [Phase 01]: getErrorCode folds 429, network errors and schema 422s (username, new_password) into codes; errorMessage is the only source of user-facing error copy
+- [Phase 01]: 01-08: temporary passwords live only in component state; mutation reset() runs right after unwrap() so the RTK mutation cache never keeps them
+- [Phase 01]: 01-08: buildLoginMessage lives in entities/User so UserForm and UserAdminActions share it without a feature-to-feature import
 
 ### Pending Todos
 
@@ -120,6 +123,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-07T03:37:33.719Z
-Stopped at: Completed 01-07-PLAN.md
+Last session: 2026-11-07T03:48:47.676Z
+Stopped at: Completed 01-08-PLAN.md
 Resume file: None
