@@ -1513,6 +1513,27 @@
         "title": "TicketResponse",
         "type": "object"
       },
+      "UnassignedResponse": {
+        "description": "D-21: open tickets of the cycle that nobody owns yet; anyone may take one.",
+        "properties": {
+          "cycle": {
+            "$ref": "#/components/schemas/CycleResponse"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TicketResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "cycle",
+          "items"
+        ],
+        "title": "UnassignedResponse",
+        "type": "object"
+      },
       "UnreadCountResponse": {
         "properties": {
           "count": {
@@ -2461,6 +2482,57 @@
           }
         ],
         "summary": "Cycle History",
+        "tags": [
+          "cycles"
+        ]
+      }
+    },
+    "/cycles/{cycle}/unassigned": {
+      "get": {
+        "description": "Open tickets of the cycle with no assignee: what anyone may take (D-21).",
+        "operationId": "cycle_unassigned",
+        "parameters": [
+          {
+            "description": "current | next | 2026-W46",
+            "in": "path",
+            "name": "cycle",
+            "required": true,
+            "schema": {
+              "description": "current | next | 2026-W46",
+              "maxLength": 16,
+              "title": "Cycle",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnassignedResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Cycle Unassigned",
         "tags": [
           "cycles"
         ]
@@ -3461,6 +3533,57 @@
         "summary": "List Events",
         "tags": [
           "tickets"
+        ]
+      }
+    },
+    "/tickets/{ticket_ref}/take": {
+      "post": {
+        "description": "Assign yourself to a ticket nobody owns (D-20). Already yours: no change. Someone else's:\n409 `already_taken`; a closed ticket: 409 `ticket_closed`. The status is left alone.",
+        "operationId": "take_ticket",
+        "parameters": [
+          {
+            "description": "Ticket key like UL-42, or the bare number",
+            "in": "path",
+            "name": "ticket_ref",
+            "required": true,
+            "schema": {
+              "description": "Ticket key like UL-42, or the bare number",
+              "maxLength": 32,
+              "title": "Ticket Ref",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Take Ticket",
+        "tags": [
+          "cycles"
         ]
       }
     },

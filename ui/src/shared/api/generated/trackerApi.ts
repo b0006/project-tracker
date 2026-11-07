@@ -69,6 +69,20 @@ const injectedRtkApi = api
         query: (queryArg) => ({ url: `/cycles/${queryArg.cycle}/history` }),
         providesTags: ["cycles"],
       }),
+      cycleUnassigned: build.query<
+        CycleUnassignedApiResponse,
+        CycleUnassignedApiArg
+      >({
+        query: (queryArg) => ({ url: `/cycles/${queryArg.cycle}/unassigned` }),
+        providesTags: ["cycles"],
+      }),
+      takeTicket: build.mutation<TakeTicketApiResponse, TakeTicketApiArg>({
+        query: (queryArg) => ({
+          url: `/tickets/${queryArg.ticketRef}/take`,
+          method: "POST",
+        }),
+        invalidatesTags: ["cycles"],
+      }),
       listUsers: build.query<ListUsersApiResponse, ListUsersApiArg>({
         query: () => ({ url: `/users` }),
         providesTags: ["users"],
@@ -180,6 +194,18 @@ export type CycleHistoryApiResponse =
 export type CycleHistoryApiArg = {
   /** current | next | 2026-W46 */
   cycle: string;
+};
+export type CycleUnassignedApiResponse =
+  /** status 200 Successful Response */ UnassignedResponse;
+export type CycleUnassignedApiArg = {
+  /** current | next | 2026-W46 */
+  cycle: string;
+};
+export type TakeTicketApiResponse =
+  /** status 200 Successful Response */ TicketResponse;
+export type TakeTicketApiArg = {
+  /** Ticket key like UL-42, or the bare number */
+  ticketRef: string;
 };
 export type ListUsersApiResponse =
   /** status 200 Successful Response */ UserResponse[];
@@ -343,6 +369,10 @@ export type CycleHistoryResponse = {
     [key: string]: any;
   } | null;
 };
+export type UnassignedResponse = {
+  cycle: CycleResponse;
+  items: TicketResponse[];
+};
 export type TemporaryPasswordResponse = {
   temporary_password: string;
   user: UserResponse;
@@ -374,6 +404,9 @@ export const {
   useCloseCycleMutation,
   useCycleHistoryQuery,
   useLazyCycleHistoryQuery,
+  useCycleUnassignedQuery,
+  useLazyCycleUnassignedQuery,
+  useTakeTicketMutation,
   useListUsersQuery,
   useLazyListUsersQuery,
   useCreateUserMutation,

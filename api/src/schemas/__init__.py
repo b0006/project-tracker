@@ -19,6 +19,7 @@ from .cycle import (
     CycleHistoryRow,
     CycleListResponse,
     CycleResponse,
+    UnassignedResponse,
 )
 from .dashboard import DashboardResponse, DashboardStats
 from .event import EventResponse, MarkReadRequest, NotificationResponse, UnreadCountResponse
@@ -74,6 +75,7 @@ __all__ = [
     "TicketListResponse",
     "TicketPatch",
     "TicketResponse",
+    "UnassignedResponse",
     "UnreadCountResponse",
     "UserCreateRequest",
     "UserLite",

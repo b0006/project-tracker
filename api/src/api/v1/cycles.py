@@ -29,6 +29,8 @@ from ...schemas import (
     CycleHistoryRow,
     CycleListResponse,
     CycleResponse,
+    TicketResponse,
+    UnassignedResponse,
 )
 from ...services import cycle_service
 from .ticket_responses import ticket_to_response
@@ -36,6 +38,7 @@ from .ticket_responses import ticket_to_response
 router = APIRouter()
 
 _CYCLE_REF = Path(max_length=16, description="current | next | 2026-W46")
+_TICKET_REF = Path(max_length=32, description="Ticket key like UL-42, or the bare number")
 
 
 def cycle_to_response(view: cycle_service.CycleView) -> CycleResponse:
@@ -85,6 +88,34 @@ async def get_cycle(
         tickets=[ticket_to_response(t) for t in detail.tickets],
         counts=CycleCounts(**detail.counts),
     )
+
+
+@router.get("/cycles/{cycle}/unassigned", response_model=UnassignedResponse)
+async def cycle_unassigned(
+    cycle: str = _CYCLE_REF,
+    _: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> UnassignedResponse:
+    """Open tickets of the cycle with no assignee: what anyone may take (D-21)."""
+    found, tickets = await cycle_service.cycle_unassigned(db, cycle)
+    view = await cycle_service.view_of(db, found)
+    await db.commit()  # persist any lazy close (ADR 0014)
+    return UnassignedResponse(
+        cycle=cycle_to_response(view), items=[ticket_to_response(t) for t in tickets]
+    )
+
+
+@router.post("/tickets/{ticket_ref}/take", response_model=TicketResponse)
+async def take_ticket(
+    ticket_ref: str = _TICKET_REF,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> TicketResponse:
+    """Assign yourself to a ticket nobody owns (D-20). Already yours: no change. Someone else's:
+    409 `already_taken`; a closed ticket: 409 `ticket_closed`. The status is left alone."""
+    ticket = await cycle_service.take_ticket(db, actor=current_user, ref=ticket_ref)
+    await db.commit()
+    return ticket_to_response(ticket)
 
 
 def _history_row(r: cycle_service.HistoryRow) -> CycleHistoryRow:

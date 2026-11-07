@@ -12,12 +12,14 @@ from __future__ import annotations
 from typing import Any
 
 from mcp.types import ToolAnnotations
+from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 
 from ...core.db import SessionLocal
-from ...core.enums import CLOSED_STATUSES
+from ...models import Ticket, User
 from ...services import cycle_service
 from ..auth import _actor
-from ..serializers import _ticket_brief, cycle_dict
+from ..serializers import _ticket_brief, _ticket_full, cycle_dict
 from ..server import mcp, mcp_adapter
 
 
@@ -49,25 +51,22 @@ async def cycle_status(cycle: str = "current") -> dict[str, Any]:
     async with SessionLocal() as db:
         await _actor(db)
         detail = await cycle_service.cycle_detail(db, cycle)
+        _, free = await cycle_service.cycle_unassigned(db, detail.view.cycle.key)
         info = await cycle_service.ticket_cycle_info(db, detail.tickets)
         await db.commit()  # persist any lazy close
-        tickets = [
-            _ticket_brief(t)
+        rows = {
+            t.id: _ticket_brief(t)
             | {
                 "added_mid_cycle": info[t.id].added_mid_cycle,
                 "carry_count": info[t.id].carry_count,
             }
             for t in detail.tickets
-        ]
+        }
         return {
             "cycle": _cycle(detail.view),
             "counts": detail.counts,
-            "tickets": tickets,
-            "unassigned": [
-                row
-                for row, t in zip(tickets, detail.tickets, strict=True)
-                if t.status not in CLOSED_STATUSES and not t.assignees
-            ],
+            "tickets": [rows[t.id] for t in detail.tickets],
+            "unassigned": [rows[t.id] for t in free if t.id in rows],
         }
 
 
@@ -129,3 +128,24 @@ async def close_cycle(cycle: str = "current", confirm: bool = False) -> dict[str
             "successor_key": result.successor_key,
             "summary": result.summary,
         }
+
+
+@mcp.tool(annotations=ToolAnnotations(idempotent_hint=True))
+@mcp_adapter
+async def take_ticket(ticket: str | int) -> dict[str, Any]:
+    """Assign yourself to a ticket nobody owns. Already yours: no change. Someone else's:
+    already_taken. A closed ticket: ticket_closed. The status stays as it is; you also start
+    watching the ticket. Find free tickets with cycle_status (its `unassigned` list).
+
+    - ticket: a key like UL-42 (a bare 42 also works)
+    """
+    async with SessionLocal() as db:
+        me = await _actor(db)
+        taken = await cycle_service.take_ticket(db, actor=me, ref=ticket)
+        await db.commit()
+        t = (
+            await db.execute(
+                select(Ticket).options(selectinload(Ticket.assignees)).where(Ticket.id == taken.id)
+            )
+        ).scalar_one()
+        return _ticket_full(t, await db.get(User, t.reporter_id))

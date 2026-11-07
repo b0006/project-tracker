@@ -81,3 +81,10 @@ class CycleHistoryResponse(BaseModel):
     slipped: list[CycleHistoryRow]
     removed: list[CycleHistoryRow]
     summary: dict | None
+
+
+class UnassignedResponse(BaseModel):
+    """D-21: open tickets of the cycle that nobody owns yet; anyone may take one."""
+
+    cycle: CycleResponse
+    items: list[TicketResponse]

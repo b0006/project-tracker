@@ -10,7 +10,7 @@ from __future__ import annotations
 from . import tools
 from .auth import ApiTokenVerifier, _actor
 from .server import ToolError, build_mcp_app, mcp, mcp_adapter
-from .tools.cycles import close_cycle, cycle_history, cycle_status, list_cycles
+from .tools.cycles import close_cycle, cycle_history, cycle_status, list_cycles, take_ticket
 from .tools.tickets import (
     add_comment,
     board,
@@ -45,6 +45,7 @@ __all__ = [
     "search",
     "set_user_active",
     "set_user_role",
+    "take_ticket",
     "ticket_history",
     "tools",
     "update_ticket",

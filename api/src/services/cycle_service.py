@@ -27,7 +27,7 @@ from datetime import UTC, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.config import settings
@@ -35,9 +35,9 @@ from ..core.cycle_calendar import bounds, cycle_key, next_week, parse_cycle_key,
 from ..core.enums import CLOSED_STATUSES, CYCLE_STATUSES
 from ..core.errors import ConflictError, NotFoundError, UnprocessableError
 from ..core.ticket_keys import format_ticket_key
-from ..models import Cycle, CycleTicket, Ticket
+from ..models import Cycle, CycleTicket, Ticket, TicketAssignee, User
 from .authz import SYSTEM, Actor, require_lead
-from .ticket_service import update_ticket
+from .ticket_service import _add_watcher, get_ticket_by_ref, update_ticket
 
 
 def _tz() -> ZoneInfo:
@@ -598,3 +598,63 @@ async def ticket_cycle_info(db: AsyncSession, tickets: list[Ticket]) -> dict[int
             carry_count=carries.get(t.id, 0),
         )
     return out
+
+
+# ── Take and the unassigned list (D-20, D-21) ────────────────────────────────
+
+
+async def take_ticket(
+    db: AsyncSession, *, actor: User, ref: str | int, now: datetime | None = None
+) -> Ticket:
+    """The caller assigns themselves to a ticket nobody owns (D-20). Any member or lead may.
+
+    - a closed ticket is 409 `ticket_closed`;
+    - a ticket already assigned to exactly the caller is a no-op success (no event);
+    - a ticket with any other assignee is 409 `already_taken`;
+    - otherwise the caller becomes the only assignee through `update_ticket` (one normal
+      ASSIGNEE_CHANGE event) and a watcher. The status is never touched.
+
+    The assignees are read inside this BEGIN IMMEDIATE transaction, so of two concurrent takers
+    the second sees the first one's assignment and gets `already_taken` (T-02-17).
+    """
+    await ensure_current(db, now)  # D-12: the week is never stale
+    ticket = await get_ticket_by_ref(db, ref)
+    if ticket.status in CLOSED_STATUSES:
+        raise ConflictError("ticket_closed", "This ticket is already closed.")
+    owners = {u.id for u in (ticket.assignees or [])}
+    if owners == {actor.id}:
+        return ticket
+    if owners:
+        raise ConflictError("already_taken", "Someone else already took this ticket.")
+    await update_ticket(db, actor=actor, ticket=ticket, patch={"assignees": [actor.id]})
+    # The assignee branch of update_ticket never auto-watches the actor (Pitfall 4).
+    await _add_watcher(db, user_id=actor.id, ticket_id=ticket.id)
+    await db.flush()
+    return ticket
+
+
+def _unowned():
+    return ~exists().where(TicketAssignee.ticket_id == Ticket.id)
+
+
+async def cycle_unassigned(
+    db: AsyncSession, ref: str, now: datetime | None = None
+) -> tuple[Cycle, list[Ticket]]:
+    """Open tickets (not DONE / WONTFIX) of the cycle with no assignee, by id (D-21)."""
+    cycle = await resolve_cycle(db, ref, now)
+    tickets = (
+        (
+            await db.execute(
+                select(Ticket)
+                .where(
+                    Ticket.cycle_id == cycle.id,
+                    Ticket.status.notin_(sorted(CLOSED_STATUSES)),
+                    _unowned(),
+                )
+                .order_by(Ticket.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return cycle, list(tickets)
