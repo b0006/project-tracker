@@ -29,6 +29,8 @@ AUTO_APPROVE_OK = {
     "list_cycles",
     "cycle_history",
     "team_report",  # read-only (lead-only in the service)
+    "team_status",
+    "spec_progress",
 }
 
 _ARRAY_RE = re.compile(r'"(?:autoApprove|alwaysAllow)"\s*:\s*(\[[^\]]*\])')
