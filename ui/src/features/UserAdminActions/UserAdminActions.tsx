@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { App, Button, Dropdown, Grid, Modal, Tooltip, Typography } from 'antd'
 import type { MenuProps } from 'antd'
 import {
@@ -57,6 +57,10 @@ export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
   const [fetchMe] = useLazyMeQuery()
   const [reveal, setReveal] = useState<Reveal | null>(null)
   const [revealOpen, setRevealOpen] = useState(false)
+  // Reactivate has no confirm, so nothing else shows that it is running or stops a second click.
+  // The ref guards synchronously (state only updates after a render); the state drives the UI.
+  const reactivatingRef = useRef(false)
+  const [reactivating, setReactivating] = useState(false)
 
   const isSelf = me?.id === user.id
   const isLead = isLeadUser(user)
@@ -141,10 +145,20 @@ export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
     })
 
   // Restorative, so no confirm (UI-SPEC D7).
-  const reactivate = run(async () => {
-    await reactivateUser({ userId: user.id }).unwrap()
-    message.success(`${name} is active again. They can log in with their existing password.`)
-  })
+  const reactivate = async () => {
+    if (reactivatingRef.current) return
+    reactivatingRef.current = true
+    setReactivating(true)
+    try {
+      await run(async () => {
+        await reactivateUser({ userId: user.id }).unwrap()
+        message.success(`${name} is active again. They can log in with their existing password.`)
+      })()
+    } finally {
+      reactivatingRef.current = false
+      setReactivating(false)
+    }
+  }
 
   const guarded = (label: string) =>
     isLastLead ? (
@@ -164,7 +178,14 @@ export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
 
   let items: MenuProps['items']
   if (!user.is_active) {
-    items = [{ key: 'reactivate', icon: <CheckCircleOutlined />, label: 'Reactivate' }]
+    items = [
+      {
+        key: 'reactivate',
+        icon: <CheckCircleOutlined />,
+        label: 'Reactivate',
+        disabled: reactivating,
+      },
+    ]
   } else if (isSelf) {
     // Your own password lives in Settings; the server refuses self-deactivation.
     items = isLead ? [roleItem] : []
@@ -199,6 +220,7 @@ export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
           size={screens.md ? 'small' : undefined}
           icon={<MoreOutlined />}
           aria-label={`Actions for ${name}`}
+          loading={reactivating}
         />
       </Dropdown>
       <Modal

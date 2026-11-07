@@ -133,6 +133,28 @@ describe('UserAdminActions', () => {
     expect(reactivateUser).toHaveBeenCalledWith({ userId: 2 })
   })
 
+  it('Reactivate shows a loading state and ignores a second click while it runs (UI audit fix 2)', async () => {
+    let finish: (u: User) => void = () => {}
+    reactivateUser.mockReturnValue({
+      unwrap: () => new Promise<User>((resolve) => (finish = resolve)),
+      reset: forgetResetResult,
+    })
+    renderActions(user({ is_active: false }))
+    fireEvent.click(item(openMenu('Boris'), 'Reactivate'))
+    // A second pick before the first one has answered (double click, or the menu reopened).
+    fireEvent.click(item(screen.getByRole('menu'), 'Reactivate'))
+
+    const trigger = screen.getByRole('button', { name: 'Actions for Boris' })
+    await waitFor(() => expect(trigger).toHaveClass('ant-btn-loading'))
+    expect(reactivateUser).toHaveBeenCalledTimes(1)
+
+    finish(user())
+    expect(
+      await screen.findByText('Boris is active again. They can log in with their existing password.'),
+    ).toBeInTheDocument()
+    await waitFor(() => expect(trigger).not.toHaveClass('ant-btn-loading'))
+  })
+
   it('reset confirms, then reveals the returned password once with no close button', async () => {
     resetPassword.mockReturnValue(
       ok({ user: user(), temporary_password: 'Zx8Kp3Qw7Rt2Vm9N' }),
