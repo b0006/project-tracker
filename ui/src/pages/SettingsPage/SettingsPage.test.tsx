@@ -69,6 +69,19 @@ describe('SettingsPage', () => {
     expect(screen.getByText('Roles are managed by a lead on the Users page.')).toBeInTheDocument()
   })
 
+  it('every card is default size, so its body padding is 24px (UI audit fix 3)', () => {
+    renderSettings()
+    const cards = Array.from(document.querySelectorAll('.ant-card'))
+    expect(cards.map((c) => c.querySelector('.ant-card-head-title')?.textContent)).toEqual([
+      'Appearance',
+      'Avatar color',
+      'Profile',
+      'Change password',
+      'API tokens',
+    ])
+    for (const card of cards) expect(card).not.toHaveClass('ant-card-small')
+  })
+
   it('shows a member as a neutral member tag', () => {
     renderSettings({ role: 'member' })
     expect(tagOf('member')).not.toHaveClass('ant-tag-purple')

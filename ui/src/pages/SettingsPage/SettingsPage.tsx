@@ -150,18 +150,20 @@ export const SettingsPage = () => {
     },
   ]
 
+  // Default-size cards: 24px body padding, per the UI-SPEC spacing table (the small card's 12px is
+  // the token D25 dropped).
   return (
     <Space orientation="vertical" size={16} style={{ width: '100%' }}>
       <Title level={3} style={{ marginBottom: 0 }}>Settings</Title>
 
-      <Card title="Appearance" size="small">
+      <Card title="Appearance">
         <Text type="secondary" style={{ display: 'block', marginBottom: 8 }}>
           Choose a theme. "System" follows your OS preference.
         </Text>
         <ThemeSwitcher />
       </Card>
 
-      <Card title="Avatar color" size="small">
+      <Card title="Avatar color">
         <Text type="secondary" style={{ display: 'block', marginBottom: 8 }}>
           Pick a color for your avatar. Leave it as "auto" to use a color derived from your name.
         </Text>
@@ -192,7 +194,7 @@ export const SettingsPage = () => {
         )}
       </Card>
 
-      <Card title="Profile" size="small">
+      <Card title="Profile">
         {me && (
           <Space size={8} align="center" wrap style={{ marginBottom: 16 }}>
             <Text strong>Role:</Text>
@@ -238,7 +240,7 @@ export const SettingsPage = () => {
         </Form>
       </Card>
 
-      <Card title="Change password" size="small">
+      <Card title="Change password">
         <Text type="secondary" style={{ display: 'block', marginBottom: 8 }}>
           Changing your password logs you out on every other device and browser. Your API tokens
           keep working; revoke them below if you need to.
@@ -254,7 +256,6 @@ export const SettingsPage = () => {
 
       <Card
         title="API tokens"
-        size="small"
         extra={
           <Button type="primary" icon={<PlusOutlined />} onClick={() => setIssueOpen(true)}>
             Issue token
