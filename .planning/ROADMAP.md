@@ -1,0 +1,231 @@
+# Roadmap: Project Tracker (ulbi-project-group-12)
+
+## Overview
+
+This milestone turns the working single-user SkuTickr fork into the 8-person team's daily tool, core first.
+
+- **Phases 1–3 are the first real team week.** They need no external services:
+  - Phase 1 is a hard security gate, and it is where the team is invited (accounts, forced password change, lead/member roles).
+  - Phase 2 is weekly cycles with `UL-n` keys.
+  - Phase 3 is the Friday report and the "who runs what" dashboard.
+- **Phase 4** adds a single background worker and makes the board follow GitHub automatically.
+- **Phase 5** gives the team its conventions and the product's architecture in the tracker and over MCP.
+- **Phase 6** adds Telegram as an optional channel. The in-app bell stays the guaranteed one.
+
+Each phase is a vertical slice: service + REST + MCP + UI, with business logic living once in services and every ticket change going through `ticket_service` / `log_event`.
+
+**Why 6 phases (coarse targets 3–5):**
+- Phases 1 and 3 are already at the upper size limit for a coarse phase, and both are on the first-week critical path.
+- GitHub and Telegram are separate external integrations. Each is flagged for research and needs live validation against the real service. Merging them would give one phase about 15 requirements and two unknowns, and Telegram is optional by design.
+- Docs (DOCS-01..04) was added after research. It is an independent slice that would either bloat a first-week phase or make an incoherent mixed phase.
+
+## Cross-Cutting Rules (every phase)
+
+- Every feature ships as **service + REST + MCP + UI** together. REST, MCP, webhooks and the worker are thin adapters over services.
+- MCP conventions (MCP-01..03, set in Phase 2) apply to every later phase:
+  - flat, verb-named tools, about 20–25 in total;
+  - human keys (`UL-42`, usernames, `2026-W46`, `spec:auth`);
+  - a preview or confirm step for bulk or irreversible actions;
+  - untrusted text delimited as data;
+  - the MCP setup guide updated with each new tool.
+- `docs/ARCHITECTURE.md` (PLAT-03, set in Phase 1) is updated by every phase that changes the architecture.
+- Deviations from `docs/pattern-library/` (PLAT-04, set in Phase 1) are recorded as ADRs in `docs/adr/`.
+- New endpoints use the generated OpenAPI client (PLAT-02). CI (PLAT-01) must be green on every PR.
+- Anti-Jira rule: common ticket actions stay at 1–2 clicks, and no feature adds configuration surface.
+
+## Phases
+
+**Phase Numbering:**
+- Integer phases (1, 2, 3): Planned milestone work
+- Decimal phases (2.1, 2.2): Urgent insertions (marked with INSERTED)
+
+Decimal phases appear between their surrounding integers in numeric order.
+
+- [ ] **Phase 1: Secure Team Onboarding** - Hardened auth and attachments, lead-created accounts with forced password change, lead/member roles, CI and architecture docs (the gate before any invite)
+- [ ] **Phase 2: Weekly Cycles and Ticket Keys** - `UL-n` keys everywhere, Mon–Fri ISO-week cycles with planning, take-a-ticket, auto-add and carry-over, and the MCP tool conventions
+- [ ] **Phase 3: Friday Report and Team Dashboard** - Deterministic Russian Friday draft → edit → submit → team copy, plus the team and personal dashboard with stuck work, cycle and spec progress, and @mentions
+- [ ] **Phase 4: GitHub Automation and Background Worker** - One worker container, a scheduled Friday draft, a verified org webhook that drives ticket status from `UL-n`, a Development panel, and GitHub facts in the dashboard and report
+- [ ] **Phase 5: Team Docs and Architecture Space** - A Docs section with the pattern library, architecture and ADRs, lead-edited versioned pages, `get_conventions` over MCP, and product architecture linked to `spec:*` labels
+- [ ] **Phase 6: Telegram Notifications** - Deep-link account linking, "needs you" DMs, and one-click posting of the team report to the chat, never breaking the bell
+
+## Phase Details
+
+### Phase 1: Secure Team Onboarding
+**Goal:** As a team lead, I want to invite all 8 teammates into a hardened tracker with their own accounts and lead/member roles, so that the team can start working in it without anyone being able to take over another account.
+**Mode:** mvp
+**Depends on**: Nothing (first phase; builds on the shipped SkuTickr baseline)
+**Requirements**: SEC-01, SEC-02, SEC-03, SEC-04, SEC-05, SEC-06, ACCT-01, ACCT-02, ACCT-03, ROLE-01, ROLE-02, ROLE-03, PLAT-01, PLAT-02, PLAT-03, PLAT-04
+**Success Criteria** (what must be TRUE):
+  1. The lead creates a teammate's account on the Users page and sees a one-time temporary password. The teammate can do nothing until they set their own password, and this is enforced the same way in the UI, REST, API-token creation and MCP.
+  2. A member can change only their own password, and must enter the current one. A password change, a lead's reset or a deactivation immediately logs that user out everywhere: their old access tokens, refresh tokens and sessions stop working. The lead can deactivate and reactivate users.
+  3. A member gets "forbidden" on lead-only actions (managing users) from the UI, REST and MCP alike. The last lead cannot be demoted or deactivated, and a CLI recovery command can grant the lead role back.
+  4. Unsafe inputs and defaults are refused:
+     - an uploaded HTML or SVG file downloads instead of rendering, and only allowlisted images show inline;
+     - the web app's CSP blocks injected scripts (report-only first, then enforced);
+     - `Andrey` and `andrey` cannot both exist, and login works in any letter case;
+     - production refuses to start with the default JWT secret and refuses to run the seed command.
+  5. Every push and PR to the tracker repo runs CI: lint, type checks, backend and UI tests, build, migration checks, and an OpenAPI-vs-client drift check that fails on drift. `docs/ARCHITECTURE.md` describes the components, data model, request flows and deploy topology. `CLAUDE.md` no longer describes the Skuware era. The first pattern-library deviation (the layer-first backend layout) is recorded as an ADR in `docs/adr/`.
+**Plans**: TBD
+**UI hint**: yes
+**Research flag**: partial. Run `/gsd-plan-phase 1 --research-phase` for two things: the exact CSP source list against the built AntD 6 bundle, and the SQLAlchemy `BEGIN IMMEDIATE` wiring with aiosqlite, the FTS5 triggers and Alembic.
+**Notes**:
+- Suggested split (3 plans):
+  - security hardening plus the platform seams;
+  - accounts and roles (Users admin UI and the forced change-password screen);
+  - CI, OpenAPI codegen, `ARCHITECTURE.md` and ADRs.
+- Foundation seams that land here are verified indirectly by later phases:
+  - the `AppError` hierarchy, mapped once per adapter;
+  - authorization inside services (`require_lead`);
+  - the "adapters commit, services only flush" rule;
+  - the `mcp/` package split;
+  - `comment_service` / `search_service` extraction (check whether @mention parsing already exists);
+  - SQLite `busy_timeout`, `BEGIN IMMEDIATE` and the `last_used_at` throttle (load-tested by PLAT-05 in Phase 4);
+  - the `UTCDateTime` type.
+- Before sending invites:
+  - audit the production `users` table for leftover seed accounts and case-duplicate usernames before the username migration runs;
+  - measure the Cloudflare ~16 KB throttling from teammates' Russian connections.
+
+### Phase 2: Weekly Cycles and Ticket Keys
+**Goal:** As a team lead, I want to plan each Monday–Friday cycle while members take its unassigned tickets by UL-n key from the UI or their AI client, so that the week's plan stays accurate and unfinished work carries over without manual bookkeeping.
+**Mode:** mvp
+**Depends on**: Phase 1
+**Requirements**: CYC-01, CYC-02, CYC-03, CYC-04, CYC-05, CYC-06, CYC-07, KEY-01, KEY-02, MCP-01, MCP-02, MCP-03
+**Success Criteria** (what must be TRUE):
+  1. Every ticket shows its `UL-n` key on the board, in lists, on the ticket page, in search, and in REST and MCP results. `UL-42` or a bare `42` both work as input. A member copies `git checkout -b feat/UL-42-<slug>` from the ticket in one click.
+  2. The current cycle exists without anyone creating it. It is the ISO week, shown Mon–Fri in Europe/Moscow time, and exactly one cycle is active. The board and lists filter to "This week" and "Next week". The lead adds and removes tickets for the current or next cycle in the UI, or from an AI client through a plan that is previewed before it is applied.
+  3. A member sees the unassigned tickets in the current cycle and takes one with a single action, in the UI or over MCP. Moving any ticket to IN_PROGRESS adds it to the current cycle, marked "added mid-cycle".
+  4. When the week ends, the cycle closes on its own, and repeating the close changes nothing. Unfinished tickets appear in the next cycle with a "carried ×N" badge. The cycle history shows what was planned, what was added mid-cycle and what slipped. This also holds across the 2026-W53 New Year week.
+  5. An AI client (Cline, OpenCode or Zed) can do all of the above with flat, verb-named tools that take human keys (`UL-42`, usernames, `2026-W46`). Closing a cycle requires an explicit confirm. Ticket bodies and comments come back clearly delimited as untrusted data, and the MCP setup guide lists every tool.
+**Plans**: TBD
+**UI hint**: yes
+**Research flag**: no (standard patterns).
+**Notes**:
+- Suggested split (2–3 plans): `UL-n` keys plus the MCP conventions; the cycle service and ISO-week math; the cycle UI (filters, planning, take, carry badge).
+- Write the boundary tests first, including 2026-W53 (2026-12-28 to 2027-01-03), labelled by ISO year.
+- `tickets.cycle_id` is the current pointer. The `cycle_tickets` history table is written at plan, auto-add and close time.
+- Close is lazy and automatic, so no worker is needed.
+- MCP-01..03 are set here and apply to every later phase: report submit (Phase 3) and report posting (Phase 6) use the same preview/confirm rule.
+
+### Phase 3: Friday Report and Team Dashboard
+**Goal:** As a team lead, I want to collect a ready-to-paste Friday report and see who runs what and what is stuck, so that I can run the team without chasing anyone.
+**Mode:** mvp
+**Depends on**: Phase 2
+**Requirements**: REP-01, REP-02, REP-03, REP-04, REP-07, DASH-01, DASH-02, DASH-03, DASH-04, DASH-05, DASH-06, MENT-01
+**Success Criteria** (what must be TRUE):
+  1. Each member opens a Friday draft «Что сделано / Что планируем / Сложности» built from the week's activity:
+     - it has one line per `UL-n` ticket;
+     - «Сложности» asks for their own words;
+     - they can edit and submit it;
+     - submit rejects unknown `UL-n` keys and stores an unchangeable snapshot;
+     - the whole draft → polish → submit loop also works from an AI client over MCP.
+  2. The lead sees "6/8 submitted" along with who is missing, and copies the assembled team report in the «Еженедельные отчёты» channel format in one click.
+  3. Everyone sees the team view. For each person it shows current, in-review and blocked tickets and last activity by day, with no per-person metrics or rankings. A person with nothing in progress shows as "free", with a suggested next unassigned ticket from the cycle.
+  4. Each user's personal view shows their cycle tickets, what's waiting on them and their report status. Writing `@username` in a comment notifies that person through the bell, even if they don't watch the ticket, and the mention shows up in their "waiting on you" list.
+  5. The dashboard flags tickets with no status movement for N days. It shows the cycle's progress (done/total) and progress per `spec:*` label (closed/total). The same team status, my-work and spec-progress data is available over REST and MCP.
+**Plans**: TBD
+**UI hint**: yes
+**Research flag**: no (standard patterns).
+**Notes**:
+- Suggested split (2–3 plans): the read model plus the dashboard; the Friday report. Build the report first if the first team Friday is close. Whichever ships first creates `team_query_service`.
+- PR data is out of scope for this phase's verification. The per-person open PRs (DASH-01) and the PRs waiting for review (DASH-03) are filled in by Phase 4 through the same read model.
+- Here, drafts are generated on demand (a button or MCP). Phase 4 schedules them.
+- There is no server-side LLM and no auto-posting.
+- Decide in discuss-phase:
+  - what members see versus the lead on the dashboard;
+  - the report edit window and posting time.
+
+### Phase 4: GitHub Automation and Background Worker
+**Goal:** As a team member, I want to have my branches and pull requests that mention a UL-n key move my tickets and feed my Friday draft automatically, so that the board reflects the code with zero manual status updates.
+**Mode:** mvp
+**Depends on**: Phase 3
+**Requirements**: GH-01, GH-02, GH-03, GH-04, GH-05, GH-06, GH-07, REP-05, REP-06, PLAT-05, PLAT-06
+**Success Criteria** (what must be TRUE):
+  1. Tickets follow the code without fighting people:
+     - pushing `feat/UL-42-x` or opening a draft PR moves UL-42 to IN_PROGRESS;
+     - a PR ready for review moves it to IN_REVIEW;
+     - merging into the default branch moves it to DONE;
+     - closing the PR unmerged moves it back to IN_PROGRESS;
+     - BLOCKED and WONTFIX tickets are left alone, DONE is never reopened, DONE waits until no closing PR is still open, and revert PRs only link and flag;
+     - forged webhooks change nothing, and redelivered ones are not applied twice.
+  2. The lead records a teammate's GitHub handle on their account, and can optionally send the org invite in the same step. Activity from an unmapped org account still updates tickets, credited to a `github` user, and the lead gets a one-click "map @login → user" prompt with suggested matches.
+  3. Each ticket has a Development panel showing branches, PRs with their state, review status and CI result, and board cards show a PR badge. The dashboard shows each person's open PRs and the PRs waiting for review. The lead can resync one ticket or the whole team, which recovers missed deliveries.
+  4. Friday drafts appear on their own at 15:00 MSK, and each member gets a bell reminder. Drafts list merged PRs and PRs stuck in review or failing CI.
+  5. One background worker container runs the scheduled jobs and the GitHub queue, and migrations run once before the api and worker start. A load test with concurrent UI, MCP, webhook and worker writes shows no "database is locked" errors.
+**Plans**: TBD
+**UI hint**: yes
+**Research flag**: yes. Run `/gsd-plan-phase 4 --research-phase` and validate against a real test repo. Cover:
+- the webhook event matrix: draft vs ready_for_review, multiple PRs, force-push, `create` not being sent for pushes of more than 3 refs, and the revert payload format;
+- org-hook permissions on the free plan;
+- Cloudflare WAF and Bot Fight Mode behaviour on this zone.
+**Notes**:
+- Suggested split (3 plans):
+  - the worker, the migrate one-shot step, the scheduler, and the Friday drafts and reminder;
+  - the webhook receiver, inbox, parser, recompute rules and user mapping;
+  - the Development panel, badges, dashboard PR columns, report facts, reconcile, and the load test.
+- Prerequisites:
+  - the user runs `gh auth refresh -s admin:org_hook`, or creates the org hook in the GitHub UI;
+  - a product or test repo exists in the org (today only `project-tracker` exists);
+  - a `ping` delivery confirms Cloudflare doesn't challenge GitHub's POSTs, and a WAF skip rule is added if it does.
+- Invariants: the api runs with `--workers 1`, and the worker runs exactly one replica.
+- This phase completes the PR parts of DASH-01 and DASH-03, which are mapped to Phase 3.
+- The reminder is bell-only here. Telegram delivery arrives in Phase 6.
+
+### Phase 5: Team Docs and Architecture Space
+**Goal:** As a team member, I want to read the team's conventions and the tracker and product architecture in the tracker and from my AI client, so that my code follows the agreed patterns and architecture.
+**Mode:** mvp
+**Depends on**: Phase 3
+**Requirements**: DOCS-01, DOCS-02, DOCS-03, DOCS-04
+**Success Criteria** (what must be TRUE):
+  1. A Docs section in the UI has a page tree, full-text search and deep links to sections, and a ticket can link to a doc section. It renders:
+     - the pattern library (frontend, backend and infra);
+     - the tracker architecture;
+     - the ADRs;
+     - the MCP setup guide.
+  2. The lead creates and edits doc pages in the UI or over MCP. Every edit is versioned, with the author and a viewable history. Members can read and comment but cannot edit.
+  3. A member's AI client can list, get and search docs over MCP. `get_conventions` with a topic such as `fsd`, `api-layer`, `migrations` or `testing` returns the matching pattern-library rules.
+  4. The lead keeps product architecture pages and ADRs, each with a proposed, accepted or superseded status, linked to `spec:*` labels. Opening a spec's progress on the dashboard leads to its architecture section.
+**Plans**: TBD
+**UI hint**: yes
+**Research flag**: no.
+**Notes**:
+- Suggested split (2 plans): the Docs service, versioning and UI; the MCP docs tools plus the product architecture space.
+- This phase does not depend on Phase 4. It can be pulled ahead of it (`/gsd-phase`) if the product's architecture work starts before the first product repos and PRs exist. The product spec arrives after the kick-off call.
+- Decide in discuss-phase: whether the repo-maintained docs (the pattern library, `ARCHITECTURE.md`, ADRs) are the source of truth synced into the Docs section, and how that fits with lead-edited pages.
+- Not a wiki: no spaces, page permissions, WYSIWYG or real-time co-editing.
+
+### Phase 6: Telegram Notifications
+**Goal:** As a team lead, I want to post the Friday report to the team Telegram chat in one click and have linked teammates get Telegram DMs when work needs them, so that the team is reached where it already chats without Telegram ever becoming a dependency.
+**Mode:** mvp
+**Depends on**: Phase 4
+**Requirements**: TG-01, TG-02, TG-03, TG-04
+**Success Criteria** (what must be TRUE):
+  1. A user links Telegram from Settings with a one-time `/start` deep link and sees that the link is active. They can unlink in Settings, or stop the bot from Telegram, at any time.
+  2. A linked user gets a Telegram DM when they are assigned, requested for review or @mentioned. The Friday report reminder reaches them there too.
+  3. The lead previews the team Friday report and posts it to the team chat with one click, from the UI or with an explicit confirm over MCP. A long report arrives as cleanly split messages.
+  4. If Telegram is unreachable or a user has blocked the bot, every tracker action still succeeds and the in-app bell still receives every notification.
+**Plans**: TBD
+**UI hint**: no
+**Research flag**: yes. Run `/gsd-plan-phase 6 --research-phase` to settle:
+- whether «Еженедельные отчёты» is a group, a supergroup topic or a channel (thread id or admin rights);
+- group privacy mode;
+- httpx2 API parity;
+- real reachability for team members.
+**Notes**:
+- Suggested split (2 plans): the outbox, client and linking poller; the DMs and team-chat posting.
+- Inbound uses `getUpdates` long polling from the worker. Never set a webhook.
+- Use a separate dev bot token, and redact the token from logs.
+- The UI work is small: the Settings link status and a "Post to team chat" button.
+
+## Progress
+
+**Execution Order:**
+Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
+
+| Phase | Plans Complete | Status | Completed |
+|-------|----------------|--------|-----------|
+| 1. Secure Team Onboarding | 0/TBD | Not started | - |
+| 2. Weekly Cycles and Ticket Keys | 0/TBD | Not started | - |
+| 3. Friday Report and Team Dashboard | 0/TBD | Not started | - |
+| 4. GitHub Automation and Background Worker | 0/TBD | Not started | - |
+| 5. Team Docs and Architecture Space | 0/TBD | Not started | - |
+| 6. Telegram Notifications | 0/TBD | Not started | - |

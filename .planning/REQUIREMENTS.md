@@ -197,11 +197,79 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
+| SEC-01 | Phase 1 | Pending |
+| SEC-02 | Phase 1 | Pending |
+| SEC-03 | Phase 1 | Pending |
+| SEC-04 | Phase 1 | Pending |
+| SEC-05 | Phase 1 | Pending |
+| SEC-06 | Phase 1 | Pending |
+| ACCT-01 | Phase 1 | Pending |
+| ACCT-02 | Phase 1 | Pending |
+| ACCT-03 | Phase 1 | Pending |
+| ROLE-01 | Phase 1 | Pending |
+| ROLE-02 | Phase 1 | Pending |
+| ROLE-03 | Phase 1 | Pending |
+| KEY-01 | Phase 2 | Pending |
+| KEY-02 | Phase 2 | Pending |
+| MENT-01 | Phase 3 | Pending |
+| CYC-01 | Phase 2 | Pending |
+| CYC-02 | Phase 2 | Pending |
+| CYC-03 | Phase 2 | Pending |
+| CYC-04 | Phase 2 | Pending |
+| CYC-05 | Phase 2 | Pending |
+| CYC-06 | Phase 2 | Pending |
+| CYC-07 | Phase 2 | Pending |
+| REP-01 | Phase 3 | Pending |
+| REP-02 | Phase 3 | Pending |
+| REP-03 | Phase 3 | Pending |
+| REP-04 | Phase 3 | Pending |
+| REP-05 | Phase 4 | Pending |
+| REP-06 | Phase 4 | Pending |
+| REP-07 | Phase 3 | Pending |
+| DASH-01 | Phase 3 | Pending |
+| DASH-02 | Phase 3 | Pending |
+| DASH-03 | Phase 3 | Pending |
+| DASH-04 | Phase 3 | Pending |
+| DASH-05 | Phase 3 | Pending |
+| DASH-06 | Phase 3 | Pending |
+| GH-01 | Phase 4 | Pending |
+| GH-02 | Phase 4 | Pending |
+| GH-07 | Phase 4 | Pending |
+| GH-03 | Phase 4 | Pending |
+| GH-04 | Phase 4 | Pending |
+| GH-05 | Phase 4 | Pending |
+| GH-06 | Phase 4 | Pending |
+| TG-01 | Phase 6 | Pending |
+| TG-02 | Phase 6 | Pending |
+| TG-03 | Phase 6 | Pending |
+| TG-04 | Phase 6 | Pending |
+| MCP-01 | Phase 2 | Pending |
+| MCP-02 | Phase 2 | Pending |
+| MCP-03 | Phase 2 | Pending |
+| DOCS-01 | Phase 5 | Pending |
+| DOCS-02 | Phase 5 | Pending |
+| DOCS-03 | Phase 5 | Pending |
+| DOCS-04 | Phase 5 | Pending |
+| PLAT-01 | Phase 1 | Pending |
+| PLAT-02 | Phase 1 | Pending |
+| PLAT-03 | Phase 1 | Pending |
+| PLAT-04 | Phase 1 | Pending |
+| PLAT-05 | Phase 4 | Pending |
+| PLAT-06 | Phase 4 | Pending |
 
 **Coverage:**
 - v1 requirements: 59 total
-- Mapped to phases: 0 (roadmap pending)
+- Mapped to phases: 59
+- Unmapped: 0
+
+**Per phase:** Phase 1: 16 · Phase 2: 12 · Phase 3: 12 · Phase 4: 11 · Phase 5: 4 · Phase 6: 4
+
+**Split-delivery notes** (each requirement is owned by exactly one phase; a later phase finishes one part of it):
+- DASH-01 and DASH-03 are owned by Phase 3. Their PR parts (each person's open PRs, PRs waiting for review) are filled in by Phase 4 through the same read model, and are out of scope for Phase 3 verification.
+- MENT-01 is owned by Phase 3 (bell delivery). The Telegram delivery of mentions is TG-02 in Phase 6.
+- REP-05 is owned by Phase 4 (scheduled drafts plus the bell reminder). The Telegram delivery of the reminder arrives with Phase 6.
+- MCP-01, MCP-02 and MCP-03 are set in Phase 2, and every later phase ships its tools under them. PLAT-03 and PLAT-04 are set in Phase 1, and every phase that changes the architecture updates `docs/ARCHITECTURE.md` and records deviations as ADRs.
 
 ---
 *Requirements defined: 2026-11-06*
-*Last updated: 2026-11-06 after initial definition*
+*Last updated: 2026-11-06 after roadmap creation (traceability mapped to 6 phases)*
