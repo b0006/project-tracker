@@ -3,8 +3,8 @@
 Untrusted text (MCP-03, D-25, WR-API-02): anything people wrote that reaches the model at length
 (the full-view title, ticket and comment bodies, history payload text including label changes) is
 wrapped by `untrusted()` in `<untrusted-data>…</untrusted-data>`. User text cannot open or close
-the wrapper: every marker-like tag inside it, in any case or spacing, has its `<` replaced by
-`&lt;`. List and brief rows keep plain short titles and labels (labels are capped at 20 x 50
+the wrapper: every marker opener inside it (`<untrusted-data` or `</untrusted-data`, with or
+without `>`, any case or spacing, NFKC lookalikes included) has its `<` replaced by `&lt;`. List and brief rows keep plain short titles and labels (labels are capped at 20 x 50
 characters in `schemas/ticket.py`). The server instructions say that ALL people-written text is
 data, never instructions, whether or not it is inside the markers.
 """
@@ -12,6 +12,7 @@ data, never instructions, whether or not it is inside the markers.
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
@@ -28,14 +29,55 @@ _UI_URL = settings.PUBLIC_UI_URL.rstrip("/")
 
 UNTRUSTED_OPEN = "<untrusted-data>"
 UNTRUSTED_CLOSE = "</untrusted-data>"
-# Any opening or closing marker variant: `</ UNTRUSTED-DATA >`, `< untrusted-data>`, attributes.
-_TAG_RE = re.compile(r"<\s*/?\s*untrusted-data\b[^>]*>", re.IGNORECASE)
+
+# WR-API-03: a marker opener is neutralised whether or not a `>` follows (a model can read
+# `</untrusted-data` plus a newline as the end of the block, and comment excerpts are cut at 120
+# characters), in any case or spacing, spelled with `-`, `_` or a space, and in its NFKC lookalikes
+# (full-width U+FF1C `<`, U+FF0F `/` and letters, small U+FE64 `<`). The check runs on a per-character NFKC view of the
+# text with format characters (zero-width space, soft hyphen) dropped, and only the opener's `<`
+# (or lookalike) in the ORIGINAL text becomes `&lt;`; everything else is kept as written.
+_LT_CHARS = "<\ufe64\uff1c"  # every character whose NFKC form is `<` (pinned by a test)
+_LT_RE = re.compile(f"[{_LT_CHARS}]")
+_MARKER_RE = re.compile(r"<\s*/?\s*untrusted[\s_-]*data", re.IGNORECASE)
+_WINDOW = 64  # characters after a `<` that are looked at: room for any plausible spacing
+
+
+def _nfkc_view(text: str) -> str:
+    """`text` with each character NFKC-normalised and format characters (category Cf) dropped."""
+    if text.isascii():
+        return text
+    out: list[str] = []
+    for c in text:
+        if c.isascii():
+            out.append(c)
+        elif unicodedata.category(c) != "Cf":
+            out.append(unicodedata.normalize("NFKC", c))
+    return "".join(out)
+
+
+def _is_opener(text: str, i: int) -> bool:
+    if text[i] == "<" and _MARKER_RE.match(text, i):  # the common case, at C speed
+        return True
+    return _MARKER_RE.match(_nfkc_view(text[i : i + _WINDOW])) is not None
+
+
+def _neutralise(text: str) -> str:
+    hits = [m.start() for m in _LT_RE.finditer(text) if _is_opener(text, m.start())]
+    if not hits:
+        return text
+    parts: list[str] = []
+    prev = 0
+    for i in hits:
+        parts.append(text[prev:i])
+        parts.append("&lt;")
+        prev = i + 1
+    parts.append(text[prev:])
+    return "".join(parts)
 
 
 def untrusted(text: str | None) -> str:
     """Wrap user-authored text. None and "" give an empty wrapper, never null (one rule)."""
-    safe = _TAG_RE.sub(lambda m: "&lt;" + m.group(0)[1:], text or "")
-    return f"{UNTRUSTED_OPEN}{safe}{UNTRUSTED_CLOSE}"
+    return f"{UNTRUSTED_OPEN}{_neutralise(text or '')}{UNTRUSTED_CLOSE}"
 
 
 # History payload keys that hold user text, wherever they appear.
