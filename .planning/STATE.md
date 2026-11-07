@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 3
 current_phase_name: Friday Report and Team Dashboard
 status: executing
-stopped_at: Completed 03-03-PLAN.md
-last_updated: "2026-11-07T20:06:11.216Z"
+stopped_at: Completed 03-04-PLAN.md
+last_updated: "2026-11-07T20:20:42.062Z"
 last_activity: 2026-11-07
 last_activity_desc: Phase 3 execution started
-state_head: f3787e9ca197d01f1d7b1da1455cd2772479fcfe
+state_head: 4ebeb44f731de9dfab8cd56bcdd194b49ec4d8ad
 progress:
   total_phases: 6
   completed_phases: 2
   total_plans: 23
-  completed_plans: 19
+  completed_plans: 20
   percent: 33
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-06)
 ## Current Position
 
 Phase: 3 (Friday Report and Team Dashboard) — EXECUTING
-Plan: 4 of 7
+Plan: 5 of 7
 Status: Ready to execute
 Last activity: 2026-11-07 — Phase 3 execution started
 
@@ -76,6 +76,7 @@ Progress: [███░░░░░░░] 33% (1/6 phases; Phase 1: 9/9 plans)
 | Phase 03 P01 | 22 min | 3 tasks | 36 files |
 | Phase 03 P02 | 14 min | 3 tasks | 32 files |
 | Phase 03 P03 | 15 min | 3 tasks | 36 files |
+| Phase 03 P04 | 12 min | 3 tasks | 19 files |
 
 ## Accumulated Context
 
@@ -153,6 +154,8 @@ Recent decisions affecting current work:
 - [Phase 03]: 03-03: Team report roster = today's active members ordered by name (case-insensitive) then id; leads' latest blocks follow the members' and are never counted or listed as missing; team_text uses only each user's latest stored rendered_text
 - [Phase 03]: 03-03: team_report and create_missing_drafts run require_lead before parsing the cycle, so members get 403 forbidden on REST and MCP even for an invalid cycle; RequireLead gains subTitle/action props for the report-specific 403
 - [Phase 03]: 03-03: MCP has 21 tools; team_report is read-only and lead-only and may be auto-approved in the guide; create_missing_drafts never overwrites and is reused by the Phase 4 Friday job as SYSTEM
+- [Phase 03]: Mentions go through log_event(extra_recipients={uid: mention}); every notification has a reason ranked mention > review_requested > assigned > watching (unknown reasons rank last); a mention never subscribes a watcher
+- [Phase 03]: Mention parser strips inline code and fences, MENTION_RE rejects tokens over 32 chars via a lookahead, an exact username wins before the trailing . - _ retry, and an edit pings only names it adds
 
 ### Pending Todos
 
@@ -176,6 +179,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-07T20:06:04.310Z
-Stopped at: Completed 03-03-PLAN.md
+Last session: 2026-11-07T20:20:35.573Z
+Stopped at: Completed 03-04-PLAN.md
 Resume file: None
