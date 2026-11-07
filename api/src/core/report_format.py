@@ -42,8 +42,10 @@ RU_MONTHS_GENITIVE = (
 
 # A `UL-n` key inside report text (D-09), case-insensitive. Only a whole key counts: no letter or
 # digit right before it (`XUL-12`, `SOUL-5` are not keys) and no digit right after it, so `UL-123`
-# names ticket 123 and never 12 (RESEARCH A3).
-TICKET_KEY_IN_TEXT = re.compile(r"(?<![A-Za-z0-9])UL-(\d+)(?!\d)", re.IGNORECASE)
+# names ticket 123 and never 12 (RESEARCH A3). The key's digits are ASCII only (`\d` would also
+# take `UL-٤٢`), and no digit of any script may follow; leading zeros are accepted, as in
+# `parse_ticket_ref` (`UL-0042` is ticket 42).
+TICKET_KEY_IN_TEXT = re.compile(r"(?<![A-Za-z0-9])UL-([0-9]+)(?!\d)", re.IGNORECASE)
 
 
 def one_line_title(title: str) -> str:

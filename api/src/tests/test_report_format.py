@@ -76,6 +76,10 @@ def test_team_text():
         (("UL-12a is UL-12",), [12]),
         (("no keys here", "", "Нет"), []),
         (("UL-", "UL-x"), []),
+        # API-IN-01: ASCII digits only (no Arabic-Indic or other Unicode digits, also not as the
+        # digit after a key); leading zeros name the same ticket, as in `parse_ticket_ref`.
+        (("UL-\u0664\u0662", "UL-\uff14\uff12", "UL-12\u0663"), []),
+        (("UL-0042 then UL-42",), [42]),
     ],
 )
 def test_find_ticket_keys(texts, expected):
