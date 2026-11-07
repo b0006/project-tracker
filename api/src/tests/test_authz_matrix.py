@@ -30,6 +30,9 @@ LEAD_ONLY_REST: list[tuple[str, str, dict | None]] = [
     # A preview: the lead case must be valid (< 400) and write nothing.
     ("POST", "/api/v1/cycles/current/close", {"confirm": False}),
     ("POST", "/api/v1/cycles/current/plan", {"add": [], "remove": [], "apply": False}),
+    # The team report (D-11): reading it and creating the stragglers' drafts are lead-only.
+    ("GET", "/api/v1/reports/team", None),
+    ("POST", "/api/v1/reports/team/drafts", {"cycle": "current"}),
 ]
 
 # (tool name, arguments). `{other}` is replaced by the other member's username.
@@ -39,6 +42,7 @@ LEAD_ONLY_MCP: list[tuple[str, dict]] = [
     # A preview: the lead case must succeed and write nothing.
     ("close_cycle", {"cycle": "current", "confirm": False}),
     ("plan_cycle", {"cycle": "current", "add": [], "remove": [], "apply": False}),
+    ("team_report", {"cycle": "current"}),
 ]
 
 # The cases that look a user up, for the missing-user precedence tests.

@@ -184,3 +184,43 @@ async def test_ui_save_then_mcp_submit_with_the_old_revision_is_stale(
             headers=auth,
         )
     assert after.status_code == 200, after.text
+
+
+# ── team_report (lead only, read-only; D-11, D-23) ───────────────────────────
+
+
+async def test_team_report_as_the_lead(as_user, alice, bob, carol, lead):
+    tid = await _done_ticket(alice, "Ship it", FRIDAY_W46)
+    with _travel(FRIDAY_W46):
+        as_user(alice)
+        draft = await m.draft_weekly_report()
+        sent = await m.submit_weekly_report(
+            draft_id=draft["draft_id"],
+            done=f"- UL-{tid} Ship it",
+            planned="",
+            problems=NO,
+            revision=draft["revision"],
+            confirm=True,
+        )
+        as_user(bob)
+        await m.draft_weekly_report()
+        as_user(lead)
+        team = await m.team_report()
+    assert team["cycle"]["key"] == "2026-W46"
+    assert team["week"] == "current"
+    assert (team["submitted"], team["expected"], team["summary"]) == (1, 3, "1/3 submitted")
+    assert team["missing"] == [
+        {"username": "bob", "name": "Bob", "has_draft": True},
+        {"username": "carol", "name": "Carol", "has_draft": False},
+    ]
+    text = _plain(team["team_text"])
+    assert text.startswith("Еженедельный отчёт · 2026-W46 (")
+    assert text.endswith(_plain(sent["rendered_text"]))
+
+
+async def test_team_report_is_forbidden_for_a_member_even_for_a_bad_cycle(as_user, alice):
+    as_user(alice)
+    with _travel(FRIDAY_W46):
+        for cycle in ("current", "abc"):
+            with pytest.raises(Exception, match=r"\(code: forbidden\)"):
+                await m.team_report(cycle=cycle)

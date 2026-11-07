@@ -189,3 +189,92 @@ async def test_reading_a_past_week_writes_nothing(client, alice, lead, login):
         True,
         "2026-W46",
     )
+
+
+# ── Create missing drafts (D-05) ─────────────────────────────────────────────
+
+
+async def _drafts(client, auth: dict, cycle: str = "current"):
+    return await client.post("/api/v1/reports/team/drafts", json={"cycle": cycle}, headers=auth)
+
+
+async def _rows() -> dict[tuple[int, int], tuple[str, str, str, int]]:
+    async with SessionLocal() as db:
+        rows = (await db.execute(select(WeeklyReport))).scalars().all()
+        return {
+            (r.user_id, r.cycle_id): (r.done_text, r.planned_text, r.problems_text, r.revision)
+            for r in rows
+        }
+
+
+async def test_create_missing_drafts_never_overwrites(
+    client, alice, bob, carol, lead, mk_user, login
+):
+    dave = await mk_user("dave", "Dave")
+    await _set_user(dave.id, is_active=False)
+    with _travel(FRIDAY_W46):
+        carol_auth = await login(client, carol.username)
+        draft = await _open(client, carol_auth)
+        saved = await client.put(
+            f"/api/v1/reports/{draft['id']}",
+            json=_body(draft, problems="Carol's own words"),
+            headers=carol_auth,
+        )
+        assert saved.status_code == 200, saved.text
+        before = await _rows()
+
+        lead_auth = await login(client, lead.username)
+        r = await _drafts(client, lead_auth)
+        assert r.status_code == 200, r.text
+        assert r.json() == {"created": 2}
+        after = await _rows()
+        # carol's edited draft is byte-identical; alice and bob got one; the lead and the
+        # deactivated member did not.
+        for key, value in before.items():
+            assert after[key] == value
+        owners = {user_id for user_id, _ in after}
+        assert owners == {alice.id, bob.id, carol.id}
+
+        again = await _drafts(client, lead_auth)
+        assert again.json() == {"created": 0}
+        assert await _rows() == after
+
+        team = await _team(client, lead_auth)
+        assert [row["has_draft"] for row in team["missing"]] == [True, True, True]
+
+
+async def test_create_missing_drafts_weeks(client, alice, lead, login):
+    with _travel(WEDNESDAY_W45):
+        await _team(client, await login(client, lead.username))
+    with _travel(FRIDAY_W46):
+        await _team(client, await login(client, lead.username))
+    with _travel(MONDAY_W47):
+        lead_auth = await login(client, lead.username)
+        previous = await _drafts(client, lead_auth, "previous")
+        assert (previous.status_code, previous.json()) == (200, {"created": 1})
+        old = await _drafts(client, lead_auth, "2026-W45")
+        assert (old.status_code, old.json()["code"]) == (409, "cycle_read_only")
+        bad = await _drafts(client, lead_auth, "abc")
+        assert (bad.status_code, bad.json()["code"]) == (422, "invalid_cycle_key")
+
+
+async def test_create_missing_drafts_is_lead_only(client, alice, login):
+    with _travel(FRIDAY_W46):
+        auth = await login(client, alice.username)
+        for cycle in ("current", "abc"):
+            r = await _drafts(client, auth, cycle)
+            assert (r.status_code, r.json()["code"]) == (403, "forbidden"), cycle
+    assert await _rows() == {}
+
+
+def test_report_service_has_no_http_client():
+    """The tracker never posts the report (REP-03 prohibition): `report_service` imports no HTTP
+    client, so the lead copies the text by hand."""
+    import inspect
+
+    from src.services import report_service
+
+    source = inspect.getsource(report_service)
+    for client_module in ("httpx", "urllib.request", "aiohttp", "requests"):
+        assert f"import {client_module}" not in source
+        assert f"from {client_module}" not in source
