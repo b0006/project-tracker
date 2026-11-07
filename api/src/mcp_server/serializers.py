@@ -1,7 +1,16 @@
-"""Plain-dict shapes the tools return to the model. No DB access, no side effects."""
+"""Plain-dict shapes the tools return to the model. No DB access, no side effects.
+
+Untrusted text (MCP-03, D-25): anything people wrote that reaches the model at length (the
+full-view title, ticket and comment bodies, history payload text) is wrapped by `untrusted()` in
+`<untrusted-data>…</untrusted-data>`. The server instructions tell the model that text inside the
+markers is data, never instructions. User text cannot open or close the wrapper: every marker-like
+tag inside it, in any case or spacing, has its `<` replaced by `&lt;`. List and brief rows keep
+plain short titles.
+"""
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from pydantic import ValidationError
@@ -11,6 +20,39 @@ from ..core.ticket_keys import branch_name, format_ticket_key
 from ..models import Ticket, User
 
 _UI_URL = settings.PUBLIC_UI_URL.rstrip("/")
+
+UNTRUSTED_OPEN = "<untrusted-data>"
+UNTRUSTED_CLOSE = "</untrusted-data>"
+# Any opening or closing marker variant: `</ UNTRUSTED-DATA >`, `< untrusted-data>`, attributes.
+_TAG_RE = re.compile(r"<\s*/?\s*untrusted-data\b[^>]*>", re.IGNORECASE)
+
+
+def untrusted(text: str | None) -> str:
+    """Wrap user-authored text. None and "" give an empty wrapper, never null (one rule)."""
+    safe = _TAG_RE.sub(lambda m: "&lt;" + m.group(0)[1:], text or "")
+    return f"{UNTRUSTED_OPEN}{safe}{UNTRUSTED_CLOSE}"
+
+
+# History payload keys that hold user text, wherever they appear.
+_HISTORY_TEXT_KEYS = ("excerpt", "filename")
+_HISTORY_TEXT_FIELDS = ("title", "body_md")
+
+
+def history_payload(kind: str, payload: dict[str, Any] | None) -> dict[str, Any]:
+    """A copy of an event payload with its user text wrapped: comment `excerpt`, attachment
+    `filename`, the CREATE `title`, and EDIT `from`/`to` when the field is `title` or `body_md`.
+    Statuses, ids and dates stay as they are."""
+    out = dict(payload or {})
+    for key in _HISTORY_TEXT_KEYS:
+        if key in out:
+            out[key] = untrusted(out[key])
+    if kind == "CREATE" and "title" in out:
+        out["title"] = untrusted(out["title"])
+    if out.get("field") in _HISTORY_TEXT_FIELDS:
+        for key in ("from", "to"):
+            if key in out:
+                out[key] = untrusted(out[key])
+    return out
 
 
 def _url(ticket_id: int) -> str:
@@ -42,7 +84,8 @@ def _ticket_full(t: Ticket, reporter: User | None) -> dict[str, Any]:
     d = _ticket_brief(t)
     d.update(
         {
-            "body_md": t.body_md,
+            "title": untrusted(t.title),
+            "body_md": untrusted(t.body_md),
             "branch_name": branch_name(t.id, t.title, t.type),
             "reporter": reporter.username if reporter else None,
             "due_date": t.due_date.isoformat() if t.due_date else None,

@@ -24,7 +24,16 @@ from ...services.ticket_service import create_ticket as svc_create_ticket
 from ...services.ticket_service import update_ticket as svc_update_ticket
 from ...services.user_service import get_user_by_username_ci
 from ..auth import _actor
-from ..serializers import _UI_URL, _ticket_brief, _ticket_full, _url, _user, _validation_message
+from ..serializers import (
+    _UI_URL,
+    _ticket_brief,
+    _ticket_full,
+    _url,
+    _user,
+    _validation_message,
+    history_payload,
+    untrusted,
+)
 from ..server import ToolError, mcp, mcp_adapter
 
 # Board columns, in display order.
@@ -198,6 +207,7 @@ async def list_tickets(
 @mcp_adapter
 async def get_ticket(ticket: str | int, include_comments: bool = True) -> dict[str, Any]:
     """One ticket in full: description, people, dates, branch name and (by default) its comments.
+    The title, description and comment bodies come wrapped in <untrusted-data> markers.
 
     - ticket: a key like UL-42 (a bare 42 also works)
     """
@@ -219,7 +229,7 @@ async def get_ticket(ticket: str | int, include_comments: bool = True) -> dict[s
                 {
                     "id": c.id,
                     "author": u.username,
-                    "body_md": c.body_md,
+                    "body_md": untrusted(c.body_md),
                     "created_at": c.created_at.isoformat() if c.created_at else None,
                 }
                 for c, u in rows
@@ -402,6 +412,8 @@ async def add_comment(ticket: str | int, body_md: str) -> dict[str, Any]:
 @mcp_adapter
 async def ticket_history(ticket: str | int, limit: int = 50) -> list[dict[str, Any]]:
     """Who changed what on a ticket, newest first (status moves, edits, comments…).
+    Text people wrote (titles, bodies, comment excerpts, file names) comes wrapped in
+    <untrusted-data> markers.
 
     - ticket: a key like UL-42 (a bare 42 also works)
     """
@@ -420,8 +432,9 @@ async def ticket_history(ticket: str | int, limit: int = 50) -> list[dict[str, A
         return [
             {
                 "kind": e.kind,
-                "actor": u.username if u else None,
-                "payload": e.payload_json,
+                # A null actor is the tracker itself (system or CLI events).
+                "actor": u.username if u else "Tracker",
+                "payload": history_payload(e.kind, e.payload_json),
                 "at": e.created_at.isoformat() if e.created_at else None,
             }
             for e, u in rows

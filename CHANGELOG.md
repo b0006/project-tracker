@@ -1,5 +1,11 @@
 # SkuTickr Changelog
 
+## 0.8.0 — Phase 2: Weekly Cycles and Ticket Keys (in progress)
+
+- **Ticket keys:** every ticket is now `UL-42`, derived from its id (no migration, nothing renumbered). REST routes `/tickets/{ticket_ref}…` and `/tickets/{ticket_ref}/comments` and the MCP ticket tools accept `UL-42`, `ul-42`, `42` or `#42`. A malformed key is 422 `invalid_ticket_key`; a missing ticket is 404 `not_found` (now with a code). Tickets, events, notifications and search hits carry the key, and searching `UL-42` or `42` puts that ticket first.
+- **Branch names:** every ticket response has a server-computed `branch_name`, `feat/UL-42-<slug>` (`fix/` for a BUG), with Russian titles transliterated and the slug limited to `[a-z0-9-]`.
+- **MCP conventions:** `get_ticket`, `update_ticket`, `add_comment` and `ticket_history` take `ticket` (`UL-42` or 42). Results are key-first with `/tickets/UL-42` urls. User-written text (full title, bodies, comments, history text) is wrapped in `<untrusted-data>` markers that user text cannot forge, and the server instructions tell the model it is data. System events show `Tracker` as the actor. `_docs/MCP-SETUP.md` is rewritten with every tool, key formats, the preview/confirm rule and the marker, and a test keeps it complete and keeps write tools out of its auto-approve lists.
+
 ## 0.7.0 — Phase 1: Secure Team Onboarding (2026-11-07, not yet deployed)
 
 The tracker is now safe to invite the team into: lead-created accounts, two roles and immediate session revocation.

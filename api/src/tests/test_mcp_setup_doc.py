@@ -1,0 +1,67 @@
+"""D-26: the team's MCP guide (`_docs/MCP-SETUP.md`, Russian) stays complete and safe.
+
+- Every registered tool appears in it as a backticked name, so a new tool cannot ship undocumented.
+- Its autoApprove / alwaysAllow arrays name read-only tools only: a write tool there would run
+  without the user ever seeing a confirmation prompt (T-02-03).
+- No tool multiplexes through an `action` argument (D-24: flat, verb-named tools).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+from src import mcp_server as m
+
+GUIDE = Path(__file__).resolve().parents[3] / "_docs" / "MCP-SETUP.md"
+
+# Tools that only read. Anything else must be confirmed by a human every time.
+AUTO_APPROVE_OK = {
+    "whoami",
+    "my_work",
+    "board",
+    "list_tickets",
+    "get_ticket",
+    "search",
+    "ticket_history",
+}
+
+_ARRAY_RE = re.compile(r'"(?:autoApprove|alwaysAllow)"\s*:\s*(\[[^\]]*\])')
+
+
+def _guide() -> str:
+    return GUIDE.read_text(encoding="utf-8")
+
+
+async def test_guide_lists_every_tool():
+    text = _guide()
+    names = [t.name for t in await m.mcp.list_tools()]
+    assert names
+    missing = [n for n in names if f"`{n}`" not in text]
+    assert not missing, f"Document these MCP tools in _docs/MCP-SETUP.md: {missing}"
+
+
+def test_auto_approve_arrays_are_read_only():
+    arrays = [json.loads(a) for a in _ARRAY_RE.findall(_guide())]
+    assert len(arrays) >= 2, "expected the Cline autoApprove and Roo alwaysAllow arrays"
+    for arr in arrays:
+        assert arr, "an empty auto-approve array is pointless; drop it instead"
+        assert set(arr) <= AUTO_APPROVE_OK, f"write tools must never be auto-approved: {arr}"
+
+
+async def test_read_only_set_matches_registered_tools():
+    # A renamed or removed read tool would leave a stale name in the guide's arrays.
+    assert {t.name for t in await m.mcp.list_tools()} >= AUTO_APPROVE_OK
+
+
+def test_guide_explains_keys_and_untrusted_marker():
+    text = _guide()
+    assert "UL-42" in text
+    assert "untrusted-data" in text
+
+
+async def test_no_tool_multiplexes_through_action():
+    for t in await m.mcp.list_tools():
+        props = (t.input_schema or {}).get("properties", {})
+        assert "action" not in props, f"{t.name} takes action=: split it into verb tools (D-24)"
