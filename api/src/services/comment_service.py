@@ -1,0 +1,62 @@
+"""Comment writes shared by REST and MCP (D-08, D-31).
+
+Functions only `flush()`; the REST handler or MCP tool owns `commit()`. Every write goes through
+`log_event`, so it shows in the ticket history and notifies watchers. Lookups and 404s stay in
+the adapters, which already hold the ticket or comment.
+
+Deleting a comment stays open to every member in phase 1 (D-36, a recorded known gap).
+"""
+
+from __future__ import annotations
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..core.errors import ForbiddenError
+from ..models import Comment, Ticket, User
+from .event_logger import log_event
+
+
+async def add_comment(db: AsyncSession, *, ticket: Ticket, author: User, body_md: str) -> Comment:
+    c = Comment(ticket_id=ticket.id, author_id=author.id, body_md=body_md)
+    db.add(c)
+    await db.flush()
+    await log_event(
+        db,
+        ticket=ticket,
+        actor_id=author.id,
+        kind="COMMENT_ADD",
+        payload={"comment_id": c.id, "excerpt": body_md[:120]},
+    )
+    return c
+
+
+async def edit_comment(db: AsyncSession, *, comment: Comment, actor: User, body_md: str) -> Comment:
+    """Only the author may edit their comment."""
+    if comment.author_id != actor.id:
+        raise ForbiddenError("forbidden", "Not your comment")
+    comment.body_md = body_md
+    ticket = await db.get(Ticket, comment.ticket_id)
+    await log_event(
+        db,
+        ticket=ticket,
+        actor_id=actor.id,
+        kind="COMMENT_EDIT",
+        payload={"comment_id": comment.id},
+    )
+    await db.flush()
+    return comment
+
+
+async def delete_comment(db: AsyncSession, *, comment: Comment, actor: User) -> None:
+    comment_id = comment.id
+    ticket = await db.get(Ticket, comment.ticket_id)
+    await db.delete(comment)
+    await db.flush()
+    if ticket:
+        await log_event(
+            db,
+            ticket=ticket,
+            actor_id=actor.id,
+            kind="COMMENT_DELETE",
+            payload={"comment_id": comment_id},
+        )

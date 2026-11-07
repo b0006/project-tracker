@@ -1,4 +1,5 @@
-"""/api/v1/tickets/{ticket_id}/comments + /api/v1/comments/{id}."""
+"""/api/v1/tickets/{ticket_id}/comments + /api/v1/comments/{id}. Writes go through
+`comment_service`; this module looks rows up, commits and shapes responses."""
 
 from __future__ import annotations
 
@@ -10,7 +11,7 @@ from ...core.db import get_db
 from ...core.deps import get_current_user
 from ...models import Comment, Ticket, User
 from ...schemas import CommentCreate, CommentPatch, CommentResponse
-from ...services.event_logger import log_event
+from ...services import comment_service
 
 router = APIRouter()
 
@@ -52,15 +53,8 @@ async def add_comment(
     ticket = await db.get(Ticket, ticket_id)
     if not ticket:
         raise HTTPException(status_code=404, detail="Ticket not found")
-    c = Comment(ticket_id=ticket_id, author_id=current_user.id, body_md=data.body_md)
-    db.add(c)
-    await db.flush()
-    await log_event(
-        db,
-        ticket=ticket,
-        actor_id=current_user.id,
-        kind="COMMENT_ADD",
-        payload={"comment_id": c.id, "excerpt": data.body_md[:120]},
+    c = await comment_service.add_comment(
+        db, ticket=ticket, author=current_user, body_md=data.body_md
     )
     await db.commit()
     await db.refresh(c)
@@ -77,17 +71,7 @@ async def patch_comment(
     c = await db.get(Comment, comment_id)
     if not c:
         raise HTTPException(status_code=404, detail="Comment not found")
-    if c.author_id != current_user.id:
-        raise HTTPException(status_code=403, detail="Not your comment")
-    c.body_md = data.body_md
-    ticket = await db.get(Ticket, c.ticket_id)
-    await log_event(
-        db,
-        ticket=ticket,
-        actor_id=current_user.id,
-        kind="COMMENT_EDIT",
-        payload={"comment_id": c.id},
-    )
+    c = await comment_service.edit_comment(db, comment=c, actor=current_user, body_md=data.body_md)
     await db.commit()
     await db.refresh(c)
     return CommentResponse.model_validate(c)
@@ -102,16 +86,6 @@ async def delete_comment(
     c = await db.get(Comment, comment_id)
     if not c:
         raise HTTPException(status_code=404, detail="Comment not found")
-    # Allow any user to delete (single access level).
-    ticket = await db.get(Ticket, c.ticket_id)
-    await db.delete(c)
-    await db.flush()
-    if ticket:
-        await log_event(
-            db,
-            ticket=ticket,
-            actor_id=current_user.id,
-            kind="COMMENT_DELETE",
-            payload={"comment_id": comment_id},
-        )
+    # Any member may delete in phase 1 (D-36, recorded known gap).
+    await comment_service.delete_comment(db, comment=c, actor=current_user)
     await db.commit()

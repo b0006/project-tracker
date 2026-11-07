@@ -1,6 +1,7 @@
 """Ticket tools: read the board, file and change tickets, comment, search, history.
 
-Every write goes through the same services as REST (`ticket_service`, `log_event`), so it lands
+Every write goes through the same services as REST (`ticket_service`, `comment_service`,
+`search_service`; `log_event` underneath), so it lands
 in the ticket history under the token owner's name and fans out notifications.
 """
 
@@ -9,15 +10,14 @@ from __future__ import annotations
 from typing import Any
 
 from pydantic import ValidationError
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
-from ...api.v1.search import _fts_escape
 from ...core.db import SessionLocal
 from ...core.enums import AREAS, PRIORITIES, STATUSES, TYPES, VIEWS
 from ...models import ActivityEvent, Comment, Ticket, TicketAssignee, User
 from ...schemas.ticket import TicketCreate, TicketPatch
-from ...services.event_logger import log_event
+from ...services import comment_service, search_service
 from ...services.ticket_service import create_ticket as svc_create_ticket
 from ...services.ticket_service import update_ticket as svc_update_ticket
 from ...services.user_service import get_user_by_username_ci
@@ -225,24 +225,7 @@ async def search(q: str, limit: int = 20) -> list[dict[str, Any]]:
     Returns matching tickets (deduplicated), best match first."""
     async with SessionLocal() as db:
         await _actor(db)
-        match = _fts_escape(q)
-        if not match:
-            return []
-        lim = _limit(limit)
-        ids_sql = text(
-            """
-            SELECT ticket_id, MIN(rank) AS rank FROM (
-              SELECT t.id AS ticket_id, bm25(tickets_fts) AS rank
-              FROM tickets_fts JOIN tickets t ON t.id = tickets_fts.rowid
-              WHERE tickets_fts MATCH :q
-              UNION ALL
-              SELECT c.ticket_id AS ticket_id, bm25(comments_fts) AS rank
-              FROM comments_fts JOIN comments c ON c.id = comments_fts.rowid
-              WHERE comments_fts MATCH :q
-            ) GROUP BY ticket_id ORDER BY rank LIMIT :limit
-            """
-        )
-        ids = [r[0] for r in (await db.execute(ids_sql, {"q": match, "limit": lim})).all()]
+        ids = await search_service.search_ticket_ids(db, q, limit=_limit(limit))
         if not ids:
             return []
         rows = (
@@ -388,16 +371,7 @@ async def add_comment(ticket_id: int, body_md: str) -> dict[str, Any]:
     async with SessionLocal() as db:
         me = await _actor(db)
         t = await _get_ticket(db, ticket_id)
-        c = Comment(ticket_id=t.id, author_id=me.id, body_md=body)
-        db.add(c)
-        await db.flush()
-        await log_event(
-            db,
-            ticket=t,
-            actor_id=me.id,
-            kind="COMMENT_ADD",
-            payload={"comment_id": c.id, "excerpt": body[:120]},
-        )
+        c = await comment_service.add_comment(db, ticket=t, author=me, body_md=body)
         await db.commit()
         return {"comment_id": c.id, "ticket_id": t.id, "author": me.username, "url": _url(t.id)}
 
