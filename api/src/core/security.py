@@ -65,6 +65,7 @@ class TokenPayload:
     name: str
     exp: datetime
     iat: datetime
+    tv: int  # users.token_version at issue time (D-16)
 
 
 def _encode(
@@ -73,6 +74,7 @@ def _encode(
     name: str,
     typ: str,
     expires_delta: timedelta,
+    token_version: int,
     jti: str | None = None,
 ) -> tuple[str, str]:
     now = datetime.now(UTC)
@@ -85,30 +87,44 @@ def _encode(
         "name": name,
         "iat": now,
         "exp": now + expires_delta,
+        "tv": int(token_version),
     }
     token = jwt.encode(payload, settings.JWT_SECRET, algorithm=settings.JWT_ALGORITHM)
     return token, token_jti
 
 
-def create_access_token(user_id: int, username: str, name: str) -> tuple[str, str, int]:
+def create_access_token(
+    user_id: int, username: str, name: str, token_version: int
+) -> tuple[str, str, int]:
     """Return (token, jti, expires_in_seconds)."""
     delta = timedelta(hours=settings.JWT_ACCESS_TOKEN_EXPIRE_HOURS)
-    token, jti = _encode(user_id, username, name, "access", delta)
+    token, jti = _encode(user_id, username, name, "access", delta, token_version)
     return token, jti, int(delta.total_seconds())
 
 
 def create_refresh_token(
-    user_id: int, username: str, name: str, jti: str | None = None
+    user_id: int, username: str, name: str, token_version: int, jti: str | None = None
 ) -> tuple[str, str, int]:
     """Return (token, jti, expires_in_seconds)."""
     delta = timedelta(days=settings.JWT_REFRESH_TOKEN_EXPIRE_DAYS)
-    token, jti_out = _encode(user_id, username, name, "refresh", delta, jti=jti)
+    token, jti_out = _encode(user_id, username, name, "refresh", delta, token_version, jti=jti)
     return token, jti_out, int(delta.total_seconds())
 
 
 def decode_token(token: str) -> TokenPayload:
-    """Decode + validate a JWT. Raises jwt.PyJWTError on any failure."""
-    payload = jwt.decode(token, settings.JWT_SECRET, algorithms=[settings.JWT_ALGORITHM])
+    """Decode + validate a JWT. Raises jwt.PyJWTError on any failure.
+
+    `tv` is required (D-17): a token issued before token versioning has no `tv` and is rejected,
+    which forces one re-login after the upgrade."""
+    payload = jwt.decode(
+        token,
+        settings.JWT_SECRET,
+        algorithms=[settings.JWT_ALGORITHM],
+        options={"require": ["exp", "iat", "sub", "tv"]},
+    )
+    tv = payload["tv"]
+    if not isinstance(tv, int) or isinstance(tv, bool):
+        raise jwt.InvalidTokenError("tv claim must be an integer")
     return TokenPayload(
         jti=payload.get("jti", ""),
         sub=int(payload["sub"]),
@@ -117,6 +133,7 @@ def decode_token(token: str) -> TokenPayload:
         name=payload.get("name", ""),
         iat=datetime.fromtimestamp(payload["iat"], tz=UTC),
         exp=datetime.fromtimestamp(payload["exp"], tz=UTC),
+        tv=tv,
     )
 
 

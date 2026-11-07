@@ -7,6 +7,10 @@ resolve to the same User row.
   their own password (403 `password_change_required`, D-14), so a new route is safe by default.
 - `get_current_user_allow_pending` skips that gate. Use it ONLY for `GET /auth/me` and
   `POST /auth/change-password`.
+
+Every JWT (access here, refresh in `/auth/refresh`) goes through `check_session`: the `tv` claim
+must equal `users.token_version` (D-16). A password change, a lead's reset or a deactivation bumps
+the version, so every older JWT of that user stops working on its next request.
 """
 
 from __future__ import annotations
@@ -28,6 +32,20 @@ from .security import decode_token, hash_api_token
 _bearer = HTTPBearer(auto_error=False)
 
 _INVALID_TOKEN = "Your session is not valid. Sign in again."
+
+
+def check_session(user: User | None, token_version: int) -> User:
+    """Shared session check for access and refresh JWTs (D-16, Pitfall 4).
+
+    Order matters: a deactivated user sees `account_deactivated` even though deactivation also
+    bumped their token version."""
+    if user is None:
+        raise AuthenticationError("invalid_token", _INVALID_TOKEN)
+    if not user.is_active:
+        raise AuthenticationError("account_deactivated", "This account has been deactivated.")
+    if (user.token_version or 0) != token_version:
+        raise AuthenticationError("session_revoked", "Your session was revoked. Log in again.")
+    return user
 
 
 async def _authenticate(db: AsyncSession, creds: HTTPAuthorizationCredentials | None) -> User:
@@ -61,12 +79,7 @@ async def _authenticate(db: AsyncSession, creds: HTTPAuthorizationCredentials | 
         raise AuthenticationError("invalid_token", _INVALID_TOKEN) from exc
     if payload.typ != "access":
         raise AuthenticationError("invalid_token", _INVALID_TOKEN)
-    user = await db.get(User, payload.sub)
-    if not user:
-        raise AuthenticationError("invalid_token", _INVALID_TOKEN)
-    if not user.is_active:
-        raise AuthenticationError("account_deactivated", "This account has been deactivated.")
-    return user
+    return check_session(await db.get(User, payload.sub), payload.tv)
 
 
 async def get_current_user_allow_pending(

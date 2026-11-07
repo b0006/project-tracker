@@ -1,4 +1,4 @@
-"""/api/v1/users — list, create, detail, patch, deactivate.
+"""/api/v1/users — list, create, detail, patch, reset password, deactivate.
 
 Creating accounts is lead-only; the check lives in `user_service` (D-06). Members keep read access
 to the list for assignee pickers (D-05).
@@ -82,6 +82,20 @@ async def patch_user(
     await db.commit()
     await db.refresh(u)
     return UserResponse.model_validate(u)
+
+
+@router.post("/{user_id}/reset-password", response_model=TemporaryPasswordResponse)
+async def reset_password(
+    user_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> TemporaryPasswordResponse:
+    """Lead-only (D-11). No request body: the lead never supplies a password. The new temporary
+    password is in this response and nowhere else; the user's sessions and API tokens die."""
+    u, temp = await user_service.reset_password(db, actor=current_user, user_id=user_id)
+    await db.commit()
+    await db.refresh(u)
+    return TemporaryPasswordResponse(user=UserResponse.model_validate(u), temporary_password=temp)
 
 
 @router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)

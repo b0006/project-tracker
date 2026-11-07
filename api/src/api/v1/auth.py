@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...core.config import settings
 from ...core.db import get_db
-from ...core.deps import get_current_user_allow_pending
+from ...core.deps import check_session, get_current_user_allow_pending
 from ...core.errors import AuthenticationError
 from ...core.security import (
     create_access_token,
@@ -69,8 +69,10 @@ async def login(
     if not user:
         raise AuthenticationError("invalid_credentials", "Invalid username or password.")
 
-    access, _, access_ttl = create_access_token(user.id, user.username, user.name)
-    refresh, _, _ = create_refresh_token(user.id, user.username, user.name)
+    access, _, access_ttl = create_access_token(
+        user.id, user.username, user.name, user.token_version
+    )
+    refresh, _, _ = create_refresh_token(user.id, user.username, user.name, user.token_version)
     _set_refresh_cookie(response, refresh)
 
     return LoginResponse(
@@ -94,15 +96,14 @@ async def refresh(
         raise AuthenticationError("invalid_token", "Invalid refresh token.") from exc
     if payload.typ != "refresh":
         raise AuthenticationError("invalid_token", "Invalid refresh token.")
-    user = await db.get(User, payload.sub)
-    if not user:
-        raise AuthenticationError("invalid_token", "Invalid refresh token.")
-    if not user.is_active:
-        raise AuthenticationError("account_deactivated", "This account has been deactivated.")
+    # Same check as the access path: a stolen refresh cookie dies with a reset (Pitfall 4).
+    user = check_session(await db.get(User, payload.sub), payload.tv)
 
     # Rotate: issue new access AND new refresh (same identity, new exp)
-    access, _, access_ttl = create_access_token(user.id, user.username, user.name)
-    new_refresh, _, _ = create_refresh_token(user.id, user.username, user.name)
+    access, _, access_ttl = create_access_token(
+        user.id, user.username, user.name, user.token_version
+    )
+    new_refresh, _, _ = create_refresh_token(user.id, user.username, user.name, user.token_version)
     _set_refresh_cookie(response, new_refresh)
 
     return RefreshResponse(access_token=access, expires_in=access_ttl)
@@ -140,8 +141,10 @@ async def change_password(
     await db.commit()
     await db.refresh(user)
 
-    access, _, access_ttl = create_access_token(user.id, user.username, user.name)
-    new_refresh, _, _ = create_refresh_token(user.id, user.username, user.name)
+    access, _, access_ttl = create_access_token(
+        user.id, user.username, user.name, user.token_version
+    )
+    new_refresh, _, _ = create_refresh_token(user.id, user.username, user.name, user.token_version)
     _set_refresh_cookie(response, new_refresh)
     return LoginResponse(
         access_token=access,

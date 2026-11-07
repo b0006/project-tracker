@@ -1,4 +1,5 @@
-"""Account lifecycle: create, self password change, profile edits, case-insensitive lookup.
+"""Account lifecycle: create, self password change, lead reset, profile edits, case-insensitive
+lookup.
 
 Rules (D-06, D-08, D-10, D-12, D-13):
 - authorization is checked here (`require_lead`), not only in the adapters;
@@ -10,15 +11,16 @@ Rules (D-06, D-08, D-10, D-12, D-13):
 from __future__ import annotations
 
 import re
+from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.errors import BadRequestError, ConflictError, NotFoundError
 from ..core.security import generate_temp_password, hash_password, verify_password
-from ..models import User
+from ..models import ApiToken, User
 from .authz import Actor, require_lead
 
 # New and changed usernames only (D-19). Legacy names that do not match are kept as long as they
@@ -111,6 +113,33 @@ async def change_password(
     user.token_version = (user.token_version or 0) + 1
     await db.flush()
     return user
+
+
+async def reset_password(db: AsyncSession, *, actor: Actor, user_id: int) -> tuple[User, str]:
+    """A lead (or the CLI operator) resets a teammate's password (D-11). Returns
+    (user, temporary_password).
+
+    The lead never chooses or sees a permanent password (SEC-01): the server generates a temporary
+    one that the teammate must replace at the next sign-in. Every session dies at once:
+    `token_version` is bumped (access and refresh JWTs) and every live API token is revoked."""
+    require_lead(actor)
+    target = await db.get(User, user_id)
+    if target is None:
+        raise NotFoundError("not_found", "User not found.")
+    if isinstance(actor, User) and actor.id == target.id:
+        raise BadRequestError("cannot_reset_self", "Change your own password in Settings.")
+
+    temp = generate_temp_password()
+    target.password_hash = hash_password(temp)
+    target.must_change_password = True
+    target.token_version = (target.token_version or 0) + 1
+    await db.execute(
+        update(ApiToken)
+        .where(ApiToken.user_id == target.id, ApiToken.revoked_at.is_(None))
+        .values(revoked_at=datetime.now(UTC))
+    )
+    await db.flush()
+    return target, temp
 
 
 async def update_profile(
