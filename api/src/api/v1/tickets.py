@@ -9,7 +9,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ...core.db import get_db
 from ...core.deps import get_current_user
 from ...core.enums import VIEWS
-from ...core.ticket_keys import parse_ticket_ref
 from ...models import ActivityEvent, Attachment, Ticket, TicketAssignee, User, Watcher
 from ...schemas import (
     AttachmentResponse,
@@ -273,9 +272,9 @@ async def list_watchers(
     _: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[int]:
-    ticket_id = parse_ticket_ref(ticket_ref)
+    ticket = await get_ticket_by_ref(db, ticket_ref)  # a missing ticket is 404 (WR-API-04)
     rows = (
-        (await db.execute(select(Watcher.user_id).where(Watcher.ticket_id == ticket_id)))
+        (await db.execute(select(Watcher.user_id).where(Watcher.ticket_id == ticket.id)))
         .scalars()
         .all()
     )
@@ -288,12 +287,12 @@ async def list_ticket_attachments(
     _: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[AttachmentResponse]:
-    ticket_id = parse_ticket_ref(ticket_ref)
+    ticket = await get_ticket_by_ref(db, ticket_ref)  # a missing ticket is 404 (WR-API-04)
     rows = (
         (
             await db.execute(
                 select(Attachment)
-                .where(Attachment.ticket_id == ticket_id)
+                .where(Attachment.ticket_id == ticket.id)
                 .order_by(Attachment.created_at.asc())
             )
         )
@@ -324,10 +323,10 @@ async def unwatch_ticket(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> None:
-    ticket_id = parse_ticket_ref(ticket_ref)
+    ticket = await get_ticket_by_ref(db, ticket_ref)  # a missing ticket is 404 (WR-API-04)
     await db.execute(
         delete(Watcher).where(
-            and_(Watcher.user_id == current_user.id, Watcher.ticket_id == ticket_id)
+            and_(Watcher.user_id == current_user.id, Watcher.ticket_id == ticket.id)
         )
     )
     await db.commit()

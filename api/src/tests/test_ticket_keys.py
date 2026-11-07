@@ -203,20 +203,26 @@ async def test_delete_by_key(client: AsyncClient, alice_auth):
     )
 
 
+# Every ticket-ref route, for both the malformed-key (422) and the missing-ticket (404) contract.
+REF_ROUTES = (
+    ("GET", ""),
+    ("PATCH", ""),
+    ("DELETE", ""),
+    ("GET", "/events"),
+    ("GET", "/watchers"),
+    ("GET", "/attachments"),
+    ("POST", "/watch"),
+    ("DELETE", "/watch"),
+    ("GET", "/comments"),
+    ("POST", "/take"),
+)
+
+
 @pytest.mark.parametrize(
     "ref", ["abc", "UL-0", "UL-99999999999999999999", "XX-1", "%D9%A4%D9%A2", "UL-4.2"]
 )
 async def test_malformed_ref_is_422(client: AsyncClient, alice_auth, ref):
-    for method, suffix in (
-        ("GET", ""),
-        ("PATCH", ""),
-        ("DELETE", ""),
-        ("GET", "/events"),
-        ("GET", "/watchers"),
-        ("GET", "/attachments"),
-        ("POST", "/watch"),
-        ("DELETE", "/watch"),
-    ):
+    for method, suffix in REF_ROUTES:
         kwargs = {"json": {"title": "x"}} if method == "PATCH" else {}
         r = await client.request(
             method, f"/api/v1/tickets/{ref}{suffix}", headers=alice_auth, **kwargs
@@ -230,16 +236,24 @@ async def test_too_long_ref_is_422_not_500(client: AsyncClient, alice_auth):
 
 
 async def test_missing_ticket_is_404_not_found(client: AsyncClient, alice_auth):
-    for method, suffix in (("GET", ""), ("PATCH", ""), ("DELETE", ""), ("GET", "/events")):
+    # WR-API-04: /watchers, /attachments and DELETE /watch used to answer 200 [] / 204 here.
+    for method, suffix in REF_ROUTES:
         kwargs = {"json": {"title": "x"}} if method == "PATCH" else {}
         r = await client.request(
             method, f"/api/v1/tickets/UL-99999{suffix}", headers=alice_auth, **kwargs
         )
+        assert (method, suffix, r.status_code) == (method, suffix, 404), r.text
         _assert_code(r, 404, "not_found")
         assert "UL-99999" in r.json()["detail"]
-    _assert_code(
-        await client.post("/api/v1/tickets/UL-99999/watch", headers=alice_auth), 404, "not_found"
-    )
+
+
+async def test_existing_ticket_ref_routes_still_answer(client: AsyncClient, alice_auth):
+    t = await _mk(client, alice_auth)
+    base = f"/api/v1/tickets/{t['key']}"
+    assert (await client.get(f"{base}/watchers", headers=alice_auth)).status_code == 200
+    assert (await client.get(f"{base}/attachments", headers=alice_auth)).json() == []
+    assert (await client.delete(f"{base}/watch", headers=alice_auth)).status_code == 204
+    assert (await client.get(f"{base}/watchers", headers=alice_auth)).json() == []
 
 
 async def test_bulk_route_still_wins(client: AsyncClient, alice_auth):
