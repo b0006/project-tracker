@@ -6,6 +6,7 @@ from .base import Base
 from .comment import Comment
 from .event import ActivityEvent
 from .notification import Notification
+from .revoked_refresh_token import RevokedRefreshToken
 from .ticket import Ticket, TicketAssignee
 from .user import User
 from .watcher import Watcher
@@ -17,6 +18,7 @@ __all__ = [
     "Base",
     "Comment",
     "Notification",
+    "RevokedRefreshToken",
     "Ticket",
     "TicketAssignee",
     "User",

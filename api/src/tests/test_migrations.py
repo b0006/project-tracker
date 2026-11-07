@@ -90,7 +90,8 @@ def test_upgrade_from_empty(db: Path):
     assert _names(db, "trigger") >= ALL_TRIGGERS
     assert "uq_users_username_lower" in _names(db, "index")
     assert "ix_users_username" not in _names(db, "index")
-    assert _version(db) == "0006"
+    assert "revoked_refresh_tokens" in _names(db, "table")
+    assert _version(db) == "0007"
 
 
 def test_upgrade_from_0005_state_with_andrew(db: Path):
@@ -176,7 +177,7 @@ def test_downgrade_and_reupgrade(db: Path):
     _ok(db, "upgrade", "head")
     _exec(db, (_INSERT_USER, ("andrew", "Andrew")))
 
-    _ok(db, "downgrade", "-1")
+    _ok(db, "downgrade", "0005")
     assert _version(db) == "0005"
     cols = _columns(db, "users")
     assert not {"role", "must_change_password", "token_version"} & cols
@@ -185,8 +186,70 @@ def test_downgrade_and_reupgrade(db: Path):
     assert _q(db, "SELECT username FROM users") == [("andrew",)]
 
     _ok(db, "upgrade", "head")
-    assert _version(db) == "0006"
+    assert _version(db) == "0007"
     assert _q(db, "SELECT username, role FROM users") == [("andrew", "lead")]
+
+
+# ── 0007: revoked_refresh_tokens (WR-02) ─────────────────────────────────────
+
+_INSERT_REVOKED = (
+    "INSERT INTO revoked_refresh_tokens (jti, user_id, reason, revoked_at, expires_at) "
+    "VALUES (?, ?, 'logout', datetime('now'), datetime('now', '+7 days'))"
+)
+
+
+def test_0007_upgrade_from_0006_state_keeps_data_and_triggers(db: Path):
+    _ok(db, "upgrade", "0006")
+    _exec(
+        db,
+        (_INSERT_USER, ("andrew", "Andrew")),
+        (
+            "INSERT INTO tickets (title, body_md, area, status, reporter_id, "
+            "created_at, updated_at) SELECT 'Kept ticket', '', 'BACKEND', 'TODO', "
+            "id, datetime('now'), datetime('now') FROM users WHERE username = 'andrew'",
+            (),
+        ),
+    )
+    triggers = _names(db, "trigger")
+    assert triggers >= ALL_TRIGGERS
+
+    _ok(db, "upgrade", "head")
+
+    assert _version(db) == "0007"
+    assert _names(db, "trigger") == triggers
+    assert _q(db, "SELECT username, role FROM users") == [("andrew", "member")]
+    assert _q(db, "SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH 'Kept'") == [(1,)]
+    assert _columns(db, "revoked_refresh_tokens") == {
+        "jti",
+        "user_id",
+        "reason",
+        "revoked_at",
+        "expires_at",
+    }
+    assert {
+        "ix_revoked_refresh_tokens_user_id",
+        "ix_revoked_refresh_tokens_expires_at",
+    } <= _names(db, "index")
+
+    _exec(db, (_INSERT_REVOKED, ("jti-1", 1)))
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+        _exec(db, (_INSERT_REVOKED, ("jti-1", 1)))
+
+
+def test_0007_downgrade_drops_only_the_denylist(db: Path):
+    _ok(db, "upgrade", "head")
+    _exec(db, (_INSERT_USER, ("andrew", "Andrew")), (_INSERT_REVOKED, ("jti-1", 1)))
+
+    _ok(db, "downgrade", "0006")
+
+    assert _version(db) == "0006"
+    assert "revoked_refresh_tokens" not in _names(db, "table")
+    assert _names(db, "trigger") >= ALL_TRIGGERS
+    assert _q(db, "SELECT username, role FROM users") == [("andrew", "member")]
+
+    _ok(db, "upgrade", "head")
+    assert _version(db) == "0007"
+    assert _q(db, "SELECT count(*) FROM revoked_refresh_tokens") == [(0,)]
 
 
 def test_check_and_single_head(db: Path):

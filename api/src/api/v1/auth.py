@@ -3,6 +3,8 @@ Redis-free, impersonation-free.
 
 `me` and `change_password` use `get_current_user_allow_pending`, so a user who still has to set
 their own password can reach them (D-14). `login`, `refresh` and `logout` take no user dependency.
+
+Refresh JWTs are single-use and logout denylists the presented one (WR-02, ADR 0012).
 """
 
 from __future__ import annotations
@@ -15,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...core.config import settings
 from ...core.db import get_db
-from ...core.deps import check_session, get_current_user_allow_pending
+from ...core.deps import get_current_user_allow_pending
 from ...core.errors import AuthenticationError
 from ...core.security import (
     create_access_token,
@@ -30,7 +32,7 @@ from ...schemas import (
     RefreshResponse,
     UserResponse,
 )
-from ...services import authenticate_user, user_service
+from ...services import auth_service, authenticate_user, user_service
 
 router = APIRouter()
 limiter = Limiter(key_func=get_remote_address)
@@ -87,18 +89,21 @@ async def refresh(
     db: AsyncSession = Depends(get_db),
     refresh_token: str | None = Cookie(None, alias=settings.REFRESH_TOKEN_COOKIE_NAME),
 ) -> RefreshResponse:
+    """Spend the refresh cookie and issue a new access AND refresh JWT. The old refresh JWT is
+    denylisted; reusing it after the grace window revokes every session of the user (WR-02)."""
     if not refresh_token:
         raise AuthenticationError("not_authenticated", "Missing refresh token.")
     try:
         payload = decode_token(refresh_token)
     except jwt.PyJWTError as exc:
         raise AuthenticationError("invalid_token", "Invalid refresh token.") from exc
-    if payload.typ != "refresh":
-        raise AuthenticationError("invalid_token", "Invalid refresh token.")
-    # Same check as the access path: a stolen refresh cookie dies with a reset (Pitfall 4).
-    user = check_session(await db.get(User, payload.sub), payload.tv)
+    try:
+        user = await auth_service.spend_refresh_token(db, payload)
+    except auth_service.RefreshTokenReusedError:
+        await db.commit()  # keep the token_version bump
+        raise
+    await db.commit()
 
-    # Rotate: issue new access AND new refresh (same identity, new exp)
     access, _, access_ttl = create_access_token(
         user.id, user.username, user.name, user.token_version
     )
@@ -109,7 +114,18 @@ async def refresh(
 
 
 @router.post("/logout")
-async def logout(response: Response) -> dict:
+async def logout(
+    request: Request,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Clear the cookie and denylist the refresh JWT it held, so a copy of it stops working.
+    Other devices keep their sessions."""
+    # Read from the request, not a `Cookie()` parameter: the browser sends it by itself, and a
+    # declared parameter would change the generated client's `logout()` signature.
+    raw = request.cookies.get(settings.REFRESH_TOKEN_COOKIE_NAME)
+    await auth_service.revoke_refresh_token(db, raw)
+    await db.commit()
     _clear_refresh_cookie(response)
     return {"message": "Logged out"}
 

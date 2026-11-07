@@ -20,8 +20,8 @@ Both JWTs carry `tv`; `check_session` (`api/src/core/deps.py`) refuses an inacti
 
 ## Consequences
 **Easier:** no session table; revocation is immediate and shared by REST, refresh and the UI.
-**Harder:** revocation is all-or-nothing per user (no "log out that one device"); refresh reuse is not detected; pre-phase JWTs without `tv` were invalidated once.
+**Harder:** revocation is all-or-nothing per user (no "log out that one device"); refresh reuse is not detected; pre-phase JWTs without `tv` were invalidated once. (Refresh JWTs are no longer fully stateless: ADR 0012 adds single-use rotation, reuse detection and logout revocation on top of `tv`.)
 **Revisit when:** someone needs per-device sessions or audit of active sessions, or the team grows past one SQLite instance.
 
 ## Follow-ups
-- None.
+- ADR 0012 (2026-11-07, review WR-02): logout and refresh rotation did not revoke the old refresh JWT. Fixed with a `jti` denylist; `tv` stays the all-sessions kill switch.

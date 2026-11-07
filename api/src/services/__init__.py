@@ -1,5 +1,6 @@
 from . import (
     attachment_service,
+    auth_service,
     authz,
     comment_service,
     event_logger,
@@ -11,6 +12,7 @@ from .auth_service import authenticate_user
 
 __all__ = [
     "attachment_service",
+    "auth_service",
     "authenticate_user",
     "authz",
     "comment_service",

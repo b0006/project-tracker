@@ -1637,6 +1637,7 @@
     },
     "/auth/logout": {
       "post": {
+        "description": "Clear the cookie and denylist the refresh JWT it held, so a copy of it stops working.\nOther devices keep their sessions.",
         "operationId": "logout",
         "responses": {
           "200": {
@@ -1686,6 +1687,7 @@
     },
     "/auth/refresh": {
       "post": {
+        "description": "Spend the refresh cookie and issue a new access AND refresh JWT. The old refresh JWT is\ndenylisted; reusing it after the grace window revokes every session of the user (WR-02).",
         "operationId": "refresh",
         "parameters": [
           {

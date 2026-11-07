@@ -96,6 +96,7 @@ async def _truncate(_init_db):
             "ticket_assignees",
             "tickets",
             "api_tokens",
+            "revoked_refresh_tokens",
             "users",
         ):
             await conn.execute(sa_text(f"DELETE FROM {table}"))
