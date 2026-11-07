@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 1
 current_phase_name: Secure Team Onboarding
 status: executing
-stopped_at: Completed 01-03-PLAN.md
-last_updated: "2026-11-07T02:47:32.350Z"
+stopped_at: Completed 01-04-PLAN.md
+last_updated: "2026-11-07T03:00:51.881Z"
 last_activity: 2026-11-06
 last_activity_desc: Phase 1 execution started
-state_head: 58c3608cbd9081c5914647991f5bf1a874bb6ee7
+state_head: 3b6cdd48be26860baac8f27b33033f9320484051
 progress:
   total_phases: 6
   completed_phases: 0
   total_plans: 9
-  completed_plans: 3
+  completed_plans: 4
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-06)
 ## Current Position
 
 Phase: 1 (Secure Team Onboarding) — EXECUTING
-Plan: 4 of 9
+Plan: 5 of 9
 Status: Ready to execute
 Last activity: 2026-11-06 — Phase 1 execution started
 
@@ -59,6 +59,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 1 P01 | 7 min | 3 tasks | 52 files |
 | Phase 1 P02 | 10 min | 3 tasks | 16 files |
 | Phase 1 P03 | 6 min | 2 tasks | 16 files |
+| Phase 1 P04 | 10 min | 3 tasks | 16 files |
 
 ## Accumulated Context
 
@@ -80,6 +81,10 @@ Recent decisions affecting current work:
 - [Phase 1]: 01-03: FastAPI 0.161 nests included routers (_IncludedRouter); enumerate routes with fastapi.routing.iter_route_contexts(app.routes)
 - [Phase 1]: 01-03: AppError {detail, code} is the REST error contract; get_current_user refuses must_change_password, only /auth/me and /auth/change-password use get_current_user_allow_pending
 - [Phase 1]: 01-03: do not deploy until 01-07/01-08 ship the UI for temp passwords and /auth/change-password (old UI create/password flows are broken by the new API contract)
+- [Phase 1]: 01-04: decode_token requires an integer tv; check_session reports account_deactivated before session_revoked and is shared by access JWTs and /auth/refresh
+- [Phase 1]: 01-04: last_lead 409 is unreachable over REST DELETE (self refused first); guard proven on the SYSTEM route; 01-05 demotion must call _ensure_not_last_active_lead
+- [Phase 1]: 01-04: deactivate bumps token_version (old JWTs stay dead after reactivate); reactivate does not, so API tokens work again
+- [Phase 1]: 01-04: CLI create-user/reset-password print a one-time temp password, no --password; deploy.sh bootstrap captures it into the access file
 
 ### Pending Todos
 
@@ -102,6 +107,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-07T02:47:32.334Z
-Stopped at: Completed 01-03-PLAN.md
+Last session: 2026-11-07T03:00:51.865Z
+Stopped at: Completed 01-04-PLAN.md
 Resume file: None
