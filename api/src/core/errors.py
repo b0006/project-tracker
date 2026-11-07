@@ -11,7 +11,8 @@ Do not rename them. Codes in use:
 - 400: username_invalid, invalid_current_password, password_too_short, password_matches_username,
   password_reused, cannot_deactivate_self, cannot_reset_self, role_invalid
 - 404: not_found
-- 422: invalid_ticket_key, invalid_cycle_key, invalid_plan, invalid_input (any other value that
+- 422: invalid_ticket_key, invalid_cycle_key, invalid_plan, invalid_labels (more than 20 labels
+  or a new label over 50 characters, see `ticket_service.check_labels`), invalid_input (any other value that
   is not valid; also every schema-level validation failure that has no more specific code, see
   `validation_error_handler` in `main.py`)
 """

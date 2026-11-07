@@ -144,6 +144,10 @@ def _validation_code(errs: list[dict]) -> str:
         field = loc[1] if len(loc) > 1 else None
         if isinstance(field, str) and field in _VALIDATION_FIELD_CODES:
             return _VALIDATION_FIELD_CODES[field]
+        # A label list over the schema's hard cap, in a ticket body, a patch or a bulk item
+        # (`items.3.labels`). A null or a non-list stays `invalid_input`.
+        if "labels" in loc[1:] and err.get("type") in ("too_long", "value_error"):
+            return "invalid_labels"
     return "invalid_input"
 
 

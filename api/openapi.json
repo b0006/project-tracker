@@ -232,9 +232,11 @@
             "type": "integer"
           },
           "labels": {
+            "description": "At most 20 labels, each 1-50 characters after trimming (422 `invalid_labels`). Blank labels are dropped and duplicates merged. A patch may keep labels the ticket already has even if they break these limits, as long as the list gets no longer than 20 or than it already is.",
             "items": {
               "type": "string"
             },
+            "maxItems": 200,
             "title": "Labels",
             "type": "array"
           },
@@ -1315,9 +1317,11 @@
             "title": "Due Date"
           },
           "labels": {
+            "description": "At most 20 labels, each 1-50 characters after trimming (422 `invalid_labels`). Blank labels are dropped and duplicates merged. A patch may keep labels the ticket already has even if they break these limits, as long as the list gets no longer than 20 or than it already is.",
             "items": {
               "type": "string"
             },
+            "maxItems": 200,
             "title": "Labels",
             "type": "array"
           },
@@ -1413,9 +1417,11 @@
             "title": "Due Date"
           },
           "labels": {
+            "description": "At most 20 labels, each 1-50 characters after trimming (422 `invalid_labels`). Blank labels are dropped and duplicates merged. A patch may keep labels the ticket already has even if they break these limits, as long as the list gets no longer than 20 or than it already is.",
             "items": {
               "type": "string"
             },
+            "maxItems": 200,
             "title": "Labels",
             "type": "array"
           },

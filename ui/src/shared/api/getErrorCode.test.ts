@@ -23,6 +23,7 @@ const COPY: Record<string, string> = {
   cycle_not_active: 'Only the active cycle can be closed.',
   invalid_plan:
     "That plan can't be applied. A ticket can't be both added and removed, and each list takes at most 200 tickets.",
+  invalid_labels: 'A ticket can have at most 20 labels, each up to 50 characters long.',
   invalid_input: "Some of the values sent aren't valid. Check them and try again.",
 }
 

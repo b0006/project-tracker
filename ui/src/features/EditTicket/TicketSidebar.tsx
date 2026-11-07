@@ -18,6 +18,7 @@ import {
   type TicketType,
 } from '@/entities/Ticket'
 import { selectUser } from '@/entities/User'
+import { GENERIC_ERROR, errorMessage, getErrorCode } from '@/shared/api'
 import { useUsersById } from '@/shared/lib/tickets/useUsersById'
 
 const { Text } = Typography
@@ -47,8 +48,10 @@ export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
   const updatePatch = async (body: Record<string, unknown>) => {
     try {
       await patch({ id: ticket.id, patch: body }).unwrap()
-    } catch {
-      message.error('Update failed')
+    } catch (e) {
+      // A code with its own copy (for example `invalid_labels`, WR-R2-01) says what to change.
+      const copy = errorMessage(getErrorCode(e))
+      message.error(copy === GENERIC_ERROR ? 'Update failed' : copy)
     }
   }
 

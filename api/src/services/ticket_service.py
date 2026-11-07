@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.cycle_calendar import cycle_key
 from ..core.enums import CLOSED_STATUSES
-from ..core.errors import NotFoundError
+from ..core.errors import NotFoundError, UnprocessableError
 from ..core.ticket_keys import format_ticket_key, parse_ticket_ref
 from ..models import Cycle, Ticket, TicketAssignee, User, Watcher
 from .authz import Actor, SystemActor
@@ -94,6 +94,35 @@ async def _next_ticket_id(db: AsyncSession) -> int:
     return int((await db.execute(_NEXT_TICKET_ID)).scalar_one())
 
 
+# Label policy (WR-API-02, WR-R2-01): labels reach every teammate's AI client in every list row,
+# so a ticket takes at most LABELS_MAX labels of 1..LABEL_MAX_LEN characters (the schemas trim,
+# drop blanks and dedupe first, and apply only a loose hard cap). Create enforces the policy on
+# the whole list. A patch is judged against what the ticket already has, so a ticket stored over
+# the limits before they existed can still be edited down: the new list may not be longer than
+# max(LABELS_MAX, current count), and only labels the ticket did not already have must meet the
+# length rule. REST, bulk and MCP all reach this through create_ticket / update_ticket.
+LABELS_MAX = 20
+LABEL_MAX_LEN = 50
+
+
+def check_labels(new: list[str], current: Any = None) -> None:
+    """Raise 422 `invalid_labels` if `new` breaks the label policy. `current` is the ticket's
+    stored labels for a patch (None, or anything that is not a list, means "none")."""
+    kept = {str(x).strip() for x in current} if isinstance(current, list) else set()
+    limit = max(LABELS_MAX, len(kept))
+    if len(new) > limit:
+        raise UnprocessableError(
+            code="invalid_labels",
+            detail=f"A ticket can have at most {LABELS_MAX} labels; this change would leave "
+            f"{len(new)}.",
+        )
+    if any(len(label) > LABEL_MAX_LEN for label in new if label not in kept):
+        raise UnprocessableError(
+            code="invalid_labels",
+            detail=f"A label can be at most {LABEL_MAX_LEN} characters long.",
+        )
+
+
 async def create_ticket(
     db: AsyncSession,
     *,
@@ -108,6 +137,7 @@ async def create_ticket(
     labels: list[str],
     due_date: Any,
 ) -> Ticket:
+    check_labels(labels)
     ticket = Ticket(
         id=await _next_ticket_id(db),
         title=title,
@@ -192,6 +222,8 @@ async def update_ticket(
     - Unknown fields are ignored (caller should have validated via Pydantic).
     - `actor` may be SYSTEM (cycle carry-over); its events record `actor_id` NULL.
     """
+    if "labels" in patch:  # before any write, so a rejected patch leaves nothing behind
+        check_labels(patch["labels"], ticket.labels)
     actor_id = None if isinstance(actor, SystemActor) else actor.id
     changed: dict[str, tuple[Any, Any]] = {}
 

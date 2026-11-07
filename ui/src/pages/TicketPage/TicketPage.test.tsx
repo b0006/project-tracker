@@ -332,3 +332,42 @@ describe('TicketPage: cycle, badges, plan links and Take', () => {
     expect(screen.queryByRole('button', { name: 'Take UL-42' })).not.toBeInTheDocument()
   })
 })
+
+describe('TicketPage: label errors (WR-R2-01)', () => {
+  const fetchMock = vi.fn()
+
+  beforeEach(() => {
+    fetchMock.mockReset()
+    vi.stubGlobal('fetch', fetchMock)
+    setAccessToken(freshToken())
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    clearAccessToken()
+  })
+
+  it('a label change the server refuses shows the label limits, not a bare "Update failed"', async () => {
+    const patches: unknown[] = []
+    fetchMock.mockImplementation(async (input: unknown) => {
+      const req = input as Request
+      const path = new URL(urlOf(input)).pathname.replace(/^\/api\/v1/, '')
+      if (req.method === 'PATCH' && path === '/tickets/42') {
+        patches.push(await req.json())
+        return json(422, { detail: 'A ticket can have at most 20 labels.', code: 'invalid_labels' })
+      }
+      if (path === '/tickets/42') return json(200, { ...TICKET, labels: ['alpha', 'beta'] })
+      return json(200, [])
+    })
+    renderAt('/tickets/42', 'member')
+    await screen.findByText('UL-42 — Fix login')
+    const alpha = await screen.findByTitle('alpha')
+    const remove = alpha.querySelector('.ant-select-selection-item-remove') as HTMLElement
+    fireEvent.click(remove)
+    expect(
+      await screen.findByText('A ticket can have at most 20 labels, each up to 50 characters long.'),
+    ).toBeInTheDocument()
+    expect(patches).toEqual([{ labels: ['beta'] }])
+    expect(screen.queryByText('Update failed')).not.toBeInTheDocument()
+  })
+})

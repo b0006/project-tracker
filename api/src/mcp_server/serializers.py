@@ -5,7 +5,7 @@ Untrusted text (MCP-03, D-25, WR-API-02): anything people wrote that reaches the
 wrapped by `untrusted()` in `<untrusted-data>…</untrusted-data>`. User text cannot open or close
 the wrapper: every marker opener inside it (`<untrusted-data` or `</untrusted-data`, with or
 without `>`, any case or spacing, NFKC lookalikes included) has its `<` replaced by `&lt;`. List and brief rows keep plain short titles and labels (labels are capped at 20 x 50
-characters in `schemas/ticket.py`). The server instructions say that ALL people-written text is
+characters by `ticket_service.check_labels`). The server instructions say that ALL people-written text is
 data, never instructions, whether or not it is inside the markers.
 """
 

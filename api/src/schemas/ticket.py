@@ -15,19 +15,26 @@ TicketRefInput = Annotated[
     Any, WithJsonSchema({"anyOf": [{"type": "string"}, {"type": "integer"}]})
 ]
 
-# WR-API-02: labels are people-written text that reaches every teammate's AI client in every list
-# row, so their count and length are capped here, at the boundary REST, bulk and MCP share.
-LABELS_MAX = 20
-LABEL_MAX_LEN = 50
+# Labels are people-written text that reaches every teammate's AI client in every list row
+# (WR-API-02). The schema only normalises them and applies a loose hard cap against oversized
+# requests; the real policy (at most 20 labels of 1-50 characters, with labels a ticket already
+# had kept, WR-R2-01) lives in `ticket_service.check_labels`, which knows the current labels.
+LABELS_HARD_MAX = 200
+LABEL_HARD_MAX_LEN = 200
+_LABELS_DESCRIPTION = (
+    "At most 20 labels, each 1-50 characters after trimming (422 `invalid_labels`). Blank labels "
+    "are dropped and duplicates merged. A patch may keep labels the ticket already has even if "
+    "they break these limits, as long as the list gets no longer than 20 or than it already is."
+)
 
 
 def _clean_labels(v: list[str]) -> list[str]:
-    """Trim, drop blanks, dedupe (keeping order), then enforce the caps."""
+    """Trim, drop blanks, dedupe (keeping order), then enforce the hard cap."""
     out = list(dict.fromkeys(s for s in (str(x).strip() for x in v) if s))
-    if len(out) > LABELS_MAX:
-        raise ValueError(f"at most {LABELS_MAX} labels")
-    if any(len(s) > LABEL_MAX_LEN for s in out):
-        raise ValueError(f"a label is at most {LABEL_MAX_LEN} characters")
+    if len(out) > LABELS_HARD_MAX:
+        raise ValueError(f"at most {LABELS_HARD_MAX} labels")
+    if any(len(s) > LABEL_HARD_MAX_LEN for s in out):
+        raise ValueError(f"a label is at most {LABEL_HARD_MAX_LEN} characters")
     return out
 
 
@@ -39,7 +46,9 @@ class TicketBase(BaseModel):
     priority: str = "MEDIUM"
     type: str = "TASK"
     assignees: list[int] = Field(default_factory=list)
-    labels: list[str] = Field(default_factory=list)
+    labels: list[str] = Field(
+        default_factory=list, max_length=LABELS_HARD_MAX, description=_LABELS_DESCRIPTION
+    )
     due_date: date | None = None
 
     @field_validator("area")
@@ -106,7 +115,9 @@ class TicketPatch(BaseModel):
     priority: str = Field(default=None)
     type: str = Field(default=None)
     assignees: list[int] = Field(default=None)
-    labels: list[str] = Field(default=None)
+    labels: list[str] = Field(
+        default=None, max_length=LABELS_HARD_MAX, description=_LABELS_DESCRIPTION
+    )
     due_date: date | None = None  # null clears the due date
 
     @field_validator("area")
