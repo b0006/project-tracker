@@ -1,10 +1,19 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from typing import Annotated, Any
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, WithJsonSchema, field_validator
 
 from ..core.enums import AREAS, PRIORITIES, STATUSES, TYPES
+
+# WR-API-05: a ticket ref exactly as the client sent it (REST plan lists, every MCP `ticket`
+# argument). A lax `str | int` turned JSON `true` into 1 and `3.0` into 3 before
+# `parse_ticket_ref`, which rejects both, ever saw them. The value is passed through untouched, so
+# the parser alone decides (422 `invalid_ticket_key`); the JSON schema still says string or integer.
+TicketRefInput = Annotated[
+    Any, WithJsonSchema({"anyOf": [{"type": "string"}, {"type": "integer"}]})
+]
 
 # WR-API-02: labels are people-written text that reaches every teammate's AI client in every list
 # row, so their count and length are capped here, at the boundary REST, bulk and MCP share.

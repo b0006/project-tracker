@@ -11,6 +11,7 @@ UI's `rtkApi.baseUrl` already ends in `/api/v1` (otherwise every generated URL w
 
 from __future__ import annotations
 
+import copy
 import json
 import sys
 from pathlib import Path
@@ -21,7 +22,9 @@ PREFIX = "/api/v1"
 
 
 def build_schema() -> dict:
-    schema = app.openapi()
+    # A copy: `app.openapi()` is cached, and rewriting its paths in place would leave every later
+    # call (a second export in one process, tests) with no paths at all.
+    schema = copy.deepcopy(app.openapi())
     paths: dict = {}
     for path, item in schema.get("paths", {}).items():
         if path == PREFIX or path.startswith(PREFIX + "/"):

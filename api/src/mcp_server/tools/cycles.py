@@ -17,6 +17,7 @@ from sqlalchemy.orm import selectinload
 
 from ...core.db import SessionLocal
 from ...models import Ticket, User
+from ...schemas.ticket import TicketRefInput
 from ...services import cycle_service
 from ..auth import _actor
 from ..serializers import _ticket_brief, _ticket_full, cycle_dict
@@ -125,7 +126,7 @@ async def close_cycle(cycle: str = "current", confirm: bool = False) -> dict[str
 
 @mcp.tool(annotations=ToolAnnotations(idempotent_hint=True))
 @mcp_adapter
-async def take_ticket(ticket: str | int) -> dict[str, Any]:
+async def take_ticket(ticket: TicketRefInput) -> dict[str, Any]:
     """Assign yourself to a ticket nobody owns. Already yours: no change. Someone else's:
     already_taken. A closed ticket: ticket_closed. The status stays as it is; you also start
     watching the ticket. Find free tickets with cycle_status (its `unassigned` list).
@@ -149,8 +150,8 @@ async def take_ticket(ticket: str | int) -> dict[str, Any]:
 @mcp_adapter
 async def plan_cycle(
     cycle: str,
-    add: list[str | int] | None = None,
-    remove: list[str | int] | None = None,
+    add: list[TicketRefInput] | None = None,
+    remove: list[TicketRefInput] | None = None,
     apply: bool = False,
 ) -> dict[str, Any]:
     """Lead-only. Preview by default: shows what would be added, removed or skipped and why.

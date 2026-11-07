@@ -9,7 +9,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from .ticket import TicketResponse
+from .ticket import TicketRefInput, TicketResponse
 
 
 class CycleResponse(BaseModel):
@@ -99,8 +99,10 @@ class PlanRequest(BaseModel):
     (`invalid_plan`) and parses every ref (`invalid_ticket_key`) after `require_lead`, so a member
     gets 403 first and REST answers the same codes as MCP."""
 
-    add: list[str | int] = Field(default_factory=list)
-    remove: list[str | int] = Field(default_factory=list)
+    add: list[TicketRefInput] = Field(
+        default_factory=list
+    )  # raw refs: `true` is no key (WR-API-05)
+    remove: list[TicketRefInput] = Field(default_factory=list)
     apply: bool = False
 
 

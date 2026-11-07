@@ -22,7 +22,7 @@ from ...core.enums import AREAS, PRIORITIES, STATUSES, TYPES, VIEWS
 from ...core.errors import NotFoundError
 from ...core.ticket_keys import format_ticket_key, parse_ticket_ref
 from ...models import ActivityEvent, Comment, Ticket, TicketAssignee, User
-from ...schemas.ticket import TicketCreate, TicketPatch
+from ...schemas.ticket import TicketCreate, TicketPatch, TicketRefInput
 from ...services import comment_service, cycle_service, search_service
 from ...services.ticket_service import create_ticket as svc_create_ticket
 from ...services.ticket_service import update_ticket as svc_update_ticket
@@ -49,7 +49,7 @@ _MAX_LIMIT = 200
 # ── Helpers ──────────────────────────────────────────────────────────────────
 
 
-async def _get_ticket(db, ticket: str | int) -> Ticket:
+async def _get_ticket(db, ticket: TicketRefInput) -> Ticket:
     """`UL-42`, `42`, `#42` or 42 → the ticket. A malformed ref is `invalid_ticket_key`, a missing
     ticket `not_found`; `mcp_adapter` reports either code to the model (D-02)."""
     ticket_id = parse_ticket_ref(ticket)
@@ -225,7 +225,7 @@ async def list_tickets(
 
 @mcp.tool()
 @mcp_adapter
-async def get_ticket(ticket: str | int, include_comments: bool = True) -> dict[str, Any]:
+async def get_ticket(ticket: TicketRefInput, include_comments: bool = True) -> dict[str, Any]:
     """One ticket in full: description, people, dates, branch name and (by default) its comments.
     The title, description and comment bodies come wrapped in <untrusted-data> markers.
 
@@ -375,7 +375,7 @@ async def create_ticket(
 @mcp.tool()
 @mcp_adapter
 async def update_ticket(
-    ticket: str | int,
+    ticket: TicketRefInput,
     status: str | None = None,
     title: str | None = None,
     body_md: str | None = None,
@@ -424,7 +424,7 @@ async def update_ticket(
 
 @mcp.tool()
 @mcp_adapter
-async def add_comment(ticket: str | int, body_md: str) -> dict[str, Any]:
+async def add_comment(ticket: TicketRefInput, body_md: str) -> dict[str, Any]:
     """Add a markdown comment to a ticket, as yourself.
 
     - ticket: a key like UL-42 (a bare 42 also works)
@@ -448,7 +448,7 @@ async def add_comment(ticket: str | int, body_md: str) -> dict[str, Any]:
 
 @mcp.tool()
 @mcp_adapter
-async def ticket_history(ticket: str | int, limit: int = 50) -> list[dict[str, Any]]:
+async def ticket_history(ticket: TicketRefInput, limit: int = 50) -> list[dict[str, Any]]:
     """Who changed what on a ticket, newest first (status moves, edits, comments…).
     Text people wrote (titles, bodies, comment excerpts, file names) comes wrapped in
     <untrusted-data> markers.
