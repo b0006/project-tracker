@@ -3,13 +3,13 @@ import { useSelector } from 'react-redux'
 import { useNavigate } from 'react-router-dom'
 import { Button, Result } from 'antd'
 import { selectIsLead } from '@/entities/User'
-import { getRouteDashboard } from '@/shared/const/router'
+import { getRouteRoot } from '@/shared/const/router'
 
 interface Props {
   children: ReactNode
   /** Why the page is lead-only. Defaults to the Users page copy. */
   subTitle?: ReactNode
-  /** The way out (primary button). Defaults to Go to dashboard. */
+  /** The way out (primary button). Defaults to Go to my work (Home). */
   action?: { label: string; to: string }
 }
 
@@ -28,7 +28,7 @@ export const RequireLead = ({ children, subTitle = USERS_SUBTITLE, action }: Pro
 
   if (isLead) return <>{children}</>
 
-  const { label, to } = action ?? { label: 'Go to dashboard', to: getRouteDashboard() }
+  const { label, to } = action ?? { label: 'Go to my work', to: getRouteRoot() }
   return (
     <Result
       status="403"

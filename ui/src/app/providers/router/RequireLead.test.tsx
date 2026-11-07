@@ -45,7 +45,7 @@ const renderAs = (role: 'lead' | 'member', variant: 'users' | 'report' = 'users'
               }
             />
             <Route path="/report" element={<div>My report page</div>} />
-            <Route path="/dashboard" element={<div>Dashboard page</div>} />
+            <Route path="/" element={<div>My work page</div>} />
           </Routes>
         </App>
       </MemoryRouter>
@@ -54,12 +54,12 @@ const renderAs = (role: 'lead' | 'member', variant: 'users' | 'report' = 'users'
 }
 
 describe('RequireLead', () => {
-  it('a member opening /users sees "Leads only" in place and can go to the dashboard', () => {
+  it('a member opening /users sees "Leads only" in place and can go to My work', () => {
     renderAs('member')
     expect(screen.getByText('Leads only')).toBeInTheDocument()
     expect(screen.queryByText('Users page')).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Go to dashboard' }))
-    expect(screen.getByText('Dashboard page')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Go to my work' }))
+    expect(screen.getByText('My work page')).toBeInTheDocument()
   })
 
   it('keeps the users copy by default', () => {
@@ -78,7 +78,7 @@ describe('RequireLead', () => {
       screen.getByText('Only a team lead can see the team report. Your own report is under Report.'),
     ).toBeInTheDocument()
     expect(screen.queryByText('Team report page')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Go to dashboard' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Go to my work' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Go to my report' }))
     expect(screen.getByText('My report page')).toBeInTheDocument()
   })

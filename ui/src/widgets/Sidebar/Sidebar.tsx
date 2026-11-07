@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Layout, Menu, theme } from 'antd'
 import {
-  DashboardOutlined,
+  HomeOutlined,
   AppstoreOutlined,
   UnorderedListOutlined,
   InboxOutlined,
@@ -26,9 +26,9 @@ import {
   getRouteBacklog,
   getRouteBoard,
   getRouteCycles,
-  getRouteDashboard,
   getRouteMyBacklog,
   getRouteReport,
+  getRouteRoot,
   getRouteSettings,
   getRouteTeam,
   getRouteUsers,
@@ -57,14 +57,13 @@ export const Sidebar = ({ collapsed, onToggleCollapse }: Props) => {
   // only after the session boot has set the user, so the item never flashes for a member.
   const isLead = useSelector(selectIsLead)
 
-  // Team and Report sit at the top (D-24); My work joins above them later in this phase (UI-SPEC
-  // "Sidebar and routes"). The prefix match below also lights Report on /report/team. Team owns
-  // TeamOutlined, so Users moved to IdcardOutlined: two equal icons in the collapsed sidebar
-  // would be ambiguous (U11).
+  // My work (Home), Team and Report sit at the top (D-24, UI-SPEC "Sidebar and routes"); the old
+  // Dashboard item is gone and /dashboard redirects to /. Team owns TeamOutlined, so Users moved to
+  // IdcardOutlined: two equal icons in the collapsed sidebar would be ambiguous (U11).
   const items = [
+    { key: getRouteRoot(),      icon: <HomeOutlined />,         label: 'My work' },
     { key: getRouteTeam(),      icon: <TeamOutlined />,         label: 'Team' },
     { key: getRouteReport(),    icon: <FileTextOutlined />,     label: 'Report' },
-    { key: getRouteDashboard(), icon: <DashboardOutlined />,    label: 'Dashboard' },
     { key: getRouteBoard(),     icon: <AppstoreOutlined />,     label: 'Board' },
     { key: getRouteCycles(),    icon: <ScheduleOutlined />,     label: 'Cycles' },
     { key: getRouteActive(),    icon: <ThunderboltOutlined />,  label: 'Active' },
@@ -75,8 +74,13 @@ export const Sidebar = ({ collapsed, onToggleCollapse }: Props) => {
     { key: getRouteSettings(),  icon: <SettingOutlined />,      label: 'Settings' },
   ]
 
-  // Prefix match keeps the active item highlighted on sub-routes, e.g. /cycles/2026-W45 → Cycles.
-  const selectedKey = items.map((i) => i.key).find((k) => pathname.startsWith(k)) ?? getRouteDashboard()
+  // My work only on exactly `/` (every path starts with `/`); a prefix match for the rest keeps
+  // the item lit on sub-routes, e.g. /cycles/2026-W45 → Cycles and /report/team → Report.
+  const root = getRouteRoot()
+  const selectedKey =
+    pathname === root
+      ? root
+      : (items.map((i) => i.key).find((k) => k !== root && pathname.startsWith(k)) ?? '')
 
   return (
     <Sider
@@ -111,7 +115,7 @@ export const Sidebar = ({ collapsed, onToggleCollapse }: Props) => {
         }}
         onMouseEnter={() => setLogoHovered(true)}
         onMouseLeave={() => setLogoHovered(false)}
-        onClick={collapsed && logoHovered ? onToggleCollapse : () => navigate(getRouteDashboard())}
+        onClick={collapsed && logoHovered ? onToggleCollapse : () => navigate(getRouteRoot())}
       >
         {collapsed ? (
           logoHovered ? (
@@ -130,7 +134,7 @@ export const Sidebar = ({ collapsed, onToggleCollapse }: Props) => {
                 color: token.colorPrimary,
                 whiteSpace: 'nowrap',
               }}
-              onClick={(e) => { e.stopPropagation(); navigate(getRouteDashboard()) }}
+              onClick={(e) => { e.stopPropagation(); navigate(getRouteRoot()) }}
             >
               {APP_NAME}
             </span>

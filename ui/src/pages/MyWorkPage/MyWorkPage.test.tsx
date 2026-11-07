@@ -1,0 +1,280 @@
+import { configureStore } from '@reduxjs/toolkit'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { App } from 'antd'
+import { Provider } from 'react-redux'
+import { MemoryRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { authReducer, setUser, type User } from '@/entities/User'
+import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
+import { RoutePaths } from '@/shared/const/router'
+import { MyWorkPage } from './MyWorkPage'
+
+// AntD measures some components; jsdom has no ResizeObserver.
+class NoopResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+globalThis.ResizeObserver ??= NoopResizeObserver as unknown as typeof ResizeObserver
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+
+const freshToken = () => {
+  const b64 = (o: object) => btoa(JSON.stringify(o)).replace(/=+$/, '')
+  return `${b64({ alg: 'none' })}.${b64({ exp: Math.floor(Date.now() / 1000) + 3600 })}.sig`
+}
+
+const W46 = { key: '2026-W46', first_day: '2026-11-09', last_day: '2026-11-13' }
+
+const ticket = (id: number, title: string, over: Record<string, unknown> = {}) => ({
+  id,
+  key: `UL-${id}`,
+  title,
+  status: 'IN_PROGRESS',
+  priority: 'MEDIUM',
+  stuck_days: null,
+  ...over,
+})
+
+const myWork = (over: Record<string, unknown> = {}) => ({
+  today: '2026-11-12',
+  cycle: W46,
+  this_week: [
+    { status: 'IN_PROGRESS', tickets: [ticket(11, 'Login page', { stuck_days: 5 })] },
+    { status: 'IN_REVIEW', tickets: [ticket(12, 'Search API', { status: 'IN_REVIEW' })] },
+    { status: 'TODO', tickets: [ticket(13, 'Avatars', { status: 'TODO', priority: 'HIGH' })] },
+    { status: 'DONE', tickets: [ticket(14, 'Deploy script', { status: 'DONE' })] },
+  ],
+  waiting_on_you: [],
+  reviews: [],
+  report: { status: 'not_started', cycle_key: '2026-W46', updated_at: null, submitted_at: null },
+  cycle_progress: { ...W46, done: 12, total: 30 },
+  ...over,
+})
+
+const dashboard = { stats: {}, my_open_tickets: [], my_watched_updates: [] }
+
+type Handler = (path: string, method: string) => Response | undefined
+
+const fetchMock = vi.fn()
+const requests: { method: string; path: string }[] = []
+
+const serve = (handler: Handler = () => undefined) => {
+  fetchMock.mockImplementation(async (input: unknown) => {
+    const req = input as Request
+    const url = new URL(req.url)
+    const path = url.pathname.replace(/^\/api\/v1/, '')
+    requests.push({ method: req.method, path })
+    const res = handler(path, req.method)
+    if (res) return res
+    if (path === '/me/work') return json(200, myWork())
+    if (path === '/dashboard') return json(200, dashboard)
+    return json(404, { detail: 'nope', code: 'not_found' })
+  })
+}
+
+const renderPage = (path = '/') => {
+  const store = configureStore({
+    reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
+    middleware: (gDM) => gDM().concat(rtkApi.middleware),
+  })
+  store.dispatch(
+    setUser({
+      id: 1,
+      username: 'me',
+      name: 'Me',
+      role: 'member',
+      is_active: true,
+      must_change_password: false,
+      avatar_color: null,
+    } as User),
+  )
+  render(
+    <Provider store={store}>
+      <MemoryRouter initialEntries={[path]}>
+        <App>
+          <Routes>
+            <Route path={RoutePaths.root} element={<MyWorkPage />} />
+            {/* The same redirect AppRouter declares for the old Home. */}
+            <Route path={RoutePaths.dashboard} element={<Navigate to={RoutePaths.root} replace />} />
+            <Route path={RoutePaths.report} element={<div>My report page</div>} />
+            <Route path={RoutePaths.cycles} element={<div>Cycles page</div>} />
+          </Routes>
+        </App>
+      </MemoryRouter>
+    </Provider>,
+  )
+  return store
+}
+
+const card = (title: string) => {
+  const head = screen.getByText(title, { selector: '.ant-card-head-title' })
+  const el = head.closest('.ant-card')
+  if (!el) throw new Error(`no card ${title}`)
+  return el as HTMLElement
+}
+
+beforeEach(() => {
+  fetchMock.mockReset()
+  requests.length = 0
+  vi.stubGlobal('fetch', fetchMock)
+  setAccessToken(freshToken())
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  clearAccessToken()
+})
+
+describe('MyWorkPage', () => {
+  it('titles the page My work with the cycle key and range, and New ticket is not primary', async () => {
+    serve()
+    renderPage()
+    const heading = await screen.findByRole('heading', { name: 'My work' })
+    await waitFor(() =>
+      expect(within(heading.parentElement as HTMLElement).getByText('2026-W46 · Nov 9–13')).toBeInTheDocument(),
+    )
+    const newTicket = screen.getByRole('button', { name: /New ticket/ })
+    expect(newTicket).not.toHaveClass('ant-btn-primary')
+  })
+
+  it('groups my tickets in the server order with word labels and no counts', async () => {
+    serve()
+    renderPage()
+    await screen.findByText('Login page')
+    const week = card('This week')
+    const labels = Array.from(week.querySelectorAll('section')).map((s) => s.getAttribute('aria-label'))
+    expect(labels).toEqual(['In progress', 'In review', 'To do', 'Done this week'])
+    expect(within(week).queryByText('Blocked')).toBeNull()
+    expect(within(week).queryByText(/\(\d+\)|^\d+$/)).toBeNull()
+  })
+
+  it('shows the key, an ellipsized title link with a title attribute and the priority tag', async () => {
+    serve()
+    renderPage()
+    const link = await screen.findByRole('link', { name: 'Avatars' })
+    expect(link).toHaveAttribute('href', '/tickets/UL-13')
+    expect(link).toHaveAttribute('title', 'Avatars')
+    expect(link).toHaveStyle({ whiteSpace: 'nowrap', textOverflow: 'ellipsis' })
+    const row = link.parentElement as HTMLElement
+    expect(within(row).getByText('UL-13')).toBeInTheDocument()
+    expect(within(row).getByText('HIGH')).toBeInTheDocument()
+  })
+
+  it('flags a stuck ticket and nothing else', async () => {
+    serve()
+    renderPage()
+    await screen.findByText('Login page')
+    expect(screen.getByLabelText('No status change for 5 days')).toBeInTheDocument()
+    expect(screen.getAllByText(/^Stuck ·/)).toHaveLength(1)
+  })
+
+  it('draws done rows in secondary text', async () => {
+    serve()
+    renderPage()
+    const done = await screen.findByRole('link', { name: 'Deploy script' })
+    const open = screen.getByRole('link', { name: 'Search API' })
+    expect(done.style.color).not.toBe('')
+    expect(open.style.color).toBe('')
+  })
+
+  it("shows the empty state with Open this week when nothing of mine is in the cycle", async () => {
+    serve((p) => (p === '/me/work' ? json(200, myWork({ this_week: [] })) : undefined))
+    renderPage()
+    expect(await screen.findByText("Nothing of yours in this week's cycle")).toBeInTheDocument()
+    expect(
+      screen.getByText(/Take a ticket from Unassigned in this cycle, or move one of yours to IN_PROGRESS/),
+    ).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('link', { name: 'Open this week' }))
+    expect(await screen.findByText('Cycles page')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['not_started', null, null, "You haven't started your report for 2026-W46.", 'Start my report', true],
+    [
+      'draft',
+      '2026-11-12T13:20:00Z',
+      null,
+      /^Your draft was last saved .+\. It isn't submitted yet\.$/,
+      'Open my report',
+      true,
+    ],
+    ['submitted', '2026-11-12T13:20:00Z', '2026-11-12T13:20:00Z', /^Submitted .+\.$/, 'View my report', false],
+    [
+      'edited_after_submit',
+      '2026-11-13T09:00:00Z',
+      '2026-11-12T13:20:00Z',
+      /^Submitted .+, then edited\. Submit again so your lead sees the changes\.$/,
+      'Open my report',
+      false,
+    ],
+  ])('the report card for %s says one sentence and offers one button', async (status, updated, submitted, sentence, button, primary) => {
+    serve((p) =>
+      p === '/me/work'
+        ? json(
+            200,
+            myWork({ report: { status, cycle_key: '2026-W46', updated_at: updated, submitted_at: submitted } }),
+          )
+        : undefined,
+    )
+    renderPage()
+    const btn = await screen.findByRole('button', { name: button })
+    const report = card('My report')
+    expect(within(report).getByText(sentence)).toBeInTheDocument()
+    expect(within(report).getAllByRole('button')).toHaveLength(1)
+    if (primary) expect(btn).toHaveClass('ant-btn-primary')
+    else expect(btn).not.toHaveClass('ant-btn-primary')
+  })
+
+  it('the report button opens /report', async () => {
+    serve()
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Start my report' }))
+    expect(await screen.findByText('My report page')).toBeInTheDocument()
+  })
+
+  it('never asks for the report itself on load, so opening My work creates no draft', async () => {
+    serve()
+    renderPage()
+    await screen.findByRole('button', { name: 'Start my report' })
+    expect(requests.some((r) => r.path.startsWith('/reports'))).toBe(false)
+  })
+
+  it('shows both error Alerts with their own reload buttons, and a reload asks again', async () => {
+    serve((p) => (p === '/me/work' ? json(500, { detail: 'boom' }) : undefined))
+    renderPage()
+    expect(await screen.findByText("Couldn't load your work.")).toBeInTheDocument()
+    expect(screen.getByText("Couldn't load your report status.")).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Reload report status' })).toBeInTheDocument()
+    const before = requests.filter((r) => r.path === '/me/work').length
+    serve()
+    fireEvent.click(screen.getByRole('button', { name: 'Reload my work' }))
+    expect(await screen.findByText('Login page')).toBeInTheDocument()
+    expect(requests.filter((r) => r.path === '/me/work').length).toBeGreaterThan(before)
+  })
+
+  it('reuses the cycle progress card and keeps Updates on tickets I watch, with no statistic tiles', async () => {
+    serve()
+    renderPage()
+    await screen.findByText('12 of 30 tickets done')
+    expect(card('Cycle progress')).toBeInTheDocument()
+    expect(await screen.findByText('Updates on tickets I watch')).toBeInTheDocument()
+    expect(document.querySelector('.ant-statistic')).toBeNull()
+    expect(screen.queryByText('My backlog')).toBeNull()
+  })
+
+  it('puts My report first on narrow screens (DOM order)', async () => {
+    serve()
+    renderPage()
+    await screen.findByText('Login page')
+    const titles = Array.from(document.querySelectorAll('.ant-card-head-title')).map((el) => el.textContent)
+    expect(titles.indexOf('My report')).toBeLessThan(titles.indexOf('This week'))
+  })
+
+  it('an old /dashboard link lands on My work', async () => {
+    serve()
+    renderPage('/dashboard')
+    expect(await screen.findByRole('heading', { name: 'My work' })).toBeInTheDocument()
+  })
+})

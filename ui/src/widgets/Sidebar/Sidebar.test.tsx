@@ -1,9 +1,10 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { Provider } from 'react-redux'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 import { authReducer, setUser, type User } from '@/entities/User'
+import { APP_NAME } from '@/shared/const/app'
 import { Sidebar } from './Sidebar'
 
 vi.mock('@/shared/lib/theme', () => ({
@@ -58,9 +59,11 @@ describe('Sidebar', () => {
     expect(item).toHaveClass('ant-menu-item-selected')
   })
 
-  it('shows Team (TeamOutlined) then Report (FileTextOutlined) at the top', () => {
+  it('shows My work (HomeOutlined), Team (TeamOutlined) then Report (FileTextOutlined) at the top', () => {
     renderAs('member')
-    const [team, report] = screen.getAllByRole('menuitem')
+    const [home, team, report] = screen.getAllByRole('menuitem')
+    expect(home).toHaveTextContent('My work')
+    expect(home.querySelector('.anticon-home')).not.toBeNull()
     expect(team).toHaveTextContent('Team')
     expect(team.querySelector('.anticon-team')).not.toBeNull()
     expect(report).toHaveTextContent('Report')
@@ -94,13 +97,49 @@ describe('Sidebar', () => {
     expect(labels.slice(board, board + 3)).toEqual(['Board', 'Cycles', 'Active'])
   })
 
-  it('orders the top of the menu Team, Report, Board, Cycles, Active', () => {
-    renderAs('member')
+  it('orders the whole menu for a lead (final Phase 3 order)', () => {
+    renderAs('lead')
     const labels = screen.getAllByRole('menuitem').map((el) => el.textContent)
-    const team = labels.indexOf('Team')
-    expect(labels.slice(team, team + 2)).toEqual(['Team', 'Report'])
-    const board = labels.indexOf('Board')
-    expect(labels.slice(board, board + 3)).toEqual(['Board', 'Cycles', 'Active'])
-    expect(team).toBeLessThan(board)
+    expect(labels).toEqual([
+      'My work',
+      'Team',
+      'Report',
+      'Board',
+      'Cycles',
+      'Active',
+      'My Backlog',
+      'Backlog',
+      'Archive',
+      'Users',
+      'Settings',
+    ])
+  })
+
+  it('has no Dashboard item', () => {
+    renderAs('lead')
+    expect(screen.queryByText('Dashboard')).toBeNull()
+    expect(document.querySelector('.anticon-dashboard')).toBeNull()
+  })
+
+  it('highlights My work on exactly /', () => {
+    renderAs('member', '/')
+    const selected = screen.getAllByRole('menuitem').filter((el) => el.classList.contains('ant-menu-item-selected'))
+    expect(selected.map((el) => el.textContent)).toEqual(['My work'])
+  })
+
+  it.each(['/team', '/report/team', '/board', '/tickets/UL-1', '/settings'])(
+    'does not highlight My work on %s',
+    (path) => {
+      renderAs('lead', path)
+      const home = screen.getAllByRole('menuitem').find((el) => el.textContent === 'My work')
+      expect(home).not.toHaveClass('ant-menu-item-selected')
+    },
+  )
+
+  it('the logo goes to My work', () => {
+    renderAs('member', '/board')
+    fireEvent.click(screen.getByText(APP_NAME))
+    const home = screen.getAllByRole('menuitem').find((el) => el.textContent === 'My work')
+    expect(home).toHaveClass('ant-menu-item-selected')
   })
 })

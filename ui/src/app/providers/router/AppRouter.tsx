@@ -1,6 +1,6 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { LoginPage } from '@/pages/LoginPage'
-import { DashboardPage } from '@/pages/DashboardPage'
+import { MyWorkPage } from '@/pages/MyWorkPage'
 import { BoardPage } from '@/pages/BoardPage'
 import { CyclesPage } from '@/pages/CyclesPage'
 import { ActivePage } from '@/pages/ActivePage'
@@ -58,8 +58,9 @@ export const AppRouter = () => (
         </AuthGuard>
       }
     >
-      <Route path={getRouteRoot()} element={<Navigate to={getRouteDashboard()} replace />} />
-      <Route path={getRouteDashboard()} element={<DashboardPage />} />
+      <Route path={getRouteRoot()} element={<MyWorkPage />} />
+      {/* The old Home: bookmarks, the post-login and change-password navigations land on My work. */}
+      <Route path={getRouteDashboard()} element={<Navigate to={getRouteRoot()} replace />} />
       <Route path={getRouteBoard()} element={<BoardPage />} />
       <Route path={getRouteCycles()} element={<CyclesPage />} />
       <Route path={RoutePaths.cycle} element={<CyclesPage />} />

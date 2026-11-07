@@ -11,6 +11,8 @@ const { Text } = Typography
 interface Props {
   /** `cycle_progress` from the team status or my work; `undefined` while it loads. */
   progress: CycleProgress | undefined
+  /** The card title; My work calls it Cycle progress, beside its own This week tickets card. */
+  title?: string
 }
 
 /**
@@ -18,7 +20,7 @@ interface Props {
  * and "12 of 30 tickets done", never a share or a score. Presentational, data via props, so the
  * Team page and My work (03-07) share it from `entities/Team`.
  */
-export const CycleProgressCard = ({ progress }: Props) => {
+export const CycleProgressCard = ({ progress, title = 'This week' }: Props) => {
   const { token } = theme.useToken()
 
   let body
@@ -53,5 +55,5 @@ export const CycleProgressCard = ({ progress }: Props) => {
       )
   }
 
-  return <Card title="This week">{body}</Card>
+  return <Card title={title}>{body}</Card>
 }
