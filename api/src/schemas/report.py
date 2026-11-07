@@ -74,3 +74,26 @@ class ReportSubmitResponse(BaseModel):
     version: int | None
     revision: int
     submitted_at: datetime | None
+
+
+class MissingMember(BaseModel):
+    """A roster member who has not submitted for the week. No timestamps or counts (D-11)."""
+
+    id: int
+    username: str
+    name: str
+    avatar_color: str | None
+    has_draft: bool
+
+
+class TeamReportResponse(BaseModel):
+    """The lead's team report (D-03, D-11, D-12). `submitted`/`expected` count active members
+    only; `team_text` is built from the stored submissions and is `""` when nobody submitted."""
+
+    cycle: ReportCycleInfo
+    week: Literal["current", "previous", "past"]
+    editable: bool
+    submitted: int
+    expected: int
+    missing: list[MissingMember]
+    team_text: str

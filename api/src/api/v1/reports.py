@@ -1,4 +1,5 @@
-"""/api/v1/reports — the member's Friday report (D-01..D-12, REP-01, REP-02).
+"""/api/v1/reports — the member's Friday report and the lead's team report (D-01..D-12,
+REP-01..REP-04).
 
 Every handler commits, GETs included: `report_service` runs `cycle_service.ensure_current`,
 which may close a due cycle, and opening a report creates the draft row (ADR 0014, D-05).
@@ -20,14 +21,16 @@ from ...core.cycle_calendar import first_last_day
 from ...core.db import get_db
 from ...core.deps import get_current_user
 from ...core.ticket_keys import format_ticket_key
-from ...models import User
+from ...models import Cycle, User
 from ...schemas import (
+    MissingMember,
     ReportCycleInfo,
     ReportResponse,
     ReportSaveRequest,
     ReportSubmission,
     ReportSubmitRequest,
     ReportSubmitResponse,
+    TeamReportResponse,
     TicketRef,
 )
 from ...services import report_service
@@ -35,14 +38,17 @@ from ...services import report_service
 router = APIRouter()
 
 
-def report_to_response(view: report_service.ReportView) -> ReportResponse:
-    c = view.cycle
+def _cycle_info(c: Cycle) -> ReportCycleInfo:
     first_day, last_day = first_last_day(c.iso_year, c.iso_week)
+    return ReportCycleInfo(key=c.key, first_day=first_day, last_day=last_day)
+
+
+def report_to_response(view: report_service.ReportView) -> ReportResponse:
     latest = view.latest_submission
     report = view.report
     return ReportResponse(
         id=view.id,
-        cycle=ReportCycleInfo(key=c.key, first_day=first_day, last_day=last_day),
+        cycle=_cycle_info(view.cycle),
         week=view.week,
         editable=view.editable,
         status=view.status,
@@ -81,6 +87,41 @@ def submit_to_response(result: report_service.SubmitResult) -> ReportSubmitRespo
         revision=result.revision,
         submitted_at=result.submitted_at,
     )
+
+
+def team_to_response(team: report_service.TeamReport) -> TeamReportResponse:
+    return TeamReportResponse(
+        cycle=_cycle_info(team.cycle),
+        week=team.week,
+        editable=team.editable,
+        submitted=team.submitted,
+        expected=team.expected,
+        missing=[
+            MissingMember(
+                id=row.user.id,
+                username=row.user.username,
+                name=row.user.name,
+                avatar_color=row.user.avatar_color,
+                has_draft=row.has_draft,
+            )
+            for row in team.missing
+        ],
+        team_text=team.team_text,
+    )
+
+
+@router.get("/reports/team", response_model=TeamReportResponse)
+async def get_team_report(
+    cycle: str = Query("current", max_length=16, description="current | previous | 2026-W45"),
+    me: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> TeamReportResponse:
+    """Lead only: who on the roster submitted for the week, who is missing (and whether they have
+    a draft), and the channel text built from the stored submissions. The tracker never posts it;
+    the lead copies it into «Еженедельные отчёты»."""
+    team = await report_service.team_report(db, actor=me, cycle_ref=cycle)
+    await db.commit()  # any lazy close (ADR 0014)
+    return team_to_response(team)
 
 
 @router.get("/reports/me", response_model=ReportResponse)

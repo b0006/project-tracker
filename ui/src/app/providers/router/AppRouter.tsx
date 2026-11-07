@@ -10,6 +10,7 @@ import { ArchivePage } from '@/pages/ArchivePage'
 import { TicketPage } from '@/pages/TicketPage'
 import { UsersPage } from '@/pages/UsersPage'
 import { ReportPage } from '@/pages/ReportPage'
+import { TeamReportPage } from '@/pages/TeamReportPage'
 import { SettingsPage } from '@/pages/SettingsPage'
 import { HealthPage } from '@/pages/HealthPage'
 import { ChangePasswordPage } from '@/pages/ChangePasswordPage'
@@ -30,6 +31,7 @@ import {
   getRouteReport,
   getRouteRoot,
   getRouteSettings,
+  getRouteTeamReport,
   getRouteUsers,
   RoutePaths,
 } from '@/shared/const/router'
@@ -65,6 +67,14 @@ export const AppRouter = () => (
       <Route path={getRouteArchive()} element={<ArchivePage />} />
       <Route path={RoutePaths.ticket} element={<TicketPage />} />
       <Route path={getRouteReport()} element={<ReportPage />} />
+      <Route
+        path={getRouteTeamReport()}
+        element={
+          <RequireLead>
+            <TeamReportPage />
+          </RequireLead>
+        }
+      />
       <Route
         path={getRouteUsers()}
         element={

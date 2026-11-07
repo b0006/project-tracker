@@ -8,6 +8,8 @@ export type {
   TicketRef,
   ReportSubmission,
   ReportCycleInfo,
+  TeamReportResponse as TeamReport,
+  MissingMember,
 } from '@/shared/api'
 
 /** Where a report stands (D-08); the values `ReportResponse.status` carries. */

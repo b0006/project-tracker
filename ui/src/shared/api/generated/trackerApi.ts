@@ -93,6 +93,17 @@ const injectedRtkApi = api
         }),
         providesTags: ["reports"],
       }),
+      getTeamReport: build.query<GetTeamReportApiResponse, GetTeamReportApiArg>(
+        {
+          query: (queryArg) => ({
+            url: `/reports/team`,
+            params: {
+              cycle: queryArg.cycle,
+            },
+          }),
+          providesTags: ["reports"],
+        },
+      ),
       saveReport: build.mutation<SaveReportApiResponse, SaveReportApiArg>({
         query: (queryArg) => ({
           url: `/reports/${queryArg.reportId}`,
@@ -256,6 +267,12 @@ export type CycleUnassignedApiArg = {
 export type GetMyReportApiResponse =
   /** status 200 Successful Response */ ReportResponse;
 export type GetMyReportApiArg = {
+  /** current | previous | 2026-W45 */
+  cycle?: string;
+};
+export type GetTeamReportApiResponse =
+  /** status 200 Successful Response */ TeamReportResponse;
+export type GetTeamReportApiArg = {
   /** current | previous | 2026-W45 */
   cycle?: string;
 };
@@ -507,6 +524,22 @@ export type ReportResponse = {
   updated_at: string | null;
   week: "current" | "previous" | "past";
 };
+export type MissingMember = {
+  avatar_color: string | null;
+  has_draft: boolean;
+  id: number;
+  name: string;
+  username: string;
+};
+export type TeamReportResponse = {
+  cycle: ReportCycleInfo;
+  editable: boolean;
+  expected: number;
+  missing: MissingMember[];
+  submitted: number;
+  team_text: string;
+  week: "current" | "previous" | "past";
+};
 export type ReportSaveRequest = {
   done: string;
   planned: string;
@@ -564,6 +597,8 @@ export const {
   useLazyCycleUnassignedQuery,
   useGetMyReportQuery,
   useLazyGetMyReportQuery,
+  useGetTeamReportQuery,
+  useLazyGetTeamReportQuery,
   useSaveReportMutation,
   useRegenerateReportMutation,
   useSubmitReportMutation,

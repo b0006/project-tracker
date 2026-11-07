@@ -14,6 +14,7 @@ export const RoutePaths = {
   archive: '/archive',
   ticket: '/tickets/:ref',
   report: '/report',
+  teamReport: '/report/team',
   users: '/users',
   settings: '/settings',
   health: '/health',
@@ -39,6 +40,9 @@ export const getRouteTicket = (ref: number | string) =>
 // Interaction Contract 1). Encoded, so a value can never add query parameters.
 export const getRouteReport = (cycle?: string) =>
   cycle ? `${RoutePaths.report}?cycle=${encodeURIComponent(cycle)}` : RoutePaths.report
+// The lead's team report, same `cycle` values as `getRouteReport`.
+export const getRouteTeamReport = (cycle?: string) =>
+  cycle ? `${RoutePaths.teamReport}?cycle=${encodeURIComponent(cycle)}` : RoutePaths.teamReport
 export const getRouteUsers = () => RoutePaths.users
 export const getRouteSettings = () => RoutePaths.settings
 export const getRouteHealth = () => RoutePaths.health

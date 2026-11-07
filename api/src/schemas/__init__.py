@@ -27,12 +27,14 @@ from .cycle import (
 from .dashboard import DashboardResponse, DashboardStats
 from .event import EventResponse, MarkReadRequest, NotificationResponse, UnreadCountResponse
 from .report import (
+    MissingMember,
     ReportCycleInfo,
     ReportResponse,
     ReportSaveRequest,
     ReportSubmission,
     ReportSubmitRequest,
     ReportSubmitResponse,
+    TeamReportResponse,
     TicketRef,
 )
 from .search import SearchHit, SearchResponse
@@ -77,6 +79,7 @@ __all__ = [
     "LoginRequest",
     "LoginResponse",
     "MarkReadRequest",
+    "MissingMember",
     "NotificationResponse",
     "PlanItem",
     "PlanRequest",
@@ -91,6 +94,7 @@ __all__ = [
     "RoleChangeRequest",
     "SearchHit",
     "SearchResponse",
+    "TeamReportResponse",
     "TemporaryPasswordResponse",
     "TicketCreate",
     "TicketListResponse",

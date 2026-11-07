@@ -955,6 +955,47 @@
         "title": "MarkReadRequest",
         "type": "object"
       },
+      "MissingMember": {
+        "description": "A roster member who has not submitted for the week. No timestamps or counts (D-11).",
+        "properties": {
+          "avatar_color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Color"
+          },
+          "has_draft": {
+            "title": "Has Draft",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "username",
+          "name",
+          "avatar_color",
+          "has_draft"
+        ],
+        "title": "MissingMember",
+        "type": "object"
+      },
       "NotificationResponse": {
         "properties": {
           "created_at": {
@@ -1585,6 +1626,57 @@
           "limit"
         ],
         "title": "SearchResponse",
+        "type": "object"
+      },
+      "TeamReportResponse": {
+        "description": "The lead's team report (D-03, D-11, D-12). `submitted`/`expected` count active members\nonly; `team_text` is built from the stored submissions and is `\"\"` when nobody submitted.",
+        "properties": {
+          "cycle": {
+            "$ref": "#/components/schemas/ReportCycleInfo"
+          },
+          "editable": {
+            "title": "Editable",
+            "type": "boolean"
+          },
+          "expected": {
+            "title": "Expected",
+            "type": "integer"
+          },
+          "missing": {
+            "items": {
+              "$ref": "#/components/schemas/MissingMember"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "submitted": {
+            "title": "Submitted",
+            "type": "integer"
+          },
+          "team_text": {
+            "title": "Team Text",
+            "type": "string"
+          },
+          "week": {
+            "enum": [
+              "current",
+              "previous",
+              "past"
+            ],
+            "title": "Week",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cycle",
+          "week",
+          "editable",
+          "submitted",
+          "expected",
+          "missing",
+          "team_text"
+        ],
+        "title": "TeamReportResponse",
         "type": "object"
       },
       "TemporaryPasswordResponse": {
@@ -3278,6 +3370,58 @@
           }
         ],
         "summary": "Get My Report",
+        "tags": [
+          "reports"
+        ]
+      }
+    },
+    "/reports/team": {
+      "get": {
+        "description": "Lead only: who on the roster submitted for the week, who is missing (and whether they have\na draft), and the channel text built from the stored submissions. The tracker never posts it;\nthe lead copies it into «Еженедельные отчёты».",
+        "operationId": "get_team_report",
+        "parameters": [
+          {
+            "description": "current | previous | 2026-W45",
+            "in": "query",
+            "name": "cycle",
+            "required": false,
+            "schema": {
+              "default": "current",
+              "description": "current | previous | 2026-W45",
+              "maxLength": 16,
+              "title": "Cycle",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamReportResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Team Report",
         "tags": [
           "reports"
         ]

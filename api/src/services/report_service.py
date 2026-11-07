@@ -18,7 +18,11 @@ Rules:
   serialised by BEGIN IMMEDIATE, so the read-check-write on `revision` cannot lose an update;
 - one `validate_sections` serves REST and MCP, preview and confirm (D-09);
 - `weekly_report_submissions` is insert-only (the database refuses UPDATE and DELETE); a
-  resubmission appends version N+1 (D-07, D-08).
+  resubmission appends version N+1 (D-07, D-08);
+- the team report (D-03, D-11, D-12) is lead-only, checked here first (`require_lead`, before the
+  cycle is even parsed), because MCP has no router. It is computed on read from the stored
+  `rendered_text` of each latest submission, so renames, retitles and later draft edits never
+  change it. The tracker never posts it anywhere: the lead copies it by hand.
 """
 
 from __future__ import annotations
@@ -30,7 +34,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core import report_format
-from ..core.cycle_calendar import next_week, prev_week
+from ..core.cycle_calendar import first_last_day, next_week, prev_week
 from ..core.errors import ConflictError, NotFoundError, UnprocessableError
 from ..core.ticket_keys import _MAX_ID, format_ticket_key
 from ..models import (
@@ -43,6 +47,7 @@ from ..models import (
     WeeklyReportSubmission,
 )
 from . import cycle_service
+from .authz import Actor, require_lead
 
 PROBLEMS_HINT = (
     "Опишите своими словами, что мешало или может помешать. Если сложностей нет — напишите «Нет»."
@@ -548,4 +553,91 @@ async def submit_report(
         revision=report.revision,
         version=version,
         submitted_at=now,
+    )
+
+
+# ── Team report (lead only; D-03, D-05, D-11, D-12) ──────────────────────────
+
+
+@dataclass
+class MissingRow:
+    """A roster member with no submission for the cycle, and whether a draft row exists."""
+
+    user: User
+    has_draft: bool
+
+
+@dataclass
+class TeamReport:
+    """`submitted` / `expected` count active members only; leads are in `team_text` but never in
+    the count or the missing list (D-03, D-11)."""
+
+    cycle: Cycle
+    week: str  # current | previous | past
+    editable: bool
+    submitted: int
+    expected: int
+    missing: list[MissingRow]
+    team_text: str
+
+
+def _roster_order(user: User) -> tuple[str, int]:
+    return (user.name.casefold(), user.id)
+
+
+async def _active_users(db: AsyncSession, role: str) -> list[User]:
+    rows = (
+        (await db.execute(select(User).where(User.role == role, User.is_active.is_(True))))
+        .scalars()
+        .all()
+    )
+    return sorted(rows, key=_roster_order)
+
+
+async def team_report(
+    db: AsyncSession, *, actor: Actor, cycle_ref: str = "current", now: datetime | None = None
+) -> TeamReport:
+    """The lead's Friday view of `cycle_ref` (`current | previous | 2026-W45`): how many roster
+    members (active `member` users) submitted, who is missing and whether they have a draft, and
+    the channel text. The text is the header, then each member's latest stored `rendered_text`
+    in roster order (name case-insensitive, then id), then the leads' in the same order; `""`
+    when nobody submitted. Deactivated users are in neither the lists nor the text. Read-only:
+    it never creates a cycle or a report row."""
+    require_lead(actor)
+    now = _at(now)
+    cycle, week = await cycle_service.resolve_report_cycle(db, cycle_ref, now)
+    roster = await _active_users(db, "member")
+    leads = await _active_users(db, "lead")
+
+    latest: dict[int, WeeklyReportSubmission] = {}
+    for sub in (
+        await db.execute(
+            select(WeeklyReportSubmission).where(WeeklyReportSubmission.cycle_id == cycle.id)
+        )
+    ).scalars():
+        held = latest.get(sub.user_id)
+        if held is None or sub.version > held.version:
+            latest[sub.user_id] = sub
+    with_draft = set(
+        (await db.execute(select(WeeklyReport.user_id).where(WeeklyReport.cycle_id == cycle.id)))
+        .scalars()
+        .all()
+    )
+
+    missing = [
+        MissingRow(user=u, has_draft=u.id in with_draft) for u in roster if u.id not in latest
+    ]
+    blocks = [latest[u.id].rendered_text for u in roster + leads if u.id in latest]
+    first_day, last_day = first_last_day(cycle.iso_year, cycle.iso_week)
+    team_text = report_format.render_team_text(
+        report_format.team_header(cycle.key, first_day, last_day), blocks
+    )
+    return TeamReport(
+        cycle=cycle,
+        week=week,
+        editable=week in ("current", "previous"),
+        submitted=len(roster) - len(missing),
+        expected=len(roster),
+        missing=missing,
+        team_text=team_text,
     )
