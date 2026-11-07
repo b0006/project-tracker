@@ -3,6 +3,7 @@ import { Button, Empty, Space, Spin, Typography } from 'antd'
 import { PlusOutlined } from '@ant-design/icons'
 import { useSelector } from 'react-redux'
 import { Link, useSearchParams } from 'react-router-dom'
+import { useCycleLabels } from '@/entities/Cycle'
 import {
   useListTicketsQuery,
   type TicketArea,
@@ -19,24 +20,37 @@ const { Title, Text } = Typography
 const FILTER_KEYS = ['q', 'area', 'status', 'priority', 'type', 'assignee_id', 'label', 'cycle']
 
 // The board with a cycle filter and nothing in it (UI-SPEC "Cycle filter"): an Empty in place of
-// the four empty columns, plus the lead's way into Plan mode for that week.
-const EMPTY_COPY: Record<string, { text: string; plan: string; to: string }> = {
+// the four empty columns. Only a week that really has no tickets says so and offers the lead's
+// way into Plan mode. The board shows open work only (view=active), so a week whose tickets are
+// all done, or whose tickets other filters rule out, says that instead (WR-GAP-03).
+const EMPTY_COPY: Record<
+  string,
+  { text: string; plan: string; to: string; noOpen: string; noMatch: string }
+> = {
   current: {
     text: "Nothing in this week's cycle yet.",
     plan: 'Plan this week',
     to: `${getRouteCycles()}?plan=1`,
+    noOpen: "This week's cycle has no open tickets.",
+    noMatch: "No open tickets in this week's cycle match these filters.",
   },
   next: {
     text: 'Nothing planned for next week yet.',
     plan: 'Plan next week',
     to: `${getRouteCycle('next')}?plan=1`,
+    noOpen: "Next week's cycle has no open tickets.",
+    noMatch: "No open tickets in next week's cycle match these filters.",
   },
 }
+
+// Filters besides the cycle; any of them can empty the board while the week has tickets.
+const OTHER_FILTERS = ['q', 'area', 'priority', 'type', 'assignee_id', 'label']
 
 export const BoardPage = () => {
   const [params, setParams] = useSearchParams()
   const [createOpen, setCreateOpen] = useState(false)
   const isLead = useSelector(selectIsLead)
+  const labels = useCycleLabels()
 
   const filters: Filters = useMemo(() => ({
     q: params.get('q') || undefined,
@@ -71,7 +85,11 @@ export const BoardPage = () => {
 
   const showAll = () => updateFilters({ ...filters, cycle: undefined })
   const emptyCopy = filters.cycle ? EMPTY_COPY[filters.cycle] : undefined
-  const cycleEmpty = currentData && currentData.items.length === 0 ? emptyCopy : undefined
+  const boardEmpty = currentData && currentData.items.length === 0 ? emptyCopy : undefined
+  const otherFilters = OTHER_FILTERS.some((k) => params.get(k))
+  const cycleCounts = filters.cycle === 'current' ? labels.currentCounts : labels.nextCounts
+  // Unknown counts (still loading, or failed) never claim the week is empty.
+  const weekEmpty = !otherFilters && cycleCounts?.tickets === 0
 
   return (
     <div>
@@ -99,10 +117,16 @@ export const BoardPage = () => {
         />
       ) : !currentData ? (
         <Spin />
-      ) : cycleEmpty ? (
-        <Empty description={<Text type="secondary">{cycleEmpty.text}</Text>}>
-          {isLead && <Link to={cycleEmpty.to}>{cycleEmpty.plan}</Link>}
+      ) : boardEmpty && weekEmpty ? (
+        <Empty description={<Text type="secondary">{boardEmpty.text}</Text>}>
+          {isLead && <Link to={boardEmpty.to}>{boardEmpty.plan}</Link>}
         </Empty>
+      ) : boardEmpty ? (
+        <Empty
+          description={
+            <Text type="secondary">{otherFilters ? boardEmpty.noMatch : boardEmpty.noOpen}</Text>
+          }
+        />
       ) : (
         <KanbanBoard tickets={currentData.items} />
       )}

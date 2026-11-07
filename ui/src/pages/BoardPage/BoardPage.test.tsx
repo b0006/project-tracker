@@ -49,6 +49,28 @@ const ticket = (id: number, over: Record<string, unknown> = {}) => ({
 
 const fetchMock = vi.fn()
 const listSearches: URLSearchParams[] = []
+// Tickets in this week's and next week's cycle, in any status (GET /cycles/{current,next} counts).
+const cycleTickets = { current: 0, next: 0 }
+
+const cycleDetail = (which: 'current' | 'next') => ({
+  cycle: {
+    id: which === 'current' ? 46 : 47,
+    key: which === 'current' ? '2026-W46' : '2026-W47',
+    iso_year: 2026,
+    iso_week: which === 'current' ? 46 : 47,
+    status: which === 'current' ? 'active' : 'planned',
+    starts_at: '2026-11-08T21:00:00Z',
+    ends_at: '2026-11-15T21:00:00Z',
+    first_day: which === 'current' ? '2026-11-09' : '2026-11-16',
+    last_day: which === 'current' ? '2026-11-13' : '2026-11-20',
+    closed_at: null,
+    is_current: which === 'current',
+    is_next: which === 'next',
+    summary: null,
+  },
+  tickets: [],
+  counts: { tickets: cycleTickets[which], done: cycleTickets[which], unassigned: 0 },
+})
 
 type Handler = (search: URLSearchParams) => Response | Promise<Response> | undefined
 
@@ -62,6 +84,8 @@ const serve = (tickets: Handler) => {
     }
     if (path === '/users') return json(200, [])
     if (path === '/labels') return json(200, [])
+    if (path === '/cycles/current') return json(200, cycleDetail('current'))
+    if (path === '/cycles/next') return json(200, cycleDetail('next'))
     return json(404, { detail: 'nope', code: 'not_found' })
   })
 }
@@ -110,6 +134,8 @@ const selectedSegment = () =>
 beforeEach(() => {
   fetchMock.mockReset()
   listSearches.length = 0
+  cycleTickets.current = 0
+  cycleTickets.next = 0
   vi.stubGlobal('fetch', fetchMock)
   setAccessToken(freshToken())
 })
@@ -215,6 +241,33 @@ describe('BoardPage: empty, invalid and error states', () => {
       'href',
       '/cycles/next?plan=1',
     )
+  })
+
+  it('a week whose tickets are all closed says so, with no plan link even for a lead (WR-GAP-03)', async () => {
+    cycleTickets.current = 3
+    serve(() => json(200, { items: [], total: 0 }))
+    renderAt('/board?cycle=current', 'lead')
+    expect(await screen.findByText("This week's cycle has no open tickets.")).toBeInTheDocument()
+    expect(screen.queryByText("Nothing in this week's cycle yet.")).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Plan this week' })).not.toBeInTheDocument()
+  })
+
+  it('another filter that matches nothing in the week says "match these filters" (WR-GAP-03)', async () => {
+    serve(() => json(200, { items: [], total: 0 }))
+    renderAt('/board?cycle=current&area=QA', 'lead')
+    expect(
+      await screen.findByText("No open tickets in this week's cycle match these filters."),
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Nothing in this week's cycle yet.")).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Plan this week' })).not.toBeInTheDocument()
+  })
+
+  it('next week with tickets but none open says so (WR-GAP-03)', async () => {
+    cycleTickets.next = 2
+    serve(() => json(200, { items: [], total: 0 }))
+    renderAt('/board?cycle=next', 'lead')
+    expect(await screen.findByText("Next week's cycle has no open tickets.")).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Plan next week' })).not.toBeInTheDocument()
   })
 
   it('All with no tickets keeps the board columns (no cycle Empty)', async () => {

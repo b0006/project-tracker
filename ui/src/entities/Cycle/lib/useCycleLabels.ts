@@ -1,17 +1,22 @@
 import { useGetCycleQuery } from '@/shared/api'
-import type { Cycle } from '../model/types'
+import type { Cycle, CycleCounts } from '../model/types'
 
 /**
  * This week and next week from the cached `GET /cycles/current` and `GET /cycles/next`
  * (UI-SPEC Interaction Contract 2). `labelOf(key)` names a cycle the way the UI talks about it:
  * "This week · 2026-W46", "Next week · 2026-W47", or the bare key for any other week. While the
  * queries load, `current` / `next` are undefined and every key is labelled bare.
+ *
+ * `currentCounts` / `nextCounts` are the weeks' counts (every ticket in the cycle, whatever its
+ * status), so a view that filters can tell an empty week from one where nothing matches.
  */
 export const useCycleLabels = () => {
   const { data: currentData } = useGetCycleQuery({ cycle: 'current' })
   const { data: nextData } = useGetCycleQuery({ cycle: 'next' })
   const current: Cycle | undefined = currentData?.cycle
   const next: Cycle | undefined = nextData?.cycle
+  const currentCounts: CycleCounts | undefined = currentData?.counts
+  const nextCounts: CycleCounts | undefined = nextData?.counts
 
   const labelOf = (key: string | null | undefined): string => {
     if (!key) return ''
@@ -20,5 +25,5 @@ export const useCycleLabels = () => {
     return key
   }
 
-  return { current, next, labelOf }
+  return { current, next, currentCounts, nextCounts, labelOf }
 }
