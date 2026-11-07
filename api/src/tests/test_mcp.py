@@ -258,6 +258,7 @@ async def test_http_valid_token_passes_auth(client: AsyncClient, alice):
             assert "initialized" in str(e).lower() or "task group" in str(e).lower()
 
 
+# D-24: the final, flat, verb-named surface of phase 2.
 TICKET_TOOLS = {
     "whoami",
     "my_work",
@@ -270,8 +271,6 @@ TICKET_TOOLS = {
     "add_comment",
     "ticket_history",
 }
-
-
 CYCLE_TOOLS = {
     "cycle_status",
     "list_cycles",
@@ -280,12 +279,75 @@ CYCLE_TOOLS = {
     "take_ticket",
     "plan_cycle",
 }
+USER_TOOLS = {"set_user_role", "set_user_active"}
+ALL_TOOLS = TICKET_TOOLS | CYCLE_TOOLS | USER_TOOLS
+TOOLS_TAKING_A_TICKET = {
+    "get_ticket",
+    "update_ticket",
+    "add_comment",
+    "ticket_history",
+    "take_ticket",
+}
 
 
 async def test_tool_names_are_exactly_the_eighteen_and_never_handle_passwords():
     """D-15: no MCP tool creates users or resets passwords (a temporary password must never pass
-    through an AI provider)."""
+    through an AI provider). D-24: 18 flat tools, between 18 and 25."""
     names = {t.name for t in await m.mcp.list_tools()}
-    assert names == TICKET_TOOLS | CYCLE_TOOLS | {"set_user_role", "set_user_active"}
+    assert names == ALL_TOOLS
     assert len(names) == 18
+    assert 18 <= len(names) <= 25
     assert not any("create_user" in n or "reset_password" in n for n in names)
+
+
+async def test_every_ticket_argument_takes_a_key_or_a_number():
+    for tool in await m.mcp.list_tools():
+        props = (tool.input_schema or {}).get("properties", {})
+        assert "ticket_id" not in props, tool.name
+        assert "action" not in props, tool.name
+        if tool.name in TOOLS_TAKING_A_TICKET:
+            assert "ticket" in props, tool.name
+        if "ticket" in props:
+            assert tool.name in TOOLS_TAKING_A_TICKET, tool.name
+            types = {s.get("type") for s in props["ticket"].get("anyOf", [])}
+            assert types == {"string", "integer"}, (tool.name, props["ticket"])
+
+
+async def test_every_ticket_shaped_result_names_the_ticket_by_key(as_user, alice, monkeypatch):
+    from datetime import UTC, datetime
+
+    import time_machine
+
+    from src.core.db import SessionLocal as Session
+    from src.models import User
+
+    async with Session() as db:  # plan_cycle is lead-only
+        lead = await db.get(User, alice.id)
+        lead.role = "lead"
+        await db.commit()
+    as_user(alice)
+    with time_machine.travel(datetime(2026, 11, 12, 12, tzinfo=UTC), tick=False):
+        created = await m.create_ticket(title="Keyed kanban", area="QA")
+        free = await m.create_ticket(title="Free", area="QA")
+        planned = await m.plan_cycle("current", add=[created["key"], free["key"]], apply=True)
+        updated = await m.update_ticket(created["key"], status="IN_PROGRESS", assignees=["me"])
+        taken = await m.take_ticket(free["key"])
+        status = await m.cycle_status()
+        history = await m.cycle_history("current")
+        results = {
+            "list_tickets": (await m.list_tickets())["items"],
+            "my_work": [r for rows in (await m.my_work())["by_status"].values() for r in rows],
+            "board": [r for rows in (await m.board())["columns"].values() for r in rows],
+            "search": await m.search("kanban"),
+            "get_ticket": [await m.get_ticket(created["key"])],
+            "create_ticket": [created, free],
+            "update_ticket": [updated],
+            "take_ticket": [taken],
+            "cycle_status": status["tickets"] + status["unassigned"],
+            "cycle_history": [r for g in ("planned", "added_mid_cycle") for r in history[g]],
+            "plan_cycle": planned["items"],
+        }
+    for tool, rows in results.items():
+        assert rows, tool
+        for row in rows:
+            assert row["key"].startswith("UL-"), (tool, row)
