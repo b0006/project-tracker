@@ -1,12 +1,12 @@
-import { Dropdown, Layout, Space, Switch, Typography, theme } from 'antd'
-import { LogoutOutlined, MoonOutlined, SunOutlined } from '@ant-design/icons'
+import { Dropdown, Grid, Layout, Space, Switch, Typography, theme } from 'antd'
+import { LogoutOutlined, MoonOutlined, SettingOutlined, SunOutlined } from '@ant-design/icons'
 import { useSelector } from 'react-redux'
 import { useNavigate } from 'react-router-dom'
-import { clear, selectUser, useLogoutMutation } from '@/entities/User'
+import { RoleTag, clear, isLeadUser, selectUser, useLogoutMutation } from '@/entities/User'
 import { useAppDispatch } from '@/shared/lib/hooks'
 import { useThemeContext } from '@/shared/lib/theme'
 import { clearAccessToken } from '@/shared/api'
-import { getRouteLogin } from '@/shared/const/router'
+import { getRouteLogin, getRouteSettings } from '@/shared/const/router'
 import { NotificationBell } from '@/widgets/NotificationBell'
 import { UserAvatar } from '@/shared/ui/UserAvatar'
 import { SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_WIDTH } from '@/shared/const/layout'
@@ -26,6 +26,7 @@ export const Header = ({ collapsed }: Props) => {
   const [logout] = useLogoutMutation()
   const { isDarkMode, toggleTheme, tokens } = useThemeContext()
   const { token } = theme.useToken()
+  const screens = Grid.useBreakpoint()
 
   const handleLogout = async () => {
     try {
@@ -69,13 +70,49 @@ export const Header = ({ collapsed }: Props) => {
             <Dropdown
               menu={{
                 items: [
+                  // Non-interactive identity label (UI-SPEC "Header user menu", D13). It wraps.
+                  {
+                    type: 'group',
+                    key: 'me',
+                    label: (
+                      <Space size={4} wrap style={{ maxWidth: 240, whiteSpace: 'normal' }}>
+                        <Text strong>{user.name}</Text>
+                        <Text type="secondary">·</Text>
+                        <Text type="secondary">@{user.username}</Text>
+                        <Text type="secondary">·</Text>
+                        <RoleTag isLead={isLeadUser(user)} />
+                      </Space>
+                    ),
+                  },
+                  {
+                    key: 'settings',
+                    icon: <SettingOutlined />,
+                    label: 'Settings',
+                    onClick: () => navigate(getRouteSettings()),
+                  },
                   { key: 'logout', icon: <LogoutOutlined />, label: 'Log out', onClick: handleLogout },
                 ],
               }}
             >
               <Space style={{ cursor: 'pointer' }}>
                 <UserAvatar name={user.name} color={user.avatar_color} size="small" />
-                <span style={{ color: token.colorText }}>{user.name}</span>
+                {/* Below sm only the avatar shows; long names ellipsize at 160px. */}
+                {screens.sm && (
+                  <span
+                    title={user.name}
+                    style={{
+                      display: 'inline-block',
+                      maxWidth: 160,
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                      verticalAlign: 'middle',
+                      color: token.colorText,
+                    }}
+                  >
+                    {user.name}
+                  </span>
+                )}
               </Space>
             </Dropdown>
           </>

@@ -1,0 +1,238 @@
+import { useState } from 'react'
+import { App, Button, Dropdown, Grid, Modal, Tooltip, Typography } from 'antd'
+import type { MenuProps } from 'antd'
+import {
+  CheckCircleOutlined,
+  KeyOutlined,
+  MoreOutlined,
+  StopOutlined,
+  UserSwitchOutlined,
+} from '@ant-design/icons'
+import { useNavigate } from 'react-router-dom'
+import {
+  buildLoginMessage,
+  isLeadUser,
+  useDeactivateUserMutation,
+  useLazyMeQuery,
+  useReactivateUserMutation,
+  useResetPasswordMutation,
+  useSetUserRoleMutation,
+  type User,
+} from '@/entities/User'
+import { errorMessage, getErrorCode } from '@/shared/api'
+import { getRouteDashboard } from '@/shared/const/router'
+import { OneTimeSecret } from '@/shared/ui/OneTimeSecret'
+
+const { Text } = Typography
+
+const LAST_LEAD = 'The team needs at least one lead. Make someone else a lead first.'
+
+interface Props {
+  user: User
+  me: User | null
+  activeLeadCount: number
+}
+
+// The reset reveal. Component state only: never Redux, the RTK cache, the URL or storage.
+interface Reveal {
+  name: string
+  username: string
+  password: string
+}
+
+/**
+ * The lead's controls for one Users row (UI-SPEC §2, §3): reset password (confirm → one-time
+ * reveal), make lead / member, deactivate, and reactivate. Every action is open menu → pick →
+ * confirm, except Reactivate. The last active lead cannot be demoted or deactivated here; the
+ * server's `last_lead` guard stays authoritative for races.
+ */
+export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
+  const { message, modal } = App.useApp()
+  const navigate = useNavigate()
+  const screens = Grid.useBreakpoint()
+  const [resetPassword, { reset: forgetResetResult }] = useResetPasswordMutation()
+  const [setUserRole] = useSetUserRoleMutation()
+  const [deactivateUser] = useDeactivateUserMutation()
+  const [reactivateUser] = useReactivateUserMutation()
+  const [fetchMe] = useLazyMeQuery()
+  const [reveal, setReveal] = useState<Reveal | null>(null)
+  const [revealOpen, setRevealOpen] = useState(false)
+
+  const isSelf = me?.id === user.id
+  const isLead = isLeadUser(user)
+  const isLastLead = user.is_active && isLead && activeLeadCount === 1
+  const { name } = user
+
+  const showError = (e: unknown) => message.error(errorMessage(getErrorCode(e)))
+
+  // onOk always resolves: the confirm closes, and a failure shows the mapped toast instead.
+  const run = (action: () => Promise<unknown>) => async () => {
+    try {
+      await action()
+    } catch (e: unknown) {
+      showError(e)
+    }
+  }
+
+  const confirmReset = () =>
+    modal.confirm({
+      title: `Reset password for ${name}?`,
+      content:
+        "They'll be logged out everywhere, and their current password stops working. All their API tokens are revoked too, so their MCP clients stop working until they issue new tokens. You'll get a temporary password to send them.",
+      okText: 'Reset password',
+      onOk: run(async () => {
+        const res = await resetPassword({ userId: user.id }).unwrap()
+        // Read the result once, then drop it from the mutation cache.
+        forgetResetResult()
+        setReveal({ name: res.user.name, username: res.user.username, password: res.temporary_password })
+        setRevealOpen(true)
+      }),
+    })
+
+  const confirmRole = () => {
+    const role = isLead ? 'member' : 'lead'
+    const selfDemotion = isSelf && role === 'member'
+    modal.confirm({
+      ...(selfDemotion
+        ? {
+            title: 'Make yourself a member?',
+            content:
+              "You'll lose access to this page right away. Another lead will have to make you a lead again.",
+            okText: 'Make me a member',
+          }
+        : role === 'lead'
+          ? {
+              title: `Make ${name} a lead?`,
+              content: 'Leads can manage users, cycles and labels, and post the team report.',
+              okText: 'Make lead',
+            }
+          : {
+              title: `Make ${name} a member?`,
+              content:
+                "They'll lose access to user management, cycle planning, labels and posting the team report.",
+              okText: 'Make member',
+            }),
+      onOk: run(async () => {
+        await setUserRole({ userId: user.id, roleChangeRequest: { role } }).unwrap()
+        if (selfDemotion) {
+          // The auth slice picks up the refetched /auth/me, so the nav and guards follow.
+          await fetchMe().unwrap().catch(() => undefined)
+          message.success(`${name} is now a member`)
+          navigate(getRouteDashboard(), { replace: true })
+          return
+        }
+        message.success(role === 'lead' ? `${name} is now a lead` : `${name} is now a member`)
+      }),
+    })
+  }
+
+  const confirmDeactivate = () =>
+    modal.confirm({
+      title: `Deactivate ${name}?`,
+      content:
+        "They'll be logged out everywhere, and their API tokens and MCP access stop working. Their tickets, comments and history stay. You can reactivate them later.",
+      okText: 'Deactivate',
+      okButtonProps: { danger: true },
+      onOk: run(async () => {
+        await deactivateUser({ userId: user.id }).unwrap()
+        message.success(`${name} is deactivated`)
+      }),
+    })
+
+  // Restorative, so no confirm (UI-SPEC D7).
+  const reactivate = run(async () => {
+    await reactivateUser({ userId: user.id }).unwrap()
+    message.success(`${name} is active again. They can log in with their existing password.`)
+  })
+
+  const guarded = (label: string) =>
+    isLastLead ? (
+      <Tooltip title={LAST_LEAD}>
+        <span>{label}</span>
+      </Tooltip>
+    ) : (
+      label
+    )
+
+  const roleItem = {
+    key: 'role',
+    icon: <UserSwitchOutlined />,
+    label: guarded(isLead ? 'Make member' : 'Make lead'),
+    disabled: isLead && isLastLead,
+  }
+
+  let items: MenuProps['items']
+  if (!user.is_active) {
+    items = [{ key: 'reactivate', icon: <CheckCircleOutlined />, label: 'Reactivate' }]
+  } else if (isSelf) {
+    // Your own password lives in Settings; the server refuses self-deactivation.
+    items = isLead ? [roleItem] : []
+  } else {
+    items = [
+      { key: 'reset', icon: <KeyOutlined />, label: 'Reset password' },
+      roleItem,
+      { type: 'divider' },
+      {
+        key: 'deactivate',
+        icon: <StopOutlined />,
+        label: guarded('Deactivate'),
+        danger: true,
+        disabled: isLastLead,
+      },
+    ]
+  }
+
+  if (items.length === 0) return null
+
+  const onMenuClick: MenuProps['onClick'] = ({ key }) => {
+    if (key === 'reset') confirmReset()
+    else if (key === 'role') confirmRole()
+    else if (key === 'deactivate') confirmDeactivate()
+    else if (key === 'reactivate') void reactivate()
+  }
+
+  return (
+    <>
+      <Dropdown trigger={['click']} menu={{ items, onClick: onMenuClick }}>
+        <Button
+          size={screens.md ? 'small' : undefined}
+          icon={<MoreOutlined />}
+          aria-label={`Actions for ${name}`}
+        />
+      </Dropdown>
+      <Modal
+        open={revealOpen}
+        title={reveal ? `Password reset for ${reveal.name}` : undefined}
+        closable={false}
+        maskClosable={false}
+        keyboard={false}
+        destroyOnHidden
+        afterClose={() => setReveal(null)}
+        footer={
+          <Button type="primary" onClick={() => setRevealOpen(false)}>
+            I've saved the password
+          </Button>
+        }
+      >
+        {reveal && (
+          <OneTimeSecret
+            value={reveal.password}
+            label="Temporary password"
+            warningTitle="Copy this password now. It's shown only once."
+            warningBody={`${reveal.name} has been logged out everywhere, and their API tokens are revoked, so their MCP clients stop working too. They must change this password at their next login, then issue new API tokens in Settings.`}
+            details={
+              <Text>
+                Username: <Text code>{reveal.username}</Text>
+              </Text>
+            }
+            extraCopy={{
+              label: 'Copy login message',
+              text: buildLoginMessage(reveal.username, reveal.password),
+              copiedMessage: 'Login message copied',
+            }}
+          />
+        )}
+      </Modal>
+    </>
+  )
+}

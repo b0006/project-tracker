@@ -5,6 +5,7 @@ import type { TableColumnsType } from 'antd'
 import { useSelector } from 'react-redux'
 import { RoleTag, isLeadUser, selectUser, useListUsersQuery, type User } from '@/entities/User'
 import { UserForm } from '@/features/UserForm'
+import { UserAdminActions } from '@/features/UserAdminActions'
 import { UserAvatar } from '@/shared/ui/UserAvatar'
 
 const { Title, Text } = Typography
@@ -24,6 +25,7 @@ export const UsersPage = () => {
 
   const users = useMemo(() => [...(data ?? [])].sort(byActiveThenName), [data])
   const activeCount = users.filter((u) => u.is_active).length
+  const activeLeadCount = users.filter((u) => u.is_active && isLeadUser(u)).length
 
   const columns: TableColumnsType<User> = [
     {
@@ -78,6 +80,13 @@ export const UsersPage = () => {
         ) : (
           <Tag>deactivated</Tag>
         ),
+    },
+    {
+      key: 'actions',
+      title: '',
+      width: 64,
+      align: 'right',
+      render: (_, u) => <UserAdminActions user={u} me={me} activeLeadCount={activeLeadCount} />,
     },
   ]
 
