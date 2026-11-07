@@ -12,7 +12,12 @@ import {
   type TicketType,
   type TicketView,
 } from '@/entities/Ticket'
-import { TicketFilterBar, type Filters } from '@/widgets/TicketFilterBar'
+import {
+  TicketFilterBar,
+  TicketLoadAlert,
+  cycleListEmptyText,
+  type Filters,
+} from '@/widgets/TicketFilterBar'
 import { TicketList } from '@/widgets/TicketList'
 import { CreateTicketModal } from '@/features/CreateTicket'
 
@@ -66,6 +71,7 @@ export const TicketListView = ({ title, view, allowStatusFilter = true }: Props)
     type: (params.get('type') as TicketType) || undefined,
     assignee_id: params.get('assignee_id') ? Number(params.get('assignee_id')) : undefined,
     label: params.get('label') || undefined,
+    cycle: params.get('cycle') || undefined,
   }), [params])
 
   const page = Number(params.get('page') || 1)
@@ -80,12 +86,12 @@ export const TicketListView = ({ title, view, allowStatusFilter = true }: Props)
     order: serializeSort(sort.field, sort.order),
   }
 
-  const { data, isFetching, refetch } = useListTicketsQuery(queryParams)
+  const { data, isFetching, error, refetch } = useListTicketsQuery(queryParams)
   const { data: labelOptions } = useListLabelsQuery()
 
   const updateFilters = (next: Filters) => {
     const n = new URLSearchParams(params)
-    for (const k of ['q', 'area', 'status', 'priority', 'type', 'assignee_id', 'label']) n.delete(k)
+    for (const k of ['q', 'area', 'status', 'priority', 'type', 'assignee_id', 'label', 'cycle']) n.delete(k)
     for (const [k, v] of Object.entries(next)) {
       if (v !== undefined && v !== null && v !== '') n.set(k, String(v))
     }
@@ -133,6 +139,14 @@ export const TicketListView = ({ title, view, allowStatusFilter = true }: Props)
         allowStatus={allowStatusFilter}
       />
 
+      {error && (
+        <TicketLoadAlert
+          error={error}
+          onShowAll={() => updateFilters({ ...filters, cycle: undefined })}
+          onReload={() => void refetch()}
+        />
+      )}
+
       <TicketList
         tickets={data?.items ?? []}
         loading={isFetching}
@@ -144,6 +158,7 @@ export const TicketListView = ({ title, view, allowStatusFilter = true }: Props)
         sortField={sort.field}
         sortOrder={sort.order}
         onSortChange={changeSort}
+        emptyText={cycleListEmptyText(filters.cycle)}
       />
 
       <CreateTicketModal

@@ -1,5 +1,6 @@
-import { Input, Select, Space } from 'antd'
+import { Input, Segmented, Select, Space, Tag } from 'antd'
 import { SearchOutlined } from '@ant-design/icons'
+import { formatCycleRange, useCycleLabels, type Cycle } from '@/entities/Cycle'
 import {
   AREAS,
   PRIORITIES,
@@ -11,6 +12,7 @@ import {
   type TicketType,
 } from '@/entities/Ticket'
 import { useUsersById } from '@/shared/lib/tickets/useUsersById'
+import { cycleSegmentValue, cycleTagLabel, type CycleOption } from './cycleFilter'
 
 export interface Filters {
   q?: string
@@ -20,6 +22,8 @@ export interface Filters {
   type?: TicketType
   assignee_id?: number
   label?: string
+  /** `current` | `next` | `none` | an ISO key; unset = All (no URL param, D-23). */
+  cycle?: string
 }
 
 interface Props {
@@ -28,10 +32,24 @@ interface Props {
   labelOptions?: string[]
   allowStatus?: boolean
   compact?: boolean
+  /** The All · This week · Next week Segmented, first in the bar (default true). */
+  showCycle?: boolean
 }
 
-export const TicketFilterBar = ({ value, onChange, labelOptions = [], allowStatus = true, compact }: Props) => {
+// Tooltips are omitted until the cycle labels load; the control works without them.
+const tooltipOf = (c: Cycle | undefined) =>
+  c ? `${c.key} · ${formatCycleRange(c.first_day, c.last_day)}` : undefined
+
+export const TicketFilterBar = ({
+  value,
+  onChange,
+  labelOptions = [],
+  allowStatus = true,
+  compact,
+  showCycle = true,
+}: Props) => {
   const { users } = useUsersById()
+  const labels = useCycleLabels()
   const set = <K extends keyof Filters>(k: K, v: Filters[K] | undefined) => {
     const next = { ...value }
     if (v === undefined) delete next[k]
@@ -41,6 +59,23 @@ export const TicketFilterBar = ({ value, onChange, labelOptions = [], allowStatu
 
   return (
     <Space wrap size={8} style={{ marginBottom: compact ? 0 : 16 }}>
+      {showCycle && (
+        <Segmented<CycleOption | ''>
+          aria-label="Cycle"
+          value={cycleSegmentValue(value.cycle)}
+          options={[
+            { label: 'All', value: 'all' },
+            { label: 'This week', value: 'current', tooltip: tooltipOf(labels.current) },
+            { label: 'Next week', value: 'next', tooltip: tooltipOf(labels.next) },
+          ]}
+          onChange={(v) => set('cycle', v === 'all' || v === '' ? undefined : v)}
+        />
+      )}
+      {showCycle && cycleTagLabel(value.cycle) && (
+        <Tag key={value.cycle} closable onClose={() => set('cycle', undefined)}>
+          {cycleTagLabel(value.cycle)}
+        </Tag>
+      )}
       <Input
         allowClear
         placeholder="Search title/body…"

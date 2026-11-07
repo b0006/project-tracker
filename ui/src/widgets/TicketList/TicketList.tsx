@@ -25,6 +25,8 @@ interface Props {
   sortField?: SortField
   sortOrder?: SortOrder
   onSortChange?: (field: SortField | undefined, order: SortOrder | undefined) => void
+  /** Table `locale.emptyText`, e.g. the cycle filter's copy; unset keeps AntD's default. */
+  emptyText?: string
 }
 
 export const TicketList = ({
@@ -38,16 +40,16 @@ export const TicketList = ({
   sortField,
   sortOrder,
   onSortChange,
+  emptyText,
 }: Props) => {
   const { nameOf } = useUsersById()
   const [selectedIds, setSelectedIds] = useState<number[]>([])
 
-  // Helper — tells AntD which column shows the sort arrow right now.
-  const orderFor = (field: SortField): SortOrder | null =>
-    sortField === field && sortOrder ? sortOrder : null
-
-  const columns: TableColumnsType<Ticket> = useMemo(
-    () => [
+  const columns: TableColumnsType<Ticket> = useMemo(() => {
+    // Helper — tells AntD which column shows the sort arrow right now.
+    const orderFor = (field: SortField): SortOrder | null =>
+      sortField === field && sortOrder ? sortOrder : null
+    return [
       {
         title: 'Key',
         dataIndex: 'id',  // still sorts by id: UL-9 before UL-10
@@ -121,9 +123,8 @@ export const TicketList = ({
         sortOrder: orderFor('updated_at'),
         render: (d: string) => <Text type="secondary">{new Date(d).toLocaleString()}</Text>,
       },
-    ],
-    [nameOf, sortField, sortOrder],
-  )
+    ]
+  }, [nameOf, sortField, sortOrder])
 
   const rowSelection: TableProps<Ticket>['rowSelection'] = {
     selectedRowKeys: selectedIds,
@@ -161,6 +162,7 @@ export const TicketList = ({
         rowSelection={rowSelection}
         size="middle"
         onChange={handleTableChange}
+        locale={emptyText ? { emptyText } : undefined}
         pagination={
           onPageChange
             ? {

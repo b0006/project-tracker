@@ -1,21 +1,42 @@
 import { useMemo, useState } from 'react'
-import { Button, Space, Spin, Typography } from 'antd'
+import { Button, Empty, Space, Spin, Typography } from 'antd'
 import { PlusOutlined } from '@ant-design/icons'
-import { useSearchParams } from 'react-router-dom'
+import { useSelector } from 'react-redux'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   useListTicketsQuery,
   type TicketArea,
   type TicketListParams,
 } from '@/entities/Ticket'
-import { TicketFilterBar, type Filters } from '@/widgets/TicketFilterBar'
+import { selectIsLead } from '@/entities/User'
+import { getRouteCycle, getRouteCycles } from '@/shared/const/router'
+import { TicketFilterBar, TicketLoadAlert, type Filters } from '@/widgets/TicketFilterBar'
 import { KanbanBoard } from '@/widgets/KanbanBoard'
 import { CreateTicketModal } from '@/features/CreateTicket'
 
-const { Title } = Typography
+const { Title, Text } = Typography
+
+const FILTER_KEYS = ['q', 'area', 'status', 'priority', 'type', 'assignee_id', 'label', 'cycle']
+
+// The board with a cycle filter and nothing in it (UI-SPEC "Cycle filter"): an Empty in place of
+// the four empty columns, plus the lead's way into Plan mode for that week.
+const EMPTY_COPY: Record<string, { text: string; plan: string; to: string }> = {
+  current: {
+    text: "Nothing in this week's cycle yet.",
+    plan: 'Plan this week',
+    to: `${getRouteCycles()}?plan=1`,
+  },
+  next: {
+    text: 'Nothing planned for next week yet.',
+    plan: 'Plan next week',
+    to: `${getRouteCycle('next')}?plan=1`,
+  },
+}
 
 export const BoardPage = () => {
   const [params, setParams] = useSearchParams()
   const [createOpen, setCreateOpen] = useState(false)
+  const isLead = useSelector(selectIsLead)
 
   const filters: Filters = useMemo(() => ({
     q: params.get('q') || undefined,
@@ -24,11 +45,12 @@ export const BoardPage = () => {
     type: (params.get('type') as never) || undefined,
     assignee_id: params.get('assignee_id') ? Number(params.get('assignee_id')) : undefined,
     label: params.get('label') || undefined,
+    cycle: params.get('cycle') || undefined,
   }), [params])
 
   const updateFilters = (next: Filters) => {
     const n = new URLSearchParams(params)
-    for (const k of ['q', 'area', 'status', 'priority', 'type', 'assignee_id', 'label']) n.delete(k)
+    for (const k of FILTER_KEYS) n.delete(k)
     for (const [k, v] of Object.entries(next)) {
       if (v !== undefined && v !== null && v !== '') n.set(k, String(v))
     }
@@ -43,7 +65,11 @@ export const BoardPage = () => {
     order: '-updated_at',
   }
 
-  const { data, isFetching } = useListTicketsQuery(queryParams)
+  const { data, isLoading, error, refetch } = useListTicketsQuery(queryParams)
+
+  const showAll = () => updateFilters({ ...filters, cycle: undefined })
+  const emptyCopy = filters.cycle ? EMPTY_COPY[filters.cycle] : undefined
+  const cycleEmpty = data && data.items.length === 0 ? emptyCopy : undefined
 
   return (
     <div>
@@ -62,8 +88,17 @@ export const BoardPage = () => {
         allowStatus={false}
       />
 
-      {isFetching && !data && <Spin />}
-      {data && <KanbanBoard tickets={data.items} />}
+      {error ? (
+        <TicketLoadAlert error={error} onShowAll={showAll} onReload={() => void refetch()} />
+      ) : isLoading ? (
+        <Spin />
+      ) : cycleEmpty ? (
+        <Empty description={<Text type="secondary">{cycleEmpty.text}</Text>}>
+          {isLead && <Link to={cycleEmpty.to}>{cycleEmpty.plan}</Link>}
+        </Empty>
+      ) : (
+        data && <KanbanBoard tickets={data.items} />
+      )}
 
       <CreateTicketModal
         open={createOpen}

@@ -1,0 +1,225 @@
+import { configureStore } from '@reduxjs/toolkit'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { App } from 'antd'
+import { Provider } from 'react-redux'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ThemeProvider } from '@/app/providers/ThemeProvider'
+import { authReducer, setUser, type User } from '@/entities/User'
+import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
+import { RoutePaths } from '@/shared/const/router'
+import { BoardPage } from './BoardPage'
+
+class NoopResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+globalThis.ResizeObserver ??= NoopResizeObserver as unknown as typeof ResizeObserver
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+
+const freshToken = () => {
+  const b64 = (o: object) => btoa(JSON.stringify(o)).replace(/=+$/, '')
+  return `${b64({ alg: 'none' })}.${b64({ exp: Math.floor(Date.now() / 1000) + 3600 })}.sig`
+}
+
+const ticket = (id: number, over: Record<string, unknown> = {}) => ({
+  id,
+  key: `UL-${id}`,
+  title: `Ticket ${id}`,
+  body_md: '',
+  area: 'FRONTEND',
+  status: 'TODO',
+  priority: 'MEDIUM',
+  type: 'TASK',
+  assignees: [] as number[],
+  reporter_id: 1,
+  labels: [],
+  due_date: null,
+  created_at: '2026-11-01T10:00:00Z',
+  updated_at: '2026-11-01T10:00:00Z',
+  closed_at: null,
+  cycle_key: null,
+  added_mid_cycle: false,
+  carry_count: 0,
+  ...over,
+})
+
+const fetchMock = vi.fn()
+const listSearches: URLSearchParams[] = []
+
+type Handler = (search: URLSearchParams) => Response | undefined
+
+const serve = (tickets: Handler) => {
+  fetchMock.mockImplementation(async (input: unknown) => {
+    const url = new URL((input as Request).url)
+    const path = url.pathname.replace(/^\/api\/v1/, '')
+    if (path === '/tickets') {
+      listSearches.push(url.searchParams)
+      return tickets(url.searchParams) ?? json(200, { items: [], total: 0 })
+    }
+    if (path === '/users') return json(200, [])
+    if (path === '/labels') return json(200, [])
+    return json(404, { detail: 'nope', code: 'not_found' })
+  })
+}
+
+const Location = () => {
+  const loc = useLocation()
+  return <div data-testid="location">{loc.pathname + loc.search}</div>
+}
+
+const renderAt = (path: string, role: 'lead' | 'member' = 'member') => {
+  const store = configureStore({
+    reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
+    middleware: (gDM) => gDM().concat(rtkApi.middleware),
+  })
+  store.dispatch(
+    setUser({
+      id: role === 'lead' ? 1 : 2,
+      username: role,
+      name: role,
+      role,
+      is_active: true,
+      must_change_password: false,
+      avatar_color: null,
+    } as User),
+  )
+  render(
+    <Provider store={store}>
+      <ThemeProvider>
+        <MemoryRouter initialEntries={[path]}>
+          <App>
+            <Routes>
+              <Route path={RoutePaths.board} element={<BoardPage />} />
+            </Routes>
+            <Location />
+          </App>
+        </MemoryRouter>
+      </ThemeProvider>
+    </Provider>,
+  )
+}
+
+const location = () => screen.getByTestId('location').textContent
+const selectedSegment = () =>
+  document.querySelector('.ant-segmented-item-selected')?.textContent ?? null
+
+beforeEach(() => {
+  fetchMock.mockReset()
+  listSearches.length = 0
+  vi.stubGlobal('fetch', fetchMock)
+  setAccessToken(freshToken())
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  clearAccessToken()
+})
+
+describe('BoardPage: the cycle filter', () => {
+  it('This week writes ?cycle=current and the next request carries it with view=active; All removes it', async () => {
+    serve(() => json(200, { items: [ticket(1)], total: 1 }))
+    renderAt('/board')
+    expect(await screen.findByText('Ticket 1')).toBeInTheDocument()
+    expect(selectedSegment()).toBe('All')
+    expect(listSearches[0].get('cycle')).toBeNull()
+
+    fireEvent.click(screen.getByText('This week'))
+    await waitFor(() => expect(location()).toBe('/board?cycle=current'))
+    await waitFor(() => expect(listSearches.at(-1)!.get('cycle')).toBe('current'))
+    expect(listSearches.at(-1)!.get('view')).toBe('active')
+
+    fireEvent.click(screen.getByText('All'))
+    await waitFor(() => expect(location()).toBe('/board'))
+  })
+
+  it('loading /board?cycle=next selects Next week (the URL round trip survives a reload)', async () => {
+    serve(() => json(200, { items: [ticket(1)], total: 1 }))
+    renderAt('/board?cycle=next')
+    expect(await screen.findByText('Ticket 1')).toBeInTheDocument()
+    expect(selectedSegment()).toBe('Next week')
+    expect(listSearches[0].get('cycle')).toBe('next')
+  })
+
+  it('an unrecognised key shows a closable tag; closing it returns to All', async () => {
+    serve(() => json(200, { items: [ticket(1)], total: 1 }))
+    renderAt('/board?cycle=2026-W45&area=FRONTEND')
+    expect(await screen.findByText('Cycle: 2026-W45')).toBeInTheDocument()
+    expect(selectedSegment()).toBeNull()
+    const tag = screen.getByText('Cycle: 2026-W45').closest('.ant-tag')!
+    fireEvent.click(tag.querySelector('.ant-tag-close-icon')!)
+    await waitFor(() => expect(location()).toBe('/board?area=FRONTEND'))
+  })
+
+  it('?cycle=none shows "Not in a cycle"', async () => {
+    serve(() => json(200, { items: [], total: 0 }))
+    renderAt('/board?cycle=none')
+    expect(await screen.findByText('Not in a cycle')).toBeInTheDocument()
+  })
+})
+
+describe('BoardPage: empty, invalid and error states', () => {
+  it('this week with no tickets shows the Empty copy; a member gets no plan link', async () => {
+    serve(() => json(200, { items: [], total: 0 }))
+    renderAt('/board?cycle=current')
+    expect(await screen.findByText("Nothing in this week's cycle yet.")).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Plan this week' })).not.toBeInTheDocument()
+    // The four empty columns are replaced, not shown under the Empty.
+    expect(screen.queryByText('IN_PROGRESS')).not.toBeInTheDocument()
+  })
+
+  it('a lead gets Plan this week → /cycles?plan=1, and Plan next week → /cycles/next?plan=1', async () => {
+    serve(() => json(200, { items: [], total: 0 }))
+    renderAt('/board?cycle=current', 'lead')
+    expect(await screen.findByRole('link', { name: 'Plan this week' })).toHaveAttribute(
+      'href',
+      '/cycles?plan=1',
+    )
+    fireEvent.click(screen.getByText('Next week'))
+    expect(await screen.findByText('Nothing planned for next week yet.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Plan next week' })).toHaveAttribute(
+      'href',
+      '/cycles/next?plan=1',
+    )
+  })
+
+  it('All with no tickets keeps the board columns (no cycle Empty)', async () => {
+    serve(() => json(200, { items: [], total: 0 }))
+    renderAt('/board')
+    await waitFor(() => expect(listSearches.length).toBeGreaterThan(0))
+    await waitFor(() => expect(document.querySelector('.ant-spin-spinning')).toBeNull())
+    expect(screen.queryByText("Nothing in this week's cycle yet.")).not.toBeInTheDocument()
+  })
+
+  it('422 invalid_cycle_key shows the warning; Show all tickets removes the param', async () => {
+    serve((s) =>
+      s.get('cycle') === 'W99'
+        ? json(422, { detail: 'bad cycle', code: 'invalid_cycle_key' })
+        : json(200, { items: [ticket(1)], total: 1 }),
+    )
+    renderAt('/board?cycle=W99')
+    expect(await screen.findByText("That cycle filter isn't valid.")).toBeInTheDocument()
+    expect(screen.getByText('Cycle keys look like 2026-W46.')).toBeInTheDocument()
+    expect(document.querySelector('.ant-alert-warning')).not.toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Show all tickets' }))
+    await waitFor(() => expect(location()).toBe('/board'))
+    expect(await screen.findByText('Ticket 1')).toBeInTheDocument()
+  })
+
+  it("a 500 shows Couldn't load tickets. and Reload tickets refetches", async () => {
+    let fail = true
+    serve(() => (fail ? json(500, { detail: 'boom' }) : json(200, { items: [ticket(1)], total: 1 })))
+    renderAt('/board')
+    expect(await screen.findByText("Couldn't load tickets.")).toBeInTheDocument()
+    expect(screen.getByText('Check your connection and try again.')).toBeInTheDocument()
+    expect(document.querySelector('.ant-alert-error')).not.toBeNull()
+    fail = false
+    const before = listSearches.length
+    fireEvent.click(screen.getByRole('button', { name: 'Reload tickets' }))
+    await waitFor(() => expect(listSearches.length).toBeGreaterThan(before))
+    expect(await screen.findByText('Ticket 1')).toBeInTheDocument()
+  })
+})
