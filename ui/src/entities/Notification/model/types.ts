@@ -2,6 +2,7 @@ export type EventKind =
   | 'CREATE' | 'EDIT' | 'STATUS_CHANGE' | 'ASSIGNEE_CHANGE' | 'LABEL_CHANGE' | 'AREA_CHANGE'
   | 'PRIORITY_CHANGE' | 'TYPE_CHANGE' | 'COMMENT_ADD' | 'COMMENT_EDIT' | 'COMMENT_DELETE'
   | 'ATTACHMENT_ADD' | 'ATTACHMENT_DELETE' | 'CLOSE' | 'REOPEN' | 'WATCH' | 'UNWATCH'
+  | 'CYCLE_CHANGE'   // payload {from, to, reason: plan | auto_add | carry_over} (D-13)
 
 export interface ActivityEvent {
   id: number
