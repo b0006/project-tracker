@@ -101,6 +101,7 @@ async def _truncate(_init_db):
             "comments",
             "ticket_assignees",
             "tickets",
+            "ticket_key_watermark",  # CR-GAP-01: the next create re-seeds it from MAX(tickets.id)
             "cycles",
             "api_tokens",
             "revoked_refresh_tokens",

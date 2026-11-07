@@ -8,6 +8,10 @@ passes it, together with `cycle_reason`.
 The one implicit cycle write besides carry-over (D-22): a status change into IN_PROGRESS, here or
 at creation, adds the ticket to the active cycle through `cycle_service.auto_add`.
 `cycle_service` imports this module, so it is imported inside the functions that need it.
+
+Ticket ids (and so `UL-n` keys) are never reused: `create_ticket` assigns the id explicitly from
+the `ticket_key_watermark` row (CR-GAP-01, migration 0010), so deleting the newest ticket does not
+free its key for the next one.
 """
 
 from __future__ import annotations
@@ -15,7 +19,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.cycle_calendar import cycle_key
@@ -71,6 +75,25 @@ async def _set_assignees(
     return added, removed
 
 
+# CR-GAP-01: one statement raises the watermark past both its own value and the highest id in
+# `tickets` (a restore or a hand-inserted row can never collide) and returns the new id. It seeds
+# the row if it is missing (a `create_all` test DB). It runs inside the create transaction, which
+# is BEGIN IMMEDIATE, so concurrent creates serialise and never get the same id.
+_NEXT_TICKET_ID = text(
+    "INSERT INTO ticket_key_watermark (id, high_water) "
+    "VALUES (1, (SELECT COALESCE(MAX(id), 0) FROM tickets) + 1) "
+    "ON CONFLICT (id) DO UPDATE SET "
+    "high_water = MAX(high_water, (SELECT COALESCE(MAX(id), 0) FROM tickets)) + 1 "
+    "RETURNING high_water"
+)
+
+
+async def _next_ticket_id(db: AsyncSession) -> int:
+    """The id for a new ticket: never one that was ever handed out before, even if that ticket
+    was deleted, so a `UL-n` key is never reused (D-01)."""
+    return int((await db.execute(_NEXT_TICKET_ID)).scalar_one())
+
+
 async def create_ticket(
     db: AsyncSession,
     *,
@@ -86,6 +109,7 @@ async def create_ticket(
     due_date: Any,
 ) -> Ticket:
     ticket = Ticket(
+        id=await _next_ticket_id(db),
         title=title,
         body_md=body_md,
         area=area,

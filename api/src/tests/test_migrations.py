@@ -16,7 +16,7 @@ import pytest
 
 API_ROOT = Path(__file__).resolve().parents[2]
 
-HEAD = "0009"
+HEAD = "0010"
 
 ALL_TRIGGERS = {
     "tickets_ai",
@@ -351,7 +351,7 @@ def test_0009_upgrade_from_0008_state_keeps_rows_and_triggers(db: Path):
     )
     before = _q(db, "SELECT id, title, body_md, area, status, reporter_id FROM tickets")
 
-    _ok(db, "upgrade", "head")
+    _ok(db, "upgrade", "0009")
 
     assert _version(db) == "0009"
     assert _q(db, "SELECT id, title, body_md, area, status, reporter_id FROM tickets") == before
@@ -393,7 +393,7 @@ def test_0009_downgrade_drops_only_the_cycle_schema(db: Path):
     _exec(db, (_INSERT_USER, ("andrew", "Andrew")))
     triggers = _names(db, "trigger")
 
-    _ok(db, "downgrade", "-1")
+    _ok(db, "downgrade", "0008")
 
     assert _version(db) == "0008"
     assert not {"cycles", "cycle_tickets"} & _names(db, "table")
@@ -405,6 +405,78 @@ def test_0009_downgrade_drops_only_the_cycle_schema(db: Path):
     _ok(db, "upgrade", "head")
     assert _version(db) == HEAD
     assert "cycle_id" in _columns(db, "tickets")
+
+
+# ── 0010: ticket_key_watermark (CR-GAP-01) ───────────────────────────────────
+
+_INSERT_TICKET = (
+    "INSERT INTO tickets (title, body_md, area, status, reporter_id, created_at, updated_at) "
+    "VALUES (?, '', 'BACKEND', 'TODO', 1, datetime('now'), datetime('now'))"
+)
+
+
+def test_0010_upgrade_with_tickets_seeds_the_watermark_and_keeps_triggers(db: Path):
+    _ok(db, "upgrade", "0009")
+    _exec(
+        db,
+        (_INSERT_USER, ("andrew", "Andrew")),
+        (_INSERT_TICKET, ("Kept one",)),
+        (_INSERT_TICKET, ("Kept two",)),
+        (_INSERT_TICKET, ("Kept three",)),
+        ("DELETE FROM tickets WHERE id = 2", ()),
+    )
+    before = _q(db, "SELECT id, title FROM tickets ORDER BY id")
+    triggers = _names(db, "trigger")
+    indexes = _names(db, "index")
+    assert triggers >= ALL_TRIGGERS
+
+    _ok(db, "upgrade", "0010")
+
+    assert _version(db) == "0010"
+    assert _q(db, "SELECT id, high_water FROM ticket_key_watermark") == [(1, 3)]
+    # `tickets` is not rebuilt: rows, triggers and indexes are exactly as before.
+    assert (
+        _q(db, "SELECT id, title FROM tickets ORDER BY id")
+        == before
+        == [
+            (1, "Kept one"),
+            (3, "Kept three"),
+        ]
+    )
+    assert _names(db, "trigger") == triggers
+    assert indexes <= _names(db, "index")
+    assert _q(db, "SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH 'three'") == [(3,)]
+    _exec(db, ("UPDATE tickets SET title = 'Renamed brightly' WHERE id = 3", ()))
+    assert _q(db, "SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH 'brightly'") == [(3,)]
+
+    # One row only.
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        _exec(db, ("INSERT INTO ticket_key_watermark (id, high_water) VALUES (2, 0)", ()))
+    with pytest.raises(sqlite3.IntegrityError, match="NOT NULL"):
+        _exec(db, ("UPDATE ticket_key_watermark SET high_water = NULL", ()))
+
+
+def test_0010_upgrade_from_empty_seeds_zero(db: Path):
+    _ok(db, "upgrade", "head")
+    assert _q(db, "SELECT id, high_water FROM ticket_key_watermark") == [(1, 0)]
+    assert _names(db, "trigger") >= ALL_TRIGGERS
+
+
+def test_0010_downgrade_drops_only_the_watermark(db: Path):
+    _ok(db, "upgrade", "head")
+    _exec(db, (_INSERT_USER, ("andrew", "Andrew")), (_INSERT_TICKET, ("Kept",)))
+    triggers = _names(db, "trigger")
+
+    _ok(db, "downgrade", "0009")
+
+    assert _version(db) == "0009"
+    assert "ticket_key_watermark" not in _names(db, "table")
+    assert _names(db, "trigger") == triggers
+    assert _q(db, "SELECT id, title FROM tickets") == [(1, "Kept")]
+
+    _ok(db, "upgrade", "head")
+    assert _version(db) == HEAD
+    assert _q(db, "SELECT high_water FROM ticket_key_watermark") == [(1,)]
 
 
 def test_check_and_single_head(db: Path):

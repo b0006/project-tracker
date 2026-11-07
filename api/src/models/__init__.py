@@ -9,6 +9,7 @@ from .event import ActivityEvent
 from .notification import Notification
 from .revoked_refresh_token import RevokedRefreshToken
 from .ticket import Ticket, TicketAssignee
+from .ticket_key_watermark import TicketKeyWatermark
 from .user import User
 from .watcher import Watcher
 
@@ -24,6 +25,7 @@ __all__ = [
     "RevokedRefreshToken",
     "Ticket",
     "TicketAssignee",
+    "TicketKeyWatermark",
     "User",
     "Watcher",
 ]
