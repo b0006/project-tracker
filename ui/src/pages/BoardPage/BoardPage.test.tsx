@@ -240,6 +240,20 @@ describe('BoardPage: empty, invalid and error states', () => {
     expect(await screen.findByText('Ticket 1')).toBeInTheDocument()
   })
 
+  it('a 422 for another filter value warns, and Show all tickets clears every filter (WR-GAP-02)', async () => {
+    serve((s) =>
+      s.get('assignee_id') !== null
+        ? json(422, { detail: 'Request validation failed.', code: 'invalid_input' })
+        : json(200, { items: [ticket(1)], total: 1 }),
+    )
+    renderAt('/board?assignee_id=abc&area=QA')
+    expect(await screen.findByText("This filter isn't valid.")).toBeInTheDocument()
+    expect(screen.queryByText("Couldn't load tickets.")).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Show all tickets' }))
+    await waitFor(() => expect(location()).toBe('/board'))
+    expect(await screen.findByText('Ticket 1')).toBeInTheDocument()
+  })
+
   it("a 500 shows Couldn't load tickets. and Reload tickets refetches", async () => {
     let fail = true
     serve(() => (fail ? json(500, { detail: 'boom' }) : json(200, { items: [ticket(1)], total: 1 })))

@@ -133,6 +133,7 @@ export const MyBacklogPage = () => {
         <TicketLoadAlert
           error={error}
           onShowAll={() => updateFilters({ ...filters, cycle: undefined })}
+          onClearAll={() => setParams(new URLSearchParams(), { replace: true })}
           onReload={() => void refetch()}
         />
       ) : (

@@ -91,7 +91,12 @@ export const BoardPage = () => {
       />
 
       {error ? (
-        <TicketLoadAlert error={error} onShowAll={showAll} onReload={() => void refetch()} />
+        <TicketLoadAlert
+          error={error}
+          onShowAll={showAll}
+          onClearAll={() => setParams(new URLSearchParams(), { replace: true })}
+          onReload={() => void refetch()}
+        />
       ) : !currentData ? (
         <Spin />
       ) : cycleEmpty ? (
