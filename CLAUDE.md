@@ -11,7 +11,7 @@ api/   FastAPI + SQLAlchemy 2 async + SQLite (WAL, FTS5) + Alembic; MCP server a
   src/core/        config (prod guard), db (BEGIN IMMEDIATE), deps (auth), errors (AppError codes), security
   src/services/    business rules shared by REST, MCP and CLI (user, auth, ticket, comment, search, attachment, authz, event_logger)
   src/api/v1/      REST adapters        src/mcp_server/   MCP package (server, auth, serializers, tools/)
-  src/cli.py       Typer CLI            alembic/versions/ 0001..0006
+  src/cli.py       Typer CLI            alembic/versions/ 0001..0007
 ui/    React 19 + Vite 7 + AntD 6 + RTK Query, FSD; generated client in src/shared/api/generated/
 deploy/  compose.yml, edge/ulbi.caddy, scripts/ (deploy, backup, edge install, dns), cron/
 docs/    ARCHITECTURE.md, adr/, pattern-library/      _docs/  MIGRATIONS.md, MCP-SETUP.md (Russian)
@@ -40,7 +40,7 @@ Everything requires auth except: `GET /api/v1/health`, `POST /api/v1/auth/login`
 - **No temporary passwords over MCP.** Creating users and resetting passwords stay UI/REST/CLI-only.
 - **Attachments** are stored by UUID, never by original name; served by sniffed type, inline only for PNG/JPEG/GIF/WebP, with `nosniff` and a sandbox CSP.
 - **SQLite transactions are BEGIN IMMEDIATE and short.** End the transaction before streaming a response.
-- **Migrations are deploy-safe and data-preserving** (`_docs/MIGRATIONS.md`). **Never use Alembic batch mode (`batch_alter_table`) on `tickets` or `comments`**: it drops the FTS5 triggers. Plain `op.add_column` is fine. Next revision is `0007_<slug>.py`.
+- **Migrations are deploy-safe and data-preserving** (`_docs/MIGRATIONS.md`). **Never use Alembic batch mode (`batch_alter_table`) on `tickets` or `comments`**: it drops the FTS5 triggers. Plain `op.add_column` is fine. Next revision is `0008_<slug>.py`.
 - **Contract:** after changing any route or schema, export the OpenAPI schema and run codegen, and commit both; the CI `contract` job fails on drift. Never hand-edit `ui/src/shared/api/generated/`.
 - **No secrets in the repo or in docs.** Name env var keys only; never copy `.env` values or tokens.
 - **iCloud Drive:** `api/.venv` → `.venv.nosync` and `ui/node_modules` → `node_modules.nosync` are symlinks so iCloud does not sync them. Never delete or replace the symlinks, never commit them (both are gitignored).
@@ -118,7 +118,7 @@ curl -s -X POST "$BASE/tickets" -H "Authorization: Bearer $TOKEN" -H 'Content-Ty
 | Attachment serving policy | `api/src/services/attachment_service.py` |
 | MCP tools and auth | `api/src/mcp_server/tools/`, `api/src/mcp_server/auth.py` |
 | CLI | `api/src/cli.py` |
-| Migrations (latest `0006_roles_and_account_security.py`) | `api/alembic/versions/` |
+| Migrations (latest `0007_revoked_refresh_tokens.py`) | `api/alembic/versions/` |
 | Route-by-route forced-change and role matrices | `api/src/tests/test_forced_change.py`, `api/src/tests/test_authz_matrix.py` |
 | RTK Query base (refresh, 403 handling) | `ui/src/shared/api/rtkApi.ts` |
 | Error copy map | `ui/src/shared/api/getErrorCode.ts` |
