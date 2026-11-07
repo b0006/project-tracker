@@ -123,13 +123,13 @@ async def test_rename_to_case_variant_of_own_name_succeeds(
 
 
 async def test_mcp_assignees_resolve_any_case(lead, member, monkeypatch):
-    monkeypatch.setattr(m, "_token_user_id", lambda: lead.id)
+    monkeypatch.setattr("src.mcp_server.auth._token_user_id", lambda: lead.id)
     out = await m.create_ticket(title="ci lookup", area="BACKEND", assignees=["MEMBER", " Lead "])
     assert sorted(out["assignees"]) == ["lead", "member"]
 
 
 async def test_mcp_unknown_assignee_lists_valid_names(lead, member, monkeypatch):
-    monkeypatch.setattr(m, "_token_user_id", lambda: lead.id)
+    monkeypatch.setattr("src.mcp_server.auth._token_user_id", lambda: lead.id)
     with pytest.raises(m.ToolError, match="Valid usernames"):
         await m.create_ticket(title="nope", area="BACKEND", assignees=["ghost"])
 
@@ -138,6 +138,6 @@ async def test_mcp_does_not_resolve_deactivated_users(
     client: AsyncClient, lead, lead_auth, member, monkeypatch
 ):
     assert (await client.delete(f"/api/v1/users/{member.id}", headers=lead_auth)).status_code == 204
-    monkeypatch.setattr(m, "_token_user_id", lambda: lead.id)
+    monkeypatch.setattr("src.mcp_server.auth._token_user_id", lambda: lead.id)
     with pytest.raises(m.ToolError, match="Valid usernames"):
         await m.create_ticket(title="nope", area="BACKEND", assignees=["Member"])

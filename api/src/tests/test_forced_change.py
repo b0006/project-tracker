@@ -132,6 +132,6 @@ def test_mcp_matrix_is_not_empty():
 
 @pytest.mark.parametrize("tool", MCP_TOOLS, ids=lambda t: t.name)
 async def test_pending_user_is_refused_by_every_mcp_tool(monkeypatch, pending_user, tool):
-    monkeypatch.setattr(m, "_token_user_id", lambda: pending_user.id)
+    monkeypatch.setattr("src.mcp_server.auth._token_user_id", lambda: pending_user.id)
     with pytest.raises(Exception, match="Password change required"):
         await m.mcp.call_tool(tool.name, _args(tool))

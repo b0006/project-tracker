@@ -1,0 +1,103 @@
+"""MCP server: lets any MCP client (Cline, Roo, OpenCode, Zed, Continue, Claude Code…)
+read and work the tracker over the Model Context Protocol.
+
+The package is `src.mcp_server`, never `src.mcp`: that name would shadow the `mcp` SDK whenever
+`api/src` is on `sys.path`. Layout: `server` (this module: `mcp`, `ToolError`, `mcp_adapter`,
+`build_mcp_app`), `auth` (token verifier and `_actor`), `serializers`, `tools/tickets` and
+`tools/users`. Tools never import from `src.api`; they call the same services as REST.
+
+Mounted at `/mcp` by main.py; transport is streamable HTTP.
+
+Auth reuses the tracker's own API tokens (Settings → API tokens). A client sends
+`Authorization: Bearer skut_…`, or uses the `/mcp/t/<token>/` URL form for clients
+that have no header field. **Every write is attributed to the token's owner.** There
+is no shared bot user and no fallback identity: no valid token, no access. main.py keeps
+`/mcp/t/<token>/` paths out of the access log (`_TokenInPath`, `_DropTokenPaths`).
+
+There are no delete tools, and no tools that create users or reset passwords (D-15): a
+temporary password must never pass through an AI provider. Every change goes through the same
+services as the REST API, so it lands in the activity log and fans out notifications like a UI
+edit does.
+
+⚠ Starlette does NOT run a mounted sub-app's lifespan. main.py's lifespan must enter
+`mcp.session_manager.run()`, or every request fails with "Task group is not
+initialized". Do not "clean that up".
+"""
+
+from __future__ import annotations
+
+import functools
+from collections.abc import Awaitable, Callable
+
+from mcp.server.auth.settings import AuthSettings
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError as _SdkToolError
+from mcp.server.transport_security import TransportSecuritySettings
+
+from ..core.config import settings
+from ..core.errors import AppError
+from .auth import ApiTokenVerifier
+
+_API_URL = settings.PUBLIC_API_URL.rstrip("/")
+_ALLOWED_HOSTS = [h.strip() for h in settings.MCP_ALLOWED_HOSTS.split(",") if h.strip()]
+_ALLOWED_ORIGINS = [o.strip() for o in settings.MCP_ALLOWED_ORIGINS.split(",") if o.strip()]
+
+
+class ToolError(_SdkToolError):
+    """A user-facing tool error. Subclasses the SDK's ToolError so the message reaches
+    the model (any other exception is masked as a bare "Error executing tool <name>")."""
+
+
+def mcp_adapter[**P, R](fn: Callable[P, Awaitable[R]]) -> Callable[P, Awaitable[R]]:
+    """The one AppError → ToolError translation for every tool (D-07, D-31). Services raise
+    AppError with a stable code; the model sees `<detail> (code: <code>)`. Anything else stays
+    masked by the SDK. `functools.wraps` keeps the signature, so the tool schema is unchanged."""
+
+    @functools.wraps(fn)
+    async def inner(*args: P.args, **kwargs: P.kwargs) -> R:
+        try:
+            return await fn(*args, **kwargs)
+        except AppError as e:
+            raise ToolError(f"{e.detail} (code: {e.code})") from e
+
+    return inner
+
+
+# ── Server ───────────────────────────────────────────────────────────────────
+
+mcp = MCPServer(
+    "project-tracker",
+    instructions=(
+        "The team's task tracker. Tickets have: status (BACKLOG → TODO → IN_PROGRESS → "
+        "IN_REVIEW → DONE, plus IDEA, BLOCKED, WONTFIX), area, type, priority, labels and assignees "
+        "(usernames). You act as the person whose token you use, and every change "
+        "shows in the ticket history under their name.\n\n"
+        "Start with whoami (valid values and teammates) or my_work. Use board for "
+        "'what is the team doing'. Before filing a new ticket, search for duplicates. "
+        "Nothing can be deleted: to close a ticket, set status DONE or WONTFIX. "
+        "Always give the user the ticket url you get back. The user management tools "
+        "(set_user_role, set_user_active) are lead-only."
+    ),
+    token_verifier=ApiTokenVerifier(),
+    auth=AuthSettings(
+        issuer_url=_API_URL,
+        resource_server_url=f"{_API_URL}/mcp",
+        required_scopes=["tracker"],
+        # Tokens are opaque per-tracker `skut_` keys checked by ApiTokenVerifier;
+        # there is no audience claim to validate.
+        validate_token_resource=False,
+    ),
+)
+
+
+def build_mcp_app():
+    """The ASGI app main.py mounts. `streamable_http_path="/"` so the mount point
+    itself is the endpoint (`/mcp`, not `/mcp/mcp`)."""
+    return mcp.streamable_http_app(
+        streamable_http_path="/",
+        transport_security=TransportSecuritySettings(
+            enable_dns_rebinding_protection=True,
+            allowed_hosts=_ALLOWED_HOSTS,
+            allowed_origins=_ALLOWED_ORIGINS,
+        ),
+    )

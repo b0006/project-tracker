@@ -32,6 +32,7 @@ LEAD_ONLY_REST: list[tuple[str, str, dict | None]] = [
 # (tool name, arguments). `{other}` is replaced by the other member's username.
 LEAD_ONLY_MCP: list[tuple[str, dict]] = [
     ("set_user_role", {"username": "{other}", "role": "lead"}),
+    ("set_user_active", {"username": "{other}", "active": False}),
 ]
 
 
@@ -53,7 +54,7 @@ def as_user(monkeypatch):
     """Act as the given user for MCP tool calls."""
 
     def _set(user: User) -> None:
-        monkeypatch.setattr(m, "_token_user_id", lambda: user.id)
+        monkeypatch.setattr("src.mcp_server.auth._token_user_id", lambda: user.id)
 
     return _set
 
@@ -226,6 +227,21 @@ async def test_last_lead_cannot_demote_themselves_on_mcp(as_user, lead):
     with pytest.raises(m.ToolError, match=re.escape("(code: last_lead)")):
         await m.set_user_role(username=lead.username, role="member")
     assert await _role_of(lead.id) == "lead"
+
+
+async def test_mcp_set_user_active_deactivates_and_reactivates(as_user, lead, other):
+    as_user(lead)
+    out = await m.set_user_active(username="other", active=False)
+    assert out == {"id": other.id, "username": "other", "name": "Other", "active": False}
+    out = await m.set_user_active(username="other", active=True)
+    assert out["active"] is True
+
+
+async def test_mcp_set_user_active_refuses_self(as_user, lead, mk_user):
+    await mk_user("lead2", "Lead Two", role="lead")
+    as_user(lead)
+    with pytest.raises(m.ToolError, match=re.escape("(code: cannot_deactivate_self)")):
+        await m.set_user_active(username=lead.username, active=False)
 
 
 # ── CLI ──────────────────────────────────────────────────────────────────────

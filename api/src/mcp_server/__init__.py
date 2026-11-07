@@ -1,0 +1,47 @@
+"""The MCP server package. `main.py` imports `build_mcp_app` and `mcp` from here; tests call the
+tool functions as `src.mcp_server.<tool>()`.
+
+`_token_user_id` is deliberately not re-exported: `_actor` looks it up in `auth` at call time, so
+patch `src.mcp_server.auth._token_user_id` (a patch on this package would do nothing).
+"""
+
+from __future__ import annotations
+
+from . import tools
+from .auth import ApiTokenVerifier, _actor
+from .server import ToolError, build_mcp_app, mcp, mcp_adapter
+from .tools.tickets import (
+    add_comment,
+    board,
+    create_ticket,
+    get_ticket,
+    list_tickets,
+    my_work,
+    search,
+    ticket_history,
+    update_ticket,
+    whoami,
+)
+from .tools.users import set_user_active, set_user_role
+
+__all__ = [
+    "ApiTokenVerifier",
+    "ToolError",
+    "_actor",
+    "add_comment",
+    "board",
+    "build_mcp_app",
+    "create_ticket",
+    "get_ticket",
+    "list_tickets",
+    "mcp",
+    "mcp_adapter",
+    "my_work",
+    "search",
+    "set_user_active",
+    "set_user_role",
+    "ticket_history",
+    "tools",
+    "update_ticket",
+    "whoami",
+]

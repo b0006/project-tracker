@@ -73,7 +73,7 @@ async def test_tracer_create_forced_change_then_work(
     assert r.json()["code"] == "password_change_required"
 
     # 4. Nothing works over MCP either.
-    monkeypatch.setattr(m, "_token_user_id", lambda: stored.id)
+    monkeypatch.setattr("src.mcp_server.auth._token_user_id", lambda: stored.id)
     with pytest.raises(m.ToolError, match="Password change required"):
         await m.whoami()
 

@@ -30,7 +30,7 @@ def as_user(monkeypatch):
     """Act as the given user for subsequent tool calls."""
 
     def _set(user):
-        monkeypatch.setattr(m, "_token_user_id", lambda: user.id if user else None)
+        monkeypatch.setattr("src.mcp_server.auth._token_user_id", lambda: user.id if user else None)
 
     return _set
 
@@ -189,3 +189,26 @@ async def test_http_valid_token_passes_auth(client: AsyncClient, alice):
             assert r.status_code not in (401, 403)
         except RuntimeError as e:  # "Task group is not initialized" = past the auth gate
             assert "initialized" in str(e).lower() or "task group" in str(e).lower()
+
+
+TICKET_TOOLS = {
+    "whoami",
+    "my_work",
+    "list_tickets",
+    "get_ticket",
+    "search",
+    "board",
+    "create_ticket",
+    "update_ticket",
+    "add_comment",
+    "ticket_history",
+}
+
+
+async def test_tool_names_are_exactly_the_twelve_and_never_handle_passwords():
+    """D-15: no MCP tool creates users or resets passwords (a temporary password must never pass
+    through an AI provider)."""
+    names = {t.name for t in await m.mcp.list_tools()}
+    assert names == TICKET_TOOLS | {"set_user_role", "set_user_active"}
+    assert len(names) == 12
+    assert not any("create_user" in n or "reset_password" in n for n in names)

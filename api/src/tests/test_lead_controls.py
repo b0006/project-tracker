@@ -253,15 +253,15 @@ async def test_rest_touch_is_throttled_and_persisted_on_get(
 async def test_mcp_touch_is_throttled(client: AsyncClient, member_auth, monkeypatch):
     api_token = await _issue_api_token(client, member_auth)
     t0 = datetime(2026, 11, 6, 9, 0, tzinfo=UTC)
-    monkeypatch.setattr(m, "utcnow", lambda: t0)
+    monkeypatch.setattr("src.mcp_server.auth.utcnow", lambda: t0)
     assert await m.ApiTokenVerifier().verify_token(api_token) is not None
     assert (await _token_row(api_token)).last_used_at == t0
 
-    monkeypatch.setattr(m, "utcnow", lambda: t0 + timedelta(minutes=1))
+    monkeypatch.setattr("src.mcp_server.auth.utcnow", lambda: t0 + timedelta(minutes=1))
     assert await m.ApiTokenVerifier().verify_token(api_token) is not None
     assert (await _token_row(api_token)).last_used_at == t0
 
-    monkeypatch.setattr(m, "utcnow", lambda: t0 + timedelta(minutes=5))
+    monkeypatch.setattr("src.mcp_server.auth.utcnow", lambda: t0 + timedelta(minutes=5))
     assert await m.ApiTokenVerifier().verify_token(api_token) is not None
     assert (await _token_row(api_token)).last_used_at == t0 + timedelta(minutes=5)
 
