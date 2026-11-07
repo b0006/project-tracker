@@ -1,6 +1,7 @@
 export const RoutePaths = {
   root: '/',
   login: '/login',
+  changePassword: '/change-password',
   dashboard: '/dashboard',
   board: '/board',
   active: '/active',
@@ -15,6 +16,7 @@ export const RoutePaths = {
 
 export const getRouteRoot = () => RoutePaths.root
 export const getRouteLogin = () => RoutePaths.login
+export const getRouteChangePassword = () => RoutePaths.changePassword
 export const getRouteDashboard = () => RoutePaths.dashboard
 export const getRouteBoard = () => RoutePaths.board
 export const getRouteActive = () => RoutePaths.active

@@ -1,0 +1,64 @@
+/**
+ * The one place that turns an API error into user-facing copy (UI-SPEC "Error code → copy
+ * map", pattern library §3.7). The UI never shows the server's raw `detail`: it reads the
+ * stable `code` from the `{detail, code}` body and looks the copy up here. Unknown codes get
+ * GENERIC_ERROR.
+ *
+ * Besides the server codes, getErrorCode() returns three client-side codes so callers need no
+ * status checks of their own: `rate_limited` (HTTP 429), `network_error` (the request never
+ * got an answer), and a schema-level 422 is folded into the domain code for the same field
+ * (`username` → `username_invalid`, `new_password` → `password_too_short`).
+ */
+
+export const GENERIC_ERROR = 'Something went wrong. Try again.'
+
+const ERROR_COPY: Record<string, string> = {
+  username_taken: 'Username already taken, regardless of letter case. Choose a different one.',
+  username_invalid: 'Use 2–32 letters, numbers, dots, dashes or underscores.',
+  last_lead: 'The team needs at least one lead. Make someone else a lead first.',
+  invalid_current_password: 'That password is incorrect.',
+  password_too_short: 'Use at least 10 characters.',
+  password_matches_username: "Your password can't be the same as your username.",
+  password_reused: 'Choose a password different from your current one.',
+  cannot_deactivate_self: "You can't deactivate your own account.",
+  cannot_reset_self: 'Change your own password in Settings.',
+  forbidden: 'Only a lead can do that.',
+  invalid_credentials: 'Invalid username or password.',
+  account_deactivated: 'Your account is deactivated.',
+  session_revoked: "You've been logged out.",
+  rate_limited: 'Too many login attempts. Wait a minute and try again.',
+  network_error: "Couldn't reach the server. Check your connection and try again.",
+}
+
+// Field name in a 422 `loc` → the domain code the service would have returned for it.
+const VALIDATION_FIELD_CODE: Record<string, string> = {
+  username: 'username_invalid',
+  new_password: 'password_too_short',
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null
+
+export const getErrorCode = (error: unknown): string | undefined => {
+  if (!isRecord(error)) return undefined
+  const { status, data } = error
+
+  if (status === 'FETCH_ERROR' || status === 'TIMEOUT_ERROR') return 'network_error'
+  if (status === 429) return 'rate_limited'
+
+  if (isRecord(data) && typeof data.code === 'string') return data.code
+
+  if (status === 422 && isRecord(data) && Array.isArray(data.detail)) {
+    for (const item of data.detail) {
+      if (!isRecord(item) || !Array.isArray(item.loc)) continue
+      const field = item.loc[item.loc.length - 1]
+      if (typeof field === 'string' && Object.hasOwn(VALIDATION_FIELD_CODE, field)) {
+        return VALIDATION_FIELD_CODE[field]
+      }
+    }
+  }
+  return undefined
+}
+
+/** The UI-SPEC copy for a code; GENERIC_ERROR for a missing or unknown one. */
+export const errorMessage = (code: string | undefined): string =>
+  code !== undefined && Object.hasOwn(ERROR_COPY, code) ? ERROR_COPY[code] : GENERIC_ERROR

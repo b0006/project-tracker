@@ -5,16 +5,21 @@ import { Spin } from 'antd'
 import {
   selectIsAuthenticated,
   selectIsInitializing,
+  selectUser,
   setUser,
   useLazyMeQuery,
 } from '@/entities/User'
 import { useAppDispatch } from '@/shared/lib/hooks'
 import { getAccessToken, setAccessToken } from '@/shared/api'
 import { api } from '@/shared/api'
-import { getRouteLogin } from '@/shared/const/router'
+import { getRouteChangePassword, getRouteDashboard, getRouteLogin } from '@/shared/const/router'
 
 interface Props {
   children: ReactNode
+}
+
+interface LocationState {
+  from?: { pathname?: string; search?: string }
 }
 
 /**
@@ -22,11 +27,15 @@ interface Props {
  *   1) If there's an access token in memory, validate it via /auth/me.
  *   2) Otherwise, try a silent /auth/refresh (works if the refresh cookie is still valid).
  *   3) If neither works, bounce to /login.
+ * Once signed in, a user who must change their password (D-14) is held on /change-password:
+ * every other route redirects there, keeping the original location in `from`. The server
+ * enforces the same rule; this only keeps the UI in step with it.
  */
 export const AuthGuard = ({ children }: Props) => {
   const dispatch = useAppDispatch()
   const isAuthenticated = useSelector(selectIsAuthenticated)
   const isInitializing = useSelector(selectIsInitializing)
+  const user = useSelector(selectUser)
   const location = useLocation()
   const [fetchMe] = useLazyMeQuery()
 
@@ -78,6 +87,17 @@ export const AuthGuard = ({ children }: Props) => {
 
   if (!isAuthenticated) {
     return <Navigate to={getRouteLogin()} state={{ from: location }} replace />
+  }
+
+  const onChangePasswordPage = location.pathname === getRouteChangePassword()
+  if (user?.must_change_password && !onChangePasswordPage) {
+    return <Navigate to={getRouteChangePassword()} state={{ from: location }} replace />
+  }
+  if (!user?.must_change_password && onChangePasswordPage) {
+    // Same target as the page's own success navigation, so whichever runs first wins cleanly.
+    const from = (location.state as LocationState | null)?.from
+    const target = from?.pathname ? `${from.pathname}${from.search ?? ''}` : getRouteDashboard()
+    return <Navigate to={target} replace />
   }
 
   return <>{children}</>

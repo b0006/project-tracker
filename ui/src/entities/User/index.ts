@@ -1,12 +1,14 @@
 import './api/cacheTags'
 
 export type { User } from './model/types'
-export { authReducer, setUser, clear } from './model/authSlice'
+export { authReducer, setUser, clear, passwordChangeRequired } from './model/authSlice'
 export type { AuthState } from './model/authSlice'
 export {
   selectUser,
   selectIsAuthenticated,
   selectIsInitializing,
+  selectIsLead,
+  isLeadUser,
 } from './model/selectors'
 // Auth + users endpoints are generated from the OpenAPI schema (D-33). Hook names follow the
 // backend handler names; run `npm run codegen` after changing an endpoint.

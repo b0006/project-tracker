@@ -10,6 +10,7 @@ import { TicketPage } from '@/pages/TicketPage'
 import { UsersPage } from '@/pages/UsersPage'
 import { SettingsPage } from '@/pages/SettingsPage'
 import { HealthPage } from '@/pages/HealthPage'
+import { ChangePasswordPage } from '@/pages/ChangePasswordPage'
 import { AppShell } from '@/widgets/AppShell'
 import { AuthGuard } from './AuthGuard'
 import {
@@ -17,6 +18,7 @@ import {
   getRouteArchive,
   getRouteBacklog,
   getRouteBoard,
+  getRouteChangePassword,
   getRouteDashboard,
   getRouteHealth,
   getRouteLogin,
@@ -30,6 +32,15 @@ export const AppRouter = () => (
   <Routes>
     <Route path={getRouteLogin()} element={<LoginPage />} />
     <Route path={getRouteHealth()} element={<HealthPage />} />
+    {/* Needs the session but not the app chrome: no sidebar, header, bell or Cmd+K (UI-SPEC §4). */}
+    <Route
+      path={getRouteChangePassword()}
+      element={
+        <AuthGuard>
+          <ChangePasswordPage />
+        </AuthGuard>
+      }
+    />
     <Route
       element={
         <AuthGuard>
