@@ -97,3 +97,11 @@ class TeamReportResponse(BaseModel):
     expected: int
     missing: list[MissingMember]
     team_text: str
+
+
+class CreateDraftsRequest(BaseModel):
+    cycle: str = Field("current", max_length=16)  # current | previous
+
+
+class CreateDraftsResponse(BaseModel):
+    created: int

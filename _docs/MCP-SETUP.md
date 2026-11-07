@@ -26,7 +26,7 @@ Claude (claude.ai, Claude Code), ChatGPT, Cursor и Copilot **недоступн
       "url": "https://ulbi.soadap.com/mcp/",
       "headers": { "Authorization": "Bearer skut_ВАШ_ТОКЕН" },
       "disabled": false,
-      "autoApprove": ["whoami", "my_work", "board", "list_tickets", "get_ticket", "search", "ticket_history", "cycle_status", "list_cycles", "cycle_history"]
+      "autoApprove": ["whoami", "my_work", "board", "list_tickets", "get_ticket", "search", "ticket_history", "cycle_status", "list_cycles", "cycle_history", "team_report"]
     }
   }
 }
@@ -42,7 +42,7 @@ Claude (claude.ai, Claude Code), ChatGPT, Cursor и Copilot **недоступн
       "type": "streamable-http",
       "url": "https://ulbi.soadap.com/mcp/",
       "headers": { "Authorization": "Bearer skut_ВАШ_ТОКЕН" },
-      "alwaysAllow": ["whoami", "my_work", "board", "list_tickets", "get_ticket", "search", "ticket_history", "cycle_status", "list_cycles", "cycle_history"]
+      "alwaysAllow": ["whoami", "my_work", "board", "list_tickets", "get_ticket", "search", "ticket_history", "cycle_status", "list_cycles", "cycle_history", "team_report"]
     }
   }
 }
@@ -113,7 +113,7 @@ claude mcp add --transport http tracker https://ulbi.soadap.com/mcp/ --header "A
 
 ## Инструменты
 
-Всего 20 инструментов: 10 для задач, 6 для недельных циклов, 2 для пятничного отчёта и 2 для управления командой (только для лида). Все они плоские, каждое действие — отдельный инструмент. Аргумент `ticket` везде принимает `UL-42` или `42`.
+Всего 21 инструмент: 10 для задач, 6 для недельных циклов, 3 для пятничного отчёта (`team_report` — только для лида) и 2 для управления командой (только для лида). Все они плоские, каждое действие — отдельный инструмент. Аргумент `ticket` везде принимает `UL-42` или `42`.
 
 ### Чтение (можно автоподтверждать)
 
@@ -129,6 +129,7 @@ claude mcp add --transport http tracker https://ulbi.soadap.com/mcp/ --header "A
 | `cycle_status` | `cycle` (`current` по умолчанию, `next` или `2026-W46`) | Неделя: даты пн–пт, счётчики, все задачи цикла с пометками «добавлена в середине недели» и «перенесена ×N», и список свободных задач без исполнителя | «Что у нас на этой неделе и что ещё никто не взял?» |
 | `list_cycles` | `limit` (по умолчанию 10, максимум 50) | Недели от новых к старым: ключ, даты, статус (`planned` / `active` / `closed`), итоги закрытых | «Покажи последние недели» |
 | `cycle_history` | `cycle` | Что было за неделю: запланировано, добавлено в середине недели, сделано, перенесено (и куда), убрано | «Что мы сделали и что перенесли в 2026-W45?» |
+| `team_report` | `cycle` (`current` по умолчанию, `previous` или ключ вроде `2026-W45`) | **Только лид.** Командный отчёт за неделю: сколько участников отправили отчёт (`summary`, например «6/8 submitted»; лиды не считаются), кто ещё не отправил и есть ли у него черновик, и `team_text` — готовый текст для «Еженедельных отчётов», собранный из отправленных отчётов. Трекер сам никуда не отправляет отчёт: лид копирует текст и вставляет в канал вручную | «Собери командный отчёт за прошлую неделю» |
 
 ### Изменения (подтверждайте вручную)
 
@@ -237,6 +238,7 @@ claude mcp add --transport http tracker https://ulbi.soadap.com/mcp/ --header "A
 - «Спланируй следующую неделю: UL-20, UL-21, UL-22» (`plan_cycle`, сначала предпросмотр)
 - «Что перенесли с прошлой недели?» (`cycle_history`)
 - «Подготовь мой пятничный отчёт» (`draft_weekly_report`, потом `submit_weekly_report`: сначала предпросмотр)
+- «Собери командный отчёт за прошлую неделю» (`team_report`, только для лида; текст вы вставляете в канал сами)
 
 ## Правила
 

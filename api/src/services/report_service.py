@@ -641,3 +641,33 @@ async def team_report(
         missing=missing,
         team_text=team_text,
     )
+
+
+async def create_missing_drafts(
+    db: AsyncSession, *, actor: Actor, cycle_ref: str = "current", now: datetime | None = None
+) -> int:
+    """Lead only (D-05 "Generate drafts"): create the draft, from `build_draft`, for every active
+    roster member who has no report row for `cycle_ref` (`current` or `previous`; an older week
+    is 409 `cycle_read_only`). An existing draft is never touched, so calling it twice creates
+    nothing the second time. Leads open their own. Returns how many drafts were created.
+
+    Phase 4's Friday job will call this same function as `SYSTEM`, which `require_lead` already
+    lets through."""
+    require_lead(actor)
+    now = _at(now)
+    cycle, week = await cycle_service.resolve_report_cycle(db, cycle_ref, now)
+    if week == "past":
+        raise ConflictError("cycle_read_only", "Past cycles can't be changed.")
+    with_draft = set(
+        (await db.execute(select(WeeklyReport.user_id).where(WeeklyReport.cycle_id == cycle.id)))
+        .scalars()
+        .all()
+    )
+    created = 0
+    for user in await _active_users(db, "member"):
+        if user.id in with_draft:
+            continue
+        await _create_row(db, user=user, cycle=cycle, now=now)
+        created += 1
+    await db.flush()
+    return created

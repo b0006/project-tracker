@@ -443,6 +443,31 @@
         "title": "CommentResponse",
         "type": "object"
       },
+      "CreateDraftsRequest": {
+        "properties": {
+          "cycle": {
+            "default": "current",
+            "maxLength": 16,
+            "title": "Cycle",
+            "type": "string"
+          }
+        },
+        "title": "CreateDraftsRequest",
+        "type": "object"
+      },
+      "CreateDraftsResponse": {
+        "properties": {
+          "created": {
+            "title": "Created",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "created"
+        ],
+        "title": "CreateDraftsResponse",
+        "type": "object"
+      },
       "CycleCounts": {
         "properties": {
           "done": {
@@ -3422,6 +3447,53 @@
           }
         ],
         "summary": "Get Team Report",
+        "tags": [
+          "reports"
+        ]
+      }
+    },
+    "/reports/team/drafts": {
+      "post": {
+        "description": "Lead only: create a draft for every roster member who has none for this week or last week.\nExisting drafts are never overwritten; an older week is 409 `cycle_read_only`.",
+        "operationId": "create_missing_drafts",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDraftsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateDraftsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Missing Drafts",
         "tags": [
           "reports"
         ]

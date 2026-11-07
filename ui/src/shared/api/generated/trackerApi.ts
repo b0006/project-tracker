@@ -104,6 +104,17 @@ const injectedRtkApi = api
           providesTags: ["reports"],
         },
       ),
+      createMissingDrafts: build.mutation<
+        CreateMissingDraftsApiResponse,
+        CreateMissingDraftsApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/reports/team/drafts`,
+          method: "POST",
+          body: queryArg.createDraftsRequest,
+        }),
+        invalidatesTags: ["reports"],
+      }),
       saveReport: build.mutation<SaveReportApiResponse, SaveReportApiArg>({
         query: (queryArg) => ({
           url: `/reports/${queryArg.reportId}`,
@@ -275,6 +286,11 @@ export type GetTeamReportApiResponse =
 export type GetTeamReportApiArg = {
   /** current | previous | 2026-W45 */
   cycle?: string;
+};
+export type CreateMissingDraftsApiResponse =
+  /** status 200 Successful Response */ CreateDraftsResponse;
+export type CreateMissingDraftsApiArg = {
+  createDraftsRequest: CreateDraftsRequest;
 };
 export type SaveReportApiResponse =
   /** status 200 Successful Response */ ReportResponse;
@@ -540,6 +556,12 @@ export type TeamReportResponse = {
   team_text: string;
   week: "current" | "previous" | "past";
 };
+export type CreateDraftsResponse = {
+  created: number;
+};
+export type CreateDraftsRequest = {
+  cycle?: string;
+};
 export type ReportSaveRequest = {
   done: string;
   planned: string;
@@ -599,6 +621,7 @@ export const {
   useLazyGetMyReportQuery,
   useGetTeamReportQuery,
   useLazyGetTeamReportQuery,
+  useCreateMissingDraftsMutation,
   useSaveReportMutation,
   useRegenerateReportMutation,
   useSubmitReportMutation,

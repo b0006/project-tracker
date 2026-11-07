@@ -23,6 +23,8 @@ from ...core.deps import get_current_user
 from ...core.ticket_keys import format_ticket_key
 from ...models import Cycle, User
 from ...schemas import (
+    CreateDraftsRequest,
+    CreateDraftsResponse,
     MissingMember,
     ReportCycleInfo,
     ReportResponse,
@@ -122,6 +124,19 @@ async def get_team_report(
     team = await report_service.team_report(db, actor=me, cycle_ref=cycle)
     await db.commit()  # any lazy close (ADR 0014)
     return team_to_response(team)
+
+
+@router.post("/reports/team/drafts", response_model=CreateDraftsResponse)
+async def create_missing_drafts(
+    data: CreateDraftsRequest,
+    me: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> CreateDraftsResponse:
+    """Lead only: create a draft for every roster member who has none for this week or last week.
+    Existing drafts are never overwritten; an older week is 409 `cycle_read_only`."""
+    created = await report_service.create_missing_drafts(db, actor=me, cycle_ref=data.cycle)
+    await db.commit()
+    return CreateDraftsResponse(created=created)
 
 
 @router.get("/reports/me", response_model=ReportResponse)

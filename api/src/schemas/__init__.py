@@ -27,6 +27,8 @@ from .cycle import (
 from .dashboard import DashboardResponse, DashboardStats
 from .event import EventResponse, MarkReadRequest, NotificationResponse, UnreadCountResponse
 from .report import (
+    CreateDraftsRequest,
+    CreateDraftsResponse,
     MissingMember,
     ReportCycleInfo,
     ReportResponse,
@@ -67,6 +69,8 @@ __all__ = [
     "CommentCreate",
     "CommentPatch",
     "CommentResponse",
+    "CreateDraftsRequest",
+    "CreateDraftsResponse",
     "CycleCounts",
     "CycleDetailResponse",
     "CycleHistoryResponse",
