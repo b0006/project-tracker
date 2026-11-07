@@ -89,9 +89,11 @@ async def _truncate(_init_db):
 
     async with engine.begin() as conn:
         await conn.execute(sa_text("PRAGMA foreign_keys=OFF"))
+        # Children before parents: the PRAGMA above is a no-op inside the BEGIN IMMEDIATE
+        # transaction, so foreign keys are still enforced here. `cycles` goes after `tickets`
+        # (tickets.cycle_id references it).
         for table in (
             "cycle_tickets",
-            "cycles",
             "notifications",
             "activity_events",
             "watchers",
@@ -99,6 +101,7 @@ async def _truncate(_init_db):
             "comments",
             "ticket_assignees",
             "tickets",
+            "cycles",
             "api_tokens",
             "revoked_refresh_tokens",
             "users",

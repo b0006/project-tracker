@@ -27,6 +27,8 @@ LEAD_ONLY_REST: list[tuple[str, str, dict | None]] = [
     ("POST", "/api/v1/users/{other}/reactivate", None),
     ("PATCH", "/api/v1/users/{other}/role", {"role": "lead"}),
     ("PATCH", "/api/v1/users/{other}", {"name": "x"}),
+    # A preview: the lead case must be valid (< 400) and write nothing.
+    ("POST", "/api/v1/cycles/current/close", {"confirm": False}),
 ]
 
 # (tool name, arguments). `{other}` is replaced by the other member's username.
