@@ -12,6 +12,7 @@ Rules (D-06, D-08, D-10, D-12, D-13):
 
 from __future__ import annotations
 
+import asyncio
 import re
 from datetime import UTC, datetime
 from typing import Any
@@ -72,14 +73,23 @@ async def get_user_by_username_ci(
     return (await db.execute(stmt)).scalar_one_or_none()
 
 
-def check_new_password(user: User, new_password: str) -> None:
+async def _verify(plain: str, hashed: str) -> bool:
+    """Argon2 in a worker thread, never on the event loop (WR-09)."""
+    return await asyncio.to_thread(verify_password, plain, hashed)
+
+
+async def _hash(plain: str) -> str:
+    return await asyncio.to_thread(hash_password, plain)
+
+
+async def check_new_password(user: User, new_password: str) -> None:
     if len(new_password) < MIN_PASSWORD_LENGTH:
         raise BadRequestError("password_too_short", "Use at least 10 characters.")
     if new_password.casefold() == user.username.casefold():
         raise BadRequestError(
             "password_matches_username", "Your password can't be the same as your username."
         )
-    if verify_password(new_password, user.password_hash):
+    if await _verify(new_password, user.password_hash):
         raise BadRequestError(
             "password_reused", "Choose a password different from your current one."
         )
@@ -100,7 +110,7 @@ async def create_user(
     user = User(
         username=clean,
         name=name,
-        password_hash=hash_password(temp),
+        password_hash=await _hash(temp),
         is_active=True,
         role=role,
         must_change_password=True,
@@ -119,11 +129,15 @@ async def change_password(
     db: AsyncSession, *, user: User, current_password: str, new_password: str
 ) -> User:
     """The caller changes their own password (D-12). Clears the forced-change flag and bumps
-    `token_version` so other sessions die."""
-    if not verify_password(current_password, user.password_hash):
+    `token_version` so other sessions die.
+
+    The three Argon2 steps run in worker threads, so the event loop stays free (WR-09). The
+    transaction stays open across them on purpose: ending it would let a lead reset land in
+    between and be silently undone by this write (the WR-01 race)."""
+    if not await _verify(current_password, user.password_hash):
         raise BadRequestError("invalid_current_password", "That password is incorrect.")
-    check_new_password(user, new_password)
-    user.password_hash = hash_password(new_password)
+    await check_new_password(user, new_password)
+    user.password_hash = await _hash(new_password)
     user.must_change_password = False
     user.token_version = (user.token_version or 0) + 1
     await db.flush()
@@ -145,7 +159,7 @@ async def reset_password(db: AsyncSession, *, actor: Actor, user_id: int) -> tup
         raise BadRequestError("cannot_reset_self", "Change your own password in Settings.")
 
     temp = generate_temp_password()
-    target.password_hash = hash_password(temp)
+    target.password_hash = await _hash(temp)
     target.must_change_password = True
     target.token_version = (target.token_version or 0) + 1
     await db.execute(

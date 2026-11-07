@@ -14,6 +14,7 @@ denylist behind `/auth/refresh` and `/auth/logout` (WR-02, ADR 0012).
 
 from __future__ import annotations
 
+import asyncio
 import secrets
 from datetime import UTC, datetime, timedelta
 from functools import cache
@@ -37,17 +38,27 @@ def _dummy_hash() -> str:
     return hash_password(secrets.token_urlsafe(16))
 
 
-async def authenticate_user(db: AsyncSession, username: str, password: str) -> User:
-    """Return the user for valid credentials, else raise AuthenticationError."""
-    user = await get_user_by_username_ci(db, username)
+async def check_credentials(user: User | None, password: str) -> User:
+    """The credential check for a user already looked up (or None). Touches no DB.
+
+    Argon2id (64 MiB, t=3) runs in a worker thread (WR-09): on the event loop it would stall every
+    request and MCP call for its whole duration."""
     if user is None:
-        verify_password(password, _dummy_hash())
+        await asyncio.to_thread(lambda: verify_password(password, _dummy_hash()))
         raise AuthenticationError("invalid_credentials", _INVALID)
-    if not verify_password(password, user.password_hash):
+    if not await asyncio.to_thread(verify_password, password, user.password_hash):
         raise AuthenticationError("invalid_credentials", _INVALID)
     if not user.is_active:
         raise AuthenticationError("account_deactivated", "Your account is deactivated.")
     return user
+
+
+async def authenticate_user(db: AsyncSession, username: str, password: str) -> User:
+    """Return the user for valid credentials, else raise AuthenticationError.
+
+    `POST /auth/login` does not call this: it ends the lookup's transaction (and with it the
+    BEGIN IMMEDIATE write lock) before `check_credentials`, which a service may not do."""
+    return await check_credentials(await get_user_by_username_ci(db, username), password)
 
 
 # ── Refresh-JWT denylist (WR-02) ─────────────────────────────────────────────

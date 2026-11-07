@@ -32,7 +32,7 @@ from ...schemas import (
     RefreshResponse,
     UserResponse,
 )
-from ...services import auth_service, authenticate_user, user_service
+from ...services import auth_service, user_service
 
 router = APIRouter()
 limiter = Limiter(key_func=get_remote_address)
@@ -59,16 +59,30 @@ def _clear_refresh_cookie(response: Response) -> None:
     )
 
 
+def _login_global_key() -> str:
+    """One bucket for every client (slowapi passes no request to a key function without one)."""
+    return "login-global"
+
+
 @router.post("/login", response_model=LoginResponse)
 @limiter.limit(settings.LOGIN_RATE_LIMIT)
+# WR-09: all clients together, so many addresses cannot keep Argon2 (64 MiB each) busy. Read per
+# request, so tests can lower it.
+@limiter.limit(lambda: settings.LOGIN_GLOBAL_RATE_LIMIT, key_func=_login_global_key)
 async def login(
     request: Request,
     response: Response,
     data: LoginRequest,
     db: AsyncSession = Depends(get_db),
 ) -> LoginResponse:
-    # Raises invalid_credentials / account_deactivated; the lookup is case-insensitive (D-19).
-    user = await authenticate_user(db, data.username, data.password)
+    # The lookup is case-insensitive (D-19).
+    user = await user_service.get_user_by_username_ci(db, data.username)
+    # WR-09: end the read before Argon2. Under BEGIN IMMEDIATE the session holds the SQLite write
+    # lock for its whole transaction. commit, not rollback: expire_on_commit=False keeps `user`
+    # loaded, while a rollback would expire it.
+    await db.commit()
+    # Raises invalid_credentials / account_deactivated.
+    user = await auth_service.check_credentials(user, data.password)
 
     access, _, access_ttl = create_access_token(
         user.id, user.username, user.name, user.token_version

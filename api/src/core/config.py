@@ -54,6 +54,9 @@ class Settings(BaseSettings):
 
     # --- Rate limiting ---
     LOGIN_RATE_LIMIT: str = "5/minute"
+    # Login for all clients together (WR-09): bounds concurrent Argon2 work (64 MiB each) however
+    # many addresses an attacker uses. Nine users never come close.
+    LOGIN_GLOBAL_RATE_LIMIT: str = "60/minute"
     # Public CSP violation sink (POST /api/v1/csp-report), per client address.
     CSP_REPORT_RATE_LIMIT: str = "60/minute"
     # The same sink, all clients together (WR-07): a handful of addresses cannot rotate the real

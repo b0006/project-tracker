@@ -23,6 +23,7 @@ os.environ["JWT_SECRET"] = "test-secret-please-ignore-and-it-is-long-enough-32by
 os.environ["MAX_UPLOAD_SIZE_BYTES"] = "26214400"
 # slowapi — loosen login rate limit during tests (the prod default of 5/min is too tight for a suite)
 os.environ["LOGIN_RATE_LIMIT"] = "1000/minute"
+os.environ["LOGIN_GLOBAL_RATE_LIMIT"] = "100000/minute"
 
 from src.core.db import SessionLocal, engine
 from src.core.security import hash_password
