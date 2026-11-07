@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 3
 current_phase_name: Friday Report and Team Dashboard
 status: executing
-stopped_at: Completed 03-01-PLAN.md
-last_updated: "2026-11-07T19:27:35.425Z"
+stopped_at: Completed 03-02-PLAN.md
+last_updated: "2026-11-07T19:48:38.178Z"
 last_activity: 2026-11-07
 last_activity_desc: Phase 3 execution started
-state_head: b1c1f142bff26077a382a04b014464f57cee516b
+state_head: 6a90ca5ab66f888dfa08d1c2936bbcf58a50f297
 progress:
   total_phases: 6
   completed_phases: 2
   total_plans: 23
-  completed_plans: 17
+  completed_plans: 18
   percent: 33
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-06)
 ## Current Position
 
 Phase: 3 (Friday Report and Team Dashboard) — EXECUTING
-Plan: 2 of 7
+Plan: 3 of 7
 Status: Ready to execute
 Last activity: 2026-11-07 — Phase 3 execution started
 
@@ -74,6 +74,7 @@ Progress: [███░░░░░░░] 33% (1/6 phases; Phase 1: 9/9 plans)
 | Phase 02 P06 | 16min | 3 tasks | 38 files |
 | Phase 02 P07 | 5min | 2 tasks | 11 files |
 | Phase 03 P01 | 22 min | 3 tasks | 36 files |
+| Phase 03 P02 | 14 min | 3 tasks | 32 files |
 
 ## Accumulated Context
 
@@ -145,6 +146,9 @@ Recent decisions affecting current work:
 - [Phase 03]: 03-01: ADR 0015, AppError.extra is an additive payload merged into the REST body (never overrides detail/code); unknown_ticket_keys returns keys
 - [Phase 03]: 03-01: report writes check ownership (404), then editable week (409 cycle_read_only), then revision (409 stale_draft), then validation (422); saves never validate content
 - [Phase 03]: 03-01: prev_week(2026,1) is (2025,52), the plan's (2025,1) was wrong; a key for any other existing week resolves as week=past (read-only)
+- [Phase 03]: 03-02: the report editor owns its text between loads; refetches never overwrite typing, and Reload draft / Regenerate / an applied submit replace text and revision explicitly
+- [Phase 03]: 03-02: saveReport invalidates no tags; submitReport invalidates 'reports' only when applied; the page title tag follows the editor's newest ReportResponse
+- [Phase 03]: 03-02: cycle_read_only on autosave pauses saving, toasts and refetches so the page re-renders read-only; not_found on an older ?cycle=<key> shows 'No report for <key>.'
 
 ### Pending Todos
 
@@ -168,6 +172,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-07T19:27:28.688Z
-Stopped at: Completed 03-01-PLAN.md
+Last session: 2026-11-07T19:48:37.967Z
+Stopped at: Completed 03-02-PLAN.md
 Resume file: None

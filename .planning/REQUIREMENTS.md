@@ -64,10 +64,10 @@ Cross-cutting rule for every requirement:
 
 ### Friday Report
 
-- [ ] **REP-01**: Each member gets a Friday draft «Что сделано / Что планируем / Сложности»:
+- [x] **REP-01**: Each member gets a Friday draft «Что сделано / Что планируем / Сложности»:
   - it is built deterministically from that week's activity, one line per `UL-n` ticket;
   - «Сложности» always asks for the member's own words.
-- [ ] **REP-02**: A member can edit and submit their report:
+- [x] **REP-02**: A member can edit and submit their report:
   - submit checks that every referenced `UL-n` exists;
   - the submitted report is stored as an unchangeable snapshot.
 - [ ] **REP-03**: The team report is assembled from the submissions and can be copied in the format of the «Еженедельные отчёты» channel.
@@ -219,8 +219,8 @@ Which phases cover which requirements. Updated during roadmap creation.
 | CYC-05 | Phase 2 | Complete |
 | CYC-06 | Phase 2 | Complete |
 | CYC-07 | Phase 2 | Complete |
-| REP-01 | Phase 3 | Pending |
-| REP-02 | Phase 3 | Pending |
+| REP-01 | Phase 3 | Complete |
+| REP-02 | Phase 3 | Complete |
 | REP-03 | Phase 3 | Pending |
 | REP-04 | Phase 3 | Pending |
 | REP-05 | Phase 4 | Pending |
