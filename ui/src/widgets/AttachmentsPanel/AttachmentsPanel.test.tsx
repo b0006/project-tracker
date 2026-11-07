@@ -1,16 +1,19 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { App } from 'antd'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Attachment } from '@/entities/Attachment'
 import { AttachmentsPanel } from './AttachmentsPanel'
 
+const deleteAttachment = vi.fn()
+
 vi.mock('@/entities/Attachment', () => ({
-  useDeleteAttachmentMutation: () => [vi.fn()],
+  useDeleteAttachmentMutation: () => [deleteAttachment],
 }))
 
-vi.mock('@/shared/api', () => ({
-  API_BASE_URL: '',
-  getAccessToken: () => 'test-token',
-}))
+vi.mock('@/shared/api', async (importOriginal) => {
+  const { errorMessage, getErrorCode } = await importOriginal<typeof import('@/shared/api')>()
+  return { API_BASE_URL: '', getAccessToken: () => 'test-token', errorMessage, getErrorCode }
+})
 
 const attachment = (over: Partial<Attachment>): Attachment => ({
   id: 1,
@@ -105,5 +108,74 @@ describe('AttachmentsPanel', () => {
     await waitFor(() =>
       expect(screen.getByRole('img', { name: 'a.png' })).toHaveAttribute('src', 'blob:second'),
     )
+  })
+
+  it('a failed download saves nothing and shows the mapped error (WR-UI-07)', async () => {
+    fetchMock.mockImplementation(
+      async () =>
+        new Response(JSON.stringify({ detail: 'raw', code: 'forbidden' }), {
+          status: 403,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    )
+    render(
+      <App>
+        <AttachmentsPanel attachments={[attachment({ filename: 'report.pdf' })]} />
+      </App>,
+    )
+    fireEvent.click(screen.getByText('report.pdf'))
+    expect(await screen.findByText('Only a lead can do that.')).toBeInTheDocument()
+    expect(createObjectURL).not.toHaveBeenCalled()
+  })
+
+  it('a download that never reaches the server shows the network copy, not an unhandled rejection', async () => {
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'))
+    render(
+      <App>
+        <AttachmentsPanel attachments={[attachment({ filename: 'report.pdf' })]} />
+      </App>,
+    )
+    fireEvent.click(screen.getByText('report.pdf'))
+    expect(
+      await screen.findByText("Couldn't reach the server. Check your connection and try again."),
+    ).toBeInTheDocument()
+  })
+
+  it('a successful download clicks an attached link and revokes the URL only after it', async () => {
+    let revokedBeforeTick = -1
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(function (this: HTMLAnchorElement) {
+        expect(this.isConnected).toBe(true)
+        expect(this.download).toBe('report.pdf')
+        // Revoking in the same tick as the click can cancel the download (Safari, Firefox).
+        queueMicrotask(() => (revokedBeforeTick = revokeObjectURL.mock.calls.length))
+      })
+    render(
+      <App>
+        <AttachmentsPanel attachments={[attachment({ filename: 'report.pdf' })]} />
+      </App>,
+    )
+    fireEvent.click(screen.getByText('report.pdf'))
+    await waitFor(() => expect(click).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(revokedBeforeTick).toBe(0))
+    await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock-preview'))
+    expect(document.querySelector('a[download]')).toBeNull()
+    click.mockRestore()
+  })
+
+  it('a failed delete shows the mapped error toast (WR-UI-07)', async () => {
+    deleteAttachment.mockReturnValue({
+      unwrap: () => Promise.reject({ status: 403, data: { detail: 'raw', code: 'forbidden' } }),
+    })
+    const onChanged = vi.fn()
+    render(
+      <App>
+        <AttachmentsPanel attachments={[attachment({ filename: 'report.pdf' })]} onChanged={onChanged} />
+      </App>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Delete report.pdf' }))
+    expect(await screen.findByText('Only a lead can do that.')).toBeInTheDocument()
+    expect(onChanged).not.toHaveBeenCalled()
   })
 })
