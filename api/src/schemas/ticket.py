@@ -76,41 +76,47 @@ class TicketCreate(TicketBase):
 
 
 class TicketPatch(BaseModel):
-    title: str | None = Field(default=None, min_length=1, max_length=500)
-    body_md: str | None = Field(default=None, max_length=100_000)
-    area: str | None = None
-    status: str | None = None
-    priority: str | None = None
-    type: str | None = None
-    assignees: list[int] | None = None
-    labels: list[str] | None = None
-    due_date: date | None = None
+    """Only the fields sent change. CR-API-01: every field except `due_date` is optional but not
+    nullable, so an explicit `null` is a 422 here, at the schema boundary that REST, bulk and MCP
+    share. (A stored `labels: null` broke every later read of the ticket, and a null status or
+    title was a NOT NULL 500.) The annotations are the non-null type with a `None` default that
+    Pydantic never validates: an unset field reads as None and `exclude_unset` drops it."""
+
+    title: str = Field(default=None, min_length=1, max_length=500)
+    body_md: str = Field(default=None, max_length=100_000)
+    area: str = Field(default=None)
+    status: str = Field(default=None)
+    priority: str = Field(default=None)
+    type: str = Field(default=None)
+    assignees: list[int] = Field(default=None)
+    labels: list[str] = Field(default=None)
+    due_date: date | None = None  # null clears the due date
 
     @field_validator("area")
     @classmethod
-    def _area(cls, v: str | None) -> str | None:
-        if v is not None and v not in AREAS:
+    def _area(cls, v: str) -> str:
+        if v not in AREAS:
             raise ValueError(f"area must be one of {AREAS}")
         return v
 
     @field_validator("status")
     @classmethod
-    def _status(cls, v: str | None) -> str | None:
-        if v is not None and v not in STATUSES:
+    def _status(cls, v: str) -> str:
+        if v not in STATUSES:
             raise ValueError(f"status must be one of {STATUSES}")
         return v
 
     @field_validator("priority")
     @classmethod
-    def _priority(cls, v: str | None) -> str | None:
-        if v is not None and v not in PRIORITIES:
+    def _priority(cls, v: str) -> str:
+        if v not in PRIORITIES:
             raise ValueError(f"priority must be one of {PRIORITIES}")
         return v
 
     @field_validator("type")
     @classmethod
-    def _type(cls, v: str | None) -> str | None:
-        if v is not None and v not in TYPES:
+    def _type(cls, v: str) -> str:
+        if v not in TYPES:
             raise ValueError(f"type must be one of {TYPES}")
         return v
 
