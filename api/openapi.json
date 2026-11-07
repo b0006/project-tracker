@@ -1027,6 +1027,10 @@
             "title": "Body Md",
             "type": "string"
           },
+          "branch_name": {
+            "title": "Branch Name",
+            "type": "string"
+          },
           "closed_at": {
             "anyOf": [
               {
@@ -1059,6 +1063,10 @@
           "id": {
             "title": "Id",
             "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
           },
           "labels": {
             "items": {
@@ -1095,6 +1103,7 @@
         },
         "required": [
           "id",
+          "key",
           "title",
           "body_md",
           "area",
@@ -1107,7 +1116,8 @@
           "due_date",
           "created_at",
           "updated_at",
-          "closed_at"
+          "closed_at",
+          "branch_name"
         ],
         "title": "TicketResponse",
         "type": "object"
@@ -2463,197 +2473,6 @@
         ]
       }
     },
-    "/tickets/{ticket_id}": {
-      "delete": {
-        "operationId": "delete_ticket",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "ticket_id",
-            "required": true,
-            "schema": {
-              "title": "Ticket Id",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Delete Ticket",
-        "tags": [
-          "tickets"
-        ]
-      },
-      "get": {
-        "operationId": "get_ticket",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "ticket_id",
-            "required": true,
-            "schema": {
-              "title": "Ticket Id",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TicketResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Get Ticket",
-        "tags": [
-          "tickets"
-        ]
-      },
-      "patch": {
-        "operationId": "patch_ticket",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "ticket_id",
-            "required": true,
-            "schema": {
-              "title": "Ticket Id",
-              "type": "integer"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/TicketPatch"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TicketResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Patch Ticket",
-        "tags": [
-          "tickets"
-        ]
-      }
-    },
-    "/tickets/{ticket_id}/attachments": {
-      "get": {
-        "operationId": "list_ticket_attachments",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "ticket_id",
-            "required": true,
-            "schema": {
-              "title": "Ticket Id",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/AttachmentResponse"
-                  },
-                  "title": "Response List Ticket Attachments",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "List Ticket Attachments",
-        "tags": [
-          "tickets"
-        ]
-      }
-    },
     "/tickets/{ticket_id}/comments": {
       "get": {
         "operationId": "list_comments",
@@ -2760,17 +2579,223 @@
         ]
       }
     },
-    "/tickets/{ticket_id}/events": {
+    "/tickets/{ticket_ref}": {
+      "delete": {
+        "operationId": "delete_ticket",
+        "parameters": [
+          {
+            "description": "Ticket key like UL-42, or the bare number",
+            "in": "path",
+            "name": "ticket_ref",
+            "required": true,
+            "schema": {
+              "description": "Ticket key like UL-42, or the bare number",
+              "maxLength": 32,
+              "title": "Ticket Ref",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Ticket",
+        "tags": [
+          "tickets"
+        ]
+      },
+      "get": {
+        "operationId": "get_ticket",
+        "parameters": [
+          {
+            "description": "Ticket key like UL-42, or the bare number",
+            "in": "path",
+            "name": "ticket_ref",
+            "required": true,
+            "schema": {
+              "description": "Ticket key like UL-42, or the bare number",
+              "maxLength": 32,
+              "title": "Ticket Ref",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Ticket",
+        "tags": [
+          "tickets"
+        ]
+      },
+      "patch": {
+        "operationId": "patch_ticket",
+        "parameters": [
+          {
+            "description": "Ticket key like UL-42, or the bare number",
+            "in": "path",
+            "name": "ticket_ref",
+            "required": true,
+            "schema": {
+              "description": "Ticket key like UL-42, or the bare number",
+              "maxLength": 32,
+              "title": "Ticket Ref",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TicketPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Patch Ticket",
+        "tags": [
+          "tickets"
+        ]
+      }
+    },
+    "/tickets/{ticket_ref}/attachments": {
+      "get": {
+        "operationId": "list_ticket_attachments",
+        "parameters": [
+          {
+            "description": "Ticket key like UL-42, or the bare number",
+            "in": "path",
+            "name": "ticket_ref",
+            "required": true,
+            "schema": {
+              "description": "Ticket key like UL-42, or the bare number",
+              "maxLength": 32,
+              "title": "Ticket Ref",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AttachmentResponse"
+                  },
+                  "title": "Response List Ticket Attachments",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Ticket Attachments",
+        "tags": [
+          "tickets"
+        ]
+      }
+    },
+    "/tickets/{ticket_ref}/events": {
       "get": {
         "operationId": "list_events",
         "parameters": [
           {
+            "description": "Ticket key like UL-42, or the bare number",
             "in": "path",
-            "name": "ticket_id",
+            "name": "ticket_ref",
             "required": true,
             "schema": {
-              "title": "Ticket Id",
-              "type": "integer"
+              "description": "Ticket key like UL-42, or the bare number",
+              "maxLength": 32,
+              "title": "Ticket Ref",
+              "type": "string"
             }
           }
         ],
@@ -2811,17 +2836,20 @@
         ]
       }
     },
-    "/tickets/{ticket_id}/watch": {
+    "/tickets/{ticket_ref}/watch": {
       "delete": {
         "operationId": "unwatch_ticket",
         "parameters": [
           {
+            "description": "Ticket key like UL-42, or the bare number",
             "in": "path",
-            "name": "ticket_id",
+            "name": "ticket_ref",
             "required": true,
             "schema": {
-              "title": "Ticket Id",
-              "type": "integer"
+              "description": "Ticket key like UL-42, or the bare number",
+              "maxLength": 32,
+              "title": "Ticket Ref",
+              "type": "string"
             }
           }
         ],
@@ -2854,12 +2882,15 @@
         "operationId": "watch_ticket",
         "parameters": [
           {
+            "description": "Ticket key like UL-42, or the bare number",
             "in": "path",
-            "name": "ticket_id",
+            "name": "ticket_ref",
             "required": true,
             "schema": {
-              "title": "Ticket Id",
-              "type": "integer"
+              "description": "Ticket key like UL-42, or the bare number",
+              "maxLength": 32,
+              "title": "Ticket Ref",
+              "type": "string"
             }
           }
         ],
@@ -2889,17 +2920,20 @@
         ]
       }
     },
-    "/tickets/{ticket_id}/watchers": {
+    "/tickets/{ticket_ref}/watchers": {
       "get": {
         "operationId": "list_watchers",
         "parameters": [
           {
+            "description": "Ticket key like UL-42, or the bare number",
             "in": "path",
-            "name": "ticket_id",
+            "name": "ticket_ref",
             "required": true,
             "schema": {
-              "title": "Ticket Id",
-              "type": "integer"
+              "description": "Ticket key like UL-42, or the bare number",
+              "maxLength": 32,
+              "title": "Ticket Ref",
+              "type": "string"
             }
           }
         ],

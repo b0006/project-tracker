@@ -9,8 +9,23 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.enums import CLOSED_STATUSES
+from ..core.errors import NotFoundError
+from ..core.ticket_keys import format_ticket_key, parse_ticket_ref
 from ..models import Ticket, TicketAssignee, User, Watcher
 from .event_logger import log_event
+
+
+async def get_ticket_by_ref(db: AsyncSession, ref: str | int) -> Ticket:
+    """Resolve `UL-42`, `42`, `#42` or 42 to the ticket (D-02).
+
+    A malformed ref raises 422 `invalid_ticket_key`; a valid key for a missing ticket raises 404
+    `not_found`, never `invalid_ticket_key`.
+    """
+    ticket_id = parse_ticket_ref(ref)
+    ticket = await db.get(Ticket, ticket_id)
+    if ticket is None:
+        raise NotFoundError("not_found", f"Ticket {format_ticket_key(ticket_id)} not found.")
+    return ticket
 
 
 async def _add_watcher(db: AsyncSession, *, user_id: int, ticket_id: int) -> None:

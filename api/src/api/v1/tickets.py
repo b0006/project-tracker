@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
 from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...core.db import get_db
 from ...core.deps import get_current_user
 from ...core.enums import VIEWS
+from ...core.ticket_keys import parse_ticket_ref
 from ...models import ActivityEvent, Attachment, Ticket, TicketAssignee, User, Watcher
 from ...schemas import (
     AttachmentResponse,
@@ -20,7 +21,8 @@ from ...schemas import (
     TicketResponse,
 )
 from ...services.attachment_service import attachment_to_response
-from ...services.ticket_service import create_ticket, update_ticket
+from ...services.ticket_service import create_ticket, get_ticket_by_ref, update_ticket
+from .ticket_responses import ticket_to_response
 
 router = APIRouter()
 
@@ -29,25 +31,6 @@ def _parse_csv(v: str | None) -> list[str] | None:
     if not v:
         return None
     return [s.strip() for s in v.split(",") if s.strip()]
-
-
-def _ticket_to_response(t: Ticket) -> TicketResponse:
-    return TicketResponse(
-        id=t.id,
-        title=t.title,
-        body_md=t.body_md,
-        area=t.area,
-        status=t.status,
-        priority=t.priority,
-        type=t.type,
-        assignees=[u.id for u in (t.assignees or [])],
-        reporter_id=t.reporter_id,
-        labels=t.labels,
-        due_date=t.due_date,
-        created_at=t.created_at,
-        updated_at=t.updated_at,
-        closed_at=t.closed_at,
-    )
 
 
 async def _validate_assignees(db: AsyncSession, user_ids: list[int]) -> None:
@@ -150,7 +133,7 @@ async def list_tickets(
 
     items = (await db.execute(stmt)).scalars().all()
     return TicketListResponse(
-        items=[_ticket_to_response(t) for t in items],
+        items=[ticket_to_response(t) for t in items],
         total=total,
         limit=limit,
         offset=offset,
@@ -180,10 +163,10 @@ async def create_ticket_endpoint(
     )
     await db.commit()
     await db.refresh(ticket, attribute_names=["assignees"])
-    return _ticket_to_response(ticket)
+    return ticket_to_response(ticket)
 
 
-# NB: /bulk must come before /{ticket_id} or FastAPI will route "bulk" as a ticket_id path param.
+# NB: /bulk must come before /{ticket_ref} or FastAPI will route "bulk" as a ticket ref.
 @router.patch("/bulk")
 async def bulk_patch(
     data: BulkPatchRequest,
@@ -208,28 +191,29 @@ async def bulk_patch(
     return {"updated": updated, "not_found": not_found}
 
 
-@router.get("/{ticket_id}", response_model=TicketResponse)
+# `ticket_ref` is `UL-42`, `ul-42`, `42` or `#42` (D-05). A malformed ref is 422
+# `invalid_ticket_key`, a missing ticket 404 `not_found`. Ids inside request bodies stay ints.
+TicketRef = Path(max_length=32, description="Ticket key like UL-42, or the bare number")
+
+
+@router.get("/{ticket_ref}", response_model=TicketResponse)
 async def get_ticket(
-    ticket_id: int,
+    ticket_ref: str = TicketRef,
     _: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> TicketResponse:
-    ticket = await db.get(Ticket, ticket_id)
-    if not ticket:
-        raise HTTPException(status_code=404, detail="Ticket not found")
-    return _ticket_to_response(ticket)
+    ticket = await get_ticket_by_ref(db, ticket_ref)
+    return ticket_to_response(ticket)
 
 
-@router.patch("/{ticket_id}", response_model=TicketResponse)
+@router.patch("/{ticket_ref}", response_model=TicketResponse)
 async def patch_ticket(
-    ticket_id: int,
     data: TicketPatch,
+    ticket_ref: str = TicketRef,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> TicketResponse:
-    ticket = await db.get(Ticket, ticket_id)
-    if not ticket:
-        raise HTTPException(status_code=404, detail="Ticket not found")
+    ticket = await get_ticket_by_ref(db, ticket_ref)
 
     patch = data.model_dump(exclude_unset=True)
     if "assignees" in patch:
@@ -238,36 +222,32 @@ async def patch_ticket(
     await update_ticket(db, actor=current_user, ticket=ticket, patch=patch)
     await db.commit()
     await db.refresh(ticket, attribute_names=["assignees"])
-    return _ticket_to_response(ticket)
+    return ticket_to_response(ticket)
 
 
-@router.delete("/{ticket_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/{ticket_ref}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_ticket(
-    ticket_id: int,
+    ticket_ref: str = TicketRef,
     _: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> None:
-    ticket = await db.get(Ticket, ticket_id)
-    if not ticket:
-        raise HTTPException(status_code=404, detail="Ticket not found")
+    ticket = await get_ticket_by_ref(db, ticket_ref)
     await db.delete(ticket)
     await db.commit()
 
 
-@router.get("/{ticket_id}/events", response_model=list[EventResponse])
+@router.get("/{ticket_ref}/events", response_model=list[EventResponse])
 async def list_events(
-    ticket_id: int,
+    ticket_ref: str = TicketRef,
     _: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[EventResponse]:
-    ticket = await db.get(Ticket, ticket_id)
-    if not ticket:
-        raise HTTPException(status_code=404, detail="Ticket not found")
+    ticket = await get_ticket_by_ref(db, ticket_ref)
     rows = (
         (
             await db.execute(
                 select(ActivityEvent)
-                .where(ActivityEvent.ticket_id == ticket_id)
+                .where(ActivityEvent.ticket_id == ticket.id)
                 .order_by(ActivityEvent.created_at.asc())
             )
         )
@@ -277,12 +257,13 @@ async def list_events(
     return [EventResponse.model_validate(e) for e in rows]
 
 
-@router.get("/{ticket_id}/watchers", response_model=list[int])
+@router.get("/{ticket_ref}/watchers", response_model=list[int])
 async def list_watchers(
-    ticket_id: int,
+    ticket_ref: str = TicketRef,
     _: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[int]:
+    ticket_id = parse_ticket_ref(ticket_ref)
     rows = (
         (await db.execute(select(Watcher.user_id).where(Watcher.ticket_id == ticket_id)))
         .scalars()
@@ -291,12 +272,13 @@ async def list_watchers(
     return list(rows)
 
 
-@router.get("/{ticket_id}/attachments", response_model=list[AttachmentResponse])
+@router.get("/{ticket_ref}/attachments", response_model=list[AttachmentResponse])
 async def list_ticket_attachments(
-    ticket_id: int,
+    ticket_ref: str = TicketRef,
     _: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[AttachmentResponse]:
+    ticket_id = parse_ticket_ref(ticket_ref)
     rows = (
         (
             await db.execute(
@@ -311,29 +293,28 @@ async def list_ticket_attachments(
     return [attachment_to_response(a) for a in rows]
 
 
-@router.post("/{ticket_id}/watch", status_code=status.HTTP_204_NO_CONTENT)
+@router.post("/{ticket_ref}/watch", status_code=status.HTTP_204_NO_CONTENT)
 async def watch_ticket(
-    ticket_id: int,
+    ticket_ref: str = TicketRef,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> None:
-    ticket = await db.get(Ticket, ticket_id)
-    if not ticket:
-        raise HTTPException(status_code=404, detail="Ticket not found")
+    ticket = await get_ticket_by_ref(db, ticket_ref)
     exists = await db.execute(
-        select(Watcher).where(Watcher.user_id == current_user.id, Watcher.ticket_id == ticket_id)
+        select(Watcher).where(Watcher.user_id == current_user.id, Watcher.ticket_id == ticket.id)
     )
     if exists.scalar_one_or_none() is None:
-        db.add(Watcher(user_id=current_user.id, ticket_id=ticket_id))
+        db.add(Watcher(user_id=current_user.id, ticket_id=ticket.id))
         await db.commit()
 
 
-@router.delete("/{ticket_id}/watch", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/{ticket_ref}/watch", status_code=status.HTTP_204_NO_CONTENT)
 async def unwatch_ticket(
-    ticket_id: int,
+    ticket_ref: str = TicketRef,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> None:
+    ticket_id = parse_ticket_ref(ticket_ref)
     await db.execute(
         delete(Watcher).where(
             and_(Watcher.user_id == current_user.id, Watcher.ticket_id == ticket_id)

@@ -10,28 +10,10 @@ from ...core.db import get_db
 from ...core.deps import get_current_user
 from ...core.enums import VIEWS
 from ...models import ActivityEvent, Ticket, TicketAssignee, User, Watcher
-from ...schemas import DashboardResponse, DashboardStats, EventResponse, TicketResponse
+from ...schemas import DashboardResponse, DashboardStats, EventResponse
+from .ticket_responses import ticket_to_response
 
 router = APIRouter()
-
-
-def _ticket_to_response(t: Ticket) -> TicketResponse:
-    return TicketResponse(
-        id=t.id,
-        title=t.title,
-        body_md=t.body_md,
-        area=t.area,
-        status=t.status,
-        priority=t.priority,
-        type=t.type,
-        assignees=[u.id for u in (t.assignees or [])],
-        reporter_id=t.reporter_id,
-        labels=t.labels,
-        due_date=t.due_date,
-        created_at=t.created_at,
-        updated_at=t.updated_at,
-        closed_at=t.closed_at,
-    )
 
 
 @router.get("", response_model=DashboardResponse)
@@ -88,7 +70,7 @@ async def dashboard(
     ).scalar_one()
 
     return DashboardResponse(
-        my_open_tickets=[_ticket_to_response(t) for t in my_open],
+        my_open_tickets=[ticket_to_response(t) for t in my_open],
         my_watched_updates=[EventResponse.model_validate(e) for e in watched],
         stats=DashboardStats(
             open=open_count,

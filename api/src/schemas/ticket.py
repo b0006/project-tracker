@@ -133,6 +133,7 @@ class UserLite(BaseModel):
 
 class TicketResponse(BaseModel):
     id: int
+    key: str  # `UL-{id}`, derived (D-01, D-03)
     title: str
     body_md: str
     area: str
@@ -146,6 +147,7 @@ class TicketResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     closed_at: datetime | None
+    branch_name: str  # `feat/UL-42-<slug>` or `fix/…` for a BUG, computed server-side (D-06)
 
 
 class TicketListResponse(BaseModel):
