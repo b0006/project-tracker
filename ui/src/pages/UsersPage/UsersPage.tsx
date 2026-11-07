@@ -101,7 +101,10 @@ export const UsersPage = () => {
         </Button>
       </Flex>
 
-      {isError ? (
+      {/* Only a list that never loaded swaps the table for the error Alert. A failed refetch keeps
+          the table mounted: a row's reset-password reveal lives inside it (WR-UI-03), and the
+          one-time password would be lost with it. */}
+      {isError && !data ? (
         <Alert
           type="error"
           showIcon
@@ -111,6 +114,16 @@ export const UsersPage = () => {
         />
       ) : (
         <>
+          {isError && (
+            <Alert
+              type="warning"
+              showIcon
+              title="Couldn't refresh users."
+              description="Showing the last loaded list. Check your connection and try again."
+              action={<Button onClick={() => void refetch()}>Retry</Button>}
+              style={{ marginBottom: 16 }}
+            />
+          )}
           {activeCount === 1 && (
             <Alert
               type="info"

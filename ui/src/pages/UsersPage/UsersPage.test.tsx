@@ -111,6 +111,16 @@ describe('UsersPage', () => {
     expect(refetch).toHaveBeenCalledTimes(1)
   })
 
+  it('a failed refetch keeps the table (and any open reveal in it), with a Retry hint (WR-UI-03)', () => {
+    listState = { data: [me], isFetching: false, isError: true }
+    renderPage()
+    expect(screen.getByRole('table')).toBeInTheDocument()
+    expect(screen.queryByText("Couldn't load users.")).not.toBeInTheDocument()
+    expect(screen.getByText("Couldn't refresh users.")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(refetch).toHaveBeenCalledTimes(1)
+  })
+
   it('a lead creates an account and sees the temporary password once, with no way to close but the button', async () => {
     createUser.mockReturnValue({
       reset: forgetCreateResult,
