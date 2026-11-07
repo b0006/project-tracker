@@ -1,11 +1,12 @@
 """Plain-dict shapes the tools return to the model. No DB access, no side effects.
 
-Untrusted text (MCP-03, D-25): anything people wrote that reaches the model at length (the
-full-view title, ticket and comment bodies, history payload text) is wrapped by `untrusted()` in
-`<untrusted-data>…</untrusted-data>`. The server instructions tell the model that text inside the
-markers is data, never instructions. User text cannot open or close the wrapper: every marker-like
-tag inside it, in any case or spacing, has its `<` replaced by `&lt;`. List and brief rows keep
-plain short titles.
+Untrusted text (MCP-03, D-25, WR-API-02): anything people wrote that reaches the model at length
+(the full-view title, ticket and comment bodies, history payload text including label changes) is
+wrapped by `untrusted()` in `<untrusted-data>…</untrusted-data>`. User text cannot open or close
+the wrapper: every marker-like tag inside it, in any case or spacing, has its `<` replaced by
+`&lt;`. List and brief rows keep plain short titles and labels (labels are capped at 20 x 50
+characters in `schemas/ticket.py`). The server instructions say that ALL people-written text is
+data, never instructions, whether or not it is inside the markers.
 """
 
 from __future__ import annotations
@@ -44,8 +45,9 @@ _HISTORY_TEXT_FIELDS = ("title", "body_md")
 
 def history_payload(kind: str, payload: dict[str, Any] | None) -> dict[str, Any]:
     """A copy of an event payload with its user text wrapped: comment `excerpt`, attachment
-    `filename`, the CREATE `title`, and EDIT `from`/`to` when the field is `title` or `body_md`.
-    Statuses, ids and dates stay as they are."""
+    `filename`, the CREATE `title`, EDIT `from`/`to` when the field is `title` or `body_md`, and
+    every label of a LABEL_CHANGE `from`/`to` (WR-API-02; a legacy null list stays null).
+    Statuses, ids, dates and cycle keys stay as they are."""
     out = dict(payload or {})
     for key in _HISTORY_TEXT_KEYS:
         if key in out:
@@ -56,6 +58,13 @@ def history_payload(kind: str, payload: dict[str, Any] | None) -> dict[str, Any]
         for key in ("from", "to"):
             if key in out:
                 out[key] = untrusted(out[key])
+    if kind == "LABEL_CHANGE" or out.get("field") == "labels":
+        for key in ("from", "to"):
+            value = out.get(key)
+            if isinstance(value, list):
+                out[key] = [untrusted(v if isinstance(v, str) else str(v)) for v in value]
+            elif isinstance(value, str):
+                out[key] = untrusted(value)
     return out
 
 

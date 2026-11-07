@@ -6,6 +6,21 @@ from pydantic import BaseModel, Field, field_validator
 
 from ..core.enums import AREAS, PRIORITIES, STATUSES, TYPES
 
+# WR-API-02: labels are people-written text that reaches every teammate's AI client in every list
+# row, so their count and length are capped here, at the boundary REST, bulk and MCP share.
+LABELS_MAX = 20
+LABEL_MAX_LEN = 50
+
+
+def _clean_labels(v: list[str]) -> list[str]:
+    """Trim, drop blanks, dedupe (keeping order), then enforce the caps."""
+    out = list(dict.fromkeys(s for s in (str(x).strip() for x in v) if s))
+    if len(out) > LABELS_MAX:
+        raise ValueError(f"at most {LABELS_MAX} labels")
+    if any(len(s) > LABEL_MAX_LEN for s in out):
+        raise ValueError(f"a label is at most {LABEL_MAX_LEN} characters")
+    return out
+
 
 class TicketBase(BaseModel):
     title: str = Field(min_length=1, max_length=500)
@@ -49,14 +64,7 @@ class TicketBase(BaseModel):
     @field_validator("labels")
     @classmethod
     def _labels(cls, v: list[str]) -> list[str]:
-        cleaned = [str(s).strip() for s in v if str(s).strip()]
-        seen: set[str] = set()
-        out: list[str] = []
-        for s in cleaned:
-            if s not in seen:
-                out.append(s)
-                seen.add(s)
-        return out
+        return _clean_labels(v)
 
     @field_validator("assignees")
     @classmethod
@@ -119,6 +127,11 @@ class TicketPatch(BaseModel):
         if v not in TYPES:
             raise ValueError(f"type must be one of {TYPES}")
         return v
+
+    @field_validator("labels")
+    @classmethod
+    def _labels(cls, v: list[str]) -> list[str]:
+        return _clean_labels(v)
 
 
 class BulkPatchItem(TicketPatch):
