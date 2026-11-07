@@ -70,11 +70,11 @@ Cross-cutting rule for every requirement:
 - [x] **REP-02**: A member can edit and submit their report:
   - submit checks that every referenced `UL-n` exists;
   - the submitted report is stored as an unchangeable snapshot.
-- [ ] **REP-03**: The team report is assembled from the submissions and can be copied in the format of the «Еженедельные отчёты» channel.
-- [ ] **REP-04**: The lead sees who has and hasn't submitted (e.g. "6/8 submitted").
+- [x] **REP-03**: The team report is assembled from the submissions and can be copied in the format of the «Еженедельные отчёты» channel.
+- [x] **REP-04**: The lead sees who has and hasn't submitted (e.g. "6/8 submitted").
 - [ ] **REP-05**: Drafts are generated automatically on Friday at 15:00 MSK, and members get a reminder (bell, and Telegram when linked).
 - [ ] **REP-06**: The draft includes GitHub facts: merged PRs, and PRs stuck in review or failing CI.
-- [ ] **REP-07**: A member can draft, polish and submit their report entirely from an AI client over MCP.
+- [x] **REP-07**: A member can draft, polish and submit their report entirely from an AI client over MCP.
 
 ### Dashboard
 
@@ -221,11 +221,11 @@ Which phases cover which requirements. Updated during roadmap creation.
 | CYC-07 | Phase 2 | Complete |
 | REP-01 | Phase 3 | Complete |
 | REP-02 | Phase 3 | Complete |
-| REP-03 | Phase 3 | Pending |
-| REP-04 | Phase 3 | Pending |
+| REP-03 | Phase 3 | Complete |
+| REP-04 | Phase 3 | Complete |
 | REP-05 | Phase 4 | Pending |
 | REP-06 | Phase 4 | Pending |
-| REP-07 | Phase 3 | Pending |
+| REP-07 | Phase 3 | Complete |
 | DASH-01 | Phase 3 | Pending |
 | DASH-02 | Phase 3 | Pending |
 | DASH-03 | Phase 3 | Pending |

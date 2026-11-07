@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 3
 current_phase_name: Friday Report and Team Dashboard
 status: executing
-stopped_at: Completed 03-02-PLAN.md
-last_updated: "2026-11-07T19:48:38.178Z"
+stopped_at: Completed 03-03-PLAN.md
+last_updated: "2026-11-07T20:06:11.216Z"
 last_activity: 2026-11-07
 last_activity_desc: Phase 3 execution started
-state_head: 6a90ca5ab66f888dfa08d1c2936bbcf58a50f297
+state_head: f3787e9ca197d01f1d7b1da1455cd2772479fcfe
 progress:
   total_phases: 6
   completed_phases: 2
   total_plans: 23
-  completed_plans: 18
+  completed_plans: 19
   percent: 33
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-06)
 ## Current Position
 
 Phase: 3 (Friday Report and Team Dashboard) — EXECUTING
-Plan: 3 of 7
+Plan: 4 of 7
 Status: Ready to execute
 Last activity: 2026-11-07 — Phase 3 execution started
 
@@ -75,6 +75,7 @@ Progress: [███░░░░░░░] 33% (1/6 phases; Phase 1: 9/9 plans)
 | Phase 02 P07 | 5min | 2 tasks | 11 files |
 | Phase 03 P01 | 22 min | 3 tasks | 36 files |
 | Phase 03 P02 | 14 min | 3 tasks | 32 files |
+| Phase 03 P03 | 15 min | 3 tasks | 36 files |
 
 ## Accumulated Context
 
@@ -149,6 +150,9 @@ Recent decisions affecting current work:
 - [Phase 03]: 03-02: the report editor owns its text between loads; refetches never overwrite typing, and Reload draft / Regenerate / an applied submit replace text and revision explicitly
 - [Phase 03]: 03-02: saveReport invalidates no tags; submitReport invalidates 'reports' only when applied; the page title tag follows the editor's newest ReportResponse
 - [Phase 03]: 03-02: cycle_read_only on autosave pauses saving, toasts and refetches so the page re-renders read-only; not_found on an older ?cycle=<key> shows 'No report for <key>.'
+- [Phase 03]: 03-03: Team report roster = today's active members ordered by name (case-insensitive) then id; leads' latest blocks follow the members' and are never counted or listed as missing; team_text uses only each user's latest stored rendered_text
+- [Phase 03]: 03-03: team_report and create_missing_drafts run require_lead before parsing the cycle, so members get 403 forbidden on REST and MCP even for an invalid cycle; RequireLead gains subTitle/action props for the report-specific 403
+- [Phase 03]: 03-03: MCP has 21 tools; team_report is read-only and lead-only and may be auto-approved in the guide; create_missing_drafts never overwrites and is reused by the Phase 4 Friday job as SYSTEM
 
 ### Pending Todos
 
@@ -172,6 +176,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-07T19:48:37.967Z
-Stopped at: Completed 03-02-PLAN.md
+Last session: 2026-11-07T20:06:04.310Z
+Stopped at: Completed 03-03-PLAN.md
 Resume file: None
