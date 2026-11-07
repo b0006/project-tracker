@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 3
 current_phase_name: Friday Report and Team Dashboard
 status: executing
-stopped_at: Phase 3 UI-SPEC approved
-last_updated: "2026-11-07T19:03:43.064Z"
+stopped_at: Completed 03-01-PLAN.md
+last_updated: "2026-11-07T19:27:35.425Z"
 last_activity: 2026-11-07
 last_activity_desc: Phase 3 execution started
-state_head: c3a97a77ca82333885a564dd1cde302c43f49bab
+state_head: b1c1f142bff26077a382a04b014464f57cee516b
 progress:
   total_phases: 6
   completed_phases: 2
   total_plans: 23
-  completed_plans: 16
+  completed_plans: 17
   percent: 33
 ---
 
@@ -28,8 +28,8 @@ See: .planning/PROJECT.md (updated 2026-11-06)
 ## Current Position
 
 Phase: 3 (Friday Report and Team Dashboard) — EXECUTING
-Plan: 1 of 7
-Status: Executing Phase 3
+Plan: 2 of 7
+Status: Ready to execute
 Last activity: 2026-11-07 — Phase 3 execution started
 
 Progress: [███░░░░░░░] 33% (1/6 phases; Phase 1: 9/9 plans)
@@ -73,6 +73,7 @@ Progress: [███░░░░░░░] 33% (1/6 phases; Phase 1: 9/9 plans)
 | Phase 02 P05 | 19min | 4 tasks | 40 files |
 | Phase 02 P06 | 16min | 3 tasks | 38 files |
 | Phase 02 P07 | 5min | 2 tasks | 11 files |
+| Phase 03 P01 | 22 min | 3 tasks | 36 files |
 
 ## Accumulated Context
 
@@ -141,6 +142,9 @@ Recent decisions affecting current work:
 - [Phase 02]: 02-07: row-selection checkboxes named via getCheckboxProps with a local LabelledCheckbox type (G-02-18)
 
 - [Phase 2 close]: Deployed release 20261107-064958-7e50a5a (pre-deploy snapshot at 0008; production now at alembic 0010). 7 plans incl. gap closure 02-07; two code-review iterations (22/22 critical+warning fixed); 02-SECURITY threats_open 0; 02-VERIFICATION passed 99/99; UAT 19/19 (3 minor gaps closed). MCP surface is 18 tools. Next migration 0011.
+- [Phase 03]: 03-01: ADR 0015, AppError.extra is an additive payload merged into the REST body (never overrides detail/code); unknown_ticket_keys returns keys
+- [Phase 03]: 03-01: report writes check ownership (404), then editable week (409 cycle_read_only), then revision (409 stale_draft), then validation (422); saves never validate content
+- [Phase 03]: 03-01: prev_week(2026,1) is (2025,52), the plan's (2025,1) was wrong; a key for any other existing week resolves as week=past (read-only)
 
 ### Pending Todos
 
@@ -164,6 +168,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-07T18:13:58.898Z
-Stopped at: Phase 3 UI-SPEC approved
-Resume file: .planning/phases/03-friday-report-and-team-dashboard/03-UI-SPEC.md
+Last session: 2026-11-07T19:27:28.688Z
+Stopped at: Completed 03-01-PLAN.md
+Resume file: None
