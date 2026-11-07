@@ -38,9 +38,12 @@ export const LoginForm = () => {
     try {
       // Trim only: no charset or case rule on Login, so legacy usernames keep working and the
       // server matches case-insensitively (SEC-06).
-      const res = await login({
+      const req = login({
         loginRequest: { username: values.username.trim(), password: values.password },
-      }).unwrap()
+      })
+      // Drop the request (password) and the result (access token) from the mutation cache once
+      // read, success or failure: the token lives in memory only (tokenManager).
+      const res = await req.unwrap().finally(() => req.reset())
       setAccessToken(res.access_token)
       dispatch(setUser(res.user))
       const from = (location.state as LocationState | null)?.from

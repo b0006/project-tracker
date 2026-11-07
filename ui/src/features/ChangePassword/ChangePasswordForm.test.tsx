@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChangePasswordForm } from './ChangePasswordForm'
 
 const changePassword = vi.fn()
+// The request handle's reset: the form drops the result from the mutation cache once read.
+const forgetResult = vi.fn()
 const dispatch = vi.fn()
 const setAccessToken = vi.fn()
 
@@ -76,6 +78,7 @@ describe('ChangePasswordForm', () => {
 
   it('maps a server 400 invalid_current_password to the field and keeps the session', async () => {
     changePassword.mockReturnValue({
+      reset: forgetResult,
       unwrap: () =>
         Promise.reject({
           status: 400,
@@ -94,6 +97,7 @@ describe('ChangePasswordForm', () => {
 
   it('uses the mode-specific copy for a server password_reused', async () => {
     changePassword.mockReturnValue({
+      reset: forgetResult,
       unwrap: () => Promise.reject({ status: 400, data: { detail: 'x', code: 'password_reused' } }),
     })
     renderForm('forced')
@@ -104,6 +108,7 @@ describe('ChangePasswordForm', () => {
 
   it('on success swaps in the fresh token, updates the user and calls onSuccess', async () => {
     changePassword.mockReturnValue({
+      reset: forgetResult,
       unwrap: () => Promise.resolve({ access_token: 'fresh-token', expires_in: 3600, user }),
     })
     const { onSuccess } = renderForm()

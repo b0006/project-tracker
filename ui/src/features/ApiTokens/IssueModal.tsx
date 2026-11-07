@@ -25,7 +25,9 @@ export const IssueApiTokenModal = ({ open, onClose }: Props) => {
 
   const onSubmit = async () => {
     if (!name.trim()) return
-    const res = await issue({ name: name.trim() }).unwrap()
+    const req = issue({ name: name.trim() })
+    // The raw token is shown once from component state; never keep it in the mutation cache.
+    const res = await req.unwrap().finally(() => req.reset())
     setToken(res.token)
   }
 

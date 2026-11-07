@@ -8,6 +8,8 @@ import { SettingsPage } from './SettingsPage'
 
 const patchUser = vi.fn()
 const changePassword = vi.fn()
+// The request handle's reset: the form drops the result from the mutation cache once read.
+const forgetResult = vi.fn()
 
 vi.mock('@/entities/User', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/entities/User')>()),
@@ -120,6 +122,7 @@ describe('SettingsPage', () => {
 
   it('a successful change swaps the session in place and shows the toast', async () => {
     changePassword.mockReturnValue({
+      reset: forgetResult,
       unwrap: () => Promise.resolve({ access_token: 'x.e30.y', expires_in: 3600, user: baseUser }),
     })
     renderSettings()

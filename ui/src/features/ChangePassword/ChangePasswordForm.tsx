@@ -64,12 +64,15 @@ export const ChangePasswordForm = ({ mode, username, onSuccess }: Props) => {
 
   const handleFinish = async (values: Values) => {
     try {
-      const res = await changePassword({
+      const req = changePassword({
         changePasswordRequest: {
           current_password: values.current_password,
           new_password: values.new_password,
         },
-      }).unwrap()
+      })
+      // Drop both passwords and the new access token from the mutation cache once read, success
+      // or failure. Settings keeps this form mounted, so the hook would otherwise hold them.
+      const res = await req.unwrap().finally(() => req.reset())
       setAccessToken(res.access_token)
       dispatch(setUser(res.user))
       form.resetFields()
