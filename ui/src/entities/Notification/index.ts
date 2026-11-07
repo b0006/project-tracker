@@ -1,4 +1,4 @@
-export type { ActivityEvent, EventKind, Notification } from './model/types'
+export type { ActivityEvent, EventKind, Notification, NotificationReason } from './model/types'
 export { describeEvent, KIND_LABEL, SYSTEM_ACTOR } from './lib/describeEvent'
 export {
   useListNotificationsQuery,

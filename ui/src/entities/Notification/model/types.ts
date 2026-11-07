@@ -14,10 +14,14 @@ export interface ActivityEvent {
   created_at: string
 }
 
+// Why this user got the notification (D-21): mention > review_requested > assigned > watching.
+export type NotificationReason = 'mention' | 'review_requested' | 'assigned' | 'watching'
+
 export interface Notification {
   id: number
   user_id: number
   event_id: number
+  reason?: NotificationReason
   read_at: string | null
   created_at: string
   event: ActivityEvent

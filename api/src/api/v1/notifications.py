@@ -60,6 +60,7 @@ async def list_notifications(
                 id=n.id,
                 user_id=n.user_id,
                 event_id=n.event_id,
+                reason=n.reason,
                 read_at=n.read_at,
                 created_at=n.created_at,
                 event=EventResponse.model_validate(ev),

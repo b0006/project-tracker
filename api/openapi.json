@@ -1051,6 +1051,11 @@
             ],
             "title": "Read At"
           },
+          "reason": {
+            "default": "watching",
+            "title": "Reason",
+            "type": "string"
+          },
           "user_id": {
             "title": "User Id",
             "type": "integer"

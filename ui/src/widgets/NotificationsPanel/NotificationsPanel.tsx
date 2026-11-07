@@ -1,4 +1,4 @@
-import { Button, Drawer, Empty, List, Spin, Tag, Typography } from 'antd'
+import { Button, Drawer, Empty, Flex, Spin, Tag, Typography, theme } from 'antd'
 import { CheckOutlined } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
 import {
@@ -23,6 +23,7 @@ const keyOf = (n: Notification) => n.event.ticket_key || formatTicketKey(n.event
 
 export const NotificationsPanel = ({ open, onClose }: Props) => {
   const navigate = useNavigate()
+  const { token } = theme.useToken()
   const { nameOf } = useUsersById()
   const { data, isLoading } = useListNotificationsQuery({ limit: 50 }, { skip: !open })
   const [markRead] = useMarkReadMutation()
@@ -49,32 +50,45 @@ export const NotificationsPanel = ({ open, onClose }: Props) => {
       {isLoading && <Spin />}
       {data && data.length === 0 && <Empty description="You're all caught up." />}
       {data && data.length > 0 && (
-        <List
-          dataSource={data}
-          renderItem={(n) => {
+        <Flex vertical>
+          {data.map((n, i) => {
             const { actor, summary } = describeEvent(n.event, nameOf)
+            // D-21 / U25: only `mention` has its own copy; every other reason (and none) keeps
+            // the shared describeEvent summary. The excerpt is people-written text: React text only.
+            const isMention = n.reason === 'mention'
+            const excerpt = isMention ? String(n.event.payload_json.excerpt ?? '') : ''
             return (
-              <List.Item
+              <Flex
+                key={n.id}
+                vertical
+                gap={4}
+                role="button"
+                tabIndex={0}
                 style={{
                   cursor: 'pointer',
                   background: n.read_at ? undefined : 'rgba(250, 219, 20, 0.10)',
                   padding: 12,
+                  borderTop: i === 0 ? undefined : `1px solid ${token.colorBorderSecondary}`,
                 }}
                 onClick={() => clickThrough(n)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') clickThrough(n)
+                }}
               >
-                <List.Item.Meta
-                  title={
-                    <span>
-                      <Tag color="blue">{keyOf(n)}</Tag>
-                      <Text strong>{actor}</Text> <Text>{summary}</Text>
-                    </span>
-                  }
-                  description={<Text type="secondary">{new Date(n.created_at).toLocaleString()}</Text>}
-                />
-              </List.Item>
+                <span>
+                  <Tag color="blue">{keyOf(n)}</Tag>
+                  <Text strong>{actor}</Text> <Text>{isMention ? 'mentioned you' : summary}</Text>
+                </span>
+                {isMention && excerpt && (
+                  <Text type="secondary" ellipsis>
+                    {excerpt}
+                  </Text>
+                )}
+                <Text type="secondary">{new Date(n.created_at).toLocaleString()}</Text>
+              </Flex>
             )
-          }}
-        />
+          })}
+        </Flex>
       )}
     </Drawer>
   )
