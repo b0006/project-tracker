@@ -7,6 +7,7 @@ import asyncio
 import typer
 from sqlalchemy import func, select
 
+from .core.config import settings
 from .core.db import SessionLocal
 from .core.security import hash_password
 from .models import Ticket, User
@@ -173,6 +174,13 @@ async def _seed() -> list[str]:
 @app.command("seed")
 def seed() -> None:
     """Idempotent dev-only seed: demo users + ~5 tickets spanning areas."""
+    # Checked before any DB access: the demo users have passwords printed in this file (D-26).
+    if settings.ENVIRONMENT == "production":
+        typer.echo(
+            "seed refuses to run in production (ENVIRONMENT=production): "
+            "it creates demo users with known passwords."
+        )
+        raise typer.Exit(1)
     out = asyncio.run(_seed())
     typer.echo("Seed complete:")
     for line in out:

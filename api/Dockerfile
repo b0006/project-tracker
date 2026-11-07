@@ -9,10 +9,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         curl \
     && rm -rf /var/lib/apt/lists/*
 
-# Install Python deps via pyproject
-COPY pyproject.toml .
-RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir -e ".[dev]"
+# Python deps: exactly the set pinned in uv.lock, the same one CI tests (D-37). The export
+# carries hashes, so pip refuses anything that differs from the lock. The project itself is not
+# installed; the app runs from /app (src/ is importable from the working directory).
+# uv 0.13.5 is older than the D-39 14-day minimum age.
+COPY --from=ghcr.io/astral-sh/uv:0.13.5 /uv /usr/local/bin/uv
+COPY pyproject.toml uv.lock ./
+RUN uv export --locked --extra dev --no-emit-project --format requirements-txt -o /tmp/requirements.txt && \
+    pip install --no-cache-dir -r /tmp/requirements.txt && \
+    rm /tmp/requirements.txt
 
 # App code
 COPY alembic.ini .

@@ -1,18 +1,37 @@
-"""Runtime configuration. All values come from environment variables."""
+"""Runtime configuration. All values come from environment variables.
+
+`ENVIRONMENT=production` (set by deploy/compose.yml, D-26) makes the Settings model itself refuse
+unsafe defaults, so every entry point that imports `settings` fails closed: the api, alembic's
+env.py, the CLI and the MCP server alike. Development, CI and the OpenAPI export keep the
+`development` default and are unaffected (Pitfall 9).
+"""
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Development-only signing key. Anyone who reads this repo can forge tokens signed with it.
+DEV_JWT_SECRET = "dev-insecure-change-me"
+_MIN_PROD_SECRET_LEN = 32
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        # A validation error must never echo the input values: they include JWT_SECRET.
+        hide_input_in_errors=True,
+    )
+
+    # --- Deployment ---
+    ENVIRONMENT: Literal["development", "production"] = "development"
 
     # --- JWT ---
-    JWT_SECRET: str = Field(default="dev-insecure-change-me")
+    JWT_SECRET: str = Field(default=DEV_JWT_SECRET)
     JWT_ALGORITHM: str = "HS256"
     JWT_ACCESS_TOKEN_EXPIRE_HOURS: int = 12
     JWT_REFRESH_TOKEN_EXPIRE_DAYS: int = 7
@@ -47,6 +66,18 @@ class Settings(BaseSettings):
     # MCP endpoint accepts. Add your domain in prod (e.g. "tracker.example.com").
     MCP_ALLOWED_HOSTS: str = "localhost:8100,127.0.0.1:8100,test"
     MCP_ALLOWED_ORIGINS: str = "http://localhost:8100,http://localhost:5173,https://claude.ai"
+
+    @model_validator(mode="after")
+    def _production_guard(self) -> Self:
+        # Never include the secret (or its length) in the message.
+        if self.ENVIRONMENT == "production" and (
+            self.JWT_SECRET == DEV_JWT_SECRET or len(self.JWT_SECRET) < _MIN_PROD_SECRET_LEN
+        ):
+            raise ValueError(
+                "JWT_SECRET must be a random value of at least 32 characters "
+                "when ENVIRONMENT=production"
+            )
+        return self
 
     @property
     def database_url(self) -> str:

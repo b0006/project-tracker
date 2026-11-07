@@ -1,0 +1,103 @@
+"""SEC-05 / D-26: with ENVIRONMENT=production, unsafe defaults are refused at every entry point.
+
+Each case runs in a subprocess with a clean environment, because `settings` is built once at
+import time and the suite itself runs in development mode. The guard lives in the Settings model,
+so importing the config (as the api, alembic's env.py, the CLI and the MCP server all do) is
+enough to fail closed.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+API_ROOT = Path(__file__).resolve().parents[2]
+DEV_SECRET = "dev-insecure-change-me"
+LONG_SECRET = "s3cr3t-" + "x" * 57  # 64 characters
+SHORT_SECRET = "y" * 31
+
+
+def _run(args: list[str], tmp_path: Path, **env: str) -> subprocess.CompletedProcess[str]:
+    clean = {
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "HOME": str(tmp_path),
+        # Never fall back to a developer's DB or attachments if a case forgets to set them.
+        "DATABASE_URL": f"sqlite+aiosqlite:///{tmp_path / 'unused.db'}",
+        "ATTACHMENTS_DIR": str(tmp_path / "attachments"),
+        **env,
+    }
+    return subprocess.run(
+        [sys.executable, *args],
+        cwd=API_ROOT,
+        env=clean,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+
+def _import_config(tmp_path: Path, **env: str) -> subprocess.CompletedProcess[str]:
+    return _run(["-c", "import src.core.config"], tmp_path, **env)
+
+
+def test_production_refuses_the_default_secret(tmp_path):
+    r = _import_config(tmp_path, ENVIRONMENT="production", JWT_SECRET=DEV_SECRET)
+    assert r.returncode != 0
+    assert "JWT_SECRET" in r.stderr
+    assert DEV_SECRET not in r.stderr  # the error never echoes the value
+
+
+def test_production_refuses_a_short_secret(tmp_path):
+    r = _import_config(tmp_path, ENVIRONMENT="production", JWT_SECRET=SHORT_SECRET)
+    assert r.returncode != 0
+    assert "JWT_SECRET" in r.stderr
+    assert SHORT_SECRET not in r.stderr
+
+
+def test_production_accepts_a_long_secret(tmp_path):
+    r = _import_config(tmp_path, ENVIRONMENT="production", JWT_SECRET=LONG_SECRET)
+    assert r.returncode == 0, r.stderr
+
+
+def test_development_keeps_the_default_secret(tmp_path):
+    r = _import_config(tmp_path, ENVIRONMENT="development", JWT_SECRET=DEV_SECRET)
+    assert r.returncode == 0, r.stderr
+    r = _import_config(tmp_path)  # ENVIRONMENT unset: development is the default
+    assert r.returncode == 0, r.stderr
+
+
+def test_unknown_environment_is_rejected(tmp_path):
+    r = _import_config(tmp_path, ENVIRONMENT="prod", JWT_SECRET=LONG_SECRET)
+    assert r.returncode != 0
+    assert "ENVIRONMENT" in r.stderr
+
+
+def test_seed_refuses_in_production_without_touching_the_db(tmp_path):
+    db = tmp_path / "never-created.db"
+    r = _run(
+        ["-m", "src.cli", "seed"],
+        tmp_path,
+        ENVIRONMENT="production",
+        JWT_SECRET=LONG_SECRET,
+        DATABASE_URL=f"sqlite+aiosqlite:///{db}",
+    )
+    assert r.returncode == 1, (r.stdout, r.stderr)
+    assert "refuses" in r.stdout
+    assert not db.exists()
+    assert not list(tmp_path.glob("never-created.db*"))
+
+
+def test_alembic_fails_closed_in_production(tmp_path):
+    db = tmp_path / "alembic.db"
+    r = _run(
+        ["-m", "alembic", "current"],
+        tmp_path,
+        ENVIRONMENT="production",
+        JWT_SECRET=DEV_SECRET,
+        DATABASE_URL=f"sqlite+aiosqlite:///{db}",
+    )
+    assert r.returncode != 0
+    assert "JWT_SECRET" in r.stderr
+    assert not db.exists()

@@ -17,6 +17,9 @@ services:
     image: ulbi-tracker-api:${RELEASE:-latest}
     env_file: /etc/ulbi-tracker/ulbi-tracker.env
     environment:
+      # Lives here, not in the box env file (never rewritten after the first deploy): it makes
+      # the api, alembic and the CLI refuse the dev JWT secret and `seed` (D-26).
+      ENVIRONMENT: production
       DATABASE_URL: sqlite+aiosqlite:////data/tracker.db
       ATTACHMENTS_DIR: /data/attachments
     # --proxy-headers: rate limits key on the visitor's address from X-Forwarded-For.
