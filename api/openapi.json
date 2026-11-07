@@ -681,6 +681,42 @@
         "title": "CycleListResponse",
         "type": "object"
       },
+      "CycleProgress": {
+        "description": "The active cycle's done over total (every ticket except WONTFIX). Team level only.",
+        "properties": {
+          "done": {
+            "title": "Done",
+            "type": "integer"
+          },
+          "first_day": {
+            "format": "date",
+            "title": "First Day",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "last_day": {
+            "format": "date",
+            "title": "Last Day",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "first_day",
+          "last_day",
+          "done",
+          "total"
+        ],
+        "title": "CycleProgress",
+        "type": "object"
+      },
       "CycleResponse": {
         "properties": {
           "closed_at": {
@@ -1658,6 +1694,112 @@
         "title": "SearchResponse",
         "type": "object"
       },
+      "SpecProgressResponse": {
+        "description": "Open specs first (most open first), then label; fully closed specs last.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SpecProgressRow"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "SpecProgressResponse",
+        "type": "object"
+      },
+      "SpecProgressRow": {
+        "properties": {
+          "closed": {
+            "title": "Closed",
+            "type": "integer"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "label",
+          "closed",
+          "total"
+        ],
+        "title": "SpecProgressRow",
+        "type": "object"
+      },
+      "StuckTicket": {
+        "description": "A ticket with no status change for `stuck_days` (>= `stuck_after_days`) team days.",
+        "properties": {
+          "assignees": {
+            "items": {
+              "$ref": "#/components/schemas/TeamAssignee"
+            },
+            "title": "Assignees",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "last_status_change_on": {
+            "format": "date",
+            "title": "Last Status Change On",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "stuck_days": {
+            "title": "Stuck Days",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "id",
+          "title",
+          "status",
+          "assignees",
+          "stuck_days",
+          "last_status_change_on"
+        ],
+        "title": "StuckTicket",
+        "type": "object"
+      },
+      "TeamAssignee": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "name"
+        ],
+        "title": "TeamAssignee",
+        "type": "object"
+      },
       "TeamPerson": {
         "properties": {
           "avatar_color": {
@@ -1811,12 +1953,35 @@
           "cycle": {
             "$ref": "#/components/schemas/ReportCycleInfo"
           },
+          "cycle_progress": {
+            "$ref": "#/components/schemas/CycleProgress"
+          },
           "people": {
             "items": {
               "$ref": "#/components/schemas/TeamPerson"
             },
             "title": "People",
             "type": "array"
+          },
+          "prs_waiting_review": {
+            "default": [],
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Prs Waiting Review",
+            "type": "array"
+          },
+          "stuck": {
+            "items": {
+              "$ref": "#/components/schemas/StuckTicket"
+            },
+            "title": "Stuck",
+            "type": "array"
+          },
+          "stuck_after_days": {
+            "title": "Stuck After Days",
+            "type": "integer"
           },
           "today": {
             "format": "date",
@@ -1827,7 +1992,10 @@
         "required": [
           "today",
           "cycle",
-          "people"
+          "people",
+          "stuck",
+          "stuck_after_days",
+          "cycle_progress"
         ],
         "title": "TeamStatusResponse",
         "type": "object"
@@ -3898,9 +4066,36 @@
         ]
       }
     },
+    "/specs/progress": {
+      "get": {
+        "description": "Closed over total for every `spec:*` label across all tickets.",
+        "operationId": "spec_progress",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecProgressResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Spec Progress",
+        "tags": [
+          "team"
+        ]
+      }
+    },
     "/team/status": {
       "get": {
-        "description": "Every active person in name order with their in-progress, in-review and blocked tickets,\nthe day they were last active, and Free + a suggested unassigned ticket of the week.",
+        "description": "Every active person in name order with their in-progress, in-review and blocked tickets,\nthe day they were last active, and Free + a suggested unassigned ticket of the week; the\nstuck tickets (oldest first) and the week's progress.",
         "operationId": "team_status",
         "responses": {
           "200": {

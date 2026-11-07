@@ -17,7 +17,16 @@ from src.core.db import SessionLocal
 from src.models import Ticket
 from src.services import team_query_service, ticket_service
 
-from .test_team_status import FRIDAY, _rest, _status, _ticket, _travel, as_user  # noqa: F401
+from .test_team_status import FRIDAY, _rest, _status, _ticket, _travel
+
+
+@pytest.fixture
+def as_user(monkeypatch):
+    def _set(user):
+        monkeypatch.setattr("src.mcp_server.auth._token_user_id", lambda: user.id)
+
+    return _set
+
 
 MONDAY = datetime(2026, 11, 9, 9, tzinfo=UTC)
 TUESDAY = datetime(2026, 11, 10, 9, tzinfo=UTC)

@@ -78,6 +78,9 @@ class Settings(BaseSettings):
     # --- Weekly cycles (D-09) ---
     # IANA zone whose Monday 00:00 starts each cycle. A deploy setting, never UI surface.
     TEAM_TZ: str = "Europe/Moscow"
+    # Team days without a status change after which an open ticket counts as stuck (D-15).
+    # A deploy setting, never UI surface.
+    STUCK_AFTER_DAYS: int = Field(3, ge=1, le=60)
 
     @model_validator(mode="after")
     def _production_guard(self) -> Self:

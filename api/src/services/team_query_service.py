@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -104,10 +104,46 @@ class PersonRow:
 
 
 @dataclass
+class StuckRow:
+    id: int
+    key: str
+    title: str
+    status: str
+    stuck_days: int
+    assignees: list[User]
+    last_status_change_on: date
+    last_status_change_at: datetime  # ordering only (oldest first)
+
+
+@dataclass
+class CycleProgress:
+    key: str
+    first_day: date
+    last_day: date
+    done: int  # tickets of the cycle in DONE
+    total: int  # tickets of the cycle except WONTFIX
+
+
+@dataclass
+class SpecRow:
+    label: str
+    closed: int  # DONE or WONTFIX
+    total: int
+
+    @property
+    def open(self) -> int:
+        return self.total - self.closed
+
+
+@dataclass
 class TeamStatus:
     today: date
     cycle: CycleRef
     people: list[PersonRow]
+    stuck: list[StuckRow]
+    stuck_after_days: int
+    cycle_progress: CycleProgress
+    prs_waiting_review: list = field(default_factory=list)  # Phase 4 fills it (GitHub)
 
 
 def _row(t: Ticket, stuck: dict[int, int] | None = None) -> TicketRow:
@@ -183,19 +219,117 @@ async def _candidates(db: AsyncSession, active: Cycle) -> list[Ticket]:
     return sorted(rows, key=_ticket_order)
 
 
+# ── Stuck tickets (D-15, DASH-03) ────────────────────────────────────────────
+
+
+async def _last_moves(db: AsyncSession, tickets: list[Ticket]) -> dict[int, datetime]:
+    """When each ticket's status last changed (its latest STATUS_CHANGE event), falling back to
+    its creation when it never changed (created straight into the status). One grouped query."""
+    if not tickets:
+        return {}
+    rows = (
+        await db.execute(
+            select(ActivityEvent.ticket_id, func.max(ActivityEvent.created_at))
+            .where(
+                ActivityEvent.kind == "STATUS_CHANGE",
+                ActivityEvent.ticket_id.in_([t.id for t in tickets]),
+            )
+            .group_by(ActivityEvent.ticket_id)
+        )
+    ).all()
+    moved = {tid: last for tid, last in rows if last is not None}
+    return {t.id: _aware(moved.get(t.id) or t.created_at) for t in tickets}
+
+
+def _stuck_from(last: dict[int, datetime], tickets: list[Ticket], today: date) -> dict[int, int]:
+    """`{ticket_id: days}` for the stuck ones. Days are TEAM_TZ calendar days, and the boundary
+    is inclusive: a ticket last moved exactly STUCK_AFTER_DAYS days ago is stuck (edge row 16)."""
+    out: dict[int, int] = {}
+    for t in tickets:
+        if t.status not in ACTIVE_STATUSES or t.id not in last:
+            continue
+        days = (today - team_date(last[t.id])).days
+        if days >= settings.STUCK_AFTER_DAYS:
+            out[t.id] = days
+    return out
+
+
+async def _stuck_days(
+    db: AsyncSession, tickets: list[Ticket], now: datetime | None = None
+) -> dict[int, int]:
+    """`{ticket_id: stuck_days}` for the stuck tickets among `tickets` (others are absent)."""
+    working = [t for t in tickets if t.status in ACTIVE_STATUSES]
+    return _stuck_from(await _last_moves(db, working), working, team_date(_now(now)))
+
+
+# ── Cycle and spec progress (D-16, D-17, DASH-04) ────────────────────────────
+
+
+async def cycle_progress(db: AsyncSession, active: Cycle) -> CycleProgress:
+    """Done over total for the active cycle, team level only. An empty week is 0 of 0."""
+    rows = (
+        await db.execute(
+            select(Ticket.status, func.count())
+            .where(Ticket.cycle_id == active.id)
+            .group_by(Ticket.status)
+        )
+    ).all()
+    counts = dict(rows)
+    ref = _cycle_ref(active)
+    return CycleProgress(
+        key=ref.key,
+        first_day=ref.first_day,
+        last_day=ref.last_day,
+        done=counts.get("DONE", 0),
+        total=sum(n for status, n in counts.items() if status != "WONTFIX"),
+    )
+
+
+async def spec_progress(db: AsyncSession) -> list[SpecRow]:
+    """Every label with the literal lowercase prefix `spec:` across all tickets (any cycle),
+    closed (DONE or WONTFIX) over total. Labels are grouped by their exact stored string, and a
+    ticket counts once per distinct label. Legacy rows whose labels are not a JSON array, and
+    non-text items, are skipped (`json_type` / `je.type` guards, like `GET /labels`). `substr`,
+    not LIKE: SQLite's LIKE is case-insensitive, the board's label filter is exact.
+
+    Order: open specs first, most open first, then label; fully closed specs last."""
+    je = func.json_each(Ticket.labels).table_valued("value", "type").alias("je")
+    pairs = (
+        select(Ticket.id.label("tid"), Ticket.status.label("status"), je.c.value.label("label"))
+        .select_from(Ticket)
+        .join(je, je.c.type == "text")
+        .where(
+            func.json_type(Ticket.labels) == "array",
+            func.substr(je.c.value, 1, 5) == "spec:",
+        )
+        .distinct()
+        .subquery()
+    )
+    closed = func.sum(case((pairs.c.status.in_(["DONE", "WONTFIX"]), 1), else_=0))
+    rows = (
+        await db.execute(select(pairs.c.label, func.count(), closed).group_by(pairs.c.label))
+    ).all()
+    specs = [SpecRow(label=label, closed=int(c or 0), total=int(n)) for label, n, c in rows]
+    return sorted(specs, key=lambda r: (r.open == 0, -r.open, r.label))
+
+
 # ── Team status (D-14, DASH-01, DASH-05) ─────────────────────────────────────
 
 
 async def team_status(db: AsyncSession, *, now: datetime | None = None) -> TeamStatus:
     """Who runs what this week: every active user (members and leads) in name order, with their
     in-progress, in-review and blocked tickets, the day they were last active, and, for a free
-    person (nothing in progress or in review), a suggested unassigned ticket of the week."""
+    person (nothing in progress or in review), a suggested unassigned ticket of the week. Also the
+    team-wide stuck list (oldest status change first, then id) and the week's progress."""
     now = _now(now)
     active = await cycle_service.ensure_current(db, now)
     users = await _active_users(db)
     working = await _working_tickets(db)
     last_active = await _last_active(db, [u.id for u in users])
     candidates = await _candidates(db, active)
+    today = team_date(now)
+    last_moves = await _last_moves(db, working)
+    stuck = _stuck_from(last_moves, working, today)
 
     by_user: dict[int, dict[str, list[TicketRow]]] = {
         u.id: {s: [] for s in ACTIVE_STATUSES} for u in users
@@ -203,7 +337,7 @@ async def team_status(db: AsyncSession, *, now: datetime | None = None) -> TeamS
     for t in working:  # already in card order
         for assignee in t.assignees or []:
             if assignee.id in by_user:
-                by_user[assignee.id][t.status].append(_row(t))
+                by_user[assignee.id][t.status].append(_row(t, stuck))
 
     people: list[PersonRow] = []
     free_seen = 0
@@ -227,4 +361,28 @@ async def team_status(db: AsyncSession, *, now: datetime | None = None) -> TeamS
                 suggested_next=suggested,
             )
         )
-    return TeamStatus(today=team_date(now), cycle=_cycle_ref(active), people=people)
+    stuck_rows = sorted(
+        (
+            StuckRow(
+                id=t.id,
+                key=format_ticket_key(t.id),
+                title=t.title,
+                status=t.status,
+                stuck_days=stuck[t.id],
+                assignees=sorted(t.assignees or [], key=_roster_order),
+                last_status_change_on=team_date(last_moves[t.id]),
+                last_status_change_at=last_moves[t.id],
+            )
+            for t in working
+            if t.id in stuck
+        ),
+        key=lambda r: (r.last_status_change_at, r.id),
+    )
+    return TeamStatus(
+        today=today,
+        cycle=_cycle_ref(active),
+        people=people,
+        stuck=stuck_rows,
+        stuck_after_days=settings.STUCK_AFTER_DAYS,
+        cycle_progress=await cycle_progress(db, active),
+    )

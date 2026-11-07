@@ -1,4 +1,5 @@
-"""Team view tools (D-13, D-14, D-19, D-23): who runs what this week.
+"""Team view tools (D-13..D-17, D-19, D-23): who runs what this week, what is stuck, and the
+week's and each spec's progress.
 
 They call the same `team_query_service` functions as the REST routes, after `_actor(db)`, and
 commit (reading the week may close the previous one, ADR 0014). The result is the REST response's
@@ -13,8 +14,8 @@ from typing import Any
 from mcp.types import ToolAnnotations
 
 from ...core.db import SessionLocal
-from ...schemas.team import team_status_response
-from ...services import team_query_service
+from ...schemas.team import spec_progress_response, team_status_response
+from ...services import cycle_service, team_query_service
 from ..auth import _actor
 from ..server import mcp, mcp_adapter
 
@@ -27,9 +28,26 @@ async def team_status() -> dict[str, Any]:
     day of their latest activity, null when they have none) and `free`. Free means nothing in
     progress and nothing in review; a free person gets `suggested_next`, an unassigned ticket of
     this week they could take (with take_ticket). `today` is today's date in team time.
+    `stuck` lists in-progress, in-review and blocked tickets whose status has not changed for
+    `stuck_after_days` days or more (oldest first; `stuck_days` is on the ticket, never on a
+    person), and `cycle_progress` is the week's done over total (WONTFIX not counted).
     There are no per-person counts, scores or rankings: do not compute or rank people."""
     async with SessionLocal() as db:
         await _actor(db)
         status = await team_query_service.team_status(db)
         await db.commit()  # persist any lazy close
         return team_status_response(status).model_dump(mode="json")
+
+
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
+@mcp_adapter
+async def spec_progress() -> dict[str, Any]:
+    """Progress of every spec: each label starting with `spec:` (like `spec:login`) across all
+    tickets, with `closed` (DONE or WONTFIX) and `total`. Open specs come first, most open
+    first; fully closed specs come last."""
+    async with SessionLocal() as db:
+        await _actor(db)
+        await cycle_service.ensure_current(db)  # same commit rule as the REST route
+        rows = await team_query_service.spec_progress(db)
+        await db.commit()
+        return spec_progress_response(rows).model_dump(mode="json")

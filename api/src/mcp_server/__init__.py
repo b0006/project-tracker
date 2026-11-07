@@ -19,7 +19,7 @@ from .tools.cycles import (
     take_ticket,
 )
 from .tools.reports import draft_weekly_report, submit_weekly_report, team_report
-from .tools.team import team_status
+from .tools.team import spec_progress, team_status
 from .tools.tickets import (
     add_comment,
     board,
@@ -56,6 +56,7 @@ __all__ = [
     "search",
     "set_user_active",
     "set_user_role",
+    "spec_progress",
     "submit_weekly_report",
     "take_ticket",
     "team_report",

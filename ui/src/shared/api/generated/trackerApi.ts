@@ -149,6 +149,10 @@ const injectedRtkApi = api
           invalidatesTags: ["reports"],
         },
       ),
+      specProgress: build.query<SpecProgressApiResponse, SpecProgressApiArg>({
+        query: () => ({ url: `/specs/progress` }),
+        providesTags: ["team"],
+      }),
       teamStatus: build.query<TeamStatusApiResponse, TeamStatusApiArg>({
         query: () => ({ url: `/team/status` }),
         providesTags: ["team"],
@@ -319,6 +323,9 @@ export type SubmitReportApiArg = {
   reportId: number;
   reportSubmitRequest: ReportSubmitRequest;
 };
+export type SpecProgressApiResponse =
+  /** status 200 Successful Response */ SpecProgressResponse;
+export type SpecProgressApiArg = void;
 export type TeamStatusApiResponse =
   /** status 200 Successful Response */ TeamStatusResponse;
 export type TeamStatusApiArg = void;
@@ -596,6 +603,21 @@ export type ReportSubmitRequest = {
   problems: string;
   revision: number;
 };
+export type SpecProgressRow = {
+  closed: number;
+  label: string;
+  total: number;
+};
+export type SpecProgressResponse = {
+  items: SpecProgressRow[];
+};
+export type CycleProgress = {
+  done: number;
+  first_day: string;
+  key: string;
+  last_day: string;
+  total: number;
+};
 export type TeamTicket = {
   id: number;
   key: string;
@@ -619,9 +641,28 @@ export type TeamPerson = {
   suggested_next: TeamTicket | null;
   username: string;
 };
+export type TeamAssignee = {
+  name: string;
+  username: string;
+};
+export type StuckTicket = {
+  assignees: TeamAssignee[];
+  id: number;
+  key: string;
+  last_status_change_on: string;
+  status: string;
+  stuck_days: number;
+  title: string;
+};
 export type TeamStatusResponse = {
   cycle: ReportCycleInfo;
+  cycle_progress: CycleProgress;
   people: TeamPerson[];
+  prs_waiting_review?: {
+    [key: string]: any;
+  }[];
+  stuck: StuckTicket[];
+  stuck_after_days: number;
   today: string;
 };
 export type TemporaryPasswordResponse = {
@@ -666,6 +707,8 @@ export const {
   useSaveReportMutation,
   useRegenerateReportMutation,
   useSubmitReportMutation,
+  useSpecProgressQuery,
+  useLazySpecProgressQuery,
   useTeamStatusQuery,
   useLazyTeamStatusQuery,
   useTakeTicketMutation,

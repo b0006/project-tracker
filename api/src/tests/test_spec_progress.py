@@ -3,13 +3,22 @@ closed (DONE or WONTFIX) over total, from one `json_each` query guarded against 
 
 from __future__ import annotations
 
+import pytest
 from sqlalchemy import text
 
 from src import mcp_server as m
 from src.core.db import SessionLocal
 from src.services import team_query_service
 
-from .test_team_status import FRIDAY, _rest, _ticket, _travel, as_user  # noqa: F401
+from .test_team_status import FRIDAY, _rest, _ticket, _travel
+
+
+@pytest.fixture
+def as_user(monkeypatch):
+    def _set(user):
+        monkeypatch.setattr("src.mcp_server.auth._token_user_id", lambda: user.id)
+
+    return _set
 
 
 async def _raw_labels(ticket_id: int, raw_json: str) -> None:
