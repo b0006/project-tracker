@@ -176,7 +176,7 @@ describe('ReportPage: this week', () => {
     renderAt()
 
     expect(await screen.findByRole('heading', { name: 'My report' })).toBeInTheDocument()
-    expect(screen.getByText('2026-W46 · Nov 9–13')).toBeInTheDocument()
+    expect(await screen.findByText('2026-W46 · Nov 9–13')).toBeInTheDocument()
     const gets = requests.filter((r) => r.path === '/reports/me')
     expect(gets[0].search).toBe('?cycle=current')
 

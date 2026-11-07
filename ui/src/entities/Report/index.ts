@@ -21,3 +21,4 @@ export {
 } from '@/shared/api'
 export { reportStatusCopy, type ReportStatusCopy } from './lib/reportStatusCopy'
 export { ReportStatusTag } from './ui/ReportStatusTag'
+export { parseReportCycleRef } from './lib/parseReportCycleRef'

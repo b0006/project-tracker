@@ -1,23 +1,127 @@
-import { useState } from 'react'
-import { Alert, Button, Flex, Spin, Typography } from 'antd'
+import { useRef, useState } from 'react'
+import { Alert, Button, Empty, Flex, Spin, Typography } from 'antd'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { formatCycleRange } from '@/entities/Cycle'
-import { ReportStatusTag, useGetMyReportQuery, type Report } from '@/entities/Report'
-import { ReportEditor } from '@/features/EditReport'
+import {
+  ReportStatusTag,
+  parseReportCycleRef,
+  useGetMyReportQuery,
+  type Report,
+  type ReportSubmission,
+  type ReportWeek,
+} from '@/entities/Report'
+import { ReportWeekSelector } from '@/widgets/ReportWeekSelector'
+import { ReportEditor, type ReportEditorHandle } from '@/features/EditReport'
+import { getErrorCode } from '@/shared/api'
+import { getRouteReport } from '@/shared/const/router'
+import { formatTimestamp } from '@/shared/lib/formatTimestamp'
+import { ChannelText } from '@/shared/ui/ChannelText'
 
 const { Title, Text } = Typography
 
+const SECTION_TITLES: [keyof Pick<ReportSubmission, 'done' | 'planned' | 'problems'>, string][] = [
+  ['done', 'Что сделано'],
+  ['planned', 'Что планируем'],
+  ['problems', 'Сложности'],
+]
+
+const TitleRow = ({ report }: { report?: Report }) => (
+  <Flex align="baseline" gap={8} wrap>
+    <Title level={3} style={{ margin: 0 }}>
+      My report
+    </Title>
+    {report && (
+      <>
+        <Text type="secondary">
+          {report.cycle.key} · {formatCycleRange(report.cycle.first_day, report.cycle.last_day)}
+        </Text>
+        <ReportStatusTag status={report.status} />
+      </>
+    )}
+  </Flex>
+)
+
+/** An older week (U19): the latest submission as it was sent, or a note that there was none. */
+const ReadOnlyWeek = ({ report }: { report: Report }) => {
+  const submission = report.latest_submission
+  const key = report.cycle.key
+  return (
+    <Flex vertical gap={24} style={{ maxWidth: 880 }}>
+      <Alert
+        type="info"
+        showIcon
+        title={`Reports for ${key} are read-only. You can change this week's and last week's reports.`}
+      />
+      {submission ? (
+        <>
+          {SECTION_TITLES.map(([field, title]) => (
+            <Flex vertical gap={8} key={field}>
+              <Title level={5} style={{ margin: 0 }}>
+                {title}
+              </Title>
+              <ChannelText text={submission[field]} />
+            </Flex>
+          ))}
+          <Text type="secondary">
+            {`Submitted ${formatTimestamp(submission.submitted_at)} · version ${submission.version}`}
+          </Text>
+        </>
+      ) : (
+        <Empty description={`You didn't submit a report for ${key}.`} />
+      )}
+    </Flex>
+  )
+}
+
 /**
- * My report (`/report`, UI-SPEC "My report", D-24): the member's Friday report for this week.
- * Opening it creates the draft on the server (D-05). The page reads through `currentData`, so
- * the first load shows a Spin and later refetches never cover the editor.
+ * My report (`/report`, UI-SPEC "My report", D-02, D-24): this week (`/report`), last week
+ * (`?cycle=previous`, still editable until this week ends) and older weeks (`?cycle=2026-W44`,
+ * read-only). The `cycle` value is checked before anything is fetched, so an invalid one never
+ * reaches the request (T-03-09).
  */
 export const ReportPage = () => {
-  const { currentData, isError, refetch } = useGetMyReportQuery({ cycle: 'current' })
-  // The editor's newest copy of the report (after a save or a submit), for the title row.
+  const [params] = useSearchParams()
+  const navigate = useNavigate()
+  const ref = parseReportCycleRef(params.get('cycle'))
+  if (ref === null) {
+    return (
+      <Flex vertical gap={16}>
+        <TitleRow />
+        <Alert
+          type="warning"
+          showIcon
+          title="That week isn't valid. Cycle keys look like 2026-W46."
+          action={<Button onClick={() => navigate(getRouteReport())}>Show this week</Button>}
+        />
+      </Flex>
+    )
+  }
+  return <ReportWeekView key={ref} cycleRef={ref} />
+}
+
+const ReportWeekView = ({ cycleRef }: { cycleRef: string }) => {
+  const navigate = useNavigate()
+  const editor = useRef<ReportEditorHandle>(null)
+  // Opening an editable week creates its draft on the server (D-05); a past week only reads.
+  // `currentData` belongs to this week only, and later refetches never cover the editor.
+  const { currentData, error, isError, refetch } = useGetMyReportQuery({ cycle: cycleRef })
+  // The editor's newest copy of the report (a save, a submit), for the title row's tag.
   const [live, setLive] = useState<Report | null>(null)
 
-  if (isError && !currentData) {
-    return (
+  // A pending edit is saved before the week changes (Interaction Contract 2).
+  const select = async (cycle: string | undefined) => {
+    await editor.current?.flush()
+    navigate(getRouteReport(cycle))
+  }
+
+  const report = currentData && live && live.id === currentData.id ? live : currentData
+  const week: ReportWeek =
+    report?.week ?? (cycleRef === 'current' ? 'current' : cycleRef === 'previous' ? 'previous' : 'past')
+  const missing = isError && !currentData && getErrorCode(error) === 'not_found'
+
+  let content
+  if (isError && !currentData && !missing) {
+    content = (
       <Alert
         type="error"
         showIcon
@@ -26,39 +130,54 @@ export const ReportPage = () => {
         action={<Button onClick={() => void refetch()}>Reload report</Button>}
       />
     )
-  }
-
-  if (!currentData) {
-    return (
+  } else if (missing) {
+    content = (
+      <Empty
+        description={
+          cycleRef === 'previous' ? 'No report for last week.' : `No report for ${cycleRef}.`
+        }
+      />
+    )
+  } else if (!currentData || !report) {
+    content = (
       <Flex justify="center" style={{ padding: 48 }}>
         <Spin />
       </Flex>
     )
-  }
-
-  const report = live && live.id === currentData.id ? live : currentData
-  const { cycle } = report
-
-  return (
-    <Flex vertical gap={16}>
-      <Flex align="baseline" gap={8} wrap>
-        <Title level={3} style={{ margin: 0 }}>
-          My report
-        </Title>
-        <Text type="secondary">
-          {cycle.key} · {formatCycleRange(cycle.first_day, cycle.last_day)}
-        </Text>
-        <ReportStatusTag status={report.status} />
-      </Flex>
-      {currentData.editable && (
+  } else if (currentData.editable) {
+    content = (
+      <Flex vertical gap={16}>
+        {currentData.week === 'previous' && (
+          <Alert
+            type="info"
+            showIcon
+            title="This is last week's report. You can still edit and submit it until this week ends."
+            style={{ maxWidth: 880 }}
+          />
+        )}
         <ReportEditor
-          key={currentData.id ?? cycle.key}
+          key={currentData.id ?? currentData.cycle.key}
+          ref={editor}
           report={currentData}
-          cycle="current"
+          cycle={cycleRef}
           onReportChange={setLive}
           onReadOnly={() => void refetch()}
         />
-      )}
+      </Flex>
+    )
+  } else {
+    content = <ReadOnlyWeek report={currentData} />
+  }
+
+  return (
+    <Flex vertical gap={16}>
+      <TitleRow report={report} />
+      <ReportWeekSelector
+        week={week}
+        cycleKey={report?.cycle.key}
+        onSelect={(cycle) => void select(cycle)}
+      />
+      {content}
     </Flex>
   )
 }
