@@ -119,12 +119,14 @@ expected: "Mid-cycle" + "Carried ×12" wrap inside a card at 1280 and 1024 px (W
 result: issue
 reported: "Badges wrap correctly at both widths (pass for WINDOWS #2), but at 1024 px the UL-n key tag on TODO-column cards breaks one character per line ('U' / 'L-' / '9')."
 severity: cosmetic
+retest (after 02-07, production build, 1024 px): UL-n key tags stay on one line on TODO-column cards; type/priority tags wrap below the key. Badges still wrap inside the card.
 
 ### 14. Cycles page at tablet width (768 px)
 expected: The Plan-mode bar wraps to two lines and does not cover the first table row (WINDOWS #1); the tickets table stays readable.
 result: issue
 reported: "The Plan bar wraps correctly and covers nothing (pass for WINDOWS #1), but in the cycle tickets table the Title column collapses to a few characters ('Stan…') and the Carried badge is clipped. Titles are effectively unreadable at 768 px."
 severity: minor
+retest (after 02-07, production build, 768 px, Plan mode, sidebar open): titles read in full ('Kanban column shows wrong count …'), badges (Carried ×12, Mid-cycle, Will remove) wrap under the title, the table scrolls horizontally; the Plan bar still wraps and covers nothing.
 
 ### 15. MCP over HTTP: conventions
 expected: 18 flat verb tools; tickets by key or number; booleans rejected; user text wrapped as untrusted data; plan/close preview by default.
@@ -151,6 +153,7 @@ expected: Each "add ticket" row checkbox is announced with the ticket it adds (e
 result: issue
 reported: "In Plan mode the candidate row checkboxes are exposed to the accessibility tree as 'on', with no ticket name."
 severity: minor
+retest (after 02-07): accessibility tree shows checkbox "Add UL-11 to the plan" in Plan mode and "Select UL-9" / "Select UL-8" … on the Active list, plus "Select all".
 
 ### 19. Anti-Jira prohibitions (verifier item 5–6)
 expected: No sprint points, velocity, capacity or cycle configuration; a single count line, no progress bars; FSD direction holds (EditTicket does not import TakeTicket).
@@ -170,7 +173,7 @@ blocked: 0
 
 - gap_id: G-02-13
   truth: "The UL-n key tag on a board card stays on one line at 1024 px"
-  status: failed
+  status: resolved
   reason: "User reported: at 1024 px the UL-n key tag on TODO-column cards breaks one character per line"
   severity: cosmetic
   test: 13
@@ -181,9 +184,12 @@ blocked: 0
   missing:
     - "Give the key tag white-space: nowrap and flex-shrink: 0 so it never breaks"
   debug_session: "inline — diagnosed by the orchestrator from the browser accessibility tree / screenshots and the component source (trivial root causes; no debug agent needed)"
+  resolved_by: 02-07-PLAN.md
+  resolved_at: 2026-11-07
+
 - gap_id: G-02-14
   truth: "Ticket titles stay readable in the Cycles tickets table at 768 px"
-  status: failed
+  status: resolved
   reason: "User reported: at 768 px the Title column collapses to a few characters and the Carried badge is clipped"
   severity: minor
   test: 14
@@ -194,9 +200,12 @@ blocked: 0
   missing:
     - "Give Title a minimum width (e.g. 260px) and raise scroll.x so the table scrolls horizontally instead of crushing titles; let badges wrap under the title"
   debug_session: "inline — diagnosed by the orchestrator from the browser accessibility tree / screenshots and the component source (trivial root causes; no debug agent needed)"
+  resolved_by: 02-07-PLAN.md
+  resolved_at: 2026-11-07
+
 - gap_id: G-02-18
   truth: "Plan-mode candidate checkboxes have accessible names naming the ticket"
-  status: failed
+  status: resolved
   reason: "User reported: candidate row checkboxes are announced as 'on'"
   severity: minor
   test: 18
@@ -209,3 +218,5 @@ blocked: 0
   missing:
     - "rowSelection.getCheckboxProps returns { 'aria-label': `Add ${key} to the plan` } (and the remove-side equivalent)"
   debug_session: "inline — diagnosed by the orchestrator from the browser accessibility tree / screenshots and the component source (trivial root causes; no debug agent needed)"
+  resolved_by: 02-07-PLAN.md
+  resolved_at: 2026-11-07
