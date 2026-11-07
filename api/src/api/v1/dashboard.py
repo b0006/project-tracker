@@ -11,7 +11,8 @@ from ...core.deps import get_current_user
 from ...core.enums import VIEWS
 from ...models import ActivityEvent, Ticket, TicketAssignee, User, Watcher
 from ...schemas import DashboardResponse, DashboardStats, EventResponse
-from .ticket_responses import ticket_to_response
+from ...services import cycle_service
+from .ticket_responses import tickets_to_responses
 
 router = APIRouter()
 
@@ -21,6 +22,7 @@ async def dashboard(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> DashboardResponse:
+    await cycle_service.ensure_current(db)  # badges never a week stale (D-12); committed below
     active_statuses = VIEWS["active"]
 
     # "My open tickets" → any ticket where I'm in the assignees list, in the active bucket.
@@ -33,7 +35,7 @@ async def dashboard(
         .order_by(Ticket.updated_at.desc())
         .limit(50)
     )
-    my_open = (await db.execute(my_open_stmt)).scalars().all()
+    my_open = list((await db.execute(my_open_stmt)).scalars().all())
 
     # Updates on tickets I watch — fan-in of activity on any ticket I'm subscribed to,
     # excluding my own actions (those I already know about).
@@ -74,8 +76,8 @@ async def dashboard(
         )
     ).scalar_one()
 
-    return DashboardResponse(
-        my_open_tickets=[ticket_to_response(t) for t in my_open],
+    response = DashboardResponse(
+        my_open_tickets=await tickets_to_responses(db, my_open),
         my_watched_updates=[EventResponse.model_validate(e) for e in watched],
         stats=DashboardStats(
             open=open_count,
@@ -85,3 +87,5 @@ async def dashboard(
             my_backlog=my_backlog,
         ),
     )
+    await db.commit()  # persist any lazy close (ADR 0014)
+    return response

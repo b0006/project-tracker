@@ -1,18 +1,25 @@
 """The one REST ticket mapper: `Ticket` → `TicketResponse`.
 
-Every REST surface that returns a ticket (list, single, create, patch, dashboard) goes through
-`ticket_to_response`, so derived fields are added in one place: `key` (D-01, D-03) and
-`branch_name` (D-06) here, and the cycle fields in plan 02-03.
+Every REST surface that returns a ticket (list, single, create, patch, dashboard, cycle detail,
+unassigned, take) goes through these functions, so derived fields are added in one place: `key`
+(D-01, D-03), `branch_name` (D-06) and the cycle badges `cycle_key`, `added_mid_cycle`,
+`carry_count` (D-16). Lists use `tickets_to_responses`, which makes one batched
+`ticket_cycle_info` call per list.
 """
 
 from __future__ import annotations
 
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from ...core.ticket_keys import branch_name, format_ticket_key
 from ...models import Ticket
 from ...schemas import TicketResponse
+from ...services import cycle_service
 
 
-def ticket_to_response(t: Ticket) -> TicketResponse:
+def ticket_to_response(
+    t: Ticket, info: cycle_service.TicketCycleInfo | None = None
+) -> TicketResponse:
     return TicketResponse(
         id=t.id,
         key=format_ticket_key(t.id),
@@ -30,4 +37,16 @@ def ticket_to_response(t: Ticket) -> TicketResponse:
         updated_at=t.updated_at,
         closed_at=t.closed_at,
         branch_name=branch_name(t.id, t.title, t.type),
+        cycle_key=info.cycle_key if info is not None else None,
+        added_mid_cycle=info.added_mid_cycle if info is not None else False,
+        carry_count=info.carry_count if info is not None else 0,
     )
+
+
+async def tickets_to_responses(db: AsyncSession, tickets: list[Ticket]) -> list[TicketResponse]:
+    info = await cycle_service.ticket_cycle_info(db, list(tickets))
+    return [ticket_to_response(t, info.get(t.id)) for t in tickets]
+
+
+async def ticket_response(db: AsyncSession, t: Ticket) -> TicketResponse:
+    return (await tickets_to_responses(db, [t]))[0]

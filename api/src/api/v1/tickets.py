@@ -20,9 +20,10 @@ from ...schemas import (
     TicketPatch,
     TicketResponse,
 )
+from ...services import cycle_service
 from ...services.attachment_service import attachment_to_response
 from ...services.ticket_service import create_ticket, get_ticket_by_ref, update_ticket
-from .ticket_responses import ticket_to_response
+from .ticket_responses import ticket_response, tickets_to_responses
 
 router = APIRouter()
 
@@ -83,6 +84,9 @@ async def list_tickets(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> TicketListResponse:
+    # The badges must never be a week stale on Monday morning (D-12, RESEARCH A2): run the lazy
+    # lifecycle first and commit it below.
+    await cycle_service.ensure_current(db)
     stmt = select(Ticket)
 
     if area:
@@ -131,13 +135,10 @@ async def list_tickets(
     col = getattr(Ticket, col_name) if col_name in _ORDERABLE else Ticket.updated_at
     stmt = stmt.order_by(col.desc() if desc else col.asc()).limit(limit).offset(offset)
 
-    items = (await db.execute(stmt)).scalars().all()
-    return TicketListResponse(
-        items=[ticket_to_response(t) for t in items],
-        total=total,
-        limit=limit,
-        offset=offset,
-    )
+    items = list((await db.execute(stmt)).scalars().all())
+    responses = await tickets_to_responses(db, items)
+    await db.commit()  # persist any lazy close (ADR 0014)
+    return TicketListResponse(items=responses, total=total, limit=limit, offset=offset)
 
 
 @router.post("", response_model=TicketResponse, status_code=status.HTTP_201_CREATED)
@@ -163,7 +164,7 @@ async def create_ticket_endpoint(
     )
     await db.commit()
     await db.refresh(ticket, attribute_names=["assignees"])
-    return ticket_to_response(ticket)
+    return await ticket_response(db, ticket)
 
 
 # NB: /bulk must come before /{ticket_ref} or FastAPI will route "bulk" as a ticket ref.
@@ -202,8 +203,11 @@ async def get_ticket(
     _: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> TicketResponse:
+    await cycle_service.ensure_current(db)  # badges never a week stale (D-12)
     ticket = await get_ticket_by_ref(db, ticket_ref)
-    return ticket_to_response(ticket)
+    response = await ticket_response(db, ticket)
+    await db.commit()  # persist any lazy close (ADR 0014)
+    return response
 
 
 @router.patch("/{ticket_ref}", response_model=TicketResponse)
@@ -222,7 +226,7 @@ async def patch_ticket(
     await update_ticket(db, actor=current_user, ticket=ticket, patch=patch)
     await db.commit()
     await db.refresh(ticket, attribute_names=["assignees"])
-    return ticket_to_response(ticket)
+    return await ticket_response(db, ticket)
 
 
 @router.delete("/{ticket_ref}", status_code=status.HTTP_204_NO_CONTENT)

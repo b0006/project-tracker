@@ -3,6 +3,10 @@
 Every write goes through the same services as REST (`ticket_service`, `comment_service`,
 `search_service`; `log_event` underneath), so it lands
 in the ticket history under the token owner's name and fans out notifications.
+
+Every ticket row carries the cycle badges (`cycle`, `added_mid_cycle`, `carry_count`, D-16) from
+one `cycle_service.ticket_cycle_info` call per result. The read tools run `ensure_current` first
+and commit, so the badges are never a week stale on Monday morning (D-12, RESEARCH A2).
 """
 
 from __future__ import annotations
@@ -128,6 +132,7 @@ async def my_work() -> dict[str, Any]:
     """My open tickets (assigned to me, not DONE/WONTFIX), grouped by status."""
     async with SessionLocal() as db:
         me = await _actor(db)
+        await cycle_service.ensure_current(db)
         sub = select(TicketAssignee.ticket_id).where(TicketAssignee.user_id == me.id)
         rows = (
             (
@@ -141,9 +146,11 @@ async def my_work() -> dict[str, Any]:
             .scalars()
             .all()
         )
+        info = await cycle_service.ticket_cycle_info(db, list(rows))
+        await db.commit()  # persist any lazy close (ADR 0014)
         grouped: dict[str, list[dict[str, Any]]] = {}
         for t in rows:
-            grouped.setdefault(t.status, []).append(_ticket_brief(t))
+            grouped.setdefault(t.status, []).append(_ticket_brief(t, info[t.id]))
         return {"me": me.username, "total": len(rows), "by_status": grouped}
 
 
@@ -168,6 +175,7 @@ async def list_tickets(
     """
     async with SessionLocal() as db:
         me = await _actor(db)
+        await cycle_service.ensure_current(db)
         stmt = select(Ticket).options(selectinload(Ticket.assignees))
         count = select(func.count()).select_from(Ticket)
         conds = []
@@ -205,7 +213,9 @@ async def list_tickets(
             .scalars()
             .all()
         )
-        return {"total": total, "items": [_ticket_brief(t) for t in rows]}
+        info = await cycle_service.ticket_cycle_info(db, list(rows))
+        await db.commit()  # persist any lazy close (ADR 0014)
+        return {"total": total, "items": [_ticket_brief(t, info[t.id]) for t in rows]}
 
 
 @mcp.tool()
@@ -218,9 +228,11 @@ async def get_ticket(ticket: str | int, include_comments: bool = True) -> dict[s
     """
     async with SessionLocal() as db:
         await _actor(db)
+        await cycle_service.ensure_current(db)
         t = await _get_ticket(db, ticket)
         reporter = await db.get(User, t.reporter_id)
-        out = _ticket_full(t, reporter)
+        info = await cycle_service.ticket_cycle_info(db, [t])
+        out = _ticket_full(t, reporter, info[t.id])
         if include_comments:
             rows = (
                 await db.execute(
@@ -239,6 +251,7 @@ async def get_ticket(ticket: str | int, include_comments: bool = True) -> dict[s
                 }
                 for c, u in rows
             ]
+        await db.commit()  # persist any lazy close (ADR 0014)
         return out
 
 
@@ -250,8 +263,10 @@ async def search(q: str, limit: int = 20) -> list[dict[str, Any]]:
     (UL-42) or number (42) returns that ticket first."""
     async with SessionLocal() as db:
         await _actor(db)
+        await cycle_service.ensure_current(db)
         ids = await search_service.search_ticket_ids(db, q, limit=_limit(limit))
         if not ids:
+            await db.commit()  # persist any lazy close (ADR 0014)
             return []
         rows = (
             (
@@ -263,7 +278,9 @@ async def search(q: str, limit: int = 20) -> list[dict[str, Any]]:
             .all()
         )
         by_id = {t.id: t for t in rows}
-        return [_ticket_brief(by_id[i]) for i in ids if i in by_id]
+        info = await cycle_service.ticket_cycle_info(db, list(rows))
+        await db.commit()  # persist any lazy close (ADR 0014)
+        return [_ticket_brief(by_id[i], info[i]) for i in ids if i in by_id]
 
 
 @mcp.tool()
@@ -273,6 +290,7 @@ async def board(area: str | None = None, assignee: str | None = None) -> dict[st
     tickets. Optional filters: area, assignee (username or "me")."""
     async with SessionLocal() as db:
         me = await _actor(db)
+        await cycle_service.ensure_current(db)
         stmt = (
             select(Ticket)
             .options(selectinload(Ticket.assignees))
@@ -286,9 +304,11 @@ async def board(area: str | None = None, assignee: str | None = None) -> dict[st
                 Ticket.id.in_(select(TicketAssignee.ticket_id).where(TicketAssignee.user_id == uid))
             )
         rows = (await db.execute(stmt.order_by(Ticket.updated_at.desc()))).scalars().all()
+        info = await cycle_service.ticket_cycle_info(db, list(rows))
+        await db.commit()  # persist any lazy close (ADR 0014)
         cols: dict[str, list[dict[str, Any]]] = {c: [] for c in BOARD_COLUMNS}
         for t in rows:
-            cols[t.status].append(_ticket_brief(t))
+            cols[t.status].append(_ticket_brief(t, info[t.id]))
         return {"counts": {c: len(v) for c, v in cols.items()}, "columns": cols}
 
 
@@ -337,7 +357,8 @@ async def create_ticket(
         )
         await db.commit()
         t = await _get_ticket(db, t.id)
-        return _ticket_full(t, me)
+        info = await cycle_service.ticket_cycle_info(db, [t])
+        return _ticket_full(t, me, info[t.id])
 
 
 @mcp.tool()
@@ -386,7 +407,8 @@ async def update_ticket(
         await db.commit()
         t = await _get_ticket(db, t.id)
         reporter = await db.get(User, t.reporter_id)
-        return _ticket_full(t, reporter)
+        info = await cycle_service.ticket_cycle_info(db, [t])
+        return _ticket_full(t, reporter, info[t.id])
 
 
 @mcp.tool()

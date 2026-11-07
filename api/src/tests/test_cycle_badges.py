@@ -16,7 +16,15 @@ from src import mcp_server as m
 from src.core.db import SessionLocal
 from src.models import Cycle
 
-from .test_cycles import MONDAY_W46, THURSDAY_W45, THURSDAY_W46, _counts, _seed, _travel
+from .test_cycles import (
+    MONDAY_W46,
+    THURSDAY_W45,
+    THURSDAY_W46,
+    _counts,
+    _ensure,
+    _seed,
+    _travel,
+)
 
 THURSDAY_W47 = datetime(2026, 11, 19, 12, tzinfo=UTC)
 BADGES = ("cycle_key", "added_mid_cycle", "carry_count")
@@ -86,7 +94,8 @@ async def test_carried_twice_shows_two_and_a_closed_week_keeps_its_done_ticket(
     slipping, shipped = await _seed(
         lead, [("Slipping", "TODO", []), ("Shipped", "DONE", [])], THURSDAY_W45
     )
-    with _travel(THURSDAY_W47):
+    await _ensure(THURSDAY_W46)  # someone used the tracker in W46: first carry
+    with _travel(THURSDAY_W47):  # second carry
         auth = await login(client, alice.username)
         s = await client.get(f"/api/v1/tickets/UL-{slipping}", headers=auth)
         d = await client.get(f"/api/v1/tickets/UL-{shipped}", headers=auth)

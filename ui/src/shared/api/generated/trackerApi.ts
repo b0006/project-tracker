@@ -325,12 +325,15 @@ export type CycleCounts = {
   unassigned: number;
 };
 export type TicketResponse = {
+  added_mid_cycle?: boolean;
   area: string;
   assignees: number[];
   body_md: string;
   branch_name: string;
+  carry_count?: number;
   closed_at: string | null;
   created_at: string;
+  cycle_key?: string | null;
   due_date: string | null;
   id: number;
   key: string;

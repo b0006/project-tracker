@@ -1544,6 +1544,11 @@
       },
       "TicketResponse": {
         "properties": {
+          "added_mid_cycle": {
+            "default": false,
+            "title": "Added Mid Cycle",
+            "type": "boolean"
+          },
           "area": {
             "title": "Area",
             "type": "string"
@@ -1563,6 +1568,11 @@
             "title": "Branch Name",
             "type": "string"
           },
+          "carry_count": {
+            "default": 0,
+            "title": "Carry Count",
+            "type": "integer"
+          },
           "closed_at": {
             "anyOf": [
               {
@@ -1579,6 +1589,17 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "cycle_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cycle Key"
           },
           "due_date": {
             "anyOf": [

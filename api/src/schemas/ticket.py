@@ -148,6 +148,11 @@ class TicketResponse(BaseModel):
     updated_at: datetime
     closed_at: datetime | None
     branch_name: str  # `feat/UL-42-<slug>` or `fix/…` for a BUG, computed server-side (D-06)
+    # Cycle badges (D-16): the current cycle's key, "Mid-cycle" (only while that cycle is not
+    # closed) and "Carried xN". Derived per response, never editable.
+    cycle_key: str | None = None
+    added_mid_cycle: bool = False
+    carry_count: int = 0
 
 
 class TicketListResponse(BaseModel):

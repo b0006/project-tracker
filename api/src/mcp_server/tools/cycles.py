@@ -54,14 +54,7 @@ async def cycle_status(cycle: str = "current") -> dict[str, Any]:
         _, free = await cycle_service.cycle_unassigned(db, detail.view.cycle.key)
         info = await cycle_service.ticket_cycle_info(db, detail.tickets)
         await db.commit()  # persist any lazy close
-        rows = {
-            t.id: _ticket_brief(t)
-            | {
-                "added_mid_cycle": info[t.id].added_mid_cycle,
-                "carry_count": info[t.id].carry_count,
-            }
-            for t in detail.tickets
-        }
+        rows = {t.id: _ticket_brief(t, info[t.id]) for t in detail.tickets}
         return {
             "cycle": _cycle(detail.view),
             "counts": detail.counts,
@@ -148,7 +141,8 @@ async def take_ticket(ticket: str | int) -> dict[str, Any]:
                 select(Ticket).options(selectinload(Ticket.assignees)).where(Ticket.id == taken.id)
             )
         ).scalar_one()
-        return _ticket_full(t, await db.get(User, t.reporter_id))
+        info = await cycle_service.ticket_cycle_info(db, [t])
+        return _ticket_full(t, await db.get(User, t.reporter_id), info[t.id])
 
 
 @mcp.tool(annotations=ToolAnnotations(idempotent_hint=True))

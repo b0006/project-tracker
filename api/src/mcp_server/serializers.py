@@ -11,7 +11,7 @@ plain short titles.
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
 
@@ -19,6 +19,9 @@ from ..core.config import settings
 from ..core.cycle_calendar import first_last_day
 from ..core.ticket_keys import branch_name, format_ticket_key
 from ..models import Cycle, Ticket, User
+
+if TYPE_CHECKING:
+    from ..services.cycle_service import TicketCycleInfo
 
 _UI_URL = settings.PUBLIC_UI_URL.rstrip("/")
 
@@ -64,8 +67,10 @@ def _user(u: User) -> dict[str, Any]:
     return {"id": u.id, "username": u.username, "name": u.name}
 
 
-def _ticket_brief(t: Ticket) -> dict[str, Any]:
-    """Key first (D-05): the model names tickets `UL-42`; `id` stays as a secondary field."""
+def _ticket_brief(t: Ticket, info: TicketCycleInfo | None = None) -> dict[str, Any]:
+    """Key first (D-05): the model names tickets `UL-42`; `id` stays as a secondary field.
+    `info` (from `cycle_service.ticket_cycle_info`) adds the cycle badges (D-16): `cycle` (the
+    current cycle's key), `added_mid_cycle` and `carry_count`."""
     return {
         "key": format_ticket_key(t.id),
         "id": t.id,
@@ -77,12 +82,17 @@ def _ticket_brief(t: Ticket) -> dict[str, Any]:
         "labels": t.labels,
         "assignees": [u.username for u in (t.assignees or [])],
         "updated_at": t.updated_at.isoformat() if t.updated_at else None,
+        "cycle": info.cycle_key if info is not None else None,
+        "added_mid_cycle": info.added_mid_cycle if info is not None else False,
+        "carry_count": info.carry_count if info is not None else 0,
         "url": _url(t.id),
     }
 
 
-def _ticket_full(t: Ticket, reporter: User | None) -> dict[str, Any]:
-    d = _ticket_brief(t)
+def _ticket_full(
+    t: Ticket, reporter: User | None, info: TicketCycleInfo | None = None
+) -> dict[str, Any]:
+    d = _ticket_brief(t, info)
     d.update(
         {
             "title": untrusted(t.title),

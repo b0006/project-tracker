@@ -36,7 +36,7 @@ from ...schemas import (
     UnassignedResponse,
 )
 from ...services import cycle_service
-from .ticket_responses import ticket_to_response
+from .ticket_responses import ticket_response, tickets_to_responses
 
 router = APIRouter()
 
@@ -85,10 +85,11 @@ async def get_cycle(
 ) -> CycleDetailResponse:
     """A cycle with its tickets and counts. `current` exists without anyone creating it."""
     detail = await cycle_service.cycle_detail(db, cycle)
+    tickets = await tickets_to_responses(db, detail.tickets)
     await db.commit()  # persist any lazy close (ADR 0014)
     return CycleDetailResponse(
         cycle=cycle_to_response(detail.view),
-        tickets=[ticket_to_response(t) for t in detail.tickets],
+        tickets=tickets,
         counts=CycleCounts(**detail.counts),
     )
 
@@ -102,10 +103,9 @@ async def cycle_unassigned(
     """Open tickets of the cycle with no assignee: what anyone may take (D-21)."""
     found, tickets = await cycle_service.cycle_unassigned(db, cycle)
     view = await cycle_service.view_of(db, found)
+    items = await tickets_to_responses(db, tickets)
     await db.commit()  # persist any lazy close (ADR 0014)
-    return UnassignedResponse(
-        cycle=cycle_to_response(view), items=[ticket_to_response(t) for t in tickets]
-    )
+    return UnassignedResponse(cycle=cycle_to_response(view), items=items)
 
 
 @router.post("/tickets/{ticket_ref}/take", response_model=TicketResponse)
@@ -117,8 +117,9 @@ async def take_ticket(
     """Assign yourself to a ticket nobody owns (D-20). Already yours: no change. Someone else's:
     409 `already_taken`; a closed ticket: 409 `ticket_closed`. The status is left alone."""
     ticket = await cycle_service.take_ticket(db, actor=current_user, ref=ticket_ref)
+    response = await ticket_response(db, ticket)
     await db.commit()
-    return ticket_to_response(ticket)
+    return response
 
 
 def _history_row(r: cycle_service.HistoryRow) -> CycleHistoryRow:
