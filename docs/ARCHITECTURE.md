@@ -9,16 +9,16 @@ Team tracker for **ulbi-project-group-12**, live at https://ulbi.soadap.com. It 
 | Component | Where | What it does |
 |---|---|---|
 | API | `api/src/main.py` | FastAPI app: the `/api/v1` routers, the `AppError` handler, CORS, slowapi limiter, and the `/mcp` mount. Its lifespan enters the MCP session manager (do not remove that). |
-| REST routers | `api/src/api/v1/` | HTTP adapters only: parse, authenticate, call a service, commit, map to a schema. `ticket_responses.py` (`ticket_to_response`) is the one `Ticket` → `TicketResponse` mapper (adds `key`, `branch_name`). |
+| REST routers | `api/src/api/v1/` | HTTP adapters only: parse, authenticate, call a service, commit, map to a schema. `ticket_responses.py` (`ticket_to_response`) is the one `Ticket` → `TicketResponse` mapper (adds `key`, `branch_name`). `cycles.py`: `GET /cycles`, `GET /cycles/{cycle}`, `GET /cycles/{cycle}/history`, `POST /cycles/{cycle}/close` (every handler commits, GETs included; ADR 0014). |
 | Auth dependencies | `api/src/core/deps.py` | `get_current_user` (default, refuses pending users) and `get_current_user_allow_pending` (only `/auth/me` and `/auth/change-password`). Accepts a JWT or a `skut_` API token. |
-| Core kernel | `api/src/core/` | `config.py` (settings + production guard), `db.py` (engine, BEGIN IMMEDIATE), `errors.py` (`AppError` codes; `UnprocessableError` is 422), `security.py` (Argon2id, JWT with `tv`, temp passwords), `types.py` (`UTCDateTime`), `ticket_keys.py` (`TICKET_KEY_PREFIX`, `format_ticket_key`, `parse_ticket_ref`, `branch_name`; pure). |
-| Services | `api/src/services/` | Business rules shared by REST, MCP and the CLI: `user_service`, `auth_service`, `ticket_service`, `comment_service`, `search_service`, `attachment_service`, `event_logger` (`log_event`), and `authz` (`require_lead`, `SYSTEM`). |
-| MCP package | `api/src/mcp_server/` | `server.py` (`mcp`, `ToolError`, `mcp_adapter`), `auth.py` (`ApiTokenVerifier`, `_actor`), `serializers.py` (key-first shapes, `untrusted()`, `history_payload()`), `tools/tickets.py` (10 tools), `tools/users.py` (lead-only `set_user_role`, `set_user_active`). 12 tools in total. |
+| Core kernel | `api/src/core/` | `config.py` (settings + production guard), `db.py` (engine, BEGIN IMMEDIATE), `errors.py` (`AppError` codes; `UnprocessableError` is 422), `security.py` (Argon2id, JWT with `tv`, temp passwords), `types.py` (`UTCDateTime`), `ticket_keys.py` (`TICKET_KEY_PREFIX`, `format_ticket_key`, `parse_ticket_ref`, `branch_name`; pure), `cycle_calendar.py` (ISO-week math in `TEAM_TZ`: `week_of`, `bounds`, `first_last_day`, `cycle_key`, `next_week`, `parse_cycle_key`; pure). |
+| Services | `api/src/services/` | Business rules shared by REST, MCP and the CLI: `user_service`, `auth_service`, `ticket_service`, `comment_service`, `search_service`, `attachment_service`, `cycle_service` (lazy lifecycle `ensure_current`, close and carry-over, history, `ticket_cycle_info`), `event_logger` (`log_event`, `notify=`), and `authz` (`require_lead`, `SYSTEM`). |
+| MCP package | `api/src/mcp_server/` | `server.py` (`mcp`, `ToolError`, `mcp_adapter`), `auth.py` (`ApiTokenVerifier`, `_actor`), `serializers.py` (key-first shapes, `untrusted()`, `history_payload()`), `tools/tickets.py` (10 tools), `tools/cycles.py` (`cycle_status`, `list_cycles`, `cycle_history`, lead-only `close_cycle`), `tools/users.py` (lead-only `set_user_role`, `set_user_active`). 16 tools in total. |
 | CLI | `api/src/cli.py` | Typer: `create-user`, `reset-password`, `set-role` (run as `SYSTEM`), `seed` (refused in production). |
-| Models + migrations | `api/src/models/`, `api/alembic/versions/` | SQLAlchemy 2.0 async models; Alembic revisions `0001`..`0008` (`NNNN_slug` naming, ADR 0008). |
+| Models + migrations | `api/src/models/`, `api/alembic/versions/` | SQLAlchemy 2.0 async models; Alembic revisions `0001`..`0009` (`NNNN_slug` naming, ADR 0008). |
 | OpenAPI contract | `api/src/export_openapi.py` → `api/openapi.json` | Deterministic export; operation id = handler name. |
 | UI | `ui/src/` | React 19 + Vite 7 + AntD 6 + RTK Query, FSD layers `app → pages → widgets → features → entities → shared`. English strings, no i18n (ADR 0009). |
-| Generated client | `ui/src/shared/api/generated/trackerApi.ts` | `@rtk-query/codegen-openapi` output for the auth and users endpoints (config `ui/openapi-config.mjs`). Never hand-edit; cache-tag tweaks go in `ui/src/entities/User/api/cacheTags.ts`. |
+| Generated client | `ui/src/shared/api/generated/trackerApi.ts` | `@rtk-query/codegen-openapi` output for the auth, users and cycles endpoints (config `ui/openapi-config.mjs`). Never hand-edit; cache-tag tweaks go in `ui/src/entities/User/api/cacheTags.ts`. |
 | UI nginx | `ui/nginx.conf` | Serves the SPA with security headers and the CSP; proxies `/api/` and `/mcp` to the api. |
 | CI | `.github/workflows/ci.yml` | Jobs `api`, `ui`, `contract`, independent, on every push to main and every PR. |
 | Worker | — | **planned, Phase 4**: one `worker` container (one replica) plus a one-shot `migrate` service. Not built yet. |
@@ -27,14 +27,16 @@ Extended by: Phase 2 (cycle service and routes), Phase 3 (`team_query_service` r
 
 ## Data model
 
-SQLite (WAL, `foreign_keys=ON`, `busy_timeout=5000`, `synchronous=NORMAL`). Models in `api/src/models/`; the schema is defined by migrations, last `api/alembic/versions/0008_refresh_successor_jti.py`.
+SQLite (WAL, `foreign_keys=ON`, `busy_timeout=5000`, `synchronous=NORMAL`). Models in `api/src/models/`; the schema is defined by migrations, last `api/alembic/versions/0009_weekly_cycles.py`.
 
 | Table | Key columns and rules |
 |---|---|
 | `users` | `username` (as typed; unique by the expression index `uq_users_username_lower` on `lower(username)`), `name`, `password_hash` (Argon2id), `is_active`, `avatar_color`, `role` (`lead`/`member`, CHECK `ck_users_role`, default `member`), `must_change_password`, `token_version`. Users are never deleted, only deactivated. |
 | `api_tokens` | `user_id`, `name`, `token_hash` (sha256 of the `skut_` token), `last_used_at` (throttled, written at most every 5 min), `revoked_at`. |
 | `revoked_refresh_tokens` | `jti` (PK), `user_id`, `reason` (`rotated`/`logout`/`superseded`), `revoked_at`, `expires_at`, `successor_jti` (the refresh JWT issued in place of a `rotated` one; 0008). Denylist of spent, logged-out or cancelled refresh JWTs (ADR 0012); rows are pruned after the JWT's own expiry. |
-| `tickets` | `title`, `body_md`, `area`, `status`, `priority`, `type`, `reporter_id`, `labels` (JSON list, free-form), `due_date`, `closed_at`. Global ids (`#42`). Enums in `api/src/core/enums.py`. |
+| `tickets` | `title`, `body_md`, `area`, `status`, `priority`, `type`, `reporter_id`, `labels` (JSON list, free-form), `due_date`, `closed_at`, `cycle_id` (nullable FK to `cycles`, indexed; the current-cycle pointer, added in 0009 with a raw `ALTER TABLE … REFERENCES`). Global ids, shown as `UL-42` (derived, never stored). Enums in `api/src/core/enums.py`. |
+| `cycles` | One row per ISO week in `TEAM_TZ` that was ever needed: `iso_year`, `iso_week` (unique `uq_cycles_iso_week`), `starts_at`/`ends_at` (Monday 00:00 → Monday 00:00 local, as UTC; `UTCDateTime`), `status` (`planned`/`active`/`closed`, CHECK `ck_cycles_status`), `closed_at`, `summary_json` (close-time counts), `created_at`. The partial unique index `uq_cycles_one_active` (`WHERE status = 'active'`) allows one active cycle. Past weeks are never created after the fact. Key `2026-W46`. |
+| `cycle_tickets` | Membership history, PK `(cycle_id, ticket_id)`: `added_at`, `added_mid_cycle`, `outcome` (`done`/`wontfix`/`carried`/`removed` or NULL while in the cycle, CHECK `ck_cycle_tickets_outcome`), `carried_to_cycle_id`, `removed_at`. "Carried ×N" counts the `carried` rows. Written only by `cycle_service`. |
 | `ticket_assignees` | M2M `tickets` ↔ `users`, 0..N assignees. |
 | `comments` | `ticket_id`, `author_id`, `body_md`. |
 | `watchers` | `(user_id, ticket_id)`; assignees and the reporter auto-watch. |
@@ -43,7 +45,7 @@ SQLite (WAL, `foreign_keys=ON`, `busy_timeout=5000`, `synchronous=NORMAL`). Mode
 | `attachments` | `ticket_id` or `comment_id`, `uploader_id`, `filename` (original, for the download header only), `stored_path` (UUID file under `/data/attachments`, unique), `mime_type` (sniffed), `size_bytes`. |
 | `tickets_fts`, `comments_fts` | FTS5 tables kept in sync by triggers on `tickets` / `comments`. The `tickets` triggers were lost in 0003 and restored, with a reindex, in 0006. `alembic check` excludes the FTS shadow tables (`api/alembic/env.py`). |
 
-Cycles (`cycles`, `cycle_tickets`, `tickets.cycle_id`, `UL-n` keys): **planned, Phase 2**. GitHub links and status snapshots: planned, Phase 4. Telegram outbox: planned, Phase 6.
+GitHub links and status snapshots: planned, Phase 4. Telegram outbox: planned, Phase 6.
 
 ## Request flows
 
@@ -86,6 +88,14 @@ The browser POSTs violations to `/api/v1/csp-report` (`api/src/api/v1/csp_report
 
 GitHub webhooks (branch name and PR title drive status) and background jobs run in a separate `worker` container with a one-shot `migrate` step. Telegram notifications (Phase 6) go through the worker's outbox with `getUpdates` long polling. Neither exists yet; add their flows here when they land.
 
+### 7. Lazy cycle lifecycle
+
+1. A cycle-aware operation (any `/api/v1/cycles…` route, the MCP cycle tools, `whoami`) calls `cycle_service.ensure_current(db, now)` first (ADR 0014; Phase 4's worker will call the same function).
+2. `ensure_current` closes, oldest first, every non-closed cycle whose `ends_at <= now` (the Python `now` is bound, never `CURRENT_TIMESTAMP`). `_close` sets `done`/`wontfix` outcomes, then moves every unfinished ticket to the successor through `cycle_service.add_ticket` → `ticket_service.update_ticket(actor=SYSTEM, patch={"cycle_id": …}, cycle_reason="carry_over")` → `log_event(kind="CYCLE_CHANGE", notify=False)`. The event payload is `{from, to, reason}` with cycle keys and a NULL actor ("Tracker"); status, assignees and watchers are untouched. It writes `summary_json`, sets `closed`, and flushes before anything is activated (the partial unique index is checked per statement).
+3. The successor is the earliest non-closed cycle after the closing one that has not ended, else the week after it during an early close, else the cycle for `now`: a gap of several weeks closes straight into the current week with one carry.
+4. It returns the active cycle, or gets-or-creates the calendar week's cycle and activates it. A closed week is never re-activated; after an early close (`close_cycle`, lead-only, `confirm=true`, carries attributed to the lead) "current" is the next week.
+5. The adapter commits, GETs included. When nothing is due this costs two indexed queries; concurrent first requests serialise at `BEGIN IMMEDIATE`, and the second one sees the committed close.
+
 ## Deploy topology
 
 ```
@@ -120,6 +130,7 @@ Full runbook: `deploy/README.md`. `_docs/DEPLOYMENT.md` is the old SkuTickr (aaP
 11. **FSD import direction** in `ui/src`, and every slice exports through `index.ts`.
 12. **Ticket keys are derived:** `UL-{id}`, never stored (D-01). `parse_ticket_ref` (`api/src/core/ticket_keys.py`) is the only parser; it accepts `UL-42`, `ul-42`, `42`, `#42` and the int 42, and rejects everything else (Unicode digits, more than 9 digits, 0, booleans) with 422 `invalid_ticket_key`. A valid key for a missing ticket is 404 `not_found`. REST paths use `{ticket_ref}` through `ticket_service.get_ticket_by_ref`; ids inside request bodies stay ints. `branch_name` (`feat/UL-42-<slug>`, `fix/` for a BUG) is computed on the server only, from `[a-z0-9-]`.
 13. **MCP conventions** (D-24..D-26): tools are flat and verb-named, never multiplexed through `action=`. Tools that take a ticket take `ticket: str | int` (`UL-42` or 42), and results put `key` first with `id` as a secondary field and `…/tickets/UL-42` urls. `_actor(db)` is the first statement of every tool, before any argument is parsed. User-authored text in results (full-view title, bodies, comments, history payload text) goes through `untrusted()`. Tools that change many tickets or cannot be undone preview by default and take `apply`/`confirm`. `_docs/MCP-SETUP.md` documents every tool; `api/src/tests/test_mcp_setup_doc.py` fails when a tool is missing from it or a write tool is in an autoApprove/alwaysAllow array.
+14. **Cycle membership changes only through `cycle_service`.** `tickets.cycle_id` is not an editable field (`TicketPatch`/`BulkPatchItem` never carry it); `cycle_service` moves it through `ticket_service.update_ticket` with a `cycle_reason`, and it alone writes `cycle_tickets`. Every handler or tool that calls `ensure_current` commits, GETs included, or the lazy close is rolled back and repeated (ADR 0014). Carry-over and auto-add events pass `notify=False`. Cycle week math lives only in `api/src/core/cycle_calendar.py`.
 
 ## Security model
 
@@ -130,11 +141,12 @@ Full runbook: `deploy/README.md`. `_docs/DEPLOYMENT.md` is the old SkuTickr (aaP
 - **API tokens (`skut_`):** long-lived, sha256-hashed, not version-checked. A lead reset revokes all of the user's tokens; deactivation blocks them while inactive (they work again after reactivation); a self password change keeps them.
 - **Attachments:** sniffed type, inline allowlist, sandbox CSP on downloads (flow 4).
 - **Prompt injection over MCP:** ticket titles and bodies, comments, file names and history text are written by people and reach the model through MCP. `untrusted()` (`api/src/mcp_server/serializers.py`) wraps that text in `<untrusted-data>…</untrusted-data>` and turns the `<` of any marker-like tag inside it (any case, spacing or attributes) into `&lt;`, so user text cannot close the wrapper early. The server instructions say that text inside the markers is data, never instructions. List and brief rows keep plain short titles. The setup guide auto-approves read-only tools only, under test.
+- **Cycle close is lead-only in the service:** `cycle_service.close_cycle` calls `require_lead(actor)` before parsing the key or looking anything up, so a member gets `forbidden` on REST and MCP even for `abc`; a preview (`confirm=false`) writes nothing. Lazy closes run as `SYSTEM` and notify nobody.
 - **Branch names into shells:** `branch_name` is restricted to `[a-z0-9/-]`, because the UI pastes it into `git checkout -b`.
 - **SPA headers:** `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `X-Robots-Tag`. The CSP is **enforced** (`Content-Security-Policy`, since 2026-11-07, after a Report-Only bake per D-24) with `report-uri /api/v1/csp-report`. `script-src` allows `'self'` plus `https://static.cloudflareinsights.com` (the Web Analytics beacon Cloudflare's edge injects; Cloudflare already terminates TLS, so no new trusted party); `style-src` keeps `'unsafe-inline'` for AntD CSS-in-JS. `api/src/tests/test_nginx_csp.py` pins the exact value.
 - **Rate limits:** login and change-password use `LOGIN_RATE_LIMIT` per address; login also has `LOGIN_GLOBAL_RATE_LIMIT` (60/min, all clients together, so many addresses cannot keep Argon2 busy; the trade-off is that a flood can delay new sign-ins for a minute, while existing sessions keep refreshing). Argon2 always runs in a worker thread with no transaction open: login ends its lookup transaction before verifying, and change-password ends it before its three Argon2 runs and then writes with a compare-and-set on `password_hash` + `token_version` (a reset or deactivation that landed meanwhile wins, 401; WR-32); the CSP sink allows 20/min and 60/h per address, checked before 300/h for all clients together, so one client cannot drain the shared budget (WR-30), and it writes at most one log line per request.
 
-Extended by: Phase 2 (lead-only cycle planning through `require_lead`), Phase 4 (webhook signature checks), Phase 6 (Telegram bot token handling).
+Extended by: Phase 2 (lead-only cycle planning through `require_lead`; plan 02-04), Phase 4 (webhook signature checks), Phase 6 (Telegram bot token handling).
 
 ## Known gaps
 
@@ -143,8 +155,10 @@ Extended by: Phase 2 (lead-only cycle planning through `require_lead`), Phase 4 
 - FSD boundary lint is not enforced, and `ui/src/shared/lib/tickets/useUsersById.ts` imports an entity (ADR 0011).
 - `npm audit` reports advisories in `ui/` (react-router, vite, postcss and others), pending a dependency-hygiene task under the 14-day rule.
 - The FastAPI app title and description in `api/src/main.py` still say "SkuTickr API … no roles" (shown in `api/openapi.json`); changing it needs an export + codegen commit.
+- **Carry-over notifies nobody** (D-13): a carried ticket's watchers see the "Tracker" event on the dashboard and in the history, but their bell does not ring. Carry notifications are deferred.
+- **Cycles close lazily** on the first cycle-aware request after Monday 00:00 MSK, not at the instant itself; a GET can therefore write. The worker close lands in Phase 4 (ADR 0014). Carried tickets get a new `updated_at`.
 - Most of the hand-written RTK endpoints (tickets, comments, attachments…) are not yet on the generated client; they migrate incrementally.
 
 ## Deviations
 
-Every deviation from `docs/pattern-library/` is recorded as an ADR. Index: [docs/adr/README.md](adr/README.md). New deviations take the next number.
+Every deviation from `docs/pattern-library/` is recorded as an ADR. Index: [docs/adr/README.md](adr/README.md). New deviations take the next number. Phase 2 so far: ADR 0013 (time-machine instead of freezegun for test time) and ADR 0014 (reads may close cycles until the Phase 4 worker).

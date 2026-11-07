@@ -10,6 +10,7 @@ from __future__ import annotations
 from . import tools
 from .auth import ApiTokenVerifier, _actor
 from .server import ToolError, build_mcp_app, mcp, mcp_adapter
+from .tools.cycles import close_cycle, cycle_history, cycle_status, list_cycles
 from .tools.tickets import (
     add_comment,
     board,
@@ -31,8 +32,12 @@ __all__ = [
     "add_comment",
     "board",
     "build_mcp_app",
+    "close_cycle",
     "create_ticket",
+    "cycle_history",
+    "cycle_status",
     "get_ticket",
+    "list_cycles",
     "list_tickets",
     "mcp",
     "mcp_adapter",

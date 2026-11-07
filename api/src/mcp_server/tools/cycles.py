@@ -1,0 +1,131 @@
+"""Weekly cycle tools (D-14, D-24): read the week, list past weeks, read a week's history, and,
+lead-only, close the week early.
+
+Cycles are named `current`, `next` or an ISO week key like `2026-W46` (Monday to Friday, Moscow
+time by default). Every tool calls the same `cycle_service` functions as the REST handlers, after
+`_actor(db)`, and commits: reading a cycle may close the previous week (ADR 0014). The lead check
+for `close_cycle` lives in the service, before the key is parsed.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from mcp.types import ToolAnnotations
+
+from ...core.db import SessionLocal
+from ...core.enums import CLOSED_STATUSES
+from ...services import cycle_service
+from ..auth import _actor
+from ..serializers import _ticket_brief, cycle_dict
+from ..server import mcp, mcp_adapter
+
+
+def _cycle(view: cycle_service.CycleView) -> dict[str, Any]:
+    return cycle_dict(view.cycle, is_current=view.is_current, is_next=view.is_next)
+
+
+def _history_row(r: cycle_service.HistoryRow) -> dict[str, Any]:
+    return {
+        "key": r.key,
+        "id": r.ticket_id,
+        "title": r.title,  # plain short title, like every list row (D-25)
+        "status": r.status,
+        "added_at": r.added_at.isoformat(),
+        "added_mid_cycle": r.added_mid_cycle,
+        "outcome": r.outcome,
+        "carried_to": r.carried_to,
+        "removed_at": r.removed_at.isoformat() if r.removed_at else None,
+    }
+
+
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
+@mcp_adapter
+async def cycle_status(cycle: str = "current") -> dict[str, Any]:
+    """This week's (or another week's) plan: the window, counts, every ticket in the cycle with
+    its Mid-cycle / Carried xN badges, and the unassigned open tickets anyone can take.
+    `cycle` is `current` (default), `next` or a key like `2026-W46`. Weeks run Monday to Friday,
+    Moscow time."""
+    async with SessionLocal() as db:
+        await _actor(db)
+        detail = await cycle_service.cycle_detail(db, cycle)
+        info = await cycle_service.ticket_cycle_info(db, detail.tickets)
+        await db.commit()  # persist any lazy close
+        tickets = [
+            _ticket_brief(t)
+            | {
+                "added_mid_cycle": info[t.id].added_mid_cycle,
+                "carry_count": info[t.id].carry_count,
+            }
+            for t in detail.tickets
+        ]
+        return {
+            "cycle": _cycle(detail.view),
+            "counts": detail.counts,
+            "tickets": tickets,
+            "unassigned": [
+                row
+                for row, t in zip(tickets, detail.tickets, strict=True)
+                if t.status not in CLOSED_STATUSES and not t.assignees
+            ],
+        }
+
+
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
+@mcp_adapter
+async def list_cycles(limit: int = 10) -> dict[str, Any]:
+    """Weekly cycles, newest first (up to 50): key, Monday to Friday dates, status
+    (planned / active / closed) and, for closed weeks, the close-time summary counts."""
+    async with SessionLocal() as db:
+        await _actor(db)
+        views = await cycle_service.list_cycles(db, limit=limit)
+        await db.commit()
+        return {
+            "items": [_cycle(v) | {"summary": v.cycle.summary_json} for v in views],
+        }
+
+
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
+@mcp_adapter
+async def cycle_history(cycle: str) -> dict[str, Any]:
+    """What happened in a week: planned, added mid-cycle, done (done and won't-fix), slipped
+    (carried to a later week, with its key) and removed tickets, plus the summary counts.
+    `cycle` is `current`, `next` or a key like `2026-W45`."""
+    async with SessionLocal() as db:
+        await _actor(db)
+        h = await cycle_service.cycle_history(db, cycle)
+        await db.commit()
+        return {
+            "cycle": _cycle(h.view),
+            "planned": [_history_row(r) for r in h.planned],
+            "added_mid_cycle": [_history_row(r) for r in h.added_mid_cycle],
+            "done": [_history_row(r) for r in h.done],
+            "slipped": [_history_row(r) for r in h.slipped],
+            "removed": [_history_row(r) for r in h.removed],
+            "summary": h.summary,
+        }
+
+
+@mcp.tool(annotations=ToolAnnotations(destructive_hint=True))
+@mcp_adapter
+async def close_cycle(cycle: str = "current", confirm: bool = False) -> dict[str, Any]:
+    """Lead-only. Close the active week early and carry its unfinished tickets to the next week,
+    which becomes the current one at once. Weeks also close by themselves at Monday 00:00 Moscow
+    time, so this is only for ending a week early. `cycle` is `current` (default) or the active
+    week's key like `2026-W46`.
+    Without confirm=true this only previews (how many tickets move, how many are finished, the
+    next week's key); ask the user before passing confirm=true. Closing an already closed week
+    returns its summary and changes nothing."""
+    async with SessionLocal() as db:
+        me = await _actor(db)
+        result = await cycle_service.close_cycle(db, actor=me, cycle_ref=cycle, confirm=confirm)
+        await db.commit()
+        return {
+            "cycle": _cycle(result.view),
+            "applied": result.applied,
+            "already_closed": result.already_closed,
+            "to_carry": result.to_carry,
+            "finished": result.finished,
+            "successor_key": result.successor_key,
+            "summary": result.summary,
+        }

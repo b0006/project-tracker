@@ -79,6 +79,8 @@ mcp = MCPServer(
         "(set_user_role, set_user_active) are lead-only.\n\n"
         "Keys: tickets are named like UL-42 (a bare 42 also works); every tool that takes a "
         "`ticket` accepts either. People are named by username.\n\n"
+        "Cycles are ISO weeks named 2026-W46 (or current / next), planned Monday to Friday Moscow "
+        "time; close_cycle previews unless confirm=true.\n\n"
         "Preview and confirm: tools that change many tickets at once or cannot be undone show a "
         "preview by default. Pass apply=true or confirm=true only after the user has explicitly "
         "agreed to that preview in this conversation.\n\n"

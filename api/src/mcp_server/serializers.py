@@ -16,8 +16,9 @@ from typing import Any
 from pydantic import ValidationError
 
 from ..core.config import settings
+from ..core.cycle_calendar import first_last_day
 from ..core.ticket_keys import branch_name, format_ticket_key
-from ..models import Ticket, User
+from ..models import Cycle, Ticket, User
 
 _UI_URL = settings.PUBLIC_UI_URL.rstrip("/")
 
@@ -94,6 +95,22 @@ def _ticket_full(t: Ticket, reporter: User | None) -> dict[str, Any]:
         }
     )
     return d
+
+
+def cycle_dict(c: Cycle, *, is_current: bool, is_next: bool) -> dict[str, Any]:
+    """A cycle as the model sees it: the human key, the Monday to Friday dates and the full
+    Monday 00:00 → Monday 00:00 window (TEAM_TZ) as UTC instants."""
+    first_day, last_day = first_last_day(c.iso_year, c.iso_week)
+    return {
+        "key": c.key,
+        "first_day": first_day.isoformat(),
+        "last_day": last_day.isoformat(),
+        "starts_at": c.starts_at.isoformat(),
+        "ends_at": c.ends_at.isoformat(),
+        "status": c.status,
+        "is_current": is_current,
+        "is_next": is_next,
+    }
 
 
 def _validation_message(e: ValidationError) -> str:

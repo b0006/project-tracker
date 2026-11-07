@@ -19,7 +19,7 @@ from ...core.errors import NotFoundError
 from ...core.ticket_keys import format_ticket_key, parse_ticket_ref
 from ...models import ActivityEvent, Comment, Ticket, TicketAssignee, User
 from ...schemas.ticket import TicketCreate, TicketPatch
-from ...services import comment_service, search_service
+from ...services import comment_service, cycle_service, search_service
 from ...services.ticket_service import create_ticket as svc_create_ticket
 from ...services.ticket_service import update_ticket as svc_update_ticket
 from ...services.user_service import get_user_by_username_ci
@@ -31,6 +31,7 @@ from ..serializers import (
     _url,
     _user,
     _validation_message,
+    cycle_dict,
     history_payload,
     untrusted,
 )
@@ -95,8 +96,8 @@ def _limit(n: int) -> int:
 @mcp.tool()
 @mcp_adapter
 async def whoami() -> dict[str, Any]:
-    """Who you are acting as, the active teammates, and the valid values for
-    status, area, type and priority. Call this first if unsure about any value."""
+    """Who you are acting as, the active teammates, the current weekly cycle, and the valid
+    values for status, area, type and priority. Call this first if unsure about any value."""
     async with SessionLocal() as db:
         me = await _actor(db)
         users = (
@@ -104,6 +105,9 @@ async def whoami() -> dict[str, Any]:
             .scalars()
             .all()
         )
+        current = await cycle_service.ensure_current(db)
+        await db.commit()  # persist any lazy close (ADR 0014)
+        window = cycle_dict(current, is_current=True, is_next=False)
         return {
             "me": _user(me),
             "teammates": [_user(u) for u in users],
@@ -113,6 +117,7 @@ async def whoami() -> dict[str, Any]:
             "priorities": PRIORITIES,
             "views": {k: v for k, v in VIEWS.items()},
             "ticket_key_format": "UL-<number>, e.g. UL-42; a bare 42 also works",
+            "cycle": {k: window[k] for k in ("key", "first_day", "last_day", "status")},
             "tracker_url": _UI_URL,
         }
 

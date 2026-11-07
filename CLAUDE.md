@@ -9,9 +9,9 @@ Lean, anti-Jira task tracker for team **ulbi-project-group-12** (the lead plus 8
 ```
 api/   FastAPI + SQLAlchemy 2 async + SQLite (WAL, FTS5) + Alembic; MCP server at /mcp
   src/core/        config (prod guard), db (BEGIN IMMEDIATE), deps (auth), errors (AppError codes), security
-  src/services/    business rules shared by REST, MCP and CLI (user, auth, ticket, comment, search, attachment, authz, event_logger)
+  src/services/    business rules shared by REST, MCP and CLI (user, auth, ticket, comment, search, attachment, cycle, authz, event_logger)
   src/api/v1/      REST adapters        src/mcp_server/   MCP package (server, auth, serializers, tools/)
-  src/cli.py       Typer CLI            alembic/versions/ 0001..0008
+  src/cli.py       Typer CLI            alembic/versions/ 0001..0009
 ui/    React 19 + Vite 7 + AntD 6 + RTK Query, FSD; generated client in src/shared/api/generated/
 deploy/  compose.yml, edge/ulbi.caddy, scripts/ (deploy, backup, edge install, dns), cron/
 docs/    ARCHITECTURE.md, adr/, pattern-library/      _docs/  MIGRATIONS.md, MCP-SETUP.md (Russian)
@@ -22,8 +22,9 @@ docs/    ARCHITECTURE.md, adr/, pattern-library/      _docs/  MIGRATIONS.md, MCP
 - **Usernames** are kept as typed but unique case-insensitively; new ones match `[A-Za-z0-9._-]{2,32}`. Login is `{username, password}`; no email, no SMTP.
 - **Sessions:** access JWT (12 h) + refresh JWT (7 d by default, 14 d in production; httpOnly cookie, single-use with a denylist, ADR 0012), both carrying `tv` = `users.token_version`. Password change, lead reset and deactivation bump it, so old sessions die immediately (ADR 0004).
 - **API tokens** (`skut_…`, Settings → API tokens): sha256-hashed, used for MCP and scripts. A lead reset revokes them; deactivation blocks them; a self password change keeps them.
-- **MCP** (`api/src/mcp_server/`, mounted at `/mcp`): 12 tools, every write attributed to the token owner. No delete tools, no user-creation or password-reset tools. `set_user_role` and `set_user_active` are lead-only. Conventions: flat verb-named tools (no `action=`), `ticket: str | int` arguments that take `UL-42` or 42, key-first results, `_actor(db)` first in every tool, user text wrapped by `untrusted()` in `<untrusted-data>` markers, preview by default with `apply`/`confirm` for bulk or irreversible tools. Team setup guide: `_docs/MCP-SETUP.md` (Russian); `test_mcp_setup_doc.py` fails if a tool is missing from it or a write tool is auto-approved there.
+- **MCP** (`api/src/mcp_server/`, mounted at `/mcp`): 16 tools, every write attributed to the token owner. No delete tools, no user-creation or password-reset tools. `set_user_role`, `set_user_active` and `close_cycle` are lead-only. Conventions: flat verb-named tools (no `action=`), `ticket: str | int` arguments that take `UL-42` or 42, key-first results, `_actor(db)` first in every tool, user text wrapped by `untrusted()` in `<untrusted-data>` markers, preview by default with `apply`/`confirm` for bulk or irreversible tools. Team setup guide: `_docs/MCP-SETUP.md` (Russian); `test_mcp_setup_doc.py` fails if a tool is missing from it or a write tool is auto-approved there.
 - **Tickets:** keys `UL-42` derived from `tickets.id` (never stored; `api/src/core/ticket_keys.py`, `parse_ticket_ref` is the only parser). REST paths and MCP tools accept `UL-42`, `ul-42`, `42` and `#42`; ids inside request bodies stay ints. `branch_name` (`feat/UL-42-<slug>`, `fix/` for a BUG) is computed server-side; enums in `api/src/core/enums.py` (area `FRONTEND | BACKEND | FULLSTACK | INFRA | DESIGN | QA | DOCS | TRACKER`, status `IDEA / BACKLOG / TODO / IN_PROGRESS / IN_REVIEW / BLOCKED / DONE / WONTFIX`), mirrored by hand in `ui/src/entities/Ticket/model/types.ts`. Multi-assignee, watchers, in-app notifications only, FTS5 search, attachments up to 25 MB with clipboard-paste screenshots.
+- **Cycles:** every ISO week in `TEAM_TZ` (default Europe/Moscow) is a cycle keyed like `2026-W46` (`api/src/core/cycle_calendar.py`; 2026-W53 is followed by 2027-W01), planned Monday–Friday, windowed Monday 00:00 → Monday 00:00. Nobody creates or closes them: `cycle_service.ensure_current` runs on every cycle-aware request, closes due cycles oldest first and carries unfinished tickets into the successor (never into empty past weeks) as `SYSTEM`, with `CYCLE_CHANGE` events and no notifications (ADR 0014; the Phase 4 worker takes over). A lead may close the active week early (`POST /cycles/{cycle}/close` / `close_cycle`, preview unless `confirm=true`). Tables `cycles` (one active, partial unique index), `cycle_tickets` (membership history) and `tickets.cycle_id` (current pointer). Codes: 422 `invalid_cycle_key`, 409 `cycle_not_active`.
 - **Errors:** services raise `AppError` (`api/src/core/errors.py`); REST returns `{detail, code}`, MCP returns `ToolError("… (code: …)")`. Codes are a contract. A malformed ticket key is 422 `invalid_ticket_key` (`UnprocessableError`); a valid key for a missing ticket is 404 `not_found`.
 
 ## Public routes
@@ -33,6 +34,7 @@ Everything requires auth except: `GET /api/v1/health`, `POST /api/v1/auth/login`
 ## Hard invariants
 
 - **FSD import direction in `ui/src`:** `app → pages → widgets → features → entities → shared`. Never reverse. Import other slices only through their `index.ts`.
+- **Cycle membership changes only through `cycle_service`**, which moves `tickets.cycle_id` via `ticket_service.update_ticket(..., cycle_reason=...)` and alone writes `cycle_tickets`; `cycle_id` is never an editable ticket field. Every handler or tool that calls `ensure_current` commits, GETs included, or the lazy close is rolled back.
 - **Every ticket change goes through `ticket_service` / `log_event`** (`api/src/services/event_logger.py`), from REST, MCP and (later) webhooks. Never write `ActivityEvent` or `Notification` rows by hand.
 - **Adapters commit, services only flush.** REST handlers, MCP tools and CLI commands own `commit()`.
 - **Authorization lives in services:** `require_lead(actor)` from `api/src/services/authz.py`, checked before existence. MCP bypasses FastAPI dependencies, so a router-only check is a hole. The CLI passes `SYSTEM`.
@@ -40,7 +42,7 @@ Everything requires auth except: `GET /api/v1/health`, `POST /api/v1/auth/login`
 - **No temporary passwords over MCP.** Creating users and resetting passwords stay UI/REST/CLI-only.
 - **Attachments** are stored by UUID, never by original name; served by sniffed type, inline only for PNG/JPEG/GIF/WebP, with `nosniff` and a sandbox CSP.
 - **SQLite transactions are BEGIN IMMEDIATE and short.** End the transaction before streaming a response.
-- **Migrations are deploy-safe and data-preserving** (`_docs/MIGRATIONS.md`). **Never use Alembic batch mode (`batch_alter_table`) on `tickets` or `comments`**: it drops the FTS5 triggers. Plain `op.add_column` is fine. Next revision is `0009_<slug>.py`.
+- **Migrations are deploy-safe and data-preserving** (`_docs/MIGRATIONS.md`). **Never use Alembic batch mode (`batch_alter_table`) on `tickets` or `comments`**: it drops the FTS5 triggers. Plain `op.add_column` is fine (a FK column needs a raw `ALTER TABLE … ADD COLUMN … REFERENCES`, see 0009). Next revision is `0010_<slug>.py`.
 - **Contract:** after changing any route or schema, export the OpenAPI schema and run codegen, and commit both; the CI `contract` job fails on drift. Never hand-edit `ui/src/shared/api/generated/`.
 - **No secrets in the repo or in docs.** Name env var keys only; never copy `.env` values or tokens.
 - **iCloud Drive:** `api/.venv` → `.venv.nosync` and `ui/node_modules` → `node_modules.nosync` are symlinks so iCloud does not sync them. Never delete or replace the symlinks, never commit them (both are gitignored).
@@ -118,7 +120,10 @@ curl -s -X POST "$BASE/tickets" -H "Authorization: Bearer $TOKEN" -H 'Content-Ty
 | Attachment serving policy | `api/src/services/attachment_service.py` |
 | MCP tools and auth | `api/src/mcp_server/tools/`, `api/src/mcp_server/auth.py` |
 | CLI | `api/src/cli.py` |
-| Migrations (latest `0008_refresh_successor_jti.py`) | `api/alembic/versions/` |
+| Migrations (latest `0009_weekly_cycles.py`) | `api/alembic/versions/` |
+| Cycles: lazy lifecycle, close, carry-over, history | `api/src/services/cycle_service.py`, `api/src/api/v1/cycles.py`, `api/src/mcp_server/tools/cycles.py` |
+| ISO-week math in `TEAM_TZ` (pure) | `api/src/core/cycle_calendar.py` |
+| Ticket keys `UL-42`, `branch_name` (pure) | `api/src/core/ticket_keys.py` |
 | Route-by-route forced-change and role matrices | `api/src/tests/test_forced_change.py`, `api/src/tests/test_authz_matrix.py` |
 | RTK Query base (refresh, 403 handling) | `ui/src/shared/api/rtkApi.ts` |
 | Error copy map | `ui/src/shared/api/getErrorCode.ts` |
