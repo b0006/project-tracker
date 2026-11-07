@@ -20,6 +20,7 @@ from src.core.cycle_calendar import (
     first_last_day,
     next_week,
     parse_cycle_key,
+    prev_week,
     week_of,
 )
 from src.core.errors import UnprocessableError
@@ -74,6 +75,15 @@ def test_next_week_rolls_through_w53():
     assert next_week(2026, 52) == (2026, 53)
     assert next_week(2026, 53) == (2027, 1)
     assert next_week(2027, 1) == (2027, 2)
+
+
+@pytest.mark.parametrize(
+    ("week", "previous"),
+    [((2027, 1), (2026, 53)), ((2026, 1), (2025, 52)), ((2026, 47), (2026, 46))],
+)
+def test_prev_week_mirrors_next_week(week, previous):
+    assert prev_week(*week) == previous
+    assert next_week(*previous) == week
 
 
 def test_cycle_key_is_iso_year_and_two_digit_week():
