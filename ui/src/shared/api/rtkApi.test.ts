@@ -71,6 +71,34 @@ describe('baseQueryWithReauth', () => {
     expect(types()).not.toContain('auth/passwordChangeRequired')
   })
 
+  it.each([
+    ['session_revoked', 'session_revoked'],
+    ['account_deactivated', 'account_deactivated'],
+    ['invalid_token', 'expired'],
+  ])('a failed refresh with code %s ends the session with reason %s', async (code, reason) => {
+    fetchMock.mockImplementation(async (...call: unknown[]) =>
+      urlOf(call).includes('/auth/refresh')
+        ? json(401, { detail: 'x', code })
+        : json(401, { detail: 'x', code: 'session_revoked' }),
+    )
+    const { store, actions } = setup()
+    await store.dispatch(probeApi.endpoints.probe.initiate())
+    const ended = actions.find((a) => a.type === 'auth/sessionExpired')
+    expect(ended).toMatchObject({ payload: { reason } })
+  })
+
+  it('a refresh that never answers ends the session as expired', async () => {
+    fetchMock.mockImplementation(async (...call: unknown[]) => {
+      if (urlOf(call).includes('/auth/refresh')) throw new TypeError('Failed to fetch')
+      return json(401, { detail: 'x', code: 'invalid_token' })
+    })
+    const { store, actions } = setup()
+    await store.dispatch(probeApi.endpoints.probe.initiate())
+    expect(actions.find((a) => a.type === 'auth/sessionExpired')).toMatchObject({
+      payload: { reason: 'expired' },
+    })
+  })
+
   it('a 400 from /auth/change-password neither refreshes nor ends the session', async () => {
     fetchMock.mockResolvedValue(
       json(400, { detail: 'That password is incorrect.', code: 'invalid_current_password' }),

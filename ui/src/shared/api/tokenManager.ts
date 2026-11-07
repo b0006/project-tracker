@@ -15,9 +15,19 @@ interface JwtPayload {
   name: string
 }
 
+/** Why a session ended, as the Login page explains it (UI-SPEC §6). */
+export type LogoutReason = 'session_revoked' | 'account_deactivated' | 'expired'
+
+/** A refresh either yields a token or says why it could not. */
+export interface RefreshResult {
+  token: string | null
+  reason: LogoutReason
+}
+
 let accessToken: string | null = null
 let tokenExpiresAt: number | null = null
-let refreshPromise: Promise<string | null> | null = null
+// The in-flight refresh, shared so concurrent 401s refresh once.
+let refreshPromise: Promise<RefreshResult> | null = null
 
 export function setAccessToken(token: string | null): void {
   accessToken = token
@@ -48,11 +58,11 @@ export function isTokenExpiringSoon(bufferMs = 60_000): boolean {
   return Date.now() + bufferMs >= tokenExpiresAt
 }
 
-export function setRefreshPromise(p: Promise<string | null> | null): void {
+export function setRefreshPromise(p: Promise<RefreshResult> | null): void {
   refreshPromise = p
 }
 
-export function getRefreshPromise(): Promise<string | null> | null {
+export function getRefreshPromise(): Promise<RefreshResult> | null {
   return refreshPromise
 }
 

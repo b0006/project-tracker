@@ -1,12 +1,19 @@
 import './api/cacheTags'
 
 export type { User } from './model/types'
-export { authReducer, setUser, clear, passwordChangeRequired } from './model/authSlice'
+export {
+  authReducer,
+  setUser,
+  clear,
+  passwordChangeRequired,
+  sessionExpired,
+} from './model/authSlice'
 export type { AuthState } from './model/authSlice'
 export {
   selectUser,
   selectIsAuthenticated,
   selectIsInitializing,
+  selectLogoutReason,
   selectIsLead,
   isLeadUser,
 } from './model/selectors'
@@ -29,6 +36,7 @@ export {
   useReactivateUserMutation,
   useResetPasswordMutation,
 } from '@/shared/api'
+export type { LogoutReason } from '@/shared/api'
 export type {
   ChangePasswordRequest,
   LoginRequest,

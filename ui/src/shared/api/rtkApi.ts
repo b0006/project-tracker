@@ -13,13 +13,27 @@ import {
   isTokenExpiringSoon,
   setAccessToken,
   setRefreshPromise,
+  type LogoutReason,
+  type RefreshResult,
 } from './tokenManager'
 
-async function refreshAccessToken(): Promise<string | null> {
+// The refresh endpoint answers a dead session with the same `{detail, code}` body as any other
+// 401. Only the two codes the Login page explains are kept; everything else is a plain expiry.
+const reasonFrom = async (r: Response): Promise<LogoutReason> => {
+  try {
+    const body = (await r.json()) as { code?: unknown }
+    if (body.code === 'session_revoked' || body.code === 'account_deactivated') return body.code
+  } catch {
+    // not JSON: fall through
+  }
+  return 'expired'
+}
+
+async function refreshAccessToken(): Promise<RefreshResult> {
   const existing = getRefreshPromise()
   if (existing) return existing
 
-  const p = (async () => {
+  const p = (async (): Promise<RefreshResult> => {
     try {
       const r = await fetch(api('/auth/refresh'), {
         method: 'POST',
@@ -28,17 +42,17 @@ async function refreshAccessToken(): Promise<string | null> {
       })
       if (!r.ok) {
         clearAccessToken()
-        return null
+        return { token: null, reason: await reasonFrom(r) }
       }
       const data = await r.json()
       if (data.access_token) {
         setAccessToken(data.access_token)
-        return data.access_token as string
+        return { token: data.access_token as string, reason: 'expired' }
       }
-      return null
+      return { token: null, reason: 'expired' }
     } catch {
       clearAccessToken()
-      return null
+      return { token: null, reason: 'expired' }
     } finally {
       setRefreshPromise(null)
     }
@@ -88,11 +102,12 @@ const baseQueryWithReauth: BaseQueryFn<
   // `/auth/*` is exempt from the refresh-and-logout path: a 400 or 401 from login, refresh or
   // change-password is an answer about that request, not a dead session (UI-SPEC D24).
   if (result.error && result.error.status === 401 && !isAuthEndpoint) {
-    const newToken = await refreshAccessToken()
-    if (newToken) {
+    const { token, reason } = await refreshAccessToken()
+    if (token) {
       result = await baseQuery(args, apiCtx, extra)
     } else {
-      apiCtx.dispatch({ type: 'auth/sessionExpired' })
+      // The slice keeps `reason` for the Login banner. It never travels in the URL (D17).
+      apiCtx.dispatch({ type: 'auth/sessionExpired', payload: { reason } })
       apiCtx.dispatch(rtkApi.util.resetApiState())
     }
   }
