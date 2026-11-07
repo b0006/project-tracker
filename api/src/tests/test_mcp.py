@@ -305,6 +305,13 @@ async def test_tool_names_are_exactly_the_locked_set_and_never_handle_passwords(
     assert not any("create_user" in n or "reset_password" in n for n in names)
 
 
+async def test_team_status_names_team_time_not_a_hardcoded_zone():
+    """API-IN-07: `TEAM_TZ` is a deploy setting, so the description must not name a city."""
+    tool = next(t for t in await m.mcp.list_tools() if t.name == "team_status")
+    assert "TEAM_TZ" in (tool.description or "")
+    assert "Moscow" not in (tool.description or "")
+
+
 async def test_every_ticket_argument_takes_a_key_or_a_number():
     for tool in await m.mcp.list_tools():
         props = (tool.input_schema or {}).get("properties", {})

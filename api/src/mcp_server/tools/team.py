@@ -24,8 +24,8 @@ from ..server import mcp, mcp_adapter
 @mcp_adapter
 async def team_status() -> dict[str, Any]:
     """Who runs what this week: every active teammate (members and leads) in name order, with
-    their in-progress (`current`), in-review and blocked tickets, `last_active_on` (the Moscow-time
-    day of their latest activity, null when they have none) and `free`. Free means nothing in
+    their in-progress (`current`), in-review and blocked tickets, `last_active_on` (the team-time
+    (TEAM_TZ) day of their latest activity, null when they have none) and `free`. Free means nothing in
     progress and nothing in review; a free person gets `suggested_next`, an unassigned ticket of
     this week they could take (with take_ticket). `today` is today's date in team time.
     `stuck` lists in-progress, in-review and blocked tickets whose status has not changed for
