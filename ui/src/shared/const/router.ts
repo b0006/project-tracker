@@ -24,8 +24,9 @@ export const getRouteChangePassword = () => RoutePaths.changePassword
 export const getRouteDashboard = () => RoutePaths.dashboard
 export const getRouteBoard = () => RoutePaths.board
 // `key` is an ISO cycle key (`2026-W45`) or `next`; this week is plain `/cycles` (UI-SPEC U6).
+// Encoded, so a key can never add path segments; CyclesPage still validates the param (CR-UI-01).
 export const getRouteCycles = () => RoutePaths.cycles
-export const getRouteCycle = (key: string) => `/cycles/${key}`
+export const getRouteCycle = (key: string) => `/cycles/${encodeURIComponent(key)}`
 export const getRouteActive = () => RoutePaths.active
 export const getRouteMyBacklog = () => RoutePaths.myBacklog
 export const getRouteBacklog = () => RoutePaths.backlog

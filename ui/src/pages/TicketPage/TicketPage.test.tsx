@@ -1,5 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
@@ -114,6 +114,16 @@ describe('TicketPage /tickets/:ref', () => {
     await new Promise((r) => setTimeout(r, 20))
     expect(fetchMock).not.toHaveBeenCalled()
   })
+
+  it.each(['/tickets/..%2Fhealth', '/tickets/42%2F..%2F..%2Fhealth', '/tickets/UL-42%3Fx'])(
+    '%s cannot traverse: it shows the invalid-ref copy and sends no request (CR-UI-01)',
+    async (path) => {
+      renderAt(path)
+      expect(screen.getByText(/^There's no ticket “.+”\. Ticket keys look like UL-42\.$/)).toBeInTheDocument()
+      await act(async () => {})
+      expect(fetchMock).not.toHaveBeenCalled()
+    },
+  )
 
   it('a 404 shows the not-found copy', async () => {
     fetchMock.mockImplementation(async (input: unknown) => {

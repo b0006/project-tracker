@@ -299,6 +299,36 @@ describe('CyclesPage: this week, next week, unknown keys', () => {
   })
 })
 
+describe('CyclesPage: the key is checked before any request (CR-UI-01)', () => {
+  it.each(['/cycles/..%2Fhealth', '/cycles/..%2F..%2Fmcp%2F', '/cycles/abc', '/cycles/2026-W4'])(
+    '%s shows Cycle not found and sends no request',
+    async (path) => {
+      // A same-origin GET behind the traversal would answer 200 with a body that is no cycle.
+      serve((p) => (p === '/health' || p.startsWith('/mcp') ? json(200, { status: 'ok' }) : undefined))
+      renderAt(path, 'lead')
+      expect(await screen.findByText('Cycle not found')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Go to this week' })).toBeInTheDocument()
+      await act(async () => {})
+      expect(requests).toEqual([])
+    },
+  )
+
+  it('a lowercase key is sent with an uppercase W', async () => {
+    serve((path) =>
+      path === '/cycles/2026-W46' ? json(200, detail(W46, [], { tickets: 0, done: 0, unassigned: 0 })) : undefined,
+    )
+    renderAt('/cycles/2026-w46')
+    expect(await screen.findByRole('heading', { name: 'This week' })).toBeInTheDocument()
+    expect(requests.some((r) => r.path === '/cycles/2026-w46')).toBe(false)
+  })
+
+  it('a 200 body without a cycle shows the reload Alert instead of crashing', async () => {
+    serve((path) => (path === '/cycles/current' ? json(200, { status: 'ok' }) : undefined))
+    renderAt('/cycles')
+    expect(await screen.findByText("Couldn't load this cycle.")).toBeInTheDocument()
+  })
+})
+
 describe('CyclesPage: Unassigned in this cycle', () => {
   const unassigned = (items: unknown[]) => json(200, { cycle: W46, items })
 

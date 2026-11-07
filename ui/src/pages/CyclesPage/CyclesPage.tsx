@@ -17,6 +17,7 @@ import { useSelector } from 'react-redux'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
   formatCycleRange,
+  parseCycleRef,
   useCycleLabels,
   useGetCycleQuery,
   useListCyclesQuery,
@@ -118,14 +119,42 @@ const CycleEmpty = ({
   )
 }
 
+// UI-SPEC "Cycles page": an unknown or invalid key.
+const CycleNotFound = ({ refKey }: { refKey: string }) => {
+  const navigate = useNavigate()
+  return (
+    <Result
+      status="404"
+      title="Cycle not found"
+      subTitle={`There's no cycle “${refKey}”. Only this week, next week and past cycles exist, and keys look like 2026-W46.`}
+      style={{ paddingTop: 48 }}
+      extra={
+        <Button type="primary" onClick={() => navigate(getRouteCycles())}>
+          Go to this week
+        </Button>
+      }
+    />
+  )
+}
+
 /**
  * The Cycles page (UI-SPEC "Cycles page", U5/U6): `/cycles` is this week, `/cycles/next` next
  * week and `/cycles/2026-W45` a past week. Everyone sees the week's tickets and counts. There are
  * no progress bars, points or per-person numbers here (anti-Jira, U16): only the count line.
+ *
+ * The route param is checked before anything is fetched: the generated `getCycle` puts it into
+ * the request path unencoded, and React Router decodes `%2F`, so `/cycles/..%2Fhealth` would
+ * otherwise send an authenticated `GET /api/v1/health` (CR-UI-01). An invalid ref sends nothing.
  */
 export const CyclesPage = () => {
   const { key: param } = useParams<{ key?: string }>()
-  const ref = param ?? 'current'
+  const raw = param ?? 'current'
+  const ref = parseCycleRef(raw)
+  if (ref === null) return <CycleNotFound refKey={raw} />
+  return <CycleWeek cycleRef={ref} />
+}
+
+const CycleWeek = ({ cycleRef: ref }: { cycleRef: string }) => {
   const navigate = useNavigate()
   const isLead = useSelector(selectIsLead)
   // `currentData` belongs to this key only, so switching weeks never shows the previous week
@@ -141,22 +170,10 @@ export const CyclesPage = () => {
     limit: PAST_LIMIT,
   })
 
-  if (isError && !currentData) {
-    if (isMissingCycle(error)) {
-      return (
-        <Result
-          status="404"
-          title="Cycle not found"
-          subTitle={`There's no cycle “${ref}”. Only this week, next week and past cycles exist, and keys look like 2026-W46.`}
-          style={{ paddingTop: 48 }}
-          extra={
-            <Button type="primary" onClick={() => navigate(getRouteCycles())}>
-              Go to this week
-            </Button>
-          }
-        />
-      )
-    }
+  // A 200 body without a cycle is a broken response, never a week to destructure.
+  const malformed = currentData !== undefined && !currentData?.cycle
+  if ((isError && !currentData) || malformed) {
+    if (!malformed && isMissingCycle(error)) return <CycleNotFound refKey={ref} />
     return (
       <Alert
         type="error"
@@ -168,7 +185,7 @@ export const CyclesPage = () => {
     )
   }
 
-  if (!currentData) {
+  if (!currentData?.cycle) {
     return (
       <Flex justify="center" style={{ padding: 48 }}>
         <Spin />
