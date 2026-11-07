@@ -9,6 +9,7 @@ env.py, the CLI and the MCP server alike. Development, CI and the OpenAPI export
 from __future__ import annotations
 
 from typing import Literal, Self
+from zoneinfo import ZoneInfo
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -74,6 +75,10 @@ class Settings(BaseSettings):
     MCP_ALLOWED_HOSTS: str = "localhost:8100,127.0.0.1:8100,test"
     MCP_ALLOWED_ORIGINS: str = "http://localhost:8100,http://localhost:5173,https://claude.ai"
 
+    # --- Weekly cycles (D-09) ---
+    # IANA zone whose Monday 00:00 starts each cycle. A deploy setting, never UI surface.
+    TEAM_TZ: str = "Europe/Moscow"
+
     @model_validator(mode="after")
     def _production_guard(self) -> Self:
         # Never include the secret (or its length) in the message.
@@ -84,6 +89,14 @@ class Settings(BaseSettings):
                 "JWT_SECRET must be a random value of at least 32 characters "
                 "when ENVIRONMENT=production"
             )
+        return self
+
+    @model_validator(mode="after")
+    def _team_tz_is_a_zone(self) -> Self:
+        try:
+            ZoneInfo(self.TEAM_TZ)
+        except (KeyError, ValueError, OSError):  # ZoneInfoNotFoundError is a KeyError
+            raise ValueError("TEAM_TZ must be an IANA time zone name") from None
         return self
 
     @property

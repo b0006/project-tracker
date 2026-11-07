@@ -11,7 +11,7 @@ Do not rename them. Codes used in phase 1:
 - 400: username_invalid, invalid_current_password, password_too_short, password_matches_username,
   password_reused, cannot_deactivate_self, cannot_reset_self, role_invalid
 - 404: not_found
-- 422: invalid_ticket_key
+- 422: invalid_ticket_key, invalid_cycle_key
 """
 
 from __future__ import annotations

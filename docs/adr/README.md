@@ -2,7 +2,7 @@
 
 Each ADR records a deviation from `docs/pattern-library/` (or another decision worth keeping), in the pattern library §11 template: front matter `id`, `title`, `status`, `date`, `deciders`, then Context, Options considered, Decision, Consequences, Follow-ups. One page at most, title under 10 words.
 
-New deviations take the **next number** (`0013-…`). Never reuse or renumber. To replace a decision, add a new ADR and set the old one's status to `superseded by NNNN`. The architecture overview is [`../ARCHITECTURE.md`](../ARCHITECTURE.md).
+New deviations take the **next number** (`0015-…`). Never reuse or renumber. To replace a decision, add a new ADR and set the old one's status to `superseded by NNNN`. The architecture overview is [`../ARCHITECTURE.md`](../ARCHITECTURE.md).
 
 | # | Title | Status | Link |
 |---|---|---|---|
@@ -18,3 +18,5 @@ New deviations take the **next number** (`0013-…`). Never reuse or renumber. T
 | 0010 | Two fixed roles, no permission catalog | accepted | [0010](0010-two-fixed-roles-no-permission-catalog.md) |
 | 0011 | Defer FSD boundary lint | accepted | [0011](0011-fsd-boundary-lint-deferred.md) |
 | 0012 | Single-use refresh JWTs with a jti denylist | accepted | [0012](0012-refresh-jwt-denylist.md) |
+| 0013 | time-machine instead of freezegun for test time | accepted | [0013](0013-time-machine-instead-of-freezegun.md) |
+| 0014 | Reads may close cycles until the Phase 4 worker | accepted | [0014](0014-lazy-cycle-lifecycle-on-read-paths.md) |
