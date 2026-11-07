@@ -222,6 +222,53 @@ describe('QuickOpen', () => {
     ).toBeInTheDocument()
   })
 
+  it('Enter while a search is pending opens nothing; once the hits land, Enter opens the first one (WR-UI-02)', async () => {
+    let release: () => void = () => {}
+    const gate = new Promise<void>((r) => {
+      release = r
+    })
+    fetchMock.mockImplementation(async (req: unknown) => {
+      const url = urlOf(req)
+      if (url.pathname.endsWith('/search')) {
+        await gate
+        return json(200, {
+          items: [hit({ ticket_id: 3, ticket_key: 'UL-3', id: 3, title: 'Login page', snippet: '' })],
+          total: 1,
+          limit: 8,
+        })
+      }
+      return json(200, [])
+    })
+    const { onClose } = renderQuickOpen()
+    type('login')
+    // Inside the debounce, then with the request in flight: the New-ticket row is on screen, but
+    // Enter must not pick it.
+    expect(within(listbox()).getByText('New ticket “login”')).toBeInTheDocument()
+    pressEnter()
+    await act(() => new Promise((r) => setTimeout(r, 300)))
+    expect(fetchMock.mock.calls.some(([r]) => urlOf(r).pathname.endsWith('/search'))).toBe(true)
+    pressEnter()
+    await act(async () => {})
+    expect(onClose).not.toHaveBeenCalled()
+    expect(screen.queryByText('New ticket', { selector: '.ant-modal-title' })).toBeNull()
+
+    release()
+    expect(await within(listbox()).findByText('Login page')).toBeInTheDocument()
+    pressEnter()
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/tickets/UL-3'))
+  })
+
+  it('a click on New ticket “query” still works while the search is pending', async () => {
+    fetchMock.mockImplementation(async (req: unknown) =>
+      urlOf(req).pathname.endsWith('/search') ? new Promise<Response>(() => {}) : json(200, []),
+    )
+    renderQuickOpen()
+    type('login')
+    fireEvent.click(within(listbox()).getByText('New ticket “login”'))
+    const dialog = await createDialog()
+    await waitFor(() => expect(within(dialog).getByPlaceholderText('Short, imperative title')).toHaveValue('login'))
+  })
+
   it('does not search a single character', async () => {
     renderQuickOpen()
     type('a')

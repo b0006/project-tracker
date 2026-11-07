@@ -146,6 +146,11 @@ const QuickOpenSearch = ({ onOpenTicket, onCreate, onClose }: SearchProps) => {
     ),
   }
 
+  // Free text waiting for the debounce or the response. The New-ticket row is the only enabled row
+  // then, so the option list makes it active; Enter now would create a ticket when the user meant
+  // the first hit. Enter is ignored until the results land; a click on the row still works.
+  const searchPending = searchable && (debounced !== text || (!search.currentData && !search.isError))
+
   let options: (Option | OptionGroup)[]
   if (!text) {
     // Cmd+K, Enter still creates a ticket (UI-SPEC U3).
@@ -169,7 +174,7 @@ const QuickOpenSearch = ({ onOpenTicket, onCreate, onClose }: SearchProps) => {
     }
   } else if (!searchable) {
     options = [newQueryRow]
-  } else if (debounced !== text || (!search.currentData && !search.isError)) {
+  } else if (searchPending) {
     options = [statusRow(<Spin size="small" />), newQueryRow]
   } else if (search.isError || !search.currentData) {
     options = [statusRow(SEARCH_FAILED), newQueryRow]
@@ -200,7 +205,16 @@ const QuickOpenSearch = ({ onOpenTicket, onCreate, onClose }: SearchProps) => {
   const containerRef = useRef<HTMLDivElement>(null)
 
   return (
-    <div ref={containerRef}>
+    <div
+      ref={containerRef}
+      // Capture phase: runs before the option list's own Enter handling (WR-UI-02).
+      onKeyDownCapture={(e) => {
+        if (e.key === 'Enter' && searchPending) {
+          e.preventDefault()
+          e.stopPropagation()
+        }
+      }}
+    >
       <AutoComplete
         open
         virtual={false}
