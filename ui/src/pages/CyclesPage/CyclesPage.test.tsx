@@ -1,5 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
@@ -387,5 +387,175 @@ describe('CyclesPage: Unassigned in this cycle', () => {
     expect(await screen.findByRole('heading', { name: 'Next week' })).toBeInTheDocument()
     expect(screen.queryByText('Unassigned in this cycle')).not.toBeInTheDocument()
     expect(requests.some((r) => r.path.endsWith('/unassigned'))).toBe(false)
+  })
+})
+
+describe('CyclesPage: lead Plan mode', () => {
+  const IN_CYCLE = [ticket(5, { assignees: [1] })]
+  const CANDIDATES = [ticket(3, { cycle_key: null }), ticket(7, { cycle_key: null }), ticket(42, { cycle_key: null })]
+  const planItem = (id: number, action: 'add' | 'remove' | 'skip', reason: string | null = null) => ({
+    ticket_id: id,
+    key: `UL-${id}`,
+    title: `Ticket ${id}`,
+    action,
+    reason,
+  })
+
+  const servePlan = (onPlan?: (body: { add: string[]; remove: string[]; apply: boolean }) => Response) =>
+    serve((path, { method, body }) => {
+      if (path === '/cycles/current') {
+        return json(200, detail(W46, IN_CYCLE, { tickets: 1, done: 0, unassigned: 0 }))
+      }
+      if (path === '/cycles/2026-W46/unassigned') return json(200, { cycle: W46, items: [] })
+      if (path === '/tickets' && method === 'GET') {
+        return json(200, { items: CANDIDATES, total: 3, limit: 200, offset: 0 })
+      }
+      if (path === '/cycles/2026-W46/plan' && method === 'POST') {
+        const b = body as { add: string[]; remove: string[]; apply: boolean }
+        if (onPlan) return onPlan(b)
+        const items = [
+          ...b.add.map((k) => planItem(Number(k.slice(3)), 'add')),
+          ...b.remove.map((k) => planItem(Number(k.slice(3)), 'remove')),
+        ]
+        return json(200, {
+          cycle: W46,
+          items,
+          applied: b.apply,
+          added: b.add.length,
+          removed: b.remove.length,
+          skipped: 0,
+        })
+      }
+      return undefined
+    })
+
+  const rowOf = (key: string) => screen.getByText(key).closest('tr') as HTMLElement
+  const location = () => screen.getByTestId('location').textContent ?? ''
+  const planBodies = () =>
+    requests.filter((r) => r.method === 'POST' && r.path === '/cycles/2026-W46/plan').map((r) => r.body)
+
+  it('pick → Review changes (apply: false) → Apply plan (apply: true, same refs) → leaves Plan mode', async () => {
+    servePlan()
+    renderAt('/cycles', 'lead')
+    fireEvent.click(await screen.findByRole('button', { name: /Plan cycle/ }))
+
+    expect(await screen.findByText('Planning 2026-W46')).toBeInTheDocument()
+    expect(location()).toBe('/cycles?plan=1')
+    expect(screen.queryByRole('button', { name: /Plan cycle/ })).not.toBeInTheDocument()
+    expect(screen.getByText('No changes yet')).toHaveAttribute('aria-live', 'polite')
+    expect(screen.getByRole('button', { name: 'Review changes' })).toBeDisabled()
+    expect(
+      screen.getByText('Pick tickets to add or remove, then review. Nothing changes until you apply.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('Unassigned in this cycle')).not.toBeInTheDocument()
+
+    fireEvent.click(within(await waitFor(() => rowOf('UL-3'))).getByRole('checkbox'))
+    fireEvent.click(within(rowOf('UL-7')).getByRole('checkbox'))
+    await waitFor(() => expect(location()).toBe('/cycles?plan=1&add=UL-3%2CUL-7'))
+    expect(screen.getByText('2 to add · 0 to remove')).toBeInTheDocument()
+    expect(within(rowOf('UL-3')).getByText('Will add')).toBeInTheDocument()
+
+    const remove = within(rowOf('UL-5')).getByRole('button', { name: 'Remove UL-5: Ticket 5' })
+    expect(remove).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(remove)
+    const undo = await within(rowOf('UL-5')).findByRole('button', { name: 'Undo removing UL-5: Ticket 5' })
+    expect(undo).toHaveAttribute('aria-pressed', 'true')
+    expect(undo).toHaveTextContent('Undo')
+    expect(within(rowOf('UL-5')).getByText('Will remove')).toBeInTheDocument()
+    expect(screen.getByText('2 to add · 1 to remove')).toBeInTheDocument()
+    expect(location()).toContain('remove=UL-5')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Review changes' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('Review plan for 2026-W46')).toBeInTheDocument()
+    expect(within(dialog).getByText('Will add (2)')).toBeInTheDocument()
+    expect(within(dialog).getByText('Will remove (1)')).toBeInTheDocument()
+    expect(within(dialog).queryByText(/^Skipped/)).not.toBeInTheDocument()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply plan' }))
+    expect(await screen.findByText('Plan applied: 2 added, 1 removed.')).toBeInTheDocument()
+    expect(planBodies()).toEqual([
+      { add: ['UL-3', 'UL-7'], remove: ['UL-5'], apply: false },
+      { add: ['UL-3', 'UL-7'], remove: ['UL-5'], apply: true },
+    ])
+    await waitFor(() => expect(location()).toBe('/cycles'))
+    expect(screen.queryByText('Planning 2026-W46')).not.toBeInTheDocument()
+  })
+
+  it('a deep link opens Plan mode with UL-42 preselected for a lead', async () => {
+    servePlan()
+    renderAt('/cycles?plan=1&add=UL-42', 'lead')
+    expect(await screen.findByText('Planning 2026-W46')).toBeInTheDocument()
+    expect(screen.getByText('1 to add · 0 to remove')).toBeInTheDocument()
+    await waitFor(() => expect(within(rowOf('UL-42')).getByRole('checkbox')).toBeChecked())
+  })
+
+  it('a member ignores ?plan=1: no Plan control, no candidates request', async () => {
+    servePlan()
+    renderAt('/cycles?plan=1&add=UL-42', 'member')
+    expect(await screen.findByRole('heading', { name: 'This week' })).toBeInTheDocument()
+    expect(screen.queryByText(/Planning/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Plan cycle/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Remove UL-/ })).not.toBeInTheDocument()
+    await new Promise((r) => setTimeout(r, 20))
+    expect(requests.some((r) => r.path === '/tickets')).toBe(false)
+  })
+
+  it('Exit plan mode asks before discarding picks, and leaves at once without picks', async () => {
+    servePlan()
+    renderAt('/cycles?plan=1&add=UL-42', 'lead')
+    fireEvent.click(await screen.findByRole('button', { name: 'Exit plan mode' }))
+    const confirm = await screen.findByRole('dialog')
+    expect(within(confirm).getByText('Discard your plan changes?')).toBeInTheDocument()
+    expect(within(confirm).getByText("You picked 1 change that hasn't been applied.")).toBeInTheDocument()
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Keep planning' }))
+    await waitFor(() => expect(screen.queryByText('Discard your plan changes?')).not.toBeInTheDocument())
+    expect(location()).toBe('/cycles?plan=1&add=UL-42')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Exit plan mode' }))
+    const again = await screen.findByRole('dialog')
+    fireEvent.click(within(again).getByRole('button', { name: 'Discard changes' }))
+    await waitFor(() => expect(location()).toBe('/cycles'))
+
+    fireEvent.click(await screen.findByRole('button', { name: /Plan cycle/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Exit plan mode' }))
+    await waitFor(() => expect(location()).toBe('/cycles'))
+    expect(screen.queryByText('Discard your plan changes?')).not.toBeInTheDocument()
+  })
+
+  it('a preview error toasts the mapped copy and keeps the picks', async () => {
+    servePlan(() => json(422, { detail: 'bad', code: 'invalid_ticket_key' }))
+    renderAt('/cycles?plan=1&add=UL-42', 'lead')
+    fireEvent.click(await screen.findByRole('button', { name: 'Review changes' }))
+    expect(await screen.findByText('Use a ticket key like UL-42, or just the number.')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(location()).toBe('/cycles?plan=1&add=UL-42')
+  })
+
+  it('a demoted lead gets the forbidden toast, and Plan mode disappears once the role flips', async () => {
+    servePlan(() => json(403, { detail: 'nope', code: 'forbidden' }))
+    const store = renderAt('/cycles?plan=1&add=UL-42', 'lead')
+    fireEvent.click(await screen.findByRole('button', { name: 'Review changes' }))
+    expect(await screen.findByText('Only a lead can do that.')).toBeInTheDocument()
+    // The base query re-reads /auth/me on `forbidden`; the auth slice then holds a member.
+    act(() => {
+      store.dispatch(setUser({ ...USERS[0], role: 'member' } as User))
+    })
+    await waitFor(() => expect(screen.queryByText('Planning 2026-W46')).not.toBeInTheDocument())
+    expect(screen.queryByRole('button', { name: /Plan cycle/ })).not.toBeInTheDocument()
+  })
+
+  it('the empty-week lead button enters Plan mode', async () => {
+    serve((path, { method }) => {
+      if (path === '/tickets' && method === 'GET') {
+        return json(200, { items: CANDIDATES, total: 3, limit: 200, offset: 0 })
+      }
+      return undefined
+    })
+    renderAt('/cycles', 'lead')
+    expect(await screen.findByText('Nothing in this cycle yet')).toBeInTheDocument()
+    const buttons = screen.getAllByRole('button', { name: /Plan cycle/ })
+    fireEvent.click(buttons[buttons.length - 1])
+    expect(await screen.findByText('Planning 2026-W46')).toBeInTheDocument()
   })
 })
