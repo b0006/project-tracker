@@ -14,7 +14,7 @@ const fetchMe = vi.fn()
 
 vi.mock('@/entities/User', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/entities/User')>()),
-  useResetPasswordMutation: () => [resetPassword, { reset: forgetResetResult }],
+  useResetPasswordMutation: () => [resetPassword],
   useSetUserRoleMutation: () => [setUserRole],
   useDeactivateUserMutation: () => [deactivateUser],
   useReactivateUserMutation: () => [reactivateUser],
@@ -45,9 +45,10 @@ const user = (over: Partial<User> = {}): User =>
 
 const me = user({ id: 1, username: 'lena', name: 'Lena', role: 'lead' })
 
-const ok = <T,>(value: T) => ({ unwrap: () => Promise.resolve(value) })
+const ok = <T,>(value: T) => ({ unwrap: () => Promise.resolve(value), reset: forgetResetResult })
 const fail = (code: string, status = 409) => ({
   unwrap: () => Promise.reject({ status, data: { detail: 'raw', code } }),
+  reset: forgetResetResult,
 })
 
 const renderActions = (target: User, activeLeadCount = 2) =>

@@ -15,8 +15,8 @@ let listState: { data?: User[]; isFetching: boolean; isError: boolean }
 vi.mock('@/entities/User', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/entities/User')>()),
   useListUsersQuery: () => ({ ...listState, refetch }),
-  useCreateUserMutation: () => [createUser, { isLoading: false, reset: forgetCreateResult }],
-  useResetPasswordMutation: () => [vi.fn(), { reset: vi.fn() }],
+  useCreateUserMutation: () => [createUser, { isLoading: false }],
+  useResetPasswordMutation: () => [vi.fn()],
   useDeactivateUserMutation: () => [vi.fn()],
   useReactivateUserMutation: () => [vi.fn()],
   useSetUserRoleMutation: () => [vi.fn()],
@@ -113,6 +113,7 @@ describe('UsersPage', () => {
 
   it('a lead creates an account and sees the temporary password once, with no way to close but the button', async () => {
     createUser.mockReturnValue({
+      reset: forgetCreateResult,
       unwrap: () =>
         Promise.resolve({
           user: user({ id: 9, username: 'andrey', name: 'Andrey Petrov', role: 'member' }),
@@ -129,7 +130,8 @@ describe('UsersPage', () => {
     expect(createUser).toHaveBeenCalledWith({
       userCreateRequest: { username: 'andrey', name: 'Andrey Petrov', role: 'member' },
     })
-    // The result is read once and dropped from the mutation cache.
+    // The result is read once and dropped from the mutation cache, through the request handle
+    // (UserForm.test.tsx checks the real store).
     expect(forgetCreateResult).toHaveBeenCalledTimes(1)
     expect(screen.getByLabelText('Temporary password')).toHaveTextContent('K7pQ2mXz9RtV4wNa')
     expect(screen.getByRole('button', { name: "I've saved the password" })).toBeInTheDocument()
@@ -139,6 +141,7 @@ describe('UsersPage', () => {
 
   it('shows username_taken under the Username field and keeps the form open', async () => {
     createUser.mockReturnValue({
+      reset: forgetCreateResult,
       unwrap: () => Promise.reject({ status: 409, data: { detail: 'raw', code: 'username_taken' } }),
     })
     renderPage()
@@ -165,6 +168,7 @@ describe('UsersPage', () => {
 
   it('any other create error shows the mapped toast', async () => {
     createUser.mockReturnValue({
+      reset: forgetCreateResult,
       unwrap: () => Promise.reject({ status: 403, data: { detail: 'raw', code: 'forbidden' } }),
     })
     renderPage()

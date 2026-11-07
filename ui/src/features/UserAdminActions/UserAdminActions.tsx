@@ -50,7 +50,7 @@ export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
   const { message, modal } = App.useApp()
   const navigate = useNavigate()
   const screens = Grid.useBreakpoint()
-  const [resetPassword, { reset: forgetResetResult }] = useResetPasswordMutation()
+  const [resetPassword] = useResetPasswordMutation()
   const [setUserRole] = useSetUserRoleMutation()
   const [deactivateUser] = useDeactivateUserMutation()
   const [reactivateUser] = useReactivateUserMutation()
@@ -81,9 +81,10 @@ export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
         "They'll be logged out everywhere, and their current password stops working. All their API tokens are revoked too, so their MCP clients stop working until they issue new tokens. You'll get a temporary password to send them.",
       okText: 'Reset password',
       onOk: run(async () => {
-        const res = await resetPassword({ userId: user.id }).unwrap()
-        // Read the result once, then drop it from the mutation cache.
-        forgetResetResult()
+        const req = resetPassword({ userId: user.id })
+        // Read the result once, then drop it from the mutation cache. Reset through the request's
+        // own handle: the hook's `reset` captured here predates this request and would be a no-op.
+        const res = await req.unwrap().finally(() => req.reset())
         setReveal({ name: res.user.name, username: res.user.username, password: res.temporary_password })
         setRevealOpen(true)
       }),

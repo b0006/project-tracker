@@ -36,7 +36,7 @@ const USERNAME_INVALID = 'Use 2–32 letters, numbers, dots, dashes or underscor
 export const UserForm = ({ open, onClose }: Props) => {
   const { message } = App.useApp()
   const [form] = Form.useForm<FormValues>()
-  const [createUser, { isLoading, reset: forgetResult }] = useCreateUserMutation()
+  const [createUser, { isLoading }] = useCreateUserMutation()
   const [reveal, setReveal] = useState<Reveal | null>(null)
   const submitting = useRef(false)
 
@@ -59,11 +59,12 @@ export const UserForm = ({ open, onClose }: Props) => {
     }
     submitting.current = true
     try {
-      const res = await createUser({
+      const req = createUser({
         userCreateRequest: { username: values.username.trim(), name: values.name.trim(), role: values.role },
-      }).unwrap()
-      // Read the result once, then drop it from the mutation cache.
-      forgetResult()
+      })
+      // Read the result once, then drop it from the mutation cache. Reset through the request's
+      // own handle: the hook's `reset` is a closure from an earlier render and would be a no-op.
+      const res = await req.unwrap().finally(() => req.reset())
       setReveal({ name: res.user.name, username: res.user.username, password: res.temporary_password })
     } catch (e: unknown) {
       const code = getErrorCode(e)
