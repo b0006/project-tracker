@@ -1,4 +1,4 @@
-"""Admin CLI: `python -m src.cli create-user | reset-password | seed`.
+"""Admin CLI: `python -m src.cli create-user | reset-password | set-role | seed`.
 
 The operator (shell access on the box) acts as `SYSTEM`, which passes the lead checks in
 `user_service`. Passwords are never taken on the command line, where they would land in shell
@@ -83,6 +83,31 @@ def reset_password(
         raise _fail(e) from None
     typer.echo(f"Password reset for #{user.id}: {user.username}")
     _print_temp(temp)
+
+
+async def _set_role(username: str, role: str) -> User:
+    async with SessionLocal() as db:
+        found = await user_service.get_user_by_username_ci(db, username)
+        if found is None:
+            raise NotFoundError("not_found", f"No user named {username.strip()!r}.")
+        user = await user_service.set_role(db, actor=SYSTEM, user_id=found.id, role=role)
+        await db.commit()
+        await db.refresh(user)
+        return user
+
+
+@app.command("set-role")
+def set_role(
+    username: str = typer.Option(..., "--username", "-u"),
+    role: str = typer.Option(..., "--role", "-r", help="lead or member"),
+) -> None:
+    """Make a user a lead or a member (any letter case). Recovery path (D-04): granting lead
+    always works; demoting the last active lead is refused."""
+    try:
+        user = asyncio.run(_set_role(username, role))
+    except AppError as e:
+        raise _fail(e) from None
+    typer.echo(f"#{user.id} {user.username} is now {user.role}")
 
 
 async def _seed() -> list[str]:

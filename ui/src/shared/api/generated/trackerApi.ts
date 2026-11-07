@@ -97,6 +97,14 @@ const injectedRtkApi = api
         }),
         invalidatesTags: ["users"],
       }),
+      setUserRole: build.mutation<SetUserRoleApiResponse, SetUserRoleApiArg>({
+        query: (queryArg) => ({
+          url: `/users/${queryArg.userId}/role`,
+          method: "PATCH",
+          body: queryArg.roleChangeRequest,
+        }),
+        invalidatesTags: ["users"],
+      }),
     }),
     overrideExisting: false,
   });
@@ -155,6 +163,12 @@ export type ResetPasswordApiResponse =
 export type ResetPasswordApiArg = {
   userId: number;
 };
+export type SetUserRoleApiResponse =
+  /** status 200 Successful Response */ UserResponse;
+export type SetUserRoleApiArg = {
+  userId: number;
+  roleChangeRequest: RoleChangeRequest;
+};
 export type UserResponse = {
   avatar_color?: string | null;
   id: number;
@@ -207,6 +221,9 @@ export type UserPatchRequest = {
   name?: string | null;
   username?: string | null;
 };
+export type RoleChangeRequest = {
+  role: "lead" | "member";
+};
 export const {
   useChangePasswordMutation,
   useLoginMutation,
@@ -223,4 +240,5 @@ export const {
   usePatchUserMutation,
   useReactivateUserMutation,
   useResetPasswordMutation,
+  useSetUserRoleMutation,
 } = injectedRtkApi;

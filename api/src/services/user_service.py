@@ -1,5 +1,5 @@
-"""Account lifecycle: create, self password change, lead reset, deactivate/reactivate, profile
-edits, case-insensitive lookup.
+"""Account lifecycle: create, self password change, lead reset, deactivate/reactivate, role
+changes, profile edits, case-insensitive lookup.
 
 Rules (D-06, D-08, D-10, D-12, D-13):
 - authorization is checked here (`require_lead`), not only in the adapters;
@@ -191,15 +191,41 @@ async def reactivate_user(db: AsyncSession, *, actor: Actor, user_id: int) -> Us
     return target
 
 
-async def update_profile(
-    db: AsyncSession, *, actor: User, user_id: int, changes: dict[str, Any]
-) -> User:
-    """Edit username, display name or avatar color. Self, or a lead for anyone (SEC-01)."""
+async def set_role(db: AsyncSession, *, actor: Actor, user_id: int, role: str) -> User:
+    """Lead-only (D-05). Make someone a lead or a member.
+
+    Order matters (ROLE-02): authorization first, so a member gets `forbidden` for a missing user
+    or a bad role too, on REST and MCP alike. Demoting an active lead keeps at least one active
+    lead (D-03); the CLI operator (`SYSTEM`) skips only the role check, so it can always grant
+    lead but never remove the last one (D-04).
+
+    Roles are read from the DB on every request, so no `token_version` bump: the user's sessions
+    and API tokens stay valid and the next request sees the new role (D-16)."""
+    require_lead(actor)
     target = await db.get(User, user_id)
     if target is None:
         raise NotFoundError("not_found", "User not found.")
-    if actor.id != target.id:
+    if role not in ROLES:
+        raise BadRequestError("role_invalid", "Role must be lead or member.")
+    if target.role == "lead" and role != "lead":
+        await _ensure_not_last_active_lead(db, target)
+    target.role = role
+    await db.flush()
+    return target
+
+
+async def update_profile(
+    db: AsyncSession, *, actor: User, user_id: int, changes: dict[str, Any]
+) -> User:
+    """Edit username, display name or avatar color. Self, or a lead for anyone (SEC-01).
+
+    Authorization comes before the existence check, so a member editing any other id gets
+    `forbidden`, whether or not the user exists (ROLE-02)."""
+    if actor.id != user_id:
         require_lead(actor)
+    target = await db.get(User, user_id)
+    if target is None:
+        raise NotFoundError("not_found", "User not found.")
 
     if "username" in changes and changes["username"] is not None:
         new_name = changes["username"]

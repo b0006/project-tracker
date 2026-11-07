@@ -1,0 +1,263 @@
+"""D-09 authorization matrix: every lead-only operation refuses a member the same way on REST
+(403 `forbidden`) and MCP (ToolError `(code: forbidden)`), plus the last-lead guard (D-03) on
+REST, MCP and the CLI recovery command (D-04), and the no-session-bump rule for roles (D-16).
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+from httpx import AsyncClient
+
+from src import mcp_server as m
+from src.core.db import SessionLocal
+from src.models import User
+
+from .test_cli import _cli, _row, _run
+
+MISSING_ID = 999_999
+
+# (method, path template, JSON body). `{other}` is a member who is not the caller.
+LEAD_ONLY_REST: list[tuple[str, str, dict | None]] = [
+    ("POST", "/api/v1/users", {"username": "newcomer", "name": "Newcomer"}),
+    ("POST", "/api/v1/users/{other}/reset-password", None),
+    ("DELETE", "/api/v1/users/{other}", None),
+    ("POST", "/api/v1/users/{other}/reactivate", None),
+    ("PATCH", "/api/v1/users/{other}/role", {"role": "lead"}),
+    ("PATCH", "/api/v1/users/{other}", {"name": "x"}),
+]
+
+# (tool name, arguments). `{other}` is replaced by the other member's username.
+LEAD_ONLY_MCP: list[tuple[str, dict]] = [
+    ("set_user_role", {"username": "{other}", "role": "lead"}),
+]
+
+
+def _rest_id(case: tuple[str, str, dict | None]) -> str:
+    return f"{case[0]} {case[1]}"
+
+
+def _fill(args: dict, other: str) -> dict:
+    return {k: (v.replace("{other}", other) if isinstance(v, str) else v) for k, v in args.items()}
+
+
+@pytest.fixture
+async def other(mk_user) -> User:
+    return await mk_user("other", "Other")
+
+
+@pytest.fixture
+def as_user(monkeypatch):
+    """Act as the given user for MCP tool calls."""
+
+    def _set(user: User) -> None:
+        monkeypatch.setattr(m, "_token_user_id", lambda: user.id)
+
+    return _set
+
+
+async def _role_of(user_id: int) -> str:
+    async with SessionLocal() as db:
+        u = await db.get(User, user_id)
+        assert u is not None
+        return u.role
+
+
+# ── REST ─────────────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("case", LEAD_ONLY_REST, ids=_rest_id)
+async def test_member_is_forbidden_on_rest(client: AsyncClient, member_auth, other, case):
+    method, path, body = case
+    r = await client.request(method, path.format(other=other.id), json=body, headers=member_auth)
+    assert r.status_code == 403, r.text
+    assert r.json()["code"] == "forbidden"
+
+
+@pytest.mark.parametrize("case", LEAD_ONLY_REST, ids=_rest_id)
+async def test_lead_is_allowed_on_rest(client: AsyncClient, lead_auth, other, case):
+    method, path, body = case
+    r = await client.request(method, path.format(other=other.id), json=body, headers=lead_auth)
+    assert r.status_code != 403, r.text
+    assert r.status_code < 400, r.text
+
+
+@pytest.mark.parametrize("case", [c for c in LEAD_ONLY_REST if "{other}" in c[1]], ids=_rest_id)
+async def test_missing_user_is_404_for_a_lead_and_403_for_a_member(
+    client: AsyncClient, lead_auth, member_auth, case
+):
+    method, path, body = case
+    url = path.format(other=MISSING_ID)
+    r = await client.request(method, url, json=body, headers=lead_auth)
+    assert r.status_code == 404, r.text
+    assert r.json()["code"] == "not_found"
+    r = await client.request(method, url, json=body, headers=member_auth)
+    assert r.status_code == 403, r.text
+    assert r.json()["code"] == "forbidden"
+
+
+async def test_member_may_edit_only_their_own_profile(client: AsyncClient, member, member_auth):
+    r = await client.patch(f"/api/v1/users/{member.id}", json={"name": "Me"}, headers=member_auth)
+    assert r.status_code == 200, r.text
+    assert r.json()["name"] == "Me"
+
+
+async def test_invalid_role_is_forbidden_for_a_member_and_400_for_a_lead(
+    client: AsyncClient, lead_auth, member_auth, other
+):
+    url = f"/api/v1/users/{other.id}/role"
+    r = await client.patch(url, json={"role": "admin"}, headers=member_auth)
+    assert r.status_code == 403, r.text
+    assert r.json()["code"] == "forbidden"
+    r = await client.patch(url, json={"role": "admin"}, headers=lead_auth)
+    assert r.status_code == 400, r.text
+    assert r.json()["code"] == "role_invalid"
+
+
+async def test_lead_promotes_and_demotes(client: AsyncClient, lead_auth, other):
+    url = f"/api/v1/users/{other.id}/role"
+    r = await client.patch(url, json={"role": "lead"}, headers=lead_auth)
+    assert r.status_code == 200, r.text
+    assert r.json()["role"] == "lead"
+    r = await client.patch(url, json={"role": "member"}, headers=lead_auth)
+    assert r.status_code == 200, r.text
+    assert r.json()["role"] == "member"
+    assert await _role_of(other.id) == "member"
+
+
+async def test_last_lead_cannot_demote_themselves_on_rest(client: AsyncClient, lead, lead_auth):
+    r = await client.patch(
+        f"/api/v1/users/{lead.id}/role", json={"role": "member"}, headers=lead_auth
+    )
+    assert r.status_code == 409, r.text
+    assert r.json()["code"] == "last_lead"
+    assert await _role_of(lead.id) == "lead"
+
+
+async def test_lead_may_demote_themselves_while_another_lead_exists(
+    client: AsyncClient, lead, lead_auth, mk_user
+):
+    await mk_user("lead2", "Lead Two", role="lead")
+    r = await client.patch(
+        f"/api/v1/users/{lead.id}/role", json={"role": "member"}, headers=lead_auth
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["role"] == "member"
+
+
+async def test_role_change_keeps_the_session_and_applies_on_the_next_request(
+    client: AsyncClient, lead_auth, member, member_auth, other
+):
+    # Before: the member is refused.
+    r = await client.post(f"/api/v1/users/{other.id}/reactivate", headers=member_auth)
+    assert r.status_code == 403
+    r = await client.patch(
+        f"/api/v1/users/{member.id}/role", json={"role": "lead"}, headers=lead_auth
+    )
+    assert r.status_code == 200, r.text
+    # The same JWT still works (no token_version bump) and now carries lead rights.
+    r = await client.get("/api/v1/auth/me", headers=member_auth)
+    assert r.status_code == 200, r.text
+    assert r.json()["role"] == "lead"
+    r = await client.post(f"/api/v1/users/{other.id}/reactivate", headers=member_auth)
+    assert r.status_code == 200, r.text
+
+
+# ── MCP ──────────────────────────────────────────────────────────────────────
+
+
+def _mcp_id(case: tuple[str, dict]) -> str:
+    return case[0]
+
+
+@pytest.mark.parametrize("case", LEAD_ONLY_MCP, ids=_mcp_id)
+async def test_member_is_forbidden_on_mcp(as_user, member, other, case):
+    tool, args = case
+    as_user(member)
+    with pytest.raises(Exception, match=re.escape("(code: forbidden)")):
+        await m.mcp.call_tool(tool, _fill(args, other.username))
+
+
+@pytest.mark.parametrize("case", LEAD_ONLY_MCP, ids=_mcp_id)
+async def test_member_is_forbidden_on_mcp_for_a_missing_user(as_user, member, case):
+    tool, args = case
+    as_user(member)
+    with pytest.raises(Exception, match=re.escape("(code: forbidden)")):
+        await m.mcp.call_tool(tool, _fill(args, "nobody-here"))
+
+
+@pytest.mark.parametrize("case", LEAD_ONLY_MCP, ids=_mcp_id)
+async def test_lead_gets_not_found_on_mcp_for_a_missing_user(as_user, lead, case):
+    tool, args = case
+    as_user(lead)
+    with pytest.raises(Exception, match=re.escape("(code: not_found)")):
+        await m.mcp.call_tool(tool, _fill(args, "nobody-here"))
+
+
+@pytest.mark.parametrize("case", LEAD_ONLY_MCP, ids=_mcp_id)
+async def test_lead_is_allowed_on_mcp(as_user, lead, other, case):
+    tool, args = case
+    as_user(lead)
+    await m.mcp.call_tool(tool, _fill(args, other.username))
+
+
+async def test_mcp_set_user_role_returns_the_user_with_the_new_role(as_user, lead, other):
+    as_user(lead)
+    out = await m.set_user_role(username="OTHER", role="lead")
+    assert out == {"id": other.id, "username": "other", "name": "Other", "role": "lead"}
+    assert await _role_of(other.id) == "lead"
+
+
+async def test_mcp_invalid_role_is_forbidden_for_a_member_and_role_invalid_for_a_lead(
+    as_user, lead, member, other
+):
+    as_user(member)
+    with pytest.raises(m.ToolError, match=re.escape("(code: forbidden)")):
+        await m.set_user_role(username=other.username, role="admin")
+    as_user(lead)
+    with pytest.raises(m.ToolError, match=re.escape("(code: role_invalid)")):
+        await m.set_user_role(username=other.username, role="admin")
+
+
+async def test_last_lead_cannot_demote_themselves_on_mcp(as_user, lead):
+    as_user(lead)
+    with pytest.raises(m.ToolError, match=re.escape("(code: last_lead)")):
+        await m.set_user_role(username=lead.username, role="member")
+    assert await _role_of(lead.id) == "lead"
+
+
+# ── CLI ──────────────────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def cli_db(tmp_path: Path) -> Path:
+    r = _run(tmp_path, "-m", "alembic", "upgrade", "head")
+    assert r.returncode == 0, r.stdout + r.stderr
+    return tmp_path
+
+
+def test_cli_refuses_to_demote_the_last_lead(cli_db: Path):
+    assert _cli(cli_db, "create-user", "-u", "boss", "-n", "Boss", "-r", "lead").returncode == 0
+    r = _cli(cli_db, "set-role", "--username", "boss", "--role", "member")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "(code: last_lead)" in r.stderr
+    assert _row(cli_db, "boss")[2] == "lead"
+
+
+def test_cli_set_role_lead_promotes_a_member(cli_db: Path):
+    assert _cli(cli_db, "create-user", "-u", "Dev", "-n", "Dev").returncode == 0
+    before = _row(cli_db, "dev")
+    r = _cli(cli_db, "set-role", "--username", "DEV", "--role", "lead")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert r.stdout.strip() == f"#{before[0]} Dev is now lead"
+    after = _row(cli_db, "dev")
+    assert after[2] == "lead"
+    assert after[4] == before[4]  # token_version untouched (D-16)
+
+
+def test_cli_set_role_unknown_user_fails(cli_db: Path):
+    r = _cli(cli_db, "set-role", "--username", "ghost", "--role", "lead")
+    assert r.returncode == 1
+    assert "(code: not_found)" in r.stderr

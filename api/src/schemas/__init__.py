@@ -22,7 +22,12 @@ from .ticket import (
     TicketResponse,
     UserLite,
 )
-from .user import TemporaryPasswordResponse, UserCreateRequest, UserPatchRequest
+from .user import (
+    RoleChangeRequest,
+    TemporaryPasswordResponse,
+    UserCreateRequest,
+    UserPatchRequest,
+)
 
 __all__ = [
     "ApiTokenCreateRequest",
@@ -43,6 +48,7 @@ __all__ = [
     "MarkReadRequest",
     "NotificationResponse",
     "RefreshResponse",
+    "RoleChangeRequest",
     "SearchHit",
     "SearchResponse",
     "TemporaryPasswordResponse",

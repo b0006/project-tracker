@@ -38,3 +38,14 @@ class UserPatchRequest(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=200)
     # Explicitly-null value clears the picked color (fall back to hash in UI).
     avatar_color: str | None = Field(default=None, pattern=HEX_COLOR_RE)
+
+
+class RoleChangeRequest(BaseModel):
+    """PATCH /users/{id}/role. The schema advertises `lead | member` to the generated client, but
+    the value is checked in `user_service.set_role`, after the lead check: a member gets
+    `forbidden` before any validation error, the same as over MCP (ROLE-02). A lead sending any
+    other value gets 400 `role_invalid`."""
+
+    model_config = {"extra": "forbid"}
+
+    role: str = Field(max_length=16, json_schema_extra={"enum": ["lead", "member"]})

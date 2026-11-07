@@ -685,6 +685,26 @@
         "title": "RefreshResponse",
         "type": "object"
       },
+      "RoleChangeRequest": {
+        "additionalProperties": false,
+        "description": "PATCH /users/{id}/role. The schema advertises `lead | member` to the generated client, but\nthe value is checked in `user_service.set_role`, after the lead check: a member gets\n`forbidden` before any validation error, the same as over MCP (ROLE-02). A lead sending any\nother value gets 400 `role_invalid`.",
+        "properties": {
+          "role": {
+            "enum": [
+              "lead",
+              "member"
+            ],
+            "maxLength": 16,
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role"
+        ],
+        "title": "RoleChangeRequest",
+        "type": "object"
+      },
       "SearchHit": {
         "properties": {
           "created_at": {
@@ -3226,6 +3246,64 @@
           }
         ],
         "summary": "Reset Password",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/users/{user_id}/role": {
+      "patch": {
+        "description": "Lead-only (D-05). Never demotes the last active lead (409 `last_lead`). Sessions stay\nvalid: roles are read from the DB on every request (D-16).",
+        "operationId": "set_user_role",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleChangeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Set User Role",
         "tags": [
           "users"
         ]

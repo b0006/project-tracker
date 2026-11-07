@@ -18,6 +18,8 @@ initialized". Do not "clean that up".
 
 from __future__ import annotations
 
+import functools
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from mcp.server.auth.middleware.auth_context import get_access_token
@@ -35,9 +37,12 @@ from .core.config import settings
 from .core.db import SessionLocal
 from .core.deps import touch_api_token, utcnow
 from .core.enums import AREAS, PRIORITIES, STATUSES, TYPES, VIEWS
+from .core.errors import AppError, NotFoundError
 from .core.security import hash_api_token
 from .models import ActivityEvent, ApiToken, Comment, Ticket, TicketAssignee, User
 from .schemas.ticket import TicketCreate, TicketPatch
+from .services import user_service
+from .services.authz import require_lead
 from .services.event_logger import log_event
 from .services.ticket_service import create_ticket as svc_create_ticket
 from .services.ticket_service import update_ticket as svc_update_ticket
@@ -56,6 +61,21 @@ _MAX_LIMIT = 200
 class ToolError(_SdkToolError):
     """A user-facing tool error. Subclasses the SDK's ToolError so the message reaches
     the model (any other exception is masked as a bare "Error executing tool <name>")."""
+
+
+def mcp_adapter[**P, R](fn: Callable[P, Awaitable[R]]) -> Callable[P, Awaitable[R]]:
+    """The one AppError → ToolError translation for every tool (D-07, D-31). Services raise
+    AppError with a stable code; the model sees `<detail> (code: <code>)`. Anything else stays
+    masked by the SDK. `functools.wraps` keeps the signature, so the tool schema is unchanged."""
+
+    @functools.wraps(fn)
+    async def inner(*args: P.args, **kwargs: P.kwargs) -> R:
+        try:
+            return await fn(*args, **kwargs)
+        except AppError as e:
+            raise ToolError(f"{e.detail} (code: {e.code})") from e
+
+    return inner
 
 
 # ── Auth ─────────────────────────────────────────────────────────────────────
@@ -567,6 +587,29 @@ async def ticket_history(ticket_id: int, limit: int = 50) -> list[dict[str, Any]
             }
             for e, u in rows
         ]
+
+
+# ── User management (lead-only) ──────────────────────────────────────────────
+# There is deliberately no tool that creates users or resets passwords (D-15): a temporary
+# password must never pass through an AI provider. Those stay in the web UI and the CLI.
+
+
+@mcp.tool()
+@mcp_adapter
+async def set_user_role(username: str, role: str) -> dict[str, Any]:
+    """Lead-only. Make a teammate a "lead" or a "member". The team always keeps at least
+    one active lead, so the last lead cannot be demoted."""
+    async with SessionLocal() as db:
+        me = await _actor(db)
+        # The service checks this too; checking before the lookup keeps REST's precedence, so a
+        # member gets `forbidden` for an unknown username as well, never `not_found` (ROLE-02).
+        require_lead(me)
+        target = await get_user_by_username_ci(db, username)
+        if target is None:
+            raise NotFoundError("not_found", f"No user named {username.strip()!r}.")
+        u = await user_service.set_role(db, actor=me, user_id=target.id, role=role)
+        await db.commit()
+        return _user(u) | {"role": u.role}
 
 
 def build_mcp_app():

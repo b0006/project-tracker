@@ -78,10 +78,10 @@ async def lifespan(_app: FastAPI):
     if count == 0:
         print("=" * 72)
         print("Project Tracker: no users exist yet. Create the first one with:")
-        print("  docker exec -it skutickr-api python -m src.cli create-user \\")
-        print("    --email you@example.com --name 'You' --password 'YourPass123!'")
-        print("Or seed demo users + tickets with:")
-        print("  docker exec -it skutickr-api python -m src.cli seed")
+        print("  python -m src.cli create-user --username <you> --name '<You>' --role lead")
+        print("It prints a one-time temporary password; set your own at first sign-in.")
+        print("Or, in development only, seed demo users + tickets with:")
+        print("  python -m src.cli seed")
         print("=" * 72)
 
     # ⚠ Starlette does not run a mounted sub-app's lifespan. The MCP session manager

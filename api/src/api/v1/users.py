@@ -1,4 +1,4 @@
-"""/api/v1/users — list, create, detail, patch, reset password, deactivate, reactivate.
+"""/api/v1/users — list, create, detail, patch, role, reset password, deactivate, reactivate.
 
 Creating accounts is lead-only; the check lives in `user_service` (D-06). Members keep read access
 to the list for assignee pickers (D-05).
@@ -14,6 +14,7 @@ from ...core.db import get_db
 from ...core.deps import get_current_user
 from ...models import User
 from ...schemas import (
+    RoleChangeRequest,
     TemporaryPasswordResponse,
     UserCreateRequest,
     UserPatchRequest,
@@ -79,6 +80,21 @@ async def patch_user(
     u = await user_service.update_profile(
         db, actor=current_user, user_id=user_id, changes=data.model_dump(exclude_unset=True)
     )
+    await db.commit()
+    await db.refresh(u)
+    return UserResponse.model_validate(u)
+
+
+@router.patch("/{user_id}/role", response_model=UserResponse)
+async def set_user_role(
+    user_id: int,
+    data: RoleChangeRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> UserResponse:
+    """Lead-only (D-05). Never demotes the last active lead (409 `last_lead`). Sessions stay
+    valid: roles are read from the DB on every request (D-16)."""
+    u = await user_service.set_role(db, actor=current_user, user_id=user_id, role=data.role)
     await db.commit()
     await db.refresh(u)
     return UserResponse.model_validate(u)
