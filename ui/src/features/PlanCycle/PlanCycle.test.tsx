@@ -147,6 +147,21 @@ describe('usePlanMode', () => {
 
 describe('PlanCandidates', () => {
   const list = (items: unknown[]) => json(200, { items, total: items.length, limit: 200, offset: 0 })
+  const ticketCalls = () =>
+    fetchMock.mock.calls
+      .map(([input]) => new URL((input as Request).url))
+      .filter((u) => u.pathname === '/api/v1/tickets')
+  // Fresh Response per call: a body can be read only once. `/users` feeds the assignee names.
+  const serveTickets = (...responses: (() => Response)[]) => {
+    let n = 0
+    fetchMock.mockImplementation(async (input: unknown) => {
+      const path = new URL((input as Request).url).pathname
+      if (path === '/api/v1/users') return json(200, [])
+      const make = responses[Math.min(n, responses.length - 1)]
+      n += 1
+      return make()
+    })
+  }
 
   const renderCandidates = (selected: string[] = [], onChange = vi.fn()) => {
     const { Wrapper } = wrap('lead', '/cycles?plan=1')
@@ -159,13 +174,12 @@ describe('PlanCandidates', () => {
   }
 
   it('loads open tickets outside a cycle (limit 200) and filters by title or exact key', async () => {
-    fetchMock.mockResolvedValue(list([ticket(3, 'Login page'), ticket(7, 'Signup flow'), ticket(70, 'Logout')]))
+    serveTickets(() => list([ticket(3, 'Login page'), ticket(7, 'Signup flow'), ticket(70, 'Logout')]))
     renderCandidates(['UL-7'])
     expect(await screen.findByRole('heading', { name: 'Add tickets' })).toBeInTheDocument()
     expect(await screen.findByText('UL-3')).toBeInTheDocument()
 
-    const url = new URL((fetchMock.mock.calls[0][0] as Request).url)
-    expect(url.pathname).toBe('/api/v1/tickets')
+    const [url] = ticketCalls()
     expect(url.searchParams.get('cycle')).toBe('none')
     expect(url.searchParams.get('status')).toBe('IDEA,BACKLOG,TODO,IN_PROGRESS,IN_REVIEW,BLOCKED')
     expect(url.searchParams.get('limit')).toBe('200')
@@ -190,7 +204,7 @@ describe('PlanCandidates', () => {
   })
 
   it('a checkbox adds the key and keeps picks hidden by the filter', async () => {
-    fetchMock.mockResolvedValue(list([ticket(3, 'Login page'), ticket(7, 'Signup flow')]))
+    serveTickets(() => list([ticket(3, 'Login page'), ticket(7, 'Signup flow')]))
     const onChange = renderCandidates(['UL-7'])
     await screen.findByText('UL-3')
     fireEvent.change(screen.getByPlaceholderText('Filter by title or UL-42'), {
@@ -201,13 +215,13 @@ describe('PlanCandidates', () => {
   })
 
   it('shows the two empty copies', async () => {
-    fetchMock.mockResolvedValue(list([]))
+    serveTickets(() => list([]))
     renderCandidates()
     expect(await screen.findByText('No open tickets outside a cycle.')).toBeInTheDocument()
   })
 
   it('shows the no-match copy with how to clear it', async () => {
-    fetchMock.mockResolvedValue(list([ticket(3, 'Login page')]))
+    serveTickets(() => list([ticket(3, 'Login page')]))
     renderCandidates()
     await screen.findByText('UL-3')
     fireEvent.change(screen.getByPlaceholderText('Filter by title or UL-42'), {
@@ -219,8 +233,10 @@ describe('PlanCandidates', () => {
   })
 
   it('shows the error Alert with Reload tickets', async () => {
-    fetchMock.mockResolvedValueOnce(json(500, { detail: 'boom' }))
-    fetchMock.mockResolvedValue(list([ticket(3)]))
+    serveTickets(
+      () => json(500, { detail: 'boom' }),
+      () => list([ticket(3)]),
+    )
     renderCandidates()
     expect(await screen.findByText("Couldn't load tickets to add.")).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Reload tickets' }))
@@ -235,7 +251,7 @@ describe('PlanCandidates', () => {
       </Wrapper>,
     )
     await new Promise((r) => setTimeout(r, 20))
-    expect(fetchMock).not.toHaveBeenCalled()
+    expect(ticketCalls()).toHaveLength(0)
   })
 })
 

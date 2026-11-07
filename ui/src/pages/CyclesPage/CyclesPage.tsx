@@ -1,18 +1,22 @@
-import type { ReactNode } from 'react'
-import { Alert, Button, Empty, Flex, Result, Segmented, Spin, Tag, Typography } from 'antd'
+import { useState, type ReactNode } from 'react'
+import { Alert, App, Button, Empty, Flex, Result, Segmented, Spin, Tag, Typography } from 'antd'
+import { CalendarOutlined } from '@ant-design/icons'
 import { useSelector } from 'react-redux'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
   formatCycleRange,
   useCycleLabels,
   useGetCycleQuery,
+  usePlanCycleMutation,
   type Cycle,
   type CycleCounts,
+  type PlanResult,
 } from '@/entities/Cycle'
 import { selectIsLead } from '@/entities/User'
 import { CycleTicketTable } from '@/widgets/CycleTicketTable'
 import { UnassignedPanel } from '@/widgets/UnassignedPanel'
-import { getErrorCode } from '@/shared/api'
+import { PlanBar, PlanCandidates, PlanReviewModal, usePlanMode } from '@/features/PlanCycle'
+import { errorMessage, getErrorCode } from '@/shared/api'
 import { getRouteCycle, getRouteCycles } from '@/shared/const/router'
 import { plural } from '@/shared/lib/plural'
 
@@ -99,6 +103,10 @@ export const CyclesPage = () => {
   // under the new title; a background refetch of the same key keeps it.
   const { currentData, error, isError, isLoading, refetch } = useGetCycleQuery({ cycle: ref })
   const labels = useCycleLabels()
+  const { message } = App.useApp()
+  const plan = usePlanMode()
+  const [previewPlan, { isLoading: reviewing }] = usePlanCycleMutation()
+  const [preview, setPreview] = useState<PlanResult | null>(null)
 
   if (isError && !currentData) {
     if (isMissingCycle(error)) {
@@ -141,6 +149,28 @@ export const CyclesPage = () => {
   const meta = kind === 'past' ? range : `${cycle.key} · ${range}`
   const tooltipOf = (c: Cycle | undefined) =>
     c ? `${c.key} · ${formatCycleRange(c.first_day, c.last_day)}` : undefined
+  // Only this week and next week can be planned; `usePlanMode` is already false for members.
+  const planning = plan.active && kind !== 'past'
+  const canPlan = isLead && kind !== 'past'
+
+  const planButton = (
+    <Button type="primary" icon={<CalendarOutlined />} onClick={() => plan.enter()}>
+      Plan cycle
+    </Button>
+  )
+
+  // The preview is the same request as the apply, with `apply: false` (D-19).
+  const review = async () => {
+    try {
+      const result = await previewPlan({
+        cycle: cycle.key,
+        planRequest: { add: plan.add, remove: plan.remove, apply: false },
+      }).unwrap()
+      setPreview(result)
+    } catch (e: unknown) {
+      message.error(errorMessage(getErrorCode(e)))
+    }
+  }
 
   return (
     <Flex vertical gap={16}>
@@ -155,6 +185,9 @@ export const CyclesPage = () => {
               {STATUS_LABEL[cycle.status] ?? cycle.status}
             </Tag>
           </Flex>
+          {/* Lead buttons are hidden, not disabled, for members (UI-SPEC §1), and hide in Plan
+              mode so the bar holds the only primary button. */}
+          {canPlan && !planning && <Flex gap={8}>{planButton}</Flex>}
         </Flex>
         {kind !== 'past' && counts.tickets > 0 && (
           <Text type="secondary" style={{ display: 'block', marginTop: 4 }}>
@@ -175,8 +208,28 @@ export const CyclesPage = () => {
         />
       </Flex>
 
-      {kind !== 'past' && tickets.length === 0 ? (
-        <CycleEmpty kind={kind} isLead={isLead} />
+      {planning ? (
+        <>
+          <PlanBar
+            cycle={cycle}
+            addCount={plan.add.length}
+            removeCount={plan.remove.length}
+            reviewing={reviewing}
+            onReview={() => void review()}
+            onExit={plan.exit}
+          />
+          {tickets.length > 0 && (
+            <CycleTicketTable
+              tickets={tickets}
+              loading={isLoading}
+              planRemove={plan.remove}
+              onToggleRemove={plan.toggleRemove}
+            />
+          )}
+          <PlanCandidates active selected={plan.add} onChange={plan.setAdd} />
+        </>
+      ) : kind !== 'past' && tickets.length === 0 ? (
+        <CycleEmpty kind={kind} isLead={isLead} action={planButton} />
       ) : (
         <>
           {/* Only the active week can be taken from (D-21); it sits 16px above the table. */}
@@ -184,6 +237,19 @@ export const CyclesPage = () => {
           <CycleTicketTable tickets={tickets} loading={isLoading} />
         </>
       )}
+
+      <PlanReviewModal
+        open={planning && preview !== null}
+        cycle={cycle}
+        preview={preview}
+        add={plan.add}
+        remove={plan.remove}
+        onClose={() => setPreview(null)}
+        onApplied={() => {
+          setPreview(null)
+          plan.exit()
+        }}
+      />
     </Flex>
   )
 }

@@ -504,23 +504,31 @@ describe('CyclesPage: lead Plan mode', () => {
   it('Exit plan mode asks before discarding picks, and leaves at once without picks', async () => {
     servePlan()
     renderAt('/cycles?plan=1&add=UL-42', 'lead')
+    // Closed confirms may linger in jsdom (no animation end), so always act on the newest one.
+    const last = (name: string) => {
+      const all = screen.getAllByRole('button', { name })
+      return all[all.length - 1]
+    }
     fireEvent.click(await screen.findByRole('button', { name: 'Exit plan mode' }))
-    const confirm = await screen.findByRole('dialog')
-    expect(within(confirm).getByText('Discard your plan changes?')).toBeInTheDocument()
-    expect(within(confirm).getByText("You picked 1 change that hasn't been applied.")).toBeInTheDocument()
-    fireEvent.click(within(confirm).getByRole('button', { name: 'Keep planning' }))
-    await waitFor(() => expect(screen.queryByText('Discard your plan changes?')).not.toBeInTheDocument())
+    expect((await screen.findAllByText('Discard your plan changes?')).length).toBeGreaterThan(0)
+    expect(screen.getAllByText("You picked 1 change that hasn't been applied.").length).toBeGreaterThan(0)
+    fireEvent.click(last('Keep planning'))
+    await new Promise((r) => setTimeout(r, 20))
     expect(location()).toBe('/cycles?plan=1&add=UL-42')
 
+    const keepButtons = screen.queryAllByRole('button', { name: 'Keep planning' }).length
     fireEvent.click(screen.getByRole('button', { name: 'Exit plan mode' }))
-    const again = await screen.findByRole('dialog')
-    fireEvent.click(within(again).getByRole('button', { name: 'Discard changes' }))
+    await waitFor(() =>
+      expect(screen.queryAllByRole('button', { name: 'Keep planning' }).length).toBeGreaterThan(keepButtons),
+    )
+    fireEvent.click(last('Discard changes'))
     await waitFor(() => expect(location()).toBe('/cycles'))
 
     fireEvent.click(await screen.findByRole('button', { name: /Plan cycle/ }))
+    const before = screen.queryAllByRole('button', { name: 'Keep planning' }).length
     fireEvent.click(await screen.findByRole('button', { name: 'Exit plan mode' }))
     await waitFor(() => expect(location()).toBe('/cycles'))
-    expect(screen.queryByText('Discard your plan changes?')).not.toBeInTheDocument()
+    expect(screen.queryAllByRole('button', { name: 'Keep planning' }).length).toBeLessThanOrEqual(before)
   })
 
   it('a preview error toasts the mapped copy and keeps the picks', async () => {
