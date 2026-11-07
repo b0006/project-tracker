@@ -1,7 +1,7 @@
 import { useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { clear, useLogoutMutation } from '@/entities/User'
-import { clearAccessToken, rtkApi } from '@/shared/api'
+import { clearAccessToken, getRefreshPromise, rtkApi } from '@/shared/api'
 import { getRouteLogin } from '@/shared/const/router'
 import { useAppDispatch } from '@/shared/lib/hooks'
 
@@ -17,8 +17,12 @@ export const useLogout = () => {
   const [logout] = useLogoutMutation()
 
   return useCallback(async () => {
-    // Drop the access token first, so nothing (such as the `me` refetch that the logout
-    // mutation's `auth` invalidation triggers) runs as this user after they clicked Log out.
+    // WR-33: let a refresh that is already on the wire settle first. It rotates the refresh
+    // cookie, and the logout must present (and so revoke) the newest one, not the spent one.
+    await getRefreshPromise()?.catch(() => undefined)
+    // Drop the access token, so nothing (such as the `me` refetch that the logout mutation's
+    // `auth` invalidation triggers) runs as this user after they clicked Log out. This also
+    // bumps the session epoch, so a refresh landing later cannot re-arm the token.
     clearAccessToken()
     try {
       // Clears the refresh cookie; public, needs no access token. Best effort.

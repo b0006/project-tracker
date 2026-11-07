@@ -221,7 +221,32 @@ async def revoke_refresh_token(db: AsyncSession, raw: str | None) -> None:
         await _deny(
             db, jti=payload.jti, user_id=payload.sub, reason="logout", expires_at=payload.exp
         )
-    elif row.reason != "logout":
+        return
+    if row.reason != "logout":
         # A spent JWT that is still inside the grace window must not be honoured after logout.
         row.reason = "logout"
         await db.flush()
+    await _revoke_live_successor(db, row)
+
+
+# A chain only grows one link per refresh; this bound just keeps a corrupt chain from looping.
+_MAX_CHAIN = 32
+
+
+async def _revoke_live_successor(db: AsyncSession, row: RevokedRefreshToken) -> None:
+    """Logout presented a JWT that had already been spent (WR-33): a refresh raced the logout,
+    rotated the cookie, and the browser may have kept the new one. Revoke the newest, still-valid
+    refresh JWT of that chain too, so "Log out" really ends this session."""
+    jti = row.successor_jti
+    for _ in range(_MAX_CHAIN):
+        if not jti:
+            return
+        link = await db.get(RevokedRefreshToken, jti)
+        if link is None:
+            await _deny(
+                db, jti=jti, user_id=row.user_id, reason="logout", expires_at=_successor_expiry()
+            )
+            return
+        if link.reason != "rotated":
+            return  # already logged out or cancelled
+        jti = link.successor_jti

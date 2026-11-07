@@ -28,6 +28,9 @@ let accessToken: string | null = null
 let tokenExpiresAt: number | null = null
 // The in-flight refresh, shared so concurrent 401s refresh once.
 let refreshPromise: Promise<RefreshResult> | null = null
+// Session epoch: bumped whenever the token is cleared (logout, a dead session). A refresh that
+// started in an older epoch must not re-arm the token when it lands late (WR-33).
+let epoch = 0
 
 export function setAccessToken(token: string | null): void {
   accessToken = token
@@ -51,6 +54,11 @@ export function clearAccessToken(): void {
   accessToken = null
   tokenExpiresAt = null
   refreshPromise = null
+  epoch++
+}
+
+export function getEpoch(): number {
+  return epoch
 }
 
 export function isTokenExpiringSoon(bufferMs = 60_000): boolean {

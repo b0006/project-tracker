@@ -241,6 +241,30 @@ async def test_logout_closes_the_grace_window_of_a_spent_cookie(client, alice, c
     _assert_code(await _refresh(client, old), 401, "session_revoked")
 
 
+async def test_logout_racing_a_refresh_also_revokes_the_rotated_cookie(client, alice, clock):
+    # WR-33: the refresh spent A and issued B; the logout, sent with A, landed after it. The
+    # browser may have stored B, so B must die with the logout.
+    a, _ = await _login_cookie(client, "alice")
+    b = (await _refresh(client, a)).cookies[COOKIE]
+    client.cookies.clear()
+    client.cookies.set(COOKIE, a)
+    assert (await client.post("/api/v1/auth/logout")).status_code == 200
+    _assert_code(await _refresh(client, b), 401, "session_revoked")
+    _assert_code(await _refresh(client, a), 401, "session_revoked")
+    async with SessionLocal() as db:
+        assert (await db.get(User, alice.id)).token_version == 0
+
+
+async def test_logout_with_a_spent_cookie_revokes_the_newest_link(client, alice, clock):
+    a, _ = await _login_cookie(client, "alice")
+    b = (await _refresh(client, a)).cookies[COOKIE]
+    c = (await _refresh(client, b)).cookies[COOKIE]
+    client.cookies.clear()
+    client.cookies.set(COOKIE, a)
+    assert (await client.post("/api/v1/auth/logout")).status_code == 200
+    _assert_code(await _refresh(client, c), 401, "session_revoked")
+
+
 @pytest.mark.parametrize("cookie", [None, "garbage", "a.b.c"])
 async def test_logout_without_a_usable_cookie_still_succeeds(client, cookie):
     client.cookies.clear()

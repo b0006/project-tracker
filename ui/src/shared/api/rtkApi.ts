@@ -9,6 +9,7 @@ import { api, API_BASE_URL } from './apiConfig'
 import {
   clearAccessToken,
   getAccessToken,
+  getEpoch,
   getRefreshPromise,
   isTokenExpiringSoon,
   setAccessToken,
@@ -34,6 +35,10 @@ export async function refreshAccessToken(): Promise<RefreshResult> {
   const existing = getRefreshPromise()
   if (existing) return existing
 
+  // WR-33: a logout (clearAccessToken) bumps the epoch. A refresh that was already on the wire
+  // then lands in a newer epoch and must not bring the session back.
+  const started = getEpoch()
+  let settled = false
   const p = (async (): Promise<RefreshResult> => {
     try {
       const r = await fetch(api('/auth/refresh'), {
@@ -42,24 +47,27 @@ export async function refreshAccessToken(): Promise<RefreshResult> {
         headers: { 'Content-Type': 'application/json' },
       })
       if (!r.ok) {
-        clearAccessToken()
+        if (getEpoch() === started) clearAccessToken()
         return { token: null, reason: await reasonFrom(r) }
       }
       const data = await r.json()
+      if (getEpoch() !== started) return { token: null, reason: 'expired' }
       if (data.access_token) {
         setAccessToken(data.access_token)
         return { token: data.access_token as string, reason: 'expired' }
       }
       return { token: null, reason: 'expired' }
     } catch {
-      clearAccessToken()
+      if (getEpoch() === started) clearAccessToken()
       return { token: null, reason: 'expired' }
     } finally {
-      setRefreshPromise(null)
+      settled = true
+      // Only clear the slot if it is still ours: after a logout it may hold a newer refresh.
+      if (getEpoch() === started) setRefreshPromise(null)
     }
   })()
 
-  setRefreshPromise(p)
+  if (!settled) setRefreshPromise(p)
   return p
 }
 

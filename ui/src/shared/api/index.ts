@@ -9,4 +9,5 @@ export {
   getAccessToken,
   clearAccessToken,
   isTokenExpiringSoon,
+  getRefreshPromise,
 } from './tokenManager'

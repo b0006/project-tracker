@@ -1,8 +1,8 @@
 import { configureStore, type Middleware, type UnknownAction } from '@reduxjs/toolkit'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { rtkApi } from './rtkApi'
+import { refreshAccessToken, rtkApi } from './rtkApi'
 import { trackerApi } from './generated/trackerApi'
-import { clearAccessToken, setAccessToken } from './tokenManager'
+import { clearAccessToken, getAccessToken, getRefreshPromise, setAccessToken } from './tokenManager'
 
 // A probe endpoint on a non-auth path, so the 401 → refresh path applies to it.
 const probeApi = rtkApi.injectEndpoints({
@@ -146,5 +146,28 @@ describe('baseQueryWithReauth', () => {
     await store.dispatch(trackerApi.endpoints.logout.initiate())
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(urlOf(fetchMock.mock.calls[0])).toContain('/auth/logout')
+  })
+
+  it('a refresh that lands after a logout does not re-arm the token (WR-33 epoch guard)', async () => {
+    let release: (r: Response) => void = () => {}
+    fetchMock.mockImplementationOnce(
+      () => new Promise<Response>((resolve) => (release = resolve)),
+    )
+    const late = refreshAccessToken()
+    clearAccessToken() // the user logged out meanwhile
+
+    // A new refresh after the logout gets its own request and keeps its slot.
+    fetchMock.mockImplementationOnce(() => new Promise<Response>(() => {}))
+    void refreshAccessToken()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+
+    release(json(200, { access_token: freshToken(), expires_in: 3600 }))
+    await expect(late).resolves.toEqual({ token: null, reason: 'expired' })
+    expect(getAccessToken()).toBeNull()
+    // The late one's cleanup did not drop the newer in-flight refresh: a third caller still
+    // joins it instead of sending another request.
+    expect(getRefreshPromise()).not.toBeNull()
+    void refreshAccessToken()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 })
