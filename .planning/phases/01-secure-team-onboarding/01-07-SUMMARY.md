@@ -111,7 +111,7 @@ coverage:
     requirement: SEC-01
     verification:
       - kind: unit
-        ref: "ui/src/shared/api/getErrorCode.test.ts (17 tests)"
+        ref: "ui/src/shared/api/getErrorCode.test.ts (18 tests)"
         status: pass
     human_judgment: false
   - id: D4

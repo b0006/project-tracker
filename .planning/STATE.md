@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 1
 current_phase_name: Secure Team Onboarding
 status: executing
-stopped_at: Completed 01-06-PLAN.md
-last_updated: "2026-11-07T03:25:26.048Z"
+stopped_at: Completed 01-07-PLAN.md
+last_updated: "2026-11-07T03:37:33.735Z"
 last_activity: 2026-11-06
 last_activity_desc: Phase 1 execution started
-state_head: 56176ba2ba1c9308d6ba75d95cadde9c0423ac09
+state_head: 5301ec566e6c9db004dff653b647f16af57ca46f
 progress:
   total_phases: 6
   completed_phases: 0
   total_plans: 9
-  completed_plans: 6
+  completed_plans: 7
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-06)
 ## Current Position
 
 Phase: 1 (Secure Team Onboarding) — EXECUTING
-Plan: 7 of 9
+Plan: 8 of 9
 Status: Ready to execute
 Last activity: 2026-11-06 — Phase 1 execution started
 
@@ -62,6 +62,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 1 P04 | 10 min | 3 tasks | 16 files |
 | Phase 1 P05 | 8 min | 3 tasks | 21 files |
 | Phase 01 P06 | 8 min | 3 tasks | 28 files |
+| Phase 01 P07 | 8 min | 3 tasks | 25 files |
 
 ## Accumulated Context
 
@@ -94,6 +95,9 @@ Recent decisions affecting current work:
 - [Phase 01]: 01-06: authorization before existence everywhere for lead-only ops (update_profile, MCP user tools): a member gets forbidden for a missing user, a lead gets not_found
 - [Phase 01]: 01-06: MCP is the src/mcp_server/ package; _actor raises AppErrors and mcp_adapter is the single ToolError translation; tests patch src.mcp_server.auth._token_user_id
 - [Phase 01]: 01-06: search_service has search (REST snippet hits) and search_ticket_ids (MCP dedup best-first) to keep both outputs identical
+- [Phase 01]: Base query invalidates 'auth' on a forbidden 403 and the auth slice adopts any fulfilled /auth/me while signed in, so a role change reaches the nav without a reload
+- [Phase 01]: AuthGuard's flag-false redirect off /change-password targets state.from or dashboard, the same as the page's success navigation, so the two cannot race
+- [Phase 01]: getErrorCode folds 429, network errors and schema 422s (username, new_password) into codes; errorMessage is the only source of user-facing error copy
 
 ### Pending Todos
 
@@ -116,6 +120,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-07T03:25:26.032Z
-Stopped at: Completed 01-06-PLAN.md
+Last session: 2026-11-07T03:37:33.719Z
+Stopped at: Completed 01-07-PLAN.md
 Resume file: None

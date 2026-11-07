@@ -11,10 +11,10 @@ Cross-cutting rule for every requirement:
 
 ### Security (gate before any teammate logs in)
 
-- [ ] **SEC-01**: Changing passwords:
+- [x] **SEC-01**: Changing passwords:
   - A user can change only their own password, and must enter the current one.
   - Only a lead can reset someone else's password.
-- [ ] **SEC-02**: These events immediately invalidate that user's existing sessions (access and refresh tokens):
+- [x] **SEC-02**: These events immediately invalidate that user's existing sessions (access and refresh tokens):
   - a password change;
   - an admin reset;
   - deactivation.
@@ -31,7 +31,7 @@ Cross-cutting rule for every requirement:
 ### Accounts & Roles
 
 - [ ] **ACCT-01**: A lead can create an account for a teammate. The tracker generates a temporary password and shows it once.
-- [ ] **ACCT-02**: A user with a temporary password must change it before doing anything else. This is enforced server-side for the UI, REST, API-token creation and MCP.
+- [x] **ACCT-02**: A user with a temporary password must change it before doing anything else. This is enforced server-side for the UI, REST, API-token creation and MCP.
 - [ ] **ACCT-03**: A lead can reset a member's password and deactivate or reactivate a user.
 - [ ] **ROLE-01**: There are exactly two roles:
   - **lead**: manages users, cycles and labels, and posts the team report;
@@ -197,14 +197,14 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| SEC-01 | Phase 1 | Pending |
-| SEC-02 | Phase 1 | Pending |
+| SEC-01 | Phase 1 | Complete |
+| SEC-02 | Phase 1 | Complete |
 | SEC-03 | Phase 1 | Complete |
 | SEC-04 | Phase 1 | Complete |
 | SEC-05 | Phase 1 | Complete |
 | SEC-06 | Phase 1 | Pending |
 | ACCT-01 | Phase 1 | Pending |
-| ACCT-02 | Phase 1 | Pending |
+| ACCT-02 | Phase 1 | Complete |
 | ACCT-03 | Phase 1 | Pending |
 | ROLE-01 | Phase 1 | Pending |
 | ROLE-02 | Phase 1 | Pending |
