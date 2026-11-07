@@ -1,0 +1,155 @@
+import { configureStore } from '@reduxjs/toolkit'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { App } from 'antd'
+import { Provider } from 'react-redux'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { MentionRow } from '@/entities/Team'
+import { authReducer } from '@/entities/User'
+import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
+import { WaitingOnYouPanel } from './WaitingOnYouPanel'
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+
+const freshToken = () => {
+  const b64 = (o: object) => btoa(JSON.stringify(o)).replace(/=+$/, '')
+  return `${b64({ alg: 'none' })}.${b64({ exp: Math.floor(Date.now() / 1000) + 3600 })}.sig`
+}
+
+const mention = (id: number, over: Partial<MentionRow> = {}): MentionRow => ({
+  notification_id: 100 + id,
+  ticket_id: 40 + id,
+  ticket_key: `UL-${40 + id}`,
+  title: `Ticket ${40 + id}`,
+  actor: { username: 'bob', name: 'Bob' },
+  excerpt: `@me can you look at ${40 + id}?`,
+  day: '2026-11-12',
+  created_at: '2026-11-12T10:00:00Z',
+  ...over,
+})
+
+const fetchMock = vi.fn()
+const requests: { method: string; path: string; body: unknown }[] = []
+
+const serve = () => {
+  fetchMock.mockImplementation(async (input: unknown) => {
+    const req = input as Request
+    const url = new URL(req.url)
+    const path = url.pathname.replace(/^\/api\/v1/, '')
+    const text = req.method === 'GET' ? '' : await req.clone().text()
+    requests.push({ method: req.method, path, body: text ? JSON.parse(text) : null })
+    if (path === '/notifications/read') return new Response(null, { status: 204 })
+    return json(404, { detail: 'nope', code: 'not_found' })
+  })
+}
+
+const reads = () => requests.filter((r) => r.method === 'POST' && r.path === '/notifications/read')
+
+const renderPanel = (items: MentionRow[] | undefined, today = '2026-11-12') => {
+  const store = configureStore({
+    reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
+    middleware: (gDM) => gDM().concat(rtkApi.middleware),
+  })
+  render(
+    <Provider store={store}>
+      <MemoryRouter initialEntries={['/']}>
+        <App>
+          <Routes>
+            <Route path="/" element={<WaitingOnYouPanel items={items} today={today} />} />
+            <Route path="/tickets/:ref" element={<div>Ticket page</div>} />
+          </Routes>
+        </App>
+      </MemoryRouter>
+    </Provider>,
+  )
+}
+
+beforeEach(() => {
+  fetchMock.mockReset()
+  requests.length = 0
+  vi.stubGlobal('fetch', fetchMock)
+  setAccessToken(freshToken())
+  serve()
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  clearAccessToken()
+})
+
+describe('WaitingOnYouPanel', () => {
+  it('lists one row per unread mention in the server order', () => {
+    renderPanel([mention(2), mention(1, { day: '2026-11-11' })])
+    const links = screen.getAllByRole('link').map((a) => a.textContent)
+    expect(links).toEqual(['Ticket 42', 'Ticket 41'])
+  })
+
+  it('shows key, title link, who mentioned me and when, and the excerpt', () => {
+    renderPanel([mention(2), mention(1, { day: '2026-11-11', actor: { username: 'ann', name: 'Ann' } })])
+    const link = screen.getByRole('link', { name: 'Ticket 42' })
+    expect(link).toHaveAttribute('href', '/tickets/UL-42')
+    expect(link).toHaveAttribute('title', 'Ticket 42')
+    expect(screen.getByText('UL-42')).toBeInTheDocument()
+    expect(screen.getByText('Bob mentioned you · today')).toBeInTheDocument()
+    expect(screen.getByText('Ann mentioned you · yesterday')).toBeInTheDocument()
+    expect(screen.getByText('@me can you look at 42?')).toBeInTheDocument()
+  })
+
+  it('names the ticket on the mark-read button', () => {
+    renderPanel([mention(2)])
+    expect(screen.getByRole('button', { name: 'Mark the mention on UL-42 as read' })).toBeInTheDocument()
+  })
+
+  it('marks the mention read once, with its notification id, and shows no toast', async () => {
+    renderPanel([mention(2)])
+    const btn = screen.getByRole('button', { name: 'Mark the mention on UL-42 as read' })
+    fireEvent.click(btn)
+    fireEvent.click(btn)
+    await waitFor(() => expect(reads()).toHaveLength(1))
+    expect(reads()[0].body).toEqual({ ids: [102] })
+    expect(document.querySelector('.ant-message-notice')).toBeNull()
+  })
+
+  it('marks the mention read when I open the ticket from it', async () => {
+    renderPanel([mention(2)])
+    fireEvent.click(screen.getByRole('link', { name: 'Ticket 42' }))
+    expect(await screen.findByText('Ticket page')).toBeInTheDocument()
+    await waitFor(() => expect(reads()).toHaveLength(1))
+    expect(reads()[0].body).toEqual({ ids: [102] })
+  })
+
+  it('says nothing is waiting when the list is empty', () => {
+    renderPanel([])
+    expect(screen.getByText('Nothing is waiting on you.')).toBeInTheDocument()
+  })
+
+  it('shows a skeleton while loading', () => {
+    renderPanel(undefined)
+    expect(screen.getByText('Waiting on you')).toBeInTheDocument()
+    expect(document.querySelector('.ant-skeleton')).not.toBeNull()
+  })
+
+  it('falls back to the username, then to someone, for the actor', () => {
+    renderPanel([
+      mention(2, { actor: { username: 'bob', name: '' } }),
+      mention(1, { actor: null }),
+    ])
+    expect(screen.getByText('bob mentioned you · today')).toBeInTheDocument()
+    expect(screen.getByText('Someone mentioned you · today')).toBeInTheDocument()
+  })
+
+  it('renders an HTML excerpt as literal text, never as markup (backstop)', () => {
+    renderPanel([mention(2, { excerpt: '<img src=x onerror=alert(1)>' })])
+    expect(screen.getByText('<img src=x onerror=alert(1)>')).toBeInTheDocument()
+    expect(document.querySelector('img')).toBeNull()
+  })
+
+  it('keeps titles and excerpts to one line', () => {
+    renderPanel([mention(2, { excerpt: 'x'.repeat(400) })])
+    const row = screen.getByRole('link', { name: 'Ticket 42' }).closest('[data-mention-row]') as HTMLElement
+    expect(row).not.toBeNull()
+    expect(screen.getByRole('link', { name: 'Ticket 42' })).toHaveStyle({ whiteSpace: 'nowrap' })
+    expect(within(row).getByText('x'.repeat(400))).toHaveClass('ant-typography-ellipsis')
+  })
+})

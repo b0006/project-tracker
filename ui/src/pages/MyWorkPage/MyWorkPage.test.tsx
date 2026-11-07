@@ -4,6 +4,12 @@ import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useMarkReadMutation } from '@/entities/Notification'
+import {
+  useCreateMissingDraftsMutation,
+  useRegenerateReportMutation,
+  useSubmitReportMutation,
+} from '@/entities/Report'
 import { authReducer, setUser, type User } from '@/entities/User'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { RoutePaths } from '@/shared/const/router'
@@ -55,8 +61,11 @@ const myWork = (over: Record<string, unknown> = {}) => ({
 
 const dashboard = { stats: {}, my_open_tickets: [], my_watched_updates: [] }
 
+const workGets = () => requests.filter((r) => r.method === 'GET' && r.path === '/me/work').length
+
 type Handler = (path: string, method: string) => Response | undefined
 
+let submitApplied = true
 const fetchMock = vi.fn()
 const requests: { method: string; path: string }[] = []
 
@@ -70,8 +79,37 @@ const serve = (handler: Handler = () => undefined) => {
     if (res) return res
     if (path === '/me/work') return json(200, myWork())
     if (path === '/dashboard') return json(200, dashboard)
+    if (path === '/reports/9/submit') {
+      return json(200, { applied: submitApplied, report: null, rendered_text: '', submission: null })
+    }
+    if (path === '/reports/9/regenerate') return json(200, {})
+    if (path === '/reports/team/drafts') return json(200, { created: 1 })
+    if (path === '/notifications/read') return new Response(null, { status: 204 })
     return json(404, { detail: 'nope', code: 'not_found' })
   })
+}
+
+// Stand-ins for the report editor, the team report and the bell drawer: the same mutations from
+// their entity barrels, so the test proves the cache tags, not a component's own refetch.
+const Elsewhere = () => {
+  const [submit] = useSubmitReportMutation()
+  const [regenerate] = useRegenerateReportMutation()
+  const [createDrafts] = useCreateMissingDraftsMutation()
+  const [markRead] = useMarkReadMutation()
+  const body = { done: '', planned: '', problems: 'Нет', revision: 1 }
+  return (
+    <div>
+      <button onClick={() => void submit({ reportId: 9, reportSubmitRequest: { ...body, confirm: true } })}>
+        submit-applied
+      </button>
+      <button onClick={() => void submit({ reportId: 9, reportSubmitRequest: { ...body, confirm: false } })}>
+        submit-preview
+      </button>
+      <button onClick={() => void regenerate({ reportId: 9 })}>regenerate</button>
+      <button onClick={() => void createDrafts({ createDraftsRequest: {} })}>create-drafts</button>
+      <button onClick={() => void markRead([777])}>bell-mark-read</button>
+    </div>
+  )
 }
 
 const renderPage = (path = '/') => {
@@ -95,7 +133,15 @@ const renderPage = (path = '/') => {
       <MemoryRouter initialEntries={[path]}>
         <App>
           <Routes>
-            <Route path={RoutePaths.root} element={<MyWorkPage />} />
+            <Route
+              path={RoutePaths.root}
+              element={
+                <>
+                  <MyWorkPage />
+                  <Elsewhere />
+                </>
+              }
+            />
             {/* The same redirect AppRouter declares for the old Home. */}
             <Route path={RoutePaths.dashboard} element={<Navigate to={RoutePaths.root} replace />} />
             <Route path={RoutePaths.report} element={<div>My report page</div>} />
@@ -118,6 +164,7 @@ const card = (title: string) => {
 beforeEach(() => {
   fetchMock.mockReset()
   requests.length = 0
+  submitApplied = true
   vi.stubGlobal('fetch', fetchMock)
   setAccessToken(freshToken())
 })
@@ -276,5 +323,89 @@ describe('MyWorkPage', () => {
     serve()
     renderPage('/dashboard')
     expect(await screen.findByRole('heading', { name: 'My work' })).toBeInTheDocument()
+  })
+  it('puts Waiting on you between My report and Cycle progress, after This week on narrow screens', async () => {
+    serve()
+    renderPage()
+    await screen.findByText('Login page')
+    const titles = Array.from(document.querySelectorAll('.ant-card-head-title')).map((el) => el.textContent)
+    expect(titles.slice(0, 4)).toEqual(['My report', 'This week', 'Waiting on you', 'Cycle progress'])
+  })
+
+  it('lists my unread mentions and renders nothing for the Phase 4 reviews slot', async () => {
+    serve((p) =>
+      p === '/me/work'
+        ? json(
+            200,
+            myWork({
+              waiting_on_you: [
+                {
+                  notification_id: 501,
+                  ticket_id: 42,
+                  ticket_key: 'UL-42',
+                  title: 'Fix the login page',
+                  actor: { username: 'bob', name: 'Bob' },
+                  excerpt: '@me please review',
+                  day: '2026-11-12',
+                  created_at: '2026-11-12T10:00:00Z',
+                },
+              ],
+              reviews: [{ pr: 7, title: 'A pull request' }],
+            }),
+          )
+        : undefined,
+    )
+    renderPage()
+    expect(await screen.findByText('Bob mentioned you · today')).toBeInTheDocument()
+    expect(screen.queryByText(/review request|pull request/i)).toBeNull()
+  })
+
+  it('a mark-read on My work drops the row after the refetch', async () => {
+    let read = false
+    const row = {
+      notification_id: 501,
+      ticket_id: 42,
+      ticket_key: 'UL-42',
+      title: 'Fix the login page',
+      actor: { username: 'bob', name: 'Bob' },
+      excerpt: 'hi',
+      day: '2026-11-12',
+      created_at: '2026-11-12T10:00:00Z',
+    }
+    serve((p, m) => {
+      if (p === '/notifications/read' && m === 'POST') {
+        read = true
+        return new Response(null, { status: 204 })
+      }
+      if (p === '/me/work') return json(200, myWork({ waiting_on_you: read ? [] : [row] }))
+      return undefined
+    })
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark the mention on UL-42 as read' }))
+    expect(await screen.findByText('Nothing is waiting on you.')).toBeInTheDocument()
+  })
+
+  it.each(['submit-applied', 'regenerate', 'create-drafts', 'bell-mark-read'])(
+    'asks for /me/work again after %s',
+    async (action) => {
+      serve()
+      renderPage()
+      await screen.findByText('Login page')
+      const before = workGets()
+      fireEvent.click(screen.getByRole('button', { name: action }))
+      await waitFor(() => expect(workGets()).toBeGreaterThan(before))
+    },
+  )
+
+  it('does not refetch My work after a submit preview', async () => {
+    submitApplied = false
+    serve()
+    renderPage()
+    await screen.findByText('Login page')
+    const before = workGets()
+    fireEvent.click(screen.getByRole('button', { name: 'submit-preview' }))
+    await waitFor(() => expect(requests.some((r) => r.path === '/reports/9/submit')).toBe(true))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(workGets()).toBe(before)
   })
 })
