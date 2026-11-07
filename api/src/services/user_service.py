@@ -35,6 +35,11 @@ MIN_PASSWORD_LENGTH = 10
 
 _USERNAME_TAKEN = "Username already taken, regardless of letter case."
 
+# MCP tools read `me` (any case) as "the caller" (`_resolve_usernames`), so an account named `me`
+# could never be assigned or filtered there (WR-04). Reported as `username_taken`: it is taken, by
+# that alias, and the UI copy for the code ("already taken") tells the lead to pick another.
+RESERVED_USERNAMES = frozenset({"me"})
+
 
 def normalize_username(raw: str) -> str:
     return raw.strip()
@@ -46,6 +51,11 @@ def validate_new_username(raw: str) -> str:
         raise BadRequestError(
             "username_invalid",
             "Use 2–32 letters, numbers, dots, dashes or underscores.",  # noqa: RUF001 (UI copy)
+        )
+    if name.lower() in RESERVED_USERNAMES:  # ASCII-only here, so lower() is the SQLite fold
+        raise ConflictError(
+            "username_taken",
+            f"'{name}' is reserved: MCP reads it as 'me'. Choose another username.",
         )
     return name
 

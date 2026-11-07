@@ -83,6 +83,30 @@ async def test_create_case_variant_is_409(client: AsyncClient, lead_auth, member
     _assert_code(r, 409, "username_taken")
 
 
+@pytest.mark.parametrize("reserved", ["me", "Me", "ME", " me "])
+async def test_create_reserved_me_is_409(client: AsyncClient, lead_auth, reserved):
+    # WR-04: MCP reads `me` as the caller, so an account named `me` could never be targeted.
+    r = await client.post(
+        "/api/v1/users", json={"username": reserved, "name": "Me"}, headers=lead_auth
+    )
+    _assert_code(r, 409, "username_taken")
+    assert "reserved" in r.json()["detail"]
+
+
+async def test_rename_to_reserved_me_is_409(client: AsyncClient, member, member_auth):
+    r = await client.patch(
+        f"/api/v1/users/{member.id}", json={"username": "mE"}, headers=member_auth
+    )
+    _assert_code(r, 409, "username_taken")
+
+
+async def test_names_containing_me_are_fine(client: AsyncClient, lead_auth):
+    r = await client.post(
+        "/api/v1/users", json={"username": "meow", "name": "M"}, headers=lead_auth
+    )
+    assert r.status_code == 201, r.text
+
+
 @pytest.mark.parametrize("blank", ["", "   ", "\t"])
 async def test_create_blank_username_is_400(client: AsyncClient, lead_auth, blank):
     r = await client.post(
