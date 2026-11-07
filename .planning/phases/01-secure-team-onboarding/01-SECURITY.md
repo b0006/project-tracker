@@ -92,6 +92,7 @@ created: "2026-11-07"
 | Risk ID | Threat Ref | Rationale | Accepted By | Date |
 |---------|------------|-----------|-------------|------|
 | AR-01 | T-01-29 | Client-side forced-change routing is UX only; every REST route and MCP tool refuses a pending user server-side (T-01-11). | plan 01-07 threat model (YOLO, orchestrator) | 2026-11-07 |
+| AR-03 | (verifier note, ACCT-01) | The lead sees each one-time temporary password and could sign in as the teammate before they do (and choose the password). Inherent to lead-issued accounts without email/invite links (deferred in CONTEXT). Detectable: the teammate's temp password then fails, and the activity history shows the change; the lead is the trust root of this 9-person team. | orchestrator (YOLO), after verifier | 2026-11-07 |
 | AR-02 | T-01-33 | Client-side lead gating (RequireLead/Sidebar) is UX only; lead-only mutations are refused in services for REST, MCP and CLI (T-01-24, D-09 matrix). | plan 01-08 threat model (YOLO, orchestrator) | 2026-11-07 |
 
 *Accepted risks do not resurface in future audit runs.*
