@@ -119,6 +119,31 @@ describe('WaitingOnYouPanel', () => {
     expect(document.querySelector('.ant-message-notice')).toBeNull()
   })
 
+  // UI2-WR-02: the row stays until the /me/work refetch removes it; the guard must hold until then.
+  it('sends no second mark-read after the first one succeeds and the row is still shown', async () => {
+    renderPanel([mention(2)])
+    const btn = screen.getByRole('button', { name: 'Mark the mention on UL-42 as read' })
+    fireEvent.click(btn)
+    await waitFor(() => expect(reads()).toHaveLength(1))
+    await new Promise((r) => setTimeout(r, 20))
+    fireEvent.click(screen.getByRole('button', { name: 'Mark the mention on UL-42 as read' }))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(reads()).toHaveLength(1)
+  })
+
+  it('lets me retry after a failed mark-read and says it failed', async () => {
+    fetchMock.mockImplementationOnce(async (input: unknown) => {
+      const req = input as Request
+      requests.push({ method: req.method, path: new URL(req.url).pathname.replace(/^\/api\/v1/, ''), body: null })
+      return json(500, { detail: 'boom' })
+    })
+    renderPanel([mention(2)])
+    fireEvent.click(screen.getByRole('button', { name: 'Mark the mention on UL-42 as read' }))
+    expect(await screen.findByText("Couldn't mark it as read. Try again.")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Mark the mention on UL-42 as read' }))
+    await waitFor(() => expect(reads()).toHaveLength(2))
+  })
+
   it('marks the mention read when I open the ticket from it', async () => {
     renderPanel([mention(2)])
     fireEvent.click(screen.getByRole('link', { name: 'Ticket 42' }))

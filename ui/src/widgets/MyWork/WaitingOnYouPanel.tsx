@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { Button, Card, Empty, Flex, Grid, Skeleton, Tooltip, Typography, theme } from 'antd'
+import { App, Button, Card, Empty, Flex, Grid, Skeleton, Tooltip, Typography, theme } from 'antd'
 import { CheckOutlined } from '@ant-design/icons'
 import { Link } from 'react-router-dom'
 import { useMarkReadMutation } from '@/entities/Notification'
@@ -30,8 +30,11 @@ export const WaitingOnYouPanel = ({ items, today }: Props) => {
   const { token } = theme.useToken()
   const screens = Grid.useBreakpoint()
   const [markRead] = useMarkReadMutation()
+  const { message } = App.useApp()
   // One request per row: a double click or a click-through during a pending mark sends nothing more.
-  // The ref guards synchronously; the state only drives the button's spinner.
+  // The ref guards synchronously; the state only drives the button's spinner. After a successful
+  // mark the guard stays on: the row only leaves once the /me/work refetch lands, and a click in
+  // that window must not send a second request (UI2-WR-02). A failure releases it for a retry.
   const inFlight = useRef(new Set<number>())
   const [pending, setPending] = useState<ReadonlySet<number>>(new Set())
 
@@ -41,14 +44,14 @@ export const WaitingOnYouPanel = ({ items, today }: Props) => {
     setPending((s) => new Set(s).add(id))
     void markRead([id])
       .unwrap()
-      .catch(() => {})
-      .finally(() => {
+      .catch(() => {
         inFlight.current.delete(id)
         setPending((s) => {
           const next = new Set(s)
           next.delete(id)
           return next
         })
+        void message.error("Couldn't mark it as read. Try again.")
       })
   }
 
