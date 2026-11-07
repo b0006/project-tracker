@@ -71,3 +71,44 @@ def test_mcp_never_imports_the_rest_layer(path: Path):
     tree = ast.parse(path.read_text(encoding="utf-8"))
     bad = [node.lineno for node in ast.walk(tree) if _imports_rest_layer(node, path)]
     assert not bad, f"{_rel(path)} imports src.api at lines {bad}"
+
+
+# Every non-test module of the app, for the event/notification writer rule below.
+APP_FILES = sorted(p for p in SRC.rglob("*.py") if "tests" not in p.relative_to(SRC).parts)
+WRITER = SRC / "services" / "event_logger.py"
+
+
+def _constructs(tree: ast.AST, names: set[str]) -> list[int]:
+    """Line numbers of `Name(...)` / `models.Name(...)` calls for any of `names`."""
+    lines = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            f = node.func
+            name = (
+                f.id
+                if isinstance(f, ast.Name)
+                else f.attr
+                if isinstance(f, ast.Attribute)
+                else None
+            )
+            if name in names:
+                lines.append(node.lineno)
+    return lines
+
+
+@pytest.mark.parametrize("path", APP_FILES, ids=_rel)
+def test_only_log_event_writes_events_and_notifications(path: Path):
+    """CLAUDE.md invariant and MENT-01 (03-VERIFICATION item 5): `ActivityEvent` and
+    `Notification` rows are built only in `services/event_logger.py`, so mentions, reasons and
+    fan-out can never be bypassed by a hand-written row."""
+    if path == WRITER:
+        return
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    bad = _constructs(tree, {"ActivityEvent", "Notification"})
+    assert not bad, f"{_rel(path)} builds ActivityEvent/Notification rows at lines {bad}"
+
+
+def test_the_writer_rule_sees_the_writer():
+    tree = ast.parse(WRITER.read_text(encoding="utf-8"))
+    assert _constructs(tree, {"Notification"}), "event_logger no longer builds Notification rows"
+    assert _constructs(tree, {"ActivityEvent"})
