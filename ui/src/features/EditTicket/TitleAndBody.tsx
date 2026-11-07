@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { App, Button, Input, Space, Typography } from 'antd'
 import { EditOutlined } from '@ant-design/icons'
 import { usePatchTicketMutation, type Ticket } from '@/entities/Ticket'
@@ -9,9 +9,11 @@ const { Title } = Typography
 
 interface Props {
   ticket: Ticket
+  /** Header actions left of Edit. A slot, because a feature must not import another feature. */
+  actions?: ReactNode
 }
 
-export const TitleAndBody = ({ ticket }: Props) => {
+export const TitleAndBody = ({ ticket, actions }: Props) => {
   const { message } = App.useApp()
   const [editing, setEditing] = useState(false)
   const [title, setTitle] = useState(ticket.title)
@@ -60,9 +62,12 @@ export const TitleAndBody = ({ ticket }: Props) => {
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
         <Title level={3} style={{ margin: 0 }}>
-          #{ticket.id} — {ticket.title}
+          {ticket.key} — {ticket.title}
         </Title>
-        <Button icon={<EditOutlined />} onClick={start}>Edit</Button>
+        <Space size={8}>
+          {actions}
+          <Button icon={<EditOutlined />} onClick={start}>Edit</Button>
+        </Space>
       </div>
       <Markdown>{ticket.body_md}</Markdown>
     </div>

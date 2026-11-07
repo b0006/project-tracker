@@ -27,6 +27,7 @@ import {
   getRouteRoot,
   getRouteSettings,
   getRouteUsers,
+  RoutePaths,
 } from '@/shared/const/router'
 
 export const AppRouter = () => (
@@ -56,7 +57,7 @@ export const AppRouter = () => (
       <Route path={getRouteMyBacklog()} element={<MyBacklogPage />} />
       <Route path={getRouteBacklog()} element={<BacklogPage />} />
       <Route path={getRouteArchive()} element={<ArchivePage />} />
-      <Route path="/tickets/:id" element={<TicketPage />} />
+      <Route path={RoutePaths.ticket} element={<TicketPage />} />
       <Route
         path={getRouteUsers()}
         element={

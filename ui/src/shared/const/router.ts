@@ -1,3 +1,5 @@
+import { formatTicketKey } from '@/shared/lib/tickets/ticketKey'
+
 export const RoutePaths = {
   root: '/',
   login: '/login',
@@ -8,7 +10,7 @@ export const RoutePaths = {
   myBacklog: '/my-backlog',
   backlog: '/backlog',
   archive: '/archive',
-  ticket: '/tickets/:id',
+  ticket: '/tickets/:ref',
   users: '/users',
   settings: '/settings',
   health: '/health',
@@ -23,7 +25,9 @@ export const getRouteActive = () => RoutePaths.active
 export const getRouteMyBacklog = () => RoutePaths.myBacklog
 export const getRouteBacklog = () => RoutePaths.backlog
 export const getRouteArchive = () => RoutePaths.archive
-export const getRouteTicket = (id: number | string) => `/tickets/${id}`
+// A number is formatted as its key (`/tickets/UL-42`, D-05); a string (a key) passes through.
+export const getRouteTicket = (ref: number | string) =>
+  `/tickets/${typeof ref === 'number' ? formatTicketKey(ref) : ref}`
 export const getRouteUsers = () => RoutePaths.users
 export const getRouteSettings = () => RoutePaths.settings
 export const getRouteHealth = () => RoutePaths.health

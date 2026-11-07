@@ -1,4 +1,4 @@
-import { App, Button, Card, Select, Space, Tag, Typography } from 'antd'
+import { App, Button, Card, Select, Space, Tag, Typography, theme } from 'antd'
 import { EyeOutlined } from '@ant-design/icons'
 import { useSelector } from 'react-redux'
 import {
@@ -27,6 +27,7 @@ interface Props {
 
 export const TicketSidebar = ({ ticket }: Props) => {
   const { message } = App.useApp()
+  const { token } = theme.useToken()
   const me = useSelector(selectUser)
   const { users, nameOf } = useUsersById()
   const [patch] = usePatchTicketMutation()
@@ -55,7 +56,7 @@ export const TicketSidebar = ({ ticket }: Props) => {
 
   return (
     <Card size="small">
-      <Space direction="vertical" style={{ width: '100%' }}>
+      <Space orientation="vertical" style={{ width: '100%' }}>
         <Button
           block
           type={amWatching ? 'default' : 'primary'}
@@ -66,7 +67,7 @@ export const TicketSidebar = ({ ticket }: Props) => {
         </Button>
 
         <div>
-          <Text type="secondary" style={{ fontSize: 12 }}>Status</Text>
+          <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>Status</Text>
           <Select
             value={ticket.status}
             style={{ width: '100%' }}
@@ -75,7 +76,7 @@ export const TicketSidebar = ({ ticket }: Props) => {
           />
         </div>
         <div>
-          <Text type="secondary" style={{ fontSize: 12 }}>Priority</Text>
+          <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>Priority</Text>
           <Select
             value={ticket.priority}
             style={{ width: '100%' }}
@@ -84,7 +85,7 @@ export const TicketSidebar = ({ ticket }: Props) => {
           />
         </div>
         <div>
-          <Text type="secondary" style={{ fontSize: 12 }}>Type</Text>
+          <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>Type</Text>
           <Select
             value={ticket.type}
             style={{ width: '100%' }}
@@ -93,7 +94,7 @@ export const TicketSidebar = ({ ticket }: Props) => {
           />
         </div>
         <div>
-          <Text type="secondary" style={{ fontSize: 12 }}>Area</Text>
+          <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>Area</Text>
           <Select
             value={ticket.area}
             style={{ width: '100%' }}
@@ -102,7 +103,7 @@ export const TicketSidebar = ({ ticket }: Props) => {
           />
         </div>
         <div>
-          <Text type="secondary" style={{ fontSize: 12 }}>Assignees</Text>
+          <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>Assignees</Text>
           <Select<number[]>
             mode="multiple"
             value={ticket.assignees}
@@ -116,11 +117,25 @@ export const TicketSidebar = ({ ticket }: Props) => {
           />
         </div>
         <div>
-          <Text type="secondary" style={{ fontSize: 12 }}>Reporter</Text>
+          <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>Reporter</Text>
           <div>{nameOf(ticket.reporter_id)}</div>
         </div>
+        {ticket.branch_name && (
+          <div>
+            <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>Branch</Text>
+            {/* The manual-copy fallback for Copy branch: selectable, the full value in title. */}
+            <Text
+              code
+              ellipsis
+              title={ticket.branch_name}
+              style={{ display: 'block', maxWidth: '100%', userSelect: 'all' }}
+            >
+              {ticket.branch_name}
+            </Text>
+          </div>
+        )}
         <div>
-          <Text type="secondary" style={{ fontSize: 12 }}>Labels</Text>
+          <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>Labels</Text>
           <Select
             mode="tags"
             value={ticket.labels}
@@ -131,7 +146,7 @@ export const TicketSidebar = ({ ticket }: Props) => {
         </div>
         {watchers.length > 0 && (
           <div>
-            <Text type="secondary" style={{ fontSize: 12 }}>Watchers</Text>
+            <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>Watchers</Text>
             <div>
               {watchers.map((id) => <Tag key={id}>{nameOf(id)}</Tag>)}
             </div>

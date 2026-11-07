@@ -27,3 +27,5 @@ export {
   useListWatchersQuery,
   useListTicketAttachmentsQuery,
 } from './api/ticketApi'
+export { TicketKey } from './ui/TicketKey'
+export { TICKET_KEY_PREFIX, formatTicketKey, parseTicketRef } from '@/shared/lib/tickets/ticketKey'

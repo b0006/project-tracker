@@ -7,6 +7,8 @@ export type TicketView = 'active' | 'backlog' | 'archive'
 
 export interface Ticket {
   id: number
+  key: string           // UL-42, derived by the server from id (D-01)
+  branch_name: string   // feat/UL-42-<slug>, computed by the server (D-06); the UI never builds it
   title: string
   body_md: string
   area: TicketArea
