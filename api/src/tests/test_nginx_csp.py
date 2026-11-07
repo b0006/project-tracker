@@ -14,12 +14,14 @@ from pathlib import Path
 NGINX_CONF = Path(__file__).resolve().parents[3] / "ui" / "nginx.conf"
 
 EXPECTED_CSP = (
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    "default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; "
+    "style-src 'self' 'unsafe-inline'; "
     "img-src 'self' blob:; font-src 'self'; connect-src 'self'; object-src 'none'; "
     "base-uri 'self'; frame-ancestors 'none'; form-action 'self'; "
     "report-uri /api/v1/csp-report"
 )
-CSP_NAMES = {"Content-Security-Policy", "Content-Security-Policy-Report-Only"}
+# Enforced since the 2026-11-07 production bake (D-24); Report-Only is no longer accepted.
+CSP_NAMES = {"Content-Security-Policy"}
 
 _TOKEN = re.compile(r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'|[{};]|[^\s{};"\']+')
 
