@@ -121,7 +121,26 @@ Plans:
   4. When the week ends, the cycle closes on its own, and repeating the close changes nothing. Unfinished tickets appear in the next cycle with a "carried ×N" badge. The cycle history shows what was planned, what was added mid-cycle and what slipped. This also holds across the 2026-W53 New Year week.
   5. An AI client (Cline, OpenCode or Zed) can do all of the above with flat, verb-named tools that take human keys (`UL-42`, usernames, `2026-W46`). Closing a cycle requires an explicit confirm. Ticket bodies and comments come back clearly delimited as untrusted data, and the MCP setup guide lists every tool.
 
-**Plans**: TBD
+**Plans:** 6 plans in 6 waves (sequential on main)
+
+Plans:
+**Wave 1**
+- [ ] 02-01-PLAN.md — `UL-n` keys + branch names on REST/MCP/search, `ticket: str | int` MCP tools, untrusted-data wrapping, the Russian guide + its contract test
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 02-02-PLAN.md — UI: `UL-n` everywhere, `/tickets/UL-42` route, Copy branch, Cmd+K quick open
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 02-03-PLAN.md — cycle core: ISO-week module tested first (W53), migration 0009, lazy `ensure_current`, idempotent close + carry-over, early close with confirm, history + carry counts, MCP `cycle_status`/`list_cycles`/`cycle_history`/`close_cycle`, ADRs 0013–0014
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 02-04-PLAN.md — take (race-proof), unassigned, plan preview → apply, IN_PROGRESS auto-add, badge fields on every ticket, `?cycle=` filters, MCP `take_ticket`/`plan_cycle` (18 tools), membership invariant
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 02-05-PLAN.md — UI: Cycles page (this/next week, Unassigned + Take, Plan mode with review, Close cycle, history)
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [ ] 02-06-PLAN.md — UI: cycle filter on board and lists, badges, ticket-page Cycle row + Take, auto-add toast, `describeEvent` with `CYCLE_CHANGE`
 **UI hint**: yes
 **Research flag**: no (standard patterns).
 **Notes**:
