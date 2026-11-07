@@ -57,11 +57,14 @@ export const ticketApi = rtkApi.injectEndpoints({
         'cycles',
       ],
     }),
+    // A deleted ticket also leaves its cycle, the Unassigned card and the dashboard (WR-UI-06).
     deleteTicket: b.mutation<void, number>({
       query: (id) => ({ url: `/tickets/${id}`, method: 'DELETE' }),
       invalidatesTags: (_r, _e, id) => [
         { type: 'Ticket', id },
         { type: 'TicketList', id: 'LIST' },
+        { type: 'Dashboard', id: 'ME' },
+        'cycles',
       ],
     }),
     bulkPatchTickets: b.mutation<BulkPatchResponse, BulkPatchItem[]>({
