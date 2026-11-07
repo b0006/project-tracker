@@ -2,9 +2,13 @@ import { Button, Card, Empty, List, Space, Typography } from 'antd'
 import { DeleteOutlined, FileOutlined } from '@ant-design/icons'
 import { useDeleteAttachmentMutation, type Attachment } from '@/entities/Attachment'
 import { API_BASE_URL, getAccessToken } from '@/shared/api'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 const { Text } = Typography
+
+// Only these server-sanitised types get an inline preview (D-22). The server sniffs the bytes, so
+// an SVG or HTML file never arrives with an image/* type in this set and is never rendered.
+const INLINE_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
 
 interface Props {
   attachments: Attachment[]
@@ -13,7 +17,7 @@ interface Props {
 
 /**
  * Attachments are served auth-gated (Bearer token required). Since <img src="…"> can't
- * attach headers, we fetch each image as a blob and render it from an object URL.
+ * attach headers, we fetch each allowlisted image as a blob and render it from an object URL.
  * Non-image files get a simple link that opens in a new tab (browser will still need the token;
  * for the internal tool we accept that non-image attachments are download-via-blob as well).
  */
@@ -48,7 +52,7 @@ export const AttachmentsPanel = ({ attachments, onChanged }: Props) => {
               />,
             ]}
           >
-            {a.mime_type.startsWith('image/')
+            {INLINE_IMAGE_TYPES.has(a.mime_type)
               ? <AuthedImage attachment={a} />
               : (
                 <Space>
@@ -73,19 +77,40 @@ function formatBytes(n: number): string {
 }
 
 const AuthedImage = ({ attachment }: { attachment: Attachment }) => {
-  const [url, setUrl] = useState<string | null>(null)
+  // Keyed by the attachment URL so a changed attachment shows "Loading…" again without a
+  // synchronous reset in the effect. `src: null` means the fetch failed.
+  const [loaded, setLoaded] = useState<{ key: string; src: string | null } | null>(null)
+  const key = `${attachment.url}|${attachment.mime_type}`
 
-  if (url === null) {
+  useEffect(() => {
+    const controller = new AbortController()
+    let objectUrl: string | null = null
     fetch(`${API_BASE_URL}${attachment.url}`, {
       headers: { Authorization: `Bearer ${getAccessToken() ?? ''}` },
+      signal: controller.signal,
     })
-      .then((r) => r.blob())
-      .then((b) => setUrl(URL.createObjectURL(b)))
-      .catch(() => setUrl(''))
-  }
+      .then((r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`)
+        return r.arrayBuffer()
+      })
+      .then((buf) => {
+        if (controller.signal.aborted) return
+        // Type the blob from the server-sanitised mime, never from anything the uploader sent.
+        objectUrl = URL.createObjectURL(new Blob([buf], { type: attachment.mime_type }))
+        setLoaded({ key, src: objectUrl })
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setLoaded({ key, src: null })
+      })
+    return () => {
+      controller.abort()
+      if (objectUrl) URL.revokeObjectURL(objectUrl)
+    }
+  }, [key, attachment.url, attachment.mime_type])
 
-  if (!url) return <Text type="secondary">Loading…</Text>
-  return <img src={url} alt={attachment.filename} style={{ maxWidth: 200, borderRadius: 4 }} />
+  if (loaded?.key !== key) return <Text type="secondary">Loading…</Text>
+  if (!loaded.src) return <Text type="secondary">{attachment.filename}</Text>
+  return <img src={loaded.src} alt={attachment.filename} style={{ maxWidth: 200, borderRadius: 4 }} />
 }
 
 const AuthedDownload = ({ attachment }: { attachment: Attachment }) => {

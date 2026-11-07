@@ -19,6 +19,7 @@ from ...schemas import (
     TicketPatch,
     TicketResponse,
 )
+from ...services.attachment_service import attachment_to_response
 from ...services.ticket_service import create_ticket, update_ticket
 
 router = APIRouter()
@@ -288,20 +289,7 @@ async def list_ticket_attachments(
         .scalars()
         .all()
     )
-    return [
-        AttachmentResponse(
-            id=a.id,
-            ticket_id=a.ticket_id,
-            comment_id=a.comment_id,
-            uploader_id=a.uploader_id,
-            filename=a.filename,
-            mime_type=a.mime_type,
-            size_bytes=a.size_bytes,
-            url=f"/api/v1/attachments/{a.id}",
-            created_at=a.created_at,
-        )
-        for a in rows
-    ]
+    return [attachment_to_response(a) for a in rows]
 
 
 @router.post("/{ticket_id}/watch", status_code=status.HTTP_204_NO_CONTENT)

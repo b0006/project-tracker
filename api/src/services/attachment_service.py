@@ -1,8 +1,17 @@
-"""Attachment uploads: store under /data/attachments/ by UUID, stream back auth-gated."""
+"""Attachment uploads: store under /data/attachments/ by UUID, stream back auth-gated.
+
+Serving policy (SEC-03, D-20..D-22): the type of an attachment is detected from its magic bytes,
+never taken from the client. Only the raster images in `INLINE_ALLOWLIST` are ever served inline;
+everything else (SVG, HTML, XML, PDF, ...) downloads as `application/octet-stream` with
+`Content-Disposition: attachment`, so no uploaded file can run script on the tracker origin.
+Rows written before this rule may carry a client-claimed `mime_type`; `safe_mime` re-sniffs the
+stored file at read time, so no data migration is needed and the column is never trusted.
+"""
 
 from __future__ import annotations
 
 import re
+import urllib.parse
 import uuid
 from pathlib import Path
 
@@ -11,6 +20,64 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.config import settings
 from ..models import Attachment, Ticket, User
+from ..schemas import AttachmentResponse
+
+OCTET_STREAM = "application/octet-stream"
+
+# The only types a browser may render from an attachment URL. SVG is deliberately absent: it is
+# an XML document that can carry script.
+INLINE_ALLOWLIST = frozenset({"image/png", "image/jpeg", "image/gif", "image/webp"})
+
+_SIGNATURES: tuple[tuple[bytes, str], ...] = (
+    (b"\x89PNG\r\n\x1a\n", "image/png"),
+    (b"\xff\xd8\xff", "image/jpeg"),
+    (b"GIF87a", "image/gif"),
+    (b"GIF89a", "image/gif"),
+)
+_SNIFF_BYTES = 16
+
+
+def sniff_mime(head: bytes) -> str:
+    """Detect an allowlisted image type from the first bytes of a file; anything else is binary."""
+    for sig, mime in _SIGNATURES:
+        if head.startswith(sig):
+            return mime
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return "image/webp"
+    return OCTET_STREAM
+
+
+def safe_mime(a: Attachment) -> str:
+    """The type to serve for `a`, re-sniffed from the stored file (old rows may carry a lie)."""
+    try:
+        with open(a.stored_path, "rb") as f:
+            return sniff_mime(f.read(_SNIFF_BYTES))
+    except OSError:
+        return OCTET_STREAM
+
+
+def content_disposition(kind: str, filename: str) -> str:
+    """RFC 6266 header value with an ASCII fallback plus the RFC 5987 UTF-8 `filename*`."""
+    # Printable ASCII only, minus quotes and backslashes: nothing can end the quoted string or
+    # inject a header line, whatever an old row's filename holds.
+    fallback = "".join(c for c in filename if " " <= c <= "~" and c not in '"\\') or "file"
+    encoded = urllib.parse.quote(filename, safe="")
+    return f"{kind}; filename=\"{fallback}\"; filename*=UTF-8''{encoded}"
+
+
+def attachment_to_response(a: Attachment) -> AttachmentResponse:
+    return AttachmentResponse(
+        id=a.id,
+        ticket_id=a.ticket_id,
+        comment_id=a.comment_id,
+        uploader_id=a.uploader_id,
+        filename=a.filename,
+        mime_type=safe_mime(a),
+        size_bytes=a.size_bytes,
+        url=f"/api/v1/attachments/{a.id}",
+        created_at=a.created_at,
+    )
+
 
 # Strip any path separators and non-basic chars from the original filename before storing.
 # (The real path is UUID-named; we only keep the original for the Content-Disposition header.)
@@ -61,7 +128,8 @@ async def save_upload(
         uploader_id=uploader.id,
         filename=_sanitize_filename(upload.filename or "file"),
         stored_path=str(stored_path),
-        mime_type=upload.content_type or "application/octet-stream",
+        # Sniffed from the bytes; the client's claimed content_type is never stored (D-20).
+        mime_type=sniff_mime(data[:_SNIFF_BYTES]),
         size_bytes=size,
     )
     db.add(attachment)

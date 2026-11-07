@@ -13,24 +13,17 @@ from ...core.db import get_db
 from ...core.deps import get_current_user
 from ...models import Attachment, Comment, Ticket, User
 from ...schemas import AttachmentResponse
-from ...services.attachment_service import save_upload
+from ...services.attachment_service import (
+    INLINE_ALLOWLIST,
+    OCTET_STREAM,
+    attachment_to_response,
+    content_disposition,
+    safe_mime,
+    save_upload,
+)
 from ...services.event_logger import log_event
 
 router = APIRouter()
-
-
-def _to_response(a: Attachment) -> AttachmentResponse:
-    return AttachmentResponse(
-        id=a.id,
-        ticket_id=a.ticket_id,
-        comment_id=a.comment_id,
-        uploader_id=a.uploader_id,
-        filename=a.filename,
-        mime_type=a.mime_type,
-        size_bytes=a.size_bytes,
-        url=f"/api/v1/attachments/{a.id}",
-        created_at=a.created_at,
-    )
 
 
 @router.post("", response_model=AttachmentResponse, status_code=status.HTTP_201_CREATED)
@@ -70,7 +63,7 @@ async def upload_attachment(
 
     await db.commit()
     await db.refresh(attachment)
-    return _to_response(attachment)
+    return attachment_to_response(attachment)
 
 
 @router.get("/{attachment_id}")
@@ -85,7 +78,24 @@ async def download_attachment(
     path = Path(a.stored_path)
     if not path.exists():
         raise HTTPException(status_code=410, detail="Underlying file missing")
-    return FileResponse(path, media_type=a.mime_type, filename=a.filename)
+
+    # Serve by the sniffed type, never by the stored claim (old rows may lie). Only allowlisted
+    # raster images render inline; everything else is an opaque download (SEC-03, D-21).
+    mime = safe_mime(a)
+    inline = mime in INLINE_ALLOWLIST
+    headers = {
+        # Explicit header: FileResponse only setdefault()s Content-Disposition, so this one wins.
+        "Content-Disposition": content_disposition(
+            "inline" if inline else "attachment", a.filename
+        ),
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "sandbox; default-src 'none'; img-src 'self'",
+        "Cache-Control": "private, no-store",
+    }
+    # End the transaction before streaming: under BEGIN IMMEDIATE the session holds the SQLite
+    # write lock, and the get_db dependency only closes after the whole file is sent (Pitfall 3).
+    await db.rollback()
+    return FileResponse(path, media_type=mime if inline else OCTET_STREAM, headers=headers)
 
 
 @router.delete("/{attachment_id}", status_code=status.HTTP_204_NO_CONTENT)
