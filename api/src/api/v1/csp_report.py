@@ -3,8 +3,9 @@
 Public by necessity (browsers send reports without credentials), so it is built to be boring to
 abuse (SEC-04, D-24, Pitfall 10):
 - bodies are capped at 8192 bytes, by Content-Length and again while streaming;
-- requests are rate-limited per client address (`CSP_REPORT_RATE_LIMIT`) and for all clients
-  together (`CSP_REPORT_GLOBAL_RATE_LIMIT`), so the sink cannot flood the api's rotated logs (WR-07);
+- requests are rate-limited per client address (`CSP_REPORT_RATE_LIMIT`, checked first) and for
+  all clients together (`CSP_REPORT_GLOBAL_RATE_LIMIT`), so the sink cannot flood the api's
+  rotated logs (WR-07) and one client cannot use up the shared budget on its own (WR-30);
 - nothing is stored; at most ONE WARNING line per request on the `tracker.csp` logger: the first
   violation's directive, blocked URI and document *path*, each truncated to 200 characters, plus
   `count=N` when the request held more. The raw body (which can hold script samples and full
@@ -99,9 +100,14 @@ def _global_key() -> str:
     return "csp-report-global"
 
 
+# Order matters (WR-30). slowapi appends static limits bottom-up and evaluates them in that order,
+# stopping at the first one that fails, but every limit checked before the failure has already
+# been counted. So the per-address limit sits closest to the function and runs FIRST: a client
+# over its own budget is refused before it can take a slot from the shared bucket, and draining
+# the global 300/hour takes at least five addresses (60/hour each).
 @router.post("/csp-report", status_code=204, include_in_schema=False)
-@limiter.limit(settings.CSP_REPORT_RATE_LIMIT)
-@limiter.limit(settings.CSP_REPORT_GLOBAL_RATE_LIMIT, key_func=_global_key)
+@limiter.limit(settings.CSP_REPORT_GLOBAL_RATE_LIMIT, key_func=_global_key)  # evaluated second
+@limiter.limit(settings.CSP_REPORT_RATE_LIMIT)  # evaluated first
 async def csp_report(request: Request) -> Response:
     ctype = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
     if ctype not in _ACCEPTED_TYPES:

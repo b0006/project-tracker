@@ -105,9 +105,9 @@ async def test_malformed_json_is_logged_and_accepted(client: AsyncClient, caplog
     ]
 
 
-async def test_rate_limited_after_60_per_minute(client: AsyncClient):
+async def test_rate_limited_after_20_per_minute(client: AsyncClient):
     body = json.dumps(LEGACY_REPORT).encode()
-    for i in range(60):
+    for i in range(20):
         r = await _post(client, body, "application/csp-report")
         assert r.status_code == 204, f"request {i + 1}: {r.status_code}"
     r = await _post(client, body, "application/csp-report")
@@ -158,10 +158,10 @@ async def test_global_limit_caps_all_clients_together():
     # WR-07: per-address limits alone let a few addresses fill the 30 MB log rotation.
     body = json.dumps(LEGACY_REPORT).encode()
     sent = 0
-    for n in range(6):
+    for n in range(15):
         transport = ASGITransport(app=app, client=(f"203.0.113.{n + 1}", 1234))
         async with AsyncClient(transport=transport, base_url="http://test") as c:
-            for _ in range(50):
+            for _ in range(20):
                 r = await _post(c, body, "application/csp-report")
                 assert r.status_code == 204, f"request {sent + 1}: {r.status_code}"
                 sent += 1
@@ -170,6 +170,52 @@ async def test_global_limit_caps_all_clients_together():
     async with AsyncClient(transport=transport, base_url="http://test") as c:
         r = await _post(c, body, "application/csp-report")
     assert r.status_code == 429
+
+
+async def test_one_client_cannot_exhaust_the_global_budget():
+    # WR-30: the global bucket used to be checked first, so one address sending 300 requests in a
+    # burst got 60 x 204 and 240 x 429 but emptied the shared 300/hour bucket on the way, and
+    # every other browser's report got a 429 for the rest of the hour.
+    body = json.dumps(LEGACY_REPORT).encode()
+    codes: list[int] = []
+    transport = ASGITransport(app=app, client=("198.51.100.7", 1234))
+    async with AsyncClient(transport=transport, base_url="http://test") as c:
+        for _ in range(400):
+            codes.append((await _post(c, body, "application/csp-report")).status_code)
+    assert codes.count(204) == 20
+    assert codes.count(429) == 380
+
+    transport = ASGITransport(app=app, client=("198.51.100.8", 1234))
+    async with AsyncClient(transport=transport, base_url="http://test") as c:
+        r = await _post(c, body, "application/csp-report")
+    assert r.status_code == 204
+
+
+def test_per_address_limit_is_evaluated_before_the_global_one():
+    # slowapi evaluates static limits in list order (bottom decorator first) and counts every
+    # limit it checks before the first failure (WR-30).
+    limits = limiter._route_limits["src.api.v1.csp_report.csp_report"]
+    keys = [lim.key_func.__name__ for lim in limits]
+    assert keys[-1] == "_global_key"
+    assert "_global_key" not in keys[:-1]
+    per_address = [str(lim.limit) for lim in limits[:-1]]
+    assert any("hour" in text for text in per_address), per_address
+
+
+def test_per_address_hourly_cap_needs_five_addresses_to_drain_the_global_one():
+    from limits import parse_many
+
+    from src.core.config import settings
+
+    hourly = [
+        lim.amount for lim in parse_many(settings.CSP_REPORT_RATE_LIMIT) if lim.get_expiry() == 3600
+    ]
+    (global_hourly,) = [
+        lim.amount
+        for lim in parse_many(settings.CSP_REPORT_GLOBAL_RATE_LIMIT)
+        if lim.get_expiry() == 3600
+    ]
+    assert hourly and global_hourly // min(hourly) >= 5
 
 
 def test_absent_from_openapi():

@@ -80,7 +80,7 @@ Cycles (`cycles`, `cycle_tickets`, `tickets.cycle_id`, `UL-n` keys): **planned, 
 
 ### 5. CSP report
 
-The browser POSTs violations to `/api/v1/csp-report` (`api/src/api/v1/csp_report.py`): no auth, body capped at 8 KB, 60/min per address, fields capped and control characters replaced, logged as `csp violation …`, 204, hidden from OpenAPI.
+The browser POSTs violations to `/api/v1/csp-report` (`api/src/api/v1/csp_report.py`): no auth, body capped at 8 KB, 20/min and 60/h per address (checked first), then 300/h for all clients together, fields capped and control characters replaced, logged as `csp violation …`, 204, hidden from OpenAPI.
 
 ### 6. Webhooks and the worker: planned, Phase 4
 
@@ -128,7 +128,7 @@ Full runbook: `deploy/README.md`. `_docs/DEPLOYMENT.md` is the old SkuTickr (aaP
 - **API tokens (`skut_`):** long-lived, sha256-hashed, not version-checked. A lead reset revokes all of the user's tokens; deactivation blocks them while inactive (they work again after reactivation); a self password change keeps them.
 - **Attachments:** sniffed type, inline allowlist, sandbox CSP on downloads (flow 4).
 - **SPA headers:** `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `X-Robots-Tag`. The CSP is **enforced** (`Content-Security-Policy`, since 2026-11-07, after a Report-Only bake per D-24) with `report-uri /api/v1/csp-report`. `script-src` allows `'self'` plus `https://static.cloudflareinsights.com` (the Web Analytics beacon Cloudflare's edge injects; Cloudflare already terminates TLS, so no new trusted party); `style-src` keeps `'unsafe-inline'` for AntD CSS-in-JS. `api/src/tests/test_nginx_csp.py` pins the exact value.
-- **Rate limits:** login and change-password use `LOGIN_RATE_LIMIT` per address; login also has `LOGIN_GLOBAL_RATE_LIMIT` (60/min, all clients together, so many addresses cannot keep Argon2 busy; the trade-off is that a flood can delay new sign-ins for a minute, while existing sessions keep refreshing). Argon2 always runs in a worker thread, and login ends its lookup transaction before verifying; the CSP sink 60/min per address plus 300/h for all clients together, and it writes at most one log line per request.
+- **Rate limits:** login and change-password use `LOGIN_RATE_LIMIT` per address; login also has `LOGIN_GLOBAL_RATE_LIMIT` (60/min, all clients together, so many addresses cannot keep Argon2 busy; the trade-off is that a flood can delay new sign-ins for a minute, while existing sessions keep refreshing). Argon2 always runs in a worker thread, and login ends its lookup transaction before verifying; the CSP sink allows 20/min and 60/h per address, checked before 300/h for all clients together, so one client cannot drain the shared budget (WR-30), and it writes at most one log line per request.
 
 Extended by: Phase 2 (lead-only cycle planning through `require_lead`), Phase 4 (webhook signature checks), Phase 6 (Telegram bot token handling).
 
