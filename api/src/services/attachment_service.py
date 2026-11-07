@@ -10,6 +10,7 @@ stored file at read time, so no data migration is needed and the column is never
 
 from __future__ import annotations
 
+import contextlib
 import re
 import urllib.parse
 import uuid
@@ -133,5 +134,11 @@ async def save_upload(
         size_bytes=size,
     )
     db.add(attachment)
-    await db.flush()
+    try:
+        await db.flush()
+    except BaseException:
+        # WR-05: no row, so no file either.
+        with contextlib.suppress(OSError):
+            stored_path.unlink(missing_ok=True)
+        raise
     return attachment

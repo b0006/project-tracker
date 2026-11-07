@@ -209,6 +209,60 @@ async def test_old_rows_with_lying_mime_are_resniffed(client: AsyncClient, alice
     assert r.headers["content-disposition"].startswith("inline;")
 
 
+# ── WR-05: the file and the row live and die together ───────────────────────
+
+
+def _boom(*_a, **_k):
+    raise RuntimeError("simulated failure before commit")
+
+
+async def test_failed_delete_keeps_the_file(client: AsyncClient, alice_auth, monkeypatch):
+    tid = await _ticket(client, alice_auth)
+    body = await _upload(client, alice_auth, tid, "p.png", PNG, "image/png")
+    async with SessionLocal() as db:
+        stored = Path((await db.get(Attachment, body["id"])).stored_path)
+    monkeypatch.setattr("src.api.v1.attachments.log_event", _boom)
+
+    with pytest.raises(RuntimeError, match="simulated"):
+        await client.delete(f"/api/v1/attachments/{body['id']}", headers=alice_auth)
+
+    # The transaction rolled back: the row survives, and so must its file (no permanent 410).
+    assert stored.exists()
+    monkeypatch.undo()
+    r = await client.get(f"/api/v1/attachments/{body['id']}", headers=alice_auth)
+    assert r.status_code == 200
+
+
+async def test_successful_delete_removes_the_file(client: AsyncClient, alice_auth):
+    tid = await _ticket(client, alice_auth)
+    body = await _upload(client, alice_auth, tid, "p.png", PNG, "image/png")
+    async with SessionLocal() as db:
+        stored = Path((await db.get(Attachment, body["id"])).stored_path)
+    r = await client.delete(f"/api/v1/attachments/{body['id']}", headers=alice_auth)
+    assert r.status_code == 204
+    assert not stored.exists()
+
+
+async def test_failed_upload_leaves_no_orphan_file(client: AsyncClient, alice_auth, monkeypatch):
+    from src.core.config import settings
+
+    tid = await _ticket(client, alice_auth)
+    folder = Path(settings.ATTACHMENTS_DIR)
+    folder.mkdir(parents=True, exist_ok=True)
+    before = set(folder.iterdir())
+    monkeypatch.setattr("src.api.v1.attachments.log_event", _boom)
+
+    with pytest.raises(RuntimeError, match="simulated"):
+        await client.post(
+            "/api/v1/attachments",
+            data={"ticket_id": str(tid)},
+            files={"file": ("p.png", io.BytesIO(PNG), "image/png")},
+            headers=alice_auth,
+        )
+
+    assert set(folder.iterdir()) == before
+
+
 async def test_missing_file_still_gone(client: AsyncClient, alice_auth):
     tid = await _ticket(client, alice_auth)
     body = await _upload(client, alice_auth, tid, "p.png", PNG, "image/png")

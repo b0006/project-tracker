@@ -50,18 +50,24 @@ async def upload_attachment(
         comment_id=comment_id,
     )
 
-    if parent_ticket_id is not None:
-        ticket = await db.get(Ticket, parent_ticket_id)
-        if ticket is not None:
-            await log_event(
-                db,
-                ticket=ticket,
-                actor_id=current_user.id,
-                kind="ATTACHMENT_ADD",
-                payload={"attachment_id": attachment.id, "filename": attachment.filename},
-            )
-
-    await db.commit()
+    # WR-05: the file is already on disk. If the event or the commit fails, the row is rolled
+    # back, so remove the file too instead of leaving an orphan.
+    try:
+        if parent_ticket_id is not None:
+            ticket = await db.get(Ticket, parent_ticket_id)
+            if ticket is not None:
+                await log_event(
+                    db,
+                    ticket=ticket,
+                    actor_id=current_user.id,
+                    kind="ATTACHMENT_ADD",
+                    payload={"attachment_id": attachment.id, "filename": attachment.filename},
+                )
+        await db.commit()
+    except BaseException:
+        with contextlib.suppress(OSError):
+            Path(attachment.stored_path).unlink(missing_ok=True)
+        raise
     await db.refresh(attachment)
     return attachment_to_response(attachment)
 
@@ -114,9 +120,7 @@ async def delete_attachment(
         if c:
             parent_ticket_id = c.ticket_id
 
-    with contextlib.suppress(OSError):
-        Path(a.stored_path).unlink(missing_ok=True)
-
+    stored = a.stored_path
     await db.delete(a)
     await db.flush()
 
@@ -131,3 +135,7 @@ async def delete_attachment(
                 payload={"attachment_id": attachment_id, "filename": filename},
             )
     await db.commit()
+    # WR-05: unlink only after the commit. If the transaction fails, the row and its file both
+    # survive; a failed unlink leaves an orphan file, which is harmless.
+    with contextlib.suppress(OSError):
+        Path(stored).unlink(missing_ok=True)
