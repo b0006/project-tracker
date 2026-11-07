@@ -18,6 +18,7 @@ export {
   isLeadUser,
 } from './model/selectors'
 export { RoleTag } from './ui/RoleTag'
+export { buildLoginMessage } from './lib/loginMessage'
 // Auth + users endpoints are generated from the OpenAPI schema (D-33). Hook names follow the
 // backend handler names; run `npm run codegen` after changing an endpoint.
 export {
@@ -36,12 +37,14 @@ export {
   usePatchUserMutation,
   useReactivateUserMutation,
   useResetPasswordMutation,
+  useSetUserRoleMutation,
 } from '@/shared/api'
 export type { LogoutReason } from '@/shared/api'
 export type {
   ChangePasswordRequest,
   LoginRequest,
   LoginResponse,
+  RoleChangeRequest,
   TemporaryPasswordResponse,
   UserCreateRequest,
   UserPatchRequest,

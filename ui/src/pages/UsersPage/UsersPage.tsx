@@ -1,81 +1,127 @@
-import { useState } from 'react'
-import { App, Button, Space, Table, Tag, Typography } from 'antd'
+import { useMemo, useState } from 'react'
+import { Alert, Button, Flex, Space, Table, Tag, Tooltip, Typography } from 'antd'
 import { PlusOutlined } from '@ant-design/icons'
 import type { TableColumnsType } from 'antd'
-import {
-  selectUser,
-  useDeactivateUserMutation,
-  useListUsersQuery,
-  type User,
-} from '@/entities/User'
 import { useSelector } from 'react-redux'
+import { RoleTag, isLeadUser, selectUser, useListUsersQuery, type User } from '@/entities/User'
 import { UserForm } from '@/features/UserForm'
 import { UserAvatar } from '@/shared/ui/UserAvatar'
 
 const { Title, Text } = Typography
 
+// Active first, then deactivated; alphabetical by display name inside each group (UI-SPEC §2).
+const byActiveThenName = (a: User, b: User) =>
+  Number(b.is_active) - Number(a.is_active) || a.name.localeCompare(b.name)
+
+/**
+ * Users (lead only, behind RequireLead). About nine people, so no pagination. With only the
+ * lead in the list, an onboarding hint points at Create account.
+ */
 export const UsersPage = () => {
-  const { message, modal } = App.useApp()
   const me = useSelector(selectUser)
-  const { data: users = [], isLoading } = useListUsersQuery()
-  const [deactivate] = useDeactivateUserMutation()
+  const { data, isFetching, isError, refetch } = useListUsersQuery()
   const [createOpen, setCreateOpen] = useState(false)
 
-  const confirmDeactivate = (u: User) => {
-    modal.confirm({
-      title: `Deactivate ${u.name}?`,
-      content: 'Login + API tokens will stop working. You can re-activate via API.',
-      okText: 'Deactivate',
-      okButtonProps: { danger: true },
-      onOk: async () => {
-        await deactivate({ userId: u.id }).unwrap()
-        message.success(`Deactivated ${u.name}`)
-      },
-    })
-  }
+  const users = useMemo(() => [...(data ?? [])].sort(byActiveThenName), [data])
+  const activeCount = users.filter((u) => u.is_active).length
 
   const columns: TableColumnsType<User> = [
     {
+      key: 'avatar',
       title: '',
-      width: 50,
+      width: 56,
       render: (_, u) => <UserAvatar name={u.name} color={u.avatar_color} />,
     },
-    { title: 'Name', dataIndex: 'name', render: (n) => <Text strong>{n}</Text> },
-    { title: 'Username', dataIndex: 'username' },
     {
-      title: 'Status',
-      dataIndex: 'is_active',
-      width: 120,
-      render: (a) => <Tag color={a ? 'success' : 'default'}>{a ? 'active' : 'inactive'}</Tag>,
+      key: 'name',
+      title: 'Name',
+      ellipsis: { showTitle: true },
+      render: (_, u) => (
+        <span title={u.name}>
+          <Text strong={u.is_active} type={u.is_active ? undefined : 'secondary'}>
+            {u.name}
+          </Text>
+          {u.id === me?.id && (
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              {' (you)'}
+            </Text>
+          )}
+        </span>
+      ),
     },
     {
-      title: '',
-      width: 140,
-      render: (_, u) => (
-        u.is_active && u.id !== me?.id
-          ? <Button danger size="small" onClick={() => confirmDeactivate(u)}>Deactivate</Button>
-          : <Text type="secondary">—</Text>
-      ),
+      key: 'username',
+      title: 'Username',
+      dataIndex: 'username',
+      ellipsis: { showTitle: true },
+    },
+    {
+      key: 'role',
+      title: 'Role',
+      width: 96,
+      render: (_, u) => <RoleTag isLead={isLeadUser(u)} />,
+    },
+    {
+      key: 'status',
+      title: 'Status',
+      width: 200,
+      render: (_, u) =>
+        u.is_active ? (
+          <Space size={4}>
+            <Tag color="success">active</Tag>
+            {u.must_change_password && (
+              <Tooltip title="Hasn't set their own password yet. They'll be asked to on next login.">
+                <Tag color="warning">temp password</Tag>
+              </Tooltip>
+            )}
+          </Space>
+        ) : (
+          <Tag>deactivated</Tag>
+        ),
     },
   ]
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-        <Title level={3} style={{ margin: 0 }}>Users</Title>
-        <Space>
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
-            New user
-          </Button>
-        </Space>
-      </div>
-      <Table<User>
-        rowKey="id"
-        loading={isLoading}
-        dataSource={users}
-        columns={columns}
-        pagination={false}
-      />
+      <Flex justify="space-between" align="center" gap={16} style={{ marginBottom: 16 }}>
+        <Title level={3} style={{ margin: 0 }}>
+          Users
+        </Title>
+        <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
+          Create account
+        </Button>
+      </Flex>
+
+      {isError ? (
+        <Alert
+          type="error"
+          showIcon
+          title="Couldn't load users."
+          description="Check your connection and try again."
+          action={<Button onClick={() => void refetch()}>Retry</Button>}
+        />
+      ) : (
+        <>
+          {activeCount === 1 && (
+            <Alert
+              type="info"
+              showIcon
+              title="You're the only one here"
+              description="Create an account for each teammate, then send them their login message. They'll set their own password when they first log in."
+              style={{ marginBottom: 16 }}
+            />
+          )}
+          <Table<User>
+            rowKey="id"
+            loading={isFetching}
+            dataSource={users}
+            columns={columns}
+            pagination={false}
+            scroll={{ x: 720 }}
+          />
+        </>
+      )}
+
       <UserForm open={createOpen} onClose={() => setCreateOpen(false)} />
     </div>
   )

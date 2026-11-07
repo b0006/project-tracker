@@ -13,6 +13,7 @@ import { HealthPage } from '@/pages/HealthPage'
 import { ChangePasswordPage } from '@/pages/ChangePasswordPage'
 import { AppShell } from '@/widgets/AppShell'
 import { AuthGuard } from './AuthGuard'
+import { RequireLead } from './RequireLead'
 import {
   getRouteActive,
   getRouteArchive,
@@ -56,7 +57,14 @@ export const AppRouter = () => (
       <Route path={getRouteBacklog()} element={<BacklogPage />} />
       <Route path={getRouteArchive()} element={<ArchivePage />} />
       <Route path="/tickets/:id" element={<TicketPage />} />
-      <Route path={getRouteUsers()} element={<UsersPage />} />
+      <Route
+        path={getRouteUsers()}
+        element={
+          <RequireLead>
+            <UsersPage />
+          </RequireLead>
+        }
+      />
       <Route path={getRouteSettings()} element={<SettingsPage />} />
     </Route>
     <Route path="*" element={<Navigate to={getRouteRoot()} replace />} />
