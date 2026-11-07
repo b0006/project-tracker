@@ -142,6 +142,16 @@ async def test_comment_get_ticket_and_search(as_user, alice):
         await m.add_comment(t["id"], "   ")
 
 
+async def test_add_comment_has_the_rest_length_cap(as_user, alice):
+    """T-03-16: the MCP comment path enforces the same 100 000-character cap as REST, so a
+    mention-bearing body cannot be unbounded over MCP."""
+    as_user(alice)
+    t = await m.create_ticket(title="Cap", area="FRONTEND")
+    with pytest.raises(m.ToolError, match="too long"):
+        await m.add_comment(t["id"], "x" * 100_001)
+    assert (await m.add_comment(t["id"], "x" * 100_000))["comment_id"]
+
+
 # ── Ticket keys (KEY-01, D-05, D-24) ─────────────────────────────────────────
 
 

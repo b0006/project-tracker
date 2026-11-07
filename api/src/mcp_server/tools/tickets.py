@@ -22,6 +22,7 @@ from ...core.enums import AREAS, PRIORITIES, STATUSES, TYPES, VIEWS
 from ...core.errors import NotFoundError
 from ...core.ticket_keys import format_ticket_key, parse_ticket_ref
 from ...models import ActivityEvent, Comment, Ticket, TicketAssignee, User
+from ...schemas.comment import COMMENT_MAX_CHARS
 from ...schemas.team import my_work_response
 from ...schemas.ticket import TicketCreate, TicketPatch, TicketRefInput
 from ...services import comment_service, cycle_service, search_service, team_query_service
@@ -445,6 +446,8 @@ async def add_comment(ticket: TicketRefInput, body_md: str) -> dict[str, Any]:
         body = (body_md or "").strip()
         if not body:
             raise ToolError("Comment body is empty.")
+        if len(body) > COMMENT_MAX_CHARS:
+            raise ToolError(f"Comment is too long: at most {COMMENT_MAX_CHARS:,} characters.")
         t = await _get_ticket(db, ticket)
         c = await comment_service.add_comment(db, ticket=t, author=me, body_md=body)
         await db.commit()
