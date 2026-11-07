@@ -90,14 +90,16 @@ def upgrade() -> None:
     )
 
     # 4. Drop the old column
-    with op.batch_alter_table("tickets") as b:
+    with op.batch_alter_table("tickets") as b:   # DON'T: this is the line that broke search
         b.drop_column("assignee_id")
 ```
+
+> **Never use `batch_alter_table` on `tickets` or `comments`.** Batch mode rebuilds the table, and the rebuild drops the FTS5 sync triggers. Step 4 above is exactly what silently broke ticket search in 0003; 0006 had to recreate the triggers and reindex. For these two tables, use plain `op.add_column(...)` / `op.drop_column(...)` / `op.create_index(...)` (SQLite runs them in place). Anything else (rename, type or constraint change) needs a hand-written migration that recreates the triggers afterwards, as in 0006. `alembic/env.py` enforces this for autogenerate (`src/core/migration_guard.py`), and `src/tests/test_migration_guard.py` fails on any new revision that batches either table.
 
 **Rules for data migrations:**
 - **Backfill before dropping**. The INSERT above must run before `drop_column`; otherwise the source column is already gone.
 - **Always write a `downgrade()`** — even if imperfect. It's your escape hatch.
-- **SQLite needs `batch_alter_table`** for anything beyond `ADD COLUMN` — SQLite can't drop/rename columns in place; Alembic rebuilds the whole table under the hood.
+- **SQLite needs `batch_alter_table`** for changes it cannot make in place (type changes, constraints, some renames). Alembic rebuilds the whole table under the hood. **Never on `tickets` or `comments`** (see the warning above). `ADD COLUMN` and `DROP COLUMN` work in place without batch mode.
 - **Test on a copy** of production data:
   ```bash
   docker exec skutickr-api cp /data/skutickr.db /data/test.db

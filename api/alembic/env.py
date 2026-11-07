@@ -7,6 +7,11 @@ Online migrations are transactional (D-27, D-40): each revision runs in its own
 `BEGIN IMMEDIATE` transaction, so a failing migration leaves the DB at the previous revision.
 FTS5 virtual tables and their shadow tables are not in the ORM metadata and are excluded from
 autogenerate, which keeps `alembic check` meaningful.
+
+`render_as_batch=True` keeps autogenerate SQLite-friendly, except on `tickets` and `comments`:
+`process_revision_directives` (`src/core/migration_guard.py`) renders their column and index
+changes as plain ops and refuses anything that would need a batch rebuild, because a rebuild drops
+the FTS5 triggers (D-29, WR-10).
 """
 
 from __future__ import annotations
@@ -17,6 +22,7 @@ from alembic import context
 from sqlalchemy import engine_from_config, event, pool
 
 from src.core.config import settings
+from src.core.migration_guard import process_revision_directives
 from src.models import Base  # importing src.models registers every model on Base.metadata
 
 config = context.config
@@ -38,7 +44,8 @@ def run_migrations_offline() -> None:
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
-        render_as_batch=True,  # sqlite friendly
+        render_as_batch=True,  # sqlite friendly; never for tickets/comments, see the guard
+        process_revision_directives=process_revision_directives,
     )
     with context.begin_transaction():
         context.run_migrations()
@@ -72,7 +79,8 @@ def run_migrations_online() -> None:
         context.configure(
             connection=connection,
             target_metadata=target_metadata,
-            render_as_batch=True,
+            render_as_batch=True,  # never for tickets/comments, see the guard
+            process_revision_directives=process_revision_directives,
             transactional_ddl=True,
             transaction_per_migration=True,
             include_object=_include_object,
