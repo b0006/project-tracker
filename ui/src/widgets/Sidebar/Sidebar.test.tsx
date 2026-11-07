@@ -1,7 +1,7 @@
 import { configureStore } from '@reduxjs/toolkit'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { Provider } from 'react-redux'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 import { authReducer, setUser, type User } from '@/entities/User'
 import { APP_NAME } from '@/shared/const/app'
@@ -11,7 +11,13 @@ vi.mock('@/shared/lib/theme', () => ({
   useThemeContext: () => ({ tokens: { colorBgSidebar: 'transparent' } }),
 }))
 
-const renderAs = (role: 'lead' | 'member', path = '/') => {
+const Where = () => <output aria-label="location">{useLocation().pathname}</output>
+
+const renderAs = (
+  role: 'lead' | 'member',
+  path = '/',
+  drawer?: { onNavigate: () => void },
+) => {
   const store = configureStore({ reducer: { auth: authReducer } })
   store.dispatch(
     setUser({
@@ -27,7 +33,14 @@ const renderAs = (role: 'lead' | 'member', path = '/') => {
   render(
     <Provider store={store}>
       <MemoryRouter initialEntries={[path]}>
-        <Sidebar collapsed={false} onToggleCollapse={() => {}} />
+        {drawer ? (
+          <Sidebar variant="drawer" onNavigate={drawer.onNavigate} />
+        ) : (
+          <Sidebar collapsed={false} onToggleCollapse={() => {}} />
+        )}
+        <Routes>
+          <Route path="*" element={<Where />} />
+        </Routes>
       </MemoryRouter>
     </Provider>,
   )
@@ -141,5 +154,34 @@ describe('Sidebar', () => {
     fireEvent.click(screen.getByText(APP_NAME))
     const home = screen.getAllByRole('menuitem').find((el) => el.textContent === 'My work')
     expect(home).toHaveClass('ant-menu-item-selected')
+  })
+
+  describe('drawer variant (phone, U27)', () => {
+    it('renders the logo row and the menu without the fixed Sider or the collapse toggle', () => {
+      renderAs('member', '/', { onNavigate: vi.fn() })
+      expect(document.querySelector('.ant-layout-sider')).toBeNull()
+      expect(screen.getByText(APP_NAME)).toBeInTheDocument()
+      expect(document.querySelector('.anticon-menu-fold')).toBeNull()
+      expect(screen.getAllByRole('menuitem')[0]).toHaveTextContent('My work')
+    })
+
+    it('keeps Users lead-only', () => {
+      renderAs('member', '/', { onNavigate: vi.fn() })
+      expect(screen.queryByText('Users')).toBeNull()
+    })
+
+    it('navigates, then calls onNavigate', () => {
+      const onNavigate = vi.fn()
+      renderAs('member', '/', { onNavigate })
+      fireEvent.click(screen.getByRole('menuitem', { name: /Board/ }))
+      expect(screen.getByLabelText('location')).toHaveTextContent('/board')
+      expect(onNavigate).toHaveBeenCalledTimes(1)
+    })
+
+    it('highlights the current page the same way', () => {
+      renderAs('member', '/report/team', { onNavigate: vi.fn() })
+      const item = screen.getAllByRole('menuitem').find((el) => el.textContent === 'Report')
+      expect(item).toHaveClass('ant-menu-item-selected')
+    })
   })
 })
