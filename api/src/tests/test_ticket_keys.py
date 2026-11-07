@@ -263,3 +263,107 @@ async def test_list_and_dashboard_carry_key(client: AsyncClient, alice, alice_au
     mine = r.json()["my_open_tickets"]
     assert [x["key"] for x in mine] == [f"UL-{t['id']}"]
     assert mine[0]["branch_name"] == f"feat/UL-{t['id']}-dash"
+
+
+# ── Comments, events, notifications, search (D-03, D-04, D-05) ───────────────
+
+
+async def test_comments_by_key(client: AsyncClient, alice_auth):
+    t = await _mk(client, alice_auth)
+    r = await client.post(
+        f"/api/v1/tickets/UL-{t['id']}/comments", json={"body_md": "hello"}, headers=alice_auth
+    )
+    assert r.status_code == 201, r.text
+    for ref in (f"UL-{t['id']}", f"ul-{t['id']}", str(t["id"])):
+        r = await client.get(f"/api/v1/tickets/{ref}/comments", headers=alice_auth)
+        assert r.status_code == 200, r.text
+        assert [c["body_md"] for c in r.json()] == ["hello"]
+    _assert_code(
+        await client.get("/api/v1/tickets/UL-99999/comments", headers=alice_auth), 404, "not_found"
+    )
+    _assert_code(
+        await client.post(
+            "/api/v1/tickets/UL-99999/comments", json={"body_md": "x"}, headers=alice_auth
+        ),
+        404,
+        "not_found",
+    )
+    _assert_code(
+        await client.get("/api/v1/tickets/abc/comments", headers=alice_auth),
+        422,
+        "invalid_ticket_key",
+    )
+
+
+async def test_missing_comment_is_404_with_code(client: AsyncClient, alice_auth):
+    _assert_code(
+        await client.patch("/api/v1/comments/99999", json={"body_md": "x"}, headers=alice_auth),
+        404,
+        "not_found",
+    )
+    _assert_code(
+        await client.delete("/api/v1/comments/99999", headers=alice_auth), 404, "not_found"
+    )
+
+
+async def test_events_and_notifications_carry_ticket_key(
+    client: AsyncClient, alice_auth, bob, bob_auth
+):
+    t = await _mk(client, alice_auth, assignees=[bob.id])
+    r = await client.get(f"/api/v1/tickets/UL-{t['id']}/events", headers=alice_auth)
+    assert [e["ticket_key"] for e in r.json()] == [f"UL-{t['id']}"]
+    r = await client.get("/api/v1/notifications", headers=bob_auth)
+    assert r.status_code == 200, r.text
+    assert r.json() and all(n["event"]["ticket_key"] == f"UL-{t['id']}" for n in r.json())
+
+
+async def _search(client: AsyncClient, auth: dict, q: str) -> list[dict]:
+    r = await client.get("/api/v1/search", params={"q": q}, headers=auth)
+    assert r.status_code == 200, r.text
+    return r.json()["items"]
+
+
+async def test_search_exact_key_hit_first(client: AsyncClient, alice_auth):
+    # Ticket A mentions ticket B's number, so the FTS also matches A for the bare number.
+    b = await _mk(client, alice_auth, "Target ticket", body_md="the target")
+    a = await _mk(client, alice_auth, f"Depends on {b['id']}", body_md=f"see {b['id']} and UL")
+    await client.post(
+        f"/api/v1/tickets/{b['id']}/comments",
+        json={"body_md": f"comment on {b['id']}"},
+        headers=alice_auth,
+    )
+    for q in (f"UL-{b['id']}", str(b["id"]), f"ul-{b['id']}", f"#{b['id']}"):
+        items = await _search(client, alice_auth, q)
+        assert items[0]["ticket_id"] == b["id"], (q, items)
+        assert items[0]["exact"] is True
+        assert items[0]["kind"] == "ticket"
+        assert items[0]["ticket_key"] == f"UL-{b['id']}"
+        assert items[0]["snippet"] == "Target ticket"
+        ticket_hits_b = [h for h in items if h["kind"] == "ticket" and h["ticket_id"] == b["id"]]
+        assert len(ticket_hits_b) == 1
+        assert all(h["exact"] is False for h in items[1:])
+        assert all(h["ticket_key"] == f"UL-{h['ticket_id']}" for h in items)
+    # The bare number also finds A and B's comment through the FTS, after the exact hit.
+    items = await _search(client, alice_auth, str(b["id"]))
+    assert {h["ticket_id"] for h in items[1:] if h["kind"] == "ticket"} == {a["id"]}
+    assert any(h["kind"] == "comment" and h["ticket_id"] == b["id"] for h in items)
+
+
+async def test_search_ref_for_missing_ticket_adds_nothing(client: AsyncClient, alice_auth):
+    await _mk(client, alice_auth, "Something")
+    assert await _search(client, alice_auth, "UL-99999") == []
+
+
+async def test_search_plain_text_has_no_exact_hit(client: AsyncClient, alice_auth):
+    t = await _mk(client, alice_auth, "Kanban board")
+    items = await _search(client, alice_auth, "kanban")
+    assert [h["ticket_key"] for h in items] == [f"UL-{t['id']}"]
+    assert items[0]["exact"] is False
+
+
+async def test_search_exact_hit_respects_limit(client: AsyncClient, alice_auth):
+    t = await _mk(client, alice_auth, "Alpha")
+    r = await client.get(
+        "/api/v1/search", params={"q": f"UL-{t['id']}", "limit": 1}, headers=alice_auth
+    )
+    assert [h["ticket_id"] for h in r.json()["items"]] == [t["id"]]

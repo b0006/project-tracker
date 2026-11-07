@@ -15,6 +15,8 @@ from sqlalchemy.orm import selectinload
 
 from ...core.db import SessionLocal
 from ...core.enums import AREAS, PRIORITIES, STATUSES, TYPES, VIEWS
+from ...core.errors import NotFoundError
+from ...core.ticket_keys import format_ticket_key, parse_ticket_ref
 from ...models import ActivityEvent, Comment, Ticket, TicketAssignee, User
 from ...schemas.ticket import TicketCreate, TicketPatch
 from ...services import comment_service, search_service
@@ -33,14 +35,17 @@ _MAX_LIMIT = 200
 # ── Helpers ──────────────────────────────────────────────────────────────────
 
 
-async def _get_ticket(db, ticket_id: int) -> Ticket:
+async def _get_ticket(db, ticket: str | int) -> Ticket:
+    """`UL-42`, `42`, `#42` or 42 → the ticket. A malformed ref is `invalid_ticket_key`, a missing
+    ticket `not_found`; `mcp_adapter` reports either code to the model (D-02)."""
+    ticket_id = parse_ticket_ref(ticket)
     t = (
         await db.execute(
             select(Ticket).options(selectinload(Ticket.assignees)).where(Ticket.id == ticket_id)
         )
     ).scalar_one_or_none()
     if t is None:
-        raise ToolError(f"Ticket {ticket_id} not found.")
+        raise NotFoundError("not_found", f"Ticket {format_ticket_key(ticket_id)} not found.")
     return t
 
 
@@ -98,6 +103,7 @@ async def whoami() -> dict[str, Any]:
             "types": TYPES,
             "priorities": PRIORITIES,
             "views": {k: v for k, v in VIEWS.items()},
+            "ticket_key_format": "UL-<number>, e.g. UL-42; a bare 42 also works",
             "tracker_url": _UI_URL,
         }
 
@@ -190,11 +196,14 @@ async def list_tickets(
 
 @mcp.tool()
 @mcp_adapter
-async def get_ticket(ticket_id: int, include_comments: bool = True) -> dict[str, Any]:
-    """One ticket in full: description, people, dates and (by default) its comments."""
+async def get_ticket(ticket: str | int, include_comments: bool = True) -> dict[str, Any]:
+    """One ticket in full: description, people, dates, branch name and (by default) its comments.
+
+    - ticket: a key like UL-42 (a bare 42 also works)
+    """
     async with SessionLocal() as db:
         await _actor(db)
-        t = await _get_ticket(db, ticket_id)
+        t = await _get_ticket(db, ticket)
         reporter = await db.get(User, t.reporter_id)
         out = _ticket_full(t, reporter)
         if include_comments:
@@ -202,7 +211,7 @@ async def get_ticket(ticket_id: int, include_comments: bool = True) -> dict[str,
                 await db.execute(
                     select(Comment, User)
                     .join(User, User.id == Comment.author_id)
-                    .where(Comment.ticket_id == ticket_id)
+                    .where(Comment.ticket_id == t.id)
                     .order_by(Comment.created_at)
                 )
             ).all()
@@ -222,7 +231,8 @@ async def get_ticket(ticket_id: int, include_comments: bool = True) -> dict[str,
 @mcp_adapter
 async def search(q: str, limit: int = 20) -> list[dict[str, Any]]:
     """Full-text search over ticket titles, descriptions and comments.
-    Returns matching tickets (deduplicated), best match first."""
+    Returns matching tickets (deduplicated), best match first. A query that is a ticket key
+    (UL-42) or number (42) returns that ticket first."""
     async with SessionLocal() as db:
         await _actor(db)
         ids = await search_service.search_ticket_ids(db, q, limit=_limit(limit))
@@ -318,7 +328,7 @@ async def create_ticket(
 @mcp.tool()
 @mcp_adapter
 async def update_ticket(
-    ticket_id: int,
+    ticket: str | int,
     status: str | None = None,
     title: str | None = None,
     body_md: str | None = None,
@@ -329,10 +339,13 @@ async def update_ticket(
     labels: list[str] | None = None,
 ) -> dict[str, Any]:
     """Change a ticket. Only the fields you pass change. `assignees` and `labels`
-    REPLACE the whole list (pass the full new list). Closing = status DONE or WONTFIX."""
+    REPLACE the whole list (pass the full new list). Closing = status DONE or WONTFIX.
+
+    - ticket: a key like UL-42 (a bare 42 also works)
+    """
     async with SessionLocal() as db:
         me = await _actor(db)
-        t = await _get_ticket(db, ticket_id)
+        t = await _get_ticket(db, ticket)
         raw: dict[str, Any] = {
             k: v
             for k, v in {
@@ -356,38 +369,50 @@ async def update_ticket(
             raise ToolError(_validation_message(e)) from e
         await svc_update_ticket(db, actor=me, ticket=t, patch=patch)
         await db.commit()
-        t = await _get_ticket(db, ticket_id)
+        t = await _get_ticket(db, t.id)
         reporter = await db.get(User, t.reporter_id)
         return _ticket_full(t, reporter)
 
 
 @mcp.tool()
 @mcp_adapter
-async def add_comment(ticket_id: int, body_md: str) -> dict[str, Any]:
-    """Add a markdown comment to a ticket, as yourself."""
-    body = (body_md or "").strip()
-    if not body:
-        raise ToolError("Comment body is empty.")
+async def add_comment(ticket: str | int, body_md: str) -> dict[str, Any]:
+    """Add a markdown comment to a ticket, as yourself.
+
+    - ticket: a key like UL-42 (a bare 42 also works)
+    """
     async with SessionLocal() as db:
         me = await _actor(db)
-        t = await _get_ticket(db, ticket_id)
+        body = (body_md or "").strip()
+        if not body:
+            raise ToolError("Comment body is empty.")
+        t = await _get_ticket(db, ticket)
         c = await comment_service.add_comment(db, ticket=t, author=me, body_md=body)
         await db.commit()
-        return {"comment_id": c.id, "ticket_id": t.id, "author": me.username, "url": _url(t.id)}
+        return {
+            "comment_id": c.id,
+            "key": format_ticket_key(t.id),
+            "ticket_id": t.id,
+            "author": me.username,
+            "url": _url(t.id),
+        }
 
 
 @mcp.tool()
 @mcp_adapter
-async def ticket_history(ticket_id: int, limit: int = 50) -> list[dict[str, Any]]:
-    """Who changed what on a ticket, newest first (status moves, edits, comments…)."""
+async def ticket_history(ticket: str | int, limit: int = 50) -> list[dict[str, Any]]:
+    """Who changed what on a ticket, newest first (status moves, edits, comments…).
+
+    - ticket: a key like UL-42 (a bare 42 also works)
+    """
     async with SessionLocal() as db:
         await _actor(db)
-        await _get_ticket(db, ticket_id)
+        t = await _get_ticket(db, ticket)
         rows = (
             await db.execute(
                 select(ActivityEvent, User)
                 .outerjoin(User, User.id == ActivityEvent.actor_id)
-                .where(ActivityEvent.ticket_id == ticket_id)
+                .where(ActivityEvent.ticket_id == t.id)
                 .order_by(ActivityEvent.created_at.desc(), ActivityEvent.id.desc())
                 .limit(_limit(limit))
             )

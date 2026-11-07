@@ -3,7 +3,9 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, computed_field
+
+from ..core.ticket_keys import format_ticket_key
 
 
 class EventResponse(BaseModel):
@@ -15,6 +17,12 @@ class EventResponse(BaseModel):
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+    @computed_field
+    @property
+    def ticket_key(self) -> str:
+        """`UL-{ticket_id}` (D-03); `NotificationResponse.event` carries it too."""
+        return format_ticket_key(self.ticket_id)
 
 
 class NotificationResponse(BaseModel):

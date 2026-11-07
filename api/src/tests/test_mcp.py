@@ -60,7 +60,7 @@ async def test_create_ticket_attributed_and_assigned_by_username(as_user, alice,
     )
     assert t["reporter"] == "alice"
     assert sorted(t["assignees"]) == ["alice", "bob"]
-    assert t["url"].endswith(f"/tickets/{t['id']}")
+    assert t["url"].endswith(f"/tickets/UL-{t['id']}")
     # Same side effects as the REST API: a CREATE event and a notification for bob.
     async with SessionLocal() as db:
         kinds = (
@@ -140,6 +140,73 @@ async def test_comment_get_ticket_and_search(as_user, alice):
     assert await m.search("nonexistentword") == []
     with pytest.raises(m.ToolError, match="empty"):
         await m.add_comment(t["id"], "   ")
+
+
+# ── Ticket keys (KEY-01, D-05, D-24) ─────────────────────────────────────────
+
+
+async def test_tools_accept_ticket_keys(as_user, alice):
+    as_user(alice)
+    t = await m.create_ticket(title="Починить логин", area="BACKEND")
+    tid = t["id"]
+    assert next(iter(t)) == "key" and t["key"] == f"UL-{tid}" and t["id"] == tid
+    assert t["branch_name"] == f"feat/UL-{tid}-pochinit-login"
+    a = await m.get_ticket(f"UL-{tid}")
+    b = await m.get_ticket(tid)
+    c = await m.get_ticket(f"ul-{tid}")
+    assert a == b == c
+    assert a["url"].endswith(f"/tickets/UL-{tid}")
+    u = await m.update_ticket(f"UL-{tid}", priority="HIGH")
+    assert u["priority"] == "HIGH" and u["key"] == f"UL-{tid}"
+    added = await m.add_comment(f"#{tid}", "via key")
+    assert added["key"] == f"UL-{tid}" and added["ticket_id"] == tid
+    assert added["url"].endswith(f"/tickets/UL-{tid}")
+    hist = await m.ticket_history(f"UL-{tid}")
+    assert {"CREATE", "PRIORITY_CHANGE", "COMMENT_ADD"} <= {h["kind"] for h in hist}
+
+
+async def test_bad_and_missing_keys_report_codes(as_user, alice):
+    as_user(alice)
+    for call in (
+        lambda r: m.get_ticket(r),
+        lambda r: m.update_ticket(r, status="DONE"),
+        lambda r: m.add_comment(r, "x"),
+        lambda r: m.ticket_history(r),
+    ):
+        with pytest.raises(m.ToolError, match=r"\(code: invalid_ticket_key\)"):
+            await call("abc")
+        with pytest.raises(m.ToolError, match=r"\(code: invalid_ticket_key\)"):
+            await call(True)
+        with pytest.raises(m.ToolError, match=r"not found.*\(code: not_found\)"):
+            await call("UL-99999")
+
+
+async def test_brief_rows_are_key_first(as_user, alice):
+    as_user(alice)
+    t = await m.create_ticket(title="Brief", area="QA", assignees=["me"])
+    rows = (await m.list_tickets())["items"]
+    assert list(rows[0])[:2] == ["key", "id"]
+    assert rows[0]["key"] == f"UL-{t['id']}"
+    assert rows[0]["url"].endswith(f"/tickets/UL-{t['id']}")
+    assert (await m.my_work())["by_status"]["TODO"][0]["key"] == f"UL-{t['id']}"
+    assert (await m.board())["columns"]["TODO"][0]["key"] == f"UL-{t['id']}"
+
+
+async def test_search_tool_exact_key_first(as_user, alice):
+    as_user(alice)
+    target = await m.create_ticket(title="Target", area="QA")
+    other = await m.create_ticket(title=f"Mentions {target['id']}", area="QA")
+    for q in (f"UL-{target['id']}", str(target["id"])):
+        hits = await m.search(q)
+        assert hits[0]["key"] == f"UL-{target['id']}"
+        assert [h["id"] for h in hits].count(target["id"]) == 1
+    assert other["id"] in [h["id"] for h in await m.search(str(target["id"]))]
+    assert await m.search("UL-99999") == []
+
+
+async def test_whoami_names_key_format(as_user, alice):
+    as_user(alice)
+    assert "UL-42" in (await m.whoami())["ticket_key_format"]
 
 
 # ── HTTP gate ────────────────────────────────────────────────────────────────

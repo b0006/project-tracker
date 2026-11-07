@@ -524,6 +524,12 @@
           "ticket_id": {
             "title": "Ticket Id",
             "type": "integer"
+          },
+          "ticket_key": {
+            "description": "`UL-{ticket_id}` (D-03); `NotificationResponse.event` carries it too.",
+            "readOnly": true,
+            "title": "Ticket Key",
+            "type": "string"
           }
         },
         "required": [
@@ -532,7 +538,8 @@
           "actor_id",
           "kind",
           "payload_json",
-          "created_at"
+          "created_at",
+          "ticket_key"
         ],
         "title": "EventResponse",
         "type": "object"
@@ -712,6 +719,11 @@
             "title": "Created At",
             "type": "string"
           },
+          "exact": {
+            "default": false,
+            "title": "Exact",
+            "type": "boolean"
+          },
           "id": {
             "title": "Id",
             "type": "integer"
@@ -736,6 +748,10 @@
             "title": "Ticket Id",
             "type": "integer"
           },
+          "ticket_key": {
+            "title": "Ticket Key",
+            "type": "string"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -744,6 +760,7 @@
         "required": [
           "kind",
           "ticket_id",
+          "ticket_key",
           "id",
           "title",
           "snippet",
@@ -2473,112 +2490,6 @@
         ]
       }
     },
-    "/tickets/{ticket_id}/comments": {
-      "get": {
-        "operationId": "list_comments",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "ticket_id",
-            "required": true,
-            "schema": {
-              "title": "Ticket Id",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/CommentResponse"
-                  },
-                  "title": "Response List Comments",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "List Comments",
-        "tags": [
-          "comments"
-        ]
-      },
-      "post": {
-        "operationId": "add_comment",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "ticket_id",
-            "required": true,
-            "schema": {
-              "title": "Ticket Id",
-              "type": "integer"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CommentCreate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CommentResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Add Comment",
-        "tags": [
-          "comments"
-        ]
-      }
-    },
     "/tickets/{ticket_ref}": {
       "delete": {
         "operationId": "delete_ticket",
@@ -2779,6 +2690,114 @@
         "summary": "List Ticket Attachments",
         "tags": [
           "tickets"
+        ]
+      }
+    },
+    "/tickets/{ticket_ref}/comments": {
+      "get": {
+        "operationId": "list_comments",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticket_ref",
+            "required": true,
+            "schema": {
+              "maxLength": 32,
+              "title": "Ticket Ref",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CommentResponse"
+                  },
+                  "title": "Response List Comments",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Comments",
+        "tags": [
+          "comments"
+        ]
+      },
+      "post": {
+        "operationId": "add_comment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticket_ref",
+            "required": true,
+            "schema": {
+              "maxLength": 32,
+              "title": "Ticket Ref",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommentCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Add Comment",
+        "tags": [
+          "comments"
         ]
       }
     },
