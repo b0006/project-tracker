@@ -134,8 +134,8 @@ async def test_in_review_counts_for_the_assignee_and_done_wins(alice, bob):
     draft = await _draft(alice, w46, FRIDAY_W46)
     assert draft.done == f"- UL-{shipped} Shipped\n- UL-{review} Under review (на ревью)"
     assert draft.planned == ""
-    # bob moved `review` into IN_REVIEW, so it counts for him as the actor too (A2).
-    assert (await _draft(bob, w46, FRIDAY_W46)).done == f"- UL-{review} Under review (на ревью)"
+    # bob moved `review` into IN_REVIEW but is not an assignee: it is not his work (API-WR-01).
+    assert (await _draft(bob, w46, FRIDAY_W46)).done == ""
 
 
 async def test_planned_order_filters_and_dedup(alice, bob):

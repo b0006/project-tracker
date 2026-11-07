@@ -30,7 +30,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core import report_format
@@ -136,23 +136,20 @@ def _mine(user: User):
     return select(TicketAssignee.ticket_id).where(TicketAssignee.user_id == user.id)
 
 
-def _moved_into(target: str, cycle: Cycle, *, user: User | None = None):
-    """Per ticket, the latest STATUS_CHANGE into `target` inside the cycle window. With `user`,
-    only moves the user made or moves of a ticket the user is assigned to now (RESEARCH A2)."""
+def _moved_into(target: str, cycle: Cycle):
+    """Per ticket, the latest STATUS_CHANGE into `target` inside the cycle window, by anyone.
+    The caller restricts the tickets to the user's current assignments (`_mine`): who moved the
+    ticket never matters, so a reviewer or lead who moves a teammate's ticket does not get it in
+    their own report, and a GitHub-driven move still lands for the assignee (RESEARCH A2)."""
     to = ActivityEvent.payload_json["to"].as_string()
-    conditions = [
-        ActivityEvent.kind == "STATUS_CHANGE",
-        to == target,
-        ActivityEvent.created_at >= cycle.starts_at,  # UTC (UTCDateTime), half-open window
-        ActivityEvent.created_at < cycle.ends_at,
-    ]
-    if user is not None:
-        conditions.append(
-            or_(ActivityEvent.actor_id == user.id, ActivityEvent.ticket_id.in_(_mine(user)))
-        )
     return (
         select(ActivityEvent.ticket_id, func.max(ActivityEvent.created_at).label("at"))
-        .where(*conditions)
+        .where(
+            ActivityEvent.kind == "STATUS_CHANGE",
+            to == target,
+            ActivityEvent.created_at >= cycle.starts_at,  # UTC (UTCDateTime), half-open window
+            ActivityEvent.created_at < cycle.ends_at,
+        )
         .group_by(ActivityEvent.ticket_id)
         .subquery()
     )
@@ -174,8 +171,8 @@ async def build_draft(db: AsyncSession, *, user: User, cycle: Cycle) -> DraftSec
     """«Что сделано» and «Что планируем» for `user` in `cycle`, from activity only (D-04).
 
     - Сделано: tickets assigned to `user` now and still DONE whose move into DONE falls in the
-      window, by that move's time then id; then tickets still IN_REVIEW that moved into
-      IN_REVIEW in the window (by `user`, or while `user` is an assignee), suffixed ` (на ревью)`.
+      window, by that move's time then id; then tickets assigned to `user` now and still
+      IN_REVIEW that moved into IN_REVIEW in the window (by anyone), suffixed ` (на ревью)`.
       A ticket reopened after its DONE move is not done (RESEARCH A4).
     - Планируем: tickets assigned to `user`, not DONE / WONTFIX / IDEA, in the active cycle or
       the week after it (relative to the active cycle at build time, also for a previous-week
@@ -193,12 +190,12 @@ async def build_draft(db: AsyncSession, *, user: User, cycle: Cycle) -> DraftSec
             .order_by(done_ev.c.at, Ticket.id)
         )
     ).all()
-    review_ev = _moved_into("IN_REVIEW", cycle, user=user)
+    review_ev = _moved_into("IN_REVIEW", cycle)
     review_rows = (
         await db.execute(
             select(Ticket.id, Ticket.title)
             .join(review_ev, review_ev.c.ticket_id == Ticket.id)
-            .where(Ticket.status == "IN_REVIEW")
+            .where(Ticket.id.in_(_mine(user)), Ticket.status == "IN_REVIEW")
             .order_by(review_ev.c.at, Ticket.id)
         )
     ).all()
