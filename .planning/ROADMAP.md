@@ -15,6 +15,7 @@ This milestone turns the working single-user SkuTickr fork into the 8-person tea
 Each phase is a vertical slice: service + REST + MCP + UI, with business logic living once in services and every ticket change going through `ticket_service` / `log_event`.
 
 **Why 6 phases (coarse targets 3–5):**
+
 - Phases 1 and 3 are already at the upper size limit for a coarse phase, and both are on the first-week critical path.
 - GitHub and Telegram are separate external integrations. Each is flagged for research and needs live validation against the real service. Merging them would give one phase about 15 requirements and two unknowns, and Telegram is optional by design.
 - Docs (DOCS-01..04) was added after research. It is an independent slice that would either bloat a first-week phase or make an incoherent mixed phase.
@@ -36,6 +37,7 @@ Each phase is a vertical slice: service + REST + MCP + UI, with business logic l
 ## Phases
 
 **Phase Numbering:**
+
 - Integer phases (1, 2, 3): Planned milestone work
 - Decimal phases (2.1, 2.2): Urgent insertions (marked with INSERTED)
 
@@ -57,6 +59,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 **Depends on**: Nothing (first phase; builds on the shipped SkuTickr baseline)
 **Requirements**: SEC-01, SEC-02, SEC-03, SEC-04, SEC-05, SEC-06, ACCT-01, ACCT-02, ACCT-03, ROLE-01, ROLE-02, ROLE-03, PLAT-01, PLAT-02, PLAT-03, PLAT-04
 **Success Criteria** (what must be TRUE):
+
   1. The lead creates a teammate's account on the Users page and sees a one-time temporary password. The teammate can do nothing until they set their own password, and this is enforced the same way in the UI, REST, API-token creation and MCP.
   2. A member can change only their own password, and must enter the current one. A password change, a lead's reset or a deactivation immediately logs that user out everywhere: their old access tokens, refresh tokens and sessions stop working. The lead can deactivate and reactivate users.
   3. A member gets "forbidden" on lead-only actions (managing users) from the UI, REST and MCP alike. The last lead cannot be demoted or deactivated, and a CLI recovery command can grant the lead role back.
@@ -71,27 +74,33 @@ Decimal phases appear between their surrounding integers in numeric order.
 
 Plans:
 **Wave 1**
+
 - [x] 01-01-PLAN.md — Wave 1: backend platform baseline (CI api job, ruff + uv.lock, BEGIN IMMEDIATE + transactional Alembic, migration 0006)
 
 **Wave 2** *(blocked on Wave 1 completion)*
+
 - [x] 01-02-PLAN.md — Wave 2: security hardening (attachment sniffing/serving, CSP Report-Only + report sink, production guards, Dockerfile on uv.lock)
 - [x] 01-03-PLAN.md — Wave 2: forced first login (AppError, require_lead, user_service, change-password, forced-change gate on REST + MCP)
 
 **Wave 3** *(blocked on Wave 2 completion)*
+
 - [x] 01-04-PLAN.md — Wave 3: session revocation (token_version), lead reset/deactivate/reactivate, case-insensitive usernames, CLI temp passwords
 - [x] 01-05-PLAN.md — Wave 3: OpenAPI export + generated client + drift check, ESLint, CI ui/contract jobs
 
 **Wave 4** *(blocked on Wave 3 completion)*
+
 - [x] 01-06-PLAN.md — Wave 4: roles over REST/MCP/CLI with last-lead guard, mcp_server/ package split, comment/search services
 - [x] 01-07-PLAN.md — Wave 4: UI forced change-password, logout reasons, Settings change-password + role
 
 **Wave 5** *(blocked on Wave 4 completion)*
+
 - [x] 01-08-PLAN.md — Wave 5: UI Users admin (create + one-time reveal, row actions, lead gating, header role)
 - [x] 01-09-PLAN.md — Wave 5: docs/ARCHITECTURE.md, ADRs 0001–0011, CLAUDE.md rewrite
 
 **UI hint**: yes
 **Research flag**: partial. Run `/gsd-plan-phase 1 --research-phase` for two things: the exact CSP source list against the built AntD 6 bundle, and the SQLAlchemy `BEGIN IMMEDIATE` wiring with aiosqlite, the FTS5 triggers and Alembic.
 **Notes**:
+
 - Suggested split (3 plans):
   - security hardening plus the platform seams;
   - accounts and roles (Users admin UI and the forced change-password screen);
@@ -115,6 +124,7 @@ Plans:
 **Depends on**: Phase 1
 **Requirements**: CYC-01, CYC-02, CYC-03, CYC-04, CYC-05, CYC-06, CYC-07, KEY-01, KEY-02, MCP-01, MCP-02, MCP-03
 **Success Criteria** (what must be TRUE):
+
   1. Every ticket shows its `UL-n` key on the board, in lists, on the ticket page, in search, and in REST and MCP results. `UL-42` or a bare `42` both work as input. A member copies `git checkout -b feat/UL-42-<slug>` from the ticket in one click.
   2. The current cycle exists without anyone creating it. It is the ISO week, shown Mon–Fri in Europe/Moscow time, and exactly one cycle is active. The board and lists filter to "This week" and "Next week". The lead adds and removes tickets for the current or next cycle in the UI, or from an AI client through a plan that is previewed before it is applied.
   3. A member sees the unassigned tickets in the current cycle and takes one with a single action, in the UI or over MCP. Moving any ticket to IN_PROGRESS adds it to the current cycle, marked "added mid-cycle".
@@ -125,29 +135,37 @@ Plans:
 
 Plans:
 **Wave 1**
+
 - [x] 02-01-PLAN.md — `UL-n` keys + branch names on REST/MCP/search, `ticket: str | int` MCP tools, untrusted-data wrapping, the Russian guide + its contract test
 
 **Wave 2** *(blocked on Wave 1 completion)*
+
 - [x] 02-02-PLAN.md — UI: `UL-n` everywhere, `/tickets/UL-42` route, Copy branch, Cmd+K quick open
 
 **Wave 3** *(blocked on Wave 2 completion)*
+
 - [x] 02-03-PLAN.md — cycle core: ISO-week module tested first (W53), migration 0009, lazy `ensure_current`, idempotent close + carry-over, early close with confirm, history + carry counts, MCP `cycle_status`/`list_cycles`/`cycle_history`/`close_cycle`, ADRs 0013–0014
 
 **Wave 4** *(blocked on Wave 3 completion)*
+
 - [x] 02-04-PLAN.md — take (race-proof), unassigned, plan preview → apply, IN_PROGRESS auto-add, badge fields on every ticket, `?cycle=` filters, MCP `take_ticket`/`plan_cycle` (18 tools), membership invariant
 
 **Wave 5** *(blocked on Wave 4 completion)*
+
 - [x] 02-05-PLAN.md — UI: Cycles page (this/next week, Unassigned + Take, Plan mode with review, Close cycle, history)
 
 **Wave 6** *(blocked on Wave 5 completion)*
+
 - [x] 02-06-PLAN.md — UI: cycle filter on board and lists, badges, ticket-page Cycle row + Take, auto-add toast, `describeEvent` with `CYCLE_CHANGE`
 
 **Wave 7** *(gap closure, blocked on Wave 6 completion)*
+
 - [x] 02-07-PLAN.md — UAT gaps G-02-13/14/18: the UL-n key never wraps on board cards, the Cycles table keeps 260px for titles at 768 px, and row checkboxes are named ("Add UL-n to the plan", "Select UL-n")
 
 **UI hint**: yes
 **Research flag**: no (standard patterns).
 **Notes**:
+
 - Suggested split (2–3 plans): `UL-n` keys plus the MCP conventions; the cycle service and ISO-week math; the cycle UI (filters, planning, take, carry badge).
 - Write the boundary tests first, including 2026-W53 (2026-12-28 to 2027-01-03), labelled by ISO year.
 - `tickets.cycle_id` is the current pointer. The `cycle_tickets` history table is written at plan, auto-add and close time.
@@ -161,6 +179,7 @@ Plans:
 **Depends on**: Phase 2
 **Requirements**: REP-01, REP-02, REP-03, REP-04, REP-07, DASH-01, DASH-02, DASH-03, DASH-04, DASH-05, DASH-06, MENT-01
 **Success Criteria** (what must be TRUE):
+
   1. Each member opens a Friday draft «Что сделано / Что планируем / Сложности» built from the week's activity:
      - it has one line per `UL-n` ticket;
      - «Сложности» asks for their own words;
@@ -172,33 +191,41 @@ Plans:
   4. Each user's personal view shows their cycle tickets, what's waiting on them and their report status. Writing `@username` in a comment notifies that person through the bell, even if they don't watch the ticket, and the mention shows up in their "waiting on you" list.
   5. The dashboard flags tickets with no status movement for N days. It shows the cycle's progress (done/total) and progress per `spec:*` label (closed/total). The same team status, my-work and spec-progress data is available over REST and MCP.
 
-**Plans:** 6/7 plans executed in 7 waves (sequential on main; the report loop first because the first team Friday is close)
+**Plans:** 7/7 plans executed in 7 waves (sequential on main; the report loop first because the first team Friday is close)
 
 Plans:
 **Wave 1**
+
 - [x] 03-01-PLAN.md — Member Friday report over REST + MCP: migration 0011 (reports, append-only snapshot triggers, `notifications.reason`), `report_format`, `report_service` (draft, autosave revision, regenerate, submit preview/confirm, validation), `AppError.extra` (ADR 0015), MCP `draft_weekly_report` / `submit_weekly_report` (20 tools), generated report hooks
 
 **Wave 2** *(blocked on Wave 1 completion)*
+
 - [x] 03-02-PLAN.md — UI: `/report` editor (autosave, regenerate, submit preview → confirm, validation and `stale_draft` states, This week · Last week · read-only past weeks)
 
 **Wave 3** *(blocked on Wave 2 completion)*
+
 - [x] 03-03-PLAN.md — Lead team report end to end: "6/8 submitted", missing list, create missing drafts, channel text from stored snapshots, MCP `team_report` (21 tools), `/report/team` with Copy team report
 
 **Wave 4** *(blocked on Wave 3 completion)*
+
 - [x] 03-04-PLAN.md — @mentions end to end: parser, `log_event(extra_recipients)` with reason precedence, edit diff, "mentioned you" in the bell, `@` autocomplete in comment editors
 
 **Wave 5** *(blocked on Wave 4 completion)*
+
 - [x] 03-05-PLAN.md — Read model over REST + MCP: `team_query_service` (team status, Free + suggested next, last active by day, stuck, cycle and spec progress, my work), MCP `team_status` / `spec_progress` + extended `my_work` (23 tools)
 
 **Wave 6** *(blocked on Wave 5 completion)*
+
 - [x] 03-06-PLAN.md — UI: `/team` page (person cards, Free + Take on my card, Stuck panel, cycle and spec progress)
 
 **Wave 7** *(blocked on Wave 6 completion)*
-- [ ] 03-07-PLAN.md — UI: My work at `/` (`/dashboard` redirects), waiting on you, report status card, final sidebar, phone-width shell, phase docs
+
+- [x] 03-07-PLAN.md — UI: My work at `/` (`/dashboard` redirects), waiting on you, report status card, final sidebar, phone-width shell, phase docs
 
 **UI hint**: yes
 **Research flag**: no (standard patterns).
 **Notes**:
+
 - Suggested split (2–3 plans): the read model plus the dashboard; the Friday report. Build the report first if the first team Friday is close. Whichever ships first creates `team_query_service`.
 - PR data is out of scope for this phase's verification. The per-person open PRs (DASH-01) and the PRs waiting for review (DASH-03) are filled in by Phase 4 through the same read model.
 - Here, drafts are generated on demand (a button or MCP). Phase 4 schedules them.
@@ -214,6 +241,7 @@ Plans:
 **Depends on**: Phase 3
 **Requirements**: GH-01, GH-02, GH-03, GH-04, GH-05, GH-06, GH-07, REP-05, REP-06, PLAT-05, PLAT-06
 **Success Criteria** (what must be TRUE):
+
   1. Tickets follow the code without fighting people:
      - pushing `feat/UL-42-x` or opening a draft PR moves UL-42 to IN_PROGRESS;
      - a PR ready for review moves it to IN_REVIEW;
@@ -229,11 +257,13 @@ Plans:
 **Plans**: TBD
 **UI hint**: yes
 **Research flag**: yes. Run `/gsd-plan-phase 4 --research-phase` and validate against a real test repo. Cover:
+
 - the webhook event matrix: draft vs ready_for_review, multiple PRs, force-push, `create` not being sent for pushes of more than 3 refs, and the revert payload format;
 - org-hook permissions on the free plan;
 - Cloudflare WAF and Bot Fight Mode behaviour on this zone.
 
 **Notes**:
+
 - Suggested split (3 plans):
   - the worker, the migrate one-shot step, the scheduler, and the Friday drafts and reminder;
   - the webhook receiver, inbox, parser, recompute rules and user mapping;
@@ -253,6 +283,7 @@ Plans:
 **Depends on**: Phase 3
 **Requirements**: DOCS-01, DOCS-02, DOCS-03, DOCS-04
 **Success Criteria** (what must be TRUE):
+
   1. A Docs section in the UI has a page tree, full-text search and deep links to sections, and a ticket can link to a doc section. It renders:
      - the pattern library (frontend, backend and infra);
      - the tracker architecture;
@@ -266,6 +297,7 @@ Plans:
 **UI hint**: yes
 **Research flag**: no.
 **Notes**:
+
 - Suggested split (2 plans): the Docs service, versioning and UI; the MCP docs tools plus the product architecture space.
 - This phase does not depend on Phase 4. It can be pulled ahead of it (`/gsd-phase`) if the product's architecture work starts before the first product repos and PRs exist. The product spec arrives after the kick-off call.
 - Decide in discuss-phase: whether the repo-maintained docs (the pattern library, `ARCHITECTURE.md`, ADRs) are the source of truth synced into the Docs section, and how that fits with lead-edited pages.
@@ -278,6 +310,7 @@ Plans:
 **Depends on**: Phase 4
 **Requirements**: TG-01, TG-02, TG-03, TG-04
 **Success Criteria** (what must be TRUE):
+
   1. A user links Telegram from Settings with a one-time `/start` deep link and sees that the link is active. They can unlink in Settings, or stop the bot from Telegram, at any time.
   2. A linked user gets a Telegram DM when they are assigned, requested for review or @mentioned. The Friday report reminder reaches them there too.
   3. The lead previews the team Friday report and posts it to the team chat with one click, from the UI or with an explicit confirm over MCP. A long report arrives as cleanly split messages.
@@ -286,12 +319,14 @@ Plans:
 **Plans**: TBD
 **UI hint**: no
 **Research flag**: yes. Run `/gsd-plan-phase 6 --research-phase` to settle:
+
 - whether «Еженедельные отчёты» is a group, a supergroup topic or a channel (thread id or admin rights);
 - group privacy mode;
 - httpx2 API parity;
 - real reachability for team members.
 
 **Notes**:
+
 - Suggested split (2 plans): the outbox, client and linking poller; the DMs and team-chat posting.
 - Inbound uses `getUpdates` long polling from the worker. Never set a webhook.
 - Use a separate dev bot token, and redact the token from logs.
@@ -306,7 +341,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 |-------|----------------|--------|-----------|
 | 1. Secure Team Onboarding | 9/9 | Complete    | 2026-11-07 |
 | 2. Weekly Cycles and Ticket Keys | 7/7 | Complete    | 2026-11-07 |
-| 3. Friday Report and Team Dashboard | 6/7 | In Progress | - |
+| 3. Friday Report and Team Dashboard | 7/7 | In Progress|  |
 | 4. GitHub Automation and Background Worker | 0/TBD | Not started | - |
 | 5. Team Docs and Architecture Space | 0/TBD | Not started | - |
 | 6. Telegram Notifications | 0/TBD | Not started | - |

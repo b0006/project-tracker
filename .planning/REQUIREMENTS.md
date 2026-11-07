@@ -4,6 +4,7 @@
 **Core Value:** The board must reflect reality with near-zero effort, so the lead can run the team and produce the Friday report «Что сделано / Что планируем / Сложности» without chasing anyone or clicking through Jira-style ceremony.
 
 Cross-cutting rule for every requirement:
+
 - It ships as **service + REST + MCP + UI** together, with business logic only in services.
 - It follows `docs/pattern-library/`.
 
@@ -44,7 +45,7 @@ Cross-cutting rule for every requirement:
 
 - [x] **KEY-01**: Every ticket has a `UL-n` key, shown and accepted everywhere: UI, REST, MCP and search. A bare number also works as input.
 - [x] **KEY-02**: A user can copy a ready-made branch name from a ticket (`git checkout -b feat/UL-42-<slug>`).
-- [ ] **MENT-01**: Writing `@username` in a comment notifies that person (bell, and Telegram when linked), even if they don't watch the ticket.
+- [x] **MENT-01**: Writing `@username` in a comment notifies that person (bell, and Telegram when linked), even if they don't watch the ticket.
 
 ### Weekly Cycles
 
@@ -84,11 +85,11 @@ Cross-cutting rule for every requirement:
   - last activity (day granularity).
   
   It shows no per-person metrics or rankings.
-- [ ] **DASH-02**: Everyone has a **personal view**: their cycle tickets, what's waiting on them (reviews, mentions) and their report status.
+- [x] **DASH-02**: Everyone has a **personal view**: their cycle tickets, what's waiting on them (reviews, mentions) and their report status.
 - [x] **DASH-03**: Stuck work is flagged on tickets, not people:
   - tickets with no status movement for N days;
   - PRs waiting for review.
-- [ ] **DASH-04**: The dashboard shows the current cycle's progress (done/total) and progress per spec label (`spec:*`, closed/total).
+- [x] **DASH-04**: The dashboard shows the current cycle's progress (done/total) and progress per spec label (`spec:*`, closed/total).
 - [x] **DASH-05**: A person with nothing in progress shows as "free", with a suggested next unassigned ticket from the cycle.
 - [x] **DASH-06**: All dashboard data is available over REST and MCP (team status, my work, spec progress).
 
@@ -211,7 +212,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | ROLE-03 | Phase 1 | Complete |
 | KEY-01 | Phase 2 | Complete |
 | KEY-02 | Phase 2 | Complete |
-| MENT-01 | Phase 3 | Pending |
+| MENT-01 | Phase 3 | Complete |
 | CYC-01 | Phase 2 | Complete |
 | CYC-02 | Phase 2 | Complete |
 | CYC-03 | Phase 2 | Complete |
@@ -227,9 +228,9 @@ Which phases cover which requirements. Updated during roadmap creation.
 | REP-06 | Phase 4 | Pending |
 | REP-07 | Phase 3 | Complete |
 | DASH-01 | Phase 3 | Complete |
-| DASH-02 | Phase 3 | Pending |
+| DASH-02 | Phase 3 | Complete |
 | DASH-03 | Phase 3 | Complete |
-| DASH-04 | Phase 3 | Pending |
+| DASH-04 | Phase 3 | Complete |
 | DASH-05 | Phase 3 | Complete |
 | DASH-06 | Phase 3 | Complete |
 | GH-01 | Phase 4 | Pending |
@@ -258,6 +259,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | PLAT-06 | Phase 4 | Pending |
 
 **Coverage:**
+
 - v1 requirements: 59 total
 - Mapped to phases: 59
 - Unmapped: 0
@@ -265,6 +267,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 **Per phase:** Phase 1: 16 · Phase 2: 12 · Phase 3: 12 · Phase 4: 11 · Phase 5: 4 · Phase 6: 4
 
 **Split-delivery notes** (each requirement is owned by exactly one phase; a later phase finishes one part of it):
+
 - DASH-01 and DASH-03 are owned by Phase 3. Their PR parts (each person's open PRs, PRs waiting for review) are filled in by Phase 4 through the same read model, and are out of scope for Phase 3 verification.
 - MENT-01 is owned by Phase 3 (bell delivery). The Telegram delivery of mentions is TG-02 in Phase 6.
 - REP-05 is owned by Phase 4 (scheduled drafts plus the bell reminder). The Telegram delivery of the reminder arrives with Phase 6.
