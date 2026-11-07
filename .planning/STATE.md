@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 2
 current_phase_name: Weekly Cycles and Ticket Keys
 status: verifying
-stopped_at: Completed 02-06-PLAN.md
-last_updated: "2026-11-07T09:51:25.900Z"
+stopped_at: Completed 02-07-PLAN.md
+last_updated: "2026-11-07T12:40:45.729Z"
 last_activity: 2026-11-07
 last_activity_desc: Phase 2 execution started
-state_head: f0001a655ac51036577ea25a33d47fde21707f3e
+state_head: 5424c4be3246e55078b7cb724ca0db61cc82167f
 progress:
   total_phases: 6
   completed_phases: 1
-  total_plans: 15
-  completed_plans: 15
+  total_plans: 16
+  completed_plans: 16
   percent: 17
 ---
 
@@ -28,8 +28,8 @@ See: .planning/PROJECT.md (updated 2026-11-06)
 ## Current Position
 
 Phase: 2 (Weekly Cycles and Ticket Keys) — EXECUTING
-Plan: 6 of 6
-Status: Phase complete — ready for verification
+Plan: 7 of 7
+Status: All plans executed (02-07 gap closure done) — ready for verification; browser re-check of G-02-13/14/18 pending
 Last activity: 2026-11-07 — Phase 2 execution started
 
 Progress: [██░░░░░░░░] 17% (1/6 phases; Phase 1: 9/9 plans)
@@ -71,6 +71,7 @@ Progress: [██░░░░░░░░] 17% (1/6 phases; Phase 1: 9/9 plans)
 | Phase 02 P04 | 25min | 4 tasks | 28 files |
 | Phase 02 P05 | 19min | 4 tasks | 40 files |
 | Phase 02 P06 | 16min | 3 tasks | 38 files |
+| Phase 02 P07 | 5min | 2 tasks | 11 files |
 
 ## Accumulated Context
 
@@ -135,6 +136,8 @@ Recent decisions affecting current work:
 - [Phase 02]: 02-06: the board auto-add toast needs a real cycle_key change into the current week; 'mid-cycle work' only when added_mid_cycle
 - [Phase 02]: 02-06: describeEvent in entities/Notification is the one event summary; system actor is Tracker; drawer and dashboard now show the actor
 - [Phase 02]: 02-06: the ticket page fills TicketSidebar cycleSlot/takeSlot and TitleAndBody meta; EditTicket imports no other feature
+- [Phase 02]: 02-07: Cycles table Title floor via scroll.x = 260 + fixed column widths (table-layout fixed ignores minWidth) (G-02-14)
+- [Phase 02]: 02-07: row-selection checkboxes named via getCheckboxProps with a local LabelledCheckbox type (G-02-18)
 
 ### Pending Todos
 
@@ -158,6 +161,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-07T09:51:25.787Z
-Stopped at: Completed 02-06-PLAN.md
+Last session: 2026-11-07T12:40:45.516Z
+Stopped at: Completed 02-07-PLAN.md
 Resume file: None
