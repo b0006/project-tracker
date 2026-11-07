@@ -66,7 +66,9 @@ type Problem =
   | { code: 'problems_required' }
 
 export interface ReportEditorHandle {
-  /** Saves pending edits; the page awaits it before switching weeks. */
+  /** Saves pending edits; the page awaits it before switching weeks. Resolves true when the
+   * server holds the text on screen, false when leaving now would drop unsaved words (a failed
+   * save, or autosave paused by a conflict). */
   flush: () => Promise<boolean>
 }
 
@@ -198,7 +200,12 @@ export const ReportEditor = ({ report, cycle, onReportChange, onReadOnly, ref }:
     onLeftUnsaved: leftUnsaved,
   })
 
-  useImperativeHandle(ref, () => ({ flush: autosave.flush }), [autosave.flush])
+  const { flush: flushAutosave, isSaved } = autosave
+  useImperativeHandle(
+    ref,
+    () => ({ flush: async () => (await flushAutosave()) || isSaved() }),
+    [flushAutosave, isSaved],
+  )
 
   /** Starts over from a server copy: its texts replace the textareas, its revision is current. */
   const replaceWith = (fresh: Report) => {

@@ -223,6 +223,9 @@ export const useReportAutosave = ({
     schedule()
   }, [schedule])
 
+  /** True when the server holds the text on screen (nothing would be lost by leaving). */
+  const isSaved = useCallback(() => same(valuesRef.current, savedRef.current), [])
+
   /** True while saving is paused by a conflict (or a week that turned read-only). */
   const isStale = useCallback(() => staleRef.current, [])
 
@@ -247,5 +250,6 @@ export const useReportAutosave = ({
     resume,
     markStale,
     isStale,
+    isSaved,
   }
 }

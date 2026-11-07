@@ -1,5 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
@@ -473,6 +473,72 @@ describe('ReportPage: last week, older weeks and the week link', () => {
     expect(put).toBeGreaterThanOrEqual(0)
     expect(put).toBeLessThan(previous)
     expect(requests[put].body).toMatchObject({ done: 'typed just now', revision: 1 })
+  })
+
+  // UI1-WR-02: a failed flush (or a paused autosave) never drops the text without asking.
+  it('switching weeks with a failed save asks first: Stay here keeps the text, Switch anyway leaves', async () => {
+    serve((path, { method, search }) => {
+      if (method === 'PUT') throw new TypeError('Failed to fetch')
+      if (path === '/reports/me' && search === '?cycle=previous') {
+        return json(200, report({ id: 8, cycle: W45, week: 'previous' }))
+      }
+      return undefined
+    })
+    renderAt()
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Что сделано' }), {
+      target: { value: 'unsaved words' },
+    })
+    fireEvent.click(screen.getByText('Last week'))
+
+    await waitFor(() => expect(openDialogs()).toHaveLength(1))
+    const dialog = openDialogs()[0]
+    expect(dialog).toHaveTextContent("Your latest changes aren't saved")
+    expect(dialog).toHaveTextContent('Copy your text first if you need it. Switch weeks anyway?')
+    expect(location()).toBe('/report')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Stay here' }))
+    await waitFor(() => expect(openDialogs()).toHaveLength(0))
+    expect(location()).toBe('/report')
+    expect(section('Что сделано').value).toBe('unsaved words')
+    expect(selectedSegment()).toBe('This week')
+
+    fireEvent.click(screen.getByText('Last week'))
+    await waitFor(() => expect(openDialogs()).toHaveLength(1))
+    const leave = within(openDialogs()[0]).getByRole('button', { name: 'Switch anyway' })
+    expect(leave).toHaveClass('ant-btn-dangerous')
+    fireEvent.click(leave)
+    await waitFor(() => expect(location()).toBe('/report?cycle=previous'))
+  })
+
+  it('switching weeks while autosave is paused by a conflict asks first too', async () => {
+    serve((path, { method, search }) => {
+      if (method === 'PUT') return json(409, { detail: 'x', code: 'stale_draft' })
+      if (path === '/reports/me' && search === '?cycle=previous') {
+        return json(200, report({ id: 8, cycle: W45, week: 'previous' }))
+      }
+      return undefined
+    })
+    renderAt()
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Что сделано' }), {
+      target: { value: 'mine' },
+    })
+    fireEvent.blur(section('Что сделано'))
+    expect(await screen.findByRole('button', { name: 'Reload draft' })).toBeInTheDocument()
+    fireEvent.click(screen.getByText('Last week'))
+    await waitFor(() => expect(openDialogs()).toHaveLength(1))
+    expect(location()).toBe('/report')
+  })
+
+  it('switching weeks with nothing unsaved asks nothing', async () => {
+    serve((path, { search }) =>
+      path === '/reports/me' && search === '?cycle=previous'
+        ? json(200, report({ id: 8, cycle: W45, week: 'previous' }))
+        : undefined,
+    )
+    renderAt()
+    await screen.findByRole('textbox', { name: 'Что сделано' })
+    fireEvent.click(screen.getByText('Last week'))
+    await waitFor(() => expect(location()).toBe('/report?cycle=previous'))
+    expect(openDialogs()).toHaveLength(0)
   })
 
   // UI1-CR-01: the week toggle (or leaving and coming back) must not remount the editor from the

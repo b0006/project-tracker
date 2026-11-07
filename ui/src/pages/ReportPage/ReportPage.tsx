@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { useSelector } from 'react-redux'
-import { Alert, Button, Empty, Flex, Spin, Typography } from 'antd'
+import { Alert, App, Button, Empty, Flex, Spin, Typography } from 'antd'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { formatCycleRange } from '@/entities/Cycle'
 import {
@@ -132,10 +132,24 @@ const ReportWeekView = ({ cycleRef }: { cycleRef: string }) => {
   // The editor's newest copy of the report (a save, a submit), for the title row's tag.
   const [live, setLive] = useState<Report | null>(null)
 
-  // A pending edit is saved before the week changes (Interaction Contract 2).
+  const { modal } = App.useApp()
+  // A pending edit is saved before the week changes (Interaction Contract 2). When it can't be
+  // (a failed save, autosave paused by a conflict), the member decides (UI1-WR-02; the UI-SPEC
+  // leave-with-pending-save confirm), so unsaved words are never dropped silently.
   const select = async (cycle: string | undefined) => {
-    await editor.current?.flush()
-    navigate(getRouteReport(cycle))
+    const saved = (await editor.current?.flush()) ?? true
+    if (saved) {
+      navigate(getRouteReport(cycle))
+      return
+    }
+    modal.confirm({
+      title: "Your latest changes aren't saved",
+      content: 'Copy your text first if you need it. Switch weeks anyway?',
+      okText: 'Switch anyway',
+      okButtonProps: { danger: true },
+      cancelText: 'Stay here',
+      onOk: () => navigate(getRouteReport(cycle)),
+    })
   }
 
   const report = currentData && live && live.id === currentData.id ? live : currentData
