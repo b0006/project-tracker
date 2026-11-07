@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 5
+open_count: 6
 waived_count: 0
 fixed_count: 0
-total_count: 5
-last_updated: 2026-11-07T20:52:25.653Z
+total_count: 6
+last_updated: 2026-11-07T21:13:56.197Z
 ---
 
 # Broken Windows Ledger
@@ -20,6 +20,7 @@ last_updated: 2026-11-07T20:52:25.653Z
 | 3 | 02 | unrun-verify | ui/src/widgets/TicketFilterBar/TicketFilterBar.tsx |  | Backstop: the board cycle Segmented round-trips through the URL (?cycle=current) and survives a real browser reload; needs a browser check | open |  | 2026-11-07T09:49:40.587Z |  |
 | 4 | 3 | unrun-verify | ui/src/widgets/TeamView/PersonCard.tsx |  | 03-06 backstop: person cards with long Russian names/usernames at ~330px card width (1280px and 768px) not checked visually yet | open |  | 2026-11-07T20:52:25.551Z |  |
 | 5 | 3 | unrun-verify | ui/src/pages/TeamPage/TeamPage.tsx |  | 03-06 backstop: nine person cards with one person holding 8+ in-progress tickets (no inner or horizontal scroll) not checked visually yet | open |  | 2026-11-07T20:52:25.653Z |  |
+| 6 | 3 | unrun-verify | ui/src/widgets/AppShell/AppShell.tsx |  | 03-07 backstop: at 375 px and 320 px check Sider hidden, Drawer nav opens/closes, no horizontal scroll on /, /team, /report, /report/team, /users, and the one-time password reveal modal fits (visual, not run in the autonomous session) | open |  | 2026-11-07T21:13:56.197Z |  |
 
 ````json
 [
@@ -33,8 +34,7 @@ last_updated: 2026-11-07T20:52:25.653Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-11-07T09:31:57.924Z",
-    "resolved_at": null,
-    "milestone": null
+    "resolved_at": null
   },
   {
     "id": 2,
@@ -46,8 +46,7 @@ last_updated: 2026-11-07T20:52:25.653Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-11-07T09:49:40.480Z",
-    "resolved_at": null,
-    "milestone": null
+    "resolved_at": null
   },
   {
     "id": 3,
@@ -59,8 +58,7 @@ last_updated: 2026-11-07T20:52:25.653Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-11-07T09:49:40.587Z",
-    "resolved_at": null,
-    "milestone": null
+    "resolved_at": null
   },
   {
     "id": 4,
@@ -72,8 +70,7 @@ last_updated: 2026-11-07T20:52:25.653Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-11-07T20:52:25.551Z",
-    "resolved_at": null,
-    "milestone": null
+    "resolved_at": null
   },
   {
     "id": 5,
@@ -85,8 +82,19 @@ last_updated: 2026-11-07T20:52:25.653Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-11-07T20:52:25.653Z",
-    "resolved_at": null,
-    "milestone": null
+    "resolved_at": null
+  },
+  {
+    "id": 6,
+    "kind": "unrun-verify",
+    "phase": "3",
+    "file": "ui/src/widgets/AppShell/AppShell.tsx",
+    "line": null,
+    "description": "03-07 backstop: at 375 px and 320 px check Sider hidden, Drawer nav opens/closes, no horizontal scroll on /, /team, /report, /report/team, /users, and the one-time password reveal modal fits (visual, not run in the autonomous session)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-11-07T21:13:56.197Z",
+    "resolved_at": null
   }
 ]
 ````
