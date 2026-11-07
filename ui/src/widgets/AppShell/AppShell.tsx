@@ -36,6 +36,12 @@ export const AppShell = () => {
   // entry) share the key "default", so the path keeps them apart.
   const here = `${location.key}|${location.pathname}${location.search}`
   const [navOpenAt, setNavOpenAt] = useState<string | null>(null)
+  // Any move away clears it, so Back then Forward to the same entry never reopens it (R2-WR-02).
+  const [seenAt, setSeenAt] = useState(here)
+  if (seenAt !== here) {
+    setSeenAt(here)
+    setNavOpenAt(null)
+  }
   // Cmd/Ctrl+K toggles Quick open; New ticket is its first row, so Cmd+K, Enter still creates one.
   const { open: quickOpen, setOpen: setQuickOpen, restoreFocus } = useQuickOpenShortcut()
   const { tokens } = useThemeContext()

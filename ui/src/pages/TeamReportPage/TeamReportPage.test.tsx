@@ -214,6 +214,24 @@ describe('TeamReportPage: states', () => {
     expect(channelText()).toBeTruthy()
   })
 
+  // R2-WR-04: a week after this one is 422 invalid_cycle_key, never "check your connection".
+  it('a week after this one says so and offers Show this week', async () => {
+    serve((path) =>
+      path === '/reports/team'
+        ? json(422, { detail: 'Reports exist only for this week and earlier.', code: 'invalid_cycle_key' })
+        : undefined,
+    )
+    renderAt('/report/team?cycle=2026-W50')
+    expect(
+      await screen.findByText(
+        'There is no team report for that week yet. Reports exist only for this week and earlier.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Couldn't load the team report.")).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Show this week' }))
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/report/team'))
+  })
+
   it('pluralises the helper for one missing person', async () => {
     serve((path) =>
       path === '/reports/team'

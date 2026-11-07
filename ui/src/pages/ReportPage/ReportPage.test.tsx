@@ -597,4 +597,43 @@ describe('ReportPage: the lead link to the team report', () => {
     expect(await screen.findByText('2026-W46 · Nov 9–13')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'See the team report' })).toBeNull()
   })
+
+  // R2-WR-01: another writer (an AI client, another tab) moved the draft on while I was on Last
+  // week. Coming back must mount the server's copy, not the cached one, or the first keystroke
+  // gets a false stale_draft.
+  it('coming back mounts the copy another writer saved meanwhile, not the cached one', async () => {
+    let held = report()
+    serve((path, { search }) => {
+      if (path === '/reports/me' && search === '?cycle=previous') {
+        return json(200, report({ id: 8, cycle: W45, week: 'previous' }))
+      }
+      if (path === '/reports/me') return json(200, held)
+      return undefined
+    })
+    renderAt()
+    await waitFor(() => expect(section('Что сделано').value).toBe('- UL-3 Login page'))
+    fireEvent.click(screen.getByText('Last week'))
+    expect(await screen.findByText('2026-W45 · Nov 2–6')).toBeInTheDocument()
+
+    held = report({ done: '- UL-3 Login page (from MCP)', revision: 2 })
+    fireEvent.click(screen.getByText('This week'))
+    await waitFor(() => expect(location()).toBe('/report'))
+    await waitFor(() => expect(section('Что сделано').value).toBe('- UL-3 Login page (from MCP)'))
+  })
+
+  // R2-WR-04: a week after this one is 422 invalid_cycle_key, not a connection problem.
+  it('a week after this one says reports exist only up to this week and offers Show this week', async () => {
+    serve((path) =>
+      path === '/reports/me'
+        ? json(422, { detail: 'Reports exist only for this week and earlier.', code: 'invalid_cycle_key' })
+        : undefined,
+    )
+    renderAt('/report?cycle=2026-W50')
+    expect(
+      await screen.findByText('There is no report for that week yet. Reports exist only for this week and earlier.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Couldn't load your report.")).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Show this week' }))
+    await waitFor(() => expect(location()).toBe('/report'))
+  })
 })

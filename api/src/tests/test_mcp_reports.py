@@ -268,3 +268,24 @@ async def test_team_report_is_forbidden_for_a_member_even_for_a_bad_cycle(as_use
         for cycle in ("current", "abc"):
             with pytest.raises(Exception, match=r"\(code: forbidden\)"):
                 await m.team_report(cycle=cycle)
+
+
+async def test_draft_tool_is_not_marked_idempotent_and_service_refuses_regenerate_without_revision(
+    alice,
+):
+    """R2-IN-02 / R2-IN-04: regenerate=true replaces the member's text, so the tool must not tell
+    clients it is idempotent; the service itself refuses a regenerate without `revision` with an
+    AppError (invalid_input), never a bare ValueError."""
+    tools = {t.name: t for t in await m.mcp.list_tools()}
+    ann = tools["draft_weekly_report"].annotations
+    assert ann.idempotent_hint is False
+    assert ann.destructive_hint is True
+    from src.core.errors import UnprocessableError
+
+    with _travel(FRIDAY_W46):
+        async with SessionLocal() as db:
+            with pytest.raises(UnprocessableError) as exc:
+                await report_service.draft_for(
+                    db, actor=alice, cycle_ref="current", regenerate=True, revision=None
+                )
+    assert exc.value.code == "invalid_input"

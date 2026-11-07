@@ -53,6 +53,8 @@ export const SpecProgressPanel = () => {
   const { data, isError, refetch } = useSpecProgressQuery(undefined, {
     refetchOnFocus: true,
     refetchOnReconnect: true,
+    // A teammate's MCP change shows when I come back to the page, not after the 60 s cache (R2-IN-03).
+    refetchOnMountOrArgChange: true,
   })
 
   let body

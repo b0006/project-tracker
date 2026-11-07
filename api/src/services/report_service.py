@@ -433,7 +433,9 @@ async def draft_for(
     the caller's `revision` (409 `stale_draft` when the draft changed since), because it clears
     «Сложности»; the adapter refuses a missing one."""
     if regenerate and revision is None:
-        raise ValueError("draft_for(regenerate=True) needs `revision`")
+        raise UnprocessableError(
+            "invalid_input", "Pass `revision` (from the draft) to regenerate it."
+        )
     now = _at(now)
     cycle, week = await cycle_service.resolve_report_cycle(db, cycle_ref, now)
     if week == "past":

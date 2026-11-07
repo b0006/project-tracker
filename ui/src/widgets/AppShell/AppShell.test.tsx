@@ -2,7 +2,7 @@ import { configureStore } from '@reduxjs/toolkit'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
-import { Link, MemoryRouter, Route, Routes } from 'react-router-dom'
+import { Link, MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { authReducer, setUser, type User } from '@/entities/User'
 import { STORAGE_KEYS } from '@/shared/const/storageKeys'
@@ -66,16 +66,32 @@ const renderShell = (role: 'lead' | 'member' = 'member', path = '/') => {
                     <div>Home page</div>
                     {/* Stands in for any navigation that is not a menu click (Back, a link). */}
                     <Link to="/board">elsewhere</Link>
+                    <HomeForward />
                   </>
                 }
               />
-              <Route path="/board" element={<div>Board page</div>} />
+              <Route path="/board" element={<BoardStub />} />
             </Route>
           </Routes>
         </App>
       </MemoryRouter>
     </Provider>,
   )
+}
+
+// Board page with history buttons, standing in for the browser's Back and Forward.
+const BoardStub = () => {
+  const navigate = useNavigate()
+  return (
+    <>
+      <div>Board page</div>
+      <button onClick={() => navigate(-1)}>history back</button>
+    </>
+  )
+}
+const HomeForward = () => {
+  const navigate = useNavigate()
+  return <button onClick={() => navigate(1)}>history forward</button>
 }
 
 const content = () => screen.getByText(/page$/).closest('.ant-layout-content') as HTMLElement
@@ -144,6 +160,23 @@ describe('AppShell at phone width (below md, U27)', () => {
     fireEvent.click(screen.getByRole('link', { name: 'elsewhere', hidden: true }))
     expect(await screen.findByText('Board page')).toBeInTheDocument()
     await waitFor(() => expect(document.querySelector('.ant-drawer-open')).toBeNull())
+  })
+
+  // R2-WR-02: history keeps each entry's key, so Back then Forward must not reopen the Drawer.
+  it('does not reopen the Drawer on Back then Forward', async () => {
+    viewport(375)
+    renderShell()
+    fireEvent.click(screen.getByRole('link', { name: 'elsewhere' }))
+    expect(await screen.findByText('Board page')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Open navigation' }))
+    await waitFor(() => expect(document.querySelector('.ant-drawer-open')).not.toBeNull())
+    fireEvent.click(screen.getByRole('button', { name: 'history back', hidden: true }))
+    expect(await screen.findByText('Home page')).toBeInTheDocument()
+    await waitFor(() => expect(document.querySelector('.ant-drawer-open')).toBeNull())
+    fireEvent.click(screen.getByRole('button', { name: 'history forward', hidden: true }))
+    expect(await screen.findByText('Board page')).toBeInTheDocument()
+    await new Promise((r) => setTimeout(r, 50))
+    expect(document.querySelector('.ant-drawer-open')).toBeNull()
   })
 
   // UI2-IN-06: the menu button says whether the Drawer is open, and the Drawer has a name.

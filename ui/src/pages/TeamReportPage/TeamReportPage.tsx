@@ -161,6 +161,16 @@ const TeamWeekView = ({ cycleRef }: { cycleRef: string }) => {
         }
       />
     )
+  } else if (code === 'invalid_cycle_key') {
+    // A week after this one (R2-WR-04): never a connection error with a Reload that always fails.
+    body = (
+      <Alert
+        type="warning"
+        showIcon
+        title="There is no team report for that week yet. Reports exist only for this week and earlier."
+        action={<Button onClick={() => navigate(getRouteTeamReport())}>Show this week</Button>}
+      />
+    )
   } else if (code !== null) {
     body = (
       <Alert

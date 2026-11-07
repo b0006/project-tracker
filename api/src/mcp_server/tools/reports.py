@@ -49,7 +49,8 @@ def _cycle(view: report_service.ReportView | report_service.TeamReport) -> dict[
     return {"key": c.key, "first_day": first_day.isoformat(), "last_day": last_day.isoformat()}
 
 
-@mcp.tool(annotations=ToolAnnotations(idempotent_hint=True))
+# Not idempotent and destructive with regenerate=True: a rebuild replaces the member's text (R2-IN-02).
+@mcp.tool(annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False))
 @mcp_adapter
 async def draft_weekly_report(
     cycle: str = "current", regenerate: bool = False, revision: int | None = None

@@ -47,6 +47,8 @@ export const TeamPage = () => {
   const { currentData: status, isError, refetch } = useTeamStatusQuery(undefined, {
     refetchOnFocus: true,
     refetchOnReconnect: true,
+    // A teammate's MCP change shows when I come back to the page, not after the 60 s cache (R2-IN-03).
+    refetchOnMountOrArgChange: true,
   })
   // Take assigns the caller, so only my own card gets the button (U12). A successful take
   // invalidates the 'team' tag; a conflict refetches before the warning shows.

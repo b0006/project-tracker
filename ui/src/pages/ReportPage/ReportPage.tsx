@@ -121,14 +121,22 @@ const ReportWeekView = ({ cycleRef }: { cycleRef: string }) => {
   // Every mount asks again (UI1-CR-01): the editor takes its text and revision from the copy it
   // mounts with, so it waits for this fresh copy instead of a cached one that another writer (an
   // AI client, another tab) may have moved on from.
-  const { currentData, error, isError, isFetching, refetch } = useGetMyReportQuery(
+  const { currentData, error, isError, isFetching, fulfilledTimeStamp, refetch } = useGetMyReportQuery(
     { cycle: cycleRef },
     { refetchOnMountOrArgChange: true },
   )
   // Latched once the mount's own answer is in, so a later refetch (after a submit, a read-only
-  // turn) never unmounts an editor that is already showing.
+  // turn) never unmounts an editor that is already showing. RTK starts the mount refetch in an
+  // effect, so the first render can show a cached copy with isFetching false: the latch waits
+  // for a copy fulfilled after that first render (R2-WR-01), or settles on the cached copy only
+  // when the refetch failed.
+  const [cachedStamp] = useState(fulfilledTimeStamp)
+  const fresh =
+    currentData !== undefined &&
+    !isFetching &&
+    (cachedStamp === undefined || (fulfilledTimeStamp ?? 0) > cachedStamp || isError)
   const [settled, setSettled] = useState(false)
-  if (!settled && currentData && !isFetching) setSettled(true)
+  if (!settled && fresh) setSettled(true)
   // The editor's newest copy of the report (a save, a submit), for the title row's tag.
   const [live, setLive] = useState<Report | null>(null)
 
@@ -156,9 +164,20 @@ const ReportWeekView = ({ cycleRef }: { cycleRef: string }) => {
   const week: ReportWeek =
     report?.week ?? (cycleRef === 'current' ? 'current' : cycleRef === 'previous' ? 'previous' : 'past')
   const missing = isError && !currentData && getErrorCode(error) === 'not_found'
+  // A week after this one is 422 invalid_cycle_key (R2-WR-04): say so, never "check your connection".
+  const invalidWeek = isError && !currentData && getErrorCode(error) === 'invalid_cycle_key'
 
   let content
-  if (isError && !currentData && !missing) {
+  if (invalidWeek) {
+    content = (
+      <Alert
+        type="warning"
+        showIcon
+        title="There is no report for that week yet. Reports exist only for this week and earlier."
+        action={<Button onClick={() => navigate(getRouteReport())}>Show this week</Button>}
+      />
+    )
+  } else if (isError && !currentData && !missing) {
     content = (
       <Alert
         type="error"

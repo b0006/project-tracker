@@ -422,6 +422,17 @@ describe('EditReport: the submit flow uses the text on screen (UI1-CR-02)', () =
     expect(puts()[0].body).toMatchObject({ done: 'back to it', revision: 1 })
   })
 
+  // R2-WR-03: a rebuild inside the submit flow would bump the revision under the confirm.
+  it('Regenerate is disabled while the submit flow runs', async () => {
+    serve(() => undefined)
+    renderEditor()
+    fireEvent.click(screen.getByRole('button', { name: /Submit report/ }))
+    await waitFor(() => expect(openDialogs()).toHaveLength(1))
+    expect(screen.getByRole('button', { name: /Regenerate from activity/ })).toBeDisabled()
+    fireEvent.click(within(openDialogs()[0]).getByRole('button', { name: 'Back to editing' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: /Regenerate from activity/ })).toBeEnabled())
+  })
+
   it('a preview error ends the flow and the textareas are writable again', async () => {
     serve((path) =>
       path === '/reports/7/submit' ? json(422, { detail: 'x', code: 'report_too_long' }) : undefined,

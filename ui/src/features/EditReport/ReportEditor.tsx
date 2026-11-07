@@ -272,6 +272,7 @@ export const ReportEditor = ({ report, cycle, onReportChange, onReadOnly, ref }:
   }
 
   const regenerate = async () => {
+    if (submittingRef.current) return
     await autosave.flush()
     modal.confirm({
       title: "Rebuild the draft from this week's activity?",
@@ -338,7 +339,15 @@ export const ReportEditor = ({ report, cycle, onReportChange, onReadOnly, ref }:
     />
   )
   const regenerateButton = (
-    <Button key="regenerate" block={phone} icon={<SyncOutlined />} onClick={() => void regenerate()}>
+    <Button
+      key="regenerate"
+      block={phone}
+      icon={<SyncOutlined />}
+      // The submit flow freezes the text; a rebuild in the middle of it would bump the revision
+      // under the confirm and fail it with a false stale_draft (R2-WR-03).
+      disabled={submitting}
+      onClick={() => void regenerate()}
+    >
       Regenerate from activity
     </Button>
   )
