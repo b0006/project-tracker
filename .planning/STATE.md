@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 1
 current_phase_name: Secure Team Onboarding
 status: executing
-stopped_at: Phase 1 UI-SPEC approved
-last_updated: "2026-11-07T02:14:26.529Z"
+stopped_at: Completed 01-01-PLAN.md
+last_updated: "2026-11-07T02:23:27.699Z"
 last_activity: 2026-11-06
 last_activity_desc: Phase 1 execution started
-state_head: cf9ba9b5f7a6a87b627430eeb6a4217820d6287c
+state_head: 5f5363a6224b1b83e8126ef77a29c7a9d1628a0b
 progress:
   total_phases: 6
   completed_phases: 0
   total_plans: 9
-  completed_plans: 0
+  completed_plans: 1
   percent: 0
 ---
 
@@ -28,8 +28,8 @@ See: .planning/PROJECT.md (updated 2026-11-06)
 ## Current Position
 
 Phase: 1 (Secure Team Onboarding) — EXECUTING
-Plan: 1 of 9
-Status: Executing Phase 1
+Plan: 2 of 9
+Status: Ready to execute
 Last activity: 2026-11-06 — Phase 1 execution started
 
 Progress: [░░░░░░░░░░] 0%
@@ -52,6 +52,11 @@ Progress: [░░░░░░░░░░] 0%
 - Trend: -
 
 *Updated after each plan completion*
+**Per-Plan Metrics:**
+
+| Plan | Duration | Tasks | Files |
+|------|----------|-------|-------|
+| Phase 1 P01 | 7 min | 3 tasks | 52 files |
 
 ## Accumulated Context
 
@@ -65,6 +70,8 @@ Recent decisions affecting current work:
 - [Roadmap]: Cycles keep `tickets.cycle_id` as the current pointer, plus a `cycle_tickets` history table (Phase 2).
 - [Roadmap]: GitHub status uses snapshot + recompute. The branch name and PR title drive status; the body and commits only link, unless next to a closing keyword (Phase 4).
 - [Roadmap]: Telegram inbound uses `getUpdates` long polling from the worker. There is no webhook (Phase 6).
+- [Phase 1]: 01-01: ruff isort treats alembic as third-party (local api/alembic/ dir would make it first-party)
+- [Phase 1]: 01-01: User.must_change_password/token_version carry server_default too, so create_all test DBs match migration 0006
 
 ### Pending Todos
 
@@ -87,6 +94,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-07T01:06:13.376Z
-Stopped at: Phase 1 UI-SPEC approved
-Resume file: .planning/phases/01-secure-team-onboarding/01-UI-SPEC.md
+Last session: 2026-11-07T02:23:27.679Z
+Stopped at: Completed 01-01-PLAN.md
+Resume file: None
