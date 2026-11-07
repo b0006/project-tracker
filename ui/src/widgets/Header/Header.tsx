@@ -1,4 +1,4 @@
-import { Dropdown, Grid, Layout, Space, Switch, Typography, theme } from 'antd'
+import { Button, Dropdown, Grid, Layout, Space, Switch, Typography, theme } from 'antd'
 import { LogoutOutlined, MoonOutlined, SettingOutlined, SunOutlined } from '@ant-design/icons'
 import { useSelector } from 'react-redux'
 import { useNavigate } from 'react-router-dom'
@@ -54,7 +54,10 @@ export const Header = ({ collapsed }: Props) => {
         {user && (
           <>
             <NotificationBell />
+            {/* Click, not hover (the row-actions menu does the same): it works on touch, and the
+                trigger is a real button, so keyboard and screen-reader users reach it too. */}
             <Dropdown
+              trigger={['click']}
               menu={{
                 items: [
                   // Non-interactive identity label (UI-SPEC "Header user menu", D13). It wraps.
@@ -81,7 +84,11 @@ export const Header = ({ collapsed }: Props) => {
                 ],
               }}
             >
-              <Space style={{ cursor: 'pointer' }}>
+              <Button
+                type="text"
+                aria-label={`Account menu for ${user.name}`}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 8, paddingInline: 4 }}
+              >
                 <UserAvatar name={user.name} color={user.avatar_color} size="small" />
                 {/* Below sm only the avatar shows; long names ellipsize at 160px. */}
                 {screens.sm && (
@@ -100,7 +107,7 @@ export const Header = ({ collapsed }: Props) => {
                     {user.name}
                   </span>
                 )}
-              </Space>
+              </Button>
             </Dropdown>
           </>
         )}
