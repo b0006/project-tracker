@@ -5,6 +5,7 @@ from . import (
     attachments,
     auth,
     comments,
+    csp_report,
     dashboard,
     health,
     labels,
@@ -26,3 +27,4 @@ router.include_router(dashboard.router, prefix="/dashboard", tags=["dashboard"])
 router.include_router(search.router, prefix="/search", tags=["search"])
 router.include_router(labels.router, prefix="/labels", tags=["labels"])
 router.include_router(health.router, tags=["health"])
+router.include_router(csp_report.router, tags=["csp"])

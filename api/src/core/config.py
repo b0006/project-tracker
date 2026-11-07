@@ -35,6 +35,8 @@ class Settings(BaseSettings):
 
     # --- Rate limiting ---
     LOGIN_RATE_LIMIT: str = "5/minute"
+    # Public CSP violation sink (POST /api/v1/csp-report), per client address.
+    CSP_REPORT_RATE_LIMIT: str = "60/minute"
 
     # --- MCP (Model Context Protocol) endpoint at /mcp ---
     # Public URL of the API (issuer / resource URL the MCP auth metadata advertises).
