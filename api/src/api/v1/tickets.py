@@ -64,6 +64,23 @@ async def _validate_assignees(db: AsyncSession, user_ids: list[int]) -> None:
         )
 
 
+# Ticket columns `?order=` may sort by (the UI sorts by the first seven).
+_ORDERABLE = frozenset(
+    {
+        "id",
+        "title",
+        "area",
+        "type",
+        "status",
+        "priority",
+        "updated_at",
+        "created_at",
+        "due_date",
+        "closed_at",
+    }
+)
+
+
 @router.get("", response_model=TicketListResponse)
 async def list_tickets(
     area: str | None = None,
@@ -126,7 +143,9 @@ async def list_tickets(
     # Order
     desc = order.startswith("-")
     col_name = order.lstrip("-") or "updated_at"
-    col = getattr(Ticket, col_name, Ticket.updated_at)
+    # WR-08: an allowlist, never getattr on any name: `metadata`, `assignees` or `__table__` are
+    # not columns and crashed with a 500. Unknown names keep the old fallback to updated_at.
+    col = getattr(Ticket, col_name) if col_name in _ORDERABLE else Ticket.updated_at
     stmt = stmt.order_by(col.desc() if desc else col.asc()).limit(limit).offset(offset)
 
     items = (await db.execute(stmt)).scalars().all()
