@@ -101,7 +101,7 @@ const CommentItem = ({ ticketId, comment, authorName, authorColor }: { ticketId:
       </Space>
       {editOpen ? (
         <>
-          <MarkdownEditor value={body} onChange={setBody} ticketId={ticketId} rows={4} />
+          <MarkdownEditor value={body} onChange={setBody} ticketId={ticketId} rows={4} mentions />
           <Space style={{ marginTop: 8 }}>
             <Button type="primary" loading={editing} onClick={save}>Save</Button>
             <Button onClick={() => { setEditOpen(false); setBody(comment.body_md) }}>Cancel</Button>

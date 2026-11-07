@@ -1,8 +1,17 @@
-import { useRef, type ChangeEvent, type ClipboardEvent } from 'react'
-import { App, Button, Input, Space } from 'antd'
+import { useMemo, useRef, useState, type ChangeEvent, type ClipboardEvent } from 'react'
+import { useSelector } from 'react-redux'
+import { App, Button, ConfigProvider, Flex, Input, Mentions, Space, Typography, theme } from 'antd'
+import type { MentionsRef } from 'antd/es/mentions'
 import { PaperClipOutlined, UploadOutlined } from '@ant-design/icons'
 import { useUploadAttachmentMutation } from '@/entities/Attachment'
+import { selectUser, useListUsersQuery } from '@/entities/User'
 import { errorMessage, getErrorCode } from '@/shared/api'
+import { UserAvatar } from '@/shared/ui/UserAvatar'
+
+const { Text } = Typography
+
+// The popup shows at most this many rows before it scrolls (UI-SPEC "Comment @ autocomplete").
+const MENTION_ROWS = 8
 
 interface Props {
   value: string
@@ -11,12 +20,21 @@ interface Props {
   commentId?: number
   rows?: number
   placeholder?: string
+  /** Offer `@` autocomplete over active teammates (comment editors only, D-22 / U24). */
+  mentions?: boolean
+  /** id of a helper line that describes the textarea (`aria-describedby`). */
+  describedBy?: string
 }
 
 /**
  * Markdown textarea with clipboard-paste + drag-drop + "Attach file" button.
  * On paste of an image/file, it uploads to /attachments and inserts `![name](url)` (or link)
  * at the cursor position. Attachments go to either `ticket_id` or `comment_id`.
+ *
+ * With `mentions` it renders AntD `Mentions` instead of the plain textarea: typing `@` lists the
+ * active users except me (matched on username or name, case-insensitively) and picking one
+ * inserts `@username `. Enter while the popup is open picks the option and never submits. The
+ * server alone decides who is notified (D-20); the UI does not validate typed mentions.
  */
 export const MarkdownEditor = ({
   value,
@@ -25,14 +43,52 @@ export const MarkdownEditor = ({
   commentId,
   rows = 6,
   placeholder = 'Write in markdown…',
+  mentions = false,
+  describedBy,
 }: Props) => {
   const { message } = App.useApp()
+  const { token } = theme.useToken()
   const [upload, { isLoading }] = useUploadAttachmentMutation()
   const ref = useRef<{ resizableTextArea?: { textArea: HTMLTextAreaElement } }>(null)
+  const mentionsRef = useRef<MentionsRef>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const me = useSelector(selectUser)
+  const { data: users, isLoading: usersLoading } = useListUsersQuery(undefined, {
+    skip: !mentions,
+  })
+  const [query, setQuery] = useState('')
+
+  const teammates = useMemo(
+    () => (users ?? []).filter((u) => u.is_active && u.id !== me?.id),
+    [users, me?.id],
+  )
+  const nameByUsername = useMemo(
+    () => new Map(teammates.map((u) => [u.username, u.name])),
+    [teammates],
+  )
+  const options = useMemo(
+    () =>
+      teammates.map((u) => ({
+        value: u.username,
+        key: String(u.id),
+        label: (
+          <Flex gap={8} align="center">
+            <UserAvatar name={u.name} size={20} color={u.avatar_color} />
+            <Text strong>{u.name}</Text>
+            <Text type="secondary">@{u.username}</Text>
+          </Flex>
+        ),
+      })),
+    [teammates],
+  )
+
+  const textarea = (): HTMLTextAreaElement | null | undefined =>
+    mentions
+      ? mentionsRef.current?.nativeElement?.querySelector('textarea')
+      : ref.current?.resizableTextArea?.textArea
 
   const insertAtCursor = (snippet: string) => {
-    const ta = ref.current?.resizableTextArea?.textArea
+    const ta = textarea()
     if (!ta) {
       onChange(value + snippet)
       return
@@ -85,14 +141,47 @@ export const MarkdownEditor = ({
 
   return (
     <div>
-      <Input.TextArea
-        ref={ref as never}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        onPaste={handlePaste}
-        rows={rows}
-        placeholder={placeholder}
-      />
+      {mentions ? (
+        <ConfigProvider
+          theme={{
+            components: {
+              Mentions: { dropdownHeight: MENTION_ROWS * token.controlHeight + token.paddingXXS * 2 },
+            },
+          }}
+        >
+          <Mentions
+            ref={mentionsRef}
+            value={value}
+            onChange={onChange}
+            onPaste={handlePaste}
+            onSearch={(text) => setQuery(text)}
+            rows={rows}
+            placeholder={placeholder}
+            aria-describedby={describedBy}
+            prefix="@"
+            split=" "
+            loading={usersLoading}
+            options={options}
+            filterOption={(input, option) => {
+              const q = input.toLowerCase()
+              const username = option.value ?? ''
+              const name = nameByUsername.get(username) ?? ''
+              return username.toLowerCase().includes(q) || name.toLowerCase().includes(q)
+            }}
+            notFoundContent={`No teammate matches “${query}”.`}
+          />
+        </ConfigProvider>
+      ) : (
+        <Input.TextArea
+          ref={ref as never}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          onPaste={handlePaste}
+          rows={rows}
+          placeholder={placeholder}
+          aria-describedby={describedBy}
+        />
+      )}
       <Space style={{ marginTop: 6 }}>
         <Button
           size="small"
@@ -103,9 +192,9 @@ export const MarkdownEditor = ({
         >
           Attach file
         </Button>
-        <span style={{ color: '#999', fontSize: 12 }}>
+        <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
           <UploadOutlined /> Paste a screenshot to upload inline
-        </span>
+        </Text>
       </Space>
       <input
         ref={fileInputRef}
