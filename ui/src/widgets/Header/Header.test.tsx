@@ -1,8 +1,8 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { Provider } from 'react-redux'
 import { MemoryRouter } from 'react-router-dom'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { authReducer, setUser, type User } from '@/entities/User'
 import { Header } from './Header'
 
@@ -21,7 +21,7 @@ vi.mock('@/shared/lib/theme', () => ({
   useThemeContext: () => ({ isDarkMode: false, toggleTheme: vi.fn(), tokens: { colorBgHeader: '' } }),
 }))
 
-const renderHeader = () => {
+const renderHeader = (onOpenSearch = vi.fn()) => {
   const store = configureStore({ reducer: { auth: authReducer } })
   store.dispatch(
     setUser({ id: 1, username: 'lena', name: 'Lena Petrova', role: 'lead', avatar_color: null } as User),
@@ -29,10 +29,11 @@ const renderHeader = () => {
   render(
     <Provider store={store}>
       <MemoryRouter>
-        <Header collapsed={false} />
+        <Header collapsed={false} onOpenSearch={onOpenSearch} />
       </MemoryRouter>
     </Provider>,
   )
+  return { onOpenSearch }
 }
 
 describe('Header user menu (UI audit fix 1)', () => {
@@ -49,5 +50,41 @@ describe('Header user menu (UI audit fix 1)', () => {
     expect(await screen.findByText('Settings')).toBeInTheDocument()
     fireEvent.click(screen.getByText('Log out'))
     expect(logout).toHaveBeenCalled()
+  })
+})
+
+describe('Header search trigger (UI-SPEC U4)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('below sm it is icon-only with an aria-label and opens Quick open', () => {
+    const { onOpenSearch } = renderHeader()
+    const trigger = screen.getByRole('button', { name: 'Search tickets (Ctrl+K)' })
+    expect(trigger).not.toHaveTextContent('Search')
+    fireEvent.click(trigger)
+    expect(onOpenSearch).toHaveBeenCalledTimes(1)
+  })
+
+  it('from sm up it shows the Search label and the Ctrl K hint', () => {
+    vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query: string) =>
+        ({
+          matches: true,
+          media: query,
+          onchange: null,
+          addListener: () => {},
+          removeListener: () => {},
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          dispatchEvent: () => false,
+        }) as MediaQueryList,
+    )
+    const { onOpenSearch } = renderHeader()
+    const trigger = screen.getByRole('button', { name: 'Search tickets (Ctrl+K)' })
+    expect(trigger).toHaveTextContent('Search')
+    expect(within(trigger).getByText('Ctrl K').closest('kbd')).not.toBeNull()
+    fireEvent.click(trigger)
+    expect(onOpenSearch).toHaveBeenCalledTimes(1)
   })
 })
