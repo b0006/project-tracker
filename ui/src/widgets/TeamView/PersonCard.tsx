@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { Card, Flex, Tag, Typography, theme } from 'antd'
-import type { TeamPerson, TeamTicket } from '@/entities/Team'
+import { StuckTag, type TeamPerson, type TeamTicket } from '@/entities/Team'
 import { formatTeamDay } from '@/shared/lib/formatTeamDay'
 import { UserAvatar } from '@/shared/ui/UserAvatar'
 import { TeamTicketRow } from './TeamTicketRow'
@@ -40,9 +40,14 @@ const GROUPS = [
  * One teammate on the Team page (D-14, UI-SPEC "Team (/team)"): who they are, the day they were
  * last active, and what they run, grouped In progress / In review / Blocked, each group only when
  * non-empty. No counts, no percentages, no ranking: the card says what, never how much.
+ *
+ * A Free person (nothing in progress or in review) gets a calm lime `Free` tag (being free is not a problem) and the
+ * server's suggested next ticket. Take arrives through `renderTake`, which the page passes for
+ * the current user's own card only: Take assigns the caller, so on someone else's card it would
+ * assign me, not them (U12). Stuck is flagged on the ticket row, never on the person (D-15).
  * `open_prs` is a Phase 4 slot and renders nothing until then.
  */
-export const PersonCard = ({ person, today, isMe }: Props) => {
+export const PersonCard = ({ person, today, isMe, renderTake }: Props) => {
   const { token } = theme.useToken()
   const label: CSSProperties = { fontSize: token.fontSizeSM }
 
@@ -58,6 +63,11 @@ export const PersonCard = ({ person, today, isMe }: Props) => {
                   {person.name}
                 </Text>
                 {isMe && <Tag style={{ marginInlineEnd: 0 }}>You</Tag>}
+                {person.free && (
+                  <Tag color="lime" variant="outlined" style={{ marginInlineEnd: 0 }}>
+                    Free
+                  </Tag>
+                )}
               </Flex>
               <Text type="secondary" title={`@${person.username}`} style={ELLIPSIS}>
                 @{person.username}
@@ -79,12 +89,33 @@ export const PersonCard = ({ person, today, isMe }: Props) => {
               </Text>
               <Flex vertical>
                 {tickets.map((t, i) => (
-                  <TeamTicketRow key={t.id} ticket={t} first={i === 0} />
+                  <TeamTicketRow
+                    key={t.id}
+                    ticket={t}
+                    first={i === 0}
+                    trailing={t.stuck_days != null ? <StuckTag days={t.stuck_days} /> : undefined}
+                  />
                 ))}
               </Flex>
             </Flex>
           )
         })}
+
+        {person.free &&
+          (person.suggested_next ? (
+            <Flex vertical gap={8}>
+              <Text type="secondary" style={label}>
+                Suggested next:
+              </Text>
+              <TeamTicketRow
+                ticket={person.suggested_next}
+                first
+                trailing={renderTake?.(person.suggested_next)}
+              />
+            </Flex>
+          ) : (
+            <Text type="secondary">Nothing unassigned in this cycle right now.</Text>
+          ))}
       </Flex>
     </Card>
   )

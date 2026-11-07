@@ -120,9 +120,11 @@ describe('PersonCard', () => {
     expect(within(header).queryByText(/Stuck/)).not.toBeInTheDocument()
   })
 
-  it('never uses the word idle', () => {
+  it('labels a free person Free and nothing else: no inactivity wording', () => {
     renderIn(<PersonCard person={person({ free: true })} today={TODAY} isMe={false} />)
-    expect(document.body.textContent).not.toMatch(/idle/i)
+    const tags = Array.from(document.querySelectorAll('.ant-tag')).map((t) => t.textContent)
+    expect(tags).toEqual(['Free'])
+    expect(document.body.textContent).not.toMatch(/inactive|not working/i)
   })
 })
 

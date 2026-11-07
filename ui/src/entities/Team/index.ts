@@ -15,3 +15,4 @@ export type {
 // Team endpoints are generated from the OpenAPI schema (tag `team`); the rest of the UI reaches
 // them only through this barrel. Run `npm run codegen` after changing a team route.
 export { useTeamStatusQuery, useSpecProgressQuery, useGetMyWorkQuery } from '@/shared/api'
+export { StuckTag } from './ui/StuckTag'

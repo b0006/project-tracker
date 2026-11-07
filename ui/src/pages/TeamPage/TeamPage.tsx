@@ -1,9 +1,10 @@
 import { Alert, Button, Card, Col, Flex, Row, Skeleton, Typography } from 'antd'
 import { useSelector } from 'react-redux'
 import { formatCycleRange } from '@/entities/Cycle'
-import { useTeamStatusQuery, type TeamStatus } from '@/entities/Team'
+import { useTeamStatusQuery, type TeamStatus, type TeamTicket } from '@/entities/Team'
 import { selectUser } from '@/entities/User'
-import { PersonCard } from '@/widgets/TeamView'
+import { PersonCard, StuckPanel } from '@/widgets/TeamView'
+import { TakeButton } from '@/features/TakeTicket'
 
 const { Title, Text } = Typography
 
@@ -31,6 +32,11 @@ export const TeamPage = () => {
   const me = useSelector(selectUser)
   // `currentData` keeps the cards on screen during a refetch (after Take, on focus).
   const { currentData: status, isError, refetch } = useTeamStatusQuery()
+  // Take assigns the caller, so only my own card gets the button (U12). A successful take
+  // invalidates the 'team' tag; a conflict refetches before the warning shows.
+  const renderTake = (t: TeamTicket) => (
+    <TakeButton ticket={t} size="small" onConflict={refetch} />
+  )
 
   let body
   if (isError && !status) {
@@ -57,13 +63,24 @@ export const TeamPage = () => {
     )
   } else {
     body = (
-      <Row gutter={[16, 16]}>
-        {status.people.map((person) => (
-          <Col key={person.id} {...PERSON_COL}>
-            <PersonCard person={person} today={status.today} isMe={person.id === me?.id} />
-          </Col>
-        ))}
-      </Row>
+      <>
+        <Row gutter={[16, 16]}>
+          {status.people.map((person) => {
+            const isMe = person.id === me?.id
+            return (
+              <Col key={person.id} {...PERSON_COL}>
+                <PersonCard
+                  person={person}
+                  today={status.today}
+                  isMe={isMe}
+                  renderTake={isMe ? renderTake : undefined}
+                />
+              </Col>
+            )
+          })}
+        </Row>
+        <StuckPanel items={status.stuck} stuckAfterDays={status.stuck_after_days} />
+      </>
     )
   }
 
