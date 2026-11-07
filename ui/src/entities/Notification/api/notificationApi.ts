@@ -24,16 +24,20 @@ export const notificationApi = rtkApi.injectEndpoints({
     }),
     markRead: b.mutation<void, number[]>({
       query: (ids) => ({ url: '/notifications/read', method: 'POST', body: { ids } }),
+      // 'team' too: My work's "Waiting on you" lists unread mentions (D-18).
       invalidatesTags: [
         { type: 'Notification', id: 'LIST' },
         { type: 'Notification', id: 'UNREAD_COUNT' },
+        'team',
       ],
     }),
     markAllRead: b.mutation<void, void>({
       query: () => ({ url: '/notifications/read-all', method: 'POST' }),
+      // 'team' too: My work's "Waiting on you" lists unread mentions (D-18).
       invalidatesTags: [
         { type: 'Notification', id: 'LIST' },
         { type: 'Notification', id: 'UNREAD_COUNT' },
+        'team',
       ],
     }),
   }),

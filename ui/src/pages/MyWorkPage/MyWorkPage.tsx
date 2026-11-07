@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import { formatCycleRange } from '@/entities/Cycle'
 import { useGetDashboardQuery } from '@/entities/Dashboard'
 import { CycleProgressCard, useGetMyWorkQuery, type MyWork } from '@/entities/Team'
-import { MyCycleTicketsPanel, ReportStatusCard } from '@/widgets/MyWork'
+import { MyCycleTicketsPanel, ReportStatusCard, WaitingOnYouPanel } from '@/widgets/MyWork'
 import { RecentActivityPanel } from '@/widgets/RecentActivityPanel'
 import { getRouteBacklog } from '@/shared/const/router'
 
@@ -35,12 +35,12 @@ const TitleRow = ({ work }: { work?: MyWork }) => {
 }
 
 /**
- * Home (`/`, D-18, D-24, UI-SPEC "My work (/)"): my tickets in this week's cycle, my report status,
+ * Home (`/`, D-18, D-24, UI-SPEC "My work (/)"): my tickets in this week's cycle, the mentions waiting on me, my report status,
  * and the week's progress, from one `/me/work` call; "Updates on tickets I watch" still comes from
  * `/dashboard` (Interaction Contract 4). No statistic tiles and no per-person numbers (DASH-02).
  *
  * Layout (Interaction Contract 7, U28): from `lg` This week on the left (16) and My report →
- * Cycle progress on the right (8); below `lg` one column with My report first, in DOM order too,
+ * Waiting on you → Cycle progress on the right (8); below `lg` one column with My report first, in DOM order too,
  * because on Friday that is the thing to do. CSS `order` alone cannot give both a stacked right
  * column and that DOM order, so the breakpoint picks the arrangement. `lg === false` decides, so
  * the first render never flashes the stacked layout on a desktop.
@@ -48,14 +48,24 @@ const TitleRow = ({ work }: { work?: MyWork }) => {
 export const MyWorkPage = () => {
   const screens = Grid.useBreakpoint()
   const stacked = screens.lg === false
-  // `currentData` keeps the cards on screen during a refetch (after a mark-read, on focus).
-  const { currentData: work, isError, refetch } = useGetMyWorkQuery()
+  // `currentData` keeps the cards on screen during a refetch (after a mark-read, on focus). Coming
+  // back to Home always asks again: opening /report creates the draft and its autosaves change
+  // the report status without touching the 'team' tag.
+  const { currentData: work, isError, refetch } = useGetMyWorkQuery(undefined, {
+    refetchOnMountOrArgChange: true,
+  })
   const { currentData: dashboard, isError: dashboardError } = useGetDashboardQuery()
   const reload = () => void refetch()
 
   const thisWeek = <MyCycleTicketsPanel groups={work?.this_week} isError={isError} onReload={reload} />
   const report = <ReportStatusCard report={work?.report} isError={isError} onReload={reload} />
-  const progress = <CycleProgressCard progress={work?.cycle_progress} title="Cycle progress" />
+  // When /me/work fails, the tickets and report cards carry the error and the reload buttons;
+  // the two cards with no copy of their own step aside instead of loading forever.
+  const failed = isError && !work
+  const waiting = failed ? null : <WaitingOnYouPanel items={work?.waiting_on_you} today={work?.today} />
+  const progress = failed ? null : (
+    <CycleProgressCard progress={work?.cycle_progress} title="Cycle progress" />
+  )
 
   // A failed /dashboard keeps the card and says so, instead of a skeleton that never resolves.
   const updates = dashboard || dashboardError ? (
@@ -77,6 +87,7 @@ export const MyWorkPage = () => {
         <Flex vertical gap={16}>
           {report}
           {thisWeek}
+          {waiting}
           {progress}
         </Flex>
       ) : (
@@ -87,6 +98,7 @@ export const MyWorkPage = () => {
           <Col xs={24} lg={8}>
             <Flex vertical gap={16}>
               {report}
+              {waiting}
               {progress}
             </Flex>
           </Col>
