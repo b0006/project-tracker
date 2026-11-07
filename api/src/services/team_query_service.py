@@ -1,0 +1,230 @@
+"""The team read model (D-13..D-19): who runs what, the week's progress and each person's work.
+
+One service, computed on read, serves REST (`api/v1/team.py`) and MCP (`tools/team.py`,
+`tools/tickets.my_work`), so both surfaces return the same data. There is no cache: at 9 users
+every call is a handful of grouped queries, never a query per person.
+
+Rules:
+- no per-person numbers anywhere (no counts, scores, percentages or rankings, D-14). People are
+  ordered by name, then username, never by activity or workload;
+- functions only `flush()` (through `cycle_service.ensure_current`); the adapter commits, GETs
+  included, or a lazy cycle close is rolled back (ADR 0014);
+- every bound is a UTC instant and every naive timestamp read back (`activity_events`,
+  `notifications`, `tickets.created_at` are stored without a zone) goes through `_aware()`. Day
+  math happens only in `team_date()`, in `TEAM_TZ` (RESEARCH Pattern 1, Pitfall 1).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from ..core.config import settings
+from ..core.cycle_calendar import first_last_day
+from ..core.ticket_keys import format_ticket_key
+from ..models import ActivityEvent, Cycle, Ticket, User
+from . import cycle_service
+
+PRIORITY_ORDER = ["URGENT", "HIGH", "MEDIUM", "LOW"]
+# What a person card shows: assigned tickets in these statuses (D-14).
+ACTIVE_STATUSES = ("IN_PROGRESS", "IN_REVIEW", "BLOCKED")
+# What a free person may be offered (RESEARCH A5): never IDEA, never a closed ticket.
+SUGGEST_STATUSES = ("TODO", "BACKLOG")
+
+
+# ── Time helpers: the only place that turns instants into team days ──────────
+
+
+def _aware(dt: datetime) -> datetime:
+    """A stored timestamp as an aware UTC instant (SQLite hands them back naive)."""
+    return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
+
+
+def team_date(dt: datetime) -> date:
+    """The calendar day of an instant in `TEAM_TZ`: 23:59 and 00:00 Moscow are two days."""
+    return _aware(dt).astimezone(ZoneInfo(settings.TEAM_TZ)).date()
+
+
+def _now(now: datetime | None) -> datetime:
+    if now is None:
+        return datetime.now(UTC)
+    if now.tzinfo is None:
+        raise ValueError("team_query_service needs an aware `now`")
+    return now.astimezone(UTC)
+
+
+def _priority_rank(priority: str) -> int:
+    return PRIORITY_ORDER.index(priority) if priority in PRIORITY_ORDER else len(PRIORITY_ORDER)
+
+
+def _ticket_order(t: Ticket) -> tuple[int, int]:
+    """URGENT → LOW, then id: the order inside a person card and of the suggestions."""
+    return (_priority_rank(t.priority), t.id)
+
+
+def _roster_order(u: User) -> tuple[str, str]:
+    return (u.name.casefold(), u.username.casefold())
+
+
+# ── Result shapes ────────────────────────────────────────────────────────────
+
+
+@dataclass
+class TicketRow:
+    id: int
+    key: str
+    title: str
+    status: str
+    priority: str
+    stuck_days: int | None = None
+
+
+@dataclass
+class CycleRef:
+    key: str
+    first_day: date
+    last_day: date
+
+
+@dataclass
+class PersonRow:
+    user: User
+    current: list[TicketRow]
+    in_review: list[TicketRow]
+    blocked: list[TicketRow]
+    last_active_on: date | None
+    free: bool
+    suggested_next: TicketRow | None
+    open_prs: list = field(default_factory=list)  # Phase 4 fills it (GitHub)
+
+
+@dataclass
+class TeamStatus:
+    today: date
+    cycle: CycleRef
+    people: list[PersonRow]
+
+
+def _row(t: Ticket, stuck: dict[int, int] | None = None) -> TicketRow:
+    return TicketRow(
+        id=t.id,
+        key=format_ticket_key(t.id),
+        title=t.title,
+        status=t.status,
+        priority=t.priority,
+        stuck_days=(stuck or {}).get(t.id),
+    )
+
+
+def _cycle_ref(c: Cycle) -> CycleRef:
+    first_day, last_day = first_last_day(c.iso_year, c.iso_week)
+    return CycleRef(key=c.key, first_day=first_day, last_day=last_day)
+
+
+# ── Queries ──────────────────────────────────────────────────────────────────
+
+
+async def _active_users(db: AsyncSession) -> list[User]:
+    rows = (await db.execute(select(User).where(User.is_active.is_(True)))).scalars().all()
+    return sorted(rows, key=_roster_order)
+
+
+async def _working_tickets(db: AsyncSession) -> list[Ticket]:
+    """Every IN_PROGRESS / IN_REVIEW / BLOCKED ticket with its assignees (two statements)."""
+    rows = (
+        (
+            await db.execute(
+                select(Ticket)
+                .options(selectinload(Ticket.assignees))
+                .where(Ticket.status.in_(ACTIVE_STATUSES))
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return sorted(rows, key=_ticket_order)
+
+
+async def _last_active(db: AsyncSession, user_ids: list[int]) -> dict[int, date]:
+    """The TEAM_TZ day of each user's latest event as actor. Comments count: they write
+    COMMENT_ADD with the author as actor. System events (actor NULL) never count."""
+    if not user_ids:
+        return {}
+    rows = (
+        await db.execute(
+            select(ActivityEvent.actor_id, func.max(ActivityEvent.created_at))
+            .where(ActivityEvent.actor_id.in_(user_ids))
+            .group_by(ActivityEvent.actor_id)
+        )
+    ).all()
+    return {uid: team_date(last) for uid, last in rows if last is not None}
+
+
+async def _candidates(db: AsyncSession, active: Cycle) -> list[Ticket]:
+    """Unassigned TODO / BACKLOG tickets of the active cycle, URGENT → LOW then id (D-14)."""
+    rows = (
+        (
+            await db.execute(
+                select(Ticket).where(
+                    Ticket.cycle_id == active.id,
+                    Ticket.status.in_(SUGGEST_STATUSES),
+                    cycle_service._unowned(),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return sorted(rows, key=_ticket_order)
+
+
+# ── Team status (D-14, DASH-01, DASH-05) ─────────────────────────────────────
+
+
+async def team_status(db: AsyncSession, *, now: datetime | None = None) -> TeamStatus:
+    """Who runs what this week: every active user (members and leads) in name order, with their
+    in-progress, in-review and blocked tickets, the day they were last active, and, for a free
+    person (nothing in progress or in review), a suggested unassigned ticket of the week."""
+    now = _now(now)
+    active = await cycle_service.ensure_current(db, now)
+    users = await _active_users(db)
+    working = await _working_tickets(db)
+    last_active = await _last_active(db, [u.id for u in users])
+    candidates = await _candidates(db, active)
+
+    by_user: dict[int, dict[str, list[TicketRow]]] = {
+        u.id: {s: [] for s in ACTIVE_STATUSES} for u in users
+    }
+    for t in working:  # already in card order
+        for assignee in t.assignees or []:
+            if assignee.id in by_user:
+                by_user[assignee.id][t.status].append(_row(t))
+
+    people: list[PersonRow] = []
+    free_seen = 0
+    for u in users:
+        groups = by_user[u.id]
+        free = not groups["IN_PROGRESS"] and not groups["IN_REVIEW"]
+        suggested = None
+        if free and candidates:
+            # Distinct while enough candidates exist, then repeating from the top (edge row 19).
+            suggested = _row(candidates[free_seen % len(candidates)])
+        if free:
+            free_seen += 1
+        people.append(
+            PersonRow(
+                user=u,
+                current=groups["IN_PROGRESS"],
+                in_review=groups["IN_REVIEW"],
+                blocked=groups["BLOCKED"],
+                last_active_on=last_active.get(u.id),
+                free=free,
+                suggested_next=suggested,
+            )
+        )
+    return TeamStatus(today=team_date(now), cycle=_cycle_ref(active), people=people)

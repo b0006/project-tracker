@@ -12,13 +12,16 @@ const config = {
   exportName: 'trackerApi',
   hooks: { queries: true, lazyQueries: true, mutations: true },
   tag: true,
-  // Only the auth, users, cycles and reports tags. Other endpoints are still hand-written per
-  // entity (D-33), and generating them would collide with those names. The api-tokens router has
+  // Only the auth, users, cycles, reports and team tags. Other endpoints are still hand-written
+  // per entity (D-33), and generating them would collide with those names. The api-tokens router has
   // its own tag. Cycle handler names (getCycle, listCycles, cycleHistory, closeCycle) and report
   // handler names (getMyReport, saveReport, regenerateReport, submitReport) are distinct from
-  // every hand-written endpoint.
+  // every hand-written endpoint, and so are the team handler names (teamStatus, getMyWork,
+  // specProgress; getMyWork, not getDashboard).
   filterEndpoints: (_name, def) =>
-    (def.operation.tags ?? []).some((t) => ['auth', 'users', 'cycles', 'reports'].includes(t)),
+    (def.operation.tags ?? []).some((t) =>
+      ['auth', 'users', 'cycles', 'reports', 'team'].includes(t),
+    ),
 }
 
 export default config

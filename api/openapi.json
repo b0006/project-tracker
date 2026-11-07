@@ -1658,6 +1658,103 @@
         "title": "SearchResponse",
         "type": "object"
       },
+      "TeamPerson": {
+        "properties": {
+          "avatar_color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Color"
+          },
+          "blocked": {
+            "items": {
+              "$ref": "#/components/schemas/TeamTicket"
+            },
+            "title": "Blocked",
+            "type": "array"
+          },
+          "current": {
+            "items": {
+              "$ref": "#/components/schemas/TeamTicket"
+            },
+            "title": "Current",
+            "type": "array"
+          },
+          "free": {
+            "title": "Free",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "in_review": {
+            "items": {
+              "$ref": "#/components/schemas/TeamTicket"
+            },
+            "title": "In Review",
+            "type": "array"
+          },
+          "last_active_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Active On"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "open_prs": {
+            "default": [],
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Open Prs",
+            "type": "array"
+          },
+          "suggested_next": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeamTicket"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "username",
+          "name",
+          "avatar_color",
+          "current",
+          "in_review",
+          "blocked",
+          "last_active_on",
+          "free",
+          "suggested_next"
+        ],
+        "title": "TeamPerson",
+        "type": "object"
+      },
       "TeamReportResponse": {
         "description": "The lead's team report (D-03, D-11, D-12). `submitted`/`expected` count active members\nonly; `team_text` is built from the stored submissions and is `\"\"` when nobody submitted.",
         "properties": {
@@ -1707,6 +1804,78 @@
           "team_text"
         ],
         "title": "TeamReportResponse",
+        "type": "object"
+      },
+      "TeamStatusResponse": {
+        "properties": {
+          "cycle": {
+            "$ref": "#/components/schemas/ReportCycleInfo"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/TeamPerson"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "today": {
+            "format": "date",
+            "title": "Today",
+            "type": "string"
+          }
+        },
+        "required": [
+          "today",
+          "cycle",
+          "people"
+        ],
+        "title": "TeamStatusResponse",
+        "type": "object"
+      },
+      "TeamTicket": {
+        "description": "A ticket row on a person card. `stuck_days` is set only when the ticket is stuck.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "priority": {
+            "title": "Priority",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "stuck_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stuck Days"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "id",
+          "title",
+          "status",
+          "priority",
+          "stuck_days"
+        ],
+        "title": "TeamTicket",
         "type": "object"
       },
       "TemporaryPasswordResponse": {
@@ -3726,6 +3895,33 @@
         "summary": "Search",
         "tags": [
           "search"
+        ]
+      }
+    },
+    "/team/status": {
+      "get": {
+        "description": "Every active person in name order with their in-progress, in-review and blocked tickets,\nthe day they were last active, and Free + a suggested unassigned ticket of the week.",
+        "operationId": "team_status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Team Status",
+        "tags": [
+          "team"
         ]
       }
     },

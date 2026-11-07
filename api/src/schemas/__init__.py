@@ -40,6 +40,7 @@ from .report import (
     TicketRef,
 )
 from .search import SearchHit, SearchResponse
+from .team import TeamPerson, TeamStatusResponse, TeamTicket
 from .ticket import (
     BulkPatchItem,
     BulkPatchRequest,
@@ -98,7 +99,10 @@ __all__ = [
     "RoleChangeRequest",
     "SearchHit",
     "SearchResponse",
+    "TeamPerson",
     "TeamReportResponse",
+    "TeamStatusResponse",
+    "TeamTicket",
     "TemporaryPasswordResponse",
     "TicketCreate",
     "TicketListResponse",

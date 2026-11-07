@@ -150,6 +150,7 @@ export const rtkApi = createApi({
     'users',
     'cycles',
     'reports',
+    'team',
   ],
   endpoints: () => ({}),
 })

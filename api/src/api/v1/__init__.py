@@ -13,6 +13,7 @@ from . import (
     notifications,
     reports,
     search,
+    team,
     tickets,
     users,
 )
@@ -32,5 +33,7 @@ router.include_router(labels.router, prefix="/labels", tags=["labels"])
 router.include_router(cycles.router, tags=["cycles"])
 # No prefix: /reports/me and /reports/{report_id}/… (int ids, so /reports/team stays free).
 router.include_router(reports.router, tags=["reports"])
+# No prefix: /team/status, /me/work and /specs/progress (one read model, D-13).
+router.include_router(team.router, tags=["team"])
 router.include_router(health.router, tags=["health"])
 router.include_router(csp_report.router, tags=["csp"])

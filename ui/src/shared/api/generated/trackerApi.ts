@@ -1,5 +1,11 @@
 import { rtkApi as api } from "../rtkApi";
-export const addTagTypes = ["auth", "cycles", "reports", "users"] as const;
+export const addTagTypes = [
+  "auth",
+  "cycles",
+  "reports",
+  "team",
+  "users",
+] as const;
 const injectedRtkApi = api
   .enhanceEndpoints({
     addTagTypes,
@@ -143,6 +149,10 @@ const injectedRtkApi = api
           invalidatesTags: ["reports"],
         },
       ),
+      teamStatus: build.query<TeamStatusApiResponse, TeamStatusApiArg>({
+        query: () => ({ url: `/team/status` }),
+        providesTags: ["team"],
+      }),
       takeTicket: build.mutation<TakeTicketApiResponse, TakeTicketApiArg>({
         query: (queryArg) => ({
           url: `/tickets/${queryArg.ticketRef}/take`,
@@ -309,6 +319,9 @@ export type SubmitReportApiArg = {
   reportId: number;
   reportSubmitRequest: ReportSubmitRequest;
 };
+export type TeamStatusApiResponse =
+  /** status 200 Successful Response */ TeamStatusResponse;
+export type TeamStatusApiArg = void;
 export type TakeTicketApiResponse =
   /** status 200 Successful Response */ TicketResponse;
 export type TakeTicketApiArg = {
@@ -583,6 +596,34 @@ export type ReportSubmitRequest = {
   problems: string;
   revision: number;
 };
+export type TeamTicket = {
+  id: number;
+  key: string;
+  priority: string;
+  status: string;
+  stuck_days: number | null;
+  title: string;
+};
+export type TeamPerson = {
+  avatar_color: string | null;
+  blocked: TeamTicket[];
+  current: TeamTicket[];
+  free: boolean;
+  id: number;
+  in_review: TeamTicket[];
+  last_active_on: string | null;
+  name: string;
+  open_prs?: {
+    [key: string]: any;
+  }[];
+  suggested_next: TeamTicket | null;
+  username: string;
+};
+export type TeamStatusResponse = {
+  cycle: ReportCycleInfo;
+  people: TeamPerson[];
+  today: string;
+};
 export type TemporaryPasswordResponse = {
   temporary_password: string;
   user: UserResponse;
@@ -625,6 +666,8 @@ export const {
   useSaveReportMutation,
   useRegenerateReportMutation,
   useSubmitReportMutation,
+  useTeamStatusQuery,
+  useLazyTeamStatusQuery,
   useTakeTicketMutation,
   useListUsersQuery,
   useLazyListUsersQuery,
