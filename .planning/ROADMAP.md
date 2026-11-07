@@ -51,6 +51,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 ## Phase Details
 
 ### Phase 1: Secure Team Onboarding
+
 **Goal:** As a team lead, I want to invite all 8 teammates into a hardened tracker with their own accounts and lead/member roles, so that the team can start working in it without anyone being able to take over another account.
 **Mode:** mvp
 **Depends on**: Nothing (first phase; builds on the shipped SkuTickr baseline)
@@ -65,7 +66,29 @@ Decimal phases appear between their surrounding integers in numeric order.
      - `Andrey` and `andrey` cannot both exist, and login works in any letter case;
      - production refuses to start with the default JWT secret and refuses to run the seed command.
   5. Every push and PR to the tracker repo runs CI: lint, type checks, backend and UI tests, build, migration checks, and an OpenAPI-vs-client drift check that fails on drift. `docs/ARCHITECTURE.md` describes the components, data model, request flows and deploy topology. `CLAUDE.md` no longer describes the Skuware era. The first pattern-library deviation (the layer-first backend layout) is recorded as an ADR in `docs/adr/`.
-**Plans**: TBD
+
+**Plans:** 9 plans in 5 waves
+
+Plans:
+**Wave 1**
+- [ ] 01-01-PLAN.md — Wave 1: backend platform baseline (CI api job, ruff + uv.lock, BEGIN IMMEDIATE + transactional Alembic, migration 0006)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 01-02-PLAN.md — Wave 2: security hardening (attachment sniffing/serving, CSP Report-Only + report sink, production guards, Dockerfile on uv.lock)
+- [ ] 01-03-PLAN.md — Wave 2: forced first login (AppError, require_lead, user_service, change-password, forced-change gate on REST + MCP)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 01-04-PLAN.md — Wave 3: session revocation (token_version), lead reset/deactivate/reactivate, case-insensitive usernames, CLI temp passwords
+- [ ] 01-05-PLAN.md — Wave 3: OpenAPI export + generated client + drift check, ESLint, CI ui/contract jobs
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 01-06-PLAN.md — Wave 4: roles over REST/MCP/CLI with last-lead guard, mcp_server/ package split, comment/search services
+- [ ] 01-07-PLAN.md — Wave 4: UI forced change-password, logout reasons, Settings change-password + role
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 01-08-PLAN.md — Wave 5: UI Users admin (create + one-time reveal, row actions, lead gating, header role)
+- [ ] 01-09-PLAN.md — Wave 5: docs/ARCHITECTURE.md, ADRs 0001–0011, CLAUDE.md rewrite
+
 **UI hint**: yes
 **Research flag**: partial. Run `/gsd-plan-phase 1 --research-phase` for two things: the exact CSP source list against the built AntD 6 bundle, and the SQLAlchemy `BEGIN IMMEDIATE` wiring with aiosqlite, the FTS5 triggers and Alembic.
 **Notes**:
@@ -86,6 +109,7 @@ Decimal phases appear between their surrounding integers in numeric order.
   - measure the Cloudflare ~16 KB throttling from teammates' Russian connections.
 
 ### Phase 2: Weekly Cycles and Ticket Keys
+
 **Goal:** As a team lead, I want to plan each Monday–Friday cycle while members take its unassigned tickets by UL-n key from the UI or their AI client, so that the week's plan stays accurate and unfinished work carries over without manual bookkeeping.
 **Mode:** mvp
 **Depends on**: Phase 1
@@ -96,6 +120,7 @@ Decimal phases appear between their surrounding integers in numeric order.
   3. A member sees the unassigned tickets in the current cycle and takes one with a single action, in the UI or over MCP. Moving any ticket to IN_PROGRESS adds it to the current cycle, marked "added mid-cycle".
   4. When the week ends, the cycle closes on its own, and repeating the close changes nothing. Unfinished tickets appear in the next cycle with a "carried ×N" badge. The cycle history shows what was planned, what was added mid-cycle and what slipped. This also holds across the 2026-W53 New Year week.
   5. An AI client (Cline, OpenCode or Zed) can do all of the above with flat, verb-named tools that take human keys (`UL-42`, usernames, `2026-W46`). Closing a cycle requires an explicit confirm. Ticket bodies and comments come back clearly delimited as untrusted data, and the MCP setup guide lists every tool.
+
 **Plans**: TBD
 **UI hint**: yes
 **Research flag**: no (standard patterns).
@@ -107,6 +132,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - MCP-01..03 are set here and apply to every later phase: report submit (Phase 3) and report posting (Phase 6) use the same preview/confirm rule.
 
 ### Phase 3: Friday Report and Team Dashboard
+
 **Goal:** As a team lead, I want to collect a ready-to-paste Friday report and see who runs what and what is stuck, so that I can run the team without chasing anyone.
 **Mode:** mvp
 **Depends on**: Phase 2
@@ -122,6 +148,7 @@ Decimal phases appear between their surrounding integers in numeric order.
   3. Everyone sees the team view. For each person it shows current, in-review and blocked tickets and last activity by day, with no per-person metrics or rankings. A person with nothing in progress shows as "free", with a suggested next unassigned ticket from the cycle.
   4. Each user's personal view shows their cycle tickets, what's waiting on them and their report status. Writing `@username` in a comment notifies that person through the bell, even if they don't watch the ticket, and the mention shows up in their "waiting on you" list.
   5. The dashboard flags tickets with no status movement for N days. It shows the cycle's progress (done/total) and progress per `spec:*` label (closed/total). The same team status, my-work and spec-progress data is available over REST and MCP.
+
 **Plans**: TBD
 **UI hint**: yes
 **Research flag**: no (standard patterns).
@@ -135,6 +162,7 @@ Decimal phases appear between their surrounding integers in numeric order.
   - the report edit window and posting time.
 
 ### Phase 4: GitHub Automation and Background Worker
+
 **Goal:** As a team member, I want to have my branches and pull requests that mention a UL-n key move my tickets and feed my Friday draft automatically, so that the board reflects the code with zero manual status updates.
 **Mode:** mvp
 **Depends on**: Phase 3
@@ -151,12 +179,14 @@ Decimal phases appear between their surrounding integers in numeric order.
   3. Each ticket has a Development panel showing branches, PRs with their state, review status and CI result, and board cards show a PR badge. The dashboard shows each person's open PRs and the PRs waiting for review. The lead can resync one ticket or the whole team, which recovers missed deliveries.
   4. Friday drafts appear on their own at 15:00 MSK, and each member gets a bell reminder. Drafts list merged PRs and PRs stuck in review or failing CI.
   5. One background worker container runs the scheduled jobs and the GitHub queue, and migrations run once before the api and worker start. A load test with concurrent UI, MCP, webhook and worker writes shows no "database is locked" errors.
+
 **Plans**: TBD
 **UI hint**: yes
 **Research flag**: yes. Run `/gsd-plan-phase 4 --research-phase` and validate against a real test repo. Cover:
 - the webhook event matrix: draft vs ready_for_review, multiple PRs, force-push, `create` not being sent for pushes of more than 3 refs, and the revert payload format;
 - org-hook permissions on the free plan;
 - Cloudflare WAF and Bot Fight Mode behaviour on this zone.
+
 **Notes**:
 - Suggested split (3 plans):
   - the worker, the migrate one-shot step, the scheduler, and the Friday drafts and reminder;
@@ -171,6 +201,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - The reminder is bell-only here. Telegram delivery arrives in Phase 6.
 
 ### Phase 5: Team Docs and Architecture Space
+
 **Goal:** As a team member, I want to read the team's conventions and the tracker and product architecture in the tracker and from my AI client, so that my code follows the agreed patterns and architecture.
 **Mode:** mvp
 **Depends on**: Phase 3
@@ -184,6 +215,7 @@ Decimal phases appear between their surrounding integers in numeric order.
   2. The lead creates and edits doc pages in the UI or over MCP. Every edit is versioned, with the author and a viewable history. Members can read and comment but cannot edit.
   3. A member's AI client can list, get and search docs over MCP. `get_conventions` with a topic such as `fsd`, `api-layer`, `migrations` or `testing` returns the matching pattern-library rules.
   4. The lead keeps product architecture pages and ADRs, each with a proposed, accepted or superseded status, linked to `spec:*` labels. Opening a spec's progress on the dashboard leads to its architecture section.
+
 **Plans**: TBD
 **UI hint**: yes
 **Research flag**: no.
@@ -194,6 +226,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - Not a wiki: no spaces, page permissions, WYSIWYG or real-time co-editing.
 
 ### Phase 6: Telegram Notifications
+
 **Goal:** As a team lead, I want to post the Friday report to the team Telegram chat in one click and have linked teammates get Telegram DMs when work needs them, so that the team is reached where it already chats without Telegram ever becoming a dependency.
 **Mode:** mvp
 **Depends on**: Phase 4
@@ -203,6 +236,7 @@ Decimal phases appear between their surrounding integers in numeric order.
   2. A linked user gets a Telegram DM when they are assigned, requested for review or @mentioned. The Friday report reminder reaches them there too.
   3. The lead previews the team Friday report and posts it to the team chat with one click, from the UI or with an explicit confirm over MCP. A long report arrives as cleanly split messages.
   4. If Telegram is unreachable or a user has blocked the bot, every tracker action still succeeds and the in-app bell still receives every notification.
+
 **Plans**: TBD
 **UI hint**: no
 **Research flag**: yes. Run `/gsd-plan-phase 6 --research-phase` to settle:
@@ -210,6 +244,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - group privacy mode;
 - httpx2 API parity;
 - real reachability for team members.
+
 **Notes**:
 - Suggested split (2 plans): the outbox, client and linking poller; the DMs and team-chat posting.
 - Inbound uses `getUpdates` long polling from the worker. Never set a webhook.
@@ -223,7 +258,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Secure Team Onboarding | 0/TBD | Not started | - |
+| 1. Secure Team Onboarding | 0/9 | Planned | - |
 | 2. Weekly Cycles and Ticket Keys | 0/TBD | Not started | - |
 | 3. Friday Report and Team Dashboard | 0/TBD | Not started | - |
 | 4. GitHub Automation and Background Worker | 0/TBD | Not started | - |

@@ -753,22 +753,22 @@ The backend side is `FastAPI(..., generate_unique_id_function=lambda route: rout
 | A5 | Untested AntD flows (modals, dropdowns, DatePicker, drag overlay, paste upload) use only the same `<style>`-element mechanism | CSP | Low-Med. Report-Only in prod catches it before enforcement (D-24 exists for exactly this) |
 | A6 | `UV_PROJECT_ENVIRONMENT=/usr/local` + `uv sync --locked --no-dev` is a working Docker install path | Open Q2 | Med if adopted. Verify with a local `docker build` (Docker 29.9 is available) |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
-1. **Ticket/comment delete is unrestricted** (CONCERNS.md: any user can `DELETE /tickets/{id}`).
+1. **RESOLVED (CONTEXT D-36: deferred as a known gap in ARCHITECTURE.md; not fixed this phase) — Ticket/comment delete is unrestricted** (CONCERNS.md: any user can `DELETE /tickets/{id}`).
    - D-05 limits lead-only actions to user management. This research does not override that.
    - Recommendation: record it as a known gap in ARCHITECTURE.md and the SUMMARY, and gate it in a later phase.
-2. **Should the api Dockerfile install from `uv.lock` in this phase?**
+2. **RESOLVED (CONTEXT D-37: yes, in this phase — plan 01-02) — Should the api Dockerfile install from `uv.lock` in this phase?**
    - Without it, CI is pinned but prod is not.
    - Recommendation: a small optional task:
      - `COPY --from=ghcr.io/astral-sh/uv:0.13.7 /uv /usr/local/bin/uv`;
      - `UV_PROJECT_ENVIRONMENT=/usr/local uv sync --locked --no-dev`;
      - verify with `docker build` + `docker run … alembic heads`.
    - If time is short, defer it to Phase 4 (which rewrites compose anyway) and note it in the ADR.
-3. **Access-token TTL is 12 h** (`JWT_ACCESS_TOKEN_EXPIRE_HOURS`); the pattern library says 15 min.
+3. **RESOLVED (CONTEXT D-38: keep 12 h, recorded in an ADR — plan 01-09) — Access-token TTL is 12 h** (`JWT_ACCESS_TOKEN_EXPIRE_HOURS`); the pattern library says 15 min.
    - With per-request `tv` + `is_active` DB checks, revocation is immediate regardless of TTL.
    - Recommendation: keep 12 h and record it in the auth ADR. The UI refreshes on 401 anyway.
-4. **`render_as_batch=True` in env.py.** It is kept for autogenerate on other tables. The trigger-assertion migration test is the guard against a future batch on `tickets`/`comments`.
+4. **RESOLVED (keep `render_as_batch=True`; the trigger-assertion migration test in plan 01-01 is the guard; CONTEXT D-29 forbids batch on tickets/comments) — `render_as_batch=True` in env.py.** It is kept for autogenerate on other tables. The trigger-assertion migration test is the guard against a future batch on `tickets`/`comments`.
 
 ## Environment Availability
 
