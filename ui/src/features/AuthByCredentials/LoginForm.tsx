@@ -20,7 +20,7 @@ export const LoginForm = () => {
   const handleFinish = async (values: { username: string; password: string }) => {
     setError(null)
     try {
-      const res = await login(values).unwrap()
+      const res = await login({ loginRequest: values }).unwrap()
       setAccessToken(res.access_token)
       dispatch(setUser(res.user))
       const from = (location.state as LocationState | null)?.from?.pathname ?? getRouteDashboard()

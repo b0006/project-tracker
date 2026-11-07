@@ -12,7 +12,10 @@ const config = {
   exportName: 'trackerApi',
   hooks: { queries: true, lazyQueries: true, mutations: true },
   tag: true,
-  filterEndpoints: ['me'],
+  // Only the auth + users tags. Other endpoints are still hand-written per entity (D-33), and
+  // generating them would collide with those names. The api-tokens router has its own tag.
+  filterEndpoints: (_name, def) =>
+    (def.operation.tags ?? []).some((t) => ['auth', 'users'].includes(t)),
 }
 
 export default config

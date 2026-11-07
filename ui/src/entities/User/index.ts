@@ -1,3 +1,5 @@
+import './api/cacheTags'
+
 export type { User } from './model/types'
 export { authReducer, setUser, clear } from './model/authSlice'
 export type { AuthState } from './model/authSlice'
@@ -6,13 +8,30 @@ export {
   selectIsAuthenticated,
   selectIsInitializing,
 } from './model/selectors'
+// Auth + users endpoints are generated from the OpenAPI schema (D-33). Hook names follow the
+// backend handler names; run `npm run codegen` after changing an endpoint.
 export {
+  useChangePasswordMutation,
   useLoginMutation,
   useLogoutMutation,
+  useMeQuery,
+  useLazyMeQuery,
+  useRefreshMutation,
   useListUsersQuery,
+  useLazyListUsersQuery,
   useCreateUserMutation,
-  usePatchUserMutation,
   useDeactivateUserMutation,
-} from './api/userApi'
-// Generated from the OpenAPI schema (D-33).
-export { useMeQuery, useLazyMeQuery } from '@/shared/api'
+  useGetUserQuery,
+  useLazyGetUserQuery,
+  usePatchUserMutation,
+  useReactivateUserMutation,
+  useResetPasswordMutation,
+} from '@/shared/api'
+export type {
+  ChangePasswordRequest,
+  LoginRequest,
+  LoginResponse,
+  TemporaryPasswordResponse,
+  UserCreateRequest,
+  UserPatchRequest,
+} from '@/shared/api'

@@ -4,7 +4,13 @@ import { DeleteOutlined, PlusOutlined } from '@ant-design/icons'
 import type { Color } from 'antd/es/color-picker'
 import type { TableColumnsType } from 'antd'
 import { useSelector } from 'react-redux'
-import { selectUser, setUser, usePatchUserMutation } from '@/entities/User'
+import {
+  selectUser,
+  setUser,
+  useChangePasswordMutation,
+  usePatchUserMutation,
+} from '@/entities/User'
+import { setAccessToken } from '@/shared/api'
 import { useAppDispatch } from '@/shared/lib/hooks'
 import {
   useListApiTokensQuery,
@@ -22,12 +28,13 @@ export const SettingsPage = () => {
   const me = useSelector(selectUser)
   const dispatch = useAppDispatch()
   const [patchUser, { isLoading: savingProfile }] = usePatchUserMutation()
+  const [changePassword, { isLoading: changingPassword }] = useChangePasswordMutation()
   const { data: tokens = [], isLoading: loadingTokens } = useListApiTokensQuery()
   const [revoke] = useRevokeApiTokenMutation()
   const [issueOpen, setIssueOpen] = useState(false)
 
   const [profileForm] = Form.useForm<{ username: string; name: string }>()
-  const [passwordForm] = Form.useForm<{ password: string }>()
+  const [passwordForm] = Form.useForm<{ current_password: string; new_password: string }>()
   const [pendingColor, setPendingColor] = useState<string | undefined>(undefined)
 
   useEffect(() => {
@@ -37,7 +44,7 @@ export const SettingsPage = () => {
   const saveAvatarColor = async (color: string | null) => {
     if (!me) return
     try {
-      const updated = await patchUser({ id: me.id, patch: { avatar_color: color } }).unwrap()
+      const updated = await patchUser({ userId: me.id, userPatchRequest: { avatar_color: color } }).unwrap()
       dispatch(setUser(updated))
       setPendingColor(undefined)
       message.success(color ? 'Avatar color saved' : 'Avatar color reset')
@@ -57,7 +64,7 @@ export const SettingsPage = () => {
         message.info('Nothing to save')
         return
       }
-      const updated = await patchUser({ id: me.id, patch }).unwrap()
+      const updated = await patchUser({ userId: me.id, userPatchRequest: patch }).unwrap()
       dispatch(setUser(updated))
       message.success('Profile updated')
     } catch (e: unknown) {
@@ -70,11 +77,21 @@ export const SettingsPage = () => {
     if (!me) return
     const values = await passwordForm.validateFields()
     try {
-      await patchUser({ id: me.id, patch: { password: values.password } }).unwrap()
+      // The change bumps the session version, so every older token is dead. Keep the
+      // fresh access token the response carries (the refresh cookie is rotated too).
+      const res = await changePassword({
+        changePasswordRequest: {
+          current_password: values.current_password,
+          new_password: values.new_password,
+        },
+      }).unwrap()
+      setAccessToken(res.access_token)
+      dispatch(setUser(res.user))
       passwordForm.resetFields()
       message.success('Password changed')
-    } catch {
-      message.error('Password change failed')
+    } catch (e: unknown) {
+      const detail = (e as { data?: { detail?: string } })?.data?.detail
+      message.error(typeof detail === 'string' ? detail : 'Password change failed')
     }
   }
 
@@ -184,10 +201,21 @@ export const SettingsPage = () => {
 
       <Card title="Change password" size="small">
         <Form form={passwordForm} layout="vertical" style={{ maxWidth: 480 }}>
-          <Form.Item label="New password" name="password" rules={[{ required: true, min: 8, max: 200 }]}>
-            <Input.Password />
+          <Form.Item
+            label="Current password"
+            name="current_password"
+            rules={[{ required: true, message: 'Enter your current password' }]}
+          >
+            <Input.Password autoComplete="current-password" />
           </Form.Item>
-          <Button type="primary" onClick={savePassword} loading={savingProfile}>
+          <Form.Item
+            label="New password"
+            name="new_password"
+            rules={[{ required: true, min: 10, max: 200, message: 'Use at least 10 characters' }]}
+          >
+            <Input.Password autoComplete="new-password" />
+          </Form.Item>
+          <Button type="primary" onClick={savePassword} loading={changingPassword}>
             Change password
           </Button>
         </Form>

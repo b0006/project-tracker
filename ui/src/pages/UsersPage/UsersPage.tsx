@@ -28,7 +28,7 @@ export const UsersPage = () => {
       okText: 'Deactivate',
       okButtonProps: { danger: true },
       onOk: async () => {
-        await deactivate(u.id).unwrap()
+        await deactivate({ userId: u.id }).unwrap()
         message.success(`Deactivated ${u.name}`)
       },
     })
