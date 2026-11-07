@@ -157,7 +157,46 @@ export const ReportEditor = ({ report, cycle, onReportChange, onReadOnly, ref }:
     onReadOnly?.()
   }
 
-  const autosave = useReportAutosave({ report, values, onSaved: adopt, onReadOnly: readOnly })
+  const copySections = async (sections: ReportSections) => {
+    const text = SECTIONS.map((s) => `${s.title}\n${sections[s.field]}`).join('\n\n')
+    try {
+      await navigator.clipboard.writeText(text)
+      message.success('Your text copied.')
+    } catch {
+      message.error("Couldn't copy. Select the text below and copy it by hand.")
+    }
+  }
+
+  // The editor is gone, so the toast carries the text (UI1-WR-01).
+  const leftUnsaved = (sections: ReportSections) => {
+    const key = `report-unsaved-${reportId}`
+    message.error({
+      key,
+      duration: 0,
+      content: (
+        <Flex component="span" align="center" gap={8} wrap style={{ display: 'inline-flex' }}>
+          <span>Couldn't save your latest report edits.</span>
+          <Button
+            size="small"
+            onClick={() => {
+              message.destroy(key)
+              void copySections(sections)
+            }}
+          >
+            Copy my text
+          </Button>
+        </Flex>
+      ),
+    })
+  }
+
+  const autosave = useReportAutosave({
+    report,
+    values,
+    onSaved: adopt,
+    onReadOnly: readOnly,
+    onLeftUnsaved: leftUnsaved,
+  })
 
   useImperativeHandle(ref, () => ({ flush: autosave.flush }), [autosave.flush])
 
@@ -249,15 +288,7 @@ export const ReportEditor = ({ report, cycle, onReportChange, onReadOnly, ref }:
     })
   }
 
-  const copyText = async () => {
-    const text = SECTIONS.map((s) => `${s.title}\n${values[s.field]}`).join('\n\n')
-    try {
-      await navigator.clipboard.writeText(text)
-      message.success('Your text copied.')
-    } catch {
-      message.error("Couldn't copy. Select the text below and copy it by hand.")
-    }
-  }
+  const copyText = () => copySections(values)
 
   // Reload draft: the server copy (with the revision another writer bumped) replaces local edits.
   const reload = async () => {

@@ -39,6 +39,9 @@ interface Options {
   onSaved?: (report: Report) => void
   /** A 409 `cycle_read_only`: the week can no longer be changed. */
   onReadOnly?: () => void
+  /** The editor unmounted with text the server does not hold (the last save failed, or saving
+   * was paused by a conflict): the caller can still hand the text back to the member. */
+  onLeftUnsaved?: (values: ReportSections) => void
 }
 
 /**
@@ -48,7 +51,13 @@ interface Options {
  * follow-up save once it lands. A `stale_draft` stops saving until `reset` (Reload draft), so
  * the member's text is never overwritten and never silently dropped.
  */
-export const useReportAutosave = ({ report, values, onSaved, onReadOnly }: Options) => {
+export const useReportAutosave = ({
+  report,
+  values,
+  onSaved,
+  onReadOnly,
+  onLeftUnsaved,
+}: Options) => {
   const [saveReport] = useSaveReportMutation()
   const reportId = report.id ?? 0
   const [status, setStatus] = useState<SaveStatus>('idle')
@@ -66,10 +75,10 @@ export const useReportAutosave = ({ report, values, onSaved, onReadOnly }: Optio
   const pausedRef = useRef(false)
   const timerRef = useRef<Timer | null>(null)
   const runningRef = useRef<Promise<boolean> | null>(null)
-  const callbacks = useRef({ onSaved, onReadOnly })
+  const callbacks = useRef({ onSaved, onReadOnly, onLeftUnsaved })
 
   useEffect(() => {
-    callbacks.current = { onSaved, onReadOnly }
+    callbacks.current = { onSaved, onReadOnly, onLeftUnsaved }
   })
 
   const saveOnce = useCallback(async (): Promise<boolean> => {
@@ -139,16 +148,22 @@ export const useReportAutosave = ({ report, values, onSaved, onReadOnly }: Optio
     schedule()
   }, [values, schedule])
 
-  // Leaving the page inside the app cannot be blocked (no data router), so a pending edit is
-  // sent on unmount instead of waiting for the timer.
+  // Leaving the page inside the app cannot be blocked (no data router), so unsaved text is sent
+  // on unmount instead of waiting for the timer, also after a failed save (UI1-WR-01). It goes
+  // through `flush`, so a save already on the wire is awaited and never doubled with the same
+  // revision. If the server still does not hold the text, the caller gets it back.
   useEffect(
     () => () => {
-      if (timerRef.current !== null) {
-        stopTimer(timerRef)
-        void drain()
-      }
+      stopTimer(timerRef)
+      if (same(valuesRef.current, savedRef.current)) return
+      const done = staleRef.current ? Promise.resolve(false) : flush()
+      void done.then((ok) => {
+        if (!ok && !same(valuesRef.current, savedRef.current)) {
+          callbacks.current.onLeftUnsaved?.(valuesRef.current)
+        }
+      })
     },
-    [drain],
+    [flush],
   )
 
   const dirty = !same(values, saved)

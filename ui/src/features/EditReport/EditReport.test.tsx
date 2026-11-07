@@ -91,16 +91,16 @@ const renderEditor = (r: Report = report(), onReadOnly = vi.fn()) => {
     reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
     middleware: (gDM) => gDM().concat(rtkApi.middleware),
   })
-  render(
+  // `rerender` with `editor={false}` unmounts only the editor; the App (and its toasts) stay.
+  const tree = (editor = true) => (
     <Provider store={store}>
       <MemoryRouter>
-        <App>
-          <ReportEditor report={r} cycle="current" onReadOnly={onReadOnly} />
-        </App>
+        <App>{editor && <ReportEditor report={r} cycle="current" onReadOnly={onReadOnly} />}</App>
       </MemoryRouter>
-    </Provider>,
+    </Provider>
   )
-  return { onReadOnly }
+  const { rerender } = render(tree())
+  return { onReadOnly, unmountEditor: () => rerender(tree(false)) }
 }
 
 const section = (name: string) => screen.getByRole('textbox', { name }) as HTMLTextAreaElement
@@ -430,6 +430,62 @@ describe('EditReport: the submit flow uses the text on screen (UI1-CR-02)', () =
     fireEvent.click(screen.getByRole('button', { name: /Submit report/ }))
     expect(await screen.findByText(/Your report is too long/)).toBeInTheDocument()
     expect(section('Что сделано')).not.toHaveAttribute('readonly')
+  })
+})
+
+describe('EditReport: leaving the editor (UI1-WR-01)', () => {
+  it('unmounting during a save waits for it: one save in flight, the follow-up carries the new revision', async () => {
+    useFakeTimers()
+    let release: (() => void) | null = null
+    serve((_path, { method, body }) => {
+      if (method === 'PUT' && puts().length === 1) {
+        return new Promise<Response>((resolve) => {
+          release = () => resolve(json(200, report({ ...(body as Partial<Report>), revision: 2 })))
+        })
+      }
+      return undefined
+    })
+    const { unmountEditor } = renderEditor()
+    typeInto('Что сделано', 'one')
+    fireEvent.blur(section('Что сделано'))
+    await waitFor(() => expect(release).not.toBeNull())
+    typeInto('Что сделано', 'one two')
+    unmountEditor()
+    await act(() => vi.advanceTimersByTimeAsync(100))
+    // No parallel save with the same revision.
+    expect(puts()).toHaveLength(1)
+
+    await act(async () => release!())
+    await waitFor(() => expect(puts()).toHaveLength(2))
+    expect(puts()[1].body).toMatchObject({ done: 'one two', revision: 2 })
+  })
+
+  it('unmounting after a failed save retries it, and a final failure offers Copy my text', async () => {
+    useFakeTimers()
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    stubClipboard(writeText)
+    serve((_path, { method }) => {
+      if (method === 'PUT') throw new TypeError('Failed to fetch')
+      return undefined
+    })
+    const { unmountEditor } = renderEditor()
+    typeInto('Сложности', 'Мешал CI')
+    await act(() => vi.advanceTimersByTimeAsync(1600))
+    expect(
+      await screen.findByText("Couldn't save. Your text is still here; we'll try again when you type."),
+    ).toBeInTheDocument()
+    expect(puts()).toHaveLength(1)
+
+    unmountEditor()
+    await waitFor(() => expect(puts()).toHaveLength(2))
+    expect(puts()[1].body).toMatchObject({ problems: 'Мешал CI', revision: 1 })
+    expect(await screen.findByText("Couldn't save your latest report edits.")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Copy my text' }))
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith(
+        'Что сделано\n- UL-3 Login page\n- UL-9 Ghost ticket\n\nЧто планируем\n- UL-5 Signup form\n\nСложности\nМешал CI',
+      ),
+    )
   })
 })
 
