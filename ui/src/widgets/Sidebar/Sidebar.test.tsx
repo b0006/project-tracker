@@ -10,7 +10,7 @@ vi.mock('@/shared/lib/theme', () => ({
   useThemeContext: () => ({ tokens: { colorBgSidebar: 'transparent' } }),
 }))
 
-const renderAs = (role: 'lead' | 'member') => {
+const renderAs = (role: 'lead' | 'member', path = '/') => {
   const store = configureStore({ reducer: { auth: authReducer } })
   store.dispatch(
     setUser({
@@ -25,7 +25,7 @@ const renderAs = (role: 'lead' | 'member') => {
   )
   render(
     <Provider store={store}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[path]}>
         <Sidebar collapsed={false} onToggleCollapse={() => {}} />
       </MemoryRouter>
     </Provider>,
@@ -42,5 +42,19 @@ describe('Sidebar', () => {
   it('shows Users for a lead', () => {
     renderAs('lead')
     expect(screen.getByText('Users')).toBeInTheDocument()
+  })
+
+  it('shows Cycles to everyone, between Board and Active (U5)', () => {
+    renderAs('member')
+    const labels = screen.getAllByRole('menuitem').map((el) => el.textContent)
+    const board = labels.indexOf('Board')
+    expect(labels[board + 1]).toBe('Cycles')
+    expect(labels[board + 2]).toBe('Active')
+  })
+
+  it('highlights Cycles on /cycles and on a past cycle page', () => {
+    renderAs('member', '/cycles/2026-W45')
+    const item = screen.getAllByRole('menuitem').find((el) => el.textContent === 'Cycles')
+    expect(item).toHaveClass('ant-menu-item-selected')
   })
 })

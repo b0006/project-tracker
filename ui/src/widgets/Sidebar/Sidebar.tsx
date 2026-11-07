@@ -11,6 +11,7 @@ import {
   ThunderboltOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
+  ScheduleOutlined,
 } from '@ant-design/icons'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useSelector } from 'react-redux'
@@ -22,6 +23,7 @@ import {
   getRouteArchive,
   getRouteBacklog,
   getRouteBoard,
+  getRouteCycles,
   getRouteDashboard,
   getRouteMyBacklog,
   getRouteSettings,
@@ -54,6 +56,7 @@ export const Sidebar = ({ collapsed, onToggleCollapse }: Props) => {
   const items = [
     { key: getRouteDashboard(), icon: <DashboardOutlined />,    label: 'Dashboard' },
     { key: getRouteBoard(),     icon: <AppstoreOutlined />,     label: 'Board' },
+    { key: getRouteCycles(),    icon: <ScheduleOutlined />,     label: 'Cycles' },
     { key: getRouteActive(),    icon: <ThunderboltOutlined />,  label: 'Active' },
     { key: getRouteMyBacklog(), icon: <InboxOutlined />,        label: 'My Backlog' },
     { key: getRouteBacklog(),   icon: <UnorderedListOutlined />, label: 'Backlog' },
@@ -62,7 +65,7 @@ export const Sidebar = ({ collapsed, onToggleCollapse }: Props) => {
     { key: getRouteSettings(),  icon: <SettingOutlined />,      label: 'Settings' },
   ]
 
-  // Prefix match keeps the active item highlighted on sub-routes like /tickets/42 → Board.
+  // Prefix match keeps the active item highlighted on sub-routes, e.g. /cycles/2026-W45 → Cycles.
   const selectedKey = items.map((i) => i.key).find((k) => pathname.startsWith(k)) ?? getRouteDashboard()
 
   return (

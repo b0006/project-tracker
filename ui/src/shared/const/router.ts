@@ -6,6 +6,8 @@ export const RoutePaths = {
   changePassword: '/change-password',
   dashboard: '/dashboard',
   board: '/board',
+  cycles: '/cycles',
+  cycle: '/cycles/:key',
   active: '/active',
   myBacklog: '/my-backlog',
   backlog: '/backlog',
@@ -21,6 +23,9 @@ export const getRouteLogin = () => RoutePaths.login
 export const getRouteChangePassword = () => RoutePaths.changePassword
 export const getRouteDashboard = () => RoutePaths.dashboard
 export const getRouteBoard = () => RoutePaths.board
+// `key` is an ISO cycle key (`2026-W45`) or `next`; this week is plain `/cycles` (UI-SPEC U6).
+export const getRouteCycles = () => RoutePaths.cycles
+export const getRouteCycle = (key: string) => `/cycles/${key}`
 export const getRouteActive = () => RoutePaths.active
 export const getRouteMyBacklog = () => RoutePaths.myBacklog
 export const getRouteBacklog = () => RoutePaths.backlog

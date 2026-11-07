@@ -1,0 +1,184 @@
+import type { ReactNode } from 'react'
+import { Alert, Button, Empty, Flex, Result, Segmented, Spin, Tag, Typography } from 'antd'
+import { useSelector } from 'react-redux'
+import { useNavigate, useParams } from 'react-router-dom'
+import {
+  formatCycleRange,
+  useCycleLabels,
+  useGetCycleQuery,
+  type Cycle,
+  type CycleCounts,
+} from '@/entities/Cycle'
+import { selectIsLead } from '@/entities/User'
+import { CycleTicketTable } from '@/widgets/CycleTicketTable'
+import { getErrorCode } from '@/shared/api'
+import { getRouteCycle, getRouteCycles } from '@/shared/const/router'
+import { plural } from '@/shared/lib/plural'
+
+const { Title, Text } = Typography
+
+type Kind = 'current' | 'next' | 'past'
+
+const kindOf = (c: Cycle): Kind => (c.is_current ? 'current' : c.is_next ? 'next' : 'past')
+
+const STATUS_LABEL: Record<string, string> = {
+  active: 'Active',
+  planned: 'Planned',
+  closed: 'Closed',
+}
+
+const TITLE: Record<Kind, (c: Cycle) => string> = {
+  current: () => 'This week',
+  next: () => 'Next week',
+  past: (c) => c.key,
+}
+
+const isMissingCycle = (error: unknown) => {
+  const code = getErrorCode(error)
+  if (code === 'not_found' || code === 'invalid_cycle_key') return true
+  const status = (error as { status?: unknown } | undefined)?.status
+  // A key longer than the path limit is a schema 422 without a code: still "no such cycle".
+  return status === 404 || status === 422
+}
+
+const countLine = (counts: CycleCounts, kind: Kind) => {
+  const parts = [plural(counts.tickets, 'ticket'), `${counts.done} done`]
+  if (kind === 'current') parts.push(`${counts.unassigned} unassigned`)
+  return parts.join(' · ')
+}
+
+const EMPTY_COPY: Record<'current' | 'next', { heading: string; lead: string; member: string }> = {
+  current: {
+    heading: 'Nothing in this cycle yet',
+    lead: 'Plan the week to add tickets. Anything someone moves to IN_PROGRESS joins on its own.',
+    member: 'Your lead plans the week. Anything you move to IN_PROGRESS joins it on its own.',
+  },
+  next: {
+    heading: 'Nothing planned for next week yet',
+    lead: 'Plan it now, or let it fill on its own: unfinished work from this week carries over when the week ends.',
+    member: 'Unfinished work from this week carries over here when the week ends.',
+  },
+}
+
+const CycleEmpty = ({
+  kind,
+  isLead,
+  action,
+}: {
+  kind: 'current' | 'next'
+  isLead: boolean
+  action?: ReactNode
+}) => {
+  const copy = EMPTY_COPY[kind]
+  return (
+    <Empty
+      description={
+        <Flex vertical gap={4} align="center">
+          <Text strong>{copy.heading}</Text>
+          <Text type="secondary">{isLead ? copy.lead : copy.member}</Text>
+        </Flex>
+      }
+    >
+      {isLead && action}
+    </Empty>
+  )
+}
+
+/**
+ * The Cycles page (UI-SPEC "Cycles page", U5/U6): `/cycles` is this week, `/cycles/next` next
+ * week and `/cycles/2026-W45` a past week. Everyone sees the week's tickets and counts. There are
+ * no progress bars, points or per-person numbers here (anti-Jira, U16): only the count line.
+ */
+export const CyclesPage = () => {
+  const { key: param } = useParams<{ key?: string }>()
+  const ref = param ?? 'current'
+  const navigate = useNavigate()
+  const isLead = useSelector(selectIsLead)
+  // `currentData` belongs to this key only, so switching weeks never shows the previous week
+  // under the new title; a background refetch of the same key keeps it.
+  const { currentData, error, isError, isLoading, refetch } = useGetCycleQuery({ cycle: ref })
+  const labels = useCycleLabels()
+
+  if (isError && !currentData) {
+    if (isMissingCycle(error)) {
+      return (
+        <Result
+          status="404"
+          title="Cycle not found"
+          subTitle={`There's no cycle “${ref}”. Only this week, next week and past cycles exist, and keys look like 2026-W46.`}
+          style={{ paddingTop: 48 }}
+          extra={
+            <Button type="primary" onClick={() => navigate(getRouteCycles())}>
+              Go to this week
+            </Button>
+          }
+        />
+      )
+    }
+    return (
+      <Alert
+        type="error"
+        showIcon
+        title="Couldn't load this cycle."
+        description="Check your connection and try again."
+        action={<Button onClick={() => void refetch()}>Reload cycle</Button>}
+      />
+    )
+  }
+
+  if (!currentData) {
+    return (
+      <Flex justify="center" style={{ padding: 48 }}>
+        <Spin />
+      </Flex>
+    )
+  }
+
+  const { cycle, tickets, counts } = currentData
+  const kind = kindOf(cycle)
+  const range = formatCycleRange(cycle.first_day, cycle.last_day)
+  const meta = kind === 'past' ? range : `${cycle.key} · ${range}`
+  const tooltipOf = (c: Cycle | undefined) =>
+    c ? `${c.key} · ${formatCycleRange(c.first_day, c.last_day)}` : undefined
+
+  return (
+    <Flex vertical gap={16}>
+      <div>
+        <Flex justify="space-between" align="center" gap={8} wrap>
+          <Flex align="baseline" gap={8} wrap>
+            <Title level={3} style={{ margin: 0 }}>
+              {TITLE[kind](cycle)}
+            </Title>
+            <Text type="secondary">{meta}</Text>
+            <Tag color={cycle.status === 'active' ? 'success' : undefined}>
+              {STATUS_LABEL[cycle.status] ?? cycle.status}
+            </Tag>
+          </Flex>
+        </Flex>
+        {kind !== 'past' && counts.tickets > 0 && (
+          <Text type="secondary" style={{ display: 'block', marginTop: 4 }}>
+            {countLine(counts, kind)}
+          </Text>
+        )}
+      </div>
+
+      <Flex gap={8} wrap align="center">
+        <Segmented
+          aria-label="Cycle"
+          value={kind === 'past' ? '' : kind}
+          options={[
+            { label: 'This week', value: 'current', tooltip: tooltipOf(labels.current) },
+            { label: 'Next week', value: 'next', tooltip: tooltipOf(labels.next) },
+          ]}
+          onChange={(v) => navigate(v === 'next' ? getRouteCycle('next') : getRouteCycles())}
+        />
+      </Flex>
+
+      {kind !== 'past' && tickets.length === 0 ? (
+        <CycleEmpty kind={kind} isLead={isLead} />
+      ) : (
+        <CycleTicketTable tickets={tickets} loading={isLoading} />
+      )}
+    </Flex>
+  )
+}
