@@ -14,6 +14,7 @@ import {
 } from '@/entities/Ticket'
 import { useUsersById } from '@/shared/lib/tickets/useUsersById'
 import { getRouteTicket } from '@/shared/const/router'
+import { errorMessage, getErrorCode } from '@/shared/api'
 
 interface Props {
   open: boolean
@@ -69,8 +70,9 @@ export const CreateTicketModal = ({ open, onClose, defaultArea = 'FRONTEND', def
       onClose()
       navigate(getRouteTicket(ticket.id))
     } catch (e: unknown) {
-      const detail = (e as { data?: { detail?: string } })?.data?.detail
-      message.error(typeof detail === 'string' ? detail : 'Failed to create ticket')
+      // Mapped copy only; the server's raw `detail` is never shown (UI-SPEC error map, T-01-31).
+      const code = getErrorCode(e)
+      message.error(code ? errorMessage(code) : 'Failed to create ticket')
     }
   }
 

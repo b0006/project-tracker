@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { App, Button, Space } from 'antd'
 import { useAddCommentMutation } from '@/entities/Comment'
 import { MarkdownEditor } from '@/features/MarkdownEditor'
+import { errorMessage, getErrorCode } from '@/shared/api'
 
 interface Props {
   ticketId: number
@@ -19,8 +20,9 @@ export const CommentForm = ({ ticketId }: Props) => {
       setBody('')
       message.success('Comment added')
     } catch (e: unknown) {
-      const detail = (e as { data?: { detail?: string } })?.data?.detail
-      message.error(typeof detail === 'string' ? detail : 'Failed to add comment')
+      // Mapped copy only; the server's raw `detail` is never shown (UI-SPEC error map, T-01-31).
+      const code = getErrorCode(e)
+      message.error(code ? errorMessage(code) : 'Failed to add comment')
     }
   }
 

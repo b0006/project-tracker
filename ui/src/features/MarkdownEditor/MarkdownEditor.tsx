@@ -2,6 +2,7 @@ import { useRef, type ChangeEvent, type ClipboardEvent } from 'react'
 import { App, Button, Input, Space } from 'antd'
 import { PaperClipOutlined, UploadOutlined } from '@ant-design/icons'
 import { useUploadAttachmentMutation } from '@/entities/Attachment'
+import { errorMessage, getErrorCode } from '@/shared/api'
 
 interface Props {
   value: string
@@ -61,8 +62,9 @@ export const MarkdownEditor = ({
         : `\n\n[${res.filename}](${res.url})\n`
       insertAtCursor(snippet)
     } catch (e: unknown) {
-      const detail = (e as { data?: { detail?: string } })?.data?.detail
-      message.error(typeof detail === 'string' ? detail : 'Upload failed')
+      // Mapped copy only; the server's raw `detail` is never shown (UI-SPEC error map, T-01-31).
+      const code = getErrorCode(e)
+      message.error(code ? errorMessage(code) : 'Upload failed')
     }
   }
 
