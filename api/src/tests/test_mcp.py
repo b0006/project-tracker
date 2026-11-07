@@ -280,7 +280,9 @@ CYCLE_TOOLS = {
     "plan_cycle",
 }
 USER_TOOLS = {"set_user_role", "set_user_active"}
-ALL_TOOLS = TICKET_TOOLS | CYCLE_TOOLS | USER_TOOLS
+# Phase 3 (D-23 as amended by the research gate): the member's Friday report loop.
+REPORT_TOOLS = {"draft_weekly_report", "submit_weekly_report"}
+ALL_TOOLS = TICKET_TOOLS | CYCLE_TOOLS | USER_TOOLS | REPORT_TOOLS
 TOOLS_TAKING_A_TICKET = {
     "get_ticket",
     "update_ticket",
@@ -290,12 +292,12 @@ TOOLS_TAKING_A_TICKET = {
 }
 
 
-async def test_tool_names_are_exactly_the_eighteen_and_never_handle_passwords():
+async def test_tool_names_are_exactly_the_locked_set_and_never_handle_passwords():
     """D-15: no MCP tool creates users or resets passwords (a temporary password must never pass
-    through an AI provider). D-24: 18 flat tools, between 18 and 25."""
+    through an AI provider). D-24: flat tools, between 18 and 25; 20 since the report tools."""
     names = {t.name for t in await m.mcp.list_tools()}
     assert names == ALL_TOOLS
-    assert len(names) == 18
+    assert len(names) == 20
     assert 18 <= len(names) <= 25
     assert not any("create_user" in n or "reset_password" in n for n in names)
 

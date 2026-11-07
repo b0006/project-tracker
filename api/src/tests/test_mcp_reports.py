@@ -1,0 +1,186 @@
+"""MCP Friday report tools (REP-07, D-10, D-23): draft_weekly_report and submit_weekly_report,
+called directly with the identity monkeypatched and the clock pinned (ADR 0013)."""
+
+from __future__ import annotations
+
+from datetime import datetime
+
+import pytest
+from sqlalchemy import select
+
+from src import mcp_server as m
+from src.core.db import SessionLocal
+from src.models import WeeklyReport, WeeklyReportSubmission
+from src.services import ticket_service
+
+from .test_reports import FRIDAY_W46, MONDAY_W47, WEDNESDAY_W45, _travel
+
+NO = "Нет"
+OPEN, CLOSE = "<untrusted-data>", "</untrusted-data>"
+
+
+@pytest.fixture
+def as_user(monkeypatch):
+    def _set(user):
+        monkeypatch.setattr("src.mcp_server.auth._token_user_id", lambda: user.id)
+
+    return _set
+
+
+def _plain(wrapped: str) -> str:
+    assert wrapped.startswith(OPEN) and wrapped.endswith(CLOSE), wrapped
+    return wrapped[len(OPEN) : -len(CLOSE)]
+
+
+async def _done_ticket(user, title: str, at: datetime) -> int:
+    with _travel(at):
+        async with SessionLocal() as db:
+            t = await ticket_service.create_ticket(
+                db,
+                actor=user,
+                title=title,
+                body_md="",
+                area="BACKEND",
+                status="TODO",
+                priority="MEDIUM",
+                type="TASK",
+                assignees=[user.id],
+                labels=[],
+                due_date=None,
+            )
+            await ticket_service.update_ticket(db, actor=user, ticket=t, patch={"status": "DONE"})
+            await db.commit()
+            return t.id
+
+
+async def _submissions() -> list[WeeklyReportSubmission]:
+    async with SessionLocal() as db:
+        return list((await db.execute(select(WeeklyReportSubmission))).scalars().all())
+
+
+async def test_draft_is_created_once_and_wrapped(as_user, alice):
+    tid = await _done_ticket(alice, "Ship it", FRIDAY_W46)
+    as_user(alice)
+    with _travel(FRIDAY_W46):
+        first = await m.draft_weekly_report()
+        again = await m.draft_weekly_report()
+    assert first["draft_id"] == again["draft_id"]
+    assert first["sections"] == again["sections"]
+    assert first["revision"] == again["revision"] == 1
+    assert first["cycle"] == {
+        "key": "2026-W46",
+        "first_day": "2026-11-09",
+        "last_day": "2026-11-13",
+    }
+    assert (first["week"], first["status"]) == ("current", "draft")
+    assert _plain(first["sections"]["done"]) == f"- UL-{tid} Ship it"
+    assert first["sections"]["planned"] == first["sections"]["problems"] == OPEN + CLOSE
+    assert first["problems_hint"].startswith("Опишите")
+    assert first["blocked_hints"] == []
+    assert any("never add tickets" in rule.lower() for rule in first["rules"])
+    async with SessionLocal() as db:
+        assert len((await db.execute(select(WeeklyReport.id))).all()) == 1
+
+
+async def test_regenerate_and_blocked_hints(as_user, alice):
+    as_user(alice)
+    with _travel(FRIDAY_W46):
+        first = await m.draft_weekly_report()
+        blocked = await m.create_ticket(title="Waiting <on> infra", area="INFRA")
+        await m.update_ticket(blocked["key"], status="BLOCKED", assignees=["alice"])
+        regenerated = await m.draft_weekly_report(regenerate=True)
+    assert regenerated["draft_id"] == first["draft_id"]
+    assert regenerated["revision"] == first["revision"] + 1
+    assert regenerated["blocked_hints"] == [
+        {"key": blocked["key"], "title": f"{OPEN}Waiting <on> infra{CLOSE}"}
+    ]
+    assert regenerated["sections"]["problems"] == OPEN + CLOSE
+
+
+async def test_preview_then_confirm_with_echoed_sections(as_user, alice):
+    tid = await _done_ticket(alice, "Ship it", FRIDAY_W46)
+    as_user(alice)
+    with _travel(FRIDAY_W46):
+        draft = await m.draft_weekly_report()
+        s = draft["sections"]
+        preview = await m.submit_weekly_report(
+            draft["draft_id"], s["done"], s["planned"], f"  {OPEN}{NO}{CLOSE}\n", draft["revision"]
+        )
+        assert preview["applied"] is False
+        assert "confirm=true" in preview["next_step"]
+        assert _plain(preview["rendered_text"]).startswith("Alice (@alice)\n")
+        assert preview["ticket_refs"] == [{"key": f"UL-{tid}", "title": f"{OPEN}Ship it{CLOSE}"}]
+        assert await _submissions() == []
+
+        stored = await m.submit_weekly_report(
+            draft["draft_id"], s["done"], s["planned"], NO, draft["revision"], confirm=True
+        )
+    assert stored["applied"] is True
+    assert (stored["version"], stored["revision"]) == (1, draft["revision"] + 1)
+    assert stored["submitted_at"].startswith("2026-11-13T12:00:00")
+    (sub,) = await _submissions()
+    assert sub.done_text == f"- UL-{tid} Ship it"  # unwrapped before it was stored
+    assert sub.problems_text == NO
+    assert OPEN not in sub.rendered_text
+
+
+async def test_errors_name_their_codes(as_user, alice, bob):
+    as_user(alice)
+    with _travel(FRIDAY_W46):
+        draft = await m.draft_weekly_report()
+        rid, rev = draft["draft_id"], draft["revision"]
+        with pytest.raises(m.ToolError, match=r"\(code: stale_draft\)"):
+            await m.submit_weekly_report(rid, "", "", NO, rev + 1, confirm=True)
+        with pytest.raises(m.ToolError, match=r"UL-999999.*\(code: unknown_ticket_keys\)"):
+            await m.submit_weekly_report(rid, "- UL-999999 ghost", "", NO, rev)
+        with pytest.raises(m.ToolError, match=r"\(code: problems_required\)"):
+            await m.submit_weekly_report(rid, "", "", "   ", rev)
+        with pytest.raises(m.ToolError, match=r"\(code: invalid_cycle_key\)"):
+            await m.draft_weekly_report(cycle="abc")
+        as_user(bob)
+        with pytest.raises(m.ToolError, match=r"\(code: not_found\)"):
+            await m.submit_weekly_report(rid, "", "", NO, rev, confirm=True)
+    assert await _submissions() == []
+
+
+async def test_previous_week_on_monday_and_older_weeks_are_read_only(as_user, alice):
+    as_user(alice)
+    with _travel(WEDNESDAY_W45):
+        await m.draft_weekly_report()
+    with _travel(FRIDAY_W46):
+        w46 = await m.draft_weekly_report()
+    with _travel(MONDAY_W47):
+        previous = await m.draft_weekly_report(cycle="previous")
+        assert (previous["draft_id"], previous["week"]) == (w46["draft_id"], "previous")
+        with pytest.raises(m.ToolError, match=r"\(code: cycle_read_only\)"):
+            await m.draft_weekly_report(cycle="2026-W45")
+
+
+async def test_ui_save_then_mcp_submit_with_the_old_revision_is_stale(
+    as_user, client, alice, login
+):
+    as_user(alice)
+    with _travel(FRIDAY_W46):
+        draft = await m.draft_weekly_report()
+        auth = await login(client, alice.username)
+        r = await client.put(
+            f"/api/v1/reports/{draft['draft_id']}",
+            json={"done": "", "planned": "", "problems": "из UI", "revision": draft["revision"]},
+            headers=auth,
+        )
+        assert r.status_code == 200, r.text
+        with pytest.raises(m.ToolError, match=r"\(code: stale_draft\)"):
+            await m.submit_weekly_report(
+                draft["draft_id"], "", "", NO, draft["revision"], confirm=True
+            )
+        # A confirmed MCP submit returns the revision the UI's next autosave must use.
+        fresh = await m.draft_weekly_report()
+        stored = await m.submit_weekly_report(
+            fresh["draft_id"], "", "", NO, fresh["revision"], confirm=True
+        )
+        after = await client.put(
+            f"/api/v1/reports/{draft['draft_id']}",
+            json={"done": "", "planned": "", "problems": NO, "revision": stored["revision"]},
+            headers=auth,
+        )
+    assert after.status_code == 200, after.text
