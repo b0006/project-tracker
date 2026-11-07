@@ -70,4 +70,32 @@ describe('ticketApi cache tags', () => {
     )
     subs.forEach((s) => s.unsubscribe())
   })
+
+  // UI2-CR-01: every ticket write can change who runs what, Free, stuck flags and progress, so
+  // the Team page and My work (tag 'team') refetch instead of showing a cached view.
+  it.each([
+    ['createTicket', () => ticketApi.endpoints.createTicket.initiate({ title: 'x', area: 'FRONTEND' } as never)],
+    ['patchTicket', () => ticketApi.endpoints.patchTicket.initiate({ id: 9, patch: { status: 'DONE' } as never })],
+    ['deleteTicket', () => ticketApi.endpoints.deleteTicket.initiate(9)],
+    ['bulkPatchTickets', () => ticketApi.endpoints.bulkPatchTickets.initiate([])],
+  ])('%s refetches the team views', async (_name, write) => {
+    const store = configureStore({
+      reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
+      middleware: (gDM) => gDM().concat(rtkApi.middleware),
+    })
+    const subs = [
+      store.dispatch(trackerApi.endpoints.teamStatus.initiate()),
+      store.dispatch(trackerApi.endpoints.getMyWork.initiate()),
+      store.dispatch(trackerApi.endpoints.specProgress.initiate()),
+    ]
+    await Promise.all(subs)
+    gets.length = 0
+    await store.dispatch(write() as never)
+    await vi.waitFor(() =>
+      expect([...gets].filter((g) => !g.startsWith('/tickets')).sort()).toEqual(
+        ['/me/work', '/specs/progress', '/team/status'],
+      ),
+    )
+    subs.forEach((s) => s.unsubscribe())
+  })
 })

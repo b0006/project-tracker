@@ -23,6 +23,8 @@ export const commentApi = rtkApi.injectEndpoints({
         { type: 'Comment', id: `TICKET-${ticketId}` },
         { type: 'Ticket', id: ticketId },
         { type: 'Notification', id: 'LIST' },
+        // A comment moves the author's last active day and may mention someone (My work).
+        'team',
       ],
     }),
     editComment: b.mutation<Comment, { id: number; ticketId: number; body_md: string }>({
@@ -30,6 +32,7 @@ export const commentApi = rtkApi.injectEndpoints({
       invalidatesTags: (_r, _e, { id, ticketId }) => [
         { type: 'Comment', id },
         { type: 'Comment', id: `TICKET-${ticketId}` },
+        'team',
       ],
     }),
     deleteComment: b.mutation<void, { id: number; ticketId: number }>({
@@ -37,6 +40,7 @@ export const commentApi = rtkApi.injectEndpoints({
       invalidatesTags: (_r, _e, { id, ticketId }) => [
         { type: 'Comment', id },
         { type: 'Comment', id: `TICKET-${ticketId}` },
+        'team',
       ],
     }),
   }),

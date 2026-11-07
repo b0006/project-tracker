@@ -38,13 +38,16 @@ export const ticketApi = rtkApi.injectEndpoints({
       providesTags: (_r, _e, id) => [{ type: 'Ticket', id }],
     }),
     // Creating or moving a ticket into IN_PROGRESS adds it to the active week (auto-add), so the
-    // ticket writes also invalidate the generated 'cycles' queries.
+    // ticket writes also invalidate the generated 'cycles' queries. Every ticket write can also
+    // change the team views (who runs what, Free, stuck flags, progress), so they invalidate the
+    // generated 'team' queries too (UI2-CR-01).
     createTicket: b.mutation<Ticket, TicketCreateBody>({
       query: (body) => ({ url: '/tickets', method: 'POST', body }),
       invalidatesTags: [
         { type: 'TicketList', id: 'LIST' },
         { type: 'Dashboard', id: 'ME' },
         'cycles',
+        'team',
       ],
     }),
     patchTicket: b.mutation<Ticket, { id: number; patch: TicketPatchBody }>({
@@ -55,6 +58,7 @@ export const ticketApi = rtkApi.injectEndpoints({
         { type: 'Dashboard', id: 'ME' },
         { type: 'Notification', id: 'LIST' },
         'cycles',
+        'team',
       ],
     }),
     // A deleted ticket also leaves its cycle, the Unassigned card and the dashboard (WR-UI-06).
@@ -65,6 +69,7 @@ export const ticketApi = rtkApi.injectEndpoints({
         { type: 'TicketList', id: 'LIST' },
         { type: 'Dashboard', id: 'ME' },
         'cycles',
+        'team',
       ],
     }),
     bulkPatchTickets: b.mutation<BulkPatchResponse, BulkPatchItem[]>({
@@ -73,6 +78,7 @@ export const ticketApi = rtkApi.injectEndpoints({
         { type: 'TicketList', id: 'LIST' },
         { type: 'Dashboard', id: 'ME' },
         'cycles',
+        'team',
       ],
     }),
     watchTicket: b.mutation<void, number>({
