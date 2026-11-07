@@ -212,9 +212,12 @@ export const ReportEditor = ({ report, cycle, onReportChange, onReadOnly, ref }:
       okButtonProps: { danger: true },
       cancelText: 'Keep my text',
       // Returning the promise keeps Rebuild draft loading until the new draft lands.
+      // The revision is read at confirm time: a stale one is 409 `stale_draft`, so an edit
+      // saved elsewhere since this copy is never discarded.
       onOk: async () => {
         try {
-          replaceWith(await regenerateReport({ reportId }).unwrap())
+          const reportRegenerateRequest = { revision: autosave.getRevision() }
+          replaceWith(await regenerateReport({ reportId, reportRegenerateRequest }).unwrap())
           message.success('Draft rebuilt from your activity.')
         } catch (e: unknown) {
           handleError(e)

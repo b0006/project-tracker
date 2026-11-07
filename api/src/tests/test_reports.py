@@ -234,7 +234,11 @@ async def test_regenerate_rebuilds_and_keeps_submissions(client, alice, login):
         tid = await _ticket(client, auth, "Late fix", assignees=[alice.id])
         await _move(client, auth, tid, "DONE")
 
-        r = await client.post(f"/api/v1/reports/{rid}/regenerate", headers=auth)
+        r = await client.post(
+            f"/api/v1/reports/{rid}/regenerate",
+            json={"revision": sub.json()["revision"]},
+            headers=auth,
+        )
         assert r.status_code == 200, r.text
         body = r.json()
         assert body["done"] == f"- UL-{tid} Late fix"
@@ -243,6 +247,41 @@ async def test_regenerate_rebuilds_and_keeps_submissions(client, alice, login):
         assert body["status"] == "edited_after_submit"
     subs = await _submissions(rid)
     assert [(s.version, s.done_text, s.problems_text) for s in subs] == [(1, "- руками", NO)]
+
+
+async def test_regenerate_checks_revision(client, alice, login):
+    """API-WR-02: a regenerate confirmed against an older version must not throw away an edit
+    (and a «Сложности») saved elsewhere in the meantime."""
+    with _travel(FRIDAY_W46):
+        auth = await login(client, alice.username)
+        report = await _open(client, auth)
+        rid = report["id"]
+        saved = await client.put(
+            f"/api/v1/reports/{rid}", json=_body(report, problems="Мешал CI"), headers=auth
+        )
+        assert saved.status_code == 200, saved.text
+
+        stale = await client.post(
+            f"/api/v1/reports/{rid}/regenerate",
+            json={"revision": report["revision"]},
+            headers=auth,
+        )
+        assert (stale.status_code, stale.json()["code"]) == (409, "stale_draft")
+        missing = await client.post(f"/api/v1/reports/{rid}/regenerate", headers=auth)
+        assert missing.status_code == 422, missing.text
+        kept = await _open(client, auth)
+        assert (kept["problems"], kept["revision"]) == ("Мешал CI", saved.json()["revision"])
+
+        fresh = await client.post(
+            f"/api/v1/reports/{rid}/regenerate",
+            json={"revision": saved.json()["revision"]},
+            headers=auth,
+        )
+        assert fresh.status_code == 200, fresh.text
+        assert (fresh.json()["problems"], fresh.json()["revision"]) == (
+            "",
+            saved.json()["revision"] + 1,
+        )
 
 
 async def test_submit_validation(client, alice, login):

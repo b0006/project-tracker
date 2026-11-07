@@ -1487,6 +1487,19 @@
         "title": "ReportCycleInfo",
         "type": "object"
       },
+      "ReportRegenerateRequest": {
+        "properties": {
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision"
+        ],
+        "title": "ReportRegenerateRequest",
+        "type": "object"
+      },
       "ReportResponse": {
         "properties": {
           "blocked_hints": {
@@ -4120,7 +4133,7 @@
     },
     "/reports/{report_id}/regenerate": {
       "post": {
-        "description": "Rebuild «Что сделано» and «Что планируем» from my activity and clear «Сложности».",
+        "description": "Rebuild «Что сделано» and «Что планируем» from my activity and clear «Сложности».\nA stale `revision` is 409 `stale_draft`, so an edit saved elsewhere is never discarded.",
         "operationId": "regenerate_report",
         "parameters": [
           {
@@ -4133,6 +4146,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportRegenerateRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {

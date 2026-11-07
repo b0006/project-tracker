@@ -27,6 +27,7 @@ from ...schemas import (
     CreateDraftsResponse,
     MissingMember,
     ReportCycleInfo,
+    ReportRegenerateRequest,
     ReportResponse,
     ReportSaveRequest,
     ReportSubmission,
@@ -177,11 +178,15 @@ async def save_report(
 @router.post("/reports/{report_id}/regenerate", response_model=ReportResponse)
 async def regenerate_report(
     report_id: int,
+    data: ReportRegenerateRequest,
     me: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> ReportResponse:
-    """Rebuild «Что сделано» and «Что планируем» from my activity and clear «Сложности»."""
-    view = await report_service.regenerate_report(db, actor=me, report_id=report_id)
+    """Rebuild «Что сделано» and «Что планируем» from my activity and clear «Сложности».
+    A stale `revision` is 409 `stale_draft`, so an edit saved elsewhere is never discarded."""
+    view = await report_service.regenerate_report(
+        db, actor=me, report_id=report_id, revision=data.revision
+    )
     await db.commit()
     return report_to_response(view)
 

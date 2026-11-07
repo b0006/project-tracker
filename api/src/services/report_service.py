@@ -425,10 +425,15 @@ async def draft_for(
     actor: User,
     cycle_ref: str = "current",
     regenerate: bool = False,
+    revision: int | None = None,
     now: datetime | None = None,
 ) -> ReportView:
     """The MCP draft: like `open_report`, but a past week is 409 `cycle_read_only` and
-    `regenerate=True` rebuilds an existing draft (like `regenerate_report`)."""
+    `regenerate=True` rebuilds an existing draft (like `regenerate_report`). A regenerate needs
+    the caller's `revision` (409 `stale_draft` when the draft changed since), because it clears
+    «Сложности»; the adapter refuses a missing one."""
+    if regenerate and revision is None:
+        raise ValueError("draft_for(regenerate=True) needs `revision`")
     now = _at(now)
     cycle, week = await cycle_service.resolve_report_cycle(db, cycle_ref, now)
     if week == "past":
@@ -437,6 +442,8 @@ async def draft_for(
     if report is None:
         report = await _create_row(db, user=actor, cycle=cycle, now=now)
     elif regenerate:
+        assert revision is not None
+        _check_revision(report, revision)
         await _regenerate(db, user=actor, report=report, cycle=cycle, now=now)
     return await _view(db, user=actor, cycle=cycle, report=report, week=week)
 
@@ -492,13 +499,20 @@ async def save_report(
 
 
 async def regenerate_report(
-    db: AsyncSession, *, actor: User, report_id: int, now: datetime | None = None
+    db: AsyncSession,
+    *,
+    actor: User,
+    report_id: int,
+    revision: int,
+    now: datetime | None = None,
 ) -> ReportView:
     """Rebuild «Сделано» and «Планируем» from activity, clear «Сложности», bump `revision`
-    (D-05). Stored submissions are never touched."""
+    (D-05). Checks `revision` like every write, so a regenerate confirmed against an older
+    version never discards an edit saved elsewhere. Stored submissions are never touched."""
     now = _at(now)
     report = await _load_own(db, actor, report_id)
     cycle, week = await _ensure_editable(db, report, now)
+    _check_revision(report, revision)
     await _regenerate(db, user=actor, report=report, cycle=cycle, now=now)
     return await _view(db, user=actor, cycle=cycle, report=report, week=week)
 

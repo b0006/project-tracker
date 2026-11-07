@@ -63,6 +63,10 @@ class ReportSaveRequest(BaseModel):
     revision: int
 
 
+class ReportRegenerateRequest(BaseModel):
+    revision: int  # the version the member confirmed the regenerate against
+
+
 class ReportSubmitRequest(ReportSaveRequest):
     confirm: bool = False  # false: validate and return the rendered block, write nothing
 

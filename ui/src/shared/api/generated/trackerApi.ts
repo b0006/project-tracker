@@ -140,6 +140,7 @@ const injectedRtkApi = api
         query: (queryArg) => ({
           url: `/reports/${queryArg.reportId}/regenerate`,
           method: "POST",
+          body: queryArg.reportRegenerateRequest,
         }),
         invalidatesTags: ["reports"],
       }),
@@ -323,6 +324,7 @@ export type RegenerateReportApiResponse =
   /** status 200 Successful Response */ ReportResponse;
 export type RegenerateReportApiArg = {
   reportId: number;
+  reportRegenerateRequest: ReportRegenerateRequest;
 };
 export type SubmitReportApiResponse =
   /** status 200 Successful Response */ ReportSubmitResponse;
@@ -643,6 +645,9 @@ export type ReportSaveRequest = {
   done: string;
   planned: string;
   problems: string;
+  revision: number;
+};
+export type ReportRegenerateRequest = {
   revision: number;
 };
 export type ReportSubmitResponse = {

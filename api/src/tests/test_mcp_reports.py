@@ -11,7 +11,7 @@ from sqlalchemy import select
 from src import mcp_server as m
 from src.core.db import SessionLocal
 from src.models import WeeklyReport, WeeklyReportSubmission
-from src.services import ticket_service
+from src.services import report_service, ticket_service
 
 from .test_reports import FRIDAY_W46, MONDAY_W47, WEDNESDAY_W45, _travel
 
@@ -88,13 +88,41 @@ async def test_regenerate_and_blocked_hints(as_user, alice):
         first = await m.draft_weekly_report()
         blocked = await m.create_ticket(title="Waiting <on> infra", area="INFRA")
         await m.update_ticket(blocked["key"], status="BLOCKED", assignees=["alice"])
-        regenerated = await m.draft_weekly_report(regenerate=True)
+        regenerated = await m.draft_weekly_report(regenerate=True, revision=first["revision"])
     assert regenerated["draft_id"] == first["draft_id"]
     assert regenerated["revision"] == first["revision"] + 1
     assert regenerated["blocked_hints"] == [
         {"key": blocked["key"], "title": f"{OPEN}Waiting <on> infra{CLOSE}"}
     ]
     assert regenerated["sections"]["problems"] == OPEN + CLOSE
+
+
+async def test_regenerate_needs_the_current_revision(as_user, alice):
+    """API-WR-02: regenerate clears «Сложности», so it must be confirmed against the latest
+    version; an edit saved elsewhere since then is never discarded."""
+    as_user(alice)
+    with _travel(FRIDAY_W46):
+        first = await m.draft_weekly_report()
+        with pytest.raises(m.ToolError, match=r"revision"):
+            await m.draft_weekly_report(regenerate=True)
+        async with SessionLocal() as db:
+            await report_service.save_report(
+                db,
+                actor=alice,
+                report_id=first["draft_id"],
+                done="",
+                planned="",
+                problems="Мешал CI",
+                revision=first["revision"],
+            )
+            await db.commit()
+        with pytest.raises(m.ToolError, match=r"\(code: stale_draft\)"):
+            await m.draft_weekly_report(regenerate=True, revision=first["revision"])
+        kept = await m.draft_weekly_report()
+        assert kept["sections"]["problems"] == f"{OPEN}Мешал CI{CLOSE}"
+        fresh = await m.draft_weekly_report(regenerate=True, revision=kept["revision"])
+    assert fresh["revision"] == kept["revision"] + 1
+    assert fresh["sections"]["problems"] == OPEN + CLOSE
 
 
 async def test_preview_then_confirm_with_echoed_sections(as_user, alice):

@@ -105,7 +105,7 @@ const Elsewhere = () => {
       <button onClick={() => void submit({ reportId: 9, reportSubmitRequest: { ...body, confirm: false } })}>
         submit-preview
       </button>
-      <button onClick={() => void regenerate({ reportId: 9 })}>regenerate</button>
+      <button onClick={() => void regenerate({ reportId: 9, reportRegenerateRequest: { revision: 1 } })}>regenerate</button>
       <button onClick={() => void createDrafts({ createDraftsRequest: {} })}>create-drafts</button>
       <button onClick={() => void markRead([777])}>bell-mark-read</button>
     </div>

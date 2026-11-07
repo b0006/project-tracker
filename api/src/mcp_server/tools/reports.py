@@ -20,7 +20,7 @@ from ...core.ticket_keys import format_ticket_key
 from ...services import report_service
 from ..auth import _actor
 from ..serializers import UNTRUSTED_CLOSE, UNTRUSTED_OPEN, untrusted
-from ..server import mcp, mcp_adapter
+from ..server import ToolError, mcp, mcp_adapter
 
 _RULES = [
     "Keep one line per UL-n ticket, in the form '- UL-12 Title'.",
@@ -51,11 +51,15 @@ def _cycle(view: report_service.ReportView | report_service.TeamReport) -> dict[
 
 @mcp.tool(annotations=ToolAnnotations(idempotent_hint=True))
 @mcp_adapter
-async def draft_weekly_report(cycle: str = "current", regenerate: bool = False) -> dict[str, Any]:
+async def draft_weekly_report(
+    cycle: str = "current", regenerate: bool = False, revision: int | None = None
+) -> dict[str, Any]:
     """My Friday report draft for the week: «Что сделано» (done), «Что планируем» (planned) and
     «Сложности» (problems), built from my own tracker activity. The first call creates the draft;
     later calls return the same draft unchanged (with the member's edits), unless regenerate=true
-    rebuilds done and planned from activity and clears problems.
+    rebuilds done and planned from activity and clears problems. regenerate=true needs
+    `revision` from the draft you last showed the member, and only after they agreed to lose
+    their edits; a stale revision means the draft changed elsewhere, so fetch it again first.
     `cycle` is `current` (default), `previous` (last week, still open for late submissions) or a
     key like `2026-W46`; older weeks are read-only.
 
@@ -67,7 +71,14 @@ async def draft_weekly_report(cycle: str = "current", regenerate: bool = False) 
     preview."""
     async with SessionLocal() as db:
         me = await _actor(db)
-        view = await report_service.draft_for(db, actor=me, cycle_ref=cycle, regenerate=regenerate)
+        if regenerate and revision is None:
+            raise ToolError(
+                "regenerate=true needs `revision`: pass the revision of the draft you last "
+                "showed the member (call draft_weekly_report without regenerate to get it)."
+            )
+        view = await report_service.draft_for(
+            db, actor=me, cycle_ref=cycle, regenerate=regenerate, revision=revision
+        )
         await db.commit()  # the new draft row and any lazy close (ADR 0014)
         return {
             "draft_id": view.id,

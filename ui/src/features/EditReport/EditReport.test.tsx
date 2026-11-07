@@ -371,6 +371,7 @@ describe('EditReport: regenerate, hints and resubmission', () => {
     fireEvent.click(rebuild)
     expect(await screen.findByText('Draft rebuilt from your activity.')).toBeInTheDocument()
     expect(regenerates()).toHaveLength(1)
+    expect(regenerates()[0].body).toEqual({ revision: 1 })
     expect(section('Что сделано').value).toBe('- UL-11 Fresh')
     expect(section('Что планируем').value).toBe('- UL-12 Next')
     expect(section('Сложности').value).toBe('')
@@ -380,6 +381,24 @@ describe('EditReport: regenerate, hints and resubmission', () => {
     fireEvent.blur(section('Сложности'))
     await waitFor(() => expect(puts()).toHaveLength(1))
     expect(puts()[0].body).toMatchObject({ revision: 4 })
+  })
+
+  it('Regenerate carries the revision of the save it waited for, and a stale one keeps the text', async () => {
+    serve((path) =>
+      path === '/reports/7/regenerate' ? json(409, { detail: 'x', code: 'stale_draft' }) : undefined,
+    )
+    renderEditor()
+    typeInto('Сложности', 'Мешал CI')
+
+    fireEvent.click(screen.getByRole('button', { name: /Regenerate from activity/ }))
+    // The pending edit is saved first (revision 1 → 2), so the regenerate is confirmed against 2.
+    await waitFor(() => expect(puts()).toHaveLength(1))
+    await waitFor(() => expect(openDialogs()).toHaveLength(1))
+    fireEvent.click(within(openDialogs()[0]).getByRole('button', { name: 'Rebuild draft' }))
+    await waitFor(() => expect(regenerates()).toHaveLength(1))
+    expect(regenerates()[0].body).toEqual({ revision: 2 })
+    expect(await screen.findByRole('button', { name: 'Reload draft' })).toBeInTheDocument()
+    expect(section('Сложности').value).toBe('Мешал CI')
   })
 
   it('lists BLOCKED tickets as hints that open in a new tab and never enter the text', async () => {
