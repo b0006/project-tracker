@@ -9,6 +9,8 @@ Refresh JWTs are single-use and logout denylists the presented one (WR-02, ADR 0
 
 from __future__ import annotations
 
+import uuid
+
 import jwt
 from fastapi import APIRouter, Cookie, Depends, Request, Response
 from slowapi import Limiter
@@ -104,7 +106,9 @@ async def refresh(
     refresh_token: str | None = Cookie(None, alias=settings.REFRESH_TOKEN_COOKIE_NAME),
 ) -> RefreshResponse:
     """Spend the refresh cookie and issue a new access AND refresh JWT. The old refresh JWT is
-    denylisted; reusing it after the grace window revokes every session of the user (WR-02)."""
+    denylisted with its successor's jti. Reusing it after the grace window revokes every session
+    of the user only if that successor has been used too; otherwise only this browser must sign
+    in again (WR-02, WR-31)."""
     if not refresh_token:
         raise AuthenticationError("not_authenticated", "Missing refresh token.")
     try:
@@ -112,16 +116,19 @@ async def refresh(
     except jwt.PyJWTError as exc:
         raise AuthenticationError("invalid_token", "Invalid refresh token.") from exc
     try:
-        user = await auth_service.spend_refresh_token(db, payload)
-    except auth_service.RefreshTokenReusedError:
-        await db.commit()  # keep the token_version bump
+        grant = await auth_service.spend_refresh_token(db, payload, successor_jti=str(uuid.uuid4()))
+    except auth_service.RefreshRefusedAfterWriteError:
+        await db.commit()  # keep the token_version bump / the cancelled successor
         raise
     await db.commit()
+    user = grant.user
 
     access, _, access_ttl = create_access_token(
         user.id, user.username, user.name, user.token_version
     )
-    new_refresh, _, _ = create_refresh_token(user.id, user.username, user.name, user.token_version)
+    new_refresh, _, _ = create_refresh_token(
+        user.id, user.username, user.name, user.token_version, jti=grant.jti
+    )
     _set_refresh_cookie(response, new_refresh)
 
     return RefreshResponse(access_token=access, expires_in=access_ttl)

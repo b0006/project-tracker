@@ -15,7 +15,7 @@ Team tracker for **ulbi-project-group-12**, live at https://ulbi.soadap.com. It 
 | Services | `api/src/services/` | Business rules shared by REST, MCP and the CLI: `user_service`, `auth_service`, `ticket_service`, `comment_service`, `search_service`, `attachment_service`, `event_logger` (`log_event`), and `authz` (`require_lead`, `SYSTEM`). |
 | MCP package | `api/src/mcp_server/` | `server.py` (`mcp`, `ToolError`, `mcp_adapter`), `auth.py` (`ApiTokenVerifier`, `_actor`), `serializers.py`, `tools/tickets.py` (10 tools), `tools/users.py` (lead-only `set_user_role`, `set_user_active`). 12 tools in total. |
 | CLI | `api/src/cli.py` | Typer: `create-user`, `reset-password`, `set-role` (run as `SYSTEM`), `seed` (refused in production). |
-| Models + migrations | `api/src/models/`, `api/alembic/versions/` | SQLAlchemy 2.0 async models; Alembic revisions `0001`..`0007` (`NNNN_slug` naming, ADR 0008). |
+| Models + migrations | `api/src/models/`, `api/alembic/versions/` | SQLAlchemy 2.0 async models; Alembic revisions `0001`..`0008` (`NNNN_slug` naming, ADR 0008). |
 | OpenAPI contract | `api/src/export_openapi.py` → `api/openapi.json` | Deterministic export; operation id = handler name. |
 | UI | `ui/src/` | React 19 + Vite 7 + AntD 6 + RTK Query, FSD layers `app → pages → widgets → features → entities → shared`. English strings, no i18n (ADR 0009). |
 | Generated client | `ui/src/shared/api/generated/trackerApi.ts` | `@rtk-query/codegen-openapi` output for the auth and users endpoints (config `ui/openapi-config.mjs`). Never hand-edit; cache-tag tweaks go in `ui/src/entities/User/api/cacheTags.ts`. |
@@ -27,13 +27,13 @@ Extended by: Phase 2 (cycle service and routes), Phase 3 (`team_query_service` r
 
 ## Data model
 
-SQLite (WAL, `foreign_keys=ON`, `busy_timeout=5000`, `synchronous=NORMAL`). Models in `api/src/models/`; the schema is defined by migrations, last `api/alembic/versions/0007_revoked_refresh_tokens.py`.
+SQLite (WAL, `foreign_keys=ON`, `busy_timeout=5000`, `synchronous=NORMAL`). Models in `api/src/models/`; the schema is defined by migrations, last `api/alembic/versions/0008_refresh_successor_jti.py`.
 
 | Table | Key columns and rules |
 |---|---|
 | `users` | `username` (as typed; unique by the expression index `uq_users_username_lower` on `lower(username)`), `name`, `password_hash` (Argon2id), `is_active`, `avatar_color`, `role` (`lead`/`member`, CHECK `ck_users_role`, default `member`), `must_change_password`, `token_version`. Users are never deleted, only deactivated. |
 | `api_tokens` | `user_id`, `name`, `token_hash` (sha256 of the `skut_` token), `last_used_at` (throttled, written at most every 5 min), `revoked_at`. |
-| `revoked_refresh_tokens` | `jti` (PK), `user_id`, `reason` (`rotated`/`logout`), `revoked_at`, `expires_at`. Denylist of spent or logged-out refresh JWTs (ADR 0012); rows are pruned after the JWT's own expiry. |
+| `revoked_refresh_tokens` | `jti` (PK), `user_id`, `reason` (`rotated`/`logout`/`superseded`), `revoked_at`, `expires_at`, `successor_jti` (the refresh JWT issued in place of a `rotated` one; 0008). Denylist of spent, logged-out or cancelled refresh JWTs (ADR 0012); rows are pruned after the JWT's own expiry. |
 | `tickets` | `title`, `body_md`, `area`, `status`, `priority`, `type`, `reporter_id`, `labels` (JSON list, free-form), `due_date`, `closed_at`. Global ids (`#42`). Enums in `api/src/core/enums.py`. |
 | `ticket_assignees` | M2M `tickets` ↔ `users`, 0..N assignees. |
 | `comments` | `ticket_id`, `author_id`, `body_md`. |
@@ -116,7 +116,7 @@ Full runbook: `deploy/README.md`. `_docs/DEPLOYMENT.md` is the old SkuTickr (aaP
 7. **New endpoints use the generated client.** After any route or schema change run `python -m src.export_openapi openapi.json` and `npm run codegen`, and commit both; the CI `contract` job fails on drift.
 8. **No temporary passwords over MCP.** Creating users and resetting passwords stay UI/REST/CLI-only.
 9. **The forced-change gate is the default.** New routes use `get_current_user`; the allow-pending dependency is limited to `/auth/me` and `/auth/change-password` (`api/src/tests/test_forced_change.py` checks every route and tool).
-10. **Revocation is `token_version`.** Bump it when sessions must end (self password change, lead reset, deactivation, refresh-JWT reuse); a role change does not bump it. A single refresh JWT is revoked through the `revoked_refresh_tokens` denylist (ADR 0012).
+10. **Revocation is `token_version`.** Bump it when sessions must end (self password change, lead reset, deactivation, refresh-JWT theft: a spent JWT reused after its successor was used); a role change does not bump it. A single refresh JWT is revoked through the `revoked_refresh_tokens` denylist (ADR 0012).
 11. **FSD import direction** in `ui/src`, and every slice exports through `index.ts`.
 
 ## Security model
@@ -124,7 +124,7 @@ Full runbook: `deploy/README.md`. `_docs/DEPLOYMENT.md` is the old SkuTickr (aaP
 - **Roles:** exactly `lead` and `member` (ADR 0010). Leads manage accounts: create, reset password, deactivate/reactivate, change role. Members can read `GET /users` (assignee pickers). The last active lead can never be demoted or deactivated (409 `last_lead`) on REST, MCP or the CLI. UI gating uses `selectIsLead`; the server is the authority.
 - **Accounts:** no self-signup. A lead creates the account (Users page, `ui/src/pages/UsersPage/`, or `cli create-user --role`). The server generates a 16-char temporary password, returns it once, stores only the Argon2id hash, and sets `must_change_password`. Usernames are case-insensitively unique; new ones match `[A-Za-z0-9._-]{2,32}`.
 - **Forced change:** until the user sets a password (≥ 10 chars, not the username, not the current one) via `POST /auth/change-password`, every REST route, API-token request and MCP tool refuses them.
-- **Sessions:** access JWT 12 h + refresh JWT 7 d in an httpOnly cookie, both with `tv` (ADR 0004). A password change, a lead reset or a deactivation bumps `token_version`, so older JWTs die on their next request. `change-password` returns a fresh access token for the current device. Refresh JWTs are single-use (ADR 0012): `/auth/refresh` denylists the presented `jti`; a spent one coming back within 30 s (two tabs racing) is honoured, later it counts as theft and bumps `token_version`. `/auth/logout` denylists the presented refresh JWT, so a copied cookie stops working; other devices stay signed in, and the 12 h access JWT already in that browser's memory is dropped by the UI, not revoked.
+- **Sessions:** access JWT 12 h + refresh JWT 7 d in an httpOnly cookie, both with `tv` (ADR 0004). A password change, a lead reset or a deactivation bumps `token_version`, so older JWTs die on their next request. `change-password` returns a fresh access token for the current device. Refresh JWTs are single-use (ADR 0012): `/auth/refresh` denylists the presented `jti`; a spent one coming back within 30 s (two tabs racing) is honoured on the same chain. Later it counts as theft, and bumps `token_version`, only if its successor has been used too; otherwise (a lost refresh response) the unused successor is cancelled and only that browser signs in again (WR-31). `/auth/logout` denylists the presented refresh JWT, so a copied cookie stops working; other devices stay signed in, and the 12 h access JWT already in that browser's memory is dropped by the UI, not revoked.
 - **API tokens (`skut_`):** long-lived, sha256-hashed, not version-checked. A lead reset revokes all of the user's tokens; deactivation blocks them while inactive (they work again after reactivation); a self password change keeps them.
 - **Attachments:** sniffed type, inline allowlist, sandbox CSP on downloads (flow 4).
 - **SPA headers:** `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `X-Robots-Tag`. The CSP is **enforced** (`Content-Security-Policy`, since 2026-11-07, after a Report-Only bake per D-24) with `report-uri /api/v1/csp-report`. `script-src` allows `'self'` plus `https://static.cloudflareinsights.com` (the Web Analytics beacon Cloudflare's edge injects; Cloudflare already terminates TLS, so no new trusted party); `style-src` keeps `'unsafe-inline'` for AntD CSS-in-JS. `api/src/tests/test_nginx_csp.py` pins the exact value.

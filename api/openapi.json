@@ -1687,7 +1687,7 @@
     },
     "/auth/refresh": {
       "post": {
-        "description": "Spend the refresh cookie and issue a new access AND refresh JWT. The old refresh JWT is\ndenylisted; reusing it after the grace window revokes every session of the user (WR-02).",
+        "description": "Spend the refresh cookie and issue a new access AND refresh JWT. The old refresh JWT is\ndenylisted with its successor's jti. Reusing it after the grace window revokes every session\nof the user only if that successor has been used too; otherwise only this browser must sign\nin again (WR-02, WR-31).",
         "operationId": "refresh",
         "parameters": [
           {

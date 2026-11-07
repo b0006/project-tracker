@@ -16,6 +16,8 @@ import pytest
 
 API_ROOT = Path(__file__).resolve().parents[2]
 
+HEAD = "0008"
+
 ALL_TRIGGERS = {
     "tickets_ai",
     "tickets_ad",
@@ -91,7 +93,8 @@ def test_upgrade_from_empty(db: Path):
     assert "uq_users_username_lower" in _names(db, "index")
     assert "ix_users_username" not in _names(db, "index")
     assert "revoked_refresh_tokens" in _names(db, "table")
-    assert _version(db) == "0007"
+    assert "successor_jti" in _columns(db, "revoked_refresh_tokens")
+    assert _version(db) == HEAD
 
 
 def test_upgrade_from_0005_state_with_andrew(db: Path):
@@ -186,7 +189,7 @@ def test_downgrade_and_reupgrade(db: Path):
     assert _q(db, "SELECT username FROM users") == [("andrew",)]
 
     _ok(db, "upgrade", "head")
-    assert _version(db) == "0007"
+    assert _version(db) == HEAD
     assert _q(db, "SELECT username, role FROM users") == [("andrew", "lead")]
 
 
@@ -213,7 +216,7 @@ def test_0007_upgrade_from_0006_state_keeps_data_and_triggers(db: Path):
     triggers = _names(db, "trigger")
     assert triggers >= ALL_TRIGGERS
 
-    _ok(db, "upgrade", "head")
+    _ok(db, "upgrade", "0007")
 
     assert _version(db) == "0007"
     assert _names(db, "trigger") == triggers
@@ -237,7 +240,7 @@ def test_0007_upgrade_from_0006_state_keeps_data_and_triggers(db: Path):
 
 
 def test_0007_downgrade_drops_only_the_denylist(db: Path):
-    _ok(db, "upgrade", "head")
+    _ok(db, "upgrade", "0007")
     _exec(db, (_INSERT_USER, ("andrew", "Andrew")), (_INSERT_REVOKED, ("jti-1", 1)))
 
     _ok(db, "downgrade", "0006")
@@ -248,8 +251,82 @@ def test_0007_downgrade_drops_only_the_denylist(db: Path):
     assert _q(db, "SELECT username, role FROM users") == [("andrew", "member")]
 
     _ok(db, "upgrade", "head")
-    assert _version(db) == "0007"
+    assert _version(db) == HEAD
     assert _q(db, "SELECT count(*) FROM revoked_refresh_tokens") == [(0,)]
+
+
+# ── 0008: revoked_refresh_tokens.successor_jti (WR-31) ───────────────────────
+
+
+def test_0008_upgrade_from_0007_state_keeps_rows_and_triggers(db: Path):
+    _ok(db, "upgrade", "0007")
+    _exec(
+        db,
+        (_INSERT_USER, ("andrew", "Andrew")),
+        (
+            "INSERT INTO tickets (title, body_md, area, status, reporter_id, "
+            "created_at, updated_at) SELECT 'Kept ticket', '', 'BACKEND', 'TODO', "
+            "id, datetime('now'), datetime('now') FROM users WHERE username = 'andrew'",
+            (),
+        ),
+        (_INSERT_REVOKED, ("jti-before-0008", 1)),
+    )
+    triggers = _names(db, "trigger")
+    indexes = _names(db, "index")
+    assert triggers >= ALL_TRIGGERS
+
+    _ok(db, "upgrade", "0008")
+
+    assert _version(db) == "0008"
+    # A plain ADD COLUMN: no table rebuild, so triggers and indexes are exactly as before.
+    assert _names(db, "trigger") == triggers
+    assert _names(db, "index") == indexes
+    assert _q(db, "SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH 'Kept'") == [(1,)]
+    assert _columns(db, "revoked_refresh_tokens") == {
+        "jti",
+        "user_id",
+        "reason",
+        "revoked_at",
+        "expires_at",
+        "successor_jti",
+    }
+    # Existing rows survive with no successor ("unknown").
+    assert _q(db, "SELECT jti, reason, successor_jti FROM revoked_refresh_tokens") == [
+        ("jti-before-0008", "logout", None)
+    ]
+    _exec(
+        db,
+        (
+            "INSERT INTO revoked_refresh_tokens "
+            "(jti, user_id, reason, revoked_at, expires_at, successor_jti) "
+            "VALUES ('jti-2', 1, 'rotated', datetime('now'), datetime('now', '+7 days'), 'jti-3')",
+            (),
+        ),
+    )
+    assert _q(db, "SELECT successor_jti FROM revoked_refresh_tokens WHERE jti = 'jti-2'") == [
+        ("jti-3",)
+    ]
+
+
+def test_0008_downgrade_drops_only_the_column(db: Path):
+    _ok(db, "upgrade", "0008")
+    _exec(db, (_INSERT_USER, ("andrew", "Andrew")), (_INSERT_REVOKED, ("jti-1", 1)))
+    triggers = _names(db, "trigger")
+
+    _ok(db, "downgrade", "0007")
+
+    assert _version(db) == "0007"
+    assert "successor_jti" not in _columns(db, "revoked_refresh_tokens")
+    assert _q(db, "SELECT jti, reason FROM revoked_refresh_tokens") == [("jti-1", "logout")]
+    assert _names(db, "trigger") == triggers
+    assert {
+        "ix_revoked_refresh_tokens_user_id",
+        "ix_revoked_refresh_tokens_expires_at",
+    } <= _names(db, "index")
+
+    _ok(db, "upgrade", "head")
+    assert _version(db) == HEAD
+    assert _q(db, "SELECT jti, successor_jti FROM revoked_refresh_tokens") == [("jti-1", None)]
 
 
 def test_check_and_single_head(db: Path):

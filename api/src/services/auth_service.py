@@ -6,16 +6,20 @@ denylist behind `/auth/refresh` and `/auth/logout` (WR-02, ADR 0012).
   not reveal whether an account exists. Unknown user and wrong password share one error code.
 - `account_deactivated` is returned only after a correct password, so it leaks nothing to someone
   who does not already know the password.
-- A refresh JWT is single-use: `/auth/refresh` spends it (denylists its `jti`) and issues a new one.
-  The same JWT presented again within `REFRESH_REUSE_GRACE` is a race between tabs sharing the
-  cookie and is honoured; later it is treated as theft, and `token_version` is bumped so every
-  session of that user dies (the thief's included). `/auth/logout` denylists the presented JWT.
+- A refresh JWT is single-use: `/auth/refresh` spends it (denylists its `jti`, recording the
+  successor's) and issues a new one. The same JWT presented again within `REFRESH_REUSE_GRACE` is
+  a race between tabs sharing the cookie and is honoured on the same chain. Later it is theft only
+  if the successor has been used too (two holders): `token_version` is bumped so every session of
+  that user dies, the thief's included. If the successor was never used, the refresh response was
+  most likely lost: the successor is cancelled and only this browser signs in again (WR-31).
+  `/auth/logout` denylists the presented JWT.
 """
 
 from __future__ import annotations
 
 import asyncio
 import secrets
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from functools import cache
 
@@ -23,6 +27,7 @@ import jwt
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..core.config import settings
 from ..core.deps import check_session
 from ..core.errors import AuthenticationError
 from ..core.security import TokenPayload, decode_token, hash_password, verify_password
@@ -61,11 +66,14 @@ async def authenticate_user(db: AsyncSession, username: str, password: str) -> U
     return await check_credentials(await get_user_by_username_ci(db, username), password)
 
 
-# ── Refresh-JWT denylist (WR-02) ─────────────────────────────────────────────
+# ── Refresh-JWT denylist (WR-02, WR-31) ──────────────────────────────────────
 
 # Two tabs share one refresh cookie and may refresh at the same moment; the loser presents the JWT
 # the winner just spent. Inside this window that is not theft.
 REFRESH_REUSE_GRACE = timedelta(seconds=30)
+# Copies of one successor jti issued inside the grace window carry slightly later `exp` values than
+# the copy whose row is written first; keep rows a little past their `exp` so none outlives its row.
+_PRUNE_MARGIN = REFRESH_REUSE_GRACE * 2
 
 _REVOKED = "Your session was revoked. Log in again."
 
@@ -75,33 +83,78 @@ def utcnow() -> datetime:
     return datetime.now(UTC)
 
 
-class RefreshTokenReusedError(AuthenticationError):
-    """A spent refresh JWT came back after the grace window. `token_version` has been bumped and
-    flushed: the adapter must COMMIT before re-raising, or the revocation is rolled back."""
+class RefreshRefusedAfterWriteError(AuthenticationError):
+    """A refusal that has already flushed a denylist or `token_version` change. The adapter must
+    COMMIT before re-raising, or the change is rolled back with the request."""
+
+
+class RefreshTokenReusedError(RefreshRefusedAfterWriteError):
+    """A spent refresh JWT came back after the grace window AND its successor has been used: two
+    holders, so theft. `token_version` has been bumped, ending every session of the user."""
 
     code = "session_revoked"
     detail = _REVOKED
 
 
-async def _deny(db: AsyncSession, payload: TokenPayload, user_id: int, reason: str) -> None:
+class RefreshTokenSupersededError(RefreshRefusedAfterWriteError):
+    """A spent refresh JWT came back after the grace window, but its successor was never used: the
+    refresh response was lost (WR-31). Only this browser signs in again; the unused successor has
+    been cancelled so nobody else can hold it."""
+
+    code = "invalid_token"
+    detail = "Your session has ended. Log in again."
+
+
+@dataclass(frozen=True)
+class RefreshGrant:
+    """What `/auth/refresh` issues: tokens for `user`, the new refresh JWT carrying `jti`."""
+
+    user: User
+    jti: str
+
+
+async def _deny(
+    db: AsyncSession,
+    *,
+    jti: str,
+    user_id: int,
+    reason: str,
+    expires_at: datetime,
+    successor_jti: str | None = None,
+) -> RevokedRefreshToken:
     now = utcnow()
     # Rows past their JWT's expiry protect nothing; keep the table at a few rows per user.
-    await db.execute(delete(RevokedRefreshToken).where(RevokedRefreshToken.expires_at < now))
-    db.add(
-        RevokedRefreshToken(
-            jti=payload.jti,
-            user_id=user_id,
-            reason=reason,
-            revoked_at=now,
-            expires_at=payload.exp,
-        )
+    await db.execute(
+        delete(RevokedRefreshToken).where(RevokedRefreshToken.expires_at < now - _PRUNE_MARGIN)
     )
+    row = RevokedRefreshToken(
+        jti=jti,
+        user_id=user_id,
+        reason=reason,
+        revoked_at=now,
+        expires_at=expires_at,
+        successor_jti=successor_jti,
+    )
+    db.add(row)
     await db.flush()
+    return row
 
 
-async def spend_refresh_token(db: AsyncSession, payload: TokenPayload) -> User:
-    """Validate a decoded refresh JWT for `/auth/refresh` and spend it. Returns the user to issue
-    new tokens for. Raises `AuthenticationError` (or `RefreshTokenReusedError`, see there)."""
+def _successor_expiry() -> datetime:
+    """An upper bound for the `exp` of a successor issued before now (only its jti is stored)."""
+    return utcnow() + timedelta(days=settings.JWT_REFRESH_TOKEN_EXPIRE_DAYS)
+
+
+async def spend_refresh_token(
+    db: AsyncSession, payload: TokenPayload, *, successor_jti: str
+) -> RefreshGrant:
+    """Validate a decoded refresh JWT for `/auth/refresh` and spend it.
+
+    `successor_jti` is the jti the adapter will put in the new refresh JWT; it is recorded on the
+    spent row so a later reuse can tell a lost response from a second holder (WR-31). Returns the
+    user and the jti to issue, which is the existing successor's inside the grace window, so tabs
+    racing on one cookie stay on a single chain (IN-32). Raises `AuthenticationError`, or a
+    `RefreshRefusedAfterWriteError` the adapter must commit before re-raising."""
     if payload.typ != "refresh" or not payload.jti:
         raise AuthenticationError("invalid_token", "Invalid refresh token.")
     # Same check as the access path: a stolen refresh cookie dies with a reset (Pitfall 4).
@@ -109,15 +162,45 @@ async def spend_refresh_token(db: AsyncSession, payload: TokenPayload) -> User:
 
     row = await db.get(RevokedRefreshToken, payload.jti)
     if row is None:
-        await _deny(db, payload, user.id, "rotated")
-        return user
-    if row.reason == "rotated":
-        if utcnow() - row.revoked_at <= REFRESH_REUSE_GRACE:
-            return user
+        await _deny(
+            db,
+            jti=payload.jti,
+            user_id=user.id,
+            reason="rotated",
+            expires_at=payload.exp,
+            successor_jti=successor_jti,
+        )
+        return RefreshGrant(user, successor_jti)
+    if row.reason != "rotated":
+        raise AuthenticationError("session_revoked", _REVOKED)
+
+    successor = await db.get(RevokedRefreshToken, row.successor_jti) if row.successor_jti else None
+    if utcnow() - row.revoked_at <= REFRESH_REUSE_GRACE:
+        if successor is not None and successor.reason != "rotated":
+            # The chain was logged out (or cancelled) meanwhile; do not re-arm it.
+            raise AuthenticationError("session_revoked", _REVOKED)
+        if row.successor_jti is None:
+            # A row spent before migration 0008: link it now, so the racing tabs share one chain.
+            row.successor_jti = successor_jti
+            await db.flush()
+        return RefreshGrant(user, row.successor_jti)
+
+    if successor is not None and successor.reason in ("rotated", "logout"):
+        # Two holders: the successor has been presented, and now the spent JWT came back too.
         user.token_version = (user.token_version or 0) + 1
         await db.flush()
         raise RefreshTokenReusedError()
-    raise AuthenticationError("session_revoked", _REVOKED)
+    if row.successor_jti and successor is None:
+        # Nobody has used the successor: most likely the refresh response never arrived. Cancel
+        # the successor, so a thief who spent this JWT first cannot keep it, and refuse only here.
+        await _deny(
+            db,
+            jti=row.successor_jti,
+            user_id=user.id,
+            reason="superseded",
+            expires_at=_successor_expiry(),
+        )
+    raise RefreshTokenSupersededError()
 
 
 async def revoke_refresh_token(db: AsyncSession, raw: str | None) -> None:
@@ -135,7 +218,9 @@ async def revoke_refresh_token(db: AsyncSession, raw: str | None) -> None:
         return
     row = await db.get(RevokedRefreshToken, payload.jti)
     if row is None:
-        await _deny(db, payload, payload.sub, "logout")
+        await _deny(
+            db, jti=payload.jti, user_id=payload.sub, reason="logout", expires_at=payload.exp
+        )
     elif row.reason != "logout":
         # A spent JWT that is still inside the grace window must not be honoured after logout.
         row.reason = "logout"
