@@ -24,14 +24,19 @@ import {
   usePlanCycleMutation,
   type Cycle,
   type CycleCounts,
-  type PlanResult,
 } from '@/entities/Cycle'
 import { selectIsLead } from '@/entities/User'
 import { CycleTicketTable } from '@/widgets/CycleTicketTable'
 import { UnassignedPanel } from '@/widgets/UnassignedPanel'
 import { CycleHistory } from '@/widgets/CycleHistory'
 import { CloseCycleButton } from '@/features/CloseCycle'
-import { PlanBar, PlanCandidates, PlanReviewModal, usePlanMode } from '@/features/PlanCycle'
+import {
+  PlanBar,
+  PlanCandidates,
+  PlanReviewModal,
+  usePlanMode,
+  type PlanPreview,
+} from '@/features/PlanCycle'
 import { errorMessage, getErrorCode } from '@/shared/api'
 import { getRouteCycle, getRouteCycles } from '@/shared/const/router'
 import { plural } from '@/shared/lib/plural'
@@ -164,7 +169,16 @@ const CycleWeek = ({ cycleRef: ref }: { cycleRef: string }) => {
   const { message } = App.useApp()
   const plan = usePlanMode()
   const [previewPlan, { isLoading: reviewing }] = usePlanCycleMutation()
-  const [preview, setPreview] = useState<PlanResult | null>(null)
+  const [preview, setPreview] = useState<PlanPreview | null>(null)
+  // A preview belongs to one week and one Plan-mode session. When the week changes (another
+  // route, or `current` rolling over on the refetch the preview itself triggers) or Plan mode is
+  // left, it is dropped, so it can never pop open, or be applied, somewhere else (WR-UI-01).
+  const previewContext = `${currentData?.cycle?.key ?? ''}|${plan.active}`
+  const [previewFor, setPreviewFor] = useState(previewContext)
+  if (previewFor !== previewContext) {
+    setPreviewFor(previewContext)
+    setPreview(null)
+  }
   const { data: past, isLoading: pastLoading } = useListCyclesQuery({
     status: 'closed',
     limit: PAST_LIMIT,
@@ -209,14 +223,16 @@ const CycleWeek = ({ cycleRef: ref }: { cycleRef: string }) => {
     </Button>
   )
 
-  // The preview is the same request as the apply, with `apply: false` (D-19).
+  // The preview is the same request as the apply, with `apply: false` (D-19). The request is
+  // stored with the result, and Apply sends exactly that.
   const review = async () => {
+    const request = { cycleKey: cycle.key, add: plan.add, remove: plan.remove }
     try {
       const result = await previewPlan({
-        cycle: cycle.key,
-        planRequest: { add: plan.add, remove: plan.remove, apply: false },
+        cycle: request.cycleKey,
+        planRequest: { add: request.add, remove: request.remove, apply: false },
       }).unwrap()
-      setPreview(result)
+      setPreview({ ...request, result })
     } catch (e: unknown) {
       message.error(errorMessage(getErrorCode(e)))
     }
@@ -317,11 +333,8 @@ const CycleWeek = ({ cycleRef: ref }: { cycleRef: string }) => {
       )}
 
       <PlanReviewModal
-        open={planning && preview !== null}
-        cycle={cycle}
-        preview={preview}
-        add={plan.add}
-        remove={plan.remove}
+        open={planning && preview !== null && preview.cycleKey === cycle.key}
+        preview={planning && preview?.cycleKey === cycle.key ? preview : null}
         onClose={() => setPreview(null)}
         onApplied={() => {
           setPreview(null)

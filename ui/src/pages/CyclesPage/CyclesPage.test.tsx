@@ -155,6 +155,9 @@ const renderAt = (path: string, role: 'lead' | 'member' = 'member') => {
   return store
 }
 
+// jsdom never ends AntD's leave animation, so a closed modal stays in the DOM with `-leave`.
+const openDialogs = () => screen.queryAllByRole('dialog').filter((d) => !d.className.includes('-leave'))
+
 const selectedSegment = () =>
   document.querySelector('.ant-segmented-item-selected')?.textContent ?? null
 
@@ -582,6 +585,62 @@ describe('CyclesPage: lead Plan mode', () => {
     })
     await waitFor(() => expect(screen.queryByText('Planning 2026-W46')).not.toBeInTheDocument())
     expect(screen.queryByRole('button', { name: /Plan cycle/ })).not.toBeInTheDocument()
+  })
+
+  it('a preview dropped by leaving Plan mode never pops open again on the next Plan cycle (WR-UI-01)', async () => {
+    servePlan()
+    const store = renderAt('/cycles?plan=1&add=UL-42', 'lead')
+    fireEvent.click(await screen.findByRole('button', { name: 'Review changes' }))
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    // The role flips away and back (or the lead leaves and returns) with the modal still open.
+    act(() => {
+      store.dispatch(setUser({ ...USERS[0], role: 'member' } as User))
+    })
+    await waitFor(() => expect(screen.queryByText('Planning 2026-W46')).not.toBeInTheDocument())
+    act(() => {
+      store.dispatch(setUser({ ...USERS[0], role: 'lead' } as User))
+    })
+    expect(await screen.findByText('Planning 2026-W46')).toBeInTheDocument()
+    await act(async () => {})
+    expect(openDialogs()).toEqual([])
+  })
+
+  it('when "current" turns into the next week after the preview, the preview is dropped, not applied there (WR-UI-01)', async () => {
+    let currentCalls = 0
+    const W47_ACTIVE = { ...W47, status: 'active', is_current: true, is_next: false }
+    serve((path, { method, body }) => {
+      if (path === '/cycles/current') {
+        currentCalls += 1
+        // The preview invalidates 'cycles'; the refetch lands after the Monday rollover.
+        return currentCalls === 1
+          ? json(200, detail(W46, IN_CYCLE, { tickets: 1, done: 0, unassigned: 0 }))
+          : json(200, detail(W47_ACTIVE, [], { tickets: 0, done: 0, unassigned: 0 }))
+      }
+      if (path === '/tickets' && method === 'GET') {
+        return json(200, { items: CANDIDATES, total: 3, limit: 200, offset: 0 })
+      }
+      if (path.endsWith('/plan') && method === 'POST') {
+        const b = body as { add: string[]; remove: string[]; apply: boolean }
+        return json(200, {
+          cycle: W46,
+          items: b.add.map((k) => planItem(Number(k.slice(3)), 'add')),
+          applied: b.apply,
+          added: b.add.length,
+          removed: 0,
+          skipped: 0,
+        })
+      }
+      return undefined
+    })
+    renderAt('/cycles?plan=1&add=UL-42', 'lead')
+    fireEvent.click(await screen.findByRole('button', { name: 'Review changes' }))
+    expect(await screen.findByText('Planning 2026-W47')).toBeInTheDocument()
+    await act(async () => {})
+    expect(openDialogs()).toEqual([])
+    expect(screen.queryByText('Review plan for 2026-W47')).not.toBeInTheDocument()
+    expect(requests.filter((r) => r.path.endsWith('/plan')).map((r) => r.path)).toEqual([
+      '/cycles/2026-W46/plan',
+    ])
   })
 
   it('the empty-week lead button enters Plan mode', async () => {

@@ -280,10 +280,7 @@ describe('PlanReviewModal', () => {
       <Wrapper>
         <PlanReviewModal
           open
-          cycle={CYCLE}
-          preview={p}
-          add={add}
-          remove={remove}
+          preview={{ cycleKey: CYCLE.key, add, remove, result: p }}
           onClose={onClose}
           onApplied={onApplied}
         />

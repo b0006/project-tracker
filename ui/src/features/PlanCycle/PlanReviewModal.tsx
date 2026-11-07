@@ -1,8 +1,8 @@
+import { useState } from 'react'
 import { App, Button, Flex, Modal, Typography } from 'antd'
 import {
   planSkipReasonCopy,
   usePlanCycleMutation,
-  type Cycle,
   type PlanItem,
   type PlanResult,
 } from '@/entities/Cycle'
@@ -11,13 +11,21 @@ import { errorMessage, getErrorCode } from '@/shared/api'
 
 const { Text } = Typography
 
-interface Props {
-  open: boolean
-  cycle: Pick<Cycle, 'key'>
-  /** The `apply: false` result for exactly `add` / `remove`. */
-  preview: PlanResult | null
+/**
+ * A preview together with the exact request that produced it. Apply sends this request again with
+ * `apply: true`, never the live picks or the page's current week (WR-UI-01).
+ */
+export interface PlanPreview {
+  cycleKey: string
   add: string[]
   remove: string[]
+  result: PlanResult
+}
+
+interface Props {
+  open: boolean
+  /** null once the preview is dropped; the modal then closes and Apply does nothing. */
+  preview: PlanPreview | null
   onClose: () => void
   onApplied: () => void
 }
@@ -63,27 +71,31 @@ const Section = ({
 
 /**
  * The review step (D-19, UI-SPEC "Review step"): the server's preview, shown as what will be
- * added, removed and skipped. Apply sends the very same refs with `apply: true`, so what the lead
- * reviewed is what runs. Closing it (Esc, mask, Back to editing) keeps every pick in the URL.
+ * added, removed and skipped. Apply sends the very same request with `apply: true`, so what the
+ * lead reviewed is what runs. Closing it (Esc, mask, Back to editing) keeps every pick in the URL.
  */
-export const PlanReviewModal = ({ open, cycle, preview, add, remove, onClose, onApplied }: Props) => {
+export const PlanReviewModal = ({ open, preview, onClose, onApplied }: Props) => {
   const { message } = App.useApp()
   const [planCycle, { isLoading: applying }] = usePlanCycleMutation()
+  // The last preview stays on screen while the modal animates out after it was dropped.
+  const [shown, setShown] = useState(preview)
+  if (preview && preview !== shown) setShown(preview)
 
-  const items = preview?.items ?? []
+  const items = shown?.result.items ?? []
   const willAdd = items.filter((i) => i.action === 'add')
   const willRemove = items.filter((i) => i.action === 'remove')
   const skipped = items.filter((i) => i.action === 'skip')
   const actionable = willAdd.length + willRemove.length > 0
 
   const apply = async () => {
+    if (!preview) return
     try {
       const result = await planCycle({
-        cycle: cycle.key,
-        planRequest: { add, remove, apply: true },
+        cycle: preview.cycleKey,
+        planRequest: { add: preview.add, remove: preview.remove, apply: true },
       }).unwrap()
       message.success(appliedText(result))
-      const late = result.skipped - (preview?.skipped ?? 0)
+      const late = result.skipped - preview.result.skipped
       if (late > 0) message.warning(lateSkipText(late))
       onApplied()
     } catch (e: unknown) {
@@ -94,7 +106,7 @@ export const PlanReviewModal = ({ open, cycle, preview, add, remove, onClose, on
   return (
     <Modal
       open={open}
-      title={`Review plan for ${cycle.key}`}
+      title={shown ? `Review plan for ${shown.cycleKey}` : null}
       onCancel={onClose}
       destroyOnHidden
       footer={
@@ -102,7 +114,7 @@ export const PlanReviewModal = ({ open, cycle, preview, add, remove, onClose, on
           <Button onClick={onClose}>Back to editing</Button>
           <Button
             type="primary"
-            disabled={!actionable}
+            disabled={!actionable || !preview}
             loading={applying}
             onClick={() => void apply()}
           >
