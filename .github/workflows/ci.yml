@@ -106,4 +106,11 @@ jobs:
         run: cd ui && npm ci && npm run codegen
 
       - name: Fail on drift
-        run: git diff --exit-code -- api/openapi.json ui/src/shared/api/generated/
+        # `git diff` alone ignores untracked files, so a NEW generated file that was never
+        # committed would slip through. `git add -N` makes untracked paths show in the diff;
+        # the status check is a second net for anything the diff still misses (WR-11).
+        run: |
+          git add -N -- api/openapi.json ui/src/shared/api/generated/
+          git diff --exit-code -- api/openapi.json ui/src/shared/api/generated/
+          drift="$(git status --porcelain --untracked-files=all -- api/openapi.json ui/src/shared/api/generated/)"
+          if [ -n "$drift" ]; then echo "Uncommitted contract changes:"; echo "$drift"; exit 1; fi
