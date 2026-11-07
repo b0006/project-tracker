@@ -125,6 +125,22 @@ async def test_regenerate_needs_the_current_revision(as_user, alice):
     assert fresh["sections"]["problems"] == OPEN + CLOSE
 
 
+async def test_next_week_is_refused_not_past(as_user, alice, lead):
+    """API-WR-03: a planned next week is not a report week, over MCP too."""
+    as_user(lead)
+    with _travel(FRIDAY_W46):
+        await m.plan_cycle("next")
+        with pytest.raises(
+            m.ToolError, match=r"this week and earlier.*\(code: invalid_cycle_key\)"
+        ):
+            await m.team_report("2026-W47")
+        as_user(alice)
+        with pytest.raises(
+            m.ToolError, match=r"this week and earlier.*\(code: invalid_cycle_key\)"
+        ):
+            await m.draft_weekly_report("2026-W47")
+
+
 async def test_preview_then_confirm_with_echoed_sections(as_user, alice):
     tid = await _done_ticket(alice, "Ship it", FRIDAY_W46)
     as_user(alice)

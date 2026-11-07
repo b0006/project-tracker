@@ -408,6 +408,30 @@ async def test_previous_week_is_editable_and_older_weeks_are_read_only(client, a
         assert (missing.status_code, missing.json()["code"]) == (404, "not_found")
 
 
+async def test_a_week_after_the_active_one_is_never_a_report_week(client, alice, lead, login):
+    """API-WR-03: a planned next week (it has a row) or any later key is refused, never shown as
+    a read-only `past` week."""
+    with _travel(FRIDAY_W46):
+        lead_auth = await login(client, lead.username)
+        planned = await client.get("/api/v1/cycles/next", headers=lead_auth)
+        assert planned.status_code == 200, planned.text
+        assert (planned.json()["cycle"]["key"], planned.json()["cycle"]["status"]) == (
+            "2026-W47",
+            "planned",
+        )
+        auth = await login(client, alice.username)
+        for key in ("2026-W47", "2026-w48", "2027-W10"):
+            for path, a in (("/api/v1/reports/me", auth), ("/api/v1/reports/team", lead_auth)):
+                r = await client.get(path, params={"cycle": key}, headers=a)
+                assert (r.status_code, r.json()["code"]) == (422, "invalid_cycle_key"), (path, key)
+                assert r.json()["detail"] == "Reports exist only for this week and earlier."
+            r = await client.post(
+                "/api/v1/reports/team/drafts", json={"cycle": key}, headers=lead_auth
+            )
+            assert (r.status_code, r.json()["code"]) == (422, "invalid_cycle_key"), key
+    assert await _report_rows() == 0
+
+
 async def test_previous_week_that_never_existed_is_not_found(client, alice, login):
     with _travel(FRIDAY_W46):
         auth = await login(client, alice.username)

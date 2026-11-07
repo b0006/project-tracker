@@ -360,7 +360,8 @@ async def resolve_report_cycle(
 
     Never creates a row: past weeks are never created (ADR 0014), and next week is not a report
     week. `previous` with no row for last week, or a key for a week that never existed, is 404
-    `not_found`; `next` and anything unparseable are 422 `invalid_cycle_key`.
+    `not_found`; `next`, any key after the active week (a planned next week included, so it is
+    never shown as `past`) and anything unparseable are 422 `invalid_cycle_key`.
     """
     now = _at(now)
     value = ref.strip().lower() if isinstance(ref, str) else ""
@@ -377,6 +378,10 @@ async def resolve_report_cycle(
         return row, "previous"
 
     assert parsed is not None
+    if parsed > (active.iso_year, active.iso_week):  # ISO (year, week) pairs order as tuples
+        raise UnprocessableError(
+            "invalid_cycle_key", "Reports exist only for this week and earlier."
+        )
     existing = await _find(db, *parsed)
     if existing is None:
         raise NotFoundError("not_found", f"Cycle {cycle_key(*parsed)} doesn't exist.")
