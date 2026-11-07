@@ -7,7 +7,7 @@ import logging
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from src import mcp_server as m
 from src.core.config import settings
@@ -218,3 +218,97 @@ async def test_error_envelope_on_401(client: AsyncClient):
     r = await client.post("/api/v1/auth/login", json={"username": "ghost", "password": "x"})
     assert r.status_code == 401
     assert r.json()["code"] == "invalid_credentials"
+
+
+# ── Profile edits: self or lead, never a password (SEC-01, T-01-10) ──────────
+
+
+async def test_member_cannot_patch_another_user(client: AsyncClient, member_auth, alice):
+    r = await client.patch(f"/api/v1/users/{alice.id}", json={"name": "Owned"}, headers=member_auth)
+    assert r.status_code == 403
+    assert r.json()["code"] == "forbidden"
+    assert (await _db_user("alice")).name == "Alice"
+
+
+async def test_lead_can_patch_another_user(client: AsyncClient, lead_auth, alice):
+    r = await client.patch(f"/api/v1/users/{alice.id}", json={"name": "Alicia"}, headers=lead_auth)
+    assert r.status_code == 200, r.text
+    assert r.json()["name"] == "Alicia"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [{"password": "x"}, {"password": "a-long-enough-pw"}, {"is_active": False}, {"role": "lead"}],
+)
+async def test_patch_rejects_non_profile_fields(client: AsyncClient, member, member_auth, body):
+    before = await _db_user("member")
+    r = await client.patch(f"/api/v1/users/{member.id}", json=body, headers=member_auth)
+    assert r.status_code == 422
+    after = await _db_user("member")
+    assert after.password_hash == before.password_hash
+    assert after.is_active is True and after.role == "member"
+
+
+async def test_self_rename_to_case_variant(client: AsyncClient, member, member_auth):
+    r = await client.patch(
+        f"/api/v1/users/{member.id}", json={"username": "Member"}, headers=member_auth
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["username"] == "Member"
+
+
+async def test_rename_to_other_users_name_any_case_is_409(
+    client: AsyncClient, member, member_auth, alice
+):
+    r = await client.patch(
+        f"/api/v1/users/{member.id}", json={"username": "ALICE"}, headers=member_auth
+    )
+    assert r.status_code == 409
+    assert r.json()["code"] == "username_taken"
+
+
+async def test_rename_validates_new_username(client: AsyncClient, member, member_auth):
+    r = await client.patch(
+        f"/api/v1/users/{member.id}", json={"username": "has space"}, headers=member_auth
+    )
+    assert r.status_code == 400
+    assert r.json()["code"] == "username_invalid"
+
+
+async def test_legacy_username_can_still_edit_display_name(client: AsyncClient, mk_user, login):
+    user = await mk_user("legacy", "Legacy")
+    headers = await login(client, "legacy")
+    async with SessionLocal() as db:
+        await db.execute(update(User).where(User.id == user.id).values(username="john doe"))
+        await db.commit()
+    # The old JWT still names the same user id; the legacy username is sent back unchanged.
+    r = await client.patch(
+        f"/api/v1/users/{user.id}",
+        json={"username": "john doe", "name": "John Doe"},
+        headers=headers,
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["username"] == "john doe"
+    assert r.json()["name"] == "John Doe"
+
+
+async def test_patch_missing_user_is_404(client: AsyncClient, lead_auth):
+    r = await client.patch("/api/v1/users/99999", json={"name": "X"}, headers=lead_auth)
+    assert r.status_code == 404
+    assert r.json()["code"] == "not_found"
+
+
+async def test_list_order_active_then_name_then_id(client: AsyncClient, mk_user, member_auth):
+    first = await mk_user("twin.a", "Twin")
+    second = await mk_user("twin.b", "Twin")
+    gone = await mk_user("aaron", "Aaron")
+    async with SessionLocal() as db:
+        await db.execute(update(User).where(User.id == gone.id).values(is_active=False))
+        await db.commit()
+    r = await client.get("/api/v1/users", headers=member_auth)
+    assert r.status_code == 200
+    ids = [u["id"] for u in r.json()]
+    assert ids[-1] == gone.id  # inactive last even though "Aaron" sorts first
+    assert ids.index(first.id) < ids.index(second.id)
+    names = [u["name"] for u in r.json() if u["is_active"]]
+    assert names == sorted(names)

@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from .auth import USERNAME_RE, UserResponse
+from .auth import UserResponse
 
 # 7-char hex with leading hash, e.g. `#faad14`. Pass empty string / null to reset.
 HEX_COLOR_RE = r"^#[0-9a-fA-F]{6}$"
@@ -26,9 +26,13 @@ class TemporaryPasswordResponse(BaseModel):
 
 
 class UserPatchRequest(BaseModel):
-    username: str | None = Field(default=None, pattern=USERNAME_RE, min_length=1, max_length=320)
+    """Profile fields only (SEC-01). There is no password or is_active field, and unknown fields
+    are a 422: your own password goes through POST /auth/change-password, someone else's through
+    the lead reset."""
+
+    model_config = {"extra": "forbid"}
+
+    username: str | None = Field(default=None, min_length=1, max_length=64)
     name: str | None = Field(default=None, min_length=1, max_length=200)
-    password: str | None = Field(default=None, min_length=8, max_length=200)
-    is_active: bool | None = None
     # Explicitly-null value clears the picked color (fall back to hash in UI).
     avatar_color: str | None = Field(default=None, pattern=HEX_COLOR_RE)

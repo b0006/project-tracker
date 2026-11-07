@@ -10,12 +10,13 @@ Rules (D-06, D-08, D-10, D-12, D-13):
 from __future__ import annotations
 
 import re
+from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..core.errors import BadRequestError, ConflictError
+from ..core.errors import BadRequestError, ConflictError, NotFoundError
 from ..core.security import generate_temp_password, hash_password, verify_password
 from ..models import User
 from .authz import Actor, require_lead
@@ -110,3 +111,37 @@ async def change_password(
     user.token_version = (user.token_version or 0) + 1
     await db.flush()
     return user
+
+
+async def update_profile(
+    db: AsyncSession, *, actor: User, user_id: int, changes: dict[str, Any]
+) -> User:
+    """Edit username, display name or avatar color. Self, or a lead for anyone (SEC-01)."""
+    target = await db.get(User, user_id)
+    if target is None:
+        raise NotFoundError("not_found", "User not found.")
+    if actor.id != target.id:
+        require_lead(actor)
+
+    if "username" in changes and changes["username"] is not None:
+        new_name = changes["username"]
+        # Exact compare: an unchanged legacy username is never re-validated.
+        if new_name != target.username:
+            clean = validate_new_username(new_name)
+            other = await get_user_by_username_ci(db, clean)
+            if other is not None and other.id != target.id:
+                raise ConflictError("username_taken", _USERNAME_TAKEN)
+            target.username = clean
+
+    if "name" in changes and changes["name"] is not None:
+        target.name = changes["name"]
+    if "avatar_color" in changes:
+        # An explicit null clears the picked color.
+        target.avatar_color = changes["avatar_color"]
+
+    try:
+        await db.flush()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise ConflictError("username_taken", _USERNAME_TAKEN) from exc
+    return target

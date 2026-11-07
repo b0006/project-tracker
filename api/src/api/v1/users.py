@@ -12,7 +12,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...core.db import get_db
 from ...core.deps import get_current_user
-from ...core.security import hash_password
 from ...models import User
 from ...schemas import (
     TemporaryPasswordResponse,
@@ -31,7 +30,11 @@ async def list_users(
     db: AsyncSession = Depends(get_db),
 ) -> list[UserResponse]:
     rows = (
-        (await db.execute(select(User).order_by(User.is_active.desc(), User.name.asc())))
+        (
+            await db.execute(
+                select(User).order_by(User.is_active.desc(), User.name.asc(), User.id.asc())
+            )
+        )
         .scalars()
         .all()
     )
@@ -69,24 +72,13 @@ async def get_user(
 async def patch_user(
     user_id: int,
     data: UserPatchRequest,
-    _: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> UserResponse:
-    u = await db.get(User, user_id)
-    if not u:
-        raise HTTPException(status_code=404, detail="User not found")
-    patch = data.model_dump(exclude_unset=True)
-
-    # Username change must stay unique
-    if "username" in patch and patch["username"] != u.username:
-        existing = await db.execute(select(User).where(User.username == patch["username"]))
-        if existing.scalar_one_or_none():
-            raise HTTPException(status_code=409, detail="Username already in use")
-
-    if "password" in patch:
-        u.password_hash = hash_password(patch.pop("password"))
-    for k, v in patch.items():
-        setattr(u, k, v)
+    """Self, or a lead for anyone. Profile fields only; no password writes here."""
+    u = await user_service.update_profile(
+        db, actor=current_user, user_id=user_id, changes=data.model_dump(exclude_unset=True)
+    )
     await db.commit()
     await db.refresh(u)
     return UserResponse.model_validate(u)
