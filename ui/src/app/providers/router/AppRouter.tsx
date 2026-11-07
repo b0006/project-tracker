@@ -70,7 +70,10 @@ export const AppRouter = () => (
       <Route
         path={getRouteTeamReport()}
         element={
-          <RequireLead>
+          <RequireLead
+            subTitle="Only a team lead can see the team report. Your own report is under Report."
+            action={{ label: 'Go to my report', to: getRouteReport() }}
+          >
             <TeamReportPage />
           </RequireLead>
         }

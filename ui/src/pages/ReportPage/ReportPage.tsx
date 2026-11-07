@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { useSelector } from 'react-redux'
 import { Alert, Button, Empty, Flex, Spin, Typography } from 'antd'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { formatCycleRange } from '@/entities/Cycle'
@@ -10,10 +11,11 @@ import {
   type ReportSubmission,
   type ReportWeek,
 } from '@/entities/Report'
+import { selectIsLead } from '@/entities/User'
 import { ReportWeekSelector } from '@/widgets/ReportWeekSelector'
 import { ReportEditor, type ReportEditorHandle } from '@/features/EditReport'
 import { getErrorCode } from '@/shared/api'
-import { getRouteReport } from '@/shared/const/router'
+import { getRouteReport, getRouteTeamReport } from '@/shared/const/router'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
 import { ChannelText } from '@/shared/ui/ChannelText'
 
@@ -25,21 +27,33 @@ const SECTION_TITLES: [keyof Pick<ReportSubmission, 'done' | 'planned' | 'proble
   ['problems', 'Сложности'],
 ]
 
-const TitleRow = ({ report }: { report?: Report }) => (
-  <Flex align="baseline" gap={8} wrap>
-    <Title level={3} style={{ margin: 0 }}>
-      My report
-    </Title>
-    {report && (
-      <>
-        <Text type="secondary">
-          {report.cycle.key} · {formatCycleRange(report.cycle.first_day, report.cycle.last_day)}
-        </Text>
-        <ReportStatusTag status={report.status} />
-      </>
-    )}
-  </Flex>
-)
+/** `cycle` is the page's `?cycle=` value, kept on the lead's link to the team report. */
+const TitleRow = ({ report, cycle }: { report?: Report; cycle?: string }) => {
+  const isLead = useSelector(selectIsLead)
+  const navigate = useNavigate()
+  return (
+    <Flex align="baseline" justify="space-between" gap={8} wrap style={{ maxWidth: 880 }}>
+      <Flex align="baseline" gap={8} wrap>
+        <Title level={3} style={{ margin: 0 }}>
+          My report
+        </Title>
+        {report && (
+          <>
+            <Text type="secondary">
+              {report.cycle.key} · {formatCycleRange(report.cycle.first_day, report.cycle.last_day)}
+            </Text>
+            <ReportStatusTag status={report.status} />
+          </>
+        )}
+      </Flex>
+      {isLead && (
+        <Button type="link" style={{ paddingInline: 0 }} onClick={() => navigate(getRouteTeamReport(cycle))}>
+          See the team report
+        </Button>
+      )}
+    </Flex>
+  )
+}
 
 /** An older week (U19): the latest submission as it was sent, or a note that there was none. */
 const ReadOnlyWeek = ({ report }: { report: Report }) => {
@@ -171,7 +185,7 @@ const ReportWeekView = ({ cycleRef }: { cycleRef: string }) => {
 
   return (
     <Flex vertical gap={16}>
-      <TitleRow report={report} />
+      <TitleRow report={report} cycle={cycleRef === 'current' ? undefined : cycleRef} />
       <ReportWeekSelector
         week={week}
         cycleKey={report?.cycle.key}

@@ -1,24 +1,35 @@
-import { Card, Flex, Spin, Typography } from 'antd'
-import { useSearchParams } from 'react-router-dom'
+import type { ReactNode } from 'react'
+import { Alert, Button, Card, Empty, Flex, Grid, Skeleton, Typography, theme } from 'antd'
+import { CheckCircleOutlined } from '@ant-design/icons'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { formatCycleRange } from '@/entities/Cycle'
-import { parseReportCycleRef, useGetTeamReportQuery } from '@/entities/Report'
+import {
+  parseReportCycleRef,
+  useGetTeamReportQuery,
+  type MissingMember,
+  type ReportWeek,
+  type TeamReport,
+} from '@/entities/Report'
+import { ReportWeekSelector } from '@/widgets/ReportWeekSelector'
 import { CopyTeamReportButton } from '@/features/CopyTeamReport'
+import { CreateMissingDraftsButton } from '@/features/GenerateDrafts'
+import { errorMessage, getErrorCode } from '@/shared/api'
+import { getRouteReport, getRouteTeamReport } from '@/shared/const/router'
+import { plural } from '@/shared/lib/plural'
 import { ChannelText } from '@/shared/ui/ChannelText'
+import { UserAvatar } from '@/shared/ui/UserAvatar'
 
 const { Title, Text } = Typography
 
-/**
- * The lead's team report (`/report/team`, UI-SPEC "Team report", D-03, D-11, D-12, D-24): how
- * many roster members submitted, and the channel text built by the server from the stored
- * submissions, copied in one click. Lead-only on the server; `RequireLead` wraps the route.
- */
-export const TeamReportPage = () => {
-  const [params] = useSearchParams()
-  const ref = parseReportCycleRef(params.get('cycle')) ?? 'current'
-  const { currentData: team } = useGetTeamReportQuery({ cycle: ref })
+const HELPER = 'This is the text for «Еженедельные отчёты». It includes only submitted reports.'
 
+/** The page's `?cycle=` value for links: this week is no param. */
+const linkCycle = (ref: string) => (ref === 'current' ? undefined : ref)
+
+const TitleRow = ({ team, cycleRef }: { team?: TeamReport; cycleRef?: string }) => {
+  const navigate = useNavigate()
   return (
-    <Flex vertical gap={16} style={{ maxWidth: 880 }}>
+    <Flex align="baseline" justify="space-between" gap={8} wrap>
       <Flex align="baseline" gap={8} wrap>
         <Title level={3} style={{ margin: 0 }}>
           Team report
@@ -29,23 +40,187 @@ export const TeamReportPage = () => {
           </Text>
         )}
       </Flex>
-      {!team ? (
-        <Flex justify="center" style={{ padding: 48 }}>
-          <Spin />
-        </Flex>
-      ) : (
-        <>
-          <Card title={`${team.submitted}/${team.expected} submitted`} />
-          <Card title="Channel text" extra={<CopyTeamReportButton text={team.team_text} />}>
-            <Flex vertical gap={12}>
-              <Text type="secondary">
-                This is the text for «Еженедельные отчёты». It includes only submitted reports.
-              </Text>
+      <Button
+        type="link"
+        style={{ paddingInline: 0 }}
+        onClick={() => navigate(getRouteReport(cycleRef && linkCycle(cycleRef)))}
+      >
+        Open my report
+      </Button>
+    </Flex>
+  )
+}
+
+/** Who has not submitted (U20): avatar, name and whether a draft exists. No times, no ranking. */
+const MissingList = ({ missing }: { missing: MissingMember[] }) => {
+  const { token } = theme.useToken()
+  return (
+    <Flex vertical gap={8}>
+      <Text type="secondary" style={{ fontSize: 12 }}>
+        Not submitted yet:
+      </Text>
+      <Flex vertical>
+        {missing.map((m, i) => (
+          <Flex
+            key={m.id}
+            align="center"
+            gap={8}
+            style={{
+              padding: '8px 0',
+              borderTop: i === 0 ? undefined : `1px solid ${token.colorBorderSecondary}`,
+            }}
+          >
+            <UserAvatar name={m.name} size="small" color={m.avatar_color} />
+            <Text>{m.name}</Text>
+            <Text type="secondary">{m.has_draft ? 'Draft started' : 'No draft yet'}</Text>
+          </Flex>
+        ))}
+      </Flex>
+    </Flex>
+  )
+}
+
+const Submissions = ({ team }: { team: TeamReport }) => {
+  const { token } = theme.useToken()
+  if (team.expected === 0) {
+    return (
+      <Text type="secondary">
+        No members on the roster yet. Leads' reports still appear in the text.
+      </Text>
+    )
+  }
+  if (team.missing.length === 0) {
+    return (
+      <Flex align="center" gap={8}>
+        <CheckCircleOutlined style={{ color: token.colorSuccess }} />
+        <Text>Everyone on the roster has submitted.</Text>
+      </Flex>
+    )
+  }
+  return <MissingList missing={team.missing} />
+}
+
+/**
+ * The lead's team report (`/report/team`, UI-SPEC "Team report", D-03, D-05, D-11, D-12, D-24):
+ * how many roster members submitted, who is missing (and whether **Create missing drafts** would
+ * help), and the channel text the server built from the stored submissions, copied in one click.
+ * Lead-only on the server; `RequireLead` wraps the route. The `cycle` value is checked before
+ * anything is fetched, like My report.
+ */
+export const TeamReportPage = () => {
+  const [params] = useSearchParams()
+  const navigate = useNavigate()
+  const ref = parseReportCycleRef(params.get('cycle'))
+  if (ref === null) {
+    return (
+      <Flex vertical gap={16} style={{ maxWidth: 880 }}>
+        <TitleRow />
+        <Alert
+          type="warning"
+          showIcon
+          title="That week isn't valid. Cycle keys look like 2026-W46."
+          action={<Button onClick={() => navigate(getRouteTeamReport())}>Show this week</Button>}
+        />
+      </Flex>
+    )
+  }
+  return <TeamWeekView key={ref} cycleRef={ref} />
+}
+
+const TeamWeekView = ({ cycleRef }: { cycleRef: string }) => {
+  const navigate = useNavigate()
+  const screens = Grid.useBreakpoint()
+  // `currentData` belongs to this week only; a refetch (after Create missing drafts) keeps it.
+  const { currentData: team, error, isError, refetch } = useGetTeamReportQuery({ cycle: cycleRef })
+  const week: ReportWeek =
+    team?.week ?? (cycleRef === 'current' ? 'current' : cycleRef === 'previous' ? 'previous' : 'past')
+  const code = isError && !team ? getErrorCode(error) : null
+
+  const header = (
+    <Flex vertical gap={16}>
+      <TitleRow team={team} cycleRef={cycleRef} />
+      <ReportWeekSelector
+        week={week}
+        cycleKey={team?.cycle.key}
+        onSelect={(cycle) => navigate(getRouteTeamReport(cycle))}
+      />
+    </Flex>
+  )
+
+  let body: ReactNode
+  if (code === 'not_found') {
+    body = (
+      <Empty
+        description={
+          cycleRef === 'previous' ? 'No team report for last week.' : `No team report for ${cycleRef}.`
+        }
+      />
+    )
+  } else if (code !== null) {
+    body = (
+      <Alert
+        type="error"
+        showIcon
+        title="Couldn't load the team report."
+        description={code === 'forbidden' ? errorMessage(code) : 'Check your connection and try again.'}
+        action={<Button onClick={() => void refetch()}>Reload team report</Button>}
+      />
+    )
+  } else if (!team) {
+    body = (
+      <>
+        <Card title="Submissions">
+          <Skeleton active paragraph={{ rows: 3 }} />
+        </Card>
+        <Card title="Channel text">
+          <Skeleton active paragraph={{ rows: 3 }} />
+        </Card>
+      </>
+    )
+  } else {
+    const empty = team.team_text === ''
+    const copy = <CopyTeamReportButton text={team.team_text} disabled={empty} />
+    const lacksDraft = team.missing.some((m) => !m.has_draft)
+    body = (
+      <>
+        <Card
+          title={
+            <span style={{ fontSize: 16, fontWeight: 600 }}>
+              {`${team.submitted}/${team.expected} submitted`}
+            </span>
+          }
+          extra={
+            team.editable ? (
+              <CreateMissingDraftsButton cycle={cycleRef} disabled={!lacksDraft} />
+            ) : undefined
+          }
+        >
+          <Submissions team={team} />
+        </Card>
+        <Card title="Channel text" extra={screens.md ? copy : undefined}>
+          <Flex vertical gap={12}>
+            {!screens.md && <div>{copy}</div>}
+            <Text type="secondary">
+              {HELPER}
+              {team.missing.length > 0 &&
+                ` ${plural(team.missing.length, 'person', 'people')} haven't submitted yet.` +
+                  ' Copying now leaves them out.'}
+            </Text>
+            {empty ? (
+              <Empty description={`Nobody has submitted a report for ${team.cycle.key} yet.`} />
+            ) : (
               <ChannelText text={team.team_text} maxHeight={480} />
-            </Flex>
-          </Card>
-        </>
-      )}
+            )}
+          </Flex>
+        </Card>
+      </>
+    )
+  }
+
+  return (
+    <Flex vertical gap={16} style={{ maxWidth: 880 }}>
+      {header}
+      {body}
     </Flex>
   )
 }

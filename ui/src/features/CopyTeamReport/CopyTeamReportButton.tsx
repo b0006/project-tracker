@@ -1,9 +1,10 @@
-import { App, Button } from 'antd'
+import { App, Button, Tooltip } from 'antd'
 import { CopyOutlined } from '@ant-design/icons'
 
 interface Props {
   /** `team_text` exactly as the server sent it. */
   text: string
+  /** Nothing to copy yet (nobody submitted). */
   disabled?: boolean
 }
 
@@ -22,9 +23,14 @@ export const CopyTeamReportButton = ({ text, disabled = false }: Props) => {
     }
   }
 
+  // A disabled button gets no pointer events, so the tooltip hangs on a wrapper.
   return (
-    <Button type="primary" icon={<CopyOutlined />} disabled={disabled} onClick={copy}>
-      Copy team report
-    </Button>
+    <Tooltip title={disabled ? 'Nothing to copy yet.' : undefined}>
+      <span style={{ display: 'inline-block' }}>
+        <Button type="primary" icon={<CopyOutlined />} disabled={disabled} onClick={() => void copy()}>
+          Copy team report
+        </Button>
+      </span>
+    </Tooltip>
   )
 }

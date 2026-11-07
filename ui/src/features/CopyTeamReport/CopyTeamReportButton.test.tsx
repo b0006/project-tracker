@@ -3,6 +3,14 @@ import { App } from 'antd'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CopyTeamReportButton } from './CopyTeamReportButton'
 
+// AntD's Tooltip measures itself; jsdom has no ResizeObserver.
+class NoopResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+globalThis.ResizeObserver ??= NoopResizeObserver as unknown as typeof ResizeObserver
+
 const stubClipboard = (writeText: (text: string) => Promise<void>) => {
   Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
 }
