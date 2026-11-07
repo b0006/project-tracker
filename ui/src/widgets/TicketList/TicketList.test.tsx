@@ -93,6 +93,17 @@ describe('TicketList', () => {
     expect(within(screen.getByText('Ticket 3').closest('tr') as HTMLElement).getByRole('checkbox')).not.toBeChecked()
   })
 
+  it('names every bulk-selection checkbox after its ticket (G-02-18)', () => {
+    renderList([ticket(1), ticket(2)])
+    const select1 = screen.getByRole('checkbox', { name: 'Select UL-1' })
+    expect(screen.getByRole('checkbox', { name: 'Select UL-2' })).toBeInTheDocument()
+    fireEvent.click(select1)
+    expect(select1).toBeChecked()
+    const boxes = within(screen.getByRole('table')).getAllByRole('checkbox')
+    expect(boxes).toHaveLength(3)
+    for (const box of boxes) expect(box).toHaveAccessibleName()
+  })
+
   it('uses the emptyText it is given', () => {
     renderList([], "No tickets in this week's cycle match these filters.")
     expect(screen.getByText("No tickets in this week's cycle match these filters.")).toBeInTheDocument()

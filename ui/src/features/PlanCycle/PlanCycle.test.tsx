@@ -244,6 +244,20 @@ describe('PlanCandidates', () => {
     expect(onChange).toHaveBeenLastCalledWith(['UL-7', 'UL-3'])
   })
 
+  it('names every candidate checkbox after its ticket (G-02-18)', async () => {
+    serveTickets(() => list([ticket(3, 'Login page'), ticket(7, 'Signup flow')]))
+    const onChange = renderCandidates(['UL-7'])
+    const add3 = await screen.findByRole('checkbox', { name: 'Add UL-3 to the plan' })
+    expect(add3).not.toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'Add UL-7 to the plan' })).toBeChecked()
+    fireEvent.click(add3)
+    expect(onChange).toHaveBeenLastCalledWith(['UL-7', 'UL-3'])
+    // The header keeps AntD's "Select all": no selection checkbox is unnamed.
+    const boxes = screen.getAllByRole('checkbox')
+    expect(boxes).toHaveLength(3)
+    for (const box of boxes) expect(box).toHaveAccessibleName()
+  })
+
   it('shows the two empty copies', async () => {
     serveTickets(() => list([]))
     renderCandidates()

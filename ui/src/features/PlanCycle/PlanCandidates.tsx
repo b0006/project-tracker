@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Alert, Button, Flex, Input, Table, Tag, Typography } from 'antd'
-import type { TableColumnsType } from 'antd'
+import type { CheckboxProps, TableColumnsType } from 'antd'
 import { SearchOutlined } from '@ant-design/icons'
 import { Link } from 'react-router-dom'
 import {
@@ -20,6 +20,12 @@ const { Title, Text } = Typography
 const CLOSED: TicketStatus[] = ['DONE', 'WONTFIX']
 const OPEN_STATUSES = STATUSES.filter((s) => !CLOSED.includes(s)).join(',')
 const LIMIT = 200
+
+// AntD's getCheckboxProps return type omits aria props, and a bare object fails the weak-type check.
+type LabelledCheckbox = Partial<Omit<CheckboxProps, 'checked' | 'defaultChecked'>> & { 'aria-label'?: string }
+
+// Rows are keyed by `key`, so `t.key` is always set (G-02-18).
+const candidateCheckbox = (t: Ticket): LabelledCheckbox => ({ 'aria-label': `Add ${t.key} to the plan` })
 
 interface Props {
   /** The query runs only in Plan mode. */
@@ -139,6 +145,7 @@ export const PlanCandidates = ({ active, selected, onChange }: Props) => {
               selectedRowKeys: selected,
               preserveSelectedRowKeys: true,
               onChange: (keys) => onChange(keys.map(String)),
+              getCheckboxProps: candidateCheckbox,
             }}
             locale={{
               emptyText: q

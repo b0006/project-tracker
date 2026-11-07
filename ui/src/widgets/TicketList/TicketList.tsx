@@ -1,13 +1,21 @@
 import { useMemo, useState } from 'react'
 import { Space, Table, Tag, Typography } from 'antd'
-import type { TableColumnsType, TableProps } from 'antd'
+import type { CheckboxProps, TableColumnsType, TableProps } from 'antd'
 import type { SorterResult } from 'antd/es/table/interface'
 import { Link } from 'react-router-dom'
-import { TicketBadges, TicketKey, type Ticket } from '@/entities/Ticket'
+import { TicketBadges, TicketKey, formatTicketKey, type Ticket } from '@/entities/Ticket'
 import { getRouteTicket } from '@/shared/const/router'
 import { PRIORITY_COLOR, STATUS_COLOR, TYPE_COLOR } from '@/shared/lib/tickets/display'
 import { useUsersById } from '@/shared/lib/tickets/useUsersById'
 import { BulkActions } from '@/widgets/BulkActions'
+
+// AntD's getCheckboxProps return type omits aria props, and a bare object fails the weak-type check.
+type LabelledCheckbox = Partial<Omit<CheckboxProps, 'checked' | 'defaultChecked'>> & { 'aria-label'?: string }
+
+// Each row checkbox names its ticket; the header keeps AntD's "Select all" (G-02-18).
+const selectCheckbox = (t: Ticket): LabelledCheckbox => ({
+  'aria-label': `Select ${t.key || formatTicketKey(t.id)}`,
+})
 
 const { Text } = Typography
 
@@ -138,6 +146,7 @@ export const TicketList = ({
   const rowSelection: TableProps<Ticket>['rowSelection'] = {
     selectedRowKeys: visibleSelected,
     onChange: (keys) => setSelectedIds(keys as number[]),
+    getCheckboxProps: selectCheckbox,
   }
 
   // AntD fires onChange on pagination / filter / sort. We only dispatch

@@ -76,7 +76,7 @@ This table is a **non-exhaustive** list of known-good components for this phase.
 | Flex / Space | `antd` | Layout gaps from the spacing scale only |
 | Icons: `ScheduleOutlined` (sidebar Cycles), `BranchesOutlined` (Copy branch), `UserAddOutlined` (Take), `PlusCircleOutlined` (Mid-cycle badge), `RetweetOutlined` (Carried badge), `CalendarOutlined` (Plan cycle), `StopOutlined` (Close cycle), `MinusCircleOutlined` (Remove in Plan mode), `UndoOutlined` (Undo), `SearchOutlined` (Quick open trigger), `PlusOutlined` (New ticket row), `HistoryOutlined` (Past cycles select prefix) | `@ant-design/icons` | All checked as exported in 6.1.1 |
 | UserAvatar | `@/shared/ui/UserAvatar` | Existing. Assignee avatars in cycle tables |
-| **TicketKey (new)** | `@/entities/Ticket` (`entities/Ticket/ui/TicketKey`) | `<Text code>{ticket.key ?? formatTicketKey(ticket.id)}</Text>`. The one place the key is drawn |
+| **TicketKey (new)** | `@/entities/Ticket` (`entities/Ticket/ui/TicketKey`) | `<Text code>{ticket.key ?? formatTicketKey(ticket.id)}</Text>`. The one place the key is drawn. Renders with `white-space: nowrap` and `flex-shrink: 0`, so it never wraps or shrinks in a flex row; the board card header wraps its tags under the key (G-02-13) |
 | **TicketBadges (new)** | `@/entities/Ticket` (`entities/Ticket/ui/TicketBadges`) | Renders the "Mid-cycle" and "Carried ×N" tags from `added_mid_cycle` / `carry_count`. Renders nothing when neither applies. It needs ticket fields only, so it imports no cycle entity |
 
 ---
@@ -466,6 +466,7 @@ The proposed codes come from CONTEXT D-02, D-18 and D-20. The planner may rename
 - Segmented controls set `aria-label="Cycle"` and move with the arrow keys (radio group).
 - Badges: text plus icon, never color alone. The `aria-label` replaces the `×` glyph ("Carried over 2 times").
 - Every row button has an `aria-label` naming the key and title (Take, Remove/Undo, with `aria-pressed` on the toggle).
+- Row-selection checkboxes name their ticket: **Add UL-42 to the plan** (Plan-mode candidates) and **Select UL-42** (bulk selection on the list pages). The header checkbox keeps AntD's **Select all**, so no selection checkbox is unnamed (G-02-18).
 - The Plan bar count is `aria-live="polite"`, so a screen reader hears "3 to add · 1 to remove" after each pick.
 - Tooltips on **Copy branch** and badges also open on keyboard focus (AntD default for focusable triggers). Badge tags are not focusable, so the same meaning is in their `aria-label`.
 - Modals (review, Quick open) trap focus and restore it on close (AntD default). The review modal can be closed with Esc and the mask, because nothing is lost: the picks stay in the URL.
@@ -506,7 +507,7 @@ Copy for the empty and error states lives in the Copywriting Contract above. Thi
 | empty | Cycle tickets table, this week and next week | ✅ covered | Role-specific empty copy. Leads get a **Plan cycle** button |
 | populated | Cycle tickets table | ✅ covered | Rows ordered by status, then priority, with key, title + badges, status, priority and assignees. Done rows stay until close |
 | zero-one-many | Count line, Unassigned count, Plan count, toasts | ✅ covered | Every count pluralizes (`1 ticket` / `2 tickets`, `1 change was` / `2 changes were`). At zero, the count line gives way to the empty state |
-| overflow | Cycle tables, history tabs, candidates | ✅ covered | `scroll={{ x: 720 }}`. Titles ellipsize with a native title. The Plan bar and the header rows wrap (`Flex wrap`, gap 8) |
+| overflow | Cycle tables, history tabs, candidates | ✅ covered | The candidates and history tabs keep `scroll={{ x: 720 }}`. The Cycle tickets table reserves 260px for Title, with `scroll.x` = 260 + the other column widths (808, or 920 in Plan mode), and its title + badge `Flex` wraps, so badges drop under the title (G-02-14). Titles ellipsize with a native title. The Plan bar and the header rows wrap (`Flex wrap`, gap 8) |
 | long-text | Ticket titles in every new table and in Quick open | ✅ covered | One-line ellipsis with `title` attribute. The full title is on the ticket page |
 | empty | Unassigned in this cycle | ✅ covered | "Everything in this cycle has an owner." |
 | loading | Unassigned in this cycle | ✅ covered | The card's list shows `loading` on first load only |
