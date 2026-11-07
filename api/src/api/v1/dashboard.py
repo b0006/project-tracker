@@ -40,7 +40,12 @@ async def dashboard(
     watched_stmt = (
         select(ActivityEvent)
         .join(Watcher, Watcher.ticket_id == ActivityEvent.ticket_id)
-        .where(Watcher.user_id == current_user.id, ActivityEvent.actor_id != current_user.id)
+        # IS DISTINCT FROM, not !=: `NULL != x` is NULL, which would hide the Tracker's own
+        # (actor NULL) events such as cycle carry-over.
+        .where(
+            Watcher.user_id == current_user.id,
+            ActivityEvent.actor_id.is_distinct_from(current_user.id),
+        )
         .order_by(ActivityEvent.created_at.desc())
         .limit(20)
     )

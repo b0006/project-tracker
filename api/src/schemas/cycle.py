@@ -37,3 +37,47 @@ class CycleDetailResponse(BaseModel):
     cycle: CycleResponse
     tickets: list[TicketResponse]
     counts: CycleCounts
+
+
+class CycleListResponse(BaseModel):
+    items: list[CycleResponse]
+
+
+class CloseCycleRequest(BaseModel):
+    # Without confirm=true the close is only a preview (D-14, MCP-02).
+    confirm: bool = False
+
+
+class CloseCycleResponse(BaseModel):
+    cycle: CycleResponse
+    applied: bool  # true only when this request closed the cycle
+    already_closed: bool  # the cycle was closed before; its stored summary is returned
+    to_carry: int  # open tickets that move (or moved) to the successor
+    finished: int  # DONE / WONTFIX tickets that stay in the closed cycle
+    successor_key: str | None
+    summary: dict | None
+
+
+class CycleHistoryRow(BaseModel):
+    ticket_id: int
+    key: str  # UL-42
+    title: str
+    status: str
+    assignees: list[int]
+    added_at: datetime
+    added_mid_cycle: bool
+    outcome: str | None  # done | wontfix | carried | removed, or None while still in the cycle
+    carried_to: str | None  # cycle key the ticket was carried to
+    removed_at: datetime | None
+
+
+class CycleHistoryResponse(BaseModel):
+    """D-17: the five groups, all from cycle_tickets. A ticket may appear in two groups."""
+
+    cycle: CycleResponse
+    planned: list[CycleHistoryRow]
+    added_mid_cycle: list[CycleHistoryRow]
+    done: list[CycleHistoryRow]
+    slipped: list[CycleHistoryRow]
+    removed: list[CycleHistoryRow]
+    summary: dict | None

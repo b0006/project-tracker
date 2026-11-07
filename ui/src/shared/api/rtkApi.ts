@@ -134,8 +134,9 @@ const baseQueryWithReauth: BaseQueryFn<
 export const rtkApi = createApi({
   reducerPath: 'api',
   baseQuery: baseQueryWithReauth,
-  // 'auth' and 'users' are the generated client's tags (codegen adds them too); declared here so
-  // the base query can invalidate 'auth'.
+  // 'auth', 'users' and 'cycles' are the generated client's tags (codegen adds them too);
+  // declared here so the base query can invalidate 'auth' and hand-written endpoints can
+  // invalidate 'cycles'.
   tagTypes: [
     'User',
     'Ticket',
@@ -147,6 +148,7 @@ export const rtkApi = createApi({
     'ApiToken',
     'auth',
     'users',
+    'cycles',
   ],
   endpoints: () => ({}),
 })

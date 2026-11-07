@@ -10,7 +10,16 @@ from .auth import (
     UserResponse,
 )
 from .comment import CommentCreate, CommentPatch, CommentResponse
-from .cycle import CycleCounts, CycleDetailResponse, CycleResponse
+from .cycle import (
+    CloseCycleRequest,
+    CloseCycleResponse,
+    CycleCounts,
+    CycleDetailResponse,
+    CycleHistoryResponse,
+    CycleHistoryRow,
+    CycleListResponse,
+    CycleResponse,
+)
 from .dashboard import DashboardResponse, DashboardStats
 from .event import EventResponse, MarkReadRequest, NotificationResponse, UnreadCountResponse
 from .search import SearchHit, SearchResponse
@@ -38,11 +47,16 @@ __all__ = [
     "BulkPatchItem",
     "BulkPatchRequest",
     "ChangePasswordRequest",
+    "CloseCycleRequest",
+    "CloseCycleResponse",
     "CommentCreate",
     "CommentPatch",
     "CommentResponse",
     "CycleCounts",
     "CycleDetailResponse",
+    "CycleHistoryResponse",
+    "CycleHistoryRow",
+    "CycleListResponse",
     "CycleResponse",
     "DashboardResponse",
     "DashboardStats",

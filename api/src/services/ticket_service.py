@@ -1,4 +1,10 @@
-"""Ticket CRUD + auto-watch + event fan-out."""
+"""Ticket CRUD + auto-watch + event fan-out.
+
+`update_ticket` accepts the system actor (`SYSTEM`, recorded as `actor_id` NULL) for cycle
+carry-over. A `cycle_id` key in the patch is the only way to move a ticket between cycles; it is
+not an editable field (`TicketPatch` / `BulkPatchItem` never carry it), and only `cycle_service`
+passes it, together with `cycle_reason`.
+"""
 
 from __future__ import annotations
 
@@ -8,10 +14,12 @@ from typing import Any
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..core.cycle_calendar import cycle_key
 from ..core.enums import CLOSED_STATUSES
 from ..core.errors import NotFoundError
 from ..core.ticket_keys import format_ticket_key, parse_ticket_ref
-from ..models import Ticket, TicketAssignee, User, Watcher
+from ..models import Cycle, Ticket, TicketAssignee, User, Watcher
+from .authz import Actor, SystemActor
 from .event_logger import log_event
 
 
@@ -123,21 +131,42 @@ _KIND_FOR_FIELD = {
 }
 
 
+async def _cycle_key_of(db: AsyncSession, cycle_id: int | None) -> str | None:
+    if cycle_id is None:
+        return None
+    cycle = await db.get(Cycle, cycle_id)
+    return cycle_key(cycle.iso_year, cycle.iso_week) if cycle is not None else None
+
+
 async def update_ticket(
     db: AsyncSession,
     *,
-    actor: User,
+    actor: Actor,
     ticket: Ticket,
     patch: dict[str, Any],
+    cycle_reason: str | None = None,
 ) -> Ticket:
     """Apply a patch dict, write one ActivityEvent per changed field, fan out notifications.
 
     Non-trivial behaviors:
     - Status transitions into CLOSED_STATUSES set closed_at; out of them clear it.
     - Assignee changes auto-watch the added assignees; emit a single ASSIGNEE_CHANGE event.
+    - A `cycle_id` key moves the ticket between cycles and writes one CYCLE_CHANGE event
+      `{from, to, reason: cycle_reason}` with cycle keys. Only `reason == "plan"` notifies;
+      carry_over and auto_add never do (D-13, D-22). Called only by cycle_service.
     - Unknown fields are ignored (caller should have validated via Pydantic).
+    - `actor` may be SYSTEM (cycle carry-over); its events record `actor_id` NULL.
     """
+    actor_id = None if isinstance(actor, SystemActor) else actor.id
     changed: dict[str, tuple[Any, Any]] = {}
+
+    cycle_change: tuple[int | None, int | None] | None = None
+    if "cycle_id" in patch:
+        new_cycle_id = patch["cycle_id"]
+        if new_cycle_id != ticket.cycle_id:
+            cycle_change = (ticket.cycle_id, new_cycle_id)
+            ticket.cycle_id = new_cycle_id
+        patch = {k: v for k, v in patch.items() if k != "cycle_id"}
 
     # Assignees are an M2M relationship, handled separately from scalar field diffs.
     assignee_change: tuple[list[int], list[int]] | None = None
@@ -147,7 +176,7 @@ async def update_ticket(
         if sorted(new_ids) != current_ids:
             added, _removed = await _set_assignees(db, ticket=ticket, user_ids=new_ids)
             for uid in added:
-                if uid != actor.id:
+                if uid != actor_id:
                     await _add_watcher(db, user_id=uid, ticket_id=ticket.id)
             assignee_change = (current_ids, new_ids)
         patch = {k: v for k, v in patch.items() if k != "assignees"}
@@ -177,15 +206,15 @@ async def update_ticket(
         await log_event(
             db,
             ticket=ticket,
-            actor_id=actor.id,
+            actor_id=actor_id,
             kind=kind,
             payload={"field": field, "from": _serialize(old), "to": _serialize(new)},
         )
         if field == "status" and new in CLOSED_STATUSES:
-            await log_event(db, ticket=ticket, actor_id=actor.id, kind="CLOSE", payload={"to": new})
+            await log_event(db, ticket=ticket, actor_id=actor_id, kind="CLOSE", payload={"to": new})
         if field == "status" and old in CLOSED_STATUSES and new not in CLOSED_STATUSES:
             await log_event(
-                db, ticket=ticket, actor_id=actor.id, kind="REOPEN", payload={"to": new}
+                db, ticket=ticket, actor_id=actor_id, kind="REOPEN", payload={"to": new}
             )
 
     if assignee_change is not None:
@@ -193,9 +222,24 @@ async def update_ticket(
         await log_event(
             db,
             ticket=ticket,
-            actor_id=actor.id,
+            actor_id=actor_id,
             kind="ASSIGNEE_CHANGE",
             payload={"from": before, "to": after},
+        )
+
+    if cycle_change is not None:
+        old_cycle, new_cycle = cycle_change
+        await log_event(
+            db,
+            ticket=ticket,
+            actor_id=actor_id,
+            kind="CYCLE_CHANGE",
+            payload={
+                "from": await _cycle_key_of(db, old_cycle),
+                "to": await _cycle_key_of(db, new_cycle),
+                "reason": cycle_reason,
+            },
+            notify=cycle_reason == "plan",
         )
 
     return ticket

@@ -53,4 +53,7 @@ EVENT_KINDS = [
     "REOPEN",
     "WATCH",
     "UNWATCH",
+    # Payload {from, to, reason}: cycle keys like "2026-W46" (or None) and why the ticket moved:
+    # plan | carry_over | auto_add. Written only through ticket_service.update_ticket.
+    "CYCLE_CHANGE",
 ]

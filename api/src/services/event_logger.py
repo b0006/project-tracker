@@ -2,6 +2,11 @@
 
 **Rule**: every ticket mutation must go through `log_event`. Never write ActivityEvent rows directly;
 centralizing the fan-out is how we guarantee the assignee+reporter+watchers minus actor get notified.
+
+`notify=False` writes the event without any Notification rows. Cycle carry-over and auto-add use
+it (D-13, D-22): the history keeps the move, but nobody's bell rings for bookkeeping. Note that a
+NULL actor (the system) is never discarded from the recipients, so system writes that should not
+notify must pass `notify=False`.
 """
 
 from __future__ import annotations
@@ -19,6 +24,7 @@ async def log_event(
     actor_id: int | None,
     kind: str,
     payload: dict | None = None,
+    notify: bool = True,
 ) -> ActivityEvent:
     event = ActivityEvent(
         ticket_id=ticket.id,
@@ -28,6 +34,8 @@ async def log_event(
     )
     db.add(event)
     await db.flush()  # need event.id for Notifications
+    if not notify:
+        return event
 
     recipients = await _recipients_for(db, ticket=ticket, actor_id=actor_id)
     for uid in recipients:

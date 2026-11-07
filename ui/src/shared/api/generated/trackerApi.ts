@@ -1,5 +1,5 @@
 import { rtkApi as api } from "../rtkApi";
-export const addTagTypes = ["auth", "users"] as const;
+export const addTagTypes = ["auth", "cycles", "users"] as const;
 const injectedRtkApi = api
   .enhanceEndpoints({
     addTagTypes,
@@ -42,6 +42,32 @@ const injectedRtkApi = api
           },
         }),
         invalidatesTags: ["auth"],
+      }),
+      listCycles: build.query<ListCyclesApiResponse, ListCyclesApiArg>({
+        query: (queryArg) => ({
+          url: `/cycles`,
+          params: {
+            status: queryArg.status,
+            limit: queryArg.limit,
+          },
+        }),
+        providesTags: ["cycles"],
+      }),
+      getCycle: build.query<GetCycleApiResponse, GetCycleApiArg>({
+        query: (queryArg) => ({ url: `/cycles/${queryArg.cycle}` }),
+        providesTags: ["cycles"],
+      }),
+      closeCycle: build.mutation<CloseCycleApiResponse, CloseCycleApiArg>({
+        query: (queryArg) => ({
+          url: `/cycles/${queryArg.cycle}/close`,
+          method: "POST",
+          body: queryArg.closeCycleRequest,
+        }),
+        invalidatesTags: ["cycles"],
+      }),
+      cycleHistory: build.query<CycleHistoryApiResponse, CycleHistoryApiArg>({
+        query: (queryArg) => ({ url: `/cycles/${queryArg.cycle}/history` }),
+        providesTags: ["cycles"],
       }),
       listUsers: build.query<ListUsersApiResponse, ListUsersApiArg>({
         query: () => ({ url: `/users` }),
@@ -130,6 +156,31 @@ export type RefreshApiResponse =
 export type RefreshApiArg = {
   skutickrRefreshToken?: string | null;
 };
+export type ListCyclesApiResponse =
+  /** status 200 Successful Response */ CycleListResponse;
+export type ListCyclesApiArg = {
+  status?: ("planned" | "active" | "closed") | null;
+  limit?: number;
+};
+export type GetCycleApiResponse =
+  /** status 200 Successful Response */ CycleDetailResponse;
+export type GetCycleApiArg = {
+  /** current | next | 2026-W46 */
+  cycle: string;
+};
+export type CloseCycleApiResponse =
+  /** status 200 Successful Response */ CloseCycleResponse;
+export type CloseCycleApiArg = {
+  /** current | next | 2026-W46 */
+  cycle: string;
+  closeCycleRequest: CloseCycleRequest;
+};
+export type CycleHistoryApiResponse =
+  /** status 200 Successful Response */ CycleHistoryResponse;
+export type CycleHistoryApiArg = {
+  /** current | next | 2026-W46 */
+  cycle: string;
+};
 export type ListUsersApiResponse =
   /** status 200 Successful Response */ UserResponse[];
 export type ListUsersApiArg = void;
@@ -207,6 +258,91 @@ export type RefreshResponse = {
   expires_in: number;
   token_type?: string;
 };
+export type CycleResponse = {
+  closed_at: string | null;
+  ends_at: string;
+  first_day: string;
+  id: number;
+  is_current: boolean;
+  is_next: boolean;
+  iso_week: number;
+  iso_year: number;
+  key: string;
+  last_day: string;
+  starts_at: string;
+  status: string;
+  summary: {
+    [key: string]: any;
+  } | null;
+};
+export type CycleListResponse = {
+  items: CycleResponse[];
+};
+export type CycleCounts = {
+  done: number;
+  tickets: number;
+  unassigned: number;
+};
+export type TicketResponse = {
+  area: string;
+  assignees: number[];
+  body_md: string;
+  branch_name: string;
+  closed_at: string | null;
+  created_at: string;
+  due_date: string | null;
+  id: number;
+  key: string;
+  labels: string[];
+  priority: string;
+  reporter_id: number;
+  status: string;
+  title: string;
+  type: string;
+  updated_at: string;
+};
+export type CycleDetailResponse = {
+  counts: CycleCounts;
+  cycle: CycleResponse;
+  tickets: TicketResponse[];
+};
+export type CloseCycleResponse = {
+  already_closed: boolean;
+  applied: boolean;
+  cycle: CycleResponse;
+  finished: number;
+  successor_key: string | null;
+  summary: {
+    [key: string]: any;
+  } | null;
+  to_carry: number;
+};
+export type CloseCycleRequest = {
+  confirm?: boolean;
+};
+export type CycleHistoryRow = {
+  added_at: string;
+  added_mid_cycle: boolean;
+  assignees: number[];
+  carried_to: string | null;
+  key: string;
+  outcome: string | null;
+  removed_at: string | null;
+  status: string;
+  ticket_id: number;
+  title: string;
+};
+export type CycleHistoryResponse = {
+  added_mid_cycle: CycleHistoryRow[];
+  cycle: CycleResponse;
+  done: CycleHistoryRow[];
+  planned: CycleHistoryRow[];
+  removed: CycleHistoryRow[];
+  slipped: CycleHistoryRow[];
+  summary: {
+    [key: string]: any;
+  } | null;
+};
 export type TemporaryPasswordResponse = {
   temporary_password: string;
   user: UserResponse;
@@ -231,6 +367,13 @@ export const {
   useMeQuery,
   useLazyMeQuery,
   useRefreshMutation,
+  useListCyclesQuery,
+  useLazyListCyclesQuery,
+  useGetCycleQuery,
+  useLazyGetCycleQuery,
+  useCloseCycleMutation,
+  useCycleHistoryQuery,
+  useLazyCycleHistoryQuery,
   useListUsersQuery,
   useLazyListUsersQuery,
   useCreateUserMutation,

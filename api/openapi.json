@@ -359,6 +359,74 @@
         "title": "ChangePasswordRequest",
         "type": "object"
       },
+      "CloseCycleRequest": {
+        "properties": {
+          "confirm": {
+            "default": false,
+            "title": "Confirm",
+            "type": "boolean"
+          }
+        },
+        "title": "CloseCycleRequest",
+        "type": "object"
+      },
+      "CloseCycleResponse": {
+        "properties": {
+          "already_closed": {
+            "title": "Already Closed",
+            "type": "boolean"
+          },
+          "applied": {
+            "title": "Applied",
+            "type": "boolean"
+          },
+          "cycle": {
+            "$ref": "#/components/schemas/CycleResponse"
+          },
+          "finished": {
+            "title": "Finished",
+            "type": "integer"
+          },
+          "successor_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Successor Key"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          },
+          "to_carry": {
+            "title": "To Carry",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cycle",
+          "applied",
+          "already_closed",
+          "to_carry",
+          "finished",
+          "successor_key",
+          "summary"
+        ],
+        "title": "CloseCycleResponse",
+        "type": "object"
+      },
       "CommentCreate": {
         "properties": {
           "body_md": {
@@ -474,6 +542,172 @@
           "counts"
         ],
         "title": "CycleDetailResponse",
+        "type": "object"
+      },
+      "CycleHistoryResponse": {
+        "description": "D-17: the five groups, all from cycle_tickets. A ticket may appear in two groups.",
+        "properties": {
+          "added_mid_cycle": {
+            "items": {
+              "$ref": "#/components/schemas/CycleHistoryRow"
+            },
+            "title": "Added Mid Cycle",
+            "type": "array"
+          },
+          "cycle": {
+            "$ref": "#/components/schemas/CycleResponse"
+          },
+          "done": {
+            "items": {
+              "$ref": "#/components/schemas/CycleHistoryRow"
+            },
+            "title": "Done",
+            "type": "array"
+          },
+          "planned": {
+            "items": {
+              "$ref": "#/components/schemas/CycleHistoryRow"
+            },
+            "title": "Planned",
+            "type": "array"
+          },
+          "removed": {
+            "items": {
+              "$ref": "#/components/schemas/CycleHistoryRow"
+            },
+            "title": "Removed",
+            "type": "array"
+          },
+          "slipped": {
+            "items": {
+              "$ref": "#/components/schemas/CycleHistoryRow"
+            },
+            "title": "Slipped",
+            "type": "array"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          }
+        },
+        "required": [
+          "cycle",
+          "planned",
+          "added_mid_cycle",
+          "done",
+          "slipped",
+          "removed",
+          "summary"
+        ],
+        "title": "CycleHistoryResponse",
+        "type": "object"
+      },
+      "CycleHistoryRow": {
+        "properties": {
+          "added_at": {
+            "format": "date-time",
+            "title": "Added At",
+            "type": "string"
+          },
+          "added_mid_cycle": {
+            "title": "Added Mid Cycle",
+            "type": "boolean"
+          },
+          "assignees": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Assignees",
+            "type": "array"
+          },
+          "carried_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carried To"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "removed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Removed At"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "ticket_id": {
+            "title": "Ticket Id",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket_id",
+          "key",
+          "title",
+          "status",
+          "assignees",
+          "added_at",
+          "added_mid_cycle",
+          "outcome",
+          "carried_to",
+          "removed_at"
+        ],
+        "title": "CycleHistoryRow",
+        "type": "object"
+      },
+      "CycleListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CycleResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "CycleListResponse",
         "type": "object"
       },
       "CycleResponse": {
@@ -1997,6 +2231,78 @@
         ]
       }
     },
+    "/cycles": {
+      "get": {
+        "description": "Cycles newest first, optionally one status.",
+        "operationId": "list_cycles",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "planned",
+                    "active",
+                    "closed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CycleListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Cycles",
+        "tags": [
+          "cycles"
+        ]
+      }
+    },
     "/cycles/{cycle}": {
       "get": {
         "description": "A cycle with its tickets and counts. `current` exists without anyone creating it.",
@@ -2043,6 +2349,118 @@
           }
         ],
         "summary": "Get Cycle",
+        "tags": [
+          "cycles"
+        ]
+      }
+    },
+    "/cycles/{cycle}/close": {
+      "post": {
+        "description": "Lead-only. Without `confirm: true` this only previews. Closing a closed cycle returns its\nstored summary; closing a planned cycle is 409 `cycle_not_active`.",
+        "operationId": "close_cycle",
+        "parameters": [
+          {
+            "description": "current | next | 2026-W46",
+            "in": "path",
+            "name": "cycle",
+            "required": true,
+            "schema": {
+              "description": "current | next | 2026-W46",
+              "maxLength": 16,
+              "title": "Cycle",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseCycleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloseCycleResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Close Cycle",
+        "tags": [
+          "cycles"
+        ]
+      }
+    },
+    "/cycles/{cycle}/history": {
+      "get": {
+        "description": "Planned, added mid-cycle, done, slipped (carried) and removed tickets (D-17).",
+        "operationId": "cycle_history",
+        "parameters": [
+          {
+            "description": "current | next | 2026-W46",
+            "in": "path",
+            "name": "cycle",
+            "required": true,
+            "schema": {
+              "description": "current | next | 2026-W46",
+              "maxLength": 16,
+              "title": "Cycle",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CycleHistoryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Cycle History",
         "tags": [
           "cycles"
         ]

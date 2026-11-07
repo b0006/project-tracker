@@ -24,6 +24,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
@@ -31,10 +32,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.config import settings
 from ..core.cycle_calendar import bounds, cycle_key, next_week, parse_cycle_key, week_of
-from ..core.enums import CLOSED_STATUSES
-from ..core.errors import NotFoundError
-from ..models import Cycle, Ticket
-from .authz import SYSTEM, Actor
+from ..core.enums import CLOSED_STATUSES, CYCLE_STATUSES
+from ..core.errors import ConflictError, NotFoundError, UnprocessableError
+from ..core.ticket_keys import format_ticket_key
+from ..models import Cycle, CycleTicket, Ticket
+from .authz import SYSTEM, Actor, require_lead
+from .ticket_service import update_ticket
 
 
 def _tz() -> ZoneInfo:
@@ -94,9 +97,191 @@ async def _oldest_due(db: AsyncSession, now: datetime) -> Cycle | None:
     ).scalar_one_or_none()
 
 
-async def _close(db: AsyncSession, cycle: Cycle, *, actor: Actor, now: datetime) -> None:
-    """Close `cycle`. Flushed before anything else is activated: the partial unique index
-    `uq_cycles_one_active` is checked per statement (Pitfall 5)."""
+# ── Membership rows (D-15) ───────────────────────────────────────────────────
+
+
+async def _upsert_row(
+    db: AsyncSession, *, cycle: Cycle, ticket: Ticket, now: datetime, added_mid_cycle: bool
+) -> CycleTicket:
+    """Create the (cycle, ticket) row, or reset it when the ticket comes back (re-adding clears a
+    `removed` outcome). Writers are serialised by BEGIN IMMEDIATE, so get-then-mutate is safe."""
+    row = await db.get(CycleTicket, (cycle.id, ticket.id))
+    if row is None:
+        row = CycleTicket(cycle_id=cycle.id, ticket_id=ticket.id)
+        db.add(row)
+    row.added_at = now
+    row.added_mid_cycle = added_mid_cycle
+    row.outcome = None
+    row.removed_at = None
+    row.carried_to_cycle_id = None
+    await db.flush()
+    return row
+
+
+async def add_ticket(
+    db: AsyncSession,
+    *,
+    actor: Actor,
+    cycle: Cycle,
+    ticket: Ticket,
+    reason: str,
+    now: datetime | None = None,
+) -> CycleTicket:
+    """Point `ticket` at `cycle` (through `update_ticket`, so a CYCLE_CHANGE event is written)
+    and write its membership row. `reason` is plan | carry_over | auto_add.
+
+    `added_mid_cycle` is `now >= cycle.starts_at`, except for carry-over: carried work is planned
+    work of the new cycle. A ticket already in the cycle with an open row is a no-op. A row the
+    ticket still has in another non-closed cycle is marked `removed` (it was moved, not
+    finished); carry-over leaves the closing row to `_close`, which marks it `carried`.
+    """
+    now = _at(now)
+    if ticket.cycle_id == cycle.id:
+        row = await db.get(CycleTicket, (cycle.id, ticket.id))
+        if row is not None and row.outcome is None:
+            return row
+    elif ticket.cycle_id is not None and reason != "carry_over":
+        previous = await db.get(Cycle, ticket.cycle_id)
+        if previous is not None and previous.status != "closed":
+            old_row = await db.get(CycleTicket, (previous.id, ticket.id))
+            if old_row is not None and old_row.outcome is None:
+                old_row.outcome = "removed"
+                old_row.removed_at = now
+
+    await update_ticket(
+        db, actor=actor, ticket=ticket, patch={"cycle_id": cycle.id}, cycle_reason=reason
+    )
+    mid_cycle = False if reason == "carry_over" else now >= cycle.starts_at
+    return await _upsert_row(db, cycle=cycle, ticket=ticket, now=now, added_mid_cycle=mid_cycle)
+
+
+async def remove_ticket(
+    db: AsyncSession,
+    *,
+    actor: Actor,
+    cycle: Cycle,
+    ticket: Ticket,
+    now: datetime | None = None,
+) -> None:
+    """Take `ticket` out of `cycle`: the pointer is cleared (CYCLE_CHANGE, reason `plan`) and
+    the row keeps `outcome='removed'` with `removed_at`, so the history still shows it."""
+    now = _at(now)
+    if ticket.cycle_id == cycle.id:
+        await update_ticket(
+            db, actor=actor, ticket=ticket, patch={"cycle_id": None}, cycle_reason="plan"
+        )
+    row = await db.get(CycleTicket, (cycle.id, ticket.id))
+    if row is not None and row.outcome is None:
+        row.outcome = "removed"
+        row.removed_at = now
+        await db.flush()
+
+
+# ── Close and carry-over (D-13, D-14) ────────────────────────────────────────
+
+
+async def _successor_key(db: AsyncSession, closing: Cycle, now: datetime) -> tuple[int, int]:
+    """Where `closing`'s unfinished work goes. Read-only.
+
+    The earliest existing non-closed cycle after `closing` that has not ended yet; else the
+    week after `closing` while `now` is still inside (or before) it, i.e. an early close; else
+    the cycle containing `now`. Past weeks are never chosen, so a gap of three weeks adds one
+    carry, not three (Pitfall 7).
+    """
+    existing = (
+        await db.execute(
+            select(Cycle)
+            .where(
+                Cycle.id != closing.id,
+                Cycle.status != "closed",
+                Cycle.starts_at > closing.starts_at,
+                Cycle.ends_at > now,
+            )
+            .order_by(Cycle.starts_at.asc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if existing is not None:
+        return existing.iso_year, existing.iso_week
+    if now < closing.ends_at:
+        week = next_week(closing.iso_year, closing.iso_week)
+    else:
+        week = week_of(now, _tz())
+    # Defensive: never hand work to a closed week; move forward to the first open one.
+    while (found := await _find(db, *week)) is not None and found.status == "closed":
+        week = next_week(*week)
+    return week
+
+
+async def _successor(db: AsyncSession, closing: Cycle, now: datetime) -> Cycle:
+    return await _get_or_create(db, *await _successor_key(db, closing, now))
+
+
+async def _tickets_in(db: AsyncSession, cycle: Cycle) -> list[Ticket]:
+    return list(
+        (await db.execute(select(Ticket).where(Ticket.cycle_id == cycle.id).order_by(Ticket.id)))
+        .scalars()
+        .all()
+    )
+
+
+async def _close(
+    db: AsyncSession,
+    cycle: Cycle,
+    *,
+    actor: Actor,
+    now: datetime,
+    successor: Cycle | None = None,
+) -> None:
+    """Close `cycle` in the caller's transaction: outcomes for finished tickets, carry-over of
+    the rest into the successor, leftovers marked removed, the summary snapshot, then
+    `status = 'closed'`. Flushed before anything else is activated: the partial unique index
+    `uq_cycles_one_active` is checked per statement (Pitfall 5). Does not activate anything.
+
+    Carry-over goes through `add_ticket` → `update_ticket` → `log_event(notify=False)`: a
+    CYCLE_CHANGE event per ticket, no notifications, status, assignees and watchers untouched.
+    """
+    if cycle.status == "closed":
+        return
+    for ticket in await _tickets_in(db, cycle):
+        if ticket.status in CLOSED_STATUSES:
+            row = await db.get(CycleTicket, (cycle.id, ticket.id))
+            if row is None:  # defensive: a pointer without a row
+                row = await _upsert_row(
+                    db, cycle=cycle, ticket=ticket, now=now, added_mid_cycle=False
+                )
+            row.outcome = "done" if ticket.status == "DONE" else "wontfix"
+            continue
+        if successor is None:
+            successor = await _successor(db, cycle, now)
+        row = await db.get(CycleTicket, (cycle.id, ticket.id))
+        if row is None:
+            row = await _upsert_row(db, cycle=cycle, ticket=ticket, now=now, added_mid_cycle=False)
+        await add_ticket(
+            db, actor=actor, cycle=successor, ticket=ticket, reason="carry_over", now=now
+        )
+        row.outcome = "carried"
+        row.carried_to_cycle_id = successor.id
+
+    rows = list(
+        (await db.execute(select(CycleTicket).where(CycleTicket.cycle_id == cycle.id)))
+        .scalars()
+        .all()
+    )
+    for row in rows:
+        if row.outcome is None:  # the ticket left this cycle without a recorded removal
+            row.outcome = "removed"
+            row.removed_at = now
+    carried = sum(1 for r in rows if r.outcome == "carried")
+    cycle.summary_json = {
+        "planned": sum(1 for r in rows if not r.added_mid_cycle),
+        "added_mid_cycle": sum(1 for r in rows if r.added_mid_cycle),
+        "done": sum(1 for r in rows if r.outcome == "done"),
+        "wontfix": sum(1 for r in rows if r.outcome == "wontfix"),
+        "carried": carried,
+        "removed": sum(1 for r in rows if r.outcome == "removed"),
+        "carried_to": successor.key if successor is not None and carried else None,
+    }
     cycle.closed_at = now
     cycle.status = "closed"
     await db.flush()
@@ -190,11 +375,7 @@ async def cycle_detail(db: AsyncSession, ref: str, now: datetime | None = None) 
     """The cycle, its flags, the tickets that point at it (by id) and the counts
     `{tickets, done, unassigned}`; `unassigned` = open tickets with no assignees."""
     cycle = await resolve_cycle(db, ref, now)
-    tickets = list(
-        (await db.execute(select(Ticket).where(Ticket.cycle_id == cycle.id).order_by(Ticket.id)))
-        .scalars()
-        .all()
-    )
+    tickets = await _tickets_in(db, cycle)
     done = sum(1 for t in tickets if t.status in CLOSED_STATUSES)
     unassigned = sum(1 for t in tickets if t.status not in CLOSED_STATUSES and not t.assignees)
     return CycleDetail(
@@ -202,3 +383,218 @@ async def cycle_detail(db: AsyncSession, ref: str, now: datetime | None = None) 
         tickets=tickets,
         counts={"tickets": len(tickets), "done": done, "unassigned": unassigned},
     )
+
+
+@dataclass
+class CloseResult:
+    view: CycleView
+    applied: bool
+    already_closed: bool
+    to_carry: int
+    finished: int
+    successor_key: str | None
+    summary: dict[str, Any] | None
+
+
+async def close_cycle(
+    db: AsyncSession,
+    *,
+    actor: Actor,
+    cycle_ref: str,
+    confirm: bool,
+    now: datetime | None = None,
+) -> CloseResult:
+    """Lead-only manual close (D-14). Without `confirm` it is a preview and writes nothing beyond
+    what the lazy lifecycle itself must write.
+
+    - a closed cycle returns its stored summary with `already_closed` and writes nothing (D-13);
+    - a planned cycle is 409 `cycle_not_active`;
+    - the active cycle may close early: its unfinished tickets are carried (attributed to the
+      lead), and the successor (next week) becomes active at once. The closed week is never
+      re-activated.
+    """
+    require_lead(actor)  # before the key is even parsed (T-02-10)
+    now = _at(now)
+    await ensure_current(db, now)
+    cycle = await resolve_cycle(db, cycle_ref, now)
+
+    if cycle.status == "closed":
+        summary = cycle.summary_json or {}
+        return CloseResult(
+            view=await view_of(db, cycle),
+            applied=False,
+            already_closed=True,
+            to_carry=0,
+            finished=int(summary.get("done", 0)) + int(summary.get("wontfix", 0)),
+            successor_key=summary.get("carried_to"),
+            summary=cycle.summary_json,
+        )
+    if cycle.status != "active":
+        raise ConflictError("cycle_not_active", "Only the active cycle can be closed.")
+
+    tickets = await _tickets_in(db, cycle)
+    finished = sum(1 for t in tickets if t.status in CLOSED_STATUSES)
+    to_carry = len(tickets) - finished
+    if not confirm:
+        return CloseResult(
+            view=await view_of(db, cycle),
+            applied=False,
+            already_closed=False,
+            to_carry=to_carry,
+            finished=finished,
+            successor_key=cycle_key(*await _successor_key(db, cycle, now)),
+            summary=None,
+        )
+
+    successor = await _successor(db, cycle, now)
+    await _close(db, cycle, actor=actor, now=now, successor=successor)
+    successor.status = "active"
+    await db.flush()
+    return CloseResult(
+        view=await view_of(db, cycle),
+        applied=True,
+        already_closed=False,
+        to_carry=to_carry,
+        finished=finished,
+        successor_key=successor.key,
+        summary=cycle.summary_json,
+    )
+
+
+# ── History, list, badges (D-16, D-17) ───────────────────────────────────────
+
+
+@dataclass
+class HistoryRow:
+    ticket_id: int
+    key: str
+    title: str
+    status: str
+    assignees: list[int]
+    added_at: datetime
+    added_mid_cycle: bool
+    outcome: str | None
+    carried_to: str | None
+    removed_at: datetime | None
+
+
+@dataclass
+class CycleHistory:
+    view: CycleView
+    planned: list[HistoryRow]
+    added_mid_cycle: list[HistoryRow]
+    done: list[HistoryRow]
+    slipped: list[HistoryRow]
+    removed: list[HistoryRow]
+    summary: dict[str, Any] | None
+
+
+async def cycle_history(
+    db: AsyncSession, cycle_ref: str, now: datetime | None = None
+) -> CycleHistory:
+    """The five D-17 groups, all queries on `cycle_tickets`: planned (not added mid-cycle),
+    added mid-cycle, done (done and wontfix), slipped (carried, with the carried-to key) and
+    removed (with removed_at). A ticket can appear in two groups (planned and slipped)."""
+    cycle = await resolve_cycle(db, cycle_ref, now)
+    pairs = (
+        await db.execute(
+            select(CycleTicket, Ticket)
+            .join(Ticket, Ticket.id == CycleTicket.ticket_id)
+            .where(CycleTicket.cycle_id == cycle.id)
+            .order_by(Ticket.id)
+        )
+    ).all()
+    target_ids = {r.carried_to_cycle_id for r, _ in pairs if r.carried_to_cycle_id is not None}
+    keys: dict[int, str] = {}
+    if target_ids:
+        for c in (await db.execute(select(Cycle).where(Cycle.id.in_(target_ids)))).scalars():
+            keys[c.id] = c.key
+    rows = [
+        HistoryRow(
+            ticket_id=t.id,
+            key=format_ticket_key(t.id),
+            title=t.title,
+            status=t.status,
+            assignees=[u.id for u in (t.assignees or [])],
+            added_at=r.added_at,
+            added_mid_cycle=r.added_mid_cycle,
+            outcome=r.outcome,
+            carried_to=keys.get(r.carried_to_cycle_id) if r.carried_to_cycle_id else None,
+            removed_at=r.removed_at,
+        )
+        for r, t in pairs
+    ]
+    return CycleHistory(
+        view=await view_of(db, cycle),
+        planned=[r for r in rows if not r.added_mid_cycle],
+        added_mid_cycle=[r for r in rows if r.added_mid_cycle],
+        done=[r for r in rows if r.outcome in ("done", "wontfix")],
+        slipped=[r for r in rows if r.outcome == "carried"],
+        removed=[r for r in rows if r.outcome == "removed"],
+        summary=cycle.summary_json,
+    )
+
+
+async def list_cycles(
+    db: AsyncSession,
+    *,
+    status: str | None = None,
+    limit: int = 20,
+    now: datetime | None = None,
+) -> list[CycleView]:
+    """Cycles newest first (by `starts_at`), optionally one status. Runs the lazy lifecycle."""
+    if status is not None and status not in CYCLE_STATUSES:
+        raise UnprocessableError("invalid_input", f"status must be one of {CYCLE_STATUSES}")
+    await ensure_current(db, now)
+    stmt = select(Cycle).order_by(Cycle.starts_at.desc()).limit(max(1, min(limit, 50)))
+    if status is not None:
+        stmt = stmt.where(Cycle.status == status)
+    return [await view_of(db, c) for c in (await db.execute(stmt)).scalars().all()]
+
+
+@dataclass(frozen=True)
+class TicketCycleInfo:
+    cycle_key: str | None
+    added_mid_cycle: bool
+    carry_count: int
+
+
+async def ticket_cycle_info(db: AsyncSession, tickets: list[Ticket]) -> dict[int, TicketCycleInfo]:
+    """Badge data per ticket id, in two batched queries (D-16): the ticket's current cycle key,
+    whether it was added mid-cycle (only while that cycle is not closed), and "Carried xN" =
+    the number of its `cycle_tickets` rows with `outcome='carried'`."""
+    if not tickets:
+        return {}
+    cycle_ids = {t.cycle_id for t in tickets if t.cycle_id is not None}
+    cycles: dict[int, Cycle] = {}
+    if cycle_ids:
+        for c in (await db.execute(select(Cycle).where(Cycle.id.in_(cycle_ids)))).scalars():
+            cycles[c.id] = c
+    rows = (
+        await db.execute(
+            select(
+                CycleTicket.ticket_id,
+                CycleTicket.cycle_id,
+                CycleTicket.added_mid_cycle,
+                CycleTicket.outcome,
+            ).where(CycleTicket.ticket_id.in_([t.id for t in tickets]))
+        )
+    ).all()
+    carries: dict[int, int] = {}
+    mid: set[tuple[int, int]] = set()
+    for ticket_id, cycle_id, added_mid_cycle, outcome in rows:
+        if outcome == "carried":
+            carries[ticket_id] = carries.get(ticket_id, 0) + 1
+        if added_mid_cycle and outcome is None:
+            mid.add((ticket_id, cycle_id))
+    out: dict[int, TicketCycleInfo] = {}
+    for t in tickets:
+        cycle = cycles.get(t.cycle_id) if t.cycle_id is not None else None
+        out[t.id] = TicketCycleInfo(
+            cycle_key=cycle.key if cycle is not None else None,
+            added_mid_cycle=bool(
+                cycle is not None and cycle.status != "closed" and (t.id, cycle.id) in mid
+            ),
+            carry_count=carries.get(t.id, 0),
+        )
+    return out

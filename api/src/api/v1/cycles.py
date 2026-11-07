@@ -11,14 +11,25 @@ shadows a service function.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Path
+from typing import Literal
+
+from fastapi import APIRouter, Depends, Path, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...core.cycle_calendar import first_last_day
 from ...core.db import get_db
 from ...core.deps import get_current_user
 from ...models import User
-from ...schemas import CycleCounts, CycleDetailResponse, CycleResponse
+from ...schemas import (
+    CloseCycleRequest,
+    CloseCycleResponse,
+    CycleCounts,
+    CycleDetailResponse,
+    CycleHistoryResponse,
+    CycleHistoryRow,
+    CycleListResponse,
+    CycleResponse,
+)
 from ...services import cycle_service
 from .ticket_responses import ticket_to_response
 
@@ -47,6 +58,19 @@ def cycle_to_response(view: cycle_service.CycleView) -> CycleResponse:
     )
 
 
+@router.get("/cycles", response_model=CycleListResponse)
+async def list_cycles(
+    status: Literal["planned", "active", "closed"] | None = None,
+    limit: int = Query(20, ge=1, le=50),
+    _: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> CycleListResponse:
+    """Cycles newest first, optionally one status."""
+    views = await cycle_service.list_cycles(db, status=status, limit=limit)
+    await db.commit()  # persist any lazy close (ADR 0014)
+    return CycleListResponse(items=[cycle_to_response(v) for v in views])
+
+
 @router.get("/cycles/{cycle}", response_model=CycleDetailResponse)
 async def get_cycle(
     cycle: str = _CYCLE_REF,
@@ -60,4 +84,52 @@ async def get_cycle(
         cycle=cycle_to_response(detail.view),
         tickets=[ticket_to_response(t) for t in detail.tickets],
         counts=CycleCounts(**detail.counts),
+    )
+
+
+def _history_row(r: cycle_service.HistoryRow) -> CycleHistoryRow:
+    return CycleHistoryRow(**r.__dict__)
+
+
+@router.get("/cycles/{cycle}/history", response_model=CycleHistoryResponse)
+async def cycle_history(
+    cycle: str = _CYCLE_REF,
+    _: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> CycleHistoryResponse:
+    """Planned, added mid-cycle, done, slipped (carried) and removed tickets (D-17)."""
+    h = await cycle_service.cycle_history(db, cycle)
+    await db.commit()  # persist any lazy close (ADR 0014)
+    return CycleHistoryResponse(
+        cycle=cycle_to_response(h.view),
+        planned=[_history_row(r) for r in h.planned],
+        added_mid_cycle=[_history_row(r) for r in h.added_mid_cycle],
+        done=[_history_row(r) for r in h.done],
+        slipped=[_history_row(r) for r in h.slipped],
+        removed=[_history_row(r) for r in h.removed],
+        summary=h.summary,
+    )
+
+
+@router.post("/cycles/{cycle}/close", response_model=CloseCycleResponse)
+async def close_cycle(
+    data: CloseCycleRequest,
+    cycle: str = _CYCLE_REF,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> CloseCycleResponse:
+    """Lead-only. Without `confirm: true` this only previews. Closing a closed cycle returns its
+    stored summary; closing a planned cycle is 409 `cycle_not_active`."""
+    result = await cycle_service.close_cycle(
+        db, actor=current_user, cycle_ref=cycle, confirm=data.confirm
+    )
+    await db.commit()
+    return CloseCycleResponse(
+        cycle=cycle_to_response(result.view),
+        applied=result.applied,
+        already_closed=result.already_closed,
+        to_carry=result.to_carry,
+        finished=result.finished,
+        successor_key=result.successor_key,
+        summary=result.summary,
     )

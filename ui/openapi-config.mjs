@@ -12,10 +12,12 @@ const config = {
   exportName: 'trackerApi',
   hooks: { queries: true, lazyQueries: true, mutations: true },
   tag: true,
-  // Only the auth + users tags. Other endpoints are still hand-written per entity (D-33), and
-  // generating them would collide with those names. The api-tokens router has its own tag.
+  // Only the auth, users and cycles tags. Other endpoints are still hand-written per entity
+  // (D-33), and generating them would collide with those names. The api-tokens router has its
+  // own tag. Cycle handler names (getCycle, listCycles, cycleHistory, closeCycle) are distinct
+  // from every hand-written endpoint.
   filterEndpoints: (_name, def) =>
-    (def.operation.tags ?? []).some((t) => ['auth', 'users'].includes(t)),
+    (def.operation.tags ?? []).some((t) => ['auth', 'users', 'cycles'].includes(t)),
 }
 
 export default config
