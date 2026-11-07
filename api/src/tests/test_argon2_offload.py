@@ -119,3 +119,123 @@ async def test_login_has_an_all_clients_limit(alice, monkeypatch):
     async with AsyncClient(transport=transport, base_url="http://test") as c:
         r = await c.post("/api/v1/auth/login", json=body)
     assert r.status_code == 429
+
+
+# ── WR-32: change-password holds no write lock across Argon2 ────────────────────
+
+
+async def test_change_password_runs_argon2_with_no_transaction_open(
+    client: AsyncClient, alice, alice_auth, captured_session, monkeypatch
+):
+    calls: list = []
+    for name in ("verify_password", "hash_password"):
+        monkeypatch.setattr(
+            user_service,
+            name,
+            _recording(getattr(user_service, name), calls, captured_session),
+        )
+    r = await client.post(
+        "/api/v1/auth/change-password",
+        json={"current_password": _PW, "new_password": "a-brand-new-pass-1"},
+        headers=alice_auth,
+    )
+    assert r.status_code == 200, r.text
+    assert len(calls) == 3
+    assert all(c == {"on_loop": False, "in_txn": False} for c in calls), calls
+
+
+def _during_hash(monkeypatch, change):
+    """Run `change` (another session's write) while change-password hashes the new password."""
+    real = user_service._hash
+    fired = False
+
+    async def _hash(plain: str) -> str:
+        nonlocal fired
+        if not fired:  # once: the change itself may hash (a reset does)
+            fired = True
+            await change()
+        return await real(plain)
+
+    monkeypatch.setattr(user_service, "_hash", _hash)
+
+
+async def test_a_reset_landing_mid_change_is_not_undone(
+    client: AsyncClient, lead, alice, alice_auth, monkeypatch
+):
+    # The WR-01 race, now closed by the compare-and-set instead of a held lock.
+    from src.models import User
+
+    box: dict = {}
+
+    async def lead_resets_alice():
+        async with SessionLocal() as other:
+            target, _temp = await user_service.reset_password(other, actor=lead, user_id=alice.id)
+            box["hash"], box["tv"] = target.password_hash, target.token_version
+            await other.commit()
+
+    _during_hash(monkeypatch, lead_resets_alice)
+    r = await client.post(
+        "/api/v1/auth/change-password",
+        json={"current_password": _PW, "new_password": "a-brand-new-pass-1"},
+        headers=alice_auth,
+    )
+    assert r.status_code == 401, r.text
+    assert r.json()["code"] == "session_revoked"
+    async with SessionLocal() as db:
+        row = await db.get(User, alice.id)
+    assert row.password_hash == box["hash"]
+    assert row.must_change_password is True
+    assert row.token_version == box["tv"]
+
+
+async def test_a_deactivation_landing_mid_change_is_not_undone(
+    client: AsyncClient, alice, alice_auth, monkeypatch
+):
+    from src.models import User
+
+    async def deactivate():
+        async with SessionLocal() as other:
+            u = await other.get(User, alice.id)
+            u.is_active = False
+            u.token_version = (u.token_version or 0) + 1
+            await other.commit()
+
+    _during_hash(monkeypatch, deactivate)
+    r = await client.post(
+        "/api/v1/auth/change-password",
+        json={"current_password": _PW, "new_password": "a-brand-new-pass-1"},
+        headers=alice_auth,
+    )
+    assert r.status_code == 401, r.text
+    assert r.json()["code"] == "account_deactivated"
+    async with SessionLocal() as db:
+        row = await db.get(User, alice.id)
+    assert row.is_active is False and row.token_version == 1
+
+
+async def test_other_writers_are_not_blocked_while_change_password_hashes(
+    client: AsyncClient, alice, alice_auth, member, monkeypatch
+):
+    # An unrelated write from another session completes while the hash is in flight. Under the
+    # old held BEGIN IMMEDIATE lock it would wait for the whole change (or time out).
+    from sqlalchemy import text
+
+    from src.models import User
+
+    async def unrelated_write():
+        async with SessionLocal() as other:
+            await other.execute(text("PRAGMA busy_timeout = 200"))
+            u = await other.get(User, member.id)
+            u.name = "Renamed meanwhile"
+            await other.commit()
+
+    _during_hash(monkeypatch, unrelated_write)
+    r = await client.post(
+        "/api/v1/auth/change-password",
+        json={"current_password": _PW, "new_password": "a-brand-new-pass-1"},
+        headers=alice_auth,
+    )
+    assert r.status_code == 200, r.text
+    async with SessionLocal() as db:
+        assert (await db.get(User, member.id)).name == "Renamed meanwhile"
+        assert (await db.get(User, alice.id)).token_version == 1

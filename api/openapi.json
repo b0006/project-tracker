@@ -1549,7 +1549,7 @@
     },
     "/auth/change-password": {
       "post": {
-        "description": "Change the caller's own password (D-12). A wrong current password is a 400\n`invalid_current_password`, never a 401, so the UI does not treat it as a dead session.\nReturns a fresh access token and rotates the refresh cookie.",
+        "description": "Change the caller's own password (D-12). A wrong current password is a 400\n`invalid_current_password`, never a 401, so the UI does not treat it as a dead session.\nReturns a fresh access token and rotates the refresh cookie. If a lead reset, another password\nchange or a deactivation lands while the new password is hashed, nothing is written and the\nanswer is 401 `session_revoked` (or `account_deactivated`).",
         "operationId": "change_password",
         "requestBody": {
           "content": {

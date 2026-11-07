@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
@@ -23,7 +24,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..core.errors import BadRequestError, ConflictError, NotFoundError
+from ..core.errors import AuthenticationError, BadRequestError, ConflictError, NotFoundError
 from ..core.security import generate_temp_password, hash_password, verify_password
 from ..models import ApiToken, User
 from .authz import Actor, require_lead
@@ -130,19 +131,55 @@ async def create_user(
     return user, temp
 
 
-async def change_password(
-    db: AsyncSession, *, user: User, current_password: str, new_password: str
-) -> User:
-    """The caller changes their own password (D-12). Clears the forced-change flag and bumps
-    `token_version` so other sessions die.
+@dataclass(frozen=True)
+class PreparedPasswordChange:
+    """The DB-free half of a self password change: the new hash, plus the row values it was
+    checked against (WR-32)."""
 
-    The three Argon2 steps run in worker threads, so the event loop stays free (WR-09). The
-    transaction stays open across them on purpose: ending it would let a lead reset land in
-    between and be silently undone by this write (the WR-01 race)."""
-    if not await _verify(current_password, user.password_hash):
+    user_id: int
+    new_hash: str
+    seen_hash: str
+    seen_token_version: int
+
+
+async def prepare_password_change(
+    *, user: User, current_password: str, new_password: str
+) -> PreparedPasswordChange:
+    """Check the current password and the D-13 rules and hash the new password. Touches no DB.
+
+    The adapter ends its transaction before calling this (WR-32): under BEGIN IMMEDIATE an open
+    transaction holds the SQLite write lock, which every other request needs, and the three Argon2
+    runs here take about a second. `apply_password_change` then writes only if nothing changed in
+    between, so a lead reset that lands meanwhile is never silently undone (the WR-01 race)."""
+    seen_hash, seen_tv = user.password_hash, user.token_version or 0
+    if not await _verify(current_password, seen_hash):
         raise BadRequestError("invalid_current_password", "That password is incorrect.")
     await check_new_password(user, new_password)
-    user.password_hash = await _hash(new_password)
+    return PreparedPasswordChange(
+        user_id=user.id,
+        new_hash=await _hash(new_password),
+        seen_hash=seen_hash,
+        seen_token_version=seen_tv,
+    )
+
+
+async def apply_password_change(db: AsyncSession, prepared: PreparedPasswordChange) -> User:
+    """Write a prepared change with an optimistic compare-and-set on `password_hash` and
+    `token_version`. Clears the forced-change flag and bumps `token_version`, so other sessions die.
+
+    Re-reads the row with `populate_existing` in this (new) transaction, which holds the write
+    lock from its first statement, so the check and the write cannot interleave with another
+    writer. A reset, another password change or a deactivation in between changed both values
+    and ended this session: 401 `session_revoked` (or `account_deactivated`), nothing written."""
+    user = await db.get(User, prepared.user_id, populate_existing=True)
+    if user is None or not user.is_active:
+        raise AuthenticationError("account_deactivated", "Your account is deactivated.")
+    if (
+        user.password_hash != prepared.seen_hash
+        or (user.token_version or 0) != prepared.seen_token_version
+    ):
+        raise AuthenticationError("session_revoked", "Your session was revoked. Log in again.")
+    user.password_hash = prepared.new_hash
     user.must_change_password = False
     user.token_version = (user.token_version or 0) + 1
     await db.flush()

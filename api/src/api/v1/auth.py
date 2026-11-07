@@ -167,13 +167,19 @@ async def change_password(
 ) -> LoginResponse:
     """Change the caller's own password (D-12). A wrong current password is a 400
     `invalid_current_password`, never a 401, so the UI does not treat it as a dead session.
-    Returns a fresh access token and rotates the refresh cookie."""
-    user = await user_service.change_password(
-        db,
+    Returns a fresh access token and rotates the refresh cookie. If a lead reset, another password
+    change or a deactivation lands while the new password is hashed, nothing is written and the
+    answer is 401 `session_revoked` (or `account_deactivated`)."""
+    # WR-32: end the auth lookup's transaction (and with it the BEGIN IMMEDIATE write lock) before
+    # the three Argon2 runs. commit, not rollback: expire_on_commit=False keeps `current_user`
+    # loaded, while a rollback would expire it.
+    await db.commit()
+    prepared = await user_service.prepare_password_change(
         user=current_user,
         current_password=data.current_password,
         new_password=data.new_password,
     )
+    user = await user_service.apply_password_change(db, prepared)
     await db.commit()
     await db.refresh(user)
 
