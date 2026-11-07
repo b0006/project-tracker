@@ -6,7 +6,7 @@ import json
 import logging
 
 import pytest
-from httpx import AsyncClient
+from httpx import ASGITransport, AsyncClient
 
 from src.api.v1.auth import limiter
 from src.main import app
@@ -140,6 +140,36 @@ async def test_control_characters_cannot_forge_log_lines(client: AsyncClient, ca
     (msg,) = [rec.getMessage() for rec in caplog.records if rec.name == "tracker.csp"]
     assert "\n" not in msg
     assert msg == "csp violation directive=img-src?FAKE line blocked=x document=-"
+
+
+async def test_one_log_line_per_request_whatever_the_list_length(client: AsyncClient, caplog):
+    # WR-07: a Reporting-API list of 10 used to write 10 lines per request.
+    caplog.set_level(logging.WARNING, logger="tracker.csp")
+    body = json.dumps(REPORTING_API * 10).encode()
+    assert (await _post(client, body, "application/reports+json")).status_code == 204
+    messages = [rec.getMessage() for rec in caplog.records if rec.name == "tracker.csp"]
+    assert messages == [
+        "csp violation directive=img-src blocked=https://evil.example/pixel.gif document=/board "
+        "count=10"
+    ]
+
+
+async def test_global_limit_caps_all_clients_together():
+    # WR-07: per-address limits alone let a few addresses fill the 30 MB log rotation.
+    body = json.dumps(LEGACY_REPORT).encode()
+    sent = 0
+    for n in range(6):
+        transport = ASGITransport(app=app, client=(f"203.0.113.{n + 1}", 1234))
+        async with AsyncClient(transport=transport, base_url="http://test") as c:
+            for _ in range(50):
+                r = await _post(c, body, "application/csp-report")
+                assert r.status_code == 204, f"request {sent + 1}: {r.status_code}"
+                sent += 1
+    assert sent == 300
+    transport = ASGITransport(app=app, client=("203.0.113.99", 1234))
+    async with AsyncClient(transport=transport, base_url="http://test") as c:
+        r = await _post(c, body, "application/csp-report")
+    assert r.status_code == 429
 
 
 def test_absent_from_openapi():

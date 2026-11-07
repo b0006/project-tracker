@@ -128,7 +128,7 @@ Full runbook: `deploy/README.md`. `_docs/DEPLOYMENT.md` is the old SkuTickr (aaP
 - **API tokens (`skut_`):** long-lived, sha256-hashed, not version-checked. A lead reset revokes all of the user's tokens; deactivation blocks them while inactive (they work again after reactivation); a self password change keeps them.
 - **Attachments:** sniffed type, inline allowlist, sandbox CSP on downloads (flow 4).
 - **SPA headers:** `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `X-Robots-Tag`. The CSP currently ships as **Report-Only** with `report-uri /api/v1/csp-report`; the switch to the enforced `Content-Security-Policy` header is a follow-up commit after a clean production bake (rename the header on both lines in `ui/nginx.conf`; `api/src/tests/test_nginx_csp.py` accepts either name).
-- **Rate limits:** login and change-password use `LOGIN_RATE_LIMIT`; the CSP sink 60/min.
+- **Rate limits:** login and change-password use `LOGIN_RATE_LIMIT`; the CSP sink 60/min per address plus 300/h for all clients together, and it writes at most one log line per request.
 
 Extended by: Phase 2 (lead-only cycle planning through `require_lead`), Phase 4 (webhook signature checks), Phase 6 (Telegram bot token handling).
 

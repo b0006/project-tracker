@@ -3,10 +3,12 @@
 Public by necessity (browsers send reports without credentials), so it is built to be boring to
 abuse (SEC-04, D-24, Pitfall 10):
 - bodies are capped at 8192 bytes, by Content-Length and again while streaming;
-- requests are rate-limited per client address (`CSP_REPORT_RATE_LIMIT`);
-- nothing is stored; one WARNING line per violation on the `tracker.csp` logger carries only the
-  directive, the blocked URI and the document *path*, each truncated to 200 characters. The raw
-  body (which can hold script samples and full URLs) is never logged;
+- requests are rate-limited per client address (`CSP_REPORT_RATE_LIMIT`) and for all clients
+  together (`CSP_REPORT_GLOBAL_RATE_LIMIT`), so the sink cannot flood the api's rotated logs (WR-07);
+- nothing is stored; at most ONE WARNING line per request on the `tracker.csp` logger: the first
+  violation's directive, blocked URI and document *path*, each truncated to 200 characters, plus
+  `count=N` when the request held more. The raw body (which can hold script samples and full
+  URLs) is never logged;
 - the route is hidden from the OpenAPI schema, so it stays out of the generated client.
 
 Accepts the legacy `report-uri` shape (`application/csp-report`, `{"csp-report": {...}}`) and the
@@ -91,8 +93,15 @@ async def _read_capped(request: Request) -> bytes:
     return bytes(buf)
 
 
+def _global_key() -> str:
+    """One bucket for every client. slowapi calls a key function without the request when its
+    signature has no `request` parameter."""
+    return "csp-report-global"
+
+
 @router.post("/csp-report", status_code=204, include_in_schema=False)
 @limiter.limit(settings.CSP_REPORT_RATE_LIMIT)
+@limiter.limit(settings.CSP_REPORT_GLOBAL_RATE_LIMIT, key_func=_global_key)
 async def csp_report(request: Request) -> Response:
     ctype = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
     if ctype not in _ACCEPTED_TYPES:
@@ -108,11 +117,14 @@ async def csp_report(request: Request) -> Response:
     violations = _violations(payload)
     if not violations:
         logger.warning("csp report: malformed")
-    for directive, blocked, document in violations:
-        logger.warning(
-            "csp violation directive=%s blocked=%s document=%s",
-            _clean(directive),
-            _clean(blocked),
-            _path_only(document),
-        )
+        return Response(status_code=204)
+    directive, blocked, document = violations[0]
+    more = f" count={len(violations)}" if len(violations) > 1 else ""
+    logger.warning(
+        "csp violation directive=%s blocked=%s document=%s%s",
+        _clean(directive),
+        _clean(blocked),
+        _path_only(document),
+        more,
+    )
     return Response(status_code=204)
