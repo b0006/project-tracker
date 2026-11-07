@@ -50,7 +50,7 @@ const ticket = (id: number, over: Record<string, unknown> = {}) => ({
 const fetchMock = vi.fn()
 const listSearches: URLSearchParams[] = []
 
-type Handler = (search: URLSearchParams) => Response | undefined
+type Handler = (search: URLSearchParams) => Response | Promise<Response> | undefined
 
 const serve = (tickets: Handler) => {
   fetchMock.mockImplementation(async (input: unknown) => {
@@ -158,6 +158,37 @@ describe('BoardPage: the cycle filter', () => {
     serve(() => json(200, { items: [], total: 0 }))
     renderAt('/board?cycle=none')
     expect(await screen.findByText('Not in a cycle')).toBeInTheDocument()
+  })
+})
+
+describe('BoardPage: never the previous filter\'s tickets (WR-GAP-01)', () => {
+  it('switching to This week shows a spinner, not the full board, until the week loads', async () => {
+    let release: (r: Response) => void = () => {}
+    serve((s) =>
+      s.get('cycle') === 'current'
+        ? new Promise<Response>((resolve) => (release = resolve))
+        : json(200, { items: [ticket(1)], total: 1 }),
+    )
+    renderAt('/board')
+    expect(await screen.findByText('Ticket 1')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('This week'))
+    await waitFor(() => expect(listSearches.some((s) => s.get('cycle') === 'current')).toBe(true))
+    expect(screen.queryByText('Ticket 1')).not.toBeInTheDocument()
+    expect(document.querySelector('.ant-spin-spinning')).not.toBeNull()
+    release(json(200, { items: [ticket(2)], total: 1 }))
+    expect(await screen.findByText('Ticket 2')).toBeInTheDocument()
+    expect(screen.queryByText('Ticket 1')).not.toBeInTheDocument()
+  })
+
+  it('a failing new filter shows the alert alone, without the previous board', async () => {
+    serve((s) =>
+      s.get('cycle') === 'next' ? json(500, { detail: 'boom' }) : json(200, { items: [ticket(1)], total: 1 }),
+    )
+    renderAt('/board')
+    expect(await screen.findByText('Ticket 1')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('Next week'))
+    expect(await screen.findByText("Couldn't load tickets.")).toBeInTheDocument()
+    expect(screen.queryByText('Ticket 1')).not.toBeInTheDocument()
   })
 })
 

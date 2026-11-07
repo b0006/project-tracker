@@ -65,11 +65,13 @@ export const BoardPage = () => {
     order: '-updated_at',
   }
 
-  const { data, isLoading, error, refetch } = useListTicketsQuery(queryParams)
+  // currentData, not data: data is the last result for any args, so a filter switch would keep
+  // the previous board on screen, with no spinner, until the new one lands (WR-GAP-01).
+  const { currentData, error, refetch } = useListTicketsQuery(queryParams)
 
   const showAll = () => updateFilters({ ...filters, cycle: undefined })
   const emptyCopy = filters.cycle ? EMPTY_COPY[filters.cycle] : undefined
-  const cycleEmpty = data && data.items.length === 0 ? emptyCopy : undefined
+  const cycleEmpty = currentData && currentData.items.length === 0 ? emptyCopy : undefined
 
   return (
     <div>
@@ -90,14 +92,14 @@ export const BoardPage = () => {
 
       {error ? (
         <TicketLoadAlert error={error} onShowAll={showAll} onReload={() => void refetch()} />
-      ) : isLoading ? (
+      ) : !currentData ? (
         <Spin />
       ) : cycleEmpty ? (
         <Empty description={<Text type="secondary">{cycleEmpty.text}</Text>}>
           {isLead && <Link to={cycleEmpty.to}>{cycleEmpty.plan}</Link>}
         </Empty>
       ) : (
-        data && <KanbanBoard tickets={data.items} />
+        <KanbanBoard tickets={currentData.items} />
       )}
 
       <CreateTicketModal

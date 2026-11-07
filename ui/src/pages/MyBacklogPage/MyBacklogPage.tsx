@@ -80,7 +80,11 @@ export const MyBacklogPage = () => {
     order: serializeSort(sort.field, sort.order),
   }
 
-  const { data, isFetching, error, refetch } = useListTicketsQuery(queryParams)
+  // currentData, not data: data is the last result for any args, so after a filter, page or sort
+  // change it would show (and offer for bulk edits) rows that never matched (WR-GAP-01).
+  const { currentData, data, isFetching, error, refetch } = useListTicketsQuery(queryParams)
+  // Only the paginator keeps the previous total while the next page loads, so it doesn't jump.
+  const total = currentData?.total ?? (isFetching ? (data?.total ?? 0) : 0)
   const { data: labelOptions } = useListLabelsQuery()
 
   const updateFilters = (next: Filters) => {
@@ -125,27 +129,28 @@ export const MyBacklogPage = () => {
         labelOptions={labelOptions ?? []}
       />
 
-      {error && (
+      {error ? (
         <TicketLoadAlert
           error={error}
           onShowAll={() => updateFilters({ ...filters, cycle: undefined })}
           onReload={() => void refetch()}
         />
+      ) : (
+        <TicketList
+          tickets={currentData?.items ?? []}
+          loading={isFetching}
+          total={total}
+          page={page}
+          pageSize={pageSize}
+          onPageChange={changePage}
+          onChanged={() => refetch()}
+          sortField={sort.field}
+          sortOrder={sort.order}
+          onSortChange={changeSort}
+          // Nothing is claimed about a result that hasn't arrived.
+          emptyText={currentData ? cycleListEmptyText(filters.cycle) : ' '}
+        />
       )}
-
-      <TicketList
-        tickets={data?.items ?? []}
-        loading={isFetching}
-        total={data?.total ?? 0}
-        page={page}
-        pageSize={pageSize}
-        onPageChange={changePage}
-        onChanged={() => refetch()}
-        sortField={sort.field}
-        sortOrder={sort.order}
-        onSortChange={changeSort}
-        emptyText={cycleListEmptyText(filters.cycle)}
-      />
 
       <CreateTicketModal
         open={createOpen}

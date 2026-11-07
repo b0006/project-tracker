@@ -1,5 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter } from 'react-router-dom'
@@ -44,15 +44,17 @@ const renderList = (tickets: Ticket[], emptyText?: string) => {
     reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
     middleware: (gDM) => gDM().concat(rtkApi.middleware),
   })
-  render(
+  const ui = (rows: Ticket[]) => (
     <Provider store={store}>
       <MemoryRouter>
         <App>
-          <TicketList tickets={tickets} emptyText={emptyText} />
+          <TicketList tickets={rows} emptyText={emptyText} />
         </App>
       </MemoryRouter>
-    </Provider>,
+    </Provider>
   )
+  const view = render(ui(tickets))
+  return { rerender: (rows: Ticket[]) => view.rerender(ui(rows)) }
 }
 
 beforeEach(() => {
@@ -76,6 +78,19 @@ describe('TicketList', () => {
     const row2 = screen.getByRole('link', { name: 'Ticket 2' }).closest('tr') as HTMLElement
     expect(within(row2).queryByText('Mid-cycle')).not.toBeInTheDocument()
     expect(within(row2).queryByText(/Carried/)).not.toBeInTheDocument()
+  })
+
+  it('bulk actions only ever act on rows that are on screen (WR-GAP-01)', () => {
+    const { rerender } = renderList([ticket(1), ticket(2)])
+    const row = screen.getByText('Ticket 1').closest('tr') as HTMLElement
+    fireEvent.click(within(row).getByRole('checkbox'))
+    expect(screen.getByText('selected')).toBeInTheDocument()
+    // The query changed (or failed): the rows are gone, so is the selection.
+    rerender([])
+    expect(screen.queryByText('selected')).not.toBeInTheDocument()
+    rerender([ticket(3)])
+    expect(screen.queryByText('selected')).not.toBeInTheDocument()
+    expect(within(screen.getByText('Ticket 3').closest('tr') as HTMLElement).getByRole('checkbox')).not.toBeChecked()
   })
 
   it('uses the emptyText it is given', () => {

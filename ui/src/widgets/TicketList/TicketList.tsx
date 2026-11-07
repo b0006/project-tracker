@@ -131,8 +131,12 @@ export const TicketList = ({
     ]
   }, [nameOf, sortField, sortOrder])
 
+  // Only rows on screen can be selected: when the query changes or fails, a selection made on the
+  // previous rows must not reach the bulk actions (WR-GAP-01).
+  const visibleSelected = selectedIds.filter((id) => tickets.some((t) => t.id === id))
+
   const rowSelection: TableProps<Ticket>['rowSelection'] = {
-    selectedRowKeys: selectedIds,
+    selectedRowKeys: visibleSelected,
     onChange: (keys) => setSelectedIds(keys as number[]),
   }
 
@@ -152,7 +156,7 @@ export const TicketList = ({
   return (
     <>
       <BulkActions
-        ticketIds={selectedIds}
+        ticketIds={visibleSelected}
         onClear={() => setSelectedIds([])}
         onDone={() => {
           setSelectedIds([])
