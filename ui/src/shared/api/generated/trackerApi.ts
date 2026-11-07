@@ -1,5 +1,5 @@
 import { rtkApi as api } from "../rtkApi";
-export const addTagTypes = ["auth", "cycles", "users"] as const;
+export const addTagTypes = ["auth", "cycles", "reports", "users"] as const;
 const injectedRtkApi = api
   .enhanceEndpoints({
     addTagTypes,
@@ -84,6 +84,43 @@ const injectedRtkApi = api
         query: (queryArg) => ({ url: `/cycles/${queryArg.cycle}/unassigned` }),
         providesTags: ["cycles"],
       }),
+      getMyReport: build.query<GetMyReportApiResponse, GetMyReportApiArg>({
+        query: (queryArg) => ({
+          url: `/reports/me`,
+          params: {
+            cycle: queryArg.cycle,
+          },
+        }),
+        providesTags: ["reports"],
+      }),
+      saveReport: build.mutation<SaveReportApiResponse, SaveReportApiArg>({
+        query: (queryArg) => ({
+          url: `/reports/${queryArg.reportId}`,
+          method: "PUT",
+          body: queryArg.reportSaveRequest,
+        }),
+        invalidatesTags: ["reports"],
+      }),
+      regenerateReport: build.mutation<
+        RegenerateReportApiResponse,
+        RegenerateReportApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/reports/${queryArg.reportId}/regenerate`,
+          method: "POST",
+        }),
+        invalidatesTags: ["reports"],
+      }),
+      submitReport: build.mutation<SubmitReportApiResponse, SubmitReportApiArg>(
+        {
+          query: (queryArg) => ({
+            url: `/reports/${queryArg.reportId}/submit`,
+            method: "POST",
+            body: queryArg.reportSubmitRequest,
+          }),
+          invalidatesTags: ["reports"],
+        },
+      ),
       takeTicket: build.mutation<TakeTicketApiResponse, TakeTicketApiArg>({
         query: (queryArg) => ({
           url: `/tickets/${queryArg.ticketRef}/take`,
@@ -215,6 +252,29 @@ export type CycleUnassignedApiResponse =
 export type CycleUnassignedApiArg = {
   /** current | next | 2026-W46 */
   cycle: string;
+};
+export type GetMyReportApiResponse =
+  /** status 200 Successful Response */ ReportResponse;
+export type GetMyReportApiArg = {
+  /** current | previous | 2026-W45 */
+  cycle?: string;
+};
+export type SaveReportApiResponse =
+  /** status 200 Successful Response */ ReportResponse;
+export type SaveReportApiArg = {
+  reportId: number;
+  reportSaveRequest: ReportSaveRequest;
+};
+export type RegenerateReportApiResponse =
+  /** status 200 Successful Response */ ReportResponse;
+export type RegenerateReportApiArg = {
+  reportId: number;
+};
+export type SubmitReportApiResponse =
+  /** status 200 Successful Response */ ReportSubmitResponse;
+export type SubmitReportApiArg = {
+  reportId: number;
+  reportSubmitRequest: ReportSubmitRequest;
 };
 export type TakeTicketApiResponse =
   /** status 200 Successful Response */ TicketResponse;
@@ -413,6 +473,61 @@ export type UnassignedResponse = {
   cycle: CycleResponse;
   items: TicketResponse[];
 };
+export type TicketRef = {
+  key: string;
+  title: string;
+};
+export type ReportCycleInfo = {
+  first_day: string;
+  key: string;
+  last_day: string;
+};
+export type ReportSubmission = {
+  done: string;
+  planned: string;
+  problems: string;
+  rendered_text: string;
+  submitted_at: string;
+  version: number;
+};
+export type ReportResponse = {
+  blocked_hints: TicketRef[];
+  cycle: ReportCycleInfo;
+  done: string;
+  editable: boolean;
+  generated_at: string | null;
+  id: number | null;
+  latest_submission: ReportSubmission | null;
+  planned: string;
+  problems: string;
+  problems_hint: string;
+  revision: number;
+  status: "not_started" | "draft" | "submitted" | "edited_after_submit";
+  submitted_at: string | null;
+  updated_at: string | null;
+  week: "current" | "previous" | "past";
+};
+export type ReportSaveRequest = {
+  done: string;
+  planned: string;
+  problems: string;
+  revision: number;
+};
+export type ReportSubmitResponse = {
+  applied: boolean;
+  rendered_text: string;
+  revision: number;
+  submitted_at: string | null;
+  ticket_refs: TicketRef[];
+  version: number | null;
+};
+export type ReportSubmitRequest = {
+  confirm?: boolean;
+  done: string;
+  planned: string;
+  problems: string;
+  revision: number;
+};
 export type TemporaryPasswordResponse = {
   temporary_password: string;
   user: UserResponse;
@@ -447,6 +562,11 @@ export const {
   usePlanCycleMutation,
   useCycleUnassignedQuery,
   useLazyCycleUnassignedQuery,
+  useGetMyReportQuery,
+  useLazyGetMyReportQuery,
+  useSaveReportMutation,
+  useRegenerateReportMutation,
+  useSubmitReportMutation,
   useTakeTicketMutation,
   useListUsersQuery,
   useLazyListUsersQuery,

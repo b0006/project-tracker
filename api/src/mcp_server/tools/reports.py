@@ -1,0 +1,144 @@
+"""Friday report tools (REP-07, D-10, D-23): draft the member's weekly report, then submit it after
+the member agreed to the preview.
+
+Both tools call the same `report_service` functions as the REST routes, after `_actor(db)`, and
+commit (opening a draft may close last week, ADR 0014, and creates the draft row). The report
+belongs to the token owner: another user's `draft_id` is `not_found`. Sections and ticket titles
+are user text, so they come back wrapped in `<untrusted-data>` markers; a section passed back
+still wrapped in one outer marker pair is unwrapped before validation.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from mcp.types import ToolAnnotations
+
+from ...core.cycle_calendar import first_last_day
+from ...core.db import SessionLocal
+from ...core.ticket_keys import format_ticket_key
+from ...services import report_service
+from ..auth import _actor
+from ..serializers import UNTRUSTED_CLOSE, UNTRUSTED_OPEN, untrusted
+from ..server import mcp, mcp_adapter
+
+_RULES = [
+    "Keep one line per UL-n ticket, in the form '- UL-12 Title'.",
+    "Never add tickets or work that are not in the draft or in the member's own words.",
+    "«Сложности» (problems) must be written by the member: ask them. If nothing got in the way, "
+    "they write «Нет».",
+    "Show the member the preview from submit_weekly_report, and call it again with confirm=true "
+    "only after the member agreed to that preview.",
+    "Pass the sections back as plain text, without the untrusted-data markers.",
+]
+_NEXT_STEP = "Show this block to the member. Call again with confirm=true only after they agree."
+
+
+def _unwrap(text: str) -> str:
+    """Drop one outer `<untrusted-data>…</untrusted-data>` pair, so an echoed draft section
+    submits cleanly. Text not wrapped like that is kept exactly as sent."""
+    stripped = text.strip()
+    if stripped.startswith(UNTRUSTED_OPEN) and stripped.endswith(UNTRUSTED_CLOSE):
+        return stripped[len(UNTRUSTED_OPEN) : len(stripped) - len(UNTRUSTED_CLOSE)]
+    return text
+
+
+def _cycle(view: report_service.ReportView) -> dict[str, Any]:
+    c = view.cycle
+    first_day, last_day = first_last_day(c.iso_year, c.iso_week)
+    return {"key": c.key, "first_day": first_day.isoformat(), "last_day": last_day.isoformat()}
+
+
+@mcp.tool(annotations=ToolAnnotations(idempotent_hint=True))
+@mcp_adapter
+async def draft_weekly_report(cycle: str = "current", regenerate: bool = False) -> dict[str, Any]:
+    """My Friday report draft for the week: «Что сделано» (done), «Что планируем» (planned) and
+    «Сложности» (problems), built from my own tracker activity. The first call creates the draft;
+    later calls return the same draft unchanged (with the member's edits), unless regenerate=true
+    rebuilds done and planned from activity and clears problems.
+    `cycle` is `current` (default), `previous` (last week, still open for late submissions) or a
+    key like `2026-W46`; older weeks are read-only.
+
+    Help the member polish the wording, then call submit_weekly_report with `draft_id` and
+    `revision`. Rules: keep one line per UL-n ticket; never add tickets or work that are not in
+    the draft or in the member's own words; «Сложности» must be written by the member (ask them;
+    if nothing got in the way they write «Нет»). `blocked_hints` are their BLOCKED tickets, a
+    reminder for «Сложности», not text to paste. Submit only after the member agreed to the
+    preview."""
+    async with SessionLocal() as db:
+        me = await _actor(db)
+        view = await report_service.draft_for(db, actor=me, cycle_ref=cycle, regenerate=regenerate)
+        await db.commit()  # the new draft row and any lazy close (ADR 0014)
+        return {
+            "draft_id": view.id,
+            "revision": view.revision,
+            "cycle": _cycle(view),
+            "week": view.week,
+            "status": view.status,
+            "sections": {
+                "done": untrusted(view.done),
+                "planned": untrusted(view.planned),
+                "problems": untrusted(view.problems),
+            },
+            "problems_hint": view.problems_hint,
+            "blocked_hints": [
+                {"key": format_ticket_key(tid), "title": untrusted(title)}
+                for tid, title in view.blocked_hints
+            ],
+            "rules": _RULES,
+        }
+
+
+@mcp.tool(annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=False))
+@mcp_adapter
+async def submit_weekly_report(
+    draft_id: int,
+    done: str,
+    planned: str,
+    problems: str,
+    revision: int,
+    confirm: bool = False,
+) -> dict[str, Any]:
+    """Submit my Friday report. Without confirm=true this only validates and previews: it returns
+    the exact block the team will read and writes nothing. Show that block to the member and call
+    again with confirm=true only after they agree; never confirm on your own. Each confirmed
+    submit stores an unchangeable version (a later one replaces it in the team report).
+
+    `draft_id` and `revision` come from draft_weekly_report (or from the last confirmed submit,
+    which returns the new revision). Pass the sections as plain text, without the untrusted-data
+    markers. Keep one line per UL-n ticket and never add tickets or work that are not in the
+    draft or in the member's own words. «Сложности» (problems) must be the member's own words,
+    «Нет» if nothing got in the way; it cannot be empty. Unknown UL-n keys come back as a list
+    for the member to fix; a stale revision means the draft changed elsewhere (for example in the
+    web editor), so call draft_weekly_report again."""
+    async with SessionLocal() as db:
+        me = await _actor(db)
+        result = await report_service.submit_report(
+            db,
+            actor=me,
+            report_id=draft_id,
+            done=_unwrap(done),
+            planned=_unwrap(planned),
+            problems=_unwrap(problems),
+            revision=revision,
+            confirm=confirm,
+        )
+        await db.commit()
+        refs = [{"key": key, "title": untrusted(title)} for key, title in result.ticket_refs]
+        if not result.applied:
+            return {
+                "applied": False,
+                "rendered_text": untrusted(result.rendered_text),
+                "ticket_refs": refs,
+                "revision": result.revision,
+                "next_step": _NEXT_STEP,
+            }
+        assert result.submitted_at is not None
+        return {
+            "applied": True,
+            "version": result.version,
+            "revision": result.revision,
+            "submitted_at": result.submitted_at.isoformat(),
+            "rendered_text": untrusted(result.rendered_text),
+            "ticket_refs": refs,
+        }
