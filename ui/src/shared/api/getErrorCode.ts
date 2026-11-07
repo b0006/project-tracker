@@ -30,6 +30,11 @@ const ERROR_COPY: Record<string, string> = {
   network_error: "Couldn't reach the server. Check your connection and try again.",
   invalid_ticket_key: 'Use a ticket key like UL-42, or just the number.',
   not_found: "We couldn't find that. It may have been deleted.",
+  already_taken: 'Someone else already took this ticket. Pick another one.',
+  ticket_closed: 'This ticket is already closed.',
+  invalid_cycle_key: 'Cycle keys look like 2026-W46.',
+  cycle_read_only: "Past cycles can't be changed.",
+  cycle_not_active: 'Only the active cycle can be closed.',
 }
 
 // Field name in a 422 `loc` → the domain code the service would have returned for it.

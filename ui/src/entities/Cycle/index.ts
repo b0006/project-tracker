@@ -1,3 +1,5 @@
+import './api/cacheTags'
+
 export type {
   Cycle,
   CycleCounts,

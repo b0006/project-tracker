@@ -11,6 +11,7 @@ import {
 } from '@/entities/Cycle'
 import { selectIsLead } from '@/entities/User'
 import { CycleTicketTable } from '@/widgets/CycleTicketTable'
+import { UnassignedPanel } from '@/widgets/UnassignedPanel'
 import { getErrorCode } from '@/shared/api'
 import { getRouteCycle, getRouteCycles } from '@/shared/const/router'
 import { plural } from '@/shared/lib/plural'
@@ -177,7 +178,11 @@ export const CyclesPage = () => {
       {kind !== 'past' && tickets.length === 0 ? (
         <CycleEmpty kind={kind} isLead={isLead} />
       ) : (
-        <CycleTicketTable tickets={tickets} loading={isLoading} />
+        <>
+          {/* Only the active week can be taken from (D-21); it sits 16px above the table. */}
+          {cycle.status === 'active' && <UnassignedPanel cycleKey={cycle.key} />}
+          <CycleTicketTable tickets={tickets} loading={isLoading} />
+        </>
       )}
     </Flex>
   )

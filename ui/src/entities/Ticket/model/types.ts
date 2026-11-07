@@ -22,6 +22,9 @@ export interface Ticket {
   created_at: string
   updated_at: string
   closed_at: string | null
+  cycle_key: string | null   // the cycle the ticket is in now (`2026-W46`), null when none
+  added_mid_cycle: boolean   // joined that cycle after it started (D-15)
+  carry_count: number        // how many closes carried it over (D-16)
 }
 
 export interface TicketListResponse {
@@ -43,6 +46,7 @@ export interface TicketListParams {
   priority?: TicketPriority
   q?: string
   view?: TicketView
+  cycle?: string        // current | next | none | 2026-W46 (D-23)
   order?: string
   limit?: number
   offset?: number

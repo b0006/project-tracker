@@ -37,11 +37,14 @@ export const ticketApi = rtkApi.injectEndpoints({
       query: (id) => `/tickets/${id}`,
       providesTags: (_r, _e, id) => [{ type: 'Ticket', id }],
     }),
+    // Creating or moving a ticket into IN_PROGRESS adds it to the active week (auto-add), so the
+    // ticket writes also invalidate the generated 'cycles' queries.
     createTicket: b.mutation<Ticket, TicketCreateBody>({
       query: (body) => ({ url: '/tickets', method: 'POST', body }),
       invalidatesTags: [
         { type: 'TicketList', id: 'LIST' },
         { type: 'Dashboard', id: 'ME' },
+        'cycles',
       ],
     }),
     patchTicket: b.mutation<Ticket, { id: number; patch: TicketPatchBody }>({
@@ -51,6 +54,7 @@ export const ticketApi = rtkApi.injectEndpoints({
         { type: 'TicketList', id: 'LIST' },
         { type: 'Dashboard', id: 'ME' },
         { type: 'Notification', id: 'LIST' },
+        'cycles',
       ],
     }),
     deleteTicket: b.mutation<void, number>({
@@ -65,6 +69,7 @@ export const ticketApi = rtkApi.injectEndpoints({
       invalidatesTags: [
         { type: 'TicketList', id: 'LIST' },
         { type: 'Dashboard', id: 'ME' },
+        'cycles',
       ],
     }),
     watchTicket: b.mutation<void, number>({
