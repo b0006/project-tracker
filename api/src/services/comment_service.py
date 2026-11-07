@@ -6,8 +6,8 @@ the adapters, which already hold the ticket or comment.
 
 `@username` mentions (D-20, D-21): `mentions.resolve_mentions` picks the active teammates a body
 names (never the author), and they reach `log_event` as `extra_recipients={uid: "mention"}`.
-This module never builds a Notification row and never subscribes a mentioned person as a
-watcher.
+An edit pings only the names it adds compared to the previous body. This module never builds a
+Notification row and never subscribes a mentioned person as a watcher.
 
 Deleting a comment stays open to every member in phase 1 (D-36, a recorded known gap).
 """
@@ -46,6 +46,11 @@ async def edit_comment(db: AsyncSession, *, comment: Comment, actor: User, body_
     """Only the author may edit their comment."""
     if comment.author_id != actor.id:
         raise ForbiddenError("forbidden", "Not your comment")
+    # Pitfall 11: only names the edit adds are pinged, so a typo fix never re-notifies anyone.
+    old_body = comment.body_md
+    before = await mentions.resolve_mentions(db, old_body, author_id=actor.id)
+    after = await mentions.resolve_mentions(db, body_md, author_id=actor.id)
+    added = {uid: name for uid, name in after.items() if uid not in before}
     comment.body_md = body_md
     ticket = await db.get(Ticket, comment.ticket_id)
     await log_event(
@@ -53,7 +58,12 @@ async def edit_comment(db: AsyncSession, *, comment: Comment, actor: User, body_
         ticket=ticket,
         actor_id=actor.id,
         kind="COMMENT_EDIT",
-        payload={"comment_id": comment.id},
+        payload={
+            "comment_id": comment.id,
+            "excerpt": body_md[:120],
+            "mentions": list(added.values()),
+        },
+        extra_recipients={uid: "mention" for uid in added},
     )
     await db.flush()
     return comment
