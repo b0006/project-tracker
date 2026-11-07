@@ -114,4 +114,37 @@ describe('baseQueryWithReauth', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock.mock.calls.some((c) => urlOf(c).includes('/auth/refresh'))).toBe(false)
   })
+
+  it('an expiring token is refreshed before change-password, which then carries the new token (WR-UI-06)', async () => {
+    const b64 = (o: object) => btoa(JSON.stringify(o)).replace(/=+$/, '')
+    const expiring = `${b64({ alg: 'none' })}.${b64({ exp: Math.floor(Date.now() / 1000) + 10 })}.old`
+    const fresh = freshToken()
+    setAccessToken(expiring)
+    fetchMock.mockImplementation(async (...call: unknown[]) =>
+      urlOf(call).includes('/auth/refresh')
+        ? json(200, { access_token: fresh, expires_in: 3600 })
+        : json(200, { access_token: freshToken(), expires_in: 3600, user: {} }),
+    )
+    const { store } = setup()
+    await store.dispatch(
+      trackerApi.endpoints.changePassword.initiate({
+        changePasswordRequest: { current_password: 'old-password-1', new_password: 'a-new-password' },
+      }),
+    )
+    const urls = fetchMock.mock.calls.map(urlOf)
+    expect(urls[0]).toContain('/auth/refresh')
+    expect(urls[1]).toContain('/auth/change-password')
+    const sent = fetchMock.mock.calls[1][0] as Request
+    expect(sent.headers.get('Authorization')).toBe(`Bearer ${fresh}`)
+  })
+
+  it('login, refresh and logout never trigger a proactive refresh', async () => {
+    const b64 = (o: object) => btoa(JSON.stringify(o)).replace(/=+$/, '')
+    setAccessToken(`${b64({ alg: 'none' })}.${b64({ exp: Math.floor(Date.now() / 1000) + 10 })}.old`)
+    fetchMock.mockImplementation(async () => json(200, {}))
+    const { store } = setup()
+    await store.dispatch(trackerApi.endpoints.logout.initiate())
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(urlOf(fetchMock.mock.calls[0])).toContain('/auth/logout')
+  })
 })

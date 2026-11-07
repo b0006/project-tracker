@@ -73,15 +73,22 @@ const baseQuery = fetchBaseQuery({
   },
 })
 
+const SESSIONLESS_AUTH_URLS = new Set(['/auth/login', '/auth/refresh', '/auth/logout'])
+
 const baseQueryWithReauth: BaseQueryFn<
   string | FetchArgs,
   unknown,
   FetchBaseQueryError
 > = async (args, apiCtx, extra) => {
   const url = typeof args === 'string' ? args : args.url
+  // Exempt from the 401 → refresh → logout path below (UI-SPEC D24).
   const isAuthEndpoint = url.includes('/auth/')
+  // Only these run without a session, so only these skip the proactive refresh. Everything else
+  // under /auth/ (me, change-password, api-tokens) needs a live access token: an expired one
+  // would 401, and the D24 exemption means nothing would refresh it (WR-UI-06).
+  const isSessionlessAuth = SESSIONLESS_AUTH_URLS.has(url)
 
-  if (!isAuthEndpoint && getAccessToken() && isTokenExpiringSoon()) {
+  if (!isSessionlessAuth && getAccessToken() && isTokenExpiringSoon()) {
     await refreshAccessToken()
   }
 
