@@ -81,6 +81,13 @@ migrations keep running in the api container command for now), GitHub/Telegram.
 ### UI
 - **D-35:** UI follows `01-UI-SPEC.md` (Users admin page, create-account dialog with one-time temp password, forced change-password screen, role display, Settings change-password). English UI.
 
+### Post-research decisions (YOLO, 2026-11-06, answering 01-RESEARCH.md open questions)
+- **D-36:** Ticket deletion by any member stays as-is in this phase (D-05 scope); record it as a known gap in ARCHITECTURE.md / SUMMARY, not a fix.
+- **D-37:** The api Dockerfile installs from the committed `uv.lock` in this phase (`uv sync --frozen` or `uv export` → pinned requirements), so CI and production run the same pinned dependency set. Keep the image on Python 3.12.
+- **D-38:** Keep the 12 h access-token lifetime; the per-request `token_version` check makes revocation immediate. Record the deviation from the pattern library's 15 min in an ADR.
+- **D-39:** Supply-chain: do not install tool releases younger than ~14 days. Pin eslint, typescript-eslint, globals, uv/setup-uv (and any new dev dependency) to the newest version that is at least two weeks old, exact versions, no `latest`. No human checkpoint is needed for this.
+- **D-40:** The research-found defects are in scope because they block the phase's own gates: restore the `tickets` FTS triggers lost in migration 0003 (with a reindex of existing rows) and make `alembic check` pass (FTS shadow tables excluded, `attachments.stored_path` index/constraint reconciled) — both in migration 0006 or a sibling 0007.
+
 ### Claude's Discretion
 - Exact module names/paths for errors/authz/helpers, test file organisation, the temp-password alphabet details, and how much of the old hand-written RTK API is moved to the generated client.
 - Whether `.claude/CLAUDE.md` is merged into `CLAUDE.md` or both are rewritten.
