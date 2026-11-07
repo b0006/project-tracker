@@ -50,9 +50,12 @@ export const MyWorkPage = () => {
   const stacked = screens.lg === false
   // `currentData` keeps the cards on screen during a refetch (after a mark-read, on focus). Coming
   // back to Home always asks again: opening /report creates the draft and its autosaves change
-  // the report status without touching the 'team' tag.
+  // the report status without touching the 'team' tag. Focus and reconnect refetch too
+  // (Interaction Contract 4: no polling).
   const { currentData: work, isError, refetch } = useGetMyWorkQuery(undefined, {
     refetchOnMountOrArgChange: true,
+    refetchOnFocus: true,
+    refetchOnReconnect: true,
   })
   const { currentData: dashboard, isError: dashboardError } = useGetDashboardQuery()
   const reload = () => void refetch()

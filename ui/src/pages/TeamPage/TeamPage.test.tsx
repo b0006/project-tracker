@@ -318,3 +318,25 @@ describe('TeamPage', () => {
     expect(screen.getByText('Specs')).toBeInTheDocument()
   })
 })
+
+// UI2-WR-01: Interaction Contract 4 relies on refetch-on-focus (no polling); teammates mostly
+// change tickets over MCP, so a tab left open must catch up when the member comes back to it.
+describe('TeamPage: refetch on focus', () => {
+  const specGets = () =>
+    requests.filter((r) => r.method === 'GET' && r.path === '/specs/progress').length
+
+  it('refetches the team status and spec progress when the window regains focus or goes online', async () => {
+    serve()
+    const store = renderPage()
+    expect(await screen.findByText('@boris')).toBeInTheDocument()
+    await waitFor(() => expect(specGets()).toBe(1))
+    expect(teamGets()).toBe(1)
+
+    store.dispatch(rtkApi.internalActions.onFocus())
+    await waitFor(() => expect(teamGets()).toBe(2))
+    await waitFor(() => expect(specGets()).toBe(2))
+
+    store.dispatch(rtkApi.internalActions.onOnline())
+    await waitFor(() => expect(teamGets()).toBe(3))
+  })
+})

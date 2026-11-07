@@ -131,7 +131,12 @@ const TeamWeekView = ({ cycleRef }: { cycleRef: string }) => {
   const navigate = useNavigate()
   const screens = Grid.useBreakpoint()
   // `currentData` belongs to this week only; a refetch (after Create missing drafts) keeps it.
-  const { currentData: team, error, isError, refetch } = useGetTeamReportQuery({ cycle: cycleRef })
+  // Members submit while the lead has the tab open: coming back to it (focus, reconnect, or this
+  // page again) asks the server again, so Copy team report never copies a stale text (UI1-WR-03).
+  const { currentData: team, error, isError, refetch } = useGetTeamReportQuery(
+    { cycle: cycleRef },
+    { refetchOnFocus: true, refetchOnReconnect: true, refetchOnMountOrArgChange: true },
+  )
   const week: ReportWeek =
     team?.week ?? (cycleRef === 'current' ? 'current' : cycleRef === 'previous' ? 'previous' : 'past')
   const code = isError && !team ? getErrorCode(error) : null

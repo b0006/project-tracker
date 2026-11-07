@@ -47,7 +47,11 @@ const SpecRow = ({ row, first }: { row: SpecProgressRow; first: boolean }) => {
  * panel owns its query, so it loads and fails on its own: a spec failure never hides the people.
  */
 export const SpecProgressPanel = () => {
-  const { data, isError, refetch } = useSpecProgressQuery()
+  // Fresh on focus and reconnect, like the team status (Interaction Contract 4).
+  const { data, isError, refetch } = useSpecProgressQuery(undefined, {
+    refetchOnFocus: true,
+    refetchOnReconnect: true,
+  })
 
   let body
   if (isError && !data) {

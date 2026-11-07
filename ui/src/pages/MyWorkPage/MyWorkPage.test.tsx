@@ -409,3 +409,14 @@ describe('MyWorkPage', () => {
     expect(workGets()).toBe(before)
   })
 })
+
+// UI2-WR-01: My work stays fresh without polling (Interaction Contract 4).
+describe('MyWorkPage: refetch on focus', () => {
+  it('refetches /me/work when the window regains focus', async () => {
+    serve()
+    const store = renderPage()
+    await waitFor(() => expect(workGets()).toBe(1))
+    store.dispatch(rtkApi.internalActions.onFocus())
+    await waitFor(() => expect(workGets()).toBe(2))
+  })
+})

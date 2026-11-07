@@ -371,3 +371,14 @@ describe('TeamReportPage: weeks and links', () => {
     await waitFor(() => expect(location()).toBe('/report?cycle=previous'))
   })
 })
+
+// UI1-WR-03: a lead who comes back to the tab after members submit must not copy a stale text.
+describe('TeamReportPage: refetch on focus', () => {
+  it('refetches the team report when the window regains focus', async () => {
+    serve()
+    const store = renderAt()
+    await waitFor(() => expect(teamGets()).toHaveLength(1))
+    store.dispatch(rtkApi.internalActions.onFocus())
+    await waitFor(() => expect(teamGets()).toHaveLength(2))
+  })
+})

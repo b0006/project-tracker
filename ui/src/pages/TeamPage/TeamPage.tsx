@@ -41,8 +41,13 @@ const SPECS_COL = { xs: 24, lg: 10 } as const
  */
 export const TeamPage = () => {
   const me = useSelector(selectUser)
-  // `currentData` keeps the cards on screen during a refetch (after Take, on focus).
-  const { currentData: status, isError, refetch } = useTeamStatusQuery()
+  // `currentData` keeps the cards on screen during a refetch (after Take, on focus). Refetch on
+  // focus and reconnect is how this page stays fresh without polling (Interaction Contract 4):
+  // teammates mostly change tickets over MCP.
+  const { currentData: status, isError, refetch } = useTeamStatusQuery(undefined, {
+    refetchOnFocus: true,
+    refetchOnReconnect: true,
+  })
   // Take assigns the caller, so only my own card gets the button (U12). A successful take
   // invalidates the 'team' tag; a conflict refetches before the warning shows.
   const renderTake = (t: TeamTicket) => <TakeButton ticket={t} size="small" onConflict={refetch} />
