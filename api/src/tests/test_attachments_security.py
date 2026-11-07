@@ -263,6 +263,42 @@ async def test_failed_upload_leaves_no_orphan_file(client: AsyncClient, alice_au
     assert set(folder.iterdir()) == before
 
 
+async def test_ticket_and_comment_of_different_tickets_is_400(client: AsyncClient, alice_auth):
+    from src.core.config import settings
+
+    t1 = await _ticket(client, alice_auth)
+    t2 = await _ticket(client, alice_auth)
+    c = await client.post(
+        f"/api/v1/tickets/{t2}/comments", json={"body_md": "on t2"}, headers=alice_auth
+    )
+    assert c.status_code == 201, c.text
+    folder = Path(settings.ATTACHMENTS_DIR)
+    folder.mkdir(parents=True, exist_ok=True)
+    before = set(folder.iterdir())
+
+    r = await client.post(
+        "/api/v1/attachments",
+        data={"ticket_id": str(t1), "comment_id": str(c.json()["id"])},
+        files={"file": ("n.txt", io.BytesIO(b"note"), "text/plain")},
+        headers=alice_auth,
+    )
+    assert r.status_code == 400, r.text
+    assert r.json()["code"] == "bad_request"
+    assert set(folder.iterdir()) == before
+    for tid in (t1, t2):
+        lst = await client.get(f"/api/v1/tickets/{tid}/attachments", headers=alice_auth)
+        assert lst.json() == []
+
+    # The matching pair is fine.
+    ok = await client.post(
+        "/api/v1/attachments",
+        data={"ticket_id": str(t2), "comment_id": str(c.json()["id"])},
+        files={"file": ("n.txt", io.BytesIO(b"note"), "text/plain")},
+        headers=alice_auth,
+    )
+    assert ok.status_code == 201, ok.text
+
+
 async def test_missing_file_still_gone(client: AsyncClient, alice_auth):
     tid = await _ticket(client, alice_auth)
     body = await _upload(client, alice_auth, tid, "p.png", PNG, "image/png")

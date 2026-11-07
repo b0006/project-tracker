@@ -20,7 +20,8 @@ from fastapi import HTTPException, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.config import settings
-from ..models import Attachment, Ticket, User
+from ..core.errors import BadRequestError
+from ..models import Attachment, Comment, Ticket, User
 from ..schemas import AttachmentResponse
 
 OCTET_STREAM = "application/octet-stream"
@@ -111,6 +112,15 @@ async def save_upload(
         )
 
     # Validate referenced parents exist (comment's ticket is resolved by caller when building event)
+    if comment_id is not None:
+        comment = await db.get(Comment, comment_id)
+        if not comment:
+            raise HTTPException(status_code=404, detail="Comment not found")
+        # WR-06: both parents given must agree, or the file would be listed on one ticket and
+        # its history logged on another. Checked here so every adapter (REST, a future MCP tool)
+        # gets it.
+        if ticket_id is not None and ticket_id != comment.ticket_id:
+            raise BadRequestError("bad_request", "That comment belongs to another ticket.")
     if ticket_id is not None:
         ticket = await db.get(Ticket, ticket_id)
         if not ticket:
