@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 2
 current_phase_name: Weekly Cycles and Ticket Keys
 status: executing
-stopped_at: Completed 02-01-PLAN.md
-last_updated: "2026-11-07T07:56:47.398Z"
+stopped_at: Completed 02-02-PLAN.md
+last_updated: "2026-11-07T08:15:11.685Z"
 last_activity: 2026-11-07
 last_activity_desc: Phase 2 execution started
-state_head: 8277466976affe54efa169f421cc6880b7752f37
+state_head: a5c332df14de243e19ca1d38563760c211c98053
 progress:
   total_phases: 6
   completed_phases: 1
   total_plans: 15
-  completed_plans: 10
+  completed_plans: 11
   percent: 17
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-06)
 ## Current Position
 
 Phase: 2 (Weekly Cycles and Ticket Keys) — EXECUTING
-Plan: 2 of 6
+Plan: 3 of 6
 Status: Ready to execute
 Last activity: 2026-11-07 — Phase 2 execution started
 
@@ -66,6 +66,7 @@ Progress: [██░░░░░░░░] 17% (1/6 phases; Phase 1: 9/9 plans)
 | Phase 01 P08 | 8 min | 2 tasks | 17 files |
 | Phase 01 P09 | 7 min | 3 tasks | 15 files |
 | Phase 02 P01 | 25min | 3 tasks | 23 files |
+| Phase 02 P02 | 15min | 3 tasks | 36 files |
 
 ## Accumulated Context
 
@@ -110,6 +111,10 @@ Recent decisions affecting current work:
 - [Phase 02]: untrusted() always returns a wrapper; None/empty give an empty wrapper, never null
 - [Phase 02]: Untrusted marker regex also neutralises tags with attributes
 - [Phase 02]: ticket_to_response in api/v1/ticket_responses.py is the one REST ticket mapper; cycle fields go there in 02-03
+- [Phase 02]: UI ticket keys: TicketKey takes {id, ticketKey?}; links use getRouteTicket(t.key || t.id); events use ticket_key || formatTicketKey(ticket_id)
+- [Phase 02]: TicketPage reads currentData so the /tickets/42 -> /tickets/UL-42 replace can never target the previous ticket
+- [Phase 02]: Markdown ticket autolinks use a lookbehind guard plus parseTicketRef instead of \b, so abc#42 and #0 stay text
+- [Phase 02]: Cmd/Ctrl+K toggles Quick open via useQuickOpenShortcut (widgets/QuickOpen), which also returns focus after close; New ticket stays the default first row
 
 ### Pending Todos
 
@@ -133,6 +138,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-07T07:56:47.305Z
-Stopped at: Completed 02-01-PLAN.md
+Last session: 2026-11-07T08:15:11.601Z
+Stopped at: Completed 02-02-PLAN.md
 Resume file: None
