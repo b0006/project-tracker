@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 1
 current_phase_name: Secure Team Onboarding
 status: executing
-stopped_at: Completed 01-01-PLAN.md
-last_updated: "2026-11-07T02:23:27.699Z"
+stopped_at: Completed 01-02-PLAN.md
+last_updated: "2026-11-07T02:37:17.284Z"
 last_activity: 2026-11-06
 last_activity_desc: Phase 1 execution started
-state_head: 5f5363a6224b1b83e8126ef77a29c7a9d1628a0b
+state_head: fc680cf31c4d2b20022d00846824c98778f49649
 progress:
   total_phases: 6
   completed_phases: 0
   total_plans: 9
-  completed_plans: 1
+  completed_plans: 2
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-06)
 ## Current Position
 
 Phase: 1 (Secure Team Onboarding) — EXECUTING
-Plan: 2 of 9
+Plan: 3 of 9
 Status: Ready to execute
 Last activity: 2026-11-06 — Phase 1 execution started
 
@@ -57,6 +57,7 @@ Progress: [░░░░░░░░░░] 0%
 | Plan | Duration | Tasks | Files |
 |------|----------|-------|-------|
 | Phase 1 P01 | 7 min | 3 tasks | 52 files |
+| Phase 1 P02 | 10 min | 3 tasks | 16 files |
 
 ## Accumulated Context
 
@@ -72,6 +73,9 @@ Recent decisions affecting current work:
 - [Roadmap]: Telegram inbound uses `getUpdates` long polling from the worker. There is no webhook (Phase 6).
 - [Phase 1]: 01-01: ruff isort treats alembic as third-party (local api/alembic/ dir would make it first-party)
 - [Phase 1]: 01-01: User.must_change_password/token_version carry server_default too, so create_all test DBs match migration 0006
+- [Phase 1]: 01-02: Settings uses hide_input_in_errors=True so the production guard's ValidationError never echoes JWT_SECRET
+- [Phase 1]: 01-02: read-only streaming routes call db.rollback() before returning the response (BEGIN IMMEDIATE holds the write lock until the yield dependency exits)
+- [Phase 1]: 01-02: api image installs the hash-pinned uv export of uv.lock (no project install); CSP ships Report-Only, enforcement flip is a post-bake orchestrator commit
 
 ### Pending Todos
 
@@ -94,6 +98,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-07T02:23:27.679Z
-Stopped at: Completed 01-01-PLAN.md
+Last session: 2026-11-07T02:37:17.271Z
+Stopped at: Completed 01-02-PLAN.md
 Resume file: None

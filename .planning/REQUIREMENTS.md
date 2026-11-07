@@ -18,12 +18,12 @@ Cross-cutting rule for every requirement:
   - a password change;
   - an admin reset;
   - deactivation.
-- [ ] **SEC-03**: Attachments are served safely:
+- [x] **SEC-03**: Attachments are served safely:
   - the type is detected from the file's content, not the uploader's claim;
   - only allowlisted images are shown inline, and everything else downloads;
   - `nosniff` and sandbox CSP are set, and no uploaded file can run script on the tracker's origin.
-- [ ] **SEC-04**: The web app is served with a Content-Security-Policy that blocks inline or injected scripts. It ships report-only first, then enforced.
-- [ ] **SEC-05**: Production refuses unsafe defaults:
+- [x] **SEC-04**: The web app is served with a Content-Security-Policy that blocks inline or injected scripts. It ships report-only first, then enforced.
+- [x] **SEC-05**: Production refuses unsafe defaults:
   - the API won't start with the default JWT secret;
   - the demo/seed command refuses to run in production.
 - [ ] **SEC-06**: Usernames are unique regardless of case. Login and every lookup (UI, REST, MCP) are case-insensitive.
@@ -199,9 +199,9 @@ Which phases cover which requirements. Updated during roadmap creation.
 |-------------|-------|--------|
 | SEC-01 | Phase 1 | Pending |
 | SEC-02 | Phase 1 | Pending |
-| SEC-03 | Phase 1 | Pending |
-| SEC-04 | Phase 1 | Pending |
-| SEC-05 | Phase 1 | Pending |
+| SEC-03 | Phase 1 | Complete |
+| SEC-04 | Phase 1 | Complete |
+| SEC-05 | Phase 1 | Complete |
 | SEC-06 | Phase 1 | Pending |
 | ACCT-01 | Phase 1 | Pending |
 | ACCT-02 | Phase 1 | Pending |
