@@ -47,6 +47,8 @@ export const CycleProgressCard = ({ progress, title = 'This week' }: Props) => {
             showInfo={false}
             strokeColor={token.colorSuccess}
             aria-label={`This week: ${line}`}
+            // AntD sets aria-valuenow to the fill percent; say the count instead (UI2-WR-05).
+            aria-valuetext={line}
           />
           <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
             {line}

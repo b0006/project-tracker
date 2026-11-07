@@ -31,6 +31,8 @@ const SpecRow = ({ row, first }: { row: SpecProgressRow; first: boolean }) => {
         showInfo={false}
         strokeColor={token.colorSuccess}
         aria-label={`${row.label}: ${row.closed} of ${row.total} closed`}
+        // AntD sets aria-valuenow to the fill percent; say the count instead (UI2-WR-05).
+        aria-valuetext={`${row.closed} of ${row.total} closed`}
         style={{ flex: '1 1 80px', minWidth: 80, margin: 0 }}
       />
       <Text type="secondary" style={{ fontSize: token.fontSizeSM, flexShrink: 0 }}>

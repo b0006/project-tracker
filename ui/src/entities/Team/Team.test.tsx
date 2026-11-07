@@ -34,6 +34,17 @@ describe('CycleProgressCard', () => {
     expect(document.body.textContent).not.toContain('%')
   })
 
+  // UI2-WR-05: AntD puts the percent in aria-valuenow; the spoken value must be "X of Y", never "40%".
+  it('announces the bar as "12 of 30 tickets done", not a percentage', () => {
+    render(
+      <MemoryRouter>
+        <CycleProgressCard progress={progress()} />
+      </MemoryRouter>,
+    )
+    const bar = screen.getByRole('progressbar')
+    expect(bar).toHaveAttribute('aria-valuetext', '12 of 30 tickets done')
+  })
+
   it('says "1 of 1 ticket done" in the singular', () => {
     render(
       <MemoryRouter>
@@ -73,6 +84,12 @@ describe('StuckTag', () => {
     expect(tag).toHaveClass('ant-tag-outlined')
     expect(tag.querySelector('.anticon-hourglass')).not.toBeNull()
     expect(tag).not.toHaveAttribute('tabindex')
+  })
+
+  // UI2-WR-04: an aria-label on a plain span is ignored by screen readers; the tag is an image role.
+  it('exposes its meaning to assistive tech through a role that takes a label', () => {
+    render(<StuckTag days={5} />)
+    expect(screen.getByRole('img', { name: 'No status change for 5 days' })).toBeInTheDocument()
   })
 
   it('uses the singular for one day', () => {

@@ -234,6 +234,8 @@ describe('SpecProgressPanel', () => {
       '/board?label=spec%3Alogin',
     )
     expect(screen.getByLabelText('spec:login: 3 of 7 closed')).toBeInTheDocument()
+    // UI2-WR-05: the spoken value is the count, not the fill percentage.
+    expect(screen.getByLabelText('spec:login: 3 of 7 closed')).toHaveAttribute('aria-valuetext', '3 of 7 closed')
     expect(screen.getByText('1 / 2 closed')).toBeInTheDocument()
     // A fully closed spec says so instead of the count, in secondary text.
     const allClosed = screen.getByText('All closed')
