@@ -8,6 +8,12 @@ interface Props {
   /** Drops every filter, page and sort param (any other invalid value). */
   onClearAll: () => void
   onReload: () => void
+  /**
+   * The rows for these exact args are still on screen (a refetch of the same query failed, for
+   * example after an edit or a Reload that failed again, WR-R2-04): the alert sits above them
+   * and says they may be out of date, instead of claiming nothing loaded.
+   */
+  stale?: boolean
 }
 
 // A 400 or 422 means the request itself was refused: reloading sends it again and fails again.
@@ -24,7 +30,7 @@ const isInvalidRequest = (error: unknown) => {
  *   filter (WR-GAP-02);
  * - only a network error or a server error gets **Reload tickets**.
  */
-export const TicketLoadAlert = ({ error, onShowAll, onClearAll, onReload }: Props) => {
+export const TicketLoadAlert = ({ error, onShowAll, onClearAll, onReload, stale = false }: Props) => {
   const code = getErrorCode(error)
   if (code === 'invalid_cycle_key') {
     return (
@@ -52,10 +58,14 @@ export const TicketLoadAlert = ({ error, onShowAll, onClearAll, onReload }: Prop
   }
   return (
     <Alert
-      type="error"
+      type={stale ? 'warning' : 'error'}
       showIcon
-      title="Couldn't load tickets."
-      description="Check your connection and try again."
+      title={stale ? "Couldn't refresh the tickets." : "Couldn't load tickets."}
+      description={
+        stale
+          ? 'What you see may be out of date. Check your connection and try again.'
+          : 'Check your connection and try again.'
+      }
       action={<Button onClick={onReload}>Reload tickets</Button>}
       style={{ marginBottom: 16 }}
     />

@@ -143,14 +143,20 @@ export const TicketListView = ({ title, view, allowStatusFilter = true }: Props)
         allowStatus={allowStatusFilter}
       />
 
-      {error ? (
+      {/* WR-R2-04: an error hides the table only when there are no rows for THESE args. A failed
+          refetch of the same query keeps its rows (currentData) under a non-blocking alert, and
+          TicketList stays mounted, so the selection survives. Rows from other args never show:
+          currentData is only ever this query's result (WR-GAP-01). */}
+      {error && (
         <TicketLoadAlert
           error={error}
           onShowAll={() => updateFilters({ ...filters, cycle: undefined })}
           onClearAll={() => setParams(new URLSearchParams(), { replace: true })}
           onReload={() => void refetch()}
+          stale={currentData !== undefined}
         />
-      ) : (
+      )}
+      {!(error && !currentData) && (
         <TicketList
           tickets={currentData?.items ?? []}
           loading={isFetching}
@@ -162,8 +168,8 @@ export const TicketListView = ({ title, view, allowStatusFilter = true }: Props)
           sortField={sort.field}
           sortOrder={sort.order}
           onSortChange={changeSort}
-          // Nothing is claimed about a result that hasn't arrived.
-          emptyText={currentData ? cycleListEmptyText(filters.cycle) : ' '}
+          // Nothing is claimed about a result that hasn't arrived, or that failed to refresh.
+          emptyText={currentData && !error ? cycleListEmptyText(filters.cycle) : ' '}
         />
       )}
 

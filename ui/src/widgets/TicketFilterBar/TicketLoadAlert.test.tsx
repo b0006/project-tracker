@@ -48,3 +48,26 @@ describe('TicketLoadAlert (WR-GAP-02)', () => {
     expect(onReload).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('TicketLoadAlert with rows still on screen (WR-R2-04)', () => {
+  it('a failed refresh is a warning that the rows may be out of date, with Reload tickets', () => {
+    const onReload = vi.fn()
+    render(
+      <TicketLoadAlert
+        error={{ status: 'FETCH_ERROR', error: 'TypeError: Failed to fetch' }}
+        onShowAll={vi.fn()}
+        onClearAll={vi.fn()}
+        onReload={onReload}
+        stale
+      />,
+    )
+    expect(screen.getByText("Couldn't refresh the tickets.")).toBeInTheDocument()
+    expect(
+      screen.getByText('What you see may be out of date. Check your connection and try again.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Couldn't load tickets.")).not.toBeInTheDocument()
+    expect(document.querySelector('.ant-alert-warning')).not.toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Reload tickets' }))
+    expect(onReload).toHaveBeenCalledTimes(1)
+  })
+})

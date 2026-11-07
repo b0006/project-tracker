@@ -1,5 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
@@ -125,6 +125,7 @@ const renderAt = (path: string, role: 'lead' | 'member' = 'member') => {
       </ThemeProvider>
     </Provider>,
   )
+  return store
 }
 
 const location = () => screen.getByTestId('location').textContent
@@ -319,5 +320,30 @@ describe('BoardPage: empty, invalid and error states', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reload tickets' }))
     await waitFor(() => expect(listSearches.length).toBeGreaterThan(before))
     expect(await screen.findByText('Ticket 1')).toBeInTheDocument()
+  })
+})
+
+describe('BoardPage: a failed refetch of the same query keeps its board (WR-R2-04)', () => {
+  it('the board stays under a non-blocking alert, and Reload tickets clears it', async () => {
+    let fail = false
+    serve(() => (fail ? json(500, { detail: 'boom' }) : json(200, { items: [ticket(1)], total: 1 })))
+    const store = renderAt('/board')
+    expect(await screen.findByText('Ticket 1')).toBeInTheDocument()
+    // The refetch a drag or an edit triggers, and it fails.
+    fail = true
+    const before = listSearches.length
+    act(() => {
+      store.dispatch(rtkApi.util.invalidateTags([{ type: 'TicketList', id: 'LIST' }]))
+    })
+    await waitFor(() => expect(listSearches.length).toBeGreaterThan(before))
+    expect(await screen.findByText("Couldn't refresh the tickets.")).toBeInTheDocument()
+    expect(screen.queryByText("Couldn't load tickets.")).not.toBeInTheDocument()
+    expect(screen.getByText('Ticket 1')).toBeInTheDocument()
+    fail = false
+    fireEvent.click(screen.getByRole('button', { name: 'Reload tickets' }))
+    await waitFor(() =>
+      expect(screen.queryByText("Couldn't refresh the tickets.")).not.toBeInTheDocument(),
+    )
+    expect(screen.getByText('Ticket 1')).toBeInTheDocument()
   })
 })

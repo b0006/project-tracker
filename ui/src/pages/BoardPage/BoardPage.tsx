@@ -108,14 +108,19 @@ export const BoardPage = () => {
         allowStatus={false}
       />
 
-      {error ? (
+      {/* WR-R2-04: a failed refetch of the same query (after a drag, an edit, or a Reload that
+          failed again) keeps its board under a non-blocking alert. With no result for these args
+          there is only the alert; currentData is never another query's result (WR-GAP-01). */}
+      {error && (
         <TicketLoadAlert
           error={error}
           onShowAll={showAll}
           onClearAll={() => setParams(new URLSearchParams(), { replace: true })}
           onReload={() => void refetch()}
+          stale={currentData !== undefined}
         />
-      ) : !currentData ? (
+      )}
+      {error && (!currentData || boardEmpty) ? null : !currentData ? (
         <Spin />
       ) : boardEmpty && weekEmpty ? (
         <Empty description={<Text type="secondary">{boardEmpty.text}</Text>}>

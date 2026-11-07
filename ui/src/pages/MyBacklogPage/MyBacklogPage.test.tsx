@@ -1,5 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
@@ -96,6 +96,7 @@ const renderAt = (path: string) => {
       </MemoryRouter>
     </Provider>,
   )
+  return store
 }
 
 const MATCH_TEXT = "No tickets in this week's cycle match these filters."
@@ -148,5 +149,54 @@ describe('MyBacklogPage: never the previous filter\'s rows (WR-GAP-01)', () => {
     expect(screen.queryByText(MATCH_TEXT)).not.toBeInTheDocument()
     release(json(200, { items: [], total: 0 }))
     expect(await screen.findByText(MATCH_TEXT)).toBeInTheDocument()
+  })
+})
+
+describe('MyBacklogPage: a failed refetch of the same query keeps its rows (WR-R2-04)', () => {
+  it('rows and the selection stay under a non-blocking alert, and Reload tickets clears it', async () => {
+    let fail = false
+    serve(() =>
+      fail ? json(500, { detail: 'boom' }) : json(200, { items: [ticket(1), ticket(2)], total: 2 }),
+    )
+    const store = renderAt('/my-backlog')
+    expect(await screen.findByText('Ticket 1')).toBeInTheDocument()
+    fireEvent.click(screen.getAllByRole('checkbox')[1]) // [0] is select-all
+    expect(screen.getAllByRole('checkbox')[1]).toBeChecked()
+
+    // The refetch an inline edit or a bulk action triggers, and it fails.
+    fail = true
+    const before = listSearches.length
+    act(() => {
+      store.dispatch(rtkApi.util.invalidateTags([{ type: 'TicketList', id: 'LIST' }]))
+    })
+    await waitFor(() => expect(listSearches.length).toBeGreaterThan(before))
+    expect(await screen.findByText("Couldn't refresh the tickets.")).toBeInTheDocument()
+    expect(
+      screen.getByText('What you see may be out of date. Check your connection and try again.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Couldn't load tickets.")).not.toBeInTheDocument()
+    expect(screen.getByText('Ticket 1')).toBeInTheDocument()
+    expect(screen.getByText('Ticket 2')).toBeInTheDocument()
+    expect(screen.getAllByRole('checkbox')[1]).toBeChecked()
+
+    fail = false
+    fireEvent.click(screen.getByRole('button', { name: 'Reload tickets' }))
+    await waitFor(() =>
+      expect(screen.queryByText("Couldn't refresh the tickets.")).not.toBeInTheDocument(),
+    )
+    expect(screen.getByText('Ticket 1')).toBeInTheDocument()
+  })
+
+  it('a refetch that fails on an empty result makes no empty claim', async () => {
+    let fail = false
+    serve(() => (fail ? json(500, { detail: 'boom' }) : json(200, { items: [], total: 0 })))
+    const store = renderAt('/my-backlog?cycle=current')
+    expect(await screen.findByText(MATCH_TEXT)).toBeInTheDocument()
+    fail = true
+    act(() => {
+      store.dispatch(rtkApi.util.invalidateTags([{ type: 'TicketList', id: 'LIST' }]))
+    })
+    expect(await screen.findByText("Couldn't refresh the tickets.")).toBeInTheDocument()
+    expect(screen.queryByText(MATCH_TEXT)).not.toBeInTheDocument()
   })
 })
