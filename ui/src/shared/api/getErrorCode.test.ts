@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { GENERIC_ERROR, errorMessage, getErrorCode } from './getErrorCode'
+import { GENERIC_ERROR, errorMessage, getErrorCode, getErrorKeys } from './getErrorCode'
 
 const COPY: Record<string, string> = {
   username_taken: 'Username already taken, regardless of letter case. Choose a different one.',
@@ -25,6 +25,13 @@ const COPY: Record<string, string> = {
     "That plan can't be applied. A ticket can't be both added and removed, and each list takes at most 200 tickets.",
   invalid_labels: 'A ticket can have at most 20 labels, each up to 50 characters long.',
   invalid_input: "Some of the values sent aren't valid. Check them and try again.",
+  unknown_ticket_keys:
+    "Some ticket keys in your report don't exist. Fix or remove them, then submit again.",
+  problems_required: 'Write a few words about what got in the way. If nothing did, write «Нет».',
+  report_too_long:
+    'Your report is too long. Each section can have up to 4,000 characters and the whole report up to 10,000.',
+  stale_draft:
+    'This draft changed somewhere else, for example in another tab or your AI client. Reload it to get the latest version.',
 }
 
 describe('getErrorCode', () => {
@@ -89,5 +96,34 @@ describe('errorMessage', () => {
   it('never passes the raw server detail through', () => {
     const err = { status: 400, data: { detail: 'Traceback: secret internals', code: 'weird' } }
     expect(errorMessage(getErrorCode(err))).toBe(GENERIC_ERROR)
+  })
+})
+
+describe('report codes and getErrorKeys', () => {
+  it('reads the four report codes from {detail, code} bodies', () => {
+    for (const [status, code] of [
+      [422, 'unknown_ticket_keys'],
+      [422, 'problems_required'],
+      [422, 'report_too_long'],
+      [409, 'stale_draft'],
+    ] as const) {
+      expect(getErrorCode({ status, data: { detail: 'x', code } })).toBe(code)
+    }
+  })
+
+  it('returns the keys of a 422 unknown_ticket_keys body', () => {
+    const error = {
+      status: 422,
+      data: { detail: 'x', code: 'unknown_ticket_keys', keys: ['UL-9', 'UL-7'] },
+    }
+    expect(getErrorKeys(error)).toEqual(['UL-9', 'UL-7'])
+  })
+
+  it('returns [] for any other error or keys that are not a list of strings', () => {
+    expect(getErrorKeys(undefined)).toEqual([])
+    expect(getErrorKeys({ status: 'FETCH_ERROR', error: 'x' })).toEqual([])
+    expect(getErrorKeys({ status: 409, data: { code: 'stale_draft', keys: ['UL-1'] } })).toEqual([])
+    expect(getErrorKeys({ status: 422, data: { code: 'unknown_ticket_keys', keys: 'UL-9' } })).toEqual([])
+    expect(getErrorKeys({ status: 422, data: { code: 'unknown_ticket_keys', keys: [9] } })).toEqual([])
   })
 })
