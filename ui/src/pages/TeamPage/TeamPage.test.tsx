@@ -169,8 +169,11 @@ describe('TeamPage', () => {
   it('titles the page Team with the cycle key and range', async () => {
     serve()
     renderPage()
-    expect(await screen.findByText('2026-W46 · Nov 9–13')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Team' })).toBeInTheDocument()
+    const heading = await screen.findByRole('heading', { name: 'Team' })
+    // The meta sits next to the title; the This week card repeats the week on its first line.
+    await waitFor(() =>
+      expect(within(heading.parentElement as HTMLElement).getByText('2026-W46 · Nov 9–13')).toBeInTheDocument(),
+    )
   })
 
   it("renders people in the server's order, not by name or load", async () => {
