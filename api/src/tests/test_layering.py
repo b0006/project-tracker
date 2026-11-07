@@ -1,7 +1,8 @@
 """Layering rules checked on the source (D-08, D-31):
 
-- services only `flush()`: no `.commit()` call anywhere in `src/services/` (the REST handler, MCP
-  tool or CLI command owns the transaction);
+- services only `flush()`: no `.commit()` or `.rollback()` call anywhere in `src/services/` (the
+  REST handler, MCP tool or CLI command owns the transaction; a service undoes its own failed write
+  with a savepoint, WR-13);
 - the MCP package never imports the REST layer (`src.api` or a relative `..api`); both adapters
   call the same services instead.
 """
@@ -29,16 +30,17 @@ def test_the_globs_find_the_layers():
 
 
 @pytest.mark.parametrize("path", SERVICES, ids=_rel)
-def test_services_never_commit(path: Path):
+@pytest.mark.parametrize("method", ["commit", "rollback"])
+def test_services_never_end_the_transaction(path: Path, method: str):
     tree = ast.parse(path.read_text(encoding="utf-8"))
-    commits = [
+    calls = [
         node.lineno
         for node in ast.walk(tree)
         if isinstance(node, ast.Call)
         and isinstance(node.func, ast.Attribute)
-        and node.func.attr == "commit"
+        and node.func.attr == method
     ]
-    assert not commits, f"{_rel(path)} calls commit() at lines {commits}"
+    assert not calls, f"{_rel(path)} calls {method}() at lines {calls}"
 
 
 def _is_rest(parts: list[str]) -> bool:

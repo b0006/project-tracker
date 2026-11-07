@@ -3,7 +3,9 @@ changes, profile edits, case-insensitive lookup.
 
 Rules (D-06, D-08, D-10, D-12, D-13):
 - authorization is checked here (`require_lead`), not only in the adapters;
-- functions only `flush()`; the REST handler, MCP tool or CLI command owns `commit()`;
+- functions only `flush()`; the REST handler, MCP tool or CLI command owns `commit()`. A service
+  never ends the transaction (no `commit()`, no `rollback()`); to undo its own failed write it
+  uses a savepoint (`begin_nested`);
 - a temporary password is returned once to the caller and never logged, stored in plaintext or
   attached to an activity event;
 - deactivation only blocks access (ACCT-03). It never deletes, anonymizes or reassigns a user's
@@ -115,12 +117,15 @@ async def create_user(
         role=role,
         must_change_password=True,
     )
-    db.add(user)
     try:
-        await db.flush()
+        # WR-13: a savepoint, never db.rollback(). The adapter owns the transaction; a full
+        # rollback would discard its other work and expire the actor (lazy loads then fail).
+        # `add` goes inside: begin_nested() flushes pending work first, outside the savepoint.
+        async with db.begin_nested():
+            db.add(user)
+            await db.flush()
     except IntegrityError as exc:
         # A concurrent create won the race; uq_users_username_lower rejected this insert.
-        await db.rollback()
         raise ConflictError("username_taken", _USERNAME_TAKEN) from exc
     return user, temp
 
@@ -254,25 +259,27 @@ async def update_profile(
     if target is None:
         raise NotFoundError("not_found", "User not found.")
 
-    if "username" in changes and changes["username"] is not None:
-        new_name = changes["username"]
-        # Exact compare: an unchanged legacy username is never re-validated.
-        if new_name != target.username:
-            clean = validate_new_username(new_name)
-            other = await get_user_by_username_ci(db, clean)
-            if other is not None and other.id != target.id:
-                raise ConflictError("username_taken", _USERNAME_TAKEN)
-            target.username = clean
-
-    if "name" in changes and changes["name"] is not None:
-        target.name = changes["name"]
-    if "avatar_color" in changes:
-        # An explicit null clears the picked color.
-        target.avatar_color = changes["avatar_color"]
-
     try:
-        await db.flush()
+        # WR-13: a savepoint, never db.rollback() (see create_user). Opened BEFORE any change:
+        # begin_nested() first flushes pending work, and a unique violation raised by that flush
+        # would land outside the savepoint and roll back the whole transaction.
+        async with db.begin_nested():
+            if "username" in changes and changes["username"] is not None:
+                new_name = changes["username"]
+                # Exact compare: an unchanged legacy username is never re-validated.
+                if new_name != target.username:
+                    clean = validate_new_username(new_name)
+                    other = await get_user_by_username_ci(db, clean)
+                    if other is not None and other.id != target.id:
+                        raise ConflictError("username_taken", _USERNAME_TAKEN)
+                    target.username = clean
+
+            if "name" in changes and changes["name"] is not None:
+                target.name = changes["name"]
+            if "avatar_color" in changes:
+                # An explicit null clears the picked color.
+                target.avatar_color = changes["avatar_color"]
+            await db.flush()
     except IntegrityError as exc:
-        await db.rollback()
         raise ConflictError("username_taken", _USERNAME_TAKEN) from exc
     return target

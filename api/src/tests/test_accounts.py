@@ -7,7 +7,7 @@ import logging
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import select, update
+from sqlalchemy import func, inspect, select, update
 
 from src import mcp_server as m
 from src.core.config import settings
@@ -159,6 +159,58 @@ async def test_create_race_integrity_error_is_409(client: AsyncClient, lead_auth
     assert r.status_code == 409, r.text
     assert r.json()["code"] == "username_taken"
     assert (await _db_user("teammate")).password_hash == before
+
+
+# ── WR-13: a lost race undoes only the service's own write ───────────────────
+
+
+async def _race_lookup_miss(monkeypatch):
+    async def _miss(*_a, **_kw):
+        return None
+
+    monkeypatch.setattr(user_service, "get_user_by_username_ci", _miss)
+
+
+async def test_create_race_keeps_the_callers_transaction(lead, alice, monkeypatch):
+    async with SessionLocal() as db:
+        actor = await db.get(User, lead.id)
+        other = await db.get(User, alice.id)
+        other.name = "Alice (edited in the same transaction)"
+        await db.flush()
+        await _race_lookup_miss(monkeypatch)
+
+        with pytest.raises(user_service.ConflictError):
+            await user_service.create_user(db, actor=actor, username="ALICE", name="Twin")
+
+        assert db.in_transaction()  # the adapter's transaction was not ended
+        assert "name" in inspect(actor).dict  # not expired: no lazy-load IO later
+        assert actor.role == "lead"
+        await db.commit()
+
+    assert (await _db_user("alice")).name == "Alice (edited in the same transaction)"
+    async with SessionLocal() as db:
+        assert (await db.execute(select(func.count()).select_from(User))).scalar_one() == 2
+
+
+async def test_rename_race_keeps_the_callers_transaction(lead, alice, bob, monkeypatch):
+    async with SessionLocal() as db:
+        actor = await db.get(User, lead.id)
+        other = await db.get(User, bob.id)
+        other.avatar_color = "#faad14"
+        await db.flush()
+        await _race_lookup_miss(monkeypatch)
+
+        with pytest.raises(user_service.ConflictError):
+            await user_service.update_profile(
+                db, actor=actor, user_id=bob.id, changes={"username": "ALICE"}
+            )
+
+        assert db.in_transaction()
+        assert "name" in inspect(actor).dict
+        await db.commit()
+
+    assert (await _db_user("bob")).avatar_color == "#faad14"
+    assert (await _db_user("bob")).username == "bob"
 
 
 # ── Self password change ─────────────────────────────────────────────────────
