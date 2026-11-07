@@ -35,6 +35,10 @@ const ERROR_COPY: Record<string, string> = {
   invalid_cycle_key: 'Cycle keys look like 2026-W46.',
   cycle_read_only: "Past cycles can't be changed.",
   cycle_not_active: 'Only the active cycle can be closed.',
+  invalid_plan:
+    "That plan can't be applied. A ticket can't be both added and removed, and each list takes at most 200 tickets.",
+  // The server's generic 422 for a request body or parameter it can't read.
+  invalid_input: "Some of the values sent aren't valid. Check them and try again.",
 }
 
 // Field name in a 422 `loc` → the domain code the service would have returned for it.

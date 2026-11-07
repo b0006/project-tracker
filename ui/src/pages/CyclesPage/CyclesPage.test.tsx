@@ -565,6 +565,31 @@ describe('CyclesPage: lead Plan mode', () => {
     expect(screen.queryAllByRole('button', { name: 'Keep planning' }).length).toBeLessThanOrEqual(before)
   }, 15000)
 
+  it('a link with a bad ref and a both-lists key warns, and the preview sends only the clean picks (WR-UI-03)', async () => {
+    servePlan()
+    renderAt('/cycles?plan=1&add=UL-42,foo,UL-5&remove=UL-5', 'lead')
+    expect(await screen.findByText('Some picks from the link were left out.')).toBeInTheDocument()
+    expect(screen.getByText('“foo” isn\'t a ticket key.')).toBeInTheDocument()
+    expect(
+      screen.getByText('UL-5 was in both the add and the remove list. Pick it again to add or remove it.'),
+    ).toBeInTheDocument()
+    expect(screen.getByText('1 to add · 0 to remove')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Review changes' }))
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    expect(planBodies()).toEqual([{ add: ['UL-42'], remove: [], apply: false }])
+  })
+
+  it('invalid_plan from the server has its own copy (WR-UI-03)', async () => {
+    servePlan(() => json(422, { detail: 'bad', code: 'invalid_plan' }))
+    renderAt('/cycles?plan=1&add=UL-42', 'lead')
+    fireEvent.click(await screen.findByRole('button', { name: 'Review changes' }))
+    expect(
+      await screen.findByText(
+        "That plan can't be applied. A ticket can't be both added and removed, and each list takes at most 200 tickets.",
+      ),
+    ).toBeInTheDocument()
+  })
+
   it('a preview error toasts the mapped copy and keeps the picks', async () => {
     servePlan(() => json(422, { detail: 'bad', code: 'invalid_ticket_key' }))
     renderAt('/cycles?plan=1&add=UL-42', 'lead')

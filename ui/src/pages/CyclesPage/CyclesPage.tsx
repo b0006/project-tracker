@@ -308,6 +308,7 @@ const CycleWeek = ({ cycleRef: ref }: { cycleRef: string }) => {
             reviewing={reviewing}
             onReview={() => void review()}
             onExit={plan.exit}
+            ignored={plan.ignored}
           />
           {tickets.length > 0 && (
             <CycleTicketTable

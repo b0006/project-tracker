@@ -136,6 +136,36 @@ describe('usePlanMode', () => {
     expect(screen.getByTestId('location')).toHaveTextContent(/^\/cycles$/)
   })
 
+  it('leaves out refs that are no ticket key and reports them (WR-UI-03)', () => {
+    const { Wrapper } = wrap('lead', '/cycles?plan=1&add=UL-42,foo&remove=bar,UL-5,foo')
+    const { result } = renderHook(() => usePlanMode(), { wrapper: Wrapper })
+    expect(result.current.add).toEqual(['UL-42'])
+    expect(result.current.remove).toEqual(['UL-5'])
+    expect(result.current.ignored).toEqual({ invalid: ['foo', 'bar'], conflicts: [] })
+  })
+
+  it('leaves out a key found in both lists of a link and reports it (WR-UI-03)', () => {
+    const { Wrapper } = wrap('lead', '/cycles?plan=1&add=UL-5,UL-7&remove=ul-5,UL-9')
+    const { result } = renderHook(() => usePlanMode(), { wrapper: Wrapper })
+    expect(result.current.add).toEqual(['UL-7'])
+    expect(result.current.remove).toEqual(['UL-9'])
+    expect(result.current.ignored).toEqual({ invalid: [], conflicts: ['UL-5'] })
+  })
+
+  it('the latest pick wins, and an edit writes the cleaned lists back to the URL (WR-UI-03)', () => {
+    const { Wrapper } = wrap('lead', '/cycles?plan=1&add=UL-3,foo&remove=UL-5')
+    const { result } = renderHook(() => usePlanMode(), { wrapper: Wrapper })
+    act(() => result.current.toggleRemove('UL-3'))
+    expect(result.current.add).toEqual([])
+    expect(result.current.remove).toEqual(['UL-5', 'UL-3'])
+    expect(result.current.ignored).toEqual({ invalid: [], conflicts: [] })
+    act(() => result.current.setAdd(['UL-5']))
+    expect(result.current.add).toEqual(['UL-5'])
+    expect(result.current.remove).toEqual(['UL-3'])
+    const url = new URL(screen.getByTestId('location').textContent ?? '', 'http://x')
+    expect(Object.fromEntries(url.searchParams)).toEqual({ plan: '1', add: 'UL-5', remove: 'UL-3' })
+  })
+
   it('enter takes a preset', () => {
     const { Wrapper } = wrap('lead', '/cycles/next')
     const { result } = renderHook(() => usePlanMode(), { wrapper: Wrapper })
