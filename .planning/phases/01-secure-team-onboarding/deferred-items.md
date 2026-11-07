@@ -12,3 +12,12 @@
 - Lint warning: `widgets/TicketList/TicketList.tsx:125` useMemo is missing the `orderFor` dependency (react-hooks/exhaustive-deps)
   status: open
   **What:** this predates 01-05 (research measured the same 1 warning). Warnings don't fail `npm run lint`.
+- FastAPI app title/description in `api/src/main.py` still say "SkuTickr API" / "single access level, no roles"
+  status: open
+  **What:** found during 01-09. The text is in `api/openapi.json`, so fixing it needs export + codegen in the same commit. Listed in `docs/ARCHITECTURE.md` known gaps.
+- `_docs/MIGRATIONS.md` and `_docs/DEPLOYMENT.md` are partly SkuTickr-era (migration list stops early; DEPLOYMENT.md is the aaPanel recipe for another server)
+  status: open
+  **What:** found during 01-09. `CLAUDE.md` and `docs/ARCHITECTURE.md` point at `deploy/README.md` and mark DEPLOYMENT.md as historical. Refresh MIGRATIONS.md's revision table (0004–0006, BEGIN IMMEDIATE env) in a docs task.
+- `DELETE /tickets/{id}` deletes in the router without `ticket_service` or an event (part of the D-36 gap)
+  status: open
+  **What:** found during 01-09 while tracing flows; recorded in `docs/ARCHITECTURE.md` known gaps with D-36.
