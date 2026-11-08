@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { PrBadge, type PrSummary } from '@/entities/GitHub'
+import { PrBadge, PrRow, type PrSummary, type TeamPr } from '@/entities/GitHub'
 
 // AntD's Tooltip measures its popup; jsdom has no ResizeObserver.
 class NoopResizeObserver {
@@ -86,5 +86,71 @@ describe('PrBadge (D-25, UI-SPEC U8)', () => {
     const { container } = render(<PrBadge pr={summary({ review: 'changes_requested', ci: 'failure' })} />)
     expect(container.querySelector('[tabindex]')).toBeNull()
     expect(container.querySelector('a, button')).toBeNull()
+  })
+})
+
+const teamPr = (over: Partial<TeamPr> = {}): TeamPr => ({
+  repo: 'ulbi-project-group-12/project-tracker',
+  repo_name: 'project-tracker',
+  number: 12,
+  title: 'Login page',
+  url: 'https://github.com/ulbi-project-group-12/project-tracker/pull/12',
+  state: 'open',
+  review_state: 'review_required',
+  ci_state: 'none',
+  head_ref: 'feat/UL-42-login',
+  ticket_keys: ['UL-42'],
+  author: { login: 'ivan-dev', name: 'Ivan Petrov', user_id: 3 },
+  waiting_days: null,
+  requested_on: null,
+  updated_at: '2026-11-12T10:00:00Z',
+  ...over,
+})
+
+describe('PrRow (D-26, UI-SPEC Interaction Contract 4)', () => {
+  it('renders the title as a GitHub link in a new tab, the short ref, the key slot, the author and the trailing slot', () => {
+    render(
+      <PrRow
+        pr={teamPr()}
+        keySlot={<span>KEY-SLOT</span>}
+        trailing={<span>TRAILING-SLOT</span>}
+      />,
+    )
+    const link = screen.getByRole('link', { name: 'Login page' })
+    expect(link).toHaveAttribute('href', 'https://github.com/ulbi-project-group-12/project-tracker/pull/12')
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+    const ref = screen.getByText('project-tracker#12')
+    // The repo name drops the org; the full owner/name is in the title attribute.
+    expect(ref).toHaveAttribute('title', 'ulbi-project-group-12/project-tracker#12')
+    expect(screen.getByText('KEY-SLOT')).toBeInTheDocument()
+    expect(screen.getByText('Ivan Petrov')).toBeInTheDocument()
+    expect(screen.getByText('TRAILING-SLOT')).toBeInTheDocument()
+  })
+
+  it('shows an unmapped author as @login', () => {
+    render(<PrRow pr={teamPr({ author: { login: 'ghost-dev', name: null, user_id: null } })} />)
+    expect(screen.getByText('@ghost-dev')).toBeInTheDocument()
+  })
+
+  it('renders a markup title as literal text, never as HTML', () => {
+    const { container } = render(<PrRow pr={teamPr({ title: '<img src=x onerror=alert(1)>' })} />)
+    expect(container.querySelector('img')).toBeNull()
+    expect(screen.getByRole('link', { name: '<img src=x onerror=alert(1)>' })).toBeInTheDocument()
+  })
+
+  it('ellipsizes a 200-character title on one line with the full text in title', () => {
+    const long = 'A'.repeat(200)
+    render(<PrRow pr={teamPr({ title: long })} />)
+    const link = screen.getByRole('link', { name: long })
+    expect(link.getAttribute('title')).toContain(long)
+    const text = screen.getByText(long)
+    expect(text).toHaveStyle({ whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden' })
+  })
+
+  it('drops the link for a non-GitHub URL and falls back to PR #n for a missing title', () => {
+    render(<PrRow pr={teamPr({ title: null, url: 'javascript:alert(1)' })} />)
+    expect(screen.queryByRole('link')).toBeNull()
+    expect(screen.getByText('PR #12')).toBeInTheDocument()
   })
 })

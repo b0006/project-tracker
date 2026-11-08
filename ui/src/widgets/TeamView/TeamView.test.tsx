@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { Provider } from 'react-redux'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { TeamPr } from '@/entities/GitHub'
 import type { StuckTicket, TeamPerson, TeamTicket } from '@/entities/Team'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { PersonCard, SpecProgressPanel, StuckPanel } from './index'
@@ -128,6 +129,88 @@ describe('PersonCard', () => {
     const tags = Array.from(document.querySelectorAll('.ant-tag')).map((t) => t.textContent)
     expect(tags).toEqual(['Free'])
     expect(document.body.textContent).not.toMatch(/inactive|not working/i)
+  })
+})
+
+const openPr = (number: number, title: string, over: Partial<TeamPr> = {}): TeamPr => ({
+  repo: 'ulbi-project-group-12/project-tracker',
+  repo_name: 'project-tracker',
+  number,
+  title,
+  url: `https://github.com/ulbi-project-group-12/project-tracker/pull/${number}`,
+  state: 'open',
+  review_state: 'review_required',
+  ci_state: 'none',
+  head_ref: `feat/UL-${number}-x`,
+  ticket_keys: [`UL-${number}`],
+  author: { login: 'anna-dev', name: 'Anna', user_id: 2 },
+  waiting_days: null,
+  requested_on: null,
+  updated_at: '2026-11-12T10:00:00Z',
+  ...over,
+})
+
+describe('PersonCard: Open PRs (D-26, U10)', () => {
+  it('has no Open PRs group and no empty header when the person has no open PRs', () => {
+    renderIn(
+      <PersonCard person={person({ current: [ticket(11, 'Login page')] })} today={TODAY} isMe={false} />,
+    )
+    expect(screen.queryByText('Open PRs')).not.toBeInTheDocument()
+  })
+
+  it('lists open PRs after Blocked, in server order, with compact state, keys and only the action tags', () => {
+    renderIn(
+      <PersonCard
+        person={person({
+          blocked: [ticket(13, 'Waiting on design', { status: 'BLOCKED' })],
+          open_prs: [
+            openPr(52, 'Zeta search', {
+              state: 'draft',
+              ticket_keys: ['UL-52', 'UL-53'],
+              review_state: 'approved',
+              ci_state: 'success',
+            }),
+            openPr(51, 'Alpha login', { review_state: 'changes_requested', ci_state: 'failure' }),
+          ],
+        })}
+        today={TODAY}
+        isMe={false}
+      />,
+    )
+    const label = screen.getByText('Open PRs')
+    const blocked = screen.getByText('Blocked')
+    expect(blocked.compareDocumentPosition(label) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+    const titles = screen
+      .getAllByRole('link')
+      .filter((a) => a.getAttribute('target') === '_blank')
+      .map((a) => a.textContent)
+    expect(titles).toEqual(['Zeta search', 'Alpha login'])
+
+    expect(screen.getByLabelText('Pull request: draft')).toHaveTextContent('Draft')
+    expect(screen.getByLabelText('Pull request: open')).toHaveTextContent('Open')
+    // One TicketKey per linked ticket, linking into the app.
+    expect(screen.getByRole('link', { name: 'UL-52' })).toHaveAttribute('href', '/tickets/UL-52')
+    expect(screen.getByRole('link', { name: 'UL-53' })).toHaveAttribute('href', '/tickets/UL-53')
+    // Only the tags that need action: no Approved, no CI passed.
+    expect(screen.getByText('Changes requested')).toBeInTheDocument()
+    expect(screen.getByText('CI failing')).toBeInTheDocument()
+    expect(screen.queryByText('Approved')).not.toBeInTheDocument()
+    expect(screen.queryByText('CI passed')).not.toBeInTheDocument()
+    expect(screen.queryByText('Review needed')).not.toBeInTheDocument()
+  })
+
+  it('never puts a PR count next to the person', () => {
+    renderIn(
+      <PersonCard
+        person={person({ open_prs: [openPr(51, 'Alpha login'), openPr(52, 'Beta search')] })}
+        today={TODAY}
+        isMe={false}
+      />,
+    )
+    const header = screen.getByText('@anna').closest('div') as HTMLElement
+    expect(header.textContent).not.toMatch(/\d/)
+    expect(screen.getByText('Open PRs').textContent).toBe('Open PRs')
   })
 })
 
