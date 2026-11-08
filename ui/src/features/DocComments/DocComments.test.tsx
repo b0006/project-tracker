@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { configureStore } from '@reduxjs/toolkit'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter } from 'react-router-dom'
@@ -181,5 +181,127 @@ describe('DocCommentItem', () => {
     await waitFor(() => expect(screen.getByText('<b>Max</b>')).toBeInTheDocument())
     expect(document.querySelector('script')).toBeNull()
     expect(document.querySelector('img[onerror]')).toBeNull()
+  })
+})
+
+// ── Edit and delete (Task 2) ──────────────────────────────────────────────────
+
+const openDialogs = () =>
+  screen.queryAllByRole('dialog').filter((d) => !d.className.includes('-leave'))
+
+const LENA = { id: 1, username: 'lena', name: 'Lena' }
+
+describe('DocCommentItem actions', () => {
+  it('the author gets Edit and Delete with their tooltips', async () => {
+    renderWith(<DocCommentItem comment={docComment()} />)
+    const edit = screen.getByRole('button', { name: 'Edit comment by Max' })
+    const del = screen.getByRole('button', { name: 'Delete comment by Max' })
+    fireEvent.mouseEnter(edit)
+    expect(await screen.findByText('Edit comment')).toBeInTheDocument()
+    fireEvent.mouseEnter(del)
+    expect(await screen.findByText('Delete comment')).toBeInTheDocument()
+  })
+
+  it("another member gets no actions on someone else's comment", () => {
+    renderWith(<DocCommentItem comment={docComment({ author: LENA })} />)
+    expect(screen.queryByRole('button', { name: /comment by Lena/ })).toBeNull()
+  })
+
+  it("a lead gets Delete, never Edit, on someone else's comment", () => {
+    renderWith(<DocCommentItem comment={docComment({ author: LENA })} />, 'lead')
+    expect(screen.getByRole('button', { name: 'Delete comment by Lena' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Edit comment by Lena' })).toBeNull()
+  })
+
+  it('edits inline: Save comment sends the new body and closes the editor', async () => {
+    routes['PATCH /docs/comments/5'] = (body) =>
+      json(200, docComment({ body_md: (body as { body_md: string }).body_md, edited: true }))
+    renderWith(<DocCommentItem comment={docComment()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Edit comment by Max' }))
+    const box = screen.getByDisplayValue('Is the **flow** current?')
+    expect(box.tagName).toBe('TEXTAREA')
+    expect(screen.queryByText(/Attach file/)).toBeNull()
+    fireEvent.change(box, { target: { value: 'Fixed: the flow is current.' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save comment' }))
+    await waitFor(() =>
+      expect(writes()).toEqual([
+        {
+          method: 'PATCH',
+          path: '/docs/comments/5',
+          body: { body_md: 'Fixed: the flow is current.' },
+        },
+      ]),
+    )
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Save comment' })).toBeNull())
+  })
+
+  it('Keep original closes the editor and restores the text, with no request', () => {
+    renderWith(<DocCommentItem comment={docComment()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Edit comment by Max' }))
+    fireEvent.change(screen.getByDisplayValue('Is the **flow** current?'), {
+      target: { value: 'Scratch' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Keep original' }))
+    expect(screen.queryByDisplayValue('Scratch')).toBeNull()
+    expect(screen.getByText('flow').tagName).toBe('STRONG')
+    fireEvent.click(screen.getByRole('button', { name: 'Edit comment by Max' }))
+    expect(screen.getByDisplayValue('Is the **flow** current?')).toBeInTheDocument()
+    expect(writes()).toEqual([])
+  })
+
+  it('a failed save keeps the editor open and shows the comment fallback', async () => {
+    routes['PATCH /docs/comments/5'] = () => json(422, { detail: 'x', code: 'invalid_comment' })
+    renderWith(<DocCommentItem comment={docComment()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Edit comment by Max' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save comment' }))
+    expect(await screen.findByText("Couldn't save the comment. Try again.")).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save comment' })).toBeInTheDocument()
+  })
+
+  it('the author deletes after the confirm and gets Comment deleted', async () => {
+    routes['DELETE /docs/comments/5'] = () => new Response(null, { status: 204 })
+    renderWith(<DocCommentItem comment={docComment()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Delete comment by Max' }))
+    const [dialog] = await waitFor(() => {
+      const open = openDialogs()
+      expect(open).toHaveLength(1)
+      return open
+    })
+    expect(dialog).toHaveTextContent('Delete this comment?')
+    expect(dialog).toHaveTextContent("It disappears for everyone. This can't be undone.")
+    const ok = within(dialog).getByRole('button', { name: 'Delete comment' })
+    expect(ok.className).toContain('dangerous')
+    fireEvent.click(ok)
+    expect(await screen.findByText('Comment deleted')).toBeInTheDocument()
+    expect(writes()).toEqual([{ method: 'DELETE', path: '/docs/comments/5', body: undefined }])
+  })
+
+  it("a lead's confirm names the author, and Keep comment sends nothing", async () => {
+    renderWith(<DocCommentItem comment={docComment({ author: LENA })} />, 'lead')
+    fireEvent.click(screen.getByRole('button', { name: 'Delete comment by Lena' }))
+    const [dialog] = await waitFor(() => {
+      const open = openDialogs()
+      expect(open).toHaveLength(1)
+      return open
+    })
+    expect(dialog).toHaveTextContent("Delete Lena's comment?")
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Keep comment' }))
+    await waitFor(() => expect(openDialogs()).toHaveLength(0))
+    expect(writes()).toEqual([])
+  })
+
+  it('a failed delete shows the mapped copy', async () => {
+    routes['DELETE /docs/comments/5'] = () => json(404, { detail: 'x', code: 'not_found' })
+    renderWith(<DocCommentItem comment={docComment()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Delete comment by Max' }))
+    const [dialog] = await waitFor(() => {
+      const open = openDialogs()
+      expect(open).toHaveLength(1)
+      return open
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete comment' }))
+    expect(
+      await screen.findByText("We couldn't find that. It may have been deleted."),
+    ).toBeInTheDocument()
   })
 })
