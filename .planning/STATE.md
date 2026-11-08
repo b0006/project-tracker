@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 4
 current_phase_name: GitHub Automation and Background Worker
 status: executing
-stopped_at: Completed 04-06-PLAN.md
-last_updated: "2026-11-08T03:34:18.778Z"
+stopped_at: Completed 04-07-PLAN.md
+last_updated: "2026-11-08T03:45:42.346Z"
 last_activity: 2026-11-07
 last_activity_desc: Phase 4 execution started
-state_head: 6e5cc60b408a7cd5434e5f5e71a35c294301b00a
+state_head: 424fe9169016553c15f1f2150d36a9e4d32d9d71
 progress:
   total_phases: 6
   completed_phases: 3
   total_plans: 47
-  completed_plans: 29
+  completed_plans: 30
   percent: 50
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 ## Current Position
 
 Phase: 4 (GitHub Automation and Background Worker) — EXECUTING
-Plan: 7 of 24
+Plan: 8 of 24
 Status: Ready to execute
 Last activity: 2026-11-07 — Phase 4 execution started
 
@@ -89,6 +89,7 @@ Progress: [█████░░░░░] 50% (3/6 phases; Phase 3: 7/7 plans, 
 | Phase 04 P04 | 6 min | 2 tasks | 11 files |
 | Phase 04 P05 | 12 min | 2 tasks | 9 files |
 | Phase 04 P06 | 20 min | 2 tasks | 66 files |
+| Phase 04 P07 | 8min | 2 tasks | 11 files |
 
 ## Accumulated Context
 
@@ -199,6 +200,9 @@ Recent decisions affecting current work:
 - [Phase 04]: 04-06: branch staleness uses repository.pushed_at for push, create and delete; PR staleness is per PR (an older snapshot neither inserts nor deletes)
 - [Phase 04]: 04-06: CI/review facts arriving before their PR link or for an unseen head sha are dropped; reconcile (04-12) restores them
 - [Phase 04]: 04-06: resolve_actor binds by numeric id, then case-insensitive login for users with no id; unknown non-bot accounts go to github_unmapped_accounts, deactivated teammates are credited as github
+- [Phase 04]: 04-07: Development order — PRs driving first (ready, draft, merged, closed; newest first; ties by PR number), branches by name (Edge 13 wins over UI-SPEC U3); PR-head branches not repeated
+- [Phase 04]: 04-07: PrSummary ranks driving non-revert PRs in a known state (merged > open ready > draft > closed); merge into develop shows merged on the badge, merged_into_default reuses the desired_status test
+- [Phase 04]: 04-07: Development authors map by bound github_user_id, else unbound case-insensitive login (mirrors resolve_actor); branch URLs are built server-side and escaped
 
 ### Pending Todos
 
@@ -221,6 +225,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-08T03:34:18.391Z
-Stopped at: Completed 04-06-PLAN.md
+Last session: 2026-11-08T03:45:41.952Z
+Stopped at: Completed 04-07-PLAN.md
 Resume file: None
