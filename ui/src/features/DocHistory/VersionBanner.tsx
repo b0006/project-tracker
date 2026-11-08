@@ -1,8 +1,13 @@
 import { Alert, App, Button, Flex } from 'antd'
 import { ArrowRightOutlined, RollbackOutlined } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
-import { useSaveDocPageMutation, type DocPage, type DocVersion } from '@/entities/Doc'
-import { errorMessage, getErrorCode, trackerApi } from '@/shared/api'
+import {
+  refreshDocPage,
+  useSaveDocPageMutation,
+  type DocPage,
+  type DocVersion,
+} from '@/entities/Doc'
+import { errorMessage, getErrorCode } from '@/shared/api'
 import { getRouteDoc } from '@/shared/const/router'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
 import { useAppDispatch } from '@/shared/lib/hooks'
@@ -63,12 +68,7 @@ export const VersionBanner = ({ page, version }: Props) => {
       const code = getErrorCode(error)
       if (code === 'stale_doc') {
         message.warning(errorMessage('stale_doc'))
-        dispatch(
-          trackerApi.util.invalidateTags([
-            { type: 'Doc', id: page.path },
-            { type: 'DocHistory', id: page.id },
-          ]),
-        )
+        dispatch(refreshDocPage(page))
       } else {
         message.error(errorMessage(code))
       }

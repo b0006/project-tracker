@@ -117,3 +117,13 @@ trackerApi.enhanceEndpoints({
     },
   },
 })
+
+/**
+ * Refetch a page and its history (the action to dispatch), for a write that failed because the
+ * page moved on (`stale_doc` on Restore). The tag scheme stays in this file (IN-02).
+ */
+export const refreshDocPage = (page: { path: string; id: number }) =>
+  trackerApi.util.invalidateTags([
+    { type: 'Doc', id: page.path },
+    { type: 'DocHistory', id: page.id },
+  ])

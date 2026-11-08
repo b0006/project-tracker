@@ -1,5 +1,7 @@
 import './api/cacheTags'
 
+export { refreshDocPage } from './api/cacheTags'
+
 export type {
   DocPage,
   DocTreeRow,
