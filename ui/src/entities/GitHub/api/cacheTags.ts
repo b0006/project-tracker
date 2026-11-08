@@ -19,9 +19,12 @@ import { trackerApi } from '@/shared/api'
 //   the jobs (Resync all on /github, UI-SPEC Contract 7); the deliveries never change on a resync.
 // - the Users page's unmapped accounts (`GitHubUnmapped`, D-21): a map binds the login to a user
 //   and removes the row, so it refetches the list, the users table (the new handle) and the status
-//   (its unmapped count); a dismiss only hides the row, so the list and the status. Both refetch
-//   on a failure too: `unmapped_account_not_found` means the cached row is stale. A handle saved
-//   through patchUser / createUser can bind an unmapped account as well (entities/User tags).
+//   (its unmapped count). PR authors and My work's Reviews requested are resolved on read from the
+//   handles, so it also refetches the Development cards and the team views (Team, My work), and
+//   `me` ('auth'): a lead who maps an account to themselves gets their own handle. A dismiss only
+//   hides the row, so the list and the status. Both refetch on a failure too:
+//   `unmapped_account_not_found` means the cached row is stale. A handle saved through patchUser /
+//   createUser can bind an unmapped account as well (entities/User tags).
 trackerApi.enhanceEndpoints({
   endpoints: {
     getTicketDevelopment: {
@@ -40,7 +43,14 @@ trackerApi.enhanceEndpoints({
       providesTags: ['GitHubUnmapped'],
     },
     mapUnmappedAccount: {
-      invalidatesTags: ['GitHubUnmapped', 'users', 'GitHubStatus'],
+      invalidatesTags: [
+        'GitHubUnmapped',
+        'users',
+        'auth',
+        'GitHubStatus',
+        'team',
+        'TicketDevelopment',
+      ],
     },
     dismissUnmappedAccount: {
       invalidatesTags: ['GitHubUnmapped', 'GitHubStatus'],
