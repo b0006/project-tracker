@@ -8,7 +8,12 @@ import {
   type TeamTicket,
 } from '@/entities/Team'
 import { selectUser } from '@/entities/User'
-import { PersonCard, SpecProgressPanel, StuckPanel } from '@/widgets/TeamView'
+import {
+  PersonCard,
+  SpecProgressPanel,
+  StuckPanel,
+  WaitingForReviewPanel,
+} from '@/widgets/TeamView'
 import { TakeButton } from '@/features/TakeTicket'
 
 const { Title, Text } = Typography
@@ -27,14 +32,15 @@ const TitleRow = ({ status }: { status?: TeamStatus }) => (
 )
 
 // UI-SPEC Interaction Contract 7: cards 2 per row at md–lg, 3 from xxl, one column on phones;
-// Stuck and Specs side by side from lg, stacked below.
+// Stuck (with Waiting for review under it) and Specs side by side from lg, stacked below.
 const PERSON_COL = { xs: 24, md: 12, xxl: 8 } as const
 const STUCK_COL = { xs: 24, lg: 14 } as const
 const SPECS_COL = { xs: 24, lg: 10 } as const
 
 /**
  * The Team page (`/team`, D-14..D-17, UI-SPEC "Team (/team)"): this week's progress, one card per
- * teammate in the server's order (name order), then the stuck tickets and each spec's progress.
+ * teammate in the server's order (name order), then the stuck tickets with the ready PRs waiting
+ * for review under them (Phase 4, U11), and each spec's progress.
  * The UI never sorts or groups people by activity, load or status, and shows no per-person
  * numbers. Two calls (Interaction Contract 4): the team status (people, stuck, cycle progress) and
  * spec progress, each loading and failing on its own; a spec failure never hides the people.
@@ -83,9 +89,14 @@ export const TeamPage = () => {
       </>
     )
     stuckPart = (
-      <Card title="Stuck">
-        <Skeleton active paragraph={{ rows: 3 }} />
-      </Card>
+      <>
+        <Card title="Stuck">
+          <Skeleton active paragraph={{ rows: 3 }} />
+        </Card>
+        <Card title="Waiting for review">
+          <Skeleton active paragraph={{ rows: 2 }} />
+        </Card>
+      </>
     )
   } else {
     teamPart = (
@@ -108,7 +119,13 @@ export const TeamPage = () => {
         </Row>
       </>
     )
-    stuckPart = <StuckPanel items={status.stuck} stuckAfterDays={status.stuck_after_days} />
+    // Waiting for review sits with Stuck: both flag work, never people (U11).
+    stuckPart = (
+      <>
+        <StuckPanel items={status.stuck} stuckAfterDays={status.stuck_after_days} />
+        <WaitingForReviewPanel items={status.prs_waiting_review ?? []} />
+      </>
+    )
   }
 
   return (
@@ -116,7 +133,13 @@ export const TeamPage = () => {
       <TitleRow status={status} />
       {teamPart}
       <Row gutter={[16, 16]}>
-        {stuckPart && <Col {...STUCK_COL}>{stuckPart}</Col>}
+        {stuckPart && (
+          <Col {...STUCK_COL}>
+            <Flex vertical gap={16}>
+              {stuckPart}
+            </Flex>
+          </Col>
+        )}
         <Col {...(stuckPart ? SPECS_COL : { xs: 24 })}>
           <SpecProgressPanel />
         </Col>
