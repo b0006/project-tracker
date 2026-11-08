@@ -59,8 +59,10 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
   clearAccessToken()
+  window.history.replaceState(null, '', '/')
 })
 
 /**
@@ -71,6 +73,7 @@ const renderView = (
   path: string,
   responses: (() => Response | Promise<Response>)[],
   tree: DocTreeRow[] = [],
+  url = '/',
 ) => {
   const store = configureStore({
     reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
@@ -98,7 +101,7 @@ const renderView = (
   })
   return render(
     <Provider store={store}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[url]}>
         <App>
           <DocView path={path} />
         </App>
@@ -124,7 +127,7 @@ describe('DocView states', () => {
     expect(await screen.findByText("Couldn't load this page.")).toBeInTheDocument()
     expect(screen.getByText('Check your connection and try again.')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Reload page' }))
-    expect(await screen.findByRole('heading', { level: 2, name: 'Data model' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 2, name: /^Data model/ })).toBeInTheDocument()
     expect(requests.filter((r) => r === '/docs/pages/by-path/tracker/architecture')).toHaveLength(2)
   })
 
@@ -149,7 +152,7 @@ describe('DocView states', () => {
 describe('DocView title rule', () => {
   it('uses the body h1 as the title and synthesizes nothing', async () => {
     renderView('tracker/architecture', [() => json(200, page())])
-    await screen.findByRole('heading', { level: 2, name: 'Data model' })
+    await screen.findByRole('heading', { level: 2, name: /^Data model/ })
     const h1s = screen.getAllByRole('heading', { level: 1 })
     expect(h1s).toHaveLength(1)
     expect(h1s[0]).toHaveTextContent('Architecture: Project Tracker')
@@ -177,7 +180,7 @@ describe('DocView title rule', () => {
     expect(within(title).queryByRole('button')).toBeNull()
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
     // The title comes first, then the body.
-    const overview = screen.getByRole('heading', { level: 2, name: 'Overview' })
+    const overview = screen.getByRole('heading', { level: 2, name: /^Overview/ })
     expect(title.compareDocumentPosition(overview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 })
@@ -374,5 +377,127 @@ describe('DocView breadcrumb', () => {
     )
     const crumbs = await screen.findByRole('navigation', { name: 'Breadcrumb' })
     await waitFor(() => expect(crumbs).toHaveTextContent('Product architecture›Login spec'))
+  })
+})
+
+const MCP_TOKEN = '1-получите-личный-токен'
+const setupPage = (over: Partial<DocPage> = {}) =>
+  page({
+    path: 'guides/mcp-setup',
+    title: 'Подключение MCP',
+    body_md:
+      '# Подключение MCP\n\n## 1. Получите личный токен\n\nТокен.\n\n### Где он\n\nSettings.\n\n#### Мелочь\n\nx\n',
+    sections: [
+      { anchor: 'подключение-mcp', heading: 'Подключение MCP', level: 1 },
+      { anchor: MCP_TOKEN, heading: '1. Получите личный токен', level: 2 },
+      { anchor: 'где-он', heading: 'Где он', level: 3 },
+      { anchor: 'мелочь', heading: 'Мелочь', level: 4 },
+    ],
+    ...over,
+  })
+
+const stubClipboard = (writeText: (text: string) => Promise<void>) => {
+  const spy = vi.fn(writeText)
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText: spy }, configurable: true })
+  return spy
+}
+
+describe('DocView Copy link', () => {
+  it('puts a named Copy link button in every h1-h4, after the heading text', async () => {
+    renderView('guides/mcp-setup', [() => json(200, setupPage())])
+    const h2 = await screen.findByRole('heading', { level: 2, name: /^1\. Получите личный токен/ })
+    const button = within(h2).getByRole('button', { name: 'Copy link to 1. Получите личный токен' })
+    expect(button).toHaveClass('doc-heading-link')
+    for (const [level, name] of [
+      [1, 'Подключение MCP'],
+      [3, 'Где он'],
+      [4, 'Мелочь'],
+    ] as const) {
+      const heading = screen.getByRole('heading', { level, name: new RegExp(`^${name}`) })
+      expect(within(heading).getByRole('button', { name: `Copy link to ${name}` })).toBeInTheDocument()
+    }
+  })
+
+  it('shows the Copy link tooltip', async () => {
+    renderView('tracker/architecture', [() => json(200, page())])
+    const button = await screen.findByRole('button', { name: 'Copy link to Data model' })
+    fireEvent.mouseEnter(button)
+    expect(await screen.findByText('Copy link')).toBeInTheDocument()
+  })
+
+  it('copies the absolute, percent-encoded link, sets the hash and says so', async () => {
+    const writeText = stubClipboard(async () => {})
+    const replaceState = vi.spyOn(window.history, 'replaceState')
+    renderView('guides/mcp-setup', [() => json(200, setupPage())])
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Copy link to 1. Получите личный токен' }),
+    )
+    const encoded = encodeURIComponent(MCP_TOKEN)
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith(
+        `${window.location.origin}/docs/guides/mcp-setup#${encoded}`,
+      ),
+    )
+    expect(replaceState).toHaveBeenCalled()
+    expect(window.location.hash).toBe(`#${encoded}`)
+    expect(
+      await screen.findByText('Link copied. Paste it into a ticket to link this section.'),
+    ).toBeInTheDocument()
+  })
+
+  it('says the copy failed when the clipboard refuses, and still sets the hash', async () => {
+    stubClipboard(async () => {
+      throw new DOMException('denied', 'NotAllowedError')
+    })
+    renderView('tracker/architecture', [() => json(200, page())])
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy link to Data model' }))
+    expect(
+      await screen.findByText("Couldn't copy the link. Copy it from the address bar instead."),
+    ).toBeInTheDocument()
+    expect(window.location.hash).toBe('#data-model')
+  })
+})
+
+describe('DocView deep links', () => {
+  it('scrolls to and focuses the heading of a percent-encoded Cyrillic hash', async () => {
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
+    renderView(
+      'guides/mcp-setup',
+      [() => json(200, setupPage())],
+      [],
+      `/docs/guides/mcp-setup#${encodeURIComponent(MCP_TOKEN)}`,
+    )
+    const heading = await screen.findByRole('heading', { level: 2, name: /^1\. Получите/ })
+    await waitFor(() => expect(document.activeElement).toBe(heading))
+    expect(scroll).toHaveBeenCalled()
+    expect(scroll.mock.contexts.at(-1)).toBe(heading)
+    // Instant: no smooth-scroll options.
+    expect(scroll.mock.calls.at(-1)).toEqual([])
+    expect(screen.queryByText(/That section isn't on this page anymore/)).toBeNull()
+  })
+
+  it('ignores a hash with a malformed escape and throws nothing', async () => {
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
+    renderView('tracker/architecture', [() => json(200, page())], [], '/docs/tracker/architecture#%E0%A4%A')
+    await screen.findByRole('heading', { level: 2, name: /^Data model/ })
+    expect(scroll).not.toHaveBeenCalled()
+    expect(screen.queryByText(/That section isn't on this page anymore/)).toBeNull()
+  })
+
+  it('says the section is gone when the hash names no heading, and closes', async () => {
+    renderView('tracker/architecture', [() => json(200, page())], [], '/docs/tracker/architecture#renamed-section')
+    const notice = await screen.findByText(
+      "That section isn't on this page anymore. It may have been renamed; the outline lists the current ones.",
+    )
+    // Among the page chrome banners.
+    expect(within(screen.getByTestId('doc-meta')).getByText(/That section isn't/)).toBe(notice)
+    fireEvent.click(screen.getByRole('button', { name: /close/i }))
+    await waitFor(() => expect(screen.queryByText(/That section isn't on this page anymore/)).toBeNull())
+  })
+
+  it('focuses the page title when a page opens without a hash', async () => {
+    renderView('tracker/architecture', [() => json(200, page())])
+    const title = await screen.findByRole('heading', { level: 1 })
+    await waitFor(() => expect(document.activeElement).toBe(title))
   })
 })

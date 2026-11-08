@@ -165,9 +165,9 @@ describe('DocsPage', () => {
     renderAt('/docs/tracker/architecture', {
       '/docs/pages/by-path/tracker/architecture': () => json(200, page()),
     })
-    const dataModel = await screen.findByRole('heading', { level: 2, name: 'Data model' })
+    const dataModel = await screen.findByRole('heading', { level: 2, name: /^Data model/ })
     expect(dataModel).toHaveAttribute('id', 'data-model')
-    expect(screen.getByRole('heading', { level: 2, name: 'Deviations' })).toHaveAttribute(
+    expect(screen.getByRole('heading', { level: 2, name: /^Deviations/ })).toHaveAttribute(
       'id',
       'deviations',
     )
@@ -178,7 +178,7 @@ describe('DocsPage', () => {
     renderAt('/docs/tracker/architecture/', {
       '/docs/pages/by-path/tracker/architecture': () => json(200, page()),
     })
-    expect(await screen.findByRole('heading', { level: 2, name: 'Data model' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 2, name: /^Data model/ })).toBeInTheDocument()
   })
 
   it('shows the grouped tree as the landing body, with no tree column', async () => {
@@ -232,7 +232,7 @@ describe('DocsPage', () => {
       '/docs/pages/by-path/tracker/architecture': () => json(200, page()),
       '/docs/tree': () => json(500, { detail: 'boom', code: 'internal_error' }),
     })
-    expect(await screen.findByRole('heading', { level: 2, name: 'Data model' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 2, name: /^Data model/ })).toBeInTheDocument()
     expect(await screen.findByText("Couldn't load the docs.")).toBeInTheDocument()
   })
 
@@ -252,7 +252,7 @@ describe('DocsPage', () => {
       '/docs/tree': () =>
         json(200, { pages: [row('tracker/architecture', 'Architecture: Project Tracker')] }),
     })
-    expect(await screen.findByRole('heading', { level: 2, name: 'Data model' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 2, name: /^Data model/ })).toBeInTheDocument()
     const column = screen.getByTestId('docs-tree-column')
     expect(column).toHaveStyle({ width: '240px', position: 'sticky', top: '88px' })
     expect(column.style.maxHeight).toBe('calc(100vh - 112px)')
@@ -276,14 +276,14 @@ describe('DocsPage', () => {
           ],
         }),
     })
-    expect(await screen.findByRole('heading', { level: 2, name: 'Data model' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 2, name: /^Data model/ })).toBeInTheDocument()
     expect(screen.queryByTestId('docs-tree-column')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: /Pages/ }))
     const drawer = await screen.findByRole('dialog')
     expect(within(drawer).getByText('Docs')).toBeInTheDocument()
     expect(document.querySelector('.ant-drawer-open')).not.toBeNull()
     fireEvent.click(await within(drawer).findByRole('link', { name: 'Frontend pattern library' }))
-    expect(await screen.findByRole('heading', { level: 2, name: 'Layers' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 2, name: /^Layers/ })).toBeInTheDocument()
     await waitFor(() =>
       expect(document.querySelector('.ant-drawer-open')).toBeNull(),
     )
@@ -364,7 +364,7 @@ describe('DocsPage search', () => {
           ],
         }),
     })
-    await screen.findByRole('heading', { level: 2, name: 'Data model' })
+    await screen.findByRole('heading', { level: 2, name: /^Data model/ })
     search('refresh')
     expect(location()).toBe('/docs?q=refresh')
     expect(await screen.findByRole('heading', { level: 5, name: 'Results for “refresh”' })).toBeInTheDocument()
@@ -406,7 +406,7 @@ describe('DocsPage search', () => {
     })
     fireEvent.click(await screen.findByRole('link', { name: 'Data model' }))
     expect(location()).toBe('/docs/tracker/architecture#data-model')
-    expect(await screen.findByRole('heading', { level: 2, name: 'Data model' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 2, name: /^Data model/ })).toBeInTheDocument()
   })
 
   it('renders markup in titles and snippets as text, never as HTML', async () => {
@@ -431,7 +431,7 @@ describe('DocsPage search', () => {
 
   it('sends nothing for one character and says to type at least 2', async () => {
     renderAt('/docs/tracker/architecture', pageRoutes)
-    await screen.findByRole('heading', { level: 2, name: 'Data model' })
+    await screen.findByRole('heading', { level: 2, name: /^Data model/ })
     search(' a ')
     expect(await screen.findByText('Type at least 2 characters.')).toBeInTheDocument()
     expect(location()).toBe('/docs/tracker/architecture')
@@ -500,14 +500,15 @@ describe('DocsPage search', () => {
       ...pageRoutes,
       '/docs/search': () => json(200, { q: 'x', hits: [] }),
     })
-    await screen.findByRole('heading', { level: 2, name: 'Data model' })
+    await screen.findByRole('heading', { level: 2, name: /^Data model/ })
     search('refresh')
     expect(location()).toBe('/docs?q=refresh')
     search('refresh token')
     expect(location()).toBe('/docs?q=refresh%20token')
     fireEvent.keyDown(field(), { key: 'Escape', code: 'Escape', keyCode: 27 })
     expect(location()).toBe('/docs/tracker/architecture')
-    expect(await screen.findByText('Data model', { selector: 'h2' })).toBeInTheDocument()
+    // The page comes back from the cache and refetches; allow a slow CI box some time.
+    await screen.findByText('Data model', { selector: 'h2' }, { timeout: 3000 })
     expect(field()).toHaveValue('')
   })
 
@@ -522,5 +523,122 @@ describe('DocsPage search', () => {
     fireEvent.click(clear)
     expect(location()).toBe('/docs')
     expect(await screen.findByRole('heading', { level: 3, name: 'Docs' })).toBeInTheDocument()
+  })
+})
+
+const outlinePage = (over: Partial<DocPage> = {}) =>
+  page({
+    body_md:
+      '# Architecture: Project Tracker\n\n## Data model\n\nTables.\n\n### Tickets\n\nRows.\n\n#### Keys\n\nUL.\n\n## Деплой\n\nBox.\n',
+    sections: [
+      { anchor: 'architecture-project-tracker', heading: 'Architecture: Project Tracker', level: 1 },
+      { anchor: 'data-model', heading: 'Data model', level: 2 },
+      { anchor: 'tickets', heading: 'Tickets', level: 3 },
+      { anchor: 'keys', heading: 'Keys', level: 4 },
+      { anchor: 'деплой', heading: 'Деплой', level: 2 },
+    ],
+    ...over,
+  })
+
+const flatPage = () =>
+  page({
+    body_md: '# Architecture: Project Tracker\n\nJust text.\n',
+    sections: [
+      { anchor: 'architecture-project-tracker', heading: 'Architecture: Project Tracker', level: 1 },
+    ],
+  })
+
+const outlineRoutes = (body: () => DocPage = () => outlinePage()) => ({
+  '/docs/pages/by-path/tracker/architecture': () => json(200, body()),
+  '/docs/tree': () => json(200, { pages: [row('tracker/architecture', 'Architecture: Project Tracker'), row('conventions/frontend', 'Frontend pattern library')] }),
+  '/docs/pages/by-path/conventions/frontend': () =>
+    json(200, page({ path: 'conventions/frontend', title: 'Frontend', body_md: '# Frontend\n\n## Layers\n', sections: [] })),
+})
+
+describe('DocsPage outline', () => {
+  beforeEach(() => {
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+  })
+
+  it('from xl shows the h2/h3 outline in a 200px sticky right column, h3 nested, no button', async () => {
+    viewport(1280)
+    renderAt('/docs/tracker/architecture', outlineRoutes())
+    const nav = await screen.findByRole('navigation', { name: 'On this page' })
+    const column = screen.getByTestId('docs-outline-column')
+    expect(column).toContainElement(nav)
+    expect(column).toHaveStyle({ width: '200px', position: 'sticky', top: '88px' })
+    expect(column.style.maxHeight).toBe('calc(100vh - 112px)')
+    expect(within(nav).getByText('On this page')).toBeInTheDocument()
+    const links = within(nav).getAllByRole('link')
+    expect(links.map((a) => a.textContent)).toEqual(['Data model', 'Tickets', 'Деплой'])
+    // Unencoded hrefs: AntD Anchor looks the raw text up with getElementById.
+    expect(links.map((a) => a.getAttribute('href'))).toEqual(['#data-model', '#tickets', '#деплой'])
+    expect(links[0]).toHaveAttribute('title', 'Data model')
+    // h3 nested under its h2.
+    const dataModelItem = links[0].closest('.ant-anchor-link') as HTMLElement
+    expect(within(dataModelItem).getByRole('link', { name: 'Tickets' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /On this page/ })).toBeNull()
+  })
+
+  it('an outline click jumps to the heading at once, without a history entry', async () => {
+    viewport(1280)
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
+    renderAt('/docs/tracker/architecture', outlineRoutes())
+    const nav = await screen.findByRole('navigation', { name: 'On this page' })
+    fireEvent.click(within(nav).getByRole('link', { name: 'Деплой' }))
+    const heading = screen.getByRole('heading', { level: 2, name: /^Деплой/ })
+    expect(scroll.mock.contexts.at(-1)).toBe(heading)
+    expect(document.activeElement).toBe(heading)
+    expect(window.location.hash).toBe(`#${encodeURIComponent('деплой')}`)
+    window.history.replaceState(null, '', '/')
+  })
+
+  it('between md and xl opens the outline in a drawer that closes on a click', async () => {
+    viewport(1024)
+    renderAt('/docs/tracker/architecture', outlineRoutes())
+    await screen.findByRole('heading', { level: 2, name: /^Data model/ })
+    expect(screen.queryByTestId('docs-outline-column')).toBeNull()
+    fireEvent.click(await screen.findByRole('button', { name: /On this page/ }))
+    const drawer = await screen.findByRole('dialog')
+    expect(within(drawer).getByRole('navigation', { name: 'On this page' })).toBeInTheDocument()
+    fireEvent.click(within(drawer).getByRole('link', { name: 'Tickets' }))
+    await waitFor(() => expect(document.querySelector('.ant-drawer-open')).toBeNull())
+  })
+
+  it('below md shows Pages and On this page together under the search', async () => {
+    viewport(375)
+    renderAt('/docs/tracker/architecture', outlineRoutes())
+    const button = await screen.findByRole('button', { name: /On this page/ })
+    const pages = screen.getByRole('button', { name: /Pages/ })
+    expect(button.parentElement).toBe(pages.parentElement)
+  })
+
+  it.each([1280, 1024])('a page with no h2/h3 has no outline and no button at %ipx', async (width) => {
+    viewport(width)
+    renderAt('/docs/tracker/architecture', outlineRoutes(flatPage))
+    await screen.findByText('Just text.')
+    expect(screen.queryByRole('navigation', { name: 'On this page' })).toBeNull()
+    expect(screen.queryByTestId('docs-outline-column')).toBeNull()
+    expect(screen.queryByRole('button', { name: /On this page/ })).toBeNull()
+  })
+
+  it('the landing and the search results have no outline', async () => {
+    viewport(1280)
+    renderAt('/docs', { ...outlineRoutes(), '/docs/search': () => json(200, { q: 'x', hits: [] }) })
+    await screen.findByRole('heading', { level: 3, name: 'Docs' })
+    expect(screen.queryByRole('navigation', { name: 'On this page' })).toBeNull()
+    search('tickets')
+    await screen.findByText(/No sections match/)
+    expect(screen.queryByRole('navigation', { name: 'On this page' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /On this page/ })).toBeNull()
+  })
+
+  it('moves focus to the page title after opening another page from the tree', async () => {
+    viewport(1280)
+    renderAt('/docs/tracker/architecture', outlineRoutes())
+    const column = await screen.findByTestId('docs-tree-column')
+    fireEvent.click(await within(column).findByRole('link', { name: 'Frontend pattern library' }))
+    const title = await screen.findByRole('heading', { level: 1, name: /^Frontend/ })
+    await waitFor(() => expect(document.activeElement).toBe(title))
   })
 })
