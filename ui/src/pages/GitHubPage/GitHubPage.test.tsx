@@ -621,6 +621,31 @@ describe('GitHubPage: Resync card', () => {
     expect(alert.closest('.ant-alert')).toHaveClass('ant-alert-info')
   })
 
+  // ui1 IN-05: a failed run (a toast) must not leave the previous run's success on screen.
+  it('clears the previous result when a new run fails', async () => {
+    let fail = false
+    serve((path) =>
+      path === '/github/resync' && fail
+        ? json(502, { detail: 'x', code: 'github_unavailable' })
+        : undefined,
+    )
+    renderPage()
+    await resyncAll()
+    const text = 'Checked 3 tickets: 1 moved, 2 already up to date.'
+    await screen.findByText(text)
+    fail = true
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /Resync all tickets/ })).not.toBeDisabled(),
+    )
+    fireEvent.click(screen.getByRole('button', { name: /Resync all tickets/ }))
+    const oks = await screen.findAllByRole('button', { name: 'Resync all' })
+    fireEvent.click(oks[oks.length - 1])
+    expect(
+      await screen.findByText("GitHub didn't answer. Nothing was changed; try again in a minute."),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(text)).toBeNull()
+  })
+
   it('closes the result Alert', async () => {
     serve()
     renderPage()

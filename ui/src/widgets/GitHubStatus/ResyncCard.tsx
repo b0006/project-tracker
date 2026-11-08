@@ -25,7 +25,8 @@ const outcome = (r: ResyncResponse): Outcome => {
 /**
  * The GitHub page's Resync card (UI-SPEC "GitHub page", Contract 7, D-22): what a team resync
  * does, the Resync all tickets action, and the last run's result as a closable Alert that stays
- * after the confirm closes. Nothing to load, so no Skeleton.
+ * after the confirm closes. A new run clears the old result first, so a failed run (its error is a
+ * toast) never leaves the previous success on screen. Nothing to load, so no Skeleton.
  */
 export const ResyncCard = () => {
   const [result, setResult] = useState<Outcome | null>(null)
@@ -38,7 +39,7 @@ export const ResyncCard = () => {
           Tickets in BLOCKED, WONTFIX, IDEA or DONE are never moved. Without a token it recomputes
           from stored data only.
         </Paragraph>
-        <ResyncAllButton onResult={(r) => setResult(outcome(r))} />
+        <ResyncAllButton onStart={() => setResult(null)} onResult={(r) => setResult(outcome(r))} />
         {result && (
           <Alert
             // A new run remounts the Alert, so a closed one comes back with the new result.

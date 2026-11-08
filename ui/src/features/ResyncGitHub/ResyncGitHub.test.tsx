@@ -362,6 +362,49 @@ describe('ResyncAllButton', () => {
     expect(posts()).toHaveLength(1)
   })
 
+  // ui1 IN-05: a fast double click must not stack two confirms (two concurrent team runs).
+  it('opens one confirm on a double click and stays disabled until it closes', async () => {
+    renderAll()
+    fireEvent.click(allButton())
+    fireEvent.click(allButton())
+    await waitFor(() => expect(confirmTitle()).toBeInTheDocument())
+    expect(
+      screen.getAllByText('Resync every ticket with GitHub links?', {
+        selector: '.ant-modal-confirm-title',
+      }),
+    ).toHaveLength(1)
+    expect(allButton()).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Not now' }))
+    await waitFor(() => expect(allButton()).not.toBeDisabled())
+    expect(posts()).toHaveLength(0)
+  })
+
+  it('stays disabled while a run is in flight and calls onStart before the answer', async () => {
+    let release: (r: Response) => void = () => {}
+    fetchMock.mockImplementation(() => new Promise<Response>((resolve) => (release = resolve)))
+    const onStart = vi.fn()
+    const onResult = vi.fn()
+    const store = makeStore('lead')
+    render(
+      <Provider store={store}>
+        <App>
+          <ResyncAllButton onResult={onResult} onStart={onStart} />
+        </App>
+      </Provider>,
+    )
+    fireEvent.click(allButton())
+    fireEvent.click(await screen.findByRole('button', { name: 'Resync all' }))
+    await waitFor(() => expect(posts()).toHaveLength(1))
+    expect(onStart).toHaveBeenCalledTimes(1)
+    expect(onResult).not.toHaveBeenCalled()
+    fireEvent.click(allButton())
+    expect(allButton()).toBeDisabled()
+    release(json(200, result()))
+    await waitFor(() => expect(onResult).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(allButton()).not.toBeDisabled())
+    expect(posts()).toHaveLength(1)
+  })
+
   it('shows the error copy as a toast, closes the confirm and reports nothing', async () => {
     fetchMock.mockResolvedValue(json(502, { detail: 'x', code: 'github_unavailable' }))
     const { onResult } = renderAll()
