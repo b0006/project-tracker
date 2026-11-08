@@ -392,6 +392,19 @@ export const DocView = ({ path, version }: Props) => {
   // The path being edited (so opening another page leaves the editor; D-05, Contract 8).
   const [editingPath, setEditingPath] = useState<string | null>(null)
   const contentRef = useRef<HTMLDivElement>(null)
+  // Closing the editor (Stop editing, No changes to save, a save) puts focus back on Edit, which
+  // mounts again with the page view; otherwise it would fall to the body (IN-06).
+  const refocusEdit = useRef(false)
+  const closeEditor = () => {
+    refocusEdit.current = true
+    setEditingPath(null)
+  }
+  const editButtonRef = (button: HTMLButtonElement | null) => {
+    if (button && refocusEdit.current) {
+      refocusEdit.current = false
+      button.focus()
+    }
+  }
   // The notice a reader closed, per page and hash, so it stays closed until the link changes.
   const [closedFor, setClosedFor] = useState<string | null>(null)
   const pagePath = page?.path
@@ -463,6 +476,7 @@ export const DocView = ({ path, version }: Props) => {
       <>
         {isTeam && !viewingVersion && (
           <Button
+            ref={editButtonRef}
             size="small"
             icon={<EditOutlined aria-hidden />}
             onClick={() => setEditingPath(page.path)}
@@ -507,8 +521,8 @@ export const DocView = ({ path, version }: Props) => {
         key={page.id}
         mode="edit"
         page={page}
-        onDone={() => setEditingPath(null)}
-        onCancel={() => setEditingPath(null)}
+        onDone={closeEditor}
+        onCancel={closeEditor}
       />
     )
   } else if (page && shown) {

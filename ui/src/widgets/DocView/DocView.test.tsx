@@ -623,7 +623,9 @@ describe('DocView edit (lead)', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
     fireEvent.click(screen.getByRole('button', { name: 'Stop editing' }))
     expect(await screen.findByTestId('doc-meta')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument()
+    const edit = screen.getByRole('button', { name: 'Edit' })
+    // Focus goes back to Edit, never to the body (IN-06).
+    await waitFor(() => expect(document.activeElement).toBe(edit))
   })
 
   it('a lead sees no Edit on a repo page', async () => {
