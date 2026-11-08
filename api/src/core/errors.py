@@ -38,7 +38,8 @@ Do not rename them. Codes in use:
   path that is not 1-4 lowercase `[a-z0-9-]` segments joined by `/`, or a team page under a
   repo root), invalid_doc_title, doc_too_long (a doc body over 200,000 characters),
   invalid_doc_status (D-14 ADR status / superseded_by rules), invalid_spec_labels,
-  invalid_doc_visibility, invalid_change_note
+  invalid_doc_visibility, invalid_change_note, revision_required (an MCP `save_doc` edit
+  confirmed without the page `revision` from its preview)
 
 `extra` (ADR 0015) carries additive fields for one error, such as `keys`. The REST handler merges
 it into the body without ever overriding `detail` or `code`; MCP shows only `detail`, so anything

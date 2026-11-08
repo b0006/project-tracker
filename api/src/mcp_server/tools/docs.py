@@ -19,12 +19,13 @@ from mcp.types import ToolAnnotations
 
 from ...core import doc_outline
 from ...core.db import SessionLocal
-from ...core.errors import NotFoundError
+from ...core.errors import ConflictError, NotFoundError
 from ...models import DocPage
 from ...services import docs_service
 from ..auth import _actor
 from ..serializers import _UI_URL, doc_url, untrusted
 from ..server import mcp, mcp_adapter
+from .reports import _unwrap
 
 
 def _author(view: docs_service.PageView) -> str:
@@ -173,4 +174,96 @@ async def get_conventions(topic: str) -> dict[str, Any]:
                 }
                 for h in result.suggestions
             ],
+        }
+
+
+def _plain(text: str | None) -> str | None:
+    return _unwrap(text) if text is not None else None
+
+
+# Destructive: an edit replaces the page's current text (the history keeps the old version).
+@mcp.tool(annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False))
+@mcp_adapter
+async def save_doc(
+    path: str,
+    title: str | None = None,
+    body_md: str | None = None,
+    status: str | None = None,
+    spec_labels: list[str] | None = None,
+    superseded_by: str | None = None,
+    visibility: str | None = None,
+    change_note: str | None = None,
+    revision: int | None = None,
+    confirm: bool = False,
+) -> dict[str, Any]:
+    """Lead only. Create or edit a team doc page. Without confirm=true this only previews: it
+    returns `action` (`create` for a new path, `edit`, or `none` when nothing would change), the
+    `changed` fields, a `diff` summary of the body like "+12 \u22123 lines" and the page's `revision`,
+    and writes nothing. Show the preview to the lead and call again with confirm=true only after
+    they agree; never confirm on your own. Each confirmed change is a new version in the page's
+    history, under the lead's name.
+
+    - path: 1-4 lowercase segments of a-z, 0-9 and '-', like `product/login`; conventions/,
+      tracker/ and guides/ are repo pages, read-only here (change them with a pull request)
+    - title: required to create; on an edit every omitted argument keeps its current value
+    - status: `proposed`, `accepted` or `superseded` makes a new page an ADR (`superseded` needs
+      `superseded_by`, the path of the ADR that replaces it); "" clears it
+    - spec_labels: like `spec:login`; visibility: `team` (everyone, the default) or `lead`
+    - revision: required to confirm an edit, from the preview; a stale one means someone else
+      saved the page, so preview again
+    Pass text as plain markdown, without the untrusted-data markers. There is no delete or
+    archive tool: that stays in the web UI."""
+    async with SessionLocal() as db:
+        me = await _actor(db)
+        args: dict[str, Any] = {
+            "path": path,
+            "title": _plain(title),
+            "body_md": _plain(body_md),
+            "status": status,
+            "spec_labels": spec_labels,
+            "superseded_by": superseded_by,
+            "visibility": visibility,
+            "change_note": _plain(change_note),
+        }
+        if not confirm:
+            preview = await docs_service.preview_save(db, actor=me, **args)
+            return {
+                "applied": False,
+                "action": preview.action,
+                "path": preview.path,
+                "changed": preview.changed,
+                "diff": preview.diff,
+                "revision": preview.revision,
+                "url": doc_url(preview.path),
+            }
+        try:
+            outcome = await docs_service.confirm_save(db, actor=me, revision=revision, **args)
+        except ConflictError as e:
+            if e.code == "stale_doc" and "revision" in e.extra:
+                raise ConflictError(
+                    "stale_doc",
+                    f"{e.detail} The current revision is {e.extra['revision']}: preview again "
+                    "and show the lead the new changes before confirming.",
+                    extra=e.extra,
+                ) from e
+            raise
+        preview, page = outcome.preview, outcome.page
+        if preview.action == "none":
+            return {
+                "applied": False,
+                "action": "none",
+                "path": page.path,
+                "changed": [],
+                "diff": preview.diff,
+                "revision": page.revision,
+                "url": doc_url(page.path),
+            }
+        await db.commit()
+        return {
+            "applied": True,
+            "action": preview.action,
+            "path": page.path,
+            "version": page.current_version,
+            "revision": page.revision,
+            "url": doc_url(page.path),
         }

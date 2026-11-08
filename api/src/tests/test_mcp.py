@@ -298,7 +298,7 @@ TEAM_TOOLS = {"team_status", "spec_progress"}
 # Phase 4 (D-25, D-29): a ticket's development status and the confirmed manual PR link.
 GITHUB_TOOLS = {"ticket_dev_status", "link_pr"}
 # Phase 5 (D-11, D-12): the docs tools, under the cap of 30 set by ADR 0019.
-DOC_TOOLS = {"list_docs", "get_doc", "get_conventions"}
+DOC_TOOLS = {"list_docs", "get_doc", "get_conventions", "save_doc"}
 ALL_TOOLS = (
     TICKET_TOOLS | CYCLE_TOOLS | USER_TOOLS | REPORT_TOOLS | TEAM_TOOLS | GITHUB_TOOLS | DOC_TOOLS
 )
@@ -320,7 +320,7 @@ async def test_tool_names_are_exactly_the_locked_set_and_never_handle_passwords(
     one slot for Phase 6. A new tool means updating this set and that budget on purpose."""
     names = {t.name for t in await m.mcp.list_tools()}
     assert names == ALL_TOOLS
-    assert len(names) == 28
+    assert len(names) == 29
     assert len(names) <= 30
     assert not any("create_user" in n or "reset_password" in n for n in names)
 

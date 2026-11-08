@@ -47,6 +47,7 @@ The docs rules shared by REST, MCP, the CLI and the worker. Rules:
 
 from __future__ import annotations
 
+import difflib
 import hashlib
 import re
 from dataclasses import dataclass, field
@@ -690,6 +691,40 @@ def _keep_or(value: str | None, current: str | None) -> str | None:
     return value or None
 
 
+async def _merged_fields(
+    db: AsyncSession,
+    *,
+    page: DocPage,
+    current: DocPageVersion | None,
+    title: str | None,
+    body_md: str | None,
+    status: str | None,
+    superseded_by: str | None,
+    spec_labels: list[str] | None,
+    visibility: str | None,
+    change_note: str | None,
+) -> ValidatedFields:
+    """A save's fields merged over the page (`None` keeps, `""` clears status / superseded_by)
+    and validated: the one merge `save_page` and the MCP `save_doc` preview share."""
+    merged_status = _keep_or(status, page.status)
+    return await validate_fields(
+        db,
+        kind=page.kind,
+        page_path=page.path,
+        title=title if title is not None else page.title,
+        body_md=body_md if body_md is not None else (current.body_md if current else ""),
+        status=merged_status,
+        superseded_by=(
+            _keep_or(superseded_by, page.superseded_by_path)
+            if merged_status == "superseded"
+            else None
+        ),
+        spec_labels=spec_labels if spec_labels is not None else list(page.spec_labels or []),
+        visibility=visibility if visibility is not None else page.visibility,
+        change_note=change_note,
+    )
+
+
 async def save_page(
     db: AsyncSession,
     *,
@@ -716,21 +751,16 @@ async def save_page(
     if revision != page.revision:
         raise ConflictError("stale_doc", STALE_DETAIL, extra={"revision": page.revision})
     current = await _current_version(db, page)
-    merged_status = _keep_or(status, page.status)
-    fields = await validate_fields(
+    fields = await _merged_fields(
         db,
-        kind=page.kind,
-        page_path=page.path,
-        title=title if title is not None else page.title,
-        body_md=body_md if body_md is not None else (current.body_md if current else ""),
-        status=merged_status,
-        superseded_by=(
-            _keep_or(superseded_by, page.superseded_by_path)
-            if merged_status == "superseded"
-            else None
-        ),
-        spec_labels=spec_labels if spec_labels is not None else list(page.spec_labels or []),
-        visibility=visibility if visibility is not None else page.visibility,
+        page=page,
+        current=current,
+        title=title,
+        body_md=body_md,
+        status=status,
+        superseded_by=superseded_by,
+        spec_labels=spec_labels,
+        visibility=visibility,
         change_note=change_note,
     )
     if not changed_fields(current, fields):
@@ -749,6 +779,180 @@ async def save_page(
     await db.flush()
     await _rebuild_sections(db, page, fields.body_md)
     return SaveResult(page=page, changed=True)
+
+
+# ── MCP save_doc: preview, then confirm (D-11, D-14) ──────────────────────────
+
+
+def diff_summary(old_body: str, new_body: str) -> str:
+    """The line count of a body change, like `+12 \u22123 lines` (a real minus sign) (a unified diff without context)."""
+    lines = list(difflib.unified_diff(old_body.splitlines(), new_body.splitlines(), n=0))
+    added = removed = 0
+    for line in lines[2:]:  # the first two lines are the ---/+++ file headers
+        if line.startswith("+"):
+            added += 1
+        elif line.startswith("-"):
+            removed += 1
+    return f"+{added} \u2212{removed} lines"
+
+
+@dataclass
+class SavePreview:
+    action: str  # create | edit | none (nothing would change, nothing is written)
+    path: str
+    changed: list[str]  # the versioned fields that would change (every field on create)
+    diff: str  # `diff_summary` of the body
+    revision: int | None  # the page's current revision (None on create); an edit needs it
+    page: DocPage | None = None
+
+
+@dataclass
+class SaveOutcome:
+    preview: SavePreview
+    page: DocPage
+
+
+def _create_fields(
+    title: str | None,
+    body_md: str | None,
+    status: str | None,
+    superseded_by: str | None,
+    spec_labels: list[str] | None,
+    visibility: str | None,
+) -> dict:
+    return {
+        "title": title or "",
+        "body_md": body_md or "",
+        "status": status or None,
+        "superseded_by": superseded_by or None,
+        "spec_labels": spec_labels or [],
+        "visibility": visibility or "team",
+    }
+
+
+async def preview_save(
+    db: AsyncSession,
+    *,
+    actor: Actor,
+    path: str,
+    title: str | None = None,
+    body_md: str | None = None,
+    status: str | None = None,
+    spec_labels: list[str] | None = None,
+    superseded_by: str | None = None,
+    visibility: str | None = None,
+    change_note: str | None = None,
+) -> SavePreview:
+    """What `save_doc` would do, writing nothing. Order: lead first (a member is `forbidden` on
+    any path, existing or not), the path rule, then an existing page (any visibility: the actor
+    is a lead) is an edit: `doc_read_only` for a repo page, else the save's fields merged and
+    validated exactly like `save_page`. A new path is a create under the team-path rule: a title
+    is required, the body defaults to empty and giving a status makes an ADR. Only reads."""
+    require_lead(actor)
+    check_path(path)
+    page = (
+        await db.execute(select(DocPage).where(DocPage.path == path, visible_clause(actor)))
+    ).scalar_one_or_none()
+    if page is not None:
+        _check_writable(page)
+        current = await _current_version(db, page)
+        fields = await _merged_fields(
+            db,
+            page=page,
+            current=current,
+            title=title,
+            body_md=body_md,
+            status=status,
+            superseded_by=superseded_by,
+            spec_labels=spec_labels,
+            visibility=visibility,
+            change_note=change_note,
+        )
+        changed = changed_fields(current, fields)
+        return SavePreview(
+            action="edit" if changed else "none",
+            path=path,
+            changed=changed,
+            diff=diff_summary(current.body_md if current else "", fields.body_md),
+            revision=page.revision,
+            page=page,
+        )
+    check_team_path(path)
+    values = _create_fields(title, body_md, status, superseded_by, spec_labels, visibility)
+    fields = await validate_fields(
+        db,
+        kind="adr" if values["status"] else "page",
+        page_path=path,
+        change_note=change_note,
+        **values,
+    )
+    return SavePreview(
+        action="create",
+        path=path,
+        changed=changed_fields(None, fields),
+        diff=diff_summary("", fields.body_md),
+        revision=None,
+    )
+
+
+async def confirm_save(
+    db: AsyncSession,
+    *,
+    actor: Actor,
+    path: str,
+    revision: int | None = None,
+    title: str | None = None,
+    body_md: str | None = None,
+    status: str | None = None,
+    spec_labels: list[str] | None = None,
+    superseded_by: str | None = None,
+    visibility: str | None = None,
+    change_note: str | None = None,
+) -> SaveOutcome:
+    """`save_doc` with `confirm=true`: the preview again (every rule), then the write through the
+    same `create_page` / `save_page` as REST. An edit needs `revision` (422 `revision_required`)
+    and a stale one is 409 `stale_doc`; `none` writes nothing. Only flushes."""
+    preview = await preview_save(
+        db,
+        actor=actor,
+        path=path,
+        title=title,
+        body_md=body_md,
+        status=status,
+        spec_labels=spec_labels,
+        superseded_by=superseded_by,
+        visibility=visibility,
+        change_note=change_note,
+    )
+    if preview.action == "create":
+        values = _create_fields(title, body_md, status, superseded_by, spec_labels, visibility)
+        page = await create_page(db, actor=actor, path=path, change_note=change_note, **values)
+        return SaveOutcome(preview=preview, page=page)
+    assert preview.page is not None
+    if preview.action == "none":
+        return SaveOutcome(preview=preview, page=preview.page)
+    if revision is None:
+        raise UnprocessableError(
+            "revision_required",
+            f"Editing a page needs the revision you previewed (the current one is "
+            f"{preview.page.revision}): call save_doc without confirm, show the preview, then "
+            "confirm with its revision.",
+            extra={"revision": preview.page.revision},
+        )
+    result = await save_page(
+        db,
+        actor=actor,
+        page_id=preview.page.id,
+        revision=revision,
+        title=title,
+        body_md=body_md,
+        status=status,
+        superseded_by=superseded_by,
+        spec_labels=spec_labels,
+        visibility=visibility,
+        change_note=change_note,
+    )
+    return SaveOutcome(preview=preview, page=result.page)
 
 
 async def _set_archived(db: AsyncSession, *, actor: Actor, page_id: int, archived: bool) -> DocPage:
