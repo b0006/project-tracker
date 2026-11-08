@@ -446,7 +446,7 @@ export const DocEditor = ({ mode, page, initial, onDone, onCancel }: Props) => {
           <Flex vertical gap={8} style={{ marginBottom: 24 }}>
             <Text>
               <Text type="secondary">Path </Text>
-              <Text code>{`/docs/${page.path}`}</Text>
+              <Text code style={{ overflowWrap: 'anywhere' }}>{`/docs/${page.path}`}</Text>
             </Text>
             <Text>
               <Text type="secondary">Kind </Text>
