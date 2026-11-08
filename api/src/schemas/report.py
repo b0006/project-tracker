@@ -29,6 +29,14 @@ class TicketRef(BaseModel):
     title: str
 
 
+class GithubHint(BaseModel):
+    """A GitHub fact offered next to «Сложности» (D-27), never written into it: `PR #12 ждёт
+    ревью 3 дня` or `PR #14: CI падает`, with the PR's URL."""
+
+    text: str
+    url: str | None
+
+
 class ReportSubmission(BaseModel):
     version: int
     submitted_at: datetime
@@ -50,6 +58,7 @@ class ReportResponse(BaseModel):
     revision: int
     problems_hint: str
     blocked_hints: list[TicketRef]
+    github_hints: list[GithubHint]
     generated_at: datetime | None
     updated_at: datetime | None
     submitted_at: datetime | None

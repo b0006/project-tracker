@@ -1450,6 +1450,31 @@ async def open_prs_by_user(db: AsyncSession, users: Iterable[User]) -> dict[int,
     return out
 
 
+async def authored_open_prs(db: AsyncSession, user: User, *, today: date) -> list[TeamPrRow]:
+    """`user`'s own open ready and draft PRs as author (the `open_prs_by_user` matching: bound
+    numeric id, else a case-insensitive login before binding), for the Friday draft's GitHub
+    hints (D-27). A ready PR whose review state is `review_required` carries `waiting_days` as in
+    `prs_waiting_review` (whole TEAM_TZ days since it became ready, else since the tracker first
+    saw it); others carry None. Oldest ready first, then repo and number. One `ticket_git_links`
+    query and one users query."""
+    from .team_query_service import team_date  # local: team_query_service imports this module
+
+    prs = await _open_prs(db)
+    authors = await _authors(db, [pr.rep for pr in prs])
+    mine: list[tuple[float, TeamPrRow]] = []
+    for pr in prs:
+        author = authors[pr.rep.id]
+        if author.user_id != user.id:
+            continue
+        ready = min((link.ready_at or link.created_at for link in pr.links), key=_ts)
+        waiting = None
+        if not pr.rep.draft and pr.rep.review_state == "review_required":
+            waiting = max(0, (today - team_date(ready)).days)
+        mine.append((_ts(ready), _team_pr_row(pr, author, waiting_days=waiting)))
+    mine.sort(key=lambda item: (item[0], item[1].repo, item[1].number))
+    return [row for _, row in mine]
+
+
 async def prs_waiting_review(db: AsyncSession, *, today: date) -> list[TeamPrRow]:
     """Open ready PRs whose review state is `review_required` (a ready PR with no verdict waits,
     whether or not anyone was requested), oldest ready first, with `waiting_days` = whole

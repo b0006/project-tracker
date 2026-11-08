@@ -37,6 +37,7 @@ from .github import (
 from .report import (
     CreateDraftsRequest,
     CreateDraftsResponse,
+    GithubHint,
     MissingMember,
     ReportCycleInfo,
     ReportRegenerateRequest,
@@ -109,6 +110,7 @@ __all__ = [
     "DevelopmentResponse",
     "EventResponse",
     "GitAuthor",
+    "GithubHint",
     "LoginRequest",
     "LoginResponse",
     "MarkReadRequest",

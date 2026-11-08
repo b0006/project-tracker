@@ -34,6 +34,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core import report_format
+from ..core.config import settings
 from ..core.cycle_calendar import first_last_day, next_week, prev_week
 from ..core.errors import ConflictError, NotFoundError, UnprocessableError
 from ..core.ticket_keys import _MAX_ID, format_ticket_key
@@ -72,14 +73,25 @@ def _rank(order: list[str], value: str) -> int:
     return order.index(value) if value in order else len(order)
 
 
+@dataclass(frozen=True)
+class GithubHint:
+    """A GitHub fact offered next to «Сложности» (D-27): `PR #12 ждёт ревью 3 дня` or
+    `PR #14: CI падает`, with the PR's URL. Never written into the text."""
+
+    text: str
+    url: str | None
+
+
 @dataclass
 class DraftSections:
     """What `build_draft` derives from activity. `blocked_hints` are (ticket id, one-line title)
-    pairs shown next to «Сложности», never inside it."""
+    pairs and `github_hints` the member's own PRs stuck in review or failing CI, both shown next
+    to «Сложности», never inside it."""
 
     done: str
     planned: str
     blocked_hints: list[tuple[int, str]] = field(default_factory=list)
+    github_hints: list[GithubHint] = field(default_factory=list)
 
 
 @dataclass
@@ -93,6 +105,7 @@ class ReportView:
     status: str  # not_started | draft | submitted | edited_after_submit
     problems_hint: str = PROBLEMS_HINT
     blocked_hints: list[tuple[int, str]] = field(default_factory=list)
+    github_hints: list[GithubHint] = field(default_factory=list)
     latest_submission: WeeklyReportSubmission | None = None
 
     @property
@@ -167,7 +180,32 @@ async def _blocked_hints(db: AsyncSession, user: User) -> list[tuple[int, str]]:
     return [(r.id, report_format.one_line_title(r.title)) for r in rows]
 
 
-async def build_draft(db: AsyncSession, *, user: User, cycle: Cycle) -> DraftSections:
+async def _github_hints(db: AsyncSession, user: User, now: datetime) -> list[GithubHint]:
+    """The member's own open PRs as hints (D-27), from stored snapshots only: first each ready PR
+    waiting for a review for at least `STUCK_AFTER_DAYS` team days (oldest ready first), then each
+    PR whose CI fails (by number, then repo)."""
+    from .team_query_service import team_date  # local: team_query_service imports this module
+
+    rows = await github_service.authored_open_prs(db, user, today=team_date(now))
+    review = [
+        GithubHint(
+            report_format.REVIEW_WAIT_HINT.format(
+                n=r.number, days=report_format.ru_days(r.waiting_days)
+            ),
+            r.url,
+        )
+        for r in rows
+        if r.waiting_days is not None and r.waiting_days >= settings.STUCK_AFTER_DAYS
+    ]
+    failing = sorted((r for r in rows if r.ci_state == "failure"), key=lambda r: (r.number, r.repo))
+    return review + [
+        GithubHint(report_format.CI_FAIL_HINT.format(n=r.number), r.url) for r in failing
+    ]
+
+
+async def build_draft(
+    db: AsyncSession, *, user: User, cycle: Cycle, now: datetime | None = None
+) -> DraftSections:
     """«Что сделано» and «Что планируем» for `user` in `cycle`, from activity only (D-04).
 
     - Сделано: tickets assigned to `user` now and still DONE whose move into DONE falls in the
@@ -179,7 +217,8 @@ async def build_draft(db: AsyncSession, *, user: User, cycle: Cycle) -> DraftSec
     - Планируем: tickets assigned to `user`, not DONE / WONTFIX / IDEA, in the active cycle or
       the week after it (relative to the active cycle at build time, also for a previous-week
       report), minus everything in Сделано, by `STATUS_ORDER`, `PRIORITY_ORDER`, id.
-    - BLOCKED assigned tickets come back as `blocked_hints`, never as text.
+    - BLOCKED assigned tickets come back as `blocked_hints`, and the member's own PRs stuck in
+      review or failing CI as `github_hints` (as of `now`), never as text.
 
     Read-only: the caller has run `cycle_service.ensure_current`.
     """
@@ -239,6 +278,7 @@ async def build_draft(db: AsyncSession, *, user: User, cycle: Cycle) -> DraftSec
         done="\n".join(done_lines),
         planned="\n".join(report_format.draft_line(r.id, r.title) for r in planned_rows),
         blocked_hints=await _blocked_hints(db, user),
+        github_hints=await _github_hints(db, user, _at(now)),
     )
 
 
@@ -354,6 +394,7 @@ async def _view(
     cycle: Cycle,
     report: WeeklyReport | None,
     week: str,
+    now: datetime,
 ) -> ReportView:
     editable = week in ("current", "previous")
     latest = await _latest_submission(db, report.id) if report is not None else None
@@ -364,6 +405,7 @@ async def _view(
         editable=editable,
         status=_status_of(report, latest),
         blocked_hints=await _blocked_hints(db, user) if editable else [],
+        github_hints=await _github_hints(db, user, now) if editable else [],
         latest_submission=latest,
     )
 
@@ -381,7 +423,7 @@ async def _week_of(db: AsyncSession, report: WeeklyReport, now: datetime) -> tup
 
 
 async def _create_row(db: AsyncSession, *, user: User, cycle: Cycle, now: datetime) -> WeeklyReport:
-    sections = await build_draft(db, user=user, cycle=cycle)
+    sections = await build_draft(db, user=user, cycle=cycle, now=now)
     report = WeeklyReport(
         user_id=user.id,
         cycle_id=cycle.id,
@@ -398,7 +440,7 @@ async def _create_row(db: AsyncSession, *, user: User, cycle: Cycle, now: dateti
 
 
 async def _regenerate(db: AsyncSession, *, user: User, report: WeeklyReport, cycle: Cycle, now):
-    sections = await build_draft(db, user=user, cycle=cycle)
+    sections = await build_draft(db, user=user, cycle=cycle, now=now)
     report.done_text = sections.done
     report.planned_text = sections.planned
     report.problems_text = ""
@@ -422,7 +464,7 @@ async def open_report(
     report = await _get_own_row(db, actor, cycle)
     if report is None and week != "past":
         report = await _create_row(db, user=actor, cycle=cycle, now=now)
-    return await _view(db, user=actor, cycle=cycle, report=report, week=week)
+    return await _view(db, user=actor, cycle=cycle, report=report, week=week, now=now)
 
 
 async def draft_for(
@@ -453,7 +495,7 @@ async def draft_for(
         assert revision is not None
         _check_revision(report, revision)
         await _regenerate(db, user=actor, report=report, cycle=cycle, now=now)
-    return await _view(db, user=actor, cycle=cycle, report=report, week=week)
+    return await _view(db, user=actor, cycle=cycle, report=report, week=week, now=now)
 
 
 # ── Writes: save, regenerate, submit (D-06..D-10) ────────────────────────────
@@ -503,7 +545,7 @@ async def save_report(
     report.revision += 1
     report.updated_at = now
     await db.flush()
-    return await _view(db, user=actor, cycle=cycle, report=report, week=week)
+    return await _view(db, user=actor, cycle=cycle, report=report, week=week, now=now)
 
 
 async def regenerate_report(
@@ -522,7 +564,7 @@ async def regenerate_report(
     cycle, week = await _ensure_editable(db, report, now)
     _check_revision(report, revision)
     await _regenerate(db, user=actor, report=report, cycle=cycle, now=now)
-    return await _view(db, user=actor, cycle=cycle, report=report, week=week)
+    return await _view(db, user=actor, cycle=cycle, report=report, week=week, now=now)
 
 
 async def submit_report(

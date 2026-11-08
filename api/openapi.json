@@ -1207,6 +1207,32 @@
         "title": "GitAuthor",
         "type": "object"
       },
+      "GithubHint": {
+        "description": "A GitHub fact offered next to «Сложности» (D-27), never written into it: `PR #12 ждёт\nревью 3 дня` or `PR #14: CI падает`, with the PR's URL.",
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "text",
+          "url"
+        ],
+        "title": "GithubHint",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "code": {
@@ -1884,6 +1910,13 @@
             ],
             "title": "Generated At"
           },
+          "github_hints": {
+            "items": {
+              "$ref": "#/components/schemas/GithubHint"
+            },
+            "title": "Github Hints",
+            "type": "array"
+          },
           "id": {
             "anyOf": [
               {
@@ -1977,6 +2010,7 @@
           "revision",
           "problems_hint",
           "blocked_hints",
+          "github_hints",
           "generated_at",
           "updated_at",
           "submitted_at",

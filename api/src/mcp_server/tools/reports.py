@@ -67,8 +67,9 @@ async def draft_weekly_report(
     Help the member polish the wording, then call submit_weekly_report with `draft_id` and
     `revision`. Rules: keep one line per UL-n ticket; never add tickets or work that are not in
     the draft or in the member's own words; «Сложности» must be written by the member (ask them;
-    if nothing got in the way they write «Нет»). `blocked_hints` are their BLOCKED tickets, a
-    reminder for «Сложности», not text to paste. Submit only after the member agreed to the
+    if nothing got in the way they write «Нет»). `blocked_hints` are their BLOCKED tickets and
+    `github_hints` their own PRs waiting too long for review or failing CI: reminders for
+    «Сложности», not text to paste. Submit only after the member agreed to the
     preview."""
     async with SessionLocal() as db:
         me = await _actor(db)
@@ -97,6 +98,7 @@ async def draft_weekly_report(
                 {"key": format_ticket_key(tid), "title": untrusted(title)}
                 for tid, title in view.blocked_hints
             ],
+            "github_hints": [{"text": untrusted(h.text), "url": h.url} for h in view.github_hints],
             "rules": _RULES,
         }
 

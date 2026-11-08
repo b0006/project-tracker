@@ -638,6 +638,10 @@ export type TicketRef = {
   key: string;
   title: string;
 };
+export type GithubHint = {
+  text: string;
+  url: string | null;
+};
 export type ReportSubmission = {
   done: string;
   planned: string;
@@ -652,6 +656,7 @@ export type ReportResponse = {
   done: string;
   editable: boolean;
   generated_at: string | null;
+  github_hints: GithubHint[];
   id: number | null;
   latest_submission: ReportSubmission | null;
   planned: string;
