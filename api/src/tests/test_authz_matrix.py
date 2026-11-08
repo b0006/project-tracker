@@ -36,6 +36,8 @@ LEAD_ONLY_REST: list[tuple[str, str, dict | None]] = [
     # Resync (D-22): no token in tests, so the lead case recomputes stored data only; `{}` is
     # every open linked ticket (none here), since a named UL-1 would be 404 on an empty DB.
     ("POST", "/api/v1/github/resync", {}),
+    # The GitHub page (D-07): automation status, read only.
+    ("GET", "/api/v1/github/status", None),
 ]
 
 # (tool name, arguments). `{other}` is replaced by the other member's username.
