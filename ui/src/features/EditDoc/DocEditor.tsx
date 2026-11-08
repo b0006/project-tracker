@@ -551,6 +551,7 @@ export const DocEditor = ({ mode, page, initial, onDone, onCancel }: Props) => {
                 rows={phone ? 12 : 20}
                 attachments={false}
                 mentions={false}
+                id={ids.body}
                 describedBy={ids.bodyHelp}
               />
             ) : (

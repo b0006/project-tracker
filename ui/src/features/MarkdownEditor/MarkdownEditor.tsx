@@ -36,6 +36,8 @@ interface Props {
   attachments?: boolean
   /** id of a helper line that describes the textarea (`aria-describedby`). */
   describedBy?: string
+  /** The textarea's own id, so a `<label htmlFor>` (Form.Item) names it. */
+  id?: string
 }
 
 /**
@@ -58,6 +60,7 @@ export const MarkdownEditor = ({
   mentions = false,
   attachments = true,
   describedBy,
+  id,
 }: Props) => {
   const { message } = App.useApp()
   const { token } = theme.useToken()
@@ -180,6 +183,7 @@ export const MarkdownEditor = ({
             onSearch={(text) => setQuery(text)}
             rows={rows}
             placeholder={placeholder}
+            id={id}
             aria-describedby={describedBy}
             prefix="@"
             split=" "
@@ -203,6 +207,7 @@ export const MarkdownEditor = ({
           onDrop={handleDrop}
           rows={rows}
           placeholder={placeholder}
+          id={id}
           aria-describedby={describedBy}
         />
       )}

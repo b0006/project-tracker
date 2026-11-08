@@ -749,3 +749,12 @@ describe('UnarchiveButton', () => {
     await waitFor(() => expect(document.querySelector('.ant-message-error')).not.toBeNull())
   })
 })
+
+describe('DocEditor Content label (WR-05)', () => {
+  it.each(['create', 'edit'] as const)('names the %s body textarea "Content"', (mode) => {
+    renderEditor(mode === 'edit' ? { mode, page: docPage() } : { mode })
+    const body = screen.getByLabelText('Content')
+    expect(body).toBe(content())
+    expect(body.tagName).toBe('TEXTAREA')
+  })
+})
