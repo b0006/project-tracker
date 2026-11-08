@@ -39,6 +39,8 @@ describe('LoginPage', () => {
 
   // `GET /auth/options` loads on mount; every other call gets `answer`, built fresh per call.
   let answer: () => Response = () => json(500, {})
+  let options: () => Response | Promise<Response> = () =>
+    json(200, { email_login: false, registration: false, password_login: true })
   const loginCall = () => {
     const call = fetchMock.mock.calls.find(([input]) => urlOf(input).endsWith('/auth/login'))
     return call?.[0] as Request
@@ -47,10 +49,9 @@ describe('LoginPage', () => {
   beforeEach(() => {
     fetchMock.mockReset()
     answer = () => json(500, {})
+    options = () => json(200, { email_login: false, registration: false, password_login: true })
     fetchMock.mockImplementation(async (input: unknown) =>
-      urlOf(input).endsWith('/auth/options')
-        ? json(200, { email_login: false, registration: false, password_login: true })
-        : answer(),
+      urlOf(input).endsWith('/auth/options') ? options() : answer(),
     )
     vi.stubGlobal('fetch', fetchMock)
   })
@@ -96,7 +97,7 @@ describe('LoginPage', () => {
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'whatever' } })
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
     expect(
-      await screen.findByText('Too many login attempts. Wait a minute and try again.'),
+      await screen.findByText('Too many attempts. Wait a few minutes and try again.'),
     ).toBeInTheDocument()
     expect(screen.queryByText(/Rate limit exceeded/)).not.toBeInTheDocument()
     expect(await loginCall().json()).toEqual({ username: 'Andrey', password: 'whatever' })
@@ -108,7 +109,7 @@ describe('LoginPage', () => {
     fireEvent.change(screen.getByLabelText('Username or email'), { target: { value: 'andrey' } })
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'nope' } })
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
-    expect(await screen.findByText('Invalid username or password.')).toBeInTheDocument()
+    expect(await screen.findByText('Invalid username, email or password.')).toBeInTheDocument()
   })
 
   it('neither the password nor the access token stays in the store after a login (WR-UI-05)', async () => {
@@ -137,7 +138,7 @@ describe('LoginPage', () => {
     fireEvent.change(screen.getByLabelText('Username or email'), { target: { value: 'andrey' } })
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'WRONG-SECRET-PW' } })
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
-    expect(await screen.findByText('Invalid username or password.')).toBeInTheDocument()
+    expect(await screen.findByText('Invalid username, email or password.')).toBeInTheDocument()
     expect(JSON.stringify(store.getState())).not.toContain('WRONG-SECRET-PW')
   })
 
@@ -147,5 +148,96 @@ describe('LoginPage', () => {
     expect(input).toHaveAttribute('autocapitalize', 'none')
     expect(input).toHaveAttribute('autocorrect', 'off')
     expect(input).toHaveAttribute('spellcheck', 'false')
+  })
+  it('a deactivated account shows the warning, and a fetch failure the network line', async () => {
+    answer = () => json(401, { detail: 'raw', code: 'account_deactivated' })
+    renderLogin()
+    fireEvent.change(screen.getByLabelText('Username or email'), { target: { value: 'ivan' } })
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'right-password' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByText('Your account is deactivated.')).toBeInTheDocument()
+    expect(screen.getByText('Ask your team lead if you think this is a mistake.')).toBeInTheDocument()
+
+    answer = () => {
+      throw new TypeError('Failed to fetch')
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(
+      await screen.findByText("Couldn't reach the server. Check your connection and try again."),
+    ).toBeInTheDocument()
+  })
+
+  it('an email is sent as typed, trimmed only', async () => {
+    answer = () => json(401, { detail: 'raw', code: 'invalid_credentials' })
+    renderLogin()
+    fireEvent.change(screen.getByLabelText('Username or email'), {
+      target: { value: '  Ivan.Petrov@Example.com ' },
+    })
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'pw' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    await screen.findByText('Invalid username, email or password.')
+    expect(await loginCall().json()).toEqual({ username: 'Ivan.Petrov@Example.com', password: 'pw' })
+  })
+
+  it('while the options load, the password step is there and the email option is not', async () => {
+    let release: (r: Response) => void = () => {}
+    options = () => new Promise<Response>((resolve) => (release = resolve))
+    renderLogin()
+    expect(screen.getByLabelText('Username or email')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Sign in by email link/ })).not.toBeInTheDocument()
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some(([input]) => urlOf(input).endsWith('/auth/options'))).toBe(true),
+    )
+    expect(screen.queryByRole('button', { name: /Sign in by email link/ })).not.toBeInTheDocument()
+    release(json(200, { email_login: true, registration: false, password_login: true }))
+    expect(await screen.findByRole('button', { name: /Sign in by email link/ })).toBeInTheDocument()
+  })
+
+  it('failed options leave the email option out', async () => {
+    options = () => json(500, { detail: 'boom' })
+    renderLogin()
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some(([input]) => urlOf(input).endsWith('/auth/options'))).toBe(true),
+    )
+    await new Promise((r) => setTimeout(r, 20))
+    expect(screen.queryByRole('button', { name: /Sign in by email link/ })).not.toBeInTheDocument()
+  })
+
+  it('with email sign-in off, Forgot password? points to the team lead and stays on the step', async () => {
+    renderLogin()
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some(([input]) => urlOf(input).endsWith('/auth/options'))).toBe(true),
+    )
+    expect(screen.queryByRole('button', { name: /Sign in by email link/ })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Forgot password?' }))
+    expect(
+      await screen.findByText('Ask your team lead for a one-time sign-in link.'),
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText('Password')).toBeInTheDocument()
+    expect(screen.queryByText('Reset your password')).not.toBeInTheDocument()
+  })
+
+  it('with email sign-in on, Forgot password? opens the reset variant of the email step', async () => {
+    options = () => json(200, { email_login: true, registration: false, password_login: true })
+    renderLogin()
+    await screen.findByRole('button', { name: /Sign in by email link/ })
+    fireEvent.change(screen.getByLabelText('Username or email'), {
+      target: { value: 'ivan@example.com' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Forgot password?' }))
+    expect(await screen.findByText('Reset your password')).toBeInTheDocument()
+    expect(
+      screen.getByText("We'll email you a sign-in link. Then set a new password in Settings."),
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText('Email')).toHaveValue('ivan@example.com')
+    expect(screen.queryByText('Ask your team lead for a one-time sign-in link.')).not.toBeInTheDocument()
+  })
+
+  it('a session_revoked banner says Sign in', () => {
+    const store = makeStore()
+    store.dispatch(sessionExpired({ reason: 'session_revoked' }))
+    renderLogin(store)
+    expect(screen.getByText(/Sign in with your current password\./)).toBeInTheDocument()
   })
 })

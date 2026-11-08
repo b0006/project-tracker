@@ -1,5 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -31,7 +31,7 @@ const USER = {
 }
 
 const renderAt = (store = makeStore()) => {
-  render(
+  const view = render(
     <Provider store={store}>
       <MemoryRouter initialEntries={['/login']}>
         <App>
@@ -43,7 +43,7 @@ const renderAt = (store = makeStore()) => {
       </MemoryRouter>
     </Provider>,
   )
-  return store
+  return { store, view }
 }
 
 type Handler = (req: Request) => Response | Promise<Response>
@@ -73,12 +73,24 @@ describe('Sign in by email link and code', () => {
   })
 
   afterEach(() => {
+    vi.useRealTimers()
     clearAccessToken()
+    localStorage.clear()
+    sessionStorage.clear()
     vi.unstubAllGlobals()
   })
 
+  const toCodeStep = async (email = 'ivan@example.com') => {
+    fireEvent.click(await screen.findByRole('button', { name: /Sign in by email link/ }))
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: email } })
+    fireEvent.click(screen.getByRole('button', { name: 'Email me a link' }))
+    await screen.findByText('Check your email')
+  }
+  const digit = (n: number) => screen.getByLabelText(`Digit ${n} of 6`) as HTMLInputElement
+  const digits = () => [1, 2, 3, 4, 5, 6].map((n) => digit(n).value).join('')
+
   it('a person types their email, then the 6-digit code, and lands on / signed in', async () => {
-    const store = renderAt()
+    const { store } = renderAt()
     fireEvent.click(await screen.findByRole('button', { name: /Sign in by email link/ }))
     fireEvent.change(screen.getByLabelText('Email'), { target: { value: ' ivan@example.com ' } })
     fireEvent.click(screen.getByRole('button', { name: 'Email me a link' }))
@@ -93,5 +105,147 @@ describe('Sign in by email link and code', () => {
     expect(store.getState().auth.user).toMatchObject({ id: 7, username: 'ivan' })
     expect(getAccessToken()).toBe(TOKEN)
     await waitFor(() => expect(JSON.stringify(store.getState())).not.toContain(TOKEN))
+  })
+  it('the code step says the same hedged line after any 202, whatever the body', async () => {
+    const texts: string[] = []
+    for (const message of ['Sent.', 'No such account, but we will not tell you.']) {
+      handlers['/auth/email-link'] = () => json(202, { message, exists: message.length })
+      const { view } = renderAt()
+      await toCodeStep('a.very.long.local.part.of.sixty.four.characters.exactly.abcdefghi@example.com')
+      expect(
+        screen.getByText(
+          (_, el) =>
+            el?.tagName === 'DIV' &&
+            el.textContent ===
+              'If an account uses a.very.long.local.part.of.sixty.four.characters.exactly.abcdefghi@example.com, we sent it a sign-in link and a 6-digit code. Both work for 15 minutes.',
+        ),
+      ).toBeInTheDocument()
+      expect(screen.queryByText(message)).not.toBeInTheDocument()
+      texts.push(view.container.textContent ?? '')
+      view.unmount()
+    }
+    expect(texts[0]).toBe(texts[1])
+  })
+
+  it('a wrong code shows the invalid_link Alert, clears the boxes and refocuses the first', async () => {
+    handlers['/auth/email-link/code'] = () => json(400, { detail: 'raw', code: 'invalid_link' })
+    renderAt()
+    await toCodeStep()
+    fireEvent.input(digit(1), { target: { value: '123456' } })
+    expect(
+      await screen.findByText('This sign-in link or code is invalid or has expired. Ask for a new one.'),
+    ).toBeInTheDocument()
+    await waitFor(() => expect(digits()).toBe(''))
+    expect(digit(1)).toHaveClass('ant-input-status-error')
+    expect(document.activeElement).toBe(digit(1))
+    expect(screen.getByRole('button', { name: 'Sign in with code' })).toBeDisabled()
+    // A fifth wrong code (the server's dead link) ends the same way.
+    fireEvent.input(digit(1), { target: { value: '654321' } })
+    await waitFor(() => expect(bodies['/auth/email-link/code']).toHaveLength(2))
+    await waitFor(() => expect(digits()).toBe(''))
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+  })
+
+  it('pasting 123456 into the first box sends exactly one code request', async () => {
+    handlers['/auth/email-link/code'] = () => json(400, { detail: 'raw', code: 'invalid_link' })
+    renderAt()
+    await toCodeStep()
+    fireEvent.input(digit(1), { target: { value: '123456' } })
+    await screen.findByText('This sign-in link or code is invalid or has expired. Ask for a new one.')
+    await new Promise((r) => setTimeout(r, 20))
+    expect(bodies['/auth/email-link/code']).toEqual([{ email: 'ivan@example.com', code: '123456' }])
+  })
+
+  it('Sign in with code waits for six digits and submits the same value', async () => {
+    handlers['/auth/email-link/code'] = () => json(429, { detail: 'Rate limit exceeded' })
+    renderAt()
+    await toCodeStep()
+    const button = screen.getByRole('button', { name: 'Sign in with code' })
+    fireEvent.input(digit(1), { target: { value: '12345' } })
+    expect(button).toBeDisabled()
+    fireEvent.input(digit(6), { target: { value: '6' } })
+    expect(
+      await screen.findByText('Too many attempts. Wait a few minutes and try again.'),
+    ).toBeInTheDocument()
+    // A rate limit keeps the typed code, so the button can send it again.
+    expect(digits()).toBe('123456')
+    await waitFor(() => expect(button).toBeEnabled())
+    fireEvent.click(button)
+    await waitFor(() => expect(bodies['/auth/email-link/code']).toHaveLength(2))
+    expect(bodies['/auth/email-link/code']).toEqual([
+      { email: 'ivan@example.com', code: '123456' },
+      { email: 'ivan@example.com', code: '123456' },
+    ])
+  })
+
+  it('Send another link waits 60 s, then re-posts the same email and says to use the newest', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    renderAt()
+    await toCodeStep()
+    const resend = screen.getByRole('button', { name: 'Send another link' })
+    expect(resend).toBeDisabled()
+    expect(resend).toHaveTextContent('Send another link in 60 s')
+
+    act(() => vi.advanceTimersByTime(15_000))
+    expect(resend).toHaveTextContent('Send another link in 45 s')
+    expect(resend).toHaveAccessibleName('Send another link')
+
+    act(() => vi.advanceTimersByTime(45_000))
+    await waitFor(() => expect(resend).toBeEnabled())
+    expect(resend).toHaveTextContent(/^Send another link$/)
+
+    fireEvent.click(resend)
+    expect(
+      await screen.findByText(
+        /^Sent again at \d{2}:\d{2}\. A new email replaces the earlier link and code, so use the newest one\.$/,
+      ),
+    ).toBeInTheDocument()
+    expect(bodies['/auth/email-link']).toEqual([
+      { email: 'ivan@example.com' },
+      { email: 'ivan@example.com' },
+    ])
+    expect(screen.getByRole('button', { name: 'Send another link' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Send another link' })).toHaveTextContent(
+      'Send another link in 60 s',
+    )
+  })
+
+  it('Use a different email goes back with the email filled in; Back to password focuses the identifier', async () => {
+    renderAt()
+    await toCodeStep('petr@example.com')
+    fireEvent.click(screen.getByRole('button', { name: 'Use a different email' }))
+    expect(await screen.findByLabelText('Email')).toHaveValue('petr@example.com')
+    expect(screen.getByText('Sign in by email link')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /Back to password/ }))
+    const identifier = await screen.findByLabelText('Username or email')
+    expect(document.activeElement).toBe(identifier)
+  })
+
+  it('a rate-limited send stays on the email step with the Alert', async () => {
+    handlers['/auth/email-link'] = () => json(429, { detail: 'Rate limit exceeded' })
+    renderAt()
+    fireEvent.click(await screen.findByRole('button', { name: /Sign in by email link/ }))
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'ivan@example.com' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Email me a link' }))
+    expect(
+      await screen.findByText('Too many attempts. Wait a few minutes and try again.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('Check your email')).not.toBeInTheDocument()
+  })
+
+  it('after a code sign-in no token or code is in storage, and no mutation result is in the cache', async () => {
+    const { store } = renderAt()
+    await toCodeStep()
+    fireEvent.input(digit(1), { target: { value: '123456' } })
+    await screen.findByText('HOME PAGE')
+    const dump = JSON.stringify({
+      state: store.getState(),
+      local: { ...localStorage },
+      session: { ...sessionStorage },
+    })
+    expect(dump).not.toContain(TOKEN)
+    expect(dump).not.toContain('123456')
+    expect(store.getState().api.mutations).toEqual({})
   })
 })

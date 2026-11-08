@@ -11,8 +11,8 @@ const COPY: Record<string, string> = {
   password_reused: 'Choose a password different from your current one.',
   cannot_deactivate_self: "You can't deactivate your own account.",
   forbidden: 'Only a lead can do that.',
-  invalid_credentials: 'Invalid username or password.',
-  rate_limited: 'Too many login attempts. Wait a minute and try again.',
+  invalid_credentials: 'Invalid username, email or password.',
+  rate_limited: 'Too many attempts. Wait a few minutes and try again.',
   network_error: "Couldn't reach the server. Check your connection and try again.",
   invalid_ticket_key: 'Use a ticket key like UL-42, or just the number.',
   not_found: "We couldn't find that. It may have been deleted.",
@@ -44,6 +44,20 @@ const COPY: Record<string, string> = {
   github_login_taken: 'Another account already has this GitHub handle.',
   unmapped_account_not_found: 'That account was already mapped or dismissed.',
   system_user: "The GitHub account is built in and can't be changed.",
+  // Phase 5.1: sign-in links, registration and contact details (UI-SPEC "Error code → copy map").
+  invalid_link: 'This sign-in link or code is invalid or has expired. Ask for a new one.',
+  not_org_member:
+    'This GitHub account is not in the ulbi-project-group-12 organization. Ask your team lead to add you, then try again.',
+  registration_unavailable:
+    'Registration is temporarily unavailable. Try again later or ask your team lead.',
+  github_account_taken:
+    'This GitHub account already has a tracker account. Sign in instead, or ask your team lead.',
+  email_taken: 'Another account already uses this email.',
+  email_invalid: 'Enter a valid email address, like ivan@example.com.',
+  telegram_taken: 'Another account already uses this Telegram username.',
+  telegram_invalid: 'Telegram usernames use 5–32 letters, numbers or underscores.',
+  email_already_verified: 'Your email is already confirmed.',
+  email_missing: 'Add an email in Settings first.',
 }
 
 describe('getErrorCode', () => {
@@ -84,6 +98,31 @@ describe('getErrorCode', () => {
     expect(getErrorCode(v422('username'))).toBe('username_invalid')
     expect(getErrorCode(v422('new_password'))).toBe('password_too_short')
     expect(getErrorCode(v422('name'))).toBeUndefined()
+  })
+
+  it('folds a schema 422 on the contact and registration fields into their domain codes', () => {
+    const v422 = (field: string) => ({
+      status: 422,
+      data: { detail: [{ loc: ['body', field], msg: 'bad', type: 'value_error' }] },
+    })
+    expect(getErrorCode(v422('email'))).toBe('email_invalid')
+    expect(getErrorCode(v422('telegram_handle'))).toBe('telegram_invalid')
+    expect(getErrorCode(v422('github_login'))).toBe('github_login_invalid')
+    expect(getErrorCode(v422('password'))).toBe('password_too_short')
+  })
+
+  it('reads the phase 5.1 codes from {detail, code} bodies', () => {
+    for (const [status, code] of [
+      [400, 'invalid_link'],
+      [403, 'not_org_member'],
+      [503, 'registration_unavailable'],
+      [409, 'github_account_taken'],
+      [409, 'email_taken'],
+      [409, 'telegram_taken'],
+      [409, 'email_already_verified'],
+    ] as const) {
+      expect(getErrorCode({ status, data: { detail: 'x', code } })).toBe(code)
+    }
   })
 
   it('returns undefined for anything without a code', () => {
