@@ -27,8 +27,23 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..core.enums import AREAS
 from ..core.errors import ConflictError, NotFoundError, UnprocessableError
-from ..core.phase_nums import is_backlog, normalise_num, num_key, parse_title
+from ..core.phase_nums import (
+    MAX_CRITERIA,
+    MAX_CRITERION,
+    MAX_GOAL,
+    MAX_NOTES,
+    MAX_SCHEDULE,
+    MAX_SPEC_LABELS,
+    MAX_TITLE,
+    PHASE_STATUSES,
+    SPEC_LABEL_RE,
+    is_backlog,
+    normalise_num,
+    num_key,
+    parse_title,
+)
 from ..models import Phase, PhaseLink, Ticket, User
 from .authz import Actor, require_lead
 
@@ -246,17 +261,114 @@ async def _resolve_nums(db: AsyncSession, raw_list: object) -> list[Phase]:
     return [found[n] for n in nums]
 
 
+def _invalid(field: str, detail: str) -> UnprocessableError:
+    return UnprocessableError("invalid_phase", detail, extra={"field": field})
+
+
+def _text(fields: dict[str, Any], name: str, limit: int, *, optional: bool) -> str | None:
+    value = fields[name]
+    if value is None and optional:
+        return None
+    if not isinstance(value, str):
+        raise _invalid(name, f"{name} is text.")
+    if len(value) > limit:
+        raise _invalid(name, f"{name} is at most {limit} characters.")
+    return value
+
+
+def _validate_fields(fields: dict[str, Any], *, backlog: bool) -> dict[str, Any]:
+    """Check and normalise the phase fields present in `fields` (all of them on create, the
+    changed ones on update), for a backlog (999.x) phase or a numbered one. Returns the values to
+    store. Codes: `invalid_phase_title` for the title; `invalid_phase` with `field` naming the
+    field for goal, success criteria, schedule, notes, area, status (a backlog phase is always
+    TODO) and optional; `invalid_spec_labels` for the spec labels."""
+    out: dict[str, Any] = {}
+    if "title" in fields:
+        title = fields["title"]
+        if not isinstance(title, str) or len(title.strip()) > MAX_TITLE:
+            raise UnprocessableError(
+                "invalid_phase_title",
+                f"Write the title as «Theme — a, b, c», at most {MAX_TITLE} characters.",
+            )
+        title = title.strip()
+        parse_title(title, backlog=backlog)
+        out["title"] = title
+    if "goal" in fields:
+        out["goal"] = (_text(fields, "goal", MAX_GOAL, optional=True) or "").strip()
+    if "success_criteria" in fields:
+        raw = fields["success_criteria"]
+        if raw is None:
+            raw = []
+        if not isinstance(raw, list) or not all(isinstance(c, str) for c in raw):
+            raise _invalid("success_criteria", "success_criteria is a list of text items.")
+        criteria = [c.strip() for c in raw if c.strip()]
+        if len(criteria) > MAX_CRITERIA or any(len(c) > MAX_CRITERION for c in criteria):
+            raise _invalid(
+                "success_criteria",
+                f"At most {MAX_CRITERIA} success criteria of at most {MAX_CRITERION} characters.",
+            )
+        out["success_criteria"] = criteria
+    if "schedule" in fields:
+        schedule = _text(fields, "schedule", MAX_SCHEDULE, optional=True)
+        out["schedule"] = (schedule or "").strip() or None
+    if "notes_md" in fields:
+        notes = _text(fields, "notes_md", MAX_NOTES, optional=True)
+        out["notes_md"] = notes if notes and notes.strip() else None
+    if "area" in fields:
+        if fields["area"] not in AREAS:
+            raise _invalid("area", f"area is one of {', '.join(AREAS)}.")
+        out["area"] = fields["area"]
+    if "status" in fields:
+        status = fields["status"]
+        if status not in PHASE_STATUSES:
+            raise _invalid("status", "status is TODO, IN_PROGRESS or DONE.")
+        if backlog and status != "TODO":
+            raise _invalid("status", "A backlog (999.x) phase is always TODO.")
+        out["status"] = status
+    if "optional" in fields:
+        if not isinstance(fields["optional"], bool):
+            raise _invalid("optional", "optional is true or false.")
+        out["optional"] = fields["optional"]
+    if "spec_labels" in fields:
+        raw = fields["spec_labels"]
+        if raw is None:
+            raw = []
+        labels = list(dict.fromkeys(raw)) if isinstance(raw, list) else None
+        if (
+            labels is None
+            or len(labels) > MAX_SPEC_LABELS
+            or not all(isinstance(x, str) and SPEC_LABEL_RE.fullmatch(x) for x in labels)
+        ):
+            raise UnprocessableError(
+                "invalid_spec_labels",
+                f"Spec labels look like spec:login, up to {MAX_SPEC_LABELS} per phase.",
+            )
+        out["spec_labels"] = labels
+    return out
+
+
+_CREATE_DEFAULTS: dict[str, Any] = {
+    "status": "TODO",
+    "goal": "",
+    "success_criteria": [],
+    "spec_labels": [],
+    "schedule": None,
+    "optional": False,
+    "notes_md": None,
+}
+_FIELDS = ("title", "area", *_CREATE_DEFAULTS)
+
+
 async def create_phase(db: AsyncSession, *, actor: Actor, data: dict[str, Any]) -> Phase:
-    """A lead adds a phase (D-01, D-08). Order: role, number, title, fields, number taken (409
-    `phase_num_taken`), dependencies (422 `unknown_phases`), insert. Only flushes."""
+    """A lead adds a phase (D-01, D-08). Order: role (403), number (422 `invalid_phase_num`),
+    title and fields (422), number taken (409 `phase_num_taken`), dependencies (422
+    `unknown_phases`, body field `nums`), insert. Created DONE sets `closed_at`. Only flushes."""
     require_lead(actor)
     num = normalise_num(data.get("num"))
-    backlog = is_backlog(num)
-    title = data.get("title")
-    if not isinstance(title, str):
-        raise UnprocessableError("invalid_phase_title", "Write the title as «Theme — a, b, c».")
-    title = title.strip()
-    parse_title(title, backlog=backlog)
+    fields = {**_CREATE_DEFAULTS, **{k: data.get(k) for k in _FIELDS if k in data}}
+    fields.setdefault("title", None)
+    fields.setdefault("area", None)
+    clean = _validate_fields(fields, backlog=is_backlog(num))
     if await find_by_num(db, num) is not None:
         raise ConflictError("phase_num_taken", "A phase already has this number.")
     depends_on = await _resolve_nums(db, data.get("depends_on") or [])
@@ -264,15 +376,8 @@ async def create_phase(db: AsyncSession, *, actor: Actor, data: dict[str, Any]) 
     actor_id = actor.id if isinstance(actor, User) else None
     phase = Phase(
         num=num,
-        title=title,
-        area=data.get("area"),
-        goal=data.get("goal") or "",
-        success_criteria=list(data.get("success_criteria") or []),
-        status=data.get("status") or "TODO",
-        spec_labels=list(data.get("spec_labels") or []),
-        schedule=data.get("schedule"),
-        optional=bool(data.get("optional", False)),
-        notes_md=data.get("notes_md"),
+        **clean,
+        closed_at=now if clean["status"] == "DONE" else None,
         revision=1,
         created_at=now,
         updated_at=now,

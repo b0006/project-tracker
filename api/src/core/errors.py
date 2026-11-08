@@ -13,7 +13,7 @@ Do not rename them. Codes in use:
   action or a CLI recovery command aimed at the built-in GitHub account, D-18), doc_path_taken
   (a team doc created on a path any page already holds), doc_read_only (a write to a repo doc
   page), stale_doc (a doc saved with an old `revision`; the REST body adds `revision`, the
-  current one)
+  current one), phase_num_taken (a roadmap phase created with a number another phase holds)
 - 400: username_invalid, invalid_current_password, password_too_short, password_matches_username,
   password_reused, cannot_deactivate_self, cannot_reset_self, role_invalid, invalid_delivery (a
   signed GitHub webhook without valid X-GitHub-Delivery / X-GitHub-Event headers or without a
@@ -42,7 +42,12 @@ Do not rename them. Codes in use:
   invalid_doc_status (D-14 ADR status / superseded_by rules), invalid_spec_labels,
   invalid_doc_visibility, invalid_change_note, revision_required (an MCP `save_doc` edit
   confirmed without the page `revision` from its preview), invalid_comment (a doc comment body
-  that is empty or over 100,000 characters after trimming)
+  that is empty or over 100,000 characters after trimming); invalid_phase_num (a roadmap phase
+  number that is not a string of 1-4 dot-separated segments without leading zeros, or the bare
+  backlog root 999), invalid_phase_title (a numbered phase title that is not «Theme — a, b, c»,
+  or any title over 200 characters), invalid_phase (another phase field over its limit or not
+  allowed; the REST body adds `field`), unknown_phases (`depends_on` names numbers no phase has;
+  the REST body adds `nums`, in number order); invalid_spec_labels also covers phase spec labels
 
 `extra` (ADR 0015) carries additive fields for one error, such as `keys`. The REST handler merges
 it into the body without ever overriding `detail` or `code`; MCP shows only `detail`, so anything
