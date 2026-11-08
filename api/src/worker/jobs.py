@@ -19,7 +19,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.config import settings
 from ..integrations.github_client import GitHubClient
-from ..models import Cycle, GithubDelivery, ScheduledRun, WeeklyReportSubmission
+from ..models import (
+    AuthLink,
+    Cycle,
+    GithubDelivery,
+    OutboundEmail,
+    ScheduledRun,
+    WeeklyReportSubmission,
+)
 from ..services import notification_service, report_service
 from ..services.authz import SYSTEM
 from ..services.notification_service import REPORT_REMINDER
@@ -32,6 +39,10 @@ log = logging.getLogger("tracker.worker")
 # a year (the Friday job never looks further back than last week).
 DELIVERY_RETENTION = timedelta(days=30)
 RUN_RETENTION = timedelta(days=180)
+# Sign-in and confirmation links live 15 minutes to 48 hours; a week of rows is plenty for the
+# per-address caps and an audit look (D-06). Sent or failed mail has no body left (D-13).
+LINK_RETENTION = timedelta(days=7)
+OUTBOX_RETENTION = timedelta(days=7)
 
 
 def reminder_link(cycle: Cycle) -> str:
@@ -69,7 +80,11 @@ async def friday_drafts(db: AsyncSession, *, cycle: Cycle, now: datetime) -> Non
 async def prune(db: AsyncSession, *, now: datetime) -> None:
     """Once per `TEAM_TZ` day (D-09): delete `done` and `ignored` deliveries received more than
     30 days ago and scheduled runs started more than 180 days ago. `pending` and `failed`
-    deliveries are kept whatever their age: they still need work or a look."""
+    deliveries are kept whatever their age: they still need work or a look.
+
+    Phase 5.1 (D-06, D-13): also `auth_links` created more than 7 days ago, used or not, and
+    `sent` or `failed` outbox rows created more than 7 days ago. `pending` mail is kept: it still
+    waits for a key or the provider's quota reset."""
     await db.execute(
         delete(GithubDelivery).where(
             GithubDelivery.status.in_(("done", "ignored")),
@@ -77,6 +92,13 @@ async def prune(db: AsyncSession, *, now: datetime) -> None:
         )
     )
     await db.execute(delete(ScheduledRun).where(ScheduledRun.started_at < now - RUN_RETENTION))
+    await db.execute(delete(AuthLink).where(AuthLink.created_at < now - LINK_RETENTION))
+    await db.execute(
+        delete(OutboundEmail).where(
+            OutboundEmail.status.in_(("sent", "failed")),
+            OutboundEmail.created_at < now - OUTBOX_RETENTION,
+        )
+    )
     await db.flush()
 
 
