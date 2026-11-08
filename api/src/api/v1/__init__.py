@@ -8,6 +8,7 @@ from . import (
     csp_report,
     cycles,
     dashboard,
+    docs,
     github,
     github_webhook,
     health,
@@ -39,6 +40,9 @@ router.include_router(reports.router, tags=["reports"])
 router.include_router(team.router, tags=["team"])
 # No prefix: /tickets/{ticket_ref}/development and, later, the /github/* lead routes (D-25).
 router.include_router(github.router, tags=["github"])
+# /docs/tree and /docs/pages/by-path/{path:path} (Phase 5). Later sub-resources use
+# /docs/pages/{page_id:int}/…, so the by-path splat never swallows them (RESEARCH Pitfall 4).
+router.include_router(docs.router, prefix="/docs", tags=["docs"])
 router.include_router(health.router, tags=["health"])
 router.include_router(csp_report.router, tags=["csp"])
 # Public, HMAC-verified GitHub receiver (D-08); hidden from the schema like csp-report.

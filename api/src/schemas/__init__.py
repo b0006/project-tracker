@@ -25,6 +25,14 @@ from .cycle import (
     UnassignedResponse,
 )
 from .dashboard import DashboardResponse, DashboardStats
+from .doc import (
+    DocAuthor,
+    DocPageResponse,
+    DocRef,
+    DocSectionRef,
+    DocTreeResponse,
+    DocTreeRow,
+)
 from .event import EventResponse, MarkReadRequest, NotificationResponse, UnreadCountResponse
 from .github import (
     DeliveryRow,
@@ -125,6 +133,12 @@ __all__ = [
     "DevBranch",
     "DevPullRequest",
     "DevelopmentResponse",
+    "DocAuthor",
+    "DocPageResponse",
+    "DocRef",
+    "DocSectionRef",
+    "DocTreeResponse",
+    "DocTreeRow",
     "EventResponse",
     "GitAuthor",
     "GithubHint",

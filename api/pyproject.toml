@@ -24,6 +24,8 @@ dependencies = [
     "tzdata==2026.5",
     # Outbound GitHub REST client (src/integrations/, Phase 4 GH-06); was a dev-only test client.
     "httpx>=0.28.0",
+    # The docs outline parser (src/core/doc_outline.py, Phase 5 D-08); already locked through typer → rich.
+    "markdown-it-py==4.2.0",
 ]
 
 [project.optional-dependencies]

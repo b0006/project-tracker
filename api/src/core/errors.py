@@ -31,7 +31,8 @@ Do not rename them. Codes in use:
   `validation_error_handler` in `main.py`); unknown_ticket_keys (a report names `UL-n` keys that
   do not exist; the REST body adds `keys`, the list in first-appearance order), problems_required
   (a report submitted with an empty «Сложности»), report_too_long (a report section over 4000
-  characters, all three over 10000, or a field over the schema cap)
+  characters, all three over 10000, or a field over the schema cap), invalid_doc_path (a docs
+  path that is not 1-4 lowercase `[a-z0-9-]` segments joined by `/`)
 
 `extra` (ADR 0015) carries additive fields for one error, such as `keys`. The REST handler merges
 it into the body without ever overriding `detail` or `code`; MCP shows only `detail`, so anything

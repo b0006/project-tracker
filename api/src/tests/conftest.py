@@ -68,13 +68,30 @@ _FTS_DDL = [
          VALUES ('delete', old.id, old.body_md);
          INSERT INTO comments_fts(rowid, body_md) VALUES (new.id, new.body_md);
        END""",
+    # Migration 0013: the docs section index, the same external-content shape as tickets_fts.
+    "CREATE VIRTUAL TABLE IF NOT EXISTS doc_sections_fts USING fts5("
+    "heading, text, content='doc_sections', content_rowid='id', tokenize='porter unicode61')",
+    """CREATE TRIGGER IF NOT EXISTS doc_sections_ai AFTER INSERT ON doc_sections BEGIN
+         INSERT INTO doc_sections_fts(rowid, heading, text) VALUES (new.id, new.heading, new.text);
+       END""",
+    """CREATE TRIGGER IF NOT EXISTS doc_sections_ad AFTER DELETE ON doc_sections BEGIN
+         INSERT INTO doc_sections_fts(doc_sections_fts, rowid, heading, text)
+         VALUES ('delete', old.id, old.heading, old.text);
+       END""",
+    """CREATE TRIGGER IF NOT EXISTS doc_sections_au AFTER UPDATE ON doc_sections BEGIN
+         INSERT INTO doc_sections_fts(doc_sections_fts, rowid, heading, text)
+         VALUES ('delete', old.id, old.heading, old.text);
+         INSERT INTO doc_sections_fts(rowid, heading, text) VALUES (new.id, new.heading, new.text);
+       END""",
 ]
 
-# Migration 0011's append-only triggers (ADR 0005 follow-up: a trigger added by a migration is
-# mirrored here). `_truncate` drops them around its DELETEs and re-creates them.
+# Migration 0011's and 0013's append-only triggers (ADR 0005 follow-up: a trigger added by a
+# migration is mirrored here). `_truncate` drops them around its DELETEs and re-creates them.
 _APPEND_ONLY_TRIGGERS = (
     "weekly_report_submissions_no_update",
     "weekly_report_submissions_no_delete",
+    "doc_page_versions_no_update",
+    "doc_page_versions_no_delete",
 )
 _APPEND_ONLY_DDL = [
     "CREATE TRIGGER IF NOT EXISTS weekly_report_submissions_no_update "
@@ -83,6 +100,12 @@ _APPEND_ONLY_DDL = [
     "CREATE TRIGGER IF NOT EXISTS weekly_report_submissions_no_delete "
     "BEFORE DELETE ON weekly_report_submissions "
     "BEGIN SELECT RAISE(ABORT, 'weekly_report_submissions is append-only'); END;",
+    "CREATE TRIGGER IF NOT EXISTS doc_page_versions_no_update "
+    "BEFORE UPDATE ON doc_page_versions "
+    "BEGIN SELECT RAISE(ABORT, 'doc_page_versions is append-only'); END;",
+    "CREATE TRIGGER IF NOT EXISTS doc_page_versions_no_delete "
+    "BEFORE DELETE ON doc_page_versions "
+    "BEGIN SELECT RAISE(ABORT, 'doc_page_versions is append-only'); END;",
 ]
 
 
@@ -111,6 +134,10 @@ async def _truncate(_init_db):
         for trigger in _APPEND_ONLY_TRIGGERS:
             await conn.execute(sa_text(f"DROP TRIGGER IF EXISTS {trigger}"))
         for table in (
+            "doc_comments",  # Phase 5: the docs tables, children first
+            "doc_sections",
+            "doc_page_versions",
+            "doc_pages",
             "weekly_report_submissions",
             "weekly_reports",
             "cycle_tickets",
@@ -137,6 +164,7 @@ async def _truncate(_init_db):
         # Also reset FTS mirrors
         await conn.execute(sa_text("DELETE FROM tickets_fts"))
         await conn.execute(sa_text("DELETE FROM comments_fts"))
+        await conn.execute(sa_text("DELETE FROM doc_sections_fts"))
         await conn.execute(sa_text("PRAGMA foreign_keys=ON"))
     yield
 

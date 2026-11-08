@@ -5,6 +5,7 @@ from .attachment import Attachment
 from .base import Base
 from .comment import Comment
 from .cycle import Cycle, CycleTicket
+from .doc import DocComment, DocPage, DocPageVersion, DocSection
 from .event import ActivityEvent
 from .github import GithubDelivery, GithubUnmappedAccount, TicketGitLink
 from .notification import Notification
@@ -24,6 +25,10 @@ __all__ = [
     "Comment",
     "Cycle",
     "CycleTicket",
+    "DocComment",
+    "DocPage",
+    "DocPageVersion",
+    "DocSection",
     "GithubDelivery",
     "GithubUnmappedAccount",
     "Notification",

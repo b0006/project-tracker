@@ -1,0 +1,62 @@
+"""Docs responses (Phase 5, D-03, D-07, D-08, D-14, D-19)."""
+
+from __future__ import annotations
+
+from datetime import datetime
+
+from pydantic import BaseModel
+
+
+class DocSectionRef(BaseModel):
+    anchor: str  # the GitHub-style heading slug: /docs/<path>#<anchor>
+    heading: str
+    level: int  # 1-4
+
+
+class DocAuthor(BaseModel):
+    id: int
+    username: str
+    name: str
+
+
+class DocRef(BaseModel):
+    path: str
+    title: str
+
+
+class DocTreeRow(BaseModel):
+    path: str
+    title: str
+    source: str  # repo | team
+    kind: str  # page | adr
+    status: str | None  # proposed | accepted | superseded (ADRs), else null
+    visibility: str  # team | lead (D-19; members never receive lead rows)
+    spec_labels: list[str]
+    position: int
+
+
+class DocTreeResponse(BaseModel):
+    pages: list[DocTreeRow]
+
+
+class DocPageResponse(BaseModel):
+    id: int
+    path: str
+    title: str
+    source: str
+    kind: str
+    status: str | None
+    visibility: str
+    superseded_by: DocRef | None
+    supersedes: list[DocRef]
+    spec_labels: list[str]
+    # Repo pages: links between repo docs are rewritten to /docs/… on read (the stored version
+    # keeps the raw source).
+    body_md: str
+    sections: list[DocSectionRef]
+    version: int
+    revision: int
+    author: DocAuthor | None  # null = the repo sync ("Repo")
+    updated_at: datetime
+    archived: bool
+    archived_at: datetime | None

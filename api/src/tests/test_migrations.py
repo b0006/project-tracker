@@ -18,7 +18,7 @@ from src.core.security import verify_password
 
 API_ROOT = Path(__file__).resolve().parents[2]
 
-HEAD = "0012"
+HEAD = "0013"
 
 ALL_TRIGGERS = {
     "tickets_ai",
@@ -32,6 +32,15 @@ ALL_TRIGGERS = {
 APPEND_ONLY_TRIGGERS = {
     "weekly_report_submissions_no_update",
     "weekly_report_submissions_no_delete",
+}
+# 0013: the docs history is append-only and the doc sections feed doc_sections_fts. A downgrade
+# below 0013 drops these five.
+DOCS_TRIGGERS = {
+    "doc_page_versions_no_update",
+    "doc_page_versions_no_delete",
+    "doc_sections_ai",
+    "doc_sections_ad",
+    "doc_sections_au",
 }
 
 
@@ -420,7 +429,7 @@ def test_0009_downgrade_drops_only_the_cycle_schema(db: Path):
     assert not {"cycles", "cycle_tickets"} & _names(db, "table")
     assert "cycle_id" not in _columns(db, "tickets")
     assert "ix_tickets_cycle_id" not in _names(db, "index")
-    assert _names(db, "trigger") == triggers - APPEND_ONLY_TRIGGERS
+    assert _names(db, "trigger") == triggers - APPEND_ONLY_TRIGGERS - DOCS_TRIGGERS
     assert _q(db, "SELECT username FROM users ORDER BY username") == [("andrew",), ("github",)]
 
     _ok(db, "upgrade", "head")
@@ -492,7 +501,7 @@ def test_0010_downgrade_drops_only_the_watermark(db: Path):
 
     assert _version(db) == "0009"
     assert "ticket_key_watermark" not in _names(db, "table")
-    assert _names(db, "trigger") == triggers - APPEND_ONLY_TRIGGERS
+    assert _names(db, "trigger") == triggers - APPEND_ONLY_TRIGGERS - DOCS_TRIGGERS
     assert _q(db, "SELECT id, title FROM tickets") == [(1, "Kept")]
 
     _ok(db, "upgrade", "head")
@@ -807,7 +816,7 @@ def test_0012_downgrade_restores_notifications(db: Path):
     ]
     assert _q(db, "SELECT id, title FROM tickets") == [(1, "Kept")]
     assert _names(db, "index") >= NOTIFICATION_INDEXES
-    assert _names(db, "trigger") == triggers
+    assert _names(db, "trigger") == triggers - DOCS_TRIGGERS
     with pytest.raises(sqlite3.IntegrityError, match="NOT NULL"):
         _exec(db, (_INSERT_NOTE, (1, None, "report_reminder")))
     # The Phase 4 tables, indexes and users columns are gone; the system user row stays (events
