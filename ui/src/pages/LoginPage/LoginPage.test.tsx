@@ -256,4 +256,12 @@ describe('LoginPage', () => {
     renderLogin(store)
     expect(screen.getByText(/Sign in with your current password\./)).toBeInTheDocument()
   })
+
+  it('an expired banner says Sign in, not Log in (U4)', () => {
+    const store = makeStore()
+    store.dispatch(sessionExpired({ reason: 'expired' }))
+    renderLogin(store)
+    expect(screen.getByText('Sign in again to continue.')).toBeInTheDocument()
+    expect(screen.queryByText(/Log in/)).not.toBeInTheDocument()
+  })
 })

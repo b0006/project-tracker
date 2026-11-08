@@ -33,7 +33,7 @@ const LOGOUT_BANNER: Record<LogoutReason, Pick<AlertProps, 'type' | 'title' | 'd
   expired: {
     type: 'info',
     title: 'Your session expired.',
-    description: 'Log in again to continue.',
+    description: 'Sign in again to continue.',
   },
 }
 
