@@ -28,9 +28,9 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 ## Current Position
 
 Phase: 5 (Team Docs and Architecture Space) — EXECUTING
-Plan: 06 of 14 complete (next: 05-07)
+Plan: 07 of 14 complete (next: 05-08)
 Status: Executing
-Last activity: 2026-11-08 — 05-06 complete: GET /docs/search (FTS5 bm25 heading 5/text 1, fts_escape + prefix * on 3+ char terms, visible_clause + archived_at IS NULL in one query, U+0002/U+0003 snippets), DocSearchResults + URL-driven search toolbar (form role=search, Esc/clear return), DocOutline (xl column, drawer below xl), Copy link on every h1-h4, deep-link decode/scroll/focus + missing-section notice, title focus (api 2164 passed, ui 1119 passed)
+Last activity: 2026-11-08 — 05-07 complete: lead team-page writes over REST (POST /docs/pages, PUT /docs/pages/{id} with revision → 409 stale_doc + revision, versions list/read for every active user, restore = save, archive/unarchive idempotent, repo pages 409 doc_read_only, no delete route), validate_fields (ADR status + superseded_by, spec labels, 200k body cap, title/visibility/note), versioned lead-only visibility (hidden = 404), authz matrix rows (api 2202 passed, ui 1119 passed)
 
 Progress: [███████░░░] 67% (3/6 phases; Phase 3: 7/7 plans, verified 15/15, UAT 13/13, deployed)
 
