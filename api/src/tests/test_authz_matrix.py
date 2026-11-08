@@ -33,6 +33,9 @@ LEAD_ONLY_REST: list[tuple[str, str, dict | None]] = [
     # The team report (D-11): reading it and creating the stragglers' drafts are lead-only.
     ("GET", "/api/v1/reports/team", None),
     ("POST", "/api/v1/reports/team/drafts", {"cycle": "current"}),
+    # Resync (D-22): no token in tests, so the lead case recomputes stored data only; `{}` is
+    # every open linked ticket (none here), since a named UL-1 would be 404 on an empty DB.
+    ("POST", "/api/v1/github/resync", {}),
 ]
 
 # (tool name, arguments). `{other}` is replaced by the other member's username.

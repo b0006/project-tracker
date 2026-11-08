@@ -69,7 +69,7 @@ from ..core.ticket_keys import format_ticket_key
 from ..models import GithubDelivery, GithubUnmappedAccount, Ticket, TicketGitLink, User
 from ..schemas import DevBranch, DevPullRequest, GitAuthor, PrSummary
 from . import github_parser, ticket_service, user_service
-from .authz import Actor
+from .authz import Actor, require_lead
 from .event_logger import log_event
 from .github_parser import ActorRef, BranchSnapshot, CiFact, PrSnapshot, ReviewFact
 
@@ -466,10 +466,20 @@ async def _driving_branch_tickets(db: AsyncSession, repo: str, ref: str) -> set[
 
 
 async def apply_pr_snapshot(
-    db: AsyncSession, snap: PrSnapshot, *, actor: Actor, delivery_id: str | None
+    db: AsyncSession,
+    snap: PrSnapshot,
+    *,
+    actor: Actor,
+    delivery_id: str | None,
+    source: str = "webhook",
+    event_extra: dict[str, Any] | None = None,
 ) -> dict[int, bool]:
     """Upsert the PR's link on every existing ticket it names, delete the rows of tickets it no
     longer names, write the GIT_LINK events, then recompute those tickets.
+
+    `source` labels a link created now (`webhook`, or `reconcile` for a refetch; an existing
+    row keeps its first source). `event_extra` is merged into every STATUS_CHANGE this causes
+    (reconcile adds `via: "reconcile"`).
 
     Returns `{ticket_id: closed_unmerged_now}` for each ticket whose link took this snapshot (a
     stale snapshot returns `{}`). `closed_unmerged_now` is true only when this very snapshot
@@ -571,7 +581,7 @@ async def apply_pr_snapshot(
             "default_branch": snap.default_branch,
             "is_revert": revert,
             "drives": drives,
-            "source": "webhook",
+            "source": source,
             "author_login": snap.author.login,
             "author_github_id": snap.author.github_id,
             "head_sha": snap.head_sha,
@@ -639,6 +649,7 @@ async def apply_pr_snapshot(
         "pr": snap.number,
         "ref": snap.head_ref,
         "delivery_id": delivery_id,
+        **(event_extra or {}),
     }
     await _recompute_ids(
         db, [*applied, *(r.ticket_id for r in gone)], actor=actor, extra=extra, closed_now=applied
@@ -660,7 +671,13 @@ def _branch_is_newer(snap: BranchSnapshot, state: str, at: datetime | None) -> b
 
 
 async def apply_branch_snapshot(
-    db: AsyncSession, snap: BranchSnapshot, *, actor: Actor, delivery_id: str | None
+    db: AsyncSession,
+    snap: BranchSnapshot,
+    *,
+    actor: Actor,
+    delivery_id: str | None,
+    source: str = "webhook",
+    event_extra: dict[str, Any] | None = None,
 ) -> set[int]:
     """Upsert the branch's link on every existing ticket it names (branch name and commit keys)
     and refresh every other link on the same ref, then recompute those tickets. Tags and the
@@ -741,7 +758,7 @@ async def apply_branch_snapshot(
             "ref": snap.ref,
             "state": eff_state,
             "drives": ticket_id in snap.drive_keys,
-            "source": "webhook",
+            "source": source,
             "author_login": snap.sender.login,
             "author_github_id": snap.sender.github_id,
             "head_sha": eff_sha,
@@ -779,6 +796,7 @@ async def apply_branch_snapshot(
         "pr": None,
         "ref": snap.ref,
         "delivery_id": delivery_id,
+        **(event_extra or {}),
     }
     await _recompute_ids(db, touched, actor=actor, extra=extra)
     return touched
@@ -1021,32 +1039,37 @@ def desired_status(
     """
     if current in UNTOUCHED or current not in FORWARD:
         return None
+    target = unguarded_target(links)
+    if target is None or target == current:
+        return None
+    if FORWARD[target] > FORWARD[current]:
+        return target
+    # The one backward move: only in the unit that saw a driving PR close unmerged, and only if
+    # such a PR is among the links (a stray flag alone never moves a ticket back).
+    closed_pr = any(link.drives and link.kind == "pr" and link.state == "closed" for link in links)
+    if current == "IN_REVIEW" and target == "IN_PROGRESS" and closed_unmerged_now and closed_pr:
+        return target
+    return None
+
+
+def unguarded_target(links: Sequence[LinkFacts]) -> str | None:
+    """The status the driving links point at, before any guard (rules 1-4 of `desired_status`).
+    Pure. Reconcile uses it to say a protected ticket was held back (D-22)."""
     driving = [link for link in links if link.drives and link.state != "unknown"]
     prs = [link for link in driving if link.kind == "pr"]
     open_prs = [p for p in prs if p.state == "open"]
     merged_default = any(p.state == "merged" and p.base_ref == p.default_branch for p in prs)
     merged_other = any(p.state == "merged" and p.base_ref != p.default_branch for p in prs)
     if merged_default and not open_prs:
-        target = "DONE"
-    elif any(not p.draft for p in open_prs) or merged_other:
-        target = "IN_REVIEW"
-    elif (
+        return "DONE"
+    if any(not p.draft for p in open_prs) or merged_other:
+        return "IN_REVIEW"
+    if (
         open_prs
         or any(link.kind == "branch" for link in driving)
         or any(p.state == "closed" for p in prs)
     ):
-        target = "IN_PROGRESS"
-    else:
-        return None
-    if target == current:
-        return None
-    if FORWARD[target] > FORWARD[current]:
-        return target
-    # The one backward move: only in the unit that saw a driving PR close unmerged, and only if
-    # such a PR is among the links (a stray flag alone never moves a ticket back).
-    closed_pr = any(p.state == "closed" for p in prs)
-    if current == "IN_REVIEW" and target == "IN_PROGRESS" and closed_unmerged_now and closed_pr:
-        return target
+        return "IN_PROGRESS"
     return None
 
 
@@ -1547,3 +1570,206 @@ async def review_requests_for(db: AsyncSession, user: User) -> list[TeamPrRow]:
     ]
     rows.sort(key=lambda item: (item[0], item[1].repo, item[1].number))
     return [row for _, row in rows]
+
+
+# ── Reconcile (D-22): scope, recompute from stored snapshots, apply refetched snapshots ───────
+#
+# `worker/runners.reconcile` drives these: it reads the scope in one short session, fetches from
+# GitHub (with a token) with no session open, then calls `recompute_stored` / `apply_reconciled`
+# once per ticket, each in its own short transaction. Moves are credited to the author of the
+# driving link (the PR author, or the branch's last pusher), never to the lead who asked.
+
+# Labels every STATUS_CHANGE a reconcile causes (on top of the `source: github` webhook labels).
+RECONCILE_EXTRA: dict[str, Any] = {"source": "github", "via": "reconcile"}
+# Statuses "resync all" leaves out of its scope (one named ticket is always checked).
+_SETTLED: frozenset[str] = frozenset({"DONE", "WONTFIX"})
+
+
+@dataclass(frozen=True)
+class ScopePr:
+    repo: str
+    number: int
+
+
+@dataclass(frozen=True)
+class ScopeBranch:
+    repo: str
+    ref: str
+
+
+@dataclass(frozen=True)
+class ScopeTicket:
+    ticket_id: int
+    key: str
+    prs: tuple[ScopePr, ...]
+    branches: tuple[ScopeBranch, ...]
+
+
+@dataclass(frozen=True)
+class ReconcileScope:
+    """What one reconcile looks at: the tickets (id order) with their PR and branch links, and
+    the distinct repos those links name. `single` is true for a resync of one named ticket."""
+
+    tickets: tuple[ScopeTicket, ...]
+    repos: tuple[str, ...]
+    single: bool
+
+
+@dataclass(frozen=True)
+class TicketOutcome:
+    """What a reconcile did to one ticket: `moved = (from, to)`, or `held = status` when the
+    links point elsewhere but the status is protected (BLOCKED, WONTFIX, IDEA, DONE), or
+    neither (already up to date, or the ticket was deleted meanwhile)."""
+
+    ticket_id: int
+    key: str
+    moved: tuple[str, str] | None = None
+    held: str | None = None
+
+
+async def reconcile_scope(
+    db: AsyncSession, *, actor: Actor, ticket_ref: str | int | None
+) -> ReconcileScope:
+    """The tickets a reconcile covers. Lead only, checked before any lookup (a member gets 403
+    even for a missing ticket). `ticket_ref` names one ticket (422 `invalid_ticket_key` if
+    malformed, 404 `not_found` if missing), whatever its status and links; `None` selects every
+    ticket with any link whose status is not DONE or WONTFIX. Reads only."""
+    require_lead(actor)
+    if ticket_ref is not None:
+        ids = [(await ticket_service.get_ticket_by_ref(db, ticket_ref)).id]
+    else:
+        rows = await db.execute(
+            select(TicketGitLink.ticket_id)
+            .join(Ticket, Ticket.id == TicketGitLink.ticket_id)
+            .where(Ticket.status.not_in(sorted(_SETTLED)))
+            .distinct()
+        )
+        ids = sorted(rows.scalars())
+    links = (
+        (
+            await db.execute(
+                select(
+                    TicketGitLink.ticket_id,
+                    TicketGitLink.kind,
+                    TicketGitLink.repo_full_name,
+                    TicketGitLink.pr_number,
+                    TicketGitLink.ref,
+                )
+                .where(TicketGitLink.ticket_id.in_(ids))
+                .order_by(TicketGitLink.id)
+            )
+        ).all()
+        if ids
+        else []
+    )
+    prs: dict[int, list[ScopePr]] = {i: [] for i in ids}
+    branches: dict[int, list[ScopeBranch]] = {i: [] for i in ids}
+    for r in links:
+        if r.kind == "pr" and r.pr_number is not None:
+            prs[r.ticket_id].append(ScopePr(repo=r.repo_full_name, number=r.pr_number))
+        elif r.kind == "branch":
+            branches[r.ticket_id].append(ScopeBranch(repo=r.repo_full_name, ref=r.ref))
+    return ReconcileScope(
+        tickets=tuple(
+            ScopeTicket(
+                ticket_id=i,
+                key=format_ticket_key(i),
+                prs=tuple(prs[i]),
+                branches=tuple(branches[i]),
+            )
+            for i in ids
+        ),
+        repos=tuple(sorted({r.repo_full_name for r in links})),
+        single=ticket_ref is not None,
+    )
+
+
+# Which driving link a target comes from, most telling first (the credit for a reconcile move).
+_CREDIT_ORDER: dict[str, tuple[tuple[str, str], ...]] = {
+    "DONE": (("pr", "merged_default"),),
+    "IN_REVIEW": (("pr", "ready"), ("pr", "merged_other")),
+    "IN_PROGRESS": (("pr", "draft"), ("pr", "closed"), ("branch", "any")),
+}
+
+
+def _credit_shape(kind: str, state: str, draft: bool, base: str | None, default: str | None) -> str:
+    if kind == "branch":
+        return "any"
+    if state == "merged":
+        return "merged_default" if base == default else "merged_other"
+    if state == "open":
+        return "draft" if draft else "ready"
+    return state
+
+
+async def _driving_author(db: AsyncSession, ticket_id: int, target: str, *, now: datetime) -> User:
+    """The teammate behind the driving link that points the ticket at `target` (the newest such
+    link), resolved like a delivery's author without queueing an unmapped account; the `github`
+    system user when that account is unknown or the link has no author."""
+    rows = (
+        await db.execute(
+            select(
+                TicketGitLink.id,
+                TicketGitLink.kind,
+                TicketGitLink.state,
+                TicketGitLink.draft,
+                TicketGitLink.base_ref,
+                TicketGitLink.default_branch,
+                TicketGitLink.ref,
+                TicketGitLink.author_login,
+                TicketGitLink.author_github_id,
+                TicketGitLink.gh_updated_at,
+            ).where(
+                TicketGitLink.ticket_id == ticket_id,
+                TicketGitLink.drives.is_(True),
+                TicketGitLink.state != "unknown",
+            )
+        )
+    ).all()
+    shaped = [
+        (r, (r.kind, _credit_shape(r.kind, r.state, bool(r.draft), r.base_ref, r.default_branch)))
+        for r in rows
+    ]
+    best = None
+    for wanted in _CREDIT_ORDER.get(target, ()):
+        matching = [r for r, shape in shaped if shape == wanted]
+        if matching:
+            best = max(matching, key=lambda r: (r.gh_updated_at is not None, r.gh_updated_at, r.id))
+            break
+    if best is None or best.author_github_id is None:
+        return await user_service.github_system_user(db)
+    return await resolve_actor(
+        db,
+        ActorRef(login=best.author_login or "", github_id=best.author_github_id, is_bot=False),
+        sample_ref=best.ref,
+        now=now,
+        capture=False,
+    )
+
+
+async def _settle(db: AsyncSession, ticket: Ticket, *, before: str, now: datetime) -> TicketOutcome:
+    """Recompute `ticket` from its stored links (a move credited to the driving link's author)
+    and say what happened since `before`. Only flushes."""
+    links = await link_facts(db, ticket.id)
+    target = desired_status(ticket.status, links, closed_unmerged_now=False)
+    if target is not None:
+        actor = await _driving_author(db, ticket.id, target, now=now)
+        await recompute(db, ticket, actor=actor, closed_unmerged_now=False, extra=RECONCILE_EXTRA)
+    key = format_ticket_key(ticket.id)
+    if ticket.status != before:
+        return TicketOutcome(ticket_id=ticket.id, key=key, moved=(before, ticket.status))
+    if ticket.status in UNTOUCHED:
+        wanted = unguarded_target(links)
+        if wanted is not None and wanted != ticket.status:
+            return TicketOutcome(ticket_id=ticket.id, key=key, held=ticket.status)
+    return TicketOutcome(ticket_id=ticket.id, key=key)
+
+
+async def recompute_stored(db: AsyncSession, *, ticket_id: int, now: datetime) -> TicketOutcome:
+    """Reconcile without a token (D-24): recompute one ticket from the snapshots the tracker
+    already holds. A ticket behind its links moves (forward only, never out of a protected
+    status), labelled `via: reconcile` and credited to the driving PR's author. Only flushes."""
+    ticket = await db.get(Ticket, ticket_id)
+    if ticket is None:  # deleted after the scope was read
+        return TicketOutcome(ticket_id=ticket_id, key=format_ticket_key(ticket_id))
+    return await _settle(db, ticket, before=ticket.status, now=now)

@@ -11,7 +11,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 PrState = Literal["open", "closed", "merged", "unknown"]
 ReviewState = Literal["none", "review_required", "approved", "changes_requested"]
@@ -108,3 +108,38 @@ class TeamPr(BaseModel):
     waiting_days: int | None = None
     requested_on: date | None = None
     updated_at: datetime
+
+
+class ResyncRequest(BaseModel):
+    """`POST /github/resync`: one ticket (`UL-42`, `42`, `#42`), or omitted / null for every
+    open ticket that has GitHub links (D-22)."""
+
+    ticket: str | None = Field(default=None, max_length=32)
+
+
+class ResyncMove(BaseModel):
+    key: str
+    from_status: str
+    to_status: str
+
+
+class ResyncHeld(BaseModel):
+    """A ticket whose links point at another status, left alone because a person parked or
+    finished it (BLOCKED, WONTFIX, IDEA, DONE)."""
+
+    key: str
+    status: str
+
+
+class ResyncResponse(BaseModel):
+    """What the resync did. `mode` is `fetched` when the server token refetched from GitHub,
+    `recompute_only` without a token (stored snapshots only, D-24). `incomplete` is true when the
+    time budget ran out before every ticket was checked. Moves are credited to the PR author."""
+
+    mode: Literal["fetched", "recompute_only"]
+    tickets_checked: int
+    tickets_moved: int
+    tickets_failed: int
+    incomplete: bool
+    moved: list[ResyncMove]
+    held: list[ResyncHeld]

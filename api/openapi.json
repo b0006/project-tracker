@@ -2181,6 +2181,121 @@
         "title": "ReportSubmitResponse",
         "type": "object"
       },
+      "ResyncHeld": {
+        "description": "A ticket whose links point at another status, left alone because a person parked or\nfinished it (BLOCKED, WONTFIX, IDEA, DONE).",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "status"
+        ],
+        "title": "ResyncHeld",
+        "type": "object"
+      },
+      "ResyncMove": {
+        "properties": {
+          "from_status": {
+            "title": "From Status",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "to_status": {
+            "title": "To Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "from_status",
+          "to_status"
+        ],
+        "title": "ResyncMove",
+        "type": "object"
+      },
+      "ResyncRequest": {
+        "description": "`POST /github/resync`: one ticket (`UL-42`, `42`, `#42`), or omitted / null for every\nopen ticket that has GitHub links (D-22).",
+        "properties": {
+          "ticket": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticket"
+          }
+        },
+        "title": "ResyncRequest",
+        "type": "object"
+      },
+      "ResyncResponse": {
+        "description": "What the resync did. `mode` is `fetched` when the server token refetched from GitHub,\n`recompute_only` without a token (stored snapshots only, D-24). `incomplete` is true when the\ntime budget ran out before every ticket was checked. Moves are credited to the PR author.",
+        "properties": {
+          "held": {
+            "items": {
+              "$ref": "#/components/schemas/ResyncHeld"
+            },
+            "title": "Held",
+            "type": "array"
+          },
+          "incomplete": {
+            "title": "Incomplete",
+            "type": "boolean"
+          },
+          "mode": {
+            "enum": [
+              "fetched",
+              "recompute_only"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "moved": {
+            "items": {
+              "$ref": "#/components/schemas/ResyncMove"
+            },
+            "title": "Moved",
+            "type": "array"
+          },
+          "tickets_checked": {
+            "title": "Tickets Checked",
+            "type": "integer"
+          },
+          "tickets_failed": {
+            "title": "Tickets Failed",
+            "type": "integer"
+          },
+          "tickets_moved": {
+            "title": "Tickets Moved",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mode",
+          "tickets_checked",
+          "tickets_moved",
+          "tickets_failed",
+          "incomplete",
+          "moved",
+          "held"
+        ],
+        "title": "ResyncResponse",
+        "type": "object"
+      },
       "RoleChangeRequest": {
         "additionalProperties": false,
         "description": "PATCH /users/{id}/role. The schema advertises `lead | member` to the generated client, but\nthe value is checked in `user_service.set_role`, after the lead check: a member gets\n`forbidden` before any validation error, the same as over MCP (ROLE-02). A lead sending any\nother value gets 400 `role_invalid`.",
@@ -4220,6 +4335,53 @@
         "summary": "Dashboard",
         "tags": [
           "dashboard"
+        ]
+      }
+    },
+    "/github/resync": {
+      "post": {
+        "description": "Lead only (D-22). Bring one ticket (`ticket`), or every open ticket with GitHub links,\nin line with GitHub. With the server token it refetches PRs, reviews, CI and branches;\nwithout one it recomputes from the stored snapshots (`mode: recompute_only`). Protected\ntickets (BLOCKED, WONTFIX, IDEA, DONE) are reported in `held`, never moved.",
+        "operationId": "resync_github",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResyncRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResyncResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Resync Github",
+        "tags": [
+          "github"
         ]
       }
     },

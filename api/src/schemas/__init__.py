@@ -32,6 +32,10 @@ from .github import (
     DevPullRequest,
     GitAuthor,
     PrSummary,
+    ResyncHeld,
+    ResyncMove,
+    ResyncRequest,
+    ResyncResponse,
     TeamPr,
 )
 from .report import (
@@ -133,6 +137,10 @@ __all__ = [
     "ReportSubmission",
     "ReportSubmitRequest",
     "ReportSubmitResponse",
+    "ResyncHeld",
+    "ResyncMove",
+    "ResyncRequest",
+    "ResyncResponse",
     "RoleChangeRequest",
     "SearchHit",
     "SearchResponse",

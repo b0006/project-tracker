@@ -2,8 +2,11 @@
 routes join this router in later plans).
 
 Thin adapters: `github_service` owns every rule and every authorization check (MCP calls the
-same functions), and these handlers own the transaction. Everything is read from the stored
-`ticket_git_links` snapshots; no handler here calls GitHub.
+same functions), and these handlers own the transaction. The read routes use the stored
+`ticket_git_links` snapshots only. `POST /github/resync` (lead) is the one route that may reach
+GitHub, and only through `worker/runners.reconcile`: the handler first commits its own (auth)
+transaction, so no session of this request is open while the runner waits on the network
+(RESEARCH Pitfall 8).
 
 Handler names drive the generated hook names (`useGetTicketDevelopmentQuery`, …); keep them
 distinct from the hand-written ticket endpoints.
@@ -11,14 +14,25 @@ distinct from the hand-written ticket endpoints.
 
 from __future__ import annotations
 
+from contextlib import AbstractAsyncContextManager
+
 from fastapi import APIRouter, Depends, Path
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ...core.db import get_db
+from ...core.config import settings
+from ...core.db import SessionLocal, get_db
 from ...core.deps import get_current_user
+from ...integrations.github_client import GitHubClient
 from ...models import User
-from ...schemas import DevelopmentResponse
+from ...schemas import (
+    DevelopmentResponse,
+    ResyncHeld,
+    ResyncMove,
+    ResyncRequest,
+    ResyncResponse,
+)
 from ...services import github_service, ticket_service
+from ...worker import runners
 
 router = APIRouter()
 
@@ -39,4 +53,40 @@ async def get_ticket_development(
     await db.commit()
     return DevelopmentResponse(
         ticket_key=view.ticket_key, pull_requests=view.pull_requests, branches=view.branches
+    )
+
+
+def github_client() -> AbstractAsyncContextManager[GitHubClient | None]:
+    """The server's GitHub client, or None without `GITHUB_TOKEN` (D-24). Tests replace this
+    with a client on `httpx.MockTransport`."""
+    return GitHubClient.maybe(settings)
+
+
+@router.post("/github/resync", response_model=ResyncResponse)
+async def resync_github(
+    data: ResyncRequest,
+    me: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> ResyncResponse:
+    """Lead only (D-22). Bring one ticket (`ticket`), or every open ticket with GitHub links,
+    in line with GitHub. With the server token it refetches PRs, reviews, CI and branches;
+    without one it recomputes from the stored snapshots (`mode: recompute_only`). Protected
+    tickets (BLOCKED, WONTFIX, IDEA, DONE) are reported in `held`, never moved."""
+    await db.commit()  # end the auth transaction before any network wait (Pitfall 8)
+    async with github_client() as client:
+        result = await runners.reconcile(
+            SessionLocal, actor=me, ticket_ref=data.ticket, client=client
+        )
+    return ResyncResponse(
+        mode=result.mode,
+        tickets_checked=result.tickets_checked,
+        tickets_moved=result.tickets_moved,
+        tickets_failed=result.tickets_failed,
+        incomplete=result.incomplete,
+        moved=[
+            ResyncMove(key=o.key, from_status=o.moved[0], to_status=o.moved[1])
+            for o in result.moved
+            if o.moved is not None
+        ],
+        held=[ResyncHeld(key=o.key, status=o.held) for o in result.held if o.held is not None],
     )

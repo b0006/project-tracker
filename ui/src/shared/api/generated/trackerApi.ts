@@ -2,9 +2,9 @@ import { rtkApi as api } from "../rtkApi";
 export const addTagTypes = [
   "auth",
   "cycles",
+  "github",
   "team",
   "reports",
-  "github",
   "users",
 ] as const;
 const injectedRtkApi = api
@@ -91,6 +91,16 @@ const injectedRtkApi = api
         query: (queryArg) => ({ url: `/cycles/${queryArg.cycle}/unassigned` }),
         providesTags: ["cycles"],
       }),
+      resyncGithub: build.mutation<ResyncGithubApiResponse, ResyncGithubApiArg>(
+        {
+          query: (queryArg) => ({
+            url: `/github/resync`,
+            method: "POST",
+            body: queryArg.resyncRequest,
+          }),
+          invalidatesTags: ["github"],
+        },
+      ),
       getMyWork: build.query<GetMyWorkApiResponse, GetMyWorkApiArg>({
         query: () => ({ url: `/me/work` }),
         providesTags: ["team"],
@@ -303,6 +313,11 @@ export type CycleUnassignedApiResponse =
 export type CycleUnassignedApiArg = {
   /** current | next | 2026-W46 */
   cycle: string;
+};
+export type ResyncGithubApiResponse =
+  /** status 200 Successful Response */ ResyncResponse;
+export type ResyncGithubApiArg = {
+  resyncRequest: ResyncRequest;
 };
 export type GetMyWorkApiResponse =
   /** status 200 Successful Response */ MyWorkResponse;
@@ -559,6 +574,27 @@ export type PlanRequest = {
 export type UnassignedResponse = {
   cycle: CycleResponse;
   items: TicketResponse[];
+};
+export type ResyncHeld = {
+  key: string;
+  status: string;
+};
+export type ResyncMove = {
+  from_status: string;
+  key: string;
+  to_status: string;
+};
+export type ResyncResponse = {
+  held: ResyncHeld[];
+  incomplete: boolean;
+  mode: "fetched" | "recompute_only";
+  moved: ResyncMove[];
+  tickets_checked: number;
+  tickets_failed: number;
+  tickets_moved: number;
+};
+export type ResyncRequest = {
+  ticket?: string | null;
 };
 export type ReportCycleInfo = {
   first_day: string;
@@ -828,6 +864,7 @@ export const {
   usePlanCycleMutation,
   useCycleUnassignedQuery,
   useLazyCycleUnassignedQuery,
+  useResyncGithubMutation,
   useGetMyWorkQuery,
   useLazyGetMyWorkQuery,
   useGetMyReportQuery,
