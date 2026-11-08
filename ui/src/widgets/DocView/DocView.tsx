@@ -176,7 +176,8 @@ const CopyHeadingLink = ({ path, anchor, heading }: { path: string; anchor: stri
   const { message } = App.useApp()
   const copy = async () => {
     const route = getRouteDoc(path, anchor)
-    window.history.replaceState(window.history.state, '', route.slice(route.indexOf('#')))
+    const hashAt = route.indexOf('#')
+    if (hashAt >= 0) window.history.replaceState(window.history.state, '', route.slice(hashAt))
     try {
       await navigator.clipboard.writeText(`${window.location.origin}${route}`)
       message.success('Link copied. Paste it into a ticket to link this section.')

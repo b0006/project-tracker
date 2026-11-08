@@ -318,3 +318,18 @@ describe('Markdown linked images and footnotes (WR-04, WR-09)', () => {
     expect(container.querySelector('h6')).toHaveAttribute('tabindex', '-1')
   })
 })
+
+describe('Markdown empty heading slugs (WR-02)', () => {
+  it('gives a symbols-only heading no id and no link slot, and keeps the counters aligned', () => {
+    const { container } = renderDocs('## ✅\n\n## !!!\n\n## Intro\n\n## Intro', {
+      renderHeadingLink: (anchor: string) => <button type="button">{`Copy ${anchor}`}</button>,
+    })
+    const [check, bang, intro, intro2] = Array.from(container.querySelectorAll('h2'))
+    expect(check).not.toHaveAttribute('id')
+    // The second empty slug is the server's `-1`: kept, so later anchors match.
+    expect(bang).toHaveAttribute('id', '-1')
+    expect(intro).toHaveAttribute('id', 'intro')
+    expect(intro2).toHaveAttribute('id', 'intro-1')
+    expect(screen.queryByRole('button', { name: 'Copy ' })).toBeNull()
+  })
+})

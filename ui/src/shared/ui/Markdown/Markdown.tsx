@@ -286,7 +286,7 @@ const docHeading = (Tag: HeadingTag) =>
     return (
       <Tag id={id} className={className} tabIndex={-1} style={headingStyle[Tag]}>
         {inner}
-        {id !== undefined && renderHeadingLink?.(id, node ? hastText(node) : '')}
+        {id ? renderHeadingLink?.(id, node ? hastText(node) : '') : null}
       </Tag>
     )
   }
