@@ -169,7 +169,10 @@ const card = (title: string) =>
 const jobRow = (name: string) =>
   within(card('Scheduled jobs')).getByText(name).closest('[data-job]') as HTMLElement
 
-const workerLine = () => screen.getByText(/^Worker:/).closest('[aria-live]') as HTMLElement
+/** The visible worker line (icon + words). */
+const workerLine = () => screen.getByText(/^Worker:/).parentElement as HTMLElement
+/** The hidden live region that announces the worker state only (ui2 WR-03). */
+const workerLive = () => document.querySelector('[data-visually-hidden][aria-live]') as HTMLElement
 
 beforeEach(() => {
   fetchMock.mockReset()
@@ -192,10 +195,33 @@ describe('GitHubPage: Status card', () => {
     expect(screen.getByText('ulbi-project-group-12')).toBeInTheDocument()
 
     const line = workerLine()
-    expect(line).toHaveAttribute('aria-live', 'polite')
+    expect(workerLive()).toHaveAttribute('aria-live', 'polite')
+    expect(workerLive()).toHaveTextContent(/^Worker healthy$/)
+    expect(line.closest('[aria-live]')).toBeNull()
     const icon = line.querySelector('.anticon-check-circle')
     expect(icon).not.toBeNull()
     expect(icon).toHaveAttribute('aria-hidden', 'true')
+  })
+
+  // ui2 WR-03: the live region holds only the state word, so a poll that only changes the age
+  // announces nothing, and a state change is announced once.
+  it('keeps the live text unchanged when only the age changes, and changes it with the state', async () => {
+    let worker = { age_seconds: 4, last_tick_ok: true }
+    serve((path) => (path === '/github/status' ? json(200, status({ worker })) : undefined))
+    const store = renderPage()
+    await screen.findByText('Worker: last seen 4 s ago')
+    expect(document.querySelectorAll('[aria-live]')).toHaveLength(1)
+    expect(workerLive()).toHaveTextContent(/^Worker healthy$/)
+
+    worker = { age_seconds: 9, last_tick_ok: true }
+    store.dispatch(rtkApi.util.invalidateTags(['GitHubStatus']))
+    await screen.findByText('Worker: last seen 9 s ago')
+    expect(workerLive()).toHaveTextContent(/^Worker healthy$/)
+
+    worker = { age_seconds: 180, last_tick_ok: true }
+    store.dispatch(rtkApi.util.invalidateTags(['GitHubStatus']))
+    await screen.findByText(/^Worker: last seen 3 min ago/)
+    expect(workerLive()).toHaveTextContent(/^Worker may have stopped$/)
   })
 
   it('places the Status card in a half-width column on large screens', async () => {

@@ -16,6 +16,7 @@ import { getRouteUsers } from '@/shared/const/router'
 import { formatAge } from '@/shared/lib/formatAge'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
 import { plural } from '@/shared/lib/plural'
+import { VisuallyHidden } from '@/shared/ui/VisuallyHidden'
 
 const { Text } = Typography
 
@@ -47,13 +48,17 @@ const Lines = ({ status }: { status: GithubStatusResponse }) => {
   const { pending, failed } = status.queue
 
   let worker: ReactNode
+  // The state word alone is what the live region announces (ui2 WR-03).
+  let state: string
   if (age === null) {
+    state = 'not running'
     worker = (
       <Line icon={DisconnectOutlined} color={token.colorError}>
         Worker: not running. Scheduled drafts and GitHub updates are paused.
       </Line>
     )
   } else if (age <= HEALTHY_MAX_SECONDS && status.worker.last_tick_ok === false) {
+    state = 'running with errors'
     // Alive but failing (ui2 WR-02): the heartbeat is fresh, yet its last tick hit an error (a lock
     // storm, a crashing job, a broken inbox drain). Never a green check then.
     worker = (
@@ -63,12 +68,14 @@ const Lines = ({ status }: { status: GithubStatusResponse }) => {
       </Line>
     )
   } else if (age <= HEALTHY_MAX_SECONDS) {
+    state = 'healthy'
     worker = (
       <Line icon={CheckCircleOutlined} color={token.colorSuccess}>
         Worker: last seen {formatAge(age)}
       </Line>
     )
   } else {
+    state = 'may have stopped'
     worker = (
       <Line icon={WarningOutlined} color={token.colorWarning}>
         Worker: last seen {formatAge(age)}. It may have stopped; scheduled drafts and GitHub
@@ -102,8 +109,11 @@ const Lines = ({ status }: { status: GithubStatusResponse }) => {
 
   return (
     <Flex vertical gap={8}>
-      {/* Only the worker line is live, so a healthy / stale / not running change is announced once. */}
-      <div aria-live="polite">{worker}</div>
+      {/* Only the worker state is live, and only its state word: the visible line carries the age,
+          which changes on every 15 s poll and would be re-announced each time (ui2 WR-03). The
+          hidden text changes, and is announced once, only when the state changes. */}
+      <VisuallyHidden aria-live="polite">{`Worker ${state}`}</VisuallyHidden>
+      {worker}
       {webhook}
       <Line
         icon={KeyOutlined}
