@@ -113,7 +113,8 @@ app.state.limiter = limiter
 async def rate_limit_handler(_request: Request, exc: RateLimitExceeded):
     return JSONResponse(
         status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-        content={"detail": f"Rate limit exceeded: {exc.detail}"},
+        # `code` joins the `{detail, code}` envelope every other error has (A11, additive).
+        content={"detail": f"Rate limit exceeded: {exc.detail}", "code": "rate_limited"},
     )
 
 

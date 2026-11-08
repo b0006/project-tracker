@@ -35,6 +35,17 @@ const injectedRtkApi = api
         }),
         invalidatesTags: ["auth"],
       }),
+      signInWithCode: build.mutation<
+        SignInWithCodeApiResponse,
+        SignInWithCodeApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/auth/email-link/code`,
+          method: "POST",
+          body: queryArg.emailLinkCodeRequest,
+        }),
+        invalidatesTags: ["auth"],
+      }),
       consumeEmailLink: build.mutation<
         ConsumeEmailLinkApiResponse,
         ConsumeEmailLinkApiArg
@@ -348,6 +359,11 @@ export type RequestEmailLinkApiResponse =
 export type RequestEmailLinkApiArg = {
   emailLinkRequest: EmailLinkRequest;
 };
+export type SignInWithCodeApiResponse =
+  /** status 200 Successful Response */ LoginResponse;
+export type SignInWithCodeApiArg = {
+  emailLinkCodeRequest: EmailLinkCodeRequest;
+};
 export type ConsumeEmailLinkApiResponse =
   /** status 200 Successful Response */ LoginResponse;
 export type ConsumeEmailLinkApiArg = {
@@ -575,6 +591,10 @@ export type EmailLinkAccepted = {
   message: string;
 };
 export type EmailLinkRequest = {
+  email: string;
+};
+export type EmailLinkCodeRequest = {
+  code: string;
   email: string;
 };
 export type EmailLinkConsumeRequest = {
@@ -1081,6 +1101,7 @@ export type RoleChangeRequest = {
 export const {
   useChangePasswordMutation,
   useRequestEmailLinkMutation,
+  useSignInWithCodeMutation,
   useConsumeEmailLinkMutation,
   useLoginMutation,
   useLogoutMutation,

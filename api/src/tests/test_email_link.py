@@ -523,8 +523,9 @@ async def test_the_per_client_spend_limit_answers_429_rate_limited(
     monkeypatch.setattr(settings, "LINK_SPEND_RATE_LIMIT", "2/15minutes")
     transport = ASGITransport(app=app, client=("198.51.100.23", 1234))
     async with AsyncClient(transport=transport, base_url="http://test") as c:
-        await c.post(CONSUME, json={"token": "nope"})
-        await c.post(CODE, json={"email": ADDRESS, "code": "000000"})
+        for _ in range(2):
+            _assert_invalid_link(await c.post(CONSUME, json={"token": "nope"}))
+            _assert_invalid_link(await c.post(CODE, json={"email": ADDRESS, "code": "000000"}))
         r_consume = await c.post(CONSUME, json={"token": "nope"})
         r_code = await c.post(CODE, json={"email": ADDRESS, "code": "000000"})
     # Each route has its own per-client bucket of 2.
@@ -555,7 +556,8 @@ def test_the_per_client_limit_is_evaluated_before_the_global_one(handler, global
 async def test_a_full_cycle_logs_no_token_code_or_address(
     client: AsyncClient, emailed: User, caplog
 ):
-    with caplog.at_level(logging.DEBUG):
+    # INFO is the level the api runs at; DEBUG would add the DB driver's own parameter dumps.
+    with caplog.at_level(logging.INFO):
         token, code = await _request_secrets(client)
         wrong = f"{(int(code) + 1) % 10**6:06d}"
         await client.post(CODE, json={"email": ADDRESS, "code": wrong})

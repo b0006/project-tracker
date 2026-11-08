@@ -11,7 +11,8 @@ their own password can reach them (D-14). `login`, `refresh` and `logout` take n
 
 Public email-link sign-in (Phase 5.1, AUTH-PL-02, D-24): `GET /options` (what the login page may
 offer), `POST /email-link` (always the same 202, whether or not an account uses the address),
-`POST /email-link/consume` (the link page's button). They need no session. A link sign-in issues
+`POST /email-link/consume` (the link page's button) and `POST /email-link/code` (the emailed
+6-digit code). They need no session. A link sign-in issues
 the same token pair as a password login; only its access JWT carries `amr: "link"` and
 `auth_time` (D-10). Each has a per-client limit, checked first, and a global one.
 
@@ -43,6 +44,7 @@ from ...schemas import (
     AuthOptionsResponse,
     ChangePasswordRequest,
     EmailLinkAccepted,
+    EmailLinkCodeRequest,
     EmailLinkConsumeRequest,
     EmailLinkRequest,
     LoginRequest,
@@ -184,6 +186,28 @@ async def consume_email_link(
     400 `invalid_link`."""
     now = auth_service.utcnow()
     user = await signin_service.consume_link(db, token=data.token, now=now)
+    await db.commit()
+    return _issue_session(response, user, amr="link", auth_time=now)
+
+
+@router.post("/email-link/code", response_model=LoginResponse)
+@limiter.limit(lambda: settings.LINK_SPEND_GLOBAL_RATE_LIMIT, key_func=_link_spend_global_key)
+@limiter.limit(lambda: settings.LINK_SPEND_RATE_LIMIT)
+async def sign_in_with_code(
+    request: Request,
+    response: Response,
+    data: EmailLinkCodeRequest,
+    db: AsyncSession = Depends(get_db),
+) -> LoginResponse:
+    """Public (D-09): sign in with the 6-digit code from the email. Every refusal is 400
+    `invalid_link`; a wrong code is counted (5 kill the link) even though the answer is an
+    error."""
+    now = auth_service.utcnow()
+    try:
+        user = await signin_service.sign_in_with_code(db, email=data.email, code=data.code, now=now)
+    except signin_service.InvalidLinkAfterWriteError:
+        await db.commit()  # keep the wrong code's attempts + 1, or the cap never bites
+        raise
     await db.commit()
     return _issue_session(response, user, amr="link", auth_time=now)
 

@@ -26,7 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.config import settings
 from ..core.errors import BadRequestError
-from ..core.security import hash_secret
+from ..core.security import code_matches, hash_secret
 from ..models import AuthLink, OutboundEmail, User
 from . import auth_link_service, email_service, user_service
 
@@ -154,6 +154,43 @@ async def consume_link(db: AsyncSession, *, token: str, now: datetime) -> User:
     ).scalar_one_or_none()
     if link is None:
         raise InvalidLinkError()
+    if not await auth_link_service.claim(
+        db, link_id=link.id, now=now, max_attempts=settings.LINK_CODE_MAX_ATTEMPTS
+    ):
+        raise InvalidLinkError()
+    return await _finish_sign_in(db, link=link, now=now)
+
+
+async def sign_in_with_code(db: AsyncSession, *, email: str, code: str, now: datetime) -> User:
+    """Spend the newest live `login` link of the address's user with its 6-digit code (D-09) and
+    return the user to sign in. A wrong code costs the link one of its `LINK_CODE_MAX_ATTEMPTS`
+    and raises `InvalidLinkAfterWriteError`, which the adapter commits first. Every refusal is
+    `invalid_link`. Only flushes."""
+    user = await user_service.get_user_by_email_ci(db, email)
+    if user is None:
+        raise InvalidLinkError()
+    link = (
+        await db.execute(
+            select(AuthLink)
+            .where(
+                AuthLink.user_id == user.id,
+                AuthLink.purpose == "login",
+                AuthLink.used_at.is_(None),
+                AuthLink.superseded_at.is_(None),
+                AuthLink.expires_at > now,
+                AuthLink.attempts < settings.LINK_CODE_MAX_ATTEMPTS,
+            )
+            .order_by(AuthLink.created_at.desc(), AuthLink.id.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if link is None:
+        raise InvalidLinkError()
+    if not code_matches(link.code_hash, link.id, code):
+        link.attempts += 1
+        await db.flush()
+        log.info("wrong sign-in code link=%s attempts=%s", link.id, link.attempts)
+        raise InvalidLinkAfterWriteError()
     if not await auth_link_service.claim(
         db, link_id=link.id, now=now, max_attempts=settings.LINK_CODE_MAX_ATTEMPTS
     ):

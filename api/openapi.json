@@ -1504,6 +1504,27 @@
         "title": "EmailLinkAccepted",
         "type": "object"
       },
+      "EmailLinkCodeRequest": {
+        "properties": {
+          "code": {
+            "pattern": "^[0-9]{6}$",
+            "title": "Code",
+            "type": "string"
+          },
+          "email": {
+            "maxLength": 320,
+            "minLength": 1,
+            "title": "Email",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "code"
+        ],
+        "title": "EmailLinkCodeRequest",
+        "type": "object"
+      },
       "EmailLinkConsumeRequest": {
         "properties": {
           "token": {
@@ -4835,6 +4856,48 @@
           }
         },
         "summary": "Request Email Link",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/email-link/code": {
+      "post": {
+        "description": "Public (D-09): sign in with the 6-digit code from the email. Every refusal is 400\n`invalid_link`; a wrong code is counted (5 kill the link) even though the answer is an\nerror.",
+        "operationId": "sign_in_with_code",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailLinkCodeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sign In With Code",
         "tags": [
           "auth"
         ]
