@@ -28,9 +28,9 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 ## Current Position
 
 Phase: 5 (Team Docs and Architecture Space) — EXECUTING
-Plan: 13 of 14 complete (next: 05-14)
+Plan: 14 of 14 complete (phase 5 plans done; next: phase verification, deploy, D-20 seed pages)
 Status: Executing
-Last activity: 2026-11-08 — 05-13 complete: spec progress rows (REST GET /specs/progress and MCP spec_progress) carry docs [{path, title, kind, status}] per spec:* label, per caller through docs_service.visible_clause (non-archived, plain pages first then ADRs by path; MCP wraps titles); labels only doc pages carry are 0/0 rows; Team page Specs panel shows Architecture →, No architecture page yet, the lead's Create one (/docs/_new?path=product/&spec=…) and No tickets yet; test_docs_visibility.py sweeps every REST and MCP docs read path (a lead-only page looks like a missing one to members, writes 403, the lead sees it everywhere; no leak found, mutation-checked) (api 2305 passed, ui 1266 passed)
+Last activity: 2026-11-08 — 05-14 complete: docs pass. docs/ARCHITECTURE.md gains the Docs component, data model rows (doc_pages, append-only doc_page_versions, derived doc_sections + doc_sections_fts, doc_comments), flows 14 (docs sync) and 15 (read/search/write/doc links/MCP), rules 21-24, lead-only pages and untrusted doc text in the security model, docs known gaps, ADR 0019 link; CLAUDE.md: MCP 29 tools / cap 30 (ADR 0019), Docs bullet with every docs code, docs invariants (visible_clause), migrations 0001..0013 and next 0014, docs-sync CLI, docs key paths; CHANGELOG 0.11.0; REQUIREMENTS MCP-01 note; /github lists Docs sync (api 2305 passed, ui 1267 passed)
 
 Progress: [███████░░░] 67% (3/6 phases; Phase 3: 7/7 plans, verified 15/15, UAT 13/13, deployed)
 

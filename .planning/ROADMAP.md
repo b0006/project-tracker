@@ -374,7 +374,7 @@ Plans:
   3. A member's AI client can list, get and search docs over MCP. `get_conventions` with a topic such as `fsd`, `api-layer`, `migrations` or `testing` returns the matching pattern-library rules.
   4. The lead keeps product architecture pages and ADRs, each with a proposed, accepted or superseded status, linked to `spec:*` labels. Opening a spec's progress on the dashboard leads to its architecture section.
 
-**Plans:** 13/14 plans executed in 13 waves (each plan has at most 15 files and starts with a tracer task; numbered in execution order, sequential on main; wave 2 holds two independent plans)
+**Plans:** 14/14 plans executed in 13 waves (each plan has at most 15 files and starts with a tracer task; numbered in execution order, sequential on main; wave 2 holds two independent plans)
 
 Plans:
 **Wave 1**
@@ -415,7 +415,7 @@ Plans:
 - [x] 05-13-PLAN.md — Spec progress `docs`, the Team page "Architecture →" link, and the lead-only page leak sweep
 
 **Wave 13** *(blocked on Wave 12 completion)*
-- [ ] 05-14-PLAN.md — ARCHITECTURE.md, CLAUDE.md (MCP 29/30, next migration 0014), CHANGELOG and the Docs sync job row
+- [x] 05-14-PLAN.md — ARCHITECTURE.md, CLAUDE.md (MCP 29/30, next migration 0014), CHANGELOG and the Docs sync job row
 
 **UI hint**: yes
 **Research flag**: no.
@@ -549,7 +549,7 @@ Phases 1 → 5 executed in order. After Phase 5, two lanes: Lane A 5.1 → 6 (it
 | 2. Weekly Cycles and Ticket Keys | 7/7 | Complete    | 2026-11-07 |
 | 3. Friday Report and Team Dashboard | 7/7 | Complete    | 2026-11-07 |
 | 4. GitHub Automation and Background Worker | 24/24 | Complete    | 2026-11-08 |
-| 5. Team Docs and Architecture Space | 13/14 | In Progress | - |
+| 5. Team Docs and Architecture Space | 14/14 | In Progress | - |
 | 5.1. Sign-in and Registration | 0/TBD | Not started | - |
 | 5.2. Roadmap | 0/TBD | Not started | - |
 | 5.3. ТЗ Coverage | 0/TBD | Not started | - |
