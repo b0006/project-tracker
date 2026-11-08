@@ -14,7 +14,7 @@ This document covers:
 
 SkuTickr uses **Alembic** (the SQLAlchemy migration tool) against a single-file SQLite database. Every schema change is a numbered Python file under [`api/alembic/versions/`](../api/alembic/versions/).
 
-Twelve migrations exist today (`0001`..`0012`); the next one is `0013_<slug>.py`:
+Fourteen migrations exist today (`0001`..`0014`); the next one is `0015_<slug>.py`:
 
 | ID | What it does |
 |---|---|
@@ -30,6 +30,8 @@ Twelve migrations exist today (`0001`..`0012`); the next one is `0013_<slug>.py`
 | `0010_ticket_key_watermark` | The one-row `ticket_key_watermark`, so ticket ids are never reused. |
 | `0011_reports_and_mentions` | `weekly_reports`, `weekly_report_submissions` (append-only triggers), `notifications.reason`. |
 | `0012_github_and_worker` | The whole Phase 4 schema: `scheduled_runs`, `github_deliveries`, `ticket_git_links`, `github_unmapped_accounts`, the `users` GitHub columns and `is_system`, the `github` system user, and a batch-mode rebuild of `notifications` (nullable `event_id`, `link`, CHECK `ck_notifications_event_or_reminder`). |
+| `0013_docs` | The Docs schema: `doc_pages` (visibility CHECK), `doc_page_versions` (append-only triggers), `doc_sections` + the external-content FTS5 index `doc_sections_fts` and its triggers, `doc_comments`. New tables only. |
+| `0014_signin` | The whole Phase 5.1 schema: `users.email`, `email_verified_at`, `telegram_handle` and `self_registered_at` (plain `add_column`, unique `lower()` indexes `uq_users_email_lower` and `uq_users_telegram_lower`), the new tables `auth_links` and `outbound_emails` with their CHECKs, and a second batch-mode rebuild of `notifications` (`subject_user_id`, FK SET NULL, and the CHECK `ck_notifications_event_or_reminder` widened to `member_joined`). The downgrade deletes the `member_joined` rows first. |
 
 ### Where Alembic tracks state
 
@@ -107,7 +109,7 @@ def upgrade() -> None:
 
 > **Never use `batch_alter_table` on `tickets` or `comments`.** Batch mode rebuilds the table, and the rebuild drops the FTS5 sync triggers. Step 4 above is exactly what silently broke ticket search in 0003; 0006 had to recreate the triggers and reindex. For these two tables, use plain `op.add_column(...)` / `op.drop_column(...)` / `op.create_index(...)` (SQLite runs them in place). Anything else (rename, type or constraint change) needs a hand-written migration that recreates the triggers afterwards, as in 0006. `alembic/env.py` enforces this for autogenerate (`src/core/migration_guard.py`), and `src/tests/test_migration_guard.py` fails on any new revision that batches either table.
 
-> **Batch mode was allowed once, on `notifications` (0012).** 0012 rebuilt `notifications` with `batch_alter_table(recreate="always")` to make `event_id` nullable and add `link` and a CHECK, which SQLite cannot do in place. That was safe because `notifications` has no FTS table, no triggers of its own, and no other table references it. Reflection kept the rows, the three `ix_notifications_*` indexes and both `ON DELETE CASCADE` foreign keys, and `test_migrations.py` asserts that the FTS and append-only triggers on the other tables survive. Before batching any other table, check the same three things; `tickets` and `comments` stay forbidden.
+> **Batch mode has been used only on `notifications` (0012, and again in 0014).** 0012 rebuilt `notifications` with `batch_alter_table(recreate="always")` to make `event_id` nullable and add `link` and a CHECK, which SQLite cannot do in place; 0014 rebuilt it again to add `subject_user_id` and widen that CHECK, under the same three checks. That was safe because `notifications` has no FTS table, no triggers of its own, and no other table references it. Reflection kept the rows, the three `ix_notifications_*` indexes and both `ON DELETE CASCADE` foreign keys, and `test_migrations.py` asserts that the FTS and append-only triggers on the other tables survive. Before batching any other table, check the same three things; `tickets` and `comments` stay forbidden.
 
 **Rules for data migrations:**
 - **Backfill before dropping**. The INSERT above must run before `drop_column`; otherwise the source column is already gone.
@@ -121,7 +123,7 @@ def upgrade() -> None:
 
 ### Naming
 
-`NNNN_short_description.py` where `NNNN` is the next 4-digit id (next: `0013`; ADR 0008). The `revision` string inside the file should match (`revision: str = "0004"`), and `down_revision` points at the previous one (`down_revision = "0003"`).
+`NNNN_short_description.py` where `NNNN` is the next 4-digit id (next: `0015`; ADR 0008). The `revision` string inside the file should match (`revision: str = "0004"`), and `down_revision` points at the previous one (`down_revision = "0003"`).
 
 ### Rollback
 
