@@ -1,5 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -74,11 +74,35 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
   clearAccessToken()
 })
 
-const renderAt = (url: string, routes: Record<string, () => Response> = {}) => {
+/** A viewport `width` px wide: answers AntD's min-width / max-width breakpoint queries. */
+const viewport = (width: number) => {
+  vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => {
+    const min = /min-width:\s*(\d+)px/.exec(query)
+    const max = /max-width:\s*(\d+)px/.exec(query)
+    const matches = (!min || width >= Number(min[1])) && (!max || width <= Number(max[1]))
+    return {
+      matches,
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    } as MediaQueryList
+  })
+}
+
+const renderAt = (
+  url: string,
+  routes: Record<string, () => Response> = {},
+  role: 'member' | 'lead' = 'member',
+) => {
   const store = configureStore({
     reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
     middleware: (gDM) => gDM().concat(rtkApi.middleware),
@@ -88,7 +112,7 @@ const renderAt = (url: string, routes: Record<string, () => Response> = {}) => {
       id: 4,
       username: 'max',
       name: 'Max',
-      role: 'member',
+      role,
       is_active: true,
       must_change_password: false,
       avatar_color: null,
@@ -135,7 +159,8 @@ describe('DocsPage', () => {
     expect(await screen.findByRole('heading', { level: 2, name: 'Data model' })).toBeInTheDocument()
   })
 
-  it('lists every tree page on /docs as a link, ordered by path', async () => {
+  it('shows the grouped tree as the landing body, with no tree column', async () => {
+    viewport(1280)
     renderAt('/docs', {
       '/docs/tree': () =>
         json(200, {
@@ -148,8 +173,79 @@ describe('DocsPage', () => {
     expect(screen.getByRole('heading', { level: 3, name: 'Docs' })).toBeInTheDocument()
     const frontend = await screen.findByRole('link', { name: 'Frontend pattern library' })
     expect(frontend).toHaveAttribute('href', '/docs/conventions/frontend')
-    const links = screen.getAllByRole('link').map((a) => a.getAttribute('href'))
-    expect(links).toEqual(['/docs/conventions/frontend', '/docs/tracker/architecture'])
+    expect(screen.getByRole('navigation', { name: 'Docs pages' })).toBeInTheDocument()
+    expect(screen.getByText('Team conventions')).toBeInTheDocument()
+    expect(screen.getByText('Tracker architecture')).toBeInTheDocument()
+    expect(screen.queryByTestId('docs-tree-column')).toBeNull()
+    expect(screen.queryByRole('button', { name: /Pages/ })).toBeNull()
+  })
+
+  it.each([
+    ['member', 'No product architecture pages yet. Your lead adds them as the product spec takes shape.'],
+    ['lead', 'No product architecture pages yet.'],
+  ] as const)('tells a %s there are no product pages yet', async (role, line) => {
+    renderAt(
+      '/docs',
+      {
+        '/docs/tree': () =>
+          json(200, { pages: [row('conventions/frontend', 'Frontend pattern library')] }),
+      },
+      role,
+    )
+    expect(await screen.findByText(line)).toBeInTheDocument()
+  })
+
+  it('shows no product line once a product page exists', async () => {
+    renderAt('/docs', {
+      '/docs/tree': () =>
+        json(200, { pages: [row('product/architecture', 'Product overview')] }),
+    })
+    await screen.findByRole('link', { name: 'Product overview' })
+    expect(screen.queryByText(/No product architecture pages yet/)).toBeNull()
+  })
+
+  it('shows a page next to the 240px tree column from md', async () => {
+    viewport(1024)
+    renderAt('/docs/tracker/architecture', {
+      '/docs/pages/by-path/tracker/architecture': () => json(200, page()),
+      '/docs/tree': () =>
+        json(200, { pages: [row('tracker/architecture', 'Architecture: Project Tracker')] }),
+    })
+    expect(await screen.findByRole('heading', { level: 2, name: 'Data model' })).toBeInTheDocument()
+    const column = screen.getByTestId('docs-tree-column')
+    expect(column).toHaveStyle({ width: '240px', position: 'sticky', top: '88px' })
+    expect(column.style.maxHeight).toBe('calc(100vh - 112px)')
+    expect(
+      await within(column).findByRole('link', { name: 'Architecture: Project Tracker' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Pages/ })).toBeNull()
+  })
+
+  it('below md opens the tree in the Pages drawer, which closes on a page click', async () => {
+    viewport(375)
+    renderAt('/docs/tracker/architecture', {
+      '/docs/pages/by-path/tracker/architecture': () => json(200, page()),
+      '/docs/pages/by-path/conventions/frontend': () =>
+        json(200, page({ path: 'conventions/frontend', title: 'Frontend', body_md: '# Frontend\n\n## Layers\n' })),
+      '/docs/tree': () =>
+        json(200, {
+          pages: [
+            row('tracker/architecture', 'Architecture: Project Tracker'),
+            row('conventions/frontend', 'Frontend pattern library'),
+          ],
+        }),
+    })
+    expect(await screen.findByRole('heading', { level: 2, name: 'Data model' })).toBeInTheDocument()
+    expect(screen.queryByTestId('docs-tree-column')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /Pages/ }))
+    const drawer = await screen.findByRole('dialog')
+    expect(within(drawer).getByText('Docs')).toBeInTheDocument()
+    expect(document.querySelector('.ant-drawer-open')).not.toBeNull()
+    fireEvent.click(await within(drawer).findByRole('link', { name: 'Frontend pattern library' }))
+    expect(await screen.findByRole('heading', { level: 2, name: 'Layers' })).toBeInTheDocument()
+    await waitFor(() =>
+      expect(document.querySelector('.ant-drawer-open')).toBeNull(),
+    )
   })
 
   it.each(['/docs/Bad_Path', '/docs/a/b/c/d/e', '/docs/a/../b'])(

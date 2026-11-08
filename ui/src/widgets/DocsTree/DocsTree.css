@@ -1,0 +1,12 @@
+/* Long titles ellipsize inside the node instead of widening the tree (UI-SPEC long-text row):
+   the AntD node wrapper and title must be allowed to shrink below their content width. */
+.docs-tree .ant-tree-treenode {
+  width: 100%;
+  min-width: 0;
+}
+.docs-tree .ant-tree-node-content-wrapper,
+.docs-tree .ant-tree-title {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+}

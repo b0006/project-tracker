@@ -1,0 +1,171 @@
+import type { DocTreeRow } from '../model/types'
+
+/**
+ * The Docs tree (D-03, UI-SPEC "Tree group labels and node labels"), built from the flat
+ * `GET /docs/tree` rows. Pure: the tree, the Pages drawer, the landing and the page breadcrumb all
+ * read their labels from here, so they can never disagree.
+ *
+ * - Groups: Team conventions (`conventions/`), Tracker architecture (`tracker/`), Guides
+ *   (`guides/`), Product architecture (`product/`), then every other first segment A→Z by label.
+ * - A folder's label is the title of the page at exactly that path when there is one, else the
+ *   segment capitalised with dashes as spaces (`onboarding-notes` → `Onboarding notes`). The fixed
+ *   groups and the `tracker/adr`, `product/adr` folders ("ADRs") keep their fixed labels.
+ * - A folder that has a page at its own path is that page too (a link, selectable); a folder with
+ *   no page is not selectable.
+ * - Within a level: plain leaf pages by server `position` then title, then folders (ADR folders
+ *   last), then ADR pages by path (that is, by number).
+ */
+
+export interface DocTreeNode {
+  /** `dir:<prefix>` for a folder or group, the page path for a leaf page. */
+  key: string
+  /** The page path, or the folder's prefix (`tracker/adr`). */
+  path: string
+  label: string
+  /** The page at exactly this path, if any. */
+  page: DocTreeRow | null
+  /** An ADR folder (`tracker/adr`, `product/adr`): starts collapsed (planner assumption). */
+  adrFolder: boolean
+  children: DocTreeNode[]
+}
+
+/** A top-level node (one first segment). */
+export type DocTreeGroup = DocTreeNode
+
+export interface DocTree {
+  groups: DocTreeGroup[]
+  /** Every group and non-ADR folder, plus the current page's ancestors (and itself, if a folder). */
+  expandedKeys: string[]
+}
+
+const GROUP_LABELS: Record<string, string> = {
+  conventions: 'Team conventions',
+  tracker: 'Tracker architecture',
+  guides: 'Guides',
+  product: 'Product architecture',
+}
+const GROUP_ORDER = Object.keys(GROUP_LABELS)
+const ADR_FOLDERS = new Set(['tracker/adr', 'product/adr'])
+
+export const folderKey = (prefix: string) => `dir:${prefix}`
+
+/** `onboarding-notes` → `Onboarding notes`. */
+export const segmentLabel = (segment: string) => {
+  const words = segment.replace(/-/g, ' ')
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
+/** An ADR's number: the leading digits of the path's last segment (`0016`), else null. */
+export const adrNumber = (path: string): string | null => {
+  const last = path.slice(path.lastIndexOf('/') + 1)
+  return /^\d+/.exec(last)?.[0] ?? null
+}
+
+/** The folder keys above a page (`tracker/adr/0016-x` → `dir:tracker`, `dir:tracker/adr`). */
+export const ancestorKeys = (currentPath?: string): string[] => {
+  if (!currentPath) return []
+  const segments = currentPath.split('/')
+  return segments.slice(0, -1).map((_, i) => folderKey(segments.slice(0, i + 1).join('/')))
+}
+
+/** The label of the folder at `prefix`, given the pages by path. */
+const labelFor = (prefix: string, byPath: Map<string, DocTreeRow>) => {
+  if (!prefix.includes('/') && GROUP_LABELS[prefix]) return GROUP_LABELS[prefix]
+  if (ADR_FOLDERS.has(prefix)) return 'ADRs'
+  return byPath.get(prefix)?.title ?? segmentLabel(prefix.slice(prefix.lastIndexOf('/') + 1))
+}
+
+const byTitle = (a: string, b: string) => a.localeCompare(b)
+
+const bucket = (node: DocTreeNode) => {
+  if (node.children.length > 0) return node.adrFolder ? 2 : 1
+  return node.page?.kind === 'adr' ? 3 : 0
+}
+
+const compareNodes = (a: DocTreeNode, b: DocTreeNode) => {
+  const ba = bucket(a)
+  const bb = bucket(b)
+  if (ba !== bb) return ba - bb
+  if (ba === 3) return a.path < b.path ? -1 : a.path > b.path ? 1 : 0
+  if (ba === 0) {
+    const pa = a.page?.position ?? 0
+    const pb = b.page?.position ?? 0
+    if (pa !== pb) return pa - pb
+    return byTitle(a.label, b.label)
+  }
+  if (ba === 2) return a.path < b.path ? -1 : 1
+  // Folders: the folder's own page position first (a folder without a page sorts after), then label.
+  const pa = a.page?.position ?? Number.MAX_SAFE_INTEGER
+  const pb = b.page?.position ?? Number.MAX_SAFE_INTEGER
+  if (pa !== pb) return pa - pb
+  return byTitle(a.label, b.label)
+}
+
+const compareGroups = (a: DocTreeGroup, b: DocTreeGroup) => {
+  const ia = GROUP_ORDER.indexOf(a.path)
+  const ib = GROUP_ORDER.indexOf(b.path)
+  if (ia !== -1 || ib !== -1) {
+    if (ia === -1) return 1
+    if (ib === -1) return -1
+    return ia - ib
+  }
+  return byTitle(a.label, b.label) || (a.path < b.path ? -1 : 1)
+}
+
+/** The breadcrumb above a page: its group and folder labels; the page itself is not repeated. */
+export const breadcrumbLabels = (path: string, rows: readonly DocTreeRow[] = []): string[] => {
+  const byPath = new Map(rows.map((r) => [r.path, r]))
+  const segments = path.split('/')
+  return segments.slice(0, -1).map((_, i) => labelFor(segments.slice(0, i + 1).join('/'), byPath))
+}
+
+export const buildTree = (
+  rows: readonly DocTreeRow[],
+  { currentPath }: { currentPath?: string } = {},
+): DocTree => {
+  const byPath = new Map(rows.map((r) => [r.path, r]))
+  // Every prefix that has something under it is a folder.
+  const folders = new Set<string>()
+  for (const row of rows) {
+    const segments = row.path.split('/')
+    for (let i = 1; i < segments.length; i += 1) folders.add(segments.slice(0, i).join('/'))
+  }
+
+  const parentOf = (path: string) =>
+    path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : null
+  const nodes = new Map<string, DocTreeNode>()
+  for (const path of new Set([...folders, ...byPath.keys()])) {
+    const isFolder = folders.has(path)
+    nodes.set(path, {
+      key: isFolder ? folderKey(path) : path,
+      path,
+      label: isFolder ? labelFor(path, byPath) : (byPath.get(path)?.title ?? segmentLabel(path)),
+      page: byPath.get(path) ?? null,
+      adrFolder: ADR_FOLDERS.has(path),
+      children: [],
+    })
+  }
+  const groups: DocTreeGroup[] = []
+  for (const node of nodes.values()) {
+    const parent = parentOf(node.path)
+    // Every parent prefix is in `folders`, so it has a node.
+    if (parent === null) groups.push(node)
+    else nodes.get(parent)?.children.push(node)
+  }
+
+  const sortDeep = (list: DocTreeNode[]) => {
+    list.sort(compareNodes)
+    for (const n of list) sortDeep(n.children)
+  }
+  for (const g of groups) sortDeep(g.children)
+  groups.sort(compareGroups)
+
+  const expanded = new Set<string>()
+  for (const node of nodes.values()) {
+    if (node.children.length > 0 && !node.adrFolder) expanded.add(node.key)
+  }
+  for (const key of ancestorKeys(currentPath)) expanded.add(key)
+  if (currentPath && folders.has(currentPath)) expanded.add(folderKey(currentPath))
+
+  return { groups, expandedKeys: [...expanded] }
+}

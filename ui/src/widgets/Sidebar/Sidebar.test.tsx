@@ -147,11 +147,40 @@ describe('Sidebar', () => {
       'My Backlog',
       'Backlog',
       'Archive',
+      'Docs',
       'Users',
       'GitHub',
       'Settings',
     ])
   })
+
+  it('orders the whole menu for a member: Docs after Archive, no lead items', () => {
+    renderAs('member')
+    const labels = screen.getAllByRole('menuitem').map((el) => el.textContent)
+    expect(labels).toEqual([
+      'My work',
+      'Team',
+      'Report',
+      'Board',
+      'Cycles',
+      'Active',
+      'My Backlog',
+      'Backlog',
+      'Archive',
+      'Docs',
+      'Settings',
+    ])
+  })
+
+  it.each(['/docs', '/docs/tracker/adr/0016-worker-container-and-migrate-one-shot'])(
+    'lights Docs (ReadOutlined) on %s',
+    (path) => {
+      renderAs('member', path)
+      const docs = screen.getAllByRole('menuitem').find((el) => el.textContent === 'Docs')
+      expect(docs).toHaveClass('ant-menu-item-selected')
+      expect(docs?.querySelector('.anticon-read')).not.toBeNull()
+    },
+  )
 
   it('has no Dashboard item', () => {
     renderAs('lead')
