@@ -134,14 +134,22 @@ describe('Sign in by email link and code', () => {
     await toCodeStep()
     fireEvent.input(digit(1), { target: { value: '123456' } })
     expect(
-      await screen.findByText('This sign-in link or code is invalid or has expired. Ask for a new one.'),
+      await screen.findByText(
+        'This code is invalid or has expired. Open the link in the newest email, or ask for a new one.',
+      ),
     ).toBeInTheDocument()
+    // R2-WR-01: the code step points at the emailed link (which still works once the day's
+    // wrong-code budget is spent); "Ask for a new one" alone would loop.
+    expect(
+      screen.queryByText('This sign-in link or code is invalid or has expired. Ask for a new one.'),
+    ).not.toBeInTheDocument()
     await waitFor(() => expect(digits()).toBe(''))
     expect(digit(1)).toHaveClass('ant-input-status-error')
     expect(document.activeElement).toBe(digit(1))
     // The name may still carry AntD's leaving "loading" icon (jsdom never ends the motion).
     expect(screen.getByRole('button', { name: /Sign in with code/ })).toBeDisabled()
-    // A fifth wrong code (the server's dead link) ends the same way.
+    // A fifth wrong code (the server then refuses this link's code; the emailed token still
+    // works) ends the same way.
     fireEvent.input(digit(1), { target: { value: '654321' } })
     await waitFor(() => expect(bodies['/auth/email-link/code']).toHaveLength(2))
     await waitFor(() => expect(digits()).toBe(''))
@@ -153,7 +161,9 @@ describe('Sign in by email link and code', () => {
     renderAt()
     await toCodeStep()
     fireEvent.input(digit(1), { target: { value: '123456' } })
-    await screen.findByText('This sign-in link or code is invalid or has expired. Ask for a new one.')
+    await screen.findByText(
+      'This code is invalid or has expired. Open the link in the newest email, or ask for a new one.',
+    )
     await new Promise((r) => setTimeout(r, 20))
     expect(bodies['/auth/email-link/code']).toEqual([{ email: 'ivan@example.com', code: '123456' }])
   })

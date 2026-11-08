@@ -17,6 +17,12 @@ const CODE_RE = /^\d{6}$/
 // U7: one resend a minute. The server supersedes the older link (D-06) and caps an address at
 // 3 links per 15 min (D-12), so a cooldown avoids silent drops.
 const RESEND_COOLDOWN_MS = 60_000
+// The code step's own `invalid_link` line (R2-WR-01, UI-SPEC amendment): once a user's links took
+// the day's wrong-code budget the server refuses every code, the right one included, while the
+// emailed link still works. So the line points at the link before "ask for a new one", which
+// alone would loop. `/signin/link` keeps the shared line.
+const CODE_STEP_INVALID =
+  'This code is invalid or has expired. Open the link in the newest email, or ask for a new one.'
 // UI-SPEC "Component Inventory": the OTP keeps digits only.
 const digitsOnly = (v: string) => v.replace(/\D/g, '')
 
@@ -176,9 +182,10 @@ export const CodeStep = ({ email, onUseDifferentEmail, onBack, onSignedIn }: Cod
       onSignedIn()
     } catch (e: unknown) {
       const errorCode = getErrorCode(e)
-      setError(errorMessage(errorCode))
-      // A wrong, used or expired code, or the fifth wrong one (the server then kills the link):
-      // the same line for every cause (D-07). Start over from the first box.
+      // A wrong, used or expired code, the fifth wrong one (the server then refuses this link's
+      // code; the emailed token still works), or a spent daily wrong-code budget: the same line
+      // for every cause (D-07). Start over from the first box.
+      setError(errorCode === 'invalid_link' ? CODE_STEP_INVALID : errorMessage(errorCode))
       if (errorCode === 'invalid_link') {
         setCode('')
         setCodeStatus('error')
