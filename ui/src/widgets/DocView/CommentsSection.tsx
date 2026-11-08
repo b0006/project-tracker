@@ -50,8 +50,9 @@ export const CommentsSection = ({ pageId }: Props) => {
   }
 
   return (
-    <section aria-labelledby={`doc-comments-${pageId}`} style={{ marginTop: 16 }}>
-      <Title level={5} id={`doc-comments-${pageId}`} style={{ marginTop: 0 }}>
+    // `:` is never in a heading anchor (the slugger drops it), so no body heading can take this id.
+    <section aria-labelledby={`doc:comments:${pageId}`} style={{ marginTop: 16 }}>
+      <Title level={5} id={`doc:comments:${pageId}`} style={{ marginTop: 0 }}>
         Comments
       </Title>
       <Flex vertical gap={16}>

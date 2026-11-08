@@ -14,14 +14,23 @@ export const replaceHash = (anchor: string) => {
   window.dispatchEvent(new Event('hashchange'))
 }
 
+/** The element with this exact id inside `scope`, compared as a string (no selector is built). */
+const findById = (anchor: string, scope: ParentNode): HTMLElement | null => {
+  for (const el of scope.querySelectorAll<HTMLElement>('[id]')) if (el.id === anchor) return el
+  return null
+}
+
 /**
  * Jump to a heading of the page body at once (no animation, UI-SPEC Contract 14) and move focus
  * to it. Only an element that already exists is touched; nothing is built from the id (T-05-27).
+ * The search stays inside the page view (`within`, by default DocView's `[data-doc-body]`), so a
+ * heading slugged like an app id (`root`) still finds the heading, never the app's element (IN-07).
  * Returns whether the heading was found.
  */
-export const jumpToHeading = (anchor: string, within: ParentNode = document): boolean => {
-  const target = document.getElementById(anchor)
-  if (!target || (within !== document && !(within as Node).contains(target))) return false
+export const jumpToHeading = (anchor: string, within?: ParentNode): boolean => {
+  const scope = within ?? document.querySelector('[data-doc-body]') ?? document
+  const target = findById(anchor, scope)
+  if (!target) return false
   target.scrollIntoView()
   target.focus({ preventScroll: true })
   return true

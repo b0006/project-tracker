@@ -25,7 +25,8 @@ export const LinkedFromSection = ({ pageId }: Props) => {
   const items = data?.items ?? []
   if (items.length === 0) return null
 
-  const headingId = `doc-linked-from-${pageId}`
+  // `:` is never in a heading anchor (the slugger drops it), so no body heading can take this id.
+  const headingId = `doc:linked-from:${pageId}`
   return (
     <section aria-labelledby={headingId} style={{ marginTop: 16 }}>
       <Title level={5} id={headingId} style={{ marginTop: 0 }}>

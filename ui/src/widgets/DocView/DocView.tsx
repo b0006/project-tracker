@@ -86,7 +86,7 @@ export const DocNotFound = ({ path }: NotFoundProps) => {
       title="No page here"
       subTitle={
         <>
-          There's no doc at <Text code>{`/docs/${path}`}</Text>. It may have moved, or the link has
+          There's no doc at <Text code style={{ overflowWrap: 'anywhere' }}>{`/docs/${path}`}</Text>. It may have moved, or the link has
           a typo.
         </>
       }
@@ -577,7 +577,7 @@ export const DocView = ({ path, version }: Props) => {
   }
 
   return (
-    <div ref={contentRef} style={{ maxWidth: 760, minWidth: 0 }}>
+    <div ref={contentRef} data-doc-body="" style={{ maxWidth: 760, minWidth: 0 }}>
       {content}
     </div>
   )
