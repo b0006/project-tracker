@@ -90,6 +90,14 @@ const injectedRtkApi = api
         }),
         invalidatesTags: ["auth"],
       }),
+      verifyEmail: build.mutation<VerifyEmailApiResponse, VerifyEmailApiArg>({
+        query: (queryArg) => ({
+          url: `/auth/verify-email`,
+          method: "POST",
+          body: queryArg.verifyEmailRequest,
+        }),
+        invalidatesTags: ["auth"],
+      }),
       listCycles: build.query<ListCyclesApiResponse, ListCyclesApiArg>({
         query: (queryArg) => ({
           url: `/cycles`,
@@ -388,6 +396,11 @@ export type RefreshApiResponse =
 export type RefreshApiArg = {
   skutickrRefreshToken?: string | null;
 };
+export type VerifyEmailApiResponse =
+  /** status 200 Successful Response */ VerifyEmailResponse;
+export type VerifyEmailApiArg = {
+  verifyEmailRequest: VerifyEmailRequest;
+};
 export type ListCyclesApiResponse =
   /** status 200 Successful Response */ CycleListResponse;
 export type ListCyclesApiArg = {
@@ -613,6 +626,12 @@ export type RefreshResponse = {
   access_token: string;
   expires_in: number;
   token_type?: string;
+};
+export type VerifyEmailResponse = {
+  email_verified: boolean;
+};
+export type VerifyEmailRequest = {
+  token: string;
 };
 export type CycleResponse = {
   closed_at: string | null;
@@ -1110,6 +1129,7 @@ export const {
   useGetAuthOptionsQuery,
   useLazyGetAuthOptionsQuery,
   useRefreshMutation,
+  useVerifyEmailMutation,
   useListCyclesQuery,
   useLazyListCyclesQuery,
   useGetCycleQuery,

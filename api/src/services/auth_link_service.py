@@ -7,6 +7,7 @@ Functions here only `flush()` (or issue a bulk statement); the adapter owns the 
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -16,6 +17,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..core.config import settings
 from ..core.security import code_mac, generate_link_code, generate_link_token, hash_secret
 from ..models import AuthLink, User
+from . import email_service
+
+log = logging.getLogger("tracker.signin")
+
+# A confirmation link lives 48 hours and works once (D-20).
+VERIFY_LINK_TTL = timedelta(hours=48)
 
 
 @dataclass(frozen=True)
@@ -82,6 +89,41 @@ async def create_link(
         row.code_hash = code_mac(row.id, code)
         await db.flush()
     return IssuedLink(row=row, token=token, code=code)
+
+
+async def issue_verify_link(db: AsyncSession, *, user: User, now: datetime) -> AuthLink:
+    """Issue a 48-hour `verify_email` link for `user`'s current address and queue its mail to
+    that address (D-03, D-20). The one way to send a confirmation: a self email change, the
+    resend route and registration (05.1-16) all call it. Older unused confirmation links of the
+    user are superseded by `create_link`. The mail is queued even when the backend is disabled:
+    the outbox keeps it until a key is configured (D-13). Only flushes; the caller commits."""
+    if not user.email:
+        raise ValueError("a confirmation link needs an email address")
+    issued = await create_link(
+        db,
+        user=user,
+        purpose="verify_email",
+        ttl=VERIFY_LINK_TTL,
+        email=user.email,
+        created_by_id=None,
+        with_code=False,
+        now=now,
+    )
+    subject, text, body_html = email_service.verify_email_message(
+        link_url("/verify-email", issued.token)
+    )
+    await email_service.queue(
+        db,
+        kind="verify_email",
+        to_email=user.email,
+        subject=subject,
+        body_text=text,
+        body_html=body_html,
+        expires_at=issued.row.expires_at,
+        now=now,
+    )
+    log.info("verify link issued user=%s link=%s", user.id, issued.row.id)
+    return issued.row
 
 
 def link_url(path: str, token: str) -> str:

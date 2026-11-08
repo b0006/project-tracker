@@ -196,3 +196,40 @@ async def sign_in_with_code(db: AsyncSession, *, email: str, code: str, now: dat
     ):
         raise InvalidLinkError()
     return await _finish_sign_in(db, link=link, now=now)
+
+
+async def verify_email(db: AsyncSession, *, token: str, now: datetime) -> User:
+    """Spend a `verify_email` link by its token (the `/verify-email` page's button, D-20) and mark
+    the address confirmed. Public and session-free: it never signs anyone in. The link must be
+    live, its user active and not the system account, and the address it was sent to must still
+    be the user's current email (T-05.1-31). Every refusal is `invalid_link`; a sign-in token is
+    unknown here, as a confirmation token is unknown to `consume_link`. Only flushes."""
+    link = (
+        await db.execute(
+            select(AuthLink).where(
+                AuthLink.token_hash == hash_secret(token),
+                AuthLink.purpose == "verify_email",
+            )
+        )
+    ).scalar_one_or_none()
+    if link is None:
+        raise InvalidLinkError()
+    if not await auth_link_service.claim(
+        db, link_id=link.id, now=now, max_attempts=settings.LINK_CODE_MAX_ATTEMPTS
+    ):
+        raise InvalidLinkError()
+    user = await db.get(User, link.user_id)
+    if (
+        user is None
+        or not user.is_active
+        or user.is_system
+        or link.email is None
+        or user.email is None
+        or link.email.strip().lower() != user.email.strip().lower()
+    ):
+        raise InvalidLinkError()
+    if user.email_verified_at is None:
+        user.email_verified_at = now
+        await db.flush()
+    log.info("email verified user=%s link=%s", user.id, link.id)
+    return user

@@ -34,6 +34,7 @@ ALLOWED_FOR_PENDING = {
     ("POST", "/api/v1/auth/email-link"),  # public: asking for a sign-in link needs no session
     ("POST", "/api/v1/auth/email-link/consume"),  # public: spending the link opens the session
     ("POST", "/api/v1/auth/email-link/code"),  # public: spending the emailed code, likewise
+    ("POST", "/api/v1/auth/verify-email"),  # public: confirming an address needs no session (D-20)
 }
 
 

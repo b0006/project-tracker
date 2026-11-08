@@ -92,6 +92,10 @@ class Settings(BaseSettings):
     LINK_SPEND_GLOBAL_RATE_LIMIT: str = "120/hour"
     # Wrong codes after which an emailed link is dead (D-09).
     LINK_CODE_MAX_ATTEMPTS: int = 5
+    # POST /auth/verify-email and /auth/verify-email/resend, per client address (D-12).
+    VERIFY_EMAIL_RATE_LIMIT: str = "10/15minutes"
+    # Confirmation mails one user may ask for per hour, counted from `auth_links` (D-12).
+    VERIFY_RESEND_PER_USER_HOUR: int = 3
 
     # --- MCP (Model Context Protocol) endpoint at /mcp ---
     # Public URL of the API (issuer / resource URL the MCP auth metadata advertises).

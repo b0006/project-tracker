@@ -444,7 +444,9 @@ async def update_profile(
     clears them. Any real email change stores the address unverified and cancels the user's
     unused `login` and `verify_email` links (A3). The proof a self email change needs (D-03) is
     `check_email_change_proof`, which the adapter runs first, outside any transaction (WR-32);
-    `current_password` is that proof's input and never a profile field."""
+    `current_password` is that proof's input and never a profile field. A real self change to an
+    address (not a clear) then queues one confirmation mail to the new address (D-03, D-20); a
+    lead changing someone else's email queues nothing (D-02)."""
     changes = {key: value for key, value in changes.items() if key != "current_password"}
     if actor.id != user_id or any(key in changes for key in GITHUB_IDENTITY_KEYS):
         require_lead(actor)
@@ -453,6 +455,8 @@ async def update_profile(
         raise NotFoundError("not_found", "User not found.")
     _refuse_system(target)
 
+    now = datetime.now(UTC)
+    email_changed = False
     try:
         # WR-13: a savepoint, never db.rollback() (see create_user). Opened BEFORE any change:
         # begin_nested() first flushes pending work, and a unique violation raised by that flush
@@ -476,7 +480,7 @@ async def update_profile(
             if "github_login" in changes:
                 await set_github_login(db, actor=actor, target=target, raw=changes["github_login"])
             if "email" in changes:
-                await _set_email(db, target=target, raw=changes["email"], now=datetime.now(UTC))
+                email_changed = await _set_email(db, target=target, raw=changes["email"], now=now)
             if "telegram_handle" in changes:
                 await _set_telegram(db, target=target, raw=changes["telegram_handle"])
             if changes.get("send_invite") and target.github_login is None:
@@ -484,6 +488,8 @@ async def update_profile(
             await db.flush()
     except IntegrityError as exc:
         raise _conflict_from(exc) from exc
+    if email_changed and actor.id == target.id and target.email is not None:
+        await auth_link_service.issue_verify_link(db, user=target, now=now)
     return target
 
 
@@ -574,17 +580,18 @@ async def _check_telegram_free(db: AsyncSession, handle: str, *, user_id: int | 
         raise ConflictError("telegram_taken", _TELEGRAM_TAKEN)
 
 
-async def _set_email(db: AsyncSession, *, target: User, raw: str | None, now: datetime) -> None:
-    """Set, change or clear `target`'s email (D-02, A3). Only flushes.
+async def _set_email(db: AsyncSession, *, target: User, raw: str | None, now: datetime) -> bool:
+    """Set, change or clear `target`'s email (D-02, A3). Only flushes. True for a real change.
 
     A real change (the folded value differs, clearing included) stores the address unverified
     and cancels the user's unused `login` and `verify_email` links, since they went to the old
     address. A change of letter case only stores the new spelling and keeps the verified state.
-    No mail is queued here: the confirmation mail of a self change is 05.1-08's."""
+    No mail is queued here: `update_profile` queues the confirmation of a self change (D-03)."""
     email = clean_email(raw)
     if email is not None:
         await _check_email_free(db, email, user_id=target.id)
-    if (email or "").lower() != (target.email or "").lower():
+    changed = (email or "").lower() != (target.email or "").lower()
+    if changed:
         target.email = email
         target.email_verified_at = None
         await auth_link_service.cancel_links(
@@ -593,6 +600,7 @@ async def _set_email(db: AsyncSession, *, target: User, raw: str | None, now: da
     else:
         target.email = email
     await db.flush()
+    return changed
 
 
 async def _set_telegram(db: AsyncSession, *, target: User, raw: str | None) -> None:

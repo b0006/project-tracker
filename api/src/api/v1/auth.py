@@ -16,6 +16,10 @@ offer), `POST /email-link` (always the same 202, whether or not an account uses 
 the same token pair as a password login; only its access JWT carries `amr: "link"` and
 `auth_time` (D-10). Each has a per-client limit, checked first, and a global one.
 
+Email confirmation (Phase 5.1, AUTH-PL-05, D-20): `POST /verify-email` is public (the
+`/verify-email` page's button, so it works on another device) and never signs anyone in.
+Limited per client (D-12).
+
 Refresh JWTs are single-use and logout denylists the presented one (WR-02, ADR 0012).
 """
 
@@ -51,6 +55,8 @@ from ...schemas import (
     LoginResponse,
     RefreshResponse,
     UserResponse,
+    VerifyEmailRequest,
+    VerifyEmailResponse,
 )
 from ...schemas.auth import self_view
 from ...services import auth_service, signin_service, user_service
@@ -210,6 +216,20 @@ async def sign_in_with_code(
         raise
     await db.commit()
     return _issue_session(response, user, amr="link", auth_time=now)
+
+
+@router.post("/verify-email", response_model=VerifyEmailResponse)
+@limiter.limit(lambda: settings.VERIFY_EMAIL_RATE_LIMIT)
+async def verify_email(
+    request: Request,
+    data: VerifyEmailRequest,
+    db: AsyncSession = Depends(get_db),
+) -> VerifyEmailResponse:
+    """Public (D-20): spend a confirmation link and mark the address confirmed. Issues no token
+    and sets no cookie. Every refusal is 400 `invalid_link`."""
+    await signin_service.verify_email(db, token=data.token, now=auth_service.utcnow())
+    await db.commit()
+    return VerifyEmailResponse(email_verified=True)
 
 
 @router.post("/refresh", response_model=RefreshResponse)
