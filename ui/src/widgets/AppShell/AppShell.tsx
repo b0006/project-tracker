@@ -4,6 +4,7 @@ import { Drawer, Grid, Layout } from 'antd'
 import { Header } from '@/widgets/Header'
 import { Sidebar } from '@/widgets/Sidebar'
 import { QuickOpen, useQuickOpenShortcut } from '@/widgets/QuickOpen'
+import { AccountBanners } from '@/widgets/AccountBanners'
 import { useThemeContext } from '@/shared/lib/theme'
 import { STORAGE_KEYS } from '@/shared/const/storageKeys'
 import {
@@ -98,6 +99,8 @@ export const AppShell = () => {
           minWidth: 0,
         }}
       >
+        {/* The link-session and confirm-email nudges, on every page above its content (U29). */}
+        <AccountBanners />
         <Outlet />
       </Content>
       <QuickOpen open={quickOpen} onClose={() => setQuickOpen(false)} afterClose={restoreFocus} />
