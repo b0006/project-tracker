@@ -112,7 +112,7 @@ const Elsewhere = () => {
   )
 }
 
-const renderPage = (path = '/') => {
+const renderPage = (path = '/', userOver: Partial<User> = {}) => {
   const store = configureStore({
     reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
     middleware: (gDM) => gDM().concat(rtkApi.middleware),
@@ -126,6 +126,8 @@ const renderPage = (path = '/') => {
       is_active: true,
       must_change_password: false,
       avatar_color: null,
+      github_login: null,
+      ...userOver,
     } as User),
   )
   render(
@@ -324,15 +326,21 @@ describe('MyWorkPage', () => {
     renderPage('/dashboard')
     expect(await screen.findByRole('heading', { name: 'My work' })).toBeInTheDocument()
   })
-  it('puts Waiting on you between My report and Cycle progress, after This week on narrow screens', async () => {
+  it('puts Waiting on you then Reviews requested between My report and Cycle progress, after This week on narrow screens', async () => {
     serve()
     renderPage()
     await screen.findByText('Login page')
     const titles = Array.from(document.querySelectorAll('.ant-card-head-title')).map((el) => el.textContent)
-    expect(titles.slice(0, 4)).toEqual(['My report', 'This week', 'Waiting on you', 'Cycle progress'])
+    expect(titles.slice(0, 5)).toEqual([
+      'My report',
+      'This week',
+      'Waiting on you',
+      'Reviews requested',
+      'Cycle progress',
+    ])
   })
 
-  it('lists my unread mentions and renders nothing for the Phase 4 reviews slot', async () => {
+  it('lists my unread mentions and the reviews requested from me', async () => {
     serve((p) =>
       p === '/me/work'
         ? json(
@@ -350,14 +358,59 @@ describe('MyWorkPage', () => {
                   created_at: '2026-11-12T10:00:00Z',
                 },
               ],
-              reviews: [{ pr: 7, title: 'A pull request' }],
+              reviews: [
+                {
+                  repo: 'ulbi-project-group-12/project-tracker',
+                  repo_name: 'project-tracker',
+                  number: 7,
+                  title: 'A pull request',
+                  url: 'https://github.com/ulbi-project-group-12/project-tracker/pull/7',
+                  state: 'open',
+                  review_state: 'review_required',
+                  ci_state: 'none',
+                  head_ref: 'feat/UL-42-login',
+                  ticket_keys: ['UL-42'],
+                  author: { login: 'bob-dev', name: 'Bob', user_id: 4 },
+                  waiting_days: null,
+                  requested_on: '2026-11-12',
+                  updated_at: '2026-11-12T10:00:00Z',
+                },
+              ],
             }),
           )
         : undefined,
     )
     renderPage()
     expect(await screen.findByText('Bob mentioned you · today')).toBeInTheDocument()
-    expect(screen.queryByText(/review request|pull request/i)).toBeNull()
+    const reviews = card('Reviews requested')
+    expect(within(reviews).getByRole('link', { name: 'A pull request' })).toBeInTheDocument()
+    expect(within(reviews).getByText('requested today')).toBeInTheDocument()
+  })
+
+  it('explains an empty Reviews requested by the missing GitHub handle', async () => {
+    serve()
+    renderPage()
+    await screen.findByText('Login page')
+    expect(
+      within(card('Reviews requested')).getByText(
+        'Review requests show up here once your lead adds your GitHub handle.',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('says no reviews are requested when my GitHub handle is set', async () => {
+    serve()
+    renderPage('/', { github_login: 'me-dev' })
+    await screen.findByText('Login page')
+    expect(within(card('Reviews requested')).getByText('No reviews requested from you.')).toBeInTheDocument()
+  })
+
+  it('drops Reviews requested like Waiting on you when /me/work fails', async () => {
+    serve((p) => (p === '/me/work' ? json(500, { detail: 'boom' }) : undefined))
+    renderPage()
+    expect(await screen.findByText("Couldn't load your work.")).toBeInTheDocument()
+    expect(screen.queryByText('Reviews requested')).not.toBeInTheDocument()
+    expect(screen.queryByText('Waiting on you')).not.toBeInTheDocument()
   })
 
   it('a mark-read on My work drops the row after the refetch', async () => {

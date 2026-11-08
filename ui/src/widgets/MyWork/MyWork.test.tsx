@@ -4,9 +4,11 @@ import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { TeamPr } from '@/entities/GitHub'
 import type { MentionRow } from '@/entities/Team'
 import { authReducer } from '@/entities/User'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
+import { ReviewsRequestedPanel } from './index'
 import { WaitingOnYouPanel } from './WaitingOnYouPanel'
 
 // AntD's ellipsis measures text; jsdom has no ResizeObserver.
@@ -184,5 +186,86 @@ describe('WaitingOnYouPanel', () => {
     expect(row).not.toBeNull()
     expect(screen.getByRole('link', { name: 'Ticket 42' })).toHaveStyle({ whiteSpace: 'nowrap' })
     expect(within(row).getByText('x'.repeat(400))).toHaveClass('ant-typography-ellipsis')
+  })
+})
+
+const reviewPr = (number: number, title: string, over: Partial<TeamPr> = {}): TeamPr => ({
+  repo: 'ulbi-project-group-12/project-tracker',
+  repo_name: 'project-tracker',
+  number,
+  title,
+  url: `https://github.com/ulbi-project-group-12/project-tracker/pull/${number}`,
+  state: 'open',
+  review_state: 'review_required',
+  ci_state: 'none',
+  head_ref: `feat/UL-${number}-x`,
+  ticket_keys: [`UL-${number}`],
+  author: { login: 'bob-dev', name: 'Bob', user_id: 4 },
+  waiting_days: null,
+  requested_on: '2026-11-12',
+  updated_at: '2026-11-12T10:00:00Z',
+  ...over,
+})
+
+const renderReviews = (props: Parameters<typeof ReviewsRequestedPanel>[0]) =>
+  render(
+    <MemoryRouter>
+      <ReviewsRequestedPanel {...props} />
+    </MemoryRouter>,
+  )
+
+describe('ReviewsRequestedPanel (D-26, U13)', () => {
+  it('lists the reviews asked of me in server order with key, author and the requested day', () => {
+    renderReviews({
+      items: [
+        reviewPr(42, 'Login page', { requested_on: '2026-11-12' }),
+        reviewPr(43, 'Search API', { requested_on: '2026-11-11', author: { login: 'zed', name: null, user_id: null } }),
+      ],
+      hasHandle: true,
+      today: '2026-11-12',
+    })
+    expect(screen.getByText('Reviews requested')).toBeInTheDocument()
+    const titles = screen
+      .getAllByRole('link')
+      .filter((a) => a.getAttribute('target') === '_blank')
+      .map((a) => a.textContent)
+    expect(titles).toEqual(['Login page', 'Search API'])
+    expect(screen.getByText('requested today')).toBeInTheDocument()
+    expect(screen.getByText('requested yesterday')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'UL-42' })).toHaveAttribute('href', '/tickets/UL-42')
+    expect(screen.getByText('project-tracker#43')).toBeInTheDocument()
+    expect(screen.getByText('Bob')).toBeInTheDocument()
+    expect(screen.getByText('@zed')).toBeInTheDocument()
+  })
+
+  it('says no reviews are requested when my handle is set', () => {
+    renderReviews({ items: [], hasHandle: true, today: '2026-11-12' })
+    expect(screen.getByText('No reviews requested from you.')).toBeInTheDocument()
+  })
+
+  it('explains the empty list when my GitHub handle is not set', () => {
+    renderReviews({ items: [], hasHandle: false, today: '2026-11-12' })
+    expect(
+      screen.getByText('Review requests show up here once your lead adds your GitHub handle.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('No reviews requested from you.')).not.toBeInTheDocument()
+  })
+
+  it('shows a skeleton while loading', () => {
+    renderReviews({ items: undefined, hasHandle: true })
+    expect(screen.getByText('Reviews requested')).toBeInTheDocument()
+    expect(document.querySelector('.ant-skeleton')).not.toBeNull()
+  })
+
+  it('renders a markup title as literal text and never shows a count', () => {
+    renderReviews({
+      items: [reviewPr(44, '<img src=x onerror=alert(1)>'), reviewPr(45, 'Second')],
+      hasHandle: true,
+      today: '2026-11-12',
+    })
+    expect(document.querySelector('img')).toBeNull()
+    expect(screen.getByText('<img src=x onerror=alert(1)>')).toBeInTheDocument()
+    const head = screen.getByText('Reviews requested', { selector: '.ant-card-head-title' })
+    expect(head.closest('.ant-card-head')?.textContent).toBe('Reviews requested')
   })
 })
