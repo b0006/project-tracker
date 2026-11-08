@@ -80,6 +80,7 @@ from .signin import (
     EmailLinkRequest,
     VerifyEmailRequest,
     VerifyEmailResponse,
+    VerifyResendAccepted,
 )
 from .team import (
     CycleProgress,
@@ -218,5 +219,6 @@ __all__ = [
     "UserResponse",
     "VerifyEmailRequest",
     "VerifyEmailResponse",
+    "VerifyResendAccepted",
     "WorkerHealth",
 ]

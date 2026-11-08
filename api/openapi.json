@@ -4516,6 +4516,20 @@
         "title": "VerifyEmailResponse",
         "type": "object"
       },
+      "VerifyResendAccepted": {
+        "description": "A new confirmation mail is queued for the caller's own address.",
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "title": "VerifyResendAccepted",
+        "type": "object"
+      },
       "WorkerHealth": {
         "description": "The worker heartbeat as of the response: whole seconds since the last tick (never\nnegative), or null when no heartbeat file exists or it cannot be read. `last_tick_ok` is\nfalse when the last tick raised.",
         "properties": {
@@ -5180,6 +5194,33 @@
           }
         },
         "summary": "Verify Email",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/verify-email/resend": {
+      "post": {
+        "description": "Queue a new confirmation mail for the caller's own unconfirmed email (D-20). 409\n`email_missing` / `email_already_verified`; 429 `rate_limited` after 3 in an hour.",
+        "operationId": "resend_verification",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerifyResendAccepted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Resend Verification",
         "tags": [
           "auth"
         ]

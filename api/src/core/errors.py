@@ -16,6 +16,8 @@ Do not rename them. Codes in use:
   signed GitHub webhook without valid X-GitHub-Delivery / X-GitHub-Event headers or without a
   JSON object body)
 - 413: payload_too_large (a GitHub webhook body over 5 MB)
+- 429: rate_limited (slowapi's per-client and global limits in `main.py`, and `RateLimitedError`
+  for a cap a service counts itself, such as confirmation resends per user)
 - 415: unsupported_media_type (a signed GitHub webhook that is not `application/json`)
 - 503: webhook_disabled (GITHUB_WEBHOOK_SECRET is not configured, so no delivery is trusted)
 - 502: github_unavailable (GitHub timed out, refused the connection or answered 5xx),
@@ -132,6 +134,16 @@ class UnsupportedMediaTypeError(AppError):
     status_code = 415
     code = "unsupported_media_type"
     detail = "That content type is not supported."
+
+
+class RateLimitedError(AppError):
+    """429 `rate_limited` from a service: the service-side twin of slowapi's per-client 429, for
+    a cap counted from the DB (confirmation resends per user per hour, D-12). Same code and the
+    same kind of message, so the UI treats both alike."""
+
+    status_code = 429
+    code = "rate_limited"
+    detail = "Too many attempts. Wait a few minutes and try again."
 
 
 class ServiceUnavailableError(AppError):

@@ -18,7 +18,8 @@ the same token pair as a password login; only its access JWT carries `amr: "link
 
 Email confirmation (Phase 5.1, AUTH-PL-05, D-20): `POST /verify-email` is public (the
 `/verify-email` page's button, so it works on another device) and never signs anyone in.
-Limited per client (D-12).
+`POST /verify-email/resend` needs a signed-in user (the forced-change gate applies). Both are
+limited per client, and resend also per user (D-12).
 
 Refresh JWTs are single-use and logout denylists the presented one (WR-02, ADR 0012).
 """
@@ -36,7 +37,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...core.config import settings
 from ...core.db import get_db
-from ...core.deps import get_current_user_allow_pending, get_link_auth_time, link_window_open
+from ...core.deps import (
+    get_current_user,
+    get_current_user_allow_pending,
+    get_link_auth_time,
+    link_window_open,
+)
 from ...core.errors import AuthenticationError
 from ...core.security import (
     create_access_token,
@@ -57,6 +63,7 @@ from ...schemas import (
     UserResponse,
     VerifyEmailRequest,
     VerifyEmailResponse,
+    VerifyResendAccepted,
 )
 from ...schemas.auth import self_view
 from ...services import auth_service, signin_service, user_service
@@ -230,6 +237,20 @@ async def verify_email(
     await signin_service.verify_email(db, token=data.token, now=auth_service.utcnow())
     await db.commit()
     return VerifyEmailResponse(email_verified=True)
+
+
+@router.post("/verify-email/resend", status_code=202, response_model=VerifyResendAccepted)
+@limiter.limit(lambda: settings.VERIFY_EMAIL_RATE_LIMIT)
+async def resend_verification(
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> VerifyResendAccepted:
+    """Queue a new confirmation mail for the caller's own unconfirmed email (D-20). 409
+    `email_missing` / `email_already_verified`; 429 `rate_limited` after 3 in an hour."""
+    await signin_service.resend_verification(db, user=current_user, now=auth_service.utcnow())
+    await db.commit()
+    return VerifyResendAccepted(message="We sent a new confirmation link. It works for 48 hours.")
 
 
 @router.post("/refresh", response_model=RefreshResponse)

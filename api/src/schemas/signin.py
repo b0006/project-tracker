@@ -42,3 +42,9 @@ class VerifyEmailResponse(BaseModel):
     """A confirmed address. Confirming never signs anyone in."""
 
     email_verified: bool
+
+
+class VerifyResendAccepted(BaseModel):
+    """A new confirmation mail is queued for the caller's own address."""
+
+    message: str

@@ -98,6 +98,13 @@ const injectedRtkApi = api
         }),
         invalidatesTags: ["auth"],
       }),
+      resendVerification: build.mutation<
+        ResendVerificationApiResponse,
+        ResendVerificationApiArg
+      >({
+        query: () => ({ url: `/auth/verify-email/resend`, method: "POST" }),
+        invalidatesTags: ["auth"],
+      }),
       listCycles: build.query<ListCyclesApiResponse, ListCyclesApiArg>({
         query: (queryArg) => ({
           url: `/cycles`,
@@ -401,6 +408,9 @@ export type VerifyEmailApiResponse =
 export type VerifyEmailApiArg = {
   verifyEmailRequest: VerifyEmailRequest;
 };
+export type ResendVerificationApiResponse =
+  /** status 202 Successful Response */ VerifyResendAccepted;
+export type ResendVerificationApiArg = void;
 export type ListCyclesApiResponse =
   /** status 200 Successful Response */ CycleListResponse;
 export type ListCyclesApiArg = {
@@ -632,6 +642,9 @@ export type VerifyEmailResponse = {
 };
 export type VerifyEmailRequest = {
   token: string;
+};
+export type VerifyResendAccepted = {
+  message: string;
 };
 export type CycleResponse = {
   closed_at: string | null;
@@ -1130,6 +1143,7 @@ export const {
   useLazyGetAuthOptionsQuery,
   useRefreshMutation,
   useVerifyEmailMutation,
+  useResendVerificationMutation,
   useListCyclesQuery,
   useLazyListCyclesQuery,
   useGetCycleQuery,

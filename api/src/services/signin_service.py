@@ -13,6 +13,9 @@ Functions here only flush; the adapter owns the transaction. A wrong code has to
 `attempts + 1` even though the answer is an error, so it raises `InvalidLinkAfterWriteError`,
 which the adapter commits before re-raising (the `RefreshRefusedAfterWriteError` pattern).
 
+Email confirmation (D-20) lives here too: `verify_email` spends a 48-hour `verify_email` link
+without signing anyone in, and `resend_verification` queues another one, capped per user.
+
 No token, code, URL or address is ever logged: log lines carry ids only.
 """
 
@@ -25,7 +28,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.config import settings
-from ..core.errors import BadRequestError
+from ..core.errors import BadRequestError, ConflictError, RateLimitedError
 from ..core.security import code_matches, hash_secret
 from ..models import AuthLink, OutboundEmail, User
 from . import auth_link_service, email_service, user_service
@@ -233,3 +236,28 @@ async def verify_email(db: AsyncSession, *, token: str, now: datetime) -> User:
         await db.flush()
     log.info("email verified user=%s link=%s", user.id, link.id)
     return user
+
+
+async def resend_verification(db: AsyncSession, *, user: User, now: datetime) -> None:
+    """Queue a new confirmation mail for the caller's own unconfirmed address (D-20). 409
+    `email_missing` without an address, 409 `email_already_verified` once it is confirmed, and
+    429 `rate_limited` after `VERIFY_RESEND_PER_USER_HOUR` confirmation links in the last hour,
+    counted from `auth_links` so the cap survives a restart (D-12, T-05.1-32). Only flushes."""
+    if not user.email:
+        raise ConflictError("email_missing", "Add an email in Settings first.")
+    if user.email_verified_at is not None:
+        raise ConflictError("email_already_verified", "Your email is already confirmed.")
+    recent = await _count(
+        db,
+        select(func.count())
+        .select_from(AuthLink)
+        .where(
+            AuthLink.user_id == user.id,
+            AuthLink.purpose == "verify_email",
+            AuthLink.created_at > now - timedelta(hours=1),
+        ),
+    )
+    if recent >= settings.VERIFY_RESEND_PER_USER_HOUR:
+        log.info("verify resend capped user=%s", user.id)
+        raise RateLimitedError()
+    await auth_link_service.issue_verify_link(db, user=user, now=now)
