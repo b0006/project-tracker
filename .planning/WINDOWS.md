@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 0
+open_count: 3
 waived_count: 0
 fixed_count: 7
-total_count: 7
-last_updated: 2026-11-08T23:00:35.542Z
+total_count: 10
+last_updated: 2026-11-08T23:10:41.779Z
 ---
 
 # Broken Windows Ledger
@@ -22,6 +22,9 @@ last_updated: 2026-11-08T23:00:35.542Z
 | 5 | 3 | unrun-verify | ui/src/pages/TeamPage/TeamPage.tsx |  | 03-06 backstop: nine person cards with one person holding 8+ in-progress tickets (no inner or horizontal scroll) not checked visually yet | fixed |  | 2026-11-07T20:52:25.653Z | 2026-11-07T23:37:50.152Z |
 | 6 | 3 | unrun-verify | ui/src/widgets/AppShell/AppShell.tsx |  | 03-07 backstop: at 375 px and 320 px check Sider hidden, Drawer nav opens/closes, no horizontal scroll on /, /team, /report, /report/team, /users, and the one-time password reveal modal fits (visual, not run in the autonomous session) | fixed |  | 2026-11-07T21:13:56.197Z | 2026-11-07T23:37:50.276Z |
 | 7 | 5.2 | deviation | api/src/tests/test_roadmap_import.py |  | 05.2-04: the blocks-warning test drops '11' from phase 6's blocks and adds '9' (the plan said drop '9', which phase 6 does not list) | fixed |  | 2026-11-08T23:00:19.654Z | 2026-11-08T23:00:35.542Z |
+| 8 | 5.2 | stub | ui/src/widgets/RoadmapOverview/RoadmapOverview.tsx |  | 05.2-05: the populated overview has no Recently closed card or Backlog panel yet (the loading skeleton already shows Recently closed); 05.2-06 adds both | open |  | 2026-11-08T23:10:41.530Z |  |
+| 9 | 5.2 | stub | ui/src/pages/RoadmapPage/RoadmapPage.tsx |  | 05.2-05: no lead header actions and no emptyActions passed yet (New phase in 05.2-08, Import roadmap in 05.2-09); a lead's empty roadmap shows the body with no buttons | open |  | 2026-11-08T23:10:41.655Z |  |
+| 10 | 5.2 | stub | ui/src/widgets/RoadmapOverview/RoadmapOverview.tsx |  | 05.2-05: open phase rows show line 1 only; line 2 (area, schedule, readiness, blocks) and line 3 (progress) arrive in 05.2-06 | open |  | 2026-11-08T23:10:41.779Z |  |
 
 ````json
 [
@@ -107,8 +110,43 @@ last_updated: 2026-11-08T23:00:35.542Z
     "status": "fixed",
     "reason": "",
     "recorded_at": "2026-11-08T23:00:19.654Z",
-    "resolved_at": "2026-11-08T23:00:35.542Z",
-    "milestone": null
+    "resolved_at": "2026-11-08T23:00:35.542Z"
+  },
+  {
+    "id": 8,
+    "kind": "stub",
+    "phase": "5.2",
+    "file": "ui/src/widgets/RoadmapOverview/RoadmapOverview.tsx",
+    "line": null,
+    "description": "05.2-05: the populated overview has no Recently closed card or Backlog panel yet (the loading skeleton already shows Recently closed); 05.2-06 adds both",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-11-08T23:10:41.530Z",
+    "resolved_at": null
+  },
+  {
+    "id": 9,
+    "kind": "stub",
+    "phase": "5.2",
+    "file": "ui/src/pages/RoadmapPage/RoadmapPage.tsx",
+    "line": null,
+    "description": "05.2-05: no lead header actions and no emptyActions passed yet (New phase in 05.2-08, Import roadmap in 05.2-09); a lead's empty roadmap shows the body with no buttons",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-11-08T23:10:41.655Z",
+    "resolved_at": null
+  },
+  {
+    "id": 10,
+    "kind": "stub",
+    "phase": "5.2",
+    "file": "ui/src/widgets/RoadmapOverview/RoadmapOverview.tsx",
+    "line": null,
+    "description": "05.2-05: open phase rows show line 1 only; line 2 (area, schedule, readiness, blocks) and line 3 (progress) arrive in 05.2-06",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-11-08T23:10:41.779Z",
+    "resolved_at": null
   }
 ]
 ````
