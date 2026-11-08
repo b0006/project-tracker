@@ -508,6 +508,7 @@ const renderAs = (
   role: 'lead' | 'member',
   path: string,
   routes: Record<string, (req: Request) => Response | Promise<Response>>,
+  version?: number,
 ) => {
   const store = configureStore({
     reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
@@ -538,7 +539,7 @@ const renderAs = (
     <Provider store={store}>
       <MemoryRouter initialEntries={['/']}>
         <App>
-          <DocView path={path} />
+          <DocView path={path} version={version} />
           <LocationProbe />
         </App>
       </MemoryRouter>
@@ -635,5 +636,137 @@ describe('DocView 404 Create this page', () => {
     renderAs('member', 'product/new-thing', {})
     expect(await screen.findByText('No page here')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Create this page' })).toBeNull()
+  })
+})
+
+const versionOf = (over: Record<string, unknown> = {}) => ({
+  page_id: 12,
+  path: 'product/login-flow',
+  kind: 'page',
+  source: 'team',
+  version: 1,
+  current_version: 3,
+  title: 'Login (first draft)',
+  body_md: '## Draft\n\nOld text.\n',
+  sections: [{ anchor: 'draft', heading: 'Draft', level: 2 }],
+  status: null,
+  superseded_by: null,
+  spec_labels: ['spec:old'],
+  visibility: 'team',
+  author: { id: 1, name: 'Lena', username: 'lena' },
+  created_at: '2026-11-01T10:00:00Z',
+  change_note: null,
+  source_ref: null,
+  ...over,
+})
+
+const PAGE_GET = 'GET /docs/pages/by-path/product/login-flow'
+
+describe('DocView history (lead)', () => {
+  it('a lead sees Edit then History on a team page, and History opens the drawer', async () => {
+    renderAs('lead', 'product/login-flow', {
+      [PAGE_GET]: () => json(200, teamPage({ version: 3, revision: 3 })),
+      'GET /docs/pages/12/versions': () =>
+        json(200, {
+          page_id: 12,
+          path: 'product/login-flow',
+          title: 'Login flow',
+          current_version: 3,
+          versions: [
+            { version: 3, title: 'Login flow', author: { id: 1, name: 'Lena', username: 'lena' }, created_at: '2026-11-08T13:20:00Z', change_note: 'Fixed the token example', source_ref: null, status: null, visibility: 'team' },
+          ],
+        }),
+    })
+    const meta = await screen.findByTestId('doc-meta')
+    const buttons = within(meta)
+      .getAllByRole('button')
+      .map((b) => b.textContent)
+    expect(buttons).toEqual(['Edit', 'History'])
+    fireEvent.click(within(meta).getByRole('button', { name: 'History' }))
+    expect(await screen.findByText('Fixed the token example')).toBeInTheDocument()
+    expect(screen.getByText('This is the first version.')).toBeInTheDocument()
+  })
+
+  it('a lead sees History only on a repo page', async () => {
+    renderAs('lead', 'tracker/architecture', {
+      'GET /docs/pages/by-path/tracker/architecture': () => json(200, page()),
+    })
+    const meta = await screen.findByTestId('doc-meta')
+    expect(within(meta).getByRole('button', { name: 'History' })).toBeInTheDocument()
+    expect(within(meta).queryByRole('button', { name: 'Edit' })).toBeNull()
+  })
+
+  it('a member sees no History', async () => {
+    renderAs('member', 'product/login-flow', { [PAGE_GET]: () => json(200, teamPage()) })
+    await screen.findByTestId('doc-meta')
+    expect(screen.queryByRole('button', { name: 'History' })).toBeNull()
+  })
+
+  it("shows an old version with its banner, its own title, labels and body, and hides Edit", async () => {
+    renderAs(
+      'lead',
+      'product/login-flow',
+      {
+        [PAGE_GET]: () => json(200, teamPage({ version: 3, revision: 3 })),
+        'GET /docs/pages/12/versions/1': () => json(200, versionOf()),
+      },
+      1,
+    )
+    const banner = await screen.findByTestId('doc-version-banner')
+    expect(banner).toHaveTextContent("You're viewing version 1 of 3.")
+    // Among the page chrome banners, before the meta row.
+    expect(within(screen.getByTestId('doc-meta')).getByTestId('doc-version-banner')).toBe(banner)
+    expect(screen.getByRole('heading', { level: 1, name: 'Login (first draft)' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 2, name: /^Draft/ })).toBeInTheDocument()
+    expect(screen.getByText('Old text.')).toBeInTheDocument()
+    expect(screen.getByText('spec:old')).toBeInTheDocument()
+    expect(screen.queryByText('Sign in.')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'History' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Restore this version' })).toBeInTheDocument()
+  })
+
+  it('a missing version shows the 404 with Go to the current version', async () => {
+    renderAs(
+      'lead',
+      'product/login-flow',
+      { [PAGE_GET]: () => json(200, teamPage({ version: 3 })) },
+      9,
+    )
+    expect(await screen.findByText('This page has no version 9.')).toBeInTheDocument()
+    expect(screen.getByText('No page here')).toBeInTheDocument()
+    const back = screen.getByRole('button', { name: 'Go to the current version' })
+    expect(back.className).toMatch(/ant-btn-primary/)
+    fireEvent.click(back)
+    await waitFor(() =>
+      expect(screen.getByTestId('location').textContent).toBe('/docs/product/login-flow'),
+    )
+  })
+
+  it("ignores a member's version and shows the current page", async () => {
+    renderAs('member', 'product/login-flow', { [PAGE_GET]: () => json(200, teamPage()) }, 1)
+    expect(await screen.findByText('Sign in.')).toBeInTheDocument()
+    expect(screen.queryByTestId('doc-version-banner')).toBeNull()
+    expect(requests.some((r) => r.includes('/versions'))).toBe(false)
+  })
+
+  it('a stale restore warns, keeps the banner and refetches the page', async () => {
+    renderAs(
+      'lead',
+      'product/login-flow',
+      {
+        [PAGE_GET]: () => json(200, teamPage({ version: 3, revision: 3 })),
+        'GET /docs/pages/12/versions/1': () => json(200, versionOf()),
+        'PUT /docs/pages/12': () => json(409, { detail: 'stale', code: 'stale_doc', revision: 4 }),
+      },
+      1,
+    )
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore this version' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore version' }))
+    expect(
+      await screen.findByText('Someone else saved this page. Reload to see their version.'),
+    ).toBeInTheDocument()
+    await waitFor(() => expect(requests.filter((r) => r === PAGE_GET)).toHaveLength(2))
+    expect(screen.getByTestId('doc-version-banner')).toBeInTheDocument()
   })
 })

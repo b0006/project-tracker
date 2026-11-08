@@ -3,7 +3,12 @@ import { Button, Drawer, Flex, Grid, Input, Result, Typography, theme } from 'an
 import { FolderOutlined, PlusOutlined, ProfileOutlined } from '@ant-design/icons'
 import { useSelector } from 'react-redux'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { useGetDocPageQuery, useListDocTreeQuery, type DocSectionRef } from '@/entities/Doc'
+import {
+  useGetDocPageQuery,
+  useGetDocVersionQuery,
+  useListDocTreeQuery,
+  type DocSectionRef,
+} from '@/entities/Doc'
 import { selectIsLead } from '@/entities/User'
 import { DocsTree } from '@/widgets/DocsTree'
 import { DocEditor, parseNewDocQuery } from '@/features/EditDoc'
@@ -203,8 +208,16 @@ const DocsToolbar = ({ isPhone, actions }: ToolbarProps) =>
     </Flex>
   )
 
+/** `?version=` as a version number (a positive integer); anything else is no version. */
+const parseVersion = (raw: string | null): number | undefined => {
+  if (!raw || !/^[1-9]\d{0,8}$/.test(raw)) return undefined
+  return Number(raw)
+}
+
 interface LayoutProps {
   path: string
+  /** The old version a lead opened (`?version=n`); never set for a member (U23). */
+  version?: number
   isPhone: boolean
   /** From `xl`: the page's h2/h3 outline as the right column (null: no column). */
   outline: DocSectionRef[] | null
@@ -215,7 +228,7 @@ interface LayoutProps {
  * column with its own scroll (below `md` the tree is in the Pages drawer, in `DocsPage`); from
  * `xl` the 200px sticky outline column on the right when the page has h2/h3 sections.
  */
-const DocsPageLayout = ({ path, isPhone, outline }: LayoutProps) => (
+const DocsPageLayout = ({ path, version, isPhone, outline }: LayoutProps) => (
   <Flex gap={24} align="flex-start">
     {!isPhone && (
       <aside data-testid="docs-tree-column" style={stickyColumn(TREE_COLUMN_WIDTH)}>
@@ -223,7 +236,7 @@ const DocsPageLayout = ({ path, isPhone, outline }: LayoutProps) => (
       </aside>
     )}
     <div style={{ flex: 1, minWidth: 0 }}>
-      <DocView path={path} />
+      <DocView path={path} version={version} />
     </div>
     {outline && (
       <aside data-testid="docs-outline-column" style={stickyColumn(OUTLINE_COLUMN_WIDTH)}>
@@ -305,6 +318,9 @@ export const DocsPage = () => {
   const splat = (useParams()['*'] ?? '').replace(/\/+$/, '')
   const [params] = useSearchParams()
   const q = params.get('q') ?? ''
+  const isLead = useSelector(selectIsLead)
+  // History is lead-only (D-16): a member's `?version=` is ignored and the current page shows.
+  const version = isLead ? parseVersion(params.get('version')) : undefined
   const screens = Grid.useBreakpoint()
   // `=== false`, like the AppShell: before the first measurement the desktop layout shows.
   const isPhone = screens.md === false
@@ -318,14 +334,33 @@ export const DocsPage = () => {
   const isPage = Boolean(splat) && isValidDocPath(splat)
   // The same cached query (same args) DocView reads; only its sections are used here.
   const { currentData: page } = useGetDocPageQuery({ path: splat }, { skip: !isPage })
-  const sections = isPage && page?.path === splat && hasOutline(page.sections) ? page.sections : null
+  // While an old version is shown the outline follows its headings (Contract 6); the same cached
+  // query (same args) DocView reads. Nothing shows until the version has loaded.
+  const { currentData: versionData } = useGetDocVersionQuery(
+    { pageId: page?.id ?? 0, version: version ?? 0 },
+    { skip: !isPage || !page || version === undefined },
+  )
+  const pageSections =
+    isPage && page?.path === splat
+      ? version === undefined
+        ? page.sections
+        : versionData?.page_id === page.id
+          ? versionData.sections
+          : null
+      : null
+  const sections = pageSections && hasOutline(pageSections) ? pageSections : null
 
   let body
   if (!splat) body = q ? <DocsSearch q={q} /> : <DocsLanding />
   // `_new` is outside the path alphabet, so it is checked before the path rule (U33).
   else if (splat === '_new') body = <NewDoc isPhone={isPhone} />
   else if (!isPage) body = <DocNotFound path={splat} />
-  else body = <DocsPageLayout path={splat} isPhone={isPhone} outline={isWide ? sections : null} />
+  else body = <DocsPageLayout
+        path={splat}
+        version={version}
+        isPhone={isPhone}
+        outline={isWide ? sections : null}
+      />
 
   const showPages = isPage && isPhone
   const showOutlineButton = sections !== null && !isWide

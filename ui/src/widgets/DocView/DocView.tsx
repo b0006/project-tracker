@@ -20,7 +20,7 @@ import {
   Typography,
   theme,
 } from 'antd'
-import { EditOutlined, LinkOutlined } from '@ant-design/icons'
+import { EditOutlined, HistoryOutlined, LinkOutlined } from '@ant-design/icons'
 import { useSelector } from 'react-redux'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import {
@@ -30,11 +30,14 @@ import {
   LeadOnlyTag,
   RepoTag,
   useGetDocPageQuery,
+  useGetDocVersionQuery,
   useListDocTreeQuery,
   type DocPage,
   type DocRef,
+  type DocVersion,
 } from '@/entities/Doc'
 import { selectIsLead } from '@/entities/User'
+import { DocHistoryDrawer, VersionBanner } from '@/features/DocHistory'
 import { DocEditor } from '@/features/EditDoc'
 import { getErrorCode } from '@/shared/api'
 import { APP_NAME } from '@/shared/const/app'
@@ -100,6 +103,43 @@ export const DocNotFound = ({ path }: NotFoundProps) => {
     />
   )
 }
+
+/** `?version=n` for a version the page does not have (UI-SPEC "Viewing an old version"). */
+const VersionNotFound = ({ path, version }: { path: string; version: number }) => {
+  const navigate = useNavigate()
+  return (
+    <Result
+      status="404"
+      title="No page here"
+      subTitle={`This page has no version ${version}.`}
+      style={{ paddingTop: 48 }}
+      extra={
+        <Button type="primary" onClick={() => navigate(getRouteDoc(path))}>
+          Go to the current version
+        </Button>
+      }
+    />
+  )
+}
+
+/**
+ * The page as that version had it (U24): title, body, sections, status, superseded-by, labels,
+ * visibility, author and time come from the version; everything else (path, kind, source,
+ * supersedes, archived) stays the page's.
+ */
+const pageAtVersion = (page: DocPage, version: DocVersion): DocPage => ({
+  ...page,
+  title: version.title,
+  body_md: version.body_md,
+  sections: version.sections,
+  status: version.status,
+  superseded_by: version.superseded_by,
+  spec_labels: version.spec_labels,
+  visibility: version.visibility,
+  author: version.author,
+  updated_at: version.created_at,
+  version: version.version,
+})
 
 const ONE_LINE: CSSProperties = {
   display: 'inline-block',
@@ -178,9 +218,18 @@ interface DocMetaProps {
   onCloseMissing?: () => void
   /** The lead's page actions, right of the meta row (they wrap under it on narrow widths). */
   actions?: ReactNode
+  /** The archived and version banners: after the Breadcrumb, before the missing-section notice
+   * (Contract 3 order: archived / version / missing section / superseded). */
+  banners?: ReactNode
 }
 
-const DocMeta = ({ page, missingSection = false, onCloseMissing, actions }: DocMetaProps) => {
+const DocMeta = ({
+  page,
+  missingSection = false,
+  onCloseMissing,
+  actions,
+  banners,
+}: DocMetaProps) => {
   const { token } = theme.useToken()
   // The tree is cached (the tree column reads the same query); labels fall back to the segments.
   const { data: tree } = useListDocTreeQuery()
@@ -210,6 +259,7 @@ const DocMeta = ({ page, missingSection = false, onCloseMissing, actions }: DocM
           }))}
         />
       )}
+      {banners}
       {missingSection && (
         <Alert
           type="info"
@@ -269,6 +319,9 @@ const DocMeta = ({ page, missingSection = false, onCloseMissing, actions }: DocM
 interface Props {
   /** A valid doc path (`tracker/architecture`); the page checks the path rule before rendering. */
   path: string
+  /** `?version=n` (lead only, U23): show that old version with its banner instead of the current
+   * text. Ignored for members. */
+  version?: number
 }
 
 /**
@@ -281,7 +334,7 @@ interface Props {
  * gets the page title above it in the same 24/600 h1 style, with no Copy link (it is not a
  * section) and no id. Titles render as React text, bodies only through the sanitised Markdown.
  */
-export const DocView = ({ path }: Props) => {
+export const DocView = ({ path, version }: Props) => {
   const { token } = theme.useToken()
   // `currentData`, not `data`: following a link to another page shows its skeleton, never the
   // page before it.
@@ -292,6 +345,21 @@ export const DocView = ({ path }: Props) => {
   useDocumentTitle(page ? `${page.title} · Docs · ${APP_NAME}` : undefined)
   const { hash } = useLocation()
   const isLead = useSelector(selectIsLead)
+  // History and old versions are the lead's (D-16): a member's `?version=` shows the current page.
+  const shownVersion = isLead ? version : undefined
+  const viewingVersion = shownVersion !== undefined
+  const {
+    currentData: versionData,
+    error: versionError,
+    isError: versionIsError,
+    refetch: refetchVersion,
+  } = useGetDocVersionQuery(
+    { pageId: page?.id ?? 0, version: shownVersion ?? 0 },
+    { skip: !page || !viewingVersion, refetchOnMountOrArgChange: true },
+  )
+  // What the reader sees: the page, or the page as the version had it.
+  const shown = page && viewingVersion && versionData ? pageAtVersion(page, versionData) : page
+  const [historyOpen, setHistoryOpen] = useState(false)
   // The path being edited (so opening another page leaves the editor; D-05, Contract 8).
   const [editingPath, setEditingPath] = useState<string | null>(null)
   const contentRef = useRef<HTMLDivElement>(null)
@@ -300,46 +368,81 @@ export const DocView = ({ path }: Props) => {
   const pagePath = page?.path
   const anchor = hashAnchor(hash)
   // The server's sections are the page's anchors (the fixture test proves the body ids match).
+  // While a version is shown its own sections are the anchors (Contract 6).
   const missingSection =
-    page !== undefined &&
+    shown !== undefined &&
+    (!viewingVersion || versionData !== undefined) &&
     anchor !== null &&
-    !page.sections.some((s) => s.anchor === anchor) &&
-    closedFor !== `${page.path}${hash}`
+    !shown.sections.some((s) => s.anchor === anchor) &&
+    closedFor !== `${shown.path}${hash}`
+  const shownKey = shown ? `${shown.path}@${shown.version}` : undefined
 
   // After the body renders (and on every hash change): a deep link scrolls to its heading at
   // once, under the fixed header (scroll-margin-top), and focuses it; a page opened without a
   // hash focuses its title, so screen readers start at the content (U34).
   useEffect(() => {
     const content = contentRef.current
-    if (!pagePath || !content) return
+    if (!pagePath || !shownKey || !content) return
     if (hash.length > 1) {
       const target = hashAnchor(hash)
       if (target !== null) jumpToHeading(target, content)
       return
     }
     content.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true })
-  }, [hash, pagePath])
+  }, [hash, pagePath, shownKey])
+
+  // Opening an old version leaves the editor (Edit is hidden while one is shown).
+  if (viewingVersion && editingPath !== null) setEditingPath(null)
 
   if (isError && NOT_FOUND_CODES.has(getErrorCode(error) ?? '')) {
     return <DocNotFound path={path} />
   }
 
-  const editing = page !== undefined && editingPath === page.path && page.source === 'team'
-  // Lead-only page actions (UI-SPEC "Page view"): Edit on a team page; repo pages change through
-  // pull requests. History and Archive join in 05-09 / 05-10.
+  const editing =
+    page !== undefined && !viewingVersion && editingPath === page.path && page.source === 'team'
+  const isTeam = page?.source === 'team'
+  // Lead-only page actions (UI-SPEC "Page view", U11): Edit · History on a team page; repo pages
+  // change through pull requests, so they get History only. An old version hides Edit (U24).
   const actions =
-    isLead && page?.source === 'team' ? (
-      <Button
-        size="small"
-        icon={<EditOutlined aria-hidden />}
-        onClick={() => setEditingPath(page.path)}
-      >
-        Edit
-      </Button>
+    isLead && page ? (
+      <>
+        {isTeam && !viewingVersion && (
+          <Button
+            size="small"
+            icon={<EditOutlined aria-hidden />}
+            onClick={() => setEditingPath(page.path)}
+          >
+            Edit
+          </Button>
+        )}
+        <Button
+          size="small"
+          icon={<HistoryOutlined aria-hidden />}
+          onClick={() => setHistoryOpen(true)}
+        >
+          History
+        </Button>
+      </>
     ) : undefined
 
   let content
-  if (page && editing) {
+  if (page && viewingVersion && !versionData) {
+    if (versionIsError && getErrorCode(versionError) === 'not_found') {
+      content = <VersionNotFound path={page.path} version={shownVersion} />
+    } else if (versionIsError) {
+      content = (
+        <Alert
+          type="error"
+          showIcon
+          title="Couldn't load this page."
+          description="Check your connection and try again."
+          action={<Button onClick={() => void refetchVersion()}>Reload page</Button>}
+        />
+      )
+    } else {
+      content = <Skeleton active title paragraph={{ rows: 8 }} />
+    }
+  } else if (page && editing) {
     // The editor replaces the page in the content column; the tree stays (U12). A save already
     // put the new version in the cache, so the view shows it at once.
     content = (
@@ -351,15 +454,20 @@ export const DocView = ({ path }: Props) => {
         onCancel={() => setEditingPath(null)}
       />
     )
-  } else if (page) {
-    const hasOwnTitle = page.body_md.trimStart().startsWith('# ')
+  } else if (page && shown) {
+    const hasOwnTitle = shown.body_md.trimStart().startsWith('# ')
     content = (
       <>
         <DocMeta
-          page={page}
+          page={shown}
           actions={actions}
+          banners={
+            viewingVersion && versionData ? (
+              <VersionBanner page={page} version={versionData} />
+            ) : undefined
+          }
           missingSection={missingSection}
-          onCloseMissing={() => setClosedFor(`${page.path}${hash}`)}
+          onCloseMissing={() => setClosedFor(`${shown.path}${hash}`)}
         />
         {!hasOwnTitle && (
           <Title
@@ -367,18 +475,21 @@ export const DocView = ({ path }: Props) => {
             tabIndex={-1}
             style={{ fontSize: token.fontSizeHeading3, lineHeight: 1.3333, margin: '0 0 16px' }}
           >
-            {page.title}
+            {shown.title}
           </Title>
         )}
         <Markdown
           headingIds
           ticketHashRefs={false}
           renderHeadingLink={(headingAnchor, text) => (
-            <CopyHeadingLink path={page.path} anchor={headingAnchor} heading={text} />
+            <CopyHeadingLink path={shown.path} anchor={headingAnchor} heading={text} />
           )}
         >
-          {page.body_md}
+          {shown.body_md}
         </Markdown>
+        {isLead && (
+          <DocHistoryDrawer page={page} open={historyOpen} onClose={() => setHistoryOpen(false)} />
+        )}
       </>
     )
   } else if (isError) {

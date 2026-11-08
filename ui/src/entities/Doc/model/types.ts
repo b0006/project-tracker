@@ -7,4 +7,7 @@ export type {
   DocRef,
   DocAuthor,
   DocSearchHit,
+  DocVersionResponse as DocVersion,
+  DocVersionRow,
+  DocVersionListResponse as DocVersionList,
 } from '@/shared/api'

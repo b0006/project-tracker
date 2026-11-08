@@ -12,7 +12,9 @@ import { trackerApi } from '@/shared/api'
 //   lead just created refetches too), the tree (new, retitled, re-labelled, now lead-only), the
 //   page history and the team views (spec progress lists doc pages by spec label). A save also
 //   puts the saved page straight into the page cache, so the view the editor returns to shows
-//   the new version at once. A failed write (`stale_doc`, a 422) invalidates nothing.
+//   the new version at once. A failed write (`stale_doc`, a 422) invalidates nothing;
+// - a page's history (`DocHistory`, id = the page id) covers the version list and every single
+//   version (05-09), so a save (a Restore is one) refetches the drawer and the version view.
 trackerApi.enhanceEndpoints({
   endpoints: {
     getDocPage: {
@@ -24,6 +26,12 @@ trackerApi.enhanceEndpoints({
     searchDocs: {
       providesTags: [],
     },
+    listDocVersions: {
+      providesTags: (_r, _e, { pageId }) => [{ type: 'DocHistory', id: pageId }],
+    },
+    getDocVersion: {
+      providesTags: (_r, _e, { pageId }) => [{ type: 'DocHistory', id: pageId }],
+    },
     createDocPage: {
       invalidatesTags: (result) =>
         result ? ['docs', 'DocTree', 'DocHistory', 'team', { type: 'Doc', id: result.path }] : [],
@@ -31,7 +39,14 @@ trackerApi.enhanceEndpoints({
     saveDocPage: {
       invalidatesTags: (result) =>
         result?.changed
-          ? ['docs', 'DocTree', 'DocHistory', 'team', { type: 'Doc', id: result.page.path }]
+          ? [
+              'docs',
+              'DocTree',
+              'DocHistory',
+              'team',
+              { type: 'Doc', id: result.page.path },
+              { type: 'DocHistory', id: result.page.id },
+            ]
           : [],
       async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
         try {

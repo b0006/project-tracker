@@ -792,3 +792,66 @@ describe('DocsPage /docs/_new', () => {
     await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/docs'))
   })
 })
+
+describe('DocsPage ?version= (05-09)', () => {
+  const versionRoutes = () => ({
+    '/docs/tree': () => json(200, { pages: [] }),
+    '/docs/pages/by-path/tracker/architecture': () => json(200, page()),
+    '/docs/pages/7/versions/2': () =>
+      json(200, {
+        page_id: 7,
+        path: 'tracker/architecture',
+        kind: 'page',
+        source: 'repo',
+        version: 2,
+        current_version: 3,
+        title: 'Architecture (older)',
+        body_md: '## Old model\n\nOld.\n\n## Old deploy\n\nOld too.\n',
+        sections: [
+          { anchor: 'old-model', heading: 'Old model', level: 2 },
+          { anchor: 'old-deploy', heading: 'Old deploy', level: 2 },
+        ],
+        status: null,
+        superseded_by: null,
+        spec_labels: [],
+        visibility: 'team',
+        author: null,
+        created_at: '2026-11-01T10:00:00Z',
+        change_note: null,
+        source_ref: 'a1b2c3d',
+      }),
+  })
+
+  it("ignores a member's ?version= and shows the current page", async () => {
+    viewport(1280)
+    renderAt('/docs/tracker/architecture?version=2', versionRoutes(), 'member')
+    expect(await screen.findByText('Tables.')).toBeInTheDocument()
+    expect(screen.queryByTestId('doc-version-banner')).toBeNull()
+    expect(requests.some((r) => r.includes('/versions'))).toBe(false)
+  })
+
+  it("a lead's ?version= shows that version, and the outline follows its headings", async () => {
+    viewport(1280)
+    renderAt('/docs/tracker/architecture?version=2', versionRoutes(), 'lead')
+    expect(await screen.findByTestId('doc-version-banner')).toHaveTextContent(
+      "You're viewing version 2 of 3.",
+    )
+    expect(screen.getByText('Old too.')).toBeInTheDocument()
+    const nav = await screen.findByRole('navigation', { name: 'On this page' })
+    await waitFor(() =>
+      expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual([
+        'Old model',
+        'Old deploy',
+      ]),
+    )
+    // One version request: DocsPage and DocView share the cached query.
+    expect(requests.filter((r) => r === '/docs/pages/7/versions/2')).toHaveLength(1)
+  })
+
+  it('ignores a version that is not a positive number', async () => {
+    viewport(1280)
+    renderAt('/docs/tracker/architecture?version=abc', versionRoutes(), 'lead')
+    expect(await screen.findByText('Tables.')).toBeInTheDocument()
+    expect(screen.queryByTestId('doc-version-banner')).toBeNull()
+  })
+})
