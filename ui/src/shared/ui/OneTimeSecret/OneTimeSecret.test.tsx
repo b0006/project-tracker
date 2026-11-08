@@ -69,3 +69,57 @@ describe('OneTimeSecret', () => {
     ).toBeInTheDocument()
   })
 })
+
+describe('OneTimeSecret copy props (U17)', () => {
+  beforeEach(() => {
+    writeText.mockReset()
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+  })
+
+  afterEach(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
+  })
+
+  const renderLink = () =>
+    render(
+      <App>
+        <OneTimeSecret
+          value="https://tracker.example/signin/link#tok"
+          label="Sign-in link"
+          warningTitle="Copy this link now. It's shown only once."
+          warningBody="Works once, for 24 hours."
+          copyLabel="Copy link"
+          copiedMessage="Sign-in link copied"
+          copyFailedMessage="Couldn't copy. Select the link and copy it by hand."
+        />
+      </App>,
+    )
+
+  it('without the props the button and toasts keep the password copy', async () => {
+    writeText.mockResolvedValue(undefined)
+    renderSecret()
+    expect(screen.getByRole('button', { name: /Copy password/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Copy link/ })).not.toBeInTheDocument()
+  })
+
+  it('uses the custom label and copied toast', async () => {
+    writeText.mockResolvedValue(undefined)
+    renderLink()
+    expect(screen.queryByRole('button', { name: /Copy password/ })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Copy link/ }))
+    expect(await screen.findByText('Sign-in link copied')).toBeInTheDocument()
+    expect(writeText).toHaveBeenCalledWith('https://tracker.example/signin/link#tok')
+  })
+
+  it('uses the custom copy-failed line', async () => {
+    writeText.mockRejectedValue(new Error('denied'))
+    renderLink()
+    fireEvent.click(screen.getByRole('button', { name: /Copy link/ }))
+    expect(
+      await screen.findByText("Couldn't copy. Select the link and copy it by hand."),
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText('Sign-in link')).toHaveTextContent(
+      'https://tracker.example/signin/link#tok',
+    )
+  })
+})

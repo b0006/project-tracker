@@ -1,6 +1,6 @@
 import { configureStore } from '@reduxjs/toolkit'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { App } from 'antd'
+import { App, ConfigProvider } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -85,5 +85,55 @@ describe('UserAdminActions against the real store', () => {
     expect(screen.getByLabelText('Temporary password')).toHaveTextContent(SECRET)
     await waitFor(() => expect(JSON.stringify(store.getState())).not.toContain(SECRET))
     expect(Object.keys(store.getState().api.mutations)).toHaveLength(0)
+  })
+
+  it('the sign-in link URL is gone from the store, the RTK cache and storage after the reveal closes (T-05.1-52)', async () => {
+    const LINK = 'https://tracker.example/signin/link#SECRET-LINK-TOKEN-789'
+    fetchMock.mockResolvedValue(json(200, { url: LINK, expires_at: '2026-11-09T19:00:00Z' }))
+    const store = configureStore({
+      reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
+      middleware: (gDM) => gDM().concat(rtkApi.middleware),
+    })
+    render(
+      <Provider store={store}>
+        <MemoryRouter>
+          {/* Motion off so the closed reveal really unmounts and afterClose runs in jsdom. */}
+          <ConfigProvider theme={{ token: { motion: false } }}>
+            <App>
+              <UserAdminActions
+                user={user({ id: 7 })}
+                me={user({ id: 1, username: 'lena', name: 'Lena', role: 'lead' })}
+                activeLeadCount={1}
+              />
+            </App>
+          </ConfigProvider>
+        </MemoryRouter>
+      </Provider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for Boris' }))
+    const linkItem = within(screen.getByRole('menu'))
+      .getAllByRole('menuitem')
+      .find((el) => el.textContent === 'Copy sign-in link') as HTMLElement
+    fireEvent.click(linkItem)
+    const confirm = await screen.findByRole('dialog')
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Create link' }))
+
+    expect(await screen.findByText('Sign-in link for Boris')).toBeInTheDocument()
+    expect(screen.getByLabelText('Sign-in link')).toHaveTextContent(LINK)
+    const [url, init] = fetchMock.mock.calls[0] as [Request | string, RequestInit | undefined]
+    const req = url instanceof Request ? url : new Request(url, init)
+    expect(req.method).toBe('POST')
+    expect(new URL(req.url).pathname).toMatch(/\/users\/7\/login-link$/)
+    await waitFor(() => expect(JSON.stringify(store.getState())).not.toContain('SECRET-LINK-TOKEN'))
+
+    fireEvent.click(screen.getByRole('button', { name: "I've copied the link" }))
+    await waitFor(() => expect(screen.queryByText(LINK)).not.toBeInTheDocument())
+    expect(document.body.innerHTML).not.toContain('SECRET-LINK-TOKEN')
+    expect(JSON.stringify(store.getState())).not.toContain('SECRET-LINK-TOKEN')
+    expect(Object.keys(store.getState().api.mutations)).toHaveLength(0)
+    const storage = [localStorage, sessionStorage].flatMap((s) =>
+      Array.from({ length: s.length }, (_, i) => `${s.key(i)}=${s.getItem(s.key(i) as string)}`),
+    )
+    expect(storage.join('\n')).not.toContain('SECRET-LINK-TOKEN')
   })
 })

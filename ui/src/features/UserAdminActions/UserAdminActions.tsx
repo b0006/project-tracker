@@ -5,6 +5,7 @@ import {
   CheckCircleOutlined,
   GithubOutlined,
   KeyOutlined,
+  LinkOutlined,
   MoreOutlined,
   StopOutlined,
   UserSwitchOutlined,
@@ -13,6 +14,7 @@ import { useNavigate } from 'react-router-dom'
 import {
   buildLoginMessage,
   isLeadUser,
+  useCreateLoginLinkMutation,
   useDeactivateUserMutation,
   useLazyMeQuery,
   useReactivateUserMutation,
@@ -24,10 +26,16 @@ import { errorMessage, getErrorCode } from '@/shared/api'
 import { getRouteRoot } from '@/shared/const/router'
 import { OneTimeSecret } from '@/shared/ui/OneTimeSecret'
 import { GitHubHandleModal } from './GitHubHandleModal'
+import { SignInLinkReveal, type SignInLink } from './SignInLinkReveal'
 
 const { Text } = Typography
 
 const LAST_LEAD = 'The team needs at least one lead. Make someone else a lead first.'
+
+// The sign-in link refusals read differently from the caller's own account_deactivated line.
+const SIGNIN_LINK_ERRORS: Record<string, string> = {
+  account_deactivated: 'This account is deactivated. Reactivate it first.',
+}
 
 interface Props {
   user: User
@@ -44,7 +52,8 @@ interface Reveal {
 
 /**
  * The lead's controls for one Users row (UI-SPEC §2, §3): reset password (confirm → one-time
- * reveal), make lead / member, deactivate, and reactivate. Every action is open menu → pick →
+ * reveal), copy a one-time sign-in link (confirm → reveal, U22/U23: active teammates other than
+ * the caller), make lead / member, deactivate, and reactivate. Every action is open menu → pick →
  * confirm, except Reactivate and GitHub handle (its own modal, U15: every active user, the lead
  * included). The last active lead cannot be demoted or deactivated here; the
  * server's `last_lead` guard stays authoritative for races.
@@ -58,9 +67,16 @@ export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
   const [deactivateUser] = useDeactivateUserMutation()
   const [reactivateUser] = useReactivateUserMutation()
   const [fetchMe] = useLazyMeQuery()
+  const [createLoginLink] = useCreateLoginLinkMutation()
   const [reveal, setReveal] = useState<Reveal | null>(null)
   const [revealOpen, setRevealOpen] = useState(false)
   const [handleOpen, setHandleOpen] = useState(false)
+  const [signInLink, setSignInLink] = useState<SignInLink | null>(null)
+  const [signInLinkOpen, setSignInLinkOpen] = useState(false)
+  // AntD keeps Esc and Not now live while the confirm's OK loads, so the menu could start a second
+  // request that supersedes the first link. One request at a time.
+  const creatingLinkRef = useRef(false)
+  const [creatingLink, setCreatingLink] = useState(false)
   // Reactivate has no confirm, so nothing else shows that it is running or stops a second click.
   // The ref guards synchronously (state only updates after a render); the state drives the UI.
   const reactivatingRef = useRef(false)
@@ -71,16 +87,21 @@ export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
   const isLastLead = user.is_active && isLead && activeLeadCount === 1
   const { name } = user
 
-  const showError = (e: unknown) => message.error(errorMessage(getErrorCode(e)))
+  const showError = (e: unknown, overrides?: Record<string, string>) => {
+    const code = getErrorCode(e)
+    const override = code !== undefined && overrides ? overrides[code] : undefined
+    message.error(override ?? errorMessage(code))
+  }
 
   // onOk always resolves: the confirm closes, and a failure shows the mapped toast instead.
-  const run = (action: () => Promise<unknown>) => async () => {
-    try {
-      await action()
-    } catch (e: unknown) {
-      showError(e)
+  const run =
+    (action: () => Promise<unknown>, overrides?: Record<string, string>) => async () => {
+      try {
+        await action()
+      } catch (e: unknown) {
+        showError(e, overrides)
+      }
     }
-  }
 
   const confirmReset = () =>
     modal.confirm({
@@ -97,6 +118,31 @@ export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
         setRevealOpen(true)
       }),
     })
+
+  const confirmSignInLink = () => {
+    if (creatingLinkRef.current) return
+    modal.confirm({
+      title: `Create a sign-in link for ${name}?`,
+      content: `Anyone who opens it signs in as ${name}, once, within 24 hours. An earlier link you made for them stops working.`,
+      okText: 'Create link',
+      cancelText: 'Not now',
+      onOk: run(async () => {
+        if (creatingLinkRef.current) return
+        creatingLinkRef.current = true
+        setCreatingLink(true)
+        try {
+          const req = createLoginLink({ userId: user.id })
+          // Read the URL once, then drop it from the mutation cache (the reset reveal's pattern).
+          const res = await req.unwrap().finally(() => req.reset())
+          setSignInLink({ name, url: res.url })
+          setSignInLinkOpen(true)
+        } finally {
+          creatingLinkRef.current = false
+          setCreatingLink(false)
+        }
+      }, SIGNIN_LINK_ERRORS),
+    })
+  }
 
   const confirmRole = () => {
     const role = isLead ? 'member' : 'lead'
@@ -198,6 +244,12 @@ export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
   } else {
     items = [
       githubItem,
+      {
+        key: 'signin-link',
+        icon: <LinkOutlined />,
+        label: 'Copy sign-in link',
+        disabled: creatingLink,
+      },
       { key: 'reset', icon: <KeyOutlined />, label: 'Reset password' },
       roleItem,
       { type: 'divider' },
@@ -215,6 +267,7 @@ export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
 
   const onMenuClick: MenuProps['onClick'] = ({ key }) => {
     if (key === 'github') setHandleOpen(true)
+    else if (key === 'signin-link') confirmSignInLink()
     else if (key === 'reset') confirmReset()
     else if (key === 'role') confirmRole()
     else if (key === 'deactivate') confirmDeactivate()
@@ -234,6 +287,12 @@ export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
       {user.is_active && (
         <GitHubHandleModal user={user} open={handleOpen} onClose={() => setHandleOpen(false)} />
       )}
+      <SignInLinkReveal
+        open={signInLinkOpen}
+        link={signInLink}
+        onDone={() => setSignInLinkOpen(false)}
+        afterClose={() => setSignInLink(null)}
+      />
       <Modal
         open={revealOpen}
         title={reveal ? `Password reset for ${reveal.name}` : undefined}

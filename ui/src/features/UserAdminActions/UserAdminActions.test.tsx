@@ -1,9 +1,11 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { App } from 'antd'
+import { App, ConfigProvider } from 'antd'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { User } from '@/entities/User'
 import { GitHubHandleModal } from './GitHubHandleModal'
+import { SignInLinkReveal } from './SignInLinkReveal'
 import { UserAdminActions } from './UserAdminActions'
 
 const resetPassword = vi.fn()
@@ -13,6 +15,7 @@ const deactivateUser = vi.fn()
 const reactivateUser = vi.fn()
 const fetchMe = vi.fn()
 const patchUser = vi.fn()
+const createLoginLink = vi.fn()
 let patchLoading = false
 let statusState: { data?: { token_configured: boolean; org: string }; isLoading: boolean } = {
   isLoading: true,
@@ -25,6 +28,7 @@ vi.mock('@/entities/User', async (importOriginal) => ({
   useDeactivateUserMutation: () => [deactivateUser],
   useReactivateUserMutation: () => [reactivateUser],
   useLazyMeQuery: () => [fetchMe],
+  useCreateLoginLinkMutation: () => [createLoginLink],
   usePatchUserMutation: () => [patchUser, { isLoading: patchLoading }],
 }))
 
@@ -63,18 +67,23 @@ const fail = (code: string, status = 409) => ({
   reset: forgetResetResult,
 })
 
-const renderActions = (target: User, activeLeadCount = 2) =>
+// `motion: false` for the modal-closing tests: jsdom never ends AntD's CSS motion, so a closing
+// modal would linger and afterClose would never run. Without motion a close is immediate, so
+// "still open" and "closed" both mean it. (Off by default: the menu tests rely on the motion.)
+const renderActions = (target: User, activeLeadCount = 2, motion = true) =>
   render(
     <MemoryRouter initialEntries={['/users']}>
-      <App>
-        <Routes>
-          <Route
-            path="/users"
-            element={<UserAdminActions user={target} me={me} activeLeadCount={activeLeadCount} />}
-          />
-          <Route path="/" element={<div>Dashboard page</div>} />
-        </Routes>
-      </App>
+      <ConfigProvider theme={{ token: { motion } }}>
+        <App>
+          <Routes>
+            <Route
+              path="/users"
+              element={<UserAdminActions user={target} me={me} activeLeadCount={activeLeadCount} />}
+            />
+            <Route path="/" element={<div>Dashboard page</div>} />
+          </Routes>
+        </App>
+      </ConfigProvider>
     </MemoryRouter>,
   )
 
@@ -109,10 +118,11 @@ describe('UserAdminActions', () => {
     statusState = { isLoading: true }
   })
 
-  it('an active teammate gets GitHub handle, Reset password, Make lead and Deactivate', () => {
+  it('an active teammate gets GitHub handle, Copy sign-in link, Reset password, Make lead and Deactivate', () => {
     renderActions(user())
     expect(menuItemLabels(openMenu('Boris'))).toEqual([
       'GitHub handle',
+      'Copy sign-in link',
       'Reset password',
       'Make lead',
       'Deactivate',
@@ -232,6 +242,127 @@ describe('UserAdminActions', () => {
     await waitFor(() => expect(fetchMe).toHaveBeenCalledTimes(1))
     expect(await screen.findByText('Lena is now a member')).toBeInTheDocument()
     expect(setUserRole).toHaveBeenCalledWith({ userId: 1, roleChangeRequest: { role: 'member' } })
+  })
+
+  describe('Copy sign-in link (D-11, U17, U22, U23)', () => {
+    const URL_ = 'https://tracker.example/signin/link#lead-made-token'
+    const CONFIRM_BODY =
+      'Anyone who opens it signs in as Boris, once, within 24 hours. An earlier link you made for them stops working.'
+
+    const wrap = () => document.querySelector('.ant-modal-wrap:not([style*="display: none"])') as HTMLElement
+
+    const openReveal = async (target: User = user({ id: 7 })) => {
+      createLoginLink.mockReturnValue(ok({ url: URL_, expires_at: '2026-11-09T19:00:00Z' }))
+      renderActions(target, 2, false)
+      fireEvent.click(item(openMenu(target.name), 'Copy sign-in link'))
+      await expectConfirm(`Create a sign-in link for ${target.name}?`)
+      await confirmOk('Create link')
+      expect(await screen.findByText(`Sign-in link for ${target.name}`)).toBeInTheDocument()
+      return screen.getByText(`Sign-in link for ${target.name}`).closest('.ant-modal') as HTMLElement
+    }
+
+    it('confirms with the D-11 copy, Create link and Not now', async () => {
+      renderActions(user())
+      fireEvent.click(item(openMenu('Boris'), 'Copy sign-in link'))
+      await expectConfirm('Create a sign-in link for Boris?')
+      const dialog = await screen.findByRole('dialog')
+      expect(within(dialog).getByText(CONFIRM_BODY)).toBeInTheDocument()
+      expect(within(dialog).getByRole('button', { name: 'Create link' })).toBeInTheDocument()
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Not now' }))
+      expect(createLoginLink).not.toHaveBeenCalled()
+    })
+
+    it('Create link asks for the link, then reveals the URL once with Copy link', async () => {
+      const modal = await openReveal()
+      expect(createLoginLink).toHaveBeenCalledWith({ userId: 7 })
+      // The URL is read once and dropped from the mutation cache.
+      expect(forgetResetResult).toHaveBeenCalledTimes(1)
+      expect(within(modal).getByLabelText('Sign-in link')).toHaveTextContent(URL_)
+      expect(within(modal).getByText("Copy this link now. It's shown only once.")).toBeInTheDocument()
+      expect(
+        within(modal).getByText('Works once, for 24 hours. Send it to Boris privately.'),
+      ).toBeInTheDocument()
+      expect(within(modal).getByRole('button', { name: /Copy link/ })).toBeInTheDocument()
+      expect(within(modal).getByRole('button', { name: "I've copied the link" })).toHaveClass(
+        'ant-btn-primary',
+      )
+    })
+
+    it('has no close icon, and neither Esc nor a mask click closes it', async () => {
+      const onDone = vi.fn()
+      const afterClose = vi.fn()
+      // The reveal's own contract, mounted directly with an owner that would close it on any
+      // exit, so only the footer button may end it.
+      const Owner = () => {
+        const [open, setOpen] = useState(true)
+        return (
+          <SignInLinkReveal
+            open={open}
+            link={{ name: 'Boris', url: URL_ }}
+            onDone={() => {
+              onDone()
+              setOpen(false)
+            }}
+            afterClose={afterClose}
+          />
+        )
+      }
+      render(
+        <ConfigProvider theme={{ token: { motion: false } }}>
+          <App>
+            <Owner />
+          </App>
+        </ConfigProvider>,
+      )
+      expect(await screen.findByText('Sign-in link for Boris')).toBeInTheDocument()
+      expect(document.querySelector('.ant-modal-close')).toBeNull()
+      fireEvent.keyDown(window, { key: 'Escape' })
+      fireEvent.mouseDown(wrap())
+      fireEvent.click(wrap())
+      await new Promise((r) => setTimeout(r, 50))
+      expect(onDone).not.toHaveBeenCalled()
+      expect(screen.getByLabelText('Sign-in link')).toHaveTextContent(URL_)
+      fireEvent.click(screen.getByRole('button', { name: "I've copied the link" }))
+      await waitFor(() => expect(afterClose).toHaveBeenCalledTimes(1))
+      expect(onDone).toHaveBeenCalledTimes(1)
+    })
+
+    it("I've copied the link closes it and drops the URL", async () => {
+      await openReveal()
+      fireEvent.click(screen.getByRole('button', { name: "I've copied the link" }))
+      await waitFor(() => expect(screen.queryByText(URL_)).not.toBeInTheDocument())
+      await waitFor(() => expect(screen.queryByText('Sign-in link for Boris')).not.toBeInTheDocument())
+    })
+
+    it('is absent on your own row', () => {
+      renderActions(me, 2)
+      expect(menuItemLabels(openMenu('Lena'))).not.toContain('Copy sign-in link')
+    })
+
+    it('is absent on a deactivated row', () => {
+      renderActions(user({ is_active: false }))
+      expect(menuItemLabels(openMenu('Boris'))).not.toContain('Copy sign-in link')
+    })
+
+    it.each([
+      ['account_deactivated', 409, 'This account is deactivated. Reactivate it first.'],
+      ['system_user', 409, "The GitHub account is built in and can't be changed."],
+      ['forbidden', 403, 'Only a lead can do that.'],
+    ])('a server %s is a toast and no reveal', async (code, status, copy) => {
+      createLoginLink.mockReturnValue(fail(code, status))
+      renderActions(user())
+      fireEvent.click(item(openMenu('Boris'), 'Copy sign-in link'))
+      await confirmOk('Create link')
+      expect(await screen.findByText(copy)).toBeInTheDocument()
+      expect(screen.queryByText('Sign-in link for Boris')).not.toBeInTheDocument()
+    })
+
+    it('a name with markup renders as text in the confirm and the reveal title (T-05.1-53)', async () => {
+      const evil = '<img src=x onerror=alert(1)>'
+      await openReveal(user({ id: 7, name: evil }))
+      expect(screen.getByText(`Sign-in link for ${evil}`)).toBeInTheDocument()
+      expect(document.querySelector('img[src="x"]')).toBeNull()
+    })
   })
 
   describe('GitHub handle modal', () => {

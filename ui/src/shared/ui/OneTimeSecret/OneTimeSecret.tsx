@@ -20,6 +20,10 @@ interface Props {
   /** Rendered between the warning and the value, e.g. the username line. */
   details?: ReactNode
   extraCopy?: ExtraCopy
+  /** The main copy button. The defaults keep the temporary-password callers unchanged (U17). */
+  copyLabel?: string
+  copiedMessage?: string
+  copyFailedMessage?: string
 }
 
 /**
@@ -28,16 +32,26 @@ interface Props {
  * value lives in the caller's component state only, never in Redux, the URL or storage.
  * On a clipboard rejection the value stays on screen and selectable.
  */
-export const OneTimeSecret = ({ value, label, warningTitle, warningBody, details, extraCopy }: Props) => {
+export const OneTimeSecret = ({
+  value,
+  label,
+  warningTitle,
+  warningBody,
+  details,
+  extraCopy,
+  copyLabel = 'Copy password',
+  copiedMessage = 'Password copied',
+  copyFailedMessage = COPY_FAILED,
+}: Props) => {
   const { message } = App.useApp()
   const { token } = theme.useToken()
 
-  const copy = async (text: string, copiedMessage: string) => {
+  const copy = async (text: string, copiedToast: string) => {
     try {
       await navigator.clipboard.writeText(text)
-      message.success(copiedMessage)
+      message.success(copiedToast)
     } catch {
-      message.error(COPY_FAILED)
+      message.error(copyFailedMessage)
     }
   }
 
@@ -69,8 +83,8 @@ export const OneTimeSecret = ({ value, label, warningTitle, warningBody, details
         {value}
       </div>
       <Space size={8} wrap style={{ marginTop: 8 }}>
-        <Button icon={<CopyOutlined />} onClick={() => void copy(value, 'Password copied')}>
-          Copy password
+        <Button icon={<CopyOutlined />} onClick={() => void copy(value, copiedMessage)}>
+          {copyLabel}
         </Button>
         {extraCopy && (
           <Button

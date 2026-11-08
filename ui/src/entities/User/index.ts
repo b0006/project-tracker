@@ -39,6 +39,8 @@ export {
   useReactivateUserMutation,
   useResetPasswordMutation,
   useSetUserRoleMutation,
+  // The lead's one-time sign-in link for a teammate (05.1-11). The URL is shown once.
+  useCreateLoginLinkMutation,
   // Sign-in options and the email-link sign-in (05.1-05). Public routes: no session needed.
   useGetAuthOptionsQuery,
   useRequestEmailLinkMutation,
@@ -57,6 +59,7 @@ export type {
   EmailLinkRequest,
   ChangePasswordRequest,
   LoginRequest,
+  LoginLinkResponse,
   LoginResponse,
   RoleChangeRequest,
   TemporaryPasswordResponse,
