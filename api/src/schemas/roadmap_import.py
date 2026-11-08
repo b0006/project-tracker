@@ -1,0 +1,134 @@
+"""The roadmap importer's shapes (Phase 5.2, RMAP-05, D-15, D-16, D-17).
+
+`RoadmapFile` is the strict model of `slack-analog-roadmap.json`: unknown top-level keys are
+ignored (`tz_requirements` is Phase 5.3's), every nested object forbids unknown keys (format
+drift is an error, not silent data loss), numbers are strings only (gate log d: `5.10` must never
+arrive as the float 5.1) and every list and string has a cap. It is not the request body:
+`RoadmapImportRequest.document` is loose on purpose (WR-API-01), and `roadmap_service.import_roadmap`
+validates it against `RoadmapFile` after `require_lead`, so a member gets 403 even for a malformed
+or oversize document.
+
+`ImportReport` is the same for the preview and the apply (as `plan_cycle`'s answer is), so the
+preview is exactly what applies.
+"""
+
+from __future__ import annotations
+
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr, WithJsonSchema
+
+_Text = Annotated[StrictStr, Field(max_length=64)]
+
+
+class RoadmapFileTicket(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: Annotated[StrictStr, Field(min_length=1, max_length=500)]
+    type: StrictStr
+    area: StrictStr
+    priority: StrictStr
+    size: Literal["S", "M", "L"]
+    # A suggestion only (D-18a): stored as ticket_imports.extra.suggested_owner, never mapped to
+    # a user, never an assignment.
+    owner: Annotated[StrictStr, Field(max_length=100)] | None = None
+    dod: Annotated[StrictStr, Field(min_length=1, max_length=2000)]
+    labels: Annotated[list[Annotated[StrictStr, Field(max_length=50)]], Field(max_length=20)] = []
+    tz_refs: Annotated[list[_Text], Field(max_length=50)] = []
+
+
+class RoadmapFilePhase(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    num: StrictStr
+    title: Annotated[StrictStr, Field(max_length=200)]
+    status: StrictStr
+    area: StrictStr
+    spec_labels: Annotated[list[StrictStr], Field(max_length=20)] = []
+    depends_on: Annotated[list[StrictStr], Field(max_length=100)] = []
+    # Checked against the inverse of depends_on (a mismatch is a warning), never stored (D-04).
+    blocks: Annotated[list[StrictStr], Field(max_length=100)] = []
+    weeks: Annotated[StrictStr, Field(max_length=100)] | None = None
+    goal: Annotated[StrictStr, Field(max_length=4000)] = ""
+    success_criteria: Annotated[
+        list[Annotated[StrictStr, Field(max_length=500)]], Field(max_length=20)
+    ] = []
+    optional: StrictBool = False
+    tickets: Annotated[list[RoadmapFileTicket], Field(max_length=300)] = []
+
+
+class RoadmapFileBacklogItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    num: StrictStr
+    title: Annotated[StrictStr, Field(max_length=200)]
+    area: StrictStr
+    why_deferred: Annotated[StrictStr, Field(max_length=4000)] = ""
+
+
+class RoadmapFile(BaseModel):
+    # Top level only: `tz_requirements` (Phase 5.3) and any other key are dropped.
+    model_config = ConfigDict(extra="ignore")
+
+    phases: Annotated[list[RoadmapFilePhase], Field(max_length=100)] = []
+    backlog: Annotated[list[RoadmapFileBacklogItem], Field(max_length=100)] = []
+
+
+class RoadmapImportRequest(BaseModel):
+    """D-15: the same body previews (`apply: false`, writes nothing) and applies.
+
+    WR-API-01: `document` takes any JSON value here. The strict `RoadmapFile` validation (422
+    `invalid_roadmap_file`) and the 2 MB cap (413 `payload_too_large`) run in the service after
+    `require_lead`, so a member gets 403 first, whatever the document."""
+
+    document: Annotated[Any, WithJsonSchema({"type": "object"})]
+    apply: bool = False
+
+
+class ImportPhaseCounts(BaseModel):
+    create: int
+    unchanged: int
+    differs: int
+
+
+class ImportTicketCounts(BaseModel):
+    create: int
+    create_todo: int  # of `create`: the tickets of phases 1-5 (D-18)
+    create_backlog: int  # of `create`: every other ticket
+    exists: int
+    deleted_skipped: int  # imported before, deleted in the tracker since: never recreated
+
+
+class ImportPhaseRow(BaseModel):
+    num: str
+    title: str
+    is_backlog: bool
+    action: Literal["create", "unchanged", "differs"]
+    # For `differs`: the fields where the tracker's phase and the file disagree. Informational:
+    # the lead's version is kept (D-17).
+    fields: list[str]
+
+
+class ImportTicketRow(BaseModel):
+    phase: str  # the phase number in the file
+    title: str
+    action: Literal["create", "exists", "deleted_skipped"]
+    status: str | None  # TODO or BACKLOG for a ticket to create, else null
+    key: str | None  # UL-n of the existing ticket, or of the created one after an apply
+
+
+class KeyRange(BaseModel):
+    first: str
+    last: str
+
+
+class ImportReport(BaseModel):
+    applied: bool
+    phases: ImportPhaseCounts  # numbered phases
+    backlog: ImportPhaseCounts  # 999.x phases
+    links_add: int  # dependency edges in the file the tracker does not have yet
+    tickets: ImportTicketCounts
+    phase_rows: list[ImportPhaseRow]
+    ticket_rows: list[ImportTicketRow]
+    warnings: list[str]
+    created_keys: KeyRange | None  # the UL-n range created by an apply, null otherwise

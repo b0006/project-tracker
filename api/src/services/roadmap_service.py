@@ -20,15 +20,24 @@ tickets: the table is small (tens of rows), so it is loaded whole and sorted in 
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import json
+import re
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from pydantic import ValidationError as PydanticValidationError
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..core.enums import AREAS, STATUSES
-from ..core.errors import ConflictError, NotFoundError, UnprocessableError
+from ..core.enums import AREAS, PRIORITIES, STATUSES, TYPES
+from ..core.errors import (
+    ConflictError,
+    ForbiddenError,
+    NotFoundError,
+    PayloadTooLargeError,
+    UnprocessableError,
+)
 from ..core.phase_nums import (
     MAX_CRITERIA,
     MAX_CRITERION,
@@ -44,8 +53,19 @@ from ..core.phase_nums import (
     num_key,
     parse_title,
 )
-from ..models import Phase, PhaseLink, Ticket, User
-from .authz import Actor, require_lead
+from ..core.ticket_keys import format_ticket_key
+from ..models import Phase, PhaseLink, Ticket, TicketImport, User
+from ..schemas.roadmap_import import (
+    ImportPhaseCounts,
+    ImportPhaseRow,
+    ImportReport,
+    ImportTicketCounts,
+    ImportTicketRow,
+    KeyRange,
+    RoadmapFile,
+)
+from . import ticket_service
+from .authz import Actor, is_lead, require_lead
 
 OPEN_STATUSES = ("TODO", "IN_PROGRESS")
 RECENTLY_CLOSED = 8
@@ -608,3 +628,552 @@ async def delete_phase(db: AsyncSession, *, actor: Actor, num: object) -> None:
     )
     await db.delete(phase)
     await db.flush()
+
+
+# ── The roadmap importer (RMAP-05, D-15..D-18a) ───────────────────────────────
+
+IMPORT_SOURCE = "slack-analog-roadmap"
+MAX_DOCUMENT_BYTES = 2 * 1024 * 1024
+MAX_IMPORT_ERRORS = 50
+MAX_IMPORT_TICKETS = 2000
+MOSCOW_LABELS = ("must", "should", "could")
+SPLIT_LABEL = "split"
+# D-18: the tickets of phases whose number starts with 1-5 are TODO, every other one BACKLOG.
+TODO_PHASES = range(1, 6)
+
+# One Title-case Cyrillic word, a single capital letter included: the file's DoD texts all start
+# with the preposition «К» («К пт W3 …»), and «Пользователь» or «Кто-то» match too.  # noqa: RUF003
+_CYR_TITLECASE = re.compile(
+    "[\u0410-\u042f\u0401][\u0430-\u044f\u0451]*(?:-[\u0430-\u044f\u0451]+)*"
+)
+_FIRST_WORD = re.compile(r"(\S+)(.*)", re.S)
+_SENTENCE_END = (".", "!", "?", "…")
+_WORD_TRAIL = ".,;:!?…"  # punctuation a first word may carry («Работает?»)
+# A key of the document may be echoed in an error path only when it is a plain identifier.
+_SAFE_KEY = re.compile(r"[A-Za-z0-9_-]{1,64}")
+_INVALID_FILE_DETAIL = "This file doesn't match the roadmap format."
+_PHASE_COMPARE = (
+    "title",
+    "area",
+    "status",
+    "goal",
+    "success_criteria",
+    "schedule",
+    "optional",
+    "spec_labels",
+    "notes_md",
+)
+# The file's name for a phase field, for error paths.
+_FILE_FIELD = {"schedule": "weeks", "notes_md": "why_deferred"}
+
+
+def dod_sentence(dod: str) -> str:
+    """The ticket body of an imported ticket (D-18): «Готово, когда » + the DoD, with its first
+    letter lower-cased only when the first word is a Title-case Cyrillic word (see
+    `_CYR_TITLECASE`; trailing punctuation does not count). Everything else keeps its case: all-caps acronyms (CI), anything with a
+    digit (2FA, W1), Latin words (Docker) and anything that starts with a backtick, a quote or «.
+    The text is kept as written (only the ends are stripped; inner whitespace is untouched, so
+    code spans survive); a period is added unless it already ends with . ! ? or …"""
+    m = _FIRST_WORD.fullmatch(dod.strip())
+    first, rest = (m.group(1), m.group(2)) if m else ("", "")
+    if _CYR_TITLECASE.fullmatch(first.rstrip(_WORD_TRAIL)):
+        first = first[0].lower() + first[1:]
+    out = f"Готово, когда {first}{rest}"
+    return out if out.endswith(_SENTENCE_END) else out + "."
+
+
+def source_key(num: str, title: str) -> str:
+    """The idempotency key of an imported ticket (D-17): the phase number in the file, a colon
+    and the title with its whitespace collapsed, casefolded."""
+    return f"{num}:{' '.join(title.split()).casefold()}"
+
+
+def _error_path(loc: tuple | list) -> str:
+    """`("phases", 3, "area")` → `phases[3].area`. A key that is not a plain identifier is
+    shown as `?`, so no document text reaches the answer (T-05.2-18)."""
+    out = ""
+    for part in loc:
+        if isinstance(part, int):
+            out += f"[{part}]"
+        else:
+            name = part if _SAFE_KEY.fullmatch(str(part)) else "?"
+            out += f".{name}" if out else name
+    return out or "document"
+
+
+def _invalid_file(errors: list[dict[str, str]]) -> UnprocessableError:
+    return UnprocessableError(
+        "invalid_roadmap_file", _INVALID_FILE_DETAIL, extra={"errors": errors[:MAX_IMPORT_ERRORS]}
+    )
+
+
+@dataclass
+class _FilePhase:
+    """One phase or backlog item of the file, checked: `num` is None when it is malformed or a
+    duplicate; `clean` holds the values to store (only the valid ones)."""
+
+    path: str
+    num: str | None
+    backlog: bool
+    title: str
+    clean: dict[str, Any]
+    deps: list[str] = field(default_factory=list)
+    blocks: set[str] = field(default_factory=set)
+    tickets: list[_FileTicket] = field(default_factory=list)
+
+
+@dataclass
+class _FileTicket:
+    title: str
+    body_md: str
+    type: str
+    area: str
+    priority: str
+    status: str
+    labels: list[str]
+    source_key: str
+    tz_refs: list[str]
+    extra: dict[str, Any]
+
+
+def _check_values(
+    raw: dict[str, Any], *, backlog: bool, path: str, errors: list[dict[str, str]]
+) -> dict[str, Any]:
+    """Each phase field through `_validate_fields` on its own, so every bad field is listed."""
+    clean: dict[str, Any] = {}
+    for name, value in raw.items():
+        try:
+            clean.update(_validate_fields({name: value}, backlog=backlog))
+        except UnprocessableError as e:
+            errors.append({"path": f"{path}.{_FILE_FIELD.get(name, name)}", "message": e.detail})
+    return clean
+
+
+def _check_num(raw: str, path: str, errors: list[dict[str, str]]) -> str | None:
+    try:
+        return normalise_num(raw)
+    except UnprocessableError as e:
+        errors.append({"path": path, "message": e.detail})
+        return None
+
+
+def _check_ticket(
+    ft: Any, *, num: str | None, path: str, errors: list[dict[str, str]]
+) -> _FileTicket | None:
+    """One file ticket against the tracker's enums and label rule (D-16, D-18): labels are
+    `spec:*` plus at most one MoSCoW tier and `split`; the tier and `split` go to the import
+    row's `extra`, the ticket gets its spec labels and `size:S|M|L`."""
+    before = len(errors)
+    for name, allowed in (("type", TYPES), ("area", AREAS), ("priority", PRIORITIES)):
+        if getattr(ft, name) not in allowed:
+            errors.append(
+                {"path": f"{path}.{name}", "message": f"{name} is one of {', '.join(allowed)}."}
+            )
+    if not ft.title.strip():
+        errors.append({"path": f"{path}.title", "message": "The title is empty."})
+    if not ft.dod.strip():
+        errors.append({"path": f"{path}.dod", "message": "The definition of done is empty."})
+    spec: list[str] = []
+    tiers: list[str] = []
+    split = False
+    for k, label in enumerate(ft.labels):
+        if label.startswith("spec:"):
+            if SPEC_LABEL_RE.fullmatch(label):
+                spec.append(label)
+            else:
+                errors.append(
+                    {"path": f"{path}.labels[{k}]", "message": "Spec labels look like spec:login."}
+                )
+        elif label in MOSCOW_LABELS:
+            tiers.append(label)
+        elif label == SPLIT_LABEL:
+            split = True
+        else:
+            errors.append(
+                {
+                    "path": f"{path}.labels[{k}]",
+                    "message": "A label is spec:…, must, should, could or split.",
+                }
+            )
+    if len(set(tiers)) > 1:
+        errors.append(
+            {
+                "path": f"{path}.labels",
+                "message": "A ticket has at most one of must, should, could.",
+            }
+        )
+    labels = [*dict.fromkeys(spec), f"size:{ft.size}"]
+    if len(labels) > ticket_service.LABELS_MAX:
+        errors.append(
+            {
+                "path": f"{path}.labels",
+                "message": f"A ticket can have at most {ticket_service.LABELS_MAX} labels.",
+            }
+        )
+    if num is None or len(errors) > before:
+        return None
+    return _FileTicket(
+        title=ft.title.strip(),
+        body_md=dod_sentence(ft.dod),
+        type=ft.type,
+        area=ft.area,
+        priority=ft.priority,
+        status="TODO" if num_key(num)[0] in TODO_PHASES else "BACKLOG",
+        labels=labels,
+        source_key=source_key(num, ft.title),
+        tz_refs=list(ft.tz_refs),
+        extra={
+            "moscow": tiers[0] if tiers else None,
+            "split": split,
+            "suggested_owner": ft.owner,
+            "size": ft.size,
+        },
+    )
+
+
+async def _check_file(db: AsyncSession, parsed: RoadmapFile) -> tuple[list[_FilePhase], list[dict]]:
+    """The semantic checks of D-16 over a document that matched `RoadmapFile`: enums, numbers
+    (numbered phases outside 999.x, backlog items inside it, no duplicates), the title rule and
+    every other phase field rule, spec labels, ticket caps and duplicate titles, dependencies
+    that resolve in the file or the tracker, and no dependency loop over the tracker's edges plus
+    the file's. Returns the checked entries and the problems, in document order."""
+    errors: list[dict[str, str]] = []
+    entries: list[_FilePhase] = []
+    seen: set[str] = set()
+
+    def number(raw: str, path: str, *, backlog: bool) -> str | None:
+        num = _check_num(raw, f"{path}.num", errors)
+        if num is None:
+            return None
+        if is_backlog(num) != backlog:
+            errors.append(
+                {
+                    "path": f"{path}.num",
+                    "message": "A backlog item is numbered 999.x."
+                    if backlog
+                    else "A numbered phase can't be 999.x; list it under backlog.",
+                }
+            )
+            return None
+        if num in seen:
+            errors.append({"path": f"{path}.num", "message": f"Phase {num} appears twice."})
+            return None
+        seen.add(num)
+        return num
+
+    total_tickets = 0
+    for i, fp in enumerate(parsed.phases):
+        path = f"phases[{i}]"
+        num = number(fp.num, path, backlog=False)
+        clean = _check_values(
+            {
+                "title": fp.title,
+                "area": fp.area,
+                "status": fp.status,
+                "goal": fp.goal,
+                "success_criteria": fp.success_criteria,
+                "schedule": fp.weeks,
+                "optional": fp.optional,
+                "spec_labels": fp.spec_labels,
+                "notes_md": None,
+            },
+            backlog=False,
+            path=path,
+            errors=errors,
+        )
+        entry = _FilePhase(path=path, num=num, backlog=False, title=fp.title, clean=clean)
+        keys: set[str] = set()
+        for j, ft in enumerate(fp.tickets):
+            total_tickets += 1
+            tpath = f"{path}.tickets[{j}]"
+            ticket = _check_ticket(ft, num=num, path=tpath, errors=errors)
+            if ticket is None:
+                continue
+            if ticket.source_key in keys:
+                errors.append(
+                    {"path": f"{tpath}.title", "message": "Another ticket in this phase has it."}
+                )
+                continue
+            keys.add(ticket.source_key)
+            entry.tickets.append(ticket)
+        entries.append(entry)
+    if total_tickets > MAX_IMPORT_TICKETS:
+        errors.append(
+            {"path": "phases", "message": f"At most {MAX_IMPORT_TICKETS} tickets in one file."}
+        )
+
+    for i, fb in enumerate(parsed.backlog):
+        path = f"backlog[{i}]"
+        num = number(fb.num, path, backlog=True)
+        clean = _check_values(
+            {"title": fb.title, "area": fb.area, "notes_md": fb.why_deferred},
+            backlog=True,
+            path=path,
+            errors=errors,
+        )
+        clean.update(status="TODO", goal="", success_criteria=[], schedule=None, optional=False)
+        clean["spec_labels"] = []
+        entries.append(_FilePhase(path=path, num=num, backlog=True, title=fb.title, clean=clean))
+
+    stored = dict((await db.execute(select(Phase.id, Phase.num))).all())
+    known = seen | set(stored.values())
+    for entry, fp in zip(entries, parsed.phases, strict=False):
+        for j, raw in enumerate(fp.depends_on):
+            dpath = f"{entry.path}.depends_on[{j}]"
+            dep = _check_num(raw, dpath, errors)
+            if dep is None:
+                continue
+            if dep not in known:
+                errors.append(
+                    {"path": dpath, "message": f"No phase {dep} in the file or the tracker."}
+                )
+                continue
+            if dep not in entry.deps:
+                entry.deps.append(dep)
+        for j, raw in enumerate(fp.blocks):
+            block = _check_num(raw, f"{entry.path}.blocks[{j}]", errors)
+            if block is not None:
+                entry.blocks.add(block)
+
+    # Loops over the tracker's edges plus the file's (D-04, D-16); each loop is listed once.
+    edges: dict[str, set[str]] = {}
+    for phase_id, depends_on_id in (
+        await db.execute(select(PhaseLink.phase_id, PhaseLink.depends_on_id))
+    ).all():
+        if phase_id in stored and depends_on_id in stored:
+            edges.setdefault(stored[phase_id], set()).add(stored[depends_on_id])
+    for entry in entries:
+        if entry.num is not None and entry.deps:
+            edges.setdefault(entry.num, set()).update(entry.deps)
+    adjacency = {n: sorted(targets, key=num_key) for n, targets in edges.items()}
+    loops: set[frozenset[str]] = set()
+    for entry in entries:
+        if entry.num is None or not entry.deps:
+            continue
+        loop = _find_cycle(adjacency, entry.num)
+        if loop is not None and frozenset(loop) not in loops:
+            loops.add(frozenset(loop))
+            errors.append(
+                {
+                    "path": f"{entry.path}.depends_on",
+                    "message": f"Phases wait on each other in a loop: {' → '.join(loop)}.",
+                }
+            )
+    return entries, errors
+
+
+def _blocks_warnings(entries: list[_FilePhase]) -> list[str]:
+    """One line per phase whose `blocks` is not the inverse of the file's `depends_on` (D-04,
+    D-16). `blocks` is never stored, so this only tells the lead the file disagrees with itself."""
+    dependants: dict[str, set[str]] = {}
+    for entry in entries:
+        for dep in entry.deps:
+            dependants.setdefault(dep, set()).add(entry.num or "")
+    warnings = []
+    for entry in entries:
+        if entry.backlog or entry.num is None:
+            continue
+        expected = dependants.get(entry.num, set())
+        if entry.blocks == expected:
+            continue
+        parts = []
+        extra = sorted(entry.blocks - expected, key=num_key)
+        missing = sorted(expected - entry.blocks, key=num_key)
+        if extra:
+            parts.append(f"blocks lists {', '.join(extra)}, which do not depend on it")
+        if missing:
+            parts.append(f"{', '.join(missing)} depend on it but are not in blocks")
+        warnings.append(
+            f"Phase {entry.num}: {'; '.join(parts)}. blocks is worked out from depends_on and "
+            "is not stored."
+        )
+    return warnings
+
+
+def _reporter_of(actor: Actor, reporter: User | None) -> User:
+    user = reporter if reporter is not None else (actor if isinstance(actor, User) else None)
+    if user is None or user.is_system or not is_lead(user):
+        raise ForbiddenError("forbidden", "Only an active lead can import a roadmap.")
+    return user
+
+
+# Order: role (403), the reporter (403: an active lead, never the system user), size (413
+# `payload_too_large`), the strict file model, then the semantic checks (422
+# `invalid_roadmap_file` with `errors` [{path, message}], at most 50, never echoing document
+# text), classification, and only with `apply` the writes: phases, then the missing links, then
+# each ticket through `ticket_service.create_ticket` with no assignees (D-18a) and its
+# `ticket_imports` row. Create-only (D-17): an existing phase is never changed (`differs` is
+# informational), an existing edge is never removed, a ticket the import made before is
+# `exists`, or `deleted_skipped` when the lead deleted it, and is never recreated. Phases match
+# by number and tickets by (`IMPORT_SOURCE`, `source_key`). A preview writes nothing at all.
+async def import_roadmap(
+    db: AsyncSession,
+    *,
+    actor: Actor,
+    document: Any,
+    apply: bool = False,
+    reporter: User | None = None,
+    document_bytes: int | None = None,
+) -> ImportReport:
+    """A lead previews or applies the roadmap file (RMAP-05). Only flushes."""
+    require_lead(actor)
+    reporter = _reporter_of(actor, reporter)
+    size = document_bytes
+    if size is None:
+        dumped = json.dumps(document, ensure_ascii=False, separators=(",", ":"), default=str)
+        size = len(dumped.encode())
+    if size > MAX_DOCUMENT_BYTES:
+        raise PayloadTooLargeError(
+            "payload_too_large", "The roadmap file is over 2 MB (2,097,152 bytes)."
+        )
+    try:
+        parsed = RoadmapFile.model_validate(document)
+    except PydanticValidationError as e:
+        raise _invalid_file(
+            [{"path": _error_path(err["loc"]), "message": str(err["msg"])} for err in e.errors()]
+        ) from None
+    entries, errors = await _check_file(db, parsed)
+    if errors:
+        raise _invalid_file(errors)
+
+    stored = {p.num: p for p in (await db.execute(select(Phase))).scalars()}
+    phase_rows: list[ImportPhaseRow] = []
+    for entry in entries:
+        assert entry.num is not None  # no errors, so every number is valid
+        existing = stored.get(entry.num)
+        if existing is None:
+            action, fields = "create", []
+        else:
+            fields = [f for f in _PHASE_COMPARE if getattr(existing, f) != entry.clean[f]]
+            action = "differs" if fields else "unchanged"
+        phase_rows.append(
+            ImportPhaseRow(
+                num=entry.num,
+                title=entry.title,
+                is_backlog=entry.backlog,
+                action=action,
+                fields=fields,
+            )
+        )
+
+    stored_ids = {p.id: p.num for p in stored.values()}
+    stored_edges = {
+        (stored_ids[a], stored_ids[b])
+        for a, b in (await db.execute(select(PhaseLink.phase_id, PhaseLink.depends_on_id))).all()
+        if a in stored_ids and b in stored_ids
+    }
+    links = [
+        (entry.num, dep)
+        for entry in entries
+        for dep in entry.deps
+        if (entry.num, dep) not in stored_edges
+    ]
+
+    imported = dict(
+        (
+            await db.execute(
+                select(TicketImport.source_key, TicketImport.ticket_id).where(
+                    TicketImport.source == IMPORT_SOURCE
+                )
+            )
+        ).all()
+    )
+    ticket_plan: list[tuple[_FilePhase, _FileTicket, dict[str, Any]]] = []
+    for entry in entries:
+        for ticket in entry.tickets:
+            row: dict[str, Any] = {"phase": entry.num, "title": ticket.title}
+            if ticket.source_key not in imported:
+                row.update(action="create", status=ticket.status, key=None)
+            elif imported[ticket.source_key] is None:
+                row.update(action="deleted_skipped", status=None, key=None)
+            else:
+                key = format_ticket_key(imported[ticket.source_key])
+                row.update(action="exists", status=None, key=key)
+            ticket_plan.append((entry, ticket, row))
+
+    created_ids: list[int] = []
+    if apply:
+        now = _now()
+        ids = {num: p.id for num, p in stored.items()}
+        for entry, prow in zip(entries, phase_rows, strict=True):
+            if prow.action != "create":
+                continue
+            phase = Phase(
+                num=entry.num,
+                **entry.clean,
+                closed_at=now if entry.clean["status"] == "DONE" else None,
+                revision=1,
+                created_at=now,
+                updated_at=now,
+                created_by=reporter.id,
+                updated_by=reporter.id,
+            )
+            db.add(phase)
+            await db.flush()
+            ids[entry.num] = phase.id
+        for num, dep in links:
+            db.add(PhaseLink(phase_id=ids[num], depends_on_id=ids[dep]))
+        await db.flush()
+        for entry, ticket, row in ticket_plan:
+            if row["action"] != "create":
+                continue
+            created = await ticket_service.create_ticket(
+                db,
+                actor=reporter,
+                title=ticket.title,
+                body_md=ticket.body_md,
+                area=ticket.area,
+                status=ticket.status,
+                priority=ticket.priority,
+                type=ticket.type,
+                assignees=[],
+                labels=ticket.labels,
+                due_date=None,
+                phase_id=ids[entry.num],
+            )
+            db.add(
+                TicketImport(
+                    ticket_id=created.id,
+                    source=IMPORT_SOURCE,
+                    source_key=ticket.source_key,
+                    tz_refs=ticket.tz_refs,
+                    extra=ticket.extra,
+                    imported_at=now,
+                    imported_by=reporter.id,
+                )
+            )
+            row["key"] = format_ticket_key(created.id)
+            created_ids.append(created.id)
+        await db.flush()
+
+    def counts(backlog: bool) -> ImportPhaseCounts:
+        rows = [r for r in phase_rows if r.is_backlog == backlog]
+        return ImportPhaseCounts(
+            create=sum(r.action == "create" for r in rows),
+            unchanged=sum(r.action == "unchanged" for r in rows),
+            differs=sum(r.action == "differs" for r in rows),
+        )
+
+    ticket_rows = [ImportTicketRow(**row) for _, _, row in ticket_plan]
+    to_create = [r for r in ticket_rows if r.action == "create"]
+    return ImportReport(
+        applied=apply,
+        phases=counts(False),
+        backlog=counts(True),
+        links_add=len(links),
+        tickets=ImportTicketCounts(
+            create=len(to_create),
+            create_todo=sum(r.status == "TODO" for r in to_create),
+            create_backlog=sum(r.status == "BACKLOG" for r in to_create),
+            exists=sum(r.action == "exists" for r in ticket_rows),
+            deleted_skipped=sum(r.action == "deleted_skipped" for r in ticket_rows),
+        ),
+        phase_rows=phase_rows,
+        ticket_rows=ticket_rows,
+        warnings=_blocks_warnings(entries),
+        created_keys=KeyRange(
+            first=format_ticket_key(min(created_ids)), last=format_ticket_key(max(created_ids))
+        )
+        if created_ids
+        else None,
+    )

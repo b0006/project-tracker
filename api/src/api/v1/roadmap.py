@@ -6,7 +6,7 @@ Reads are for any active user; writes are lead-only, checked in the service befo
 flush); the reads write nothing.
 
 The handler names drive the generated hooks (`getRoadmap`, `listPhases`, `getPhase`,
-`createPhase`, `updatePhase`, `deletePhase`), which collide with no hand-written endpoint. The service module is imported whole
+`createPhase`, `updatePhase`, `deletePhase`, `importRoadmap`), which collide with no hand-written endpoint. The service module is imported whole
 so a handler name never shadows a service function. `{num}` is a plain `str` segment, so dotted
 numbers (`/phases/5.2`, `/phases/999.10`) route as they are.
 """
@@ -15,17 +15,19 @@ from __future__ import annotations
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Path, Query, Response, status
+from fastapi import APIRouter, Depends, Path, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...core.db import get_db
 from ...core.deps import get_current_user
 from ...models import User
 from ...schemas import (
+    ImportReport,
     PhaseCreate,
     PhaseDetail,
     PhaseListResponse,
     PhasePatch,
+    RoadmapImportRequest,
     RoadmapResponse,
     phase_detail,
     phase_row,
@@ -125,3 +127,28 @@ async def delete_phase(
     await roadmap_service.delete_phase(db, actor=current_user, num=num)
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/roadmap/import", response_model=ImportReport)
+async def import_roadmap(
+    data: RoadmapImportRequest,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> ImportReport:
+    """A lead loads the roadmap file (RMAP-05): `apply: false` previews and writes nothing,
+    `apply: true` creates the missing phases, links and tickets in one transaction and answers
+    the same report with the created key range. Create-only and idempotent: what the tracker
+    already has is never changed. A member is 403 `forbidden` before any check; a body over 2 MB
+    is 413 `payload_too_large`; a document that does not match the format is 422
+    `invalid_roadmap_file` (body adds `errors`: [{path, message}], at most 50)."""
+    # Starlette has cached the body FastAPI parsed, so its exact length costs nothing here.
+    report = await roadmap_service.import_roadmap(
+        db,
+        actor=current_user,
+        document=data.document,
+        apply=data.apply,
+        document_bytes=len(await request.body()),
+    )
+    await db.commit()  # a preview wrote nothing, so this only ends its read
+    return report
