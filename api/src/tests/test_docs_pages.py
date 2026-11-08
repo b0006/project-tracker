@@ -8,11 +8,19 @@ page is 404 for a member on every read, and member writes are 403 before any loo
 
 from __future__ import annotations
 
+from pathlib import Path
+
+import pytest
 from httpx import AsyncClient
 from sqlalchemy import func, select
 
+from src.core import doc_outline
 from src.core.db import SessionLocal
+from src.core.errors import ForbiddenError, UnprocessableError
 from src.models import DocPageVersion
+from src.services import docs_service, user_service
+
+REPO = Path(__file__).resolve().parents[3]
 
 BASE = "/api/v1/docs"
 
@@ -318,3 +326,218 @@ async def test_members_read_versions_but_never_save(client: AsyncClient, lead_au
         assert r.status_code == 403, r.text
         assert r.json()["code"] == "forbidden"
     assert await _version_count(page["id"]) == 1
+
+
+# ── ADR status, spec labels, limits, archive, read-only (Task 3) ─────────────
+
+
+@pytest.fixture
+async def synced(_truncate) -> None:
+    async with SessionLocal() as db:
+        await docs_service.sync_repo_docs(db, root=REPO, source_ref="test")
+        await db.commit()
+
+
+def _repo_adr_path() -> str:
+    first = sorted(REPO.glob(doc_outline.ADR_GLOB))[0]
+    return f"tracker/adr/{first.name[:-3]}"
+
+
+async def _post(client: AsyncClient, auth: dict, **body):
+    payload = {"path": "product/adr/0001-auth", "title": "Auth", "body_md": "Why.\n", **body}
+    return await client.post(f"{BASE}/pages", json=payload, headers=auth)
+
+
+def _code(r) -> str:
+    return r.json().get("code", "")
+
+
+async def test_a_status_makes_an_adr(client: AsyncClient, lead_auth, member_auth):
+    r = await _post(client, lead_auth, status="accepted")
+    assert r.status_code == 201, r.text
+    assert r.json()["kind"] == "adr"
+    assert r.json()["status"] == "accepted"
+    tree = (await client.get(f"{BASE}/tree", headers=member_auth)).json()["pages"]
+    row = next(p for p in tree if p["path"] == "product/adr/0001-auth")
+    assert (row["kind"], row["status"]) == ("adr", "accepted")
+
+
+async def test_adr_status_rules(client: AsyncClient, lead_auth, synced):
+    page = await _create(client, lead_auth)  # a plain page
+    adr = (await _post(client, lead_auth, status="accepted")).json()
+
+    bad = [
+        await _post(client, lead_auth, path="product/adr/x1", status="draft"),
+        await _post(client, lead_auth, path="product/adr/x2", status="superseded"),
+        await _post(
+            client,
+            lead_auth,
+            path="product/adr/x3",
+            status="superseded",
+            superseded_by="product/login",
+        ),
+        await _post(
+            client,
+            lead_auth,
+            path="product/adr/x4",
+            status="superseded",
+            superseded_by="product/adr/nope",
+        ),
+        await _post(
+            client, lead_auth, path="product/adr/x5", status="superseded", superseded_by="Bad Path"
+        ),
+        # A plain page never takes a status; an ADR never loses its status.
+        await _save(client, lead_auth, page["id"], revision=1, status="accepted"),
+        await _save(client, lead_auth, adr["id"], revision=1, status=""),
+        # An ADR cannot supersede itself.
+        await _save(
+            client,
+            lead_auth,
+            adr["id"],
+            revision=1,
+            status="superseded",
+            superseded_by="product/adr/0001-auth",
+        ),
+    ]
+    for r in bad:
+        assert r.status_code == 422, r.text
+        assert _code(r) == "invalid_doc_status", r.text
+
+    # Superseded by a repo ADR is fine, and the link resolves both ways' titles.
+    r = await _save(
+        client,
+        lead_auth,
+        adr["id"],
+        revision=1,
+        status="superseded",
+        superseded_by=_repo_adr_path(),
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["page"]["status"] == "superseded"
+    assert r.json()["page"]["superseded_by"]["path"] == _repo_adr_path()
+    # Back to accepted: the supersede link is cleared.
+    r = await _save(client, lead_auth, adr["id"], revision=2, status="accepted")
+    assert r.status_code == 200, r.text
+    assert r.json()["page"]["superseded_by"] is None
+
+
+async def test_an_adr_without_status_is_refused_by_the_service(lead):
+    async with SessionLocal() as db:
+        with pytest.raises(UnprocessableError) as err:
+            await docs_service.validate_fields(
+                db,
+                kind="adr",
+                page_path="product/adr/x",
+                title="X",
+                body_md="",
+                status=None,
+                superseded_by=None,
+                spec_labels=[],
+                visibility="team",
+                change_note=None,
+            )
+    assert err.value.code == "invalid_doc_status"
+
+
+async def test_spec_labels(client: AsyncClient, lead_auth):
+    r = await _post(client, lead_auth, path="product/a", spec_labels=["spec:login", "spec:login"])
+    assert r.status_code == 201, r.text
+    assert r.json()["spec_labels"] == ["spec:login"]
+    r = await _post(client, lead_auth, path="product/b", spec_labels=["spec:no-tickets-yet"])
+    assert r.status_code == 201, r.text
+    for labels in (["login"], ["spec:Login"], ["spec:"], [f"spec:l{i}" for i in range(11)]):
+        r = await _post(client, lead_auth, path="product/c", spec_labels=labels)
+        assert r.status_code == 422, (labels, r.text)
+        assert _code(r) == "invalid_spec_labels"
+
+
+async def test_title_body_visibility_and_note_limits(client: AsyncClient, lead_auth):
+    cases = [
+        ({"title": "   "}, "invalid_doc_title"),
+        ({"title": "x" * 201}, "invalid_doc_title"),
+        ({"body_md": "x" * 200_001}, "doc_too_long"),
+        ({"visibility": "admin"}, "invalid_doc_visibility"),
+        ({"change_note": "n" * 201}, "invalid_change_note"),
+    ]
+    for body, code in cases:
+        r = await _post(client, lead_auth, path="product/limits", **body)
+        assert r.status_code == 422, (body, r.text[:300])
+        assert _code(r) == code
+    r = await _post(
+        client, lead_auth, path="product/limits", title="x" * 200, body_md="x" * 200_000
+    )
+    assert r.status_code == 201, r.text[:300]
+    page = r.json()
+    r = await _save(client, lead_auth, page["id"], revision=1, body_md="y" * 200_001)
+    assert _code(r) == "doc_too_long"
+    r = await _save(client, lead_auth, page["id"], revision=1, visibility="everyone")
+    assert _code(r) == "invalid_doc_visibility"
+
+
+async def test_archive_and_unarchive(client: AsyncClient, lead_auth, member_auth):
+    page = await _create(client, lead_auth, body_md="## Flow\n\nZebraword appears here.\n")
+    pid = page["id"]
+    hits = (await client.get(f"{BASE}/search?q=zebraword", headers=member_auth)).json()["hits"]
+    assert [h["path"] for h in hits] == ["product/login"]
+
+    r = await client.post(f"{BASE}/pages/{pid}/archive", headers=lead_auth)
+    assert r.status_code == 200, r.text
+    assert r.json()["archived"] is True
+    assert r.json()["revision"] == 2
+    r = await client.post(f"{BASE}/pages/{pid}/archive", headers=lead_auth)
+    assert r.status_code == 200, r.text
+    assert r.json()["revision"] == 2  # already archived: nothing changed
+
+    tree = (await client.get(f"{BASE}/tree", headers=member_auth)).json()["pages"]
+    assert "product/login" not in {p["path"] for p in tree}
+    hits = (await client.get(f"{BASE}/search?q=zebraword", headers=member_auth)).json()["hits"]
+    assert hits == []
+    r = await _get(client, member_auth, "product/login")
+    assert r.status_code == 200, r.text
+    assert r.json()["archived"] is True
+
+    r = await client.post(f"{BASE}/pages/{pid}/unarchive", headers=lead_auth)
+    assert r.status_code == 200, r.text
+    assert r.json()["archived"] is False
+    assert r.json()["revision"] == 3
+    tree = (await client.get(f"{BASE}/tree", headers=member_auth)).json()["pages"]
+    assert "product/login" in {p["path"] for p in tree}
+    assert await _version_count(pid) == 1  # archive is not a content change
+
+
+async def test_repo_pages_refuse_every_write(client: AsyncClient, lead_auth, member_auth, synced):
+    page = (await _get(client, lead_auth, "tracker/architecture")).json()
+    writes = [
+        await _save(client, lead_auth, page["id"], revision=page["revision"], body_md="x"),
+        await client.post(f"{BASE}/pages/{page['id']}/archive", headers=lead_auth),
+        await client.post(f"{BASE}/pages/{page['id']}/unarchive", headers=lead_auth),
+    ]
+    for r in writes:
+        assert r.status_code == 409, r.text
+        assert r.json() == {
+            "detail": "This page is maintained in the repo. Change it with a pull request.",
+            "code": "doc_read_only",
+        }
+    # Its history is readable by anyone (A6) and authored by the repo (null).
+    r = await client.get(f"{BASE}/pages/{page['id']}/versions", headers=member_auth)
+    assert r.status_code == 200, r.text
+    assert r.json()["versions"][0]["author"] is None
+    assert r.json()["versions"][0]["source_ref"] == "test"
+
+
+async def test_member_archive_is_403_for_any_id(client: AsyncClient, lead_auth, member_auth):
+    page = await _create(client, lead_auth)
+    for pid in (page["id"], MISSING_ID):
+        for action in ("archive", "unarchive"):
+            r = await client.post(f"{BASE}/pages/{pid}/{action}", headers=member_auth)
+            assert r.status_code == 403, r.text
+            assert r.json()["code"] == "forbidden"
+
+
+async def test_the_github_system_user_never_authors_a_version(_truncate):
+    async with SessionLocal() as db:
+        github = await user_service.github_system_user(db)
+        with pytest.raises(ForbiddenError):
+            await docs_service.create_page(
+                db, actor=github, path="product/bot", title="Bot", body_md="x"
+            )
