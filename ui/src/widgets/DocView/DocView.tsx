@@ -23,7 +23,7 @@ import {
 } from 'antd'
 import { EditOutlined, HistoryOutlined, LinkOutlined } from '@ant-design/icons'
 import { useSelector } from 'react-redux'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useNavigationType } from 'react-router-dom'
 import {
   adrNumber,
   breadcrumbLabels,
@@ -373,6 +373,8 @@ export const DocView = ({ path, version }: Props) => {
   )
   useDocumentTitle(page ? `${page.title} · Docs · ${APP_NAME}` : undefined)
   const { hash, key: navKey } = useLocation()
+  // POP is Back, Forward or a reload: the browser puts the reader where they were (R2 WR-02).
+  const isPop = useNavigationType() === 'POP'
   const isLead = useSelector(selectIsLead)
   // History and old versions are the lead's (D-16): a member's `?version=` shows the current page.
   const shownVersion = isLead ? version : undefined
@@ -442,8 +444,9 @@ export const DocView = ({ path, version }: Props) => {
   // After the body renders, once per navigation (a link, Back, a hash change, opening or leaving
   // an old version): a deep link scrolls to its heading at once, under the fixed header
   // (scroll-margin-top), and focuses it; another page opened without a hash starts at the top
-  // (the window is the scroll container, WR-02); either way a page with no hash focuses its
-  // title, so screen readers start at the content (U34).
+  // (the window is the scroll container, WR-02), unless the reader came Back or Forward to it or
+  // reloaded (a POP), where the browser keeps their place (R2 WR-02); either way a page with no
+  // hash focuses its title, so screen readers start at the content (U34).
   useEffect(() => {
     const content = contentRef.current
     if (!pagePath || !hasShown || !versionReady || !content) return
@@ -454,9 +457,9 @@ export const DocView = ({ path, version }: Props) => {
     lastPath.current = pagePath
     const target = hashAnchor(hash)
     if (target !== null && jumpToHeading(target, content)) return
-    if (newPage) window.scrollTo({ top: 0 })
+    if (newPage && !isPop) window.scrollTo({ top: 0 })
     if (target === null) content.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true })
-  }, [hash, navKey, pagePath, shownVersion, hasShown, versionReady])
+  }, [hash, navKey, pagePath, shownVersion, hasShown, versionReady, isPop])
 
   // Opening an old version leaves the editor (Edit is hidden while one is shown).
   if (viewingVersion && editingPath !== null) setEditingPath(null)

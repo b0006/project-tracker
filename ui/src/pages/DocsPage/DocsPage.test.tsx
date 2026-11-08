@@ -1,8 +1,9 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { useEffect } from 'react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation, useNavigate, type NavigateFunction } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { authReducer, setUser, type User } from '@/entities/User'
 import type { DocPage, DocSearchHit, DocTreeRow } from '@/entities/Doc'
@@ -79,8 +80,15 @@ const hit = (over: Partial<DocSearchHit> = {}): DocSearchHit => ({
 })
 
 /** The router location as text, so a test can read where a navigation went. */
+// The router's navigate, so a test can go Back (`testNavigate(-1)`) as the browser button does.
+let testNavigate: NavigateFunction = () => {}
+
 const LocationProbe = () => {
   const location = useLocation()
+  const navigate = useNavigate()
+  useEffect(() => {
+    testNavigate = navigate
+  }, [navigate])
   return <output data-testid="location">{`${location.pathname}${location.search}${location.hash}`}</output>
 }
 
@@ -911,6 +919,25 @@ describe('DocsPage scroll and focus on navigation only (WR-02, WR-03)', () => {
     fireEvent.click(await within(column).findByRole('link', { name: 'Frontend pattern library' }))
     await screen.findByRole('heading', { level: 1, name: /^Frontend/ })
     await waitFor(() => expect(scrollTo).toHaveBeenCalledWith({ top: 0 }))
+  })
+
+  it('going Back to a page keeps the reader where they were: no scroll to the top (R2 WR-02)', async () => {
+    viewport(1280)
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    renderAt('/docs/tracker/architecture', twoPageRoutes())
+    const column = await screen.findByTestId('docs-tree-column')
+    await screen.findByRole('heading', { level: 2, name: /^Data model/ })
+    fireEvent.click(await within(column).findByRole('link', { name: 'Frontend pattern library' }))
+    await screen.findByRole('heading', { level: 1, name: /^Frontend/ })
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledWith({ top: 0 }))
+    scrollTo.mockClear()
+    act(() => {
+      void testNavigate(-1)
+    })
+    await screen.findByRole('heading', { level: 2, name: /^Data model/ })
+    expect(screen.getByTestId('location')).toHaveTextContent('/docs/tracker/architecture')
+    await new Promise((r) => setTimeout(r, 50))
+    expect(scrollTo).not.toHaveBeenCalled()
   })
 
   it("a refetch with a teammate's new version neither re-jumps to the hash nor moves focus", async () => {
