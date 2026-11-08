@@ -1,0 +1,26 @@
+/* Copy link (UI-SPEC Contract 5): invisible until its heading is hovered or the button has focus;
+   always visible where there is no hover (touch). Below md the hit area is 32px. */
+.doc-heading-link.ant-btn {
+  margin-inline-start: 8px;
+  vertical-align: middle;
+  opacity: 0;
+}
+h1:hover > .doc-heading-link,
+h2:hover > .doc-heading-link,
+h3:hover > .doc-heading-link,
+h4:hover > .doc-heading-link,
+.doc-heading-link.ant-btn:focus,
+.doc-heading-link.ant-btn:focus-visible {
+  opacity: 1;
+}
+@media (hover: none) {
+  .doc-heading-link.ant-btn {
+    opacity: 1;
+  }
+}
+@media (max-width: 767px) {
+  .doc-heading-link.ant-btn {
+    min-width: 32px;
+    height: 32px;
+  }
+}

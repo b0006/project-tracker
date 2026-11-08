@@ -1,12 +1,20 @@
-import { useId, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Button, Drawer, Flex, Grid, Input, Typography, theme } from 'antd'
-import { FolderOutlined } from '@ant-design/icons'
+import { FolderOutlined, ProfileOutlined } from '@ant-design/icons'
 import { useSelector } from 'react-redux'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { useListDocTreeQuery } from '@/entities/Doc'
+import { useGetDocPageQuery, useListDocTreeQuery, type DocSectionRef } from '@/entities/Doc'
 import { selectIsLead } from '@/entities/User'
 import { DocsTree } from '@/widgets/DocsTree'
-import { DOC_SEARCH_MIN, DocNotFound, DocSearchResults, DocView } from '@/widgets/DocView'
+import {
+  DOC_SEARCH_MIN,
+  DocNotFound,
+  DocOutline,
+  DocSearchResults,
+  DocView,
+  hasOutline,
+  jumpToHeading,
+} from '@/widgets/DocView'
 import { APP_NAME } from '@/shared/const/app'
 import { getRouteDocs } from '@/shared/const/router'
 import { isValidDocPath } from '@/shared/lib/docAnchor'
@@ -18,6 +26,18 @@ const { Title, Paragraph, Text } = Typography
 /** Sticky columns sit under the fixed header plus the content padding (UI-SPEC Spacing). */
 const TREE_COLUMN_TOP = 88
 const TREE_COLUMN_WIDTH = 240
+const OUTLINE_COLUMN_WIDTH = 200
+
+/** A sticky side column under the header with its own scroll (UI-SPEC "Layout dimensions"). */
+const stickyColumn = (width: number) =>
+  ({
+    width,
+    flexShrink: 0,
+    position: 'sticky',
+    top: TREE_COLUMN_TOP,
+    maxHeight: `calc(100vh - ${TREE_COLUMN_TOP + 24}px)`,
+    overflowY: 'auto',
+  }) as const
 
 /** The "No product pages" line (UI-SPEC "Docs landing"); the lead's New page joins in 05-08. */
 const NoProductPages = () => {
@@ -173,32 +193,30 @@ const DocsToolbar = ({ isPhone, actions }: ToolbarProps) =>
 interface LayoutProps {
   path: string
   isPhone: boolean
+  /** From `xl`: the page's h2/h3 outline as the right column (null: no column). */
+  outline: DocSectionRef[] | null
 }
 
 /**
  * A page with the tree beside it (UI-SPEC Interaction Contract 2): from `md` a 240px sticky tree
- * column with its own scroll; below `md` the tree is in the Pages drawer (in `DocsPage`).
+ * column with its own scroll (below `md` the tree is in the Pages drawer, in `DocsPage`); from
+ * `xl` the 200px sticky outline column on the right when the page has h2/h3 sections.
  */
-const DocsPageLayout = ({ path, isPhone }: LayoutProps) => (
+const DocsPageLayout = ({ path, isPhone, outline }: LayoutProps) => (
   <Flex gap={24} align="flex-start">
     {!isPhone && (
-      <aside
-        data-testid="docs-tree-column"
-        style={{
-          width: TREE_COLUMN_WIDTH,
-          flexShrink: 0,
-          position: 'sticky',
-          top: TREE_COLUMN_TOP,
-          maxHeight: `calc(100vh - ${TREE_COLUMN_TOP + 24}px)`,
-          overflowY: 'auto',
-        }}
-      >
+      <aside data-testid="docs-tree-column" style={stickyColumn(TREE_COLUMN_WIDTH)}>
         <DocsTree variant="column" currentPath={path} />
       </aside>
     )}
     <div style={{ flex: 1, minWidth: 0 }}>
       <DocView path={path} />
     </div>
+    {outline && (
+      <aside data-testid="docs-outline-column" style={stickyColumn(OUTLINE_COLUMN_WIDTH)}>
+        <DocOutline sections={outline} />
+      </aside>
+    )}
   </Flex>
 )
 
@@ -213,7 +231,8 @@ const DocsSearch = ({ q }: { q: string }) => {
  * the landing, `/docs?q=…` the search results, `/docs/<path>` a page. The splat is the doc path,
  * without a trailing slash. A path that fails the path rule (the server's PATH_RE) gets the 404
  * with no request (T-05-17). The toolbar (search) sits above every route; below `md` a **Pages**
- * button opens the tree in a left drawer, which closes when a page is opened (and on Esc).
+ * button opens the tree in a left drawer, which closes when a page is opened (and on Esc); below
+ * `xl` an **On this page** button opens the outline in a right drawer, which closes on a click.
  */
 export const DocsPage = () => {
   const splat = (useParams()['*'] ?? '').replace(/\/+$/, '')
@@ -222,27 +241,44 @@ export const DocsPage = () => {
   const screens = Grid.useBreakpoint()
   // `=== false`, like the AppShell: before the first measurement the desktop layout shows.
   const isPhone = screens.md === false
+  const isWide = screens.xl !== false
   const [pagesOpen, setPagesOpen] = useState(false)
+  const [outlineOpen, setOutlineOpen] = useState(false)
+  // The heading an outline click in the drawer went to: focus goes back there once the drawer
+  // has closed and returned focus to its button.
+  const outlineTarget = useRef<string | null>(null)
 
   const isPage = Boolean(splat) && isValidDocPath(splat)
+  // The same cached query (same args) DocView reads; only its sections are used here.
+  const { currentData: page } = useGetDocPageQuery({ path: splat }, { skip: !isPage })
+  const sections = isPage && page?.path === splat && hasOutline(page.sections) ? page.sections : null
+
   let body
   if (!splat) body = q ? <DocsSearch q={q} /> : <DocsLanding />
   else if (!isPage) body = <DocNotFound path={splat} />
-  else body = <DocsPageLayout path={splat} isPhone={isPhone} />
+  else body = <DocsPageLayout path={splat} isPhone={isPhone} outline={isWide ? sections : null} />
 
   const showPages = isPage && isPhone
+  const showOutlineButton = sections !== null && !isWide
+  const actions =
+    showPages || showOutlineButton ? (
+      <>
+        {showPages && (
+          <Button icon={<FolderOutlined aria-hidden />} onClick={() => setPagesOpen(true)}>
+            Pages
+          </Button>
+        )}
+        {showOutlineButton && (
+          <Button icon={<ProfileOutlined aria-hidden />} onClick={() => setOutlineOpen(true)}>
+            On this page
+          </Button>
+        )}
+      </>
+    ) : undefined
+
   return (
     <>
-      <DocsToolbar
-        isPhone={isPhone}
-        actions={
-          showPages ? (
-            <Button icon={<FolderOutlined aria-hidden />} onClick={() => setPagesOpen(true)}>
-              Pages
-            </Button>
-          ) : undefined
-        }
-      />
+      <DocsToolbar isPhone={isPhone} actions={actions} />
       {body}
       {showPages && (
         <Drawer
@@ -253,6 +289,30 @@ export const DocsPage = () => {
           onClose={() => setPagesOpen(false)}
         >
           <DocsTree variant="drawer" currentPath={splat} onNavigate={() => setPagesOpen(false)} />
+        </Drawer>
+      )}
+      {showOutlineButton && (
+        <Drawer
+          placement="right"
+          size={320}
+          title="On this page"
+          open={outlineOpen}
+          onClose={() => setOutlineOpen(false)}
+          afterOpenChange={(open) => {
+            const target = outlineTarget.current
+            if (open || !target) return
+            outlineTarget.current = null
+            // After the drawer's own focus return (it runs right after this callback).
+            window.setTimeout(() => jumpToHeading(target), 0)
+          }}
+        >
+          <DocOutline
+            sections={sections}
+            onNavigate={(anchor) => {
+              outlineTarget.current = anchor
+              setOutlineOpen(false)
+            }}
+          />
         </Drawer>
       )}
     </>

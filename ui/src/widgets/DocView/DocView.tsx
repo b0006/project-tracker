@@ -1,6 +1,19 @@
-import { Fragment, type CSSProperties, type MouseEvent } from 'react'
-import { Alert, Breadcrumb, Button, Flex, Result, Skeleton, Tag, Typography, theme } from 'antd'
-import { Link, useNavigate } from 'react-router-dom'
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type MouseEvent } from 'react'
+import {
+  Alert,
+  App,
+  Breadcrumb,
+  Button,
+  Flex,
+  Result,
+  Skeleton,
+  Tag,
+  Tooltip,
+  Typography,
+  theme,
+} from 'antd'
+import { LinkOutlined } from '@ant-design/icons'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import {
   adrNumber,
   breadcrumbLabels,
@@ -18,6 +31,8 @@ import { getRouteBoard, getRouteDoc, getRouteDocs } from '@/shared/const/router'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
 import { useDocumentTitle } from '@/shared/lib/hooks'
 import { Markdown } from '@/shared/ui/Markdown'
+import { jumpToHeading } from './lib/outline'
+import './DocView.css'
 
 const { Text, Title } = Typography
 
@@ -88,11 +103,60 @@ const AdrLink = ({ docRef }: { docRef: DocRef }) => (
 )
 
 /**
+ * Copy link after each h1-h4 (D-08, UI-SPEC Contract 5, U20): copies the absolute link with the
+ * anchor percent-encoded (Cyrillic slugs survive any paste target) and sets the hash with
+ * replaceState, so the address bar has it even when the clipboard is refused. No history entry.
+ */
+const CopyHeadingLink = ({ path, anchor, heading }: { path: string; anchor: string; heading: string }) => {
+  const { message } = App.useApp()
+  const copy = async () => {
+    const route = getRouteDoc(path, anchor)
+    window.history.replaceState(window.history.state, '', route.slice(route.indexOf('#')))
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}${route}`)
+      message.success('Link copied. Paste it into a ticket to link this section.')
+    } catch {
+      message.error("Couldn't copy the link. Copy it from the address bar instead.")
+    }
+  }
+  return (
+    <Tooltip title="Copy link">
+      <Button
+        className="doc-heading-link"
+        type="text"
+        size="small"
+        icon={<LinkOutlined aria-hidden />}
+        aria-label={`Copy link to ${heading}`}
+        onClick={() => void copy()}
+      />
+    </Tooltip>
+  )
+}
+
+/** The section a hash names, decoded (Cyrillic anchors arrive percent-encoded); null for no hash
+ * or a malformed escape, which is ignored (Pitfall 10). */
+const hashAnchor = (hash: string): string | null => {
+  if (hash.length < 2) return null
+  try {
+    return decodeURIComponent(hash.slice(1))
+  } catch {
+    return null
+  }
+}
+
+/**
  * The page chrome above the title (UI-SPEC Interaction Contract 3, "Page view"): Breadcrumb →
  * the superseded banner → the meta row (status, repo, Lead only, spec labels, who and when) → the
  * "Supersedes …" line. Every title, label and name is React text.
  */
-const DocMeta = ({ page }: { page: DocPage }) => {
+interface DocMetaProps {
+  page: DocPage
+  /** A deep link named a section this page does not have (the notice joins the banners). */
+  missingSection?: boolean
+  onCloseMissing?: () => void
+}
+
+const DocMeta = ({ page, missingSection = false, onCloseMissing }: DocMetaProps) => {
   const { token } = theme.useToken()
   // The tree is cached (the tree column reads the same query); labels fall back to the segments.
   const { data: tree } = useListDocTreeQuery()
@@ -120,6 +184,15 @@ const DocMeta = ({ page }: { page: DocPage }) => {
               </span>
             ),
           }))}
+        />
+      )}
+      {missingSection && (
+        <Alert
+          type="info"
+          showIcon
+          closable
+          onClose={onCloseMissing}
+          title="That section isn't on this page anymore. It may have been renamed; the outline lists the current ones."
         />
       )}
       {isAdr && page.status === 'superseded' && page.superseded_by && (
@@ -186,6 +259,32 @@ export const DocView = ({ path }: Props) => {
     { refetchOnFocus: true, refetchOnMountOrArgChange: true },
   )
   useDocumentTitle(page ? `${page.title} · Docs · ${APP_NAME}` : undefined)
+  const { hash } = useLocation()
+  const contentRef = useRef<HTMLDivElement>(null)
+  // The notice a reader closed, per page and hash, so it stays closed until the link changes.
+  const [closedFor, setClosedFor] = useState<string | null>(null)
+  const pagePath = page?.path
+  const anchor = hashAnchor(hash)
+  // The server's sections are the page's anchors (the fixture test proves the body ids match).
+  const missingSection =
+    page !== undefined &&
+    anchor !== null &&
+    !page.sections.some((s) => s.anchor === anchor) &&
+    closedFor !== `${page.path}${hash}`
+
+  // After the body renders (and on every hash change): a deep link scrolls to its heading at
+  // once, under the fixed header (scroll-margin-top), and focuses it; a page opened without a
+  // hash focuses its title, so screen readers start at the content (U34).
+  useEffect(() => {
+    const content = contentRef.current
+    if (!pagePath || !content) return
+    if (hash.length > 1) {
+      const target = hashAnchor(hash)
+      if (target !== null) jumpToHeading(target, content)
+      return
+    }
+    content.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true })
+  }, [hash, pagePath])
 
   if (isError && NOT_FOUND_CODES.has(getErrorCode(error) ?? '')) {
     return <DocNotFound path={path} />
@@ -196,7 +295,11 @@ export const DocView = ({ path }: Props) => {
     const hasOwnTitle = page.body_md.trimStart().startsWith('# ')
     content = (
       <>
-        <DocMeta page={page} />
+        <DocMeta
+          page={page}
+          missingSection={missingSection}
+          onCloseMissing={() => setClosedFor(`${page.path}${hash}`)}
+        />
         {!hasOwnTitle && (
           <Title
             level={1}
@@ -206,7 +309,13 @@ export const DocView = ({ path }: Props) => {
             {page.title}
           </Title>
         )}
-        <Markdown headingIds ticketHashRefs={false}>
+        <Markdown
+          headingIds
+          ticketHashRefs={false}
+          renderHeadingLink={(headingAnchor, text) => (
+            <CopyHeadingLink path={page.path} anchor={headingAnchor} heading={text} />
+          )}
+        >
           {page.body_md}
         </Markdown>
       </>
@@ -225,5 +334,9 @@ export const DocView = ({ path }: Props) => {
     content = <Skeleton active title paragraph={{ rows: 8 }} />
   }
 
-  return <div style={{ maxWidth: 760, minWidth: 0 }}>{content}</div>
+  return (
+    <div ref={contentRef} style={{ maxWidth: 760, minWidth: 0 }}>
+      {content}
+    </div>
+  )
 }
