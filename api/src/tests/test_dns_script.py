@@ -145,7 +145,16 @@ def test_a_second_run_against_the_quoted_copy_is_unchanged_and_writes_nothing(
     fake_curl: FakeCloudflare,
 ):
     # Cloudflare stores TXT content quoted (RESEARCH Pitfall 8).
-    fake_curl.records([{"id": "rec1", "type": "TXT", "content": '"p=ABC"'}])
+    fake_curl.records(
+        [
+            {
+                "id": "rec1",
+                "type": "TXT",
+                "name": "resend._domainkey.ulbi.soadap.com",
+                "content": '"p=ABC"',
+            }
+        ]
+    )
     r = fake_curl.run(*DKIM, "--zone", "soadap.com")
     assert r.returncode == 0, r.stderr
     assert r.stdout == "dns: unchanged TXT resend._domainkey.ulbi.soadap.com\n"
@@ -175,7 +184,17 @@ def test_mx_priority_defaults_to_10(fake_curl: FakeCloudflare):
 
 
 def test_an_mx_with_another_priority_is_updated(fake_curl: FakeCloudflare):
-    fake_curl.records([{"id": "mx1", "type": "MX", "content": "mx.example", "priority": 20}])
+    fake_curl.records(
+        [
+            {
+                "id": "mx1",
+                "type": "MX",
+                "name": "send.ulbi.soadap.com",
+                "content": "mx.example",
+                "priority": 20,
+            }
+        ]
+    )
     r = fake_curl.run("--type", "MX", "--name", "send.ulbi", "--content", "mx.example")
     assert r.returncode == 0, r.stderr
     assert r.stdout == "dns: updated MX send.ulbi.soadap.com (DNS only)\n"
@@ -213,7 +232,16 @@ def test_an_absolute_name_is_not_doubled(fake_curl: FakeCloudflare):
 
 
 def test_a_different_txt_value_on_the_single_record_is_updated(fake_curl: FakeCloudflare):
-    fake_curl.records([{"id": "rec1", "type": "TXT", "content": '"p=OLD"'}])
+    fake_curl.records(
+        [
+            {
+                "id": "rec1",
+                "type": "TXT",
+                "name": "resend._domainkey.ulbi.soadap.com",
+                "content": '"p=OLD"',
+            }
+        ]
+    )
     r = fake_curl.run(*DKIM, "--zone", "soadap.com")
     assert r.returncode == 0, r.stderr
     assert r.stdout == "dns: updated TXT resend._domainkey.ulbi.soadap.com (DNS only)\n"
@@ -241,13 +269,100 @@ def test_two_matching_records_are_refused_and_nothing_is_written(fake_curl: Fake
 
 def test_the_content_is_never_printed(fake_curl: FakeCloudflare):
     secretish = "p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDexample"
-    for records in ([], [{"id": "rec1", "type": "TXT", "content": '"p=OLD"'}]):
+    for records in (
+        [],
+        [
+            {
+                "id": "rec1",
+                "type": "TXT",
+                "name": "resend._domainkey.ulbi.soadap.com",
+                "content": '"p=OLD"',
+            }
+        ],
+    ):
         fake_curl.records(records)
         r = fake_curl.run(
             "--type", "TXT", "--name", "resend._domainkey.ulbi", "--content", secretish
         )
         assert r.returncode == 0, r.stderr
         assert secretish not in r.stdout + r.stderr
+
+
+# ── WR-04: names are validated and the queries encoded ─────────────────────────
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("--name", "foo.soadap.com&type=a&name=ulbi.soadap.com"),
+        ("--name", "send ulbi"),
+        ("--name", "a?b"),
+        ("--name", "x#y"),
+        ("--name", "x..y"),
+        ("--name", "x", "--zone", "soadap.com&status=any"),
+        ("--name", "x", "--zone", "localhost"),
+    ],
+)
+def test_a_name_or_zone_that_is_not_a_dns_name_exits_2_before_any_request(
+    fake_curl: FakeCloudflare, args
+):
+    r = fake_curl.run("--type", "TXT", "--content", "v=spf1 -all", *args)
+    assert r.returncode == 2, r.stderr
+    assert "usage:" in r.stderr
+    assert fake_curl.requests() == []
+
+
+def test_a_record_of_another_name_or_type_from_cloudflare_is_refused(fake_curl: FakeCloudflare):
+    for wrong in (
+        {"id": "a1", "type": "A", "name": "resend._domainkey.ulbi.soadap.com", "content": "1"},
+        {"id": "a1", "type": "TXT", "name": "ulbi.soadap.com", "content": '"p=OLD"'},
+    ):
+        fake_curl.records([wrong])
+        r = fake_curl.run(*DKIM)
+        assert r.returncode == 1
+        assert "refusing to touch it" in r.stderr
+        assert fake_curl.writes() == []
+
+
+# ── WR-05: a TXT of another owner is never overwritten silently ────────────────
+
+
+SPF = ("--type", "TXT", "--name", "send.ulbi", "--content", "v=spf1 include:amazonses.com ~all")
+
+
+def test_a_foreign_txt_on_the_name_is_refused_and_nothing_is_written(fake_curl: FakeCloudflare):
+    token = "google-site-verification=abc123"
+    fake_curl.records(
+        [{"id": "rec9", "type": "TXT", "name": "send.ulbi.soadap.com", "content": f'"{token}"'}]
+    )
+    r = fake_curl.run(*SPF)
+    assert r.returncode == 1
+    assert "dns: the TXT record named send.ulbi.soadap.com is of another kind" in r.stderr
+    assert "--replace" in r.stderr
+    assert token not in r.stdout + r.stderr and "amazonses" not in r.stdout + r.stderr
+    assert fake_curl.writes() == []
+
+    r = fake_curl.run(*SPF, "--replace")
+    assert r.returncode == 0, r.stderr
+    assert r.stdout == "dns: updated TXT send.ulbi.soadap.com (DNS only)\n"
+    (put,) = fake_curl.writes()
+    assert put["method"] == "PUT" and put["url"].endswith("/dns_records/rec9")
+
+
+def test_an_spf_record_with_another_value_is_updated(fake_curl: FakeCloudflare):
+    fake_curl.records(
+        [{"id": "s1", "type": "TXT", "name": "send.ulbi.soadap.com", "content": '"v=spf1 -all"'}]
+    )
+    r = fake_curl.run(*SPF)
+    assert r.returncode == 0, r.stderr
+    (put,) = fake_curl.writes()
+    assert put["url"].endswith("/dns_records/s1")
+
+
+def test_replace_needs_record_mode(fake_curl: FakeCloudflare):
+    r = fake_curl.run("--replace")
+    assert r.returncode == 2
+    assert fake_curl.requests() == []
 
 
 @pytest.mark.parametrize(
