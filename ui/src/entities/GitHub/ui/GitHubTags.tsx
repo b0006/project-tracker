@@ -86,7 +86,9 @@ const FocusTarget = (props: ComponentProps<'span'>) => {
  * A tag whose tooltip explains it. The wrapper is focusable and the tooltip also opens on focus, so
  * sighted keyboard users see the sentence too. The sentence is read from the tag's hidden text, in
  * browse mode and on focus alike, and only from there. Only for non-draggable surfaces (the
- * Development panel).
+ * Development panel). Esc hides it without moving focus or the pointer (WCAG 1.4.13): AntD's
+ * trigger closes the topmost open popup on Esc. Keep that if `open` is ever controlled here; the
+ * tests pin it.
  */
 const Explained = ({ title, children }: { title: string; children: ReactNode }) => (
   <Tooltip title={title} trigger={['hover', 'focus']}>

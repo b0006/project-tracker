@@ -80,6 +80,53 @@ describe('GitHub tags', () => {
     expect(wrapper).not.toHaveAttribute('aria-describedby')
   })
 
+  /**
+   * Whether a tooltip is showing. A closing one is gone, hidden, or in its leave motion (jsdom never
+   * ends the motion, so a closed popup stays in the DOM with the `-leave` class).
+   */
+  const tooltipShown = () => {
+    const popup = screen.queryByRole('tooltip')?.closest('.ant-tooltip')
+    return !!popup && !/(^|\s)ant-tooltip-hidden(\s|$)|-leave(\s|$)/.test(popup.className)
+  }
+
+  // WCAG 1.4.13 (UI audit fix 1, IN-03): Esc hides the explanation without moving focus or the
+  // pointer. AntD 6's trigger already does it (a window Esc stack in @rc-component/portal that
+  // closes only the topmost popup); these tests pin that, so an AntD upgrade or a controlled
+  // `open` in `Explained` cannot quietly lose it. (No modal or drawer hosts these tags: they live in
+  // the Development panel on the ticket page.)
+  it.each([
+    ['Linked only', <LinkedOnlyTag key="pr" ticketKey="UL-42" />],
+    ['Revert', <RevertTag key="revert" />],
+    ['Merged into', <PrStateTag key="m" state="merged" mergedInto="develop" defaultBranch="main" />],
+  ])('Esc on the focused %s tag closes its tooltip and keeps focus', async (_, el) => {
+    const { container } = render(el)
+    const wrapper = onlyTag(container).parentElement as HTMLElement
+    wrapper.focus()
+    fireEvent.focus(wrapper)
+    await waitFor(() => expect(tooltipShown()).toBe(true))
+
+    fireEvent.keyDown(wrapper, { key: 'Escape' })
+    await waitFor(() => expect(tooltipShown()).toBe(false))
+    expect(document.activeElement).toBe(wrapper)
+    // R2 ui WR-02 still holds: no description on the wrapper, and the sentence stays in the text.
+    expect(wrapper).not.toHaveAttribute('aria-describedby')
+    expect(spoken(onlyTag(container))).toMatch(/^(Linked only|Revert|Pull request: merged into)/)
+
+    // The next focus shows it again.
+    fireEvent.blur(wrapper)
+    fireEvent.focus(wrapper)
+    await waitFor(() => expect(tooltipShown()).toBe(true))
+  })
+
+  it('Esc closes a tooltip opened by hover while focus is elsewhere', async () => {
+    const { container } = render(<RevertTag />)
+    const wrapper = onlyTag(container).parentElement as HTMLElement
+    fireEvent.mouseEnter(wrapper)
+    await waitFor(() => expect(tooltipShown()).toBe(true))
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    await waitFor(() => expect(tooltipShown()).toBe(false))
+  })
+
   it('the icon is decoration only', () => {
     const { container } = render(<PrStateTag state="open" />)
     expect(container.querySelector('.anticon')).toHaveAttribute('aria-hidden', 'true')
