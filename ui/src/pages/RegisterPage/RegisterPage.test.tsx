@@ -151,4 +151,65 @@ describe('/group12', () => {
     expect(getAccessToken()).toBe(ACCESS)
     expect(paths).not.toContain('/auth/refresh')
   })
+
+  it('while the options load, shows the title and a 4-row active skeleton, and no form', async () => {
+    handlers['/auth/options'] = () => new Promise<Response>(() => {})
+    renderPage()
+    expect(screen.getByRole('heading', { level: 3, name: /^Join / })).toBeInTheDocument()
+    const skeleton = document.querySelector('.ant-skeleton.ant-skeleton-active')
+    expect(skeleton).not.toBeNull()
+    expect(skeleton?.querySelectorAll('.ant-skeleton-paragraph > li')).toHaveLength(4)
+    expect(screen.queryByLabelText('GitHub username')).toBeNull()
+  })
+
+  it('registration off replaces the form with the unavailable Result and Go to sign in', async () => {
+    handlers['/auth/options'] = () =>
+      json(200, { registration: false, email_login: true, password_login: true })
+    renderPage()
+    expect(await screen.findByText('Registration is temporarily unavailable.')).toBeInTheDocument()
+    expect(screen.getByText('Try again later or ask your team lead.')).toBeInTheDocument()
+    expect(document.querySelector('.ant-result-warning')).not.toBeNull()
+    expect(screen.queryByLabelText('GitHub username')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Create account' })).toBeNull()
+
+    const goLogin = screen.getByRole('button', { name: 'Go to sign in' })
+    expect(goLogin).not.toHaveClass('ant-btn-primary')
+    fireEvent.click(goLogin)
+    expect(await screen.findByText('LOGIN PAGE')).toBeInTheDocument()
+  })
+
+  it('an options network failure shows the retry Alert, and Reload registration form refetches', async () => {
+    let fail = true
+    handlers['/auth/options'] = () => {
+      if (fail) throw new TypeError('Failed to fetch')
+      return json(200, OPTIONS_ON)
+    }
+    renderPage()
+    expect(await screen.findByText("Couldn't load the registration form.")).toBeInTheDocument()
+    expect(screen.getByText('Check your connection and try again.')).toBeInTheDocument()
+    expect(screen.queryByLabelText('GitHub username')).toBeNull()
+
+    fail = false
+    fireEvent.click(screen.getByRole('button', { name: 'Reload registration form' }))
+    expect(await screen.findByLabelText('GitHub username')).toBeInTheDocument()
+    expect(screen.queryByText("Couldn't load the registration form.")).toBeNull()
+    expect(paths.filter((p) => p === '/auth/options')).toHaveLength(2)
+  })
+
+  it('a not_org_member refusal keeps the teammate on /group12 with the line under GitHub username', async () => {
+    handlers['/auth/register'] = () =>
+      json(403, { detail: 'not a member', code: 'not_org_member' })
+    const store = renderPage()
+    await screen.findByLabelText('GitHub username')
+    fillValid()
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
+    expect(
+      await screen.findByText(
+        'This GitHub account is not in the ulbi-project-group-12 organization. Ask your team lead to add you, then try again.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText('location')).toHaveTextContent(/^\/group12$/)
+    expect(store.getState().auth.user).toBeNull()
+    expect(getAccessToken()).toBeNull()
+  })
 })

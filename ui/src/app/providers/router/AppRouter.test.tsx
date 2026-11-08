@@ -251,3 +251,43 @@ describe('AppRouter: /verify-email route', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 })
+
+describe('AppRouter: /group12 route', () => {
+  // A teammate opens the registration link in a fresh tab: no session in memory.
+  const openRegister = () => {
+    clearAccessToken()
+    const store = configureStore({
+      reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
+      middleware: (gDM) => gDM().concat(rtkApi.middleware),
+    })
+    fetchMock.mockImplementation(async (input: unknown) => {
+      const path = new URL((input as Request).url).pathname.replace(/^\/api\/v1/, '')
+      requests.push(path)
+      if (path === '/auth/options')
+        return json(200, { registration: true, email_login: true, password_login: true })
+      return json(404, { detail: 'nope', code: 'not_found' })
+    })
+    render(
+      <Provider store={store}>
+        <MemoryRouter initialEntries={['/group12']}>
+          <App>
+            <AppRouter />
+            <Where />
+          </App>
+        </MemoryRouter>
+      </Provider>,
+    )
+    return store
+  }
+
+  it('is public: the registration form renders without the app shell and never boots a session', async () => {
+    const store = openRegister()
+    expect(await screen.findByLabelText('GitHub username')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 3, name: /^Join / })).toBeInTheDocument()
+    expect(screen.getByLabelText('location')).toHaveTextContent(/^\/group12$/)
+    expect(shell.renders).toBe(0)
+    expect(requests).toEqual(['/auth/options'])
+    expect(requests).not.toContain('/auth/refresh')
+    expect(store.getState().auth.user).toBeNull()
+  })
+})
