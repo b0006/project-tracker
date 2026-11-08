@@ -11,6 +11,9 @@ message. Any other key only *links*. A revert (head ref `revert-…` or a title 
 `Revert "`) never drives: everything it names is link-only, checked before any key matching
 (RESEARCH Pitfall 2).
 
+`normalize_github_login` cleans and checks a GitHub handle the lead types (D-19): GitHub's
+username rule, after dropping surrounding whitespace and one leading `@`.
+
 `parse_pr_url` is the one parser of a pull request URL a person gives the tracker (MCP
 `link_pr`, T-04-23): only `https://github.com/<org>/<repo>/pull/<n>`, the owner being the team's
 org. The tracker never fetches that URL; it builds the api.github.com path from the parts.
@@ -110,3 +113,21 @@ def parse_pr_url(url: str | None, *, org: str) -> tuple[str, int] | None:
     if number < 1:
         return None
     return f"{org}/{m['repo']}", number
+
+
+# GitHub's username rule (RESEARCH A4): 1-39 letters, digits and single dashes, no dash at
+# either end. The UI checks the same pattern (UI-SPEC Contract 5).
+GITHUB_LOGIN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$")
+
+
+def normalize_github_login(raw: str | None) -> str | None:
+    """A handle as the lead typed it, cleaned: surrounding spaces and one leading `@` dropped.
+    Empty means "no handle" (None). Raises `ValueError` when the rest breaks GitHub's rule."""
+    text = (raw or "").strip()
+    if text.startswith("@"):
+        text = text[1:]
+    if not text:
+        return None
+    if not GITHUB_LOGIN_RE.fullmatch(text):
+        raise ValueError("Not a GitHub username.")
+    return text

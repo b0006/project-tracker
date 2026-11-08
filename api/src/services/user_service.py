@@ -24,9 +24,16 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..core.errors import AuthenticationError, BadRequestError, ConflictError, NotFoundError
+from ..core.errors import (
+    AuthenticationError,
+    BadRequestError,
+    ConflictError,
+    NotFoundError,
+    UnprocessableError,
+)
+from ..core.github_keys import normalize_github_login
 from ..core.security import generate_temp_password, hash_password, verify_password
-from ..models import ApiToken, User
+from ..models import ApiToken, GithubUnmappedAccount, User
 from .authz import Actor, require_lead
 
 # New and changed usernames only (D-19). Legacy names that do not match are kept as long as they
@@ -38,6 +45,14 @@ ROLES = ("lead", "member")
 MIN_PASSWORD_LENGTH = 10
 
 _USERNAME_TAKEN = "Username already taken, regardless of letter case."
+_GITHUB_LOGIN_INVALID = (
+    "GitHub handles use letters, numbers and single dashes, up to 39 characters."
+)
+_GITHUB_LOGIN_TAKEN = "Another account already has this GitHub handle."
+
+# Request keys that touch a GitHub identity: lead-only, even on the caller's own account (D-19,
+# T-04-38). A member who could set their own handle could claim someone else's pull requests.
+GITHUB_IDENTITY_KEYS = ("github_login", "send_invite")
 
 # MCP tools read `me` (any case) as "the caller" (`_resolve_usernames`), so an account named `me`
 # could never be assigned or filtered there (WR-04). `github` is the built-in system account's name
@@ -151,15 +166,25 @@ async def check_new_password(user: User, new_password: str) -> None:
 
 
 async def create_user(
-    db: AsyncSession, *, actor: Actor, username: str, name: str, role: str = "member"
+    db: AsyncSession,
+    *,
+    actor: Actor,
+    username: str,
+    name: str,
+    role: str = "member",
+    github_login: str | None = None,
 ) -> tuple[User, str]:
-    """Create an account with a one-time temporary password. Returns (user, temporary_password)."""
+    """Create an account with a one-time temporary password. Returns (user, temporary_password).
+    An optional GitHub handle is set the same way as on edit (`set_github_login`)."""
     require_lead(actor)
     clean = validate_new_username(username)
     if role not in ROLES:
         raise BadRequestError("role_invalid", "Role must be lead or member.")
     if await get_user_by_username_ci(db, clean, exclude_system=False) is not None:
         raise ConflictError("username_taken", _USERNAME_TAKEN)
+    handle = _clean_github_login(github_login)
+    if handle is not None:
+        await _check_github_login_free(db, handle, user_id=None)
 
     temp = generate_temp_password()
     user = User(
@@ -177,9 +202,12 @@ async def create_user(
         async with db.begin_nested():
             db.add(user)
             await db.flush()
+            if handle is not None:
+                await set_github_login(db, actor=actor, target=user, raw=handle)
     except IntegrityError as exc:
-        # A concurrent create won the race; uq_users_username_lower rejected this insert.
-        raise ConflictError("username_taken", _USERNAME_TAKEN) from exc
+        # A concurrent create won the race; uq_users_username_lower (or the GitHub handle
+        # index) rejected this insert.
+        raise _conflict_from(exc) from exc
     return user, temp
 
 
@@ -345,8 +373,11 @@ async def update_profile(
     """Edit username, display name or avatar color. Self, or a lead for anyone (SEC-01).
 
     Authorization comes before the existence check, so a member editing any other id gets
-    `forbidden`, whether or not the user exists (ROLE-02)."""
-    if actor.id != user_id:
+    `forbidden`, whether or not the user exists (ROLE-02). `github_login` (and `send_invite`)
+    are lead-only even on the caller's own account (D-19): a member gets `forbidden` and nothing
+    changes. `send_invite` needs a handle once the changes are applied (422
+    `github_login_invalid`); the invite itself is the adapter's, after the commit (D-20)."""
+    if actor.id != user_id or any(key in changes for key in GITHUB_IDENTITY_KEYS):
         require_lead(actor)
     target = await db.get(User, user_id)
     if target is None:
@@ -373,7 +404,91 @@ async def update_profile(
             if "avatar_color" in changes:
                 # An explicit null clears the picked color.
                 target.avatar_color = changes["avatar_color"]
+            if "github_login" in changes:
+                await set_github_login(db, actor=actor, target=target, raw=changes["github_login"])
+            if changes.get("send_invite") and target.github_login is None:
+                raise UnprocessableError(
+                    "github_login_invalid", "Add a GitHub handle to send an org invite."
+                )
             await db.flush()
     except IntegrityError as exc:
-        raise ConflictError("username_taken", _USERNAME_TAKEN) from exc
+        raise _conflict_from(exc) from exc
     return target
+
+
+def _conflict_from(exc: IntegrityError) -> ConflictError:
+    """The 409 for a unique violation that lost a race with a concurrent write."""
+    if "github" in str(exc.orig):
+        return ConflictError("github_login_taken", _GITHUB_LOGIN_TAKEN)
+    return ConflictError("username_taken", _USERNAME_TAKEN)
+
+
+def _clean_github_login(raw: str | None) -> str | None:
+    try:
+        return normalize_github_login(raw)
+    except ValueError:
+        raise UnprocessableError("github_login_invalid", _GITHUB_LOGIN_INVALID) from None
+
+
+async def _check_github_login_free(db: AsyncSession, login: str, *, user_id: int | None) -> None:
+    """409 when another account (the system one included) holds `login` in any case. Both sides
+    fold in SQLite, the same rule as `uq_users_github_login_lower`."""
+    stmt = select(User.id).where(func.lower(User.github_login) == func.lower(login))
+    if user_id is not None:
+        stmt = stmt.where(User.id != user_id)
+    if (await db.execute(stmt.limit(1))).first() is not None:
+        raise ConflictError("github_login_taken", _GITHUB_LOGIN_TAKEN)
+
+
+async def set_github_login(
+    db: AsyncSession, *, actor: Actor, target: User, raw: str | None
+) -> User:
+    """Set, change or clear `target`'s GitHub handle (D-19). Lead only; never the built-in
+    GitHub account. Only flushes.
+
+    The handle is cleaned (`normalize_github_login`: spaces and one leading `@` dropped, GitHub's
+    username rule, 422 `github_login_invalid`) and unique in any case (409
+    `github_login_taken`). A different handle clears the bound numeric id, since it may name a
+    different GitHub account; a change of letter case only keeps it (GitHub logins are
+    case-insensitive). Clearing sets both to null. A handle without a bound id that equals an
+    undismissed unmapped account's login binds that account's id and deletes the row, unless
+    another user already holds that id (same rule as mapping it from the prompt)."""
+    require_lead(actor)
+    _refuse_system(target)
+    login = _clean_github_login(raw)
+    if login is None:
+        target.github_login = None
+        target.github_user_id = None
+        await db.flush()
+        return target
+    await _check_github_login_free(db, login, user_id=target.id)
+    if (target.github_login or "").lower() != login.lower():
+        target.github_user_id = None
+    target.github_login = login
+    if target.github_user_id is None:
+        await _bind_unmapped(db, target, login)
+    await db.flush()
+    return target
+
+
+async def _bind_unmapped(db: AsyncSession, target: User, login: str) -> None:
+    row = (
+        await db.execute(
+            select(GithubUnmappedAccount)
+            .where(
+                func.lower(GithubUnmappedAccount.login) == func.lower(login),
+                GithubUnmappedAccount.dismissed_at.is_(None),
+            )
+            .order_by(GithubUnmappedAccount.last_seen.desc(), GithubUnmappedAccount.id.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        return
+    holder = (
+        await db.execute(select(User.id).where(User.github_user_id == row.github_user_id).limit(1))
+    ).first()
+    if holder is not None and holder[0] != target.id:
+        return
+    target.github_user_id = row.github_user_id
+    await db.delete(row)

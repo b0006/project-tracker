@@ -17,6 +17,9 @@ class UserCreateRequest(BaseModel):
     username: str = Field(max_length=64)
     name: str = Field(min_length=1, max_length=200)
     role: Literal["lead", "member"] = "member"
+    # Optional GitHub handle (D-19). Cleaned and checked in user_service (a leading `@` and
+    # surrounding spaces are dropped), so the client gets `github_login_invalid`.
+    github_login: str | None = Field(default=None, max_length=64)
 
 
 class TemporaryPasswordResponse(BaseModel):
@@ -38,6 +41,9 @@ class UserPatchRequest(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=200)
     # Explicitly-null value clears the picked color (fall back to hash in UI).
     avatar_color: str | None = Field(default=None, pattern=HEX_COLOR_RE)
+    # Lead only, even on your own account (D-19). An explicit null or "" clears the handle and
+    # the bound GitHub id; any change of handle clears the bound id too.
+    github_login: str | None = Field(default=None, max_length=64)
 
 
 class RoleChangeRequest(BaseModel):

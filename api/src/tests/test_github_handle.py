@@ -80,7 +80,7 @@ def test_normalize_github_login_strips_and_accepts(raw, clean):
 
 
 @pytest.mark.parametrize(
-    "raw", ["-a", "a-", "a--b", "a_b", "x" * 40, "@@a", "a b", "ivan.dev", "ы", "a\n"]
+    "raw", ["-a", "a-", "a--b", "a_b", "x" * 40, "@@a", "a b", "ivan.dev", "ы", "a\nb"]
 )
 def test_normalize_github_login_refuses_what_github_refuses(raw):
     with pytest.raises(ValueError):
@@ -209,9 +209,7 @@ async def test_a_member_still_renames_themselves(client: AsyncClient, member, me
     assert (await _db_user(member.id)).name == "Renamed"
 
 
-async def test_a_member_setting_a_handle_on_a_missing_user_is_403(
-    client: AsyncClient, member_auth
-):
+async def test_a_member_setting_a_handle_on_a_missing_user_is_403(client: AsyncClient, member_auth):
     r = await _patch(client, 999_999, {"github_login": "x"}, member_auth)
     assert r.status_code == 403
 

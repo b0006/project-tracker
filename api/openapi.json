@@ -3252,6 +3252,18 @@
       },
       "UserCreateRequest": {
         "properties": {
+          "github_login": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Github Login"
+          },
           "name": {
             "maxLength": 200,
             "minLength": 1,
@@ -3295,6 +3307,18 @@
               }
             ],
             "title": "Avatar Color"
+          },
+          "github_login": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Github Login"
           },
           "name": {
             "anyOf": [
@@ -6174,7 +6198,7 @@
         ]
       },
       "patch": {
-        "description": "Self, or a lead for anyone. Profile fields only; no password writes here.",
+        "description": "Self, or a lead for anyone. Profile fields only; no password writes here. The GitHub\nhandle (`github_login`) is lead-only, even on your own account (D-19).",
         "operationId": "patch_user",
         "parameters": [
           {

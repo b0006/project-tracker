@@ -835,12 +835,14 @@ export type TemporaryPasswordResponse = {
   user: UserResponse;
 };
 export type UserCreateRequest = {
+  github_login?: string | null;
   name: string;
   role?: "lead" | "member";
   username: string;
 };
 export type UserPatchRequest = {
   avatar_color?: string | null;
+  github_login?: string | null;
   name?: string | null;
   username?: string | null;
 };

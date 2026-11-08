@@ -55,7 +55,12 @@ async def create_user(
 ) -> TemporaryPasswordResponse:
     """Lead-only. The temporary password is in this response body and nowhere else (D-10)."""
     u, temp = await user_service.create_user(
-        db, actor=current_user, username=data.username, name=data.name, role=data.role
+        db,
+        actor=current_user,
+        username=data.username,
+        name=data.name,
+        role=data.role,
+        github_login=data.github_login,
     )
     await db.commit()
     await db.refresh(u)
@@ -81,7 +86,8 @@ async def patch_user(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> UserResponse:
-    """Self, or a lead for anyone. Profile fields only; no password writes here."""
+    """Self, or a lead for anyone. Profile fields only; no password writes here. The GitHub
+    handle (`github_login`) is lead-only, even on your own account (D-19)."""
     u = await user_service.update_profile(
         db, actor=current_user, user_id=user_id, changes=data.model_dump(exclude_unset=True)
     )
