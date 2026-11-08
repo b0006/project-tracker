@@ -1,4 +1,4 @@
-import { useEffect, useState, type Ref } from 'react'
+import { useEffect, useRef, useState, type Ref } from 'react'
 import { App, Button, Form, Input, type InputRef } from 'antd'
 import { setUser, useChangePasswordMutation } from '@/entities/User'
 import { errorMessage, getErrorCode, setAccessToken } from '@/shared/api'
@@ -93,7 +93,13 @@ export const ChangePasswordForm = ({
     if (sessionEnded) form.setFields([{ name: 'current_password', errors: [copy.sessionEnded] }])
   }, [sessionEnded, form, copy.sessionEnded])
 
+  // A second submit while the request runs does nothing. `loading` arrives a render or two late,
+  // and a second change would go out on the session the first one just rotated.
+  const inFlight = useRef(false)
+
   const handleFinish = async (values: Values) => {
+    if (inFlight.current) return
+    inFlight.current = true
     try {
       const req = changePassword({
         // Inside the fresh-link window the request carries no current_password at all.
@@ -119,6 +125,8 @@ export const ChangePasswordForm = ({
       } else {
         message.error(errorMessage(code))
       }
+    } finally {
+      inFlight.current = false
     }
   }
 

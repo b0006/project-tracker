@@ -143,6 +143,29 @@ describe('ChangePasswordForm', () => {
     expect(dispatch).toHaveBeenCalledWith({ type: 'auth/setUser', payload: user })
   })
 
+  it('a second submit while the change runs sends nothing', async () => {
+    let release: (v: unknown) => void = () => {}
+    changePassword.mockReturnValue({
+      reset: forgetResult,
+      unwrap: () =>
+        new Promise((resolve) => {
+          release = resolve
+        }),
+    })
+    const { onSuccess } = renderForm('settings')
+    fill('my-current-pass', 'a-good-new-password')
+    submit('Change password')
+    await waitFor(() => expect(changePassword).toHaveBeenCalledTimes(1))
+    // A second Enter after the first validation settled, before `loading` shows.
+    submit('Change password')
+    await new Promise((r) => setTimeout(r, 50))
+    expect(changePassword).toHaveBeenCalledTimes(1)
+
+    release({ access_token: 'fresh-token', expires_in: 3600, user })
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1))
+    expect(changePassword).toHaveBeenCalledTimes(1)
+  })
+
   it('inside the fresh-link window the forced form has no Temporary password and sends none (D-10)', async () => {
     changePassword.mockReturnValue({
       reset: forgetResult,
