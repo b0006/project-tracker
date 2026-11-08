@@ -28,9 +28,9 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 ## Current Position
 
 Phase: 5 (Team Docs and Architecture Space) — EXECUTING
-Plan: 12 of 14 complete (next: 05-13)
+Plan: 13 of 14 complete (next: 05-14)
 Status: Executing
-Last activity: 2026-11-08 — 05-12 complete: MCP docs tools list_docs, get_doc (whole body or one section span, absolute /docs links, archived readable), get_conventions(topic) (17 topics + aliases over conventions/ sections, unknown topic → 3 docs search suggestions, anchor-existence guard test) and lead-only save_doc (preview by default, confirm writes through create_page/save_page, revision required to edit: 422 revision_required, stale_doc names the current revision); search gains scope tickets|docs|all, get_ticket gains doc_links; D-19 on every MCP read; ADR 0019 raises the MCP cap to 30 (29 used, test_mcp.py lock); _docs/MCP-SETUP.md documents the four tools (save_doc never auto-approved) (api 2298 passed, ui 1262 passed)
+Last activity: 2026-11-08 — 05-13 complete: spec progress rows (REST GET /specs/progress and MCP spec_progress) carry docs [{path, title, kind, status}] per spec:* label, per caller through docs_service.visible_clause (non-archived, plain pages first then ADRs by path; MCP wraps titles); labels only doc pages carry are 0/0 rows; Team page Specs panel shows Architecture →, No architecture page yet, the lead's Create one (/docs/_new?path=product/&spec=…) and No tickets yet; test_docs_visibility.py sweeps every REST and MCP docs read path (a lead-only page looks like a missing one to members, writes 403, the lead sees it everywhere; no leak found, mutation-checked) (api 2305 passed, ui 1266 passed)
 
 Progress: [███████░░░] 67% (3/6 phases; Phase 3: 7/7 plans, verified 15/15, UAT 13/13, deployed)
 
