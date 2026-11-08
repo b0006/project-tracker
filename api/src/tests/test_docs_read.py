@@ -17,7 +17,7 @@ from sqlalchemy.exc import IntegrityError
 
 from src.core import doc_outline
 from src.core.db import SessionLocal
-from src.models import DocPage, DocPageVersion, User
+from src.models import DocPage, DocPageVersion, DocSection, User
 from src.services import docs_service
 
 REPO = Path(__file__).resolve().parents[3]
@@ -234,3 +234,159 @@ def test_read_bundle_stays_inside_the_root(tmp_path: Path):
     assert [(f.relpath, f.path) for f in files] == [
         ("docs/adr/0001-kept.md", "tracker/adr/0001-kept")
     ]
+
+
+# ── ADR status and supersede links (D-03, D-14) ───────────────────────────────
+
+ADR_0006 = "tracker/adr/0006-migrations-in-api-container-command"
+ADR_0016 = "tracker/adr/0016-worker-container-and-migrate-one-shot"
+
+
+def _front_title(path: Path) -> str:
+    # An independent reading of the front matter: the `title:` line inside the leading block.
+    lines = path.read_text(encoding="utf-8").splitlines()
+    assert lines[0] == "---", path
+    block = lines[1 : lines.index("---", 1)]
+    return next(line.split(":", 1)[1].strip() for line in block if line.startswith("title:"))
+
+
+async def test_adr_0006_is_superseded_by_0016_both_ways(client: AsyncClient, synced, member_auth):
+    r = await client.get(f"{BASE}/pages/by-path/{ADR_0006}", headers=member_auth)
+    assert r.status_code == 200, r.text
+    old = r.json()
+    assert old["kind"] == "adr"
+    assert old["status"] == "superseded"
+    assert old["superseded_by"] == {
+        "path": ADR_0016,
+        "title": _front_title(REPO / "docs/adr/0016-worker-container-and-migrate-one-shot.md"),
+    }
+
+    r = await client.get(f"{BASE}/pages/by-path/{ADR_0016}", headers=member_auth)
+    new = r.json()
+    assert new["status"] == "accepted"
+    assert new["superseded_by"] is None
+    assert new["supersedes"] == [{"path": ADR_0006, "title": old["title"]}]
+
+
+async def test_every_adr_title_is_its_front_matter_title(client: AsyncClient, synced, member_auth):
+    rows = (await client.get(f"{BASE}/tree", headers=member_auth)).json()["pages"]
+    titles = {row["path"]: row["title"] for row in rows}
+    statuses = {row["path"]: row["status"] for row in rows}
+    for file in sorted(REPO.glob(doc_outline.ADR_GLOB)):
+        path = f"tracker/adr/{file.name[:-3]}"
+        assert titles[path] == _front_title(file), path
+        assert statuses[path] in {"accepted", "proposed", "superseded"}, path
+
+
+async def test_adr_front_matter_is_never_a_section(client: AsyncClient, synced, member_auth):
+    async with SessionLocal() as db:
+        headings = (
+            await db.execute(
+                select(DocSection.heading)
+                .join(DocPage, DocPage.id == DocSection.page_id)
+                .where(DocPage.kind == "adr")
+            )
+        ).scalars()
+        stored = list(headings)
+    assert stored
+    for stem in _adr_stems():
+        r = await client.get(f"{BASE}/pages/by-path/tracker/adr/{stem}", headers=member_auth)
+        stored += [s["heading"] for s in r.json()["sections"]]
+        assert not r.json()["body_md"].startswith("---"), stem
+    assert not [h for h in stored if h.startswith(("id:", "deciders"))]
+
+
+def test_adr_meta_parses_status_number_and_refuses_a_bogus_status():
+    front, body = doc_outline.strip_front_matter(
+        "---\nid: 0016\ntitle: T: with colon\nstatus: superseded by 0018\n---\n## Context\n"
+    )
+    assert front["id"] == "0016"
+    assert front["title"] == "T: with colon"
+    assert body == "## Context\n"
+    meta = doc_outline.adr_meta("docs/adr/0016-x.md", front)
+    assert meta == doc_outline.AdrMeta(
+        number="0016", title="T: with colon", status="superseded", superseded_by_number="0018"
+    )
+    accepted = doc_outline.adr_meta("docs/adr/0007-y.md", {"title": "Y", "status": "accepted"})
+    assert (accepted.number, accepted.status, accepted.superseded_by_number) == (
+        "0007",
+        "accepted",
+        None,
+    )
+    with pytest.raises(ValueError, match=r"0009-z\.md"):
+        doc_outline.adr_meta("docs/adr/0009-z.md", {"title": "Z", "status": "bogus"})
+    assert doc_outline.repo_position("docs/adr/0016-x.md") == 16
+    assert doc_outline.repo_position("docs/ARCHITECTURE.md") == list(
+        doc_outline.FIXED_BUNDLE
+    ).index("docs/ARCHITECTURE.md")
+
+
+# ── Links between repo docs (D-17, gate decision "Links") ────────────────────
+
+
+async def test_architecture_links_are_rewritten_on_read_not_in_history(
+    client: AsyncClient, synced, member_auth
+):
+    assert "](adr/README.md)" in (REPO / "docs/ARCHITECTURE.md").read_text(encoding="utf-8")
+    r = await client.get(f"{BASE}/pages/by-path/tracker/architecture", headers=member_auth)
+    body = r.json()["body_md"]
+    assert "](/docs)" in body
+    assert "adr/README.md)" not in body
+    assert "](#deviations)" in body
+    async with SessionLocal() as db:
+        stored = (
+            await db.execute(
+                select(DocPageVersion.body_md)
+                .join(DocPage, DocPage.id == DocPageVersion.page_id)
+                .where(DocPage.path == "tracker/architecture")
+            )
+        ).scalar_one()
+    assert "](adr/README.md)" in stored
+
+
+async def test_adr_links_point_at_doc_pages(client: AsyncClient, synced, member_auth):
+    r = await client.get(f"{BASE}/pages/by-path/{ADR_0006}", headers=member_auth)
+    body = r.json()["body_md"]
+    assert f"](/docs/{ADR_0016})" in body
+    assert "](0016-worker-container-and-migrate-one-shot.md)" not in body
+
+
+SRC = "docs/ARCHITECTURE.md"
+BLOB = "https://github.com/ulbi-project-group-12/project-tracker/blob/main/"
+
+
+def test_rewrite_links_leaves_code_and_external_links_alone():
+    body = (
+        "Code `[a](x.md)` and [real](https://example.com/x.md), [mail](mailto:a@b.c), "
+        "[here](#data-model).\n\n```md\n[fenced](adr/0016-x.md)\n```\n"
+    )
+    assert doc_outline.rewrite_links(SRC, body) == body
+
+
+def test_rewrite_links_maps_bundled_files_readme_and_fragments():
+    body = (
+        "[adr](adr/0016-x.md) [index](adr/README.md) "
+        "[fe](pattern-library/frontend.md#2-fsd-structure) [mcp](../_docs/MCP-SETUP.md)\n"
+    )
+    assert doc_outline.rewrite_links(SRC, body) == (
+        "[adr](/docs/tracker/adr/0016-x) [index](/docs) "
+        "[fe](/docs/conventions/frontend#2-fsd-structure) [mcp](/docs/guides/mcp-setup)\n"
+    )
+    assert doc_outline.rewrite_links(SRC, "[a](adr/0016-x.md)", base="https://ulbi.example") == (
+        "[a](https://ulbi.example/docs/tracker/adr/0016-x)"
+    )
+
+
+def test_rewrite_links_sends_other_repo_files_to_github_and_drops_escapes():
+    body = "[compose](../deploy/compose.yml#L3) and [outside](../../CLAUDE.md) end\n"
+    assert doc_outline.rewrite_links(SRC, body) == (
+        f"[compose]({BLOB}deploy/compose.yml#L3) and outside end\n"
+    )
+
+
+def test_rewrite_links_keeps_titles_and_rewrites_reference_definitions():
+    source = "docs/adr/0006-migrations-in-api-container-command.md"
+    body = '[t](0016-x.md "Worker") and [ref][r]\n\n[r]: 0017-y.md\n'
+    assert doc_outline.rewrite_links(source, body) == (
+        '[t](/docs/tracker/adr/0016-x "Worker") and [ref][r]\n\n[r]: /docs/tracker/adr/0017-y\n'
+    )

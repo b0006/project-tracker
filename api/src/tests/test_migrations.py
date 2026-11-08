@@ -839,6 +839,97 @@ def test_0012_downgrade_restores_notifications(db: Path):
     assert _q(db, "SELECT count(*) FROM users") == [(3,)]
 
 
+# ── 0013: docs (D-04, D-19) ──────────────────────────────────────────────────
+
+DOCS_TABLES = {"doc_pages", "doc_page_versions", "doc_sections", "doc_comments"}
+DOCS_INDEXES = {"ix_doc_sections_page_id", "ix_doc_comments_page_id"}
+_INSERT_PAGE = (
+    "INSERT INTO doc_pages (path, title, source, spec_labels, created_at, updated_at) "
+    "VALUES (?, ?, 'team', '[]', datetime('now'), datetime('now'))"
+)
+_INSERT_VERSION = (
+    "INSERT INTO doc_page_versions (page_id, version, title, body_md, spec_labels, created_at) "
+    "VALUES (1, 1, 'Login', '# Login', '[]', datetime('now'))"
+)
+_INSERT_SECTION = (
+    "INSERT INTO doc_sections (page_id, anchor, heading, level, position, text) "
+    "VALUES (1, 'refresh', 'Refresh', 2, 1, 'single-flight token refresh')"
+)
+
+
+def test_0013_upgrade_from_0012_creates_the_docs_schema(db: Path):
+    _ok(db, "upgrade", "0012")
+    _exec(db, (_INSERT_USER, ("andrew", "Andrew")), (_INSERT_TICKET, ("Kept",)))
+    users = _q(db, "SELECT id, username FROM users ORDER BY id")
+
+    _ok(db, "upgrade", "head")
+
+    assert _version(db) == "0013"
+    assert _names(db, "table") >= DOCS_TABLES | {"doc_sections_fts"}
+    assert _names(db, "index") >= DOCS_INDEXES
+    assert _names(db, "trigger") >= ALL_TRIGGERS | APPEND_ONLY_TRIGGERS | DOCS_TRIGGERS
+    assert _q(db, "SELECT id, username FROM users ORDER BY id") == users
+    assert _q(db, "SELECT id, title FROM tickets") == [(1, "Kept")]
+    assert "visibility" in _columns(db, "doc_pages")
+    assert "visibility" in _columns(db, "doc_page_versions")
+    assert _q(db, "SELECT visibility FROM doc_pages") == []
+
+    _exec(db, (_INSERT_PAGE, ("product/login", "Login")), (_INSERT_VERSION, ()))
+    assert _q(
+        db, "SELECT kind, visibility, position, current_version, revision FROM doc_pages"
+    ) == [("page", "team", 0, 0, 1)]
+    with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+        _exec(db, ("UPDATE doc_page_versions SET body_md = 'rewritten'", ()))
+    with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+        _exec(db, ("DELETE FROM doc_page_versions", ()))
+    assert _q(db, "SELECT body_md FROM doc_page_versions") == [("# Login",)]
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        _exec(
+            db,
+            (
+                "INSERT INTO doc_pages (path, title, source, visibility, spec_labels, created_at, "
+                "updated_at) VALUES ('tracker/x', 'X', 'repo', 'lead', '[]', datetime('now'), "
+                "datetime('now'))",
+                (),
+            ),
+        )
+
+    _exec(db, (_INSERT_SECTION, ()))
+    assert _q(db, "SELECT rowid FROM doc_sections_fts WHERE doc_sections_fts MATCH 'flight'") == [
+        (1,)
+    ]
+    _exec(db, ("DELETE FROM doc_sections", ()))
+    assert _q(db, "SELECT rowid FROM doc_sections_fts WHERE doc_sections_fts MATCH 'flight'") == []
+
+
+def test_0013_downgrade_drops_only_the_docs_schema(db: Path):
+    _ok(db, "upgrade", "head")
+    _exec(
+        db,
+        (_INSERT_USER, ("andrew", "Andrew")),
+        (_INSERT_TICKET, ("Kept",)),
+        (_INSERT_PAGE, ("product/login", "Login")),
+        (_INSERT_VERSION, ()),
+        (_INSERT_SECTION, ()),
+    )
+    triggers = _names(db, "trigger")
+
+    _ok(db, "downgrade", "0012")
+
+    assert _version(db) == "0012"
+    assert not (DOCS_TABLES | {"doc_sections_fts"}) & _names(db, "table")
+    assert not [t for t in _names(db, "table") if t.startswith("doc_")]
+    assert not DOCS_INDEXES & _names(db, "index")
+    assert not DOCS_TRIGGERS & _names(db, "trigger")
+    assert _names(db, "trigger") == triggers - DOCS_TRIGGERS
+    assert _names(db, "trigger") >= ALL_TRIGGERS | APPEND_ONLY_TRIGGERS
+    assert _q(db, "SELECT id, title FROM tickets") == [(1, "Kept")]
+
+    _ok(db, "upgrade", "head")
+    assert _version(db) == HEAD
+    assert _names(db, "trigger") >= ALL_TRIGGERS | APPEND_ONLY_TRIGGERS | DOCS_TRIGGERS
+
+
 def test_check_and_single_head(db: Path):
     _ok(db, "upgrade", "head")
     r = _ok(db, "check")

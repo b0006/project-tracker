@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="9" skipped="0" tests="19" time="3.610" timestamp="2026-11-08T07:51:04.795106-06:00" hostname="Mac"><testcase classname="src.tests.test_docs_read" name="test_member_reads_the_architecture_page" time="0.300" /><testcase classname="src.tests.test_docs_read" name="test_tree_lists_every_repo_doc_at_its_fixed_path" time="0.335" /><testcase classname="src.tests.test_docs_read" name="test_fenced_hash_lines_are_not_sections" time="0.279" /><testcase classname="src.tests.test_docs_read" name="test_second_sync_writes_no_version_and_rebuilds_sections" time="0.314" /><testcase classname="src.tests.test_docs_read" name="test_unknown_path_is_404_and_malformed_path_is_422" time="0.226" /><testcase classname="src.tests.test_docs_read" name="test_docs_routes_need_a_token" time="0.231" /><testcase classname="src.tests.test_docs_read" name="test_lead_page_is_hidden_from_members" time="0.290" /><testcase classname="src.tests.test_docs_read" name="test_a_repo_page_can_never_be_lead_only" time="0.164" /><testcase classname="src.tests.test_docs_read" name="test_read_bundle_stays_inside_the_root" time="0.012" /><testcase classname="src.tests.test_docs_read" name="test_adr_0006_is_superseded_by_0016_both_ways" time="0.225"><failure message="AssertionError: assert None == 'superseded'">client = &lt;httpx.AsyncClient object at 0x10a9df9b0&gt;
+synced = SyncResult(created=22, updated=0, unchanged=0, archived=0)
+member_auth = {'Authorization': 'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiIwMTllYTU2OS0xM2ZlLTQ1NGMtYjgwOS00M2UzYzllY2U...W1lIjoiTWVtYmVyIiwiaWF0IjoxNzk0MTQ1ODY3LCJleHAiOjE3OTQxODkwNjcsInR2IjowfQ.YGdsMNfbSsjyN9_RuNTkCy_We2jZH1PPESlUFyeEcQI'}
+
+    async def test_adr_0006_is_superseded_by_0016_both_ways(client: AsyncClient, synced, member_auth):
+        r = await client.get(f"{BASE}/pages/by-path/{ADR_0006}", headers=member_auth)
+        assert r.status_code == 200, r.text
+        old = r.json()
+        assert old["kind"] == "adr"
+&gt;       assert old["status"] == "superseded"
+E       AssertionError: assert None == 'superseded'
+
+src/tests/test_docs_read.py:258: AssertionError</failure></testcase><testcase classname="src.tests.test_docs_read" name="test_every_adr_title_is_its_front_matter_title" time="0.231"><failure message="AssertionError: tracker/adr/0001-layer-first-backend-layout&#10;assert '0001-layer-f...ackend-layout' == 'Keep the lay...ackend layout'&#10;  &#10;  - Keep the layer-first backend layout&#10;  + 0001-layer-first-backend-layout">client = &lt;httpx.AsyncClient object at 0x10a9df020&gt;
+synced = SyncResult(created=22, updated=0, unchanged=0, archived=0)
+member_auth = {'Authorization': 'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJmNDdhM2MzZC1hZDFjLTRmM2ItYWM2YS1iMjFmN2ZiOTU...W1lIjoiTWVtYmVyIiwiaWF0IjoxNzk0MTQ1ODY3LCJleHAiOjE3OTQxODkwNjcsInR2IjowfQ.80qYCBLlnA9xSybul4IX5GgqGT8wL-dlIRi-fYPHzIk'}
+
+    async def test_every_adr_title_is_its_front_matter_title(client: AsyncClient, synced, member_auth):
+        rows = (await client.get(f"{BASE}/tree", headers=member_auth)).json()["pages"]
+        titles = {row["path"]: row["title"] for row in rows}
+        statuses = {row["path"]: row["status"] for row in rows}
+        for file in sorted(REPO.glob(doc_outline.ADR_GLOB)):
+            path = f"tracker/adr/{file.name[:-3]}"
+&gt;           assert titles[path] == _front_title(file), path
+E           AssertionError: tracker/adr/0001-layer-first-backend-layout
+E           assert '0001-layer-f...ackend-layout' == 'Keep the lay...ackend layout'
+E             
+E             - Keep the layer-first backend layout
+E             + 0001-layer-first-backend-layout
+
+src/tests/test_docs_read.py:277: AssertionError</failure></testcase><testcase classname="src.tests.test_docs_read" name="test_adr_front_matter_is_never_a_section" time="0.276" /><testcase classname="src.tests.test_docs_read" name="test_adr_meta_parses_status_number_and_refuses_a_bogus_status" time="0.010"><failure message="AttributeError: module 'src.core.doc_outline' has no attribute 'adr_meta'. Did you mean: 'adr_path'?">def test_adr_meta_parses_status_number_and_refuses_a_bogus_status():
+        front, body = doc_outline.strip_front_matter(
+            "---\nid: 0016\ntitle: T: with colon\nstatus: superseded by 0018\n---\n## Context\n"
+        )
+        assert front["id"] == "0016"
+        assert front["title"] == "T: with colon"
+        assert body == "## Context\n"
+&gt;       meta = doc_outline.adr_meta("docs/adr/0016-x.md", front)
+               ^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: module 'src.core.doc_outline' has no attribute 'adr_meta'. Did you mean: 'adr_path'?
+
+src/tests/test_docs_read.py:306: AttributeError</failure></testcase><testcase classname="src.tests.test_docs_read" name="test_architecture_links_are_rewritten_on_read_not_in_history" time="0.322"><failure message="AssertionError: assert '](/docs)' in '# Architecture: Project Tracker\n\n&gt; Updated by every phase that changes the architecture (PLAT-03). Each section nam... 0006), ADR 0017 (GitHub status by snapshot and recompute) and ADR 0018 (a `github` system user marked `is_system`).\n'">client = &lt;httpx.AsyncClient object at 0x10ac09a50&gt;
+synced = SyncResult(created=22, updated=0, unchanged=0, archived=0)
+member_auth = {'Authorization': 'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiIwNjY0YmQyZS01ODkzLTRhYTQtOTljNy1kZjZhYjhkM2Q...W1lIjoiTWVtYmVyIiwiaWF0IjoxNzk0MTQ1ODY4LCJleHAiOjE3OTQxODkwNjgsInR2IjowfQ.fR4nouxKiCYkUeAawd2CY7Ce6dzsm4YfQNzgJGOscTE'}
+
+    async def test_architecture_links_are_rewritten_on_read_not_in_history(
+        client: AsyncClient, synced, member_auth
+    ):
+        assert "](adr/README.md)" in (REPO / "docs/ARCHITECTURE.md").read_text(encoding="utf-8")
+        r = await client.get(f"{BASE}/pages/by-path/tracker/architecture", headers=member_auth)
+        body = r.json()["body_md"]
+&gt;       assert "](/docs)" in body
+E       AssertionError: assert '](/docs)' in '# Architecture: Project Tracker\n\n&gt; Updated by every phase that changes the architecture (PLAT-03). Each section nam... 0006), ADR 0017 (GitHub status by snapshot and recompute) and ADR 0018 (a `github` system user marked `is_system`).\n'
+
+src/tests/test_docs_read.py:333: AssertionError</failure></testcase><testcase classname="src.tests.test_docs_read" name="test_adr_links_point_at_doc_pages" time="0.255"><failure message="AssertionError: assert '](/docs/tracker/adr/0016-worker-container-and-migrate-one-shot)' in '\n&gt; **Superseded by [ADR 0016](0016-worker-container-and-migrate-one-shot.md)** (Phase 4): migrations now run in the ...api command without `alembic upgrade head`; superseded by [ADR 0016](0016-worker-container-and-migrate-one-shot.md).\n'">client = &lt;httpx.AsyncClient object at 0x10a882030&gt;
+synced = SyncResult(created=22, updated=0, unchanged=0, archived=0)
+member_auth = {'Authorization': 'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiI5YTEwYzlkMC01YWFlLTQ4YTYtOTdlMC03MzU2ZDAzY2J...W1lIjoiTWVtYmVyIiwiaWF0IjoxNzk0MTQ1ODY4LCJleHAiOjE3OTQxODkwNjgsInR2IjowfQ.TMkyvBKck8afPYZHxCguwdm6Volx1YsHHNZifxsDOOE'}
+
+    async def test_adr_links_point_at_doc_pages(client: AsyncClient, synced, member_auth):
+        r = await client.get(f"{BASE}/pages/by-path/{ADR_0006}", headers=member_auth)
+        body = r.json()["body_md"]
+&gt;       assert f"](/docs/{ADR_0016})" in body
+E       AssertionError: assert '](/docs/tracker/adr/0016-worker-container-and-migrate-one-shot)' in '\n&gt; **Superseded by [ADR 0016](0016-worker-container-and-migrate-one-shot.md)** (Phase 4): migrations now run in the ...api command without `alembic upgrade head`; superseded by [ADR 0016](0016-worker-container-and-migrate-one-shot.md).\n'
+
+src/tests/test_docs_read.py:350: AssertionError</failure></testcase><testcase classname="src.tests.test_docs_read" name="test_rewrite_links_leaves_code_and_external_links_alone" time="0.010"><failure message="AttributeError: module 'src.core.doc_outline' has no attribute 'rewrite_links'">def test_rewrite_links_leaves_code_and_external_links_alone():
+        body = (
+            "Code `[a](x.md)` and [real](https://example.com/x.md), [mail](mailto:a@b.c), "
+            "[here](#data-model).\n\n```md\n[fenced](adr/0016-x.md)\n```\n"
+        )
+&gt;       assert doc_outline.rewrite_links(SRC, body) == body
+               ^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: module 'src.core.doc_outline' has no attribute 'rewrite_links'
+
+src/tests/test_docs_read.py:363: AttributeError</failure></testcase><testcase classname="src.tests.test_docs_read" name="test_rewrite_links_maps_bundled_files_readme_and_fragments" time="0.006"><failure message="AttributeError: module 'src.core.doc_outline' has no attribute 'rewrite_links'">def test_rewrite_links_maps_bundled_files_readme_and_fragments():
+        body = (
+            "[adr](adr/0016-x.md) [index](adr/README.md) "
+            "[fe](pattern-library/frontend.md#2-fsd-structure) [mcp](../_docs/MCP-SETUP.md)\n"
+        )
+&gt;       assert doc_outline.rewrite_links(SRC, body) == (
+               ^^^^^^^^^^^^^^^^^^^^^^^^^
+            "[adr](/docs/tracker/adr/0016-x) [index](/docs) "
+            "[fe](/docs/conventions/frontend#2-fsd-structure) [mcp](/docs/guides/mcp-setup)\n"
+        )
+E       AttributeError: module 'src.core.doc_outline' has no attribute 'rewrite_links'
+
+src/tests/test_docs_read.py:371: AttributeError</failure></testcase><testcase classname="src.tests.test_docs_read" name="test_rewrite_links_sends_other_repo_files_to_github_and_drops_escapes" time="0.006"><failure message="AttributeError: module 'src.core.doc_outline' has no attribute 'rewrite_links'">def test_rewrite_links_sends_other_repo_files_to_github_and_drops_escapes():
+        body = "[compose](../deploy/compose.yml#L3) and [outside](../../CLAUDE.md) end\n"
+&gt;       assert doc_outline.rewrite_links(SRC, body) == (
+               ^^^^^^^^^^^^^^^^^^^^^^^^^
+            f"[compose]({BLOB}deploy/compose.yml#L3) and outside end\n"
+        )
+E       AttributeError: module 'src.core.doc_outline' has no attribute 'rewrite_links'
+
+src/tests/test_docs_read.py:382: AttributeError</failure></testcase><testcase classname="src.tests.test_docs_read" name="test_rewrite_links_keeps_titles_and_rewrites_reference_definitions" time="0.006"><failure message="AttributeError: module 'src.core.doc_outline' has no attribute 'rewrite_links'">def test_rewrite_links_keeps_titles_and_rewrites_reference_definitions():
+        source = "docs/adr/0006-migrations-in-api-container-command.md"
+        body = '[t](0016-x.md "Worker") and [ref][r]\n\n[r]: 0017-y.md\n'
+&gt;       assert doc_outline.rewrite_links(source, body) == (
+               ^^^^^^^^^^^^^^^^^^^^^^^^^
+            '[t](/docs/tracker/adr/0016-x "Worker") and [ref][r]\n\n[r]: /docs/tracker/adr/0017-y\n'
+        )
+E       AttributeError: module 'src.core.doc_outline' has no attribute 'rewrite_links'
+
+src/tests/test_docs_read.py:390: AttributeError</failure></testcase></testsuite></testsuites>
