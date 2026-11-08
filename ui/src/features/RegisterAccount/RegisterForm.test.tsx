@@ -318,6 +318,23 @@ describe('RegisterForm: client rules (Interaction Contract 5, U14)', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it('editing the username after the password re-checks the password rule', async () => {
+    const SAME = "Your password can't be the same as your username."
+    renderForm()
+    fillValid()
+    type('Username', 'IvanTheGreat')
+    type('Password', 'ivanthegreat')
+    type('Confirm password', 'ivanthegreat')
+    submit()
+    expect(await within(itemOf('Password')).findByText(SAME)).toBeInTheDocument()
+    // A different username clears the stale failure without touching the password.
+    type('Username', 'IvanTheSecond')
+    await waitFor(() => expect(within(itemOf('Password')).queryByText(SAME)).toBeNull())
+    // And back: the password fails again.
+    type('Username', 'ivanthegreat')
+    expect(await within(itemOf('Password')).findByText(SAME)).toBeInTheDocument()
+  })
+
   it('refuses a confirmation that does not match', async () => {
     renderForm()
     fillValid()

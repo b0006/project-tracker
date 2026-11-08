@@ -255,6 +255,8 @@ export const RegisterForm = ({ onRegistered }: RegisterFormProps) => {
         label="Password"
         name="password"
         extra="At least 10 characters. It can't be your username."
+        // The rule reads the username, so a username edit re-checks the password.
+        dependencies={['username']}
         validateFirst
         rules={[
           { required: true, message: 'Enter a password.' },
