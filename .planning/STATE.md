@@ -4,10 +4,10 @@ current_phase: "5.1"
 current_phase_name: Sign-in and Registration
 status: executing
 stopped_at: Phase 5.1 UI-SPEC approved
-last_updated: "2026-11-08T16:08:59.605Z"
+last_updated: "2026-11-08T16:10:32.546Z"
 last_activity: 2026-11-08
-last_activity_desc: 05-01 complete (docs schema, outline, sync, REST reads)
-state_head: 1f492e44ff397bb74f1e9ae501d069b982fe9c17
+last_activity_desc: Phase 5.1 execution started
+state_head: f0b2d5988d628b82ce98e22a00949183325b40f8
 progress:
   total_phases: 10
   completed_phases: 4
@@ -23,14 +23,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 
 **Core value:** The board must reflect reality with near-zero effort, so the lead can run the team and produce the Friday report «Что сделано / Что планируем / Сложности» without chasing anyone or clicking through Jira-style ceremony.
-**Current focus:** Phase 4 — GitHub Automation and Background Worker
+**Current focus:** Phase 5.1 — Sign-in and Registration
 
 ## Current Position
 
-Phase: 5.1 (Sign-in and Registration) — READY TO EXECUTE
-Plan: 03 of 14 complete (next: 05-04)
-Status: Ready to execute
-Last activity: 2026-11-08 — 05-03 complete: TS slugger port (shared/lib/docAnchor) with a fixture shared by pytest and vitest, rehypeHeadingIds after sanitize, Markdown docs mode (headingIds, renderHeadingLink, ticketHashRefs), in-app /docs link rule, external images as links, scroll boxes, bundle-wide link check, A5 doc fix (api 2141 passed, ui 1022 passed)
+Phase: 5.1 (Sign-in and Registration) — EXECUTING
+Plan: 1 of 21
+Status: Executing Phase 5.1
+Last activity: 2026-11-08 — Phase 5.1 execution started
 
 Progress: [████░░░░░░] 40% (3/6 phases; Phase 3: 7/7 plans, verified 15/15, UAT 13/13, deployed)
 
