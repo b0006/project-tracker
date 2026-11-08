@@ -180,3 +180,32 @@ async def test_an_archived_page_is_not_listed(lead, alice):
     assert [(r.label, [d.path for d in r.docs]) for r in rows] == [
         ("spec:login", ["product/login"])
     ]
+
+
+async def test_lead_only_pages_reach_the_lead_only(client, lead, alice, login, as_user):
+    """D-19: the docs rows go through `visible_clause`. A label only lead-only pages carry is no
+    row at all for a member; on a label with tickets the member sees only the team page."""
+    with _travel(FRIDAY):
+        await _ticket(alice, "t", status="TODO", labels=["spec:login"])
+        await _doc(lead, "product/login", labels=["spec:login"], title="Login")
+        await _doc(lead, "lead/login-notes", labels=["spec:login"], visibility="lead")
+        await _doc(lead, "lead/plan", labels=["spec:secret-plan"], visibility="lead")
+        member_rest = await _rest(client, login, alice, "/specs/progress")
+        as_user(alice)
+        member_mcp = await m.spec_progress()
+        lead_rest = await _rest(client, login, lead, "/specs/progress")
+        as_user(lead)
+        lead_mcp = await m.spec_progress()
+
+    def _paths(body: dict) -> list[tuple[str, list[str]]]:
+        return [(r["label"], [d["path"] for d in r["docs"]]) for r in body["items"]]
+
+    assert _paths(member_rest) == _paths(member_mcp) == [("spec:login", ["product/login"])]
+    assert (
+        _paths(lead_rest)
+        == _paths(lead_mcp)
+        == [
+            ("spec:login", ["lead/login-notes", "product/login"]),
+            ("spec:secret-plan", ["lead/plan"]),
+        ]
+    )

@@ -1,0 +1,221 @@
+"""The D-19 leak sweep (05-13): a lead-only page leaves no trace for a member on any read path.
+
+One lead page (`lead/teamlead-memo`, Cyrillic title, the unique word `zebracorn` under
+`## Секрет`, the spec label `spec:secret-plan`, a lead comment, a ticket linking to its section)
+is read through every REST route and MCP tool that can reach a doc page. For a member each one
+answers like a page that does not exist: the same 404 `not_found` body as a never-created path or
+id, no list row, no search hit, `exists: false` with no title, no spec row. Writes on its id are
+403 `forbidden` (authorization before existence, D-07). The lead sees it everywhere.
+
+The tests go through the real REST client and the MCP tool functions, so a new read path that
+skips `docs_service.visible_clause` shows up here.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from src import mcp_server as m
+from src.core.db import SessionLocal
+from src.mcp_server.serializers import UNTRUSTED_CLOSE, UNTRUSTED_OPEN
+from src.models import User
+from src.services import docs_service
+
+PATH = "lead/teamlead-memo"
+TITLE = "Памятка тимлида"
+LABEL = "spec:secret-plan"
+WORD = "zebracorn"
+ANCHOR = "секрет"
+HEADING = "Секрет"
+INTRO = "Общие заметки."
+SECRET_LINE = "План пока закрыт:"
+BODY = f"# {TITLE}\n\n{INTRO}\n\n## {HEADING}\n\n{SECRET_LINE} {WORD}.\n"
+MISSING_PATH = "lead/never-created"
+MISSING_ID = 987_654
+API = "/api/v1"
+
+
+@pytest.fixture
+def as_user(monkeypatch):
+    def _set(user: User) -> None:
+        monkeypatch.setattr("src.mcp_server.auth._token_user_id", lambda: user.id)
+
+    return _set
+
+
+def _unwrap(text: str) -> str:
+    assert text.startswith(UNTRUSTED_OPEN) and text.endswith(UNTRUSTED_CLOSE), text[:80]
+    return text[len(UNTRUSTED_OPEN) : -len(UNTRUSTED_CLOSE)]
+
+
+@pytest.fixture
+async def secret(client, lead, login) -> dict:
+    """The lead page, its comment and a ticket whose description links its section."""
+    async with SessionLocal() as db:
+        actor = await db.get(User, lead.id)
+        page = await docs_service.create_page(
+            db, actor=actor, path=PATH, title=TITLE, body_md=BODY, spec_labels=[LABEL],
+            visibility="lead",
+        )  # fmt: skip
+        comment = await docs_service.add_comment(
+            db, actor=actor, page_id=page.id, body_md="Только для лида."
+        )
+        await db.commit()
+        page_id = page.id
+        comment_id = comment.comment.id
+    auth = await login(client, lead.username)
+    r = await client.post(
+        f"{API}/tickets",
+        headers=auth,
+        json={
+            "title": "Docs linked",
+            "area": "DOCS",
+            "type": "TASK",
+            "body_md": f"See /docs/{PATH}#{ANCHOR} before you start.",
+        },
+    )
+    assert r.status_code == 201, r.text
+    return {"page_id": page_id, "comment_id": comment_id, "ticket": r.json()["key"]}
+
+
+async def _get(client, auth, url: str):
+    return await client.get(f"{API}{url}", headers=auth)
+
+
+def _assert_missing(hidden, missing) -> None:
+    """The hidden page answers exactly like one that was never created."""
+    assert hidden.status_code == 404, hidden.text
+    assert missing.status_code == 404, missing.text
+    assert hidden.json() == missing.json()
+    assert hidden.json()["code"] == "not_found"
+
+
+async def test_member_sees_no_trace_of_a_lead_page(client, secret, lead, member, login, as_user):
+    auth = await login(client, member.username)
+    pid, cid = secret["page_id"], secret["comment_id"]
+
+    # ── REST reads ──
+    tree = (await _get(client, auth, "/docs/tree")).json()["pages"]
+    assert PATH not in {p["path"] for p in tree}
+    _assert_missing(
+        await _get(client, auth, f"/docs/pages/by-path/{PATH}"),
+        await _get(client, auth, f"/docs/pages/by-path/{MISSING_PATH}"),
+    )
+    for suffix in ("/versions", "/versions/1", "/comments", "/linked-from"):
+        _assert_missing(
+            await _get(client, auth, f"/docs/pages/{pid}{suffix}"),
+            await _get(client, auth, f"/docs/pages/{MISSING_ID}{suffix}"),
+        )
+    comment = {"body_md": "Можно посмотреть?"}
+    _assert_missing(
+        await client.post(f"{API}/docs/pages/{pid}/comments", headers=auth, json=comment),
+        await client.post(f"{API}/docs/pages/{MISSING_ID}/comments", headers=auth, json=comment),
+    )
+    _assert_missing(
+        await client.patch(f"{API}/docs/comments/{cid}", headers=auth, json=comment),
+        await client.patch(f"{API}/docs/comments/{MISSING_ID}", headers=auth, json=comment),
+    )
+    _assert_missing(
+        await client.delete(f"{API}/docs/comments/{cid}", headers=auth),
+        await client.delete(f"{API}/docs/comments/{MISSING_ID}", headers=auth),
+    )
+    search = await _get(client, auth, f"/docs/search?q={WORD}")
+    assert search.status_code == 200 and search.json()["hits"] == []
+    ticket = (await _get(client, auth, f"/tickets/{secret['ticket']}")).json()
+    assert ticket["doc_links"] == [
+        {
+            "path": PATH,
+            "anchor": ANCHOR,
+            "page_title": None,
+            "section_heading": None,
+            "exists": False,
+        }
+    ]
+    specs = (await _get(client, auth, "/specs/progress")).json()["items"]
+    assert LABEL not in {row["label"] for row in specs}
+    assert all(d["path"] != PATH for row in specs for d in row["docs"])
+
+    # ── REST writes on its id: 403 before any lookup (D-07), like any other id ──
+    for url, body in (
+        (f"/docs/pages/{pid}", {"revision": 1, "title": "x"}),
+        (f"/docs/pages/{MISSING_ID}", {"revision": 1, "title": "x"}),
+    ):
+        r = await client.put(f"{API}{url}", headers=auth, json=body)
+        assert r.status_code == 403 and r.json()["code"] == "forbidden", r.text
+    for target in (pid, MISSING_ID):
+        for action in ("archive", "unarchive"):
+            r = await client.post(f"{API}/docs/pages/{target}/{action}", headers=auth)
+            assert r.status_code == 403 and r.json()["code"] == "forbidden", r.text
+
+    # ── MCP reads ──
+    as_user(member)
+    assert PATH not in {r["path"] for r in await m.list_docs()}
+    with pytest.raises(m.ToolError) as hidden:
+        await m.get_doc(PATH)
+    with pytest.raises(m.ToolError) as missing:
+        await m.get_doc(MISSING_PATH)
+    assert str(hidden.value) == str(missing.value)
+    assert "(code: not_found)" in str(hidden.value)
+    with pytest.raises(m.ToolError) as hidden_section:
+        await m.get_doc(PATH, section=ANCHOR)
+    assert str(hidden_section.value) == str(missing.value)
+    assert await m.search(WORD, scope="docs") == []
+    assert await m.search(WORD, scope="all") == []
+    assert (await m.get_conventions(WORD))["suggestions"] == []
+    mcp_specs = (await m.spec_progress())["items"]
+    assert LABEL not in {row["label"] for row in mcp_specs}
+    links = (await m.get_ticket(secret["ticket"]))["doc_links"]
+    assert [(link["path"], link["exists"]) for link in links] == [(PATH, False)]
+    assert links[0]["page_title"] is None and links[0]["section_heading"] is None
+
+    # Nothing the member read anywhere names the page or its secret.
+    seen = repr((tree, specs, ticket, mcp_specs, links, await m.list_docs()))
+    assert TITLE not in seen and WORD not in seen and LABEL not in seen
+
+
+async def test_lead_sees_the_lead_page_everywhere(client, secret, lead, login, as_user):
+    auth = await login(client, lead.username)
+    pid = secret["page_id"]
+
+    # ── REST ──
+    tree = (await _get(client, auth, "/docs/tree")).json()["pages"]
+    row = next(p for p in tree if p["path"] == PATH)
+    assert row["visibility"] == "lead" and row["title"] == TITLE
+    page = await _get(client, auth, f"/docs/pages/by-path/{PATH}")
+    assert page.status_code == 200 and page.json()["title"] == TITLE
+    for suffix in ("/versions", "/versions/1", "/comments", "/linked-from"):
+        r = await _get(client, auth, f"/docs/pages/{pid}{suffix}")
+        assert r.status_code == 200, (suffix, r.text)
+    comments = (await _get(client, auth, f"/docs/pages/{pid}/comments")).json()["items"]
+    assert [c["body_md"] for c in comments] == ["Только для лида."]
+    linked = (await _get(client, auth, f"/docs/pages/{pid}/linked-from")).json()["items"]
+    assert [t["key"] for t in linked] == [secret["ticket"]]
+    hits = (await _get(client, auth, f"/docs/search?q={WORD}")).json()["hits"]
+    assert [(h["path"], h["anchor"]) for h in hits] == [(PATH, ANCHOR)]
+    ticket = (await _get(client, auth, f"/tickets/{secret['ticket']}")).json()
+    assert ticket["doc_links"] == [
+        {
+            "path": PATH,
+            "anchor": ANCHOR,
+            "page_title": TITLE,
+            "section_heading": HEADING,
+            "exists": True,
+        }
+    ]
+    specs = (await _get(client, auth, "/specs/progress")).json()["items"]
+    assert {"label": LABEL, "closed": 0, "total": 0, "docs": [
+        {"path": PATH, "title": TITLE, "kind": "page", "status": None}
+    ]} in specs  # fmt: skip
+
+    # ── MCP ──
+    as_user(lead)
+    assert PATH in {r["path"] for r in await m.list_docs()}
+    out = await m.get_doc(PATH, section=ANCHOR)
+    assert WORD in _unwrap(out["section"]["text"])
+    assert {r["path"] for r in await m.search(WORD, scope="docs")} == {PATH}
+    assert PATH in {s["path"] for s in (await m.get_conventions(WORD))["suggestions"]}
+    mcp_row = next(r for r in (await m.spec_progress())["items"] if r["label"] == LABEL)
+    assert [(d["path"], _unwrap(d["title"])) for d in mcp_row["docs"]] == [(PATH, TITLE)]
+    links = (await m.get_ticket(secret["ticket"]))["doc_links"]
+    assert [(link["path"], link["exists"]) for link in links] == [(PATH, True)]
+    assert _unwrap(links[0]["page_title"]) == TITLE
