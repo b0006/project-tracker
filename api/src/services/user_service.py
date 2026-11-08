@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
+from email_validator import EmailNotValidError, validate_email
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -34,6 +35,7 @@ from ..core.errors import (
 from ..core.github_keys import normalize_github_login
 from ..core.security import generate_temp_password, hash_password, verify_password
 from ..models import ApiToken, GithubUnmappedAccount, User
+from . import auth_link_service
 from .authz import Actor, require_lead
 
 # New and changed usernames only (D-19). Legacy names that do not match are kept as long as they
@@ -54,6 +56,16 @@ _INVITE_NEEDS_HANDLE = "Add a GitHub handle to send an org invite."
 # Request keys that touch a GitHub identity: lead-only, even on the caller's own account (D-19,
 # T-04-38). A member who could set their own handle could claim someone else's pull requests.
 GITHUB_IDENTITY_KEYS = ("github_login", "send_invite")
+
+# Contact fields (D-01, D-02, Phase 5.1). Email: a syntax check without deliverability (no DNS),
+# ASCII only so SQLite's ASCII `lower()` and `uq_users_email_lower` agree (T-05.1-14), at most 320
+# characters, stored trimmed as typed. Telegram: stored without the leading `@`.
+EMAIL_MAX = 320
+TELEGRAM_RE = re.compile(r"[A-Za-z0-9_]{5,32}")
+_EMAIL_INVALID = "Enter a valid email address, like ivan@example.com."
+_EMAIL_TAKEN = "Another account already uses this email."
+_TELEGRAM_INVALID = "Telegram usernames use 5–32 letters, numbers or underscores."  # noqa: RUF001
+_TELEGRAM_TAKEN = "Another account already uses this Telegram username."
 
 # MCP tools read `me` (any case) as "the caller" (`_resolve_usernames`), so an account named `me`
 # could never be assigned or filtered there (WR-04). `github` is the built-in system account's name
@@ -190,11 +202,14 @@ async def create_user(
     role: str = "member",
     github_login: str | None = None,
     send_invite: bool = False,
+    email: str | None = None,
+    telegram_handle: str | None = None,
 ) -> tuple[User, str]:
     """Create an account with a one-time temporary password. Returns (user, temporary_password).
     An optional GitHub handle is set the same way as on edit (`set_github_login`). `send_invite`
     needs a handle (422 `github_login_invalid`); the invite itself is the adapter's, after the
-    commit (D-20)."""
+    commit (D-20). An optional email and Telegram handle are set the same way as on edit; the
+    email is stored unverified and no mail is sent (D-02)."""
     require_lead(actor)
     clean = validate_new_username(username)
     if role not in ROLES:
@@ -206,6 +221,8 @@ async def create_user(
         raise UnprocessableError("github_login_invalid", _INVITE_NEEDS_HANDLE)
     if handle is not None:
         await _check_github_login_free(db, handle, user_id=None)
+    # Fail fast on bad contact values, before the Argon2 hash below.
+    clean_mail, clean_tg = clean_email(email), clean_telegram(telegram_handle)
 
     temp = generate_temp_password()
     user = User(
@@ -225,9 +242,14 @@ async def create_user(
             await db.flush()
             if handle is not None:
                 await set_github_login(db, actor=actor, target=user, raw=handle)
+            if clean_mail is not None:
+                await _set_email(db, target=user, raw=clean_mail, now=datetime.now(UTC))
+            if clean_tg is not None:
+                await _set_telegram(db, target=user, raw=clean_tg)
+            await db.flush()
     except IntegrityError as exc:
-        # A concurrent create won the race; uq_users_username_lower (or the GitHub handle
-        # index) rejected this insert.
+        # A concurrent create won the race; uq_users_username_lower (or the GitHub handle,
+        # email or Telegram index) rejected this insert.
         raise _conflict_from(exc) from exc
     return user, temp
 
@@ -391,13 +413,21 @@ async def set_role(db: AsyncSession, *, actor: Actor, user_id: int, role: str) -
 async def update_profile(
     db: AsyncSession, *, actor: User, user_id: int, changes: dict[str, Any]
 ) -> User:
-    """Edit username, display name or avatar color. Self, or a lead for anyone (SEC-01).
+    """Edit username, display name, avatar color, email or Telegram handle. Self, or a lead for
+    anyone (SEC-01).
 
     Authorization comes before the existence check, so a member editing any other id gets
     `forbidden`, whether or not the user exists (ROLE-02). `github_login` (and `send_invite`)
     are lead-only even on the caller's own account (D-19): a member gets `forbidden` and nothing
     changes. `send_invite` needs a handle once the changes are applied (422
-    `github_login_invalid`); the invite itself is the adapter's, after the commit (D-20)."""
+    `github_login_invalid`); the invite itself is the adapter's, after the commit (D-20).
+
+    `email` and `telegram_handle` are self-or-lead fields (D-01, D-02): an empty string or null
+    clears them. Any real email change stores the address unverified and cancels the user's
+    unused `login` and `verify_email` links (A3). The proof a self email change needs (D-03) is
+    `check_email_change_proof`, which the adapter runs first, outside any transaction (WR-32);
+    `current_password` is that proof's input and never a profile field."""
+    changes = {key: value for key, value in changes.items() if key != "current_password"}
     if actor.id != user_id or any(key in changes for key in GITHUB_IDENTITY_KEYS):
         require_lead(actor)
     target = await db.get(User, user_id)
@@ -427,6 +457,10 @@ async def update_profile(
                 target.avatar_color = changes["avatar_color"]
             if "github_login" in changes:
                 await set_github_login(db, actor=actor, target=target, raw=changes["github_login"])
+            if "email" in changes:
+                await _set_email(db, target=target, raw=changes["email"], now=datetime.now(UTC))
+            if "telegram_handle" in changes:
+                await _set_telegram(db, target=target, raw=changes["telegram_handle"])
             if changes.get("send_invite") and target.github_login is None:
                 raise UnprocessableError("github_login_invalid", _INVITE_NEEDS_HANDLE)
             await db.flush()
@@ -437,9 +471,95 @@ async def update_profile(
 
 def _conflict_from(exc: IntegrityError) -> ConflictError:
     """The 409 for a unique violation that lost a race with a concurrent write."""
+    if "uq_users_email_lower" in str(exc.orig):
+        return ConflictError("email_taken", _EMAIL_TAKEN)
+    if "uq_users_telegram_lower" in str(exc.orig):
+        return ConflictError("telegram_taken", _TELEGRAM_TAKEN)
     if "github" in str(exc.orig):
         return ConflictError("github_login_taken", _GITHUB_LOGIN_TAKEN)
     return ConflictError("username_taken", _USERNAME_TAKEN)
+
+
+def clean_email(raw: str | None) -> str | None:
+    """The email as stored: trimmed, as typed (not the validator's normalized form). None or blank
+    is None (clears the field). 400 `email_invalid` for non-ASCII input, more than `EMAIL_MAX`
+    characters or anything `email_validator` refuses (no deliverability check, no DNS)."""
+    if raw is None:
+        return None
+    stripped = raw.strip()
+    if not stripped:
+        return None
+    if len(stripped) > EMAIL_MAX or not stripped.isascii():
+        raise BadRequestError("email_invalid", _EMAIL_INVALID)
+    try:
+        validate_email(stripped, check_deliverability=False)
+    except EmailNotValidError:
+        raise BadRequestError("email_invalid", _EMAIL_INVALID) from None
+    return stripped
+
+
+def clean_telegram(raw: str | None) -> str | None:
+    """The Telegram handle as stored: spaces and one leading `@` dropped. None or blank is None
+    (clears the field). 400 `telegram_invalid` unless it is 5-32 of `[A-Za-z0-9_]`."""
+    if raw is None:
+        return None
+    handle = raw.strip()
+    if handle.startswith("@"):
+        handle = handle[1:]
+    if not handle:
+        return None
+    if not TELEGRAM_RE.fullmatch(handle):
+        raise BadRequestError("telegram_invalid", _TELEGRAM_INVALID)
+    return handle
+
+
+async def _check_email_free(db: AsyncSession, email: str, *, user_id: int | None) -> None:
+    """409 `email_taken` when another account (the system one included) holds `email` in any
+    case. Both sides fold in SQLite, the same rule as `uq_users_email_lower`."""
+    stmt = select(User.id).where(func.lower(User.email) == func.lower(email))
+    if user_id is not None:
+        stmt = stmt.where(User.id != user_id)
+    if (await db.execute(stmt.limit(1))).first() is not None:
+        raise ConflictError("email_taken", _EMAIL_TAKEN)
+
+
+async def _check_telegram_free(db: AsyncSession, handle: str, *, user_id: int | None) -> None:
+    """409 `telegram_taken`, the same rule as `_check_email_free` (`uq_users_telegram_lower`)."""
+    stmt = select(User.id).where(func.lower(User.telegram_handle) == func.lower(handle))
+    if user_id is not None:
+        stmt = stmt.where(User.id != user_id)
+    if (await db.execute(stmt.limit(1))).first() is not None:
+        raise ConflictError("telegram_taken", _TELEGRAM_TAKEN)
+
+
+async def _set_email(db: AsyncSession, *, target: User, raw: str | None, now: datetime) -> None:
+    """Set, change or clear `target`'s email (D-02, A3). Only flushes.
+
+    A real change (the folded value differs, clearing included) stores the address unverified
+    and cancels the user's unused `login` and `verify_email` links, since they went to the old
+    address. A change of letter case only stores the new spelling and keeps the verified state.
+    No mail is queued here: the confirmation mail of a self change is 05.1-08's."""
+    email = clean_email(raw)
+    if email is not None:
+        await _check_email_free(db, email, user_id=target.id)
+    if (email or "").lower() != (target.email or "").lower():
+        target.email = email
+        target.email_verified_at = None
+        await auth_link_service.cancel_links(
+            db, user_id=target.id, purposes=("login", "verify_email"), now=now
+        )
+    else:
+        target.email = email
+    await db.flush()
+
+
+async def _set_telegram(db: AsyncSession, *, target: User, raw: str | None) -> None:
+    """Set, change or clear `target`'s Telegram handle (D-01). Only flushes."""
+    handle = clean_telegram(raw)
+    if handle is not None:
+        await _check_telegram_free(db, handle, user_id=target.id)
+    target.telegram_handle = handle
+    await db.flush()
 
 
 def _clean_github_login(raw: str | None) -> str | None:

@@ -4,6 +4,8 @@ Redis-free, impersonation-free.
 `login` takes `{username, password}`, where `username` is the username or the account's email
 (D-05, Phase 5.1): the body, the response, the rate limits and the error codes are unchanged.
 
+`me` and every `LoginResponse` show the caller their own email (`self_view`, D-04).
+
 `me` and `change_password` use `get_current_user_allow_pending`, so a user who still has to set
 their own password can reach them (D-14). `login`, `refresh` and `logout` take no user dependency.
 
@@ -37,6 +39,7 @@ from ...schemas import (
     RefreshResponse,
     UserResponse,
 )
+from ...schemas.auth import self_view
 from ...services import auth_service, user_service
 
 router = APIRouter()
@@ -104,7 +107,7 @@ async def login(
     return LoginResponse(
         access_token=access,
         expires_in=access_ttl,
-        user=UserResponse.model_validate(user),
+        user=self_view(user),
     )
 
 
@@ -162,7 +165,7 @@ async def logout(
 
 @router.get("/me", response_model=UserResponse)
 async def me(current_user: User = Depends(get_current_user_allow_pending)) -> UserResponse:
-    return UserResponse.model_validate(current_user)
+    return self_view(current_user)
 
 
 @router.post("/change-password", response_model=LoginResponse)
@@ -200,5 +203,5 @@ async def change_password(
     return LoginResponse(
         access_token=access,
         expires_in=access_ttl,
-        user=UserResponse.model_validate(user),
+        user=self_view(user),
     )

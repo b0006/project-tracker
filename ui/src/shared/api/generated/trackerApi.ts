@@ -494,6 +494,8 @@ export type SetUserRoleApiArg = {
 };
 export type UserResponse = {
   avatar_color?: string | null;
+  email?: string | null;
+  email_verified?: boolean | null;
   github_linked?: boolean;
   github_login?: string | null;
   id: number;
@@ -501,6 +503,8 @@ export type UserResponse = {
   must_change_password: boolean;
   name: string;
   role: string;
+  self_registered_at?: string | null;
+  telegram_handle?: string | null;
   username: string;
 };
 export type LoginResponse = {
@@ -981,14 +985,18 @@ export type TemporaryPasswordResponse = {
   user: UserResponse;
 };
 export type UserCreateRequest = {
+  email?: string | null;
   github_login?: string | null;
   name: string;
   role?: "lead" | "member";
   send_invite?: boolean;
+  telegram_handle?: string | null;
   username: string;
 };
 export type UserPatchResponse = {
   avatar_color?: string | null;
+  email?: string | null;
+  email_verified?: boolean | null;
   github_linked?: boolean;
   github_login?: string | null;
   id: number;
@@ -997,13 +1005,18 @@ export type UserPatchResponse = {
   must_change_password: boolean;
   name: string;
   role: string;
+  self_registered_at?: string | null;
+  telegram_handle?: string | null;
   username: string;
 };
 export type UserPatchRequest = {
   avatar_color?: string | null;
+  current_password?: string | null;
+  email?: string | null;
   github_login?: string | null;
   name?: string | null;
   send_invite?: boolean;
+  telegram_handle?: string | null;
   username?: string | null;
 };
 export type RoleChangeRequest = {

@@ -1,7 +1,8 @@
 """/api/v1/users — list, create, detail, patch, role, reset password, deactivate, reactivate.
 
 Creating accounts is lead-only; the check lives in `user_service` (D-06). Members keep read access
-to the list for assignee pickers (D-05).
+to the list for assignee pickers (D-05). Every user in a response goes through `user_out`, so a
+teammate's email is shown only to that teammate and to leads (D-04).
 """
 
 from __future__ import annotations
@@ -29,11 +30,20 @@ from ...schemas import (
     UserPatchResponse,
     UserResponse,
 )
-from ...services import user_service
+from ...schemas.auth import SHOW_CONTACT
+from ...services import authz, user_service
 from ...worker import runners
 
 router = APIRouter()
 log = logging.getLogger(__name__)
+
+
+def user_out(u: User, viewer: User) -> UserResponse:
+    """`u` as `viewer` may see it (D-04): with `email` and `email_verified` when the viewer is
+    that user or a lead, else with both None."""
+    if viewer.id == u.id or authz.is_lead(viewer):
+        return UserResponse.model_validate(u, context=SHOW_CONTACT)
+    return UserResponse.model_validate(u)
 
 
 def github_client() -> AbstractAsyncContextManager[GitHubClient | None]:
@@ -83,7 +93,7 @@ def _sanitized_trace(exc: BaseException) -> str:
 
 @router.get("", response_model=list[UserResponse])
 async def list_users(
-    _: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[UserResponse]:
     rows = (
@@ -99,7 +109,7 @@ async def list_users(
         .scalars()
         .all()
     )
-    return [UserResponse.model_validate(u) for u in rows]
+    return [user_out(u, current_user) for u in rows]
 
 
 @router.post("", response_model=TemporaryPasswordResponse, status_code=status.HTTP_201_CREATED)
@@ -119,10 +129,12 @@ async def create_user(
         role=data.role,
         github_login=data.github_login,
         send_invite=data.send_invite,
+        email=data.email,
+        telegram_handle=data.telegram_handle,
     )
     await db.commit()
     await db.refresh(u)
-    user = UserResponse.model_validate(u)
+    user = user_out(u, current_user)
     invite = await _invite(db, u.github_login) if data.send_invite else None
     return TemporaryPasswordResponse(user=user, temporary_password=temp, invite=invite)
 
@@ -130,13 +142,13 @@ async def create_user(
 @router.get("/{user_id}", response_model=UserResponse)
 async def get_user(
     user_id: int,
-    _: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> UserResponse:
     u = await db.get(User, user_id)
     if not u or u.is_system:  # D-18: the GitHub account is not a user you can look up
         raise NotFoundError("not_found", "User not found.")
-    return UserResponse.model_validate(u)
+    return user_out(u, current_user)
 
 
 @router.patch("/{user_id}", response_model=UserPatchResponse)
@@ -155,7 +167,7 @@ async def patch_user(
     )
     await db.commit()
     await db.refresh(u)
-    user = UserResponse.model_validate(u)
+    user = user_out(u, current_user)
     invite = await _invite(db, u.github_login) if data.send_invite else None
     return UserPatchResponse(**user.model_dump(), invite=invite)
 
@@ -172,7 +184,7 @@ async def set_user_role(
     u = await user_service.set_role(db, actor=current_user, user_id=user_id, role=data.role)
     await db.commit()
     await db.refresh(u)
-    return UserResponse.model_validate(u)
+    return user_out(u, current_user)
 
 
 @router.post("/{user_id}/reset-password", response_model=TemporaryPasswordResponse)
@@ -186,7 +198,7 @@ async def reset_password(
     u, temp = await user_service.reset_password(db, actor=current_user, user_id=user_id)
     await db.commit()
     await db.refresh(u)
-    return TemporaryPasswordResponse(user=UserResponse.model_validate(u), temporary_password=temp)
+    return TemporaryPasswordResponse(user=user_out(u, current_user), temporary_password=temp)
 
 
 @router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -210,4 +222,4 @@ async def reactivate_user(
     u = await user_service.reactivate_user(db, actor=current_user, user_id=user_id)
     await db.commit()
     await db.refresh(u)
-    return UserResponse.model_validate(u)
+    return user_out(u, current_user)

@@ -3,11 +3,20 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
 
 # Loose rule — any non-blank, no-whitespace identifier. Previously enforced an email shape
 # (`foo@bar`); relaxed per product decision so usernames like "claude" or "qa" are fine too.
 USERNAME_RE = r"^\S+$"
+
+# The validation context that shows `email` and `email_verified` (D-04): only for the user
+# themselves (`self_view`) and for leads (`api/v1/users.py` `user_out`). Without it both are None,
+# so a call site that forgets the viewer leaks nothing (T-05.1-12).
+SHOW_CONTACT: dict[str, bool] = {"show_contact": True}
+
+# ORM attributes never copied as-is: the bound GitHub id is never exposed (T-04-19), the email
+# only with SHOW_CONTACT, and the verification time only as the `email_verified` flag.
+_NOT_COPIED = frozenset({"email", "email_verified"})
 
 
 class UserResponse(BaseModel):
@@ -23,20 +32,44 @@ class UserResponse(BaseModel):
     # itself is never exposed (T-04-19).
     github_login: str | None = None
     github_linked: bool = False
+    # Contact details (Phase 5.1). `email` and `email_verified` are set only for the user
+    # themselves and for leads (D-04), None for everyone else. `telegram_handle` (stored without
+    # the `@`) and `self_registered_at` (when the user registered themselves; None for accounts a
+    # lead created) are visible to every member.
+    email: str | None = None
+    email_verified: bool | None = None
+    telegram_handle: str | None = None
+    self_registered_at: datetime | None = None
 
     model_config = {"from_attributes": True}
 
     @model_validator(mode="before")
     @classmethod
-    def _github_linked(cls, data: Any) -> Any:
-        """Derive `github_linked` from the bound id and drop the id itself."""
+    def _derived(cls, data: Any, info: ValidationInfo) -> Any:
+        """From an ORM user: derive `github_linked` from the bound id and drop the id itself, and
+        fill `email` / `email_verified` only under the SHOW_CONTACT context (D-04). A dict (built
+        by our own code from an already-shown response) passes through."""
         if isinstance(data, dict):
             if "github_user_id" not in data:
                 return data
             out = {k: v for k, v in data.items() if k != "github_user_id"}
             return {**out, "github_linked": data["github_user_id"] is not None}
-        fields = {name: getattr(data, name) for name in cls.model_fields if hasattr(data, name)}
-        return {**fields, "github_linked": getattr(data, "github_user_id", None) is not None}
+        fields = {
+            name: getattr(data, name)
+            for name in cls.model_fields
+            if name not in _NOT_COPIED and hasattr(data, name)
+        }
+        fields["github_linked"] = getattr(data, "github_user_id", None) is not None
+        if info.context and info.context.get("show_contact"):
+            fields["email"] = getattr(data, "email", None)
+            fields["email_verified"] = getattr(data, "email_verified_at", None) is not None
+        return fields
+
+
+def self_view(user: Any) -> UserResponse:
+    """The caller's own `UserResponse`, with their email (D-04): `/auth/me` and every
+    `LoginResponse`."""
+    return UserResponse.model_validate(user, context=SHOW_CONTACT)
 
 
 class LoginRequest(BaseModel):

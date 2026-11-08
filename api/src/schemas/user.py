@@ -9,6 +9,10 @@ from .auth import UserResponse
 # 7-char hex with leading hash, e.g. `#faad14`. Pass empty string / null to reset.
 HEX_COLOR_RE = r"^#[0-9a-fA-F]{6}$"
 
+# A loose request bound above user_service.EMAIL_MAX (320), so a 321-character address reaches the
+# service and gets the stable `email_invalid` code instead of a 422.
+EMAIL_FIELD_MAX = 400
+
 
 class UserCreateRequest(BaseModel):
     # The new-username rule (2-32 of [A-Za-z0-9._-]) is checked in user_service so the client
@@ -22,6 +26,11 @@ class UserCreateRequest(BaseModel):
     github_login: str | None = Field(default=None, max_length=64)
     # Invite the handle to the org once the account is saved (D-20). Needs a handle.
     send_invite: bool = False
+    # Optional contact details (D-02). Cleaned and checked in user_service, so the client gets
+    # `email_invalid` / `telegram_invalid` (the caps here are loose bounds, like `username`'s).
+    # The email is stored unverified and no mail is sent.
+    email: str | None = Field(default=None, max_length=EMAIL_FIELD_MAX)
+    telegram_handle: str | None = Field(default=None, max_length=40)
 
 
 class InviteResult(BaseModel):
@@ -64,6 +73,12 @@ class UserPatchRequest(BaseModel):
     github_login: str | None = Field(default=None, max_length=64)
     # Lead only: invite the (resulting) handle to the org after the save (D-20).
     send_invite: bool = False
+    # Self or lead (D-01, D-02). An explicit null or "" clears the field. Any real email change
+    # stores the address unverified (A3).
+    email: str | None = Field(default=None, max_length=EMAIL_FIELD_MAX)
+    telegram_handle: str | None = Field(default=None, max_length=40)
+    # The proof a change of your OWN email needs (D-03). Checked, never stored.
+    current_password: str | None = Field(default=None, min_length=1, max_length=200)
 
 
 class RoleChangeRequest(BaseModel):
