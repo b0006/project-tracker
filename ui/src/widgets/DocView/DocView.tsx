@@ -46,7 +46,7 @@ import { getRouteBoard, getRouteDoc, getRouteDocs, getRouteNewDoc } from '@/shar
 import { isReservedDocPath, isValidDocPath } from '@/shared/lib/docAnchor'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
 import { useDocumentTitle } from '@/shared/lib/hooks'
-import { Markdown } from '@/shared/ui/Markdown'
+import { isFootnoteAnchor, Markdown } from '@/shared/ui/Markdown'
 import { CommentsSection } from './CommentsSection'
 import { LinkedFromSection } from './LinkedFromSection'
 import { jumpToHeading, replaceHash } from './lib/outline'
@@ -420,8 +420,9 @@ export const DocView = ({ path, version }: Props) => {
     shown !== undefined &&
     (!viewingVersion || versionData !== undefined) &&
     anchor !== null &&
-    // A footnote link's target (`user-content-fn-1`) is in the body, not a section.
-    !anchor.startsWith('user-content-') &&
+    // A footnote link's target (`user-content-Doc-fn-1`) is in the body, not a section. Only the
+    // footnote ids are exempt, so a stale `#user-content-x` link still gets the notice (R2 IN-03).
+    !isFootnoteAnchor(anchor) &&
     !shown.sections.some((s) => s.anchor === anchor) &&
     closedFor !== `${shown.path}${liveHash}`
   // Stable across refetches, so the body's headings and their Copy links update in place.

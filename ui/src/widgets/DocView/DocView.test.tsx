@@ -522,6 +522,25 @@ describe('DocView deep links', () => {
     await waitFor(() => expect(screen.queryByText(/That section isn't on this page anymore/)).toBeNull())
   })
 
+  it('a footnote hash gets no notice, a stale user-content- hash still does (R2 IN-03)', async () => {
+    const view = renderView(
+      'tracker/architecture',
+      [() => json(200, page())],
+      [],
+      '/docs/tracker/architecture#user-content-Doc-fn-1',
+    )
+    await screen.findByRole('heading', { level: 2, name: /^Data model/ })
+    expect(screen.queryByText(/That section isn't on this page anymore/)).toBeNull()
+    view.unmount()
+    renderView(
+      'tracker/architecture',
+      [() => json(200, page())],
+      [],
+      '/docs/tracker/architecture#user-content-fn-1',
+    )
+    expect(await screen.findByText(/That section isn't on this page anymore/)).toBeInTheDocument()
+  })
+
   it('focuses the page title when a page opens without a hash', async () => {
     renderView('tracker/architecture', [() => json(200, page())])
     const title = await screen.findByRole('heading', { level: 1 })
