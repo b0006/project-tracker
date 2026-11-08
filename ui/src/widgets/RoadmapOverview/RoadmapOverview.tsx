@@ -1,7 +1,10 @@
 import type { ReactNode } from 'react'
 import { Card, Col, Empty, Flex, Grid, Row, Skeleton, Statistic, theme, Typography } from 'antd'
 import { sortByNum, type RoadmapResponse } from '@/entities/Phase'
+import { plural } from '@/shared/lib/plural'
+import { BacklogPanel } from './BacklogPanel'
 import { OpenPhaseRow } from './OpenPhaseRow'
+import { RecentlyClosedCard } from './RecentlyClosedCard'
 
 const { Text, Title } = Typography
 
@@ -27,13 +30,20 @@ const useCardBody = () => {
   return screens.md ? undefined : { body: { padding: 16 } }
 }
 
-/** A card title with a 14px secondary count after it (UI-SPEC "Open phases card title"). */
-const CountTitle = ({ title, count }: { title: string; count: number }) => {
+/**
+ * A card title with a 14px secondary count after it (UI-SPEC "Open phases card title"); the bare
+ * number is named through plural() in its title (`15 open phases`).
+ */
+const CountTitle = ({ title, count, unit }: { title: string; count: number; unit: string }) => {
   const { token } = theme.useToken()
   return (
     <Flex gap={8} align="baseline">
       <span>{title}</span>
-      <Text type="secondary" style={{ fontWeight: 400, fontSize: token.fontSize }}>
+      <Text
+        type="secondary"
+        title={plural(count, unit)}
+        style={{ fontWeight: 400, fontSize: token.fontSize }}
+      >
         {count}
       </Text>
     </Flex>
@@ -95,9 +105,12 @@ export const RoadmapOverviewSkeleton = () => {
           </Card>
         </Col>
         <Col xs={24} xl={8}>
-          <Card title="Recently closed" styles={cardBody}>
-            <Skeleton active paragraph={{ rows: 2 }} />
-          </Card>
+          <Flex vertical gap={16}>
+            <Card title="Recently closed" styles={cardBody}>
+              <Skeleton active paragraph={{ rows: 2 }} />
+            </Card>
+            <BacklogPanel />
+          </Flex>
         </Col>
       </Row>
     </Flex>
@@ -105,7 +118,8 @@ export const RoadmapOverviewSkeleton = () => {
 }
 
 /**
- * The roadmap overview (D-10, D-11): status tiles and the Open phases list, or the empty state.
+ * The roadmap overview (D-10, D-11): status tiles, then Open phases beside Recently closed and the
+ * Backlog from xl (one column below it), or the empty state.
  * Reads no role; the page passes `isLead` and the lead's empty-state actions.
  */
 export const RoadmapOverview = ({ data, isLead, emptyActions }: Props) => {
@@ -129,7 +143,7 @@ export const RoadmapOverview = ({ data, isLead, emptyActions }: Props) => {
       </Row>
       <Row gutter={[24, 16]}>
         <Col xs={24} xl={16}>
-          <Card title={<CountTitle title="Open phases" count={open.length} />} styles={cardBody}>
+          <Card title={<CountTitle title="Open phases" count={open.length} unit="open phase" />} styles={cardBody}>
             {open.length === 0 ? (
               <Empty
                 image={Empty.PRESENTED_IMAGE_SIMPLE}
@@ -147,6 +161,13 @@ export const RoadmapOverview = ({ data, isLead, emptyActions }: Props) => {
               </ul>
             )}
           </Card>
+        </Col>
+        {/* From xl a right column; below it one column in the order Open, Recently closed, Backlog. */}
+        <Col xs={24} xl={8}>
+          <Flex vertical gap={16}>
+            <RecentlyClosedCard rows={data.recently_closed} doneCount={data.counts.DONE} />
+            <BacklogPanel rows={data.backlog} />
+          </Flex>
         </Col>
       </Row>
     </Flex>
