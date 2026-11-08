@@ -52,6 +52,8 @@ LEAD_ONLY_REST: list[tuple[str, str, dict | None]] = [
     ),
     # The roadmap (D-08, D-21): adding a phase is lead-only.
     ("POST", "/api/v1/phases", {"num": "1", "title": "Тема — a, b", "area": "BACKEND"}),
+    # The roadmap import (D-15): the lead case previews an empty roadmap and writes nothing.
+    ("POST", "/api/v1/roadmap/import", {"document": {"phases": [], "backlog": []}, "apply": False}),
 ]
 
 # Lead-only writes on a row id, called with MISSING_ID so nothing can be written: a member gets

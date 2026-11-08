@@ -276,3 +276,320 @@ def test_source_key():
     assert source_key("5", "  Чат   канала\tи  ЛС ") == "5:чат канала и лс"
     assert source_key("5.2", "Kickoff и Договорённости") == "5.2:kickoff и договорённости"
     assert source_key("1", "A  b") == source_key("1", "a B")
+
+
+# ── Task 2: idempotency, the lead's edits, bad and oversize files ────────────
+
+
+async def _lead_user(lead_id: int):
+    from src.models import User
+
+    async with SessionLocal() as db:
+        return await db.get(User, lead_id)
+
+
+async def _phase(client: AsyncClient, auth: dict, path_num: str, /) -> dict:
+    r = await client.get(f"{BASE}/phases/{path_num}", headers=auth)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def _patch_phase(client: AsyncClient, auth: dict, path_num: str, /, **body) -> dict:
+    revision = (await _phase(client, auth, path_num))["revision"]
+    r = await client.patch(
+        f"{BASE}/phases/{path_num}", json={**body, "revision": revision}, headers=auth
+    )
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def test_a_second_apply_creates_nothing(client: AsyncClient, lead_auth):
+    doc = _doc()
+    await _ok(client, lead_auth, doc, apply=True)
+    before = await _table_counts()
+
+    again = await _ok(client, lead_auth, doc, apply=True)
+    assert again["applied"] is True
+    assert again["phases"] == {"create": 0, "unchanged": 15, "differs": 0}
+    assert again["backlog"] == {"create": 0, "unchanged": 13, "differs": 0}
+    assert again["links_add"] == 0
+    assert again["tickets"] == {
+        "create": 0,
+        "create_todo": 0,
+        "create_backlog": 0,
+        "exists": 118,
+        "deleted_skipped": 0,
+    }
+    assert again["created_keys"] is None
+    assert {r["action"] for r in again["phase_rows"]} == {"unchanged"}
+    assert {r["action"] for r in again["ticket_rows"]} == {"exists"}
+    assert all(r["key"] and r["key"].startswith("UL-") for r in again["ticket_rows"])
+    assert await _table_counts() == before
+
+
+async def test_the_leads_edits_win_and_a_deleted_ticket_is_never_recreated(
+    client: AsyncClient, lead_auth
+):
+    doc = _doc()
+    applied = await _ok(client, lead_auth, doc, apply=True)
+    await _patch_phase(client, lead_auth, "3", goal="Цель, которую лид переписал.")
+    gone = next(r for r in applied["ticket_rows"] if r["phase"] == "7")
+    r = await client.delete(f"{BASE}/tickets/{gone['key']}", headers=lead_auth)
+    assert r.status_code == 204, r.text
+
+    preview = await _ok(client, lead_auth, doc)
+    rows = {r["num"]: r for r in preview["phase_rows"]}
+    assert rows["3"]["action"] == "differs"
+    assert rows["3"]["fields"] == ["goal"]
+    assert all(r["action"] == "unchanged" for num, r in rows.items() if num != "3")
+    assert preview["phases"] == {"create": 0, "unchanged": 14, "differs": 1}
+    assert preview["tickets"]["deleted_skipped"] == 1
+    assert preview["tickets"]["exists"] == 117
+    assert preview["tickets"]["create"] == 0
+    skipped = [r for r in preview["ticket_rows"] if r["action"] == "deleted_skipped"]
+    assert [(r["phase"], r["title"]) for r in skipped] == [(gone["phase"], gone["title"])]
+    assert skipped[0]["key"] is None
+
+    before = await _table_counts()
+    await _ok(client, lead_auth, doc, apply=True)
+    assert await _table_counts() == before
+    assert (await _phase(client, lead_auth, "3"))["goal"] == "Цель, которую лид переписал."
+    r = await client.get(f"{BASE}/tickets/{gone['key']}", headers=lead_auth)
+    assert r.status_code == 404
+
+
+async def test_an_edge_the_lead_added_is_kept(client: AsyncClient, lead_auth):
+    doc = _doc()
+    await _ok(client, lead_auth, doc, apply=True)
+    await _patch_phase(client, lead_auth, "10", depends_on=["2", "4", "8", "9"])
+    assert len((await _phase(client, lead_auth, "10"))["depends_on"]) == 4
+
+    report = await _ok(client, lead_auth, doc, apply=True)
+    assert report["links_add"] == 0
+    assert [d["num"] for d in (await _phase(client, lead_auth, "10"))["depends_on"]] == [
+        "2",
+        "4",
+        "8",
+        "9",
+    ]
+    assert (await _table_counts())["phase_links"] == _expected_links(doc) + 1
+
+
+async def test_a_renumbered_phase_is_offered_again_but_its_tickets_exist(
+    client: AsyncClient, lead_auth
+):
+    """RESEARCH Pitfall 6, documented behaviour: phases match by number, tickets by source key."""
+    doc = _doc()
+    await _ok(client, lead_auth, doc, apply=True)
+    await _patch_phase(client, lead_auth, "5", num="5.5")
+
+    preview = await _ok(client, lead_auth, doc)
+    rows = {r["num"]: r for r in preview["phase_rows"]}
+    assert rows["5"]["action"] == "create"
+    assert preview["phases"]["create"] == 1
+    phase_5 = [r for r in preview["ticket_rows"] if r["phase"] == "5"]
+    assert phase_5 and {r["action"] for r in phase_5} == {"exists"}
+    assert preview["tickets"]["create"] == 0
+
+
+def _mutate(path: str):
+    """Minimal mutations of the real file, each with the error path it must produce."""
+
+    def apply(doc: dict) -> None:
+        p0, t0 = doc["phases"][0], doc["phases"][0]["tickets"][0]
+        if path == "num-json-number":
+            p0["num"] = 1
+        elif path == "area":
+            p0["area"] = "MOBILE"
+        elif path == "size":
+            t0["size"] = "XL"
+        elif path == "priority":
+            t0["priority"] = "P1"
+        elif path == "numbered-999":
+            p0["num"] = "999.1"
+        elif path == "backlog-16":
+            doc["backlog"][0]["num"] = "16"
+        elif path == "duplicate-num":
+            p0["num"] = "2"
+        elif path == "title":
+            p0["title"] = "Фундамент без тире"
+        elif path == "unknown-dependency":
+            doc["phases"][3]["depends_on"] = ["42"]
+        elif path == "loop":
+            doc["phases"][0]["depends_on"] = ["2"]
+            doc["phases"][1]["depends_on"] = ["1"]
+        elif path == "duplicate-ticket":
+            p0["tickets"][1]["title"] = "  " + t0["title"].upper().replace(" ", "   ") + " "
+        elif path == "extra-key":
+            p0["foo"] = "bar"
+
+    return apply
+
+
+INVALID = [
+    ("num-json-number", "phases[0].num"),
+    ("area", "phases[0].area"),
+    ("size", "phases[0].tickets[0].size"),
+    ("priority", "phases[0].tickets[0].priority"),
+    ("numbered-999", "phases[0].num"),
+    ("backlog-16", "backlog[0].num"),
+    ("duplicate-num", "phases[1].num"),
+    ("title", "phases[0].title"),
+    ("unknown-dependency", "phases[3].depends_on[0]"),
+    ("loop", "phases[0].depends_on"),
+    ("duplicate-ticket", "phases[0].tickets[1].title"),
+    ("extra-key", "phases[0].foo"),
+]
+
+
+@pytest.mark.parametrize(("case", "path"), INVALID, ids=[c for c, _ in INVALID])
+async def test_an_invalid_document_lists_its_problems(
+    client: AsyncClient, lead_auth, case: str, path: str
+):
+    doc = _doc()
+    _mutate(case)(doc)
+    before = await _table_counts()
+    r = await _import(client, lead_auth, doc, apply=True)
+    assert r.status_code == 422, r.text
+    body = r.json()
+    assert body["code"] == "invalid_roadmap_file"
+    assert body["detail"] == "This file doesn't match the roadmap format."
+    errors = body["errors"]
+    assert errors and all(set(e) == {"path", "message"} for e in errors)
+    assert path in [e["path"] for e in errors], errors
+    assert await _table_counts() == before
+
+
+async def test_a_loop_names_its_path(client: AsyncClient, lead_auth):
+    doc = _doc()
+    _mutate("loop")(doc)
+    r = await _import(client, lead_auth, doc)
+    loops = [e for e in r.json()["errors"] if e["path"] == "phases[0].depends_on"]
+    assert [e["message"] for e in loops] == ["Phases wait on each other in a loop: 1 → 2 → 1."]
+
+
+async def test_a_number_sent_as_a_json_number_is_refused(client: AsyncClient, lead_auth):
+    doc = _doc()
+    doc["phases"][4]["num"] = 5.1
+    doc["phases"][5]["depends_on"] = [5]
+    r = await _import(client, lead_auth, doc)
+    assert r.status_code == 422, r.text
+    paths = {e["path"] for e in r.json()["errors"]}
+    assert {"phases[4].num", "phases[5].depends_on[0]"} <= paths
+
+
+async def test_unknown_top_level_keys_are_ignored(client: AsyncClient, lead_auth):
+    doc = _doc()
+    assert "tz_requirements" in doc
+    doc["whatever"] = {"x": 1}
+    report = await _ok(client, lead_auth, doc)
+    assert report["tickets"]["create"] == 118
+
+
+async def test_a_document_that_is_not_an_object_is_refused(client: AsyncClient, lead_auth):
+    r = await _import(client, lead_auth, [1, 2, 3])
+    assert r.status_code == 422, r.text
+    assert r.json()["code"] == "invalid_roadmap_file"
+    assert [e["path"] for e in r.json()["errors"]] == ["document"]
+
+
+async def test_errors_are_capped_at_50(client: AsyncClient, lead_auth):
+    doc = _doc()
+    tickets = [t for p in doc["phases"] for t in p["tickets"]][:60]
+    for t in tickets:
+        t["area"] = "MOBILE"
+    r = await _import(client, lead_auth, doc)
+    assert r.status_code == 422, r.text
+    errors = r.json()["errors"]
+    assert len(errors) == 50
+    assert all(e["path"].endswith(".area") for e in errors)
+
+
+async def test_errors_never_echo_the_document(client: AsyncClient, lead_auth):
+    doc = _doc()
+    ticket = doc["phases"][0]["tickets"][0]
+    ticket["title"] = "<script>alert(1)</script>"
+    ticket["area"] = "<script>MOBILE</script>"
+    doc["phases"][1]["<script>"] = "x"
+    r = await _import(client, lead_auth, doc)
+    assert r.status_code == 422, r.text
+    assert "<script>" not in r.text
+    assert "phases[1].?" in [e["path"] for e in r.json()["errors"]]
+
+
+async def test_the_size_cap_is_two_megabytes(lead):
+    from src.core.errors import PayloadTooLargeError
+    from src.services import roadmap_service
+
+    user = await _lead_user(lead.id)
+    async with SessionLocal() as db:
+        with pytest.raises(PayloadTooLargeError) as exc:
+            await roadmap_service.import_roadmap(
+                db, actor=user, document=_doc(), document_bytes=2_097_153
+            )
+        assert exc.value.code == "payload_too_large"
+        report = await roadmap_service.import_roadmap(
+            db, actor=user, document=_doc(), document_bytes=2_097_152
+        )
+        assert report.tickets.create == 118
+        assert roadmap_service.MAX_DOCUMENT_BYTES == 2_097_152
+
+
+async def test_the_size_is_measured_when_the_caller_gives_none(lead):
+    from src.core.errors import PayloadTooLargeError
+    from src.services import roadmap_service
+
+    user = await _lead_user(lead.id)
+    async with SessionLocal() as db:
+        with pytest.raises(PayloadTooLargeError):
+            await roadmap_service.import_roadmap(
+                db, actor=user, document={"phases": [], "pad": "x" * 2_100_000}
+            )
+
+
+async def test_blocks_that_disagree_with_depends_on_are_a_warning(client: AsyncClient, lead_auth):
+    doc = _doc()
+    phase_6 = doc["phases"][5]
+    assert phase_6["num"] == "6" and "11" in phase_6["blocks"]
+    phase_6["blocks"] = [b for b in phase_6["blocks"] if b != "11"] + ["9"]
+    report = await _ok(client, lead_auth, doc, apply=True)
+    assert report["applied"] is True
+    assert len(report["warnings"]) == 1
+    warning = report["warnings"][0]
+    assert warning.startswith("Phase 6: ")
+    assert "blocks lists 9" in warning and "11 depend on it" in warning
+    assert report["links_add"] == _expected_links(doc)
+    assert (await _table_counts())["phase_links"] == _expected_links(doc)
+    blocks = [b["num"] for b in (await _phase(client, lead_auth, "6"))["blocks"]]
+    assert blocks == ["11", "12", "15"]  # computed from depends_on, never from the file
+
+
+@pytest.mark.parametrize("document", ["malformed", "oversize"])
+async def test_a_member_is_forbidden_before_any_check(
+    client: AsyncClient, member_auth, document: str
+):
+    body = {"phases": 1} if document == "malformed" else {"phases": [], "pad": "x" * 3_000_000}
+    before = await _table_counts()
+    r = await _import(client, member_auth, body, apply=True)
+    assert r.status_code == 403, r.text
+    assert r.json()["code"] == "forbidden"
+    assert await _table_counts() == before
+
+
+async def test_the_reporter_must_be_an_active_lead(lead, member):
+    from src.core.errors import ForbiddenError
+    from src.services import roadmap_service
+    from src.services.authz import SYSTEM
+
+    async with SessionLocal() as db:
+        from src.models import User
+
+        other = await db.get(User, member.id)
+        with pytest.raises(ForbiddenError):
+            await roadmap_service.import_roadmap(db, actor=SYSTEM, document=_doc())
+        with pytest.raises(ForbiddenError):
+            await roadmap_service.import_roadmap(db, actor=SYSTEM, document=_doc(), reporter=other)
+        boss = await db.get(User, lead.id)
+        boss.is_active = False
+        with pytest.raises(ForbiddenError):
+            await roadmap_service.import_roadmap(db, actor=SYSTEM, document=_doc(), reporter=boss)

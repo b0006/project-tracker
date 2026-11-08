@@ -21,7 +21,7 @@ Do not rename them. Codes in use:
   password_reused, cannot_deactivate_self, cannot_reset_self, role_invalid, invalid_delivery (a
   signed GitHub webhook without valid X-GitHub-Delivery / X-GitHub-Event headers or without a
   JSON object body)
-- 413: payload_too_large (a GitHub webhook body over 5 MB)
+- 413: payload_too_large (a GitHub webhook body over 5 MB, or a roadmap import document over 2 MB)
 - 429: rate_limited (slowapi's per-client and global limits in `main.py`, and `RateLimitedError`
   for a cap a service counts itself, such as confirmation resends per user)
 - 415: unsupported_media_type (a signed GitHub webhook that is not `application/json`)
@@ -54,7 +54,10 @@ Do not rename them. Codes in use:
   the REST body adds `nums`, in number order; a ticket's `phase_id` names no phase: `ids`; an MCP
   ticket `phase` names no phase: `nums`), phase_cycle (a phase that would depend on itself,
   directly or through other phases; the REST body adds `path`, the loop's numbers in dependency
-  order, e.g. ["5", "6", "5"]); invalid_spec_labels also covers phase spec labels
+  order, e.g. ["5", "6", "5"]); invalid_spec_labels also covers phase spec labels;
+  invalid_roadmap_file (a roadmap import document that does not match the file format; the REST
+  body adds `errors`, a list of at most 50 `{path, message}` such as `phases[3].area`, which
+  never echo document text)
 
 `extra` (ADR 0015) carries additive fields for one error, such as `keys`. The REST handler merges
 it into the body without ever overriding `detail` or `code`; MCP shows only `detail`, so anything
