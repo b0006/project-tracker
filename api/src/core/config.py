@@ -105,6 +105,9 @@ class Settings(BaseSettings):
     # Confirmation mails one user may get per hour, counted from `auth_links` (D-12): the resend
     # route and a self email change (WR-01) share it.
     VERIFY_RESEND_PER_USER_HOUR: int = 3
+    # The same confirmation mails per user per rolling 24 h (WR-01 round 2): without it the
+    # hourly cap still allows 72 a day, most of the worker's daily send budget.
+    VERIFY_EMAIL_DAILY_CAP: int = Field(6, ge=1, le=1000)
     # PATCH /users/{id} per client address (WR-01): a flood guard on profile edits, far above
     # what a person editing the Users page or Settings ever sends.
     PROFILE_PATCH_RATE_LIMIT: str = "30/minute"

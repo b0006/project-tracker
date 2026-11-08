@@ -397,6 +397,41 @@ async def test_self_email_changes_share_the_hourly_confirmation_cap(
     assert r.status_code == 200, r.text
 
 
+async def test_self_email_changes_share_the_daily_confirmation_cap(
+    client: AsyncClient, lead_auth, member, member_auth
+):
+    # WR-01 (round 2): the hourly cap alone allows 72 confirmation mails a day. Six links issued
+    # 2-20 hours ago (resends or earlier changes) use up VERIFY_EMAIL_DAILY_CAP, so the next
+    # self change is 429 even though the last hour is clear.
+    assert (await _patch(client, lead_auth, member.id, email="me@example.com")).status_code == 200
+    now = datetime.now(UTC)
+    async with SessionLocal() as db:
+        user = await db.get(User, member.id)
+        for hours in (20, 16, 12, 8, 4, 2):
+            await auth_link_service.issue_verify_link(
+                db, user=user, now=now - timedelta(hours=hours)
+            )
+        await db.commit()
+    r = await _patch(client, member_auth, member.id, email="new@example.com", current_password=_PW)
+    assert r.status_code == 429, r.text
+    assert r.json()["code"] == "rate_limited"
+    assert (await _db_user(member.id)).email == "me@example.com"  # nothing saved
+    async with SessionLocal() as db:
+        assert (await db.execute(select(func.count()).select_from(OutboundEmail))).scalar_one() == 6
+
+    # Once the oldest link is more than a day old, one change goes through again.
+    async with SessionLocal() as db:
+        await db.execute(
+            update(AuthLink)
+            .where(AuthLink.user_id == member.id, AuthLink.purpose == "verify_email")
+            .where(AuthLink.created_at < now - timedelta(hours=19))
+            .values(created_at=now - timedelta(hours=25))
+        )
+        await db.commit()
+    r = await _patch(client, member_auth, member.id, email="new@example.com", current_password=_PW)
+    assert r.status_code == 200, r.text
+
+
 async def test_patch_users_has_a_per_client_limit(
     client: AsyncClient, member, member_auth, monkeypatch
 ):

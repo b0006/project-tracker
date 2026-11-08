@@ -17,7 +17,7 @@ from __future__ import annotations
 import asyncio
 import re
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any
 
 from email_validator import EmailNotValidError, validate_email
@@ -25,7 +25,6 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..core.config import settings
 from ..core.errors import (
     AuthenticationError,
     BadRequestError,
@@ -499,9 +498,9 @@ async def update_profile(
     `email_proof` from `check_email_change_proof` (D-03, WR-06), which the adapter runs first,
     outside any transaction (WR-32); without a proof for this user and this address it is 400
     `invalid_current_password` and nothing changes. `current_password` is that proof's input and
-    never a profile field. At most `VERIFY_RESEND_PER_USER_HOUR` confirmation links an hour:
-    above that a self change to a new address is 429 `rate_limited` and nothing is saved
-    (WR-01). With a proof the row is re-read first, and a lead's reset or
+    never a profile field. At most `VERIFY_RESEND_PER_USER_HOUR` confirmation links an hour and
+    `VERIFY_EMAIL_DAILY_CAP` a day: above that a self change to a new address is 429
+    `rate_limited` and nothing is saved (WR-01). With a proof the row is re-read first, and a lead's reset or
     deactivation that landed during the proof ends the request (401 `session_revoked` /
     `account_deactivated`, IN-03). A real self change to an address (not a clear) then queues
     one confirmation mail to the new address (D-03, D-20); a lead changing someone else's email
@@ -572,16 +571,10 @@ async def update_profile(
 
 
 async def _check_confirmation_cap(db: AsyncSession, *, user_id: int) -> None:
-    """WR-01: a self email change queues a confirmation mail, so it shares the resend cap of
-    `VERIFY_RESEND_PER_USER_HOUR` confirmation links per user per hour, counted from
-    `auth_links`. Over it: 429 `rate_limited` before anything is saved."""
-    recent = await auth_link_service.count_links_since(
-        db,
-        user_id=user_id,
-        purpose="verify_email",
-        since=datetime.now(UTC) - timedelta(hours=1),
-    )
-    if recent >= settings.VERIFY_RESEND_PER_USER_HOUR:
+    """WR-01: a self email change queues a confirmation mail, so it shares the resend caps
+    (`VERIFY_RESEND_PER_USER_HOUR` an hour, `VERIFY_EMAIL_DAILY_CAP` a day, counted from
+    `auth_links`). Over either: 429 `rate_limited` before anything is saved."""
+    if await auth_link_service.confirmation_capped(db, user_id=user_id, now=datetime.now(UTC)):
         raise RateLimitedError()
 
 

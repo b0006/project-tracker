@@ -268,16 +268,14 @@ async def verify_email(db: AsyncSession, *, token: str, now: datetime) -> User:
 async def resend_verification(db: AsyncSession, *, user: User, now: datetime) -> None:
     """Queue a new confirmation mail for the caller's own unconfirmed address (D-20). 409
     `email_missing` without an address, 409 `email_already_verified` once it is confirmed, and
-    429 `rate_limited` after `VERIFY_RESEND_PER_USER_HOUR` confirmation links in the last hour,
-    counted from `auth_links` so the cap survives a restart (D-12, T-05.1-32). Only flushes."""
+    429 `rate_limited` after `VERIFY_RESEND_PER_USER_HOUR` confirmation links in the last hour
+    or `VERIFY_EMAIL_DAILY_CAP` in the last 24 h, counted from `auth_links` so the caps survive a
+    restart (D-12, T-05.1-32, WR-01). Only flushes."""
     if not user.email:
         raise ConflictError("email_missing", "Add an email in Settings first.")
     if user.email_verified_at is not None:
         raise ConflictError("email_already_verified", "Your email is already confirmed.")
-    recent = await auth_link_service.count_links_since(
-        db, user_id=user.id, purpose="verify_email", since=now - timedelta(hours=1)
-    )
-    if recent >= settings.VERIFY_RESEND_PER_USER_HOUR:
+    if await auth_link_service.confirmation_capped(db, user_id=user.id, now=now):
         log.info("verify resend capped user=%s", user.id)
         raise RateLimitedError()
     await auth_link_service.issue_verify_link(db, user=user, now=now)

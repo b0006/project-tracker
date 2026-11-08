@@ -73,6 +73,23 @@ async def count_links_since(
     ).scalar_one()
 
 
+async def confirmation_capped(db: AsyncSession, *, user_id: int, now: datetime) -> bool:
+    """True once `user_id` was issued `VERIFY_RESEND_PER_USER_HOUR` confirmation links in the
+    last hour or `VERIFY_EMAIL_DAILY_CAP` in the last 24 h (D-12, WR-01). The resend route and a
+    self email change share it, so together they cannot drain the worker's daily send budget.
+    Counted from `auth_links`, used or not, so a restart resets nothing. Registration's one
+    confirmation is never capped."""
+    hourly = await count_links_since(
+        db, user_id=user_id, purpose="verify_email", since=now - timedelta(hours=1)
+    )
+    if hourly >= settings.VERIFY_RESEND_PER_USER_HOUR:
+        return True
+    daily = await count_links_since(
+        db, user_id=user_id, purpose="verify_email", since=now - timedelta(hours=24)
+    )
+    return daily >= settings.VERIFY_EMAIL_DAILY_CAP
+
+
 async def create_link(
     db: AsyncSession,
     *,

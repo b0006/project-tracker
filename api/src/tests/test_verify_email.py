@@ -359,6 +359,33 @@ async def test_resend_is_capped_per_user_per_hour(client: AsyncClient, emailed: 
         assert len(await _outbox()) == 4
 
 
+async def test_resend_is_capped_per_user_per_day(client: AsyncClient, emailed: User, login):
+    # WR-01 (round 2): the hourly cap alone allows 72 mails a day per user. VERIFY_EMAIL_DAILY_CAP
+    # (6 per rolling 24 h) stops that well short of the worker's daily send budget.
+    assert settings.VERIFY_EMAIL_DAILY_CAP == 6
+    with time_machine.travel(T0, tick=False) as traveller:
+        for hour in (0, 2):
+            traveller.move_to(T0 + timedelta(hours=hour))
+            auth = await login(client, emailed.username)
+            for _ in range(3):
+                r = await client.post(RESEND, headers=auth)
+                assert r.status_code == 202, r.text
+        assert len(await _outbox()) == 6
+
+        traveller.move_to(T0 + timedelta(hours=4))  # the hourly window is clear again
+        auth = await login(client, emailed.username)
+        r = await client.post(RESEND, headers=auth)
+        assert r.status_code == 429, r.text
+        assert r.json()["code"] == "rate_limited"
+        assert len(await _outbox()) == 6
+
+        traveller.move_to(T0 + timedelta(hours=24, minutes=1))  # the first three left the day
+        auth = await login(client, emailed.username)
+        r = await client.post(RESEND, headers=auth)
+        assert r.status_code == 202, r.text
+        assert len(await _outbox()) == 7
+
+
 async def test_resend_is_rate_limited_per_client(
     client: AsyncClient, emailed: User, member_auth, monkeypatch: pytest.MonkeyPatch
 ):
