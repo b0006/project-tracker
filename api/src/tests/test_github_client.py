@@ -547,6 +547,67 @@ def test_the_client_has_no_write_back_methods():
         "check_suites",
         "combined_status",
         "get_pull",
+        "list_open_pulls",
         "list_reviews",
         "maybe",
     }
+
+
+# ── list_open_pulls: discovery for resync all (04-12) ──────────────────────────────────────
+
+
+async def test_list_open_pulls_follows_the_next_link():
+    nxt = "https://api.github.com/repositories/42/pulls?state=open&per_page=100&page=2"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.params.get("page") == "2":
+            return httpx.Response(200, json=[{"number": 3}])
+        return httpx.Response(
+            200, json=[{"number": 1}, {"number": 2}], headers={"link": f'<{nxt}>; rel="next"'}
+        )
+
+    gh, rec = make(handler)
+    pulls = await gh.list_open_pulls(REPO)
+    assert [p["number"] for p in pulls] == [1, 2, 3]
+    first, second = rec.requests
+    assert first.url.path == f"/repos/{REPO}/pulls"
+    assert dict(first.url.params) == {"state": "open", "per_page": "100"}
+    assert str(second.url) == nxt
+    assert second.headers["authorization"] == f"Bearer {TOKEN}"
+
+
+async def test_list_open_pulls_never_follows_a_link_off_the_api_host():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, json=[{"number": 1}], headers={"link": '<https://evil.example/x>; rel="next"'}
+        )
+
+    gh, rec = make(handler)
+    with pytest.raises(GitHubUnavailable):
+        await gh.list_open_pulls(REPO)
+    assert len(rec.requests) == 1
+
+
+async def test_list_open_pulls_stops_after_ten_pages():
+    nxt = "https://api.github.com/repositories/42/pulls?page=n"
+    gh, rec = make(_json([{"number": 1}], headers={"link": f'<{nxt}>; rel="next"'}))
+    pulls = await gh.list_open_pulls(REPO)
+    assert len(rec.requests) == 10 and len(pulls) == 10
+
+
+@pytest.mark.parametrize(
+    ("status", "error"),
+    [(401, GitHubTokenRejected), (429, GitHubRateLimited), (500, GitHubUnavailable)],
+)
+async def test_list_open_pulls_maps_errors_without_the_body(status, error):
+    gh, _ = make(_json({"message": BODY_MARKER}, status=status))
+    with pytest.raises(error) as raised:
+        await gh.list_open_pulls(REPO)
+    assert BODY_MARKER not in str(raised.value) and TOKEN not in str(raised.value)
+
+
+async def test_list_open_pulls_checks_the_repo_first():
+    gh, rec = make(_json([]))
+    with pytest.raises(InvalidRepoError):
+        await gh.list_open_pulls("../../orgs/x")
+    assert rec.requests == []

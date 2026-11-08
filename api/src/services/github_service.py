@@ -1608,7 +1608,8 @@ class ScopeTicket:
 @dataclass(frozen=True)
 class ReconcileScope:
     """What one reconcile looks at: the tickets (id order) with their PR and branch links, and
-    the distinct repos those links name. `single` is true for a resync of one named ticket."""
+    the distinct repos (for resync all: every repo any stored link names, whose open PRs the
+    runner lists). `single` is true for a resync of one named ticket."""
 
     tickets: tuple[ScopeTicket, ...]
     repos: tuple[str, ...]
@@ -1669,6 +1670,11 @@ async def reconcile_scope(
             prs[r.ticket_id].append(ScopePr(repo=r.repo_full_name, number=r.pr_number))
         elif r.kind == "branch":
             branches[r.ticket_id].append(ScopeBranch(repo=r.repo_full_name, ref=r.ref))
+    repos = {r.repo_full_name for r in links}
+    if ticket_ref is None:
+        # Resync all lists the open PRs of every repo the tracker knows (`list_open_pulls`),
+        # including those whose only links sit on settled tickets.
+        repos |= set((await db.execute(select(TicketGitLink.repo_full_name).distinct())).scalars())
     return ReconcileScope(
         tickets=tuple(
             ScopeTicket(
@@ -1679,7 +1685,7 @@ async def reconcile_scope(
             )
             for i in ids
         ),
-        repos=tuple(sorted({r.repo_full_name for r in links})),
+        repos=tuple(sorted(repos)),
         single=ticket_ref is not None,
     )
 
@@ -1894,3 +1900,45 @@ async def apply_reconciled(
     for branch in fetched.branches:
         await _apply_branch_existence(db, branch, now=now)
     return await _settle(db, ticket, before=before, now=now)
+
+
+async def apply_discovered(
+    db: AsyncSession, *, snap: PrSnapshot, now: datetime
+) -> list[TicketOutcome]:
+    """Resync all, discovery (D-22, RESEARCH Pattern 8): an open PR that GitHub lists for a
+    known repo but the scope did not cover, typically one whose `opened` delivery was lost. It
+    goes through `apply_pr_snapshot` exactly like a delivery (its keys decide the tickets; new
+    links `source: reconcile`, moves `via: reconcile`, credited to the PR author), then each
+    ticket it touched is settled. Returns one outcome per touched ticket that was not DONE or
+    WONTFIX before (those stay out of resync all). Only flushes."""
+    drive, link = github_keys.pr_keys(snap.head_ref, snap.title, snap.body)
+    stored = set(
+        (
+            await db.execute(
+                select(TicketGitLink.ticket_id).where(
+                    TicketGitLink.kind == "pr",
+                    TicketGitLink.repo_full_name == snap.repo,
+                    TicketGitLink.pr_number == snap.number,
+                )
+            )
+        ).scalars()
+    )
+    named = drive | link | await _driving_branch_tickets(db, snap.repo, snap.head_ref)
+    candidates = await _existing_ticket_ids(db, named) | stored
+    if not candidates:
+        return []  # names no ticket: nothing to link, no transaction work
+    before = dict(
+        (await db.execute(select(Ticket.id, Ticket.status).where(Ticket.id.in_(candidates)))).all()
+    )
+    author = await resolve_actor(db, snap.author, sample_ref=snap.head_ref, now=now)
+    applied = await apply_pr_snapshot(
+        db, snap, actor=author, delivery_id=None, source="reconcile", event_extra=RECONCILE_EXTRA
+    )
+    outcomes: list[TicketOutcome] = []
+    for ticket_id in sorted(applied):
+        status = before.get(ticket_id)
+        ticket = await db.get(Ticket, ticket_id)
+        if ticket is None or status is None or status in _SETTLED:
+            continue
+        outcomes.append(await _settle(db, ticket, before=status, now=now))
+    return outcomes

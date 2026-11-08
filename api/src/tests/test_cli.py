@@ -30,6 +30,8 @@ def _env(tmp_path: Path) -> dict[str, str]:
         "JWT_SECRET": "cli-test-secret-" + "x" * 40,
         "DATABASE_URL": f"sqlite+aiosqlite:///{tmp_path / 'cli.db'}",
         "ATTACHMENTS_DIR": str(tmp_path / "attachments"),
+        # Explicitly empty: a developer's api/.env must never send a CLI test to GitHub.
+        "GITHUB_TOKEN": "",
     }
 
 
@@ -145,3 +147,73 @@ def test_password_option_is_rejected(db: Path):
     r = _cli(db, "create-user", "--username", "eve", "--name", "Eve", "--password", "chosen-pw")
     assert r.returncode != 0
     assert _row(db, "eve") is None
+
+
+# ── github-reconcile (D-22) ────────────────────────────────────────────────────────────────
+
+
+def test_github_reconcile_without_a_token_recomputes_and_prints_the_counts(db: Path):
+    r = _cli(db, "github-reconcile")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert r.stdout.splitlines()[0].startswith("checked 0, moved 0, failed 0, recompute only")
+
+    assert _cli(db, "seed").returncode == 0
+    r = _cli(db, "github-reconcile", "--ticket", "UL-1")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert r.stdout.startswith("checked 1, moved 0, failed 0, recompute only")
+
+
+def test_github_reconcile_refuses_a_malformed_key(db: Path):
+    r = _cli(db, "github-reconcile", "--ticket", "UL-x")
+    assert r.returncode == 1
+    assert "invalid_ticket_key" in r.stderr
+    assert "Traceback" not in r.stderr
+
+
+def test_github_reconcile_reports_a_missing_ticket(db: Path):
+    r = _cli(db, "github-reconcile", "--ticket", "UL-999")
+    assert r.returncode == 1
+    assert "not_found" in r.stderr
+
+
+async def test_github_reconcile_with_a_token_refetches_as_system(monkeypatch, lead, bob):
+    """In process, on the test DB, with the fake GitHub of the resync tests."""
+    import httpx
+
+    from src import cli
+    from src.integrations.github_client import GitHubClient
+
+    from .test_github_development import _ticket
+    from .test_github_reconcile import (
+        SHA,
+        TOKEN,
+        FakeGitHub,
+        _bobs_ready_pr,
+        _mapped_bob,
+        _moves,
+        _status,
+        rest_pull,
+    )
+
+    await _mapped_bob(bob)
+    a = await _ticket(lead)
+    await _bobs_ready_pr(a, 7, ref=f"feat/UL-{a}-w", draft=True, head_sha=SHA)
+    fake = FakeGitHub()
+    fake.pulls[7] = rest_pull(7, f"feat/UL-{a}-w")
+    monkeypatch.setattr(
+        cli,
+        "_github_client",
+        lambda: GitHubClient.maybe(
+            type("S", (), {"GITHUB_TOKEN": TOKEN})(), transport=httpx.MockTransport(fake)
+        ),
+    )
+
+    result = await cli._github_reconcile(f"UL-{a}")
+
+    assert cli._reconcile_lines(result) == [
+        "checked 1, moved 1, failed 0",
+        f"  UL-{a}: TODO -> IN_REVIEW",
+    ]
+    assert await _status(a) == "IN_REVIEW"
+    (move,) = await _moves(a)
+    assert move.actor_id == bob.id  # credited to the PR author even though SYSTEM ran it

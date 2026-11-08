@@ -34,6 +34,8 @@ API_URL = "https://api.github.com"
 API_VERSION = "2022-11-28"
 USER_AGENT = "ulbi-tracker"
 TIMEOUT_SECONDS = 10.0
+# Pages a list call follows at most (100 items each): far beyond a 9-person team's open PRs.
+MAX_PAGES = 10
 
 # GitHub's own limits: owner ≤ 39 of [A-Za-z0-9-], repository ≤ 100 of [A-Za-z0-9._-].
 _REPO_RE = re.compile(r"^[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}$")
@@ -208,6 +210,49 @@ class GitHubClient:
             return response.json()
         except ValueError:
             raise GitHubUnavailable(status=response.status_code) from None
+
+    def _next_url(self, response: httpx.Response) -> str | None:
+        """The `Link: <…>; rel="next"` URL, only when it points back at the API host (a page
+        link elsewhere would carry the token there); `None` on the last page."""
+        url = response.links.get("next", {}).get("url")
+        if not url:
+            return None
+        target, base = httpx.URL(url), self._http.base_url
+        if (target.scheme, target.host, target.port) != (base.scheme, base.host, base.port):
+            raise GitHubUnavailable(status=response.status_code)
+        return url
+
+    async def _pages(
+        self, path: str, *, params: dict[str, Any], max_pages: int
+    ) -> AsyncIterator[list[Any]]:
+        """Each page of a list endpoint, following `rel="next"` up to `max_pages` pages. The
+        first request uses `path` + `params`; later ones the link as GitHub wrote it (its
+        query already carries `per_page` and the `page` / `cursor`)."""
+        response = await self._send(path, params=params)
+        for page in range(max_pages):
+            _raise_for(response)
+            try:
+                data = response.json()
+            except ValueError:
+                raise GitHubUnavailable(status=response.status_code) from None
+            if not isinstance(data, list):
+                raise GitHubUnavailable(status=response.status_code)
+            yield data
+            url = self._next_url(response)
+            if url is None or page == max_pages - 1:
+                return
+            response = await self._send(url)
+
+    async def list_open_pulls(self, repo: str) -> list[dict[str, Any]]:
+        """`GET /repos/{repo}/pulls?state=open&per_page=100`, every page (at most 10). Resync
+        all uses it to find PRs whose `opened` delivery was lost (RESEARCH Pattern 8)."""
+        path = f"/repos/{_check_repo(repo)}/pulls"
+        pulls: list[dict[str, Any]] = []
+        async for page in self._pages(
+            path, params={"state": "open", "per_page": 100}, max_pages=MAX_PAGES
+        ):
+            pulls.extend(p for p in page if isinstance(p, dict))
+        return pulls
 
     async def get_pull(self, repo: str, number: int) -> dict[str, Any]:
         """`GET /repos/{repo}/pulls/{number}`: the webhook `pull_request` object."""

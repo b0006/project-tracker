@@ -14,7 +14,11 @@ and the nightly job). Without a client (no `GITHUB_TOKEN`, D-24) it recomputes e
 the stored snapshots (`mode="recompute_only"`). With one it fetches every linked PR (pull,
 reviews, check suites and combined status for the head sha) and branch with bounded concurrency
 and no session open, converts the answers with the `github_parser.*_from_rest` functions, and
-only then applies them ticket by ticket (`mode="fetched"`).
+only then applies them ticket by ticket (`mode="fetched"`). Resync all also lists the open PRs
+of every known repo (`list_open_pulls`) and applies the ones its scope did not cover, so a PR
+whose `opened` delivery was lost gets linked by key. A ticket is not started when it would
+likely end past the budget (40 s behind the proxy, 600 s for the CLI and the nightly job), and
+the result then says `incomplete`.
 
 Errors: a one-ticket resync raises the first GitHub error before anything is written, so it
 changes nothing (the REST adapter maps it to a 502 code). Resync all counts a ticket whose fetch
@@ -27,8 +31,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections import deque
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Literal
 
@@ -56,11 +61,17 @@ from .scheduler import SessionFactory
 
 log = logging.getLogger("tracker.worker")
 
+# A monotonic clock in seconds (`time.monotonic`; tests pass a fake one).
+Clock = Callable[[], float]
+# The budget of the runs nobody waits on behind a proxy: the CLI and the nightly job.
+OFFLINE_BUDGET_SECONDS = 600.0
+
 
 @dataclass
 class ReconcileResult:
     """What one reconcile did. `incomplete` is true when the time budget ran out before every
-    ticket in the scope was checked (the nightly job finishes the rest)."""
+    ticket in the scope was checked (the nightly job finishes the rest). A ticket counts once
+    however many units touched it (its own links, then a discovered PR naming it)."""
 
     mode: Literal["fetched", "recompute_only"]
     tickets_checked: int = 0
@@ -69,14 +80,25 @@ class ReconcileResult:
     incomplete: bool = False
     moved: list[TicketOutcome] = field(default_factory=list)
     held: list[TicketOutcome] = field(default_factory=list)
+    _checked: set[int] = field(default_factory=set, repr=False)
 
     def record(self, outcome: TicketOutcome) -> None:
-        self.tickets_checked += 1
+        tid = outcome.ticket_id
+        if tid not in self._checked:
+            self._checked.add(tid)
+            self.tickets_checked += 1
+        prev = next((o for o in self.moved if o.ticket_id == tid), None)
         if outcome.moved is not None:
-            self.tickets_moved += 1
-            self.moved.append(outcome)
-        elif outcome.held is not None:
-            self.held.append(outcome)
+            self.held = [o for o in self.held if o.ticket_id != tid]
+            if prev is None:
+                self.tickets_moved += 1
+                self.moved.append(outcome)
+            elif prev.moved is not None:  # moved twice in one run: report first → last
+                merged = replace(outcome, moved=(prev.moved[0], outcome.moved[1]))
+                self.moved[self.moved.index(prev)] = merged
+        elif outcome.held is not None and prev is None:
+            if all(o.ticket_id != tid for o in self.held):
+                self.held.append(outcome)
 
 
 async def _read_scope(
@@ -111,17 +133,17 @@ class _Fetcher:
         self._prs: dict[tuple[str, int], asyncio.Task[FetchedPr | None]] = {}
         self._branches: dict[tuple[str, str], asyncio.Task[FetchedBranch | None]] = {}
 
-    async def _call[T](self, fn: Callable[[], Awaitable[T]]) -> T:
+    async def call[T](self, fn: Callable[[], Awaitable[T]]) -> T:
         async with self._sem:
             return await fn()
 
     async def _pr(self, pr: ScopePr) -> FetchedPr | None:
         c = self._client
         try:
-            snap = await self._call(lambda: fetch_pr(c, pr.repo, pr.number))
-            reviews = await self._call(lambda: c.list_reviews(pr.repo, pr.number))
-            suites = await self._call(lambda: c.check_suites(pr.repo, snap.head_sha))
-            status = await self._call(lambda: c.combined_status(pr.repo, snap.head_sha))
+            snap = await self.call(lambda: fetch_pr(c, pr.repo, pr.number))
+            reviews = await self.call(lambda: c.list_reviews(pr.repo, pr.number))
+            suites = await self.call(lambda: c.check_suites(pr.repo, snap.head_sha))
+            status = await self.call(lambda: c.combined_status(pr.repo, snap.head_sha))
         except InvalidRepoError:
             # A stored value GitHub would not accept in a path: keep what we have.
             log.warning("reconcile skipped %s#%s: not a valid GitHub path", pr.repo, pr.number)
@@ -138,7 +160,7 @@ class _Fetcher:
     async def _branch(self, branch: ScopeBranch) -> FetchedBranch | None:
         c = self._client
         try:
-            exists = await self._call(lambda: c.branch_exists(branch.repo, branch.ref))
+            exists = await self.call(lambda: c.branch_exists(branch.repo, branch.ref))
         except InvalidRepoError:
             log.warning("reconcile skipped a branch of %s: not a valid GitHub path", branch.repo)
             return None
@@ -164,38 +186,109 @@ class _Fetcher:
         branches = tuple(r for r in results[len(pr_tasks) :] if isinstance(r, FetchedBranch))
         return FetchedTicket(ticket_id=ticket.ticket_id, prs=prs, branches=branches)
 
+    def discard(self) -> None:
+        """Cancel what is still running after an abort and mark finished errors as seen, so
+        nothing outlives the run or logs "exception was never retrieved"."""
+        for task in (*self._prs.values(), *self._branches.values()):
+            if not task.done():
+                task.cancel()
+            elif not task.cancelled():
+                task.exception()
+
+
+def _first_error(group: BaseExceptionGroup) -> BaseException:
+    errors = list(group.exceptions)
+    return next((e for e in errors if isinstance(e, GitHubTokenRejected)), errors[0])
+
 
 async def _fetch_scope(
-    client: GitHubClient,
+    fetcher: _Fetcher,
     scope: ReconcileScope,
     result: ReconcileResult,
     *,
     deadline: float,
     concurrency: int,
+    clock: Clock,
 ) -> list[tuple[ScopeTicket, FetchedTicket]]:
-    """Fetch the scope a few tickets at a time until the deadline. A one-ticket scope raises its
-    error; otherwise a failed ticket is counted and a rejected token raises."""
-    fetcher = _Fetcher(client, concurrency)
+    """Fetch the scope's tickets, up to `concurrency` at once, until the budget runs out.
+
+    The budget is checked before each ticket starts: a ticket is not started when it would
+    likely end past the deadline (now + the slowest ticket so far), so the call stays inside
+    the proxy timeout (T-04-25). A one-ticket scope raises its error; otherwise a failed ticket
+    is counted and the run goes on, except a rejected token, which raises."""
     fetched: list[tuple[ScopeTicket, FetchedTicket]] = []
-    pending = list(scope.tickets)
-    step = max(1, concurrency)
-    while pending:
-        if time.monotonic() > deadline:
-            result.incomplete = True
-            break
-        chunk, pending = pending[:step], pending[step:]
-        answers = await asyncio.gather(*(fetcher.ticket(t) for t in chunk), return_exceptions=True)
-        for ticket, answer in zip(chunk, answers, strict=True):
-            if isinstance(answer, FetchedTicket):
-                fetched.append((ticket, answer))
+    pending = deque(scope.tickets)
+    slowest = 0.0
+
+    async def worker() -> None:
+        nonlocal slowest
+        while pending:
+            if clock() + slowest > deadline:
+                result.incomplete = True
+                return
+            ticket = pending.popleft()
+            started = clock()
+            try:
+                answer = await fetcher.ticket(ticket)
+            except GitHubError as exc:
+                if scope.single or isinstance(exc, GitHubTokenRejected):
+                    raise
+                log.warning("reconcile of %s failed: %s", ticket.key, exc.code)
+                result.tickets_failed += 1
                 continue
-            if scope.single or isinstance(answer, GitHubTokenRejected):
-                raise answer
-            if not isinstance(answer, GitHubError):
-                raise answer
-            log.warning("reconcile of %s failed: %s", ticket.key, answer.code)
-            result.tickets_failed += 1
-    return fetched
+            finally:
+                slowest = max(slowest, clock() - started)
+            fetched.append((ticket, answer))
+
+    try:
+        async with asyncio.TaskGroup() as group:
+            for _ in range(min(max(1, concurrency), len(scope.tickets))):
+                group.create_task(worker())
+    except BaseExceptionGroup as group_error:
+        raise _first_error(group_error) from None
+    # Keep the scope order whatever order the answers came in.
+    order = {t.ticket_id: i for i, t in enumerate(scope.tickets)}
+    return sorted(fetched, key=lambda pair: order[pair[0].ticket_id])
+
+
+async def _discover(
+    fetcher: _Fetcher, client: GitHubClient, scope: ReconcileScope
+) -> list[PrSnapshot]:
+    """Resync all: the open PRs of every known repo that the scope does not already cover, so
+    a PR whose `opened` delivery was lost (beyond the redelivery window) gets linked by key
+    (RESEARCH Pattern 8 step 2). A rejected token raises; any other error skips that repo."""
+    covered = {(p.repo.lower(), p.number) for t in scope.tickets for p in t.prs}
+
+    async def one(repo: str) -> list[PrSnapshot]:
+        try:
+            pulls = await fetcher.call(lambda: client.list_open_pulls(repo))
+        except GitHubTokenRejected:
+            raise
+        except (GitHubError, InvalidRepoError) as exc:
+            log.warning(
+                "reconcile could not list the open PRs of %s: %s",
+                repo,
+                getattr(exc, "code", "invalid_repo"),
+            )
+            return []
+        snaps: list[PrSnapshot] = []
+        for pull in pulls:
+            try:
+                snap = github_parser.pr_snapshot_from_rest(pull)
+            except ValueError:
+                log.warning("reconcile skipped an unreadable open PR of %s", repo)
+                continue
+            if snap.repo.lower() != repo.lower() or (repo.lower(), snap.number) in covered:
+                continue
+            snaps.append(snap)
+        return snaps
+
+    try:
+        async with asyncio.TaskGroup() as group:
+            tasks = [group.create_task(one(repo)) for repo in scope.repos]
+    except BaseExceptionGroup as group_error:
+        raise _first_error(group_error) from None
+    return [snap for task in tasks for snap in task.result()]
 
 
 # ── The runner ───────────────────────────────────────────────────────────────────────────────
@@ -208,11 +301,12 @@ async def _apply_each(
     units: list[tuple[ScopeTicket, Callable[..., Awaitable[TicketOutcome]]]],
     *,
     deadline: float | None,
+    clock: Clock,
 ) -> None:
     """Run each unit in its own fresh session and commit it (one short transaction per ticket).
     A one-ticket scope raises; otherwise a failed unit is rolled back, counted and skipped."""
     for ticket, unit in units:
-        if deadline is not None and time.monotonic() > deadline:
+        if deadline is not None and clock() > deadline:
             result.incomplete = True
             break
         async with session_factory() as db:
@@ -229,6 +323,28 @@ async def _apply_each(
         result.record(outcome)
 
 
+async def _apply_discovered(
+    session_factory: SessionFactory,
+    result: ReconcileResult,
+    snaps: list[PrSnapshot],
+    *,
+    now: datetime,
+) -> None:
+    """Each discovered PR in its own short transaction; a failure is counted and skipped."""
+    for snap in snaps:
+        async with session_factory() as db:
+            try:
+                outcomes = await github_service.apply_discovered(db, snap=snap, now=now)
+                await db.commit()
+            except Exception:
+                await db.rollback()
+                log.warning("reconcile of %s#%s failed", snap.repo, snap.number, exc_info=True)
+                result.tickets_failed += 1
+                continue
+        for outcome in outcomes:
+            result.record(outcome)
+
+
 async def reconcile(
     session_factory: SessionFactory,
     *,
@@ -238,18 +354,21 @@ async def reconcile(
     now: datetime | None = None,
     budget_seconds: float = 40.0,
     concurrency: int = 4,
+    clock: Clock = time.monotonic,
 ) -> ReconcileResult:
     """Resync one ticket (`ticket_ref`) or every open ticket with links (`None`).
 
     The scope is read (and authorized: lead or SYSTEM) in its own session. Without a client each
     ticket is recomputed from the stored snapshots; with one, the scope is fetched first (no
-    session open, at most `concurrency` requests in flight) and then applied. Either way each
-    ticket is written in a fresh session and committed on its own. No new ticket is started
-    once `budget_seconds` have passed (`incomplete`).
+    session open, at most `concurrency` requests in flight), together with the open PRs of
+    every known repo for resync all, and then applied. Either way each ticket (and each
+    discovered PR) is written in a fresh session and committed on its own. No new ticket is
+    started once it would end past `budget_seconds` (`incomplete`). `clock` is
+    `time.monotonic`; tests pass a fake one.
     """
     at = now or datetime.now(UTC)
     scope = await _read_scope(session_factory, actor=actor, ticket_ref=ticket_ref)
-    deadline = time.monotonic() + budget_seconds
+    deadline = clock() + budget_seconds
     if client is None:
         result = ReconcileResult(mode="recompute_only")
         units = [
@@ -261,11 +380,18 @@ async def reconcile(
             )
             for t in scope.tickets
         ]
-        await _apply_each(session_factory, scope, result, units, deadline=deadline)
+        await _apply_each(session_factory, scope, result, units, deadline=deadline, clock=clock)
         return result
 
     result = ReconcileResult(mode="fetched")
-    fetched = await _fetch_scope(client, scope, result, deadline=deadline, concurrency=concurrency)
+    fetcher = _Fetcher(client, concurrency)
+    try:
+        discovered = [] if scope.single else await _discover(fetcher, client, scope)
+        fetched = await _fetch_scope(
+            fetcher, scope, result, deadline=deadline, concurrency=concurrency, clock=clock
+        )
+    finally:
+        fetcher.discard()
     units = [
         (
             t,
@@ -276,5 +402,6 @@ async def reconcile(
         for t, f in fetched
     ]
     # Every fetch is done: the writes are short and all run, even past the budget.
-    await _apply_each(session_factory, scope, result, units, deadline=None)
+    await _apply_each(session_factory, scope, result, units, deadline=None, clock=clock)
+    await _apply_discovered(session_factory, result, discovered, now=at)
     return result

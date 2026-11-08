@@ -22,6 +22,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -271,8 +272,19 @@ class FakeGitHub:
         self.fail: tuple[str, int, dict[str, str]] | None = None  # (path part, status, headers)
         self.delay = 0.0
         self.paths: list[str] = []
+        self.on_pull: Callable[[int], None] | None = None  # called on each `GET /pulls/{n}`
+        self.in_flight = 0
+        self.max_in_flight = 0
 
     async def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.in_flight += 1
+        self.max_in_flight = max(self.max_in_flight, self.in_flight)
+        try:
+            return await self._answer(request)
+        finally:
+            self.in_flight -= 1
+
+    async def _answer(self, request: httpx.Request) -> httpx.Response:
         path = request.url.raw_path.decode().split("?", 1)[0]
         self.paths.append(path)
         assert request.headers["authorization"] == f"Bearer {TOKEN}"
@@ -282,6 +294,13 @@ class FakeGitHub:
             return httpx.Response(self.fail[1], headers=self.fail[2], json={"message": "nope"})
         rest = path.removeprefix(f"/repos/{REPO}/")
         parts = rest.split("/")
+        if parts == ["pulls"]:  # discovery: the open PRs, as GitHub lists them
+            assert request.url.params["state"] == "open"
+            return httpx.Response(
+                200, json=[p for p in self.pulls.values() if p["state"] == "open"]
+            )
+        if parts[0] == "pulls" and len(parts) == 2 and self.on_pull is not None:
+            self.on_pull(int(parts[1]))
         if parts[0] == "pulls" and len(parts) == 2:
             pull = self.pulls.get(int(parts[1]))
             return httpx.Response(200, json=pull) if pull else httpx.Response(404, json={})
@@ -497,8 +516,17 @@ async def test_a_github_error_is_a_502_with_a_stable_code_and_changes_nothing(
     assert len(await _moves(a)) == before
 
 
+@pytest.mark.parametrize(
+    "fail",
+    [("/pulls/2", 500, {}), ("/pulls/2", 429, {}), ("/pulls/2", 403, {"retry-after": "60"})],
+)
 async def test_resync_all_counts_a_failed_ticket_and_moves_the_rest(
-    client: AsyncClient, lead: User, lead_auth: dict, bob: User, github: FakeGitHub
+    client: AsyncClient,
+    lead: User,
+    lead_auth: dict,
+    bob: User,
+    github: FakeGitHub,
+    fail: tuple[str, int, dict[str, str]],
 ):
     await _mapped_bob(bob)
     ok = await _ticket(lead)
@@ -506,7 +534,7 @@ async def test_resync_all_counts_a_failed_ticket_and_moves_the_rest(
     await _bobs_ready_pr(ok, 1, ref=f"feat/UL-{ok}-a", draft=True, head_sha=SHA)
     await _bobs_ready_pr(broken, 2, ref=f"feat/UL-{broken}-b", draft=True, head_sha=SHA)
     github.pulls[1] = rest_pull(1, f"feat/UL-{ok}-a")
-    github.fail = ("/pulls/2", 500, {})
+    github.fail = fail
 
     body = await _resync(client, lead_auth, {})
 
@@ -621,3 +649,174 @@ async def test_no_transaction_is_open_while_github_is_slow(file_db):
         await client.aclose()
     assert result.mode == "fetched"
     assert result.tickets_moved == 1
+
+
+# ── Resync all: discovery, budget, concurrency (04-12) ────────────────────────────────────
+
+
+async def test_resync_all_links_an_open_pr_whose_delivery_was_lost(
+    client: AsyncClient, lead: User, lead_auth: dict, bob: User, github: FakeGitHub
+):
+    await _mapped_bob(bob)
+    a = await _ticket(lead)
+    b = await _ticket(lead)
+    c = await _ticket(lead)  # no link at all: PR #20's `opened` delivery never arrived
+    done = await _ticket(lead)
+    await _bobs_ready_pr(a, 1, ref=f"feat/UL-{a}-a", draft=True, head_sha=SHA)
+    await _bobs_ready_pr(b, 2, ref=f"feat/UL-{b}-b", draft=True, head_sha=SHA)
+    await _bobs_ready_pr(done, 4, ref=f"feat/UL-{done}-d", state="merged", head_sha=SHA)
+    await _set_status(done, "DONE", lead)
+    github.pulls[1] = rest_pull(1, f"feat/UL-{a}-a", draft=True)
+    github.pulls[2] = rest_pull(2, f"feat/UL-{b}-b", draft=True)
+    github.pulls[4] = rest_pull(4, f"feat/UL-{done}-d", merged=True)
+    github.pulls[20] = rest_pull(20, "chore/cleanup")
+    github.pulls[20]["title"] = f"UL-{c} fix"
+
+    body = await _resync(client, lead_auth, {})
+
+    assert body["mode"] == "fetched"
+    assert (body["tickets_checked"], body["tickets_failed"], body["incomplete"]) == (3, 0, False)
+    assert {m["key"]: m["to_status"] for m in body["moved"]} == {
+        f"UL-{a}": "IN_PROGRESS",
+        f"UL-{b}": "IN_PROGRESS",
+        f"UL-{c}": "IN_REVIEW",
+    }
+    assert f"/repos/{REPO}/pulls" in github.paths
+    assert not any(p.endswith("/pulls/4") for p in github.paths)  # DONE is not checked
+    assert not any(p.endswith("/pulls/20") for p in github.paths)  # the list answer is enough
+    link = await _link(c, 20)
+    assert (link["state"], link["draft"], link["source"]) == ("open", False, "reconcile")
+    (move,) = await _moves(c)
+    assert move.actor_id == bob.id and move.payload_json["via"] == "reconcile"
+    assert await _status(done) == "DONE"
+
+    again = await _resync(client, lead_auth, {})
+
+    assert again["tickets_moved"] == 0 and again["tickets_checked"] == 3
+
+
+async def test_discovery_trouble_skips_the_listing_and_keeps_the_tickets(
+    client: AsyncClient, lead: User, lead_auth: dict, bob: User, github: FakeGitHub
+):
+    await _mapped_bob(bob)
+    a = await _ticket(lead)
+    await _bobs_ready_pr(a, 1, ref=f"feat/UL-{a}-a", draft=True, head_sha=SHA)
+    github.pulls[1] = rest_pull(1, f"feat/UL-{a}-a")
+
+    original = github._answer
+
+    async def listing_fails(request: httpx.Request) -> httpx.Response:
+        if request.url.raw_path.decode().split("?", 1)[0] == f"/repos/{REPO}/pulls":
+            return httpx.Response(503, json={"message": "nope"})
+        return await original(request)
+
+    github._answer = listing_fails  # type: ignore[method-assign]
+
+    body = await _resync(client, lead_auth, {})
+
+    assert (body["tickets_checked"], body["tickets_failed"]) == (1, 0)
+    assert [m["key"] for m in body["moved"]] == [f"UL-{a}"]
+
+
+class FakeClock:
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+async def _three_drafts(lead: User, github: FakeGitHub) -> list[int]:
+    ids = []
+    for n in (1, 2, 3):
+        t = await _ticket(lead)
+        await _bobs_ready_pr(t, n, ref=f"feat/UL-{t}-w", draft=True, head_sha=SHA)
+        github.pulls[n] = rest_pull(n, f"feat/UL-{t}-w")  # ready now: IN_REVIEW is due
+        ids.append(t)
+    return ids
+
+
+async def test_the_budget_stops_starting_tickets_and_says_incomplete(lead: User, bob: User):
+    from src.worker import runners
+
+    await _mapped_bob(bob)
+    fake, clock = FakeGitHub(), FakeClock()
+    first, second, third = await _three_drafts(lead, fake)
+
+    def slow(_number: int) -> None:
+        clock.now += 15.0  # every ticket takes 15 s on this GitHub
+
+    fake.on_pull = slow
+    gh = GitHubClient(TOKEN, transport=httpx.MockTransport(fake))
+    try:
+        result = await runners.reconcile(
+            SessionLocal,
+            actor=lead,
+            ticket_ref=None,
+            client=gh,
+            budget_seconds=40.0,
+            concurrency=1,
+            clock=clock,
+        )
+    finally:
+        await gh.aclose()
+
+    assert result.incomplete is True
+    assert (result.tickets_checked, result.tickets_moved, result.tickets_failed) == (2, 2, 0)
+    assert await _status(first) == "IN_REVIEW" and await _status(second) == "IN_REVIEW"
+    assert await _status(third) == "TODO"
+    assert not any(p.endswith("/pulls/3") for p in fake.paths)  # never started
+
+
+async def test_a_generous_budget_checks_everything(lead: User, bob: User):
+    from src.worker import runners
+
+    await _mapped_bob(bob)
+    fake, clock = FakeGitHub(), FakeClock()
+    await _three_drafts(lead, fake)
+    fake.on_pull = lambda _n: setattr(clock, "now", clock.now + 15.0)
+    gh = GitHubClient(TOKEN, transport=httpx.MockTransport(fake))
+    try:
+        result = await runners.reconcile(
+            SessionLocal, actor=lead, ticket_ref=None, client=gh, budget_seconds=600, clock=clock
+        )
+    finally:
+        await gh.aclose()
+    assert (result.incomplete, result.tickets_checked, result.tickets_moved) == (False, 3, 3)
+
+
+async def test_at_most_four_requests_are_in_flight(lead: User, bob: User):
+    from src.worker import runners
+
+    await _mapped_bob(bob)
+    fake = FakeGitHub()
+    for n in range(1, 8):
+        t = await _ticket(lead)
+        await _bobs_ready_pr(t, n, ref=f"feat/UL-{t}-w", draft=True, head_sha=SHA)
+        github_pull = rest_pull(n, f"feat/UL-{t}-w")
+        fake.pulls[n] = github_pull
+    fake.delay = 0.02
+    gh = GitHubClient(TOKEN, transport=httpx.MockTransport(fake))
+    try:
+        result = await runners.reconcile(
+            SessionLocal, actor=lead, ticket_ref=None, client=gh, concurrency=4
+        )
+    finally:
+        await gh.aclose()
+    assert result.tickets_checked == 7 and result.tickets_failed == 0
+    assert fake.max_in_flight == 4
+
+
+def test_a_ticket_counts_once_however_many_units_touch_it():
+    from src.services.github_service import TicketOutcome
+    from src.worker.runners import ReconcileResult
+
+    result = ReconcileResult(mode="fetched")
+    result.record(TicketOutcome(ticket_id=1, key="UL-1", held="BLOCKED"))
+    result.record(TicketOutcome(ticket_id=2, key="UL-2", moved=("TODO", "IN_PROGRESS")))
+    result.record(TicketOutcome(ticket_id=2, key="UL-2", moved=("IN_PROGRESS", "IN_REVIEW")))
+    result.record(TicketOutcome(ticket_id=1, key="UL-1", held="BLOCKED"))
+    result.record(TicketOutcome(ticket_id=3, key="UL-3"))
+    assert (result.tickets_checked, result.tickets_moved) == (3, 1)
+    assert [o.moved for o in result.moved] == [("TODO", "IN_REVIEW")]
+    assert [o.key for o in result.held] == ["UL-1"]

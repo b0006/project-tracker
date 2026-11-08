@@ -1,9 +1,13 @@
-"""Admin CLI: `python -m src.cli create-user | reset-password | set-role | seed`.
+"""Admin CLI: `python -m src.cli create-user | reset-password | set-role | github-reconcile | seed`.
 
 The operator (shell access on the box) acts as `SYSTEM`, which passes the lead checks in
 `user_service`. Passwords are never taken on the command line, where they would land in shell
 history (T-01-20): `create-user` and `reset-password` generate a one-time temporary password and
 print it once. The user must replace it at first sign-in.
+
+`github-reconcile` runs the same resync as the lead's button and the nightly job
+(`worker/runners.reconcile`, D-22) as `SYSTEM`, with the server token when `GITHUB_TOKEN` is set
+(otherwise it recomputes from the stored snapshots and says so).
 """
 
 from __future__ import annotations
@@ -17,10 +21,12 @@ from .core.config import settings
 from .core.db import SessionLocal
 from .core.errors import AppError, NotFoundError
 from .core.security import hash_password
+from .integrations.github_client import GitHubClient, GitHubError
 from .models import Ticket, User
 from .services import user_service
 from .services.authz import SYSTEM
 from .services.ticket_service import create_ticket
+from .worker import runners
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 
@@ -112,6 +118,55 @@ def set_role(
     except AppError as e:
         raise _fail(e) from None
     typer.echo(f"#{user.id} {user.username} is now {user.role}")
+
+
+def _github_client():
+    """The server client, or None without `GITHUB_TOKEN` (tests swap in a MockTransport)."""
+    return GitHubClient.maybe(settings)
+
+
+async def _github_reconcile(ticket: str | None) -> runners.ReconcileResult:
+    async with _github_client() as gh:
+        return await runners.reconcile(
+            SessionLocal,
+            actor=SYSTEM,
+            ticket_ref=ticket,
+            client=gh,
+            budget_seconds=runners.OFFLINE_BUDGET_SECONDS,
+        )
+
+
+def _reconcile_lines(result: runners.ReconcileResult) -> list[str]:
+    head = (
+        f"checked {result.tickets_checked}, moved {result.tickets_moved}, "
+        f"failed {result.tickets_failed}"
+    )
+    if result.incomplete:
+        head += ", incomplete"
+    if result.mode == "recompute_only":
+        head += ", recompute only (no GITHUB_TOKEN: stored snapshots only)"
+    lines = [head]
+    lines += [f"  {o.key}: {o.moved[0]} -> {o.moved[1]}" for o in result.moved if o.moved]
+    lines += [f"  {o.key}: held ({o.held})" for o in result.held if o.held]
+    return lines
+
+
+@app.command("github-reconcile")
+def github_reconcile(
+    ticket: str | None = typer.Option(
+        None, "--ticket", "-t", help="One ticket (UL-n); omit for every open ticket with links"
+    ),
+) -> None:
+    """Bring tickets in line with GitHub (the lead's resync, as SYSTEM). With GITHUB_TOKEN it
+    refetches PRs, reviews, CI and branches; without it it recomputes from stored data."""
+    try:
+        result = asyncio.run(_github_reconcile(ticket))
+    except AppError as e:
+        raise _fail(e) from None
+    except GitHubError as e:
+        raise _fail(e.as_app_error()) from None
+    for line in _reconcile_lines(result):
+        typer.echo(line)
 
 
 async def _seed() -> list[str]:
