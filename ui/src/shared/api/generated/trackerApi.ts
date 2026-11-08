@@ -92,6 +92,27 @@ const injectedRtkApi = api
         query: (queryArg) => ({ url: `/cycles/${queryArg.cycle}/unassigned` }),
         providesTags: ["cycles"],
       }),
+      deleteDocComment: build.mutation<
+        DeleteDocCommentApiResponse,
+        DeleteDocCommentApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/docs/comments/${queryArg.commentId}`,
+          method: "DELETE",
+        }),
+        invalidatesTags: ["docs"],
+      }),
+      editDocComment: build.mutation<
+        EditDocCommentApiResponse,
+        EditDocCommentApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/docs/comments/${queryArg.commentId}`,
+          method: "PATCH",
+          body: queryArg.docCommentPatch,
+        }),
+        invalidatesTags: ["docs"],
+      }),
       createDocPage: build.mutation<
         CreateDocPageApiResponse,
         CreateDocPageApiArg
@@ -463,6 +484,16 @@ export type CycleUnassignedApiArg = {
   /** current | next | 2026-W46 */
   cycle: string;
 };
+export type DeleteDocCommentApiResponse = unknown;
+export type DeleteDocCommentApiArg = {
+  commentId: number;
+};
+export type EditDocCommentApiResponse =
+  /** status 200 Successful Response */ DocCommentResponse;
+export type EditDocCommentApiArg = {
+  commentId: number;
+  docCommentPatch: DocCommentPatch;
+};
 export type CreateDocPageApiResponse =
   /** status 201 Successful Response */ DocPageResponse;
 export type CreateDocPageApiArg = {
@@ -818,6 +849,18 @@ export type DocAuthor = {
   name: string;
   username: string;
 };
+export type DocCommentResponse = {
+  author: DocAuthor;
+  body_md: string;
+  created_at: string;
+  edited: boolean;
+  id: number;
+  page_id: number;
+  updated_at: string;
+};
+export type DocCommentPatch = {
+  body_md: string;
+};
 export type DocSectionRef = {
   anchor: string;
   heading: string;
@@ -870,15 +913,6 @@ export type DocSaveRequest = {
   superseded_by?: string | null;
   title?: string | null;
   visibility?: string | null;
-};
-export type DocCommentResponse = {
-  author: DocAuthor;
-  body_md: string;
-  created_at: string;
-  edited: boolean;
-  id: number;
-  page_id: number;
-  updated_at: string;
 };
 export type DocCommentListResponse = {
   items: DocCommentResponse[];
@@ -1320,6 +1354,8 @@ export const {
   usePlanCycleMutation,
   useCycleUnassignedQuery,
   useLazyCycleUnassignedQuery,
+  useDeleteDocCommentMutation,
+  useEditDocCommentMutation,
   useCreateDocPageMutation,
   useGetDocPageQuery,
   useLazyGetDocPageQuery,

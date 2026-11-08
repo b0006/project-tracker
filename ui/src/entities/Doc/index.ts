@@ -27,6 +27,8 @@ export {
   useUnarchiveDocPageMutation,
   useListDocCommentsQuery,
   useAddDocCommentMutation,
+  useEditDocCommentMutation,
+  useDeleteDocCommentMutation,
 } from '@/shared/api'
 export {
   buildTree,

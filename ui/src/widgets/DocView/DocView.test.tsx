@@ -922,9 +922,11 @@ describe('DocView comments (05-11)', () => {
           items: [commentOf(), commentOf({ id: 6, body_md: 'Yes, as of today.', author: { id: 1, username: 'lena', name: 'Lena' } })],
         }),
     })
-    const first = await screen.findByText('Is the flow current?')
-    const second = screen.getByText('Yes, as of today.')
-    expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await waitFor(() => {
+      const first = screen.getByText('Is the flow current?')
+      const second = screen.getByText('Yes, as of today.')
+      expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
   })
 
   it('adds a comment, toasts and refetches the list', async () => {
@@ -941,7 +943,9 @@ describe('DocView comments (05-11)', () => {
     fireEvent.change(box, { target: { value: 'Typo in step 2.' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add comment' }))
     expect(await screen.findByText('Comment added')).toBeInTheDocument()
-    expect(await screen.findByText('Typo in step 2.', { selector: 'p' })).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.getByText('Typo in step 2.', { selector: 'p' })).toBeInTheDocument(),
+    )
     expect(requests.filter((r) => r === COMMENTS)).toHaveLength(2)
   })
 
@@ -956,7 +960,8 @@ describe('DocView comments (05-11)', () => {
     expect(screen.getByText('Sign in.')).toBeInTheDocument()
     fail = false
     fireEvent.click(screen.getByRole('button', { name: 'Reload comments' }))
-    expect(await screen.findByText('Is the flow current?')).toBeInTheDocument()
+    // waitFor, not findBy: the row re-renders once the breakpoints settle (Markdown remounts).
+    await waitFor(() => expect(screen.getByText('Is the flow current?')).toBeInTheDocument())
     expect(screen.queryByText("Couldn't load the comments.")).toBeNull()
   })
 

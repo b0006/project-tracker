@@ -16,7 +16,7 @@ handler name never shadows a service function.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...core.db import get_db
@@ -26,6 +26,7 @@ from ...schemas import (
     DocAuthor,
     DocCommentCreate,
     DocCommentListResponse,
+    DocCommentPatch,
     DocCommentResponse,
     DocCreateRequest,
     DocPageResponse,
@@ -332,3 +333,32 @@ async def add_doc_comment(
     response = _comment(view)
     await db.commit()
     return response
+
+
+@router.patch("/comments/{comment_id:int}", response_model=DocCommentResponse)
+async def edit_doc_comment(
+    comment_id: int,
+    data: DocCommentPatch,
+    db: AsyncSession = Depends(get_db),
+    current: User = Depends(get_current_user),
+) -> DocCommentResponse:
+    """The author edits their comment; anyone else (a lead included) is 403 `forbidden`. A deleted
+    comment, or one on a page the caller may not see, is 404 `not_found`."""
+    view = await docs_service.edit_comment(
+        db, actor=current, comment_id=comment_id, body_md=data.body_md
+    )
+    response = _comment(view)
+    await db.commit()
+    return response
+
+
+@router.delete("/comments/{comment_id:int}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_doc_comment(
+    comment_id: int,
+    db: AsyncSession = Depends(get_db),
+    current: User = Depends(get_current_user),
+) -> None:
+    """The author or a lead deletes a comment (soft; it never appears again). Anyone else is 403
+    `forbidden`; a deleted or hidden comment is 404 `not_found`."""
+    await docs_service.delete_comment(db, actor=current, comment_id=comment_id)
+    await db.commit()

@@ -238,15 +238,17 @@ async def test_a_lead_only_page_hides_its_comments_from_members(
     page, comment = await _commented(client, lead_auth, lead_auth, visibility="lead")
     assert (await _list(client, lead_auth, page["id"])).json()["items"] == [comment]
 
-    missing_list = await _list(client, member_auth, MISSING_ID)
-    for r in (
-        await _list(client, member_auth, page["id"]),
-        await _add(client, member_auth, page["id"], "Peek."),
-        await _edit(client, member_auth, comment["id"], "Peek."),
-        await _delete(client, member_auth, comment["id"]),
+    # Exactly like a missing page (list, add) or a missing comment (edit, delete).
+    missing_page = (await _list(client, member_auth, MISSING_ID)).json()
+    missing_comment = (await _delete(client, member_auth, MISSING_ID)).json()
+    for r, missing in (
+        (await _list(client, member_auth, page["id"]), missing_page),
+        (await _add(client, member_auth, page["id"], "Peek."), missing_page),
+        (await _edit(client, member_auth, comment["id"], "Peek."), missing_comment),
+        (await _delete(client, member_auth, comment["id"]), missing_comment),
     ):
         assert r.status_code == 404, r.text
-        assert r.json() == missing_list.json()  # same body as a missing page or comment
+        assert r.json() == missing
     assert (await _delete(client, lead_auth, comment["id"])).status_code == 204
 
 

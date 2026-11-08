@@ -255,7 +255,9 @@ describe('DocCommentItem actions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Edit comment by Max' }))
     fireEvent.click(screen.getByRole('button', { name: 'Save comment' }))
     expect(await screen.findByText("Couldn't save the comment. Try again.")).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Save comment' })).toBeInTheDocument()
+    // The editor stays open with the text (jsdom keeps the leaving loading icon in the name).
+    expect(screen.getByRole('button', { name: /Save comment/ })).toBeEnabled()
+    expect(screen.getByDisplayValue('Is the **flow** current?')).toBeInTheDocument()
   })
 
   it('the author deletes after the confirm and gets Comment deleted', async () => {

@@ -1102,3 +1102,47 @@ async def add_comment(db: AsyncSession, *, actor: Actor, page_id: int, body_md: 
     db.add(comment)
     await db.flush()
     return CommentView(comment=comment, author=actor)
+
+
+async def _visible_comment(db: AsyncSession, actor: Actor, comment_id: int) -> DocComment:
+    """A live comment on a page the actor may see; a deleted one, a missing one and one on a
+    hidden page all look the same (404, D-19)."""
+    comment = (
+        await db.execute(
+            select(DocComment)
+            .join(DocPage, DocPage.id == DocComment.page_id)
+            .where(
+                DocComment.id == comment_id,
+                DocComment.deleted_at.is_(None),
+                visible_clause(actor),
+            )
+        )
+    ).scalar_one_or_none()
+    if comment is None:
+        raise NotFoundError("not_found", COMMENT_NOT_FOUND_DETAIL)
+    return comment
+
+
+async def edit_comment(
+    db: AsyncSession, *, actor: Actor, comment_id: int, body_md: str
+) -> CommentView:
+    """Only the author edits their comment (403 otherwise, a lead included: D-06 gives leads
+    delete only). Same body rules as `add_comment`. No event, no notification. Only flushes."""
+    comment = await _visible_comment(db, actor, comment_id)
+    if isinstance(actor, SystemActor) or comment.author_id != actor.id:
+        raise ForbiddenError("forbidden", "Only the author can edit this comment.")
+    comment.body_md = _comment_body(body_md)
+    comment.updated_at = _now()
+    await db.flush()
+    return CommentView(comment=comment, author=actor)
+
+
+async def delete_comment(db: AsyncSession, *, actor: Actor, comment_id: int) -> None:
+    """The author or a lead deletes a comment (soft: `deleted_at`, the row stays). Anyone else is
+    403. A deleted comment is 404 from then on. No event, no notification. Only flushes."""
+    comment = await _visible_comment(db, actor, comment_id)
+    moderator = isinstance(actor, SystemActor) or is_lead(actor)
+    if not moderator and comment.author_id != actor.id:
+        raise ForbiddenError("forbidden", "Only the author or a lead can delete this comment.")
+    comment.deleted_at = _now()
+    await db.flush()

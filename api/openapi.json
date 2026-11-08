@@ -1245,6 +1245,19 @@
         "title": "DocCommentListResponse",
         "type": "object"
       },
+      "DocCommentPatch": {
+        "properties": {
+          "body_md": {
+            "title": "Body Md",
+            "type": "string"
+          }
+        },
+        "required": [
+          "body_md"
+        ],
+        "title": "DocCommentPatch",
+        "type": "object"
+      },
       "DocCommentResponse": {
         "properties": {
           "author": {
@@ -5799,6 +5812,103 @@
         "summary": "Dashboard",
         "tags": [
           "dashboard"
+        ]
+      }
+    },
+    "/docs/comments/{comment_id}": {
+      "delete": {
+        "description": "The author or a lead deletes a comment (soft; it never appears again). Anyone else is 403\n`forbidden`; a deleted or hidden comment is 404 `not_found`.",
+        "operationId": "delete_doc_comment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "comment_id",
+            "required": true,
+            "schema": {
+              "title": "Comment Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Doc Comment",
+        "tags": [
+          "docs"
+        ]
+      },
+      "patch": {
+        "description": "The author edits their comment; anyone else (a lead included) is 403 `forbidden`. A deleted\ncomment, or one on a page the caller may not see, is 404 `not_found`.",
+        "operationId": "edit_doc_comment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "comment_id",
+            "required": true,
+            "schema": {
+              "title": "Comment Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocCommentPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocCommentResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Edit Doc Comment",
+        "tags": [
+          "docs"
         ]
       }
     },

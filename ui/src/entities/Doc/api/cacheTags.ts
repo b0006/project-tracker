@@ -20,7 +20,9 @@ import { trackerApi } from '@/shared/api'
 //   tree and the team views (an archived page leaves the tree, search and spec progress);
 // - a page's comments (`DocComments`, id = the page id, 05-11) load on their own, so the Comments
 //   section refetches alone after an add, edit or delete. A comment write touches nothing else:
-//   doc comments notify nobody and are no page content (D-06).
+//   doc comments notify nobody and are no page content (D-06). Add and edit answer the comment, so
+//   they invalidate its page's list; delete answers 204 with only the comment id in its argument,
+//   so it invalidates every cached comment list (only the open page's list is mounted).
 trackerApi.enhanceEndpoints({
   endpoints: {
     getDocPage: {
@@ -43,6 +45,13 @@ trackerApi.enhanceEndpoints({
     },
     addDocComment: {
       invalidatesTags: (result) => (result ? [{ type: 'DocComments', id: result.page_id }] : []),
+    },
+    editDocComment: {
+      invalidatesTags: (result) => (result ? [{ type: 'DocComments', id: result.page_id }] : []),
+    },
+    deleteDocComment: {
+      // Also after a failure: a 404 means someone already removed it, and the refetch shows that.
+      invalidatesTags: ['DocComments'],
     },
     createDocPage: {
       invalidatesTags: (result) =>
