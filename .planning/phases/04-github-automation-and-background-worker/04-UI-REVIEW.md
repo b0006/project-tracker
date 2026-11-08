@@ -69,3 +69,16 @@
 
 ## Files Audited
 ui/src/widgets/DevelopmentPanel/DevelopmentPanel.tsx, ui/src/entities/GitHub/ui/{GitHubTags,PrBadge,PrRow,InviteOutcomeAlert}.tsx, ui/src/features/ResyncGitHub/{ResyncAllButton,ResyncTicketButton}.tsx, ui/src/features/MapGitHubAccount/MapGitHubAccount.tsx, ui/src/features/UserAdminActions/GitHubHandleModal.tsx, ui/src/widgets/GitHubStatus/{StatusCard,JobsCard,DeliveriesCard,ResyncCard}.tsx, ui/src/widgets/UnmappedAccountsPanel/UnmappedAccountsPanel.tsx, ui/src/pages/GitHubPage/GitHubPage.tsx, ui/src/pages/UsersPage/UsersPage.tsx, ui/src/widgets/TeamView/{PersonCard,WaitingForReviewPanel}.tsx, ui/src/widgets/MyWork/ReviewsRequestedPanel.tsx
+
+---
+
+## Fixes applied
+
+2026-11-08. Gates run in the main checkout after the last code fix: `npm --prefix ui test` (81 files, 937 tests), `npm --prefix ui run build` and `npm --prefix ui run lint`, all green.
+
+| Fix | Change | Commit |
+|-----|--------|--------|
+| 1. Esc dismiss on explained tags (IN-03, WCAG 1.4.13) | No component change needed. AntD 6.3.6's trigger already closes the topmost open popup on Esc, through the window Esc stack in `@rc-component/portal`, on focus and on hover. The audit's premise doesn't hold for the installed version. Regression tests in `GitHubTags.test.tsx` now pin it for `Linked only`, `Revert` and `Merged into` (focus stays, the R2 rules hold: no `aria-describedby`, the sentence read once), and a note on `Explained` says to keep it if `open` is ever controlled | `16458a0` |
+| 2. Worker live region survives a failed poll (IN-02) | The `aria-live` span moved from `Lines` into `StatusCard`, above the error / lines switch, and reads the state word from RTK's last successful `data` (`workerState`). A state change across an error is announced by the same region. An age-only change still announces nothing (ui2 WR-03). Tests in `GitHubPage.test.tsx` | `39fbff0` |
+| 3. Spacing tokens + reload size | The 3 `marginBottom: 16` on the Users page now use `token.margin`. The unmapped card and its error Alert used `token.marginMD`, which is 20 px and off the scale (this audit missed it); they now use `token.margin`. **Reload unmapped accounts** is now the default 32 px size. Tests in `UsersPage.test.tsx` and `UnmappedAccountsPanel.test.tsx` | `bd09c49` |
+| Minor: copy contract | Added `Couldn't load the scheduled jobs.` / `Couldn't load recent deliveries.` and their reload actions to the GitHub page table in `04-UI-SPEC.md` | `ad6272a` |
