@@ -16,14 +16,17 @@ cd api && uv sync --locked                       # or: python3 -m venv .venv && 
 cp ../.env.example ../.env                       # then set JWT_SECRET=$(openssl rand -hex 32)
 .venv/bin/alembic upgrade head
 .venv/bin/uvicorn src.main:app --reload --port 8100
-.venv/bin/python -m pytest -q
+.venv/bin/python -m src.worker                   # another terminal: the background worker (GitHub inbox, weekly cycle, Friday drafts)
+.venv/bin/python -m pytest -q                    # the load test is separate: pytest -m load -q src/tests/load
 
 # UI (another terminal)
 cd ui && npm ci && npm run dev                   # http://localhost:5173
 npm test && npm run lint && npm run build
 ```
 
-Or with Docker: `docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build` (API on :8100 with Swagger at `/docs`, UI on :5173).
+Or with Docker: `docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build` (a one-shot `migrate`, then the API on :8100 with Swagger at `/docs`, the `worker` service and the UI on :5173).
+
+The GitHub webhook receiver stays off (503) until `GITHUB_WEBHOOK_SECRET` is set in `.env`; `GITHUB_TOKEN`, `GITHUB_HOOK_ID` and `GITHUB_HOOK_SCOPE` are optional (deploy/README.md "GitHub").
 
 > **iCloud Drive:** keep `node_modules` and `.venv` out of sync. They are `*.nosync` directories with symlinks (`ln -s node_modules.nosync node_modules`); both are git-ignored, and vitest/ESLint exclude `*.nosync`.
 
@@ -43,7 +46,7 @@ Issue a personal token in **Settings → API tokens** (`skut_…`, shown once, s
 
 ## Production
 
-Deploy only with `deploy/scripts/deploy.sh` from this repo (see [deploy/README.md](deploy/README.md)): it ships a release to the droplet, takes an integrity-checked SQLite snapshot before migrating, starts the containers with `ENVIRONMENT=production` (the API refuses the dev JWT secret), installs the edge site file and smoke-tests `https://ulbi.soadap.com/api/v1/health`. Nightly backups are installed by the same script. CI (`.github/workflows/ci.yml`) runs the api, ui and contract jobs on every push and PR.
+Deploy only with `deploy/scripts/deploy.sh` from this repo (see [deploy/README.md](deploy/README.md)): it ships a release to the droplet, takes an integrity-checked SQLite snapshot before migrating, runs the one-shot `migrate` service and stops if it fails, starts the api and the single worker with `ENVIRONMENT=production` (the API refuses the dev JWT secret), waits for both to be healthy, checks that the GitHub webhook refuses unsigned requests, installs the edge site file and smoke-tests `https://ulbi.soadap.com/api/v1/health`. Nightly backups are installed by the same script. CI (`.github/workflows/ci.yml`) runs the api, ui and contract jobs on every push and PR.
 
 ## Version history
 

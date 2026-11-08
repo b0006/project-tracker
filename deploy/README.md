@@ -6,12 +6,15 @@ It runs on the shared DigitalOcean droplet (`164.90.135.230`), behind its shared
 browser / MCP client --https--> Cloudflare (proxied) --https--> edge (caddy, /srv/edge/caddy/sites/ulbi.caddy)
    --http, docker network `edge`, alias ulbi-web--> ulbi-tracker-ui-1 (nginx: SPA, /api + /mcp -> api)
    --http, project network--> ulbi-tracker-api-1 (FastAPI + SQLite in /var/lib/ulbi-tracker/data)
+
+ulbi-tracker-migrate-1  one-shot `alembic upgrade head`, runs on every deploy before api and worker start
+ulbi-tracker-worker-1   background worker: GitHub inbox, weekly cycle, Friday drafts (same image, same DB)
 ```
 
 | What | Where |
 |---|---|
 | Compose file | `deploy/compose.yml`, project `ulbi-tracker` |
-| Settings and secrets | `/etc/ulbi-tracker/ulbi-tracker.env` (root 0600). Written once by `remote-install.sh`; `JWT_SECRET` is generated on the box |
+| Settings and secrets | `/etc/ulbi-tracker/ulbi-tracker.env` (root 0600). Written once by `remote-install.sh`; `JWT_SECRET` is generated on the box. Later deploys only add missing keys (`GITHUB_WEBHOOK_SECRET`, generated on the box, and `GITHUB_ORG`) and never change a key that is already there |
 | Releases | `/opt/ulbi-tracker/releases/<stamp>-<sha>`, `/opt/ulbi-tracker/current` |
 | Data | `/var/lib/ulbi-tracker/data/tracker.db`, `attachments/`, `backups/` |
 | Edge site | `deploy/edge/ulbi.caddy` → `/srv/edge/caddy/sites/ulbi.caddy` via `install-edge-site.sh` |
@@ -35,12 +38,73 @@ The first run writes the env file, starts the stack, installs the edge site and 
 
 ## Day to day
 
-- Logs: `ssh root@164.90.135.230 docker logs --tail 100 ulbi-tracker-api-1` (or `ulbi-tracker-ui-1`).
+- Logs: `ssh root@164.90.135.230 docker logs --tail 100 ulbi-tracker-api-1` (or `ulbi-tracker-ui-1`, `ulbi-tracker-worker-1`, `ulbi-tracker-migrate-1`).
 - Health: `curl https://ulbi.soadap.com/api/v1/health`.
 - Create a user: Users page in the UI, or
   `docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file /etc/ulbi-tracker/ulbi-tracker.env exec api python -m src.cli create-user -u <login> -n "<Name>" --role member` (prints a one-time temporary password; `reset-password -u <login>` issues a new one)
 - Backups: `/etc/cron.d/ulbi-tracker-backup` runs at 04:40. It makes a SQLite online backup and an attachments tarball, and keeps 14 days in `/var/lib/ulbi-tracker/data/backups`.
-- Pre-deploy snapshots: before `compose up` (when the new api runs `alembic upgrade head`), `remote-install.sh` writes `/var/lib/ulbi-tracker/data/backups/pre-deploy-<release>.sqlite`. It uses the SQLite online backup in a throwaway container from the new api image, checks integrity, and keeps the last 5. The deploy log prints the alembic revision of each snapshot. If the snapshot fails, the deploy stops before anything changed.
+- Pre-deploy snapshots: before `compose up` (which runs the one-shot `migrate` service, `alembic upgrade head`, before the new api and worker start), `remote-install.sh` writes `/var/lib/ulbi-tracker/data/backups/pre-deploy-<release>.sqlite`. It uses the SQLite online backup in a throwaway container from the new api image, checks integrity, and keeps the last 5. The deploy log prints the alembic revision of each snapshot. If the snapshot fails, the deploy stops before anything changed.
+
+## Worker and migrations
+
+The api image runs three ways (`deploy/compose.yml`):
+
+- **`migrate`** runs `alembic upgrade head` once per deploy and exits. The api and the worker start only after it exits 0 (`service_completed_successfully`). Compose recreates all containers first, so the old api, worker and ui stop before `migrate` runs: a deploy is a short outage while the migration runs, and nothing else writes to the DB meanwhile. If `migrate` fails, `remote-install.sh` prints its last 60 log lines and stops; the api, worker and ui stay down until you fix the release or roll back (below). Its log: `docker logs ulbi-tracker-migrate-1`.
+- **`api`** is uvicorn with one process. It no longer migrates on start.
+- **`worker`** (`python -m src.worker`) is the background loop: it drains the GitHub delivery inbox, closes due weeks and carries tickets over, writes the Friday drafts at 15:00 Moscow time with a bell reminder, prunes old inbox rows and, with `GITHUB_TOKEN`, runs the nightly reconcile and the 30-minute delivery sweep. There is **exactly one worker**: the scheduler and the inbox assume a single consumer, so never `--scale worker=2`.
+
+The `$DC` commands in this section and the next assume these two lines (the image tag is the current release):
+
+```bash
+DC="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file /etc/ulbi-tracker/ulbi-tracker.env"
+export RELEASE="$(sed -n 's/^RELEASE=//p' /etc/ulbi-tracker/release.env)"
+$DC ps                                   # api and worker "healthy", migrate "Exited (0)"
+$DC logs --tail 100 worker               # one line per job run; failures with their error
+$DC exec worker python -m src.worker.health && echo alive   # exit 0 = heartbeat under 60 s old
+$DC restart worker                       # finishes its current unit of work, exits 0, starts again
+```
+
+- **Heartbeat:** after every tick the worker writes `/data/worker.heartbeat` (`/var/lib/ulbi-tracker/data/worker.heartbeat` on the host) with the time and whether the last tick was ok. The compose healthcheck (`python -m src.worker.health`) is healthy while that file is under 60 s old. The lead's GitHub page in the UI shows the same thing.
+- **Deploy checks:** `remote-install.sh` requires `migrate` to have exited 0, then waits up to 90 s for the api and up to 120 s for the worker to be healthy, and dies with the last 60 log lines of the one that did not make it.
+
+## GitHub
+
+GitHub moves tickets by sending webhook deliveries to `https://ulbi.soadap.com/api/v1/github/webhook`. The receiver trusts only the HMAC signature made with `GITHUB_WEBHOOK_SECRET`. Without that key it answers every request 503 (off); with it, an unsigned or wrongly signed request is 401. Every deploy checks this through nginx: an unsigned POST must answer 401, and a 503 stops the deploy as "GITHUB_WEBHOOK_SECRET missing".
+
+**The secret** is `GITHUB_WEBHOOK_SECRET` in `/etc/ulbi-tracker/ulbi-tracker.env`. The first deploy after Phase 4 generates it on the box (`openssl rand -hex 32`) and logs only "added GITHUB_WEBHOOK_SECRET". No deploy ever changes it once it is there, because a new value would silently break the hook. Never print it, paste it into chat or commit it. To rotate it on purpose, edit the env file, run `$DC up -d --force-recreate api` and set the new value on the hook the same way as below.
+
+**Before you turn the hook on (sandbox caution):** the `tracker-webhook-sandbox` repo is in the org and its old branches and PRs carry the keys `UL-1`…`UL-11`. Once the real receiver has the secret, any delivery from them moves the **real** UL-1…UL-11. So first delete the sandbox's old `UL-*` branches (and close its PRs). Then check the whole path with one smoke-test ticket: create a ticket (say UL-57), push a branch `feat/UL-57-smoke` and open a draft PR in the sandbox, watch UL-57 go to IN_PROGRESS, then set UL-57 to WONTFIX and delete the branch. Only then point the team's repos at the hook.
+
+**Setting up the hook.** It is a repo hook today (it needs no new token scope). Settings → Webhooks → Add webhook, or `gh api`:
+
+- Payload URL `https://ulbi.soadap.com/api/v1/github/webhook`, content type **`application/json`** (form encoding is refused with 415), SSL verification on.
+- Events: **Pull requests**, **Pull request reviews**, **Pushes**, **Branch or tag creation**, **Branch or tag deletion**, **Check suites**, **Statuses** (`pull_request`, `pull_request_review`, `push`, `create`, `delete`, `check_suite`, `status`).
+- Secret: set it without ever showing it, straight from the box into GitHub:
+  ```bash
+  ssh root@164.90.135.230 "sed -n 's/^GITHUB_WEBHOOK_SECRET=//p' /etc/ulbi-tracker/ulbi-tracker.env" | tr -d '\n' \
+    | gh api -X PATCH repos/<owner>/<repo>/hooks/<hook-id>/config -F 'secret=@-' \
+        -f url=https://ulbi.soadap.com/api/v1/github/webhook -f content_type=json -f insecure_ssl=0 >/dev/null
+  ```
+  (`gh api repos/<owner>/<repo>/hooks` lists the hooks and their ids.)
+- Then **Redeliver** the `ping` under Recent Deliveries: it must show **202**. 401 means the secret on the hook and on the box differ; 503 means the box has no secret.
+
+**Repo hook now, org hook later.** One org-level hook covers every repo in the org. Creating it needs the `admin:org_hook` scope on the lead's `gh` login: `gh auth refresh -s admin:org_hook`, then `gh api orgs/ulbi-project-group-12/hooks …` with the same URL, events and secret (`-F 'config[secret]=@-'`). After it works, delete the repo hooks so each event does not arrive twice (a duplicate delivery is harmless, it is just noise). The receiver handles both kinds the same way.
+
+**Optional `GITHUB_TOKEN`.** The core (webhook → ticket status) needs only the secret. A token lets **Resync** (one ticket or all) refetch PRs and branches from GitHub (without one it only recomputes from what the webhooks stored), and turns on the nightly reconcile, the delivery sweep and the org invite when a lead records a teammate's GitHub handle. Use a **fine-grained personal access token** with resource owner = the org `ulbi-project-group-12`, and add it to the env file by hand as `GITHUB_TOKEN=` (then `$DC up -d --force-recreate api worker`). Permissions:
+
+| Permission | Access | For |
+|---|---|---|
+| Contents, Metadata | read | branches, repositories |
+| Pull requests | read | PRs and reviews (resync, reconcile) |
+| Commit statuses | read | CI state |
+| Webhooks | read and write | the delivery sweep: list the hook's deliveries and redeliver failed ones |
+| Members (organization) | read and write | the org invite |
+
+Check suites may not be readable with a fine-grained token (GitHub does not list a Checks permission for them); then the resync keeps the CI state the webhooks delivered, which still arrives live. **Never put the lead's personal `gh` token on the box**: it can do far more than this.
+
+**Delivery sweep.** With a token, also set `GITHUB_HOOK_ID=<the hook's numeric id>` and `GITHUB_HOOK_SCOPE=repo:<owner>/<name>` (a repo hook) or `GITHUB_HOOK_SCOPE=org` (the org hook of `GITHUB_ORG`). Every 30 minutes the worker then asks GitHub for that hook's failed deliveries of the last 3 days and requests a redelivery of the ones it never stored. Without both keys the sweep is off and missed deliveries come back only through **Resync**. The api refuses to start when either key has the wrong shape.
+
+**Cloudflare.** GitHub's deliveries reach the origin through Cloudflare unchallenged today (Free plan, no custom WAF rules), so no rule is needed. Keep **Bot Fight Mode off**: on the Free plan a skip rule cannot exempt a path from it, and it would challenge GitHub. If a ping ever shows a Cloudflare challenge page instead of 202, add a WAF custom rule that skips only the path `/api/v1/github/webhook` (POST), nothing broader.
 
 ## Rollback and removal
 
@@ -49,13 +113,13 @@ The first run writes the env file, starts the stack, installs the edge site and 
   ```bash
   DC="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file /etc/ulbi-tracker/ulbi-tracker.env"
   D=/var/lib/ulbi-tracker/data
-  $DC stop api                                   # nothing may write while the file is swapped
+  $DC stop api worker                            # nothing may write while the file is swapped
   cp -p "$D/tracker.db" "$D/backups/before-restore-$(date +%Y%m%d-%H%M%S).sqlite"
   cp "$D/backups/pre-deploy-<failed-release>.sqlite" "$D/tracker.db"
   rm -f "$D/tracker.db-wal" "$D/tracker.db-shm"  # they belong to the replaced file
   # then the "Previous release" command above, with <older> = the release before the failed one
   ```
-  If `current` already points at the failed release, the `$DC` path still works: only the api service is stopped.
+  If `current` already points at the failed release, the `$DC` path still works: only the api and the worker are stopped. When the failed release's `migrate` died, they are already down; restore the snapshot only if the migration got partway (the `migrate` log shows which revisions ran). A release from before Phase 4 has no `migrate` or `worker` service; its `up -d --remove-orphans` removes both.
 - Take the site off the edge (never restart the edge itself):
   `flock /run/lock/edge-reload.lock sh -c 'rm -f /srv/edge/caddy/sites/ulbi.caddy && docker exec edge caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile'`
 
