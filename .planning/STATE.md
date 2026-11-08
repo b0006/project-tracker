@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 4
 current_phase_name: GitHub Automation and Background Worker
 status: executing
-stopped_at: Completed 04-20-PLAN.md
-last_updated: "2026-11-08T07:02:44.079Z"
+stopped_at: Completed 04-21-PLAN.md
+last_updated: "2026-11-08T07:15:27.726Z"
 last_activity: 2026-11-07
 last_activity_desc: Phase 4 execution started
-state_head: d9432f27a53220405821a9983395cf9974c7ca7d
+state_head: 4b99807eaa38c8e3663e6c60b1e59ba9c38b0516
 progress:
   total_phases: 6
   completed_phases: 3
   total_plans: 47
-  completed_plans: 43
+  completed_plans: 44
   percent: 50
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 ## Current Position
 
 Phase: 4 (GitHub Automation and Background Worker) — EXECUTING
-Plan: 21 of 24
+Plan: 22 of 24
 Status: Ready to execute
 Last activity: 2026-11-07 — Phase 4 execution started
 
@@ -103,6 +103,7 @@ Progress: [█████░░░░░] 50% (3/6 phases; Phase 3: 7/7 plans, 
 | Phase 04 P18 | 12min | 3 tasks | 10 files |
 | Phase 04 P19 | 6min | 2 tasks | 13 files |
 | Phase 04 P20 | 25min | 2 tasks | 11 files |
+| Phase 04 P21 | 9 min | 2 tasks | 12 files |
 
 ## Accumulated Context
 
@@ -259,6 +260,9 @@ Recent decisions affecting current work:
 - [Phase 04]: 04-20: the load test paces writers (0.1 s per commit) and readers (0.2 s per request); unpaced (~290 commits/s) SQLite's unfair busy handler starved a waiter past busy_timeout with no transaction over 0.25 s
 - [Phase 04]: 04-20: Compose v5 recreates (stops) api, worker and ui before migrate runs: each deploy is a short outage and a failed migration leaves the tracker down until rollback (RESEARCH A5 does not hold); remote-install catches the up error and dies with the migrate logs
 - [Phase 04]: 04-20: GITHUB_WEBHOOK_SECRET / GITHUB_ORG are append-only on the box (an existing line, even empty, is never touched); the runbook pipes the secret from the box into gh api -F 'secret=@-'
+- [Phase 04]: 04-21: JOB_COPY lives in widgets/GitHubStatus/jobCopy.ts (react-refresh lint); unknown jobs such as prune are not rendered; Off wins over an older run
+- [Phase 04]: 04-21: Resync all result counts already-up-to-date as checked - moved - failed; a failed run toasts and still closes the confirm; incomplete gets no extra copy
+- [Phase 04]: 04-21: Jobs and deliveries cards fail on their own with 'Couldn't load the scheduled jobs.' / 'Couldn't load recent deliveries.' and their own reload buttons
 
 ### Pending Todos
 
@@ -281,6 +285,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-08T07:02:44.031Z
-Stopped at: Completed 04-20-PLAN.md
+Last session: 2026-11-08T07:15:27.261Z
+Stopped at: Completed 04-21-PLAN.md
 Resume file: None
