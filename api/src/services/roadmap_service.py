@@ -444,3 +444,55 @@ async def create_phase(db: AsyncSession, *, actor: Actor, data: dict[str, Any]) 
         db.add(PhaseLink(phase_id=phase.id, depends_on_id=dep.id))
     await db.flush()
     return phase
+
+
+_EDIT_FIELDS = ("title", "area", *_CREATE_DEFAULTS)
+
+
+async def _get_by_num(db: AsyncSession, num: object) -> Phase:
+    """The phase with this number: 422 `invalid_phase_num` when malformed, 404 `not_found`."""
+    phase = await find_by_num(db, normalise_num(num))
+    if phase is None:
+        raise NotFoundError()
+    return phase
+
+
+def _check_revision(phase: Phase, revision: object) -> None:
+    if revision is None:
+        raise UnprocessableError("revision_required", "Send the revision you loaded.")
+    if revision != phase.revision:
+        raise ConflictError(
+            "stale_phase",
+            "Someone else changed this phase. Reload it.",
+            extra={"revision": phase.revision},
+        )
+
+
+# Order: role (403), number (422 `invalid_phase_num`, 404 `not_found`), revision (422
+# `revision_required`, 409 `stale_phase` with the current `revision`), fields (422, as on create).
+# The fields are validated and normalised first, then compared with the stored ones: a patch that
+# changes nothing writes nothing and keeps the revision. Status entering DONE sets `closed_at`,
+# leaving it clears it (D-06: the API never refuses DONE over open tickets, the UI confirms first).
+async def update_phase(db: AsyncSession, *, actor: Actor, num: object, patch: dict) -> Phase:
+    """A lead edits a phase with the `revision` they loaded (D-08, D-09). Only flushes."""
+    require_lead(actor)
+    phase = await _get_by_num(db, num)
+    _check_revision(phase, patch.get("revision"))
+    fields = {k: patch[k] for k in _EDIT_FIELDS if k in patch}
+    clean = _validate_fields(fields, backlog=is_backlog(phase.num))
+    changed = {k: v for k, v in clean.items() if getattr(phase, k) != v}
+    if not changed:
+        return phase
+    now = _now()
+    if "status" in changed:
+        if changed["status"] == "DONE":
+            phase.closed_at = now
+        elif phase.status == "DONE":
+            phase.closed_at = None
+    for key, value in changed.items():
+        setattr(phase, key, value)
+    phase.revision += 1
+    phase.updated_at = now
+    phase.updated_by = actor.id if isinstance(actor, User) else None
+    await db.flush()
+    return phase

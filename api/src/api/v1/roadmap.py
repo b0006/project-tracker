@@ -6,7 +6,7 @@ Reads are for any active user; writes are lead-only, checked in the service befo
 flush); the reads write nothing.
 
 The handler names drive the generated hooks (`getRoadmap`, `listPhases`, `getPhase`,
-`createPhase`), which collide with no hand-written endpoint. The service module is imported whole
+`createPhase`, `updatePhase`), which collide with no hand-written endpoint. The service module is imported whole
 so a handler name never shadows a service function. `{num}` is a plain `str` segment, so dotted
 numbers (`/phases/5.2`, `/phases/999.10`) route as they are.
 """
@@ -25,6 +25,7 @@ from ...schemas import (
     PhaseCreate,
     PhaseDetail,
     PhaseListResponse,
+    PhasePatch,
     RoadmapResponse,
     phase_detail,
     phase_row,
@@ -90,5 +91,23 @@ async def create_phase(
     422 `invalid_phase_num`, a taken one 409 `phase_num_taken`; `depends_on` naming a phase that
     does not exist is 422 `unknown_phases` (body field `nums`)."""
     phase = await roadmap_service.create_phase(db, actor=current_user, data=data.model_dump())
+    await db.commit()
+    return await _detail_response(db, phase.num)
+
+
+@router.patch("/phases/{num}", response_model=PhaseDetail)
+async def update_phase(
+    data: PhasePatch,
+    num: str = _PHASE_NUM,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> PhaseDetail:
+    """A lead edits a phase with the `revision` they loaded: only the fields sent change. A member
+    is 403 `forbidden` before any check; no `revision` is 422 `revision_required`, an old one 409
+    `stale_phase` (body adds the current `revision`). A patch that changes nothing keeps the
+    revision. The answer is the phase under its current number."""
+    phase = await roadmap_service.update_phase(
+        db, actor=current_user, num=num, patch=data.model_dump(exclude_unset=True)
+    )
     await db.commit()
     return await _detail_response(db, phase.num)

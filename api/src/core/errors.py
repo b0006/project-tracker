@@ -13,7 +13,9 @@ Do not rename them. Codes in use:
   action or a CLI recovery command aimed at the built-in GitHub account, D-18), doc_path_taken
   (a team doc created on a path any page already holds), doc_read_only (a write to a repo doc
   page), stale_doc (a doc saved with an old `revision`; the REST body adds `revision`, the
-  current one), phase_num_taken (a roadmap phase created with a number another phase holds)
+  current one), phase_num_taken (a roadmap phase created with a number another phase holds),
+  stale_phase (a phase edited with an old `revision`; the REST body adds `revision`, the current
+  one)
 - 400: username_invalid, invalid_current_password, password_too_short, password_matches_username,
   password_reused, cannot_deactivate_self, cannot_reset_self, role_invalid, invalid_delivery (a
   signed GitHub webhook without valid X-GitHub-Delivery / X-GitHub-Event headers or without a
@@ -41,7 +43,8 @@ Do not rename them. Codes in use:
   repo root), invalid_doc_title, doc_too_long (a doc body over 200,000 characters),
   invalid_doc_status (D-14 ADR status / superseded_by rules), invalid_spec_labels,
   invalid_doc_visibility, invalid_change_note, revision_required (an MCP `save_doc` edit
-  confirmed without the page `revision` from its preview), invalid_comment (a doc comment body
+  confirmed without the page `revision` from its preview, or a phase edit without the `revision`
+  the client loaded), invalid_comment (a doc comment body
   that is empty or over 100,000 characters after trimming); invalid_phase_num (a roadmap phase
   number that is not a string of 1-4 dot-separated segments without leading zeros, or the bare
   backlog root 999), invalid_phase_title (a numbered phase title that is not «Theme — a, b, c»,

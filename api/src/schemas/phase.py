@@ -124,6 +124,29 @@ class PhaseCreate(BaseModel):
     notes_md: str | None = None
 
 
+class PhasePatch(BaseModel):
+    """An edit of one phase (D-08): send only the fields that change, plus the `revision` you
+    loaded (422 `revision_required` without it, 409 `stale_phase` when it is old; the body adds
+    the current `revision`). A patch that changes nothing writes nothing and keeps the revision.
+    `num` renumbers the phase (its tickets and links follow it; 409 `phase_num_taken`); a 999.x
+    number needs status TODO. `depends_on` replaces the whole dependency list (422
+    `unknown_phases`, or `phase_cycle` with `path` when it would make a loop). Limits as on
+    create."""
+
+    num: PhaseNumInput | None = None
+    title: str | None = None
+    area: str | None = None
+    status: str | None = None
+    goal: str | None = None
+    success_criteria: list[str] | None = None
+    depends_on: list[PhaseNumInput] | None = None
+    spec_labels: list[str] | None = None
+    schedule: str | None = None
+    optional: bool | None = None
+    notes_md: str | None = None
+    revision: int | None = None
+
+
 # ── Converters (the service returns dataclasses; REST and MCP share these) ───
 
 

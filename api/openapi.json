@@ -3379,6 +3379,154 @@
         "title": "PhaseListResponse",
         "type": "object"
       },
+      "PhasePatch": {
+        "description": "An edit of one phase (D-08): send only the fields that change, plus the `revision` you\nloaded (422 `revision_required` without it, 409 `stale_phase` when it is old; the body adds\nthe current `revision`). A patch that changes nothing writes nothing and keeps the revision.\n`num` renumbers the phase (its tickets and links follow it; 409 `phase_num_taken`); a 999.x\nnumber needs status TODO. `depends_on` replaces the whole dependency list (422\n`unknown_phases`, or `phase_cycle` with `path` when it would make a loop). Limits as on\ncreate.",
+        "properties": {
+          "area": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Area"
+          },
+          "depends_on": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Depends On"
+          },
+          "goal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Goal"
+          },
+          "notes_md": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes Md"
+          },
+          "num": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Num"
+          },
+          "optional": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Optional"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schedule"
+          },
+          "spec_labels": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spec Labels"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "success_criteria": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Success Criteria"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "title": "PhasePatch",
+        "type": "object"
+      },
       "PhaseProgress": {
         "description": "Tickets in the phase, computed on read (D-06): `done` is DONE, `total` every status but\nWONTFIX, `open_tickets` every status but DONE and WONTFIX. No tickets is 0 of 0.",
         "properties": {
@@ -8489,6 +8637,64 @@
           }
         ],
         "summary": "Get Phase",
+        "tags": [
+          "roadmap"
+        ]
+      },
+      "patch": {
+        "description": "A lead edits a phase with the `revision` they loaded: only the fields sent change. A member\nis 403 `forbidden` before any check; no `revision` is 422 `revision_required`, an old one 409\n`stale_phase` (body adds the current `revision`). A patch that changes nothing keeps the\nrevision. The answer is the phase under its current number.",
+        "operationId": "update_phase",
+        "parameters": [
+          {
+            "description": "Phase number like 5, 5.2 or 999.4",
+            "in": "path",
+            "name": "num",
+            "required": true,
+            "schema": {
+              "description": "Phase number like 5, 5.2 or 999.4",
+              "title": "Num",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhasePatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhaseDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Phase",
         "tags": [
           "roadmap"
         ]
