@@ -22,7 +22,7 @@ from src.core.db import SessionLocal
 from src.integrations.resend_client import ResendClient
 from src.models import OutboundEmail
 from src.services import email_service
-from src.worker import loop, outbox
+from src.worker import jobs, loop, outbox
 
 from .test_reports import _travel
 
@@ -430,6 +430,31 @@ async def test_the_disabled_backend_leaves_rows_pending(monkeypatch: pytest.Monk
     assert rec.requests == []
     row = await _row(row_id)
     assert (row.status, row.attempts) == ("pending", 0)
+
+
+@pytest.mark.parametrize("backend", ["disabled", "resend-without-a-client"])
+async def test_expired_pending_rows_are_failed_whatever_the_backend(
+    monkeypatch: pytest.MonkeyPatch, backend: str
+):
+    # WR-01: without a key nothing else ever moves these rows; their bodies hold dead links.
+    monkeypatch.setattr(settings, "EMAIL_BACKEND", backend.split("-")[0])
+    monkeypatch.setattr(settings, "RESEND_API_KEY", KEY)
+    dead = await _queue_login(now=NOW - timedelta(days=3), expires_at=NOW - timedelta(days=1))
+    live = await _queue_login(expires_at=NOW + timedelta(hours=1))
+    assert await _drain(NOW, None) == 0
+    row = await _row(dead)
+    assert (row.status, row.last_error, row.next_attempt_at) == ("failed", "expired", NOW)
+    assert row.body_text is None and row.body_html is None
+    assert (await _row(live)).status == "pending"
+    assert (await _row(live)).body_text is not None
+
+    # A failed row is pruned after a week, like every finished one.
+    async with SessionLocal() as db:
+        await jobs.prune(db, now=NOW + timedelta(days=5))
+        await db.commit()
+    async with SessionLocal() as db:
+        assert await db.get(OutboundEmail, dead) is None
+        assert await db.get(OutboundEmail, live) is not None
 
 
 def _settings(**values) -> Settings:

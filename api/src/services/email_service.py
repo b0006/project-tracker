@@ -23,7 +23,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.config import settings
@@ -172,6 +172,30 @@ def fail(row: OutboundEmail, *, error: str, now: datetime) -> None:
 def fail_expired(row: OutboundEmail, *, now: datetime) -> None:
     """The link inside has expired: never send it."""
     fail(row, error="expired", now=now)
+
+
+async def expire_pending(db: AsyncSession, *, now: datetime) -> int:
+    """Fail every pending row whose link has expired, whatever the backend (WR-01): `failed`,
+    `expired`, both bodies NULL, so `prune` can drop it a week later. Under the `disabled`
+    backend nothing else ever moves these rows. A NULL `expires_at` never expires here. One
+    set-based statement; returns how many rows it failed. The worker commits."""
+    result = await db.execute(
+        update(OutboundEmail)
+        .where(
+            OutboundEmail.status == "pending",
+            OutboundEmail.expires_at.is_not(None),
+            OutboundEmail.expires_at <= now,
+        )
+        .values(
+            status="failed",
+            last_error="expired",
+            body_text=None,
+            body_html=None,
+            next_attempt_at=now,
+        )
+        .execution_options(synchronize_session=False)
+    )
+    return result.rowcount or 0
 
 
 def _next_utc_midnight(now: datetime) -> datetime:

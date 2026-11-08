@@ -17,7 +17,8 @@ domain was refused: the row keeps its body and its attempt, one WARNING), `throt
 rate limit: the attempt is returned), `quota`, and `retry` (5xx, timeout, transport).
 
 At most `budget` (5) sends per tick, each with a 10 s timeout, so the 60 s heartbeat never goes
-stale. Backend `disabled` sends nothing: rows wait until a key is configured.
+stale. Backend `disabled` sends nothing: rows wait until a key is configured. Expired pending
+rows are failed (bodies NULL) at the start of every drain, whatever the backend (WR-01).
 
 Logs carry the row id and the result code only, never an address, a body or a key. The one
 exception is the `console` backend, which exists to print the message in development (and which
@@ -54,6 +55,13 @@ async def drain_outbox(
     budget: int = OUTBOX_BATCH,
 ) -> int:
     """Send up to `budget` due messages; returns how many were sent."""
+    # WR-01: expiry first and whatever the backend, so a box without a key does not keep dead
+    # links (and their bodies) pending forever.
+    async with session_factory() as db:
+        expired = await email_service.expire_pending(db, now=now)
+        await db.commit()
+    if expired:
+        log.info("outbox: %s pending rows expired before they were sent", expired)
     backend = settings.email_backend
     if backend == "disabled":
         return 0
