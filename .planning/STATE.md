@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 4
 current_phase_name: GitHub Automation and Background Worker
 status: executing
-stopped_at: Completed 04-16-PLAN.md
-last_updated: "2026-11-08T05:54:05.052Z"
+stopped_at: Completed 04-17-PLAN.md
+last_updated: "2026-11-08T06:11:29.102Z"
 last_activity: 2026-11-07
 last_activity_desc: Phase 4 execution started
-state_head: 6a8dbacc637442af4722d1d8d9e0d9c95f0c162c
+state_head: 12db8cf35b75ee09741429421090ffd9bc72c399
 progress:
   total_phases: 6
   completed_phases: 3
   total_plans: 47
-  completed_plans: 39
+  completed_plans: 40
   percent: 50
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 ## Current Position
 
 Phase: 4 (GitHub Automation and Background Worker) — EXECUTING
-Plan: 17 of 24
+Plan: 18 of 24
 Status: Ready to execute
 Last activity: 2026-11-07 — Phase 4 execution started
 
@@ -99,6 +99,7 @@ Progress: [█████░░░░░] 50% (3/6 phases; Phase 3: 7/7 plans, 
 | Phase 04 P14 | 15min | 3 tasks | 13 files |
 | Phase 04 P15 | 8min | 2 tasks | 14 files |
 | Phase 04 P16 | 13min | 2 tasks | 12 files |
+| Phase 04 P17 | 14min | 3 tasks | 18 files |
 
 ## Accumulated Context
 
@@ -243,6 +244,9 @@ Recent decisions affecting current work:
 - [Phase 04]: 04-16: a case-only GitHub handle change keeps the bound github_user_id (GitHub logins are case-insensitive); any other change clears it
 - [Phase 04]: 04-16: invite 401 and non-rate-limit 403 both report reason forbidden (the remedy is the server token); 302 membership counts as not a member
 - [Phase 04]: 04-16: github_login and send_invite are lead-only whenever present in the request, even false, even on self
+- [Phase 04]: 04-17: PrRow takes caller slots (leading/keySlot/trailing) so entities/GitHub never imports entities/Team, entities/Ticket or the router
+- [Phase 04]: 04-17: TicketKeyLinks in entities/Ticket is the one linked-key slot for Team and My work PR rows
+- [Phase 04]: 04-17: Waiting age and requested day come from the server (waiting_days, requested_on); the browser does no date math; PR list lengths only gate rendering
 
 ### Pending Todos
 
@@ -265,6 +269,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-08T05:54:04.516Z
-Stopped at: Completed 04-16-PLAN.md
+Last session: 2026-11-08T06:11:28.611Z
+Stopped at: Completed 04-17-PLAN.md
 Resume file: None
