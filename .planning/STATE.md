@@ -28,9 +28,9 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 ## Current Position
 
 Phase: 5 (Team Docs and Architecture Space) — EXECUTING
-Plan: 01 of 14 complete (next: 05-02)
+Plan: 02 of 14 complete (next: 05-03)
 Status: Executing
-Last activity: 2026-11-08 — 05-01 complete: migration 0013 docs schema, doc_outline, repo sync, GET /docs/tree + /docs/pages/by-path (api 2035 passed)
+Last activity: 2026-11-08 — 05-02 complete: worker job docs_sync (bundle-hash period, fail-closed), docs-sync CLI, DOCS_SOURCE_DIR, api image built from the repo root with the docs bundle + .dockerignore allow-list (api 2060 passed; local image check OK)
 
 Progress: [███████░░░] 67% (3/6 phases; Phase 3: 7/7 plans, verified 15/15, UAT 13/13, deployed)
 
