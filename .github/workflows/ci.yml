@@ -54,7 +54,9 @@ jobs:
 
       # PLAT-05: ~30 s of concurrent writers, a webhook burst and the real worker process on a
       # file DB, plus two negative controls. Deselected from the default run by addopts.
+      # A hung worker subprocess or a deadlocked writer must not run to the 6 h job limit.
       - name: Load test
+        timeout-minutes: 5
         run: uv run pytest -m load -q src/tests/load
 
   ui:

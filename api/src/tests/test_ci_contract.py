@@ -24,6 +24,9 @@ def test_api_job_runs_the_load_test_after_the_tests():
     assert names.index("Tests") < names.index("Load test")
     (load,) = [s for s in steps if s.get("name") == "Load test"]
     assert load["run"].strip() == "uv run pytest -m load -q src/tests/load"
+    # IN-02 (surface): the step starts a real worker subprocess; a hang must not run to the
+    # 6 h job limit.
+    assert 0 < load.get("timeout-minutes", 0) <= 10, load
 
 
 def _drift_script() -> str:
