@@ -1,12 +1,12 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DocPage, DocTreeRow } from '@/entities/Doc'
 import { authReducer, setUser, type User } from '@/entities/User'
-import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
+import { clearAccessToken, rtkApi, setAccessToken, trackerApi } from '@/shared/api'
 import { DocEditor } from './DocEditor'
 import {
   followPath,
@@ -107,6 +107,19 @@ afterEach(() => {
 })
 
 const writes = () => calls.filter((c) => c.method !== 'GET')
+
+const openDialogs = () =>
+  screen.queryAllByRole('dialog').filter((d) => !d.className.includes('-leave'))
+
+const stubClipboard = (writeText: (text: string) => Promise<void>) => {
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+}
+
+const beforeUnloadPrevented = () => {
+  const event = new Event('beforeunload', { cancelable: true })
+  window.dispatchEvent(event)
+  return event.defaultPrevented
+}
 
 interface RenderOptions {
   mode?: 'create' | 'edit'
@@ -396,5 +409,235 @@ describe('DocEditor create', () => {
     const { onCancel } = renderEditor()
     fireEvent.click(screen.getByRole('button', { name: 'Discard draft' }))
     expect(onCancel).toHaveBeenCalled()
+  })
+})
+
+const SAVE = 'PUT /docs/pages/12'
+const saved = (over: Partial<DocPage> = {}) =>
+  json(200, { changed: true, page: docPage({ version: 2, revision: 2, ...over }) })
+
+describe('DocEditor edit', () => {
+  it('shows Edit {title}, Path and Kind read-only, and the change note field', () => {
+    renderEditor({ mode: 'edit', page: docPage() })
+    expect(screen.getByRole('heading', { level: 3, name: 'Edit Login flow' })).toBeInTheDocument()
+    expect(screen.getByText('/docs/product/login-flow')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Path')).toBeNull()
+    expect(screen.queryByRole('radiogroup', { name: 'Kind' })).toBeNull()
+    expect(screen.getByText('Page')).toBeInTheDocument()
+    expect(screen.getByPlaceholderText('Fixed the token example')).toBeInTheDocument()
+    expect(field('Title').value).toBe('Login flow')
+    expect(content().value).toBe('## Steps\n\nSign in.\n')
+    expect(screen.getByRole('button', { name: 'Save page' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Stop editing' })).toBeInTheDocument()
+  })
+
+  it('Save page sends the form with the loaded revision and toasts the new version', async () => {
+    routes[SAVE] = () => saved({ title: 'Login and logout' })
+    const { onDone } = renderEditor({ mode: 'edit', page: docPage() })
+    typeIn('Title', 'Login and logout')
+    typeIn('What changed (optional)', 'Renamed')
+    fireEvent.click(screen.getByRole('button', { name: 'Save page' }))
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith('product/login-flow'))
+    expect(writes()).toEqual([
+      {
+        method: 'PUT',
+        path: '/docs/pages/12',
+        body: {
+          title: 'Login and logout',
+          body_md: '## Steps\n\nSign in.\n',
+          status: null,
+          superseded_by: null,
+          spec_labels: [],
+          visibility: 'team',
+          change_note: 'Renamed',
+          revision: 1,
+        },
+      },
+    ])
+    expect(await screen.findByText('Saved Login and logout as version 2.')).toBeInTheDocument()
+  })
+
+  it('an ADR sends its status, and clears superseded-by unless superseded', async () => {
+    routes[SAVE] = () => saved({ kind: 'adr', status: 'superseded' })
+    routes['GET /docs/tree'] = () =>
+      json(200, { pages: [adrRow('product/adr/0002-use-postgres', 'Use Postgres')] })
+    const { onDone } = renderEditor({
+      mode: 'edit',
+      page: docPage({ kind: 'adr', status: 'accepted', path: 'product/adr/0001-use-sqlite' }),
+    })
+    expect(screen.getByText('ADR')).toBeInTheDocument()
+    await waitFor(() => expect(calls.some((c) => c.path === '/docs/tree')).toBe(true))
+    fireEvent.mouseDown(screen.getByLabelText('Status'))
+    fireEvent.click(await screen.findByTitle('Superseded'))
+    fireEvent.click(screen.getByRole('button', { name: 'Save page' }))
+    expect(await screen.findByText('Pick the ADR that replaces this one.')).toBeInTheDocument()
+    expect(writes()).toEqual([])
+    fireEvent.mouseDown(screen.getByLabelText('Superseded by'))
+    fireEvent.click(await screen.findByTitle('0002 · Use Postgres'))
+    fireEvent.click(screen.getByRole('button', { name: 'Save page' }))
+    await waitFor(() => expect(onDone).toHaveBeenCalled())
+    expect(writes()[0].body).toMatchObject({
+      status: 'superseded',
+      superseded_by: 'product/adr/0002-use-postgres',
+    })
+  })
+
+  it('with nothing changed (the note alone) sends nothing, says so and closes', async () => {
+    const { onCancel, onDone } = renderEditor({ mode: 'edit', page: docPage() })
+    typeIn('What changed (optional)', 'Nothing really')
+    fireEvent.click(screen.getByRole('button', { name: 'Save page' }))
+    expect(await screen.findByText('No changes to save.')).toBeInTheDocument()
+    expect(onCancel).toHaveBeenCalled()
+    expect(onDone).not.toHaveBeenCalled()
+    expect(writes()).toEqual([])
+  })
+
+  it('a server answer of changed: false also says No changes to save', async () => {
+    routes[SAVE] = () => json(200, { changed: false, page: docPage() })
+    const { onCancel } = renderEditor({ mode: 'edit', page: docPage() })
+    typeIn('Title', 'Login flow ')
+    fireEvent.change(content(), { target: { value: '## Steps\n\nSign in.\n\n' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save page' }))
+    expect(await screen.findByText('No changes to save.')).toBeInTheDocument()
+    expect(onCancel).toHaveBeenCalled()
+  })
+
+  it('stale_doc keeps the form; Copy my text copies the body; Reload page resets form and revision', async () => {
+    let saves = 0
+    routes[SAVE] = () => {
+      saves += 1
+      return saves === 1
+        ? json(409, { detail: 'stale', code: 'stale_doc', revision: 5 })
+        : saved({ version: 6, revision: 6 })
+    }
+    routes['GET /docs/pages/by-path/product/login-flow'] = () =>
+      json(200, docPage({ title: 'Login flow v5', body_md: 'Their text', revision: 5, version: 5 }))
+    const writeText = vi.fn(async () => {})
+    stubClipboard(writeText)
+    const { onDone } = renderEditor({ mode: 'edit', page: docPage() })
+    fireEvent.change(content(), { target: { value: 'My text' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save page' }))
+    expect(await screen.findByText('Someone else saved this page.')).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Reload to see their version. Your text is still here; copy it first if you want to keep it.',
+      ),
+    ).toBeInTheDocument()
+    expect(content().value).toBe('My text')
+    expect(onDone).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Copy my text' }))
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('My text'))
+    expect(await screen.findByText('Your text is copied.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Reload page' }))
+    await waitFor(() => expect(content().value).toBe('Their text'))
+    expect(field('Title').value).toBe('Login flow v5')
+    expect(screen.queryByText('Someone else saved this page.')).toBeNull()
+    fireEvent.change(content(), { target: { value: 'Their text, and mine' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save page' }))
+    await waitFor(() => expect(onDone).toHaveBeenCalled())
+    expect((writes()[1].body as { revision: number }).revision).toBe(5)
+  })
+
+  it('doc_read_only shows the repo alert and only Back to page', async () => {
+    routes[SAVE] = () => json(409, { detail: 'repo', code: 'doc_read_only' })
+    const { onCancel } = renderEditor({ mode: 'edit', page: docPage() })
+    fireEvent.change(content(), { target: { value: 'Changed' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save page' }))
+    expect(
+      await screen.findByText('This page is maintained in the repo. Change it with a pull request.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Save page' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Stop editing' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Back to page' }))
+    expect(onCancel).toHaveBeenCalled()
+    expect(openDialogs()).toHaveLength(0)
+  })
+
+  it('Stop editing with changes asks first; Keep editing stays, Discard changes leaves', async () => {
+    const { onCancel } = renderEditor({ mode: 'edit', page: docPage() })
+    fireEvent.change(content(), { target: { value: 'Changed' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Stop editing' }))
+    await waitFor(() => expect(openDialogs()).toHaveLength(1))
+    const dialog = openDialogs()[0]
+    expect(dialog).toHaveTextContent('Discard your changes?')
+    expect(dialog).toHaveTextContent('What you typed on this page is lost.')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Keep editing' }))
+    await waitFor(() => expect(openDialogs()).toHaveLength(0))
+    expect(onCancel).not.toHaveBeenCalled()
+    expect(content().value).toBe('Changed')
+    fireEvent.click(screen.getByRole('button', { name: 'Stop editing' }))
+    await waitFor(() => expect(openDialogs()).toHaveLength(1))
+    const discard = within(openDialogs()[0]).getByRole('button', { name: 'Discard changes' })
+    expect(discard.className).toMatch(/dangerous/)
+    fireEvent.click(discard)
+    await waitFor(() => expect(onCancel).toHaveBeenCalled())
+  })
+
+  it('Stop editing without changes leaves at once', () => {
+    const { onCancel } = renderEditor({ mode: 'edit', page: docPage() })
+    fireEvent.click(screen.getByRole('button', { name: 'Stop editing' }))
+    expect(onCancel).toHaveBeenCalled()
+    expect(openDialogs()).toHaveLength(0)
+  })
+
+  it('Discard draft with a typed title asks first', async () => {
+    const { onCancel } = renderEditor()
+    typeIn('Title', 'Login flow')
+    fireEvent.click(screen.getByRole('button', { name: 'Discard draft' }))
+    await waitFor(() => expect(openDialogs()).toHaveLength(1))
+    expect(openDialogs()[0]).toHaveTextContent('Discard your changes?')
+    expect(onCancel).not.toHaveBeenCalled()
+  })
+
+  it('guards a reload only while the form is dirty', () => {
+    const { unmount } = renderEditor({ mode: 'edit', page: docPage() })
+    expect(beforeUnloadPrevented()).toBe(false)
+    fireEvent.change(content(), { target: { value: 'Changed' } })
+    expect(beforeUnloadPrevented()).toBe(true)
+    fireEvent.change(content(), { target: { value: '## Steps\n\nSign in.\n' } })
+    expect(beforeUnloadPrevented()).toBe(false)
+    fireEvent.change(content(), { target: { value: 'Changed' } })
+    unmount()
+    expect(beforeUnloadPrevented()).toBe(false)
+  })
+
+  it.each([
+    ['invalid_doc_status', 'Status', 'ADRs need a status: proposed, accepted or superseded.'],
+    ['invalid_spec_labels', 'Spec labels (optional)', 'Spec labels look like spec:login, up to 10 per page.'],
+    ['invalid_doc_title', 'Title', 'Give the page a title, under 200 characters.'],
+  ])('puts %s on its field', async (code, label, copy) => {
+    routes[SAVE] = () => json(422, { detail: 'x', code })
+    renderEditor({
+      mode: 'edit',
+      page: docPage({ kind: 'adr', status: 'accepted', path: 'product/adr/0001-x' }),
+    })
+    fireEvent.change(content(), { target: { value: 'Changed' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save page' }))
+    const message = await screen.findByText(new RegExp(copy.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+    const item = message.closest('.ant-form-item')
+    expect(item).not.toBeNull()
+    expect(within(item as HTMLElement).getByText(label)).toBeInTheDocument()
+  })
+
+  it('toasts a code with no field', async () => {
+    routes[SAVE] = () => json(422, { detail: 'x', code: 'doc_too_long' })
+    renderEditor({ mode: 'edit', page: docPage() })
+    fireEvent.change(content(), { target: { value: 'Changed' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save page' }))
+    const toast = await screen.findByText('This page is too long. Split it into smaller pages.')
+    expect(toast.closest('.ant-message')).not.toBeNull()
+  })
+
+  it('a save updates the cached page, so the view shows the new version at once', async () => {
+    routes[SAVE] = () => saved({ body_md: 'New body' })
+    const { store, onDone } = renderEditor({ mode: 'edit', page: docPage() })
+    fireEvent.change(content(), { target: { value: 'New body' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save page' }))
+    await waitFor(() => expect(onDone).toHaveBeenCalled())
+    await act(async () => {})
+    const cached = trackerApi.endpoints.getDocPage.select({ path: 'product/login-flow' })(
+      store.getState() as never,
+    )
+    expect(cached.data?.body_md).toBe('New body')
   })
 })

@@ -736,3 +736,59 @@ describe('DocsPage new page (lead)', () => {
     )
   })
 })
+
+describe('DocsPage /docs/_new', () => {
+  it('a member sees the 403 with Go to Docs', async () => {
+    renderAt('/docs/_new?path=product/', leadRoutes(), 'member')
+    expect(await screen.findByText('Leads only')).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Only a team lead can create doc pages. You can read and comment on every page.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByLabelText('Title')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Go to Docs' }))
+    expect(await screen.findByRole('heading', { level: 3, name: 'Docs' })).toBeInTheDocument()
+  })
+
+  it('prefills spec:login and the product/ prefix from the link', async () => {
+    renderAt('/docs/_new?spec=spec:login&path=product/', leadRoutes(), 'lead')
+    expect(await screen.findByText('spec:login')).toBeInTheDocument()
+    expect((screen.getByLabelText('Path') as HTMLInputElement).value).toBe('product/')
+  })
+
+  it('ignores an invalid spec value', async () => {
+    renderAt('/docs/_new?spec=bad&path=product/', leadRoutes(), 'lead')
+    await screen.findByLabelText('Title')
+    expect(screen.queryByText('bad')).toBeNull()
+    expect(screen.queryByText('spec:bad')).toBeNull()
+  })
+
+  it('a lead on an empty landing gets New page in No docs yet', async () => {
+    renderAt('/docs', { '/docs/tree': () => json(200, { pages: [] }) }, 'lead')
+    expect(await screen.findByText('No docs yet')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'New page' }))
+    await waitFor(() =>
+      expect(decodeURIComponent(screen.getByTestId('location').textContent ?? '')).toBe(
+        '/docs/_new?path=product/',
+      ),
+    )
+  })
+
+  it('Discard draft goes back to the page the lead came from', async () => {
+    viewport(1024)
+    renderAt('/docs/tracker/architecture', leadRoutes(), 'lead')
+    const column = await screen.findByTestId('docs-tree-column')
+    fireEvent.click(await within(column).findByRole('button', { name: 'New page' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard draft' }))
+    await waitFor(() =>
+      expect(screen.getByTestId('location').textContent).toBe('/docs/tracker/architecture'),
+    )
+  })
+
+  it('Discard draft opens the landing when the editor was the first page', async () => {
+    renderAt('/docs/_new', leadRoutes(), 'lead')
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard draft' }))
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/docs'))
+  })
+})

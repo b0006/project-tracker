@@ -2,7 +2,7 @@ import { configureStore } from '@reduxjs/toolkit'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { authReducer, setUser, type User } from '@/entities/User'
 import type { DocPage, DocTreeRow } from '@/entities/Doc'
@@ -499,5 +499,141 @@ describe('DocView deep links', () => {
     renderView('tracker/architecture', [() => json(200, page())])
     const title = await screen.findByRole('heading', { level: 1 })
     await waitFor(() => expect(document.activeElement).toBe(title))
+  })
+})
+
+/** A lead or member on one page, answered by `METHOD /path` routes (the tree and spec progress
+ * answer empty unless given). */
+const renderAs = (
+  role: 'lead' | 'member',
+  path: string,
+  routes: Record<string, (req: Request) => Response | Promise<Response>>,
+) => {
+  const store = configureStore({
+    reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
+    middleware: (gDM) => gDM().concat(rtkApi.middleware),
+  })
+  store.dispatch(
+    setUser({
+      id: 1,
+      username: 'lena',
+      name: 'Lena',
+      role,
+      is_active: true,
+      must_change_password: false,
+      avatar_color: null,
+    } as User),
+  )
+  fetchMock.mockImplementation(async (input: unknown) => {
+    const req = input as Request
+    const url = new URL(req.url).pathname.replace(/^\/api\/v1/, '')
+    requests.push(`${req.method} ${url}`)
+    const handler = routes[`${req.method} ${url}`]
+    if (handler) return handler(req)
+    if (url === '/docs/tree') return json(200, { pages: [] })
+    if (url === '/specs/progress') return json(200, { items: [] })
+    return json(404, { detail: 'Not found', code: 'not_found' })
+  })
+  return render(
+    <Provider store={store}>
+      <MemoryRouter initialEntries={['/']}>
+        <App>
+          <DocView path={path} />
+          <LocationProbe />
+        </App>
+      </MemoryRouter>
+    </Provider>,
+  )
+}
+
+const LocationProbe = () => {
+  const location = useLocation()
+  return <output data-testid="location">{`${location.pathname}${location.search}`}</output>
+}
+
+const teamPage = (over: Partial<DocPage> = {}) =>
+  page({
+    id: 12,
+    path: 'product/login-flow',
+    title: 'Login flow',
+    source: 'team',
+    body_md: '## Steps\n\nSign in.\n',
+    sections: [{ anchor: 'steps', heading: 'Steps', level: 2 }],
+    version: 1,
+    revision: 1,
+    author: { id: 1, name: 'Lena', username: 'lena' },
+    ...over,
+  })
+
+describe('DocView edit (lead)', () => {
+  it('a lead sees Edit on a team page and edits it in place, returning to the saved version', async () => {
+    let current = teamPage()
+    renderAs('lead', 'product/login-flow', {
+      'GET /docs/pages/by-path/product/login-flow': () => json(200, current),
+      'PUT /docs/pages/12': () => {
+        current = teamPage({ body_md: '## Steps\n\nSign in, then out.\n', version: 2, revision: 2 })
+        return json(200, { changed: true, page: current })
+      },
+    })
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+    expect(screen.getByRole('heading', { level: 3, name: 'Edit Login flow' })).toBeInTheDocument()
+    expect(screen.queryByTestId('doc-meta')).toBeNull()
+    fireEvent.change(screen.getByPlaceholderText('Write in markdown…'), {
+      target: { value: '## Steps\n\nSign in, then out.\n' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save page' }))
+    expect(await screen.findByText('Saved Login flow as version 2.')).toBeInTheDocument()
+    expect(await screen.findByText('Sign in, then out.')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { level: 3, name: 'Edit Login flow' })).toBeNull()
+  })
+
+  it('Stop editing returns to the page view', async () => {
+    renderAs('lead', 'product/login-flow', {
+      'GET /docs/pages/by-path/product/login-flow': () => json(200, teamPage()),
+    })
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Stop editing' }))
+    expect(await screen.findByTestId('doc-meta')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument()
+  })
+
+  it('a lead sees no Edit on a repo page', async () => {
+    renderAs('lead', 'tracker/architecture', {
+      'GET /docs/pages/by-path/tracker/architecture': () => json(200, page()),
+    })
+    await screen.findByTestId('doc-meta')
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull()
+  })
+
+  it('a member sees no Edit on a team page', async () => {
+    renderAs('member', 'product/login-flow', {
+      'GET /docs/pages/by-path/product/login-flow': () => json(200, teamPage()),
+    })
+    await screen.findByTestId('doc-meta')
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull()
+  })
+})
+
+describe('DocView 404 Create this page', () => {
+  it('offers a lead Create this page for a valid team path', async () => {
+    renderAs('lead', 'product/new-thing', {})
+    fireEvent.click(await screen.findByRole('link', { name: 'Create this page' }))
+    await waitFor(() =>
+      expect(decodeURIComponent(screen.getByTestId('location').textContent ?? '')).toBe(
+        '/docs/_new?path=product/new-thing',
+      ),
+    )
+  })
+
+  it('offers nothing under a repo root', async () => {
+    renderAs('lead', 'tracker/x', {})
+    expect(await screen.findByText('No page here')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Create this page' })).toBeNull()
+  })
+
+  it('offers a member nothing', async () => {
+    renderAs('member', 'product/new-thing', {})
+    expect(await screen.findByText('No page here')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Create this page' })).toBeNull()
   })
 })
