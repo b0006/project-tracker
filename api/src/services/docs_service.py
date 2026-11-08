@@ -14,7 +14,9 @@ The docs rules shared by REST, MCP, the CLI and the worker. Rules:
   `doc_outline.sections` on every save and sync (the FTS triggers follow). Nothing else edits it;
 - `doc_page_versions` is append-only (DB triggers); the current body is the version
   `doc_pages.current_version`;
-- sections and anchors come only from `core/doc_outline.py` (one algorithm, D-08).
+- sections and anchors come only from `core/doc_outline.py` (one algorithm, D-08);
+- repo ADRs carry the status parsed from their front matter (D-03, D-14): an unknown status fails
+  the whole sync before any write; links between repo docs are rewritten on read, never stored.
 """
 
 from __future__ import annotations
@@ -75,17 +77,14 @@ def _title_from(body_md: str, path: str) -> str:
     return title[:TITLE_MAX]
 
 
-def _repo_content(file: doc_outline.BundleFile, position: int) -> _RepoContent:
-    _front, body = doc_outline.strip_front_matter(file.raw)
-    kind = "adr" if doc_outline.is_adr_relpath(file.relpath) else "page"
-    return _RepoContent(
-        title=_title_from(body, file.path),
-        body_md=body,
-        kind=kind,
-        status=None,
-        superseded_by_path=None,
-        position=position,
-    )
+def _repo_content(file: doc_outline.BundleFile, adr_paths: dict[str, str]) -> _RepoContent:
+    front, body = doc_outline.strip_front_matter(file.raw)
+    position = doc_outline.repo_position(file.relpath)
+    if not doc_outline.is_adr_relpath(file.relpath):
+        return _RepoContent(_title_from(body, file.path), body, "page", None, None, position)
+    meta = doc_outline.adr_meta(file.relpath, front)
+    superseded_by = adr_paths.get(meta.superseded_by_number or "")
+    return _RepoContent(meta.title[:TITLE_MAX], body, "adr", meta.status, superseded_by, position)
 
 
 async def _current_version(db: AsyncSession, page: DocPage) -> DocPageVersion | None:
@@ -122,12 +121,19 @@ async def sync_repo_docs(db: AsyncSession, *, root: Path, source_ref: str) -> Sy
     when (title, body, status, superseded_by) changed; the sections are always rebuilt."""
     result = SyncResult()
     files = doc_outline.read_bundle(root)
+    # "superseded by NNNN" names the ADR whose filename starts with NNNN- (D-03). Parse every file
+    # before the first write, so a bad ADR status fails the sync with nothing changed.
+    adr_paths = {
+        f.relpath.rpartition("/")[2][:4]: f.path
+        for f in files
+        if doc_outline.is_adr_relpath(f.relpath)
+    }
+    contents = [_repo_content(f, adr_paths) for f in files]
     existing = {
         p.path: p
         for p in (await db.execute(select(DocPage).where(DocPage.source == "repo"))).scalars()
     }
-    for position, file in enumerate(files):
-        content = _repo_content(file, position)
+    for file, content in zip(files, contents, strict=True):
         now = _now()
         page = existing.get(file.path)
         if page is None:
@@ -225,6 +231,33 @@ async def _visible_page(db: AsyncSession, actor: Actor, path: str) -> DocPage:
     return page
 
 
+async def _supersede_links(
+    db: AsyncSession, actor: Actor, page: DocPage
+) -> tuple[tuple[str, str] | None, list[tuple[str, str]]]:
+    """(superseded_by, supersedes) as (path, title) pairs, both through `visible_clause`."""
+    superseded_by = None
+    if page.superseded_by_path:
+        target = (
+            await db.execute(
+                select(DocPage.path, DocPage.title).where(
+                    DocPage.path == page.superseded_by_path, visible_clause(actor)
+                )
+            )
+        ).first()
+        if target is not None:
+            superseded_by = (target.path, target.title)
+    rows = await db.execute(
+        select(DocPage.path, DocPage.title)
+        .where(
+            DocPage.superseded_by_path == page.path,
+            DocPage.archived_at.is_(None),
+            visible_clause(actor),
+        )
+        .order_by(DocPage.path)
+    )
+    return superseded_by, [(r.path, r.title) for r in rows]
+
+
 async def get_page(db: AsyncSession, *, actor: Actor, path: str) -> PageView:
     check_path(path)
     page = await _visible_page(db, actor, path)
@@ -234,13 +267,22 @@ async def get_page(db: AsyncSession, *, actor: Actor, path: str) -> PageView:
     author = None
     if version is not None and version.author_id is not None:
         author = await db.get(User, version.author_id)
+    sections = [h for h in doc_outline.outline(body) if h.level <= 4]
+    relpath = doc_outline.repo_relpath(page.path) if page.source == "repo" else None
+    if relpath is not None:
+        # Links between repo docs resolve to doc pages on read; the version keeps the raw source
+        # (Pitfall 7). Link text never changes a heading, so the outline above stays valid.
+        body = doc_outline.rewrite_links(relpath, body, base="")
+    superseded_by, supersedes = await _supersede_links(db, actor, page)
     return PageView(
         page=page,
         title=title,
         body_md=body,
-        sections=[h for h in doc_outline.outline(body) if h.level <= 4],
+        sections=sections,
         version=page.current_version,
         author=author,
+        superseded_by=superseded_by,
+        supersedes=supersedes,
     )
 
 

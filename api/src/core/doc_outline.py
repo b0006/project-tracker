@@ -16,7 +16,10 @@ Rules:
   key into a setext h2) and read by a flat `key: value` splitter, never PyYAML (`id: 0016` would
   become the octal 14);
 - the repo bundle is a fixed list of files plus the ADR glob under one root; nothing named inside
-  a doc is ever opened.
+  a doc is ever opened;
+- links between repo docs are rewritten when a page is read (`rewrite_links`), never in the
+  stored version, so history keeps the raw source (Pitfall 7). The rewriter is string-only and
+  emits only `/docs/…`, the fixed GitHub blob base, or drops the link.
 
 Bump `OUTLINE_VERSION` whenever anchors or sections change: the worker's `docs_sync` period key
 includes it, so a code-only release still re-syncs the repo pages (Pitfall 6).
@@ -24,11 +27,13 @@ includes it, so a code-only release still re-syncs the repo pages (Pitfall 6).
 
 from __future__ import annotations
 
+import posixpath
 import re
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote, unquote
 
 from markdown_it import MarkdownIt
 
@@ -262,3 +267,174 @@ def read_bundle(root: Path) -> list[BundleFile]:
         if raw is not None:
             out.append(BundleFile(relpath, adr_path(file.name[:-3]), raw))
     return out
+
+
+def repo_position(relpath: str) -> int:
+    """Tree order of a repo page: the fixed files by their `FIXED_BUNDLE` index, ADRs by number."""
+    if relpath in FIXED_BUNDLE:
+        return list(FIXED_BUNDLE).index(relpath)
+    return int(relpath.rpartition("/")[2][:4])
+
+
+# ── ADR front matter (D-03, D-14, gate decision "ADR front matter") ──────────
+
+ADR_STATUSES = ("accepted", "proposed")
+_SUPERSEDED = re.compile(r"^superseded by ([0-9]{4})$")
+
+
+@dataclass(frozen=True)
+class AdrMeta:
+    number: str  # the filename's four digits, kept as a string ("0016")
+    title: str
+    status: str  # accepted | proposed | superseded
+    superseded_by_number: str | None
+
+
+def adr_meta(relpath: str, front: dict[str, str]) -> AdrMeta:
+    """An ADR's number (from the filename, never from `id:`), title and status. An unknown status
+    or a missing title raises ValueError naming the file, so the sync fails instead of storing a
+    wrong page."""
+    name = relpath.rpartition("/")[2]
+    title = front.get("title", "").strip()
+    if not title:
+        raise ValueError(f"{relpath}: the ADR front matter has no title")
+    raw = " ".join(front.get("status", "").split()).lower()
+    if raw in ADR_STATUSES:
+        return AdrMeta(name[:4], title, raw, None)
+    m = _SUPERSEDED.match(raw)
+    if m:
+        return AdrMeta(name[:4], title, "superseded", m.group(1))
+    raise ValueError(
+        f"{relpath}: unknown ADR status {front.get('status', '')!r} "
+        "(expected accepted, proposed or 'superseded by NNNN')"
+    )
+
+
+# ── Links between repo docs (D-17, gate decision "Links", RESEARCH Q8) ───────
+
+GITHUB_BLOB = "https://github.com/ulbi-project-group-12/project-tracker/blob/main/"
+ADR_INDEX = f"{ADR_DIR}/README.md"
+_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
+# An inline link `[text](target "title")`; the text may hold one level of nested brackets.
+_INLINE_LINK = re.compile(
+    r"(?P<bang>!?)\[(?P<text>(?:\\.|[^\[\]\\]|\[(?:\\.|[^\[\]\\])*\])*)\]"
+    r"\((?P<sp1>[ \t]*)(?P<target><[^<>\n]*>|[^\s()<>]+)"
+    r"(?P<title>[ \t\n]+(?:\"[^\"\n]*\"|'[^'\n]*'|\([^)\n]*\)))?(?P<sp2>[ \t]*)\)"
+)
+_REF_DEF = re.compile(r"^(?P<head> {0,3}\[[^\]]+\]:[ \t]*)(?P<target><[^<>\n]*>|\S+)(?P<rest>.*)$")
+_CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)", re.S)
+_DROP = object()
+
+
+def page_path_for(relpath: str) -> str | None:
+    """The page path of a bundled repo file, or None."""
+    if relpath in FIXED_BUNDLE:
+        return FIXED_BUNDLE[relpath]
+    if is_adr_relpath(relpath):
+        return adr_path(relpath.rpartition("/")[2][:-3])
+    return None
+
+
+def _new_target(source_relpath: str, target: str, base: str) -> str | object | None:
+    """The rewritten target, `_DROP` for a link that leaves the repo, None to keep it as is."""
+    if not target or target.startswith(("#", "/")) or _SCHEME.match(target):
+        return None
+    path, hash_, fragment = target.partition("#")
+    path = path.partition("?")[0]
+    if not path:
+        return None
+    rel = posixpath.normpath(posixpath.join(posixpath.dirname(source_relpath), unquote(path)))
+    if rel == ".." or rel.startswith("../") or rel.startswith("/"):
+        return _DROP
+    suffix = f"#{fragment}" if hash_ and fragment else ""
+    if rel == ADR_INDEX:
+        return f"{base}/docs"
+    page = page_path_for(rel)
+    if page is not None:
+        return f"{base}/docs/{page}{suffix}"
+    return f"{GITHUB_BLOB}{quote(rel)}{suffix}"
+
+
+def _link_hrefs(tokens: list[Any]) -> set[str]:
+    out: set[str] = set()
+    stack = list(tokens)
+    while stack:
+        t = stack.pop()
+        if t.type == "link_open":
+            href = t.attrGet("href")
+            if isinstance(href, str):
+                out.add(href)
+        stack.extend(t.children or [])
+    return out
+
+
+def _unangle(target: str) -> str:
+    return target[1:-1] if target.startswith("<") and target.endswith(">") else target
+
+
+def rewrite_links(source_relpath: str, body_md: str, *, base: str = "") -> str:
+    """Rewrite the relative links of one repo doc to their in-app targets (RESEARCH Q8):
+    a bundled file → `{base}/docs/<path>` (+ the original `#fragment`), the ADR index →
+    `{base}/docs`, any other repo file → its GitHub blob URL, a target outside the repo → plain
+    text. `http(s):`, `mailto:` and `#…` links are unchanged. Only targets markdown-it reports as
+    real links (or reference definitions) are touched, outside fenced code and code spans."""
+    env: dict[str, Any] = {}
+    tokens = _MD.parse(body_md, env)
+    hrefs = _link_hrefs(tokens)
+    ref_lines = {
+        ref["map"][0]: ref["href"]
+        for ref in (env.get("references") or {}).values()
+        if isinstance(ref, dict) and ref.get("map")
+    }
+    code_lines: set[int] = set()
+    for t in tokens:
+        if t.type in ("fence", "code_block", "html_block") and t.map:
+            code_lines.update(range(t.map[0], t.map[1]))
+
+    def inline(m: re.Match[str]) -> str:
+        if m.group("bang"):
+            return m.group(0)
+        raw = _unangle(m.group("target"))
+        if _MD.normalizeLink(raw) not in hrefs:
+            return m.group(0)
+        new = _new_target(source_relpath, raw, base)
+        if new is None:
+            return m.group(0)
+        if new is _DROP:
+            return m.group("text")
+        title = m.group("title") or ""
+        return f"[{m.group('text')}]({m.group('sp1')}{new}{title}{m.group('sp2')})"
+
+    def rewrite_chunk(chunk: str) -> str:
+        spans: list[str] = []
+
+        def hide(m: re.Match[str]) -> str:
+            spans.append(m.group(0))
+            return f"\x00{len(spans) - 1}\x00"
+
+        masked = _CODE_SPAN.sub(hide, chunk)
+        done = _INLINE_LINK.sub(inline, masked)
+        return re.sub(r"\x00(\d+)\x00", lambda m: spans[int(m.group(1))], done)
+
+    lines = body_md.split("\n")
+    out: list[str] = []
+    chunk: list[str] = []
+    for i, line in enumerate(lines):
+        if i in code_lines:
+            if chunk:
+                out.append(rewrite_chunk("\n".join(chunk)))
+                chunk = []
+            out.append(line)
+            continue
+        if i in ref_lines:
+            m = _REF_DEF.match(line)
+            if m and _MD.normalizeLink(_unangle(m.group("target"))) == ref_lines[i]:
+                new = _new_target(source_relpath, _unangle(m.group("target")), base)
+                if new is _DROP:
+                    continue  # a definition cannot keep text; the reference renders as plain text
+                if new is not None:
+                    line = f"{m.group('head')}{new}{m.group('rest')}"
+        chunk.append(line)
+    if chunk:
+        out.append(rewrite_chunk("\n".join(chunk)))
+    return "\n".join(out)
