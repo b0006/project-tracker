@@ -51,7 +51,8 @@ Do not rename them. Codes in use:
   backlog root 999), invalid_phase_title (a numbered phase title that is not «Theme — a, b, c»,
   or any title over 200 characters), invalid_phase (another phase field over its limit or not
   allowed; the REST body adds `field`), unknown_phases (`depends_on` names numbers no phase has;
-  the REST body adds `nums`, in number order), phase_cycle (a phase that would depend on itself,
+  the REST body adds `nums`, in number order; a ticket's `phase_id` names no phase: `ids`; an MCP
+  ticket `phase` names no phase: `nums`), phase_cycle (a phase that would depend on itself,
   directly or through other phases; the REST body adds `path`, the loop's numbers in dependency
   order, e.g. ["5", "6", "5"]); invalid_spec_labels also covers phase spec labels
 
