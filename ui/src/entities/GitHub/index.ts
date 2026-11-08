@@ -18,8 +18,10 @@ export {
   useGetTicketDevelopmentQuery,
   useResyncGithubMutation,
   useGetGithubStatusQuery,
+  useListSystemJobsQuery,
+  useListGithubDeliveriesQuery,
 } from '@/shared/api'
-export type { GithubStatusResponse } from '@/shared/api'
+export type { GithubStatusResponse, JobState, JobRun, DeliveryRow } from '@/shared/api'
 export { PrStateTag, ReviewTag, CiTag, LinkedOnlyTag, RevertTag } from './ui/GitHubTags'
 export { PrBadge } from './ui/PrBadge'
 export { PrRow } from './ui/PrRow'

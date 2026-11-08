@@ -1,6 +1,6 @@
 import { Col, Flex, Row, Typography } from 'antd'
 import { useGetGithubStatusQuery } from '@/entities/GitHub'
-import { StatusCard } from '@/widgets/GitHubStatus'
+import { DeliveriesCard, JobsCard, StatusCard } from '@/widgets/GitHubStatus'
 
 const { Title, Text } = Typography
 
@@ -10,7 +10,8 @@ const { Title, Text } = Typography
  * `RequireLead` wraps the route and the server refuses members on every call.
  *
  * The org meta reads the same cached status query the Status card polls; this subscription adds
- * no polling of its own. The Resync column and the jobs / deliveries rows arrive with 04-21.
+ * no polling of its own. Scheduled jobs and Recent deliveries sit full width below the first row
+ * (UI-SPEC Contract 7); every card loads and fails on its own.
  */
 export const GitHubPage = () => {
   const { data: status } = useGetGithubStatusQuery()
@@ -25,6 +26,12 @@ export const GitHubPage = () => {
       <Row gutter={[16, 16]}>
         <Col xs={24} lg={12}>
           <StatusCard />
+        </Col>
+        <Col span={24}>
+          <JobsCard />
+        </Col>
+        <Col span={24}>
+          <DeliveriesCard />
         </Col>
       </Row>
     </Flex>

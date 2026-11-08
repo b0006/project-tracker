@@ -415,10 +415,12 @@ describe('GitHubPage: Scheduled jobs card', () => {
     expect(
       within(sweep).getByText(`${formatTimestamp(FINISHED_AT)} · attempt 2 of 3`),
     ).toBeInTheDocument()
-    // The 2,000-character error: two lines at most, the full text in the title.
+    // The 2,000-character error: two lines at most, the full text in the title. jsdom drops
+    // -webkit-line-clamp, so the clamp is asserted through its marker (the look is a backstop).
     const error = within(sweep).getByText(longError)
     expect(error).toHaveAttribute('title', longError)
-    expect(error).toHaveStyle({ overflow: 'hidden', WebkitLineClamp: '2' })
+    expect(error).toHaveAttribute('data-clamp', '2')
+    expect(error).toHaveStyle({ overflow: 'hidden' })
   })
 
   it('fails on its own with Reload scheduled jobs while the Status card still shows', async () => {

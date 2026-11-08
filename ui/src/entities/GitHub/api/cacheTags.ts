@@ -9,6 +9,9 @@ import { trackerApi } from '@/shared/api'
 //   refetches. All Development cards refetch, since a ref may be cached as `UL-42` or `42`.
 // - the GitHub page's status (`GitHubStatus`): one lead-only payload, polled while /github is
 //   open; a resync or a mapping can invalidate it without reloading the per-ticket cards.
+// - the GitHub page's scheduled jobs (`GitHubJobs`) and recent deliveries (`GitHubDeliveries`):
+//   each card caches and refetches on its own. A successful resync also refreshes the status and
+//   the jobs (Resync all on /github, UI-SPEC Contract 7); the deliveries never change on a resync.
 trackerApi.enhanceEndpoints({
   endpoints: {
     getTicketDevelopment: {
@@ -17,9 +20,24 @@ trackerApi.enhanceEndpoints({
     getGithubStatus: {
       providesTags: ['GitHubStatus'],
     },
+    listSystemJobs: {
+      providesTags: ['GitHubJobs'],
+    },
+    listGithubDeliveries: {
+      providesTags: ['GitHubDeliveries'],
+    },
     resyncGithub: {
       invalidatesTags: (result) =>
-        result ? ['TicketDevelopment', 'Ticket', { type: 'TicketList', id: 'LIST' }, 'team'] : [],
+        result
+          ? [
+              'TicketDevelopment',
+              'Ticket',
+              { type: 'TicketList', id: 'LIST' },
+              'team',
+              'GitHubStatus',
+              'GitHubJobs',
+            ]
+          : [],
     },
   },
 })

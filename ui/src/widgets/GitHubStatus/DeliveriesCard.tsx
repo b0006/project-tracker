@@ -1,0 +1,130 @@
+import type { ReactNode } from 'react'
+import { Alert, Button, Card, Flex, Grid, Skeleton, Tag, Typography, theme } from 'antd'
+import {
+  CheckCircleOutlined,
+  ClockCircleOutlined,
+  CloseCircleOutlined,
+  MinusCircleOutlined,
+} from '@ant-design/icons'
+import { useListGithubDeliveriesQuery, type DeliveryRow } from '@/entities/GitHub'
+import { formatTimestamp } from '@/shared/lib/formatTimestamp'
+
+const { Text } = Typography
+
+/** The last 20 are enough for setup checks (UI-SPEC assumption); the server caps the limit at 20. */
+const LIMIT = 20
+
+const STATUS_TAG: Record<DeliveryRow['status'], ReactNode> = {
+  done: (
+    <Tag color="success" icon={<CheckCircleOutlined />}>
+      Processed
+    </Tag>
+  ),
+  ignored: <Tag icon={<MinusCircleOutlined />}>Ignored</Tag>,
+  pending: <Tag icon={<ClockCircleOutlined />}>Queued</Tag>,
+  failed: (
+    <Tag color="error" icon={<CloseCircleOutlined />}>
+      Failed
+    </Tag>
+  ),
+}
+
+const Row = ({ d, stacked }: { d: DeliveryRow; stacked: boolean }) => {
+  const { token } = theme.useToken()
+  const small = { fontSize: token.fontSizeSM }
+  const time = (
+    <Text type="secondary" style={small}>
+      {formatTimestamp(d.received_at)}
+    </Text>
+  )
+  const event = <Text code>{d.action ? `${d.event}.${d.action}` : d.event}</Text>
+  const repo = d.repo && (
+    <Text type="secondary" style={small}>
+      {d.repo}
+    </Text>
+  )
+  const tag = STATUS_TAG[d.status]
+
+  return (
+    <Flex vertical gap={4} data-delivery={d.delivery_id}>
+      {stacked ? (
+        // Phone (UI-SPEC Responsive): time + status on line 1, event + repo on line 2.
+        <>
+          <Flex align="center" gap={8} wrap>
+            {time}
+            {tag}
+          </Flex>
+          <Flex align="center" gap={8} wrap>
+            {event}
+            {repo}
+          </Flex>
+        </>
+      ) : (
+        <Flex align="center" gap={8} wrap>
+          {time}
+          {event}
+          {repo}
+          {tag}
+        </Flex>
+      )}
+      {d.status === 'failed' && d.error && (
+        // Stored sanitised and truncated (T-04-35), rendered as text only; one line, full in title.
+        <Text
+          type="secondary"
+          title={d.error}
+          style={{
+            ...small,
+            display: 'block',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {d.error}
+        </Text>
+      )}
+    </Flex>
+  )
+}
+
+/**
+ * The GitHub page's Recent deliveries card (UI-SPEC "GitHub page", D-09, U26): the last 20
+ * webhook deliveries, newest first (server order), so the lead can see GitHub's ping and whether
+ * each delivery was processed, ignored, queued or failed. Read-only: nothing here sends a
+ * delivery again; recovery is resync and the sweep (D-22, D-23). It loads and fails on its own.
+ */
+export const DeliveriesCard = () => {
+  const { data: rows, isError, refetch } = useListGithubDeliveriesQuery({ limit: LIMIT })
+  const screens = Grid.useBreakpoint()
+  const stacked = screens.md === false
+
+  let body: ReactNode
+  if (isError) {
+    body = (
+      <Alert
+        type="error"
+        showIcon
+        title="Couldn't load recent deliveries."
+        action={<Button onClick={() => void refetch()}>Reload recent deliveries</Button>}
+      />
+    )
+  } else if (!rows) {
+    body = <Skeleton active paragraph={{ rows: 3 }} />
+  } else if (rows.length === 0) {
+    body = (
+      <Text type="secondary">
+        No deliveries yet. Once the webhook is set up, GitHub's ping shows up here.
+      </Text>
+    )
+  } else {
+    body = (
+      <Flex vertical gap={16}>
+        {rows.map((d) => (
+          <Row key={d.delivery_id} d={d} stacked={stacked} />
+        ))}
+      </Flex>
+    )
+  }
+
+  return <Card title="Recent deliveries">{body}</Card>
+}
