@@ -1,1 +1,1 @@
-export { RoadmapOverview } from './RoadmapOverview'
+export { RoadmapOverview, RoadmapOverviewSkeleton } from './RoadmapOverview'
