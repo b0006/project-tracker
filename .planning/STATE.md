@@ -28,9 +28,9 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 ## Current Position
 
 Phase: 5 (Team Docs and Architecture Space) — EXECUTING
-Plan: 02 of 14 complete (next: 05-03)
+Plan: 03 of 14 complete (next: 05-04)
 Status: Executing
-Last activity: 2026-11-08 — 05-02 complete: worker job docs_sync (bundle-hash period, fail-closed), docs-sync CLI, DOCS_SOURCE_DIR, api image built from the repo root with the docs bundle + .dockerignore allow-list (api 2060 passed; local image check OK)
+Last activity: 2026-11-08 — 05-03 complete: TS slugger port (shared/lib/docAnchor) with a fixture shared by pytest and vitest, rehypeHeadingIds after sanitize, Markdown docs mode (headingIds, renderHeadingLink, ticketHashRefs), in-app /docs link rule, external images as links, scroll boxes, bundle-wide link check, A5 doc fix (api 2141 passed, ui 1022 passed)
 
 Progress: [███████░░░] 67% (3/6 phases; Phase 3: 7/7 plans, verified 15/15, UAT 13/13, deployed)
 
