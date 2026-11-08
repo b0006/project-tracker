@@ -310,10 +310,17 @@
       "ChangePasswordRequest": {
         "properties": {
           "current_password": {
-            "maxLength": 200,
-            "minLength": 1,
-            "title": "Current Password",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Password"
           },
           "new_password": {
             "maxLength": 200,
@@ -323,7 +330,6 @@
           }
         },
         "required": [
-          "current_password",
           "new_password"
         ],
         "title": "ChangePasswordRequest",
@@ -4774,7 +4780,7 @@
     },
     "/auth/change-password": {
       "post": {
-        "description": "Change the caller's own password (D-12). A wrong current password is a 400\n`invalid_current_password`, never a 401, so the UI does not treat it as a dead session.\nReturns a fresh access token and rotates the refresh cookie. If a lead reset, another password\nchange or a deactivation lands while the new password is hashed, nothing is written and the\nanswer is 401 `session_revoked` (or `account_deactivated`).",
+        "description": "Change the caller's own password (D-12). A wrong current password is a 400\n`invalid_current_password`, never a 401, so the UI does not treat it as a dead session.\n\nForgot password (D-10): within 15 minutes of an email-link sign-in (the access JWT's `amr` is\n\"link\" and its `auth_time` is fresh) `current_password` may be left out. That is also how a\nuser with a pending forced change who signed in by a lead's link sets a password without the\ntemporary one. A password session, a refreshed token or an API token always needs it. The new\ntokens carry no `amr`, so the window closes on use, and the user's unused sign-in links are\ncancelled (A3).\nReturns a fresh access token and rotates the refresh cookie. If a lead reset, another password\nchange or a deactivation lands while the new password is hashed, nothing is written and the\nanswer is 401 `session_revoked` (or `account_deactivated`).",
         "operationId": "change_password",
         "requestBody": {
           "content": {

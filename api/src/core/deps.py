@@ -11,6 +11,14 @@ resolve to the same User row.
 Every JWT (access here, refresh in `/auth/refresh`) goes through `check_session`: the `tv` claim
 must equal `users.token_version` (D-16). A password change, a lead's reset or a deactivation bumps
 the version, so every older JWT of that user stops working on its next request.
+
+The fresh-link window (Phase 5.1, D-10, D-24): `get_link_auth_time` reads `amr` and `auth_time`
+from the request's validated access JWT, and `link_window_open` says whether that link sign-in is
+less than `LINK_WINDOW` old. Inside it, `POST /auth/change-password` and an own email change on
+`PATCH /users/{id}` need no current password. The window is server-authoritative and independent
+of anything the UI shows: only an access JWT minted by spending a sign-in link carries the claims,
+refreshed access JWTs never do, and `skut_` API tokens never open it. `check_session` ignores
+`amr`, so every session rule above is unchanged.
 """
 
 from __future__ import annotations
@@ -36,6 +44,9 @@ _INVALID_TOKEN = "Your session is not valid. Sign in again."
 # D-18: write api_tokens.last_used_at at most once per interval per token (REST and MCP alike),
 # so a chatty MCP client does not turn every read into a write.
 TOKEN_TOUCH_INTERVAL = timedelta(minutes=5)
+
+# D-10: how long after a link sign-in the current password may be skipped.
+LINK_WINDOW = timedelta(minutes=15)
 
 
 def utcnow() -> datetime:
@@ -135,3 +146,32 @@ async def get_current_user(user: User = Depends(get_current_user_allow_pending))
     if user.must_change_password:
         raise PasswordChangeRequiredError()
     return user
+
+
+async def get_link_auth_time(
+    creds: HTTPAuthorizationCredentials | None = Depends(_bearer),
+) -> datetime | None:
+    """The `auth_time` of the caller's link sign-in, or None (D-10).
+
+    None for no credentials, a `skut_` API token, a token that does not decode, a non-access
+    token, or any `amr` other than the string "link". Authentication itself stays with the route's
+    user dependency; this only reads claims of the same bearer (FastAPI resolves `_bearer` once
+    per request)."""
+    if creds is None:
+        return None
+    raw = creds.credentials.strip()
+    if not raw or raw.startswith("skut_"):
+        return None
+    try:
+        payload = decode_token(raw)
+    except jwt.PyJWTError:
+        return None
+    if payload.typ != "access" or payload.amr != "link":
+        return None
+    return payload.auth_time
+
+
+def link_window_open(auth_time: datetime | None, now: datetime) -> bool:
+    """True while a link sign-in at `auth_time` is less than `LINK_WINDOW` old. A future
+    `auth_time` (clock skew or a forged claim) never opens it."""
+    return auth_time is not None and timedelta(0) <= now - auth_time < LINK_WINDOW

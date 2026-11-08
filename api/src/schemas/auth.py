@@ -93,7 +93,9 @@ class LoginResponse(BaseModel):
 class ChangePasswordRequest(BaseModel):
     # Lengths only. The password policy lives in user_service, so the client gets stable codes
     # (password_too_short, ...) instead of a 422.
-    current_password: str = Field(min_length=1, max_length=200)
+    # Optional only inside the fresh link window (D-10): within 15 minutes of an email-link sign-in
+    # the server skips it. Anywhere else a missing one is 400 `invalid_current_password`.
+    current_password: str | None = Field(default=None, min_length=1, max_length=200)
     new_password: str = Field(min_length=1, max_length=200)
 
 

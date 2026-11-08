@@ -32,7 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...core.config import settings
 from ...core.db import get_db
-from ...core.deps import get_current_user_allow_pending
+from ...core.deps import get_current_user_allow_pending, get_link_auth_time, link_window_open
 from ...core.errors import AuthenticationError
 from ...core.security import (
     create_access_token,
@@ -276,10 +276,18 @@ async def change_password(
     response: Response,
     data: ChangePasswordRequest,
     current_user: User = Depends(get_current_user_allow_pending),
+    auth_time: datetime | None = Depends(get_link_auth_time),
     db: AsyncSession = Depends(get_db),
 ) -> LoginResponse:
     """Change the caller's own password (D-12). A wrong current password is a 400
     `invalid_current_password`, never a 401, so the UI does not treat it as a dead session.
+
+    Forgot password (D-10): within 15 minutes of an email-link sign-in (the access JWT's `amr` is
+    "link" and its `auth_time` is fresh) `current_password` may be left out. That is also how a
+    user with a pending forced change who signed in by a lead's link sets a password without the
+    temporary one. A password session, a refreshed token or an API token always needs it. The new
+    tokens carry no `amr`, so the window closes on use, and the user's unused sign-in links are
+    cancelled (A3).
     Returns a fresh access token and rotates the refresh cookie. If a lead reset, another password
     change or a deactivation lands while the new password is hashed, nothing is written and the
     answer is 401 `session_revoked` (or `account_deactivated`)."""
@@ -287,12 +295,16 @@ async def change_password(
     # the three Argon2 runs. commit, not rollback: expire_on_commit=False keeps `current_user`
     # loaded, while a rollback would expire it.
     await db.commit()
+    # The window is judged once, at arrival (the same clock that stamped `auth_time`), so the
+    # Argon2 time below cannot close it mid-request.
+    now = auth_service.utcnow()
     prepared = await user_service.prepare_password_change(
         user=current_user,
         current_password=data.current_password,
         new_password=data.new_password,
+        skip_current=link_window_open(auth_time, now),
     )
-    user = await user_service.apply_password_change(db, prepared)
+    user = await user_service.apply_password_change(db, prepared, now=now)
     await db.commit()
     await db.refresh(user)
 

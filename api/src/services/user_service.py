@@ -266,16 +266,27 @@ class PreparedPasswordChange:
 
 
 async def prepare_password_change(
-    *, user: User, current_password: str, new_password: str
+    *,
+    user: User,
+    current_password: str | None,
+    new_password: str,
+    skip_current: bool = False,
 ) -> PreparedPasswordChange:
     """Check the current password and the D-13 rules and hash the new password. Touches no DB.
+
+    `skip_current` is set by the adapter only inside the fresh link window (D-10: forgot password
+    is an email-link sign-in, then a new password). Then the current password is not checked; the
+    new-password rules always are. Otherwise a missing or wrong `current_password` is 400
+    `invalid_current_password`.
 
     The adapter ends its transaction before calling this (WR-32): under BEGIN IMMEDIATE an open
     transaction holds the SQLite write lock, which every other request needs, and the three Argon2
     runs here take about a second. `apply_password_change` then writes only if nothing changed in
     between, so a lead reset that lands meanwhile is never silently undone (the WR-01 race)."""
     seen_hash, seen_tv = user.password_hash, user.token_version or 0
-    if not await _verify(current_password, seen_hash):
+    if not skip_current and (
+        not current_password or not await _verify(current_password, seen_hash)
+    ):
         raise BadRequestError("invalid_current_password", "That password is incorrect.")
     await check_new_password(user, new_password)
     return PreparedPasswordChange(
@@ -286,9 +297,13 @@ async def prepare_password_change(
     )
 
 
-async def apply_password_change(db: AsyncSession, prepared: PreparedPasswordChange) -> User:
+async def apply_password_change(
+    db: AsyncSession, prepared: PreparedPasswordChange, *, now: datetime
+) -> User:
     """Write a prepared change with an optimistic compare-and-set on `password_hash` and
-    `token_version`. Clears the forced-change flag and bumps `token_version`, so other sessions die.
+    `token_version`. Clears the forced-change flag and bumps `token_version`, so other sessions die,
+    and cancels the user's unused `login` and `lead_login` links (A3), so a link that was waiting in
+    an inbox cannot sign in after the recovery.
 
     Re-reads the row with `populate_existing` in this (new) transaction, which holds the write
     lock from its first statement, so the check and the write cannot interleave with another
@@ -306,6 +321,9 @@ async def apply_password_change(db: AsyncSession, prepared: PreparedPasswordChan
     user.must_change_password = False
     user.token_version = (user.token_version or 0) + 1
     await db.flush()
+    await auth_link_service.cancel_links(
+        db, user_id=user.id, purposes=("login", "lead_login"), now=now
+    )
     return user
 
 

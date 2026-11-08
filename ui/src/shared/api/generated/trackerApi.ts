@@ -584,7 +584,7 @@ export type HttpValidationError = {
   errors?: ValidationError[];
 };
 export type ChangePasswordRequest = {
-  current_password: string;
+  current_password?: string | null;
   new_password: string;
 };
 export type EmailLinkAccepted = {
