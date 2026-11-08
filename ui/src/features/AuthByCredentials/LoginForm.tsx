@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Alert, Button, Divider, Form, Input, type AlertProps } from 'antd'
 import { MailOutlined } from '@ant-design/icons'
 import { useNavigate, useLocation } from 'react-router-dom'
@@ -65,7 +65,13 @@ export const LoginForm = ({
     else setShowLeadHint(true)
   }
 
+  // A second Enter while the sign-in runs does nothing: `loading` arrives a render or two late, and
+  // a second request would open a second session and count twice against the rate limit.
+  const inFlight = useRef(false)
+
   const handleFinish = async (values: { username: string; password: string }) => {
+    if (inFlight.current) return
+    inFlight.current = true
     setError(null)
     try {
       // Trim only: the identifier is a username or an email (D-05), with no charset or case rule,
@@ -83,6 +89,8 @@ export const LoginForm = ({
       })
     } catch (e: unknown) {
       setError(toLoginError(e))
+    } finally {
+      inFlight.current = false
     }
   }
 

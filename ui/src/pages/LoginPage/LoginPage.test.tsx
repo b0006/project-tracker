@@ -38,7 +38,7 @@ describe('LoginPage', () => {
   const fetchMock = vi.fn()
 
   // `GET /auth/options` loads on mount; every other call gets `answer`, built fresh per call.
-  let answer: () => Response = () => json(500, {})
+  let answer: () => Response | Promise<Response> = () => json(500, {})
   let options: () => Response | Promise<Response> = () =>
     json(200, { email_login: false, registration: false, password_login: true })
   const loginCall = () => {
@@ -101,6 +101,24 @@ describe('LoginPage', () => {
     ).toBeInTheDocument()
     expect(screen.queryByText(/Rate limit exceeded/)).not.toBeInTheDocument()
     expect(await loginCall().json()).toEqual({ username: 'Andrey', password: 'whatever' })
+  })
+
+  it('a second Enter while the sign-in runs sends no second login', async () => {
+    let release: (r: Response) => void = () => {}
+    answer = () => new Promise<Response>((resolve) => (release = resolve))
+    renderLogin()
+    fireEvent.change(screen.getByLabelText('Username or email'), { target: { value: 'andrey' } })
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'pw' } })
+    const loginCalls = () =>
+      fetchMock.mock.calls.filter(([input]) => urlOf(input).endsWith('/auth/login')).length
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    await waitFor(() => expect(loginCalls()).toBe(1))
+    fireEvent.submit(screen.getByLabelText('Password').closest('form') as HTMLFormElement)
+    await new Promise((r) => setTimeout(r, 30))
+    expect(loginCalls()).toBe(1)
+    release(json(401, { detail: 'raw', code: 'invalid_credentials' }))
+    expect(await screen.findByText('Invalid username, email or password.')).toBeInTheDocument()
+    expect(loginCalls()).toBe(1)
   })
 
   it('a wrong password shows the mapped credentials copy', async () => {
