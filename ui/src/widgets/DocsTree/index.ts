@@ -1,1 +1,1 @@
-export { DocsTree, NewPageButton } from './DocsTree'
+export { DocsTree } from './DocsTree'
