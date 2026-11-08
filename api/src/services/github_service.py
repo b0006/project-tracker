@@ -1773,3 +1773,124 @@ async def recompute_stored(db: AsyncSession, *, ticket_id: int, now: datetime) -
     if ticket is None:  # deleted after the scope was read
         return TicketOutcome(ticket_id=ticket_id, key=format_ticket_key(ticket_id))
     return await _settle(db, ticket, before=ticket.status, now=now)
+
+
+@dataclass(frozen=True)
+class FetchedPr:
+    """One PR as GitHub reports it now: the snapshot, its submitted reviews and the CI facts for
+    its head sha (only commit statuses when the token may not read check suites)."""
+
+    snapshot: PrSnapshot
+    reviews: tuple[ReviewFact, ...]
+    ci: tuple[CiFact, ...]
+
+
+@dataclass(frozen=True)
+class FetchedBranch:
+    repo: str
+    ref: str
+    exists: bool
+
+
+@dataclass(frozen=True)
+class FetchedTicket:
+    """Everything a reconcile fetched for one ticket's links."""
+
+    ticket_id: int
+    prs: tuple[FetchedPr, ...]
+    branches: tuple[FetchedBranch, ...]
+
+
+async def _apply_branch_existence(
+    db: AsyncSession, fetched: FetchedBranch, *, now: datetime
+) -> None:
+    """Feed a refetched branch's existence through `apply_branch_snapshot` when it differs from
+    the stored state (a delete or a re-create the webhooks missed). The stored link lends the
+    rest of the snapshot (last pusher, sha, flags); keys are empty, so no new ticket links."""
+    rows = (
+        await db.execute(
+            select(
+                TicketGitLink.id,
+                TicketGitLink.state,
+                TicketGitLink.head_sha,
+                TicketGitLink.is_revert,
+                TicketGitLink.default_branch,
+                TicketGitLink.url,
+                TicketGitLink.author_login,
+                TicketGitLink.author_github_id,
+                TicketGitLink.gh_updated_at,
+            ).where(
+                TicketGitLink.kind == "branch",
+                TicketGitLink.repo_full_name == fetched.repo,
+                TicketGitLink.ref == fetched.ref,
+            )
+        )
+    ).all()
+    if not rows:
+        return
+    newest = max(rows, key=lambda r: (r.gh_updated_at is not None, r.gh_updated_at, r.id))
+    if (newest.state != "closed") == fetched.exists:
+        return
+    # The stored pusher stays the link's author: the snapshot writes these back as they are
+    # (None stays None when the pusher was never known; then the move credits `github`).
+    sender = ActorRef(login=newest.author_login, github_id=newest.author_github_id, is_bot=False)
+    if newest.author_github_id is None:
+        actor: Actor = await user_service.github_system_user(db)
+    else:
+        actor = await resolve_actor(db, sender, sample_ref=fetched.ref, now=now, capture=False)
+    snap = BranchSnapshot(
+        repo=fetched.repo,
+        ref=fetched.ref,
+        ref_type="branch",
+        exists=fetched.exists,
+        head_sha=newest.head_sha if fetched.exists else None,
+        sender=sender,
+        updated_at=now,
+        drive_keys=frozenset(),
+        link_keys=frozenset(),
+        is_revert=bool(newest.is_revert),
+        default_branch=newest.default_branch,
+        url=newest.url,
+    )
+    await apply_branch_snapshot(
+        db, snap, actor=actor, delivery_id=None, source="reconcile", event_extra=RECONCILE_EXTRA
+    )
+
+
+async def apply_reconciled(
+    db: AsyncSession, *, ticket_id: int, fetched: FetchedTicket, now: datetime
+) -> TicketOutcome:
+    """Reconcile with a token (D-22): apply what GitHub reports now for one ticket's links
+    through the webhook path, then recompute. Only flushes; the runner fetched everything before
+    this transaction began.
+
+    Each PR snapshot goes through `apply_pr_snapshot` (credited to the PR author; staleness
+    rules as for deliveries; `closed_unmerged_now` comes from the stored-vs-fetched transition,
+    so a PR that closed unmerged while the deliveries were lost moves IN_REVIEW → IN_PROGRESS
+    here), then its reviews (`apply_review_fact`, credited to each reviewer) and CI facts
+    (`apply_ci_fact`; with no check-suite facts the stored suites stay). Branches whose existence
+    changed go through `apply_branch_snapshot`. New links are `source: reconcile`; every move is
+    labelled `via: reconcile`. Returns `moved` or `held` like `recompute_stored`."""
+    ticket = await db.get(Ticket, ticket_id)
+    if ticket is None:
+        return TicketOutcome(ticket_id=ticket_id, key=format_ticket_key(ticket_id))
+    before = ticket.status
+    for pr in fetched.prs:
+        snap = pr.snapshot
+        author = await resolve_actor(db, snap.author, sample_ref=snap.head_ref, now=now)
+        await apply_pr_snapshot(
+            db,
+            snap,
+            actor=author,
+            delivery_id=None,
+            source="reconcile",
+            event_extra=RECONCILE_EXTRA,
+        )
+        for review in pr.reviews:
+            reviewer = await resolve_actor(db, review.reviewer, sample_ref=snap.head_ref, now=now)
+            await apply_review_fact(db, review, actor=reviewer, delivery_id=None)
+        for fact in pr.ci:
+            await apply_ci_fact(db, fact, actor=None, delivery_id=None, now=now)
+    for branch in fetched.branches:
+        await _apply_branch_existence(db, branch, now=now)
+    return await _settle(db, ticket, before=before, now=now)

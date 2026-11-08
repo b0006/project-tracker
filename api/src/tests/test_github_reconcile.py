@@ -33,7 +33,7 @@ from sqlalchemy import select, update
 from src.api.v1 import github as github_routes
 from src.core.config import settings
 from src.core.db import SessionLocal
-from src.integrations.github_client import GitHubClient, GitHubUnavailable
+from src.integrations.github_client import GitHubClient, GitHubNotFound
 from src.models import ActivityEvent, Ticket, TicketGitLink, User
 from src.services import ticket_service
 
@@ -544,8 +544,9 @@ async def test_fetch_pr_reads_one_pull_into_a_snapshot():
     fake.pulls.clear()
     client = GitHubClient(TOKEN, transport=httpx.MockTransport(fake))
     try:
-        with pytest.raises(GitHubUnavailable):
+        with pytest.raises(GitHubNotFound) as gone:
             await runners.fetch_pr(client, REPO, 3)
+        assert gone.value.code == "github_unavailable"
     finally:
         await client.aclose()
 

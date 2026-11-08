@@ -4340,7 +4340,7 @@
     },
     "/github/resync": {
       "post": {
-        "description": "Lead only (D-22). Bring one ticket (`ticket`), or every open ticket with GitHub links,\nin line with GitHub. With the server token it refetches PRs, reviews, CI and branches;\nwithout one it recomputes from the stored snapshots (`mode: recompute_only`). Protected\ntickets (BLOCKED, WONTFIX, IDEA, DONE) are reported in `held`, never moved.",
+        "description": "Lead only (D-22). Bring one ticket (`ticket`), or every open ticket with GitHub links,\nin line with GitHub. With the server token it refetches PRs, reviews, CI and branches;\nwithout one it recomputes from the stored snapshots (`mode: recompute_only`). Protected\ntickets (BLOCKED, WONTFIX, IDEA, DONE) are reported in `held`, never moved. A GitHub failure\nis a 502 with a stable code; a one-ticket resync that fails changes nothing.",
         "operationId": "resync_github",
         "requestBody": {
           "content": {

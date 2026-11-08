@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ...core.config import settings
 from ...core.db import SessionLocal, get_db
 from ...core.deps import get_current_user
-from ...integrations.github_client import GitHubClient
+from ...integrations.github_client import GitHubClient, GitHubError
 from ...models import User
 from ...schemas import (
     DevelopmentResponse,
@@ -71,12 +71,19 @@ async def resync_github(
     """Lead only (D-22). Bring one ticket (`ticket`), or every open ticket with GitHub links,
     in line with GitHub. With the server token it refetches PRs, reviews, CI and branches;
     without one it recomputes from the stored snapshots (`mode: recompute_only`). Protected
-    tickets (BLOCKED, WONTFIX, IDEA, DONE) are reported in `held`, never moved."""
+    tickets (BLOCKED, WONTFIX, IDEA, DONE) are reported in `held`, never moved. A GitHub failure
+    is a 502 with a stable code; a one-ticket resync that fails changes nothing."""
     await db.commit()  # end the auth transaction before any network wait (Pitfall 8)
-    async with github_client() as client:
-        result = await runners.reconcile(
-            SessionLocal, actor=me, ticket_ref=data.ticket, client=client
-        )
+    try:
+        async with github_client() as client:
+            result = await runners.reconcile(
+                SessionLocal, actor=me, ticket_ref=data.ticket, client=client
+            )
+    except GitHubError as exc:
+        # 502 `github_token_rejected` (401, or a token without access), `github_rate_limited`
+        # (429, 403 rate limit) or `github_unavailable` (5xx, timeout, transport, odd answer).
+        # The detail is static: never GitHub's body, a header or the token.
+        raise exc.as_app_error() from None
     return ResyncResponse(
         mode=result.mode,
         tickets_checked=result.tickets_checked,
