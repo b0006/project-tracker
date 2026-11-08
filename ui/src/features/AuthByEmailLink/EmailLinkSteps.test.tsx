@@ -138,7 +138,8 @@ describe('Sign in by email link and code', () => {
     await waitFor(() => expect(digits()).toBe(''))
     expect(digit(1)).toHaveClass('ant-input-status-error')
     expect(document.activeElement).toBe(digit(1))
-    expect(screen.getByRole('button', { name: 'Sign in with code' })).toBeDisabled()
+    // The name may still carry AntD's leaving "loading" icon (jsdom never ends the motion).
+    expect(screen.getByRole('button', { name: /Sign in with code/ })).toBeDisabled()
     // A fifth wrong code (the server's dead link) ends the same way.
     fireEvent.input(digit(1), { target: { value: '654321' } })
     await waitFor(() => expect(bodies['/auth/email-link/code']).toHaveLength(2))

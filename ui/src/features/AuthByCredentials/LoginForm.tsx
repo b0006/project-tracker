@@ -49,11 +49,15 @@ export const LoginForm = ({
   const location = useLocation()
   const [form] = Form.useForm<{ username: string; password: string }>()
   const [error, setError] = useState<LoginError | null>(null)
+  // Without email sign-in (off, or the options never answered) the lead's one-time link is the
+  // way back in (D-11, U5).
+  const [showLeadHint, setShowLeadHint] = useState(false)
 
   const identifier = () => String(form.getFieldValue('username') ?? '').trim()
 
   const handleForgot = () => {
     if (emailLogin === true) onForgot?.(identifier())
+    else setShowLeadHint(true)
   }
 
   const handleFinish = async (values: { username: string; password: string }) => {
@@ -107,6 +111,11 @@ export const LoginForm = ({
           label="Password"
           name="password"
           rules={[{ required: true, message: 'Enter your password.' }]}
+          extra={
+            showLeadHint && emailLogin !== true
+              ? 'Ask your team lead for a one-time sign-in link.'
+              : undefined
+          }
         >
           <Input.Password size="large" autoComplete="current-password" />
         </Form.Item>

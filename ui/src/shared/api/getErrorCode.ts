@@ -7,7 +7,8 @@
  * Besides the server codes, getErrorCode() returns three client-side codes so callers need no
  * status checks of their own: `rate_limited` (HTTP 429), `network_error` (the request never
  * got an answer), and a schema-level 422 is folded into the domain code for the same field
- * (`username` → `username_invalid`, `new_password` → `password_too_short`).
+ * (`username` → `username_invalid`, `new_password` → `password_too_short`, `email` →
+ * `email_invalid`, …; see VALIDATION_FIELD_CODE).
  */
 
 export const GENERIC_ERROR = 'Something went wrong. Try again.'
@@ -23,10 +24,12 @@ const ERROR_COPY: Record<string, string> = {
   cannot_deactivate_self: "You can't deactivate your own account.",
   cannot_reset_self: 'Change your own password in Settings.',
   forbidden: 'Only a lead can do that.',
-  invalid_credentials: 'Invalid username or password.',
+  // The identifier can be a username or an email (D-05).
+  invalid_credentials: 'Invalid username, email or password.',
   account_deactivated: 'Your account is deactivated.',
   session_revoked: "You've been logged out.",
-  rate_limited: 'Too many login attempts. Wait a minute and try again.',
+  // Every rate-limited step: password sign-in, email links, codes, registration (D-12, A11).
+  rate_limited: 'Too many attempts. Wait a few minutes and try again.',
   network_error: "Couldn't reach the server. Check your connection and try again.",
   invalid_ticket_key: 'Use a ticket key like UL-42, or just the number.',
   not_found: "We couldn't find that. It may have been deleted.",
@@ -62,6 +65,22 @@ const ERROR_COPY: Record<string, string> = {
   github_login_taken: 'Another account already has this GitHub handle.',
   unmapped_account_not_found: 'That account was already mapped or dismissed.',
   system_user: "The GitHub account is built in and can't be changed.",
+  // Sign-in links, registration and contact details (Phase 5.1). `invalid_link` is one line for
+  // every cause (unknown, used, expired, wrong code), so it never tells which (D-07).
+  invalid_link: 'This sign-in link or code is invalid or has expired. Ask for a new one.',
+  not_org_member:
+    'This GitHub account is not in the ulbi-project-group-12 organization. Ask your team lead to add you, then try again.',
+  registration_unavailable:
+    'Registration is temporarily unavailable. Try again later or ask your team lead.',
+  github_account_taken:
+    'This GitHub account already has a tracker account. Sign in instead, or ask your team lead.',
+  email_taken: 'Another account already uses this email.',
+  email_invalid: 'Enter a valid email address, like ivan@example.com.',
+  telegram_taken: 'Another account already uses this Telegram username.',
+  telegram_invalid: 'Telegram usernames use 5–32 letters, numbers or underscores.',
+  email_already_verified: 'Your email is already confirmed.',
+  // The confirmation resend for an account with no email (05.1-08); the UI hides the action then.
+  email_missing: 'Add an email in Settings first.',
   // The server's generic 422 for a request body or parameter it can't read.
   invalid_input: "Some of the values sent aren't valid. Check them and try again.",
 }
@@ -70,6 +89,11 @@ const ERROR_COPY: Record<string, string> = {
 const VALIDATION_FIELD_CODE: Record<string, string> = {
   username: 'username_invalid',
   new_password: 'password_too_short',
+  email: 'email_invalid',
+  telegram_handle: 'telegram_invalid',
+  github_login: 'github_login_invalid',
+  // The registration body's password field.
+  password: 'password_too_short',
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null

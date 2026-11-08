@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { Alert, Button, Flex, Form, Grid, Input, Typography, type GetRef } from 'antd'
-import { ArrowLeftOutlined, MailOutlined } from '@ant-design/icons'
+import { Alert, Button, Flex, Form, Grid, Input, Typography, theme, type GetRef } from 'antd'
+import { ArrowLeftOutlined, MailOutlined, SendOutlined } from '@ant-design/icons'
 import {
   startSession,
   useRequestEmailLinkMutation,
@@ -8,11 +8,15 @@ import {
 } from '@/entities/User'
 import { errorMessage, getErrorCode } from '@/shared/api'
 import { useAppDispatch } from '@/shared/lib/hooks'
+import { formatTimestamp } from '@/shared/lib/formatTimestamp'
 
 const { Title, Text, Paragraph } = Typography
 
 const CODE_LENGTH = 6
 const CODE_RE = /^\d{6}$/
+// U7: one resend a minute. The server supersedes the older link (D-06) and caps an address at
+// 3 links per 15 min (D-12), so a cooldown avoids silent drops.
+const RESEND_COOLDOWN_MS = 60_000
 // UI-SPEC "Component Inventory": the OTP keeps digits only.
 const digitsOnly = (v: string) => v.replace(/\D/g, '')
 
@@ -119,13 +123,30 @@ interface CodeStepProps {
 /** "Check your email": the hedged sent line and the 6-digit code from the email. */
 export const CodeStep = ({ email, onUseDifferentEmail, onBack, onSignedIn }: CodeStepProps) => {
   const [signIn, { isLoading }] = useSignInWithCodeMutation()
+  const [requestLink, { isLoading: isResending }] = useRequestEmailLinkMutation()
   const dispatch = useAppDispatch()
+  const { token } = theme.useToken()
   const screens = Grid.useBreakpoint()
   // The code lives in component state only, never in Redux, the cache or storage.
   const [code, setCode] = useState('')
+  const [codeStatus, setCodeStatus] = useState<'error' | undefined>(undefined)
   const [error, setError] = useState<string | null>(null)
+  const [resentAt, setResentAt] = useState<string | null>(null)
+  // The step opens right after a send, so the cooldown starts at mount.
+  const [cooldownUntil, setCooldownUntil] = useState(() => Date.now() + RESEND_COOLDOWN_MS)
+  const [now, setNow] = useState(() => Date.now())
   const otpRef = useRef<GetRef<typeof Input.OTP>>(null)
   const inFlight = useRef(false)
+  const resendInFlight = useRef(false)
+
+  const waiting = now < cooldownUntil
+  const secondsLeft = Math.ceil((cooldownUntil - now) / 1000)
+
+  useEffect(() => {
+    if (!waiting) return
+    const id = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(id)
+  }, [waiting])
 
   // Each box gets its own name (UI-SPEC Contract 11); AntD's OTP has no prop for it.
   useEffect(() => {
@@ -145,9 +166,36 @@ export const CodeStep = ({ email, onUseDifferentEmail, onBack, onSignedIn }: Cod
       startSession(dispatch, res)
       onSignedIn()
     } catch (e: unknown) {
-      setError(errorMessage(getErrorCode(e)))
+      const errorCode = getErrorCode(e)
+      setError(errorMessage(errorCode))
+      // A wrong, used or expired code, or the fifth wrong one (the server then kills the link):
+      // the same line for every cause (D-07). Start over from the first box.
+      if (errorCode === 'invalid_link') {
+        setCode('')
+        setCodeStatus('error')
+        otpRef.current?.focus()
+      }
     } finally {
       inFlight.current = false
+    }
+  }
+
+  const resend = async () => {
+    if (resendInFlight.current) return
+    resendInFlight.current = true
+    setError(null)
+    try {
+      const req = requestLink({ emailLinkRequest: { email } })
+      // As on the email step: the 202 says nothing about the account, so nothing is read.
+      await req.unwrap().finally(() => req.reset())
+      const sentAt = Date.now()
+      setResentAt(new Date(sentAt).toISOString())
+      setNow(sentAt)
+      setCooldownUntil(sentAt + RESEND_COOLDOWN_MS)
+    } catch (e: unknown) {
+      setError(errorMessage(getErrorCode(e)))
+    } finally {
+      resendInFlight.current = false
     }
   }
 
@@ -160,6 +208,15 @@ export const CodeStep = ({ email, onUseDifferentEmail, onBack, onSignedIn }: Cod
         If an account uses <Text strong style={{ overflowWrap: 'anywhere' }}>{email}</Text>, we sent
         it a sign-in link and a 6-digit code. Both work for 15 minutes.
       </Paragraph>
+      {resentAt && (
+        <Text
+          type="secondary"
+          style={{ display: 'block', fontSize: token.fontSizeSM, marginBottom: 8 }}
+        >
+          Sent again at {formatTimestamp(resentAt)}. A new email replaces the earlier link and code,
+          so use the newest one.
+        </Text>
+      )}
       <Paragraph type="secondary">Open the link on any device, or type the code here.</Paragraph>
       <Form layout="vertical" onFinish={() => void submit(code)}>
         {error && <Alert type="error" title={error} style={{ marginBottom: 16 }} />}
@@ -172,8 +229,12 @@ export const CodeStep = ({ email, onUseDifferentEmail, onBack, onSignedIn }: Cod
             inputMode="numeric"
             formatter={digitsOnly}
             size={screens.sm === false ? 'middle' : 'large'}
+            status={codeStatus}
             value={code}
-            onInput={(cells) => setCode(cells.join(''))}
+            onInput={(cells) => {
+              setCode(cells.join(''))
+              if (cells.some(Boolean)) setCodeStatus(undefined)
+            }}
             // Fires once all six boxes hold a digit, typed or pasted.
             onChange={(value) => void submit(value)}
             autoFocus
@@ -193,6 +254,19 @@ export const CodeStep = ({ email, onUseDifferentEmail, onBack, onSignedIn }: Cod
         </Form.Item>
       </Form>
       <Flex vertical align="flex-start" gap={8}>
+        {/* The label ticks, but the name stays "Send another link" and is not announced. */}
+        <Button
+          type="link"
+          icon={<SendOutlined />}
+          aria-label="Send another link"
+          disabled={waiting || isResending}
+          onClick={() => void resend()}
+          style={{ padding: 0 }}
+        >
+          <span aria-live="off">
+            {waiting ? `Send another link in ${secondsLeft} s` : 'Send another link'}
+          </span>
+        </Button>
         <Button type="link" onClick={onUseDifferentEmail} style={{ padding: 0 }}>
           Use a different email
         </Button>
