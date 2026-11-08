@@ -70,7 +70,8 @@ export const ancestorKeys = (currentPath?: string): string[] => {
 
 /** The label of the folder at `prefix`, given the pages by path. */
 const labelFor = (prefix: string, byPath: Map<string, DocTreeRow>) => {
-  if (!prefix.includes('/') && GROUP_LABELS[prefix]) return GROUP_LABELS[prefix]
+  // Own keys only: `constructor` is a valid path segment and a prototype key (WR-06).
+  if (!prefix.includes('/') && Object.hasOwn(GROUP_LABELS, prefix)) return GROUP_LABELS[prefix]
   if (ADR_FOLDERS.has(prefix)) return 'ADRs'
   return byPath.get(prefix)?.title ?? segmentLabel(prefix.slice(prefix.lastIndexOf('/') + 1))
 }

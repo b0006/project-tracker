@@ -24,7 +24,7 @@ interface StatusProps {
 
 /** An ADR's status (D-14): warning Proposed, success Accepted, neutral Superseded. */
 export const DocStatusTag = ({ status }: StatusProps) => {
-  const preset = status ? STATUS[status] : undefined
+  const preset = status && Object.hasOwn(STATUS, status) ? STATUS[status] : undefined
   if (!preset) return null
   return (
     <Tag variant="outlined" color={preset.color} icon={preset.icon} style={{ marginInlineEnd: 0 }}>

@@ -178,3 +178,16 @@ describe('buildTree helpers', () => {
     expect(groups[0].children[0].label).toBe('<b>bold</b>')
   })
 })
+
+describe('buildTree prototype keys (WR-06)', () => {
+  it.each(['constructor', 'toString', '__proto__', 'hasOwnProperty'])(
+    'labels a %s/ folder from its segment, never an Object.prototype value',
+    (segment) => {
+      const rows = [row(`${segment}/notes`, 'Notes'), row('alpha', 'Alpha')]
+      const { groups } = buildTree(rows)
+      for (const group of groups) expect(typeof group.label).toBe('string')
+      const crumbs = breadcrumbLabels(`${segment}/notes`, rows)
+      for (const crumb of crumbs) expect(typeof crumb).toBe('string')
+    },
+  )
+})
