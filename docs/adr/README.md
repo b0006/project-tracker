@@ -2,7 +2,7 @@
 
 Each ADR records a deviation from `docs/pattern-library/` (or another decision worth keeping), in the pattern library §11 template: front matter `id`, `title`, `status`, `date`, `deciders`, then Context, Options considered, Decision, Consequences, Follow-ups. One page at most, title under 10 words.
 
-New deviations take the **next number** (`0016-…`). Never reuse or renumber. To replace a decision, add a new ADR and set the old one's status to `superseded by NNNN`. The architecture overview is [`../ARCHITECTURE.md`](../ARCHITECTURE.md).
+New deviations take the **next number** (`0019-…`). Never reuse or renumber. To replace a decision, add a new ADR and set the old one's status to `superseded by NNNN`. The architecture overview is [`../ARCHITECTURE.md`](../ARCHITECTURE.md).
 
 | # | Title | Status | Link |
 |---|---|---|---|
@@ -11,7 +11,7 @@ New deviations take the **next number** (`0016-…`). Never reuse or renumber. T
 | 0003 | Error envelope is {detail, code} | accepted | [0003](0003-error-envelope-detail-code.md) |
 | 0004 | Stateless JWTs revoked by token_version | accepted | [0004](0004-stateless-jwt-with-token-version.md) |
 | 0005 | Tests build the schema with create_all | accepted | [0005](0005-tests-build-schema-with-create-all.md) |
-| 0006 | Migrations run in the api command until Phase 4 | accepted | [0006](0006-migrations-in-api-container-command.md) |
+| 0006 | Migrations run in the api command until Phase 4 | superseded by 0016 | [0006](0006-migrations-in-api-container-command.md) |
 | 0007 | Generate the client with @rtk-query/codegen-openapi | accepted | [0007](0007-rtk-query-codegen-openapi.md) |
 | 0008 | Keep NNNN_slug migration file names | accepted | [0008](0008-migration-file-naming.md) |
 | 0009 | English UI strings without i18n | accepted | [0009](0009-english-ui-without-i18n.md) |
@@ -21,3 +21,6 @@ New deviations take the **next number** (`0016-…`). Never reuse or renumber. T
 | 0013 | time-machine instead of freezegun for test time | accepted | [0013](0013-time-machine-instead-of-freezegun.md) |
 | 0014 | Reads may close cycles until the Phase 4 worker | accepted | [0014](0014-lazy-cycle-lifecycle-on-read-paths.md) |
 | 0015 | AppError carries an additive extra payload | accepted | [0015](0015-app-error-extra-payload.md) |
+| 0016 | Worker container and one-shot migrate | accepted (supersedes 0006) | [0016](0016-worker-container-and-migrate-one-shot.md) |
+| 0017 | GitHub status by snapshot and recompute | accepted | [0017](0017-github-status-snapshot-recompute.md) |
+| 0018 | A github system user marked is_system | accepted | [0018](0018-github-system-user.md) |

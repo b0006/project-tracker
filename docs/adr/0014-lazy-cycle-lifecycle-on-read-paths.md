@@ -31,4 +31,4 @@ Option 3. Reads may close cycles until the Phase 4 worker exists. Every cycle-aw
 **Revisit when:** Phase 4 adds the worker container; it should call `ensure_current` on a Monday schedule, and reads may then stop closing cycles.
 
 ## Follow-ups
-- Phase 4: move the scheduled close into the worker and keep `ensure_current` on reads as a fallback.
+- [x] Phase 4: the worker (ADR 0016) now also drives `ensure_current` on every tick (every `WORKER_TICK_SECONDS`, 5 s), in its own short transaction, so a due week closes on time even when nobody opens the app. Reads keep calling it and keep committing; the meaning of this ADR is unchanged. The close is idempotent, and an api request and a worker tick racing on Monday close the week exactly once (`test_worker_loop.py`).

@@ -1,10 +1,12 @@
 ---
 id: 0006
 title: Migrations run in the api command until Phase 4
-status: accepted
+status: superseded by 0016
 date: 2026-11-06
 deciders: Andrew (lead), Claude
 ---
+
+> **Superseded by [ADR 0016](0016-worker-container-and-migrate-one-shot.md)** (Phase 4): migrations now run in the one-shot `migrate` service, and the api command no longer runs Alembic.
 
 ## Context
 - Pattern library §4.3.7 and §4.3.10: migrate in a throwaway container of the new image before the swap; only the migrate step runs migrations, never the API at startup.
@@ -24,4 +26,4 @@ Migrations keep running in the api container command until Phase 4 introduces th
 **Revisit when:** Phase 4 adds the worker, or anyone adds a second api replica.
 
 ## Follow-ups
-- [ ] Phase 4: one-shot `migrate` service, api command without `alembic upgrade head`; supersede this ADR.
+- [x] Phase 4: one-shot `migrate` service, api command without `alembic upgrade head`; superseded by [ADR 0016](0016-worker-container-and-migrate-one-shot.md).
