@@ -28,9 +28,9 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 ## Current Position
 
 Phase: 5 (Team Docs and Architecture Space) — EXECUTING
-Plan: 08 of 14 complete (next: 05-09)
+Plan: 09 of 14 complete (next: 05-10)
 Status: Executing
-Last activity: 2026-11-08 — 05-08 complete: lead doc editor in the UI (features/EditDoc: create on /docs/_new with path auto-follow, Kind/ADR status/Superseded by/spec labels/Visible to, Write/Preview; Edit in place on team pages with the loaded revision, no-change toast, stale_doc Copy my text/Reload page, doc_read_only Back to page, Discard confirm + beforeunload), New page entry points + Create this page on the 404, member 403 on /docs/_new, MarkdownEditor attachments prop, U35 error copy (api 2202 untouched, ui 1185 passed)
+Last activity: 2026-11-08 — 05-09 complete: doc history in the UI (features/DocHistory: History drawer with every version, author or Repo + ref, note, Lead only, View; ?version=n view for leads with the version banner, its own title/labels/body/outline, Edit and More hidden, missing-version 404; Restore as a new version with note 'Restored version n' and the current revision, stale_doc warning + refetch), More -> Archive page and Unarchive page (features/EditDoc/ArchiveActions), archived banner for everyone, no delete control (api 2202 untouched, ui 1223 passed)
 
 Progress: [███████░░░] 67% (3/6 phases; Phase 3: 7/7 plans, verified 15/15, UAT 13/13, deployed)
 
