@@ -7,8 +7,10 @@ second worker finds the row and skips. Because claim and work commit together, a
 leaves a stuck `running` row.
 
 A failing run is rolled back (its drafts and reminders vanish with the claim) and recorded in a
-new transaction as `failed` with `attempts + 1` and a truncated error. A `failed` row is
-re-claimed no sooner than `RETRY_AFTER` later and only while `attempts < MAX_ATTEMPTS`, so a
+new transaction as `failed` with `attempts + 1` and a sanitised, truncated error
+(`errors.describe_error`, the inbox's rule: no SQL parameters, no payload text). A `failed` row is
+re-claimed no sooner than `RETRY_AFTER` after it *finished* (`finished_at` is the real end of the
+run, `_finished_at`, never the tick's start) and only while `attempts < MAX_ATTEMPTS`, so a
 broken job runs at most three times per period.
 
 A network job (D-22, D-23) must never hold the database while it waits on GitHub, so it claims
@@ -49,12 +51,12 @@ from ..core.cycle_calendar import first_last_day, parse_cycle_key, prev_week
 from ..models import Cycle, ScheduledRun
 from ..services import cycle_service
 from . import jobs
+from .errors import describe_error
 
 log = logging.getLogger("tracker.worker")
 
 MAX_ATTEMPTS = 3
 RETRY_AFTER = timedelta(seconds=60)
-ERROR_MAX_CHARS = 500
 # Friday 15:00 in TEAM_TZ (12:00 UTC for Moscow); zoneinfo does the conversion anyway.
 FRIDAY_DUE_LOCAL = time(15, 0)
 # The nightly reconcile: from 03:00 TEAM_TZ, once per local date.
@@ -65,6 +67,13 @@ STALE_RUNNING = timedelta(minutes=30)
 KEEPALIVE_SECONDS = 15.0
 
 SessionFactory = async_sessionmaker[AsyncSession]
+
+
+def _finished_at(now: datetime) -> datetime:
+    """The instant a run ended: the wall clock, never before the tick's `now` (WR-07). `now` is
+    the tick's start and also `started_at`; a 10-minute reconcile that failed must not look
+    finished 10 minutes ago, or `RETRY_AFTER` would already have passed."""
+    return max(now, datetime.now(UTC))
 
 
 def _always(_client: Any) -> bool:
@@ -238,16 +247,23 @@ async def _claim(db: AsyncSession, job: str, period_key: str, now: datetime) -> 
 
 
 async def _record_failure(
-    db: AsyncSession, job: str, period_key: str, now: datetime, error: str
+    db: AsyncSession,
+    job: str,
+    period_key: str,
+    *,
+    started_at: datetime,
+    finished_at: datetime,
+    error: str,
 ) -> None:
-    """Upsert the row as `failed` with one more attempt (a `done` row is never overwritten)."""
+    """Upsert the row as `failed` with one more attempt (a `done` row is never overwritten).
+    `started_at` is the claim instant, `finished_at` the instant the run ended."""
     stmt = sqlite_insert(ScheduledRun).values(
         job=job,
         period_key=period_key,
         status="failed",
         attempts=1,
-        started_at=now,
-        finished_at=now,
+        started_at=started_at,
+        finished_at=finished_at,
         error=error,
     )
     stmt = stmt.on_conflict_do_update(
@@ -256,6 +272,7 @@ async def _record_failure(
             "status": "failed",
             "attempts": ScheduledRun.attempts + 1,
             "error": stmt.excluded.error,
+            "started_at": stmt.excluded.started_at,
             "finished_at": stmt.excluded.finished_at,
         },
         where=ScheduledRun.status != "done",
@@ -277,10 +294,17 @@ async def _run_db_job(
             return RunOutcome(job=job.name, period_key=period_key, status="done")
         except Exception as exc:
             await db.rollback()
-            error = repr(exc)[:ERROR_MAX_CHARS]
+            error = describe_error(exc)
             log.exception("job %s failed for %s", job.name, period_key)
     async with session_factory() as db:
-        await _record_failure(db, job.name, period_key, now, error)
+        await _record_failure(
+            db,
+            job.name,
+            period_key,
+            started_at=now,
+            finished_at=_finished_at(now),
+            error=error,
+        )
         await db.commit()
     return RunOutcome(job=job.name, period_key=period_key, status="failed", error=error)
 
@@ -397,11 +421,11 @@ async def _run_network_job(
         )
     except Exception as exc:
         # GitHub errors carry a code and a status only, never a token, header or body.
-        error = repr(exc)[:ERROR_MAX_CHARS]
+        error = describe_error(exc)
         log.exception("job %s failed for %s", job.name, period_key)
-        await _finish_network(session_factory, job.name, period_key, now, error=error)
+        await _finish_network(session_factory, job.name, period_key, _finished_at(now), error=error)
         return RunOutcome(job=job.name, period_key=period_key, status="failed", error=error)
-    await _finish_network(session_factory, job.name, period_key, now, error=None)
+    await _finish_network(session_factory, job.name, period_key, _finished_at(now), error=None)
     log.info("job %s done for %s", job.name, period_key)
     return RunOutcome(job=job.name, period_key=period_key, status="done")
 

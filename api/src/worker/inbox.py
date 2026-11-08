@@ -18,35 +18,15 @@ import asyncio
 import logging
 from datetime import datetime
 
-from pydantic import ValidationError
-from sqlalchemy.exc import StatementError
-
 from ..services import github_service
+from .errors import describe_error
 from .scheduler import SessionFactory
 
 log = logging.getLogger("tracker.worker")
 
 MAX_DELIVERY_ATTEMPTS = 5
-ERROR_MAX_CHARS = 500
 
-
-def describe_error(exc: BaseException) -> str:
-    """A single-line description of `exc` of at most `ERROR_MAX_CHARS` characters that carries no
-    payload text: validation errors keep only field paths and error types, database errors only
-    the driver message (never the SQL parameters)."""
-    if isinstance(exc, ValidationError):
-        parts = [
-            f"{'.'.join(str(p) for p in e['loc'])}: {e['type']}"
-            for e in exc.errors(include_url=False, include_context=False, include_input=False)
-        ]
-        detail = f"{exc.error_count()} validation error(s): " + "; ".join(parts)
-    elif isinstance(exc, StatementError):
-        detail = str(exc.orig) if exc.orig is not None else ""
-    else:
-        detail = str(exc)
-    text = f"{type(exc).__name__}: {detail}" if detail else type(exc).__name__
-    text = "".join(c if c.isprintable() else " " for c in text)
-    return " ".join(text.split())[:ERROR_MAX_CHARS]
+__all__ = ["MAX_DELIVERY_ATTEMPTS", "describe_error", "drain_once"]
 
 
 async def drain_once(

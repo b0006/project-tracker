@@ -12,7 +12,8 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import select
+import time_machine
+from sqlalchemy import select, text
 
 from src.core.db import SessionLocal
 from src.models import Cycle, Notification, ScheduledRun, User, WeeklyReport
@@ -264,3 +265,84 @@ async def test_stop_is_checked_before_any_unit(alice):
     with _travel(FRIDAY_DUE):
         assert await scheduler.run_due(SessionLocal, now=FRIDAY_DUE, stop=stop) == []
     assert await _runs() == []
+
+
+# ── WR-07 / IN-03: the real finish instant and a sanitised error ────────────────────────────
+
+SECRET_TEXT = "draft text that must not reach the jobs view"
+
+
+def _fake_job(kind: str, run) -> scheduler.Job:
+    async def periods(_db, _now):
+        return ["p1"]
+
+    return scheduler.Job(name="fake_job", kind=kind, run=run, periods=periods)
+
+
+async def _fake_run() -> ScheduledRun:
+    async with SessionLocal() as db:
+        return (
+            await db.execute(select(ScheduledRun).where(ScheduledRun.job == "fake_job"))
+        ).scalar_one()
+
+
+@pytest.mark.parametrize("kind", ["db", "network"])
+async def test_a_long_failed_run_records_its_real_finish_and_waits_before_retrying(
+    kind: str, monkeypatch: pytest.MonkeyPatch
+):
+    """WR-07: `finished_at` was the tick's start, so a 10-minute run that failed was retried on
+    the very next tick and could burn all three attempts at once. IN-03: the stored error is the
+    inbox's sanitised line, never `repr(exc)` with the SQL parameters."""
+    took = timedelta(minutes=10)
+    travel = time_machine.travel(FRIDAY_DUE, tick=False)
+    traveller = travel.start()
+    try:
+
+        async def slow_failure(first, **_kwargs):
+            traveller.shift(took)  # the run takes ten minutes, then fails in the database
+            if kind == "db":
+                await first.execute(text("SELECT :draft + no_such_column"), {"draft": SECRET_TEXT})
+            async with SessionLocal() as db:
+                await db.execute(text("SELECT :draft + no_such_column"), {"draft": SECRET_TEXT})
+
+        monkeypatch.setattr(scheduler, "JOBS", {"fake_job": _fake_job(kind, slow_failure)})
+        (outcome,) = await scheduler.run_due(SessionLocal, now=FRIDAY_DUE, stop=asyncio.Event())
+        assert outcome.status == "failed"
+        run = await _fake_run()
+        assert (run.status, run.attempts) == ("failed", 1)
+        assert run.started_at == FRIDAY_DUE
+        assert run.finished_at == FRIDAY_DUE + took
+        assert run.error is not None and outcome.error == run.error
+        assert "OperationalError" in run.error and "no_such_column" in run.error
+        assert SECRET_TEXT not in run.error and "parameters" not in run.error
+
+        # The retry waits RETRY_AFTER from the end of the run, not from its start.
+        soon = FRIDAY_DUE + took + timedelta(seconds=30)
+        traveller.move_to(soon)
+        assert await scheduler.run_due(SessionLocal, now=soon, stop=asyncio.Event()) == []
+        assert (await _fake_run()).attempts == 1
+        later = FRIDAY_DUE + took + scheduler.RETRY_AFTER
+        traveller.move_to(later)
+        (again,) = await scheduler.run_due(SessionLocal, now=later, stop=asyncio.Event())
+        assert again.status == "failed"
+        assert (await _fake_run()).attempts == 2
+    finally:
+        travel.stop()
+
+
+async def test_a_network_run_that_succeeds_records_its_real_finish(monkeypatch):
+    took = timedelta(minutes=7)
+    travel = time_machine.travel(FRIDAY_DUE, tick=False)
+    traveller = travel.start()
+    try:
+
+        async def slow(_factory, **_kwargs):
+            traveller.shift(took)
+
+        monkeypatch.setattr(scheduler, "JOBS", {"fake_job": _fake_job("network", slow)})
+        (outcome,) = await scheduler.run_due(SessionLocal, now=FRIDAY_DUE, stop=asyncio.Event())
+        assert outcome.status == "done"
+        run = await _fake_run()
+        assert (run.started_at, run.finished_at) == (FRIDAY_DUE, FRIDAY_DUE + took)
+    finally:
+        travel.stop()
