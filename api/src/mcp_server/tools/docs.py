@@ -213,6 +213,9 @@ async def save_doc(
     - path: 1-4 lowercase segments of a-z, 0-9 and '-', like `product/login`; conventions/,
       tracker/ and guides/ are repo pages, read-only here (change them with a pull request)
     - title: required to create; on an edit every omitted argument keeps its current value
+    - body_md: the WHOLE page, never one section: it replaces the page's entire text. To change
+      or add a section, read the page with get_doc(path) without `section`, edit that full body,
+      and send all of it back (the preview's diff shows how many lines go)
     - status: `proposed`, `accepted` or `superseded` makes a new page an ADR (`superseded` needs
       `superseded_by`, the path of the ADR that replaces it); "" clears it
     - spec_labels: like `spec:login`; visibility: `team` (everyone, the default) or `lead`
