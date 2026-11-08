@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 4
 current_phase_name: GitHub Automation and Background Worker
 status: executing
-stopped_at: Completed 04-03-PLAN.md
-last_updated: "2026-11-08T02:51:11.670Z"
+stopped_at: Completed 04-04-PLAN.md
+last_updated: "2026-11-08T03:00:46.671Z"
 last_activity: 2026-11-07
 last_activity_desc: Phase 4 execution started
-state_head: ba89ae32d8982b60eb6cfc395cc4e62a81f5a820
+state_head: c59fc578e46f998aa308d5842de5ddf2bbf0fb50
 progress:
   total_phases: 6
   completed_phases: 3
   total_plans: 47
-  completed_plans: 26
+  completed_plans: 27
   percent: 50
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 ## Current Position
 
 Phase: 4 (GitHub Automation and Background Worker) — EXECUTING
-Plan: 4 of 24
+Plan: 5 of 24
 Status: Ready to execute
 Last activity: 2026-11-07 — Phase 4 execution started
 
@@ -86,6 +86,7 @@ Progress: [█████░░░░░] 50% (3/6 phases; Phase 3: 7/7 plans, 
 | Phase 04 P01 | 10 min | 2 tasks | 15 files |
 | Phase 04 P02 | 6min | 2 tasks | 13 files |
 | Phase 04 P03 | 11min | 3 tasks | 13 files |
+| Phase 04 P04 | 6 min | 2 tasks | 11 files |
 
 ## Accumulated Context
 
@@ -186,6 +187,9 @@ Recent decisions affecting current work:
 - [Phase 04]: 04-03: friday_periods passes the previous week's cycle to the claim every tick (done skips, failed<3 retries, absent catches up) and checks Friday 15:00 for both cycles (early close)
 - [Phase 04]: 04-03: worker jobs return string period keys and reload rows in the claim session; network-kind jobs are skipped by run_due until 04-12
 - [Phase 04]: 04-03: compose x-api-base anchor shared by migrate/api/worker; migrate and worker use pull_policy never; .env.example lists worker keys commented out
+- [Phase 04]: 04-04: the webhook 202 body is queued / ignored / duplicate (payload-less rows answer ignored, edge row 3)
+- [Phase 04]: 04-04: InvalidDeliveryError (400 invalid_delivery) lives in github_service so the pure inbox_row and the route share one code
+- [Phase 04]: 04-04: .env.example keeps GITHUB_ORG commented out; an empty value would ignore every delivery
 
 ### Pending Todos
 
@@ -208,6 +212,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-08T02:51:11.302Z
-Stopped at: Completed 04-03-PLAN.md
+Last session: 2026-11-08T03:00:46.627Z
+Stopped at: Completed 04-04-PLAN.md
 Resume file: None

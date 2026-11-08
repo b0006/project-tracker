@@ -254,65 +254,82 @@ Plans:
   4. Friday drafts appear on their own at 15:00 MSK, and each member gets a bell reminder. Drafts list merged PRs and PRs stuck in review or failing CI.
   5. One background worker container runs the scheduled jobs and the GitHub queue, and migrations run once before the api and worker start. A load test with concurrent UI, MCP, webhook and worker writes shows no "database is locked" errors.
 
-**Plans:** 3/24 plans executed in 17 waves (re-sliced after plan-check iteration 1 so every plan stays under 15 files and every task under 10; numbered in execution order, sequential on main with one executor; waves 2, 6, 10, 11, 12, 14 and 15 hold two independent plans each)
+**Plans:** 4/24 plans executed in 17 waves (re-sliced after plan-check iteration 1 so every plan stays under 15 files and every task under 10; numbered in execution order, sequential on main with one executor; waves 2, 6, 10, 11, 12, 14 and 15 hold two independent plans each)
 
 Plans:
 **Wave 1**
+
 - [x] 04-01-PLAN.md — Migration 0012 (every Phase 4 table, `github` system user row, notifications rebuild) + the ticket-less bell reminder (`notify_user`, event-less rows on `GET /notifications`)
 
 **Wave 2** *(blocked on Wave 1 completion)*
+
 - [x] 04-02-PLAN.md — `github` system user: refused by login, JWT, API token, MCP, lead admin routes and the CLI; excluded from every roster and picker
 - [x] 04-03-PLAN.md — Worker: `scheduled_runs` scheduler, Friday 15:00 MSK drafts + reminder, prune, loop/heartbeat/SIGTERM, compose `migrate` one-shot + single `worker`
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 04-04-PLAN.md — Webhook receiver: HMAC over raw bytes, fail-closed, 5 MB cap, dedupe, 202, ignored events, secret guard
+
+- [x] 04-04-PLAN.md — Webhook receiver: HMAC over raw bytes, fail-closed, 5 MB cap, dedupe, 202, ignored events, secret guard
 
 **Wave 4** *(blocked on Wave 3 completion)*
+
 - [ ] 04-05-PLAN.md — Engine: inbox drain, key matcher, PR parser + snapshot, pure `desired_status` with guards, `event_extra`, poison safety
 
 **Wave 5** *(blocked on Wave 4 completion)*
+
 - [ ] 04-06-PLAN.md — Every handled event (push, create/delete, reviews, CI), `GIT_LINK` events, MCP history wrapping, identity binding + unmapped capture
 
 **Wave 6** *(blocked on Wave 5 completion)*
+
 - [ ] 04-07-PLAN.md — `GET /tickets/{ref}/development` + `pr` summary on every REST ticket row (codegen `github` tag)
 - [ ] 04-08-PLAN.md — GitHub REST client (httpx to main deps, typed errors, token-optional) + REST → snapshot converters
 
 **Wave 7** *(blocked on Wave 6 completion)*
+
 - [ ] 04-09-PLAN.md — Team read model PR slots (`open_prs`, `prs_waiting_review`, `reviews`), `github_login` on users, MCP wrapping
 
 **Wave 8** *(blocked on Wave 7 completion)*
+
 - [ ] 04-10-PLAN.md — Friday draft GitHub facts: merged-PR suffix, review/CI hints (REST, MCP), `ru_days`, report editor hint block, `safeGithubUrl`
 
 **Wave 9** *(blocked on Wave 8 completion)*
+
 - [ ] 04-11-PLAN.md — Resync one ticket: reconcile runner (recompute-only and fetched), `POST /github/resync`, error codes
 
 **Wave 10** *(blocked on Wave 9 completion)*
+
 - [ ] 04-12-PLAN.md — Resync all (discovery, 40 s budget), CLI `github-reconcile`, nightly reconcile and 30-minute delivery sweep jobs
 - [ ] 04-13-PLAN.md — UI: `entities/GitHub`, Development panel on the ticket page, lead per-ticket Resync
 
 **Wave 11** *(blocked on Wave 10 completion)*
+
 - [ ] 04-14-PLAN.md — MCP `ticket_dev_status` + `link_pr` (25 tools), `pr` on MCP rows, MCP-SETUP.md
 - [ ] 04-15-PLAN.md — UI: PR badges on board cards and list rows, bell reminder row, GitHub event copy
 
 **Wave 12** *(blocked on Wave 11 completion)*
+
 - [ ] 04-16-PLAN.md — GitHub handle on create/edit (lead-only) + optional org invite with inline outcome (REST)
 - [ ] 04-17-PLAN.md — UI: Team page Open PRs + Waiting for review, My work Reviews requested
 
 **Wave 13** *(blocked on Wave 12 completion)*
+
 - [ ] 04-18-PLAN.md — Lead admin REST: `/github/status`, `/system/jobs`, `/github/deliveries`, unmapped accounts (suggestions, map, dismiss)
 
 **Wave 14** *(blocked on Wave 13 completion)*
+
 - [ ] 04-19-PLAN.md — UI: lead `/github` page with the Status card, `formatAge`, route and sidebar item
 - [ ] 04-20-PLAN.md — PLAT-05 load test (+ negative controls, CI step), remote-install (secret append, migrate check, worker health, webhook smoke), runbook
 
 **Wave 15** *(blocked on Wave 14 completion)*
+
 - [ ] 04-21-PLAN.md — UI: `/github` Scheduled jobs, Recent deliveries, Resync all tickets
 - [ ] 04-22-PLAN.md — UI: Users page GitHub column, handle modal, create-form handle + invite outcome
 
 **Wave 16** *(blocked on Wave 15 completion)*
+
 - [ ] 04-23-PLAN.md — UI: Unmapped GitHub accounts card (Map to, Someone else…, Dismiss)
 
 **Wave 17** *(blocked on Wave 16 completion)*
+
 - [ ] 04-24-PLAN.md — Docs: ADRs 0016–0018, ARCHITECTURE, MIGRATIONS, CLAUDE.md, CHANGELOG
 
 **UI hint**: yes
@@ -402,6 +419,6 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 | 1. Secure Team Onboarding | 9/9 | Complete    | 2026-11-07 |
 | 2. Weekly Cycles and Ticket Keys | 7/7 | Complete    | 2026-11-07 |
 | 3. Friday Report and Team Dashboard | 7/7 | Complete    | 2026-11-07 |
-| 4. GitHub Automation and Background Worker | 3/24 | In Progress | - |
+| 4. GitHub Automation and Background Worker | 4/24 | In Progress|  |
 | 5. Team Docs and Architecture Space | 0/TBD | Not started | - |
 | 6. Telegram Notifications | 0/TBD | Not started | - |
