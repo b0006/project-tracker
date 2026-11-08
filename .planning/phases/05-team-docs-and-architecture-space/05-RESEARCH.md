@@ -617,7 +617,9 @@ export const createSlugger = () => {
 | A5 | Fixing or GitHub-linking the dead `../research_notes/…` link in backend-and-infra.md is in scope | Q8 | A 404 link in one doc |
 | A6 | Version list/view routes may be readable by members on the server (the UI hides them) | Q10 | Planner/authz choice; D-16 says History is a lead-only control |
 
-## Open Questions
+## Open Questions (RESOLVED)
+
+All three are resolved in the 05-CONTEXT.md gate decisions log (2026-11-08, after RESEARCH): Q1 → A6, Q3 → the size cap, Q2 → recommendation adopted and planned in 05-12 (`get_doc` returns archived pages with `archived: true`; `list_docs` and search exclude them).
 
 1. **Versions readable by members over REST/MCP?**
    - What we know: D-16 puts History among the lead-only UI controls; DOCS-02 says "viewable history".
