@@ -10,9 +10,12 @@ import {
   rtkApi,
   setAccessToken,
   trackerApi,
+  useGetGithubStatusQuery,
   useGetTicketDevelopmentQuery,
+  useListSystemJobsQuery,
   useTeamStatusQuery,
 } from '@/shared/api'
+import { ResyncAllButton } from './ResyncAllButton'
 import { ResyncTicketButton } from './ResyncTicketButton'
 
 // AntD's Tooltip / message measure themselves; jsdom has no ResizeObserver.
@@ -247,5 +250,128 @@ describe('ResyncTicketButton', () => {
     ).toBeInTheDocument()
     expect(gets('/tickets/UL-42/development')).toBe(1)
     sub.unsubscribe()
+  })
+})
+
+// Subscribes the queries a team resync must refresh: the GitHub page's status and jobs, the
+// ticket lists and the team views.
+const TeamSubscribers = () => {
+  useGetGithubStatusQuery()
+  useListSystemJobsQuery()
+  useListTicketsQuery({})
+  useTeamStatusQuery()
+  return null
+}
+
+const renderAll = (onResult = vi.fn(), subscribe = false) => {
+  const store = makeStore('lead')
+  render(
+    <Provider store={store}>
+      <App>
+        <ResyncAllButton onResult={onResult} />
+        {subscribe && <TeamSubscribers />}
+      </App>
+    </Provider>,
+  )
+  return { store, onResult }
+}
+
+const allButton = () => screen.getByRole('button', { name: /Resync all tickets/ })
+
+describe('ResyncAllButton', () => {
+  beforeEach(() => {
+    fetchMock.mockReset()
+    vi.stubGlobal('fetch', fetchMock)
+    setAccessToken(freshToken())
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    clearAccessToken()
+  })
+
+  it('is the primary Resync all tickets button with CloudSyncOutlined', () => {
+    renderAll()
+    expect(allButton()).toHaveClass('ant-btn-primary')
+    expect(allButton().querySelector('.anticon-cloud-sync')).not.toBeNull()
+  })
+
+  it('asks first with the UI-SPEC confirm, and Not now sends nothing', async () => {
+    renderAll()
+    fireEvent.click(allButton())
+    expect(await screen.findByText('Resync every ticket with GitHub links?')).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        "This can take up to a minute and may move several tickets. Each move shows in the ticket's history, credited to the PR author.",
+      ),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Resync all' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Not now' }))
+    await waitFor(() =>
+      expect(screen.queryByText('Resync every ticket with GitHub links?')).toBeNull(),
+    )
+    expect(posts()).toHaveLength(0)
+  })
+
+  it('keeps OK loading until POST /github/resync {} answers, then closes and reports', async () => {
+    let release: (r: Response) => void = () => {}
+    fetchMock.mockImplementation(() => new Promise<Response>((resolve) => (release = resolve)))
+    const { onResult } = renderAll()
+    fireEvent.click(allButton())
+    const ok = await screen.findByRole('button', { name: 'Resync all' })
+    fireEvent.click(ok)
+    await waitFor(() => expect(posts()).toHaveLength(1))
+    expect(await (posts()[0][0] as Request).clone().json()).toEqual({})
+    await waitFor(() => expect(ok.className).toContain('ant-btn-loading'))
+    expect(screen.getByText('Resync every ticket with GitHub links?')).toBeInTheDocument()
+
+    const r = result({ tickets_checked: 3, tickets_moved: 1 })
+    release(json(200, r))
+    await waitFor(() => expect(onResult).toHaveBeenCalledWith(r))
+    await waitFor(() =>
+      expect(screen.queryByText('Resync every ticket with GitHub links?')).toBeNull(),
+    )
+    expect(posts()).toHaveLength(1)
+  })
+
+  it('shows the error copy as a toast, closes the confirm and reports nothing', async () => {
+    fetchMock.mockResolvedValue(json(502, { detail: 'x', code: 'github_unavailable' }))
+    const { onResult } = renderAll()
+    fireEvent.click(allButton())
+    fireEvent.click(await screen.findByRole('button', { name: 'Resync all' }))
+    expect(
+      await screen.findByText("GitHub didn't answer. Nothing was changed; try again in a minute."),
+    ).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.queryByText('Resync every ticket with GitHub links?')).toBeNull(),
+    )
+    expect(onResult).not.toHaveBeenCalled()
+  })
+
+  it('refetches the GitHub status, the jobs, the ticket lists and the team after a resync', async () => {
+    fetchMock.mockImplementation(async (input: unknown) => {
+      const path = pathOf(input)
+      if (path.endsWith('/github/resync')) return json(200, result())
+      if (path.endsWith('/system/jobs')) return json(200, [])
+      if (path.endsWith('/tickets')) return json(200, { items: [], total: 0 })
+      return json(200, {})
+    })
+    renderAll(vi.fn(), true)
+    await waitFor(() =>
+      expect([
+        gets('/github/status'),
+        gets('/system/jobs'),
+        gets('/tickets'),
+        gets('/team/status'),
+      ]).toEqual([1, 1, 1, 1]),
+    )
+    fireEvent.click(allButton())
+    fireEvent.click(await screen.findByRole('button', { name: 'Resync all' }))
+    await waitFor(() => {
+      expect(gets('/github/status')).toBe(2)
+      expect(gets('/system/jobs')).toBe(2)
+      expect(gets('/tickets')).toBe(2)
+      expect(gets('/team/status')).toBe(2)
+    })
   })
 })

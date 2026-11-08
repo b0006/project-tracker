@@ -99,6 +99,17 @@ const deliveries = () => [
   }),
 ]
 
+const resyncResult = (over: Record<string, unknown> = {}) => ({
+  mode: 'fetched',
+  tickets_checked: 3,
+  tickets_moved: 1,
+  tickets_failed: 0,
+  incomplete: false,
+  moved: [],
+  held: [],
+  ...over,
+})
+
 const fetchMock = vi.fn()
 const requests: string[] = []
 
@@ -112,6 +123,7 @@ const serve = (handler: (path: string) => Response | undefined = () => undefined
     if (path === '/github/status') return json(200, status())
     if (path === '/system/jobs') return json(200, jobs())
     if (path === '/github/deliveries') return json(200, deliveries())
+    if (path === '/github/resync') return json(200, resyncResult())
     return json(404, { detail: 'nope', code: 'not_found' })
   })
 }
@@ -530,6 +542,108 @@ describe('GitHubPage: Recent deliveries card', () => {
     expect(screen.queryByRole('switch')).toBeNull()
     expect(screen.queryByRole('textbox')).toBeNull()
     expect(screen.queryByRole('combobox')).toBeNull()
+  })
+})
+
+const serveResync = (over: Record<string, unknown>) =>
+  serve((path) => (path === '/github/resync' ? json(200, resyncResult(over)) : undefined))
+
+/** Resync all tickets → confirm → OK. */
+const resyncAll = async () => {
+  await screen.findByText('Worker: last seen 4 s ago')
+  fireEvent.click(screen.getByRole('button', { name: /Resync all tickets/ }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Resync all' }))
+}
+
+describe('GitHubPage: Resync card', () => {
+  it('explains the resync and sits next to Status at lg', async () => {
+    serve()
+    renderPage()
+    await screen.findByText('Worker: last seen 4 s ago')
+    expect(
+      within(card('Resync')).getByText(
+        'Fetches every open ticket that has GitHub links and moves the ones that are behind. Tickets in BLOCKED, WONTFIX, IDEA or DONE are never moved. Without a token it recomputes from stored data only.',
+      ),
+    ).toBeInTheDocument()
+    const col = card('Resync').closest('.ant-col')
+    expect(col).toHaveClass('ant-col-xs-24')
+    expect(col).toHaveClass('ant-col-lg-12')
+    // Status first, Resync second, jobs and deliveries after: the stacking order below lg.
+    const titles = [...document.querySelectorAll('.ant-card-head-title')].map((t) => t.textContent)
+    expect(titles).toEqual(['Status', 'Resync', 'Scheduled jobs', 'Recent deliveries'])
+  })
+
+  it('has Resync all tickets as the only primary button on the page', async () => {
+    serve()
+    renderPage()
+    await screen.findByText('pull_request.opened')
+    const primaries = document.querySelectorAll('.ant-btn-primary')
+    expect(primaries).toHaveLength(1)
+    expect(primaries[0]).toHaveTextContent('Resync all tickets')
+  })
+
+  it('shows the counts in a success Alert', async () => {
+    serve()
+    renderPage()
+    await resyncAll()
+    const alert = await within(card('Resync')).findByText(
+      'Checked 3 tickets: 1 moved, 2 already up to date.',
+    )
+    expect(alert.closest('.ant-alert')).toHaveClass('ant-alert-success')
+  })
+
+  it('warns when some tickets could not be fetched', async () => {
+    serveResync({ tickets_failed: 1 })
+    renderPage()
+    await resyncAll()
+    const alert = await screen.findByText(
+      "Checked 3 tickets: 1 moved, 1 already up to date. 1 couldn't be fetched; try again later.",
+    )
+    expect(alert.closest('.ant-alert')).toHaveClass('ant-alert-warning')
+  })
+
+  it('says it recomputed from stored data without a token, with one ticket', async () => {
+    serveResync({ mode: 'recompute_only', tickets_checked: 1, tickets_moved: 0 })
+    renderPage()
+    await resyncAll()
+    expect(
+      await screen.findByText(
+        'Recomputed from stored data. Checked 1 ticket: 0 moved, 1 already up to date.',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('says there is nothing to resync when no ticket was checked', async () => {
+    serveResync({ tickets_checked: 0, tickets_moved: 0 })
+    renderPage()
+    await resyncAll()
+    const alert = await screen.findByText('No open tickets have GitHub links yet.')
+    expect(alert.closest('.ant-alert')).toHaveClass('ant-alert-info')
+  })
+
+  it('closes the result Alert', async () => {
+    serve()
+    renderPage()
+    await resyncAll()
+    const text = 'Checked 3 tickets: 1 moved, 2 already up to date.'
+    const alert = (await screen.findByText(text)).closest('.ant-alert') as HTMLElement
+    fireEvent.click(within(alert).getByRole('button'))
+    await waitFor(() => expect(screen.queryByText(text)).toBeNull())
+  })
+
+  it('refreshes the status and the jobs after a resync', async () => {
+    serve()
+    renderPage()
+    await screen.findByText('Friday drafts')
+    const count = (p: string) => requests.filter((r) => r === p).length
+    const statusBefore = count('/github/status')
+    const jobsBefore = count('/system/jobs')
+    await resyncAll()
+    await screen.findByText('Checked 3 tickets: 1 moved, 2 already up to date.')
+    await waitFor(() => {
+      expect(count('/github/status')).toBeGreaterThan(statusBefore)
+      expect(count('/system/jobs')).toBeGreaterThan(jobsBefore)
+    })
   })
 })
 
