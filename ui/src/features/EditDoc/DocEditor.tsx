@@ -303,9 +303,22 @@ export const DocEditor = ({ mode, page, initial, onDone, onCancel }: Props) => {
     }
   }
 
+  // Everything the lead typed that Reload would replace: the title, the labels, the change note
+  // and the body (WR-08).
+  const myText = () =>
+    [
+      `Title: ${values.title}`,
+      values.specLabels.length > 0 ? `Spec labels: ${values.specLabels.join(', ')}` : null,
+      values.changeNote.trim() ? `What changed: ${values.changeNote.trim()}` : null,
+      '',
+      values.body,
+    ]
+      .filter((line) => line !== null)
+      .join('\n')
+
   const copyText = async () => {
     try {
-      await navigator.clipboard.writeText(values.body)
+      await navigator.clipboard.writeText(myText())
       message.success('Your text is copied.')
     } catch {
       message.error("Couldn't copy. Select the text and copy it by hand.")
@@ -327,6 +340,23 @@ export const DocEditor = ({ mode, page, initial, onDone, onCancel }: Props) => {
     } catch (error: unknown) {
       message.error(errorMessage(getErrorCode(error)))
     }
+  }
+
+  // Reload page over a changed form asks first: it replaces every field, not just the body.
+  const confirmReload = () => {
+    if (!dirty) {
+      void reload()
+      return
+    }
+    modal.confirm({
+      title: 'Discard your changes?',
+      content:
+        'Reload page replaces the whole form with the latest version. Copy your text first if you want to keep it.',
+      okText: 'Reload page',
+      okButtonProps: { danger: true },
+      cancelText: 'Keep editing',
+      onOk: () => reload(),
+    })
   }
 
   const leave = () => {
@@ -382,7 +412,7 @@ export const DocEditor = ({ mode, page, initial, onDone, onCancel }: Props) => {
               <Button size="small" onClick={() => void copyText()}>
                 Copy my text
               </Button>
-              <Button size="small" loading={reloading} onClick={() => void reload()}>
+              <Button size="small" loading={reloading} onClick={confirmReload}>
                 Reload page
               </Button>
             </Flex>
@@ -601,7 +631,8 @@ export const DocEditor = ({ mode, page, initial, onDone, onCancel }: Props) => {
               key="save"
               type="primary"
               loading={saving}
-              disabled={busy}
+              // After a stale save the next one is a sure 409: Reload page is the way on (WR-08).
+              disabled={busy || problem === 'stale'}
               onClick={() => void save()}
             >
               Save page

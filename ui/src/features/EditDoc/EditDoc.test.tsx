@@ -504,7 +504,7 @@ describe('DocEditor edit', () => {
     expect(onCancel).toHaveBeenCalled()
   })
 
-  it('stale_doc keeps the form; Copy my text copies the body; Reload page resets form and revision', async () => {
+  it('stale_doc keeps the form, disables Save; Copy my text copies title and body; Reload page asks, then resets form and revision', async () => {
     let saves = 0
     routes[SAVE] = () => {
       saves += 1
@@ -527,10 +527,21 @@ describe('DocEditor edit', () => {
     ).toBeInTheDocument()
     expect(content().value).toBe('My text')
     expect(onDone).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: /Save page$/ })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: 'Copy my text' }))
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith('My text'))
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('Title: Login flow\n\nMy text'))
     expect(await screen.findByText('Your text is copied.')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Reload page' }))
+    // The form changed, so Reload asks first; Keep editing keeps everything.
+    await waitFor(() => expect(openDialogs()).toHaveLength(1))
+    expect(openDialogs()[0]).toHaveTextContent('Discard your changes?')
+    fireEvent.click(within(openDialogs()[0]).getByRole('button', { name: 'Keep editing' }))
+    await waitFor(() => expect(openDialogs()).toHaveLength(0))
+    expect(content().value).toBe('My text')
+    const staleAlert = screen.getByText('Someone else saved this page.').closest('.ant-alert')
+    fireEvent.click(within(staleAlert as HTMLElement).getByRole('button', { name: 'Reload page' }))
+    await waitFor(() => expect(openDialogs()).toHaveLength(1))
+    fireEvent.click(within(openDialogs()[0]).getByRole('button', { name: 'Reload page' }))
     await waitFor(() => expect(content().value).toBe('Their text'))
     expect(field('Title').value).toBe('Login flow v5')
     expect(screen.queryByText('Someone else saved this page.')).toBeNull()
@@ -756,5 +767,24 @@ describe('DocEditor Content label (WR-05)', () => {
     const body = screen.getByLabelText('Content')
     expect(body).toBe(content())
     expect(body.tagName).toBe('TEXTAREA')
+  })
+})
+
+describe('DocEditor stale save copy (WR-08)', () => {
+  it('Copy my text includes the labels and the change note, not only the body', async () => {
+    routes[SAVE] = () => json(409, { detail: 'stale', code: 'stale_doc', revision: 5 })
+    const writeText = vi.fn(async () => {})
+    stubClipboard(writeText)
+    renderEditor({ mode: 'edit', page: docPage({ spec_labels: ['spec:login'] }) })
+    typeIn('Title', 'Login flow v2')
+    typeIn('What changed (optional)', 'Clarified steps')
+    fireEvent.change(content(), { target: { value: 'Body' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save page' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy my text' }))
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith(
+        'Title: Login flow v2\nSpec labels: spec:login\nWhat changed: Clarified steps\n\nBody',
+      ),
+    )
   })
 })
