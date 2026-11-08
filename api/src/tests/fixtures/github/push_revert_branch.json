@@ -1,0 +1,48 @@
+{
+  "event": "push",
+  "action": null,
+  "guid": "3d879360-db0a-11f1-86f1-9ba97c374403",
+  "delivered_at": "2026-11-08T00:20:46.258Z",
+  "payload": {
+    "ref": "refs/heads/revert-1-feat/UL-1-first-branch",
+    "before": "0000000000000000000000000000000000000000",
+    "after": "5e3acbe7040c351918cad5b0dd68f451858acb84",
+    "created": true,
+    "deleted": false,
+    "forced": false,
+    "base_ref": null,
+    "commits": [
+      {
+        "id": "5e3acbe7040c351918cad5b0dd68f451858acb84",
+        "distinct": true,
+        "message": "Revert \"UL-1 add a (amended) (#1)\"\n\nThis reverts commit df23f908872111e87ac8d9a0e11f691eab780577."
+      }
+    ],
+    "pusher": {
+      "name": "soadap",
+      "email": "2744130+soadap@users.noreply.github.com"
+    },
+    "repository": {
+      "id": 1449844905,
+      "name": "tracker-webhook-sandbox",
+      "full_name": "ulbi-project-group-12/tracker-webhook-sandbox",
+      "private": true,
+      "default_branch": "main",
+      "html_url": "https://github.com/ulbi-project-group-12/tracker-webhook-sandbox",
+      "pushed_at": 1794097244,
+      "owner": {
+        "login": "ulbi-project-group-12",
+        "id": 353501627,
+        "type": "Organization"
+      }
+    },
+    "organization": {
+      "login": "ulbi-project-group-12"
+    },
+    "sender": {
+      "login": "soadap",
+      "id": 2744130,
+      "type": "User"
+    }
+  }
+}

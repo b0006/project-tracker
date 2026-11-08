@@ -1,0 +1,86 @@
+{
+  "event": "pull_request",
+  "action": "opened",
+  "guid": "3e046f70-db0a-11f1-86fe-5c84da92bc20",
+  "delivered_at": "2026-11-08T00:20:47.653Z",
+  "payload": {
+    "action": "opened",
+    "number": 2,
+    "pull_request": {
+      "number": 2,
+      "state": "open",
+      "draft": false,
+      "merged": false,
+      "merged_at": null,
+      "updated_at": "2026-11-08T00:20:45Z",
+      "created_at": "2026-11-08T00:20:45Z",
+      "title": "Revert \"UL-1 UL-8 First change\"",
+      "body": "Reverts ulbi-project-group-12/tracker-webhook-sandbox#1",
+      "html_url": "https://github.com/ulbi-project-group-12/tracker-webhook-sandbox/pull/2",
+      "head": {
+        "ref": "revert-1-feat/UL-1-first-branch",
+        "sha": "5e3acbe7040c351918cad5b0dd68f451858acb84",
+        "repo": {
+          "id": 1449844905,
+          "name": "tracker-webhook-sandbox",
+          "full_name": "ulbi-project-group-12/tracker-webhook-sandbox",
+          "private": true,
+          "default_branch": "main",
+          "html_url": "https://github.com/ulbi-project-group-12/tracker-webhook-sandbox",
+          "pushed_at": "2026-11-08T00:20:44Z",
+          "owner": {
+            "login": "ulbi-project-group-12",
+            "id": 353501627,
+            "type": "Organization"
+          }
+        }
+      },
+      "base": {
+        "ref": "main",
+        "sha": "df23f908872111e87ac8d9a0e11f691eab780577",
+        "repo": {
+          "id": 1449844905,
+          "name": "tracker-webhook-sandbox",
+          "full_name": "ulbi-project-group-12/tracker-webhook-sandbox",
+          "private": true,
+          "default_branch": "main",
+          "html_url": "https://github.com/ulbi-project-group-12/tracker-webhook-sandbox",
+          "pushed_at": "2026-11-08T00:20:44Z",
+          "owner": {
+            "login": "ulbi-project-group-12",
+            "id": 353501627,
+            "type": "Organization"
+          }
+        }
+      },
+      "user": {
+        "login": "soadap",
+        "id": 2744130,
+        "type": "User"
+      },
+      "requested_reviewers": []
+    },
+    "repository": {
+      "id": 1449844905,
+      "name": "tracker-webhook-sandbox",
+      "full_name": "ulbi-project-group-12/tracker-webhook-sandbox",
+      "private": true,
+      "default_branch": "main",
+      "html_url": "https://github.com/ulbi-project-group-12/tracker-webhook-sandbox",
+      "pushed_at": "2026-11-08T00:20:44Z",
+      "owner": {
+        "login": "ulbi-project-group-12",
+        "id": 353501627,
+        "type": "Organization"
+      }
+    },
+    "organization": {
+      "login": "ulbi-project-group-12"
+    },
+    "sender": {
+      "login": "soadap",
+      "id": 2744130,
+      "type": "User"
+    }
+  }
+}

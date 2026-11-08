@@ -122,8 +122,16 @@ def history_payload(kind: str, payload: dict[str, Any] | None) -> dict[str, Any]
     """A copy of an event payload with its user text wrapped: comment `excerpt`, attachment
     `filename`, the CREATE `title`, EDIT `from`/`to` when the field is `title` or `body_md`, and
     every label of a LABEL_CHANGE `from`/`to` (WR-API-02; a legacy null list stays null).
-    Statuses, ids, dates and cycle keys stay as they are."""
+    GitHub text is wrapped too (T-04-12): a GIT_LINK `title`, `ref` and `author_login`, and the
+    `ref` of any GitHub-sourced move (`source == "github"`: STATUS_CHANGE, CLOSE, REOPEN).
+    Statuses, ids, dates, PR numbers and cycle keys stay as they are."""
     out = dict(payload or {})
+    if kind == "GIT_LINK":
+        for key in ("title", "ref", "author_login"):
+            if isinstance(out.get(key), str):
+                out[key] = untrusted(out[key])
+    elif out.get("source") == "github" and isinstance(out.get("ref"), str):
+        out["ref"] = untrusted(out["ref"])
     for key in _HISTORY_TEXT_KEYS:
         if key in out:
             out[key] = untrusted(out[key])

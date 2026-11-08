@@ -1,0 +1,86 @@
+{
+  "event": "pull_request",
+  "action": "opened",
+  "guid": "5e000000-0000-4000-8000-000000000007",
+  "delivered_at": "2026-11-08T00:23:10.000Z",
+  "payload": {
+    "action": "opened",
+    "number": 6,
+    "pull_request": {
+      "number": 6,
+      "state": "open",
+      "draft": false,
+      "merged": false,
+      "merged_at": null,
+      "updated_at": "2026-11-08T00:23:09Z",
+      "created_at": "2026-11-08T00:23:09Z",
+      "title": "UL-9 bump the dependencies",
+      "body": "closes UL-10",
+      "html_url": "https://github.com/ulbi-project-group-12/tracker-webhook-sandbox/pull/6",
+      "head": {
+        "ref": "dependabot/npm/UL-9-bump",
+        "sha": "3674a5143d9b6e8f37800a251ae5502d94bde63a",
+        "repo": {
+          "id": 1449844905,
+          "name": "tracker-webhook-sandbox",
+          "full_name": "ulbi-project-group-12/tracker-webhook-sandbox",
+          "private": true,
+          "default_branch": "main",
+          "html_url": "https://github.com/ulbi-project-group-12/tracker-webhook-sandbox",
+          "pushed_at": "2026-11-08T00:20:51Z",
+          "owner": {
+            "login": "ulbi-project-group-12",
+            "id": 353501627,
+            "type": "Organization"
+          }
+        }
+      },
+      "base": {
+        "ref": "main",
+        "sha": "df23f908872111e87ac8d9a0e11f691eab780577",
+        "repo": {
+          "id": 1449844905,
+          "name": "tracker-webhook-sandbox",
+          "full_name": "ulbi-project-group-12/tracker-webhook-sandbox",
+          "private": true,
+          "default_branch": "main",
+          "html_url": "https://github.com/ulbi-project-group-12/tracker-webhook-sandbox",
+          "pushed_at": "2026-11-08T00:20:51Z",
+          "owner": {
+            "login": "ulbi-project-group-12",
+            "id": 353501627,
+            "type": "Organization"
+          }
+        }
+      },
+      "user": {
+        "login": "dependabot[bot]",
+        "id": 49699333,
+        "type": "Bot"
+      },
+      "requested_reviewers": []
+    },
+    "repository": {
+      "id": 1449844905,
+      "name": "tracker-webhook-sandbox",
+      "full_name": "ulbi-project-group-12/tracker-webhook-sandbox",
+      "private": true,
+      "default_branch": "main",
+      "html_url": "https://github.com/ulbi-project-group-12/tracker-webhook-sandbox",
+      "pushed_at": "2026-11-08T00:20:51Z",
+      "owner": {
+        "login": "ulbi-project-group-12",
+        "id": 353501627,
+        "type": "Organization"
+      }
+    },
+    "organization": {
+      "login": "ulbi-project-group-12"
+    },
+    "sender": {
+      "login": "dependabot[bot]",
+      "id": 49699333,
+      "type": "Bot"
+    }
+  }
+}

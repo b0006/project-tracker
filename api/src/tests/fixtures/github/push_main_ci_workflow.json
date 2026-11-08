@@ -1,0 +1,48 @@
+{
+  "event": "push",
+  "action": null,
+  "guid": "fd4b728a-db09-11f1-96b5-adb088e11d31",
+  "delivered_at": "2026-11-08T00:18:58.401Z",
+  "payload": {
+    "ref": "refs/heads/main",
+    "before": "74b5715a8f0cb1367b70100938790bd4dc69a6cf",
+    "after": "fc96af91624bc5b6f8b663adb3a3c15469fb36a9",
+    "created": false,
+    "deleted": false,
+    "forced": false,
+    "base_ref": null,
+    "commits": [
+      {
+        "id": "fc96af91624bc5b6f8b663adb3a3c15469fb36a9",
+        "distinct": true,
+        "message": "ci: tiny workflow"
+      }
+    ],
+    "pusher": {
+      "name": "soadap",
+      "email": "2744130+soadap@users.noreply.github.com"
+    },
+    "repository": {
+      "id": 1449844905,
+      "name": "tracker-webhook-sandbox",
+      "full_name": "ulbi-project-group-12/tracker-webhook-sandbox",
+      "private": true,
+      "default_branch": "main",
+      "html_url": "https://github.com/ulbi-project-group-12/tracker-webhook-sandbox",
+      "pushed_at": 1794097137,
+      "owner": {
+        "login": "ulbi-project-group-12",
+        "id": 353501627,
+        "type": "Organization"
+      }
+    },
+    "organization": {
+      "login": "ulbi-project-group-12"
+    },
+    "sender": {
+      "login": "soadap",
+      "id": 2744130,
+      "type": "User"
+    }
+  }
+}

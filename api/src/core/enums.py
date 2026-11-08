@@ -56,4 +56,9 @@ EVENT_KINDS = [
     # Payload {from, to, reason}: cycle keys like "2026-W46" (or None) and why the ticket moved:
     # plan | carry_over | auto_add. Written only through ticket_service.update_ticket.
     "CYCLE_CHANGE",
+    # GitHub link facts (D-17), written by github_service only on a change. Payload `{change, kind
+    # ("pr" | "branch"), repo, pr, ref, title, author_login, review, ci, source: "github",
+    # delivery_id}` with only the relevant keys; `change` is one of linked | unlinked |
+    # revert_linked | review_changed | ci_changed | linked_manually.
+    "GIT_LINK",
 ]

@@ -1,0 +1,44 @@
+{
+  "event": "status",
+  "action": null,
+  "guid": "5e000000-0000-4000-8000-000000000005",
+  "delivered_at": "2026-11-08T00:19:59.500Z",
+  "payload": {
+    "id": 41000000001,
+    "sha": "9f499d98cc5c0be2e821cbaf6eced3ded4d41f2a",
+    "name": "ulbi-project-group-12/tracker-webhook-sandbox",
+    "state": "failure",
+    "context": "ci/legacy",
+    "description": "The legacy check failed",
+    "target_url": "https://ci.example.invalid/build/1",
+    "branches": [
+      {
+        "name": "feat/UL-1-first-branch"
+      }
+    ],
+    "created_at": "2026-11-08T00:19:59Z",
+    "updated_at": "2026-11-08T00:19:59Z",
+    "repository": {
+      "id": 1449844905,
+      "name": "tracker-webhook-sandbox",
+      "full_name": "ulbi-project-group-12/tracker-webhook-sandbox",
+      "private": true,
+      "default_branch": "main",
+      "html_url": "https://github.com/ulbi-project-group-12/tracker-webhook-sandbox",
+      "pushed_at": "2026-11-08T00:19:45Z",
+      "owner": {
+        "login": "ulbi-project-group-12",
+        "id": 353501627,
+        "type": "Organization"
+      }
+    },
+    "organization": {
+      "login": "ulbi-project-group-12"
+    },
+    "sender": {
+      "login": "soadap",
+      "id": 2744130,
+      "type": "User"
+    }
+  }
+}

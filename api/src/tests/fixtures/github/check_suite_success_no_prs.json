@@ -1,0 +1,44 @@
+{
+  "event": "check_suite",
+  "action": "completed",
+  "guid": "69951590-db0a-11f1-8832-85a0d038718b",
+  "delivered_at": "2026-11-08T00:22:00.283Z",
+  "payload": {
+    "action": "completed",
+    "check_suite": {
+      "id": 114945108348,
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "38df9f4dc988fc89fae5eeed562f244a43ade653",
+      "head_branch": "feat/UL-11-into-dev",
+      "updated_at": "2026-11-08T00:21:59Z",
+      "app": {
+        "slug": "github-actions",
+        "name": "GitHub Actions"
+      },
+      "pull_requests": []
+    },
+    "repository": {
+      "id": 1449844905,
+      "name": "tracker-webhook-sandbox",
+      "full_name": "ulbi-project-group-12/tracker-webhook-sandbox",
+      "private": true,
+      "default_branch": "main",
+      "html_url": "https://github.com/ulbi-project-group-12/tracker-webhook-sandbox",
+      "pushed_at": "2026-11-08T00:21:57Z",
+      "owner": {
+        "login": "ulbi-project-group-12",
+        "id": 353501627,
+        "type": "Organization"
+      }
+    },
+    "organization": {
+      "login": "ulbi-project-group-12"
+    },
+    "sender": {
+      "login": "soadap",
+      "id": 2744130,
+      "type": "User"
+    }
+  }
+}

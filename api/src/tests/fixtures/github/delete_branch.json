@@ -1,0 +1,33 @@
+{
+  "event": "delete",
+  "action": null,
+  "guid": "3446d810-db0a-11f1-9ece-878e210584cd",
+  "delivered_at": "2026-11-08T00:20:30.348Z",
+  "payload": {
+    "ref": "feat/UL-1-first-branch",
+    "ref_type": "branch",
+    "pusher_type": "user",
+    "repository": {
+      "id": 1449844905,
+      "name": "tracker-webhook-sandbox",
+      "full_name": "ulbi-project-group-12/tracker-webhook-sandbox",
+      "private": true,
+      "default_branch": "main",
+      "html_url": "https://github.com/ulbi-project-group-12/tracker-webhook-sandbox",
+      "pushed_at": "2026-11-08T00:20:28Z",
+      "owner": {
+        "login": "ulbi-project-group-12",
+        "id": 353501627,
+        "type": "Organization"
+      }
+    },
+    "organization": {
+      "login": "ulbi-project-group-12"
+    },
+    "sender": {
+      "login": "soadap",
+      "id": 2744130,
+      "type": "User"
+    }
+  }
+}

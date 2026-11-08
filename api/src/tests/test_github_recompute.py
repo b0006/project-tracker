@@ -2,7 +2,7 @@
 (GH-03, GH-04; D-15, D-16 as amended). No DB.
 
 Precedence over driving links: merged into the default branch with no other driving PR open →
-DONE; open ready PR (or merged into another branch) → IN_REVIEW; open draft PR, existing branch
+DONE; open ready PR (or merged into another branch) → IN_REVIEW; open draft PR, pushed branch
 or PR closed unmerged → IN_PROGRESS. BLOCKED, WONTFIX, IDEA and DONE never change; moves are
 forward only, except IN_REVIEW → IN_PROGRESS in the unit that saw a driving PR close unmerged.
 """
@@ -67,6 +67,10 @@ ROWS = [
     pytest.param("IN_REVIEW", [BRANCH], True, None, id="branch-only-never-back"),
     pytest.param("IN_PROGRESS", [CLOSED], True, None, id="progress-closed-is-noop"),
     pytest.param("IN_PROGRESS", [DELETED], False, None, id="deleted-branch-no-change"),
+    # 04-06: a deleted driving branch was pushed, so it still means work started (a delete that
+    # arrives before its push ends where the push would).
+    pytest.param("TODO", [DELETED], False, "IN_PROGRESS", id="deleted-branch-started"),
+    pytest.param("IN_REVIEW", [DELETED], True, None, id="deleted-branch-never-back"),
     # Guards: a person parked or finished these.
     pytest.param("BLOCKED", [READY], False, None, id="blocked-ready"),
     pytest.param("BLOCKED", [MERGED], False, None, id="blocked-merged"),

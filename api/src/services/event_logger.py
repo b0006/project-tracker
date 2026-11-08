@@ -12,6 +12,10 @@ reporter and watchers are `watching`. Callers add people outside that set with
 they also watch the ticket, and is never subscribed as a watcher. The actor is removed after the
 merge, extras included.
 
+`only_recipients={user_id: reason}` replaces that audience entirely: exactly these people, minus
+the actor, are notified (no reporter or watcher fan-out). GitHub automation uses it so a review
+turning `changes_requested` or CI turning `failure` reaches the ticket's assignees only (D-17).
+
 `notify=False` writes the event without any Notification rows, extras included. Cycle carry-over
 and auto-add use it (D-13, D-22): the history keeps the move, but nobody's bell rings for
 bookkeeping. Note that a NULL actor (the system) is never discarded from the recipients, so
@@ -45,6 +49,7 @@ async def log_event(
     payload: dict | None = None,
     notify: bool = True,
     extra_recipients: dict[int, str] | None = None,
+    only_recipients: dict[int, str] | None = None,
 ) -> ActivityEvent:
     event = ActivityEvent(
         ticket_id=ticket.id,
@@ -57,9 +62,12 @@ async def log_event(
     if not notify:
         return event
 
-    recipients = await _recipients_for(db, ticket=ticket, actor_id=None)
-    for uid, reason in (extra_recipients or {}).items():
-        _put(recipients, uid, reason)
+    if only_recipients is not None:
+        recipients = dict(only_recipients)
+    else:
+        recipients = await _recipients_for(db, ticket=ticket, actor_id=None)
+        for uid, reason in (extra_recipients or {}).items():
+            _put(recipients, uid, reason)
     if actor_id is not None:
         recipients.pop(actor_id, None)
     for uid, reason in recipients.items():

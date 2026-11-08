@@ -1,0 +1,35 @@
+{
+  "event": "create",
+  "action": null,
+  "guid": "62688950-db0a-11f1-83a5-f0135a90d514",
+  "delivered_at": "2026-11-08T00:21:47.728Z",
+  "payload": {
+    "ref": "feat/UL-11-into-dev",
+    "ref_type": "branch",
+    "master_branch": "main",
+    "pusher_type": "user",
+    "description": "Throwaway sandbox for ulbi tracker webhook tests (Phase 4). Safe to delete.",
+    "repository": {
+      "id": 1449844905,
+      "name": "tracker-webhook-sandbox",
+      "full_name": "ulbi-project-group-12/tracker-webhook-sandbox",
+      "private": true,
+      "default_branch": "main",
+      "html_url": "https://github.com/ulbi-project-group-12/tracker-webhook-sandbox",
+      "pushed_at": "2026-11-08T00:21:46Z",
+      "owner": {
+        "login": "ulbi-project-group-12",
+        "id": 353501627,
+        "type": "Organization"
+      }
+    },
+    "organization": {
+      "login": "ulbi-project-group-12"
+    },
+    "sender": {
+      "login": "soadap",
+      "id": 2744130,
+      "type": "User"
+    }
+  }
+}

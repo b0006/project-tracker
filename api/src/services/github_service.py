@@ -5,19 +5,34 @@ over the raw bytes, then asks `inbox_row` (pure) what to store and `enqueue` to 
 keyed by `X-GitHub-Delivery` (a redelivery is a no-op).
 
 Snapshot + recompute (D-14, D-15, D-16). The worker (`worker/inbox.py`) takes one pending row at
-a time (`next_pending`) and runs `process_delivery` in its own transaction. A `pull_request`
-delivery becomes a `PrSnapshot` (`github_parser`, pure); `apply_pr_snapshot` upserts one
-`ticket_git_links` row per existing ticket the PR names (`github_keys.pr_keys`: head ref, title
-and closing-keyword body keys drive, other body keys only link; reverts, forks and bot authors
-only link), then `recompute` asks the pure `desired_status` for the ticket's target over *all*
-its links and applies it through `ticket_service.update_ticket(event_extra={source: "github",
-…})`, so history, cycle auto-add and notifications happen as for a person's move.
+a time (`next_pending`) and runs `process_delivery` in its own transaction. `github_parser.
+parse_delivery` (pure) turns the stored payload into one snapshot or fact, and one `apply_*`
+function upserts it into `ticket_git_links`:
 
-Staleness: a PR snapshot whose `updated_at` is strictly older than the stored `gh_updated_at`
-changes nothing (field-wise); an equal one is applied, since GitHub timestamps have 1 s
-granularity. A failure is recorded by `record_failure` (attempts + 1, `failed` at the cap).
+- `apply_pr_snapshot`: one row per existing ticket the PR names (`github_keys.pr_keys`: head
+  ref, title and closing-keyword body keys drive, other body keys only link), plus every ticket
+  with a driving branch link on the same repo + head ref. Reverts, forks and Bot authors only
+  link (D-12, D-13). Non-manual rows of tickets the PR no longer names are deleted (a title
+  edit dropped the key). A new head sha resets the CI facts.
+- `apply_branch_snapshot`: pushes and branch create/delete, by `uq_git_links_branch`; tags and
+  the default branch are skipped, a deleted branch is state `closed`.
+- `apply_ci_fact` (check suites and commit statuses, matched by PR number and by
+  `(repo, head_sha)`; facts for another sha are ignored) and `apply_review_fact` (newest review
+  per reviewer; `commented` changes nothing). Neither moves a ticket.
 
-Until 04-06 binds identities, every GitHub-driven move is credited to the `github` system user.
+After a PR or branch upsert, `recompute` asks the pure `desired_status` for the ticket's target
+over *all* its links and applies it through `ticket_service.update_ticket(event_extra={source:
+"github", …})`, so history, cycle auto-add and notifications happen as for a person's move.
+
+Staleness is per dimension (RESEARCH Pattern 5): a PR snapshot older than the newest one stored
+for that PR changes nothing (equal seconds apply, GitHub timestamps have 1 s granularity); a
+branch snapshot older than the newest stored for that ref only adds links; CI entries per app or
+context and reviews per reviewer keep the newest. So deliveries replayed in any order, any number
+of times, end in the same PR and branch snapshots and the same statuses.
+
+`GIT_LINK` events (D-17) are written only on a change: `linked`, `revert_linked`, `unlinked`,
+`review_changed`, `ci_changed`, all with `notify=False`, except a review turning
+`changes_requested` and CI turning `failure`, which notify exactly the ticket's assignees.
 
 No network code here, ever: anything that talks to api.github.com lives in the worker runners,
 which fetch first and then call this module in short transactions.
@@ -26,25 +41,30 @@ which fetch first and then call this module in short transactions.
 from __future__ import annotations
 
 import json
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import select, text
+from sqlalchemy import delete, or_, select, text, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core import github_keys
 from ..core.errors import BadRequestError
-from ..models import GithubDelivery, Ticket, TicketGitLink
+from ..models import GithubDelivery, Ticket, TicketGitLink, User
 from . import github_parser, ticket_service, user_service
 from .authz import Actor
-from .github_parser import PrSnapshot
+from .event_logger import log_event
+from .github_parser import BranchSnapshot, CiFact, PrSnapshot, ReviewFact
 
-# Events the worker turns into ticket moves; every other event is stored `ignored` without its
-# payload (D-10 as amended). 04-06 widens this to every INTEGRATE row of COVERAGE.md.
-HANDLED_EVENTS: frozenset[str] = frozenset({"pull_request"})
+# Events the worker applies (every INTEGRATE row of COVERAGE.md); everything else, and the
+# actions `github_parser.is_handled` filters out (other pull_request actions, a check_suite that
+# is not completed, an edited review, a tag create/delete), is stored `ignored` without its
+# payload (D-10 as amended).
+HANDLED_EVENTS: frozenset[str] = frozenset(
+    {"pull_request", "pull_request_review", "push", "create", "delete", "check_suite", "status"}
+)
 
 _ACTION_MAX = 64
 _REPO_MAX = 200
@@ -78,7 +98,13 @@ def inbox_row(*, event: str, delivery_id: str, raw: bytes, org: str) -> dict[str
     full_name = repo.get("full_name") if isinstance(repo, dict) else None
     owner = full_name.split("/", 1)[0] if isinstance(full_name, str) else None
     in_org = bool(owner) and owner.casefold() == org.casefold()
-    handled = event in HANDLED_EVENTS and in_org
+    action = payload.get("action")
+    handled = (
+        event in HANDLED_EVENTS
+        and github_parser.is_handled(event, action if isinstance(action, str) else None)
+        and (event not in {"create", "delete"} or payload.get("ref_type") == "branch")
+        and in_org
+    )
 
     return {
         "delivery_id": delivery_id,
@@ -126,14 +152,17 @@ async def next_pending(
 async def process_delivery(db: AsyncSession, row: GithubDelivery, *, now: datetime) -> None:
     """Apply one stored delivery and mark it `done`. Any exception leaves the row to the caller,
     which rolls back and calls `record_failure`."""
-    if row.event == "pull_request" and row.payload_json:
-        snap = github_parser.parse_pull_request(json.loads(row.payload_json))
-        actor = await user_service.github_system_user(db)
-        await apply_pr_snapshot(db, snap, actor=actor, delivery_id=row.delivery_id)
-        row.status = "done"
-    else:
-        # Nothing to apply (an event this build no longer handles): never retried.
+    parsed = (
+        github_parser.parse_delivery(row.event, row.action, json.loads(row.payload_json))
+        if row.event in HANDLED_EVENTS and row.payload_json
+        else github_parser.ParsedDelivery(kind="ignored")
+    )
+    if parsed.kind == "ignored":
+        # Nothing to apply (an event or action this build does not handle): never retried.
         row.status = "ignored"
+    else:
+        await apply_parsed(db, parsed, delivery_id=row.delivery_id, now=now)
+        row.status = "done"
     row.processed_at = now
     row.error = None
     await db.flush()
@@ -152,13 +181,35 @@ async def record_failure(db: AsyncSession, row_id: int, error: str, *, max_attem
     await db.flush()
 
 
-# ── Pull request snapshots ───────────────────────────────────────────────────────────────────
+# ── Dispatch ─────────────────────────────────────────────────────────────────────────────────
 
 
-async def _existing_ticket_ids(db: AsyncSession, ids: set[int]) -> set[int]:
-    if not ids:
+async def apply_parsed(
+    db: AsyncSession, parsed: github_parser.ParsedDelivery, *, delivery_id: str, now: datetime
+) -> None:
+    """Apply one parsed delivery. Every move and GIT_LINK event is credited to the `github`
+    system user (identity binding comes with `resolve_actor`)."""
+    system = await user_service.github_system_user(db)
+    if parsed.pr is not None:
+        await apply_pr_snapshot(db, parsed.pr, actor=system, delivery_id=delivery_id)
+    elif parsed.branch is not None:
+        await apply_branch_snapshot(db, parsed.branch, actor=system, delivery_id=delivery_id)
+    elif parsed.review is not None:
+        # The embedded PR first, so a review that arrives before `opened` still links.
+        await apply_pr_snapshot(db, parsed.review.pr, actor=system, delivery_id=delivery_id)
+        await apply_review_fact(db, parsed.review, actor=system, delivery_id=delivery_id)
+    elif parsed.ci is not None:
+        await apply_ci_fact(db, parsed.ci, actor=system, delivery_id=delivery_id)
+
+
+# ── Shared helpers ───────────────────────────────────────────────────────────────────────────
+
+
+async def _existing_ticket_ids(db: AsyncSession, ids: Iterable[int]) -> set[int]:
+    wanted = sorted(set(ids))
+    if not wanted:
         return set()
-    rows = await db.execute(select(Ticket.id).where(Ticket.id.in_(sorted(ids))))
+    rows = await db.execute(select(Ticket.id).where(Ticket.id.in_(wanted)))
     return set(rows.scalars())
 
 
@@ -166,59 +217,211 @@ def _reviewers(snap: PrSnapshot) -> list[dict[str, Any]]:
     return [{"login": r.login, "id": r.github_id} for r in snap.requested_reviewers]
 
 
+def _iso(value: datetime | None) -> str | None:
+    return value.astimezone(UTC).isoformat() if value is not None else None
+
+
+def _parse_iso(value: Any) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=UTC)
+
+
+def _empty_checks(head_sha: str | None) -> dict[str, Any]:
+    return {"head_sha": head_sha, "by_app": {}, "statuses": {}}
+
+
+def _had_ci(ci_state: str, checks: dict[str, Any]) -> bool:
+    return ci_state != "none" or bool(checks.get("by_app")) or bool(checks.get("statuses"))
+
+
+def ci_state_for(checks: dict[str, Any]) -> str:
+    """The aggregate CI state of one head sha: any failure → failure, else any pending →
+    pending, else any success → success, else none. Pure."""
+    seen = [e.get("conclusion") for e in (checks.get("by_app") or {}).values()]
+    seen += [e.get("state") for e in (checks.get("statuses") or {}).values()]
+    for state in ("failure", "pending", "success"):
+        if state in seen:
+            return state
+    return "none"
+
+
+def review_state_for(state: str, draft: bool, reviews: dict[str, Any]) -> str:
+    """The PR's review state from the newest review per reviewer (RESEARCH Pattern 5). Pure.
+
+    Any `changes_requested` wins, then any `approved`; `dismissed` and `commented` count for
+    nothing. An open ready PR with neither is `review_required` (nobody on this team requests
+    reviewers, so a ready PR is waiting); a draft is `none`; a closed or merged PR keeps the
+    verdict or `none`.
+    """
+    latest = {v.get("state") for v in reviews.values() if isinstance(v, dict)}
+    verdict = (
+        "changes_requested"
+        if "changes_requested" in latest
+        else ("approved" if "approved" in latest else None)
+    )
+    if state == "open":
+        return "none" if draft else (verdict or "review_required")
+    return verdict or "none"
+
+
+async def _git_link_event(
+    db: AsyncSession,
+    ticket_id: int,
+    *,
+    actor: Actor,
+    payload: dict[str, Any],
+    notify_assignees: bool = False,
+) -> None:
+    """One GIT_LINK event. `notify_assignees` sends it to the ticket's assignees only (reason
+    `watching`, the actor excluded); otherwise nobody is notified (D-17)."""
+    ticket = await db.get(Ticket, ticket_id)
+    if ticket is None:
+        return
+    only = {u.id: "watching" for u in ticket.assignees or []} if notify_assignees else None
+    await log_event(
+        db,
+        ticket=ticket,
+        actor_id=actor.id if isinstance(actor, User) else None,
+        kind="GIT_LINK",
+        payload={k: v for k, v in payload.items() if v is not None},
+        notify=notify_assignees,
+        only_recipients=only,
+    )
+
+
+async def _recompute_ids(
+    db: AsyncSession,
+    ticket_ids: Iterable[int],
+    *,
+    actor: Actor,
+    extra: dict[str, Any],
+    closed_now: dict[int, bool] | None = None,
+) -> None:
+    for ticket_id in sorted(set(ticket_ids)):
+        ticket = await db.get(Ticket, ticket_id)
+        if ticket is not None:
+            await recompute(
+                db,
+                ticket,
+                actor=actor,
+                closed_unmerged_now=(closed_now or {}).get(ticket_id, False),
+                extra=extra,
+            )
+
+
+# ── Pull request snapshots ───────────────────────────────────────────────────────────────────
+
+
+async def _driving_branch_tickets(db: AsyncSession, repo: str, ref: str) -> set[int]:
+    """Tickets with a driving branch link on `repo` + `ref`: a commit `fixes UL-5` pushed to
+    `chore/x` carries UL-5 into the PR for `chore/x` (RESEARCH Pattern 4)."""
+    rows = await db.execute(
+        select(TicketGitLink.ticket_id).where(
+            TicketGitLink.kind == "branch",
+            TicketGitLink.repo_full_name == repo,
+            TicketGitLink.ref == ref,
+            TicketGitLink.drives.is_(True),
+        )
+    )
+    return set(rows.scalars())
+
+
 async def apply_pr_snapshot(
     db: AsyncSession, snap: PrSnapshot, *, actor: Actor, delivery_id: str | None
 ) -> dict[int, bool]:
-    """Upsert the PR's link on every existing ticket it names, then recompute those tickets.
+    """Upsert the PR's link on every existing ticket it names, delete the rows of tickets it no
+    longer names, write the GIT_LINK events, then recompute those tickets.
 
-    Returns `{ticket_id: closed_unmerged_now}` for each ticket whose link took this snapshot
-    (stale snapshots are skipped). `closed_unmerged_now` is true only when this very snapshot
+    Returns `{ticket_id: closed_unmerged_now}` for each ticket whose link took this snapshot (a
+    stale snapshot returns `{}`). `closed_unmerged_now` is true only when this very snapshot
     moved the ticket's driving link from `open` to `closed` (unmerged), the one case that may
     move a ticket backwards (D-16 as amended).
     """
     drive, link = github_keys.pr_keys(snap.head_ref, snap.title, snap.body)
     revert = github_keys.is_revert(snap.head_ref, snap.title)
-    if snap.is_fork or snap.author.is_bot:  # D-13: forks and bots only link
+    if revert or snap.is_fork or snap.author.is_bot:  # D-12, D-13: these only link
         link |= drive
         drive = set()
-    tickets = await _existing_ticket_ids(db, drive | link)
-    if not tickets:
-        return {}
+    else:
+        drive |= await _driving_branch_tickets(db, snap.repo, snap.head_ref)
+        link -= drive
 
-    stored = {
-        r.ticket_id: r
-        for r in (
-            await db.execute(
-                select(
-                    TicketGitLink.ticket_id,
-                    TicketGitLink.state,
-                    TicketGitLink.drives,
-                    TicketGitLink.gh_updated_at,
-                    TicketGitLink.ready_at,
-                ).where(
-                    TicketGitLink.kind == "pr",
-                    TicketGitLink.repo_full_name == snap.repo,
-                    TicketGitLink.pr_number == snap.number,
-                    TicketGitLink.ticket_id.in_(sorted(tickets)),
-                )
+    stored = (
+        await db.execute(
+            select(
+                TicketGitLink.id,
+                TicketGitLink.ticket_id,
+                TicketGitLink.state,
+                TicketGitLink.drives,
+                TicketGitLink.source,
+                TicketGitLink.gh_updated_at,
+                TicketGitLink.ready_at,
+                TicketGitLink.head_sha,
+                TicketGitLink.ci_state,
+                TicketGitLink.checks_json,
+                TicketGitLink.reviews_json,
             )
-        ).all()
-    }
+            .where(
+                TicketGitLink.kind == "pr",
+                TicketGitLink.repo_full_name == snap.repo,
+                TicketGitLink.pr_number == snap.number,
+            )
+            .order_by(TicketGitLink.id)
+        )
+    ).all()
+    stamps = [r.gh_updated_at for r in stored if r.gh_updated_at is not None]
+    if stamps and snap.updated_at < max(stamps):
+        return {}  # strictly older than what we hold for this PR: ignored (equal seconds apply)
+
+    by_ticket = {r.ticket_id: r for r in stored}
+    manual = {r.ticket_id for r in stored if r.source == "manual"}
+    tickets = await _existing_ticket_ids(db, drive | link) | manual
+    # The freshest sibling row lends its CI and review facts to a ticket linked only now.
+    sibling = (
+        max(stored, key=lambda r: (r.gh_updated_at is not None, r.gh_updated_at, r.id))
+        if (stored)
+        else None
+    )
+    # A Bot editing a person's PR refreshes the snapshot but never adds a driving link (D-13).
+    bot_sender = snap.sender is not None and snap.sender.is_bot and not snap.author.is_bot
+
     now = datetime.now(UTC)
     ready = snap.state == "open" and not snap.draft
     applied: dict[int, bool] = {}
+    new_links: list[int] = []
     for ticket_id in sorted(tickets):
-        prev = stored.get(ticket_id)
-        if (
-            prev is not None
-            and prev.gh_updated_at is not None
-            and snap.updated_at < prev.gh_updated_at
-        ):
-            continue  # strictly older: ignored field-wise (equal seconds apply)
+        prev = by_ticket.get(ticket_id)
         drives = ticket_id in drive
+        if prev is not None and (bot_sender or ticket_id not in drive | link):
+            drives = bool(prev.drives)  # a bot's edit, or a manual link: keep what was stored
+        elif bot_sender:
+            drives = False
         ready_at = prev.ready_at if prev is not None and prev.ready_at is not None else None
         if ready_at is None and ready:
             ready_at = snap.updated_at
+
+        base = prev if prev is not None else sibling
+        if base is None:
+            checks, ci_state, reviews = _empty_checks(snap.head_sha), "none", {}
+        else:
+            checks = dict(base.checks_json or {})
+            ci_state = base.ci_state
+            reviews = dict(base.reviews_json or {})
+            if base.head_sha != snap.head_sha or checks.get("head_sha") not in (
+                None,
+                snap.head_sha,
+            ):
+                # A new head sha: the old CI facts no longer apply (pending if it had CI).
+                ci_state = "pending" if _had_ci(ci_state, checks) else "none"
+                checks = _empty_checks(snap.head_sha)
+            elif checks.get("head_sha") is None:
+                checks = {**_empty_checks(snap.head_sha), **checks, "head_sha": snap.head_sha}
+
         values: dict[str, Any] = {
             "ticket_id": ticket_id,
             "repo_full_name": snap.repo,
@@ -237,7 +440,11 @@ async def apply_pr_snapshot(
             "author_login": snap.author.login,
             "author_github_id": snap.author.github_id,
             "head_sha": snap.head_sha,
+            "review_state": review_state_for(snap.state, snap.draft, reviews),
+            "ci_state": ci_state,
             "requested_reviewers_json": _reviewers(snap),
+            "reviews_json": reviews,
+            "checks_json": checks,
             "ready_at": ready_at,
             "gh_updated_at": snap.updated_at,
             "merged_at": snap.merged_at,
@@ -253,10 +460,39 @@ async def apply_pr_snapshot(
             set_={k: getattr(stmt.excluded, k) for k in refreshed},
         )
         await db.execute(stmt)
+        if prev is None:
+            new_links.append(ticket_id)
         applied[ticket_id] = (
             prev is not None and prev.state == "open" and snap.state == "closed" and drives
         )
+
+    # The PR no longer names these tickets (a title edit dropped the key): unlink them.
+    gone = [r for r in stored if r.ticket_id not in tickets and r.source != "manual"]
+    if gone:
+        await db.execute(delete(TicketGitLink).where(TicketGitLink.id.in_([r.id for r in gone])))
     await db.flush()
+
+    base_payload = {
+        "kind": "pr",
+        "repo": snap.repo,
+        "pr": snap.number,
+        "ref": snap.head_ref,
+        "title": snap.title,
+        "source": "github",
+        "delivery_id": delivery_id,
+    }
+    for ticket_id in new_links:
+        change = "revert_linked" if revert else "linked"
+        await _git_link_event(
+            db,
+            ticket_id,
+            actor=actor,
+            payload={"change": change, **base_payload, "author_login": snap.author.login},
+        )
+    for r in gone:
+        await _git_link_event(
+            db, r.ticket_id, actor=actor, payload={"change": "unlinked", **base_payload}
+        )
 
     extra = {
         "source": "github",
@@ -265,11 +501,320 @@ async def apply_pr_snapshot(
         "ref": snap.head_ref,
         "delivery_id": delivery_id,
     }
-    for ticket_id, closed_now in applied.items():
-        ticket = await db.get(Ticket, ticket_id)
-        if ticket is not None:
-            await recompute(db, ticket, actor=actor, closed_unmerged_now=closed_now, extra=extra)
+    await _recompute_ids(
+        db, [*applied, *(r.ticket_id for r in gone)], actor=actor, extra=extra, closed_now=applied
+    )
     return applied
+
+
+# ── Branch snapshots (push, create, delete) ──────────────────────────────────────────────────
+
+
+def _branch_is_newer(snap: BranchSnapshot, state: str, at: datetime | None) -> bool:
+    """Whether `snap` supersedes the stored branch state taken at `at`. Equal seconds apply,
+    except that a deletion wins a tie against an existing branch (order-independent)."""
+    if at is None or snap.updated_at is None:
+        return True
+    if snap.updated_at != at:
+        return snap.updated_at > at
+    return not (state == "closed" and snap.exists)
+
+
+async def apply_branch_snapshot(
+    db: AsyncSession, snap: BranchSnapshot, *, actor: Actor, delivery_id: str | None
+) -> set[int]:
+    """Upsert the branch's link on every existing ticket it names (branch name and commit keys)
+    and refresh every other link on the same ref, then recompute those tickets. Tags and the
+    repository's default branch never link. Returns the ticket ids touched.
+
+    A snapshot older than the newest stored for this ref only adds links (taking the stored
+    state); `drives` only ever turns on, since a later push carries only its new commits.
+    """
+    if snap.ref_type != "branch" or snap.ref == snap.default_branch:
+        return set()
+    stored = (
+        await db.execute(
+            select(
+                TicketGitLink.id,
+                TicketGitLink.ticket_id,
+                TicketGitLink.state,
+                TicketGitLink.drives,
+                TicketGitLink.head_sha,
+                TicketGitLink.gh_updated_at,
+            )
+            .where(
+                TicketGitLink.kind == "branch",
+                TicketGitLink.repo_full_name == snap.repo,
+                TicketGitLink.ref == snap.ref,
+            )
+            .order_by(TicketGitLink.id)
+        )
+    ).all()
+    newest = (
+        max(stored, key=lambda r: (r.gh_updated_at is not None, r.gh_updated_at, r.id))
+        if (stored)
+        else None
+    )
+    fresh = newest is None or _branch_is_newer(snap, newest.state, newest.gh_updated_at)
+    state = "open" if snap.exists else "closed"
+    if fresh:
+        eff_state, eff_at = state, snap.updated_at
+        # A deleted branch has no head; a create (no sha) keeps the pushed one.
+        eff_sha = (
+            (snap.head_sha or (newest.head_sha if newest is not None else None))
+            if snap.exists
+            else None
+        )
+    else:
+        assert newest is not None
+        eff_state, eff_at, eff_sha = newest.state, newest.gh_updated_at, newest.head_sha
+
+    linked = {r.ticket_id for r in stored}
+    new_tickets = await _existing_ticket_ids(db, (snap.drive_keys | snap.link_keys) - linked)
+    now = datetime.now(UTC)
+    common = {
+        "default_branch": snap.default_branch,
+        "is_revert": snap.is_revert,
+        "url": snap.url,
+    }
+    for r in stored:
+        drives = bool(r.drives) or r.ticket_id in snap.drive_keys
+        values: dict[str, Any] = {"drives": drives}
+        if fresh:
+            values.update(
+                common,
+                state=eff_state,
+                head_sha=eff_sha,
+                gh_updated_at=eff_at,
+                author_login=snap.sender.login,
+                author_github_id=snap.sender.github_id,
+            )
+        elif drives == bool(r.drives):
+            continue
+        await db.execute(update(TicketGitLink).where(TicketGitLink.id == r.id).values(**values))
+    for ticket_id in sorted(new_tickets):
+        values = {
+            **common,
+            "ticket_id": ticket_id,
+            "repo_full_name": snap.repo,
+            "kind": "branch",
+            "pr_number": None,
+            "ref": snap.ref,
+            "state": eff_state,
+            "drives": ticket_id in snap.drive_keys,
+            "source": "webhook",
+            "author_login": snap.sender.login,
+            "author_github_id": snap.sender.github_id,
+            "head_sha": eff_sha,
+            "gh_updated_at": eff_at,
+            "created_at": now,
+            "updated_at": now,
+        }
+        stmt = sqlite_insert(TicketGitLink).values(**values)
+        stmt = stmt.on_conflict_do_nothing(
+            index_elements=["ticket_id", "repo_full_name", "ref"],
+            index_where=text("kind = 'branch'"),
+        )
+        await db.execute(stmt)
+    await db.flush()
+
+    for ticket_id in sorted(new_tickets):
+        await _git_link_event(
+            db,
+            ticket_id,
+            actor=actor,
+            payload={
+                "change": "revert_linked" if snap.is_revert else "linked",
+                "kind": "branch",
+                "repo": snap.repo,
+                "ref": snap.ref,
+                "author_login": snap.sender.login,
+                "source": "github",
+                "delivery_id": delivery_id,
+            },
+        )
+    touched = linked | new_tickets
+    extra = {
+        "source": "github",
+        "repo": snap.repo,
+        "pr": None,
+        "ref": snap.ref,
+        "delivery_id": delivery_id,
+    }
+    await _recompute_ids(db, touched, actor=actor, extra=extra)
+    return touched
+
+
+# ── CI facts (check suites, commit statuses) ─────────────────────────────────────────────────
+
+
+async def apply_ci_fact(
+    db: AsyncSession, fact: CiFact, *, actor: Actor, delivery_id: str | None
+) -> None:
+    """Record one CI fact on every PR link it belongs to (by PR number or by `(repo, head_sha)`,
+    RESEARCH Pitfall 3). Facts for a sha other than the link's current head are ignored; per app
+    (suites) or context (statuses) the newest `updated_at` wins. Writes `ci_changed` when the
+    aggregate changes; turning `failure` notifies the assignees. Never moves a ticket."""
+    match = TicketGitLink.head_sha == fact.head_sha
+    if fact.pr_numbers:
+        match = or_(match, TicketGitLink.pr_number.in_(list(fact.pr_numbers)))
+    rows = (
+        await db.execute(
+            select(
+                TicketGitLink.id,
+                TicketGitLink.ticket_id,
+                TicketGitLink.pr_number,
+                TicketGitLink.ref,
+                TicketGitLink.title,
+                TicketGitLink.head_sha,
+                TicketGitLink.ci_state,
+                TicketGitLink.checks_json,
+            )
+            .where(
+                TicketGitLink.kind == "pr",
+                TicketGitLink.repo_full_name == fact.repo,
+                match,
+            )
+            .order_by(TicketGitLink.id)
+        )
+    ).all()
+    bucket = "by_app" if fact.source == "suite" else "statuses"
+    if fact.source == "suite":
+        entry: dict[str, Any] = {
+            "conclusion": fact.conclusion,
+            "updated_at": _iso(fact.updated_at),
+            "suite_id": fact.suite_id,
+        }
+    else:
+        entry = {"state": fact.conclusion, "updated_at": _iso(fact.updated_at)}
+    changed: list[tuple[Any, str]] = []
+    for r in rows:
+        if r.head_sha != fact.head_sha:
+            continue  # a fact for an older (or not yet seen) head
+        checks = dict(r.checks_json or {})
+        if checks.get("head_sha") != fact.head_sha:
+            checks = _empty_checks(fact.head_sha)
+        entries = dict(checks.get(bucket) or {})
+        current = entries.get(fact.name)
+        if current == entry:
+            continue
+        current_at = _parse_iso(current.get("updated_at")) if isinstance(current, dict) else None
+        if current_at is not None and fact.updated_at < current_at:
+            continue
+        entries[fact.name] = entry
+        checks[bucket] = entries
+        ci_state = ci_state_for(checks)
+        await db.execute(
+            update(TicketGitLink)
+            .where(TicketGitLink.id == r.id)
+            .values(checks_json=checks, ci_state=ci_state)
+        )
+        if ci_state != r.ci_state:
+            changed.append((r, ci_state))
+    await db.flush()
+    for r, ci_state in changed:
+        await _git_link_event(
+            db,
+            r.ticket_id,
+            actor=actor,
+            payload={
+                "change": "ci_changed",
+                "kind": "pr",
+                "repo": fact.repo,
+                "pr": r.pr_number,
+                "ref": r.ref,
+                "title": r.title,
+                "ci": ci_state,
+                "source": "github",
+                "delivery_id": delivery_id,
+            },
+            notify_assignees=ci_state == "failure",
+        )
+
+
+# ── Reviews ──────────────────────────────────────────────────────────────────────────────────
+
+
+def _review_supersedes(fact: ReviewFact, current: Any) -> bool:
+    """Newest `submitted_at` per reviewer wins; on a tie a dismissal wins (order-independent)."""
+    if not isinstance(current, dict):
+        return True
+    at = _parse_iso(current.get("submitted_at"))
+    if at is None or fact.submitted_at is None:
+        return True
+    if fact.submitted_at != at:
+        return fact.submitted_at > at
+    return fact.state == "dismissed" or current.get("state") != "dismissed"
+
+
+async def apply_review_fact(
+    db: AsyncSession, fact: ReviewFact, *, actor: Actor, delivery_id: str | None
+) -> None:
+    """Record one review on every link of its PR. `commented` changes nothing. Writes
+    `review_changed` when the PR's review state changes; turning `changes_requested` notifies
+    the assignees. Never moves a ticket."""
+    if fact.state == "commented":
+        return
+    rows = (
+        await db.execute(
+            select(
+                TicketGitLink.id,
+                TicketGitLink.ticket_id,
+                TicketGitLink.ref,
+                TicketGitLink.title,
+                TicketGitLink.state,
+                TicketGitLink.draft,
+                TicketGitLink.review_state,
+                TicketGitLink.reviews_json,
+            )
+            .where(
+                TicketGitLink.kind == "pr",
+                TicketGitLink.repo_full_name == fact.repo,
+                TicketGitLink.pr_number == fact.pr_number,
+            )
+            .order_by(TicketGitLink.id)
+        )
+    ).all()
+    key = str(fact.reviewer.github_id)
+    entry = {
+        "state": fact.state,
+        "submitted_at": _iso(fact.submitted_at),
+        "login": fact.reviewer.login,
+    }
+    changed: list[tuple[Any, str]] = []
+    for r in rows:
+        reviews = dict(r.reviews_json or {})
+        current = reviews.get(key)
+        if current == entry or not _review_supersedes(fact, current):
+            continue
+        reviews[key] = entry
+        review_state = review_state_for(r.state, bool(r.draft), reviews)
+        await db.execute(
+            update(TicketGitLink)
+            .where(TicketGitLink.id == r.id)
+            .values(reviews_json=reviews, review_state=review_state)
+        )
+        if review_state != r.review_state:
+            changed.append((r, review_state))
+    await db.flush()
+    for r, review_state in changed:
+        await _git_link_event(
+            db,
+            r.ticket_id,
+            actor=actor,
+            payload={
+                "change": "review_changed",
+                "kind": "pr",
+                "repo": fact.repo,
+                "pr": fact.pr_number,
+                "ref": r.ref,
+                "title": r.title,
+                "review": review_state,
+                "source": "github",
+                "delivery_id": delivery_id,
+            },
+            notify_assignees=review_state == "changes_requested",
+        )
 
 
 # ── The status rule (pure) ───────────────────────────────────────────────────────────────────
@@ -300,7 +845,9 @@ def desired_status(
 
     1. a PR merged into its repo's default branch and no other driving PR still open → DONE;
     2. else an open ready PR, or a PR merged into another branch → IN_REVIEW;
-    3. else an open draft PR, an existing branch or a PR closed unmerged → IN_PROGRESS;
+    3. else an open draft PR, a pushed branch (existing or since deleted: a delete proves the
+       push, so a delete that arrives before the push ends where the push would) or a PR closed
+       unmerged → IN_PROGRESS;
     4. else nothing.
 
     Guards (D-16 as amended): BLOCKED, WONTFIX, IDEA and DONE never change; moves are forward
@@ -320,7 +867,7 @@ def desired_status(
         target = "IN_REVIEW"
     elif (
         open_prs
-        or any(link.kind == "branch" and link.state == "open" for link in driving)
+        or any(link.kind == "branch" for link in driving)
         or any(p.state == "closed" for p in prs)
     ):
         target = "IN_PROGRESS"
