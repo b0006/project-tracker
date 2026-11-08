@@ -48,7 +48,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 3: Friday Report and Team Dashboard** - Deterministic Russian Friday draft → edit → submit → team copy, plus the team and personal dashboard with stuck work, cycle and spec progress, and @mentions (completed 2026-11-07)
 - [x] **Phase 4: GitHub Automation and Background Worker** - One worker container, a scheduled Friday draft, a verified org webhook that drives ticket status from `UL-n`, a Development panel, and GitHub facts in the dashboard and report (completed 2026-11-08)
 - [ ] **Phase 5: Team Docs and Architecture Space** - A Docs section with the pattern library, architecture and ADRs, lead-edited versioned pages, `get_conventions` over MCP, and product architecture linked to `spec:*` labels
-- [ ] **Phase 5.1: Sign-in and Registration** (INSERTED) - Username/email + password sign-in with an email-link alternative that also replaces forgot-password (Resend), and self-registration through a secret, lead-managed invite link with email confirmation (active at once, the lead notified)
+- [ ] **Phase 5.1: Sign-in and Registration** (INSERTED) - Username/email + password sign-in with an email-link alternative that also replaces forgot-password (Resend), and self-registration at the fixed link `/group12`, gated by GitHub org membership, with email confirmation (active at once, the leads notified)
 - [ ] **Phase 5.2: Roadmap** (INSERTED) - Phases with dependencies and a 999.x backlog, tickets assigned to phases, a lead-edited Roadmap page, MCP roadmap tools, and an importer for the Slack-analog roadmap
 - [ ] **Phase 5.3: ТЗ Coverage** (INSERTED) - ТЗ items with stable IDs imported from the spec, statuses with suggestions from linked tickets, ticket ↔ ТЗ links and a coverage page
 - [ ] **Phase 5.4: WIP Limits and Async Daily** (INSERTED) - Soft WIP warnings (never blocking) and an async Progress / Blocker / Help daily that feeds stuck flags and the Friday report
@@ -428,7 +428,7 @@ Plans:
 
 ### Phase 5.1: Sign-in and Registration (INSERTED)
 
-**Goal:** As a teammate, I want to join the tracker myself through the team's secret invite link and sign in with my password or an emailed link, so that onboarding needs no hand-made accounts and a forgotten password is never a blocker.
+**Goal:** As a teammate, I want to join the tracker myself at the team's registration link, proving I'm in the GitHub org, and sign in with my password or an emailed link, so that onboarding needs no hand-made accounts and a forgotten password is never a blocker.
 **Mode:** mvp
 **Depends on**: Phase 5 (code base only)
 **Requirements**: AUTH-PL-01, AUTH-PL-02, AUTH-PL-03, AUTH-PL-04, AUTH-PL-05, AUTH-PL-06, AUTH-PL-07
@@ -436,7 +436,7 @@ Plans:
 
   1. A user signs in with their username or email plus a password (passwords stay). Alongside it, "Sign in by email link" sends one message with a magic link and a 6-digit code; the link opens a page whose button POSTs, it is single-use, valid for 15 minutes and rate-limited, and the response is identical whether or not the account exists. The email link also replaces the forgot-password flow.
   2. Mail goes through Resend from `noreply@ulbi.soadap.com`, with SPF and DKIM added via `deploy/scripts/dns.sh`; the key is `RESEND_API_KEY` (the lead keeps the value in `~/.ulbi/resend-api-key`, never in the repo).
-  3. A visitor with the secret invite link `/join/<token>` (a random token of at least 16 characters, e.g. `g12-7Kq9xR2mWv4LpT8s`, never a guessable slug; stored hashed server-side) registers with username, name, email, password, Telegram @handle and GitHub username. The lead creates, rotates and revokes invite links on the Users page, each with an expiry and a max-uses cap. The GitHub username feeds Phase 4's `github_login` mapping.
+  3. A visitor at the fixed link `/group12` registers with their GitHub username, username, name, email, password and Telegram @handle. The server lets them in only when `GET /orgs/ulbi-project-group-12/members/{login}`, called with the production `GITHUB_TOKEN`, answers 204. It stores the numeric `github_user_id`, so one GitHub account means one tracker account; an id already bound is 409. A non-member is refused with a clear message. A missing token or a GitHub outage fails closed ("registration temporarily unavailable"). Requests are rate-limited per IP and globally. There are no invite tokens and no lead-managed links (lead decision, 2026-11-08).
   4. The email is confirmed by a link. A self-registered account is active straight away (no pending state, no approval) and is always a member, never a lead. As the compensating control, each lead gets a bell notification for every new self-registration and can deactivate the account from the Users page as usual. Every step is rate-limited. An ADR records the reversal of Phase 1's "no self-signup" rule.
   5. Lead-created accounts and the lead's "copy one-time sign-in link" fallback (Users page and CLI `login-link --username`) still work; existing lead-created users get an email added by the lead; sessions and the `skut_` API / MCP tokens are unchanged.
 
