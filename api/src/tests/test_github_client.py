@@ -558,6 +558,7 @@ def test_the_client_has_no_write_back_methods():
         "list_reviews",
         "maybe",
         "redeliver",
+        "repo_visible",  # a read (WR-05)
     }
 
 
