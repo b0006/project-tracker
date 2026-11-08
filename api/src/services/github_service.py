@@ -30,6 +30,9 @@ branch snapshot older than the newest stored for that ref only adds links; CI en
 context and reviews per reviewer keep the newest. So deliveries replayed in any order, any number
 of times, end in the same PR and branch snapshots and the same statuses.
 
+Manual links (D-25): `link_pr` (MCP) previews, then stores one `source: manual` PR row and a
+GIT_LINK `linked_manually` event, without recomputing; every later upsert keeps manual rows.
+
 `GIT_LINK` events (D-17) are written only on a change: `linked`, `revert_linked`, `unlinked`,
 `review_changed`, `ci_changed`, all with `notify=False`, except a review turning
 `changes_requested` and CI turning `failure`, which notify exactly the ticket's assignees.
@@ -54,7 +57,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Collection, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from typing import Any
 from urllib.parse import quote
@@ -544,6 +547,8 @@ async def apply_pr_snapshot(
         drives = ticket_id in drive
         if prev is not None and (bot_sender or ticket_id not in drive | link):
             drives = bool(prev.drives)  # a bot's edit, or a manual link: keep what was stored
+            if prev.source == "manual" and (revert or snap.is_fork or snap.author.is_bot):
+                drives = False  # a manual link to a revert, fork or Bot PR only links (D-12, D-13)
         elif bot_sender:
             drives = False
         ready_at = prev.ready_at if prev is not None and prev.ready_at is not None else None
@@ -655,6 +660,189 @@ async def apply_pr_snapshot(
         db, [*applied, *(r.ticket_id for r in gone)], actor=actor, extra=extra, closed_now=applied
     )
     return applied
+
+
+# ── Manual links (MCP `link_pr`, D-25) ───────────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class LinkPreview:
+    """What `link_pr` would store (or stored, or already holds). `applied` is true only when
+    this call wrote the link; `already_linked` when the ticket already had a link to the PR."""
+
+    ticket_key: str
+    repo: str
+    number: int
+    url: str
+    state: str  # open | closed | merged | unknown (no token: GitHub was not asked)
+    draft: bool
+    title: str | None
+    head_ref: str | None
+    author_login: str | None
+    drives: bool
+    applied: bool
+    already_linked: bool
+
+
+def pr_url(repo: str, number: int) -> str:
+    """The canonical `https://github.com/{repo}/pull/{n}`, escaped like `branch_url`."""
+    return f"{_GITHUB}/{quote(repo, safe='/')}/pull/{int(number)}"
+
+
+async def _stored_repo_name(db: AsyncSession, repo: str) -> str:
+    """`repo` as the tracker already spells it on a stored link (GitHub names are
+    case-insensitive; deliveries carry GitHub's spelling), else as given."""
+    stored = (
+        await db.execute(
+            select(TicketGitLink.repo_full_name)
+            .where(func.lower(TicketGitLink.repo_full_name) == repo.lower())
+            .order_by(TicketGitLink.id)
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    return stored or repo
+
+
+async def link_pr(
+    db: AsyncSession,
+    *,
+    actor: User,
+    ticket: Ticket,
+    repo: str,
+    number: int,
+    snapshot: PrSnapshot | None,
+    confirm: bool,
+    now: datetime,
+) -> LinkPreview:
+    """Link `ticket` to PR `repo#number` by hand (D-25). Only flushes.
+
+    `snapshot` is the PR as fetched with the server token (the caller fetched it with no session
+    open), or None without a token: the link is then state `unknown` with the canonical URL.
+    Without `confirm` nothing is written. With it, one `source: manual` row and one GIT_LINK
+    `linked_manually` event (nobody notified). The link drives, unless the snapshot shows a
+    revert, a fork or a Bot author (D-12, D-13). Nothing is recomputed here: the ticket follows the
+    PR from its next delivery or resync, whose upserts keep manual rows. A ticket that already
+    has a link to the PR (any source) gets `already_linked` and no write.
+    """
+    if snapshot is not None:
+        repo = snapshot.repo
+    else:
+        repo = await _stored_repo_name(db, repo)
+    key = format_ticket_key(ticket.id)
+    existing = (
+        await db.execute(
+            select(TicketGitLink).where(
+                TicketGitLink.ticket_id == ticket.id,
+                TicketGitLink.kind == "pr",
+                func.lower(TicketGitLink.repo_full_name) == repo.lower(),
+                TicketGitLink.pr_number == number,
+            )
+        )
+    ).scalar_one_or_none()
+    if existing is not None:
+        return LinkPreview(
+            ticket_key=key,
+            repo=existing.repo_full_name,
+            number=number,
+            url=existing.url or pr_url(existing.repo_full_name, number),
+            state=existing.state,
+            draft=bool(existing.draft),
+            title=existing.title,
+            head_ref=existing.ref or None,
+            author_login=existing.author_login,
+            drives=bool(existing.drives),
+            applied=False,
+            already_linked=True,
+        )
+
+    if snapshot is None:
+        revert = False
+        drives = True
+        values: dict[str, Any] = {
+            "ref": "",
+            "title": None,
+            "url": pr_url(repo, number),
+            "state": "unknown",
+        }
+    else:
+        revert = github_keys.is_revert(snapshot.head_ref, snapshot.title)
+        drives = not (revert or snapshot.is_fork or snapshot.author.is_bot)
+        ready = snapshot.state == "open" and not snapshot.draft
+        values = {
+            "ref": snapshot.head_ref,
+            "title": snapshot.title,
+            "url": pr_url(repo, number),
+            "state": snapshot.state,
+            "draft": snapshot.draft,
+            "base_ref": snapshot.base_ref,
+            "default_branch": snapshot.default_branch,
+            "author_login": snapshot.author.login,
+            "author_github_id": snapshot.author.github_id,
+            "head_sha": snapshot.head_sha,
+            "review_state": review_state_for(snapshot.state, snapshot.draft, {}),
+            "requested_reviewers_json": reviewer_entries(
+                snapshot.requested_reviewers, [], at=snapshot.updated_at
+            ),
+            "checks_json": _empty_checks(snapshot.head_sha),
+            "ready_at": snapshot.updated_at if ready else None,
+            "gh_updated_at": snapshot.updated_at,
+            "merged_at": snapshot.merged_at,
+        }
+    preview = LinkPreview(
+        ticket_key=key,
+        repo=repo,
+        number=number,
+        url=values["url"],
+        state=values["state"],
+        draft=bool(values.get("draft", False)),
+        title=values["title"],
+        head_ref=values["ref"] or None,
+        author_login=values.get("author_login"),
+        drives=drives,
+        applied=False,
+        already_linked=False,
+    )
+    if not confirm:
+        return preview
+
+    stmt = (
+        sqlite_insert(TicketGitLink)
+        .values(
+            ticket_id=ticket.id,
+            repo_full_name=repo,
+            kind="pr",
+            pr_number=number,
+            is_revert=revert,
+            drives=drives,
+            source="manual",
+            created_at=now,
+            updated_at=now,
+            **values,
+        )
+        .on_conflict_do_nothing(
+            index_elements=["ticket_id", "repo_full_name", "pr_number"],
+            index_where=text("kind = 'pr'"),
+        )
+    )
+    if (await db.execute(stmt)).rowcount == 0:  # a concurrent confirm got there first
+        return replace(preview, already_linked=True)
+    await db.flush()
+    await _git_link_event(
+        db,
+        ticket.id,
+        actor=actor,
+        payload={
+            "change": "linked_manually",
+            "kind": "pr",
+            "repo": repo,
+            "pr": number,
+            "ref": values["ref"] or None,
+            "title": values["title"],
+            "author_login": values.get("author_login"),
+            "source": "manual",
+        },
+    )
+    return replace(preview, applied=True)
 
 
 # ── Branch snapshots (push, create, delete) ──────────────────────────────────────────────────

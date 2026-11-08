@@ -289,8 +289,8 @@ async def test_link_pr_confirm_stores_one_manual_link_and_one_event(member, as_u
     events = await _git_events(t)
     assert len(events) == 1
     assert events[0].actor_id == member.id
-    assert events[0].payload["change"] == "linked_manually"
-    assert events[0].payload["pr"] == 7 and events[0].payload["source"] == "manual"
+    assert events[0].payload_json["change"] == "linked_manually"
+    assert events[0].payload_json["pr"] == 7 and events[0].payload_json["source"] == "manual"
     # The ticket never moves on its own: it follows the PR from its next delivery or resync.
     assert await _status(t) == "TODO"
 
@@ -433,7 +433,8 @@ async def test_no_session_is_open_during_the_github_call(monkeypatch, member, as
     seen: list[bool] = []
 
     async def handle(request: httpx.Request) -> httpx.Response:
-        # BEGIN IMMEDIATE: this waits out busy_timeout and fails if link_pr still held a session.
+        # BEGIN IMMEDIATE fails here if link_pr still held a session (on the shared test engine:
+        # "cannot start a transaction within a transaction"; in production: the write lock).
         async with SessionLocal() as db:
             await db.execute(select(Ticket.id).limit(1))
             await db.commit()
@@ -487,7 +488,7 @@ async def test_a_later_delivery_updates_the_manual_link_and_moves_the_ticket(
         await db.commit()
     [link] = await _links(t)
     assert link.source == "manual" and link.draft is True
-    assert not any(e.payload.get("change") == "unlinked" for e in await _git_events(t))
+    assert not any(e.payload_json.get("change") == "unlinked" for e in await _git_events(t))
 
 
 async def test_a_manual_link_that_turns_out_to_be_a_revert_stops_driving(member, as_user, no_token):

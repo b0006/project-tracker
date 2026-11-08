@@ -10,6 +10,10 @@ directly follows a closing keyword (`closes`, `fixes:`, `resolved` …) in a PR 
 message. Any other key only *links*. A revert (head ref `revert-…` or a title starting
 `Revert "`) never drives: everything it names is link-only, checked before any key matching
 (RESEARCH Pitfall 2).
+
+`parse_pr_url` is the one parser of a pull request URL a person gives the tracker (MCP
+`link_pr`, T-04-23): only `https://github.com/<org>/<repo>/pull/<n>`, the owner being the team's
+org. The tracker never fetches that URL; it builds the api.github.com path from the parts.
 """
 
 from __future__ import annotations
@@ -82,3 +86,27 @@ def commit_keys(messages: Iterable[str | None]) -> tuple[set[int], set[int]]:
         drive |= closing_keys(message)
         named |= keys_in(message)
     return drive, named - drive
+
+
+# A pull request page on github.com, nothing else: no other scheme, host, port, user info, path,
+# query or fragment (`\Z`, not `$`, so a trailing newline is refused too).
+PR_URL_RE = re.compile(
+    r"^https://github\.com/(?P<owner>[A-Za-z0-9-]{1,39})/(?P<repo>[A-Za-z0-9._-]{1,100})"
+    r"/pull/(?P<n>[0-9]{1,7})/?\Z"
+)
+_PR_URL_MAX = 300
+
+
+def parse_pr_url(url: str | None, *, org: str) -> tuple[str, int] | None:
+    """`(repo_full_name, number)` for a PR URL in `org` (owner compared case-insensitively and
+    spelled as `org`), else None. Surrounding spaces and tabs are ignored; a line break is not."""
+    text = (url or "").strip(" \t")
+    if len(text) > _PR_URL_MAX:
+        return None
+    m = PR_URL_RE.match(text)
+    if m is None or m["owner"].lower() != org.lower() or m["repo"] in {".", ".."}:
+        return None
+    number = int(m["n"])
+    if number < 1:
+        return None
+    return f"{org}/{m['repo']}", number
