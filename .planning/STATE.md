@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 4
 current_phase_name: GitHub Automation and Background Worker
 status: executing
-stopped_at: Completed 04-13-PLAN.md
-last_updated: "2026-11-08T05:10:08.000Z"
+stopped_at: Completed 04-14-PLAN.md
+last_updated: "2026-11-08T05:30:00.000Z"
 last_activity: 2026-11-07
 last_activity_desc: Phase 4 execution started
-state_head: ac2b5877fa1add93196681d373e5d0c69b8ec424
+state_head: ac5d1bf2080873a8dac23517ff744e8929815f64
 progress:
   total_phases: 6
   completed_phases: 3
   total_plans: 47
-  completed_plans: 36
+  completed_plans: 37
   percent: 50
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 ## Current Position
 
 Phase: 4 (GitHub Automation and Background Worker) — EXECUTING
-Plan: 14 of 24
+Plan: 15 of 24
 Status: Ready to execute
 Last activity: 2026-11-07 — Phase 4 execution started
 
@@ -96,6 +96,7 @@ Progress: [█████░░░░░] 50% (3/6 phases; Phase 3: 7/7 plans, 
 | Phase 04 P11 | 11 min | 2 tasks | 9 files |
 | Phase 04 P12 | 17min | 2 tasks | 13 files |
 | Phase 04 P13 | 8min | 2 tasks | 16 files |
+| Phase 04 P14 | 15min | 3 tasks | 13 files |
 
 ## Accumulated Context
 
@@ -231,6 +232,9 @@ Recent decisions affecting current work:
 - [Phase 04]: 04-13: entities/GitHub owns the GitHub tags (outlined, icon + word, aria-label) and re-exports safeGithubUrl; DevelopmentPanel reads currentData with refetchOnFocus, no polling
 - [Phase 04]: 04-13: resyncGithub invalidates TicketDevelopment (all), Ticket, TicketList LIST and team on success only; github_rate_limited copy 'GitHub is rate-limiting the tracker. Try again in a few minutes.'
 - [Phase 04]: 04-13: linked-only branches get a branch-specific tooltip; a PR in state unknown shows a neutral 'PR' tag; a deleted branch keeps its name without a link
+- [Phase 04]: 04-14: MCP final at 25 tools; ticket_dev_status wraps title/head_ref/base_ref/default_branch/branch ref/author.login and is auto-approvable; link_pr never is
+- [Phase 04]: 04-14: link_pr = session 1 (_actor, ticket, parse_pr_url) -> runners.fetch_pr with no session -> session 2 (_actor, github_service.link_pr); no token: state unknown, ref '', canonical URL; revert/fork/bot snapshot: drives false; no recompute
+- [Phase 04]: 04-14: apply_pr_snapshot turns a manual link's drives off once the PR proves a revert, fork or Bot PR; MCP rows built without pr_summaries carry no pr key
 
 ### Pending Todos
 
