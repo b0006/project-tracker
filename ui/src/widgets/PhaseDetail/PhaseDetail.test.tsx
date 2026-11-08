@@ -228,4 +228,26 @@ describe('PhaseDetail', () => {
       screen.getByText('No tickets in this phase yet. Set the Phase field on a ticket to add it here.'),
     ).toBeInTheDocument()
   })
+
+  it('gives a lead the status Select and the More menu on a numbered phase', async () => {
+    renderDetail(phase(), 'lead')
+    expect(await screen.findByRole('combobox', { name: 'Phase status' })).toBeInTheDocument()
+    expect(screen.queryByText('To do', { selector: '.ant-tag, .ant-tag *' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'More actions for phase 5' })).toBeInTheDocument()
+  })
+
+  it('shows a lead the To do tag and no Select on a backlog phase, and keeps More', () => {
+    renderDetail(backlog(), 'lead')
+    expect(screen.queryByRole('combobox', { name: 'Phase status' })).toBeNull()
+    expect(screen.getByText('To do')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'More actions for phase 999.4' })).toBeInTheDocument()
+  })
+
+  it('shows a member no status Select, no More menu and no Edit phase hints (absent, not disabled)', () => {
+    renderDetail(phase({ goal: '', success_criteria: [] }), 'member')
+    expect(screen.queryByRole('combobox')).toBeNull()
+    expect(screen.queryByRole('button', { name: /More actions/ })).toBeNull()
+    expect(screen.queryByText(/in Edit phase/)).toBeNull()
+    expect(screen.getByText('To do')).toBeInTheDocument()
+  })
 })
