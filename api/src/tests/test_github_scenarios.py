@@ -295,8 +295,53 @@ async def _notified(event_id: int) -> dict[int, str]:
         return {n.user_id: n.reason for n in rows.scalars()}
 
 
-async def _sandbox_tickets(reporter: User) -> dict[int, int]:
-    return {k: await _ticket(reporter, title=f"sandbox key {k}") for k in EXPECTED_STATUSES}
+async def _ci_history(keys: dict[int, int]) -> tuple[list[tuple], dict[tuple, str], int]:
+    """The `ci_changed` GIT_LINK history of the run's tickets, keyed by sandbox key and PR: the
+    distinct states written, the newest one, and how many notifications the GIT_LINK events
+    wrote (WR-01 R2: the timeline and the D-17 failure ping, not only the stored link, must not
+    depend on delivery order).
+
+    Distinct, not counted: a run whose first PR delivery is already the merged one never sees
+    the PR's earlier heads, so it legitimately writes fewer events for the same final state.
+    The exact per-order count is pinned by `test_a_push_that_fails_again_pings_in_either_..`."""
+    inverse = {v: k for k, v in keys.items()}
+    async with SessionLocal() as db:
+        events = list(
+            (
+                await db.execute(
+                    select(ActivityEvent)
+                    .where(
+                        ActivityEvent.ticket_id.in_(list(keys.values())),
+                        ActivityEvent.kind == "GIT_LINK",
+                    )
+                    .order_by(ActivityEvent.id)
+                )
+            ).scalars()
+        )
+        notified = (
+            await db.execute(
+                select(func.count())
+                .select_from(Notification)
+                .join(ActivityEvent, Notification.event_id == ActivityEvent.id)
+                .where(
+                    ActivityEvent.ticket_id.in_(list(keys.values())),
+                    ActivityEvent.kind == "GIT_LINK",
+                )
+            )
+        ).scalar_one()
+    ci = [
+        ((inverse[e.ticket_id], e.payload_json.get("pr")), e.payload_json["ci"])
+        for e in events
+        if e.payload_json.get("change") == "ci_changed"
+    ]
+    return sorted(set(ci)), dict(ci), notified
+
+
+async def _sandbox_tickets(reporter: User, assignees: list[int] = ()) -> dict[int, int]:
+    return {
+        k: await _ticket(reporter, title=f"sandbox key {k}", assignees=list(assignees))
+        for k in EXPECTED_STATUSES
+    }
 
 
 async def _assert_each_transition_once(keys: dict[int, int]) -> None:
@@ -312,15 +357,18 @@ async def _assert_each_transition_once(keys: dict[int, int]) -> None:
 
 
 async def test_the_sandbox_sequence_ends_the_same_in_any_order_and_on_replay(
-    client: AsyncClient, alice: User
+    client: AsyncClient, alice: User, bob: User
 ):
-    keys = await _sandbox_tickets(alice)
+    # Bob is assigned everywhere, so the D-17 failure pings are counted too (WR-01 R2).
+    keys = await _sandbox_tickets(alice, [bob.id])
     await _replay(client, SANDBOX, keys, "sandbox-in-order", "first")
 
     assert await _statuses(keys) == EXPECTED_STATUSES
     await _assert_each_transition_once(keys)
     expected = await _snapshot(keys)
     full = await _snapshot(keys, full=True)
+    history = await _ci_history(keys)
+    assert history[2] == 2  # PR #3's failure pinged Bob on UL-9 and UL-10, once each
 
     links = {(r[0], r[1], r[2] or r[3]): r for r in full}
     pr1 = links[(1, "pr", 1)]
@@ -349,12 +397,14 @@ async def test_the_sandbox_sequence_ends_the_same_in_any_order_and_on_replay(
     for seed in (1, 2, 3):
         order = SANDBOX.copy()
         random.Random(seed).shuffle(order)
-        run_keys = await _sandbox_tickets(alice)
+        run_keys = await _sandbox_tickets(alice, [bob.id])
         await _replay(client, order, run_keys, f"sandbox-shuffle-{seed}", "first")
         assert await _statuses(run_keys) == EXPECTED_STATUSES, seed
         assert await _snapshot(run_keys) == expected, seed
         # WR-01: CI (and every other stored dimension) no longer depends on delivery order.
         assert await _snapshot(run_keys, full=True) == full, seed
+        # WR-01 R2: so do the `ci_changed` events and the notifications they wrote.
+        assert await _ci_history(run_keys) == history, seed
         await _assert_each_transition_once(run_keys)
 
 
@@ -647,6 +697,48 @@ async def test_ci_that_finished_before_the_pr_opened_is_kept_and_notifies(
     await deliver(client, "check_suite_failure", keys)
     again = [e for e in await _events(t, "GIT_LINK") if e.payload_json["change"] == "ci_changed"]
     assert len(again) == 1
+
+
+def _failing(fixture: dict) -> dict:
+    """A copy of a `check_suite` fixture whose suite concluded `failure`."""
+    out = copy.deepcopy(fixture)
+    out["payload"]["check_suite"]["conclusion"] = "failure"
+    return out
+
+
+async def test_a_push_that_fails_again_pings_in_either_delivery_order(
+    client: AsyncClient, alice: User, team: dict[str, int]
+):
+    """WR-01 R2: a PR fails, the developer pushes a fix that still fails. Whether the new head's
+    suite arrives after the `synchronize` (live fold) or before it (seeded from the inbox), the
+    timeline gets the same two `ci_changed: failure` events and the assignees are pinged twice.
+    The seeded state used to be compared with the old head's `failure`, so order B was silent."""
+    first = team["ticket"]
+    second = await _ticket(alice, assignees=[team["bob"], team["carol"]])
+    orders = {
+        first: ("pull_request_synchronize", "check_suite_success_after_sync"),  # A: suite last
+        second: ("check_suite_success_after_sync", "pull_request_synchronize"),  # B: suite first
+    }
+    for ticket, order in orders.items():
+        keys = {1: ticket, **NOWHERE}
+        repo = f"push-fails-again-{ticket}"
+        await deliver(client, "pull_request_ready_for_review", keys, repo=repo)  # head 4f48c45
+        await deliver(
+            client, "", keys, fixture=_failing(_fixture("check_suite_success", keys, repo))
+        )
+        for name in order:
+            fixture = _fixture(name, keys, repo)
+            await deliver(
+                client, name, keys, fixture=_failing(fixture) if "check_suite" in name else fixture
+            )
+        [link] = await _links([ticket])
+        assert (link.ci_state, link.head_sha[:7]) == ("failure", "9f499d9"), order
+        ci = [
+            e for e in await _events(ticket, "GIT_LINK") if e.payload_json["change"] == "ci_changed"
+        ]
+        assert [e.payload_json["ci"] for e in ci] == ["failure", "failure"], order
+        for e in ci:
+            assert await _notified(e.id) == {team["bob"]: "watching", team["carol"]: "watching"}
 
 
 async def test_ci_after_a_merge_into_develop_is_matched_by_head_sha(

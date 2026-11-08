@@ -661,6 +661,13 @@ async def apply_pr_snapshot(
                 ci_state, checks, fresh_head = "none", _empty_checks(snap.head_sha), True
             elif checks.get("head_sha") is None:
                 checks = {**_empty_checks(snap.head_sha), **checks, "head_sha": snap.head_sha}
+        # The CI baseline this row's timeline already shows: `none` for a row linked only now
+        # (even when a sibling lends it its CI) and after a head reset, the stored state
+        # otherwise. It is the state the live path compares with when the CI fact arrives after
+        # the snapshot, so a push that fails again, or a ticket linked to an already failing
+        # PR, writes the same `ci_changed` and pings the assignees in either delivery order
+        # (WR-01 R2; comparing with the old head's state made one order silent).
+        base_ci = ci_state if prev is not None else "none"
         if fresh_head and snap.head_sha:
             # CI that finished before this snapshot reached the head (WR-01).
             if seed is None:
@@ -669,8 +676,8 @@ async def apply_pr_snapshot(
                 checks = fold_ci_fact(checks, fact) or checks
             if seed:
                 ci_state = ci_state_for(checks)
-                if ci_state != (prev.ci_state if prev is not None else "none"):
-                    ci_seeded.append((ticket_id, ci_state))
+        if ci_state != base_ci:
+            ci_seeded.append((ticket_id, ci_state))
 
         values: dict[str, Any] = {
             "ticket_id": ticket_id,
