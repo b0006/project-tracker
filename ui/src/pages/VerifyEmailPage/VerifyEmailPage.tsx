@@ -19,7 +19,8 @@ export const VerifyEmailPage = () => {
       <Title level={3} style={{ marginBottom: 16 }}>
         Confirm your email
       </Title>
-      <ConfirmEmail token={token} />
+      {/* Keyed on the token: a link opened in this tab again starts over. */}
+      <ConfirmEmail key={token ?? ''} token={token} />
     </AuthLayout>
   )
 }

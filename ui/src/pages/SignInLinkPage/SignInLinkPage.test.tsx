@@ -1,5 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
@@ -153,6 +153,55 @@ describe('/signin/link', () => {
     await screen.findByRole('button', { name: 'Back to sign in' })
     expectIncomplete()
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('a link opened in the tab that shows "incomplete" takes the new token and clears the URL', async () => {
+    openAt('/signin/link')
+    renderPage()
+    await screen.findByRole('button', { name: 'Back to sign in' })
+    expectIncomplete()
+
+    // Same document, only the fragment differs: no reload, a new history entry with the token.
+    act(() => {
+      window.history.pushState(null, '', `/signin/link#${LINK_TOKEN}`)
+      window.dispatchEvent(new HashChangeEvent('hashchange'))
+    })
+
+    const button = await screen.findByRole('button', { name: 'Sign in' })
+    expect(window.location.hash).toBe('')
+    expect(window.location.href).not.toContain(LINK_TOKEN)
+    expect(fetchMock).not.toHaveBeenCalled()
+    fireEvent.click(button)
+    expect(await screen.findByText('HOME PAGE')).toBeInTheDocument()
+    expect(bodies['/auth/email-link/consume']).toEqual([{ token: LINK_TOKEN }])
+  })
+
+  it('a new link opened after an invalid one starts over with Sign in', async () => {
+    handlers['/auth/email-link/consume'] = () =>
+      json(400, { detail: 'Invalid or expired link.', code: 'invalid_link' })
+    openAt('/signin/link#old-token')
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in' }))
+    await screen.findByRole('button', { name: 'Back to sign in' })
+
+    handlers['/auth/email-link/consume'] = () =>
+      json(200, { access_token: ACCESS, expires_in: 3600, user: USER })
+    act(() => {
+      window.history.pushState(null, '', `/signin/link#${LINK_TOKEN}`)
+      window.dispatchEvent(new HashChangeEvent('hashchange'))
+    })
+
+    const button = await screen.findByRole('button', { name: 'Sign in' })
+    expect(
+      screen.queryByText('This sign-in link or code is invalid or has expired. Ask for a new one.'),
+    ).toBeNull()
+    expect(window.location.hash).toBe('')
+    fireEvent.click(button)
+    expect(await screen.findByText('HOME PAGE')).toBeInTheDocument()
+    expect(bodies['/auth/email-link/consume']).toEqual([
+      { token: 'old-token' },
+      { token: LINK_TOKEN },
+    ])
   })
 
   it('Sign in is the focused control, so Enter completes the step', async () => {

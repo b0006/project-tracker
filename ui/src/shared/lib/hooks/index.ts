@@ -1,3 +1,3 @@
 export { useAppDispatch } from './useAppDispatch'
 export { useTheme } from './useTheme'
-export { useFragmentToken } from './useFragmentToken'
+export { captureFragmentToken, useFragmentToken } from './useFragmentToken'

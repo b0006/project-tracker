@@ -1,5 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
@@ -153,6 +153,24 @@ describe('/verify-email', () => {
     await screen.findByRole('button', { name: 'Go to the tracker' })
     expectIncomplete()
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('a link opened in the tab that shows "incomplete" takes the new token and clears the URL', async () => {
+    openAt('/verify-email')
+    renderPage()
+    await screen.findByRole('button', { name: 'Go to the tracker' })
+    expectIncomplete()
+
+    act(() => {
+      window.history.pushState(null, '', `/verify-email#${VERIFY_TOKEN}`)
+      window.dispatchEvent(new HashChangeEvent('hashchange'))
+    })
+
+    const button = await screen.findByRole('button', { name: 'Confirm email' })
+    expect(window.location.href).not.toContain(VERIFY_TOKEN)
+    fireEvent.click(button)
+    expect(await screen.findByText('Email confirmed')).toBeInTheDocument()
+    expect(bodies['/auth/verify-email']).toEqual([{ token: VERIFY_TOKEN }])
   })
 
   it('Confirm email is the focused control, so Enter completes the step', async () => {

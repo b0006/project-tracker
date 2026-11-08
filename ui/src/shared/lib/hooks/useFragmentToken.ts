@@ -1,31 +1,68 @@
 import { useLayoutEffect, useState } from 'react'
+import { getRouteSignInLink, getRouteVerifyEmail } from '@/shared/const/router'
+
+// The only pages whose emailed links carry a token in the fragment.
+const FRAGMENT_PAGES: ReadonlySet<string> = new Set([getRouteSignInLink(), getRouteVerifyEmail()])
+
+// The token `captureFragmentToken` took from the URL before React started. Memory only: never
+// storage, Redux or a log. The hook takes it once, then the slot is emptied on commit.
+let captured: string | null = null
 
 const readFragment = (): string | null => {
   const raw = window.location.hash.replace(/^#/, '')
   return raw === '' ? null : raw
 }
 
+// Keep the router's own history state (its entry key and index); only the URL changes.
+const clearFragment = (): void => {
+  if (!window.location.hash) return
+  window.history.replaceState(
+    window.history.state,
+    '',
+    window.location.pathname + window.location.search,
+  )
+}
+
 /**
- * The token of an emailed link, read once from the URL fragment and cleared from the address
- * bar at once (UI-SPEC A12, Interaction Contract 3). The state initializer reads the fragment
- * on the first render. The layout effect then replaces the history entry without the fragment.
- * That happens before the first paint and before any request, so the token never stays in the
- * address bar, the history entry or a screenshot. A reload finds no fragment and gets `null`.
+ * Takes an auth link's token out of the URL synchronously, before `createRoot`, so no script that
+ * runs later (an edge-injected analytics beacon, say) can see it in `location.href`. Only on
+ * `/signin/link` and `/verify-email`; any other page keeps its fragment (Settings uses
+ * `#password`). Call it once, first thing in `main.tsx`.
+ */
+export const captureFragmentToken = (): void => {
+  if (!FRAGMENT_PAGES.has(window.location.pathname)) return
+  const token = readFragment()
+  if (token === null) return
+  captured = token
+  clearFragment()
+}
+
+/**
+ * The token of an emailed link, from the URL fragment, which never stays in the address bar or
+ * the session history entry. The token normally comes from `captureFragmentToken`; if that did
+ * not run, the state initializer reads the fragment and the layout effect clears it before the
+ * first paint and before any request. A reload finds no fragment and gets `null`.
+ *
+ * Opening another link in the same tab is a same-document fragment navigation: no reload and a
+ * new history entry holding the token. The `hashchange` listener takes the new token, clears that
+ * entry's URL and returns the new token, so the caller can reset its state (key on the token).
  *
  * The token lives in the caller's component state only: never in Redux, the RTK cache,
  * storage or a log.
  */
 export const useFragmentToken = (): string | null => {
-  const [token] = useState(readFragment)
+  const [token, setToken] = useState(() => captured ?? readFragment())
 
   useLayoutEffect(() => {
-    if (!window.location.hash) return
-    // Keep the router's own history state (its entry key and index); only the URL changes.
-    window.history.replaceState(
-      window.history.state,
-      '',
-      window.location.pathname + window.location.search,
-    )
+    captured = null
+    clearFragment()
+    const onHashChange = () => {
+      const next = readFragment()
+      if (next !== null) setToken(next)
+      clearFragment()
+    }
+    window.addEventListener('hashchange', onHashChange)
+    return () => window.removeEventListener('hashchange', onHashChange)
   }, [])
 
   return token
