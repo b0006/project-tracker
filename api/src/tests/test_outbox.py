@@ -349,6 +349,33 @@ async def test_a_crash_between_claim_and_record_resends_with_the_same_key(
     assert (row.status, row.attempts, row.provider_id) == ("sent", 2, "first")
 
 
+async def test_a_crash_loop_stops_resending_after_five_claims(
+    resend_backend, monkeypatch: pytest.MonkeyPatch
+):
+    # WR-06: a worker that dies between the claim and the record every time must not resend
+    # forever; the claim-side `too_many_attempts` guard is the only thing that ends it.
+    row_id = await _queue_login(expires_at=NOW + timedelta(hours=2))
+    client, rec = mailer(_answer(200, {"id": "lost"}))
+
+    async def crashed(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(email_service, "record_result", crashed)
+    for k in range(email_service.MAX_ATTEMPTS):
+        await _drain(NOW + k * email_service.CLAIM_LEASE, client)
+        assert len(rec.requests) == k + 1
+    row = await _row(row_id)
+    assert (row.status, row.attempts) == ("pending", email_service.MAX_ATTEMPTS)
+
+    await _drain(NOW + email_service.MAX_ATTEMPTS * email_service.CLAIM_LEASE, client)
+    await client.aclose()
+    assert len(rec.requests) == email_service.MAX_ATTEMPTS  # no sixth send
+    assert {r.headers["Idempotency-Key"] for r in rec.requests} == {row.idempotency_key}
+    row = await _row(row_id)
+    assert (row.status, row.last_error) == ("failed", "too_many_attempts")
+    assert row.body_text is None and row.body_html is None
+
+
 # ── expiry and the daily budget ─────────────────────────────────────────────────────────────
 
 
