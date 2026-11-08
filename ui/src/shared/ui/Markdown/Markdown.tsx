@@ -1,4 +1,4 @@
-import { createContext, useContext, useMemo, type CSSProperties, type JSX, type ReactNode } from 'react'
+import { createContext, useContext, useId, useMemo, type CSSProperties, type JSX, type ReactNode } from 'react'
 import ReactMarkdown, { type Components, type ExtraProps, type Options } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeSanitize from 'rehype-sanitize'
@@ -8,6 +8,7 @@ import { attachmentPath } from '@/shared/api'
 import { getRouteTicket, RoutePaths } from '@/shared/const/router'
 import { formatTicketKey, parseTicketRef } from '@/shared/lib/tickets/ticketKey'
 import { AttachmentImage, AttachmentLink } from './AttachmentFile'
+import { CLOBBER_PREFIX, FOOTNOTE_LABEL_ID, footnotePrefix } from './footnoteIds'
 import { hastText, rehypeHeadingIds } from './rehypeHeadingIds'
 
 interface Props {
@@ -116,6 +117,8 @@ interface MdContextValue {
   ticketRe: RegExp
   headingStyle: ReturnType<typeof headingStyles>
   renderHeadingLink?: (anchor: string, text: string) => ReactNode
+  /** This instance's footnotes label id (remark-rehype gives every instance the same one). */
+  footnoteLabelId: string
 }
 
 // What the module-level components below read. Passing it through context (not closures built in
@@ -166,17 +169,17 @@ const MdImg = ({ src, alt }: Props_<'img'>) => {
   return alt ? <>{alt}</> : null
 }
 
-// The sanitiser prefixes every generated id (and aria-describedby) with this; footnote hrefs are
-// generated too, so they get the same prefix to keep pointing at their targets.
-const CLOBBER_PREFIX = 'user-content-'
-
+// The sanitiser prefixes every generated id (and aria-describedby) with CLOBBER_PREFIX; footnote
+// hrefs are generated too, so they get the same prefix to keep pointing at their targets.
 const isFootnoteLink = (props: Record<string, unknown>) =>
   'data-footnote-ref' in props || 'data-footnote-backref' in props
 
 // Everything else the sanitiser kept (`id`, `className`, `aria-*`, `data-footnote-*`) is passed
 // through, so footnote references and back-references keep their ids and targets (WR-09).
 const MdLink = (props: Props_<'a'>) => {
+  const { footnoteLabelId } = useMd()
   const { href, children, ...rest } = domProps(props)
+  if (rest['aria-describedby'] === FOOTNOTE_LABEL_ID) rest['aria-describedby'] = footnoteLabelId
   const footnoteHref =
     href?.startsWith('#') && isFootnoteLink(rest) ? `#${CLOBBER_PREFIX}${href.slice(1)}` : href
   const target = footnoteHref ? linkTarget(footnoteHref) : null
@@ -258,9 +261,14 @@ const MdTable = ({ children: inner }: Props_<'table'>) => {
 
 /** Outside docs mode only the footnotes label needs a change: hidden, as on GitHub. */
 const BaseH2 = (props: Props_<'h2'>) => {
+  const { footnoteLabelId } = useMd()
   const { style, ...rest } = domProps(props)
-  return <h2 {...rest} style={isScreenReaderOnly(rest.className) ? VISUALLY_HIDDEN : style} />
+  if (!isScreenReaderOnly(rest.className)) return <h2 {...rest} style={style} />
+  return <h2 {...rest} id={labelId(rest.id, footnoteLabelId)} style={VISUALLY_HIDDEN} />
 }
+
+/** The footnotes label's id, made this instance's own (R2 IN-02). */
+const labelId = (id: string | undefined, own: string) => (id === FOOTNOTE_LABEL_ID ? own : id)
 
 const BASE_COMPONENTS: Components = {
   img: MdImg,
@@ -291,10 +299,10 @@ const isScreenReaderOnly = (className: unknown) =>
 /** A docs-mode h1-h4: the server's anchor as its id, focusable for deep links, the link slot. */
 const docHeading = (Tag: HeadingTag) =>
   function DocHeading({ node, id, className, children: inner }: Props_<typeof Tag>) {
-    const { headingStyle, renderHeadingLink } = useMd()
+    const { headingStyle, renderHeadingLink, footnoteLabelId } = useMd()
     if (isScreenReaderOnly(className)) {
       return (
-        <Tag id={id} className={className} style={VISUALLY_HIDDEN}>
+        <Tag id={labelId(id, footnoteLabelId)} className={className} style={VISUALLY_HIDDEN}>
           {inner}
         </Tag>
       )
@@ -377,9 +385,9 @@ type PluggableList = NonNullable<Options['rehypePlugins']>
 const BASE_REHYPE: PluggableList = [rehypeSanitize]
 const DOCS_REHYPE: PluggableList = [rehypeSanitize, rehypeHeadingIds]
 const REMARK: PluggableList = [remarkGfm]
-// No prefix from remark-rehype: rehype-sanitize adds `user-content-` to every generated id itself,
-// so with both the footnote ids came out double-prefixed and no footnote link had a target.
-const REMARK_REHYPE: Options['remarkRehypeOptions'] = { clobberPrefix: '' }
+// remark-rehype's own prefix is only the instance's footnote prefix: rehype-sanitize adds
+// `user-content-` to every generated id itself, and with both the default `user-content-` came out
+// twice and no footnote link had a target (WR-09).
 
 /**
  * Renders markdown, sanitised by rehype-sanitize (no raw HTML). Autolinks `UL-42`, `ul-42` and
@@ -398,6 +406,12 @@ export const Markdown = ({
 }: Props) => {
   const { token } = theme.useToken()
   const ticketRe = ticketHashRefs ? TICKET_RE : TICKET_KEY_RE
+  const instanceId = useId()
+  const prefix = footnotePrefix(headingIds, instanceId)
+  const remarkRehype = useMemo<Options['remarkRehypeOptions']>(
+    () => ({ clobberPrefix: prefix }),
+    [prefix],
+  )
   const ctx = useMemo<MdContextValue>(
     () => ({
       token,
@@ -405,8 +419,9 @@ export const Markdown = ({
       ticketRe,
       headingStyle: headingStyles(token),
       renderHeadingLink,
+      footnoteLabelId: `${CLOBBER_PREFIX}${prefix}footnote-label`,
     }),
-    [token, headingIds, ticketRe, renderHeadingLink],
+    [token, headingIds, ticketRe, renderHeadingLink, prefix],
   )
   if (!children) return <span style={{ color: token.colorTextTertiary }}>—</span>
 
@@ -415,7 +430,7 @@ export const Markdown = ({
       <MdContext.Provider value={ctx}>
         <ReactMarkdown
           remarkPlugins={REMARK}
-          remarkRehypeOptions={REMARK_REHYPE}
+          remarkRehypeOptions={remarkRehype}
           rehypePlugins={headingIds ? DOCS_REHYPE : BASE_REHYPE}
           components={headingIds ? DOCS_COMPONENTS : BASE_COMPONENTS}
         >

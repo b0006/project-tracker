@@ -3,6 +3,7 @@ import { App } from 'antd'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearAccessToken, setAccessToken } from '@/shared/api'
+import { isFootnoteAnchor } from './footnoteIds'
 import { Markdown } from './Markdown'
 
 const renderMd = (md: string) =>
@@ -293,6 +294,33 @@ describe('Markdown linked images and footnotes (WR-04, WR-09)', () => {
     expect(ref).toHaveAttribute('id', backTarget)
     const label = ref!.getAttribute('aria-describedby')!
     expect(container.querySelector(`[id="${label}"]`)).toHaveTextContent('Footnotes')
+  })
+
+  it('gives each instance its own footnote ids, so two bodies on one page never collide (R2 IN-02)', () => {
+    const { container } = render(
+      <MemoryRouter>
+        <Markdown>{'A[^1]\n\n[^1]: First.\n'}</Markdown>
+        <Markdown>{'B[^1]\n\n[^1]: Second.\n'}</Markdown>
+        <Markdown headingIds ticketHashRefs={false}>{'C[^1]\n\n[^1]: Third.\n'}</Markdown>
+      </MemoryRouter>,
+    )
+    const ids = [...container.querySelectorAll('[id]')].map((el) => el.id)
+    expect(ids.length).toBe(9)
+    expect(new Set(ids).size).toBe(ids.length)
+    // Every reference still points at its own body's note.
+    for (const ref of container.querySelectorAll('a[data-footnote-ref]')) {
+      const body = ref.closest('.markdown-body')!
+      expect(body.querySelector(`[id="${ref.getAttribute('href')!.slice(1)}"]`)).not.toBeNull()
+    }
+    // The doc body's ids are fixed, so a footnote deep link survives a reload.
+    expect(ids).toContain('user-content-Doc-fn-1')
+    expect(ids.every((id) => isFootnoteAnchor(id))).toBe(true)
+  })
+
+  it('a heading slug is never a footnote anchor (R2 IN-03)', () => {
+    expect(isFootnoteAnchor('user-content-fn-1')).toBe(false)
+    expect(isFootnoteAnchor('user-content-doc-fn-1')).toBe(false)
+    expect(isFootnoteAnchor('user-content-Doc-fnref-1')).toBe(true)
   })
 
   it('keeps the footnotes label hidden in docs mode: no anchor, no link slot, no docs heading', () => {
