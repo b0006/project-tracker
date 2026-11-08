@@ -23,6 +23,7 @@ vi.mock('@/entities/User', async (importOriginal) => ({
   useSetUserRoleMutation: () => [vi.fn()],
   useLazyMeQuery: () => [vi.fn()],
   usePatchUserMutation: () => [vi.fn(), { isLoading: false }],
+  useCreateLoginLinkMutation: () => [vi.fn()],
 }))
 
 vi.mock('@/entities/GitHub', async (importOriginal) => ({
@@ -227,12 +228,10 @@ describe('UsersPage', () => {
     const rowFor = (name: string) =>
       screen.getAllByRole('row').find((r) => within(r).queryByText(name)) as HTMLElement
 
-    it('the GitHub column comes right after Username', () => {
+    it('the GitHub column comes after Username, Email and Telegram', () => {
       renderPage()
       const headers = screen.getAllByRole('columnheader').map((h) => h.textContent)
-      expect(headers.indexOf('GitHub')).toBe(headers.indexOf('Username') + 1)
-      // The table scrolls inside itself on phones (scroll x 880 with the new column).
-      expect(screen.getByRole('table')).toHaveStyle({ width: '880px' })
+      expect(headers.indexOf('GitHub')).toBe(headers.indexOf('Username') + 3)
     })
 
     it('a bound handle is an external @login link with no note', () => {
@@ -277,6 +276,84 @@ describe('UsersPage', () => {
           "Work from GitHub accounts that aren't mapped to anyone is credited to the built-in GitHub account. It can't log in and isn't listed here.",
         ),
       ).toBeInTheDocument()
+    })
+  })
+
+  describe('Email and Telegram columns (U25, U28)', () => {
+    const UNCONFIRMED_TIP = 'Not confirmed yet. Signing in with an email link sent to it confirms it.'
+
+    const rowFor = (name: string) =>
+      screen.getAllByRole('row').find((r) => within(r).queryByText(name)) as HTMLElement
+
+    const cell = (row: HTMLElement, header: string) => {
+      const headers = screen.getAllByRole('columnheader').map((h) => h.textContent)
+      return within(row).getAllByRole('cell')[headers.indexOf(header)]
+    }
+
+    const boris = (over: Partial<User> = {}) =>
+      user({ id: 2, name: 'Boris', username: 'boris', role: 'member', ...over })
+
+    it('Email follows Username, Telegram follows Email, and the table scrolls inside itself at 1300', () => {
+      renderPage()
+      const headers = screen.getAllByRole('columnheader').map((h) => h.textContent)
+      expect(headers.indexOf('Email')).toBe(headers.indexOf('Username') + 1)
+      expect(headers.indexOf('Telegram')).toBe(headers.indexOf('Email') + 1)
+      expect(screen.getByRole('table')).toHaveStyle({ width: '1300px' })
+    })
+
+    it('no email and no Telegram show a secondary dash in both columns', () => {
+      listState.data = [me, boris({ email: null, email_verified: false, telegram_handle: null })]
+      renderPage()
+      const row = rowFor('Boris')
+      for (const header of ['Email', 'Telegram']) {
+        const dash = within(cell(row, header)).getByText('—')
+        expect(dash.closest('.ant-typography')).toHaveClass('ant-typography-secondary')
+      }
+    })
+
+    it('a confirmed email is the address with its full title and no tag', () => {
+      listState.data = [me, boris({ email: 'boris@example.com', email_verified: true })]
+      renderPage()
+      const emailCell = cell(rowFor('Boris'), 'Email')
+      expect(within(emailCell).getByText('boris@example.com')).toBeInTheDocument()
+      expect(emailCell.querySelector('[title="boris@example.com"]')).not.toBeNull()
+      expect(within(emailCell).queryByText('unconfirmed')).not.toBeInTheDocument()
+    })
+
+    it('an unconfirmed email carries the warning tag with its tooltip', async () => {
+      listState.data = [me, boris({ email: 'boris@example.com', email_verified: false })]
+      renderPage()
+      const emailCell = cell(rowFor('Boris'), 'Email')
+      expect(within(emailCell).getByText('boris@example.com')).toBeInTheDocument()
+      const tag = within(emailCell).getByText('unconfirmed')
+      expect(tag.closest('.ant-tag')).toHaveClass('ant-tag-warning')
+      fireEvent.mouseEnter(tag)
+      expect(await screen.findByText(UNCONFIRMED_TIP)).toBeInTheDocument()
+    })
+
+    it('a valid Telegram handle links to t.me in a new tab', () => {
+      listState.data = [me, boris({ telegram_handle: 'ivan_petrov' })]
+      renderPage()
+      const link = within(cell(rowFor('Boris'), 'Telegram')).getByRole('link', { name: '@ivan_petrov' })
+      expect(link).toHaveAttribute('href', 'https://t.me/ivan_petrov')
+      expect(link).toHaveAttribute('target', '_blank')
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+    })
+
+    it('a handle that fails the client rule is text, never a link (T-05.1-54)', () => {
+      listState.data = [me, boris({ telegram_handle: 'evil/../x' })]
+      renderPage()
+      const telegramCell = cell(rowFor('Boris'), 'Telegram')
+      expect(within(telegramCell).getByText('@evil/../x')).toBeInTheDocument()
+      expect(within(telegramCell).queryByRole('link')).not.toBeInTheDocument()
+    })
+
+    it('a name with markup renders as literal text in the table (T-05.1-53)', () => {
+      const evil = '<img src=x onerror=alert(1)>'
+      listState.data = [me, boris({ name: evil })]
+      renderPage()
+      expect(screen.getByText(evil)).toBeInTheDocument()
+      expect(document.querySelector('img[src="x"]')).toBeNull()
     })
   })
 

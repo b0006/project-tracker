@@ -171,7 +171,8 @@ describe('UserForm against the real store', () => {
       const labels = Array.from(dialog.querySelectorAll('.ant-form-item-label label')).map(
         (l) => l.textContent,
       )
-      expect(labels.indexOf('GitHub handle (optional)')).toBe(labels.indexOf('Display name') + 1)
+      // Email and Telegram (05.1-15) sit between Display name and the handle.
+      expect(labels.indexOf('GitHub handle (optional)')).toBe(labels.indexOf('Display name') + 3)
       expect(
         within(dialog).getByText(
           'Their GitHub username. Tickets move when they push or open PRs either way; with the handle, the work is credited to them. A leading @ is fine.',
@@ -280,6 +281,105 @@ describe('UserForm against the real store', () => {
       expect(
         await within(dialog).findByText('Another account already has this GitHub handle.'),
       ).toBeInTheDocument()
+      expect(screen.queryByText('Account created for Andrey')).not.toBeInTheDocument()
+    })
+  })
+
+  describe('Email and Telegram (D-02)', () => {
+    const EMAIL_EXTRA =
+      "They can sign in with it and get sign-in links. It's saved as unconfirmed, and no email is sent now."
+    const TELEGRAM_EXTRA = 'Their Telegram username. A leading @ is fine.'
+
+    const renderForm = (createResponse: () => Response = () => json(201, created())) => {
+      fetchMock.mockImplementation((input: unknown) =>
+        Promise.resolve(isStatus(input) ? json(200, status(true)) : createResponse()),
+      )
+      render(
+        <Provider store={makeStore()}>
+          <App>
+            <UserForm open onClose={() => {}} />
+          </App>
+        </Provider>,
+      )
+      return screen.getByRole('dialog')
+    }
+
+    const fill = (dialog: HTMLElement, email: string, telegram: string) => {
+      fireEvent.change(within(dialog).getByLabelText('Username'), { target: { value: 'andrey' } })
+      fireEvent.change(within(dialog).getByLabelText('Display name'), { target: { value: 'Andrey' } })
+      fireEvent.change(within(dialog).getByLabelText('Email (optional)'), { target: { value: email } })
+      fireEvent.change(within(dialog).getByLabelText('Telegram (optional)'), {
+        target: { value: telegram },
+      })
+    }
+
+    const submit = (dialog: HTMLElement) =>
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Create account' }))
+
+    const sentBody = async () => {
+      const [input] = createCalls(fetchMock)[0]
+      return JSON.parse(await (input as Request).clone().text()) as Record<string, unknown>
+    }
+
+    it('Email and Telegram follow Display name, before the GitHub handle, with their extras', () => {
+      const dialog = renderForm()
+      const labels = Array.from(dialog.querySelectorAll('.ant-form-item-label label')).map(
+        (l) => l.textContent,
+      )
+      const name = labels.indexOf('Display name')
+      expect(labels.slice(name + 1, name + 4)).toEqual([
+        'Email (optional)',
+        'Telegram (optional)',
+        'GitHub handle (optional)',
+      ])
+      expect(within(dialog).getByText(EMAIL_EXTRA)).toBeInTheDocument()
+      expect(within(dialog).getByText(TELEGRAM_EXTRA)).toBeInTheDocument()
+    })
+
+    it('sends the trimmed email and the handle without its @', async () => {
+      const dialog = renderForm()
+      fill(dialog, ' andrey@example.com ', ' @andrey_dev ')
+      submit(dialog)
+      expect(await screen.findByText('Account created for Andrey')).toBeInTheDocument()
+      const body = await sentBody()
+      expect(body.email).toBe('andrey@example.com')
+      expect(body.telegram_handle).toBe('andrey_dev')
+    })
+
+    it('leaves both out of the request when they are empty', async () => {
+      const dialog = renderForm()
+      fill(dialog, '  ', '')
+      submit(dialog)
+      expect(await screen.findByText('Account created for Andrey')).toBeInTheDocument()
+      const body = await sentBody()
+      expect(body).not.toHaveProperty('email')
+      expect(body).not.toHaveProperty('telegram_handle')
+    })
+
+    it.each([
+      ['not-an-email', 'andrey_dev', 'Enter a valid email address, like ivan@example.com.'],
+      ['', '@abc', 'Telegram usernames use 5–32 letters, numbers or underscores.'],
+      ['', 'bad-handle', 'Telegram usernames use 5–32 letters, numbers or underscores.'],
+    ])('refuses email %j / Telegram %j on the client', async (email, telegram, copy) => {
+      const dialog = renderForm()
+      fill(dialog, email, telegram)
+      submit(dialog)
+      expect(await within(dialog).findByText(copy)).toBeInTheDocument()
+      expect(createCalls(fetchMock)).toHaveLength(0)
+    })
+
+    it.each([
+      ['email_taken', 409, 'Email (optional)', 'Another account already uses this email.'],
+      ['email_invalid', 422, 'Email (optional)', 'Enter a valid email address, like ivan@example.com.'],
+      ['telegram_taken', 409, 'Telegram (optional)', 'Another account already uses this Telegram username.'],
+      ['telegram_invalid', 422, 'Telegram (optional)', 'Telegram usernames use 5–32 letters, numbers or underscores.'],
+    ])('a server %s lands under its field', async (code, httpStatus, label, copy) => {
+      const dialog = renderForm(() => json(httpStatus, { detail: 'raw', code }))
+      fill(dialog, 'andrey@example.com', 'andrey_dev')
+      submit(dialog)
+      const message = await within(dialog).findByText(copy)
+      const item = within(dialog).getByLabelText(label).closest('.ant-form-item') as HTMLElement
+      expect(item).toContainElement(message)
       expect(screen.queryByText('Account created for Andrey')).not.toBeInTheDocument()
     })
   })

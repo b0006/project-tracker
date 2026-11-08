@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { User } from '@/entities/User'
+import { ContactDetailsModal } from './ContactDetailsModal'
 import { GitHubHandleModal } from './GitHubHandleModal'
 import { SignInLinkReveal } from './SignInLinkReveal'
 import { UserAdminActions } from './UserAdminActions'
@@ -17,6 +18,7 @@ const fetchMe = vi.fn()
 const patchUser = vi.fn()
 const createLoginLink = vi.fn()
 let patchLoading = false
+let linkSession: { until: Date } | null = null
 let statusState: { data?: { token_configured: boolean; org: string }; isLoading: boolean } = {
   isLoading: true,
 }
@@ -30,6 +32,11 @@ vi.mock('@/entities/User', async (importOriginal) => ({
   useLazyMeQuery: () => [fetchMe],
   useCreateLoginLinkMutation: () => [createLoginLink],
   usePatchUserMutation: () => [patchUser, { isLoading: patchLoading }],
+}))
+
+vi.mock('@/shared/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/shared/api')>()),
+  useLinkSession: () => linkSession,
 }))
 
 vi.mock('@/entities/GitHub', async (importOriginal) => ({
@@ -115,13 +122,15 @@ describe('UserAdminActions', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     patchLoading = false
+    linkSession = null
     statusState = { isLoading: true }
   })
 
-  it('an active teammate gets GitHub handle, Copy sign-in link, Reset password, Make lead and Deactivate', () => {
+  it('an active teammate gets GitHub handle, Email and Telegram, Copy sign-in link, Reset password, Make lead and Deactivate', () => {
     renderActions(user())
     expect(menuItemLabels(openMenu('Boris'))).toEqual([
       'GitHub handle',
+      'Email and Telegram',
       'Copy sign-in link',
       'Reset password',
       'Make lead',
@@ -145,9 +154,13 @@ describe('UserAdminActions', () => {
     expect(item(menu, 'Make member')).not.toHaveAttribute('aria-disabled', 'true')
   })
 
-  it('your own row offers GitHub handle and Make member (U15: the lead too)', () => {
+  it('your own row offers GitHub handle, Email and Telegram and Make member (U15, U24: the lead too)', () => {
     renderActions(me, 2)
-    expect(menuItemLabels(openMenu('Lena'))).toEqual(['GitHub handle', 'Make member'])
+    expect(menuItemLabels(openMenu('Lena'))).toEqual([
+      'GitHub handle',
+      'Email and Telegram',
+      'Make member',
+    ])
   })
 
   it('a deactivated row offers only Reactivate, with no confirm', async () => {
@@ -361,6 +374,212 @@ describe('UserAdminActions', () => {
       const evil = '<img src=x onerror=alert(1)>'
       await openReveal(user({ id: 7, name: evil }))
       expect(screen.getByText(`Sign-in link for ${evil}`)).toBeInTheDocument()
+      expect(document.querySelector('img[src="x"]')).toBeNull()
+    })
+  })
+
+  describe('Email and Telegram modal (D-02, D-03, U24)', () => {
+    const EMAIL_EXTRA =
+      "Saved as unconfirmed, and no email is sent now. It's confirmed the first time they sign in with an email link."
+    const TELEGRAM_EXTRA = 'Their Telegram username. A leading @ is fine.'
+    const onClose = vi.fn()
+
+    const boris = (over: Partial<User> = {}) =>
+      user({ email: 'boris@example.com', email_verified: false, telegram_handle: 'boris_tg', ...over })
+
+    // The modal's own contract, rendered directly so open/close is read from onClose.
+    const openContacts = async (target: User, isSelf = false) => {
+      render(
+        <App>
+          <ContactDetailsModal user={target} isSelf={isSelf} open onClose={onClose} />
+        </App>,
+      )
+      expect(await screen.findByText(`Email and Telegram for ${target.name}`)).toBeInTheDocument()
+      return screen.getByRole('dialog')
+    }
+
+    const type = (dialog: HTMLElement, label: string, value: string) =>
+      fireEvent.change(within(dialog).getByLabelText(label), { target: { value } })
+
+    const save = (dialog: HTMLElement) =>
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Save contact details' }))
+
+    it('the menu item opens the modal for that user, the lead included', async () => {
+      renderActions(me, 2)
+      fireEvent.click(item(openMenu('Lena'), 'Email and Telegram'))
+      expect(await screen.findByText('Email and Telegram for Lena')).toBeInTheDocument()
+    })
+
+    it('is absent on a deactivated row', () => {
+      renderActions(user({ is_active: false }))
+      expect(menuItemLabels(openMenu('Boris'))).not.toContain('Email and Telegram')
+    })
+
+    it('opens pre-filled, with both optional fields, their extras and the footer', async () => {
+      const dialog = await openContacts(boris())
+      expect(within(dialog).getByLabelText('Email (optional)')).toHaveValue('boris@example.com')
+      expect(within(dialog).getByLabelText('Telegram (optional)')).toHaveValue('boris_tg')
+      expect(within(dialog).getByText(EMAIL_EXTRA)).toBeInTheDocument()
+      expect(within(dialog).getByText(TELEGRAM_EXTRA)).toBeInTheDocument()
+      expect(within(dialog).getByRole('button', { name: 'Close without saving' })).toBeInTheDocument()
+      expect(within(dialog).getByRole('button', { name: 'Save contact details' })).toHaveClass(
+        'ant-btn-primary',
+      )
+      expect(within(dialog).queryByLabelText('Current password')).not.toBeInTheDocument()
+    })
+
+    it('sends only the changed field and toasts', async () => {
+      patchUser.mockReturnValue(ok(boris({ telegram_handle: 'new_handle' })))
+      const dialog = await openContacts(boris())
+      type(dialog, 'Telegram (optional)', ' @new_handle ')
+      save(dialog)
+      expect(await screen.findByText('Contact details saved for Boris.')).toBeInTheDocument()
+      expect(patchUser).toHaveBeenCalledWith({
+        userId: 2,
+        userPatchRequest: { telegram_handle: 'new_handle' },
+      })
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
+    })
+
+    it('emptied fields send null, which clears them', async () => {
+      patchUser.mockReturnValue(ok(boris({ email: null, telegram_handle: null })))
+      const dialog = await openContacts(boris())
+      type(dialog, 'Email (optional)', '  ')
+      type(dialog, 'Telegram (optional)', '')
+      save(dialog)
+      expect(await screen.findByText('Contact details saved for Boris.')).toBeInTheDocument()
+      expect(patchUser).toHaveBeenCalledWith({
+        userId: 2,
+        userPatchRequest: { email: null, telegram_handle: null },
+      })
+    })
+
+    it("a teammate's new email needs no password", async () => {
+      patchUser.mockReturnValue(ok(boris({ email: 'new@example.com' })))
+      const dialog = await openContacts(boris())
+      type(dialog, 'Email (optional)', 'new@example.com')
+      expect(within(dialog).queryByLabelText('Current password')).not.toBeInTheDocument()
+      save(dialog)
+      await waitFor(() =>
+        expect(patchUser).toHaveBeenCalledWith({
+          userId: 2,
+          userPatchRequest: { email: 'new@example.com' },
+        }),
+      )
+    })
+
+    it.each([
+      ['not-an-email', 'Email (optional)', 'Enter a valid email address, like ivan@example.com.'],
+      ['@abc', 'Telegram (optional)', 'Telegram usernames use 5–32 letters, numbers or underscores.'],
+    ])('refuses %j on the client under its field', async (value, label, copy) => {
+      const dialog = await openContacts(boris())
+      type(dialog, label, value)
+      save(dialog)
+      expect(await within(dialog).findByText(copy)).toBeInTheDocument()
+      expect(patchUser).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['email_taken', 409, 'Email (optional)', 'Another account already uses this email.'],
+      ['email_invalid', 422, 'Email (optional)', 'Enter a valid email address, like ivan@example.com.'],
+      ['telegram_taken', 409, 'Telegram (optional)', 'Another account already uses this Telegram username.'],
+      ['telegram_invalid', 422, 'Telegram (optional)', 'Telegram usernames use 5–32 letters, numbers or underscores.'],
+    ])('a server %s lands under its field, not a toast', async (code, status, label, copy) => {
+      patchUser.mockReturnValue(fail(code, status))
+      const dialog = await openContacts(boris())
+      type(dialog, 'Email (optional)', 'other@example.com')
+      type(dialog, 'Telegram (optional)', 'other_tg')
+      save(dialog)
+      const message = await within(dialog).findByText(copy)
+      const field = within(dialog).getByLabelText(label).closest('.ant-form-item') as HTMLElement
+      expect(field).toContainElement(message)
+      expect(onClose).not.toHaveBeenCalled()
+    })
+
+    it('any other server error is the mapped toast and the modal stays open', async () => {
+      patchUser.mockReturnValue(fail('forbidden', 403))
+      const dialog = await openContacts(boris())
+      type(dialog, 'Telegram (optional)', 'other_tg')
+      save(dialog)
+      expect(await screen.findByText('Only a lead can do that.')).toBeInTheDocument()
+      expect(onClose).not.toHaveBeenCalled()
+    })
+
+    it('on your own row a different email asks for the current password and sends it (D-03)', async () => {
+      patchUser.mockReturnValue(ok({ ...me, email: 'lena@new.example' }))
+      const dialog = await openContacts({ ...me, email: 'lena@example.com' }, true)
+      expect(within(dialog).queryByLabelText('Current password')).not.toBeInTheDocument()
+      type(dialog, 'Email (optional)', 'lena@new.example')
+      const password = await within(dialog).findByLabelText('Current password')
+      expect(within(dialog).getByText('Needed to change your email.')).toBeInTheDocument()
+      save(dialog)
+      expect(await within(dialog).findByText('Enter your current password.')).toBeInTheDocument()
+      expect(patchUser).not.toHaveBeenCalled()
+      fireEvent.change(password, { target: { value: 'my-current-pw' } })
+      save(dialog)
+      await waitFor(() =>
+        expect(patchUser).toHaveBeenCalledWith({
+          userId: 1,
+          userPatchRequest: { email: 'lena@new.example', current_password: 'my-current-pw' },
+        }),
+      )
+    })
+
+    it('on your own row a letter-case change of the email asks for no password', async () => {
+      const dialog = await openContacts({ ...me, email: 'lena@example.com' }, true)
+      type(dialog, 'Email (optional)', 'Lena@Example.com')
+      expect(within(dialog).queryByLabelText('Current password')).not.toBeInTheDocument()
+    })
+
+    it('inside the fresh-link window your own email change needs no password (D-10)', async () => {
+      linkSession = { until: new Date(Date.now() + 60_000) }
+      const dialog = await openContacts({ ...me, email: 'lena@example.com' }, true)
+      type(dialog, 'Email (optional)', 'lena@new.example')
+      expect(within(dialog).queryByLabelText('Current password')).not.toBeInTheDocument()
+    })
+
+    it('a wrong current password shows under its field', async () => {
+      patchUser.mockReturnValue(fail('invalid_current_password', 400))
+      const dialog = await openContacts({ ...me, email: 'lena@example.com' }, true)
+      type(dialog, 'Email (optional)', 'lena@new.example')
+      fireEvent.change(await within(dialog).findByLabelText('Current password'), {
+        target: { value: 'wrong-pw' },
+      })
+      save(dialog)
+      const message = await within(dialog).findByText('That password is incorrect.')
+      const field = within(dialog).getByLabelText('Current password').closest('.ant-form-item') as HTMLElement
+      expect(field).toContainElement(message)
+      expect(onClose).not.toHaveBeenCalled()
+    })
+
+    it('Close without saving closes with no request', async () => {
+      const dialog = await openContacts(boris())
+      type(dialog, 'Telegram (optional)', 'other_tg')
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Close without saving' }))
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
+      expect(patchUser).not.toHaveBeenCalled()
+    })
+
+    it('Esc closes it while idle', async () => {
+      await openContacts(boris())
+      fireEvent.keyDown(window, { key: 'Escape' })
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
+    })
+
+    it('while the save is in flight Esc does not close and the buttons are locked', async () => {
+      patchLoading = true
+      const dialog = await openContacts(boris())
+      expect(document.querySelector('.ant-modal-close')).toBeNull()
+      expect(within(dialog).getByRole('button', { name: 'Close without saving' })).toBeDisabled()
+      fireEvent.keyDown(window, { key: 'Escape' })
+      await new Promise((r) => setTimeout(r, 20))
+      expect(onClose).not.toHaveBeenCalled()
+    })
+
+    it('a name with markup renders as text in the title (T-05.1-53)', async () => {
+      const evil = '<img src=x onerror=alert(1)>'
+      await openContacts(boris({ name: evil }))
+      expect(screen.getByText(`Email and Telegram for ${evil}`)).toBeInTheDocument()
       expect(document.querySelector('img[src="x"]')).toBeNull()
     })
   })
