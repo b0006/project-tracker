@@ -13,7 +13,11 @@ from alembic.autogenerate import produce_migrations, render_python_code
 from alembic.operations import ops
 from alembic.runtime.migration import MigrationContext
 
-from src.core.migration_guard import BatchOnFtsTableError, process_revision_directives
+from src.core.migration_guard import (
+    FTS_TABLES,
+    BatchOnFtsTableError,
+    process_revision_directives,
+)
 from src.models import Base
 
 from .test_migrations import _ok
@@ -50,7 +54,7 @@ def test_no_revision_batches_an_fts_table(path: Path):
     if path.name[:4] in _GRANDFATHERED:
         assert set(_batch_tables(path)) & {"tickets"}  # the detector does see the known case
         return
-    bad = sorted(set(_batch_tables(path)) & {"tickets", "comments"})
+    bad = sorted(set(_batch_tables(path)) & FTS_TABLES)
     assert not bad, f"{path.name} uses batch_alter_table on {bad} (drops the FTS triggers)"
 
 
@@ -73,7 +77,7 @@ def test_hook_unwraps_plain_column_ops_on_fts_tables_only():
     assert script.upgrade_ops.ops == [add, users]
 
 
-@pytest.mark.parametrize("table", ["tickets", "comments"])
+@pytest.mark.parametrize("table", ["tickets", "comments", "doc_sections"])
 def test_hook_refuses_a_rebuild_on_fts_tables(table):
     alter = ops.AlterColumnOp(table, "body_md", nullable=True)
     with pytest.raises(BatchOnFtsTableError, match=table):

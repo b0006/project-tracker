@@ -24,7 +24,10 @@ three. While a network job runs, `keepalive` (the loop's heartbeat writer) is ca
 Jobs: `friday_drafts` (period = cycle key), `prune` (period = `TEAM_TZ` date),
 `github_reconcile` (period = `TEAM_TZ` date, due from 03:00, only with a token) and
 `github_delivery_sweep` (period = UTC half-hour like `2026-11-08T03:30Z`, only with a token,
-`GITHUB_HOOK_ID` and `GITHUB_HOOK_SCOPE`).
+`GITHUB_HOOK_ID` and `GITHUB_HOOK_SCOPE`) and `docs_sync` (period = the docs bundle key,
+`docs_service.bundle_key`: a hash of the bundled repo docs plus `OUTLINE_VERSION`, so it runs once
+per release that changes the docs; a code-only outline change bumps `OUTLINE_VERSION`. A broken
+bundle fails the run before any write and archives nothing).
 
 Catch-up: `friday_drafts` is due for the active cycle from its Friday 15:00 `TEAM_TZ` and for
 the previous week's cycle (an existing row, never created), so a worker that was down on Friday
@@ -46,10 +49,10 @@ from sqlalchemy import and_, or_, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from ..core.config import settings
+from ..core.config import docs_source_dir, settings
 from ..core.cycle_calendar import first_last_day, parse_cycle_key, prev_week
 from ..models import Cycle, ScheduledRun
-from ..services import cycle_service
+from ..services import cycle_service, docs_service
 from . import jobs
 from .errors import Interrupted, describe_error
 
@@ -191,6 +194,16 @@ async def _run_sweep(
     await jobs.github_delivery_sweep(session_factory, client=client, now=now, stop=stop)
 
 
+async def _docs_bundle_key(_db: AsyncSession, now: datetime) -> list[str]:
+    """One period per bundle content (`docs_service.bundle_key`), due at once."""
+    return [docs_service.bundle_key(docs_source_dir())]
+
+
+async def _run_docs_sync(db: AsyncSession, *, period_key: str, now: datetime) -> None:
+    # Flushes only: the claim and the synced pages commit together (or roll back together).
+    await docs_service.sync_repo_docs(db, root=docs_source_dir(), source_ref=period_key)
+
+
 JOBS: dict[str, Job] = {
     "friday_drafts": Job(
         name="friday_drafts", kind="db", run=_run_friday, periods=_friday_period_keys
@@ -212,6 +225,7 @@ JOBS: dict[str, Job] = {
         enabled=_has_hook,
         needs="token_and_hook",
     ),
+    "docs_sync": Job(name="docs_sync", kind="db", run=_run_docs_sync, periods=_docs_bundle_key),
 }
 
 

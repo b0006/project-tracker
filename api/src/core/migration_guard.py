@@ -1,10 +1,11 @@
-"""Autogenerate guard: no Alembic batch mode on `tickets` or `comments` (D-29, review WR-10).
+"""Autogenerate guard: no Alembic batch mode on `tickets`, `comments` or `doc_sections` (D-29,
+review WR-10; `doc_sections` since 05-02).
 
 `alembic/env.py` sets `render_as_batch=True` so autogenerate stays SQLite-friendly for the other
 tables. Batch mode rebuilds a table (CREATE new, copy, DROP old, RENAME), and the DROP takes the
 FTS5 sync triggers with it: that is how 0003 silently broke ticket search.
 
-`process_revision_directives` is wired into `env.py`. For `tickets` and `comments` it:
+`process_revision_directives` is wired into `env.py`. For every table in `FTS_TABLES` it:
 - unwraps add/drop column and create/drop index ops, so they render as plain `op.add_column(...)`
   and friends. SQLite runs these as an in-place ALTER, with no rebuild;
 - refuses everything else, such as an alter_column or a constraint change. Those need a
@@ -15,7 +16,8 @@ from __future__ import annotations
 
 from alembic.operations import ops
 
-FTS_TABLES = frozenset({"tickets", "comments"})
+# Every table with FTS5 sync triggers (0013 added `doc_sections` → `doc_sections_fts`).
+FTS_TABLES = frozenset({"tickets", "comments", "doc_sections"})
 
 _PLAIN_OK = (ops.AddColumnOp, ops.DropColumnOp, ops.CreateIndexOp, ops.DropIndexOp)
 

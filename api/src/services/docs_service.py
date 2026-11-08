@@ -16,11 +16,19 @@ The docs rules shared by REST, MCP, the CLI and the worker. Rules:
   `doc_pages.current_version`;
 - sections and anchors come only from `core/doc_outline.py` (one algorithm, D-08);
 - repo ADRs carry the status parsed from their front matter (D-03, D-14): an unknown status fails
-  the whole sync before any write; links between repo docs are rewritten on read, never stored.
+  the whole sync before any write; links between repo docs are rewritten on read, never stored;
+- the sync fails closed (05-02, Pitfall 5): a missing fixed file, or no ADR file at all while
+  repo ADR pages exist, raises `DocsBundleError` before any write, so a wrong `DOCS_SOURCE_DIR`
+  or a partial bundle never archives the docs. A repo page whose file vanished is archived; its
+  return unarchives it;
+- `bundle_key(root)` is the worker's `docs_sync` period: a hash of the bundle files plus
+  `OUTLINE_VERSION`, memoized per process on the files' (size, mtime) so the 5 s tick does not
+  rehash them.
 """
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -51,6 +59,53 @@ def _now() -> datetime:
 
 
 # ── Repo sync ─────────────────────────────────────────────────────────────────
+
+
+class DocsBundleError(RuntimeError):
+    """The bundle under the docs root is incomplete; the sync refuses it before any write."""
+
+
+_BUNDLE_KEY_LEN = 12
+# One entry: (root, signature) -> key. The signature is cheap (stat only), the key is a full hash.
+_bundle_key_memo: dict[Path, tuple[tuple, str]] = {}
+
+
+def _bundle_signature(root: Path) -> tuple:
+    entries: list[tuple[str, int, int]] = []
+    candidates = [
+        *doc_outline.FIXED_BUNDLE,
+        *(f"{doc_outline.ADR_DIR}/{p.name}" for p in root.glob(doc_outline.ADR_GLOB)),
+    ]
+    for relpath in sorted(set(candidates)):
+        try:
+            st = (root / relpath).stat()
+        except OSError:
+            continue
+        entries.append((relpath, st.st_size, st.st_mtime_ns))
+    return (tuple(entries), doc_outline.OUTLINE_VERSION)
+
+
+def bundle_key(root: Path) -> str:
+    """The first 12 hex of sha256 over every bundle file (sorted by relpath: `relpath \\0 bytes
+    \\0`) and `outline:<OUTLINE_VERSION>`. A code-only outline change bumps the version, so the
+    key (and with it the worker's `docs_sync` period) changes too (Pitfall 6)."""
+    root = root.resolve()
+    signature = _bundle_signature(root)
+    memo = _bundle_key_memo.get(root)
+    if memo is not None and memo[0] == signature:
+        return memo[1]
+    digest = hashlib.sha256()
+    for file in sorted(doc_outline.read_bundle(root), key=lambda f: f.relpath):
+        digest.update(file.relpath.encode("utf-8") + b"\0")
+        digest.update(file.raw.encode("utf-8") + b"\0")
+    digest.update(f"outline:{doc_outline.OUTLINE_VERSION}".encode())
+    key = digest.hexdigest()[:_BUNDLE_KEY_LEN]
+    _bundle_key_memo[root] = (signature, key)
+    return key
+
+
+def clear_bundle_key_memo() -> None:
+    _bundle_key_memo.clear()
 
 
 @dataclass
@@ -118,9 +173,18 @@ async def _rebuild_sections(db: AsyncSession, page: DocPage, body_md: str) -> No
 
 async def sync_repo_docs(db: AsyncSession, *, root: Path, source_ref: str) -> SyncResult:
     """Upsert every bundled repo doc under `root` by its fixed path. A new version is appended only
-    when (title, body, status, superseded_by) changed; the sections are always rebuilt."""
+    when (title, body, status, superseded_by) changed; the sections are always rebuilt. A repo
+    page whose file is gone is archived (`archived`), one whose file is back is unarchived.
+    Raises `DocsBundleError` before any write when a fixed file is missing or the ADR set is
+    empty while repo ADR pages exist. Only flushes; the caller commits."""
     result = SyncResult()
     files = doc_outline.read_bundle(root)
+    present = {f.relpath for f in files}
+    missing = [relpath for relpath in doc_outline.FIXED_BUNDLE if relpath not in present]
+    if missing:
+        raise DocsBundleError(
+            f"the docs bundle under {root} is missing {', '.join(missing)}; nothing was changed"
+        )
     # "superseded by NNNN" names the ADR whose filename starts with NNNN- (D-03). Parse every file
     # before the first write, so a bad ADR status fails the sync with nothing changed.
     adr_paths = {
@@ -129,10 +193,18 @@ async def sync_repo_docs(db: AsyncSession, *, root: Path, source_ref: str) -> Sy
         if doc_outline.is_adr_relpath(f.relpath)
     }
     contents = [_repo_content(f, adr_paths) for f in files]
+    # Only repo rows are ever selected, so a team page is never read or written here.
     existing = {
         p.path: p
         for p in (await db.execute(select(DocPage).where(DocPage.source == "repo"))).scalars()
     }
+    has_adr_files = any(doc_outline.is_adr_relpath(f.relpath) for f in files)
+    if not has_adr_files and any(p.kind == "adr" for p in existing.values()):
+        # An empty ADR set next to existing ADR pages is a wrong root, never "every ADR deleted".
+        raise DocsBundleError(
+            f"the docs bundle under {root} has no ADR file ({doc_outline.ADR_GLOB}) "
+            "but the tracker has repo ADR pages; nothing was changed"
+        )
     for file, content in zip(files, contents, strict=True):
         now = _now()
         page = existing.get(file.path)
@@ -186,8 +258,16 @@ async def sync_repo_docs(db: AsyncSession, *, root: Path, source_ref: str) -> Sy
             page.current_version += 1
             page.updated_at = now
             page.updated_by = None
+        elif page.archived_at is not None:
+            result.updated += 1
         else:
             result.unchanged += 1
+        if page.archived_at is not None:
+            # The file is back: the page returns (one revision bump with any content change).
+            page.archived_at = None
+            if not changed:
+                page.revision += 1
+                page.updated_at = now
         page.title = content.title
         page.kind = content.kind
         page.status = content.status
@@ -195,7 +275,29 @@ async def sync_repo_docs(db: AsyncSession, *, root: Path, source_ref: str) -> Sy
         page.position = content.position
         await db.flush()
         await _rebuild_sections(db, page, content.body_md)
+    in_bundle = {f.path for f in files}
+    for path, page in sorted(existing.items()):
+        if path in in_bundle or page.archived_at is not None:
+            continue
+        now = _now()
+        page.archived_at = now
+        page.revision += 1
+        page.updated_at = now
+        page.updated_by = None
+        result.archived += 1
+    await db.flush()
     return result
+
+
+async def rebuild_team_sections(db: AsyncSession) -> int:
+    """Rebuild the derived sections of every team page from its current version (the CLI runs
+    this after an outline-code change, Pitfall 6). Versions are never touched. Returns the
+    number of pages rebuilt."""
+    pages = (await db.execute(select(DocPage).where(DocPage.source == "team"))).scalars().all()
+    for page in pages:
+        version = await _current_version(db, page)
+        await _rebuild_sections(db, page, version.body_md if version else "")
+    return len(pages)
 
 
 # ── Reads ─────────────────────────────────────────────────────────────────────

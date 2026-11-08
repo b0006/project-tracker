@@ -9,6 +9,7 @@ env.py, the CLI and the MCP server alike. Development, CI and the OpenAPI export
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from typing import Literal, Self
 from zoneinfo import ZoneInfo
 
@@ -113,6 +114,12 @@ class Settings(BaseSettings):
     GITHUB_HOOK_ID: str = ""
     GITHUB_HOOK_SCOPE: str = ""
 
+    # --- Team docs (Phase 5, D-02) ---
+    # Root of the repo docs bundle (`docs/ARCHITECTURE.md`, `docs/pattern-library/`, `docs/adr/`,
+    # `_docs/MCP-SETUP.md`, repo-relative under it). Empty = the repo root, resolved from this
+    # file (dev, tests, CI); the api image sets it to `/app/repo-docs` (see `docs_source_dir`).
+    DOCS_SOURCE_DIR: str = ""
+
     @field_validator("GITHUB_HOOK_ID")
     @classmethod
     def _hook_id_is_digits(cls, value: str) -> str:
@@ -165,3 +172,13 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
+
+def docs_source_dir(value: str | None = None) -> Path:
+    """The docs bundle root: `value` (None reads `settings.DOCS_SOURCE_DIR`), or the repo root
+    seen from `api/src/core/config.py` when it is empty. Inside the image that fallback would be
+    `/`, which is why the Dockerfile sets `DOCS_SOURCE_DIR=/app/repo-docs`."""
+    raw = settings.DOCS_SOURCE_DIR if value is None else value
+    if not raw:
+        return Path(__file__).resolve().parents[3]
+    return Path(raw)

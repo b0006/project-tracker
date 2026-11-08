@@ -1,5 +1,5 @@
 """Admin CLI: `python -m src.cli create-user | reset-password | set-role | create-api-token |
-revoke-api-token | github-reconcile | seed`.
+revoke-api-token | github-reconcile | docs-sync | seed`.
 
 The operator (shell access on the box) acts as `SYSTEM`, which passes the lead checks in
 `user_service`. Passwords are never taken on the command line, where they would land in shell
@@ -15,6 +15,12 @@ also sees in Settings → API tokens.
 `github-reconcile` runs the same resync as the lead's button and the nightly job
 (`worker/runners.reconcile`, D-22) as `SYSTEM`, with the server token when `GITHUB_TOKEN` is set
 (otherwise it recomputes from the stored snapshots and says so).
+
+`docs-sync` runs the worker's `docs_sync` work (D-02) as `SYSTEM`, always: it takes no
+`scheduled_runs` claim, so it also re-syncs a bundle whose period is already done (after a
+rollback to older docs, Pitfall 6). It also rebuilds the derived sections of the team pages,
+commits and prints the counts. A broken bundle (a missing fixed file, or no ADR left while repo
+ADR pages exist) changes nothing and exits 1 with the reason.
 """
 
 from __future__ import annotations
@@ -25,13 +31,13 @@ from datetime import UTC, datetime
 import typer
 from sqlalchemy import func, select
 
-from .core.config import settings
+from .core.config import docs_source_dir, settings
 from .core.db import SessionLocal
 from .core.errors import AppError, ConflictError, NotFoundError
 from .core.security import generate_api_token, hash_password
 from .integrations.github_client import GitHubClient, GitHubError
 from .models import ApiToken, Ticket, User
-from .services import user_service
+from .services import docs_service, user_service
 from .services.authz import SYSTEM
 from .services.ticket_service import create_ticket
 from .worker import runners
@@ -232,6 +238,30 @@ def github_reconcile(
         raise _fail(e.as_app_error()) from None
     for line in _reconcile_lines(result):
         typer.echo(line)
+
+
+async def _docs_sync() -> tuple[docs_service.SyncResult, str]:
+    root = docs_source_dir()
+    key = docs_service.bundle_key(root)
+    async with SessionLocal() as db:
+        result = await docs_service.sync_repo_docs(db, root=root, source_ref=key)
+        await docs_service.rebuild_team_sections(db)
+        await db.commit()
+    return result, key
+
+
+@app.command("docs-sync")
+def docs_sync() -> None:
+    """Sync the bundled repo docs now (as SYSTEM, no claim) and rebuild the team pages' sections."""
+    try:
+        result, key = asyncio.run(_docs_sync())
+    except docs_service.DocsBundleError as e:
+        typer.echo(f"docs-sync: {e}", err=True)
+        raise typer.Exit(1) from None
+    typer.echo(
+        f"docs-sync: {result.created} created, {result.updated} updated, "
+        f"{result.unchanged} unchanged, {result.archived} archived (bundle {key})"
+    )
 
 
 async def _seed() -> list[str]:

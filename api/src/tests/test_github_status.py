@@ -253,7 +253,13 @@ async def test_every_registered_job_is_listed_and_the_github_ones_are_off_withou
     r = await client.get(JOBS_URL, headers=lead_auth)
     assert r.status_code == 200, r.text
     jobs = _by_job(r.json())
-    assert list(jobs) == ["friday_drafts", "prune", "github_reconcile", "github_delivery_sweep"]
+    assert list(jobs) == [
+        "friday_drafts",
+        "prune",
+        "github_reconcile",
+        "github_delivery_sweep",
+        "docs_sync",
+    ]
     assert (jobs["friday_drafts"]["enabled"], jobs["friday_drafts"]["off_reason"]) == (True, None)
     assert (jobs["prune"]["enabled"], jobs["prune"]["last_run"]) == (True, None)
     assert (jobs["github_reconcile"]["enabled"], jobs["github_reconcile"]["off_reason"]) == (
