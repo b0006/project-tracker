@@ -2,13 +2,17 @@
 
 A tick runs its steps in order, each in try/except so a failure is logged and never stops the
 loop: (1) the GitHub inbox drain (`inbox.drain_once`, up to `INBOX_BATCH` deliveries, one
-transaction each), first so a pushed PR moves its tickets within one tick; (2)
-`cycle_service.ensure_current` in its own short transaction, so a due week closes even when
-nobody opens the app; (3) the due scheduled jobs (`scheduler.run_due`, which also writes the
-heartbeat while a long network job runs). Then it writes the heartbeat, outside any session.
+transaction each), first so a pushed PR moves its tickets within one tick; (2) the mail outbox
+(`outbox.drain_outbox`, up to 5 sends, each claimed and recorded in its own short transaction
+with the Resend call between them, D-13); (3) `cycle_service.ensure_current` in its own short
+transaction, so a due week closes even when nobody opens the app; (4) the due scheduled jobs
+(`scheduler.run_due`, which also writes the heartbeat while a long network job runs). Then it
+writes the heartbeat, outside any session.
 
 `main` opens one `GitHubClient.maybe(settings)` for the life of the process (None without
-`GITHUB_TOKEN`, so the GitHub jobs are never due) and hands it to every tick. Every unit of work opens a fresh session; no session or ORM
+`GITHUB_TOKEN`, so the GitHub jobs are never due) and one `ResendClient.maybe(settings)` (None
+without `RESEND_API_KEY`, so the outbox waits unless the backend is `console`), and hands both to
+every tick. Every unit of work opens a fresh session; no session or ORM
 object outlives its unit (RESEARCH Pitfall 7: `expire_on_commit=False` would keep stale rows).
 
 SIGTERM / SIGINT set `stop`: the current unit finishes, the remaining steps are skipped, and the
@@ -29,8 +33,9 @@ from typing import Any
 from ..core.config import settings
 from ..core.db import SessionLocal, engine
 from ..integrations.github_client import GitHubClient
+from ..integrations.resend_client import ResendClient
 from ..services import cycle_service
-from . import health, inbox, scheduler
+from . import health, inbox, outbox, scheduler
 from .scheduler import SessionFactory
 
 log = logging.getLogger("tracker.worker")
@@ -61,12 +66,17 @@ async def tick(
     session_factory: SessionFactory,
     client: Any = None,
     stop: asyncio.Event,
+    mailer: ResendClient | None = None,
 ) -> TickResult:
     ok = True
     steps: list[tuple[str, Callable[[], Awaitable[object]]]] = [
         (
             "inbox",
             lambda: inbox.drain_once(session_factory, limit=INBOX_BATCH, stop=stop, now=now),
+        ),
+        (
+            "outbox",
+            lambda: outbox.drain_outbox(session_factory, client=mailer, now=now, stop=stop),
         ),
         ("cycle", lambda: _ensure_cycle(session_factory, now)),
         (
@@ -97,9 +107,16 @@ async def run_forever(
     *,
     session_factory: SessionFactory = SessionLocal,
     client: Any = None,
+    mailer: ResendClient | None = None,
 ) -> None:
     while not stop.is_set():
-        await tick(now=datetime.now(UTC), session_factory=session_factory, client=client, stop=stop)
+        await tick(
+            now=datetime.now(UTC),
+            session_factory=session_factory,
+            client=client,
+            stop=stop,
+            mailer=mailer,
+        )
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), timeout=settings.WORKER_TICK_SECONDS)
 
@@ -115,10 +132,12 @@ async def main() -> None:
         running.add_signal_handler(sig, stop.set)
     log.info("worker started, tick every %s s", settings.WORKER_TICK_SECONDS)
     try:
-        async with GitHubClient.maybe(settings) as gh:
+        async with GitHubClient.maybe(settings) as gh, ResendClient.maybe(settings) as mailer:
             if gh is None:
                 log.info("no GITHUB_TOKEN: the GitHub reconcile and delivery sweep are off")
-            await run_forever(stop, client=gh)
+            # The backend name only, never the key.
+            log.info("email backend: %s", settings.email_backend)
+            await run_forever(stop, client=gh, mailer=mailer)
     finally:
         await engine.dispose()
     log.info("worker stopped")

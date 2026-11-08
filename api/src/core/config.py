@@ -120,6 +120,26 @@ class Settings(BaseSettings):
     # file (dev, tests, CI); the api image sets it to `/app/repo-docs` (see `docs_source_dir`).
     DOCS_SOURCE_DIR: str = ""
 
+    # --- Email (Phase 5.1, D-14) ---
+    # The Resend API key. Optional: without it production resolves the backend to `disabled`
+    # and queued mail waits in the outbox. It travels only in the Authorization header of the
+    # worker's Resend client and is never logged, stored or echoed.
+    RESEND_API_KEY: str = ""
+    EMAIL_FROM: str = "Ulbi Tracker <noreply@ulbi.soadap.com>"
+    # `resend`, `console` (the worker logs each message, links included: development only) or
+    # `disabled` (rows stay pending). Unset means "follow the environment", see `email_backend`.
+    EMAIL_BACKEND: Literal["resend", "console", "disabled"] | None = None
+    # Messages the worker sends per rolling 24 h at most (A6): under Resend's free 100 per day.
+    EMAIL_SEND_DAILY_BUDGET: int = Field(95, ge=1, le=10000)
+
+    @field_validator("EMAIL_BACKEND", mode="before")
+    @classmethod
+    def _blank_backend_is_unset(cls, value: object) -> object:
+        # A compose `EMAIL_BACKEND: ${EMAIL_BACKEND:-}` passes an empty string: that is "unset".
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value.strip() if isinstance(value, str) else value
+
     @field_validator("GITHUB_HOOK_ID")
     @classmethod
     def _hook_id_is_digits(cls, value: str) -> str:
@@ -156,6 +176,13 @@ class Settings(BaseSettings):
                 "GITHUB_WEBHOOK_SECRET must be empty or a random value of at least 32 characters "
                 "when ENVIRONMENT=production"
             )
+        # The console backend logs live sign-in links (A10). A missing RESEND_API_KEY is fine:
+        # the backend is then `disabled` and production still starts (D-14).
+        if self.ENVIRONMENT == "production" and self.EMAIL_BACKEND == "console":
+            raise ValueError(
+                "EMAIL_BACKEND=console is refused when ENVIRONMENT=production: "
+                "it would log sign-in links"
+            )
         return self
 
     @model_validator(mode="after")
@@ -169,6 +196,22 @@ class Settings(BaseSettings):
     @property
     def database_url(self) -> str:
         return self.DATABASE_URL
+
+    @property
+    def email_backend(self) -> Literal["resend", "console", "disabled"]:
+        """The mail backend the worker uses (D-14): `EMAIL_BACKEND` when set, else `resend` in
+        production with a key, `disabled` in production without one, `console` in development.
+        `resend` without a key is `disabled` either way: there is nothing to send with."""
+        has_key = bool(self.RESEND_API_KEY.strip())
+        backend = self.EMAIL_BACKEND
+        if backend is None:
+            if self.ENVIRONMENT == "production":
+                backend = "resend" if has_key else "disabled"
+            else:
+                backend = "console"
+        if backend == "resend" and not has_key:
+            return "disabled"
+        return backend
 
 
 settings = Settings()

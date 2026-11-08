@@ -1,0 +1,109 @@
+"""The outbox drain (D-13, D-14 with A4-A6): the worker step right after the inbox.
+
+A sibling of `inbox.drain_once`, with a network call between two short transactions like the
+network runners (RESEARCH Pattern 7, CLAUDE.md "no network call inside a transaction"):
+
+1. session 1 picks the oldest due row (`email_service.next_due`). An expired row is failed
+   (`expired`) and never sent; once `EMAIL_SEND_DAILY_BUDGET` rows went out in the last 24 h the
+   drain stops (one WARNING per tick). Otherwise it claims the row with a lease (`attempts + 1`,
+   `next_attempt_at = now + CLAIM_LEASE`), takes a plain snapshot and commits;
+2. with no session open, the message goes to Resend (`client.send`), or for the `console`
+   backend to the log;
+3. session 2 records the result (`email_service.record_result`) and commits.
+
+At most `budget` (5) sends per tick, each with a 10 s timeout, so the 60 s heartbeat never goes
+stale. Backend `disabled` sends nothing: rows wait until a key is configured.
+
+Logs carry the row id and the result code only, never an address, a body or a key. The one
+exception is the `console` backend, which exists to print the message in development (and which
+production refuses to start with, A10).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import datetime
+
+from ..core.config import settings
+from ..integrations.resend_client import OutboundMessage, ResendClient, SendResult
+from ..services import email_service
+from .scheduler import SessionFactory
+
+log = logging.getLogger("tracker.worker")
+
+OUTBOX_BATCH = 5
+
+
+def console_send(msg: OutboundMessage) -> SendResult:
+    log.info("outbox: console send of row %s to %s\n%s", msg.id, msg.to_email, msg.body_text)
+    return SendResult("sent", "console", "")
+
+
+async def drain_outbox(
+    session_factory: SessionFactory,
+    *,
+    client: ResendClient | None,
+    now: datetime,
+    stop: asyncio.Event,
+    budget: int = OUTBOX_BATCH,
+) -> int:
+    """Send up to `budget` due messages; returns how many were sent."""
+    backend = settings.email_backend
+    if backend == "disabled":
+        return 0
+    if backend == "resend" and client is None:
+        return 0  # no client to send with: the rows wait, like `disabled`
+    sent = 0
+    for _ in range(budget):
+        if stop.is_set():
+            break
+        async with session_factory() as db:  # [txn 1] claim with a lease
+            row = await email_service.next_due(db, now=now)
+            if row is None:
+                await db.rollback()
+                break
+            if row.expires_at is not None and row.expires_at <= now:
+                row_id = row.id
+                email_service.fail_expired(row, now=now)
+                await db.commit()
+                log.info("outbox: row %s expired before it was sent", row_id)
+                continue
+            if row.attempts >= email_service.MAX_ATTEMPTS:
+                # Only after crashes between claim and record: the lease ran out every time.
+                row_id = row.id
+                email_service.fail(row, error="too_many_attempts", now=now)
+                await db.commit()
+                log.warning("outbox: row %s failed: too_many_attempts", row_id)
+                continue
+            if (
+                await email_service.sent_in_last_24h(db, now=now)
+                >= settings.EMAIL_SEND_DAILY_BUDGET
+            ):
+                await db.rollback()
+                log.warning(
+                    "outbox: the daily send budget (%s) is used up; mail waits",
+                    settings.EMAIL_SEND_DAILY_BUDGET,
+                )
+                break
+            row.attempts += 1
+            row.next_attempt_at = now + email_service.CLAIM_LEASE
+            msg = email_service.snapshot(row)
+            await db.commit()
+        # [no txn] the network call
+        if client is not None and backend == "resend":
+            try:
+                result = await client.send(msg)
+            except Exception as exc:  # never let one message stop the drain
+                result = SendResult("retry", None, type(exc).__name__)
+        else:
+            result = console_send(msg)
+        async with session_factory() as db:  # [txn 2] record
+            await email_service.record_result(db, row_id=msg.id, result=result, now=now)
+            await db.commit()
+        if result.outcome == "sent":
+            sent += 1
+            log.info("outbox: row %s sent", msg.id)
+        else:
+            log.warning("outbox: row %s not sent: %s (%s)", msg.id, result.error, result.outcome)
+    return sent
