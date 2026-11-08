@@ -14,6 +14,8 @@ from pathlib import Path
 
 import pytest
 
+from src.core.security import verify_password
+
 API_ROOT = Path(__file__).resolve().parents[2]
 
 HEAD = "0012"
@@ -132,7 +134,12 @@ def test_upgrade_from_0005_state_with_andrew(db: Path):
             db, "SELECT username, role, must_change_password, token_version FROM users"
         )
     )
-    assert rows == {"andrew": ("lead", 0, 0), "zed": ("member", 0, 0)}
+    # 0012 adds the built-in `github` member (D-18); the humans keep their 0006 roles.
+    assert rows == {
+        "andrew": ("lead", 0, 0),
+        "zed": ("member", 0, 0),
+        "github": ("member", 0, 0),
+    }
     tokens = _q(
         db,
         "SELECT u.username, t.name, t.token_hash, t.revoked_at FROM api_tokens t "
@@ -164,6 +171,7 @@ def test_lead_falls_back_to_lowest_active_id(db: Path):
     assert dict(_q(db, "SELECT username, role FROM users")) == {
         "first": "member",
         "second": "lead",
+        "github": "member",  # 0012's system user, never the lead
     }
 
 
@@ -191,11 +199,19 @@ def test_downgrade_and_reupgrade(db: Path):
     assert not {"role", "must_change_password", "token_version"} & cols
     assert "ix_users_username" in _names(db, "index")
     assert "uq_users_username_lower" not in _names(db, "index")
-    assert _q(db, "SELECT username FROM users") == [("andrew",)]
+    # The 0012 system user row survives the downgrade, inactive (events may name it).
+    assert _q(db, "SELECT username, is_active FROM users ORDER BY username") == [
+        ("andrew", 1),
+        ("github", 0),
+    ]
 
     _ok(db, "upgrade", "head")
     assert _version(db) == HEAD
-    assert _q(db, "SELECT username, role FROM users") == [("andrew", "lead")]
+    # Inactive at 0006, the system row can never become the lead; 0012 re-adopts it.
+    assert _q(db, "SELECT username, role, is_system FROM users ORDER BY username") == [
+        ("andrew", "lead", 0),
+        ("github", "member", 1),
+    ]
 
 
 # ── 0007: revoked_refresh_tokens (WR-02) ─────────────────────────────────────
@@ -405,7 +421,7 @@ def test_0009_downgrade_drops_only_the_cycle_schema(db: Path):
     assert "cycle_id" not in _columns(db, "tickets")
     assert "ix_tickets_cycle_id" not in _names(db, "index")
     assert _names(db, "trigger") == triggers - APPEND_ONLY_TRIGGERS
-    assert _q(db, "SELECT username FROM users") == [("andrew",)]
+    assert _q(db, "SELECT username FROM users ORDER BY username") == [("andrew",), ("github",)]
 
     _ok(db, "upgrade", "head")
     assert _version(db) == HEAD
@@ -566,6 +582,28 @@ def test_0011_downgrade_drops_only_the_report_schema(db: Path):
 
 # ── 0012: github and worker (D-31); notifications rebuilt for event-less reminders (D-06) ──
 
+GITHUB_TABLES = {
+    "scheduled_runs",
+    "github_deliveries",
+    "ticket_git_links",
+    "github_unmapped_accounts",
+}
+GITHUB_INDEXES = {
+    "ix_github_deliveries_status_id",
+    "uq_git_links_pr",
+    "uq_git_links_branch",
+    "ix_git_links_repo_pr",
+    "ix_git_links_repo_sha",
+    "ix_git_links_ticket",
+    "uq_users_github_login_lower",
+    "uq_users_github_user_id",
+}
+USER_GITHUB_COLUMNS = {"github_login", "github_user_id", "is_system"}
+_INSERT_LINK = (
+    "INSERT INTO ticket_git_links (ticket_id, repo_full_name, kind, pr_number, ref, state, "
+    "created_at, updated_at) VALUES (1, 'org/repo', ?, ?, ?, 'open', datetime('now'), "
+    "datetime('now'))"
+)
 NOTIFICATION_INDEXES = {
     "ix_notifications_user_id",
     "ix_notifications_event_id",
@@ -639,6 +677,109 @@ def test_0012_upgrade_from_0011_state_keeps_rows_and_triggers(db: Path):
         ("report_reminder", "/report")
     ]
 
+    # The rest of the Phase 4 schema (D-31).
+    assert _names(db, "table") >= GITHUB_TABLES
+    assert _names(db, "index") >= GITHUB_INDEXES
+    assert _columns(db, "users") >= USER_GITHUB_COLUMNS
+    table_sql = dict(_q(db, "SELECT name, sql FROM sqlite_master WHERE type = 'table'"))
+    assert "uq_scheduled_runs_job_period" in table_sql["scheduled_runs"]
+    assert "uq_github_deliveries_delivery_id" in table_sql["github_deliveries"]
+    assert "uq_github_unmapped_user_id" in table_sql["github_unmapped_accounts"]
+    assert "ON DELETE CASCADE" in table_sql["ticket_git_links"]
+
+    # Exactly one system user (D-18): `github`, active, a member, and it can never log in. The
+    # human rows are untouched.
+    system = _q(
+        db,
+        "SELECT username, name, role, is_active, must_change_password, token_version, "
+        "password_hash FROM users WHERE is_system = 1",
+    )
+    assert len(system) == 1
+    username, name, role, active, mcp, tv, password_hash = system[0]
+    assert (username, name, role, active, mcp, tv) == ("github", "GitHub", "member", 1, 0, 0)
+    for guess in ("", "github", "!system-account-no-login", password_hash):
+        assert not verify_password(guess, password_hash)
+    assert _q(db, "SELECT username, is_system FROM users WHERE is_system = 0 ORDER BY id") == [
+        ("andrew", 0),
+        ("zed", 0),
+    ]
+
+    # Link identity is a partial unique index per kind (RESEARCH Pitfall 5).
+    _exec(db, (_INSERT_LINK, ("branch", None, "feat/UL-1-x")))
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+        _exec(db, (_INSERT_LINK, ("branch", None, "feat/UL-1-x")))
+    _exec(db, (_INSERT_LINK, ("pr", 7, "feat/UL-1-x")))
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+        _exec(db, (_INSERT_LINK, ("pr", 7, "feat/UL-1-other")))
+    _exec(db, (_INSERT_LINK, ("pr", 8, "feat/UL-1-x")))
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        _exec(db, (_INSERT_LINK, ("tag", None, "v1")))
+    assert _q(
+        db,
+        "SELECT kind, pr_number, source, review_state, ci_state, draft, drives, "
+        "requested_reviewers_json, reviews_json, checks_json FROM ticket_git_links ORDER BY id",
+    ) == [
+        ("branch", None, "webhook", "none", "none", 0, 0, "[]", "{}", "{}"),
+        ("pr", 7, "webhook", "none", "none", 0, 0, "[]", "{}", "{}"),
+        ("pr", 8, "webhook", "none", "none", 0, 0, "[]", "{}", "{}"),
+    ]
+    # Deleting the ticket cascades to its links (foreign keys on, as the app runs them).
+    con = sqlite3.connect(db)
+    try:
+        con.execute("PRAGMA foreign_keys=ON")
+        con.execute("DELETE FROM notifications")
+        con.execute("DELETE FROM activity_events")
+        con.execute("DELETE FROM tickets WHERE id = 1")
+        con.commit()
+    finally:
+        con.close()
+    assert _q(db, "SELECT count(*) FROM ticket_git_links") == [(0,)]
+
+    # The other uniques and CHECKs.
+    run = (
+        "INSERT INTO scheduled_runs (job, period_key, status, started_at) "
+        "VALUES ('friday_drafts', '2026-W46', ?, datetime('now'))"
+    )
+    _exec(db, (run, ("done",)))
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+        _exec(db, (run, ("running",)))
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        _exec(db, (run.replace("2026-W46", "2026-W47"), ("stuck",)))
+    assert _q(db, "SELECT attempts FROM scheduled_runs") == [(0,)]
+    delivery = (
+        "INSERT INTO github_deliveries (delivery_id, event, received_at, status) "
+        "VALUES ('d-1', 'push', datetime('now'), ?)"
+    )
+    _exec(db, (delivery, ("pending",)))
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+        _exec(db, (delivery, ("pending",)))
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        _exec(db, (delivery.replace("'d-1'", "'d-2'"), ("lost",)))
+    unmapped = (
+        "INSERT INTO github_unmapped_accounts (github_user_id, login, first_seen, last_seen) "
+        "VALUES (42, ?, datetime('now'), datetime('now'))"
+    )
+    _exec(db, (unmapped, ("octo",)))
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+        _exec(db, (unmapped, ("octo-renamed",)))
+    _exec(db, ("UPDATE users SET github_login = 'Octo', github_user_id = 42 WHERE id = 1", ()))
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+        _exec(db, ("UPDATE users SET github_login = 'octo' WHERE id = 2", ()))
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+        _exec(db, ("UPDATE users SET github_user_id = 42 WHERE id = 2", ()))
+
+
+def test_0012_system_user_avoids_a_human_named_github(db: Path):
+    _ok(db, "upgrade", "0011")
+    _exec(db, (_INSERT_USER, ("GitHub", "A human")))
+
+    _ok(db, "upgrade", "0012")
+
+    assert _q(db, "SELECT username, is_system FROM users ORDER BY id") == [
+        ("GitHub", 0),
+        ("github-system", 1),
+    ]
+
 
 def test_0012_downgrade_restores_notifications(db: Path):
     _ok(db, "upgrade", "0011")
@@ -669,10 +810,24 @@ def test_0012_downgrade_restores_notifications(db: Path):
     assert _names(db, "trigger") == triggers
     with pytest.raises(sqlite3.IntegrityError, match="NOT NULL"):
         _exec(db, (_INSERT_NOTE, (1, None, "report_reminder")))
+    # The Phase 4 tables, indexes and users columns are gone; the system user row stays (events
+    # may name it) but is inactive.
+    assert not GITHUB_TABLES & _names(db, "table")
+    assert not GITHUB_INDEXES & _names(db, "index")
+    assert not USER_GITHUB_COLUMNS & _columns(db, "users")
+    assert "uq_users_username_lower" in _names(db, "index")
+    assert _q(db, "SELECT username, is_active FROM users ORDER BY id") == [
+        ("andrew", 1),
+        ("zed", 1),
+        ("github", 0),
+    ]
 
+    # Re-upgrading re-adopts that row instead of creating a second system account.
     _ok(db, "upgrade", "head")
     assert _version(db) == HEAD
     assert _event_id_notnull(db) == 0
+    assert _q(db, "SELECT username, is_active FROM users WHERE is_system = 1") == [("github", 1)]
+    assert _q(db, "SELECT count(*) FROM users") == [(3,)]
 
 
 def test_check_and_single_head(db: Path):

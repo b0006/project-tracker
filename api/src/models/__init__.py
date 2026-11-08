@@ -6,9 +6,11 @@ from .base import Base
 from .comment import Comment
 from .cycle import Cycle, CycleTicket
 from .event import ActivityEvent
+from .github import GithubDelivery, GithubUnmappedAccount, TicketGitLink
 from .notification import Notification
 from .report import WeeklyReport, WeeklyReportSubmission
 from .revoked_refresh_token import RevokedRefreshToken
+from .scheduled_run import ScheduledRun
 from .ticket import Ticket, TicketAssignee
 from .ticket_key_watermark import TicketKeyWatermark
 from .user import User
@@ -22,10 +24,14 @@ __all__ = [
     "Comment",
     "Cycle",
     "CycleTicket",
+    "GithubDelivery",
+    "GithubUnmappedAccount",
     "Notification",
     "RevokedRefreshToken",
+    "ScheduledRun",
     "Ticket",
     "TicketAssignee",
+    "TicketGitLink",
     "TicketKeyWatermark",
     "User",
     "Watcher",

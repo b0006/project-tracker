@@ -114,6 +114,10 @@ async def _truncate(_init_db):
             "weekly_report_submissions",
             "weekly_reports",
             "cycle_tickets",
+            "ticket_git_links",  # Phase 4: before tickets (FK ON DELETE CASCADE)
+            "github_deliveries",
+            "github_unmapped_accounts",
+            "scheduled_runs",
             "notifications",
             "activity_events",
             "watchers",

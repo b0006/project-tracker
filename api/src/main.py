@@ -68,14 +68,19 @@ _mcp_app = _TokenInPath(build_mcp_app())
 async def lifespan(_app: FastAPI):
     Path(settings.ATTACHMENTS_DIR).mkdir(parents=True, exist_ok=True)
 
-    # Bootstrap hint: if there are no users yet, print a friendly how-to on every start.
+    # Bootstrap hint: if there are no users yet, print a friendly how-to on every start. The
+    # built-in `github` account (migration 0012, D-18) is not a person, so it does not count.
     from sqlalchemy import func, select
 
     from .core.db import SessionLocal
     from .models import User
 
     async with SessionLocal() as db:
-        count = (await db.execute(select(func.count()).select_from(User))).scalar_one()
+        count = (
+            await db.execute(
+                select(func.count()).select_from(User).where(User.is_system.is_(False))
+            )
+        ).scalar_one()
     if count == 0:
         print("=" * 72)
         print("Project Tracker: no users exist yet. Create the first one with:")
