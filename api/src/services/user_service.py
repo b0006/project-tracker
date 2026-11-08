@@ -469,6 +469,30 @@ async def update_profile(
     return target
 
 
+async def check_email_change_proof(
+    *, actor: User, user_id: int, changes: dict[str, Any], link_window_open: bool
+) -> None:
+    """The proof a change of your OWN email needs (D-03, T-05.1-13): without it a stolen session
+    could point sign-in links at another inbox. Touches no DB; the adapter ends its transaction
+    before calling this, because Argon2 must not run while the SQLite write lock is held (WR-32).
+
+    Applies only when the actor edits their own account, sends `email`, and the cleaned value
+    differs from the stored one in more than letter case (clearing counts as a change). Then,
+    unless a fresh link session is open (`link_window_open`, 05.1-06), `current_password` must be
+    the actor's password: 400 `invalid_current_password` when it is missing or wrong. A lead
+    changing someone else's email needs no proof; a lead changing their own does."""
+    if actor.id != user_id or "email" not in changes:
+        return
+    new_email = clean_email(changes["email"])
+    if (new_email or "").lower() == (actor.email or "").lower():
+        return
+    if link_window_open:
+        return
+    password = changes.get("current_password")
+    if not password or not await _verify(password, actor.password_hash):
+        raise BadRequestError("invalid_current_password", "That password is incorrect.")
+
+
 def _conflict_from(exc: IntegrityError) -> ConflictError:
     """The 409 for a unique violation that lost a race with a concurrent write."""
     if "uq_users_email_lower" in str(exc.orig):

@@ -161,10 +161,20 @@ async def patch_user(
     """Self, or a lead for anyone. Profile fields only; no password writes here. The GitHub
     handle (`github_login`) and `send_invite` are lead-only, even on your own account (D-19).
     With `send_invite` the saved handle is invited to the org after the commit, outside any
-    transaction, and `invite` says how that went; the handle stays saved either way (D-20)."""
-    u = await user_service.update_profile(
-        db, actor=current_user, user_id=user_id, changes=data.model_dump(exclude_unset=True)
-    )
+    transaction, and `invite` says how that went; the handle stays saved either way (D-20).
+
+    `email` and `telegram_handle` are self-or-lead fields. Changing your own email needs
+    `current_password` (D-03, 400 `invalid_current_password`); the address is stored unverified
+    and your unused sign-in and verify links are cancelled (A3)."""
+    changes = data.model_dump(exclude_unset=True)
+    if "email" in changes and user_id == current_user.id:
+        # WR-32: end the auth lookup's transaction (and the BEGIN IMMEDIATE write lock) before
+        # Argon2. commit, not rollback: expire_on_commit=False keeps `current_user` loaded.
+        await db.commit()
+        await user_service.check_email_change_proof(
+            actor=current_user, user_id=user_id, changes=changes, link_window_open=False
+        )
+    u = await user_service.update_profile(db, actor=current_user, user_id=user_id, changes=changes)
     await db.commit()
     await db.refresh(u)
     user = user_out(u, current_user)
