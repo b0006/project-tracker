@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 4
 current_phase_name: GitHub Automation and Background Worker
 status: executing
-stopped_at: Completed 04-07-PLAN.md
-last_updated: "2026-11-08T03:45:42.346Z"
+stopped_at: Completed 04-08-PLAN.md
+last_updated: "2026-11-08T03:55:07.715Z"
 last_activity: 2026-11-07
 last_activity_desc: Phase 4 execution started
-state_head: 424fe9169016553c15f1f2150d36a9e4d32d9d71
+state_head: 1928dc902eeb51a39681a77196ca0e20a53692d1
 progress:
   total_phases: 6
   completed_phases: 3
   total_plans: 47
-  completed_plans: 30
+  completed_plans: 31
   percent: 50
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 ## Current Position
 
 Phase: 4 (GitHub Automation and Background Worker) — EXECUTING
-Plan: 8 of 24
+Plan: 9 of 24
 Status: Ready to execute
 Last activity: 2026-11-07 — Phase 4 execution started
 
@@ -90,6 +90,7 @@ Progress: [█████░░░░░] 50% (3/6 phases; Phase 3: 7/7 plans, 
 | Phase 04 P05 | 12 min | 2 tasks | 9 files |
 | Phase 04 P06 | 20 min | 2 tasks | 66 files |
 | Phase 04 P07 | 8min | 2 tasks | 11 files |
+| Phase 04 P08 | 8min | 2 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -203,6 +204,10 @@ Recent decisions affecting current work:
 - [Phase 04]: 04-07: Development order — PRs driving first (ready, draft, merged, closed; newest first; ties by PR number), branches by name (Edge 13 wins over UI-SPEC U3); PR-head branches not repeated
 - [Phase 04]: 04-07: PrSummary ranks driving non-revert PRs in a known state (merged > open ready > draft > closed); merge into develop shows merged on the badge, merged_into_default reuses the desired_status test
 - [Phase 04]: 04-07: Development authors map by bound github_user_id, else unbound case-insensitive login (mirrors resolve_actor); branch URLs are built server-side and escaped
+- [Phase 04]: 04-08: pr_snapshot_from_rest sets sender=None; a REST read has no delivery actor, all other fields equal the webhook snapshot
+- [Phase 04]: 04-08: GitHubForbidden (non-rate-limit 403) maps to 502 github_token_rejected; 403 with retry-after or x-ratelimit-remaining 0 is github_rate_limited
+- [Phase 04]: 04-08: check_suites returns None only on GitHubForbidden (A3); ci_facts_from_rest skips non-completed suites like the webhook path
+- [Phase 04]: 04-08: review_facts_from_rest takes the PR snapshot as keyword pr= because ReviewFact.pr is required
 
 ### Pending Todos
 
@@ -225,6 +230,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-08T03:45:41.952Z
-Stopped at: Completed 04-07-PLAN.md
+Last session: 2026-11-08T03:55:07.327Z
+Stopped at: Completed 04-08-PLAN.md
 Resume file: None
