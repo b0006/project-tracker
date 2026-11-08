@@ -278,7 +278,7 @@ describe('DevelopmentPanel', () => {
 
   // ui2 WR-05: jsdom does no layout, so this locks the structure that lets long text shrink at
   // 320 px; the visual check (a 120-character branch, a long merge target) is done in a browser.
-  it('nests the branch code inside the clipping span, and lets a long merge-target tag shrink', async () => {
+  it('nests the branch code inside the clipping span, and caps a long merge-target tag at 60 %', async () => {
     const longRef = `feat/UL-42-${'x'.repeat(109)}`
     const longBase = 'release/2026-q4-login-hotfix'
     respond(
@@ -304,12 +304,30 @@ describe('DevelopmentPanel', () => {
     expect(tag.style.maxWidth).toBe('100%')
     const slot = row.firstElementChild?.firstElementChild as HTMLElement
     expect(slot.contains(tag)).toBe(true)
-    expect(slot.style.minWidth).toBe('0px')
-    expect(slot.style.flex).not.toBe('none')
+    // R2 ui CR-01: the slot never shrinks (a plain tag would spill over the title); only its
+    // max-width caps a long merge-target tag. (jsdom serializes `flex: none` as `0 0 auto`.)
+    expect(slot.style.flexShrink).toBe('0')
+    expect(slot.style.flexGrow).toBe('0')
+    expect(slot.style.maxWidth).toBe('60%')
 
     // A long `head_ref → base_ref` wraps anywhere in the meta line.
     const meta = within(row).getByText(`${longRef} → ${longBase}`).closest('.ant-typography-secondary')
     expect((meta as HTMLElement).style.overflowWrap).toBe('anywhere')
+  })
+
+  // R2 ui CR-01: a long title must never crush the slot of a plain (non-clipping) state tag, or the
+  // tag spills over the title link. Measured in Chrome: `flex: none` keeps "PR open" at full width.
+  it('keeps a plain PR open tag rigid next to a long title', async () => {
+    const longTitle = `UL-42: ${'a very long pull request title '.repeat(4)}`.trim()
+    respond([pr({ state: 'open', title: longTitle })])
+    renderPanel()
+    const row = await screen.findByTestId('pr-row')
+    const tag = within(row).getByText('PR open').closest('.ant-tag') as HTMLElement
+    const slot = row.firstElementChild?.firstElementChild as HTMLElement
+    expect(slot.contains(tag)).toBe(true)
+    expect(slot.style.flexShrink).toBe('0')
+    expect(slot.style.minWidth).toBe('')
+    expect(within(row).getByRole('link')).toHaveTextContent(longTitle)
   })
 
   it('shows only the Branches group when there are branches and no PRs', async () => {

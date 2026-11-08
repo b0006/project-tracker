@@ -123,9 +123,11 @@ const PrRowView = ({ pr, ticketKey }: { pr: PullRequestRow; ticketKey: string })
   return (
     <Flex vertical gap={4} data-testid="pr-row">
       <Flex align="center" gap={8} style={{ minWidth: 0 }}>
-        {/* Shrinks (a long "Merged into <branch>" tag ends in an ellipsis, the full text is in its
-            tooltip) instead of pushing the title link past the card (ui2 WR-05). */}
-        <span style={{ flex: '0 1 auto', minWidth: 0, maxWidth: '60%', display: 'inline-flex' }}>
+        {/* Rigid (`flex: none`): a plain state tag is nowrap with `overflow: visible`, so a slot
+            that shrank next to a long title let the tag spill over the title link (R2 ui CR-01).
+            `maxWidth` alone caps a long "Merged into <branch>" tag, which then ends in an ellipsis
+            with the full text in its tooltip, so it never pushes the title past the card (ui2 WR-05). */}
+        <span style={{ flex: 'none', maxWidth: '60%', display: 'inline-flex' }}>
           <PrStateTag
             state={pr.state}
             draft={pr.draft}
