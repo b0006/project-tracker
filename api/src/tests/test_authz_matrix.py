@@ -38,6 +38,8 @@ LEAD_ONLY_REST: list[tuple[str, str, dict | None]] = [
     ("POST", "/api/v1/github/resync", {}),
     # The GitHub page (D-07): automation status, read only.
     ("GET", "/api/v1/github/status", None),
+    ("GET", "/api/v1/system/jobs", None),
+    ("GET", "/api/v1/github/deliveries", None),
 ]
 
 # (tool name, arguments). `{other}` is replaced by the other member's username.

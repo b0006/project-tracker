@@ -17,7 +17,7 @@ from httpx import AsyncClient
 from src.core.config import settings
 from src.core.db import SessionLocal
 from src.core.errors import ForbiddenError
-from src.models import GithubDelivery, GithubUnmappedAccount, User
+from src.models import GithubDelivery, GithubUnmappedAccount, ScheduledRun, User
 from src.services import github_service
 from src.worker import health
 
@@ -213,3 +213,163 @@ async def test_queue_counts_last_delivery_and_unmapped(
     last = body["last_delivery"]
     assert (last["event"], last["action"]) == ("ping", None)  # a ping counts as a delivery
     assert datetime.fromisoformat(last["received_at"]) == NOW
+
+
+# ── Scheduled jobs (D-07) ────────────────────────────────────────────────────────────────────
+
+JOBS_URL = "/api/v1/system/jobs"
+
+
+async def _run(job: str, period_key: str, status: str, *, started_at, attempts=1, error=None):
+    async with SessionLocal() as db:
+        db.add(
+            ScheduledRun(
+                job=job,
+                period_key=period_key,
+                status=status,
+                started_at=started_at,
+                finished_at=None if status == "running" else started_at + timedelta(seconds=2),
+                attempts=attempts,
+                error=error,
+            )
+        )
+        await db.commit()
+
+
+def _by_job(body: list[dict]) -> dict[str, dict]:
+    return {row["job"]: row for row in body}
+
+
+async def test_jobs_a_member_gets_403(client: AsyncClient, member_auth):
+    r = await client.get(JOBS_URL, headers=member_auth)
+    assert r.status_code == 403, r.text
+    assert r.json()["code"] == "forbidden"
+
+
+@pytest.mark.usefixtures("unconfigured")
+async def test_every_registered_job_is_listed_and_the_github_ones_are_off_without_a_token(
+    client: AsyncClient, lead_auth
+):
+    r = await client.get(JOBS_URL, headers=lead_auth)
+    assert r.status_code == 200, r.text
+    jobs = _by_job(r.json())
+    assert list(jobs) == ["friday_drafts", "prune", "github_reconcile", "github_delivery_sweep"]
+    assert (jobs["friday_drafts"]["enabled"], jobs["friday_drafts"]["off_reason"]) == (True, None)
+    assert (jobs["prune"]["enabled"], jobs["prune"]["last_run"]) == (True, None)
+    assert (jobs["github_reconcile"]["enabled"], jobs["github_reconcile"]["off_reason"]) == (
+        False,
+        "needs_token",
+    )
+    sweep = jobs["github_delivery_sweep"]
+    assert (sweep["enabled"], sweep["off_reason"]) == (False, "needs_token_and_hook")
+
+
+async def test_a_token_without_the_hook_turns_on_only_the_resync(
+    client: AsyncClient, lead_auth, monkeypatch
+):
+    monkeypatch.setattr(settings, "GITHUB_TOKEN", TOKEN)
+    monkeypatch.setattr(settings, "GITHUB_HOOK_ID", "")
+    jobs = _by_job((await client.get(JOBS_URL, headers=lead_auth)).json())
+    assert (jobs["github_reconcile"]["enabled"], jobs["github_reconcile"]["off_reason"]) == (
+        True,
+        None,
+    )
+    assert jobs["github_delivery_sweep"]["off_reason"] == "needs_token_and_hook"
+
+
+@pytest.mark.usefixtures("configured")
+async def test_the_last_run_of_each_job(client: AsyncClient, lead_auth):
+    await _run("friday_drafts", "2026-W45", "done", started_at=NOW - timedelta(days=7))
+    await _run("friday_drafts", "2026-W46", "done", started_at=NOW)
+    await _run(
+        "github_reconcile", "2026-11-13", "failed", started_at=NOW, attempts=2, error="x" * 900
+    )
+    await _run("github_delivery_sweep", "2026-11-13T12:00Z", "running", started_at=NOW)
+
+    r = await client.get(JOBS_URL, headers=lead_auth)
+    jobs = _by_job(r.json())
+    friday = jobs["friday_drafts"]["last_run"]
+    assert (friday["period_key"], friday["status"], friday["attempts"]) == ("2026-W46", "done", 1)
+    assert datetime.fromisoformat(friday["finished_at"]) == NOW + timedelta(seconds=2)
+    assert friday["error"] is None
+    failed = jobs["github_reconcile"]["last_run"]
+    assert (failed["status"], failed["attempts"]) == ("failed", 2)
+    assert len(failed["error"]) <= 500
+    running = jobs["github_delivery_sweep"]["last_run"]
+    assert (running["status"], running["finished_at"]) == ("running", None)
+    assert jobs["github_delivery_sweep"]["enabled"] is True
+    for value in (SECRET, TOKEN, HOOK_ID):
+        assert value not in r.text
+
+
+# ── Recent deliveries (D-09) ─────────────────────────────────────────────────────────────────
+
+DELIVERIES_URL = "/api/v1/github/deliveries"
+
+
+async def test_deliveries_a_member_gets_403(client: AsyncClient, member_auth):
+    r = await client.get(DELIVERIES_URL, headers=member_auth)
+    assert r.status_code == 403, r.text
+    assert r.json()["code"] == "forbidden"
+
+
+async def test_deliveries_newest_first_capped_at_20(client: AsyncClient, lead_auth):
+    for i in range(22):
+        await _delivery(received_at=NOW + timedelta(seconds=i))
+    await _delivery(
+        event="ping",
+        action=None,
+        status="ignored",
+        received_at=NOW + timedelta(minutes=5),
+    )
+    await _delivery(
+        status="failed",
+        received_at=NOW + timedelta(minutes=4),
+        attempts=3,
+        error="boom",
+        processed_at=NOW + timedelta(minutes=4, seconds=1),
+    )
+    r = await client.get(DELIVERIES_URL, headers=lead_auth)
+    assert r.status_code == 200, r.text
+    rows = r.json()
+    assert len(rows) == 20
+    times = [datetime.fromisoformat(row["received_at"]) for row in rows]
+    assert times == sorted(times, reverse=True)
+    ping, failed = rows[0], rows[1]
+    assert set(ping) == {
+        "delivery_id",
+        "event",
+        "action",
+        "repo",
+        "status",
+        "received_at",
+        "processed_at",
+        "error",
+    }  # never the payload
+    assert isinstance(ping["delivery_id"], str)
+    assert (ping["event"], ping["action"], ping["status"]) == ("ping", None, "ignored")
+    assert ping["repo"] == "ulbi-project-group-12/project-tracker"
+    assert (failed["status"], failed["error"]) == ("failed", "boom")
+    assert failed["processed_at"] is not None
+
+
+async def test_deliveries_limit_is_1_to_20(client: AsyncClient, lead_auth):
+    for i in range(3):
+        await _delivery(received_at=NOW + timedelta(seconds=i))
+    assert len((await client.get(f"{DELIVERIES_URL}?limit=2", headers=lead_auth)).json()) == 2
+    for bad in (0, 21):
+        r = await client.get(f"{DELIVERIES_URL}?limit={bad}", headers=lead_auth)
+        assert r.status_code == 422, r.text
+
+
+async def test_no_deliveries_is_an_empty_list(client: AsyncClient, lead_auth):
+    r = await client.get(DELIVERIES_URL, headers=lead_auth)
+    assert (r.status_code, r.json()) == (200, [])
+
+
+async def test_the_services_refuse_a_member_first(member: User):
+    async with SessionLocal() as db:
+        with pytest.raises(ForbiddenError):
+            await github_service.job_states(db, actor=member, jobs=[])
+        with pytest.raises(ForbiddenError):
+            await github_service.recent_deliveries(db, actor=member, limit=20)
