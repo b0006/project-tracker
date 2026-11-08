@@ -28,9 +28,9 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 ## Current Position
 
 Phase: 5 (Team Docs and Architecture Space) — EXECUTING
-Plan: 09 of 14 complete (next: 05-10)
+Plan: 10 of 14 complete (next: 05-11)
 Status: Executing
-Last activity: 2026-11-08 — 05-09 complete: doc history in the UI (features/DocHistory: History drawer with every version, author or Repo + ref, note, Lead only, View; ?version=n view for leads with the version banner, its own title/labels/body/outline, Edit and More hidden, missing-version 404; Restore as a new version with note 'Restored version n' and the current revision, stale_doc warning + refetch), More -> Archive page and Unarchive page (features/EditDoc/ArchiveActions), archived banner for everyone, no delete control (api 2202 untouched, ui 1223 passed)
+Last activity: 2026-11-08 — 05-10 complete: ticket doc_links resolved on read (docs_service.resolve_doc_links: description then comments oldest first, relative or PUBLIC_UI_URL-absolute /docs/<path>#<anchor>, percent-decoded, deduped, at most 20, two queries with visible_clause so a member sees a lead-only target as exists:false with no title; archived pages still exist) on GET and PATCH /tickets/{ref}; ticket page Docs card (widgets/TicketDocLinks) before Activity with Missing section / Missing page rows; comment edit/delete now refetch the ticket (api 2224 passed, ui 1235 passed)
 
 Progress: [███████░░░] 67% (3/6 phases; Phase 3: 7/7 plans, verified 15/15, UAT 13/13, deployed)
 
