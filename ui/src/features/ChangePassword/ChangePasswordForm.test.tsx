@@ -23,14 +23,35 @@ vi.mock('@/shared/api', async (importOriginal) => ({
   setAccessToken: (t: string) => setAccessToken(t),
 }))
 
-const renderForm = (mode: 'forced' | 'settings' = 'forced', onSuccess = vi.fn()) => {
+const renderForm = (mode: 'forced' | 'settings' = 'forced', onSuccess = vi.fn(), currentOptional = false) => {
   render(
     <App>
-      <ChangePasswordForm mode={mode} username="andrey.petrov" onSuccess={onSuccess} />
+      <ChangePasswordForm
+        mode={mode}
+        username="andrey.petrov"
+        onSuccess={onSuccess}
+        currentOptional={currentOptional}
+      />
     </App>,
   )
   return { onSuccess }
 }
+
+const fillNew = (next: string) => {
+  fireEvent.change(screen.getByLabelText('New password'), { target: { value: next } })
+  fireEvent.change(screen.getByLabelText('Confirm new password'), { target: { value: next } })
+}
+
+const SESSION_ENDED = {
+  settings: 'Your sign-in link session ended. Enter your current password, or sign in by email link again.',
+  forced: 'Your sign-in link session ended. Enter the temporary password, or sign in by email link again.',
+}
+
+const refuseCurrent = () =>
+  changePassword.mockReturnValueOnce({
+    reset: forgetResult,
+    unwrap: () => Promise.reject({ status: 400, data: { detail: 'x', code: 'invalid_current_password' } }),
+  })
 
 const fill = (current: string, next: string, confirm = next) => {
   const currentLabel = screen.queryByLabelText('Temporary password') ? 'Temporary password' : 'Current password'
@@ -121,4 +142,48 @@ describe('ChangePasswordForm', () => {
     expect(setAccessToken).toHaveBeenCalledWith('fresh-token')
     expect(dispatch).toHaveBeenCalledWith({ type: 'auth/setUser', payload: user })
   })
+
+  it('inside the fresh-link window the forced form has no Temporary password and sends none (D-10)', async () => {
+    changePassword.mockReturnValue({
+      reset: forgetResult,
+      unwrap: () => Promise.resolve({ access_token: 'fresh-token', expires_in: 3600, user }),
+    })
+    const { onSuccess } = renderForm('forced', vi.fn(), true)
+    expect(screen.queryByLabelText('Temporary password')).not.toBeInTheDocument()
+    expect(screen.getByText("At least 10 characters. It can't be your username.")).toBeInTheDocument()
+    fillNew('a-good-new-password')
+    submit()
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1))
+    expect(changePassword).toHaveBeenCalledWith({
+      changePasswordRequest: { new_password: 'a-good-new-password' },
+    })
+  })
+
+  it.each([
+    ['settings', 'Current password', 'Change password'],
+    ['forced', 'Temporary password', 'Set password'],
+  ] as const)(
+    'when the window closed before the save, %s brings the field back with the session-ended copy',
+    async (mode, label, button) => {
+      refuseCurrent()
+      renderForm(mode, vi.fn(), true)
+      fillNew('a-good-new-password')
+      submit(button)
+      expect(await screen.findByText(SESSION_ENDED[mode])).toBeInTheDocument()
+      expect(screen.getByLabelText(label)).toBeInTheDocument()
+      expect(screen.queryByText('That password is incorrect.')).not.toBeInTheDocument()
+
+      // The next save sends the password the person typed.
+      changePassword.mockReturnValueOnce({
+        reset: forgetResult,
+        unwrap: () => Promise.resolve({ access_token: 'fresh-token', expires_in: 3600, user }),
+      })
+      fireEvent.change(screen.getByLabelText(label), { target: { value: 'temp-pass-123' } })
+      submit(button)
+      await waitFor(() => expect(changePassword).toHaveBeenCalledTimes(2))
+      expect(changePassword).toHaveBeenLastCalledWith({
+        changePasswordRequest: { current_password: 'temp-pass-123', new_password: 'a-good-new-password' },
+      })
+    },
+  )
 })

@@ -2,9 +2,11 @@ import { configureStore } from '@reduxjs/toolkit'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { MemoryRouter } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { authReducer, setUser, type User } from '@/entities/User'
 import { clearAccessToken, setAccessToken } from '@/shared/api'
+import { HEADER_HEIGHT } from '@/shared/const/layout'
 import { SettingsPage } from './SettingsPage'
 
 const patchUser = vi.fn()
@@ -36,13 +38,15 @@ const baseUser: User = {
   avatar_color: null,
 } as User
 
-const renderSettings = (over: Partial<User> = {}) => {
+const renderSettings = (over: Partial<User> = {}, path = '/settings') => {
   const store = configureStore({ reducer: { auth: authReducer } })
   store.dispatch(setUser({ ...baseUser, ...over }))
   render(
     <Provider store={store}>
       <App>
-        <SettingsPage />
+        <MemoryRouter initialEntries={[path]}>
+          <SettingsPage />
+        </MemoryRouter>
       </App>
     </Provider>,
   )
@@ -75,6 +79,11 @@ describe('SettingsPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     clearAccessToken()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
   })
 
   it('shows a lead as a purple lead tag', () => {
@@ -207,5 +216,67 @@ describe('SettingsPage', () => {
     const body = changePassword.mock.calls[0][0].changePasswordRequest
     expect(body).toEqual({ new_password: 'new-password-22' })
     expect(Object.hasOwn(body, 'current_password')).toBe(false)
+  })
+
+  it('the note and the hidden field go away when the window ends, on one timer (U10)', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    vi.setSystemTime(new Date('2026-11-13T13:20:00Z'))
+    setAccessToken(linkJwt(60))
+    renderSettings()
+    expect(screen.getByText((text) => text.startsWith(NOTE_START))).toBeInTheDocument()
+    expect(screen.queryByLabelText('Current password')).not.toBeInTheDocument()
+
+    act(() => vi.advanceTimersByTime(14 * 60 * 1000 - 1000))
+    expect(screen.getByText((text) => text.startsWith(NOTE_START))).toBeInTheDocument()
+
+    // Just past `until`: the hook's single timer fires and the window reads closed.
+    act(() => vi.advanceTimersByTime(1001))
+    expect(screen.queryByText((text) => text.startsWith(NOTE_START))).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Current password')).toBeInTheDocument()
+  })
+
+  it('a token without amr (what a reload yields) shows no note and asks for the current password', () => {
+    setAccessToken(accessJwt())
+    renderSettings()
+    expect(screen.queryByText((text) => text.startsWith(NOTE_START))).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Current password')).toBeInTheDocument()
+  })
+
+  it('after a successful change the new token has no amr, so the note goes at once (D-10)', async () => {
+    changePassword.mockReturnValue({
+      reset: forgetResult,
+      unwrap: () => Promise.resolve({ access_token: accessJwt(), expires_in: 3600, user: baseUser }),
+    })
+    setAccessToken(linkJwt())
+    renderSettings()
+    fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'new-password-22' } })
+    fireEvent.change(screen.getByLabelText('Confirm new password'), {
+      target: { value: 'new-password-22' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Change password' }))
+    expect(
+      await screen.findByText('Password changed. Other devices have been logged out.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText((text) => text.startsWith(NOTE_START))).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Current password')).toBeInTheDocument()
+  })
+
+  it('/settings#password scrolls the card below the header and focuses New password (U32)', async () => {
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
+    setAccessToken(linkJwt())
+    renderSettings({}, '/settings#password')
+    const card = document.getElementById('password')
+    expect(card).toHaveTextContent('Change password')
+    await waitFor(() => expect(scroll).toHaveBeenCalledWith({ block: 'start' }))
+    expect(scroll.mock.contexts).toContain(card)
+    expect(card?.style.scrollMarginTop).toBe(`${HEADER_HEIGHT + 16}px`)
+    await waitFor(() => expect(screen.getByLabelText('New password')).toHaveFocus())
+  })
+
+  it('plain /settings neither scrolls nor moves the focus', () => {
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
+    renderSettings()
+    expect(scroll).not.toHaveBeenCalled()
+    expect(screen.getByLabelText('New password')).not.toHaveFocus()
   })
 })
