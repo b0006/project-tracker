@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import traceback
 from contextlib import AbstractAsyncContextManager
+from datetime import datetime
 
 from fastapi import APIRouter, Depends, status
 from sqlalchemy import select
@@ -17,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...core.config import settings
 from ...core.db import get_db
-from ...core.deps import get_current_user
+from ...core.deps import get_current_user, get_link_auth_time, link_window_open, utcnow
 from ...core.errors import NotFoundError
 from ...integrations.github_client import GitHubClient
 from ...models import User
@@ -156,6 +157,7 @@ async def patch_user(
     user_id: int,
     data: UserPatchRequest,
     current_user: User = Depends(get_current_user),
+    auth_time: datetime | None = Depends(get_link_auth_time),
     db: AsyncSession = Depends(get_db),
 ) -> UserPatchResponse:
     """Self, or a lead for anyone. Profile fields only; no password writes here. The GitHub
@@ -164,7 +166,8 @@ async def patch_user(
     transaction, and `invite` says how that went; the handle stays saved either way (D-20).
 
     `email` and `telegram_handle` are self-or-lead fields. Changing your own email needs
-    `current_password` (D-03, 400 `invalid_current_password`); the address is stored unverified
+    `current_password` (D-03, 400 `invalid_current_password`) unless you signed in by an email
+    link less than 15 minutes ago (the fresh link window, D-10); the address is stored unverified
     and your unused sign-in and verify links are cancelled (A3)."""
     changes = data.model_dump(exclude_unset=True)
     if "email" in changes and user_id == current_user.id:
@@ -172,7 +175,10 @@ async def patch_user(
         # Argon2. commit, not rollback: expire_on_commit=False keeps `current_user` loaded.
         await db.commit()
         await user_service.check_email_change_proof(
-            actor=current_user, user_id=user_id, changes=changes, link_window_open=False
+            actor=current_user,
+            user_id=user_id,
+            changes=changes,
+            link_window_open=link_window_open(auth_time, utcnow()),
         )
     u = await user_service.update_profile(db, actor=current_user, user_id=user_id, changes=changes)
     await db.commit()

@@ -7728,7 +7728,7 @@
         ]
       },
       "patch": {
-        "description": "Self, or a lead for anyone. Profile fields only; no password writes here. The GitHub\nhandle (`github_login`) and `send_invite` are lead-only, even on your own account (D-19).\nWith `send_invite` the saved handle is invited to the org after the commit, outside any\ntransaction, and `invite` says how that went; the handle stays saved either way (D-20).\n\n`email` and `telegram_handle` are self-or-lead fields. Changing your own email needs\n`current_password` (D-03, 400 `invalid_current_password`); the address is stored unverified\nand your unused sign-in and verify links are cancelled (A3).",
+        "description": "Self, or a lead for anyone. Profile fields only; no password writes here. The GitHub\nhandle (`github_login`) and `send_invite` are lead-only, even on your own account (D-19).\nWith `send_invite` the saved handle is invited to the org after the commit, outside any\ntransaction, and `invite` says how that went; the handle stays saved either way (D-20).\n\n`email` and `telegram_handle` are self-or-lead fields. Changing your own email needs\n`current_password` (D-03, 400 `invalid_current_password`) unless you signed in by an email\nlink less than 15 minutes ago (the fresh link window, D-10); the address is stored unverified\nand your unused sign-in and verify links are cancelled (A3).",
         "operationId": "patch_user",
         "parameters": [
           {
