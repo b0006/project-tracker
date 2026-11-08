@@ -282,3 +282,219 @@ describe('UnmappedAccountsPanel', () => {
     expect(within(rows[1]).getByRole('link', { name: '@other-dev' })).toBeInTheDocument()
   })
 })
+
+// AntD also renders the confirm title in a hidden aria-labelledby node; read the visible one.
+const confirmTitle = (name: string) =>
+  screen.queryByText(`Replace ${name}'s GitHub handle?`, { selector: '.ant-modal-confirm-title' })
+
+// jsdom fires no transitionend, so a closed confirm stays in the DOM in its leave state.
+const confirmClosed = (name: string) => {
+  const title = confirmTitle(name)
+  return title === null || title.closest('.ant-modal')?.classList.contains('ant-zoom-leave') === true
+}
+
+const someoneElse = (login = 'ivan-dev') =>
+  screen.getByRole('combobox', { name: `Map @${login} to someone else` })
+
+const optionLabels = () =>
+  Array.from(document.querySelectorAll('.ant-select-item-option')).map((o) => o.textContent)
+
+const pickOption = async (label: string) => {
+  const option = await waitFor(() => {
+    const found = Array.from(document.querySelectorAll('.ant-select-item-option')).find(
+      (o) => o.textContent === label,
+    )
+    expect(found).toBeDefined()
+    return found as HTMLElement
+  })
+  fireEvent.click(option)
+}
+
+describe('UnmappedAccountsPanel: someone else, dismiss, replace confirm, errors', () => {
+  beforeEach(() => {
+    fetchMock.mockReset()
+    fetchMock.mockImplementation(route)
+    vi.stubGlobal('fetch', fetchMock)
+    setAccessToken(freshToken())
+    unmapped = [account()]
+    users = [LENA, IVAN, OLGA, MAX]
+    answer = {}
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    clearAccessToken()
+  })
+
+  it('Someone else… lists active teammates only, searchable, and maps on change', async () => {
+    unmapped = [account({ suggestions: [] })]
+    answer['POST /github/unmapped/7/map'] = () => json(200, IVAN)
+    renderPanel()
+    await card()
+    await waitFor(() => expect(calls('GET', '/users')).toHaveLength(1))
+    expect(screen.getByText('Someone else…')).toBeInTheDocument()
+
+    fireEvent.mouseDown(someoneElse())
+    await waitFor(() => expect(optionLabels()).toEqual(['Ivan Petrov', 'Lena Lead', 'Olga Smirnova']))
+    fireEvent.change(someoneElse(), { target: { value: 'olg' } })
+    await waitFor(() => expect(optionLabels()).toEqual(['Olga Smirnova']))
+    fireEvent.change(someoneElse(), { target: { value: '' } })
+    await pickOption('Ivan Petrov')
+
+    await waitFor(() => expect(calls('POST', '/github/unmapped/7/map')).toHaveLength(1))
+    const req = calls('POST', '/github/unmapped/7/map')[0][0] as Request
+    expect(await req.clone().json()).toEqual({ user_id: 3 })
+    expect(
+      await screen.findByText(
+        '@ivan-dev is now mapped to Ivan Petrov. Their next GitHub activity is credited to them.',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('leaves out a teammate whose handle is already this login', async () => {
+    users = [LENA, { ...IVAN, github_login: 'IVAN-dev' }, OLGA]
+    renderPanel()
+    await card()
+    await waitFor(() => expect(calls('GET', '/users')).toHaveLength(1))
+    fireEvent.mouseDown(someoneElse())
+    await waitFor(() => expect(optionLabels()).toEqual(['Lena Lead', 'Olga Smirnova']))
+  })
+
+  it('asks before replacing a different handle; Keep sends nothing', async () => {
+    unmapped = [account({ suggestions: [suggestion(OLGA)] })]
+    renderPanel()
+    await card()
+    fireEvent.click(screen.getByRole('button', { name: 'Map @ivan-dev to Olga Smirnova' }))
+
+    await waitFor(() => expect(confirmTitle('Olga Smirnova')).toBeInTheDocument())
+    expect(
+      screen.getByText('Olga Smirnova is mapped to @olga-old. Mapping @ivan-dev replaces it.'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Replace handle' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Keep @olga-old' }))
+    await waitFor(() => expect(confirmClosed('Olga Smirnova')).toBe(true))
+    expect(calls('POST', '/github/unmapped/7/map')).toHaveLength(0)
+  })
+
+  it('Replace handle sends the map and confirms with the toast', async () => {
+    unmapped = [account({ suggestions: [suggestion(OLGA)] })]
+    answer['POST /github/unmapped/7/map'] = () => json(200, OLGA)
+    renderPanel()
+    await card()
+    fireEvent.click(screen.getByRole('button', { name: 'Map @ivan-dev to Olga Smirnova' }))
+    await waitFor(() => expect(confirmTitle('Olga Smirnova')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: 'Replace handle' }))
+    await waitFor(() => expect(calls('POST', '/github/unmapped/7/map')).toHaveLength(1))
+    expect(
+      await screen.findByText(
+        '@ivan-dev is now mapped to Olga Smirnova. Their next GitHub activity is credited to them.',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('Someone else… uses the same replace confirm', async () => {
+    unmapped = [account({ suggestions: [] })]
+    renderPanel()
+    await card()
+    await waitFor(() => expect(calls('GET', '/users')).toHaveLength(1))
+    fireEvent.mouseDown(someoneElse())
+    await pickOption('Olga Smirnova')
+    await waitFor(() => expect(confirmTitle('Olga Smirnova')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: 'Keep @olga-old' }))
+    await waitFor(() => expect(confirmClosed('Olga Smirnova')).toBe(true))
+    expect(calls('POST', '/github/unmapped/7/map')).toHaveLength(0)
+  })
+
+  it('Dismiss account removes the row with its toast and refetches the list and the status', async () => {
+    answer['POST /github/unmapped/7/dismiss'] = () => {
+      unmapped = []
+      return new Response(null, { status: 204 })
+    }
+    renderPanel()
+    await card()
+    await waitFor(() => expect(calls('GET', '/github/status')).toHaveLength(1))
+    await waitFor(() => expect(calls('GET', '/users')).toHaveLength(1))
+
+    const dismiss = screen.getByRole('button', { name: 'Dismiss @ivan-dev' })
+    expect(dismiss).toHaveTextContent('Dismiss account')
+    expect(dismiss).toHaveClass('ant-btn-text')
+    fireEvent.click(dismiss)
+
+    await waitFor(() => expect(calls('POST', '/github/unmapped/7/dismiss')).toHaveLength(1))
+    expect(
+      await screen.findByText(
+        'Dismissed @ivan-dev. Its activity keeps moving tickets, credited to GitHub.',
+      ),
+    ).toBeInTheDocument()
+    await waitFor(() => expect(calls('GET', '/github/unmapped')).toHaveLength(2))
+    await waitFor(() => expect(calls('GET', '/github/status')).toHaveLength(2))
+    await waitFor(() => expect(screen.queryByText('Unmapped GitHub accounts')).toBeNull())
+    // A dismiss changes no user.
+    expect(calls('GET', '/users')).toHaveLength(1)
+  })
+
+  it('only the row whose request runs waits; the other rows stay usable', async () => {
+    unmapped = [account(), account({ id: 8, login: 'other-dev', suggestions: [suggestion(IVAN)] })]
+    let release: (r: Response) => void = () => {}
+    answer['POST /github/unmapped/7/map'] = () =>
+      new Promise<Response>((resolve) => (release = resolve)) as unknown as Response
+    renderPanel()
+    await card()
+    const [first, second] = screen.getAllByRole('listitem')
+
+    fireEvent.click(within(first).getByRole('button', { name: 'Map @ivan-dev to Ivan Petrov' }))
+    fireEvent.click(within(first).getByRole('button', { name: 'Map @ivan-dev to Ivan Petrov' }))
+    await waitFor(() => expect(calls('POST', '/github/unmapped/7/map')).toHaveLength(1))
+    await waitFor(() =>
+      expect(within(first).getByRole('button', { name: 'Dismiss @ivan-dev' })).toBeDisabled(),
+    )
+    expect(someoneElse('ivan-dev')).toBeDisabled()
+    expect(within(second).getByRole('button', { name: 'Dismiss @other-dev' })).not.toBeDisabled()
+    expect(
+      within(second).getByRole('button', { name: 'Map @other-dev to Ivan Petrov' }),
+    ).not.toBeDisabled()
+    expect(someoneElse('other-dev')).not.toBeDisabled()
+
+    release(json(200, IVAN))
+    await waitFor(() =>
+      expect(within(first).getByRole('button', { name: 'Dismiss @ivan-dev' })).not.toBeDisabled(),
+    )
+  })
+
+  it.each([
+    ['unmapped_account_not_found', 404, 'That account was already mapped or dismissed.'],
+    ['github_login_taken', 409, 'Another account already has this GitHub handle.'],
+  ])('a map error %s shows its static line', async (code, httpStatus, copy) => {
+    answer['POST /github/unmapped/7/map'] = () => json(httpStatus, { detail: 'x', code })
+    renderPanel()
+    await card()
+    fireEvent.click(screen.getByRole('button', { name: 'Map @ivan-dev to Ivan Petrov' }))
+    expect(await screen.findByText(copy)).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Map @ivan-dev to Ivan Petrov' })).not.toBeDisabled(),
+    )
+  })
+
+  it('a dismiss error shows its static line and keeps the row', async () => {
+    answer['POST /github/unmapped/7/dismiss'] = () =>
+      json(404, { detail: 'x', code: 'unmapped_account_not_found' })
+    renderPanel()
+    await card()
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss @ivan-dev' }))
+    expect(
+      await screen.findByText('That account was already mapped or dismissed.'),
+    ).toBeInTheDocument()
+  })
+
+  it('a load error shows the Alert and Reload unmapped accounts asks again', async () => {
+    answer['GET /github/unmapped'] = () => json(500, { detail: 'boom' })
+    renderPanel()
+    expect(await screen.findByText("Couldn't load unmapped GitHub accounts.")).toBeInTheDocument()
+    const before = calls('GET', '/github/unmapped').length
+    delete answer['GET /github/unmapped']
+    fireEvent.click(screen.getByRole('button', { name: 'Reload unmapped accounts' }))
+    await waitFor(() => expect(calls('GET', '/github/unmapped').length).toBeGreaterThan(before))
+    expect(await card()).toBeInTheDocument()
+    expect(screen.queryByText("Couldn't load unmapped GitHub accounts.")).toBeNull()
+  })
+})
