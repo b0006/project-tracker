@@ -97,9 +97,14 @@ class Settings(BaseSettings):
     # Confirmation mails one user may ask for per hour, counted from `auth_links` (D-12).
     VERIFY_RESEND_PER_USER_HOUR: int = 3
     # POST /auth/register (/group12, D-30): per client address, and for all clients together
-    # (a flood guard: 9 teammates register once each). The per-GitHub-login cap is 05.1-18's.
+    # (a flood guard: 9 teammates register once each).
     REGISTER_RATE_LIMIT: str = "5/hour"
     REGISTER_GLOBAL_RATE_LIMIT: str = "30/hour;100/day"
+    # Attempts per GitHub login (case- and `@`-insensitive) for all clients together, so no one
+    # can hammer one member's login from many addresses (T-05.1-72). Checked after validation and
+    # before Argon2 and GitHub. Counted in slowapi's in-memory storage (one uvicorn worker), so an
+    # api restart resets it (T-05.1-73, accepted).
+    REGISTER_PER_LOGIN_RATE_LIMIT: str = "5/hour"
 
     # --- MCP (Model Context Protocol) endpoint at /mcp ---
     # Public URL of the API (issuer / resource URL the MCP auth metadata advertises).

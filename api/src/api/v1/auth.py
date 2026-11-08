@@ -25,7 +25,7 @@ Self-registration (Phase 5.1, AUTH-PL-04..06, D-28): `POST /register` is public 
 page). The GitHub org gate runs with no DB session open: validate (no DB), Argon2 in a thread,
 GitHub through the `github_client()` seam (tests replace it), then the one transaction, the
 commit and a session. It fails closed (503 `registration_unavailable`) on any GitHub problem.
-Limited per client and for all clients together (D-30).
+Limited per client, for all clients together and per GitHub login (D-30).
 
 Refresh JWTs are single-use and logout denylists the presented one (WR-02, ADR 0012).
 """
@@ -38,6 +38,7 @@ from datetime import datetime
 
 import jwt
 from fastapi import APIRouter, Cookie, Depends, Request, Response
+from limits import parse
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -50,7 +51,7 @@ from ...core.deps import (
     get_link_auth_time,
     link_window_open,
 )
-from ...core.errors import AuthenticationError
+from ...core.errors import AuthenticationError, RateLimitedError
 from ...core.security import (
     create_access_token,
     create_refresh_token,
@@ -117,6 +118,18 @@ def _link_spend_global_key() -> str:
 
 def _register_global_key() -> str:
     return "register-global"
+
+
+def _check_register_login_cap(login: str) -> None:
+    """At most `REGISTER_PER_LOGIN_RATE_LIMIT` registration attempts per GitHub login, from all
+    clients together (D-30, T-05.1-72). `login` is the cleaned one (no `@`); lower-cased here, so
+    `IVAN-DEV`, `@ivan-dev` and `ivan-dev` share one count. Counted on slowapi's own strategy and
+    storage, so `limiter.reset()` clears it. 429 `rate_limited` when spent."""
+    if not limiter.enabled:
+        return
+    item = parse(settings.REGISTER_PER_LOGIN_RATE_LIMIT)
+    if not limiter.limiter.hit(item, "register-login", login.lower()):
+        raise RateLimitedError()
 
 
 def github_client() -> AbstractAsyncContextManager[GitHubClient | None]:
@@ -203,8 +216,14 @@ async def register(
     signed in at once (201 with the refresh cookie). A confirmation mail goes to the email and
     every active lead gets a bell notice. 403 `not_org_member`, 503 `registration_unavailable`
     (fail closed), 409 `github_account_taken` / `username_taken` / `email_taken` /
-    `telegram_taken`, and the field codes of D-19."""
+    `telegram_taken`, and the field codes of D-19.
+
+    Limits, in this order, each 429 `rate_limited` (D-30): per client address
+    (`REGISTER_RATE_LIMIT`), for all clients together (`REGISTER_GLOBAL_RATE_LIMIT`), then, once
+    the body is valid, per GitHub login (`REGISTER_PER_LOGIN_RATE_LIMIT`). All three come before
+    Argon2 and any GitHub request; a body that fails validation spends no per-login attempt."""
     inp = registration_service.validate(data)
+    _check_register_login_cap(inp.github_login)
     prepared = await registration_service.hash_password(inp)
     # No statement has run on `db` yet, so no transaction (and no SQLite write lock) is open
     # while GitHub answers (the network rule, T-05.1-61).

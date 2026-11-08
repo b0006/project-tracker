@@ -88,6 +88,7 @@ def _fresh_limits(monkeypatch: pytest.MonkeyPatch):
     # trips a 429 by accident (05.1-18 tests the limits themselves).
     monkeypatch.setattr(settings, "REGISTER_RATE_LIMIT", "100000/minute")
     monkeypatch.setattr(settings, "REGISTER_GLOBAL_RATE_LIMIT", "100000/minute")
+    monkeypatch.setattr(settings, "REGISTER_PER_LOGIN_RATE_LIMIT", "100000/minute")
     limiter.reset()
     yield
     limiter.reset()
@@ -635,3 +636,57 @@ async def test_the_service_validates_without_touching_the_db():
         "Ivan@Example.com",
         "ivan_tg",
     )
+
+
+# ── Rate limits: per client, for all clients, per GitHub login (D-30, 05.1-18) ───────────────
+
+PETR_GH = 404
+
+
+def _limits(monkeypatch: pytest.MonkeyPatch, **values: str) -> None:
+    """Set the register limits for one test (the autouse fixture lifts all three)."""
+    for name, value in values.items():
+        monkeypatch.setattr(settings, name, value)
+
+
+def _assert_rate_limited(r) -> None:
+    assert r.status_code == 429, r.text
+    assert r.json()["code"] == "rate_limited", r.text
+
+
+async def test_tracer_one_github_login_is_capped_before_argon2_and_github(
+    client: AsyncClient, github: FakeGitHub, lead, monkeypatch: pytest.MonkeyPatch
+):
+    _limits(monkeypatch, REGISTER_PER_LOGIN_RATE_LIMIT="2/hour")
+    hashed: list[str] = []
+    real_hash = registration_service.hash_password
+
+    async def counting_hash(inp):
+        hashed.append(inp.github_login)
+        return await real_hash(inp)
+
+    monkeypatch.setattr(registration_service, "hash_password", counting_hash)
+    github.member_status = 404  # GitHub refuses: nothing is written, the attempt still counts
+
+    codes = [(await client.post(REGISTER, json=_body())).status_code for _ in range(2)]
+    assert codes == [403, 403]
+    third = await client.post(REGISTER, json=_body())
+    _assert_rate_limited(third)
+    # Only the first two attempts reached GitHub and Argon2.
+    assert github.paths == [
+        "/users/ivan-dev",
+        f"/orgs/{ORG}/members/Ivan-Dev",
+        "/users/ivan-dev",
+        f"/orgs/{ORG}/members/Ivan-Dev",
+    ]
+    assert hashed == ["ivan-dev", "ivan-dev"]
+
+    # Another login is not affected.
+    github.user_body = {"login": "petr-dev", "id": PETR_GH, "type": "User"}
+    r = await client.post(
+        REGISTER, json=_body(github_login="petr-dev", username="petr", email="petr@example.com")
+    )
+    _assert_error(r, 403, "not_org_member")
+    assert github.paths[-2:] == ["/users/petr-dev", f"/orgs/{ORG}/members/petr-dev"]
+    assert hashed[-1] == "petr-dev"
+    await _assert_nothing_written()
