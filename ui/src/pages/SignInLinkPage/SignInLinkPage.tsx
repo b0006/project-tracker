@@ -1,9 +1,9 @@
-import { Typography } from 'antd'
+import { Alert, Button, Typography } from 'antd'
 import { useNavigate } from 'react-router-dom'
 import { ConsumeLink } from '@/features/AuthByEmailLink'
 import { AuthLayout } from '@/shared/ui/AuthLayout'
 import { useFragmentToken } from '@/shared/lib/hooks'
-import { getRouteRoot } from '@/shared/const/router'
+import { getRouteLogin, getRouteRoot } from '@/shared/const/router'
 import { APP_NAME } from '@/shared/const/app'
 
 const { Title, Text } = Typography
@@ -30,7 +30,30 @@ export const SignInLinkPage = () => {
       <Text type="secondary" style={{ display: 'block', marginBottom: 24 }}>
         Finish signing in
       </Text>
-      {token && <ConsumeLink token={token} onSignedIn={onSignedIn} />}
+      {token ? (
+        <ConsumeLink token={token} onSignedIn={onSignedIn} />
+      ) : (
+        // No fragment: opened without one, or reloaded after the page cleared it (A12). The
+        // emailed link is still unused, so opening it from the email again works.
+        <>
+          <Alert
+            type="error"
+            showIcon
+            title="This sign-in link is incomplete."
+            description="Open the link from the email again, or ask for a new one."
+            style={{ marginBottom: 16 }}
+          />
+          <Button
+            type="primary"
+            size="large"
+            block
+            autoFocus
+            onClick={() => navigate(getRouteLogin(), { replace: true })}
+          >
+            Back to sign in
+          </Button>
+        </>
+      )}
     </AuthLayout>
   )
 }

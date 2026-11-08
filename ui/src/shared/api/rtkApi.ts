@@ -81,7 +81,21 @@ const baseQuery = fetchBaseQuery({
   },
 })
 
-const SESSIONLESS_AUTH_URLS = new Set(['/auth/login', '/auth/refresh', '/auth/logout'])
+// The calls that run without a session. Besides login, refresh and logout these are the public
+// sign-in, registration and confirmation calls (Phase 5.1): a signed-in tab must never refresh
+// before them, since they never need a token (RESEARCH Pitfall 10). `/auth/verify-email/resend`
+// is not here: it is a signed-in call. `/auth/register` arrives with 05.1-16.
+const SESSIONLESS_AUTH_URLS = new Set([
+  '/auth/login',
+  '/auth/refresh',
+  '/auth/logout',
+  '/auth/options',
+  '/auth/email-link',
+  '/auth/email-link/consume',
+  '/auth/email-link/code',
+  '/auth/register',
+  '/auth/verify-email',
+])
 
 const baseQueryWithReauth: BaseQueryFn<
   string | FetchArgs,

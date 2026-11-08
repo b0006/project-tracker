@@ -1,8 +1,10 @@
 import { useRef, useState } from 'react'
 import { Alert, Button, Typography } from 'antd'
+import { useNavigate } from 'react-router-dom'
 import { startSession, useConsumeEmailLinkMutation } from '@/entities/User'
 import { errorMessage, getErrorCode } from '@/shared/api'
 import { useAppDispatch } from '@/shared/lib/hooks'
+import { getRouteLogin } from '@/shared/const/router'
 
 const { Paragraph } = Typography
 
@@ -16,11 +18,17 @@ interface ConsumeLinkProps {
  * The one-button spend of an emailed or lead-made sign-in link (UI-SPEC Contract 3, D-09).
  * Nothing is sent on mount, so a mail scanner's prefetch cannot burn the link. Only the button
  * POSTs the token, once at a time.
+ *
+ * An `invalid_link` answer (used, expired, superseded or unknown: one line for every cause,
+ * D-07) ends the page: the button becomes Back to sign in. A rate limit or a network error keeps
+ * Sign in, so the person can retry the same unused link.
  */
 export const ConsumeLink = ({ token, onSignedIn }: ConsumeLinkProps) => {
   const [consume, { isLoading }] = useConsumeEmailLinkMutation()
   const dispatch = useAppDispatch()
+  const navigate = useNavigate()
   const [error, setError] = useState<string | null>(null)
+  const [dead, setDead] = useState(false)
   // A second press while the request runs does nothing (the UserForm `submitting` pattern).
   const inFlight = useRef(false)
 
@@ -35,18 +43,42 @@ export const ConsumeLink = ({ token, onSignedIn }: ConsumeLinkProps) => {
       startSession(dispatch, res)
       onSignedIn()
     } catch (e: unknown) {
-      setError(errorMessage(getErrorCode(e)))
+      const code = getErrorCode(e)
+      setError(errorMessage(code))
+      if (code === 'invalid_link') setDead(true)
       inFlight.current = false
     }
   }
 
   return (
     <>
-      <Paragraph>Press the button to sign in. This link works once.</Paragraph>
+      {!dead && <Paragraph>Press the button to sign in. This link works once.</Paragraph>}
       {error && <Alert type="error" showIcon title={error} style={{ marginBottom: 16 }} />}
-      <Button type="primary" size="large" block autoFocus loading={isLoading} onClick={signIn}>
-        Sign in
-      </Button>
+      {dead ? (
+        // Its own key: a fresh button, not the Sign in one with its leaving loading icon.
+        <Button
+          key="back"
+          type="primary"
+          size="large"
+          block
+          autoFocus
+          onClick={() => navigate(getRouteLogin(), { replace: true })}
+        >
+          Back to sign in
+        </Button>
+      ) : (
+        <Button
+          key="sign-in"
+          type="primary"
+          size="large"
+          block
+          autoFocus
+          loading={isLoading}
+          onClick={signIn}
+        >
+          Sign in
+        </Button>
+      )}
     </>
   )
 }
