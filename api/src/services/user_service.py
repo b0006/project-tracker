@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
@@ -448,8 +448,39 @@ async def set_role(db: AsyncSession, *, actor: Actor, user_id: int, role: str) -
     return target
 
 
+# Only `check_email_change_proof` holds this, so only it can mint an `EmailChangeProof`.
+_PROOF_KEY = object()
+
+
+@dataclass(frozen=True)
+class EmailChangeProof:
+    """What `check_email_change_proof` hands back once the actor proved a change of their own
+    email (D-03): for whom, to which address (folded), and the `token_version` seen then.
+    `update_profile` refuses a self email change without a matching one (WR-06), so the rule
+    holds for every caller, not just the REST adapter that runs the check today."""
+
+    user_id: int
+    email: str | None
+    token_version: int
+    _key: object = field(default=None, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        if self._key is not _PROOF_KEY:
+            raise TypeError("an EmailChangeProof comes from check_email_change_proof only")
+
+
+def _is_real_email_change(current: str | None, new: str | None) -> bool:
+    """A change in more than letter case; clearing counts."""
+    return (new or "").lower() != (current or "").lower()
+
+
 async def update_profile(
-    db: AsyncSession, *, actor: User, user_id: int, changes: dict[str, Any]
+    db: AsyncSession,
+    *,
+    actor: User,
+    user_id: int,
+    changes: dict[str, Any],
+    email_proof: EmailChangeProof | None = None,
 ) -> User:
     """Edit username, display name, avatar color, email or Telegram handle. Self, or a lead for
     anyone (SEC-01).
@@ -462,11 +493,13 @@ async def update_profile(
 
     `email` and `telegram_handle` are self-or-lead fields (D-01, D-02): an empty string or null
     clears them. Any real email change stores the address unverified and cancels the user's
-    unused `login` and `verify_email` links (A3). The proof a self email change needs (D-03) is
-    `check_email_change_proof`, which the adapter runs first, outside any transaction (WR-32);
-    `current_password` is that proof's input and never a profile field. A real self change to an
-    address (not a clear) then queues one confirmation mail to the new address (D-03, D-20); a
-    lead changing someone else's email queues nothing (D-02)."""
+    unused `login` and `verify_email` links (A3). A real change of your OWN email needs
+    `email_proof` from `check_email_change_proof` (D-03, WR-06), which the adapter runs first,
+    outside any transaction (WR-32); without a proof for this user and this address it is 400
+    `invalid_current_password` and nothing changes. `current_password` is that proof's input and
+    never a profile field. A real self change to an address (not a clear) then queues one
+    confirmation mail to the new address (D-03, D-20); a lead changing someone else's email
+    queues nothing (D-02)."""
     changes = {key: value for key, value in changes.items() if key != "current_password"}
     if actor.id != user_id or any(key in changes for key in GITHUB_IDENTITY_KEYS):
         require_lead(actor)
@@ -474,6 +507,10 @@ async def update_profile(
     if target is None:
         raise NotFoundError("not_found", "User not found.")
     _refuse_system(target)
+    if actor.id == user_id and "email" in changes:
+        new_email = clean_email(changes["email"])
+        if _is_real_email_change(target.email, new_email):
+            _require_email_proof(email_proof, user_id=user_id, new_email=new_email)
 
     now = datetime.now(UTC)
     email_changed = False
@@ -513,9 +550,20 @@ async def update_profile(
     return target
 
 
+def _require_email_proof(
+    proof: EmailChangeProof | None, *, user_id: int, new_email: str | None
+) -> None:
+    if (
+        proof is None
+        or proof.user_id != user_id
+        or (proof.email or "") != (new_email or "").lower()
+    ):
+        raise BadRequestError("invalid_current_password", "That password is incorrect.")
+
+
 async def check_email_change_proof(
     *, actor: User, user_id: int, changes: dict[str, Any], link_window_open: bool
-) -> None:
+) -> EmailChangeProof | None:
     """The proof a change of your OWN email needs (D-03, T-05.1-13): without it a stolen session
     could point sign-in links at another inbox. Touches no DB; the adapter ends its transaction
     before calling this, because Argon2 must not run while the SQLite write lock is held (WR-32).
@@ -524,17 +572,24 @@ async def check_email_change_proof(
     differs from the stored one in more than letter case (clearing counts as a change). Then,
     unless a fresh link session is open (`link_window_open`, 05.1-06), `current_password` must be
     the actor's password: 400 `invalid_current_password` when it is missing or wrong. A lead
-    changing someone else's email needs no proof; a lead changing their own does."""
+    changing someone else's email needs no proof; a lead changing their own does.
+
+    Returns the `EmailChangeProof` to pass to `update_profile`, or None when no proof applies."""
     if actor.id != user_id or "email" not in changes:
-        return
+        return None
     new_email = clean_email(changes["email"])
-    if (new_email or "").lower() == (actor.email or "").lower():
-        return
-    if link_window_open:
-        return
-    password = changes.get("current_password")
-    if not password or not await _verify(password, actor.password_hash):
-        raise BadRequestError("invalid_current_password", "That password is incorrect.")
+    if not _is_real_email_change(actor.email, new_email):
+        return None
+    if not link_window_open:
+        password = changes.get("current_password")
+        if not password or not await _verify(password, actor.password_hash):
+            raise BadRequestError("invalid_current_password", "That password is incorrect.")
+    return EmailChangeProof(
+        user_id=actor.id,
+        email=(new_email or "").lower() or None,
+        token_version=actor.token_version or 0,
+        _key=_PROOF_KEY,
+    )
 
 
 def _conflict_from(exc: IntegrityError) -> ConflictError:

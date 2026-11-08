@@ -172,17 +172,20 @@ async def patch_user(
     link less than 15 minutes ago (the fresh link window, D-10); the address is stored unverified
     and your unused sign-in and verify links are cancelled (A3)."""
     changes = data.model_dump(exclude_unset=True)
+    proof = None
     if "email" in changes and user_id == current_user.id:
         # WR-32: end the auth lookup's transaction (and the BEGIN IMMEDIATE write lock) before
         # Argon2. commit, not rollback: expire_on_commit=False keeps `current_user` loaded.
         await db.commit()
-        await user_service.check_email_change_proof(
+        proof = await user_service.check_email_change_proof(
             actor=current_user,
             user_id=user_id,
             changes=changes,
             link_window_open=link_window_open(auth_time, utcnow()),
         )
-    u = await user_service.update_profile(db, actor=current_user, user_id=user_id, changes=changes)
+    u = await user_service.update_profile(
+        db, actor=current_user, user_id=user_id, changes=changes, email_proof=proof
+    )
     await db.commit()
     await db.refresh(u)
     user = user_out(u, current_user)

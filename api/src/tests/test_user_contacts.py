@@ -265,6 +265,52 @@ async def test_a_member_changes_their_own_telegram_without_a_password(
 # ── A self email change needs the current password (D-03, T-05.1-13) ──────────
 
 
+async def test_the_service_itself_refuses_a_self_email_change_without_a_proof(member):
+    """WR-06: the D-03 proof is the service's rule, so a future MCP tool, CLI command or second
+    route that calls `update_profile` cannot skip it."""
+    async with SessionLocal() as db:
+        actor = await db.get(User, member.id)
+        with pytest.raises(user_service.BadRequestError) as exc:
+            await user_service.update_profile(
+                db, actor=actor, user_id=member.id, changes={"email": "me@example.com"}
+            )
+        assert exc.value.code == "invalid_current_password"
+
+        proof = await user_service.check_email_change_proof(
+            actor=actor,
+            user_id=member.id,
+            changes={"email": "me@example.com", "current_password": _PW},
+            link_window_open=False,
+        )
+        assert proof is not None
+        # A proof for one address does not cover another.
+        with pytest.raises(user_service.BadRequestError):
+            await user_service.update_profile(
+                db,
+                actor=actor,
+                user_id=member.id,
+                changes={"email": "other@example.com"},
+                email_proof=proof,
+            )
+        await db.rollback()
+    assert (await _db_user(member.id)).email is None
+
+    with pytest.raises(TypeError):
+        user_service.EmailChangeProof(user_id=member.id, email="x@example.com", token_version=0)
+
+    async with SessionLocal() as db:
+        actor = await db.get(User, member.id)
+        await user_service.update_profile(
+            db,
+            actor=actor,
+            user_id=member.id,
+            changes={"email": "Me@Example.com"},
+            email_proof=proof,
+        )
+        await db.commit()
+    assert (await _db_user(member.id)).email == "Me@Example.com"
+
+
 @pytest.mark.parametrize("proof", [{}, {"current_password": "wrong-password-1"}])
 async def test_a_self_email_change_without_the_right_password_is_refused(
     client: AsyncClient, member, member_auth, proof
