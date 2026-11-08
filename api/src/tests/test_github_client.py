@@ -26,7 +26,13 @@ from src.integrations.github_client import (
     GitHubUnavailable,
     InvalidRepoError,
 )
-from src.services.github_parser import parse_pull_request, pr_snapshot_from_rest
+from src.services.github_parser import (
+    CiFact,
+    ci_facts_from_rest,
+    parse_pull_request,
+    pr_snapshot_from_rest,
+    review_facts_from_rest,
+)
 
 from .github_helpers import load_fixture
 
@@ -272,3 +278,275 @@ def test_each_error_becomes_a_502_for_the_adapters(error, code):
 def test_bad_gateway_defaults():
     err = BadGatewayError()
     assert (err.status_code, err.code) == (502, "github_unavailable")
+
+
+# ── Task 2: reviews, CI and branch existence ────────────────────────────────────────────────
+
+SHA = "3674a5143d9b6e8f37800a251ae5502d94bde63a"
+
+
+def _pr():
+    return pr_snapshot_from_rest(
+        load_fixture("pull_request_opened_draft")["payload"]["pull_request"]
+    )
+
+
+def _review(rid: int, state: str, login: str, uid: int, at: str | None) -> dict:
+    return {
+        "id": rid,
+        "state": state,
+        "user": {"login": login, "id": uid, "type": "User"},
+        "submitted_at": at,
+        "commit_id": SHA,
+        "body": "",
+    }
+
+
+async def test_list_reviews_asks_for_100_per_page():
+    reviews = [_review(1, "APPROVED", "bob-gh", 9001, "2026-11-08T00:19:54Z")]
+    gh, rec = make(_json(reviews))
+    assert await gh.list_reviews(REPO, 1) == reviews
+    (request,) = rec.requests
+    assert request.url.path == f"/repos/{REPO}/pulls/1/reviews"
+    assert request.url.params["per_page"] == "100"
+
+
+async def test_list_reviews_validates_before_any_request():
+    gh, rec = make(_json([]))
+    with pytest.raises(InvalidRepoError):
+        await gh.list_reviews("../etc", 1)
+    with pytest.raises(InvalidRepoError):
+        await gh.list_reviews(REPO, 0)
+    assert rec.requests == []
+
+
+def test_review_facts_lowercase_the_rest_states():
+    pr = _pr()
+    reviews = [
+        _review(1, "APPROVED", "bob-gh", 9001, "2026-11-08T00:19:54Z"),
+        _review(2, "CHANGES_REQUESTED", "carol-gh", 9002, "2026-11-08T00:20:54Z"),
+        _review(3, "COMMENTED", "soadap", 1, "2026-11-08T00:21:54Z"),
+        _review(4, "DISMISSED", "dave-gh", 9004, "2026-11-08T00:22:54Z"),
+    ]
+    facts = review_facts_from_rest(REPO, pr.number, reviews, pr=pr)
+    assert [f.state for f in facts] == ["approved", "changes_requested", "commented", "dismissed"]
+    assert [f.reviewer.login for f in facts] == ["bob-gh", "carol-gh", "soadap", "dave-gh"]
+    assert all(f.repo == REPO and f.pr_number == pr.number and f.pr is pr for f in facts)
+    assert facts[0].submitted_at is not None and facts[0].submitted_at.tzinfo is not None
+
+
+def test_review_facts_match_the_webhook_fact_for_the_same_review():
+    from src.services.github_parser import parse_review
+
+    payload = load_fixture("pull_request_review_approved")["payload"]
+    hook = parse_review(payload)
+    rest_review = {**payload["review"], "state": payload["review"]["state"].upper()}
+    pr = pr_snapshot_from_rest(payload["pull_request"])
+    (fact,) = review_facts_from_rest(
+        payload["repository"]["full_name"], hook.pr_number, [rest_review], pr=pr
+    )
+    assert dataclasses.replace(fact, pr=hook.pr) == hook
+
+
+def test_review_facts_skip_pending_reviews_and_deleted_accounts():
+    pr = _pr()
+    reviews = [
+        _review(1, "PENDING", "bob-gh", 9001, None),
+        {**_review(2, "APPROVED", "ghost", 0, "2026-11-08T00:19:54Z"), "user": None},
+        _review(3, "APPROVED", "carol-gh", 9002, "2026-11-08T00:20:54Z"),
+    ]
+    facts = review_facts_from_rest(REPO, pr.number, reviews, pr=pr)
+    assert [f.reviewer.login for f in facts] == ["carol-gh"]
+
+
+def _suite(sid: int, slug: str, conclusion: str | None, at: str, status: str = "completed") -> dict:
+    return {
+        "id": sid,
+        "status": status,
+        "conclusion": conclusion,
+        "head_sha": SHA,
+        "head_branch": "chore/failci-thing",
+        "updated_at": at,
+        "app": {"slug": slug, "name": slug},
+        "pull_requests": [{"number": 3}],
+    }
+
+
+async def test_check_suites_returns_the_suites():
+    suites = [_suite(1, "github-actions", "success", "2026-11-08T00:21:03Z")]
+    gh, rec = make(_json({"total_count": 1, "check_suites": suites}))
+    assert await gh.check_suites(REPO, SHA) == suites
+    (request,) = rec.requests
+    assert request.url.path == f"/repos/{REPO}/commits/{SHA}/check-suites"
+    assert request.url.params["per_page"] == "100"
+
+
+async def test_check_suites_is_none_when_the_token_may_not_see_checks():
+    gh, _ = make(_json({"message": BODY_MARKER}, 403))
+    assert await gh.check_suites(REPO, SHA) is None
+
+
+async def test_check_suites_still_raises_a_rate_limit():
+    gh, _ = make(_json({"message": BODY_MARKER}, 403, {"x-ratelimit-remaining": "0"}))
+    with pytest.raises(GitHubRateLimited):
+        await gh.check_suites(REPO, SHA)
+
+
+@pytest.mark.parametrize("sha", ["", "xyz", "../../etc", SHA + "/x", "g" * 40])
+async def test_a_bad_sha_is_refused_before_any_request(sha):
+    gh, rec = make(_json({}))
+    with pytest.raises(InvalidRepoError):
+        await gh.check_suites(REPO, sha)
+    with pytest.raises(InvalidRepoError):
+        await gh.combined_status(REPO, sha)
+    assert rec.requests == []
+
+
+async def test_combined_status_returns_state_and_total_count():
+    body = {"state": "pending", "total_count": 0, "statuses": [], "sha": SHA}
+    gh, rec = make(_json(body))
+    status = await gh.combined_status(REPO, SHA)
+    assert status["state"] == "pending" and status["total_count"] == 0
+    assert rec.requests[0].url.path == f"/repos/{REPO}/commits/{SHA}/status"
+
+
+def test_ci_facts_keep_the_latest_suite_per_app():
+    suites = [
+        _suite(10, "github-actions", "failure", "2026-11-08T00:21:03Z"),
+        _suite(11, "github-actions", "success", "2026-11-08T00:25:00Z"),
+        _suite(20, "vercel", "neutral", "2026-11-08T00:22:00Z"),
+    ]
+    facts = ci_facts_from_rest(REPO, SHA, suites, None)
+    assert facts == [
+        CiFact(
+            repo=REPO,
+            head_sha=SHA,
+            pr_numbers=(3,),
+            source="suite",
+            name="github-actions",
+            conclusion="success",
+            updated_at=facts[0].updated_at,
+            suite_id=11,
+        ),
+        CiFact(
+            repo=REPO,
+            head_sha=SHA,
+            pr_numbers=(3,),
+            source="suite",
+            name="vercel",
+            conclusion="success",
+            updated_at=facts[1].updated_at,
+            suite_id=20,
+        ),
+    ]
+
+
+def test_ci_facts_break_an_updated_at_tie_by_suite_id():
+    at = "2026-11-08T00:21:03Z"
+    suites = [
+        _suite(12, "github-actions", "success", at),
+        _suite(10, "github-actions", "failure", at),
+    ]
+    (fact,) = ci_facts_from_rest(REPO, SHA, suites, None)
+    assert (fact.suite_id, fact.conclusion) == (12, "success")
+
+
+def test_ci_facts_skip_suites_that_have_not_completed():
+    suites = [
+        _suite(10, "github-actions", "failure", "2026-11-08T00:21:03Z"),
+        _suite(11, "github-actions", None, "2026-11-08T00:25:00Z", status="queued"),
+        _suite(20, "dependabot", None, "2026-11-08T00:25:00Z", status="queued"),
+    ]
+    (fact,) = ci_facts_from_rest(REPO, SHA, suites, None)
+    assert (fact.name, fact.conclusion, fact.suite_id) == ("github-actions", "failure", 10)
+
+
+def test_ci_facts_match_the_webhook_fact_for_the_same_suite():
+    from src.services.github_parser import parse_check_suite
+
+    payload = load_fixture("check_suite_failure")["payload"]
+    suite = payload["check_suite"]
+    (fact,) = ci_facts_from_rest(
+        payload["repository"]["full_name"], suite["head_sha"], [suite], None
+    )
+    assert fact == parse_check_suite(payload)
+
+
+def test_ci_facts_ignore_an_empty_combined_status():
+    status = {"state": "pending", "total_count": 0, "statuses": []}
+    assert ci_facts_from_rest(REPO, SHA, [], status) == []
+    assert ci_facts_from_rest(REPO, SHA, None, status) == []
+
+
+def test_ci_facts_read_each_status_context():
+    status = {
+        "state": "failure",
+        "total_count": 2,
+        "statuses": [
+            {"context": "ci/lint", "state": "success", "updated_at": "2026-11-08T00:21:03Z"},
+            {"context": "deploy/preview", "state": "error", "updated_at": "2026-11-08T00:22:03Z"},
+        ],
+    }
+    facts = ci_facts_from_rest(REPO, SHA, None, status)
+    assert [(f.source, f.name, f.conclusion, f.pr_numbers) for f in facts] == [
+        ("status", "ci/lint", "success", ()),
+        ("status", "deploy/preview", "failure", ()),
+    ]
+    assert all(f.head_sha == SHA and f.repo == REPO for f in facts)
+
+
+def test_ci_facts_with_no_suite_access_return_only_status_facts():
+    status = {
+        "state": "success",
+        "total_count": 1,
+        "statuses": [{"context": "ci", "state": "success", "updated_at": "2026-11-08T00:21:03Z"}],
+    }
+    facts = ci_facts_from_rest(REPO, SHA, None, status)
+    assert [f.source for f in facts] == ["status"]
+
+
+async def test_branch_exists_on_200_and_quotes_the_ref():
+    gh, rec = make(_json({"name": "feat/UL-1-x"}))
+    assert await gh.branch_exists(REPO, "feat/UL-1-x") is True
+    (request,) = rec.requests
+    assert request.url.raw_path == f"/repos/{REPO}/branches/feat%2FUL-1-x".encode()
+
+
+async def test_branch_exists_is_false_on_404():
+    gh, _ = make(_json({"message": "Branch not found"}, 404))
+    assert await gh.branch_exists(REPO, "feat/UL-1-x") is False
+
+
+async def test_branch_exists_raises_other_errors():
+    gh, _ = make(_json({"message": BODY_MARKER}, 401))
+    with pytest.raises(GitHubTokenRejected):
+        await gh.branch_exists(REPO, "feat/UL-1-x")
+
+
+@pytest.mark.parametrize("ref", ["", ".", "..", "x" * 256, "a\nb", "a\x00b"])
+async def test_a_bad_ref_is_refused_before_any_request(ref):
+    gh, rec = make(_json({}))
+    with pytest.raises(InvalidRepoError):
+        await gh.branch_exists(REPO, ref)
+    assert rec.requests == []
+
+
+async def test_ref_characters_never_escape_the_path():
+    gh, rec = make(_json({}))
+    await gh.branch_exists(REPO, "../../orgs/x?y=1#z")
+    raw = rec.requests[0].url.raw_path
+    assert raw == f"/repos/{REPO}/branches/..%2F..%2Forgs%2Fx%3Fy%3D1%23z".encode()
+    assert rec.requests[0].url.query == b""
+
+
+def test_the_client_has_no_write_back_methods():
+    public = {name for name in dir(GitHubClient) if not name.startswith("_")}
+    assert public == {
+        "aclose",
+        "branch_exists",
+        "check_suites",
+        "combined_status",
+        "get_pull",
+        "list_reviews",
+        "maybe",
+    }
