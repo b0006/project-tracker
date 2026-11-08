@@ -22,8 +22,8 @@ from __future__ import annotations
 import asyncio
 import copy
 import time
-from collections.abc import Callable
-from datetime import UTC, datetime
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -273,6 +273,7 @@ class FakeGitHub:
         self.delay = 0.0
         self.paths: list[str] = []
         self.on_pull: Callable[[int], None] | None = None  # called on each `GET /pulls/{n}`
+        self.before: Callable[[str], Awaitable[None]] | None = None  # awaited per request
         self.in_flight = 0
         self.max_in_flight = 0
 
@@ -288,6 +289,8 @@ class FakeGitHub:
         path = request.url.raw_path.decode().split("?", 1)[0]
         self.paths.append(path)
         assert request.headers["authorization"] == f"Bearer {TOKEN}"
+        if self.before is not None:
+            await self.before(path)
         if self.delay:
             await asyncio.sleep(self.delay)
         if self.fail is not None and self.fail[0] in path:
@@ -820,3 +823,122 @@ def test_a_ticket_counts_once_however_many_units_touch_it():
     assert (result.tickets_checked, result.tickets_moved) == (3, 1)
     assert [o.moved for o in result.moved] == [("TODO", "IN_REVIEW")]
     assert [o.key for o in result.held] == ["UL-1"]
+
+
+# ── The nightly job `github_reconcile` (D-22, RESEARCH Pattern 7) ─────────────────────────
+
+# 2026-11-11 03:00 MSK is 00:00 UTC.
+NIGHT_DUE = datetime(2026, 11, 11, 0, 0, tzinfo=UTC)
+NIGHT_BEFORE = datetime(2026, 11, 10, 23, 59, tzinfo=UTC)
+
+
+async def _night(now: datetime, gh: GitHubClient | None) -> list:
+    from src.worker import scheduler
+
+    from .test_reports import _travel
+
+    with _travel(now):
+        outcomes = await scheduler.run_due(SessionLocal, now=now, client=gh, stop=asyncio.Event())
+    return [o for o in outcomes if o.job == "github_reconcile"]
+
+
+async def _night_runs() -> list[tuple[str, str, int, str | None]]:
+    from src.models import ScheduledRun
+
+    async with SessionLocal() as db:
+        rows = await db.execute(
+            select(
+                ScheduledRun.period_key,
+                ScheduledRun.status,
+                ScheduledRun.attempts,
+                ScheduledRun.error,
+            )
+            .where(ScheduledRun.job == "github_reconcile")
+            .order_by(ScheduledRun.id)
+        )
+        return [tuple(r) for r in rows.all()]
+
+
+@pytest.fixture
+async def night_gh(monkeypatch):
+    monkeypatch.setattr(settings, "GITHUB_TOKEN", TOKEN)
+    monkeypatch.setattr(settings, "GITHUB_HOOK_ID", "")
+    fake = FakeGitHub()
+    gh = GitHubClient(TOKEN, transport=httpx.MockTransport(fake))
+    yield fake, gh
+    await gh.aclose()
+
+
+async def test_the_nightly_reconcile_is_not_due_without_a_token(lead: User):
+    assert await _night(NIGHT_DUE, None) == []
+    assert await _night_runs() == []
+
+
+async def test_the_nightly_reconcile_runs_once_a_night_after_three(lead: User, bob: User, night_gh):
+    fake, gh = night_gh
+    await _mapped_bob(bob)
+    a = await _ticket(lead)
+    await _bobs_ready_pr(a, 7, ref=f"feat/UL-{a}-w", draft=True, head_sha=SHA)
+    fake.pulls[7] = rest_pull(7, f"feat/UL-{a}-w")
+    seen: list[list] = []
+
+    async def peek(path: str) -> None:  # GitHub is being called: the claim is already committed
+        if path.endswith("/pulls/7"):
+            seen.append(await _night_runs())
+
+    fake.before = peek
+
+    assert await _night(NIGHT_BEFORE, gh) == []
+    (outcome,) = await _night(NIGHT_DUE, gh)
+
+    assert (outcome.period_key, outcome.status) == ("2026-11-11", "done")
+    assert seen == [[("2026-11-11", "running", 1, None)]]
+    assert await _night_runs() == [("2026-11-11", "done", 1, None)]
+    assert await _status(a) == "IN_REVIEW"
+    (move,) = await _moves(a)
+    assert move.actor_id == bob.id and move.payload_json["via"] == "reconcile"
+    assert await _night(NIGHT_DUE + timedelta(hours=5), gh) == []
+
+
+async def test_a_crashed_nightly_run_is_reclaimed_after_thirty_minutes(lead: User, night_gh):
+    from src.models import ScheduledRun
+
+    _fake, gh = night_gh
+    async with SessionLocal() as db:
+        db.add(
+            ScheduledRun(
+                job="github_reconcile",
+                period_key="2026-11-11",
+                status="running",
+                attempts=1,
+                started_at=NIGHT_DUE,
+            )
+        )
+        await db.commit()
+
+    assert await _night(NIGHT_DUE + timedelta(minutes=10), gh) == []  # may still be running
+    (outcome,) = await _night(NIGHT_DUE + timedelta(minutes=31), gh)
+
+    assert outcome.status == "done"
+    assert await _night_runs() == [("2026-11-11", "done", 2, None)]
+
+
+async def test_a_failed_nightly_run_records_the_code_never_the_token(lead: User, night_gh):
+    fake, gh = night_gh
+    a = await _ticket(lead)
+    await _bobs_ready_pr(a, 1, ref=f"feat/UL-{a}-a", head_sha=SHA)
+    fake.fail = ("/repos/", 401, {})
+
+    (outcome,) = await _night(NIGHT_DUE, gh)
+
+    assert outcome.status == "failed"
+    ((period, status, attempts, error),) = await _night_runs()
+    assert (period, status, attempts) == ("2026-11-11", "failed", 1)
+    assert "github_token_rejected" in error and TOKEN not in error and "nope" not in error
+    assert await _status(a) == "TODO"
+
+    # Retried no sooner than a minute later, with one more attempt.
+    fake.fail = None
+    (again,) = await _night(NIGHT_DUE + timedelta(minutes=2), gh)
+    assert again.status == "done"
+    assert (await _night_runs())[0][1:3] == ("done", 2)
