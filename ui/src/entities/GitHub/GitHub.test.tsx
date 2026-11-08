@@ -6,6 +6,13 @@ import { PrBadge, PrRow, type PrSummary, type TeamPr } from '@/entities/GitHub'
 const tagNamed = (scope: Pick<typeof screen, 'getByText'>, name: string) =>
   scope.getByText(name, { selector: '[data-visually-hidden]' }).closest('.ant-tag') as HTMLElement
 
+// The text left once every `aria-hidden` subtree is removed: what a screen reader reads.
+const spokenText = (root: HTMLElement) => {
+  const copy = root.cloneNode(true) as HTMLElement
+  copy.querySelectorAll('[aria-hidden="true"]').forEach((n) => n.remove())
+  return (copy.textContent ?? '').replace(/\s+/g, ' ').trim()
+}
+
 // AntD's Tooltip measures its popup; jsdom has no ResizeObserver.
 class NoopResizeObserver {
   observe() {}
@@ -80,6 +87,17 @@ describe('PrBadge (D-25, UI-SPEC U8)', () => {
     const tag = tagNamed(screen, 'Pull request: open, changes requested, CI failing')
     expect(tag).not.toHaveAttribute('aria-label')
     expect(screen.getByText('PR open')).toHaveAttribute('aria-hidden', 'true')
+  })
+
+  // R2 ui WR-01: the compact Changes requested / CI failing tags repeat what the state tag's
+  // hidden text already says, so they are hidden from assistive tech and the badge reads once.
+  it('reads the whole badge once: the compact tags are hidden from screen readers', () => {
+    const { container } = render(
+      <PrBadge pr={summary({ review: 'changes_requested', ci: 'failure' })} />,
+    )
+    expect(spokenText(container)).toBe('Pull request: open, changes requested, CI failing')
+    expect(screen.getByText('Changes requested').closest('[aria-hidden="true"]')).not.toBeNull()
+    expect(screen.getByText('CI failing').closest('[aria-hidden="true"]')).not.toBeNull()
   })
 
   it.each([[null], [undefined]])('pr %s renders nothing', (pr) => {
