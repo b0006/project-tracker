@@ -1,5 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter } from 'react-router-dom'
@@ -178,4 +178,63 @@ describe('DocsTree', () => {
     expect(await screen.findByText('<img src=x onerror=alert(1)>')).toBeInTheDocument()
     expect(document.querySelector('img')).toBeNull()
   })
+
+  it('tags only Proposed and Superseded ADRs, and greys a superseded title', async () => {
+    renderTree({ currentPath: 'tracker/adr/0016-worker' })
+    const superseded = await screen.findByRole('link', { name: /MCP tool budget$|0006/ })
+    expect(superseded).toHaveTextContent('Superseded')
+    expect(within(superseded).getByText('MCP tool budget')).toHaveClass('ant-typography-secondary')
+    const proposed = screen.getByRole('link', { name: /MCP tool budget raised/ })
+    expect(proposed).toHaveTextContent('Proposed')
+    expect(within(proposed).getByText('MCP tool budget raised')).not.toHaveClass(
+      'ant-typography-secondary',
+    )
+    const accepted = screen.getByRole('link', { name: /Worker container/ })
+    expect(accepted).not.toHaveTextContent('Accepted')
+    expect(screen.queryByText('Accepted')).toBeNull()
+  })
+
+  it('tags a lead-only page node Lead only', async () => {
+    renderTree({}, () =>
+      json(200, {
+        pages: [
+          row('lead/plans', 'Plans', { source: 'team', visibility: 'lead' }),
+          row('product/x', 'Shared', { source: 'team' }),
+        ],
+      }),
+    )
+    const plans = await screen.findByRole('link', { name: /Plans/ })
+    expect(plans).toHaveTextContent('Lead only')
+    expect(screen.getByRole('link', { name: 'Shared' })).not.toHaveTextContent('Lead only')
+  })
+
+  it('shows an 8-row skeleton while the tree loads', () => {
+    const { container } = renderTree({}, () => new Promise<Response>(() => {}))
+    const skeleton = container.querySelector('.ant-skeleton.ant-skeleton-active')
+    expect(skeleton).not.toBeNull()
+    expect(skeleton?.querySelectorAll('.ant-skeleton-paragraph > li')).toHaveLength(8)
+  })
+
+  it('shows No docs yet when there are no pages at all', async () => {
+    renderTree({ variant: 'landing' }, () => json(200, { pages: [] }))
+    expect(await screen.findByText('No docs yet')).toBeInTheDocument()
+    expect(
+      screen.getByText('The repo docs show up here after the next release syncs them.'),
+    ).toBeInTheDocument()
+  })
+
+  it('says it could not load the docs, and Reload docs fetches again', async () => {
+    let calls = 0
+    renderTree({}, () => {
+      calls += 1
+      return calls === 1
+        ? json(500, { detail: 'boom', code: 'internal_error' })
+        : json(200, { pages: ROWS })
+    })
+    expect(await screen.findByText("Couldn't load the docs.")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Reload docs' }))
+    expect(await screen.findByRole('link', { name: 'MCP setup' })).toBeInTheDocument()
+    expect(calls).toBe(2)
+  })
 })
+

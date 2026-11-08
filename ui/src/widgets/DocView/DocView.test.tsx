@@ -5,9 +5,10 @@ import { Provider } from 'react-redux'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { authReducer, setUser, type User } from '@/entities/User'
-import type { DocPage } from '@/entities/Doc'
+import type { DocPage, DocTreeRow } from '@/entities/Doc'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { APP_NAME } from '@/shared/const/app'
+import { formatTimestamp } from '@/shared/lib/formatTimestamp'
 import { DocView } from './DocView'
 
 class NoopResizeObserver {
@@ -62,8 +63,15 @@ afterEach(() => {
   clearAccessToken()
 })
 
-/** Each call to the page endpoint takes the next response; the last one repeats. */
-const renderView = (path: string, responses: (() => Response | Promise<Response>)[]) => {
+/**
+ * Each call to the page endpoint takes the next response; the last one repeats. The tree (read
+ * for the breadcrumb labels) answers `tree` and never takes a page response.
+ */
+const renderView = (
+  path: string,
+  responses: (() => Response | Promise<Response>)[],
+  tree: DocTreeRow[] = [],
+) => {
   const store = configureStore({
     reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
     middleware: (gDM) => gDM().concat(rtkApi.middleware),
@@ -83,6 +91,7 @@ const renderView = (path: string, responses: (() => Response | Promise<Response>
   fetchMock.mockImplementation(async (input: unknown) => {
     const url = new URL((input as Request).url).pathname.replace(/^\/api\/v1/, '')
     requests.push(url)
+    if (url === '/docs/tree') return json(200, { pages: tree })
     const next = responses[Math.min(calls, responses.length - 1)]
     calls += 1
     return next()
@@ -182,5 +191,188 @@ describe('DocView document.title', () => {
     )
     unmount()
     expect(document.title).toBe('Before')
+  })
+})
+
+const ADR_0006 = 'tracker/adr/0006-mcp-tool-budget'
+const ADR_0016 = 'tracker/adr/0016-worker-container-and-migrate-one-shot'
+
+const adrPage = (over: Partial<DocPage> = {}) =>
+  page({
+    path: ADR_0016,
+    title: 'Worker container and migrate one-shot',
+    kind: 'adr',
+    status: 'accepted',
+    body_md: '# 0016. Worker container and migrate one-shot\n\n## Context\n\nText.\n',
+    ...over,
+  })
+
+/** The text of the page chrome above the title (breadcrumb, banners, meta, supersedes line). */
+const findMeta = async () => screen.findByTestId('doc-meta')
+
+describe('DocView meta row', () => {
+  it('reads Synced from the repo {timestamp} with the RepoTag on a repo page', async () => {
+    renderView('tracker/architecture', [() => json(200, page())])
+    const meta = await findMeta()
+    expect(
+      within(meta).getByText(`Synced from the repo ${formatTimestamp('2026-11-08T13:20:00Z')}`),
+    ).toBeInTheDocument()
+    expect(within(meta).getByText('Maintained in the repo')).toBeInTheDocument()
+    expect(within(meta).queryByText(/^Updated /)).toBeNull()
+  })
+
+  it('shows the repo tag tooltip on hover', async () => {
+    renderView('tracker/architecture', [() => json(200, page())])
+    const meta = await findMeta()
+    fireEvent.mouseEnter(within(meta).getByText('Maintained in the repo'))
+    expect(
+      await screen.findByText(
+        'This page is synced from the repo on every release. Change it with a pull request.',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('reads Updated {timestamp} by {Name} on a team page, with no repo tag', async () => {
+    renderView('product/login', [
+      () =>
+        json(
+          200,
+          page({
+            path: 'product/login',
+            title: 'Login',
+            source: 'team',
+            author: { id: 2, username: 'ivan', name: 'Ivan Petrov' },
+            updated_at: '2026-11-06T09:05:00Z',
+            body_md: '## Overview\n',
+          }),
+        ),
+    ])
+    const meta = await findMeta()
+    expect(
+      within(meta).getByText(`Updated ${formatTimestamp('2026-11-06T09:05:00Z')} by Ivan Petrov`),
+    ).toBeInTheDocument()
+    expect(within(meta).queryByText('Maintained in the repo')).toBeNull()
+  })
+
+  it('shows the Lead only tag on a lead-only page', async () => {
+    renderView('lead/plans', [
+      () =>
+        json(
+          200,
+          page({ path: 'lead/plans', title: 'Plans', source: 'team', visibility: 'lead', body_md: 'x' }),
+        ),
+    ])
+    expect(within(await findMeta()).getByText('Lead only')).toBeInTheDocument()
+  })
+
+  it('links each spec label to the board filtered by it', async () => {
+    renderView('product/login', [
+      () =>
+        json(
+          200,
+          page({
+            path: 'product/login',
+            title: 'Login',
+            source: 'team',
+            spec_labels: ['spec:login', 'spec:sign-up'],
+            body_md: 'x',
+          }),
+        ),
+    ])
+    const meta = await findMeta()
+    expect(within(meta).getByRole('link', { name: 'spec:login' })).toHaveAttribute(
+      'href',
+      '/board?label=spec%3Alogin',
+    )
+    expect(within(meta).getByRole('link', { name: 'spec:sign-up' })).toHaveAttribute(
+      'href',
+      '/board?label=spec%3Asign-up',
+    )
+  })
+
+  it('shows the ADR status tag on an ADR', async () => {
+    renderView(ADR_0016, [() => json(200, adrPage())])
+    const meta = await findMeta()
+    expect(within(meta).getByText('Accepted')).toBeInTheDocument()
+    expect(within(meta).getByText('Accepted').closest('.ant-tag')).toHaveClass(
+      'ant-tag-success',
+    )
+  })
+})
+
+describe('DocView supersede links', () => {
+  it('shows Superseded by {NNNN Title}. linking to the superseding ADR', async () => {
+    renderView(ADR_0006, [
+      () =>
+        json(
+          200,
+          adrPage({
+            path: ADR_0006,
+            title: 'MCP tool budget',
+            status: 'superseded',
+            superseded_by: { path: ADR_0016, title: 'Worker container and migrate one-shot' },
+          }),
+        ),
+    ])
+    const meta = await findMeta()
+    const alert = within(meta).getByRole('alert')
+    expect(alert).toHaveTextContent('Superseded by 0016 Worker container and migrate one-shot.')
+    expect(within(alert).getByRole('link')).toHaveAttribute('href', `/docs/${ADR_0016}`)
+    expect(within(meta).getByText('Superseded')).toBeInTheDocument()
+  })
+
+  it('shows Supersedes {links}. on an ADR that supersedes others', async () => {
+    renderView(ADR_0016, [
+      () =>
+        json(
+          200,
+          adrPage({
+            supersedes: [
+              { path: ADR_0006, title: 'MCP tool budget' },
+              { path: 'tracker/adr/0005-create-all', title: 'Tests build the schema' },
+            ],
+          }),
+        ),
+    ])
+    const meta = await findMeta()
+    const line = within(meta).getByText(/^Supersedes/)
+    expect(line).toHaveTextContent('Supersedes 0006 MCP tool budget, 0005 Tests build the schema.')
+    expect(within(line).getByRole('link', { name: '0006 MCP tool budget' })).toHaveAttribute(
+      'href',
+      `/docs/${ADR_0006}`,
+    )
+    expect(within(meta).queryByRole('alert')).toBeNull()
+  })
+})
+
+describe('DocView breadcrumb', () => {
+  it('reads the group and folder labels with no links', async () => {
+    renderView(ADR_0016, [() => json(200, adrPage())])
+    const crumbs = await screen.findByRole('navigation', { name: 'Breadcrumb' })
+    await waitFor(() =>
+      expect(crumbs).toHaveTextContent('Tracker architecture›ADRs'),
+    )
+    expect(within(crumbs).queryByRole('link')).toBeNull()
+  })
+
+  it('labels a team folder by the page at that path', async () => {
+    renderView(
+      'product/login/api',
+      [() => json(200, page({ path: 'product/login/api', title: 'API', source: 'team', body_md: 'x' }))],
+      [
+        {
+          path: 'product/login',
+          title: 'Login spec',
+          kind: 'page',
+          source: 'team',
+          status: null,
+          visibility: 'team',
+          spec_labels: [],
+          position: 0,
+        },
+      ],
+    )
+    const crumbs = await screen.findByRole('navigation', { name: 'Breadcrumb' })
+    await waitFor(() => expect(crumbs).toHaveTextContent('Product architecture›Login spec'))
   })
 })

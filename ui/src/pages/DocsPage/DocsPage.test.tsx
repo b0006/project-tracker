@@ -195,6 +195,25 @@ describe('DocsPage', () => {
     expect(await screen.findByText(line)).toBeInTheDocument()
   })
 
+  it('shows No docs yet on the landing when there are no pages, and no product line', async () => {
+    renderAt('/docs', { '/docs/tree': () => json(200, { pages: [] }) })
+    expect(await screen.findByText('No docs yet')).toBeInTheDocument()
+    expect(
+      screen.getByText('The repo docs show up here after the next release syncs them.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/No product architecture pages yet/)).toBeNull()
+  })
+
+  it('keeps loading the page when the tree fails', async () => {
+    viewport(1024)
+    renderAt('/docs/tracker/architecture', {
+      '/docs/pages/by-path/tracker/architecture': () => json(200, page()),
+      '/docs/tree': () => json(500, { detail: 'boom', code: 'internal_error' }),
+    })
+    expect(await screen.findByRole('heading', { level: 2, name: 'Data model' })).toBeInTheDocument()
+    expect(await screen.findByText("Couldn't load the docs.")).toBeInTheDocument()
+  })
+
   it('shows no product line once a product page exists', async () => {
     renderAt('/docs', {
       '/docs/tree': () =>

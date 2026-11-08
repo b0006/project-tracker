@@ -1,0 +1,2823 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="44" failures="17" errors="0" time="16.556442749">
+    <testsuite name="src/pages/DocsPage/DocsPage.test.tsx" timestamp="2026-11-08T14:49:02.591Z" hostname="Mac" tests="15" failures="2" errors="0" skipped="0" time="2.950157833">
+        <testcase classname="src/pages/DocsPage/DocsPage.test.tsx" name="DocsPage &gt; renders /docs/tracker/architecture with the server anchors as heading ids" time="0.168284208">
+        </testcase>
+        <testcase classname="src/pages/DocsPage/DocsPage.test.tsx" name="DocsPage &gt; trims a trailing slash off the splat" time="0.050134958">
+        </testcase>
+        <testcase classname="src/pages/DocsPage/DocsPage.test.tsx" name="DocsPage &gt; shows the grouped tree as the landing body, with no tree column" time="0.109570459">
+        </testcase>
+        <testcase classname="src/pages/DocsPage/DocsPage.test.tsx" name="DocsPage &gt; tells a member there are no product pages yet" time="0.028588042">
+        </testcase>
+        <testcase classname="src/pages/DocsPage/DocsPage.test.tsx" name="DocsPage &gt; tells a lead there are no product pages yet" time="0.028371875">
+        </testcase>
+        <testcase classname="src/pages/DocsPage/DocsPage.test.tsx" name="DocsPage &gt; shows No docs yet on the landing when there are no pages, and no product line" time="1.013888083">
+            <failure message="Unable to find an element with the text: No docs yet. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;h3
+          class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+        &gt;
+          Docs
+        &lt;/h3&gt;
+        &lt;div
+          class=&quot;ant-typography ant-typography-secondary css-dev-only-do-not-override-xogyor css-var-root&quot;
+        &gt;
+          The team&apos;s conventions, the tracker&apos;s architecture and ADRs, and the product&apos;s architecture. Pages marked Maintained in the repo change through pull requests.
+        &lt;/div&gt;
+        &lt;nav
+          aria-label=&quot;Docs pages&quot;
+          class=&quot;docs-tree docs-tree-landing&quot;
+        &gt;
+          &lt;div
+            class=&quot;ant-tree ant-tree-icon-hide ant-tree-block-node css-dev-only-do-not-override-xogyor css-var-root&quot;
+          &gt;
+            &lt;div
+              aria-hidden=&quot;true&quot;
+              class=&quot;ant-tree-treenode&quot;
+              style=&quot;position: absolute; pointer-events: none; visibility: hidden; height: 0px; overflow: hidden; border: 0px; padding: 0px;&quot;
+            &gt;
+              &lt;div
+                class=&quot;ant-tree-indent&quot;
+              &gt;
+                &lt;div
+                  class=&quot;ant-tree-indent-unit&quot;
+                /&gt;
+              &lt;/div&gt;
+            &lt;/div&gt;
+            &lt;div
+              class=&quot;ant-tree-list&quot;
+              role=&quot;tree&quot;
+              style=&quot;position: relative;&quot;
+              tabindex=&quot;0&quot;
+            &gt;
+              &lt;div
+                class=&quot;ant-tree-list-holder&quot;
+              &gt;
+                &lt;div&gt;
+                  &lt;div
+                    class=&quot;ant-tree-list-holder-inner&quot;
+                    style=&quot;display: flex; flex-direction: column;&quot;
+                  /&gt;
+                &lt;/div&gt;
+              &lt;/div&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+        &lt;/nav&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;h3
+          class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+        &gt;
+          Docs
+        &lt;/h3&gt;
+        &lt;div
+          class=&quot;ant-typography ant-typography-secondary css-dev-only-do-not-override-xogyor css-var-root&quot;
+        &gt;
+          The team&apos;s conventions, the tracker&apos;s architecture and ADRs, and the product&apos;s architecture. Pages marked Maintained in the repo change through pull requests.
+        &lt;/div&gt;
+        &lt;nav
+          aria-label=&quot;Docs pages&quot;
+          class=&quot;docs-tree docs-tree-landing&quot;
+        &gt;
+          &lt;div
+            class=&quot;ant-tree ant-tree-icon-hide ant-tree-block-node css-dev-only-do-not-override-xogyor css-var-root&quot;
+          &gt;
+            &lt;div
+              aria-hidden=&quot;true&quot;
+              class=&quot;ant-tree-treenode&quot;
+              style=&quot;position: absolute; pointer-events: none; visibility: hidden; height: 0px; overflow: hidden; border: 0px; padding: 0px;&quot;
+            &gt;
+              &lt;div
+                class=&quot;ant-tree-indent&quot;
+              &gt;
+                &lt;div
+                  class=&quot;ant-tree-indent-unit&quot;
+                /&gt;
+              &lt;/div&gt;
+            &lt;/div&gt;
+            &lt;div
+              class=&quot;ant-tree-list&quot;
+              role=&quot;tree&quot;
+              style=&quot;position: relative;&quot;
+              tabindex=&quot;0&quot;
+            &gt;
+              &lt;div
+                class=&quot;ant-tree-list-holder&quot;
+              &gt;
+                &lt;div&gt;
+                  &lt;div
+                    class=&quot;ant-tree-list-holder-inner&quot;
+                    style=&quot;display: flex; flex-direction: column;&quot;
+                  /&gt;
+                &lt;/div&gt;
+              &lt;/div&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+        &lt;/nav&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;" type="TestingLibraryElementError">
+TestingLibraryElementError: Unable to find an element with the text: No docs yet. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;h3
+          class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+        &gt;
+          Docs
+        &lt;/h3&gt;
+        &lt;div
+          class=&quot;ant-typography ant-typography-secondary css-dev-only-do-not-override-xogyor css-var-root&quot;
+        &gt;
+          The team&apos;s conventions, the tracker&apos;s architecture and ADRs, and the product&apos;s architecture. Pages marked Maintained in the repo change through pull requests.
+        &lt;/div&gt;
+        &lt;nav
+          aria-label=&quot;Docs pages&quot;
+          class=&quot;docs-tree docs-tree-landing&quot;
+        &gt;
+          &lt;div
+            class=&quot;ant-tree ant-tree-icon-hide ant-tree-block-node css-dev-only-do-not-override-xogyor css-var-root&quot;
+          &gt;
+            &lt;div
+              aria-hidden=&quot;true&quot;
+              class=&quot;ant-tree-treenode&quot;
+              style=&quot;position: absolute; pointer-events: none; visibility: hidden; height: 0px; overflow: hidden; border: 0px; padding: 0px;&quot;
+            &gt;
+              &lt;div
+                class=&quot;ant-tree-indent&quot;
+              &gt;
+                &lt;div
+                  class=&quot;ant-tree-indent-unit&quot;
+                /&gt;
+              &lt;/div&gt;
+            &lt;/div&gt;
+            &lt;div
+              class=&quot;ant-tree-list&quot;
+              role=&quot;tree&quot;
+              style=&quot;position: relative;&quot;
+              tabindex=&quot;0&quot;
+            &gt;
+              &lt;div
+                class=&quot;ant-tree-list-holder&quot;
+              &gt;
+                &lt;div&gt;
+                  &lt;div
+                    class=&quot;ant-tree-list-holder-inner&quot;
+                    style=&quot;display: flex; flex-direction: column;&quot;
+                  /&gt;
+                &lt;/div&gt;
+              &lt;/div&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+        &lt;/nav&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;h3
+          class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+        &gt;
+          Docs
+        &lt;/h3&gt;
+        &lt;div
+          class=&quot;ant-typography ant-typography-secondary css-dev-only-do-not-override-xogyor css-var-root&quot;
+        &gt;
+          The team&apos;s conventions, the tracker&apos;s architecture and ADRs, and the product&apos;s architecture. Pages marked Maintained in the repo change through pull requests.
+        &lt;/div&gt;
+        &lt;nav
+          aria-label=&quot;Docs pages&quot;
+          class=&quot;docs-tree docs-tree-landing&quot;
+        &gt;
+          &lt;div
+            class=&quot;ant-tree ant-tree-icon-hide ant-tree-block-node css-dev-only-do-not-override-xogyor css-var-root&quot;
+          &gt;
+            &lt;div
+              aria-hidden=&quot;true&quot;
+              class=&quot;ant-tree-treenode&quot;
+              style=&quot;position: absolute; pointer-events: none; visibility: hidden; height: 0px; overflow: hidden; border: 0px; padding: 0px;&quot;
+            &gt;
+              &lt;div
+                class=&quot;ant-tree-indent&quot;
+              &gt;
+                &lt;div
+                  class=&quot;ant-tree-indent-unit&quot;
+                /&gt;
+              &lt;/div&gt;
+            &lt;/div&gt;
+            &lt;div
+              class=&quot;ant-tree-list&quot;
+              role=&quot;tree&quot;
+              style=&quot;position: relative;&quot;
+              tabindex=&quot;0&quot;
+            &gt;
+              &lt;div
+                class=&quot;ant-tree-list-holder&quot;
+              &gt;
+                &lt;div&gt;
+                  &lt;div
+                    class=&quot;ant-tree-list-holder-inner&quot;
+                    style=&quot;display: flex; flex-direction: column;&quot;
+                  /&gt;
+                &lt;/div&gt;
+              &lt;/div&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+        &lt;/nav&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+ ❯ waitForWrapper node_modules.nosync/@testing-library/dom/dist/wait-for.js:163:27
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:86:33
+ ❯ src/pages/DocsPage/DocsPage.test.tsx:200:25
+            </failure>
+        </testcase>
+        <testcase classname="src/pages/DocsPage/DocsPage.test.tsx" name="DocsPage &gt; keeps loading the page when the tree fails" time="1.077034459">
+            <failure message="Unable to find an element with the text: Couldn&apos;t load the docs.. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-flex-start&quot;
+        style=&quot;gap: 24px;&quot;
+      &gt;
+        &lt;aside
+          data-testid=&quot;docs-tree-column&quot;
+          style=&quot;width: 240px; flex-shrink: 0; position: sticky; top: 88px; max-height: calc(100vh - 112px); overflow-y: auto;&quot;
+        &gt;
+          &lt;nav
+            aria-label=&quot;Docs pages&quot;
+            class=&quot;docs-tree docs-tree-column&quot;
+          &gt;
+            &lt;div
+              class=&quot;ant-tree ant-tree-icon-hide ant-tree-block-node css-dev-only-do-not-override-xogyor css-var-root&quot;
+            &gt;
+              &lt;div
+                aria-hidden=&quot;true&quot;
+                class=&quot;ant-tree-treenode&quot;
+                style=&quot;position: absolute; pointer-events: none; visibility: hidden; height: 0px; overflow: hidden; border: 0px; padding: 0px;&quot;
+              &gt;
+                &lt;div
+                  class=&quot;ant-tree-indent&quot;
+                &gt;
+                  &lt;div
+                    class=&quot;ant-tree-indent-unit&quot;
+                  /&gt;
+                &lt;/div&gt;
+              &lt;/div&gt;
+              &lt;div
+                class=&quot;ant-tree-list&quot;
+                role=&quot;tree&quot;
+                style=&quot;position: relative;&quot;
+                tabindex=&quot;0&quot;
+              &gt;
+                &lt;div
+                  class=&quot;ant-tree-list-holder&quot;
+                &gt;
+                  &lt;div&gt;
+                    &lt;div
+                      class=&quot;ant-tree-list-holder-inner&quot;
+                      style=&quot;display: flex; flex-direction: column;&quot;
+                    /&gt;
+                  &lt;/div&gt;
+                &lt;/div&gt;
+              &lt;/div&gt;
+            &lt;/div&gt;
+          &lt;/nav&gt;
+        &lt;/aside&gt;
+        &lt;div
+          style=&quot;flex: 1 1 0%; min-width: 0px;&quot;
+        &gt;
+          &lt;div
+            style=&quot;max-width: 760px; min-width: 0px;&quot;
+          &gt;
+            &lt;div
+              class=&quot;markdown-body&quot;
+              style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+            &gt;
+              &lt;h1
+                id=&quot;architecture-project-tracker&quot;
+                style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+                tabindex=&quot;-1&quot;
+              &gt;
+                Architecture: Project Tracker
+              &lt;/h1&gt;
+              
+
+              &lt;h2
+                id=&quot;data-model&quot;
+                style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+                tabindex=&quot;-1&quot;
+              &gt;
+                Data model
+              &lt;/h2&gt;
+              
+
+              &lt;p
+                style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+              &gt;
+                Tables.
+              &lt;/p&gt;
+              
+
+              &lt;h2
+                id=&quot;deviations&quot;
+                style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+                tabindex=&quot;-1&quot;
+              &gt;
+                Deviations
+              &lt;/h2&gt;
+              
+
+              &lt;p
+                style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+              &gt;
+                None.
+              &lt;/p&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-flex-start&quot;
+        style=&quot;gap: 24px;&quot;
+      &gt;
+        &lt;aside
+          data-testid=&quot;docs-tree-column&quot;
+          style=&quot;width: 240px; flex-shrink: 0; position: sticky; top: 88px; max-height: calc(100vh - 112px); overflow-y: auto;&quot;
+        &gt;
+          &lt;nav
+            aria-label=&quot;Docs pages&quot;
+            class=&quot;docs-tree docs-tree-column&quot;
+          &gt;
+            &lt;div
+              class=&quot;ant-tree ant-tree-icon-hide ant-tree-block-node css-dev-only-do-not-override-xogyor css-var-root&quot;
+            &gt;
+              &lt;div
+                aria-hidden=&quot;true&quot;
+                class=&quot;ant-tree-treenode&quot;
+                style=&quot;position: absolute; pointer-events: none; visibility: hidden; height: 0px; overflow: hidden; border: 0px; padding: 0px;&quot;
+              &gt;
+                &lt;div
+                  class=&quot;ant-tree-indent&quot;
+                &gt;
+                  &lt;div
+                    class=&quot;ant-tree-indent-unit&quot;
+                  /&gt;
+                &lt;/div&gt;
+              &lt;/div&gt;
+              &lt;div
+                class=&quot;ant-tree-list&quot;
+                role=&quot;tree&quot;
+                style=&quot;position: relative;&quot;
+                tabindex=&quot;0&quot;
+              &gt;
+                &lt;div
+                  class=&quot;ant-tree-list-holder&quot;
+                &gt;
+                  &lt;div&gt;
+                    &lt;div
+                      class=&quot;ant-tree-list-holder-inner&quot;
+                      style=&quot;display: flex; flex-direction: column;&quot;
+                    /&gt;
+                  &lt;/div&gt;
+                &lt;/div&gt;
+              &lt;/div&gt;
+            &lt;/div&gt;
+          &lt;/nav&gt;
+        &lt;/aside&gt;
+        &lt;div
+          style=&quot;flex: 1 1 0%; min-width: 0px;&quot;
+        &gt;
+          &lt;div
+            style=&quot;max-width: 760px; min-width: 0px;&quot;
+          &gt;
+            &lt;div
+              class=&quot;markdown-body&quot;
+              style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+            &gt;
+              &lt;h1
+                id=&quot;architecture-project-tracker&quot;
+                style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+                tabindex=&quot;-1&quot;
+              &gt;
+                Architecture: Project Tracker
+              &lt;/h1&gt;
+              
+
+              &lt;h2
+                id=&quot;data-model&quot;
+                style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+                tabindex=&quot;-1&quot;
+              &gt;
+                Data model
+              &lt;/h2&gt;
+              
+
+              &lt;p
+                style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+              &gt;
+                Tables.
+              &lt;/p&gt;
+              
+
+              &lt;h2
+                id=&quot;deviations&quot;
+                style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+                tabindex=&quot;-1&quot;
+              &gt;
+                Deviations
+              &lt;/h2&gt;
+              
+
+              &lt;p
+                style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+              &gt;
+                None.
+              &lt;/p&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;" type="TestingLibraryElementError">
+TestingLibraryElementError: Unable to find an element with the text: Couldn&apos;t load the docs.. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-flex-start&quot;
+        style=&quot;gap: 24px;&quot;
+      &gt;
+        &lt;aside
+          data-testid=&quot;docs-tree-column&quot;
+          style=&quot;width: 240px; flex-shrink: 0; position: sticky; top: 88px; max-height: calc(100vh - 112px); overflow-y: auto;&quot;
+        &gt;
+          &lt;nav
+            aria-label=&quot;Docs pages&quot;
+            class=&quot;docs-tree docs-tree-column&quot;
+          &gt;
+            &lt;div
+              class=&quot;ant-tree ant-tree-icon-hide ant-tree-block-node css-dev-only-do-not-override-xogyor css-var-root&quot;
+            &gt;
+              &lt;div
+                aria-hidden=&quot;true&quot;
+                class=&quot;ant-tree-treenode&quot;
+                style=&quot;position: absolute; pointer-events: none; visibility: hidden; height: 0px; overflow: hidden; border: 0px; padding: 0px;&quot;
+              &gt;
+                &lt;div
+                  class=&quot;ant-tree-indent&quot;
+                &gt;
+                  &lt;div
+                    class=&quot;ant-tree-indent-unit&quot;
+                  /&gt;
+                &lt;/div&gt;
+              &lt;/div&gt;
+              &lt;div
+                class=&quot;ant-tree-list&quot;
+                role=&quot;tree&quot;
+                style=&quot;position: relative;&quot;
+                tabindex=&quot;0&quot;
+              &gt;
+                &lt;div
+                  class=&quot;ant-tree-list-holder&quot;
+                &gt;
+                  &lt;div&gt;
+                    &lt;div
+                      class=&quot;ant-tree-list-holder-inner&quot;
+                      style=&quot;display: flex; flex-direction: column;&quot;
+                    /&gt;
+                  &lt;/div&gt;
+                &lt;/div&gt;
+              &lt;/div&gt;
+            &lt;/div&gt;
+          &lt;/nav&gt;
+        &lt;/aside&gt;
+        &lt;div
+          style=&quot;flex: 1 1 0%; min-width: 0px;&quot;
+        &gt;
+          &lt;div
+            style=&quot;max-width: 760px; min-width: 0px;&quot;
+          &gt;
+            &lt;div
+              class=&quot;markdown-body&quot;
+              style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+            &gt;
+              &lt;h1
+                id=&quot;architecture-project-tracker&quot;
+                style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+                tabindex=&quot;-1&quot;
+              &gt;
+                Architecture: Project Tracker
+              &lt;/h1&gt;
+              
+
+              &lt;h2
+                id=&quot;data-model&quot;
+                style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+                tabindex=&quot;-1&quot;
+              &gt;
+                Data model
+              &lt;/h2&gt;
+              
+
+              &lt;p
+                style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+              &gt;
+                Tables.
+              &lt;/p&gt;
+              
+
+              &lt;h2
+                id=&quot;deviations&quot;
+                style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+                tabindex=&quot;-1&quot;
+              &gt;
+                Deviations
+              &lt;/h2&gt;
+              
+
+              &lt;p
+                style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+              &gt;
+                None.
+              &lt;/p&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-flex-start&quot;
+        style=&quot;gap: 24px;&quot;
+      &gt;
+        &lt;aside
+          data-testid=&quot;docs-tree-column&quot;
+          style=&quot;width: 240px; flex-shrink: 0; position: sticky; top: 88px; max-height: calc(100vh - 112px); overflow-y: auto;&quot;
+        &gt;
+          &lt;nav
+            aria-label=&quot;Docs pages&quot;
+            class=&quot;docs-tree docs-tree-column&quot;
+          &gt;
+            &lt;div
+              class=&quot;ant-tree ant-tree-icon-hide ant-tree-block-node css-dev-only-do-not-override-xogyor css-var-root&quot;
+            &gt;
+              &lt;div
+                aria-hidden=&quot;true&quot;
+                class=&quot;ant-tree-treenode&quot;
+                style=&quot;position: absolute; pointer-events: none; visibility: hidden; height: 0px; overflow: hidden; border: 0px; padding: 0px;&quot;
+              &gt;
+                &lt;div
+                  class=&quot;ant-tree-indent&quot;
+                &gt;
+                  &lt;div
+                    class=&quot;ant-tree-indent-unit&quot;
+                  /&gt;
+                &lt;/div&gt;
+              &lt;/div&gt;
+              &lt;div
+                class=&quot;ant-tree-list&quot;
+                role=&quot;tree&quot;
+                style=&quot;position: relative;&quot;
+                tabindex=&quot;0&quot;
+              &gt;
+                &lt;div
+                  class=&quot;ant-tree-list-holder&quot;
+                &gt;
+                  &lt;div&gt;
+                    &lt;div
+                      class=&quot;ant-tree-list-holder-inner&quot;
+                      style=&quot;display: flex; flex-direction: column;&quot;
+                    /&gt;
+                  &lt;/div&gt;
+                &lt;/div&gt;
+              &lt;/div&gt;
+            &lt;/div&gt;
+          &lt;/nav&gt;
+        &lt;/aside&gt;
+        &lt;div
+          style=&quot;flex: 1 1 0%; min-width: 0px;&quot;
+        &gt;
+          &lt;div
+            style=&quot;max-width: 760px; min-width: 0px;&quot;
+          &gt;
+            &lt;div
+              class=&quot;markdown-body&quot;
+              style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+            &gt;
+              &lt;h1
+                id=&quot;architecture-project-tracker&quot;
+                style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+                tabindex=&quot;-1&quot;
+              &gt;
+                Architecture: Project Tracker
+              &lt;/h1&gt;
+              
+
+              &lt;h2
+                id=&quot;data-model&quot;
+                style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+                tabindex=&quot;-1&quot;
+              &gt;
+                Data model
+              &lt;/h2&gt;
+              
+
+              &lt;p
+                style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+              &gt;
+                Tables.
+              &lt;/p&gt;
+              
+
+              &lt;h2
+                id=&quot;deviations&quot;
+                style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+                tabindex=&quot;-1&quot;
+              &gt;
+                Deviations
+              &lt;/h2&gt;
+              
+
+              &lt;p
+                style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+              &gt;
+                None.
+              &lt;/p&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+ ❯ waitForWrapper node_modules.nosync/@testing-library/dom/dist/wait-for.js:163:27
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:86:33
+ ❯ src/pages/DocsPage/DocsPage.test.tsx:214:25
+            </failure>
+        </testcase>
+        <testcase classname="src/pages/DocsPage/DocsPage.test.tsx" name="DocsPage &gt; shows no product line once a product page exists" time="0.083639583">
+        </testcase>
+        <testcase classname="src/pages/DocsPage/DocsPage.test.tsx" name="DocsPage &gt; shows a page next to the 240px tree column from md" time="0.089629333">
+        </testcase>
+        <testcase classname="src/pages/DocsPage/DocsPage.test.tsx" name="DocsPage &gt; below md opens the tree in the Pages drawer, which closes on a page click" time="0.172753834">
+        </testcase>
+        <testcase classname="src/pages/DocsPage/DocsPage.test.tsx" name="DocsPage &gt; shows No page here for /docs/Bad_Path and sends no request" time="0.02799675">
+        </testcase>
+        <testcase classname="src/pages/DocsPage/DocsPage.test.tsx" name="DocsPage &gt; shows No page here for /docs/a/b/c/d/e and sends no request" time="0.024993666">
+        </testcase>
+        <testcase classname="src/pages/DocsPage/DocsPage.test.tsx" name="DocsPage &gt; shows No page here for /docs/a/../b and sends no request" time="0.026059959">
+        </testcase>
+        <testcase classname="src/pages/DocsPage/DocsPage.test.tsx" name="DocsPage &gt; titles the landing Docs · {APP_NAME}" time="0.007784625">
+        </testcase>
+        <testcase classname="src/pages/DocsPage/DocsPage.test.tsx" name="DocsPage &gt; Go to Docs opens the landing in the app" time="0.040278084">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/widgets/DocView/DocView.test.tsx" timestamp="2026-11-08T14:49:02.595Z" hostname="Mac" tests="17" failures="10" errors="0" skipped="0" time="10.499917958">
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView states &gt; shows the page skeleton (a title and 8 rows) while the page loads" time="0.076954709">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView states &gt; says it could not load the page on a 500, and Reload page fetches again" time="0.103097792">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView states &gt; shows No page here for a not_found answer" time="0.066310375">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView states &gt; shows No page here for a invalid_doc_path answer" time="0.047604917">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView title rule &gt; uses the body h1 as the title and synthesizes nothing" time="0.037248208">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView title rule &gt; synthesizes one 24/600 title above a body with no leading h1, with no Copy link" time="0.040108334">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView document.title &gt; names the page and restores the previous title on unmount" time="0.024416417">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView meta row &gt; reads Synced from the repo {timestamp} with the RepoTag on a repo page" time="1.009692125">
+            <failure message="Unable to find an element by: [data-testid=&quot;doc-meta&quot;]
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;h1
+            id=&quot;architecture-project-tracker&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Architecture: Project Tracker
+          &lt;/h1&gt;
+          
+
+          &lt;h2
+            id=&quot;data-model&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Data model
+          &lt;/h2&gt;
+          
+
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            Tables.
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;h1
+            id=&quot;architecture-project-tracker&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Architecture: Project Tracker
+          &lt;/h1&gt;
+          
+
+          &lt;h2
+            id=&quot;data-model&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Data model
+          &lt;/h2&gt;
+          
+
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            Tables.
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;" type="TestingLibraryElementError">
+TestingLibraryElementError: Unable to find an element by: [data-testid=&quot;doc-meta&quot;]
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;h1
+            id=&quot;architecture-project-tracker&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Architecture: Project Tracker
+          &lt;/h1&gt;
+          
+
+          &lt;h2
+            id=&quot;data-model&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Data model
+          &lt;/h2&gt;
+          
+
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            Tables.
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;h1
+            id=&quot;architecture-project-tracker&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Architecture: Project Tracker
+          &lt;/h1&gt;
+          
+
+          &lt;h2
+            id=&quot;data-model&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Data model
+          &lt;/h2&gt;
+          
+
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            Tables.
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+ ❯ waitForWrapper node_modules.nosync/@testing-library/dom/dist/wait-for.js:163:27
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:86:33
+ ❯ findMeta src/widgets/DocView/DocView.test.tsx:211:37
+ ❯ src/widgets/DocView/DocView.test.tsx:216:24
+            </failure>
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView meta row &gt; shows the repo tag tooltip on hover" time="1.014073917">
+            <failure message="Unable to find an element by: [data-testid=&quot;doc-meta&quot;]
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;h1
+            id=&quot;architecture-project-tracker&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Architecture: Project Tracker
+          &lt;/h1&gt;
+          
+
+          &lt;h2
+            id=&quot;data-model&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Data model
+          &lt;/h2&gt;
+          
+
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            Tables.
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;h1
+            id=&quot;architecture-project-tracker&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Architecture: Project Tracker
+          &lt;/h1&gt;
+          
+
+          &lt;h2
+            id=&quot;data-model&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Data model
+          &lt;/h2&gt;
+          
+
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            Tables.
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;" type="TestingLibraryElementError">
+TestingLibraryElementError: Unable to find an element by: [data-testid=&quot;doc-meta&quot;]
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;h1
+            id=&quot;architecture-project-tracker&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Architecture: Project Tracker
+          &lt;/h1&gt;
+          
+
+          &lt;h2
+            id=&quot;data-model&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Data model
+          &lt;/h2&gt;
+          
+
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            Tables.
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;h1
+            id=&quot;architecture-project-tracker&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Architecture: Project Tracker
+          &lt;/h1&gt;
+          
+
+          &lt;h2
+            id=&quot;data-model&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Data model
+          &lt;/h2&gt;
+          
+
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            Tables.
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+ ❯ waitForWrapper node_modules.nosync/@testing-library/dom/dist/wait-for.js:163:27
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:86:33
+ ❯ findMeta src/widgets/DocView/DocView.test.tsx:211:37
+ ❯ src/widgets/DocView/DocView.test.tsx:226:24
+            </failure>
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView meta row &gt; reads Updated {timestamp} by {Name} on a team page, with no repo tag" time="1.011711583">
+            <failure message="Unable to find an element by: [data-testid=&quot;doc-meta&quot;]
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;h1
+          class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+          style=&quot;font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+          tabindex=&quot;-1&quot;
+        &gt;
+          Login
+        &lt;/h1&gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;h2
+            id=&quot;overview&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Overview
+          &lt;/h2&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;h1
+          class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+          style=&quot;font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+          tabindex=&quot;-1&quot;
+        &gt;
+          Login
+        &lt;/h1&gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;h2
+            id=&quot;overview&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Overview
+          &lt;/h2&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;" type="TestingLibraryElementError">
+TestingLibraryElementError: Unable to find an element by: [data-testid=&quot;doc-meta&quot;]
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;h1
+          class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+          style=&quot;font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+          tabindex=&quot;-1&quot;
+        &gt;
+          Login
+        &lt;/h1&gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;h2
+            id=&quot;overview&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Overview
+          &lt;/h2&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;h1
+          class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+          style=&quot;font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+          tabindex=&quot;-1&quot;
+        &gt;
+          Login
+        &lt;/h1&gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;h2
+            id=&quot;overview&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Overview
+          &lt;/h2&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+ ❯ waitForWrapper node_modules.nosync/@testing-library/dom/dist/wait-for.js:163:27
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:86:33
+ ❯ findMeta src/widgets/DocView/DocView.test.tsx:211:37
+ ❯ src/widgets/DocView/DocView.test.tsx:250:24
+            </failure>
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView meta row &gt; shows the Lead only tag on a lead-only page" time="1.009248083">
+            <failure message="Unable to find an element by: [data-testid=&quot;doc-meta&quot;]
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;h1
+          class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+          style=&quot;font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+          tabindex=&quot;-1&quot;
+        &gt;
+          Plans
+        &lt;/h1&gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            x
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;h1
+          class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+          style=&quot;font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+          tabindex=&quot;-1&quot;
+        &gt;
+          Plans
+        &lt;/h1&gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            x
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;" type="TestingLibraryElementError">
+TestingLibraryElementError: Unable to find an element by: [data-testid=&quot;doc-meta&quot;]
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;h1
+          class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+          style=&quot;font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+          tabindex=&quot;-1&quot;
+        &gt;
+          Plans
+        &lt;/h1&gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            x
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;h1
+          class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+          style=&quot;font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+          tabindex=&quot;-1&quot;
+        &gt;
+          Plans
+        &lt;/h1&gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            x
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+ ❯ waitForWrapper node_modules.nosync/@testing-library/dom/dist/wait-for.js:163:27
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:86:33
+ ❯ findMeta src/widgets/DocView/DocView.test.tsx:211:37
+ ❯ src/widgets/DocView/DocView.test.tsx:265:25
+            </failure>
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView meta row &gt; links each spec label to the board filtered by it" time="1.006538958">
+            <failure message="Unable to find an element by: [data-testid=&quot;doc-meta&quot;]
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;h1
+          class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+          style=&quot;font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+          tabindex=&quot;-1&quot;
+        &gt;
+          Login
+        &lt;/h1&gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            x
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;h1
+          class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+          style=&quot;font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+          tabindex=&quot;-1&quot;
+        &gt;
+          Login
+        &lt;/h1&gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            x
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;" type="TestingLibraryElementError">
+TestingLibraryElementError: Unable to find an element by: [data-testid=&quot;doc-meta&quot;]
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;h1
+          class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+          style=&quot;font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+          tabindex=&quot;-1&quot;
+        &gt;
+          Login
+        &lt;/h1&gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            x
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;h1
+          class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+          style=&quot;font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+          tabindex=&quot;-1&quot;
+        &gt;
+          Login
+        &lt;/h1&gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            x
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+ ❯ waitForWrapper node_modules.nosync/@testing-library/dom/dist/wait-for.js:163:27
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:86:33
+ ❯ findMeta src/widgets/DocView/DocView.test.tsx:211:37
+ ❯ src/widgets/DocView/DocView.test.tsx:282:24
+            </failure>
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView meta row &gt; shows the ADR status tag on an ADR" time="1.007771708">
+            <failure message="Unable to find an element by: [data-testid=&quot;doc-meta&quot;]
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;h1
+            id=&quot;0016-worker-container-and-migrate-one-shot&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            0016. Worker container and migrate one-shot
+          &lt;/h1&gt;
+          
+
+          &lt;h2
+            id=&quot;context&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Context
+          &lt;/h2&gt;
+          
+
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            Text.
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;h1
+            id=&quot;0016-worker-container-and-migrate-one-shot&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            0016. Worker container and migrate one-shot
+          &lt;/h1&gt;
+          
+
+          &lt;h2
+            id=&quot;context&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Context
+          &lt;/h2&gt;
+          
+
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            Text.
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;" type="TestingLibraryElementError">
+TestingLibraryElementError: Unable to find an element by: [data-testid=&quot;doc-meta&quot;]
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;h1
+            id=&quot;0016-worker-container-and-migrate-one-shot&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            0016. Worker container and migrate one-shot
+          &lt;/h1&gt;
+          
+
+          &lt;h2
+            id=&quot;context&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Context
+          &lt;/h2&gt;
+          
+
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            Text.
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;h1
+            id=&quot;0016-worker-container-and-migrate-one-shot&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            0016. Worker container and migrate one-shot
+          &lt;/h1&gt;
+          
+
+          &lt;h2
+            id=&quot;context&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Context
+          &lt;/h2&gt;
+          
+
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            Text.
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+ ❯ waitForWrapper node_modules.nosync/@testing-library/dom/dist/wait-for.js:163:27
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:86:33
+ ❯ findMeta src/widgets/DocView/DocView.test.tsx:211:37
+ ❯ src/widgets/DocView/DocView.test.tsx:295:24
+            </failure>
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView supersede links &gt; shows Superseded by {NNNN Title}. linking to the superseding ADR" time="1.0124585">
+            <failure message="Unable to find an element by: [data-testid=&quot;doc-meta&quot;]
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;h1
+            id=&quot;0016-worker-container-and-migrate-one-shot&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            0016. Worker container and migrate one-shot
+          &lt;/h1&gt;
+          
+
+          &lt;h2
+            id=&quot;context&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Context
+          &lt;/h2&gt;
+          
+
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            Text.
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;h1
+            id=&quot;0016-worker-container-and-migrate-one-shot&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            0016. Worker container and migrate one-shot
+          &lt;/h1&gt;
+          
+
+          &lt;h2
+            id=&quot;context&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Context
+          &lt;/h2&gt;
+          
+
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            Text.
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;" type="TestingLibraryElementError">
+TestingLibraryElementError: Unable to find an element by: [data-testid=&quot;doc-meta&quot;]
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;h1
+            id=&quot;0016-worker-container-and-migrate-one-shot&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            0016. Worker container and migrate one-shot
+          &lt;/h1&gt;
+          
+
+          &lt;h2
+            id=&quot;context&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Context
+          &lt;/h2&gt;
+          
+
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            Text.
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;h1
+            id=&quot;0016-worker-container-and-migrate-one-shot&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            0016. Worker container and migrate one-shot
+          &lt;/h1&gt;
+          
+
+          &lt;h2
+            id=&quot;context&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Context
+          &lt;/h2&gt;
+          
+
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            Text.
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+ ❯ waitForWrapper node_modules.nosync/@testing-library/dom/dist/wait-for.js:163:27
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:86:33
+ ❯ findMeta src/widgets/DocView/DocView.test.tsx:211:37
+ ❯ src/widgets/DocView/DocView.test.tsx:317:24
+            </failure>
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView supersede links &gt; shows Supersedes {links}. on an ADR that supersedes others" time="1.006848958">
+            <failure message="Unable to find an element by: [data-testid=&quot;doc-meta&quot;]
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;h1
+            id=&quot;0016-worker-container-and-migrate-one-shot&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            0016. Worker container and migrate one-shot
+          &lt;/h1&gt;
+          
+
+          &lt;h2
+            id=&quot;context&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Context
+          &lt;/h2&gt;
+          
+
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            Text.
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;h1
+            id=&quot;0016-worker-container-and-migrate-one-shot&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            0016. Worker container and migrate one-shot
+          &lt;/h1&gt;
+          
+
+          &lt;h2
+            id=&quot;context&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Context
+          &lt;/h2&gt;
+          
+
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            Text.
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;" type="TestingLibraryElementError">
+TestingLibraryElementError: Unable to find an element by: [data-testid=&quot;doc-meta&quot;]
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;h1
+            id=&quot;0016-worker-container-and-migrate-one-shot&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            0016. Worker container and migrate one-shot
+          &lt;/h1&gt;
+          
+
+          &lt;h2
+            id=&quot;context&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Context
+          &lt;/h2&gt;
+          
+
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            Text.
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;h1
+            id=&quot;0016-worker-container-and-migrate-one-shot&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            0016. Worker container and migrate one-shot
+          &lt;/h1&gt;
+          
+
+          &lt;h2
+            id=&quot;context&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Context
+          &lt;/h2&gt;
+          
+
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            Text.
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+ ❯ waitForWrapper node_modules.nosync/@testing-library/dom/dist/wait-for.js:163:27
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:86:33
+ ❯ findMeta src/widgets/DocView/DocView.test.tsx:211:37
+ ❯ src/widgets/DocView/DocView.test.tsx:337:24
+            </failure>
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView breadcrumb &gt; reads the group and folder labels with no links" time="1.010190416">
+            <failure message="Unable to find role=&quot;navigation&quot; and name &quot;Breadcrumb&quot;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;h1
+            id=&quot;0016-worker-container-and-migrate-one-shot&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            0016. Worker container and migrate one-shot
+          &lt;/h1&gt;
+          
+
+          &lt;h2
+            id=&quot;context&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Context
+          &lt;/h2&gt;
+          
+
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            Text.
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;h1
+            id=&quot;0016-worker-container-and-migrate-one-shot&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            0016. Worker container and migrate one-shot
+          &lt;/h1&gt;
+          
+
+          &lt;h2
+            id=&quot;context&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Context
+          &lt;/h2&gt;
+          
+
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            Text.
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;" type="TestingLibraryElementError">
+TestingLibraryElementError: Unable to find role=&quot;navigation&quot; and name &quot;Breadcrumb&quot;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;h1
+            id=&quot;0016-worker-container-and-migrate-one-shot&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            0016. Worker container and migrate one-shot
+          &lt;/h1&gt;
+          
+
+          &lt;h2
+            id=&quot;context&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Context
+          &lt;/h2&gt;
+          
+
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            Text.
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;h1
+            id=&quot;0016-worker-container-and-migrate-one-shot&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            0016. Worker container and migrate one-shot
+          &lt;/h1&gt;
+          
+
+          &lt;h2
+            id=&quot;context&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Context
+          &lt;/h2&gt;
+          
+
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            Text.
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+ ❯ waitForWrapper node_modules.nosync/@testing-library/dom/dist/wait-for.js:163:27
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:86:33
+ ❯ src/widgets/DocView/DocView.test.tsx:351:33
+            </failure>
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView breadcrumb &gt; labels a team folder by the page at that path" time="1.013959708">
+            <failure message="Unable to find role=&quot;navigation&quot; and name &quot;Breadcrumb&quot;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;h1
+          class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+          style=&quot;font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+          tabindex=&quot;-1&quot;
+        &gt;
+          API
+        &lt;/h1&gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            x
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;h1
+          class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+          style=&quot;font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+          tabindex=&quot;-1&quot;
+        &gt;
+          API
+        &lt;/h1&gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            x
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;" type="TestingLibraryElementError">
+TestingLibraryElementError: Unable to find role=&quot;navigation&quot; and name &quot;Breadcrumb&quot;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;h1
+          class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+          style=&quot;font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+          tabindex=&quot;-1&quot;
+        &gt;
+          API
+        &lt;/h1&gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            x
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;h1
+          class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+          style=&quot;font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+          tabindex=&quot;-1&quot;
+        &gt;
+          API
+        &lt;/h1&gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            x
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+ ❯ waitForWrapper node_modules.nosync/@testing-library/dom/dist/wait-for.js:163:27
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:86:33
+ ❯ src/widgets/DocView/DocView.test.tsx:375:33
+            </failure>
+        </testcase>
+    </testsuite>
+    <testsuite name="src/widgets/DocsTree/DocsTree.test.tsx" timestamp="2026-11-08T14:49:02.599Z" hostname="Mac" tests="12" failures="5" errors="0" skipped="0" time="3.106366958">
+        <testcase classname="src/widgets/DocsTree/DocsTree.test.tsx" name="DocsTree &gt; is the Docs pages landmark and shows the groups and labels in order" time="0.115100167">
+        </testcase>
+        <testcase classname="src/widgets/DocsTree/DocsTree.test.tsx" name="DocsTree &gt; links a page to /docs/&lt;path&gt; and leaves folders without a link" time="0.108526916">
+        </testcase>
+        <testcase classname="src/widgets/DocsTree/DocsTree.test.tsx" name="DocsTree &gt; shows ADR numbers and expands the ADR folder holding the current page" time="0.171311459">
+        </testcase>
+        <testcase classname="src/widgets/DocsTree/DocsTree.test.tsx" name="DocsTree &gt; selects the current page" time="0.149841291">
+        </testcase>
+        <testcase classname="src/widgets/DocsTree/DocsTree.test.tsx" name="DocsTree &gt; keeps the ADR folder collapsed when the current page is elsewhere" time="0.234926666">
+        </testcase>
+        <testcase classname="src/widgets/DocsTree/DocsTree.test.tsx" name="DocsTree &gt; calls onNavigate when a page link is followed" time="0.085639166">
+        </testcase>
+        <testcase classname="src/widgets/DocsTree/DocsTree.test.tsx" name="DocsTree &gt; renders a markup title as literal text" time="0.025582292">
+        </testcase>
+        <testcase classname="src/widgets/DocsTree/DocsTree.test.tsx" name="DocsTree &gt; tags only Proposed and Superseded ADRs, and greys a superseded title" time="0.135390709">
+            <failure message="expect(element).toHaveTextContent()
+
+Expected element to have text content:
+  Superseded
+Received:
+  0006MCP tool budget" type="Error">
+Error: expect(element).toHaveTextContent()
+
+Expected element to have text content:
+  Superseded
+Received:
+  0006MCP tool budget
+ ❯ Proxy.methodWrapper ../../../../../../Mobile%20Documents/com%7Eapple%7ECloudDocs/Developer/ulbitv/project-tracker/ui/node_modules.nosync/chai/index.js:1700:25
+ ❯ src/widgets/DocsTree/DocsTree.test.tsx:185:24
+            </failure>
+        </testcase>
+        <testcase classname="src/widgets/DocsTree/DocsTree.test.tsx" name="DocsTree &gt; tags a lead-only page node Lead only" time="0.050952291">
+            <failure message="expect(element).toHaveTextContent()
+
+Expected element to have text content:
+  Lead only
+Received:
+  Plans" type="Error">
+Error: expect(element).toHaveTextContent()
+
+Expected element to have text content:
+  Lead only
+Received:
+  Plans
+ ❯ Proxy.methodWrapper ../../../../../../Mobile%20Documents/com%7Eapple%7ECloudDocs/Developer/ulbitv/project-tracker/ui/node_modules.nosync/chai/index.js:1700:25
+ ❯ src/widgets/DocsTree/DocsTree.test.tsx:207:19
+            </failure>
+        </testcase>
+        <testcase classname="src/widgets/DocsTree/DocsTree.test.tsx" name="DocsTree &gt; shows an 8-row skeleton while the tree loads" time="0.005893167">
+            <failure message="expected null not to be null" type="AssertionError">
+AssertionError: expected null not to be null
+ ❯ src/widgets/DocsTree/DocsTree.test.tsx:214:26
+            </failure>
+        </testcase>
+        <testcase classname="src/widgets/DocsTree/DocsTree.test.tsx" name="DocsTree &gt; shows No docs yet when there are no pages at all" time="1.00827825">
+            <failure message="Unable to find an element with the text: No docs yet. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;nav
+        aria-label=&quot;Docs pages&quot;
+        class=&quot;docs-tree docs-tree-landing&quot;
+      &gt;
+        &lt;div
+          class=&quot;ant-tree ant-tree-icon-hide ant-tree-block-node css-dev-only-do-not-override-xogyor css-var-root&quot;
+        &gt;
+          &lt;div
+            aria-hidden=&quot;true&quot;
+            class=&quot;ant-tree-treenode&quot;
+            style=&quot;position: absolute; pointer-events: none; visibility: hidden; height: 0px; overflow: hidden; border: 0px; padding: 0px;&quot;
+          &gt;
+            &lt;div
+              class=&quot;ant-tree-indent&quot;
+            &gt;
+              &lt;div
+                class=&quot;ant-tree-indent-unit&quot;
+              /&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+          &lt;div
+            class=&quot;ant-tree-list&quot;
+            role=&quot;tree&quot;
+            style=&quot;position: relative;&quot;
+            tabindex=&quot;0&quot;
+          &gt;
+            &lt;div
+              class=&quot;ant-tree-list-holder&quot;
+            &gt;
+              &lt;div&gt;
+                &lt;div
+                  class=&quot;ant-tree-list-holder-inner&quot;
+                  style=&quot;display: flex; flex-direction: column;&quot;
+                /&gt;
+              &lt;/div&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+        &lt;/div&gt;
+      &lt;/nav&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;nav
+        aria-label=&quot;Docs pages&quot;
+        class=&quot;docs-tree docs-tree-landing&quot;
+      &gt;
+        &lt;div
+          class=&quot;ant-tree ant-tree-icon-hide ant-tree-block-node css-dev-only-do-not-override-xogyor css-var-root&quot;
+        &gt;
+          &lt;div
+            aria-hidden=&quot;true&quot;
+            class=&quot;ant-tree-treenode&quot;
+            style=&quot;position: absolute; pointer-events: none; visibility: hidden; height: 0px; overflow: hidden; border: 0px; padding: 0px;&quot;
+          &gt;
+            &lt;div
+              class=&quot;ant-tree-indent&quot;
+            &gt;
+              &lt;div
+                class=&quot;ant-tree-indent-unit&quot;
+              /&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+          &lt;div
+            class=&quot;ant-tree-list&quot;
+            role=&quot;tree&quot;
+            style=&quot;position: relative;&quot;
+            tabindex=&quot;0&quot;
+          &gt;
+            &lt;div
+              class=&quot;ant-tree-list-holder&quot;
+            &gt;
+              &lt;div&gt;
+                &lt;div
+                  class=&quot;ant-tree-list-holder-inner&quot;
+                  style=&quot;display: flex; flex-direction: column;&quot;
+                /&gt;
+              &lt;/div&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+        &lt;/div&gt;
+      &lt;/nav&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;" type="TestingLibraryElementError">
+TestingLibraryElementError: Unable to find an element with the text: No docs yet. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;nav
+        aria-label=&quot;Docs pages&quot;
+        class=&quot;docs-tree docs-tree-landing&quot;
+      &gt;
+        &lt;div
+          class=&quot;ant-tree ant-tree-icon-hide ant-tree-block-node css-dev-only-do-not-override-xogyor css-var-root&quot;
+        &gt;
+          &lt;div
+            aria-hidden=&quot;true&quot;
+            class=&quot;ant-tree-treenode&quot;
+            style=&quot;position: absolute; pointer-events: none; visibility: hidden; height: 0px; overflow: hidden; border: 0px; padding: 0px;&quot;
+          &gt;
+            &lt;div
+              class=&quot;ant-tree-indent&quot;
+            &gt;
+              &lt;div
+                class=&quot;ant-tree-indent-unit&quot;
+              /&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+          &lt;div
+            class=&quot;ant-tree-list&quot;
+            role=&quot;tree&quot;
+            style=&quot;position: relative;&quot;
+            tabindex=&quot;0&quot;
+          &gt;
+            &lt;div
+              class=&quot;ant-tree-list-holder&quot;
+            &gt;
+              &lt;div&gt;
+                &lt;div
+                  class=&quot;ant-tree-list-holder-inner&quot;
+                  style=&quot;display: flex; flex-direction: column;&quot;
+                /&gt;
+              &lt;/div&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+        &lt;/div&gt;
+      &lt;/nav&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;nav
+        aria-label=&quot;Docs pages&quot;
+        class=&quot;docs-tree docs-tree-landing&quot;
+      &gt;
+        &lt;div
+          class=&quot;ant-tree ant-tree-icon-hide ant-tree-block-node css-dev-only-do-not-override-xogyor css-var-root&quot;
+        &gt;
+          &lt;div
+            aria-hidden=&quot;true&quot;
+            class=&quot;ant-tree-treenode&quot;
+            style=&quot;position: absolute; pointer-events: none; visibility: hidden; height: 0px; overflow: hidden; border: 0px; padding: 0px;&quot;
+          &gt;
+            &lt;div
+              class=&quot;ant-tree-indent&quot;
+            &gt;
+              &lt;div
+                class=&quot;ant-tree-indent-unit&quot;
+              /&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+          &lt;div
+            class=&quot;ant-tree-list&quot;
+            role=&quot;tree&quot;
+            style=&quot;position: relative;&quot;
+            tabindex=&quot;0&quot;
+          &gt;
+            &lt;div
+              class=&quot;ant-tree-list-holder&quot;
+            &gt;
+              &lt;div&gt;
+                &lt;div
+                  class=&quot;ant-tree-list-holder-inner&quot;
+                  style=&quot;display: flex; flex-direction: column;&quot;
+                /&gt;
+              &lt;/div&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+        &lt;/div&gt;
+      &lt;/nav&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+ ❯ waitForWrapper node_modules.nosync/@testing-library/dom/dist/wait-for.js:163:27
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:86:33
+ ❯ src/widgets/DocsTree/DocsTree.test.tsx:220:25
+            </failure>
+        </testcase>
+        <testcase classname="src/widgets/DocsTree/DocsTree.test.tsx" name="DocsTree &gt; says it could not load the docs, and Reload docs fetches again" time="1.013819958">
+            <failure message="Unable to find an element with the text: Couldn&apos;t load the docs.. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;nav
+        aria-label=&quot;Docs pages&quot;
+        class=&quot;docs-tree docs-tree-column&quot;
+      &gt;
+        &lt;div
+          class=&quot;ant-tree ant-tree-icon-hide ant-tree-block-node css-dev-only-do-not-override-xogyor css-var-root&quot;
+        &gt;
+          &lt;div
+            aria-hidden=&quot;true&quot;
+            class=&quot;ant-tree-treenode&quot;
+            style=&quot;position: absolute; pointer-events: none; visibility: hidden; height: 0px; overflow: hidden; border: 0px; padding: 0px;&quot;
+          &gt;
+            &lt;div
+              class=&quot;ant-tree-indent&quot;
+            &gt;
+              &lt;div
+                class=&quot;ant-tree-indent-unit&quot;
+              /&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+          &lt;div
+            class=&quot;ant-tree-list&quot;
+            role=&quot;tree&quot;
+            style=&quot;position: relative;&quot;
+            tabindex=&quot;0&quot;
+          &gt;
+            &lt;div
+              class=&quot;ant-tree-list-holder&quot;
+            &gt;
+              &lt;div&gt;
+                &lt;div
+                  class=&quot;ant-tree-list-holder-inner&quot;
+                  style=&quot;display: flex; flex-direction: column;&quot;
+                /&gt;
+              &lt;/div&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+        &lt;/div&gt;
+      &lt;/nav&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;nav
+        aria-label=&quot;Docs pages&quot;
+        class=&quot;docs-tree docs-tree-column&quot;
+      &gt;
+        &lt;div
+          class=&quot;ant-tree ant-tree-icon-hide ant-tree-block-node css-dev-only-do-not-override-xogyor css-var-root&quot;
+        &gt;
+          &lt;div
+            aria-hidden=&quot;true&quot;
+            class=&quot;ant-tree-treenode&quot;
+            style=&quot;position: absolute; pointer-events: none; visibility: hidden; height: 0px; overflow: hidden; border: 0px; padding: 0px;&quot;
+          &gt;
+            &lt;div
+              class=&quot;ant-tree-indent&quot;
+            &gt;
+              &lt;div
+                class=&quot;ant-tree-indent-unit&quot;
+              /&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+          &lt;div
+            class=&quot;ant-tree-list&quot;
+            role=&quot;tree&quot;
+            style=&quot;position: relative;&quot;
+            tabindex=&quot;0&quot;
+          &gt;
+            &lt;div
+              class=&quot;ant-tree-list-holder&quot;
+            &gt;
+              &lt;div&gt;
+                &lt;div
+                  class=&quot;ant-tree-list-holder-inner&quot;
+                  style=&quot;display: flex; flex-direction: column;&quot;
+                /&gt;
+              &lt;/div&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+        &lt;/div&gt;
+      &lt;/nav&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;" type="TestingLibraryElementError">
+TestingLibraryElementError: Unable to find an element with the text: Couldn&apos;t load the docs.. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;nav
+        aria-label=&quot;Docs pages&quot;
+        class=&quot;docs-tree docs-tree-column&quot;
+      &gt;
+        &lt;div
+          class=&quot;ant-tree ant-tree-icon-hide ant-tree-block-node css-dev-only-do-not-override-xogyor css-var-root&quot;
+        &gt;
+          &lt;div
+            aria-hidden=&quot;true&quot;
+            class=&quot;ant-tree-treenode&quot;
+            style=&quot;position: absolute; pointer-events: none; visibility: hidden; height: 0px; overflow: hidden; border: 0px; padding: 0px;&quot;
+          &gt;
+            &lt;div
+              class=&quot;ant-tree-indent&quot;
+            &gt;
+              &lt;div
+                class=&quot;ant-tree-indent-unit&quot;
+              /&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+          &lt;div
+            class=&quot;ant-tree-list&quot;
+            role=&quot;tree&quot;
+            style=&quot;position: relative;&quot;
+            tabindex=&quot;0&quot;
+          &gt;
+            &lt;div
+              class=&quot;ant-tree-list-holder&quot;
+            &gt;
+              &lt;div&gt;
+                &lt;div
+                  class=&quot;ant-tree-list-holder-inner&quot;
+                  style=&quot;display: flex; flex-direction: column;&quot;
+                /&gt;
+              &lt;/div&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+        &lt;/div&gt;
+      &lt;/nav&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;nav
+        aria-label=&quot;Docs pages&quot;
+        class=&quot;docs-tree docs-tree-column&quot;
+      &gt;
+        &lt;div
+          class=&quot;ant-tree ant-tree-icon-hide ant-tree-block-node css-dev-only-do-not-override-xogyor css-var-root&quot;
+        &gt;
+          &lt;div
+            aria-hidden=&quot;true&quot;
+            class=&quot;ant-tree-treenode&quot;
+            style=&quot;position: absolute; pointer-events: none; visibility: hidden; height: 0px; overflow: hidden; border: 0px; padding: 0px;&quot;
+          &gt;
+            &lt;div
+              class=&quot;ant-tree-indent&quot;
+            &gt;
+              &lt;div
+                class=&quot;ant-tree-indent-unit&quot;
+              /&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+          &lt;div
+            class=&quot;ant-tree-list&quot;
+            role=&quot;tree&quot;
+            style=&quot;position: relative;&quot;
+            tabindex=&quot;0&quot;
+          &gt;
+            &lt;div
+              class=&quot;ant-tree-list-holder&quot;
+            &gt;
+              &lt;div&gt;
+                &lt;div
+                  class=&quot;ant-tree-list-holder-inner&quot;
+                  style=&quot;display: flex; flex-direction: column;&quot;
+                /&gt;
+              &lt;/div&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+        &lt;/div&gt;
+      &lt;/nav&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+ ❯ waitForWrapper node_modules.nosync/@testing-library/dom/dist/wait-for.js:163:27
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:86:33
+ ❯ src/widgets/DocsTree/DocsTree.test.tsx:234:25
+            </failure>
+        </testcase>
+    </testsuite>
+</testsuites>
