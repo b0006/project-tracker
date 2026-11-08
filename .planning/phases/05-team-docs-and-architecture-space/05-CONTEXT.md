@@ -49,6 +49,15 @@ Out of scope (anti-Jira, ROADMAP note "not a wiki"): spaces, page permissions be
 ### Docs and repo hygiene
 - **D-18:** Docs: `docs/ARCHITECTURE.md` (the docs component, the two sources, sync job, data model, MCP 29), ADR 0019 (tool budget), `CLAUDE.md` (MCP 29 tools / cap 30, the docs invariants: repo pages read-only, versions append-only, sections derived, next migration 0014), `_docs/MCP-SETUP.md`, `CHANGELOG.md`, `deploy/README.md` (docs bundle + `docs_sync` job). After route/schema changes: export OpenAPI, run codegen, commit both.
 
+### Lead-only pages and seed content (scope addition from the lead, 2026-11-08)
+- **D-19:** Team pages (`source='team'`) get a `visibility` column with the values `team` (the default) or `lead`, as a CHECK in 0013 on `doc_pages`. Repo pages are always `team`. A `lead` page is invisible to members on every path: the tree / `list_docs`, page reads / `get_doc`, version reads, comments (list and create), docs search / FTS, the doc rows of MCP `search`, the `get_conventions` fallback hits, the `docs` rows in spec progress (REST and MCP), "Linked from", and ticket `doc_links` resolution (a member sees such a link as `exists: false`, with no title). A member gets **404 `not_found`, never 403**, so the page's existence does not leak. Member doc writes stay 403 `forbidden` before any existence check (D-07 order), so they leak nothing. A member commenting on a lead page gets 404. Only a lead can set or change `visibility` (UI editor + `save_doc(visibility=…)`). It is part of the versioned fields and is shown in history. The filter lives in `docs_service`, in one helper used by every read query, so REST, MCP, search and spec progress share it. Tests cover both the member and the lead case in `test_authz_matrix.py` / the docs authz tests and in the MCP tests (`list_docs`, `get_doc`, `search scope=docs`, spec progress). The UI shows a "Lead only" tag on those pages (tree node, page header, search hits) and a visibility control in the lead's editor ("Visible to: Everyone / Leads only"). Members never see either.
+- **D-20:** Seed content is created **after the deploy is verified**. It is orchestrator work, not a plan task. The pages are created over REST/MCP `save_doc` with a temporary lead API token (`python -m src.cli create-api-token`, revoked afterwards) from the source files in `../sources/`:
+  - `project/tz`: «3 поток. ТЗ – Аналог Slack», visibility team, Russian as written;
+  - `project/stream-3`: stream-3 launch facts, visibility team;
+  - `lead/teamlead-memo`: the organizer's memo for team leads, visibility **lead**.
+
+  If a source file is missing when we get there, that page is skipped and reported. Plans only need the general-purpose creation path to accept these paths: the `project/` and `lead/` roots are not reserved, and Cyrillic titles and bodies are fine.
+
 ### Claude's Discretion
 - Exact module names, the bundling mechanism (D-02), the FTS table shape (external-content vs contentless) and its trigger/explicit-maintenance strategy (must survive `create_all` in tests the way `tickets_fts` does), whether spec labels are a JSON column or a join table, the diff summary format in `save_doc` previews, ordering/`position` rules in the tree, whether "Linked from" ships (D-09), the plan split (ROADMAP suggests 2 plans; the plan-checker's file-count rule may split further).
 
@@ -129,3 +138,5 @@ Out of scope (anti-Jira, ROADMAP note "not a wiki"): spaces, page permissions be
   - **Sync key:** the `docs_sync` period key is the content hash plus `OUTLINE_VERSION`. The sync refuses to archive anything when a fixed repo file is missing; it fails the run instead.
   - **ADR front matter:** parsed by a flat `key: value` parser, never PyYAML, with the ADR number taken from the filename.
   - **Dependency:** the `markdown-it-py` direct pin is the version already locked (4.2.0, older than 14 days), so no human checkpoint is needed.
+
+- 2026-11-08 (orchestrator): scope addition from the lead via the parent session — D-19 lead-only visibility, D-20 seed pages after deploy.
