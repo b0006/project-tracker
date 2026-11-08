@@ -225,6 +225,35 @@ async def test_five_wrong_codes_kill_the_code_but_never_the_token(
     assert r.json()["user"]["id"] == emailed.id
 
 
+async def test_the_daily_wrong_code_budget_spans_links_and_spares_the_token(
+    client: AsyncClient, emailed: User, monkeypatch: pytest.MonkeyPatch, caplog
+):
+    # WR-05: 5 wrong codes per link times 10 links a day would let a guesser grind the code
+    # space; the per-user budget, summed across links, stops the code path long before that.
+    monkeypatch.setattr(settings, "LINK_CODE_MAX_WRONG_PER_DAY", 6)
+    _, code = await _request_secrets(client)
+    wrong = f"{(int(code) + 1) % 10**6:06d}"
+    for _ in range(5):
+        _assert_invalid_link(await client.post(CODE, json={"email": ADDRESS, "code": wrong}))
+    _, code = await _request_secrets(client)
+    wrong = f"{(int(code) + 1) % 10**6:06d}"
+    _assert_invalid_link(await client.post(CODE, json={"email": ADDRESS, "code": wrong}))
+
+    token, code = await _request_secrets(client)
+    with caplog.at_level(logging.WARNING, logger="tracker.signin"):
+        _assert_invalid_link(await client.post(CODE, json={"email": ADDRESS, "code": code}))
+    assert [r.getMessage() for r in caplog.records if "budget" in r.getMessage()] == [
+        f"sign-in code budget spent user={emailed.id}"
+    ]
+    links = await _links()
+    assert [link.attempts for link in links] == [5, 1, 0]  # not even compared
+    assert links[-1].used_at is None
+    client.cookies.clear()
+    r = await client.post(CONSUME, json={"token": token})
+    client.cookies.clear()
+    assert r.status_code == 200, r.text
+
+
 async def test_a_code_for_an_unknown_address_is_refused_without_a_write(
     client: AsyncClient, emailed: User
 ):

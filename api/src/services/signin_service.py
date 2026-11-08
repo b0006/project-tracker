@@ -172,13 +172,32 @@ async def consume_link(db: AsyncSession, *, token: str, now: datetime) -> User:
     return await _finish_sign_in(db, link=link, now=now)
 
 
+async def _wrong_codes_in_last_day(db: AsyncSession, *, user_id: int, now: datetime) -> int:
+    """Wrong codes taken by the user's `login` links created in the last 24 h (WR-05)."""
+    return await _count(
+        db,
+        select(func.coalesce(func.sum(AuthLink.attempts), 0)).where(
+            AuthLink.user_id == user_id,
+            AuthLink.purpose == "login",
+            AuthLink.created_at > now - timedelta(hours=24),
+        ),
+    )
+
+
 async def sign_in_with_code(db: AsyncSession, *, email: str, code: str, now: datetime) -> User:
     """Spend the newest live `login` link of the address's user with its 6-digit code (D-09) and
     return the user to sign in. A wrong code costs the link one of its `LINK_CODE_MAX_ATTEMPTS`
-    and raises `InvalidLinkAfterWriteError`, which the adapter commits first. Every refusal is
-    `invalid_link`. Only flushes."""
+    and raises `InvalidLinkAfterWriteError`, which the adapter commits first. Once the user's
+    links took `LINK_CODE_MAX_WRONG_PER_DAY` wrong codes in 24 h, no code is checked at all
+    (WR-05). Every refusal is `invalid_link`. Only flushes."""
     user = await user_service.get_user_by_email_ci(db, email)
     if user is None:
+        raise InvalidLinkError()
+    if await _wrong_codes_in_last_day(db, user_id=user.id, now=now) >= (
+        settings.LINK_CODE_MAX_WRONG_PER_DAY
+    ):
+        # WR-05: the daily budget is spent; the code is not even compared. The token still works.
+        log.warning("sign-in code budget spent user=%s", user.id)
         raise InvalidLinkError()
     link = (
         await db.execute(

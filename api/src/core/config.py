@@ -90,8 +90,12 @@ class Settings(BaseSettings):
     # clients together.
     LINK_SPEND_RATE_LIMIT: str = "10/15minutes"
     LINK_SPEND_GLOBAL_RATE_LIMIT: str = "120/hour"
-    # Wrong codes after which an emailed link is dead (D-09).
+    # Wrong codes after which an emailed link's code is dead (D-09); its token still works.
     LINK_CODE_MAX_ATTEMPTS: int = 5
+    # Wrong codes one user's links may take in a rolling 24 h, summed over every `login` link
+    # created in that window (WR-05). Above it the code path answers `invalid_link` without
+    # checking the code, so the 6-digit space cannot be ground down link after link.
+    LINK_CODE_MAX_WRONG_PER_DAY: int = 15
     # POST /auth/verify-email and /auth/verify-email/resend, per client address (D-12).
     VERIFY_EMAIL_RATE_LIMIT: str = "10/15minutes"
     # Confirmation mails one user may ask for per hour, counted from `auth_links` (D-12).
