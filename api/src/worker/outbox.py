@@ -11,6 +11,11 @@ network runners (RESEARCH Pattern 7, CLAUDE.md "no network call inside a transac
    backend to the log;
 3. session 2 records the result (`email_service.record_result`) and commits.
 
+Only `sent` and `permanent` (a fault of this message) go on to the next row. Every other
+outcome describes the provider and ends the tick (HI-01, WR-03): `hold` (the key or the sender
+domain was refused: the row keeps its body and its attempt, one WARNING), `throttled` (Resend's
+rate limit: the attempt is returned), `quota`, and `retry` (5xx, timeout, transport).
+
 At most `budget` (5) sends per tick, each with a 10 s timeout, so the 60 s heartbeat never goes
 stale. Backend `disabled` sends nothing: rows wait until a key is configured.
 
@@ -104,6 +109,18 @@ async def drain_outbox(
         if result.outcome == "sent":
             sent += 1
             log.info("outbox: row %s sent", msg.id)
-        else:
-            log.warning("outbox: row %s not sent: %s (%s)", msg.id, result.error, result.outcome)
+            continue
+        if result.outcome == "hold":
+            # HI-01: every other row would get the same answer. One WARNING, then stop the tick.
+            log.warning(
+                "outbox: Resend refused the key or the sender domain (%s); mail waits until "
+                "the setup is fixed",
+                result.error,
+            )
+            break
+        log.warning("outbox: row %s not sent: %s (%s)", msg.id, result.error, result.outcome)
+        if result.outcome != "permanent":
+            # WR-03: a retry (5xx, timeout, transport), the rate limit or the quota describes the
+            # provider, not this message: the next rows would only burn attempts. Stop the tick.
+            break
     return sent

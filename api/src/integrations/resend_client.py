@@ -11,10 +11,14 @@ and the provider's error `name` only (`http_503`, `rate_limit_exceeded`,
 request are never kept, so nothing of the address, the body or the key reaches `last_error`.
 
 Classification (RESEARCH Pitfall 4): 2xx is `sent` with the JSON `id`; a transport error or a
-timeout, any 5xx, 429 `rate_limit_exceeded` and 409 `concurrent_idempotent_requests` are
-`retry`; 429 with a name ending `_quota_exceeded` is `quota` (wait for 00:00 UTC); every other
-4xx is `permanent`. A body that is not JSON (or has no usable `name`) falls back to the status
-alone, so an unnamed 429 retries with backoff (assumption A3).
+timeout, any 5xx and 409 `concurrent_idempotent_requests` are `retry`; 429
+`rate_limit_exceeded` is `throttled` (our own pacing: the attempt is returned); 429 with a name
+ending `_quota_exceeded` is `quota` (wait for 00:00 UTC). Every 401 and 403, and the
+configuration names below on any 4xx, are `hold` (HI-01): a missing, revoked or restricted key
+or a sender domain that is not verified yet is a fault of the setup, not of the message, so the
+row keeps its body and waits until the setup is fixed or the link expires. Every other 4xx is
+`permanent`. A body that is not JSON (or has no usable `name`) falls back to the status alone,
+so an unnamed 429 retries with backoff (assumption A3).
 
 Use `ResendClient.maybe(settings)`: it yields `None` without a key. This module imports nothing
 from the app beyond `settings`.
@@ -44,7 +48,18 @@ TIMEOUT_SECONDS = 10.0
 _ERROR_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 _PROVIDER_ID_MAX = 100
 
-Outcome = Literal["sent", "retry", "quota", "permanent"]
+Outcome = Literal["sent", "retry", "throttled", "quota", "hold", "permanent"]
+
+# Resend's names for a fault in the account setup rather than in the message (HI-01).
+_HOLD_NAMES = frozenset(
+    {
+        "missing_api_key",
+        "invalid_api_key",
+        "restricted_api_key",
+        "invalid_access",
+        "invalid_from_address",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -98,9 +113,13 @@ def classify(response: httpx.Response) -> SendResult:
     code = name or f"http_{status}"
     if status >= 500:
         return SendResult("retry", None, code)
+    if status in (401, 403) or (400 <= status < 500 and name in _HOLD_NAMES):
+        return SendResult("hold", None, code)
     if status == 429:
         if name is not None and name.endswith("_quota_exceeded"):
             return SendResult("quota", None, code)
+        if name == "rate_limit_exceeded":
+            return SendResult("throttled", None, code)
         return SendResult("retry", None, code)
     if status == 409 and name == "concurrent_idempotent_requests":
         return SendResult("retry", None, code)

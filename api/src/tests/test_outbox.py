@@ -209,6 +209,85 @@ async def test_a_quota_answer_waits_until_the_next_utc_midnight(resend_backend):
     await client.aclose()
 
 
+@pytest.mark.parametrize(
+    ("status", "name"),
+    [(403, "validation_error"), (401, "restricted_api_key"), (403, "invalid_api_key")],
+)
+async def test_a_refused_key_or_domain_holds_the_queue_with_its_bodies(
+    resend_backend, caplog: pytest.LogCaptureFixture, status: int, name: str
+):
+    # HI-01: a setup fault (a bad key, a domain not verified yet) must not burn the queue.
+    first = await _queue_login(expires_at=NOW + timedelta(hours=48))
+    second = await _queue_login(to="bob@example.com", expires_at=NOW + timedelta(hours=48))
+    client, rec = mailer(_answer(status, {"name": name, "message": "x"}))
+    with caplog.at_level("WARNING", logger="tracker.worker"):
+        assert await _drain(NOW, client) == 0
+    await client.aclose()
+    assert len(rec.requests) == 1  # the drain stopped at the first refusal
+    warnings = [r for r in caplog.records if r.levelname == "WARNING"]
+    assert len(warnings) == 1 and "refused the key or the sender domain" in warnings[0].getMessage()
+    for row_id in (first, second):
+        row = await _row(row_id)
+        assert (row.status, row.attempts) == ("pending", 0)
+        assert row.body_text is not None and row.body_html is not None
+    assert (await _row(first)).last_error == name
+    assert (await _row(first)).next_attempt_at == NOW + email_service.HOLD_WAIT
+
+    # The lead fixes the setup: both rows go out once the hold is over.
+    client, rec = mailer(_answer(200, {"id": "ok"}))
+    assert await _drain(NOW + email_service.HOLD_WAIT, client) == 2
+    await client.aclose()
+    assert (await _row(first)).status == (await _row(second)).status == "sent"
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        _answer(503, {"name": "service_unavailable"}),
+        _answer(500, content=b"oops"),
+        _answer(429, {"name": "daily_quota_exceeded"}),
+        _answer(429, {"name": "rate_limit_exceeded"}),
+    ],
+)
+async def test_a_provider_wide_answer_stops_the_tick_after_one_row(resend_backend, answer):
+    # WR-03: an outage, the quota or the rate limit is the same for every row; the next rows
+    # must not spend their attempts on it.
+    first = await _queue_login(expires_at=NOW + timedelta(hours=2))
+    second = await _queue_login(to="bob@example.com", expires_at=NOW + timedelta(hours=2))
+    client, rec = mailer(answer)
+    assert await _drain(NOW, client) == 0
+    await client.aclose()
+    assert len(rec.requests) == 1
+    untouched = await _row(second)
+    assert (untouched.status, untouched.attempts, untouched.last_error) == ("pending", 0, None)
+    assert (await _row(first)).status == "pending"
+
+
+async def test_resends_rate_limit_returns_the_attempt_and_waits_seconds(resend_backend):
+    row_id = await _queue_login(expires_at=NOW + timedelta(hours=2))
+    client, rec = mailer(_answer(429, {"name": "rate_limit_exceeded", "message": "x"}))
+    many = email_service.MAX_ATTEMPTS + 2
+    for _ in range(many):
+        at = (await _row(row_id)).next_attempt_at
+        assert await _drain(at, client) == 0
+    await client.aclose()
+    assert len(rec.requests) == many
+    row = await _row(row_id)
+    assert (row.status, row.attempts, row.last_error) == ("pending", 0, "rate_limit_exceeded")
+    assert row.next_attempt_at - at == email_service.THROTTLE_WAIT
+
+
+async def test_a_permanent_failure_does_not_stop_the_tick(resend_backend):
+    first = await _queue_login()
+    second = await _queue_login(to="bob@example.com")
+    answers = iter([httpx.Response(422, json={"name": "invalid_parameter"})])
+    client, rec = mailer(lambda request: next(answers, httpx.Response(200, json={"id": "ok"})))
+    assert await _drain(NOW, client) == 1
+    await client.aclose()
+    assert len(rec.requests) == 2
+    assert ((await _row(first)).status, (await _row(second)).status) == ("failed", "sent")
+
+
 async def test_a_crash_between_claim_and_record_resends_with_the_same_key(
     resend_backend, monkeypatch: pytest.MonkeyPatch
 ):
@@ -389,6 +468,7 @@ async def test_the_key_never_reaches_a_log_line_or_last_error(
 
     client = ResendClient(KEY, transport=httpx.MockTransport(handler))
     with caplog.at_level("DEBUG"):
+        await _drain(NOW, client)  # the transport error ends this tick (WR-03)
         await _drain(NOW, client)
     await client.aclose()
     assert len(calls) == 2

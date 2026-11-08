@@ -77,12 +77,16 @@ async def test_repr_never_shows_the_key():
     [
         (200, None, "sent"),
         (400, "validation_error", "permanent"),
-        (401, "missing_api_key", "permanent"),
-        (403, "invalid_permission", "permanent"),
+        (401, "missing_api_key", "hold"),
+        (401, "restricted_api_key", "hold"),
+        (403, "invalid_api_key", "hold"),
+        (403, "invalid_permission", "hold"),
+        (403, "validation_error", "hold"),  # the sender domain is not verified yet
+        (422, "invalid_from_address", "hold"),
         (409, "invalid_idempotent_request", "permanent"),
         (422, "invalid_parameter", "permanent"),
         (409, "concurrent_idempotent_requests", "retry"),
-        (429, "rate_limit_exceeded", "retry"),
+        (429, "rate_limit_exceeded", "throttled"),
         (500, "application_error", "retry"),
         (503, "service_unavailable", "retry"),
         (429, "daily_quota_exceeded", "quota"),
@@ -117,6 +121,7 @@ async def test_classify_maps_every_answer(status, name, outcome):
         (503, b"<html>bad gateway</html>", "retry", "http_503"),
         (429, b"slow down", "retry", "http_429"),
         (418, b"teapot", "permanent", "http_418"),
+        (401, b"unauthorized", "hold", "http_401"),
         (400, b'{"name": "Not A Code With ' + KEY.encode() + b'"}', "permanent", "http_400"),
     ],
 )

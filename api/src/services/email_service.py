@@ -42,6 +42,12 @@ BACKOFF = (
 )
 MAX_ATTEMPTS = 5
 LAST_ERROR_MAX = 200
+# A `hold` (the key or the sender domain was refused, HI-01) waits this long before the row is
+# tried again; the attempt is returned, so a hold never fails a message.
+HOLD_WAIT = timedelta(minutes=5)
+# A `throttled` answer (Resend's per-second rate limit, WR-03): our own pacing, so the attempt is
+# returned and the row is due again a few seconds later.
+THROTTLE_WAIT = timedelta(seconds=10)
 
 LOGIN_LINK_SUBJECT = "Your sign-in link for Ulbi Tracker"
 VERIFY_EMAIL_SUBJECT = "Confirm your email for Ulbi Tracker"
@@ -173,6 +179,13 @@ def _next_utc_midnight(now: datetime) -> datetime:
     return datetime.combine(day, time(0, 0), tzinfo=UTC)
 
 
+def _return_attempt(row: OutboundEmail, result: SendResult, *, until: datetime) -> None:
+    """An answer about the provider, not the message: give the claim's attempt back and wait."""
+    row.attempts = max(row.attempts - 1, 0)
+    row.last_error = result.error[:LAST_ERROR_MAX]
+    row.next_attempt_at = until
+
+
 async def record_result(
     db: AsyncSession, *, row_id: int, result: SendResult, now: datetime
 ) -> None:
@@ -196,9 +209,13 @@ async def record_result(
     elif result.outcome == "quota":
         # The provider's daily (or monthly) quota: retrying before its reset is useless, and the
         # wait is not this message's fault, so it does not count against MAX_ATTEMPTS.
-        row.attempts = max(row.attempts - 1, 0)
-        row.last_error = result.error[:LAST_ERROR_MAX]
-        row.next_attempt_at = _next_utc_midnight(now)
+        _return_attempt(row, result, until=_next_utc_midnight(now))
+    elif result.outcome == "hold":
+        # The key or the sender domain was refused (HI-01): a setup fault, not the message's.
+        # The body stays; the row waits for the fix or its own expiry.
+        _return_attempt(row, result, until=now + HOLD_WAIT)
+    elif result.outcome == "throttled":
+        _return_attempt(row, result, until=now + THROTTLE_WAIT)
     else:
         fail(row, error=result.error, now=now)
     await db.flush()
