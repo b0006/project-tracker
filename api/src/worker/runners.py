@@ -50,6 +50,7 @@ from ..integrations.github_client import (
     GitHubClient,
     GitHubError,
     GitHubForbidden,
+    GitHubNotFound,
     GitHubRateLimited,
     GitHubTokenRejected,
     GitHubUnavailable,
@@ -177,6 +178,7 @@ class _Fetcher:
         self._sem = asyncio.Semaphore(max(1, concurrency))
         self._prs: dict[tuple[str, int], asyncio.Task[FetchedPr | None]] = {}
         self._branches: dict[tuple[str, str], asyncio.Task[FetchedBranch | None]] = {}
+        self._repos: dict[str, asyncio.Task[bool]] = {}
 
     async def call[T](self, fn: Callable[[], Awaitable[T]]) -> T:
         async with self._sem:
@@ -193,6 +195,11 @@ class _Fetcher:
             # A stored value GitHub would not accept in a path: keep what we have.
             log.warning("reconcile skipped %s#%s: not a valid GitHub path", pr.repo, pr.number)
             return None
+        except GitHubNotFound:
+            # Deleted, transferred, or in a repository the token cannot see (WR-05): keep the
+            # stored snapshot and go on with the ticket's other links instead of failing it.
+            log.warning("reconcile skipped %s#%s: not visible to the token", pr.repo, pr.number)
+            return None
         try:
             review_facts = github_parser.review_facts_from_rest(
                 pr.repo, pr.number, reviews, pr=snap
@@ -202,10 +209,23 @@ class _Fetcher:
             raise GitHubUnavailable(status=200) from None
         return FetchedPr(snapshot=snap, reviews=tuple(review_facts), ci=tuple(ci))
 
+    def _repo_visible(self, repo: str) -> asyncio.Task[bool]:
+        """Whether the token can see `repo`, asked once per run and only when a branch 404s."""
+        key = repo.lower()
+        if key not in self._repos:
+            c = self._client
+            self._repos[key] = asyncio.ensure_future(self.call(lambda: c.repo_visible(repo)))
+        return self._repos[key]
+
     async def _branch(self, branch: ScopeBranch) -> FetchedBranch | None:
         c = self._client
         try:
             exists = await self.call(lambda: c.branch_exists(branch.repo, branch.ref))
+            # A 404 is "deleted" only in a repository the token can see (WR-05): otherwise a
+            # token scoped to other repositories would close every live branch link nightly.
+            if not exists and not await self._repo_visible(branch.repo):
+                log.warning("reconcile skipped the branches of %s: not visible", branch.repo)
+                return None
         except InvalidRepoError:
             log.warning("reconcile skipped a branch of %s: not a valid GitHub path", branch.repo)
             return None
@@ -234,7 +254,7 @@ class _Fetcher:
     def discard(self) -> None:
         """Cancel what is still running after an abort and mark finished errors as seen, so
         nothing outlives the run or logs "exception was never retrieved"."""
-        for task in (*self._prs.values(), *self._branches.values()):
+        for task in (*self._prs.values(), *self._branches.values(), *self._repos.values()):
             if not task.done():
                 task.cancel()
             elif not task.cancelled():

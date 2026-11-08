@@ -276,6 +276,7 @@ class FakeGitHub:
         self.before: Callable[[str], Awaitable[None]] | None = None  # awaited per request
         self.in_flight = 0
         self.max_in_flight = 0
+        self.hidden_repo = False  # True: the token cannot see REPO (GitHub answers 404)
 
     async def __call__(self, request: httpx.Request) -> httpx.Response:
         self.in_flight += 1
@@ -295,6 +296,10 @@ class FakeGitHub:
             await asyncio.sleep(self.delay)
         if self.fail is not None and self.fail[0] in path:
             return httpx.Response(self.fail[1], headers=self.fail[2], json={"message": "nope"})
+        if self.hidden_repo and path.startswith(f"/repos/{REPO}"):
+            return httpx.Response(404, json={"message": "Not Found"})
+        if path == f"/repos/{REPO}":
+            return httpx.Response(200, json={"full_name": REPO})
         rest = path.removeprefix(f"/repos/{REPO}/")
         parts = rest.split("/")
         if parts == ["pulls"]:  # discovery: the open PRs, as GitHub lists them
@@ -479,6 +484,93 @@ async def test_a_deleted_branch_is_refetched_as_deleted(
         )
         states = dict(rows.all())
     assert states == {f"feat/UL-{a}-gone": "closed", f"feat/UL-{a}-kept": "open"}
+
+
+async def _branch_states(ticket_id: int) -> dict[str, str]:
+    async with SessionLocal() as db:
+        rows = await db.execute(
+            select(TicketGitLink.ref, TicketGitLink.state).where(
+                TicketGitLink.ticket_id == ticket_id, TicketGitLink.kind == "branch"
+            )
+        )
+        return dict(rows.all())
+
+
+async def test_branches_of_a_repo_the_token_cannot_see_are_not_marked_deleted(
+    client: AsyncClient, lead: User, lead_auth: dict, github: FakeGitHub
+):
+    """WR-05: GitHub answers 404 for a branch both when it was deleted and when the repository
+    is not visible to a fine-grained token scoped to other repositories. The repository is
+    checked (once) before a 404 counts as a deletion."""
+    a = await _ticket(lead)
+    await _branch(a, f"feat/UL-{a}-live", author_login="bob-dev", author_github_id=BOB_GH)
+    await _branch(a, f"feat/UL-{a}-also-live")
+    github.hidden_repo = True
+
+    body = await _resync(client, lead_auth, {"ticket": f"UL-{a}"})
+
+    assert (body["mode"], body["tickets_failed"]) == ("fetched", 0)
+    assert await _branch_states(a) == {
+        f"feat/UL-{a}-live": "open",
+        f"feat/UL-{a}-also-live": "open",
+    }
+    assert github.paths.count(f"/repos/{REPO}") == 1  # asked once per run, not per branch
+
+    # Visible again: a real 404 is a deletion, as before.
+    github.hidden_repo = False
+    await _resync(client, lead_auth, {"ticket": f"UL-{a}"})
+    assert set((await _branch_states(a)).values()) == {"closed"}
+
+
+async def test_a_deleted_pr_is_skipped_and_the_ticket_still_reconciles(
+    client: AsyncClient, lead: User, lead_auth: dict, bob: User, github: FakeGitHub
+):
+    """WR-05: one linked PR that GitHub no longer shows (deleted, transferred, not visible)
+    used to fail the whole ticket, so a one-ticket resync answered 502 for good."""
+    await _mapped_bob(bob)
+    a = await _ticket(lead)
+    await _bobs_ready_pr(a, 7, ref=f"feat/UL-{a}-w", draft=True, head_sha=SHA)
+    await _bobs_ready_pr(a, 9, ref=f"feat/UL-{a}-gone", draft=True, head_sha=SHA)
+    await _set_status(a, "IN_PROGRESS", lead)
+    github.pulls[7] = rest_pull(7, f"feat/UL-{a}-w")  # ready now; PR 9 answers 404
+    gone_before = await _link(a, 9)
+
+    body = await _resync(client, lead_auth, {"ticket": f"UL-{a}"})
+
+    assert (body["tickets_checked"], body["tickets_failed"]) == (1, 0)
+    assert body["moved"] == [
+        {"key": f"UL-{a}", "from_status": "IN_PROGRESS", "to_status": "IN_REVIEW"}
+    ]
+    assert await _link(a, 9) == gone_before  # the stored snapshot is kept
+
+
+@pytest.mark.parametrize(("answer", "visible"), [(200, True), (404, False), (410, False)])
+async def test_repo_visible(answer: int, visible: bool):
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.path)
+        return httpx.Response(answer, json={})
+
+    gh = GitHubClient(TOKEN, transport=httpx.MockTransport(handler))
+    try:
+        assert await gh.repo_visible(REPO) is visible
+    finally:
+        await gh.aclose()
+    assert seen == [f"/repos/{REPO}"]
+
+
+async def test_repo_visible_raises_for_a_rejected_token():
+    from src.integrations.github_client import GitHubTokenRejected, InvalidRepoError
+
+    gh = GitHubClient(TOKEN, transport=httpx.MockTransport(lambda r: httpx.Response(401, json={})))
+    try:
+        with pytest.raises(GitHubTokenRejected):
+            await gh.repo_visible(REPO)
+        with pytest.raises(InvalidRepoError):
+            await gh.repo_visible("../evil")
+    finally:
+        await gh.aclose()
 
 
 @pytest.mark.parametrize(

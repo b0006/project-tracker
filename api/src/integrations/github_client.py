@@ -382,8 +382,20 @@ class GitHubClient:
             "statuses": data.get("statuses") or [],
         }
 
+    async def repo_visible(self, repo: str) -> bool:
+        """`GET /repos/{repo}`: True on 200, False on 404 / 410. GitHub answers 404 both for a
+        repository that does not exist and for one the token cannot see (a fine-grained token
+        scoped to other repositories), so a branch 404 means "deleted" only when this is True
+        (WR-05)."""
+        response = await self._send(f"/repos/{_check_repo(repo)}")
+        if response.status_code in (404, 410):
+            return False
+        _raise_for(response)
+        return True
+
     async def branch_exists(self, repo: str, ref: str) -> bool:
-        """`GET /repos/{repo}/branches/{ref}`: True on 200, False on 404 (deleted)."""
+        """`GET /repos/{repo}/branches/{ref}`: True on 200, False on 404 (deleted, or the
+        repository is not visible to the token: check `repo_visible` before trusting False)."""
         path = f"/repos/{_check_repo(repo)}/branches/{_quote_ref(ref)}"
         response = await self._send(path)
         if response.status_code == 404:
