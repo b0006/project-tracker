@@ -11,3 +11,6 @@ export {
   isTokenExpiringSoon,
   getRefreshPromise,
 } from './tokenManager'
+export { getLinkSession, subscribeAccessToken, LINK_WINDOW_MS } from './tokenManager'
+export type { LinkSession } from './tokenManager'
+export { useLinkSession } from './useLinkSession'

@@ -13,6 +13,17 @@ interface JwtPayload {
   sub: string
   username: string
   name: string
+  // Only on a token issued by spending a sign-in link (Phase 5.1, D-10).
+  amr?: unknown
+  auth_time?: unknown
+}
+
+/** The server's fresh-link window (D-10): 15 minutes from the link sign-in. */
+export const LINK_WINDOW_MS = 15 * 60 * 1000
+
+/** An open fresh-link window and the moment it closes. */
+export interface LinkSession {
+  until: Date
 }
 
 /** Why a session ended, as the Login page explains it (UI-SPEC §6). */
@@ -31,6 +42,19 @@ let refreshPromise: Promise<RefreshResult> | null = null
 // Session epoch: bumped whenever the token is cleared (logout, a dead session). A refresh that
 // started in an older epoch must not re-arm the token when it lands late (WR-33).
 let epoch = 0
+// Notified whenever the access token is set or cleared (useLinkSession re-reads the window).
+const listeners = new Set<() => void>()
+
+function notify(): void {
+  for (const listener of listeners) listener()
+}
+
+export function subscribeAccessToken(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
+}
 
 export function setAccessToken(token: string | null): void {
   accessToken = token
@@ -44,6 +68,7 @@ export function setAccessToken(token: string | null): void {
   } else {
     tokenExpiresAt = null
   }
+  notify()
 }
 
 export function getAccessToken(): string | null {
@@ -55,6 +80,7 @@ export function clearAccessToken(): void {
   tokenExpiresAt = null
   refreshPromise = null
   epoch++
+  notify()
 }
 
 export function getEpoch(): number {
@@ -72,6 +98,24 @@ export function setRefreshPromise(p: Promise<RefreshResult> | null): void {
 
 export function getRefreshPromise(): Promise<RefreshResult> | null {
   return refreshPromise
+}
+
+/**
+ * The fresh-link window of the current access token, or null (D-10, U10). The payload is decoded
+ * without verification, for display only: the server decides whether the current password may
+ * be skipped. Nothing read here is stored. Refreshed tokens carry no `amr`, so a reload ends the
+ * window in the UI exactly as it does on the server.
+ */
+export function getLinkSession(now = Date.now()): LinkSession | null {
+  if (!accessToken) return null
+  try {
+    const payload = decodeJwtPayload(accessToken)
+    if (payload.amr !== 'link' || typeof payload.auth_time !== 'number') return null
+    const until = payload.auth_time * 1000 + LINK_WINDOW_MS
+    return until > now ? { until: new Date(until) } : null
+  } catch {
+    return null
+  }
 }
 
 function decodeJwtPayload(token: string): JwtPayload {

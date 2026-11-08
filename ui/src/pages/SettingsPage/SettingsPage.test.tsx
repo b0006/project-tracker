@@ -4,6 +4,7 @@ import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { authReducer, setUser, type User } from '@/entities/User'
+import { clearAccessToken, setAccessToken } from '@/shared/api'
 import { SettingsPage } from './SettingsPage'
 
 const patchUser = vi.fn()
@@ -58,9 +59,22 @@ globalThis.ResizeObserver ??= NoopResizeObserver as unknown as typeof ResizeObse
 
 const tagOf = (text: string) => screen.getByText(text).closest('.ant-tag')
 
+// An unsigned test access JWT (base64url payload). `amr: 'link'` plus `auth_time` is what a
+// sign-in by email link yields (D-10); a refreshed token has neither.
+const b64url = (o: object) =>
+  btoa(JSON.stringify(o)).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_')
+const accessJwt = (claims: object = {}) => {
+  const now = Math.floor(Date.now() / 1000)
+  return `${b64url({ alg: 'none' })}.${b64url({ sub: '3', exp: now + 3600, iat: now, ...claims })}.sig`
+}
+const linkJwt = (secondsAgo = 60) =>
+  accessJwt({ amr: 'link', auth_time: Math.floor(Date.now() / 1000) - secondsAgo })
+const NOTE_START = 'You signed in with an email link, so you can set a new password without the current one until'
+
 describe('SettingsPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    clearAccessToken()
   })
 
   it('shows a lead as a purple lead tag', () => {
@@ -172,5 +186,26 @@ describe('SettingsPage', () => {
       store.dispatch(setUser({ ...baseUser, name: 'Renamed by a refetch' }))
     })
     await waitFor(() => expect(screen.getByLabelText('Display name')).toHaveValue('Renamed by a refetch'))
+  })
+
+  it('inside the fresh-link window the password card skips the current password (D-10, U32)', async () => {
+    changePassword.mockReturnValue({
+      reset: forgetResult,
+      unwrap: () => Promise.resolve({ access_token: accessJwt(), expires_in: 3600, user: baseUser }),
+    })
+    setAccessToken(linkJwt())
+    renderSettings()
+    expect(screen.getByText((text) => text.startsWith(NOTE_START))).toBeInTheDocument()
+    expect(screen.queryByLabelText('Current password')).not.toBeInTheDocument()
+    expect(screen.getByText("At least 10 characters. It can't be your username.")).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'new-password-22' } })
+    fireEvent.change(screen.getByLabelText('Confirm new password'), {
+      target: { value: 'new-password-22' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Change password' }))
+    await waitFor(() => expect(changePassword).toHaveBeenCalledTimes(1))
+    const body = changePassword.mock.calls[0][0].changePasswordRequest
+    expect(body).toEqual({ new_password: 'new-password-22' })
+    expect(Object.hasOwn(body, 'current_password')).toBe(false)
   })
 })

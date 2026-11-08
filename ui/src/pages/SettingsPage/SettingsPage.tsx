@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { App, Button, Card, ColorPicker, Form, Input, Space, Table, Tag, Typography } from 'antd'
+import { Alert, App, Button, Card, ColorPicker, Form, Input, Space, Table, Tag, Typography } from 'antd'
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons'
 import type { Color } from 'antd/es/color-picker'
 import type { TableColumnsType } from 'antd'
@@ -11,7 +11,8 @@ import {
   setUser,
   usePatchUserMutation,
 } from '@/entities/User'
-import { errorMessage, getErrorCode } from '@/shared/api'
+import { errorMessage, getErrorCode, useLinkSession } from '@/shared/api'
+import { formatTimestamp } from '@/shared/lib/formatTimestamp'
 import { useAppDispatch } from '@/shared/lib/hooks'
 import {
   useListApiTokensQuery,
@@ -40,6 +41,8 @@ export const SettingsPage = () => {
   const { data: tokens = [], isLoading: loadingTokens } = useListApiTokensQuery()
   const [revoke] = useRevokeApiTokenMutation()
   const [issueOpen, setIssueOpen] = useState(false)
+  // The fresh-link window (D-10): while open, the password card skips the current password.
+  const link = useLinkSession()
 
   const [profileForm] = Form.useForm<{ username: string; name: string }>()
   const [pendingColor, setPendingColor] = useState<string | undefined>(undefined)
@@ -240,15 +243,24 @@ export const SettingsPage = () => {
         </Form>
       </Card>
 
-      <Card title="Change password">
+      {/* id="password": the /settings#password target of the link-session banner (U32). */}
+      <Card id="password" title="Change password">
         <Text type="secondary" style={{ display: 'block', marginBottom: 8 }}>
           Changing your password logs you out on every other device and browser. Your API tokens
           keep working; revoke them below if you need to.
         </Text>
+        {link && (
+          <Alert
+            type="info"
+            style={{ marginBottom: 16, maxWidth: 480 }}
+            title={`You signed in with an email link, so you can set a new password without the current one until ${formatTimestamp(link.until.toISOString())}.`}
+          />
+        )}
         {me && (
           <ChangePasswordForm
             mode="settings"
             username={me.username}
+            currentOptional={link != null}
             onSuccess={() => message.success('Password changed. Other devices have been logged out.')}
           />
         )}
