@@ -28,9 +28,9 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 ## Current Position
 
 Phase: 5 (Team Docs and Architecture Space) — EXECUTING
-Plan: 11 of 14 complete (next: 05-12)
+Plan: 12 of 14 complete (next: 05-13)
 Status: Executing
-Last activity: 2026-11-08 — 05-11 complete: doc comments (any active member or lead on any page they can see, oldest first, author edit, author-or-lead soft delete, 422 invalid_comment, no notification or event, github user refused, lead-only page comments 404 for members) over GET/POST /docs/pages/{id}/comments and PATCH/DELETE /docs/comments/{id}; features/DocComments and the DocView Comments section; "Linked from tickets" (GET /docs/pages/{id}/linked-from: LIKE candidates confirmed by the doc-link regex, newest first, at most 20) between the body and Comments; both hidden in the version view (api 2259 passed, ui 1261 passed)
+Last activity: 2026-11-08 — 05-12 complete: MCP docs tools list_docs, get_doc (whole body or one section span, absolute /docs links, archived readable), get_conventions(topic) (17 topics + aliases over conventions/ sections, unknown topic → 3 docs search suggestions, anchor-existence guard test) and lead-only save_doc (preview by default, confirm writes through create_page/save_page, revision required to edit: 422 revision_required, stale_doc names the current revision); search gains scope tickets|docs|all, get_ticket gains doc_links; D-19 on every MCP read; ADR 0019 raises the MCP cap to 30 (29 used, test_mcp.py lock); _docs/MCP-SETUP.md documents the four tools (save_doc never auto-approved) (api 2298 passed, ui 1262 passed)
 
 Progress: [███████░░░] 67% (3/6 phases; Phase 3: 7/7 plans, verified 15/15, UAT 13/13, deployed)
 

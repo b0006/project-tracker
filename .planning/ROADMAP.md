@@ -374,7 +374,7 @@ Plans:
   3. A member's AI client can list, get and search docs over MCP. `get_conventions` with a topic such as `fsd`, `api-layer`, `migrations` or `testing` returns the matching pattern-library rules.
   4. The lead keeps product architecture pages and ADRs, each with a proposed, accepted or superseded status, linked to `spec:*` labels. Opening a spec's progress on the dashboard leads to its architecture section.
 
-**Plans:** 11/14 plans executed in 13 waves (each plan has at most 15 files and starts with a tracer task; numbered in execution order, sequential on main; wave 2 holds two independent plans)
+**Plans:** 12/14 plans executed in 13 waves (each plan has at most 15 files and starts with a tracer task; numbered in execution order, sequential on main; wave 2 holds two independent plans)
 
 Plans:
 **Wave 1**
@@ -409,7 +409,7 @@ Plans:
 - [x] 05-11-PLAN.md — Doc comments (backend + UI) and "Linked from tickets"
 
 **Wave 11** *(blocked on Wave 10 completion)*
-- [ ] 05-12-PLAN.md — MCP `list_docs`, `get_doc`, `get_conventions`, `save_doc`, the `search` scope, ADR 0019 (cap 30) and `_docs/MCP-SETUP.md`
+- [x] 05-12-PLAN.md — MCP `list_docs`, `get_doc`, `get_conventions`, `save_doc`, the `search` scope, ADR 0019 (cap 30) and `_docs/MCP-SETUP.md`
 
 **Wave 12** *(blocked on Wave 11 completion)*
 - [ ] 05-13-PLAN.md — Spec progress `docs`, the Team page "Architecture →" link, and the lead-only page leak sweep
@@ -549,7 +549,7 @@ Phases 1 → 5 executed in order. After Phase 5, two lanes: Lane A 5.1 → 6 (it
 | 2. Weekly Cycles and Ticket Keys | 7/7 | Complete    | 2026-11-07 |
 | 3. Friday Report and Team Dashboard | 7/7 | Complete    | 2026-11-07 |
 | 4. GitHub Automation and Background Worker | 24/24 | Complete    | 2026-11-08 |
-| 5. Team Docs and Architecture Space | 11/14 | In Progress | - |
+| 5. Team Docs and Architecture Space | 12/14 | In Progress | - |
 | 5.1. Sign-in and Registration | 0/TBD | Not started | - |
 | 5.2. Roadmap | 0/TBD | Not started | - |
 | 5.3. ТЗ Coverage | 0/TBD | Not started | - |
