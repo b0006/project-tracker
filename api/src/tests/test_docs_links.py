@@ -14,6 +14,7 @@ from httpx import AsyncClient
 
 from src.core.config import settings
 from src.core.db import SessionLocal
+from src.models import User
 from src.services import docs_service
 
 REPO = Path(__file__).resolve().parents[3]
@@ -324,3 +325,23 @@ async def test_a_lead_only_page_hides_its_backlinks_from_members(
     assert r.json() == missing.json()
     lead_items = (await _backlinks(client, lead_auth, page["id"])).json()["items"]
     assert [i["id"] for i in lead_items] == [t["id"]]
+
+
+async def test_linked_from_reads_candidates_in_bounded_batches(
+    client: AsyncClient, lead_auth, member_auth, member
+):
+    """WR-04: candidates come in SQL-limited batches (`limit * 5`), so near misses newer than
+    every real link (a common prefix) push the real ones into a later batch, never out of the
+    result, and a comment link is confirmed from the comments only when the body does not."""
+    page = await _team_page(client, lead_auth, path="product/login")
+    real_body = await _ticket(client, member_auth, "/docs/product/login")
+    real_comment = await _ticket(client, member_auth, "/docs/product/login-flow")
+    await _comment(client, member_auth, real_comment["key"], "and /docs/product/login#flow")
+    for _ in range(12):
+        await _ticket(client, member_auth, "/docs/product/login-flow")
+    async with SessionLocal() as db:
+        actor = await db.get(User, member.id)
+        got = await docs_service.list_backlinks(db, actor=actor, page_id=page["id"], limit=2)
+        assert [b.id for b in got] == [real_comment["id"], real_body["id"]]
+        one = await docs_service.list_backlinks(db, actor=actor, page_id=page["id"], limit=1)
+        assert [b.id for b in one] == [real_comment["id"]]

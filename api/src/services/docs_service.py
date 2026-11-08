@@ -1464,32 +1464,71 @@ def _links_to(texts: list[str], path: str) -> bool:
     )
 
 
+@dataclass(frozen=True)
+class Backlink:
+    id: int
+    title: str
+
+
+# WR-04: candidates are read in batches of `limit * _BACKLINK_BATCH_FACTOR` rows (id, title and
+# body only, never the ORM entity with its selectin assignees), and at most `_BACKLINK_SCAN_MAX`
+# candidates are confirmed per request, so a common prefix (`/docs/product` matching every
+# `/docs/product/...` link) never loads every ticket.
+_BACKLINK_BATCH_FACTOR = 5
+_BACKLINK_SCAN_MAX = 500
+
+
 async def list_backlinks(
     db: AsyncSession, *, actor: Actor, page_id: int, limit: int = DOC_LINK_LIMIT
-) -> list[Ticket]:
+) -> list[Backlink]:
     """The tickets whose description or a comment links to this page (D-09 "Linked from"), newest
     first (ticket `updated_at`, then id), at most `limit`. A page hidden from the actor is 404
     (D-19). Candidates come from a LIKE on `/docs/<path>`; the stored path is `[a-z0-9-/]` only,
     so it holds no LIKE wildcard, and it is bound as a parameter. Each candidate is confirmed by
-    the doc-link regex, which drops longer paths, other hosts, inline code and capitals."""
+    the doc-link regex, which drops longer paths, other hosts, inline code and capitals. The
+    candidate query has a SQL LIMIT and selects only `id, title, body_md` (WR-04); a ticket's
+    comments are read only when its description does not confirm the link."""
     page = await _visible_page_by_id(db, actor, page_id)
     needle = f"%/docs/{page.path}%"
-    comment_texts: dict[int, list[str]] = {}
-    for ticket_id, body in await db.execute(
-        select(Comment.ticket_id, Comment.body_md).where(Comment.body_md.like(needle))
-    ):
-        comment_texts.setdefault(ticket_id, []).append(body)
-    candidates = await db.execute(
-        select(Ticket)
-        .where(or_(Ticket.body_md.like(needle), Ticket.id.in_(comment_texts.keys())))
-        .order_by(Ticket.updated_at.desc(), Ticket.id.desc())
+    commented = set(
+        (
+            await db.execute(
+                select(Comment.ticket_id).where(Comment.body_md.like(needle)).distinct()
+            )
+        ).scalars()
     )
-    out: list[Ticket] = []
-    for ticket in candidates.scalars():
-        if _links_to([ticket.body_md or "", *comment_texts.get(ticket.id, [])], page.path):
-            out.append(ticket)
-            if len(out) >= limit:
-                break
+    batch = max(limit, 1) * _BACKLINK_BATCH_FACTOR
+    out: list[Backlink] = []
+    offset = 0
+    while len(out) < limit and offset < _BACKLINK_SCAN_MAX:
+        rows = (
+            await db.execute(
+                select(Ticket.id, Ticket.title, Ticket.body_md)
+                .where(or_(Ticket.body_md.like(needle), Ticket.id.in_(commented)))
+                .order_by(Ticket.updated_at.desc(), Ticket.id.desc())
+                .limit(batch)
+                .offset(offset)
+            )
+        ).all()
+        for row in rows:
+            texts = [row.body_md or ""]
+            if not _links_to(texts, page.path) and row.id in commented:
+                texts = list(
+                    (
+                        await db.execute(
+                            select(Comment.body_md).where(
+                                Comment.ticket_id == row.id, Comment.body_md.like(needle)
+                            )
+                        )
+                    ).scalars()
+                )
+            if _links_to(texts, page.path):
+                out.append(Backlink(id=row.id, title=row.title))
+                if len(out) >= limit:
+                    break
+        if len(rows) < batch:
+            break
+        offset += batch
     return out
 
 
