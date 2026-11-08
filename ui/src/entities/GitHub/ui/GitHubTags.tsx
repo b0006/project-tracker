@@ -1,4 +1,10 @@
-import { cloneElement, isValidElement, type ReactElement, type ReactNode } from 'react'
+import {
+  cloneElement,
+  isValidElement,
+  type CSSProperties,
+  type ReactElement,
+  type ReactNode,
+} from 'react'
 import { Tag, Tooltip } from 'antd'
 import {
   CheckCircleOutlined,
@@ -33,15 +39,30 @@ interface GhTagProps {
   /** What a screen reader reads instead of the visible word. */
   label: string
   compact?: boolean
+  /** One-line ellipsis inside the parent's width, for a tag that carries a branch name. */
+  truncate?: boolean
   children: ReactNode
 }
 
-export const GhTag = ({ color, icon, label, compact, children }: GhTagProps) => (
+// A Tag is an inline-block with `white-space: nowrap`: capped at its parent's width and clipped,
+// its inline text ends in an ellipsis instead of pushing the row past a 320 px card (ui2 WR-05).
+const TRUNCATE: CSSProperties = {
+  maxWidth: '100%',
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  verticalAlign: 'top',
+}
+
+export const GhTag = ({ color, icon, label, compact, truncate, children }: GhTagProps) => (
   <Tag
     variant="outlined"
     color={color}
     icon={hideIcon(icon)}
-    style={compact ? { marginInlineEnd: 0 } : undefined}
+    style={
+      compact || truncate
+        ? { ...(compact ? { marginInlineEnd: 0 } : {}), ...(truncate ? TRUNCATE : {}) }
+        : undefined
+    }
   >
     <span aria-hidden="true">{children}</span>
     <VisuallyHidden>{label}</VisuallyHidden>
@@ -55,7 +76,10 @@ export const GhTag = ({ color, icon, label, compact, children }: GhTagProps) => 
  */
 const Explained = ({ title, children }: { title: string; children: ReactNode }) => (
   <Tooltip title={title} trigger={['hover', 'focus']}>
-    <span tabIndex={0}>{children}</span>
+    {/* inline-flex + maxWidth: a truncating tag inside resolves its 100% against the row. */}
+    <span tabIndex={0} style={{ display: 'inline-flex', maxWidth: '100%' }}>
+      {children}
+    </span>
   </Tooltip>
 )
 
@@ -102,6 +126,7 @@ export const PrStateTag = ({
             icon={<MergeOutlined />}
             label={`Pull request: merged into ${mergedInto}. ${why}`}
             compact={compact}
+            truncate
           >
             {`Merged into ${mergedInto}`}
           </GhTag>

@@ -93,7 +93,8 @@ const Author = ({ author }: { author: GitAuthor }) => {
 const MetaLine = ({ parts }: { parts: ReactNode[] }) => {
   const { token } = theme.useToken()
   return (
-    <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
+    // `anywhere`: a long `head_ref → base_ref` wraps inside the card at 320 px (ui2 WR-05).
+    <Text type="secondary" style={{ fontSize: token.fontSizeSM, overflowWrap: 'anywhere' }}>
       {parts.map((p, i) => (
         <Fragment key={i}>
           {i > 0 && ' · '}
@@ -122,7 +123,9 @@ const PrRowView = ({ pr, ticketKey }: { pr: PullRequestRow; ticketKey: string })
   return (
     <Flex vertical gap={4} data-testid="pr-row">
       <Flex align="center" gap={8} style={{ minWidth: 0 }}>
-        <span style={{ flex: 'none' }}>
+        {/* Shrinks (a long "Merged into <branch>" tag ends in an ellipsis, the full text is in its
+            tooltip) instead of pushing the title link past the card (ui2 WR-05). */}
+        <span style={{ flex: '0 1 auto', minWidth: 0, maxWidth: '60%', display: 'inline-flex' }}>
           <PrStateTag
             state={pr.state}
             draft={pr.draft}
@@ -153,12 +156,15 @@ const BranchRowView = ({ branch, ticketKey }: { branch: BranchRow; ticketKey: st
   return (
     <Flex align="center" wrap gap={8} data-testid="branch-row" style={{ minWidth: 0 }}>
       <BranchesOutlined aria-hidden="true" />
-      <Text code style={{ minWidth: 0, maxWidth: '100%', display: 'inline-flex' }}>
-        {/* A deleted branch has no page on GitHub any more: its name stays, without a link. */}
+      {/* The clipping span is the flex item and the code styling sits inside it (ui2 WR-05): with
+          `<Text code>` outside, its inner <code> kept `min-width: auto`, never shrank, and a long
+          branch name spilled past the card at 320 px. Verify visually at 320 px (jsdom has no
+          layout). A deleted branch has no page on GitHub any more: its name stays, without a link. */}
+      <span style={{ minWidth: 0, maxWidth: '100%', display: 'inline-flex' }}>
         <ExternalText url={branch.exists ? branch.url : null} title={branch.ref}>
-          {branch.ref}
+          <Text code>{branch.ref}</Text>
         </ExternalText>
-      </Text>
+      </span>
       <Text type="secondary" style={small}>
         {branch.repo_name}
       </Text>

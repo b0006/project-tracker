@@ -276,6 +276,42 @@ describe('DevelopmentPanel', () => {
     expect(within(branches[1]).queryByRole('link')).toBeNull()
   })
 
+  // ui2 WR-05: jsdom does no layout, so this locks the structure that lets long text shrink at
+  // 320 px; the visual check (a 120-character branch, a long merge target) is done in a browser.
+  it('nests the branch code inside the clipping span, and lets a long merge-target tag shrink', async () => {
+    const longRef = `feat/UL-42-${'x'.repeat(109)}`
+    const longBase = 'release/2026-q4-login-hotfix'
+    respond(
+      [pr({ state: 'merged', merged_into_default: false, base_ref: longBase, head_ref: longRef })],
+      [branch({ ref: longRef }), branch({ id: 101, ref: `${longRef}-gone`, exists: false })],
+    )
+    renderPanel()
+    const branches = await screen.findAllByTestId('branch-row')
+    for (const row of branches) {
+      const code = row.querySelector('code') as HTMLElement
+      const clip = code.closest('[style*="text-overflow"]') as HTMLElement
+      expect(clip).not.toBeNull()
+      expect(clip.style.overflow).toBe('hidden')
+      expect(clip.style.minWidth).toBe('0px')
+      // The code styling sits inside the clip, never around it.
+      expect(clip.closest('code, .ant-typography')).toBeNull()
+    }
+
+    const row = screen.getByTestId('pr-row')
+    const tag = within(row).getByText(`Merged into ${longBase}`).closest('.ant-tag') as HTMLElement
+    expect(tag.style.overflow).toBe('hidden')
+    expect(tag.style.textOverflow).toBe('ellipsis')
+    expect(tag.style.maxWidth).toBe('100%')
+    const slot = row.firstElementChild?.firstElementChild as HTMLElement
+    expect(slot.contains(tag)).toBe(true)
+    expect(slot.style.minWidth).toBe('0px')
+    expect(slot.style.flex).not.toBe('none')
+
+    // A long `head_ref → base_ref` wraps anywhere in the meta line.
+    const meta = within(row).getByText(`${longRef} → ${longBase}`).closest('.ant-typography-secondary')
+    expect((meta as HTMLElement).style.overflowWrap).toBe('anywhere')
+  })
+
   it('shows only the Branches group when there are branches and no PRs', async () => {
     respond([], [branch({ drives: false })])
     renderPanel()
