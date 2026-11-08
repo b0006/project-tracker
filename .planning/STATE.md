@@ -28,9 +28,9 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 ## Current Position
 
 Phase: 5 (Team Docs and Architecture Space) — EXECUTING
-Plan: 03 of 14 complete (next: 05-04)
+Plan: 04 of 14 complete (next: 05-05)
 Status: Executing
-Last activity: 2026-11-08 — 05-03 complete: TS slugger port (shared/lib/docAnchor) with a fixture shared by pytest and vitest, rehypeHeadingIds after sanitize, Markdown docs mode (headingIds, renderHeadingLink, ticketHashRefs), in-app /docs link rule, external images as links, scroll boxes, bundle-wide link check, A5 doc fix (api 2141 passed, ui 1022 passed)
+Last activity: 2026-11-08 — 05-04 complete: docs tag in codegen (useListDocTreeQuery, useGetDocPageQuery), entities/Doc (Doc per path, DocTree), router helpers getRouteDocs/getRouteDoc/getRouteNewDoc, the first lazy page DocsPage on /docs and /docs/* for everyone, DocView (skeleton, error + Reload page, one No page here for 404/422/invalid paths, title rule, document.title) (ui 1038 passed; api untouched)
 
 Progress: [███████░░░] 67% (3/6 phases; Phase 3: 7/7 plans, verified 15/15, UAT 13/13, deployed)
 
