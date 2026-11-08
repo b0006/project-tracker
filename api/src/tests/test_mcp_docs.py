@@ -125,6 +125,16 @@ async def test_get_doc_without_section_wraps_the_whole_body(as_user, synced, mem
     assert "section" not in out
 
 
+@pytest.mark.parametrize("section", ["", "#", "  ", f"{OPEN}{CLOSE}"])
+async def test_an_empty_section_reads_the_whole_page(as_user, synced, member, section):
+    """WR-03: a top-of-page search hit has anchor "", and `search` says to read it with
+    get_doc(path, section=anchor): that is the whole page, never not_found."""
+    as_user(member)
+    whole = await m.get_doc("tracker/architecture")
+    out = await m.get_doc("tracker/architecture", section=section)
+    assert out == whole and "section" not in out
+
+
 async def test_a_percent_encoded_or_hashed_section_works(as_user, synced, member):
     as_user(member)
     out = await m.get_doc("tracker/architecture", section="#data%2Dmodel")

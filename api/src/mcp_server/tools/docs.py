@@ -77,8 +77,9 @@ async def get_doc(path: str, section: str | None = None) -> dict[str, Any]:
     """One doc page: its markdown `body`, or with `section` only that section (from its heading to
     the next heading of the same or a higher level, so subsections are included). `sections` is
     the page's outline: pass one of its `anchor` values as `section` (as in a deep link
-    `/docs/tracker/architecture#data-model`; a percent-encoded anchor works too). An unknown page
-    or section is `not_found`.
+    `/docs/tracker/architecture#data-model`; a percent-encoded anchor works too). An empty
+    `section` (the anchor of a top-of-page search hit) returns the whole page, like no section.
+    An unknown page or section is `not_found`.
 
     - path: like `tracker/architecture`, `conventions/frontend`,
       `tracker/adr/0016-worker-container-and-migrate-one-shot`, `guides/mcp-setup` or
@@ -119,11 +120,12 @@ async def get_doc(path: str, section: str | None = None) -> dict[str, Any]:
                 for h in view.sections
             ],
         }
-        if section is None:
+        anchor = unquote(_unwrap(section).strip()).removeprefix("#") if section is not None else ""
+        if not anchor:
+            # No section, or an empty anchor: a top-of-page search hit or suggestion (WR-03).
             out["body"] = untrusted(view.body_md)
             return out
-        anchor = unquote(_unwrap(section).strip()).removeprefix("#")
-        span = doc_outline.section_span(view.body_md, anchor) if anchor else None
+        span = doc_outline.section_span(view.body_md, anchor)
         if span is None:
             raise NotFoundError(
                 "not_found",
