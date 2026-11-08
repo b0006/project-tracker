@@ -25,10 +25,13 @@ const keyOf = (event: ActivityEvent) => event.ticket_key || formatTicketKey(even
 // D-06 (UI-SPEC U27), verbatim.
 const REMINDER_TEXT = 'Your weekly report draft is ready — review and submit it.'
 
-// An event-less notice opens the server's in-app link only when it is a report path
-// (`/report`, `/report?cycle=…`, `/report/…`); anything else falls back to `/report`.
+// An event-less notice opens the server's in-app link only when it is exactly the report, with an
+// optional cycle key (`/report`, `/report?cycle=current|previous|2026-W46`). Anything else, such as
+// `/report/team` (lead-only) or a dot-segment path like `/report/../users`, falls back to `/report`
+// (ui2 IN-02).
+const REPORT_LINK = /^\/report(?:\?cycle=(?:current|previous|\d{4}-W\d{2}))?$/
 const reportLinkOf = (n: Notification) =>
-  typeof n.link === 'string' && /^\/report(?:[?/]|$)/.test(n.link) ? n.link : getRouteReport()
+  typeof n.link === 'string' && REPORT_LINK.test(n.link) ? n.link : getRouteReport()
 
 const targetOf = (n: Notification) => (n.event ? getRouteTicket(keyOf(n.event)) : reportLinkOf(n))
 

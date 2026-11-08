@@ -204,10 +204,28 @@ describe('NotificationsPanel: the Friday report reminder (D-06, U27)', () => {
     expect(READ_BODIES).toEqual([{ ids: [20] }])
   })
 
+  it.each([['/report'], ['/report?cycle=current'], ['/report?cycle=previous']])(
+    'opens the report link %s as given',
+    async (link) => {
+      NOTIFICATIONS = [reminder(23, link)]
+      renderPanel()
+      fireEvent.click(
+        await screen.findByText('Your weekly report draft is ready — review and submit it.'),
+      )
+      await waitFor(() => expect(screen.getByTestId('where').textContent).toBe(link))
+    },
+  )
+
   it.each([
     ['https://evil.example/report'],
     ['/tickets/UL-1'],
     ['/reporting'],
+    // ui2 IN-02: only the report itself, with an optional cycle key.
+    ['/report/team'],
+    ['/report/../users'],
+    ['/report?cycle=2026-W46&next=/users'],
+    ['/report?cycle=nope'],
+    ['/report#x'],
     [null],
   ])('a link %s that is not a /report link falls back to /report', async (link) => {
     NOTIFICATIONS = [reminder(21, link)]
