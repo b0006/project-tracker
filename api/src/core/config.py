@@ -89,6 +89,15 @@ class Settings(BaseSettings):
     # Written after every tick; the compose healthcheck calls the worker unhealthy past 60 s.
     WORKER_HEARTBEAT_PATH: str = "/data/worker.heartbeat"
 
+    # --- GitHub (Phase 4) ---
+    # Shared secret of the org webhook (D-08). Empty means the receiver refuses every delivery
+    # with 503 `webhook_disabled`: an unconfigured box fails closed instead of trusting anyone.
+    # Production refuses a non-empty secret shorter than 32 characters (see the guard below).
+    GITHUB_WEBHOOK_SECRET: str = ""
+    # The one GitHub org whose repositories may move tickets (D-13). Deliveries for any other
+    # owner (compared case-insensitively) are stored `ignored`, without their payload.
+    GITHUB_ORG: str = "ulbi-project-group-12"
+
     @model_validator(mode="after")
     def _production_guard(self) -> Self:
         # Never include the secret (or its length) in the message.

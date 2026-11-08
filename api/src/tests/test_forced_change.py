@@ -29,6 +29,7 @@ ALLOWED_FOR_PENDING = {
     ("GET", "/api/v1/auth/me"),
     ("POST", "/api/v1/auth/change-password"),
     ("POST", "/api/v1/csp-report"),  # public: browsers send CSP reports without credentials
+    ("POST", "/api/v1/github/webhook"),  # public: GitHub signs every delivery with an HMAC
 }
 
 

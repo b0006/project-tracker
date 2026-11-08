@@ -8,6 +8,7 @@ from . import (
     csp_report,
     cycles,
     dashboard,
+    github_webhook,
     health,
     labels,
     notifications,
@@ -37,3 +38,5 @@ router.include_router(reports.router, tags=["reports"])
 router.include_router(team.router, tags=["team"])
 router.include_router(health.router, tags=["health"])
 router.include_router(csp_report.router, tags=["csp"])
+# Public, HMAC-verified GitHub receiver (D-08); hidden from the schema like csp-report.
+router.include_router(github_webhook.router, tags=["github"])

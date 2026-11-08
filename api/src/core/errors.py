@@ -5,13 +5,19 @@ MCP via `ToolError`.
 The `code` strings are a contract read by the UI error map, the generated client and MCP clients.
 Do not rename them. Codes in use:
 
-- 401: not_authenticated, invalid_token, session_revoked, account_deactivated, invalid_credentials
+- 401: not_authenticated, invalid_token, session_revoked, account_deactivated, invalid_credentials,
+  invalid_signature (a GitHub webhook whose X-Hub-Signature-256 does not match the raw body)
 - 403: forbidden, password_change_required
 - 409: username_taken, last_lead, cycle_not_active, already_taken, ticket_closed, cycle_read_only,
   stale_draft (a report saved or submitted with an old `revision`), system_user (a lead admin
   action or a CLI recovery command aimed at the built-in GitHub account, D-18)
 - 400: username_invalid, invalid_current_password, password_too_short, password_matches_username,
-  password_reused, cannot_deactivate_self, cannot_reset_self, role_invalid
+  password_reused, cannot_deactivate_self, cannot_reset_self, role_invalid, invalid_delivery (a
+  signed GitHub webhook without valid X-GitHub-Delivery / X-GitHub-Event headers or without a
+  JSON object body)
+- 413: payload_too_large (a GitHub webhook body over 5 MB)
+- 415: unsupported_media_type (a signed GitHub webhook that is not `application/json`)
+- 503: webhook_disabled (GITHUB_WEBHOOK_SECRET is not configured, so no delivery is trusted)
 - 404: not_found
 - 422: invalid_ticket_key, invalid_cycle_key, invalid_plan, invalid_labels (more than 20 labels
   or a new label over 50 characters, see `ticket_service.check_labels`), invalid_input (any other value that
@@ -99,3 +105,29 @@ class PasswordChangeRequiredError(AppError):
     status_code = 403
     code = "password_change_required"
     detail = "Set your own password before doing anything else."
+
+
+class InvalidSignatureError(AppError):
+    """A GitHub webhook whose signature does not verify (D-08). Nothing is stored."""
+
+    status_code = 401
+    code = "invalid_signature"
+    detail = "The webhook signature does not match."
+
+
+class PayloadTooLargeError(AppError):
+    status_code = 413
+    code = "payload_too_large"
+    detail = "The request body is too large."
+
+
+class UnsupportedMediaTypeError(AppError):
+    status_code = 415
+    code = "unsupported_media_type"
+    detail = "That content type is not supported."
+
+
+class ServiceUnavailableError(AppError):
+    status_code = 503
+    code = "service_unavailable"
+    detail = "This service is not available right now."
