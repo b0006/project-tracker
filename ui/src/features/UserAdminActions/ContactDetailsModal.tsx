@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { App, Button, Form, Input, Modal, Space } from 'antd'
 import { MailOutlined } from '@ant-design/icons'
 import {
@@ -8,6 +8,7 @@ import {
   EMAIL_MAX,
   emailDiffers,
   isValidTelegram,
+  LINK_SESSION_ENDED,
   normalizeTelegram,
   TELEGRAM_INVALID,
   usePatchUserMutation,
@@ -44,8 +45,17 @@ export const ContactDetailsModal = ({ user, isSelf, open, onClose }: Props) => {
   const submitting = useRef(false)
   const typedEmail = Form.useWatch('email', form)
   const { name } = user
+  // The server asked for the current password the UI left out: its window closed before ours
+  // (clock skew, a request at the boundary). From then on the field is asked for.
+  const [windowEnded, setWindowEnded] = useState(false)
+  const linkOpen = linkSession !== null && !windowEnded
   const needsPassword =
-    isSelf && linkSession === null && typedEmail !== undefined && emailDiffers(typedEmail, user.email)
+    isSelf && !linkOpen && typedEmail !== undefined && emailDiffers(typedEmail, user.email)
+
+  // The field mounts on the render after the refusal; its error is set once it exists.
+  useEffect(() => {
+    if (windowEnded) form.setFields([{ name: 'current_password', errors: [LINK_SESSION_ENDED] }])
+  }, [windowEnded, form])
 
   const handleSave = async () => {
     if (submitting.current) return
@@ -70,8 +80,10 @@ export const ContactDetailsModal = ({ user, isSelf, open, onClose }: Props) => {
       const field = code !== undefined && Object.hasOwn(CONTACT_FIELD_OF_CODE, code)
         ? CONTACT_FIELD_OF_CODE[code]
         : undefined
-      // A wrong password with no password field (the window closed mid-edit) is a toast.
-      if (field && (field !== 'current_password' || needsPassword)) {
+      if (field === 'current_password' && isSelf && linkOpen) {
+        // No password field yet: the server's window closed first, so the field appears.
+        setWindowEnded(true)
+      } else if (field && (field !== 'current_password' || needsPassword)) {
         form.setFields([{ name: field, errors: [errorMessage(code)] }])
       } else {
         message.error(errorMessage(code))

@@ -325,6 +325,60 @@ describe('SettingsPage', () => {
     expect(profile.getByLabelText('Email')).toHaveValue('ivan@example.com')
   })
 
+  it('an email change the server refuses for a closed window brings Current password back with the session-ended line', async () => {
+    patchUser.mockReturnValueOnce({
+      unwrap: () =>
+        Promise.reject({ status: 400, data: { detail: 'x', code: 'invalid_current_password' } }),
+    })
+    // The UI still thinks the window is open (its clock runs behind the server's).
+    setAccessToken(linkJwt())
+    renderSettings({ email: null, email_verified: false })
+    const profile = profileCard()
+    fireEvent.change(profile.getByLabelText('Email'), { target: { value: 'ivan@example.com' } })
+    expect(profile.queryByLabelText('Current password')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Save profile' }))
+
+    expect(
+      await profile.findByText(
+        'Your sign-in link session ended. Enter your current password, or sign in by email link again.',
+      ),
+    ).toBeInTheDocument()
+    expect(profile.getByLabelText('Current password')).toBeInTheDocument()
+    expect(screen.queryByText('That password is incorrect.')).toBeNull()
+    expect(patchUser.mock.calls[0][0].userPatchRequest).toEqual({ email: 'ivan@example.com' })
+
+    // The next save sends the password the person typed.
+    patchUser.mockReturnValueOnce({
+      unwrap: () => Promise.resolve({ ...baseUser, email: 'ivan@example.com', email_verified: false }),
+    })
+    fireEvent.change(profile.getByLabelText('Current password'), { target: { value: 'old-password-1' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save profile' }))
+    await waitFor(() => expect(patchUser).toHaveBeenCalledTimes(2))
+    expect(patchUser.mock.calls[1][0].userPatchRequest).toEqual({
+      email: 'ivan@example.com',
+      current_password: 'old-password-1',
+    })
+  })
+
+  it('after the session-ended latch a wrong password shows under the field, not as a toast', async () => {
+    const refuse = {
+      unwrap: () =>
+        Promise.reject({ status: 400, data: { detail: 'x', code: 'invalid_current_password' } }),
+    }
+    patchUser.mockReturnValue(refuse)
+    setAccessToken(linkJwt())
+    renderSettings({ email: null, email_verified: false })
+    const profile = profileCard()
+    fireEvent.change(profile.getByLabelText('Email'), { target: { value: 'ivan@example.com' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save profile' }))
+    fireEvent.change(await profile.findByLabelText('Current password'), {
+      target: { value: 'wrong-password' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save profile' }))
+    expect(await profile.findByText('That password is incorrect.')).toBeInTheDocument()
+    expect(patchUser).toHaveBeenCalledTimes(2)
+  })
+
   it('a Telegram-only change sends just the handle and the plain toast', async () => {
     patchUser.mockReturnValue({
       unwrap: () => Promise.resolve({ ...baseUser, email: null, telegram_handle: 'ivan_petrov' }),

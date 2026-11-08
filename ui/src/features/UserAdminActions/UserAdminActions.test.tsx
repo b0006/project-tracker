@@ -538,6 +538,36 @@ describe('UserAdminActions', () => {
       expect(within(dialog).queryByLabelText('Current password')).not.toBeInTheDocument()
     })
 
+    it('when the server closed the window first, your own row brings Current password back with the session-ended line', async () => {
+      linkSession = { until: new Date(Date.now() + 60_000) }
+      patchUser.mockReturnValueOnce(fail('invalid_current_password', 400))
+      const dialog = await openContacts({ ...me, email: 'lena@example.com' }, true)
+      type(dialog, 'Email (optional)', 'lena@new.example')
+      expect(within(dialog).queryByLabelText('Current password')).not.toBeInTheDocument()
+      save(dialog)
+
+      const line = await within(dialog).findByText(
+        'Your sign-in link session ended. Enter your current password, or sign in by email link again.',
+      )
+      const field = within(dialog).getByLabelText('Current password').closest('.ant-form-item') as HTMLElement
+      expect(field).toContainElement(line)
+      expect(screen.queryByText('That password is incorrect.')).toBeNull()
+      expect(onClose).not.toHaveBeenCalled()
+
+      // The next save sends the password the person typed.
+      patchUser.mockReturnValueOnce(ok({ ...me, email: 'lena@new.example' }))
+      fireEvent.change(within(dialog).getByLabelText('Current password'), {
+        target: { value: 'my-current-pw' },
+      })
+      save(dialog)
+      await waitFor(() =>
+        expect(patchUser).toHaveBeenLastCalledWith({
+          userId: 1,
+          userPatchRequest: { email: 'lena@new.example', current_password: 'my-current-pw' },
+        }),
+      )
+    })
+
     it('a wrong current password shows under its field', async () => {
       patchUser.mockReturnValue(fail('invalid_current_password', 400))
       const dialog = await openContacts({ ...me, email: 'lena@example.com' }, true)

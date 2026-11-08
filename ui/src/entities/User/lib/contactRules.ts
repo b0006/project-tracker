@@ -10,6 +10,10 @@ export const EMAIL_MAX = 320
 export const EMAIL_INVALID = 'Enter a valid email address, like ivan@example.com.'
 export const TELEGRAM_RE = /^[A-Za-z0-9_]{5,32}$/
 export const TELEGRAM_INVALID = 'Telegram usernames use 5–32 letters, numbers or underscores.'
+// The Current password field's error when the server closed the fresh-link window before the UI
+// did (the server asked for the password the UI did not send; UI-SPEC "Window closed").
+export const LINK_SESSION_ENDED =
+  'Your sign-in link session ended. Enter your current password, or sign in by email link again.'
 
 /** The contact part of a form that edits an account's email and Telegram. */
 export interface ContactValues {

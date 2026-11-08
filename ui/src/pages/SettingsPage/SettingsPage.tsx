@@ -7,6 +7,7 @@ import { useSelector } from 'react-redux'
 import { useLocation } from 'react-router-dom'
 import {
   isLeadUser,
+  LINK_SESSION_ENDED,
   RoleTag,
   selectUser,
   setUser,
@@ -73,6 +74,18 @@ export const SettingsPage = () => {
 
   const [profileForm] = Form.useForm<{ username: string; name: string } & ContactValues>()
   const [pendingColor, setPendingColor] = useState<string | undefined>(undefined)
+  // The server asked for the current password on an email change the UI sent without it: its
+  // window closed before ours (clock skew, a request at the boundary). From then on the Profile
+  // form asks for the password, as the Change password card does.
+  const [profileSessionEnded, setProfileSessionEnded] = useState(false)
+  const profileLinkOpen = link != null && !profileSessionEnded
+
+  // The field mounts on the render after the refusal; its error is set once it exists.
+  useEffect(() => {
+    if (profileSessionEnded) {
+      profileForm.setFields([{ name: 'current_password', errors: [LINK_SESSION_ENDED] }])
+    }
+  }, [profileSessionEnded, profileForm])
 
   // Seed the profile form from `me`, keyed on the values, not the object: `me` gets a new
   // reference on every refetch and after an avatar-color save. A field the user is editing is
@@ -150,8 +163,10 @@ export const SettingsPage = () => {
               ? CONTACT_FIELD_OF_CODE[code]
               : undefined
       // The current password field is not there inside the link window; if the server still
-      // asks for it (the window closed meanwhile), the toast says so instead.
-      if (field && !(field === 'current_password' && link)) {
+      // asks for it, the window closed on the server first: the field appears with its error.
+      if (field === 'current_password' && profileLinkOpen) {
+        setProfileSessionEnded(true)
+      } else if (field) {
         profileForm.setFields([{ name: field, errors: [errorMessage(code)] }])
       } else {
         message.error(errorMessage(code))
@@ -296,7 +311,7 @@ export const SettingsPage = () => {
           {me && (
             <ProfileContactFields
               me={me}
-              linkWindowOpen={link != null}
+              linkWindowOpen={profileLinkOpen}
               resendSlot={
                 me.email ? <ResendConfirmationButton email={me.email} size="small" type="link" /> : null
               }

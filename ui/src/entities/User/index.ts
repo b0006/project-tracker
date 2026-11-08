@@ -25,6 +25,7 @@ export {
   EMAIL_INVALID,
   TELEGRAM_RE,
   TELEGRAM_INVALID,
+  LINK_SESSION_ENDED,
   normalizeEmail,
   normalizeTelegram,
   isValidTelegram,
