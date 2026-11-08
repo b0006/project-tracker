@@ -24,7 +24,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 
-from .report_format import TICKET_KEY_IN_TEXT
+from .report_format import TICKET_KEY_IN_TEXT, key_number
 from .ticket_keys import _MAX_ID
 
 # A closing keyword, an optional colon, whitespace, then a key (D-11).
@@ -33,17 +33,16 @@ CLOSING_RE = re.compile(
 )
 
 # More digits than any id can have: skipped before int(), so a hostile body cannot trip
-# Python's int-from-string digit limit (a ValueError would make the delivery poison).
+# Python's int-from-string digit limit (a ValueError would make the delivery poison). Leading
+# zeros count toward that limit too, so they are dropped before int() sees the digits (WR-03).
 _MAX_DIGITS = len(str(_MAX_ID))
 
 
 def _ids(digits: Iterable[str]) -> set[int]:
     out: set[int] = set()
     for d in digits:
-        if len(d.lstrip("0")) > _MAX_DIGITS:
-            continue
-        n = int(d)
-        if 1 <= n <= _MAX_ID:
+        n = key_number(d, max_digits=_MAX_DIGITS)
+        if n is not None and 1 <= n <= _MAX_ID:
             out.add(n)
     return out
 

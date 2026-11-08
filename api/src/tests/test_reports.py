@@ -305,6 +305,14 @@ async def test_submit_validation(client, alice, login):
         assert u["keys"] == ["UL-999998", "UL-999997"]
         assert "UL-999998" in u["detail"] and "UL-999997" in u["detail"]
 
+        # IN-05: a key padded with thousands of zeros names its ticket; an absurdly long number
+        # is one unknown key (never a 500 from int()'s digit limit).
+        padded = await submit(done="- UL-" + "0" * 3900 + f"{t12} known", problems=NO)
+        assert padded.status_code == 200, padded.text
+        huge = await submit(done="- UL-" + "9" * 3990, problems=NO)
+        assert (huge.status_code, huge.json()["code"]) == (422, "unknown_ticket_keys")
+        assert huge.json()["keys"] == ["UL-1000000000"]
+
         blank = await submit(problems="  \n\t ")
         assert (blank.status_code, blank.json()["code"]) == (422, "problems_required")
 

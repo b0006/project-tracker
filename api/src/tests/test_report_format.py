@@ -80,6 +80,10 @@ def test_team_text():
         # digit after a key); leading zeros name the same ticket, as in `parse_ticket_ref`.
         (("UL-\u0664\u0662", "UL-\uff14\uff12", "UL-12\u0663"), []),
         (("UL-0042 then UL-42",), [42]),
+        # IN-05: int() counts leading zeros toward CPython's 4300-digit limit; never a ValueError.
+        (("UL-" + "0" * 5000 + "42", "UL-42"), [42]),
+        (("UL-1234567890",), [1234567890]),
+        (("UL-" + "9" * 5000, "UL-" + "0" * 5000 + "8" * 40), [rf._TOO_LONG]),
     ],
 )
 def test_find_ticket_keys(texts, expected):

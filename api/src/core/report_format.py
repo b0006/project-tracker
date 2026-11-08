@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 from datetime import date
 
-from .ticket_keys import format_ticket_key
+from .ticket_keys import _MAX_ID, format_ticket_key
 
 HEAD_DONE = "Что сделано:"
 HEAD_PLANNED = "Что планируем:"
@@ -46,6 +46,22 @@ RU_MONTHS_GENITIVE = (
 # take `UL-٤٢`), and no digit of any script may follow; leading zeros are accepted, as in
 # `parse_ticket_ref` (`UL-0042` is ticket 42).
 TICKET_KEY_IN_TEXT = re.compile(r"(?<![A-Za-z0-9])UL-([0-9]+)(?!\d)", re.IGNORECASE)
+
+# The longest digit run (leading zeros dropped) that `find_ticket_keys` turns into a number as
+# typed. CPython refuses int() on more than 4300 digits and counts leading zeros toward that
+# limit, so a key is never handed to int() whole (IN-05): `UL-` + 5000 zeros + `1` is ticket 1,
+# and a longer number than this is reported as `_TOO_LONG`, an id no ticket can have.
+_KEY_DIGITS_KEPT = 32
+_TOO_LONG = _MAX_ID + 1
+
+
+def key_number(digits: str, *, max_digits: int) -> int | None:
+    """The number a key's ASCII digit run names, leading zeros ignored, or None when it has more
+    than `max_digits` digits. Safe for any length: int() only ever sees `max_digits` digits."""
+    significant = digits.lstrip("0") or "0"
+    if len(significant) > max_digits:
+        return None
+    return int(significant)
 
 
 def one_line_title(title: str) -> str:
@@ -147,9 +163,12 @@ def render_team_text(header: str, blocks: list[str]) -> str:
 
 
 def find_ticket_keys(*texts: str) -> list[int]:
-    """Ticket ids named by `UL-n` keys in `texts`, deduplicated in first-appearance order."""
+    """Ticket ids named by `UL-n` keys in `texts`, deduplicated in first-appearance order. A key
+    with an absurdly long number counts as `_TOO_LONG`, so it is still reported as unknown
+    (422 `unknown_ticket_keys`), never a 500."""
     seen: dict[int, None] = {}
     for text in texts:
         for match in TICKET_KEY_IN_TEXT.finditer(text):
-            seen.setdefault(int(match.group(1)), None)
+            n = key_number(match.group(1), max_digits=_KEY_DIGITS_KEPT)
+            seen.setdefault(_TOO_LONG if n is None else n, None)
     return list(seen)

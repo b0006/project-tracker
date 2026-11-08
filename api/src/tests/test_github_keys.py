@@ -31,6 +31,9 @@ from src.core.ticket_keys import _MAX_ID
         pytest.param(f"UL-{_MAX_ID}", {_MAX_ID}, id="cap"),
         pytest.param(f"UL-{_MAX_ID + 1}", set(), id="above-cap"),
         pytest.param("UL-" + "9" * 5000, set(), id="huge-number-no-error"),
+        # WR-03: CPython counts leading zeros toward its 4300-digit int() limit.
+        pytest.param("UL-" + "0" * 5000 + "1", {1}, id="huge-leading-zeros-no-error"),
+        pytest.param("UL-" + "0" * 5000 + "1" * 10, set(), id="huge-zeros-then-too-long"),
         pytest.param("UL-", set(), id="no-digits"),
         pytest.param("", set(), id="empty"),
         pytest.param(None, set(), id="none"),
@@ -58,6 +61,17 @@ def test_keys_in(text, expected):
 )
 def test_pr_body_keys(body, drive, link):
     assert github_keys.pr_keys("chore/thing", "Thing", body) == (drive, link)
+
+
+def test_leading_zero_flood_does_not_poison_a_pr():
+    """WR-03: one crafted `UL-000…` key in a PR body or commit must not raise (a ValueError made
+    every delivery of the PR fail five times and end `failed`)."""
+    flood = "UL-" + "0" * 5000 + "7"
+    assert github_keys.pr_keys("chore/thing", "Thing", f"closes {flood} and {flood}") == (
+        {7},
+        set(),
+    )
+    assert github_keys.commit_keys([f"see {flood}", "fixes UL-" + "0" * 9000 + "8"]) == ({8}, {7})
 
 
 def test_pr_keys_head_ref_and_title_drive():
