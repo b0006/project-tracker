@@ -107,6 +107,31 @@ const injectedRtkApi = api
         query: (queryArg) => ({ url: `/docs/pages/by-path/${queryArg.path}` }),
         providesTags: ["docs"],
       }),
+      saveDocPage: build.mutation<SaveDocPageApiResponse, SaveDocPageApiArg>({
+        query: (queryArg) => ({
+          url: `/docs/pages/${queryArg.pageId}`,
+          method: "PUT",
+          body: queryArg.docSaveRequest,
+        }),
+        invalidatesTags: ["docs"],
+      }),
+      listDocVersions: build.query<
+        ListDocVersionsApiResponse,
+        ListDocVersionsApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/docs/pages/${queryArg.pageId}/versions`,
+        }),
+        providesTags: ["docs"],
+      }),
+      getDocVersion: build.query<GetDocVersionApiResponse, GetDocVersionApiArg>(
+        {
+          query: (queryArg) => ({
+            url: `/docs/pages/${queryArg.pageId}/versions/${queryArg.version}`,
+          }),
+          providesTags: ["docs"],
+        },
+      ),
       searchDocs: build.query<SearchDocsApiResponse, SearchDocsApiArg>({
         query: (queryArg) => ({
           url: `/docs/search`,
@@ -407,6 +432,23 @@ export type GetDocPageApiResponse =
   /** status 200 Successful Response */ DocPageResponse;
 export type GetDocPageApiArg = {
   path: string;
+};
+export type SaveDocPageApiResponse =
+  /** status 200 Successful Response */ DocSaveResponse;
+export type SaveDocPageApiArg = {
+  pageId: number;
+  docSaveRequest: DocSaveRequest;
+};
+export type ListDocVersionsApiResponse =
+  /** status 200 Successful Response */ DocVersionListResponse;
+export type ListDocVersionsApiArg = {
+  pageId: number;
+};
+export type GetDocVersionApiResponse =
+  /** status 200 Successful Response */ DocVersionResponse;
+export type GetDocVersionApiArg = {
+  pageId: number;
+  version: number;
 };
 export type SearchDocsApiResponse =
   /** status 200 Successful Response */ DocSearchResponse;
@@ -745,6 +787,56 @@ export type DocCreateRequest = {
   superseded_by?: string | null;
   title: string;
   visibility?: string;
+};
+export type DocSaveResponse = {
+  changed: boolean;
+  page: DocPageResponse;
+};
+export type DocSaveRequest = {
+  body_md?: string | null;
+  change_note?: string | null;
+  revision: number;
+  spec_labels?: string[] | null;
+  status?: string | null;
+  superseded_by?: string | null;
+  title?: string | null;
+  visibility?: string | null;
+};
+export type DocVersionRow = {
+  author: DocAuthor | null;
+  change_note: string | null;
+  created_at: string;
+  source_ref: string | null;
+  status: string | null;
+  title: string;
+  version: number;
+  visibility: string;
+};
+export type DocVersionListResponse = {
+  current_version: number;
+  page_id: number;
+  path: string;
+  title: string;
+  versions: DocVersionRow[];
+};
+export type DocVersionResponse = {
+  author: DocAuthor | null;
+  body_md: string;
+  change_note: string | null;
+  created_at: string;
+  current_version: number;
+  kind: string;
+  page_id: number;
+  path: string;
+  sections: DocSectionRef[];
+  source: string;
+  source_ref: string | null;
+  spec_labels: string[];
+  status: string | null;
+  superseded_by: DocRef | null;
+  title: string;
+  version: number;
+  visibility: string;
 };
 export type DocSearchHit = {
   anchor: string;
@@ -1147,6 +1239,11 @@ export const {
   useCreateDocPageMutation,
   useGetDocPageQuery,
   useLazyGetDocPageQuery,
+  useSaveDocPageMutation,
+  useListDocVersionsQuery,
+  useLazyListDocVersionsQuery,
+  useGetDocVersionQuery,
+  useLazyGetDocVersionQuery,
   useSearchDocsQuery,
   useLazySearchDocsQuery,
   useListDocTreeQuery,

@@ -93,3 +93,62 @@ class DocCreateRequest(BaseModel):
     spec_labels: list[str] = []
     visibility: str = "team"  # team | lead (D-19)
     change_note: str | None = None
+
+
+class DocSaveRequest(BaseModel):
+    """A save of a team page. Every omitted (null) field keeps its current value; `""` clears
+    `status` / `superseded_by`. `revision` is the one the client loaded: a stale one is 409
+    `stale_doc`, whose body carries the current `revision`."""
+
+    title: str | None = None
+    body_md: str | None = None
+    status: str | None = None
+    superseded_by: str | None = None
+    spec_labels: list[str] | None = None
+    visibility: str | None = None
+    change_note: str | None = None
+    revision: int
+
+
+class DocSaveResponse(BaseModel):
+    changed: bool  # false: nothing differed, so no version was written and revision is unchanged
+    page: DocPageResponse
+
+
+class DocVersionRow(BaseModel):
+    version: int
+    title: str
+    author: DocAuthor | None  # null = the repo sync ("Repo")
+    created_at: datetime
+    change_note: str | None
+    source_ref: str | None  # the bundle key of a repo version
+    status: str | None
+    visibility: str
+
+
+class DocVersionListResponse(BaseModel):
+    page_id: int
+    path: str
+    title: str
+    current_version: int
+    versions: list[DocVersionRow]  # newest first
+
+
+class DocVersionResponse(BaseModel):
+    page_id: int
+    path: str
+    source: str
+    kind: str
+    version: int
+    current_version: int
+    title: str
+    body_md: str
+    status: str | None
+    superseded_by: DocRef | None
+    spec_labels: list[str]
+    visibility: str
+    sections: list[DocSectionRef]  # this version's own outline
+    author: DocAuthor | None
+    created_at: datetime
+    change_note: str | None
+    source_ref: str | None

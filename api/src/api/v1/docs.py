@@ -27,15 +27,24 @@ from ...schemas import (
     DocCreateRequest,
     DocPageResponse,
     DocRef,
+    DocSaveRequest,
+    DocSaveResponse,
     DocSearchHit,
     DocSearchResponse,
     DocSectionRef,
     DocTreeResponse,
     DocTreeRow,
+    DocVersionListResponse,
+    DocVersionResponse,
+    DocVersionRow,
 )
 from ...services import docs_service
 
 router = APIRouter()
+
+
+def _author(user: User | None) -> DocAuthor | None:
+    return DocAuthor(id=user.id, username=user.username, name=user.name) if user else None
 
 
 def page_to_response(view: docs_service.PageView) -> DocPageResponse:
@@ -62,9 +71,7 @@ def page_to_response(view: docs_service.PageView) -> DocPageResponse:
         ],
         version=view.version,
         revision=page.revision,
-        author=(
-            DocAuthor(id=author.id, username=author.username, name=author.name) if author else None
-        ),
+        author=_author(author),
         updated_at=page.updated_at,
         archived=page.archived_at is not None,
         archived_at=page.archived_at,
@@ -156,3 +163,100 @@ async def create_doc_page(
     response = page_to_response(await docs_service.get_page(db, actor=current, path=page.path))
     await db.commit()
     return response
+
+
+@router.put("/pages/{page_id:int}", response_model=DocSaveResponse)
+async def save_doc_page(
+    page_id: int,
+    data: DocSaveRequest,
+    db: AsyncSession = Depends(get_db),
+    current: User = Depends(get_current_user),
+) -> DocSaveResponse:
+    """A lead saves a team page with the `revision` they loaded. A content change appends a
+    version; a save that changes nothing answers `changed: false` and writes nothing. A stale
+    revision is 409 `stale_doc` (the body carries the current `revision`), a repo page 409
+    `doc_read_only`; a member is 403 for any id."""
+    result = await docs_service.save_page(
+        db,
+        actor=current,
+        page_id=page_id,
+        revision=data.revision,
+        title=data.title,
+        body_md=data.body_md,
+        status=data.status,
+        superseded_by=data.superseded_by,
+        spec_labels=data.spec_labels,
+        visibility=data.visibility,
+        change_note=data.change_note,
+    )
+    view = await docs_service.get_page(db, actor=current, path=result.page.path)
+    response = DocSaveResponse(changed=result.changed, page=page_to_response(view))
+    await db.commit()
+    return response
+
+
+@router.get("/pages/{page_id:int}/versions", response_model=DocVersionListResponse)
+async def list_doc_versions(
+    page_id: int,
+    db: AsyncSession = Depends(get_db),
+    current: User = Depends(get_current_user),
+) -> DocVersionListResponse:
+    """Every version of a page, newest first. Any active user may read them (gate decision A6);
+    a page the caller may not see is 404 `not_found`."""
+    page, rows = await docs_service.list_versions(db, actor=current, page_id=page_id)
+    return DocVersionListResponse(
+        page_id=page.id,
+        path=page.path,
+        title=page.title,
+        current_version=page.current_version,
+        versions=[
+            DocVersionRow(
+                version=r.version.version,
+                title=r.version.title,
+                author=_author(r.author),
+                created_at=r.version.created_at,
+                change_note=r.version.change_note,
+                source_ref=r.version.source_ref,
+                status=r.version.status,
+                visibility=r.version.visibility,
+            )
+            for r in rows
+        ],
+    )
+
+
+@router.get("/pages/{page_id:int}/versions/{version:int}", response_model=DocVersionResponse)
+async def get_doc_version(
+    page_id: int,
+    version: int,
+    db: AsyncSession = Depends(get_db),
+    current: User = Depends(get_current_user),
+) -> DocVersionResponse:
+    """One version with its own body and sections; a missing version is 404 `not_found`."""
+    view = await docs_service.get_version(db, actor=current, page_id=page_id, version=version)
+    page, row = view.page, view.version
+    return DocVersionResponse(
+        page_id=page.id,
+        path=page.path,
+        source=page.source,
+        kind=page.kind,
+        version=row.version,
+        current_version=page.current_version,
+        title=row.title,
+        body_md=view.body_md,
+        status=row.status,
+        superseded_by=(
+            DocRef(path=view.superseded_by[0], title=view.superseded_by[1])
+            if view.superseded_by
+            else None
+        ),
+        spec_labels=list(row.spec_labels or []),
+        visibility=row.visibility,
+        sections=[
+            DocSectionRef(anchor=h.anchor, heading=h.text, level=h.level) for h in view.sections
+        ],
+        author=_author(view.author),
+        created_at=row.created_at,
+        change_note=row.change_note,
+        source_ref=row.source_ref,
+    )

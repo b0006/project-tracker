@@ -554,6 +554,209 @@ async def create_page(
     return page
 
 
+VERSIONED_FIELDS = (
+    "title",
+    "body_md",
+    "status",
+    "superseded_by_path",
+    "spec_labels",
+    "visibility",
+)
+
+
+def changed_fields(current: DocPageVersion | None, fields: ValidatedFields) -> list[str]:
+    """The versioned fields `fields` would change against the current version, in a fixed order
+    (the change note alone is never a change). REST saves and the MCP `save_doc` preview share
+    it."""
+    if current is None:
+        return list(VERSIONED_FIELDS)
+    return [
+        name
+        for name in VERSIONED_FIELDS
+        if (list(getattr(current, name) or []) if name == "spec_labels" else getattr(current, name))
+        != getattr(fields, name)
+    ]
+
+
+@dataclass
+class SaveResult:
+    page: DocPage
+    changed: bool
+
+
+async def _visible_page_by_id(db: AsyncSession, actor: Actor, page_id: int) -> DocPage:
+    page = (
+        await db.execute(select(DocPage).where(DocPage.id == page_id, visible_clause(actor)))
+    ).scalar_one_or_none()
+    if page is None:
+        # Missing and hidden look the same (D-19), exactly like a read by path.
+        raise NotFoundError("not_found", NOT_FOUND_DETAIL)
+    return page
+
+
+READ_ONLY_DETAIL = "This page is maintained in the repo. Change it with a pull request."
+STALE_DETAIL = "Someone else saved this page. Reload to see their version."
+
+
+def _check_writable(page: DocPage) -> None:
+    if page.source == "repo":
+        raise ConflictError("doc_read_only", READ_ONLY_DETAIL)
+
+
+def _keep_or(value: str | None, current: str | None) -> str | None:
+    """`None` keeps the current value; `""` clears it."""
+    if value is None:
+        return current
+    return value or None
+
+
+async def save_page(
+    db: AsyncSession,
+    *,
+    actor: Actor,
+    page_id: int,
+    revision: int,
+    title: str | None = None,
+    body_md: str | None = None,
+    status: str | None = None,
+    superseded_by: str | None = None,
+    spec_labels: list[str] | None = None,
+    visibility: str | None = None,
+    change_note: str | None = None,
+) -> SaveResult:
+    """A lead saves a team page with the `revision` they loaded. Every omitted (`None`) field
+    keeps its current value; `""` clears `status` / `superseded_by`; `superseded_by` is cleared
+    whenever the resulting status is not `superseded`. A content change appends a version (author,
+    note) and bumps `current_version` and `revision`; a save that changes nothing writes nothing
+    (`changed=False`). Order (RESEARCH Pattern 1): lead → 404 → `doc_read_only` → `stale_doc` →
+    validation → no-change. Only flushes."""
+    require_lead(actor)
+    page = await _visible_page_by_id(db, actor, page_id)
+    _check_writable(page)
+    if revision != page.revision:
+        raise ConflictError("stale_doc", STALE_DETAIL, extra={"revision": page.revision})
+    current = await _current_version(db, page)
+    merged_status = _keep_or(status, page.status)
+    fields = await validate_fields(
+        db,
+        kind=page.kind,
+        page_path=page.path,
+        title=title if title is not None else page.title,
+        body_md=body_md if body_md is not None else (current.body_md if current else ""),
+        status=merged_status,
+        superseded_by=(
+            _keep_or(superseded_by, page.superseded_by_path)
+            if merged_status == "superseded"
+            else None
+        ),
+        spec_labels=spec_labels if spec_labels is not None else list(page.spec_labels or []),
+        visibility=visibility if visibility is not None else page.visibility,
+        change_note=change_note,
+    )
+    if not changed_fields(current, fields):
+        return SaveResult(page=page, changed=False)
+    now = _now()
+    page.current_version += 1
+    _add_version(db, page=page, version=page.current_version, fields=fields, actor=actor)
+    page.revision += 1
+    page.updated_at = now
+    page.updated_by = _actor_id(actor)
+    page.title = fields.title
+    page.status = fields.status
+    page.superseded_by_path = fields.superseded_by_path
+    page.spec_labels = list(fields.spec_labels)
+    page.visibility = fields.visibility
+    await db.flush()
+    await _rebuild_sections(db, page, fields.body_md)
+    return SaveResult(page=page, changed=True)
+
+
+# ── Versions (any active user may read them, gate decision A6) ────────────────
+
+
+@dataclass
+class VersionRow:
+    version: DocPageVersion
+    author: User | None
+
+
+@dataclass
+class VersionView:
+    page: DocPage
+    version: DocPageVersion
+    body_md: str  # repo pages: links rewritten on read, like `get_page`
+    sections: list[doc_outline.Heading]
+    author: User | None
+    superseded_by: tuple[str, str] | None  # (path, title), through `visible_clause`
+
+
+async def _authors(db: AsyncSession, ids: set[int]) -> dict[int, User]:
+    if not ids:
+        return {}
+    rows = await db.execute(select(User).where(User.id.in_(ids)))
+    return {u.id: u for u in rows.scalars()}
+
+
+async def list_versions(
+    db: AsyncSession, *, actor: Actor, page_id: int
+) -> tuple[DocPage, list[VersionRow]]:
+    """Every version of a page the actor may see, newest first. A hidden page is 404."""
+    page = await _visible_page_by_id(db, actor, page_id)
+    versions = list(
+        (
+            await db.execute(
+                select(DocPageVersion)
+                .where(DocPageVersion.page_id == page.id)
+                .order_by(DocPageVersion.version.desc())
+            )
+        ).scalars()
+    )
+    authors = await _authors(db, {v.author_id for v in versions if v.author_id is not None})
+    return page, [
+        VersionRow(version=v, author=authors.get(v.author_id) if v.author_id else None)
+        for v in versions
+    ]
+
+
+async def get_version(db: AsyncSession, *, actor: Actor, page_id: int, version: int) -> VersionView:
+    """One version with its own body and sections. A hidden page or a missing version is 404."""
+    page = await _visible_page_by_id(db, actor, page_id)
+    row = (
+        await db.execute(
+            select(DocPageVersion).where(
+                DocPageVersion.page_id == page.id, DocPageVersion.version == version
+            )
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        raise NotFoundError("not_found", "Version not found.")
+    body = row.body_md
+    sections = [h for h in doc_outline.outline(body) if h.level <= 4]
+    relpath = doc_outline.repo_relpath(page.path) if page.source == "repo" else None
+    if relpath is not None:
+        body = doc_outline.rewrite_links(relpath, body, base="")
+    author = await db.get(User, row.author_id) if row.author_id is not None else None
+    superseded_by = None
+    if row.superseded_by_path:
+        target = (
+            await db.execute(
+                select(DocPage.path, DocPage.title).where(
+                    DocPage.path == row.superseded_by_path, visible_clause(actor)
+                )
+            )
+        ).first()
+        if target is not None:
+            superseded_by = (target.path, target.title)
+    return VersionView(
+        page=page,
+        version=row,
+        body_md=body,
+        sections=sections,
+        author=author,
+        superseded_by=superseded_by,
+    )
+
+
 # ── Search ────────────────────────────────────────────────────────────────────
 
 SEARCH_MIN_CHARS = 2
