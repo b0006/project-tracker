@@ -169,6 +169,9 @@ async def fetch_pr(client: GitHubClient, repo: str, number: int) -> PrSnapshot:
         raise GitHubUnavailable(status=200) from None
 
 
+_MISSING: Any = object()  # a CI call answered 404: no CI answer for this PR (IN-02 R2)
+
+
 class _Fetcher:
     """Fetches the scope's links, each PR and branch once even when tickets share it, with at
     most `concurrency` GitHub requests in flight."""
@@ -187,22 +190,36 @@ class _Fetcher:
     async def _pr(self, pr: ScopePr) -> FetchedPr | None:
         c = self._client
         try:
-            snap = await self.call(lambda: fetch_pr(c, pr.repo, pr.number))
-            reviews = await self.call(lambda: c.list_reviews(pr.repo, pr.number))
+            try:
+                snap = await self.call(lambda: fetch_pr(c, pr.repo, pr.number))
+            except GitHubNotFound:
+                # Deleted, transferred, or in a repository the token cannot see (WR-05): keep
+                # the stored snapshot and go on with the ticket's other links.
+                log.warning("reconcile skipped %s#%s: not visible to the token", pr.repo, pr.number)
+                return None
+            # The PR itself answered, so its state applies even when a side call 404s (IN-02
+            # R2; e.g. a head commit GitHub no longer resolves): no reviews, or no CI answer
+            # (`ci_complete=False`, so the stored CI stays), instead of dropping the merge.
+            reviews = await self._unless_missing(
+                lambda: c.list_reviews(pr.repo, pr.number), [], pr, "reviews"
+            )
             # The CI answer is no newer than this: `replace_ci` keeps stored entries updated
             # after it (a suite the worker applied while this run was still fetching, WR-02 R2).
             fetched_at = datetime.now(UTC)
-            suites = await self.call(lambda: c.check_suites(pr.repo, snap.head_sha))
-            status = await self.call(lambda: c.combined_status(pr.repo, snap.head_sha))
+            suites = await self._unless_missing(
+                lambda: c.check_suites(pr.repo, snap.head_sha), _MISSING, pr, "check suites"
+            )
+            status = await self._unless_missing(
+                lambda: c.combined_status(pr.repo, snap.head_sha), _MISSING, pr, "status"
+            )
         except InvalidRepoError:
             # A stored value GitHub would not accept in a path: keep what we have.
             log.warning("reconcile skipped %s#%s: not a valid GitHub path", pr.repo, pr.number)
             return None
-        except GitHubNotFound:
-            # Deleted, transferred, or in a repository the token cannot see (WR-05): keep the
-            # stored snapshot and go on with the ticket's other links instead of failing it.
-            log.warning("reconcile skipped %s#%s: not visible to the token", pr.repo, pr.number)
-            return None
+        # A 404 side gives no facts; the other side's facts are folded in, never replaced.
+        ci_complete = suites is not None and suites is not _MISSING and status is not _MISSING
+        suites = None if suites is _MISSING else suites
+        status = None if status is _MISSING else status
         try:
             review_facts = github_parser.review_facts_from_rest(
                 pr.repo, pr.number, reviews, pr=snap
@@ -214,9 +231,18 @@ class _Fetcher:
             snapshot=snap,
             reviews=tuple(review_facts),
             ci=tuple(ci),
-            ci_complete=suites is not None,
+            ci_complete=ci_complete,
             fetched_at=fetched_at,
         )
+
+    async def _unless_missing[T, D](
+        self, fn: Callable[[], Awaitable[T]], default: D, pr: ScopePr, what: str
+    ) -> T | D:
+        try:
+            return await self.call(fn)
+        except GitHubNotFound:
+            log.warning("reconcile: %s of %s#%s answered 404", what, pr.repo, pr.number)
+            return default
 
     def _repo_visible(self, repo: str) -> asyncio.Task[bool]:
         """Whether the token can see `repo`, asked once per run and only when a branch 404s."""

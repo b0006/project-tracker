@@ -719,6 +719,45 @@ async def test_a_deleted_pr_is_skipped_and_the_ticket_still_reconciles(
     assert await _link(a, 9) == gone_before  # the stored snapshot is kept
 
 
+@pytest.mark.parametrize("missing", ["/reviews", "/check-suites", "/status"])
+async def test_a_404_from_a_side_call_keeps_the_fresh_pr_state(
+    client: AsyncClient,
+    lead: User,
+    lead_auth: dict,
+    bob: User,
+    github: FakeGitHub,
+    missing: str,
+):
+    """IN-02 R2: the `GitHubNotFound` catch wrapped all four calls, so a 404 from reviews,
+    check suites or the combined status (a head commit GitHub no longer resolves) threw the
+    fresh PR away and a merge never applied through reconcile. Only a 404 for the PR itself
+    skips it now; otherwise the PR applies and the stored CI stays (no complete CI answer)."""
+    await _mapped_bob(bob)
+    a = await _ticket(lead)
+    ref = f"feat/UL-{a}-work"
+    checks = {
+        "head_sha": SHA,
+        "by_app": {
+            "github-actions": {"conclusion": "success", "updated_at": _when(9), "suite_id": 1}
+        },
+        "statuses": {},
+    }
+    await _bobs_ready_pr(a, 7, ref=ref, head_sha=SHA, ci_state="success", checks_json=checks)
+    await _set_status(a, "IN_REVIEW", lead)
+    github.pulls[7] = rest_pull(7, ref, merged=True, updated=11)
+    suite = load_fixture("check_suite_success")["payload"]["check_suite"]
+    github.suites = [{**suite, "head_sha": SHA, "updated_at": _when(9), "pull_requests": []}]
+    github.fail = (missing, 404, {})
+
+    body = await _resync(client, lead_auth, {"ticket": f"UL-{a}"})
+
+    assert (body["tickets_checked"], body["tickets_failed"]) == (1, 0)
+    assert any(p.endswith(missing) for p in github.paths)
+    link = await _link(a, 7)
+    assert (link["state"], link["ci_state"]) == ("merged", "success")
+    assert await _status(a) == "DONE"
+
+
 @pytest.mark.parametrize(("answer", "visible"), [(200, True), (404, False), (410, False)])
 async def test_repo_visible(answer: int, visible: bool):
     seen: list[str] = []
