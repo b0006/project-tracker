@@ -6,7 +6,8 @@ export type {
   PhaseRow,
   PhaseDetail,
   PhaseLinkRef,
-  PhaseProgress,
+  // The component below owns the name PhaseProgress; the counts type is exported as this.
+  PhaseProgress as PhaseProgressCounts,
   PhaseCreate,
   PhasePatch,
   ImportReport,
@@ -35,3 +36,5 @@ export {
 } from './lib/phaseNum'
 export { PHASE_STATUS_WORD, phaseStatusWord } from './lib/statusWord'
 export { PhaseNum, PhaseStatusTag, OptionalTag, PhaseTitle } from './ui/PhaseParts'
+export { PhaseReadiness, PhaseBlocks, PhaseDepLink } from './ui/PhaseReadiness'
+export { PhaseProgress } from './ui/PhaseProgress'

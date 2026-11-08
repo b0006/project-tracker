@@ -1,15 +1,7 @@
 import type { ReactNode } from 'react'
 import { Card, Col, Empty, Flex, Grid, Row, Skeleton, Statistic, theme, Typography } from 'antd'
-import {
-  OptionalTag,
-  PhaseNum,
-  PhaseStatusTag,
-  PhaseTitle,
-  sortByNum,
-  type PhaseRow,
-  type RoadmapResponse,
-} from '@/entities/Phase'
-import { getRoutePhase } from '@/shared/const/router'
+import { sortByNum, type RoadmapResponse } from '@/entities/Phase'
+import { OpenPhaseRow } from './OpenPhaseRow'
 
 const { Text, Title } = Typography
 
@@ -45,51 +37,6 @@ const CountTitle = ({ title, count }: { title: string; count: number }) => {
         {count}
       </Text>
     </Flex>
-  )
-}
-
-const OpenPhaseRow = ({
-  phase,
-  first,
-  wide,
-}: {
-  phase: PhaseRow
-  first: boolean
-  wide: boolean
-}) => {
-  const { token } = theme.useToken()
-  const title = <PhaseTitle phase={phase} to={getRoutePhase(phase.num)} />
-  const tags = (
-    <>
-      <PhaseStatusTag status={phase.status} />
-      {phase.optional && <OptionalTag />}
-    </>
-  )
-  return (
-    <li
-      style={{
-        padding: '16px 0',
-        borderTop: first ? undefined : `1px solid ${token.colorBorderSecondary}`,
-      }}
-    >
-      {wide ? (
-        <Flex gap={8} align="baseline">
-          <PhaseNum num={phase.num} decorative />
-          <div style={{ flex: 1, minWidth: 0 }}>{title}</div>
-          {tags}
-        </Flex>
-      ) : (
-        // Below md the title gets its own full-width line (UI-SPEC U6): a 100-character title
-        // next to a chip and a tag would get ~60px at 320px.
-        <Flex vertical gap={8}>
-          <Flex gap={8} align="baseline" wrap>
-            <PhaseNum num={phase.num} decorative />
-            {tags}
-          </Flex>
-          <div style={{ minWidth: 0 }}>{title}</div>
-        </Flex>
-      )}
-    </li>
   )
 }
 
@@ -162,8 +109,6 @@ export const RoadmapOverviewSkeleton = () => {
  * Reads no role; the page passes `isLead` and the lead's empty-state actions.
  */
 export const RoadmapOverview = ({ data, isLead, emptyActions }: Props) => {
-  const screens = Grid.useBreakpoint()
-  const wide = !!screens.md
   const cardBody = useCardBody()
 
   if (isEmptyRoadmap(data)) return <EmptyRoadmap isLead={isLead} actions={emptyActions} />
@@ -197,7 +142,7 @@ export const RoadmapOverview = ({ data, isLead, emptyActions }: Props) => {
                 style={{ listStyle: 'none', margin: 0, padding: 0 }}
               >
                 {open.map((phase, i) => (
-                  <OpenPhaseRow key={phase.id} phase={phase} first={i === 0} wide={wide} />
+                  <OpenPhaseRow key={phase.id} phase={phase} first={i === 0} />
                 ))}
               </ul>
             )}

@@ -17,6 +17,7 @@ import {
   CloseOutlined,
   GithubOutlined,
   ReadOutlined,
+  NodeIndexOutlined,
 } from '@ant-design/icons'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useSelector } from 'react-redux'
@@ -33,6 +34,7 @@ import {
   getRouteGitHub,
   getRouteMyBacklog,
   getRouteReport,
+  getRouteRoadmap,
   getRouteRoot,
   getRouteSettings,
   getRouteTeam,
@@ -88,6 +90,9 @@ export const Sidebar = ({
     { key: getRouteMyBacklog(), icon: <InboxOutlined />,        label: 'My Backlog' },
     { key: getRouteBacklog(),   icon: <UnorderedListOutlined />, label: 'Backlog' },
     { key: getRouteArchive(),   icon: <ContainerOutlined />,    label: 'Archive' },
+    // Everyone (D-11, UI-SPEC U2): the roadmap, plan before reference, so right before Docs; the
+    // prefix match lights it on /roadmap/….
+    { key: getRouteRoadmap(),   icon: <NodeIndexOutlined />,    label: 'Roadmap' },
     // Everyone (D-16, UI-SPEC U32): the Docs space; the prefix match lights it on /docs/….
     { key: getRouteDocs(),      icon: <ReadOutlined />,         label: 'Docs' },
     // Lead-only, like Users, and right after it (UI-SPEC U23): the GitHub status page.
