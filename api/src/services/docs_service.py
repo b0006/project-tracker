@@ -1008,16 +1008,27 @@ async def _authors(db: AsyncSession, ids: set[int]) -> dict[int, User]:
     return {u.id: u for u in rows.scalars()}
 
 
+def version_visible_clause(actor: Actor) -> ColumnElement[bool]:
+    """`visible_clause` for one version (D-19, CR-01): every version carries the visibility it was
+    saved with, so a page switched from `lead` to `team` keeps its lead-only history hidden from
+    members. Leads and the CLI see every version; everyone else only `visibility = 'team'` ones.
+    Version reads use both clauses: the page's (current visibility) and this one."""
+    if isinstance(actor, SystemActor) or is_lead(actor):
+        return true()
+    return DocPageVersion.visibility == "team"
+
+
 async def list_versions(
     db: AsyncSession, *, actor: Actor, page_id: int
 ) -> tuple[DocPage, list[VersionRow]]:
-    """Every version of a page the actor may see, newest first. A hidden page is 404."""
+    """Every version of a page the actor may see, newest first. A hidden page is 404; a version
+    saved while the page was lead-only is left out for members (with its title and change note)."""
     page = await _visible_page_by_id(db, actor, page_id)
     versions = list(
         (
             await db.execute(
                 select(DocPageVersion)
-                .where(DocPageVersion.page_id == page.id)
+                .where(DocPageVersion.page_id == page.id, version_visible_clause(actor))
                 .order_by(DocPageVersion.version.desc())
             )
         ).scalars()
@@ -1030,12 +1041,15 @@ async def list_versions(
 
 
 async def get_version(db: AsyncSession, *, actor: Actor, page_id: int, version: int) -> VersionView:
-    """One version with its own body and sections. A hidden page or a missing version is 404."""
+    """One version with its own body and sections. A hidden page, a missing version and, for a
+    member, a version saved while the page was lead-only are all the same 404 (D-19, CR-01)."""
     page = await _visible_page_by_id(db, actor, page_id)
     row = (
         await db.execute(
             select(DocPageVersion).where(
-                DocPageVersion.page_id == page.id, DocPageVersion.version == version
+                DocPageVersion.page_id == page.id,
+                DocPageVersion.version == version,
+                version_visible_clause(actor),
             )
         )
     ).scalar_one_or_none()

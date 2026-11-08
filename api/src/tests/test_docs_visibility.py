@@ -219,3 +219,53 @@ async def test_lead_sees_the_lead_page_everywhere(client, secret, lead, login, a
     links = (await m.get_ticket(secret["ticket"]))["doc_links"]
     assert [(link["path"], link["exists"]) for link in links] == [(PATH, True)]
     assert _unwrap(links[0]["page_title"]) == TITLE
+
+
+async def test_lead_only_history_stays_hidden_after_the_page_becomes_team(
+    client, lead, member, login
+):
+    """CR-01: a lead writes a secret on a lead-only page, removes it and switches the page to
+    `team`. Members now see the page, but never the versions saved while it was lead-only: the
+    list leaves them out (title and change note too) and reading one is the same 404 as a
+    version that does not exist. Comments are not page content: the ones written while the page
+    was lead-only become visible with it (docs/ARCHITECTURE.md, known decisions)."""
+    async with SessionLocal() as db:
+        actor = await db.get(User, lead.id)
+        page = await docs_service.create_page(
+            db, actor=actor, path=PATH, title=TITLE, body_md=BODY, visibility="lead",
+            change_note="secret draft",
+        )  # fmt: skip
+        await docs_service.add_comment(
+            db, actor=actor, page_id=page.id, body_md="Written while lead-only."
+        )
+        saved = await docs_service.save_page(
+            db, actor=actor, page_id=page.id, revision=page.revision,
+            title="Team memo", body_md="# Team memo\n\nNothing secret.\n", visibility="team",
+            change_note="published",
+        )  # fmt: skip
+        assert saved.changed
+        await db.commit()
+        pid = page.id
+
+    member_auth = await login(client, member.username)
+    page_r = await _get(client, member_auth, f"/docs/pages/by-path/{PATH}")
+    assert page_r.status_code == 200 and page_r.json()["version"] == 2
+    listed = await _get(client, member_auth, f"/docs/pages/{pid}/versions")
+    assert listed.status_code == 200, listed.text
+    rows = listed.json()["versions"]
+    assert [(v["version"], v["visibility"]) for v in rows] == [(2, "team")]
+    _assert_missing(
+        await _get(client, member_auth, f"/docs/pages/{pid}/versions/1"),
+        await _get(client, member_auth, f"/docs/pages/{pid}/versions/99"),
+    )
+    assert (await _get(client, member_auth, f"/docs/pages/{pid}/versions/2")).status_code == 200
+    seen = repr((page_r.json(), listed.json()))
+    assert WORD not in seen and TITLE not in seen and "secret draft" not in seen
+    comments = (await _get(client, member_auth, f"/docs/pages/{pid}/comments")).json()["items"]
+    assert [c["body_md"] for c in comments] == ["Written while lead-only."]
+
+    lead_auth = await login(client, lead.username)
+    all_rows = (await _get(client, lead_auth, f"/docs/pages/{pid}/versions")).json()["versions"]
+    assert [(v["version"], v["visibility"]) for v in all_rows] == [(2, "team"), (1, "lead")]
+    old = await _get(client, lead_auth, f"/docs/pages/{pid}/versions/1")
+    assert old.status_code == 200 and WORD in old.json()["body_md"]
