@@ -468,7 +468,8 @@ export const DocView = ({ path, version }: Props) => {
         >
           History
         </Button>
-        {isTeam && !viewingVersion && <ArchiveMenu page={page} />}
+        {/* An archived page offers only Unarchive (in its banner), never Archive again (WR-04). */}
+        {isTeam && !viewingVersion && !page.archived && <ArchiveMenu page={page} />}
       </>
     ) : undefined
 

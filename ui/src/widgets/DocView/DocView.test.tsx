@@ -867,6 +867,13 @@ describe('DocView archive (05-09)', () => {
     await waitFor(() => expect(screen.queryByText('This page is archived.')).toBeNull())
   })
 
+  it('an archived team page offers Unarchive only, no More with Archive page', async () => {
+    renderAs('lead', 'product/login-flow', { [PAGE_GET]: () => json(200, teamPage(ARCHIVED)) })
+    expect(await screen.findByRole('button', { name: 'Unarchive page' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /More actions/ })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument()
+  })
+
   it('an archived repo page shows the banner with no Unarchive', async () => {
     renderAs('lead', 'tracker/architecture', {
       'GET /docs/pages/by-path/tracker/architecture': () => json(200, page(ARCHIVED)),
