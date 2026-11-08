@@ -1,7 +1,10 @@
+import { useState } from 'react'
 import { Alert, Button, Flex, Typography } from 'antd'
+import { PlusOutlined } from '@ant-design/icons'
 import { useSelector } from 'react-redux'
 import { useGetRoadmapQuery } from '@/entities/Phase'
 import { selectIsLead } from '@/entities/User'
+import { PhaseEditor } from '@/features/EditPhase'
 import { APP_NAME } from '@/shared/const/app'
 import { useDocumentTitle } from '@/shared/lib/hooks'
 import { RoadmapOverview, RoadmapOverviewSkeleton } from '@/widgets/RoadmapOverview'
@@ -10,8 +13,9 @@ const { Title, Text } = Typography
 
 /**
  * `/roadmap` (D-11): the overview for every signed-in user. It always says what is going on:
- * loading, failed with a way to retry, empty, or the open phases. Lead controls (New phase,
- * Import roadmap) arrive with 05.2-08 and 05.2-09, in the header and the `emptyActions` slot.
+ * loading, failed with a way to retry, empty, or the open phases. A lead gets New phase in the
+ * header and in the empty state (D-12, U33); members never see it (U26). Import roadmap joins
+ * both places with 05.2-09.
  */
 export const RoadmapPage = () => {
   const isLead = useSelector(selectIsLead)
@@ -22,6 +26,14 @@ export const RoadmapPage = () => {
     refetchOnReconnect: true,
     refetchOnMountOrArgChange: true,
   })
+  const [creating, setCreating] = useState(false)
+  // The editor's default number and its Depends on options until the full list arrives.
+  const known = data ? [...data.open, ...data.recently_closed, ...data.backlog] : []
+  const newPhase = (
+    <Button icon={<PlusOutlined />} onClick={() => setCreating(true)}>
+      New phase
+    </Button>
+  )
 
   let body
   if (isError && !data) {
@@ -38,21 +50,34 @@ export const RoadmapPage = () => {
   } else if (!data) {
     body = <RoadmapOverviewSkeleton />
   } else {
-    body = <RoadmapOverview data={data} isLead={isLead} />
+    body = (
+      <RoadmapOverview data={data} isLead={isLead} emptyActions={isLead ? newPhase : undefined} />
+    )
   }
 
   return (
     <Flex vertical gap={16}>
-      <div>
-        <Title level={3} style={{ margin: 0 }}>
-          Roadmap
-        </Title>
-        <Text type="secondary">
-          What the team builds next, phase by phase. Open a phase for its goal, success criteria and
-          tickets.
-        </Text>
-      </div>
+      <Flex gap={16} justify="space-between" align="flex-start" wrap>
+        <div style={{ minWidth: 0, flex: '1 1 320px' }}>
+          <Title level={3} style={{ margin: 0 }}>
+            Roadmap
+          </Title>
+          <Text type="secondary">
+            What the team builds next, phase by phase. Open a phase for its goal, success criteria
+            and tickets.
+          </Text>
+        </div>
+        {isLead && <Flex gap={8} wrap>{newPhase}</Flex>}
+      </Flex>
       {body}
+      {isLead && (
+        <PhaseEditor
+          mode="create"
+          phases={known}
+          open={creating}
+          onClose={() => setCreating(false)}
+        />
+      )}
     </Flex>
   )
 }

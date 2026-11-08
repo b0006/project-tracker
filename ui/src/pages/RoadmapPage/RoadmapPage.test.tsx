@@ -264,6 +264,36 @@ describe('RoadmapPage: states', () => {
   })
 })
 
+describe('RoadmapPage: New phase (lead)', () => {
+  it('shows New phase in the header to a lead and opens the New phase drawer', async () => {
+    renderPage(roadmap(), 'lead')
+    await screen.findByRole('list', { name: 'Open phases' })
+    const buttons = screen.getAllByRole('button', { name: /New phase/ })
+    expect(buttons).toHaveLength(1)
+    fireEvent.click(buttons[0])
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('New phase')).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Create phase' })).toBeInTheDocument()
+    // The open rows hold 5 and 15: the default is the next whole number.
+    expect(within(dialog).getByLabelText('Number')).toHaveValue('16')
+  })
+
+  it('shows New phase in the header and in the empty state of an empty roadmap', async () => {
+    renderPage(EMPTY, 'lead')
+    expect(await screen.findByText('No roadmap yet')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: /New phase/ })).toHaveLength(2)
+  })
+
+  it('shows a member no New phase, in the header or the empty state', async () => {
+    renderPage(EMPTY, 'member')
+    expect(await screen.findByText('No roadmap yet')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /New phase/ })).toBeNull()
+    renderPage(roadmap(), 'member')
+    await screen.findByRole('list', { name: 'Open phases' })
+    expect(screen.queryByRole('button', { name: /New phase/ })).toBeNull()
+  })
+})
+
 describe('RoadmapOverview: empty slot', () => {
   it('renders the actions the page passes for a lead', () => {
     render(
@@ -276,7 +306,7 @@ describe('RoadmapOverview: empty slot', () => {
       </MemoryRouter>,
     )
     expect(screen.getByText('No roadmap yet')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'New phase' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /New phase/ })).toBeInTheDocument()
   })
 
   it('shows no actions to a member even when given some', () => {
