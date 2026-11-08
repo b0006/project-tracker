@@ -17,5 +17,6 @@ export type {
 export { useGetTicketDevelopmentQuery, useResyncGithubMutation } from '@/shared/api'
 export { PrStateTag, ReviewTag, CiTag, LinkedOnlyTag, RevertTag } from './ui/GitHubTags'
 export { PrBadge } from './ui/PrBadge'
+export { PrRow } from './ui/PrRow'
 // The one GitHub link guard lives in shared (04-10); this is a re-export, never a second copy.
 export { safeGithubUrl } from '@/shared/lib/safeGithubUrl'
