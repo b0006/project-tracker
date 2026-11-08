@@ -350,10 +350,48 @@ async def test_an_unexpected_invite_crash_keeps_the_temporary_password(
     body = r.json()
     assert body["invite"] == {"status": "failed", "reason": "other"}
     assert len(body["temporary_password"]) == 16
-    assert str(boom) not in caplog.text  # only the exception class is logged
+    assert str(boom) not in caplog.text  # the class and the stack, never the message
+    assert "org invite failed unexpectedly" in caplog.text and type(boom).__name__ in caplog.text
+    assert body["temporary_password"] not in caplog.text
     async with SessionLocal() as db:
         user = (await db.execute(select(User).where(User.username == "ivan"))).scalar_one()
     assert user.github_login == "ivan-dev" and user.must_change_password
+
+
+async def test_an_invite_crash_logs_its_stack_but_no_token_or_response_body(
+    client: AsyncClient, lead_auth, monkeypatch, github, caplog
+):
+    """IN-05 R2: the catch-all logged only the class name, so a runner bug could not be found
+    from the logs. It now logs the stack (file, line, function) of the exception and its cause,
+    but no exception message: one that quotes the token or a GitHub response body stays out."""
+    body_text = '{"message": "private response body", "documentation_url": "x"}'
+
+    def helper_that_breaks() -> None:
+        raise ValueError(f"GitHub answered {body_text}")
+
+    async def crash(*_a, **_k):
+        try:
+            helper_that_breaks()
+        except ValueError as inner:
+            raise RuntimeError(f"Authorization: Bearer {TOKEN}") from inner
+
+    monkeypatch.setattr(runners, "invite_to_org", crash)
+    r = await client.post(
+        "/api/v1/users",
+        json={"username": "ivan", "name": "Ivan", "github_login": "ivan-dev", "send_invite": True},
+        headers=lead_auth,
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["invite"] == {"status": "failed", "reason": "other"}
+    [record] = [rec for rec in caplog.records if "org invite failed" in rec.getMessage()]
+    logged = record.getMessage()
+    assert record.exc_info is None  # no logging traceback, which would print the message
+    assert "RuntimeError" in logged and "ValueError" in logged
+    assert "in crash" in logged and "in helper_that_breaks" in logged
+    assert "test_github_invite.py" in logged
+    # Source lines are code (the f-string template, not its value), so only values matter.
+    for secret in (TOKEN, "private response body", r.json()["temporary_password"]):
+        assert secret not in caplog.text
 
 
 async def test_an_unexpected_invite_crash_on_patch_keeps_the_saved_handle(

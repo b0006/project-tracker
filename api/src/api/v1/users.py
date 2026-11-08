@@ -7,6 +7,7 @@ to the list for assignee pickers (D-05).
 from __future__ import annotations
 
 import logging
+import traceback
 from contextlib import AbstractAsyncContextManager
 
 from fastapi import APIRouter, Depends, status
@@ -49,8 +50,8 @@ async def _invite(db: AsyncSession, login: str | None) -> InviteResult:
     Total (WR-06 surface): the account or handle is already committed, and on create the
     one-time temporary password is only in this response, so no exception from the optional
     invite (an httpx error the client does not map, a bug in the runner) may turn the request
-    into a 500. Anything unexpected is `failed` / `other`; the log names the exception class
-    only, never a message that could carry a request detail."""
+    into a 500. Anything unexpected is `failed` / `other`; the log carries the exception class
+    and its stack (`_sanitized_trace`), never a message that could carry a request detail."""
     await db.commit()
     try:
         async with github_client() as client:
@@ -59,9 +60,25 @@ async def _invite(db: AsyncSession, login: str | None) -> InviteResult:
             else:
                 outcome = await runners.invite_to_org(client, org=settings.GITHUB_ORG, login=login)
     except Exception as exc:  # never lose the temporary password over the optional invite
-        log.error("org invite failed unexpectedly: %s", type(exc).__name__)
+        log.error("org invite failed unexpectedly: %s", _sanitized_trace(exc))
         return InviteResult(status="failed", reason="other")
     return InviteResult(status=outcome.status, reason=outcome.reason)
+
+
+def _sanitized_trace(exc: BaseException) -> str:
+    """The class and the stack frames (file, line, function, source line) of `exc` and of the
+    exceptions it was raised from, without any exception message (IN-05 R2): enough to find a
+    runner bug from the logs, while a message that may quote a GitHub response body, a header
+    or a URL never reaches them. `logging.exception` would print `str(exc)`; this does not."""
+    parts: list[str] = []
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen and len(parts) < 4:
+        seen.add(id(current))
+        frames = "".join(traceback.format_list(traceback.extract_tb(current.__traceback__)))
+        parts.append(f"{type(current).__name__} (message withheld)\n{frames.rstrip()}")
+        current = current.__cause__ or current.__context__
+    return "\n-- raised while handling --\n".join(parts)
 
 
 @router.get("", response_model=list[UserResponse])
