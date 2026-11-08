@@ -405,6 +405,32 @@ describe('ResyncAllButton', () => {
     expect(posts()).toHaveLength(1)
   })
 
+  // R2 ui WR-03: AntD keeps Not now and Esc live while OK is loading. Cancelling then must not
+  // re-enable the button, or a second team reconcile could start during the first.
+  it.each([
+    ['Not now', () => fireEvent.click(screen.getByRole('button', { name: 'Not now' }))],
+    [
+      'Esc',
+      () => fireEvent.keyDown(document.querySelector('.ant-modal-wrap') as HTMLElement, { key: 'Escape' }),
+    ],
+  ])('stays disabled after %s during an in-flight run, until that run answers', async (_, cancel) => {
+    let release: (r: Response) => void = () => {}
+    fetchMock.mockImplementation(() => new Promise<Response>((resolve) => (release = resolve)))
+    const { onResult } = renderAll()
+    fireEvent.click(allButton())
+    fireEvent.click(await screen.findByRole('button', { name: 'Resync all' }))
+    await waitFor(() => expect(posts()).toHaveLength(1))
+    cancel()
+    await waitFor(() => expect(confirmClosed()).toBe(true))
+    expect(allButton()).toBeDisabled()
+    fireEvent.click(allButton())
+    expect(posts()).toHaveLength(1)
+    release(json(200, result()))
+    await waitFor(() => expect(onResult).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(allButton()).not.toBeDisabled())
+    expect(posts()).toHaveLength(1)
+  })
+
   it('shows the error copy as a toast, closes the confirm and reports nothing', async () => {
     fetchMock.mockResolvedValue(json(502, { detail: 'x', code: 'github_unavailable' }))
     const { onResult } = renderAll()

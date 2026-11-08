@@ -21,13 +21,17 @@ interface Props {
  *
  * One confirm and one run at a time (ui1 IN-05): a synchronous ref ignores clicks while a confirm
  * is open or a run is in flight, and the button stays disabled meanwhile, so a fast double click
- * can never queue two team reconciles. `onStart` lets the card clear the previous result, so a
- * failed run never leaves an older success on screen.
+ * can never queue two team reconciles. Closing the confirm with "Not now" or Esc while the run is
+ * in flight keeps the button disabled until that run answers. `onStart` lets the card clear the
+ * previous result, so a failed run never leaves an older success on screen.
  */
 export const ResyncAllButton = ({ onResult, onStart }: Props) => {
   const { modal, message } = App.useApp()
   const [resync] = useResyncGithubMutation()
   const busyRef = useRef(false)
+  // True from OK until the server answers. AntD keeps "Not now" and Esc live while `onOk`'s
+  // promise is pending, so a cancel during the run must not release the guard (R2 ui WR-03).
+  const runningRef = useRef(false)
   const [busy, setBusy] = useState(false)
 
   const release = () => {
@@ -36,6 +40,7 @@ export const ResyncAllButton = ({ onResult, onStart }: Props) => {
   }
 
   const run = () => {
+    runningRef.current = true
     onStart?.()
     return resync({ resyncRequest: {} })
       .unwrap()
@@ -43,7 +48,10 @@ export const ResyncAllButton = ({ onResult, onStart }: Props) => {
       .catch((e: unknown) => {
         message.error(errorMessage(getErrorCode(e)))
       })
-      .finally(release)
+      .finally(() => {
+        runningRef.current = false
+        release()
+      })
   }
 
   const confirm = () => {
@@ -57,7 +65,10 @@ export const ResyncAllButton = ({ onResult, onStart }: Props) => {
       okText: 'Resync all',
       cancelText: 'Not now',
       onOk: run,
-      onCancel: release,
+      // Only a cancel before OK frees the button; once the run started, its own end does.
+      onCancel: () => {
+        if (!runningRef.current) release()
+      },
     })
   }
 
