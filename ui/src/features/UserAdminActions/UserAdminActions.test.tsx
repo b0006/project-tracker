@@ -525,6 +525,30 @@ describe('UserAdminActions', () => {
       )
     })
 
+    it('on your own row the email extra and the toast say a confirmation link is sent', async () => {
+      patchUser.mockReturnValue(ok({ ...me, email: 'lena@new.example' }))
+      const dialog = await openContacts({ ...me, email: 'lena@example.com' }, true)
+      expect(within(dialog).queryByText(EMAIL_EXTRA)).toBeNull()
+      expect(within(dialog).getByText('A new address gets a confirmation link by email.')).toBeInTheDocument()
+      type(dialog, 'Email (optional)', 'lena@new.example')
+      fireEvent.change(await within(dialog).findByLabelText('Current password'), {
+        target: { value: 'my-current-pw' },
+      })
+      save(dialog)
+      expect(
+        await screen.findByText('Contact details saved. Check lena@new.example to confirm your new address.'),
+      ).toBeInTheDocument()
+      expect(screen.queryByText('Contact details saved for Lena.')).toBeNull()
+    })
+
+    it('on your own row a Telegram-only change keeps the plain toast', async () => {
+      patchUser.mockReturnValue(ok({ ...me, telegram_handle: 'lena_tg' }))
+      const dialog = await openContacts({ ...me, email: 'lena@example.com' }, true)
+      type(dialog, 'Telegram (optional)', 'lena_tg')
+      save(dialog)
+      expect(await screen.findByText('Contact details saved for Lena.')).toBeInTheDocument()
+    })
+
     it('on your own row a letter-case change of the email asks for no password', async () => {
       const dialog = await openContacts({ ...me, email: 'lena@example.com' }, true)
       type(dialog, 'Email (optional)', 'Lena@Example.com')

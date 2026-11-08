@@ -27,6 +27,8 @@ interface Props {
 
 const EMAIL_EXTRA =
   "Saved as unconfirmed, and no email is sent now. It's confirmed the first time they sign in with an email link."
+// The lead's own row: the server mails a confirmation link for a self change, as Settings does.
+const EMAIL_EXTRA_SELF = 'A new address gets a confirmation link by email.'
 const TELEGRAM_EXTRA = 'Their Telegram username. A leading @ is fine.'
 
 /**
@@ -35,7 +37,7 @@ const TELEGRAM_EXTRA = 'Their Telegram username. A leading @ is fine.'
  * the registration-page rules; only changed fields are sent with `PATCH /users/{id}`, and an
  * emptied one sends null. A lead-set email is saved unconfirmed and no mail goes out (D-02). On
  * the lead's own row a different address asks for the current password, unless the fresh-link
- * window is open (D-03, D-10). Esc and the mask close it unless the request is in flight.
+ * window is open (D-03, D-10), and the server mails a confirmation link, as from Settings. Esc and the mask close it unless the request is in flight.
  */
 export const ContactDetailsModal = ({ user, isSelf, open, onClose }: Props) => {
   const { message } = App.useApp()
@@ -73,7 +75,12 @@ export const ContactDetailsModal = ({ user, isSelf, open, onClose }: Props) => {
     submitting.current = true
     try {
       await patchUser({ userId: user.id, userPatchRequest: patch }).unwrap()
-      message.success(`Contact details saved for ${name}.`)
+      const newAddress = isSelf && patch.email && emailDiffers(patch.email, user.email) ? patch.email : null
+      message.success(
+        newAddress
+          ? `Contact details saved. Check ${newAddress} to confirm your new address.`
+          : `Contact details saved for ${name}.`,
+      )
       onClose()
     } catch (e: unknown) {
       const code = getErrorCode(e)
@@ -123,7 +130,7 @@ export const ContactDetailsModal = ({ user, isSelf, open, onClose }: Props) => {
         <Form.Item
           label="Email (optional)"
           name="email"
-          extra={EMAIL_EXTRA}
+          extra={isSelf ? EMAIL_EXTRA_SELF : EMAIL_EXTRA}
           rules={[
             { type: 'email', transform: (v?: string) => v?.trim(), message: EMAIL_INVALID },
             { max: EMAIL_MAX, transform: (v?: string) => v?.trim(), message: EMAIL_INVALID },
