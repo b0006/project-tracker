@@ -3,10 +3,11 @@
 A sibling of `inbox.drain_once`, with a network call between two short transactions like the
 network runners (RESEARCH Pattern 7, CLAUDE.md "no network call inside a transaction"):
 
-1. session 1 picks the oldest due row (`email_service.next_due`). An expired row is failed
-   (`expired`) and never sent; once `EMAIL_SEND_DAILY_BUDGET` rows went out in the last 24 h the
-   drain stops (one WARNING per tick). Otherwise it claims the row with a lease (`attempts + 1`,
-   `next_attempt_at = now + CLAIM_LEASE`), takes a plain snapshot and commits;
+1. session 1 picks the next due row (`email_service.next_due`: sign-in links first, then the
+   oldest). An expired row is failed (`expired`) and never sent; once `EMAIL_SEND_DAILY_BUDGET`
+   rows went out in the last 24 h the drain stops (one WARNING per tick). Otherwise it claims
+   the row with a lease (`attempts + 1`, `next_attempt_at = now + CLAIM_LEASE`), takes a plain
+   snapshot and commits;
 2. with no session open, the message goes to Resend (`client.send`), or for the `console`
    backend to the log;
 3. session 2 records the result (`email_service.record_result`) and commits.

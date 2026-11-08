@@ -23,7 +23,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 
-from sqlalchemy import func, select, update
+from sqlalchemy import case, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.config import settings
@@ -130,12 +130,18 @@ def verify_email_message(url: str) -> tuple[str, str, str]:
 
 
 async def next_due(db: AsyncSession, *, now: datetime) -> OutboundEmail | None:
-    """The oldest due pending row (`next_attempt_at <= now`), or None."""
+    """The next due pending row (`next_attempt_at <= now`), or None. Sign-in links (`login_link`)
+    come before every other kind, then the oldest due first (WR-01 round 2): a 15-minute link
+    must never wait behind a flood of 48-hour confirmation mails until it expires unsent."""
     return (
         await db.execute(
             select(OutboundEmail)
             .where(OutboundEmail.status == "pending", OutboundEmail.next_attempt_at <= now)
-            .order_by(OutboundEmail.next_attempt_at, OutboundEmail.id)
+            .order_by(
+                case((OutboundEmail.kind == "login_link", 0), else_=1),
+                OutboundEmail.next_attempt_at,
+                OutboundEmail.id,
+            )
             .limit(1)
         )
     ).scalar_one_or_none()

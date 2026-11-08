@@ -464,6 +464,48 @@ async def test_nothing_is_sent_once_the_daily_budget_is_used(
     await client.aclose()
 
 
+async def _queue_verify(*, now: datetime = NOW, to: str = "alice@example.com") -> int:
+    subject, text, html = email_service.verify_email_message(URL)
+    async with SessionLocal() as db:
+        row = await email_service.queue(
+            db,
+            kind="verify_email",
+            to_email=to,
+            subject=subject,
+            body_text=text,
+            body_html=html,
+            expires_at=now + timedelta(hours=48),
+            now=now,
+        )
+        await db.commit()
+        return row.id
+
+
+async def test_a_sign_in_link_is_sent_before_older_confirmation_mail(resend_backend):
+    # WR-01 (round 2): a confirmation flood queued earlier must not hold a 15-minute sign-in
+    # link back until it expires unsent. Login links go first, then the oldest due row.
+    older = [await _queue_verify(now=NOW - timedelta(minutes=10 - i)) for i in range(3)]
+    login_id = await _queue_login()
+    client, rec = mailer(_answer(200, {"id": "x"}))
+    with _travel(NOW):
+        sent = await outbox.drain_outbox(
+            SessionLocal, client=client, now=NOW, stop=asyncio.Event(), budget=1
+        )
+    assert sent == 1
+    assert (await _row(login_id)).status == "sent"
+    assert [(await _row(i)).status for i in older] == ["pending"] * 3
+    assert json.loads(rec.requests[0].content)["subject"] == email_service.LOGIN_LINK_SUBJECT
+
+    # The rest then goes out oldest first.
+    with _travel(NOW):
+        sent = await outbox.drain_outbox(
+            SessionLocal, client=client, now=NOW, stop=asyncio.Event(), budget=1
+        )
+    assert sent == 1
+    await client.aclose()
+    assert [(await _row(i)).status for i in older] == ["sent", "pending", "pending"]
+
+
 # ── no session open during the call ─────────────────────────────────────────────────────────
 
 
