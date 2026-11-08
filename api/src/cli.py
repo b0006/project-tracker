@@ -1,10 +1,15 @@
-"""Admin CLI: `python -m src.cli create-user | reset-password | set-role | create-api-token |
-revoke-api-token | github-reconcile | docs-sync | seed`.
+"""Admin CLI: `python -m src.cli create-user | reset-password | login-link | set-role |
+create-api-token | revoke-api-token | github-reconcile | docs-sync | seed`.
 
 The operator (shell access on the box) acts as `SYSTEM`, which passes the lead checks in
 `user_service`. Passwords are never taken on the command line, where they would land in shell
 history (T-01-20): `create-user` and `reset-password` generate a one-time temporary password and
 print it once. The user must replace it at first sign-in.
+
+`login-link` prints the lead's one-time sign-in link for a teammate once (D-11): a 24-hour,
+single-use `lead_login` link that supersedes the teammate's older unused ones and works whether or
+not they have an email. Only the token's sha256 is stored, and the audit log line carries ids
+only. It exists on REST (the Users page) and here, never over MCP.
 
 `create-api-token` issues a `skut_` API token for an active account that has set its own password
 and prints it once (only the sha256 is stored), so an operator can script against the API without
@@ -37,7 +42,7 @@ from .core.errors import AppError, ConflictError, NotFoundError
 from .core.security import generate_api_token, hash_password
 from .integrations.github_client import GitHubClient, GitHubError
 from .models import ApiToken, Ticket, User
-from .services import docs_service, user_service
+from .services import docs_service, signin_service, user_service
 from .services.authz import SYSTEM
 from .services.ticket_service import create_ticket
 from .worker import runners
@@ -105,6 +110,36 @@ def reset_password(
         raise _fail(e) from None
     typer.echo(f"Password reset for #{user.id}: {user.username}")
     _print_temp(temp)
+
+
+async def _login_link(username: str) -> tuple[User, str, datetime]:
+    async with SessionLocal() as db:
+        # exclude_system=False: the service then refuses the GitHub account with `system_user`
+        # (D-11), which tells the operator why, where `not_found` would mislead.
+        found = await user_service.get_user_by_username_ci(db, username, exclude_system=False)
+        if found is None:
+            raise NotFoundError("not_found", f"No user named {username.strip()!r}.")
+        url, expires_at = await signin_service.create_lead_login_link(
+            db, actor=SYSTEM, user_id=found.id, now=datetime.now(UTC)
+        )
+        await db.commit()
+        await db.refresh(found)
+        return found, url, expires_at
+
+
+@app.command("login-link")
+def login_link(
+    username: str = typer.Option(..., "--username", "-u"),
+) -> None:
+    """Print a one-time sign-in link for a teammate (any letter case), valid 24 hours, shown
+    once. Send it to them privately; their older unused links stop working."""
+    try:
+        user, url, _ = asyncio.run(_login_link(username))
+    except AppError as e:
+        raise _fail(e) from None
+    typer.echo(
+        f"One-time sign-in link for {user.username} (works once, for 24 hours; shown once): {url}"
+    )
 
 
 async def _set_role(username: str, role: str) -> User:
