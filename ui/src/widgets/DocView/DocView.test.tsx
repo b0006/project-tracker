@@ -770,3 +770,113 @@ describe('DocView history (lead)', () => {
     expect(screen.getByTestId('doc-version-banner')).toBeInTheDocument()
   })
 })
+
+describe('DocView archive (05-09)', () => {
+  const ARCHIVED = { archived: true, archived_at: '2026-11-08T16:00:00Z' }
+
+  it('a lead sees Edit, History and More on a team page; More holds Archive page', async () => {
+    renderAs('lead', 'product/login-flow', { [PAGE_GET]: () => json(200, teamPage()) })
+    const meta = await screen.findByTestId('doc-meta')
+    const more = within(meta).getByRole('button', { name: 'More actions for Login flow' })
+    expect(
+      within(meta)
+        .getAllByRole('button')
+        .map((b) => b.getAttribute('aria-label') ?? b.textContent),
+    ).toEqual(['Edit', 'History', 'More actions for Login flow'])
+    fireEvent.click(more)
+    expect(await screen.findByText('Archive page')).toBeInTheDocument()
+  })
+
+  it('a lead sees no More on a repo page, a member none anywhere', async () => {
+    const { unmount } = renderAs('lead', 'tracker/architecture', {
+      'GET /docs/pages/by-path/tracker/architecture': () => json(200, page()),
+    })
+    await screen.findByTestId('doc-meta')
+    expect(screen.queryByRole('button', { name: /More actions/ })).toBeNull()
+    unmount()
+    renderAs('member', 'product/login-flow', { [PAGE_GET]: () => json(200, teamPage()) })
+    await screen.findByTestId('doc-meta')
+    expect(screen.queryByRole('button', { name: /More actions/ })).toBeNull()
+  })
+
+  it('hides More while an old version is shown', async () => {
+    renderAs(
+      'lead',
+      'product/login-flow',
+      {
+        [PAGE_GET]: () => json(200, teamPage({ version: 3 })),
+        'GET /docs/pages/12/versions/1': () => json(200, versionOf()),
+      },
+      1,
+    )
+    await screen.findByTestId('doc-version-banner')
+    expect(screen.queryByRole('button', { name: /More actions/ })).toBeNull()
+  })
+
+  it('archiving from More shows the archived banner on the page', async () => {
+    let current = teamPage()
+    renderAs('lead', 'product/login-flow', {
+      [PAGE_GET]: () => json(200, current),
+      'POST /docs/pages/12/archive': () => {
+        current = teamPage({ ...ARCHIVED, revision: 2 })
+        return json(200, current)
+      },
+    })
+    fireEvent.click(await screen.findByRole('button', { name: 'More actions for Login flow' }))
+    fireEvent.click(await screen.findByText('Archive page'))
+    const ok = await screen.findByRole('button', { name: 'Archive page' })
+    fireEvent.click(ok)
+    expect(await screen.findByText('Archived Login flow.')).toBeInTheDocument()
+    expect(await screen.findByText('This page is archived.')).toBeInTheDocument()
+    expect(screen.getByText('Sign in.')).toBeInTheDocument()
+  })
+
+  it('everyone sees the archived banner (not closable); only a lead gets Unarchive page', async () => {
+    const { unmount } = renderAs('member', 'product/login-flow', {
+      [PAGE_GET]: () => json(200, teamPage(ARCHIVED)),
+    })
+    const title = await screen.findByText('This page is archived.')
+    expect(
+      screen.getByText("It's hidden from the tree and search, but links to it still work."),
+    ).toBeInTheDocument()
+    const alert = title.closest('.ant-alert') as HTMLElement
+    expect(alert.className).toMatch(/ant-alert-warning/)
+    expect(within(alert).queryByRole('button', { name: /close/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Unarchive page' })).toBeNull()
+    // Among the page chrome banners.
+    expect(within(screen.getByTestId('doc-meta')).getByText('This page is archived.')).toBe(title)
+    unmount()
+    renderAs('lead', 'product/login-flow', { [PAGE_GET]: () => json(200, teamPage(ARCHIVED)) })
+    expect(await screen.findByRole('button', { name: 'Unarchive page' })).toBeInTheDocument()
+  })
+
+  it('Unarchive page brings the page back without a confirm', async () => {
+    let current = teamPage(ARCHIVED)
+    renderAs('lead', 'product/login-flow', {
+      [PAGE_GET]: () => json(200, current),
+      'POST /docs/pages/12/unarchive': () => {
+        current = teamPage({ revision: 3 })
+        return json(200, current)
+      },
+    })
+    fireEvent.click(await screen.findByRole('button', { name: 'Unarchive page' }))
+    expect(await screen.findByText('Login flow is back in the tree and search.')).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByText('This page is archived.')).toBeNull())
+  })
+
+  it('an archived repo page shows the banner with no Unarchive', async () => {
+    renderAs('lead', 'tracker/architecture', {
+      'GET /docs/pages/by-path/tracker/architecture': () => json(200, page(ARCHIVED)),
+    })
+    expect(await screen.findByText('This page is archived.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Unarchive page' })).toBeNull()
+  })
+
+  it('offers no way to delete a page', async () => {
+    renderAs('lead', 'product/login-flow', { [PAGE_GET]: () => json(200, teamPage()) })
+    fireEvent.click(await screen.findByRole('button', { name: 'More actions for Login flow' }))
+    await screen.findByText('Archive page')
+    expect(screen.queryByText(/delete/i)).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: /delete/i })).toBeNull()
+  })
+})

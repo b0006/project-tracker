@@ -1,12 +1,14 @@
+import type { ReactNode } from 'react'
 import { configureStore } from '@reduxjs/toolkit'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { DocPage, DocTreeRow } from '@/entities/Doc'
+import { useListDocTreeQuery, type DocPage, type DocTreeRow } from '@/entities/Doc'
 import { authReducer, setUser, type User } from '@/entities/User'
 import { clearAccessToken, rtkApi, setAccessToken, trackerApi } from '@/shared/api'
+import { ArchiveMenu, UnarchiveButton } from './ArchiveActions'
 import { DocEditor } from './DocEditor'
 import {
   followPath,
@@ -640,5 +642,110 @@ describe('DocEditor edit', () => {
       store.getState() as never,
     )
     expect(cached.data?.body_md).toBe('New body')
+  })
+})
+
+/** Subscribes to the tree, so an archive's invalidation shows up as a second tree request. */
+const TreeProbe = () => {
+  useListDocTreeQuery()
+  return null
+}
+
+const renderArchive = (ui: ReactNode) => {
+  const store = configureStore({
+    reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
+    middleware: (gDM) => gDM().concat(rtkApi.middleware),
+  })
+  store.dispatch(
+    setUser({
+      id: 1,
+      username: 'lena',
+      name: 'Lena',
+      role: 'lead',
+      is_active: true,
+      must_change_password: false,
+      avatar_color: null,
+    } as User),
+  )
+  return render(
+    <Provider store={store}>
+      <MemoryRouter>
+        <App>
+          <TreeProbe />
+          {ui}
+        </App>
+      </MemoryRouter>
+    </Provider>,
+  )
+}
+
+const treeRequests = () => calls.filter((c) => c.method === 'GET' && c.path === '/docs/tree')
+
+const openArchiveConfirm = async () => {
+  fireEvent.click(screen.getByRole('button', { name: 'More actions for Login flow' }))
+  fireEvent.click(await screen.findByText('Archive page'))
+  await waitFor(() => expect(openDialogs()).toHaveLength(1))
+  return openDialogs()[0]
+}
+
+describe('ArchiveMenu', () => {
+  it('More holds one item, Archive page, and asks a non-destructive confirm; Keep page does nothing', async () => {
+    renderArchive(<ArchiveMenu page={docPage()} />)
+    const dialog = await openArchiveConfirm()
+    expect(dialog).toHaveTextContent('Archive Login flow?')
+    expect(dialog).toHaveTextContent(
+      'It leaves the tree and search. Links to it keep working, and you can unarchive it from the page.',
+    )
+    const ok = within(dialog).getByRole('button', { name: 'Archive page' })
+    expect(ok.className).not.toMatch(/dangerous/)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Keep page' }))
+    await waitFor(() => expect(openDialogs()).toHaveLength(0))
+    expect(writes()).toEqual([])
+  })
+
+  it('Archive page archives, toasts and refetches the tree', async () => {
+    routes['POST /docs/pages/12/archive'] = () =>
+      json(200, docPage({ archived: true, archived_at: '2026-11-08T16:00:00Z', revision: 2 }))
+    renderArchive(<ArchiveMenu page={docPage()} />)
+    await waitFor(() => expect(treeRequests()).toHaveLength(1))
+    const dialog = await openArchiveConfirm()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Archive page' }))
+    expect(await screen.findByText('Archived Login flow.')).toBeInTheDocument()
+    expect(writes()).toEqual([{ method: 'POST', path: '/docs/pages/12/archive', body: undefined }])
+    await waitFor(() => expect(treeRequests()).toHaveLength(2))
+  })
+
+  it('a failed archive toasts the error copy', async () => {
+    routes['POST /docs/pages/12/archive'] = () =>
+      json(409, { detail: 'repo', code: 'doc_read_only' })
+    renderArchive(<ArchiveMenu page={docPage()} />)
+    const dialog = await openArchiveConfirm()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Archive page' }))
+    expect(
+      await screen.findByText('This page is maintained in the repo. Change it with a pull request.'),
+    ).toBeInTheDocument()
+  })
+})
+
+describe('UnarchiveButton', () => {
+  it('unarchives at once (no confirm), toasts and refetches the tree', async () => {
+    routes['POST /docs/pages/12/unarchive'] = () => json(200, docPage({ revision: 3 }))
+    renderArchive(
+      <UnarchiveButton page={docPage({ archived: true, archived_at: '2026-11-08T16:00:00Z' })} />,
+    )
+    await waitFor(() => expect(treeRequests()).toHaveLength(1))
+    fireEvent.click(screen.getByRole('button', { name: 'Unarchive page' }))
+    expect(await screen.findByText('Login flow is back in the tree and search.')).toBeInTheDocument()
+    expect(openDialogs()).toHaveLength(0)
+    expect(writes()).toEqual([{ method: 'POST', path: '/docs/pages/12/unarchive', body: undefined }])
+    await waitFor(() => expect(treeRequests()).toHaveLength(2))
+  })
+
+  it('a failed unarchive toasts the error copy', async () => {
+    routes['POST /docs/pages/12/unarchive'] = () =>
+      json(500, { detail: 'boom', code: 'internal_error' })
+    renderArchive(<UnarchiveButton page={docPage({ archived: true })} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Unarchive page' }))
+    await waitFor(() => expect(document.querySelector('.ant-message-error')).not.toBeNull())
   })
 })
