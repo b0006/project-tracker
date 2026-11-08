@@ -465,3 +465,16 @@ describe('Markdown attachments load with the access token (R2 WR-01)', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 })
+
+describe('Markdown app-route case and relative images (R2 IN-05)', () => {
+  it('makes /Docs/x a router link, as the router would match it', () => {
+    renderMd('[d](/Docs/tracker/architecture)')
+    expect(screen.getByRole('link', { name: 'd' })).toHaveAttribute('data-discover')
+  })
+
+  it('renders a relative image as its alt text, never a broken img', () => {
+    const { container } = renderMd('![diagram](img.png)')
+    expect(container.querySelector('img')).toBeNull()
+    expect(screen.getByText('diagram')).toBeInTheDocument()
+  })
+})

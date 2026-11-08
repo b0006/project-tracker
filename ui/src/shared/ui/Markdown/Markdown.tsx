@@ -30,9 +30,9 @@ const MAILTO = /^mailto:/i
 const NEW_TAB = { target: '_blank', rel: 'noopener noreferrer' } as const
 
 // The first path segment of every app route (`docs`, `tickets`, `board`, ...): only these paths are
-// router links. Server paths on this origin (`/mcp`, `/healthz`) and anything else stay plain
-// same-tab links, never the catch-all (CR-01); an attachment (`/api/v1/attachments/5`) is fetched
-// with the token (R2 WR-01).
+// router links, matched case-insensitively as the router matches them (`/Docs/x`, R2 IN-05). Server
+// paths on this origin (`/mcp`, `/healthz`) and anything else stay plain same-tab links, never the
+// catch-all (CR-01); an attachment (`/api/v1/attachments/5`) is fetched with the token (R2 WR-01).
 const APP_SEGMENTS = new Set(
   Object.values(RoutePaths)
     .map((route) => route.split('/')[1])
@@ -41,7 +41,7 @@ const APP_SEGMENTS = new Set(
 
 const isAppRoute = (path: string): boolean => {
   const segment = /^\/([^/?#]*)/.exec(path)?.[1] ?? ''
-  return segment === '' || APP_SEGMENTS.has(segment)
+  return segment === '' || APP_SEGMENTS.has(segment.toLowerCase())
 }
 
 /** Where a link goes: an app route (router link), another path on this origin (plain link), an
@@ -148,7 +148,10 @@ const MdImg = ({ src, alt }: Props_<'img'>) => {
   const target = url ? linkTarget(url) : null
   const file = target?.kind === 'server' ? attachmentPath(target.href) : null
   if (file) return <AttachmentImage path={file} alt={alt} inLink={inLink} />
-  if (target && (target.kind === 'route' || target.kind === 'server')) {
+  // A relative src (`img.png`) resolves against whatever page shows the markdown, so it never
+  // names a real file (the SPA answers index.html): its alt text instead (R2 IN-05).
+  const rooted = url.startsWith('/') || SCHEME.test(url)
+  if (rooted && target && (target.kind === 'route' || target.kind === 'server')) {
     return <img src={target.href} alt={alt ?? ''} style={{ maxWidth: '100%', borderRadius: 4 }} />
   }
   if (target?.kind === 'external' && HTTP.test(url)) {
