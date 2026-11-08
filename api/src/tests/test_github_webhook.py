@@ -680,3 +680,28 @@ async def test_a_poison_delivery_ends_failed_after_5_attempts_and_never_blocks_t
     assert "ValidationError" in bad.error and "pull_request.number" in bad.error
     assert POISON_TEXT not in caplog.text
     assert len(await _status_events(a)) == 1
+
+
+@pytest.mark.usefixtures("webhook_secret", "heartbeat")
+async def test_the_auto_add_after_a_github_move_is_marked_as_github(
+    client: AsyncClient, alice: User
+):
+    """A GitHub move into IN_PROGRESS adds the ticket to the week; that CYCLE_CHANGE carries the
+    same `source: github` marker, so the history credits "GitHub" rather than the system user's
+    raw id (found in the pre-deploy browser check)."""
+    a = await _ticket(alice, title="branch and title")
+    fixture = load_fixture(DRAFT_PR, keys={1: a})
+    raw, headers = signed(fixture)
+    assert (await client.post(URL, content=raw, headers=headers)).status_code == 202
+    assert (await _tick()).ok is True
+
+    async with SessionLocal() as db:
+        rows = await db.execute(
+            select(ActivityEvent).where(
+                ActivityEvent.ticket_id == a, ActivityEvent.kind == "CYCLE_CHANGE"
+            )
+        )
+        [event] = list(rows.scalars())
+    assert event.payload_json["reason"] == "auto_add"
+    assert event.payload_json["source"] == "github"
+    assert event.actor_id == await _system_user_id()

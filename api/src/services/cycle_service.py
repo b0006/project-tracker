@@ -133,6 +133,7 @@ async def add_ticket(
     ticket: Ticket,
     reason: str,
     now: datetime | None = None,
+    event_extra: dict[str, Any] | None = None,
 ) -> CycleTicket:
     """Point `ticket` at `cycle` (through `update_ticket`, so a CYCLE_CHANGE event is written)
     and write its membership row. `reason` is plan | carry_over | auto_add.
@@ -156,7 +157,12 @@ async def add_ticket(
                 old_row.removed_at = now
 
     await update_ticket(
-        db, actor=actor, ticket=ticket, patch={"cycle_id": cycle.id}, cycle_reason=reason
+        db,
+        actor=actor,
+        ticket=ticket,
+        patch={"cycle_id": cycle.id},
+        cycle_reason=reason,
+        event_extra=event_extra,
     )
     mid_cycle = False if reason == "carry_over" else now >= cycle.starts_at
     return await _upsert_row(db, cycle=cycle, ticket=ticket, now=now, added_mid_cycle=mid_cycle)
@@ -837,6 +843,7 @@ async def auto_add(
     ticket: Ticket,
     active: Cycle,
     now: datetime | None = None,
+    event_extra: dict[str, Any] | None = None,
 ) -> CycleTicket | None:
     """D-22: a ticket that moved into IN_PROGRESS joins the active cycle. A ticket already in it
     gets nothing. Otherwise `add_ticket(reason="auto_add")`: one CYCLE_CHANGE, no notification
@@ -845,7 +852,13 @@ async def auto_add(
     if ticket.cycle_id == active.id:
         return None
     return await add_ticket(
-        db, actor=actor, cycle=active, ticket=ticket, reason="auto_add", now=now
+        db,
+        actor=actor,
+        cycle=active,
+        ticket=ticket,
+        reason="auto_add",
+        now=now,
+        event_extra=event_extra,
     )
 
 

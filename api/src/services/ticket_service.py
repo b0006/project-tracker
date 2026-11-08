@@ -320,6 +320,13 @@ async def update_ticket(
                 "from": await _cycle_key_of(db, old_cycle),
                 "to": await _cycle_key_of(db, new_cycle),
                 "reason": cycle_reason,
+                # A GitHub-driven auto-add carries the same `source` marker as the status move
+                # that caused it, so the history credits "GitHub", not the system user's id.
+                **(
+                    {"source": event_extra["source"]}
+                    if event_extra and "source" in event_extra
+                    else {}
+                ),
             },
             notify=cycle_reason == "plan",
         )
@@ -327,7 +334,9 @@ async def update_ticket(
     if active is not None:
         from . import cycle_service
 
-        await cycle_service.auto_add(db, actor=actor, ticket=ticket, active=active)
+        await cycle_service.auto_add(
+            db, actor=actor, ticket=ticket, active=active, event_extra=event_extra
+        )
 
     return ticket
 
