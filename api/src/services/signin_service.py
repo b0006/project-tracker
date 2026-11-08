@@ -2,8 +2,9 @@
 
 A request for a link answers the same way whether or not the address has an account: this
 module returns None either way and the adapter sends one constant 202 body. Mail is only queued
-in the outbox (D-13), never sent here, so the answer's timing does not depend on the account
-either (Pitfall 12).
+in the outbox (D-13), never sent here, so no provider latency shows in the answer; the few extra
+DB statements of a live account are hidden by the adapter's minimum answer time
+(`EMAIL_LINK_MIN_RESPONSE_SECONDS`, WR-03, Pitfall 12).
 
 Spending a link (the link page's button, or the emailed 6-digit code) fails with one error,
 `invalid_link`, for every reason: unknown, used, superseded or expired token, wrong code, unknown

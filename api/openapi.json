@@ -5022,7 +5022,7 @@
     },
     "/auth/email-link": {
       "post": {
-        "description": "Public (D-07): email a 15-minute sign-in link and a 6-digit code to the address's account.\nThe answer is always this 202 with the same body, so it never tells whether the address has an\naccount; the mail is only queued, so the timing does not tell either.",
+        "description": "Public (D-07): email a 15-minute sign-in link and a 6-digit code to the address's account.\nThe answer is always this 202 with the same body, so it never tells whether the address has an\naccount. The mail is only queued, and every answer is padded to the same minimum time, so the\ntiming does not tell either.",
         "operationId": "request_email_link",
         "requestBody": {
           "content": {

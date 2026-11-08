@@ -25,6 +25,8 @@ os.environ["MAX_UPLOAD_SIZE_BYTES"] = "26214400"
 # slowapi — loosen login rate limit during tests (the prod default of 5/min is too tight for a suite)
 os.environ["LOGIN_RATE_LIMIT"] = "1000/minute"
 os.environ["LOGIN_GLOBAL_RATE_LIMIT"] = "100000/minute"
+# The email-link answer floor (WR-03) would add 0.3 s to every request; one test sets it back.
+os.environ["EMAIL_LINK_MIN_RESPONSE_SECONDS"] = "0"
 
 from src.core.db import SessionLocal, engine, make_engine
 from src.core.security import hash_password

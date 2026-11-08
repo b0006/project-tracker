@@ -32,6 +32,8 @@ Refresh JWTs are single-use and logout denylists the presented one (WR-02, ADR 0
 
 from __future__ import annotations
 
+import asyncio
+import time
 import uuid
 from contextlib import AbstractAsyncContextManager
 from datetime import datetime
@@ -246,9 +248,16 @@ async def request_email_link(
 ) -> EmailLinkAccepted:
     """Public (D-07): email a 15-minute sign-in link and a 6-digit code to the address's account.
     The answer is always this 202 with the same body, so it never tells whether the address has an
-    account; the mail is only queued, so the timing does not tell either."""
+    account. The mail is only queued, and every answer is padded to the same minimum time, so the
+    timing does not tell either."""
+    started = time.monotonic()
     await signin_service.request_email_link(db, email=data.email, now=auth_service.utcnow())
     await db.commit()
+    # WR-03: a live account costs a few more DB statements than an unknown address; the floor
+    # hides the difference. Read per request, so tests can lower it.
+    remaining = settings.EMAIL_LINK_MIN_RESPONSE_SECONDS - (time.monotonic() - started)
+    if remaining > 0:
+        await asyncio.sleep(remaining)
     return EMAIL_LINK_ACCEPTED
 
 

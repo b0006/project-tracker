@@ -86,6 +86,10 @@ class Settings(BaseSettings):
     # logs a WARNING.
     EMAIL_GLOBAL_HOURLY_CAP: int = 50
     EMAIL_GLOBAL_DAILY_CAP: int = 90
+    # The least time POST /auth/email-link takes to answer (WR-03): the DB work for a live
+    # account (counts, supersede, insert, outbox) is a few milliseconds more than for an unknown
+    # address, so both paths are padded to this floor. Tests set it to 0.
+    EMAIL_LINK_MIN_RESPONSE_SECONDS: float = Field(0.3, ge=0, le=5)
     # POST /auth/email-link/consume and /auth/email-link/code, per client address and for all
     # clients together.
     LINK_SPEND_RATE_LIMIT: str = "10/15minutes"

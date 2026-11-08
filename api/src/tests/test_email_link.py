@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -332,6 +333,20 @@ async def _reference(client: AsyncClient) -> bytes:
 async def test_unknown_address_gets_the_same_answer_and_no_mail(client: AsyncClient, emailed: User):
     ref = await _reference(client)
     await _assert_silent(client, "nobody@example.com", ref)
+
+
+async def test_both_paths_take_at_least_the_minimum_answer_time(
+    client: AsyncClient, emailed: User, monkeypatch: pytest.MonkeyPatch
+):
+    # WR-03: a live account does more DB work than an unknown address; both are padded.
+    monkeypatch.setattr(settings, "EMAIL_LINK_MIN_RESPONSE_SECONDS", 0.2)
+    for address in (ADDRESS, "nobody@example.com"):
+        started = time.monotonic()
+        r = await client.post(REQUEST, json={"email": address})
+        elapsed = time.monotonic() - started
+        assert r.status_code == 202, r.text
+        assert 0.2 <= elapsed < 1.5, (address, elapsed)
+    assert len(await _outbox()) == 1
 
 
 async def test_deactivated_account_gets_the_same_answer_and_no_mail(
