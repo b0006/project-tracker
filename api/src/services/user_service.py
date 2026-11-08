@@ -497,8 +497,10 @@ async def update_profile(
     `email_proof` from `check_email_change_proof` (D-03, WR-06), which the adapter runs first,
     outside any transaction (WR-32); without a proof for this user and this address it is 400
     `invalid_current_password` and nothing changes. `current_password` is that proof's input and
-    never a profile field. A real self change to an address (not a clear) then queues one
-    confirmation mail to the new address (D-03, D-20); a lead changing someone else's email
+    never a profile field. With a proof the row is re-read first, and a lead's reset or
+    deactivation that landed during the proof ends the request (401 `session_revoked` /
+    `account_deactivated`, IN-03). A real self change to an address (not a clear) then queues
+    one confirmation mail to the new address (D-03, D-20); a lead changing someone else's email
     queues nothing (D-02)."""
     changes = {key: value for key, value in changes.items() if key != "current_password"}
     if actor.id != user_id or any(key in changes for key in GITHUB_IDENTITY_KEYS):
@@ -509,6 +511,19 @@ async def update_profile(
     _refuse_system(target)
     if actor.id == user_id and "email" in changes:
         new_email = clean_email(changes["email"])
+        if email_proof is not None:
+            # IN-03: the proof ran outside any transaction, and `expire_on_commit=False` keeps
+            # the old row in the identity map. Re-read it: a lead's reset or deactivation that
+            # landed meanwhile ended this session, so nothing may be written for it.
+            target = await db.get(User, user_id, populate_existing=True)
+            if target is None or not target.is_active:
+                raise AuthenticationError(
+                    "account_deactivated", "This account has been deactivated."
+                )
+            if (target.token_version or 0) != email_proof.token_version:
+                raise AuthenticationError(
+                    "session_revoked", "Your session was revoked. Log in again."
+                )
         if _is_real_email_change(target.email, new_email):
             _require_email_proof(email_proof, user_id=user_id, new_email=new_email)
 

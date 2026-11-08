@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from src.core.db import SessionLocal, get_db
 from src.main import app
@@ -345,6 +345,31 @@ async def test_a_self_email_change_with_the_password_is_stored_unverified_off_th
     assert calls == [{"on_loop": False, "in_txn": False}]  # WR-32
     stored = await _db_user(member.id)
     assert (stored.email, stored.email_verified_at) == ("Me@Example.com", None)
+
+
+@pytest.mark.parametrize(
+    ("change", "code"),
+    [({"token_version": 99}, "session_revoked"), ({"is_active": False}, "account_deactivated")],
+)
+async def test_a_reset_or_deactivation_during_the_proof_writes_nothing(
+    client: AsyncClient, member, member_auth, monkeypatch, change, code
+):
+    # IN-03: the proof runs outside any transaction; a lead's reset or deactivation that lands
+    # meanwhile ends the session, and the stale identity-map row must not carry the change in.
+    real = user_service.check_email_change_proof
+
+    async def proof_then_lockdown(**kwargs):
+        proof = await real(**kwargs)
+        async with SessionLocal() as db:
+            await db.execute(update(User).where(User.id == member.id).values(**change))
+            await db.commit()
+        return proof
+
+    monkeypatch.setattr(user_service, "check_email_change_proof", proof_then_lockdown)
+    r = await _patch(client, member_auth, member.id, email="me@example.com", current_password=_PW)
+    assert r.status_code == 401, r.text
+    assert r.json()["code"] == code
+    assert (await _db_user(member.id)).email is None
 
 
 async def test_a_self_case_only_email_change_needs_no_password(
