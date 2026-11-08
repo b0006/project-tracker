@@ -108,13 +108,15 @@ export const DocNotFound = ({ path }: NotFoundProps) => {
 }
 
 // An h1 on the body's first non-blank line, up to three spaces in as in CommonMark (four make it
-// a code block): ATX (`# Title`, `#\tTitle`, a bare `#`) or setext (`Title` over `===`). A fenced
-// `# not a heading` starts with the fence, so it never counts.
-const LEADING_H1 = /^ {0,3}(?:#(?:[ \t]|$)|[^\s][^\n]*\n {0,3}=+[ \t]*(?:\n|$))/
+// a code block): ATX (`# Title`, `#\tTitle`, a bare `#`, also with lines after it) or setext
+// (`Title` over `===`). A fenced `# not a heading` starts with the fence, so it never counts, and
+// a fence opener over `===` is no setext title either (R2 IN-07).
+const LEADING_H1 = /^ {0,3}(?:#(?:[ \t]|\n|$)|(?!```|~~~)[^\s][^\n]*\n {0,3}=+[ \t]*(?:\n|$))/
 
-/** Whether the body opens with its own h1 (U10: the title shows once; IN-03). */
+/** Whether the body opens with its own h1 (U10: the title shows once; IN-03). CRLF line ends
+ * count as LF, as the markdown parser reads them (R2 IN-07). */
 const startsWithOwnTitle = (body: string): boolean =>
-  LEADING_H1.test(body.replace(/^(?:[ \t]*\n)+/, ''))
+  LEADING_H1.test(body.replace(/\r\n?/g, '\n').replace(/^(?:[ \t]*\n)+/, ''))
 
 /** `?version=n` for a version the page does not have (UI-SPEC "Viewing an old version"). */
 const VersionNotFound = ({ path, version }: { path: string; version: number }) => {
