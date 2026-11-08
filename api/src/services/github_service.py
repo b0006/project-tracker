@@ -562,13 +562,17 @@ async def apply_pr_snapshot(
     delivery_id: str | None,
     source: str = "webhook",
     event_extra: dict[str, Any] | None = None,
+    ci_seed_after: datetime | None = None,
 ) -> dict[int, bool]:
     """Upsert the PR's link on every existing ticket it names, delete the rows of tickets it no
     longer names, write the GIT_LINK events, then recompute those tickets.
 
     `source` labels a link created now (`webhook`, or `reconcile` for a refetch; an existing
     row keeps its first source). `event_extra` is merged into every STATUS_CHANGE this causes
-    (reconcile adds `via: "reconcile"`).
+    (reconcile adds `via: "reconcile"`). `ci_seed_after` (reconcile with GitHub's whole CI
+    answer, fetched at that instant) seeds a new head only from stored CI facts newer than the
+    fetch: `replace_ci` applies the older ones from GitHub's answer right after, so a failure
+    GitHub already superseded is neither written nor pinged first (WR-02 R2).
 
     Returns `{ticket_id: closed_unmerged_now}` for each ticket whose link took this snapshot (a
     stale snapshot returns `{}`). `closed_unmerged_now` is true only when this very snapshot
@@ -672,9 +676,10 @@ async def apply_pr_snapshot(
             # CI that finished before this snapshot reached the head (WR-01).
             if seed is None:
                 seed = await _stored_ci_facts(db, snap.repo, snap.head_sha, now=now)
-            for fact in seed:
+            seeded = [f for f in seed if ci_seed_after is None or f.updated_at > ci_seed_after]
+            for fact in seeded:
                 checks = fold_ci_fact(checks, fact) or checks
-            if seed:
+            if seeded:
                 ci_state = ci_state_for(checks)
         if ci_state != base_ci:
             ci_seeded.append((ticket_id, ci_state))
@@ -1177,17 +1182,23 @@ async def replace_ci(
     head_sha: str,
     facts: Sequence[CiFact],
     now: datetime,
+    fetched_at: datetime | None = None,
 ) -> None:
     """Reconcile, when the token could read both check suites and statuses (WR-02): GitHub's
     answer replaces the CI dimension of the PR's rows at `head_sha` wholesale, so a stale
     `pending` (a suite that never completed, a status left pending) is cleared, and a sha with
     no completed suite and no status is `none`. Rows already at another head are left alone.
-    Writes `ci_changed` like `apply_ci_fact`; credited to each PR's author."""
-    checks = _empty_checks(head_sha)
+    Writes `ci_changed` like `apply_ci_fact`; credited to each PR's author.
+
+    Newest wins, as on the fold path (WR-02 R2): the answer is as old as `fetched_at` (when the
+    runner started asking for the CI), and the fetch phase can last minutes while the worker
+    keeps applying deliveries. A stored entry for `head_sha` whose `updated_at` is after the
+    fetch is kept over the answer, so a suite that completed meanwhile is never reset to the
+    older answer."""
+    answer = _empty_checks(head_sha)
     for fact in facts:
         if fact.head_sha == head_sha:
-            checks = fold_ci_fact(checks, fact) or checks
-    ci_state = ci_state_for(checks)
+            answer = fold_ci_fact(answer, fact) or answer
     rows = (
         await db.execute(
             select(
@@ -1212,6 +1223,8 @@ async def replace_ci(
     ).all()
     changed: list[tuple[Any, str]] = []
     for r in rows:
+        checks = _newer_than_fetch(answer, r.checks_json, fetched_at)
+        ci_state = ci_state_for(checks)
         if r.checks_json == checks and r.ci_state == ci_state:
             continue
         await db.execute(
@@ -1223,6 +1236,30 @@ async def replace_ci(
             changed.append((r, ci_state))
     await db.flush()
     await _ci_changed_events(db, changed, repo=repo, actor=None, delivery_id=None, now=now)
+
+
+def _newer_than_fetch(
+    answer: dict[str, Any], stored: dict[str, Any] | None, fetched_at: datetime | None
+) -> dict[str, Any]:
+    """GitHub's CI `answer` for a head, with every entry of the `stored` checks for the same
+    head that was updated after `fetched_at` folded back in (newest wins per app or context).
+    Without `fetched_at` the answer alone. Pure."""
+    if fetched_at is None or not isinstance(stored, dict):
+        return answer
+    if stored.get("head_sha") != answer.get("head_sha"):
+        return answer
+    merged = {**answer, "by_app": dict(answer["by_app"]), "statuses": dict(answer["statuses"])}
+    for bucket in ("by_app", "statuses"):
+        entries = stored.get(bucket)
+        for name, entry in (entries if isinstance(entries, dict) else {}).items():
+            at = _parse_iso(entry.get("updated_at")) if isinstance(entry, dict) else None
+            if at is None or at <= fetched_at:
+                continue
+            current = merged[bucket].get(name)
+            current_at = _parse_iso(current.get("updated_at")) if current else None
+            if current_at is None or at > current_at:
+                merged[bucket][name] = entry
+    return merged
 
 
 async def _ci_changed_events(
@@ -2151,6 +2188,9 @@ class FetchedPr:
     reviews: tuple[ReviewFact, ...]
     ci: tuple[CiFact, ...]
     ci_complete: bool = False
+    # When the runner started asking for the CI: stored CI entries updated after it are newer
+    # than the answer and are kept (WR-02 R2). None: no such guard.
+    fetched_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -2237,9 +2277,10 @@ async def apply_reconciled(
     so a PR that closed unmerged while the deliveries were lost moves IN_REVIEW → IN_PROGRESS
     here), then its reviews (`apply_review_fact`, credited to each reviewer) and CI: with
     `ci_complete` GitHub's answer replaces the stored CI of the head (`replace_ci`, so a stale
-    `pending` clears, WR-02); otherwise the facts are folded in (`apply_ci_fact`; the stored
-    suites stay when the token may not read them). Branches whose existence
-    changed go through `apply_branch_snapshot`. New links are `source: reconcile`; every move is
+    `pending` clears, WR-02; entries stored after the fetch are kept, and the snapshot seeds
+    only from inbox facts newer than the fetch, WR-02 R2); otherwise the facts are folded in
+    (`apply_ci_fact`; the stored suites stay when the token may not read them). Branches whose
+    existence changed go through `apply_branch_snapshot`. New links are `source: reconcile`; every move is
     labelled `via: reconcile`. Returns `moved` or `held` like `recompute_stored`."""
     ticket = await db.get(Ticket, ticket_id)
     if ticket is None:
@@ -2248,6 +2289,7 @@ async def apply_reconciled(
     for pr in fetched.prs:
         snap = pr.snapshot
         author = await resolve_actor(db, snap.author, sample_ref=snap.head_ref, now=now)
+        complete = pr.ci_complete and bool(snap.head_sha)
         await apply_pr_snapshot(
             db,
             snap,
@@ -2255,13 +2297,20 @@ async def apply_reconciled(
             delivery_id=None,
             source="reconcile",
             event_extra=RECONCILE_EXTRA,
+            ci_seed_after=pr.fetched_at if complete else None,
         )
         for review in pr.reviews:
             reviewer = await resolve_actor(db, review.reviewer, sample_ref=snap.head_ref, now=now)
             await apply_review_fact(db, review, actor=reviewer, delivery_id=None)
-        if pr.ci_complete and snap.head_sha:
+        if complete:
             await replace_ci(
-                db, repo=snap.repo, number=snap.number, head_sha=snap.head_sha, facts=pr.ci, now=now
+                db,
+                repo=snap.repo,
+                number=snap.number,
+                head_sha=snap.head_sha,
+                facts=pr.ci,
+                now=now,
+                fetched_at=pr.fetched_at,
             )
         else:
             for fact in pr.ci:

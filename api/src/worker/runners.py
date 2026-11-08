@@ -189,6 +189,9 @@ class _Fetcher:
         try:
             snap = await self.call(lambda: fetch_pr(c, pr.repo, pr.number))
             reviews = await self.call(lambda: c.list_reviews(pr.repo, pr.number))
+            # The CI answer is no newer than this: `replace_ci` keeps stored entries updated
+            # after it (a suite the worker applied while this run was still fetching, WR-02 R2).
+            fetched_at = datetime.now(UTC)
             suites = await self.call(lambda: c.check_suites(pr.repo, snap.head_sha))
             status = await self.call(lambda: c.combined_status(pr.repo, snap.head_sha))
         except InvalidRepoError:
@@ -212,6 +215,7 @@ class _Fetcher:
             reviews=tuple(review_facts),
             ci=tuple(ci),
             ci_complete=suites is not None,
+            fetched_at=fetched_at,
         )
 
     def _repo_visible(self, repo: str) -> asyncio.Task[bool]:

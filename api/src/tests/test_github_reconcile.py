@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import json
 import time
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
@@ -35,8 +36,9 @@ from src.api.v1 import github as github_routes
 from src.core.config import settings
 from src.core.db import SessionLocal
 from src.integrations.github_client import GitHubClient, GitHubNotFound
-from src.models import ActivityEvent, Ticket, TicketGitLink, User
-from src.services import ticket_service
+from src.models import ActivityEvent, GithubDelivery, Ticket, TicketGitLink, User
+from src.services import github_service, ticket_service
+from src.services.github_parser import CiFact
 
 from .github_helpers import load_fixture
 from .test_github_development import REPO, _branch, _pr, _set, _ticket
@@ -527,6 +529,114 @@ async def test_reconcile_replaces_a_stale_pending_ci_wholesale(
         if e.kind == "GIT_LINK" and e.payload_json["change"] == "ci_changed"
     ]
     assert ci == ["none", "failure"]
+
+
+def _ci_events(events: list[ActivityEvent]) -> list[str]:
+    return [
+        e.payload_json["ci"]
+        for e in events
+        if e.kind == "GIT_LINK" and e.payload_json["change"] == "ci_changed"
+    ]
+
+
+async def test_a_suite_the_worker_applies_during_the_fetch_is_not_overwritten(
+    client: AsyncClient, lead: User, lead_auth: dict, bob: User, github: FakeGitHub
+):
+    """WR-02 R2: `replace_ci` wrote GitHub's answer over the stored CI with no newest-wins
+    guard. A suite still running when the resync fetched (no completed suite in the answer)
+    and completing `failure` while the resync was still fetching (the worker applies it in its
+    own process) was reset to `none`, with a `ci_changed: none` event, until the next night."""
+    await _mapped_bob(bob)
+    a = await _ticket(lead)
+    ref = f"feat/UL-{a}-work"
+    await _bobs_ready_pr(a, 6, ref=ref, head_sha=SHA)
+    github.pulls[6] = rest_pull(6, ref)
+    github.suites = []  # the suite is still running when the resync asks
+
+    applied = False
+
+    async def worker_applies_the_suite(path: str) -> None:
+        nonlocal applied
+        if applied or not path.endswith("/status"):
+            return
+        applied = True  # after check-suites answered, before the resync's apply phase
+        fact = CiFact(
+            repo=REPO,
+            head_sha=SHA,
+            pr_numbers=(6,),
+            source="suite",
+            name="github-actions",
+            conclusion="failure",
+            updated_at=datetime.now(UTC),
+            suite_id=1,
+        )
+        async with SessionLocal() as db:
+            await github_service.apply_ci_fact(db, fact, actor=None, delivery_id="live-suite")
+            await db.commit()
+
+    github.before = worker_applies_the_suite
+
+    body = await _resync(client, lead_auth, {"ticket": f"UL-{a}"})
+
+    assert applied and body["tickets_failed"] == 0
+    assert (await _link(a, 6))["ci_state"] == "failure"
+    assert _ci_events(await _events_of(a)) == ["failure"]  # no `none` over the live failure
+
+    # The next resync sees GitHub's newer answer, and that one wins as before.
+    suite = load_fixture("check_suite_success")["payload"]["check_suite"]
+    later = datetime.now(UTC) + timedelta(seconds=1)
+    github.suites = [
+        {**suite, "head_sha": SHA, "updated_at": later.isoformat(), "pull_requests": []}
+    ]
+    github.before = None
+    await _resync(client, lead_auth, {"ticket": f"UL-{a}"})
+    assert (await _link(a, 6))["ci_state"] == "success"
+
+
+async def test_a_new_head_seeds_only_ci_newer_than_the_fetch_so_no_superseded_ping(
+    client: AsyncClient, lead: User, lead_auth: dict, bob: User, github: FakeGitHub
+):
+    """WR-02 R2: on a head change the snapshot seeded the new head from the stored inbox
+    (failure, pinging the assignees) and `replace_ci` then overwrote it with GitHub's newer
+    answer: two events and a ping for a failure GitHub had already superseded."""
+    await _mapped_bob(bob)
+    a = await _ticket(lead)
+    ref = f"feat/UL-{a}-work"
+    old_sha = "a" * 40
+    old = {"head_sha": old_sha, "by_app": {}, "statuses": {}}
+    await _bobs_ready_pr(a, 6, ref=ref, head_sha=old_sha, checks_json=old)
+    payload = copy.deepcopy(load_fixture("check_suite_failure")["payload"])
+    payload["check_suite"].update(head_sha=SHA, updated_at=_when(9), pull_requests=[])
+    payload["repository"]["full_name"] = REPO
+    async with SessionLocal() as db:
+        db.add(
+            GithubDelivery(
+                delivery_id="older-failure",
+                event="check_suite",
+                action="completed",
+                repo_full_name=REPO,
+                payload_json=json.dumps(payload),
+                status="done",
+            )
+        )
+        await db.commit()
+    github.pulls[6] = rest_pull(6, ref)  # pushed: head SHA, whose suite was re-run green
+    suite = load_fixture("check_suite_success")["payload"]["check_suite"]
+    github.suites = [{**suite, "head_sha": SHA, "updated_at": _when(11), "pull_requests": []}]
+
+    await _resync(client, lead_auth, {"ticket": f"UL-{a}"})
+
+    assert (await _link(a, 6))["ci_state"] == "success"
+    assert _ci_events(await _events_of(a)) == ["success"]
+
+    # Without a complete CI answer (a token that may not read suites) the seed still applies.
+    b = await _ticket(lead)
+    ref_b = f"feat/UL-{b}-work"
+    await _bobs_ready_pr(b, 8, ref=ref_b, head_sha=old_sha, checks_json=old)
+    github.pulls[8] = rest_pull(8, ref_b)
+    github.suites = None
+    await _resync(client, lead_auth, {"ticket": f"UL-{b}"})
+    assert (await _link(b, 8))["ci_state"] == "failure"
 
 
 async def test_a_deleted_branch_is_refetched_as_deleted(
