@@ -39,6 +39,7 @@ import {
   getRouteMyBacklog,
   getRouteRegister,
   getRouteReport,
+  getRouteRoadmap,
   getRouteRoot,
   getRouteSettings,
   getRouteSignInLink,
@@ -54,6 +55,11 @@ import { lazyWithRetry } from '@/shared/lib/lazyWithRetry'
 // deploy an open tab's old chunk is gone: the import reloads the page once instead of failing.
 const DocsPage = lazyWithRetry(() =>
   import('@/pages/DocsPage').then((m) => ({ default: m.DocsPage })),
+)
+
+// The roadmap loads on its first visit too (05.2-05), through the same chunk-reload helper.
+const RoadmapPage = lazyWithRetry(() =>
+  import('@/pages/RoadmapPage').then((m) => ({ default: m.RoadmapPage })),
 )
 
 const PageFallback = ({ children }: { children: ReactNode }) => (
@@ -131,6 +137,15 @@ export const AppRouter = () => (
         }
       />
       <Route path={getRouteSettings()} element={<SettingsPage />} />
+      {/* For everyone: lead controls hide by role and the server refuses writes (D-08, D-12). */}
+      <Route
+        path={getRouteRoadmap()}
+        element={
+          <PageFallback>
+            <RoadmapPage />
+          </PageFallback>
+        }
+      />
       {/* For everyone: lead-only controls hide by role and the server enforces (D-07, D-16). */}
       <Route
         path={getRouteDocs()}

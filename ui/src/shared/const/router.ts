@@ -26,6 +26,8 @@ export const RoutePaths = {
   health: '/health',
   docs: '/docs',
   docsPage: '/docs/*',
+  roadmap: '/roadmap',
+  phase: '/roadmap/:num',
 } as const
 
 export const getRouteRoot = () => RoutePaths.root
@@ -64,6 +66,11 @@ export const getRouteGitHub = () => RoutePaths.github
 export const getRouteSettings = (section?: 'password') =>
   section ? `${RoutePaths.settings}#${section}` : RoutePaths.settings
 export const getRouteHealth = () => RoutePaths.health
+// The roadmap overview (D-11), for everyone.
+export const getRouteRoadmap = () => RoutePaths.roadmap
+// One phase, `num` as typed (`5.2`, `999.4`). Dots pass through `encodeURIComponent`; the encoding
+// keeps any value to one path segment, and PhasePage still validates the param (CR-UI-01).
+export const getRoutePhase = (num: string) => `${RoutePaths.roadmap}/${encodeURIComponent(num)}`
 // The docs landing, or the search results for `q` (encoded, so a query never adds parameters).
 export const getRouteDocs = (q?: string) =>
   q ? `${RoutePaths.docs}?q=${encodeURIComponent(q)}` : RoutePaths.docs

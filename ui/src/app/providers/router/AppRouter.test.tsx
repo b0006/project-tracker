@@ -1,5 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter, Outlet, useLocation } from 'react-router-dom'
@@ -72,6 +72,13 @@ const architecture = {
   archived_at: null,
 }
 
+const emptyRoadmap = {
+  counts: { TODO: 0, IN_PROGRESS: 0, DONE: 0, backlog: 0 },
+  open: [],
+  recently_closed: [],
+  backlog: [],
+}
+
 const lead = {
   id: 1,
   username: 'lead',
@@ -114,6 +121,7 @@ const renderRoute = (role: 'lead' | 'member', url = '/github') => {
     if (path === '/github/status') return json(200, githubStatus)
     if (path === '/system/jobs' || path === '/github/deliveries') return json(200, [])
     if (path === '/docs/pages/by-path/tracker/architecture') return json(200, architecture)
+    if (path === '/roadmap') return json(200, emptyRoadmap)
     return json(404, { detail: 'nope', code: 'not_found' })
   })
   render(
@@ -322,5 +330,14 @@ describe('AppRouter: /docs routes', () => {
     expect(heading).toHaveAttribute('id', 'data-model')
     expect(screen.queryByText('Leads only')).toBeNull()
     expect(requests).toContain('/docs/pages/by-path/tracker/architecture')
+  })
+})
+
+describe('AppRouter: /roadmap route', () => {
+  it('loads the lazy Roadmap page for a member, with no lead gate', async () => {
+    renderRoute('member', '/roadmap')
+    expect(await screen.findByRole('heading', { level: 3, name: 'Roadmap' })).toBeInTheDocument()
+    expect(screen.queryByText('Leads only')).toBeNull()
+    await waitFor(() => expect(requests).toContain('/roadmap'))
   })
 })
