@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 4
 current_phase_name: GitHub Automation and Background Worker
 status: executing
-stopped_at: Completed 04-17-PLAN.md
-last_updated: "2026-11-08T06:11:29.102Z"
+stopped_at: Completed 04-18-PLAN.md
+last_updated: "2026-11-08T06:26:14.148Z"
 last_activity: 2026-11-07
 last_activity_desc: Phase 4 execution started
-state_head: 12db8cf35b75ee09741429421090ffd9bc72c399
+state_head: 1dd793467cf43f3b6d67983ec77572ce9310b4f9
 progress:
   total_phases: 6
   completed_phases: 3
   total_plans: 47
-  completed_plans: 40
+  completed_plans: 41
   percent: 50
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 ## Current Position
 
 Phase: 4 (GitHub Automation and Background Worker) — EXECUTING
-Plan: 18 of 24
+Plan: 19 of 24
 Status: Ready to execute
 Last activity: 2026-11-07 — Phase 4 execution started
 
@@ -100,6 +100,7 @@ Progress: [█████░░░░░] 50% (3/6 phases; Phase 3: 7/7 plans, 
 | Phase 04 P15 | 8min | 2 tasks | 14 files |
 | Phase 04 P16 | 13min | 2 tasks | 12 files |
 | Phase 04 P17 | 14min | 3 tasks | 18 files |
+| Phase 04 P18 | 12min | 3 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -247,6 +248,10 @@ Recent decisions affecting current work:
 - [Phase 04]: 04-17: PrRow takes caller slots (leading/keySlot/trailing) so entities/GitHub never imports entities/Team, entities/Ticket or the router
 - [Phase 04]: 04-17: TicketKeyLinks in entities/Ticket is the one linked-key slot for Team and My work PR rows
 - [Phase 04]: 04-17: Waiting age and requested day come from the server (waiting_days, requested_on); the browser does no date math; PR list lengths only gate rendering
+- [Phase 04]: 04-18: job prerequisites live on the scheduler registry as Job.needs (token / token_and_hook); off_reason and the status flags share token_configured / sweep_configured
+- [Phase 04]: 04-18: map_unmapped deletes the row before set_github_login, then binds the account's numeric id; an id another user holds is 409 github_login_taken; past events never rewritten
+- [Phase 04]: 04-18: suggestion tiers exact token, then prefix/substring or a 4-letter shared prefix, then Levenshtein <= 2 on 4+ letter tokens; active non-system only; ties by name then id
+- [Phase 04]: 04-18: lead-only writes on a row id go in LEAD_ONLY_REST_BY_ID (member 403 before lookup, lead 404 with the row code)
 
 ### Pending Todos
 
@@ -269,6 +274,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-08T06:11:28.611Z
-Stopped at: Completed 04-17-PLAN.md
+Last session: 2026-11-08T06:26:13.670Z
+Stopped at: Completed 04-18-PLAN.md
 Resume file: None
