@@ -376,6 +376,8 @@ def _run_resend(env_file: Path) -> subprocess.CompletedProcess:
         "JWT_SECRET=x\nRESEND_API_KEY=\n",  # an empty value
         'RESEND_API_KEY=""\n',  # empty between quotes
         "RESEND_API_KEY=re_old_value\nRESEND_API_KEY=\n",  # the last line wins
+        "RESEND_API_KEY= # later\n",  # IN-10: only a comment, which Compose reads as empty
+        "RESEND_API_KEY=#later\n",
     ],
 )
 def test_a_missing_or_empty_resend_key_warns_once_and_the_deploy_goes_on(tmp_path: Path, env: str):

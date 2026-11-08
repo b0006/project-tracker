@@ -109,6 +109,8 @@ unset gh_len
 rs_value="$(sed -n 's/^RESEND_API_KEY=//p' "$ENV_FILE" | tail -n 1)"
 rs_value="${rs_value%$'\r'}"
 rs_value="${rs_value#"${rs_value%%[![:space:]]*}"}"
+# IN-10: a value that is only a comment (`RESEND_API_KEY= # later`) is empty to Compose too.
+case "$rs_value" in '#'*) rs_value="" ;; esac
 rs_quote="${rs_value:0:1}"
 if [ "$rs_quote" = '"' ] || [ "$rs_quote" = "'" ]; then
   rs_value="${rs_value:1}"
