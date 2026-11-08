@@ -12,6 +12,11 @@ import { trackerApi } from '@/shared/api'
 // - the GitHub page's scheduled jobs (`GitHubJobs`) and recent deliveries (`GitHubDeliveries`):
 //   each card caches and refetches on its own. A successful resync also refreshes the status and
 //   the jobs (Resync all on /github, UI-SPEC Contract 7); the deliveries never change on a resync.
+// - the Users page's unmapped accounts (`GitHubUnmapped`, D-21): a map binds the login to a user
+//   and removes the row, so it refetches the list, the users table (the new handle) and the status
+//   (its unmapped count); a dismiss only hides the row, so the list and the status. Both refetch
+//   on a failure too: `unmapped_account_not_found` means the cached row is stale. A handle saved
+//   through patchUser / createUser can bind an unmapped account as well (entities/User tags).
 trackerApi.enhanceEndpoints({
   endpoints: {
     getTicketDevelopment: {
@@ -25,6 +30,15 @@ trackerApi.enhanceEndpoints({
     },
     listGithubDeliveries: {
       providesTags: ['GitHubDeliveries'],
+    },
+    listUnmappedAccounts: {
+      providesTags: ['GitHubUnmapped'],
+    },
+    mapUnmappedAccount: {
+      invalidatesTags: ['GitHubUnmapped', 'users', 'GitHubStatus'],
+    },
+    dismissUnmappedAccount: {
+      invalidatesTags: ['GitHubUnmapped', 'GitHubStatus'],
     },
     resyncGithub: {
       invalidatesTags: (result) =>

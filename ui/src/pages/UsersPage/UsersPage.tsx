@@ -7,6 +7,7 @@ import { RoleTag, isLeadUser, selectUser, useListUsersQuery, type User } from '@
 import { githubProfileUrl } from '@/entities/GitHub'
 import { UserForm } from '@/features/UserForm'
 import { UserAdminActions } from '@/features/UserAdminActions'
+import { UnmappedAccountsPanel } from '@/widgets/UnmappedAccountsPanel'
 import { UserAvatar } from '@/shared/ui/UserAvatar'
 
 const { Title, Text, Link } = Typography
@@ -164,6 +165,8 @@ export const UsersPage = () => {
               style={{ marginBottom: 16 }}
             />
           )}
+          {/* U20: GitHub accounts nobody is mapped to sit above the table, only when there are any. */}
+          <UnmappedAccountsPanel />
           {activeCount === 1 && (
             <Alert
               type="info"

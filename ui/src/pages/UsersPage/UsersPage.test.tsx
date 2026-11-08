@@ -11,6 +11,7 @@ const createUser = vi.fn()
 const forgetCreateResult = vi.fn()
 const refetch = vi.fn()
 let listState: { data?: User[]; isFetching: boolean; isError: boolean }
+let unmappedRows: unknown[] = []
 
 vi.mock('@/entities/User', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/entities/User')>()),
@@ -27,6 +28,9 @@ vi.mock('@/entities/User', async (importOriginal) => ({
 vi.mock('@/entities/GitHub', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/entities/GitHub')>()),
   useGetGithubStatusQuery: () => ({ data: undefined, isLoading: true }),
+  useListUnmappedAccountsQuery: () => ({ data: unmappedRows }),
+  useMapUnmappedAccountMutation: () => [vi.fn()],
+  useDismissUnmappedAccountMutation: () => [vi.fn()],
 }))
 
 // AntD's Table measures itself; jsdom has no ResizeObserver.
@@ -80,6 +84,7 @@ describe('UsersPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     listState = { data: [me], isFetching: false, isError: false }
+    unmappedRows = []
   })
 
   it('shows the onboarding hint when the lead is the only active user', () => {
@@ -249,6 +254,30 @@ describe('UsersPage', () => {
           "Work from GitHub accounts that aren't mapped to anyone is credited to the built-in GitHub account. It can't log in and isn't listed here.",
         ),
       ).toBeInTheDocument()
+    })
+  })
+
+  describe('Unmapped GitHub accounts (U20)', () => {
+    it('is not rendered when no account is unmapped', () => {
+      renderPage()
+      expect(screen.queryByText('Unmapped GitHub accounts')).not.toBeInTheDocument()
+    })
+
+    it('sits above the users table when there are unmapped accounts', () => {
+      unmappedRows = [
+        {
+          id: 7,
+          login: 'ivan-dev',
+          last_seen: new Date().toISOString(),
+          sample_ref: 'feat/UL-42-login',
+          suggestions: [],
+        },
+      ]
+      renderPage()
+      const title = screen.getByText('Unmapped GitHub accounts')
+      const table = document.querySelector('.ant-table')!
+      expect(title.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(screen.getByRole('link', { name: '@ivan-dev' })).toBeInTheDocument()
     })
   })
 })

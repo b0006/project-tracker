@@ -4,14 +4,8 @@ import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useGetGithubStatusQuery } from '@/entities/GitHub'
-import {
-  authReducer,
-  setUser,
-  useListUsersQuery,
-  usePatchUserMutation,
-  type User,
-} from '@/entities/User'
-import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
+import { authReducer, setUser, useListUsersQuery, type User } from '@/entities/User'
+import { clearAccessToken, rtkApi, setAccessToken, trackerApi } from '@/shared/api'
 import { UnmappedAccountsPanel } from './UnmappedAccountsPanel'
 
 // AntD's Select / message measure themselves; jsdom has no ResizeObserver.
@@ -120,12 +114,6 @@ const Subscribers = () => {
   return null
 }
 
-let patchUser: ReturnType<typeof usePatchUserMutation>[0] | undefined
-const HandleSaver = () => {
-  ;[patchUser] = usePatchUserMutation()
-  return null
-}
-
 const renderPanel = () => {
   const store = makeStore()
   render(
@@ -133,7 +121,6 @@ const renderPanel = () => {
       <App>
         <UnmappedAccountsPanel />
         <Subscribers />
-        <HandleSaver />
       </App>
     </Provider>,
   )
@@ -268,11 +255,17 @@ describe('UnmappedAccountsPanel', () => {
       unmapped = []
       return json(200, { ...IVAN, github_login: 'ivan-dev' })
     }
-    renderPanel()
+    const store = renderPanel()
     await card()
     await waitFor(() => expect(calls('GET', '/github/status')).toHaveLength(1))
 
-    await patchUser!({ userId: 3, userPatchRequest: { github_login: 'ivan-dev' } })
+    // The same mutation the GitHub handle modal sends (04-22).
+    await store.dispatch(
+      trackerApi.endpoints.patchUser.initiate({
+        userId: 3,
+        userPatchRequest: { github_login: 'ivan-dev' },
+      }),
+    )
 
     await waitFor(() => expect(calls('GET', '/github/unmapped')).toHaveLength(2))
     await waitFor(() => expect(calls('GET', '/github/status')).toHaveLength(2))
