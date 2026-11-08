@@ -28,9 +28,9 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 ## Current Position
 
 Phase: 5 (Team Docs and Architecture Space) — EXECUTING
-Plan: 05 of 14 complete (next: 05-06)
+Plan: 06 of 14 complete (next: 05-07)
 Status: Executing
-Last activity: 2026-11-08 — 05-05 complete: Docs sidebar item for everyone, entities/Doc buildTree (fixed groups, folder labels, ADRs, ordering, ADR folders collapsed unless current) + DocStatusTag/RepoTag/LeadOnlyTag, widgets/DocsTree (column, Pages drawer, landing; skeleton, No docs yet, Couldn't load the docs), DocView breadcrumb + Superseded by alert + meta row + Supersedes line (ui 1091 passed; api untouched)
+Last activity: 2026-11-08 — 05-06 complete: GET /docs/search (FTS5 bm25 heading 5/text 1, fts_escape + prefix * on 3+ char terms, visible_clause + archived_at IS NULL in one query, U+0002/U+0003 snippets), DocSearchResults + URL-driven search toolbar (form role=search, Esc/clear return), DocOutline (xl column, drawer below xl), Copy link on every h1-h4, deep-link decode/scroll/focus + missing-section notice, title focus (api 2164 passed, ui 1119 passed)
 
 Progress: [███████░░░] 67% (3/6 phases; Phase 3: 7/7 plans, verified 15/15, UAT 13/13, deployed)
 
