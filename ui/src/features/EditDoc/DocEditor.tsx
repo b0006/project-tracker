@@ -1,9 +1,23 @@
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react'
-import { App, Button, Flex, Form, Grid, Input, Segmented, Select, Typography, theme } from 'antd'
+import {
+  Alert,
+  App,
+  Button,
+  Flex,
+  Form,
+  Grid,
+  Input,
+  Segmented,
+  Select,
+  Typography,
+  theme,
+} from 'antd'
 import {
   adrNumber,
   useCreateDocPageMutation,
+  useLazyGetDocPageQuery,
   useListDocTreeQuery,
+  useSaveDocPageMutation,
   type DocPage,
 } from '@/entities/Doc'
 import { useSpecProgressQuery } from '@/entities/Team'
@@ -18,8 +32,10 @@ import {
   DOC_COPY,
   emptyDocForm,
   followPath,
+  isUnchanged,
   toSpecLabel,
   validateDocForm,
+  valuesFromPage,
   type DocFormErrors,
   type DocFormValues,
   type DocKind,
@@ -68,11 +84,27 @@ const createStart = (initial: Partial<DocFormValues> = {}) => {
   return { values, prefix, follows }
 }
 
+/** The edit-mode start: the loaded page's values; the path is fixed. */
+const editStart = (page: DocPage) => ({
+  values: valuesFromPage(page),
+  prefix: DEFAULT_PREFIX,
+  follows: false,
+})
+
+/** A save the server refused in a way the form cannot fix by itself. */
+type Problem = 'stale' | 'read_only' | null
+
 /**
  * The lead's doc editor (D-05, D-14, D-16, D-19; UI-SPEC "Editor", Interaction Contract 8, U12-U16,
  * U22): it replaces the page view in the content column. Create: Title, Path (following the title
  * until typed in), Kind, Status and Superseded by for an ADR, Spec labels, Visible to, Content with
- * Write / Preview. The client checks the server's rules before sending; the server is the gate.
+ * Write / Preview. Edit: the same fields with Path and Kind read-only, plus the change note; Save
+ * page sends the revision the form was loaded with.
+ *
+ * Nothing the lead typed is lost by the editor itself: a stale save (409 `stale_doc`) keeps the
+ * form and offers Copy my text before Reload page; Discard draft / Stop editing confirm when
+ * something changed; a dirty form registers `beforeunload`. A save with nothing changed sends no
+ * request. The client checks the server's rules before sending; the server is the gate.
  */
 export const DocEditor = ({ mode, page, initial, onDone, onCancel }: Props) => {
   const { message, modal } = App.useApp()
@@ -88,10 +120,18 @@ export const DocEditor = ({ mode, page, initial, onDone, onCancel }: Props) => {
     specLabels: `${baseId}-labels`,
     body: `${baseId}-body`,
     bodyHelp: `${baseId}-body-help`,
+    changeNote: `${baseId}-note`,
   }
 
-  const [start] = useState(() => createStart(initial))
+  const [start] = useState(() =>
+    mode === 'edit' && page ? editStart(page) : createStart(initial),
+  )
   const [values, setValues] = useState<DocFormValues>(start.values)
+  /** Edit: the version the form was loaded from (Reload page replaces it), and its revision. */
+  const [loaded, setLoaded] = useState<DocFormValues>(start.values)
+  const [revision, setRevision] = useState(page?.revision ?? 0)
+  const [loadedTitle, setLoadedTitle] = useState(page?.title ?? '')
+  const [problem, setProblem] = useState<Problem>(null)
   const [prefix, setPrefix] = useState(start.prefix)
   const [pathFollows, setPathFollows] = useState(start.follows)
   const [errors, setErrors] = useState<DocFormErrors>({})
@@ -100,7 +140,10 @@ export const DocEditor = ({ mode, page, initial, onDone, onCancel }: Props) => {
   const [tab, setTab] = useState<'write' | 'preview'>('write')
 
   const [createPage, { isLoading: creating }] = useCreateDocPageMutation()
-  const busy = creating
+  const [savePage, { isLoading: saving }] = useSaveDocPageMutation()
+  const [fetchPage, { isFetching: reloading }] = useLazyGetDocPageQuery()
+  const busy = creating || saving || reloading
+  const isEdit = mode === 'edit' && page !== undefined
 
   const { data: tree } = useListDocTreeQuery()
   const { data: specs } = useSpecProgressQuery()
@@ -124,7 +167,10 @@ export const DocEditor = ({ mode, page, initial, onDone, onCancel }: Props) => {
     [specs],
   )
 
-  const dirty = JSON.stringify(values) !== JSON.stringify(start.values)
+  // Edit: anything the server would version, or a typed note; create: anything typed at all.
+  const dirty = isEdit
+    ? !isUnchanged(values, loaded) || values.changeNote.trim() !== ''
+    : JSON.stringify(values) !== JSON.stringify(start.values)
 
   // The browser's own "Leave site?" prompt while something typed could be lost (U22).
   useEffect(() => {
@@ -214,6 +260,75 @@ export const DocEditor = ({ mode, page, initial, onDone, onCancel }: Props) => {
     }
   }
 
+  const save = async () => {
+    if (!page) return
+    const found = validateDocForm(values, 'edit')
+    setErrors(found)
+    if (Object.keys(found).length > 0) return
+    const nothingToSave = () => {
+      message.info('No changes to save.')
+      onCancel()
+    }
+    if (isUnchanged(values, loaded)) {
+      nothingToSave()
+      return
+    }
+    const isAdr = values.kind === 'adr'
+    try {
+      const result = await savePage({
+        pageId: page.id,
+        docSaveRequest: {
+          title: values.title.trim(),
+          body_md: values.body,
+          // `null` keeps a plain page's (empty) status; `""` clears superseded-by (05-07).
+          status: isAdr ? values.status : null,
+          superseded_by: isAdr ? (values.status === 'superseded' ? values.supersededBy : '') : null,
+          spec_labels: values.specLabels,
+          visibility: values.visibility,
+          change_note: values.changeNote.trim() || null,
+          revision,
+        },
+      }).unwrap()
+      if (!result.changed) {
+        nothingToSave()
+        return
+      }
+      message.success(`Saved ${result.page.title} as version ${result.page.version}.`)
+      onDone(result.page.path)
+    } catch (error: unknown) {
+      const code = getErrorCode(error)
+      if (code === 'stale_doc') setProblem('stale')
+      else if (code === 'doc_read_only') setProblem('read_only')
+      else showServerError(error)
+    }
+  }
+
+  const copyText = async () => {
+    try {
+      await navigator.clipboard.writeText(values.body)
+      message.success('Your text is copied.')
+    } catch {
+      message.error("Couldn't copy. Select the text and copy it by hand.")
+    }
+  }
+
+  // Reload page: the latest version replaces the form, and its revision is the one sent next.
+  const reload = async () => {
+    if (!page) return
+    try {
+      const fresh = await fetchPage({ path: page.path }).unwrap()
+      const next = valuesFromPage(fresh)
+      setValues(next)
+      setLoaded(next)
+      setRevision(fresh.revision)
+      setLoadedTitle(fresh.title)
+      setErrors({})
+      setProblem(null)
+    } catch (error: unknown) {
+      message.error(errorMessage(getErrorCode(error)))
+    }
+  }
+
   const leave = () => {
     if (!dirty) {
       onCancel()
@@ -252,9 +367,36 @@ export const DocEditor = ({ mode, page, initial, onDone, onCancel }: Props) => {
 
   return (
     <div style={{ maxWidth: 760, minWidth: 0 }}>
-      <Title level={3} style={{ marginTop: 0 }}>
-        {mode === 'create' ? 'New page' : `Edit ${page?.title ?? ''}`}
+      <Title level={3} ellipsis={{ tooltip: false }} style={{ marginTop: 0 }}>
+        {isEdit ? `Edit ${loadedTitle}` : 'New page'}
       </Title>
+      {problem === 'stale' && (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 16 }}
+          title="Someone else saved this page."
+          description="Reload to see their version. Your text is still here; copy it first if you want to keep it."
+          action={
+            <Flex gap={8} wrap>
+              <Button size="small" onClick={() => void copyText()}>
+                Copy my text
+              </Button>
+              <Button size="small" loading={reloading} onClick={() => void reload()}>
+                Reload page
+              </Button>
+            </Flex>
+          }
+        />
+      )}
+      {problem === 'read_only' && (
+        <Alert
+          type="error"
+          showIcon
+          style={{ marginBottom: 16 }}
+          title={errorMessage('doc_read_only')}
+        />
+      )}
       <Form layout="vertical" component="div" requiredMark={false}>
         <Form.Item
           label="Title"
@@ -270,37 +412,52 @@ export const DocEditor = ({ mode, page, initial, onDone, onCancel }: Props) => {
           />
         </Form.Item>
 
-        <Form.Item
-          label="Path"
-          htmlFor={ids.path}
-          validateStatus={fieldStatus('path')}
-          help={errors.path}
-          extra={pathExtra}
-        >
-          <Input
-            id={ids.path}
-            value={values.path}
-            placeholder="product/login"
-            onChange={(e) => setPath(e.target.value)}
-            aria-invalid={errors.path ? true : undefined}
-            prefix={
-              <Text type="secondary" style={{ fontFamily: token.fontFamilyCode }}>
-                /docs/
-              </Text>
-            }
-            style={{ fontFamily: token.fontFamilyCode }}
-          />
-        </Form.Item>
+        {isEdit ? (
+          <Flex vertical gap={8} style={{ marginBottom: 24 }}>
+            <Text>
+              <Text type="secondary">Path </Text>
+              <Text code>{`/docs/${page.path}`}</Text>
+            </Text>
+            <Text>
+              <Text type="secondary">Kind </Text>
+              {values.kind === 'adr' ? 'ADR' : 'Page'}
+            </Text>
+          </Flex>
+        ) : (
+          <>
+            <Form.Item
+              label="Path"
+              htmlFor={ids.path}
+              validateStatus={fieldStatus('path')}
+              help={errors.path}
+              extra={pathExtra}
+            >
+              <Input
+                id={ids.path}
+                value={values.path}
+                placeholder="product/login"
+                onChange={(e) => setPath(e.target.value)}
+                aria-invalid={errors.path ? true : undefined}
+                prefix={
+                  <Text type="secondary" style={{ fontFamily: token.fontFamilyCode }}>
+                    /docs/
+                  </Text>
+                }
+                style={{ fontFamily: token.fontFamilyCode }}
+              />
+            </Form.Item>
 
-        <Form.Item label="Kind">
-          <Segmented
-            options={KIND_OPTIONS}
-            value={values.kind}
-            onChange={(kind) => setKind(kind as DocKind)}
-            block={phone}
-            aria-label="Kind"
-          />
-        </Form.Item>
+            <Form.Item label="Kind">
+              <Segmented
+                options={KIND_OPTIONS}
+                value={values.kind}
+                onChange={(kind) => setKind(kind as DocKind)}
+                block={phone}
+                aria-label="Kind"
+              />
+            </Form.Item>
+          </>
+        )}
 
         {isAdr && (
           <Form.Item
@@ -412,15 +569,56 @@ export const DocEditor = ({ mode, page, initial, onDone, onCancel }: Props) => {
             </Text>
           </Flex>
         </Form.Item>
+
+        {isEdit && (
+          <Form.Item
+            label="What changed (optional)"
+            htmlFor={ids.changeNote}
+            validateStatus={fieldStatus('changeNote')}
+            help={errors.changeNote}
+          >
+            <Input
+              id={ids.changeNote}
+              value={values.changeNote}
+              placeholder="Fixed the token example"
+              maxLength={200}
+              onChange={(e) => update({ changeNote: e.target.value })}
+            />
+          </Form.Item>
+        )}
       </Form>
 
       <Flex gap={8} wrap>
-        <Button type="primary" loading={creating} disabled={busy} onClick={() => void create()}>
-          Create page
-        </Button>
-        <Button disabled={busy} onClick={leave}>
-          Discard draft
-        </Button>
+        {problem === 'read_only' ? (
+          // Keyed: a new button, never the Save page one (with its loading icon) re-labelled.
+          <Button key="back" onClick={onCancel}>
+            Back to page
+          </Button>
+        ) : isEdit ? (
+          <>
+            <Button
+              key="save"
+              type="primary"
+              loading={saving}
+              disabled={busy}
+              onClick={() => void save()}
+            >
+              Save page
+            </Button>
+            <Button disabled={busy} onClick={leave}>
+              Stop editing
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button type="primary" loading={creating} disabled={busy} onClick={() => void create()}>
+              Create page
+            </Button>
+            <Button disabled={busy} onClick={leave}>
+              Discard draft
+            </Button>
+          </>
+        )}
       </Flex>
     </div>
   )

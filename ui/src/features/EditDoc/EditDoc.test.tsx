@@ -533,7 +533,8 @@ describe('DocEditor edit', () => {
     expect(field('Title').value).toBe('Login flow v5')
     expect(screen.queryByText('Someone else saved this page.')).toBeNull()
     fireEvent.change(content(), { target: { value: 'Their text, and mine' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save page' }))
+    // jsdom never ends the loading icon's leave motion, so the name keeps its "loading" prefix.
+    fireEvent.click(screen.getByRole('button', { name: /Save page$/ }))
     await waitFor(() => expect(onDone).toHaveBeenCalled())
     expect((writes()[1].body as { revision: number }).revision).toBe(5)
   })

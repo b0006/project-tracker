@@ -1,4 +1,12 @@
-import { Fragment, useEffect, useRef, useState, type CSSProperties, type MouseEvent } from 'react'
+import {
+  Fragment,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type MouseEvent,
+  type ReactNode,
+} from 'react'
 import {
   Alert,
   App,
@@ -12,7 +20,8 @@ import {
   Typography,
   theme,
 } from 'antd'
-import { LinkOutlined } from '@ant-design/icons'
+import { EditOutlined, LinkOutlined } from '@ant-design/icons'
+import { useSelector } from 'react-redux'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import {
   adrNumber,
@@ -25,9 +34,12 @@ import {
   type DocPage,
   type DocRef,
 } from '@/entities/Doc'
+import { selectIsLead } from '@/entities/User'
+import { DocEditor } from '@/features/EditDoc'
 import { getErrorCode } from '@/shared/api'
 import { APP_NAME } from '@/shared/const/app'
-import { getRouteBoard, getRouteDoc, getRouteDocs } from '@/shared/const/router'
+import { getRouteBoard, getRouteDoc, getRouteDocs, getRouteNewDoc } from '@/shared/const/router'
+import { isReservedDocPath, isValidDocPath } from '@/shared/lib/docAnchor'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
 import { useDocumentTitle } from '@/shared/lib/hooks'
 import { Markdown } from '@/shared/ui/Markdown'
@@ -46,19 +58,22 @@ interface NotFoundProps {
 
 /**
  * The docs 404 (UI-SPEC "Page view", D-19): a missing page, a path that fails the path rule and a
- * lead-only page read by a member all look exactly the same, so nothing tells them apart. The
- * lead's **Create this page** joins it with the editor (05-08).
+ * lead-only page read by a member all look exactly the same, so nothing tells them apart. A
+ * lead also gets **Create this page** for a valid path outside the repo roots (05-08).
  */
 export const DocNotFound = ({ path }: NotFoundProps) => {
   const navigate = useNavigate()
-  // A real link (open in a new tab works); a plain click navigates in the app.
-  const goToDocs = (event: MouseEvent<HTMLElement>) => {
+  const isLead = useSelector(selectIsLead)
+  const canCreate = isLead && isValidDocPath(path) && !isReservedDocPath(path)
+  // Real links (open in a new tab works); a plain click navigates in the app.
+  const inApp = (to: string) => (event: MouseEvent<HTMLElement>) => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
       return
     }
     event.preventDefault()
-    navigate(getRouteDocs())
+    navigate(to)
   }
+  const newDoc = getRouteNewDoc({ path })
   return (
     <Result
       status="404"
@@ -71,9 +86,16 @@ export const DocNotFound = ({ path }: NotFoundProps) => {
       }
       style={{ paddingTop: 48 }}
       extra={
-        <Button type="primary" href={getRouteDocs()} onClick={goToDocs}>
-          Go to Docs
-        </Button>
+        <Flex gap={8} wrap justify="center">
+          <Button type="primary" href={getRouteDocs()} onClick={inApp(getRouteDocs())}>
+            Go to Docs
+          </Button>
+          {canCreate && (
+            <Button href={newDoc} onClick={inApp(newDoc)}>
+              Create this page
+            </Button>
+          )}
+        </Flex>
       }
     />
   )
@@ -154,9 +176,11 @@ interface DocMetaProps {
   /** A deep link named a section this page does not have (the notice joins the banners). */
   missingSection?: boolean
   onCloseMissing?: () => void
+  /** The lead's page actions, right of the meta row (they wrap under it on narrow widths). */
+  actions?: ReactNode
 }
 
-const DocMeta = ({ page, missingSection = false, onCloseMissing }: DocMetaProps) => {
+const DocMeta = ({ page, missingSection = false, onCloseMissing, actions }: DocMetaProps) => {
   const { token } = theme.useToken()
   // The tree is cached (the tree column reads the same query); labels fall back to the segments.
   const { data: tree } = useListDocTreeQuery()
@@ -206,18 +230,25 @@ const DocMeta = ({ page, missingSection = false, onCloseMissing }: DocMetaProps)
           }
         />
       )}
-      <Flex wrap gap={4} align="center" style={{ minWidth: 0 }}>
-        {isAdr && <DocStatusTag status={page.status} />}
-        {page.source === 'repo' && <RepoTag />}
-        {page.visibility === 'lead' && <LeadOnlyTag />}
-        {page.spec_labels.map((label) => (
-          <Link key={label} to={boardForLabel(label)}>
-            <Tag style={{ marginInlineEnd: 0, cursor: 'pointer' }}>{label}</Tag>
-          </Link>
-        ))}
-        <Text type="secondary" title={metaText} style={{ ...small, ...ONE_LINE }}>
-          {metaText}
-        </Text>
+      <Flex wrap gap={8} align="center" justify="space-between" style={{ minWidth: 0 }}>
+        <Flex wrap gap={4} align="center" style={{ minWidth: 0 }}>
+          {isAdr && <DocStatusTag status={page.status} />}
+          {page.source === 'repo' && <RepoTag />}
+          {page.visibility === 'lead' && <LeadOnlyTag />}
+          {page.spec_labels.map((label) => (
+            <Link key={label} to={boardForLabel(label)}>
+              <Tag style={{ marginInlineEnd: 0, cursor: 'pointer' }}>{label}</Tag>
+            </Link>
+          ))}
+          <Text type="secondary" title={metaText} style={{ ...small, ...ONE_LINE }}>
+            {metaText}
+          </Text>
+        </Flex>
+        {actions && (
+          <Flex gap={8} wrap>
+            {actions}
+          </Flex>
+        )}
       </Flex>
       {isAdr && page.supersedes.length > 0 && (
         <Text type="secondary" style={small}>
@@ -260,6 +291,9 @@ export const DocView = ({ path }: Props) => {
   )
   useDocumentTitle(page ? `${page.title} · Docs · ${APP_NAME}` : undefined)
   const { hash } = useLocation()
+  const isLead = useSelector(selectIsLead)
+  // The path being edited (so opening another page leaves the editor; D-05, Contract 8).
+  const [editingPath, setEditingPath] = useState<string | null>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   // The notice a reader closed, per page and hash, so it stays closed until the link changes.
   const [closedFor, setClosedFor] = useState<string | null>(null)
@@ -290,13 +324,40 @@ export const DocView = ({ path }: Props) => {
     return <DocNotFound path={path} />
   }
 
+  const editing = page !== undefined && editingPath === page.path && page.source === 'team'
+  // Lead-only page actions (UI-SPEC "Page view"): Edit on a team page; repo pages change through
+  // pull requests. History and Archive join in 05-09 / 05-10.
+  const actions =
+    isLead && page?.source === 'team' ? (
+      <Button
+        size="small"
+        icon={<EditOutlined aria-hidden />}
+        onClick={() => setEditingPath(page.path)}
+      >
+        Edit
+      </Button>
+    ) : undefined
+
   let content
-  if (page) {
+  if (page && editing) {
+    // The editor replaces the page in the content column; the tree stays (U12). A save already
+    // put the new version in the cache, so the view shows it at once.
+    content = (
+      <DocEditor
+        key={page.id}
+        mode="edit"
+        page={page}
+        onDone={() => setEditingPath(null)}
+        onCancel={() => setEditingPath(null)}
+      />
+    )
+  } else if (page) {
     const hasOwnTitle = page.body_md.trimStart().startsWith('# ')
     content = (
       <>
         <DocMeta
           page={page}
+          actions={actions}
           missingSection={missingSection}
           onCloseMissing={() => setClosedFor(`${page.path}${hash}`)}
         />
