@@ -911,6 +911,11 @@ export type DocLink = {
   path: string;
   section_heading: string | null;
 };
+export type PhaseRef = {
+  id: number;
+  num: string;
+  title: string;
+};
 export type PrSummary = {
   ci: "none" | "pending" | "success" | "failure";
   count: number;
@@ -932,6 +937,7 @@ export type TicketResponse = {
   id: number;
   key: string;
   labels: string[];
+  phase?: PhaseRef | null;
   pr?: PrSummary | null;
   priority: string;
   reporter_id: number;

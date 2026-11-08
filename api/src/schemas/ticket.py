@@ -100,13 +100,15 @@ class TicketBase(BaseModel):
 
 
 class TicketCreate(TicketBase):
-    pass
+    # The roadmap phase the ticket starts in (Phase 5.2 D-05); 422 `unknown_phases` if none has
+    # this id.
+    phase_id: int | None = None
 
 
 class TicketPatch(BaseModel):
-    """Only the fields sent change. CR-API-01: every field except `due_date` is optional but not
-    nullable, so an explicit `null` is a 422 here, at the schema boundary that REST, bulk and MCP
-    share. (A stored `labels: null` broke every later read of the ticket, and a null status or
+    """Only the fields sent change. CR-API-01: every field except `due_date` and `phase_id` is
+    optional but not nullable, so an explicit `null` is a 422 here, at the schema boundary that
+    REST, bulk and MCP share. (A stored `labels: null` broke every later read of the ticket, and a null status or
     title was a NOT NULL 500.) The annotations are the non-null type with a `None` default that
     Pydantic never validates: an unset field reads as None and `exclude_unset` drops it."""
 
@@ -121,6 +123,9 @@ class TicketPatch(BaseModel):
         default=None, max_length=LABELS_HARD_MAX, description=_LABELS_DESCRIPTION
     )
     due_date: date | None = None  # null clears the due date
+    # The roadmap phase (Phase 5.2 D-05): null takes the ticket out of its phase; an id no phase
+    # has is 422 `unknown_phases` with `ids`.
+    phase_id: int | None = None
 
     @field_validator("area")
     @classmethod
@@ -172,6 +177,15 @@ class UserLite(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class PhaseRef(BaseModel):
+    """The roadmap phase a ticket is in (Phase 5.2 D-05). Defined here, not in `schemas/phase.py`,
+    so that module keeps importing from this one and never the reverse."""
+
+    id: int
+    num: str
+    title: str
+
+
 class TicketResponse(BaseModel):
     id: int
     key: str  # `UL-{id}`, derived (D-01, D-03)
@@ -200,6 +214,9 @@ class TicketResponse(BaseModel):
     # Doc links in the description and comments (D-09), resolved on single-ticket reads (GET and
     # PATCH) for the reader (D-19); list rows keep it empty.
     doc_links: list[DocLink] = []
+    # The roadmap phase (Phase 5.2 D-05), or null. Its `num` is the current one, so a renumber
+    # shows at once. One phase index query per response.
+    phase: PhaseRef | None = None
 
 
 class TicketListResponse(BaseModel):

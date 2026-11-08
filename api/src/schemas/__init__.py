@@ -140,6 +140,7 @@ from .team import (
 from .ticket import (
     BulkPatchItem,
     BulkPatchRequest,
+    PhaseRef,
     TicketCreate,
     TicketListResponse,
     TicketPatch,
@@ -238,6 +239,7 @@ __all__ = [
     "PhaseNumInput",
     "PhasePatch",
     "PhaseProgress",
+    "PhaseRef",
     "PhaseRow",
     "PlanItem",
     "PlanRequest",

@@ -264,6 +264,17 @@
             "title": "Labels",
             "type": "array"
           },
+          "phase_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phase Id"
+          },
           "priority": {
             "title": "Priority",
             "type": "string"
@@ -3559,6 +3570,30 @@
         "title": "PhaseProgress",
         "type": "object"
       },
+      "PhaseRef": {
+        "description": "The roadmap phase a ticket is in (Phase 5.2 D-05). Defined here, not in `schemas/phase.py`,\nso that module keeps importing from this one and never the reverse.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "num": {
+            "title": "Num",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "num",
+          "title"
+        ],
+        "title": "PhaseRef",
+        "type": "object"
+      },
       "PhaseRow": {
         "properties": {
           "area": {
@@ -5183,6 +5218,17 @@
             "title": "Labels",
             "type": "array"
           },
+          "phase_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phase Id"
+          },
           "priority": {
             "default": "MEDIUM",
             "title": "Priority",
@@ -5244,7 +5290,7 @@
         "type": "object"
       },
       "TicketPatch": {
-        "description": "Only the fields sent change. CR-API-01: every field except `due_date` is optional but not\nnullable, so an explicit `null` is a 422 here, at the schema boundary that REST, bulk and MCP\nshare. (A stored `labels: null` broke every later read of the ticket, and a null status or\ntitle was a NOT NULL 500.) The annotations are the non-null type with a `None` default that\nPydantic never validates: an unset field reads as None and `exclude_unset` drops it.",
+        "description": "Only the fields sent change. CR-API-01: every field except `due_date` and `phase_id` is\noptional but not nullable, so an explicit `null` is a 422 here, at the schema boundary that\nREST, bulk and MCP share. (A stored `labels: null` broke every later read of the ticket, and a null status or\ntitle was a NOT NULL 500.) The annotations are the non-null type with a `None` default that\nPydantic never validates: an unset field reads as None and `exclude_unset` drops it.",
         "properties": {
           "area": {
             "title": "Area",
@@ -5282,6 +5328,17 @@
             "maxItems": 200,
             "title": "Labels",
             "type": "array"
+          },
+          "phase_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phase Id"
           },
           "priority": {
             "title": "Priority",
@@ -5416,6 +5473,16 @@
             },
             "title": "Labels",
             "type": "array"
+          },
+          "phase": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PhaseRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "pr": {
             "anyOf": [
