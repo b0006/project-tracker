@@ -37,7 +37,8 @@ export const DocLinkRow = ({ link }: Props) => {
   if (!link.exists) {
     const shown = `/docs/${link.path}${anchor ? `#${anchor}` : ''}`
     return (
-      <Tooltip title={MISSING_TOOLTIP}>
+      // Hover and focus: the explanation is reachable by keyboard too (as on RepoTag).
+      <Tooltip title={MISSING_TOOLTIP} trigger={['hover', 'focus']}>
         <Link to={to} style={{ display: 'block', minWidth: 0 }}>
           <Flex align="center" gap={8} wrap style={{ minWidth: 0 }}>
             <ExclamationCircleOutlined aria-hidden style={{ color: token.colorWarning }} />
