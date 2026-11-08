@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, App, Button, Flex, Grid, Space, Table, Tag, Tooltip, Typography, theme } from 'antd'
 import { CopyOutlined, PlusOutlined } from '@ant-design/icons'
 import type { TableColumnsType } from 'antd'
 import { useSelector } from 'react-redux'
+import { useSearchParams } from 'react-router-dom'
 import {
   RoleTag,
   isLeadUser,
@@ -17,6 +18,7 @@ import { UserAdminActions } from '@/features/UserAdminActions'
 import { UnmappedAccountsPanel } from '@/widgets/UnmappedAccountsPanel'
 import { UserAvatar } from '@/shared/ui/UserAvatar'
 import { getRouteRegister } from '@/shared/const/router'
+import { formatTimestamp } from '@/shared/lib/formatTimestamp'
 
 const { Title, Text, Link } = Typography
 
@@ -28,6 +30,15 @@ const SYSTEM_FOOTNOTE =
 const ONBOARDING_HINT =
   'Send your team the registration link. Anyone in the ulbi-project-group-12 GitHub organization can register there and joins as a member. You can also create accounts for them.'
 const COPY_REGISTRATION_LINK = 'Copy registration link'
+
+// formatTimestamp drops the date on the same local day ("16:20"), which would read
+// "Registered themselves on 16:20". An epoch `now` never shares a day, so the date always shows.
+const ALWAYS_WITH_DATE = new Date(0)
+
+// The bell's member_joined link (D-21, D-32) and typed URLs: only an all-digits id selects a row
+// (T-05.1-71). It is compared with loaded row ids and never rendered or sent anywhere.
+const parseUserParam = (raw: string | null): number | null =>
+  raw !== null && /^\d+$/.test(raw) ? Number(raw) : null
 
 // Active first, then deactivated; alphabetical by display name inside each group (UI-SPEC §2).
 const byActiveThenName = (a: User, b: User) =>
@@ -44,10 +55,25 @@ export const UsersPage = () => {
   const screens = Grid.useBreakpoint()
   const { data, isFetching, isError, refetch } = useListUsersQuery()
   const [createOpen, setCreateOpen] = useState(false)
+  const [searchParams] = useSearchParams()
+  const selectedId = parseUserParam(searchParams.get('user'))
+  const tableWrapRef = useRef<HTMLDivElement>(null)
+  const scrolledFor = useRef<number | null>(null)
 
   const users = useMemo(() => [...(data ?? [])].sort(byActiveThenName), [data])
   const activeCount = users.filter((u) => u.is_active).length
   const activeLeadCount = users.filter((u) => u.is_active && isLeadUser(u)).length
+  const selectedLoaded = selectedId !== null && users.some((u) => u.id === selectedId)
+
+  // U27: scroll the selected row into view once, after the first load that contains it. The ref
+  // is keyed to the id, so a refetch does not scroll again but a new ?user= does.
+  useEffect(() => {
+    if (!selectedLoaded || selectedId === null || scrolledFor.current === selectedId) return
+    const row = tableWrapRef.current?.querySelector<HTMLElement>(`tr[data-row-key="${selectedId}"]`)
+    if (!row) return
+    scrolledFor.current = selectedId
+    row.scrollIntoView({ block: 'center' })
+  }, [selectedLoaded, selectedId])
 
   // D-27, Interaction Contract 8: the fixed public registration link is not a secret. It is
   // built on the client and needs no request; the footnote keeps it selectable by hand.
@@ -73,16 +99,27 @@ export const UsersPage = () => {
       title: 'Name',
       ellipsis: { showTitle: true },
       render: (_, u) => (
-        <span title={u.name}>
-          <Text strong={u.is_active} type={u.is_active ? undefined : 'secondary'}>
-            {u.name}
-          </Text>
-          {u.id === me?.id && (
-            <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-              {' (you)'}
+        <>
+          <span title={u.name}>
+            <Text strong={u.is_active} type={u.is_active ? undefined : 'secondary'}>
+              {u.name}
+            </Text>
+            {u.id === me?.id && (
+              <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
+                {' (you)'}
+              </Text>
+            )}
+          </span>
+          {/* U26: accounts people created themselves at /group12 carry a second line (D-27). */}
+          {u.self_registered_at && (
+            <Text
+              type="secondary"
+              style={{ display: 'block', fontSize: token.fontSizeSM, marginTop: token.marginXXS }}
+            >
+              {`Registered themselves on ${formatTimestamp(u.self_registered_at, ALWAYS_WITH_DATE)}`}
             </Text>
           )}
-        </span>
+        </>
       ),
     },
     {
@@ -254,14 +291,21 @@ export const UsersPage = () => {
               style={{ marginBottom: token.margin }}
             />
           )}
-          <Table<User>
-            rowKey="id"
-            loading={isFetching}
-            dataSource={users}
-            columns={columns}
-            pagination={false}
-            scroll={{ x: 1300 }}
-          />
+          <div ref={tableWrapRef}>
+            <Table<User>
+              rowKey="id"
+              loading={isFetching}
+              dataSource={users}
+              columns={columns}
+              pagination={false}
+              scroll={{ x: 1300 }}
+              // U27: the row the bell's "New member" notice points at keeps the accent tint while
+              // ?user= is in the URL.
+              onRow={(u) =>
+                u.id === selectedId ? { style: { background: token.colorPrimaryBg } } : {}
+              }
+            />
+          </div>
           {/* U19: the built-in GitHub account is explained, not listed. */}
           <Text
             type="secondary"

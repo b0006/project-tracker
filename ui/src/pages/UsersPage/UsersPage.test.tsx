@@ -559,7 +559,9 @@ describe('UsersPage', () => {
       expect(row).toHaveStyle({ backgroundColor: tint() })
       fireEvent.click(within(row).getByRole('button', { name: 'Actions for Ivan' }))
       fireEvent.click(await screen.findByText('Deactivate'))
-      expect(await screen.findByText('Deactivate Ivan?')).toBeInTheDocument()
+      expect(
+        await screen.findByText('Deactivate Ivan?', { selector: '.ant-modal-confirm-title' }),
+      ).toBeInTheDocument()
     })
   })
 
