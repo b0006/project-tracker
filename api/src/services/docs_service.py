@@ -175,6 +175,12 @@ def _repo_content(file: doc_outline.BundleFile, adr_paths: dict[str, str]) -> _R
         return _RepoContent(_title_from(body, file.path), body, "page", None, None, position)
     meta = doc_outline.adr_meta(file.relpath, front)
     superseded_by = adr_paths.get(meta.superseded_by_number or "")
+    if meta.superseded_by_number and superseded_by is None:
+        # IN-07: a dangling "superseded by NNNN" would store `superseded` with no link.
+        raise DocsBundleError(
+            f"{file.relpath}: superseded by {meta.superseded_by_number}, but no ADR has that "
+            "number; nothing was changed"
+        )
     return _RepoContent(meta.title[:TITLE_MAX], body, "adr", meta.status, superseded_by, position)
 
 
@@ -229,11 +235,19 @@ async def sync_repo_docs(db: AsyncSession, *, root: Path, source_ref: str) -> Sy
         )
     # "superseded by NNNN" names the ADR whose filename starts with NNNN- (D-03). Parse every file
     # before the first write, so a bad ADR status fails the sync with nothing changed.
-    adr_paths = {
-        f.relpath.rpartition("/")[2][:4]: f.path
-        for f in files
-        if doc_outline.is_adr_relpath(f.relpath)
-    }
+    adr_paths: dict[str, str] = {}
+    for f in files:
+        if not doc_outline.is_adr_relpath(f.relpath):
+            continue
+        number = f.relpath.rpartition("/")[2][:4]
+        if number in adr_paths:
+            # IN-07: two ADRs with one number (parallel PRs) would make "superseded by NNNN" point
+            # at whichever came last.
+            raise DocsBundleError(
+                f"two ADR files share the number {number} ({adr_paths[number]}, {f.path}); "
+                "nothing was changed"
+            )
+        adr_paths[number] = f.path
     try:
         contents = [_repo_content(f, adr_paths) for f in files]
     except ValueError as e:  # `adr_meta`: an unknown ADR status or a missing title (IN-06)

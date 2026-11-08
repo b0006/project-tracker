@@ -253,6 +253,25 @@ async def test_a_bad_adr_status_is_a_bundle_error_with_the_file_name(bundle: Pat
         await db.rollback()
 
 
+async def test_a_duplicate_adr_number_or_a_dangling_supersede_is_a_bundle_error(bundle: Path):
+    """IN-07: both used to pass the fail-closed sync silently."""
+    first = _adr_files(bundle)[0]
+    twin = first.with_name(first.name[:5] + "another-decision.md")
+    twin.write_text(first.read_text(encoding="utf-8"), encoding="utf-8")
+    async with SessionLocal() as db:
+        with pytest.raises(docs_service.DocsBundleError, match="share the number"):
+            await docs_service.sync_repo_docs(db, root=bundle, source_ref="x")
+        await db.rollback()
+    twin.unlink()
+    text = first.read_text(encoding="utf-8")
+    first.write_text(text.replace("status: accepted", "status: superseded by 0999", 1))
+    async with SessionLocal() as db:
+        with pytest.raises(docs_service.DocsBundleError, match="0999"):
+            await docs_service.sync_repo_docs(db, root=bundle, source_ref="x")
+        await db.rollback()
+    assert await _pages() == {}
+
+
 async def test_a_team_page_is_never_touched_by_the_sync(bundle: Path):
     now = datetime(2026, 11, 1, tzinfo=UTC)
     async with SessionLocal() as db:
