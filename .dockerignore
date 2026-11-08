@@ -17,5 +17,7 @@
 **/*.pyc
 **/._*
 **/.DS_Store
+# iCloud Drive conflict copies ("name 2.ext") never enter the build context
+**/* 2.*
 **/.env
 **/.env.*
