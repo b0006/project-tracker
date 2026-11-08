@@ -180,13 +180,20 @@ async def _hash(plain: str) -> str:
     return await asyncio.to_thread(hash_password, plain)
 
 
-async def check_new_password(user: User, new_password: str) -> None:
-    if len(new_password) < MIN_PASSWORD_LENGTH:
+def check_password_rules(username: str, password: str) -> None:
+    """The D-13 rules a new password must meet, without the reuse check (which needs the stored
+    hash): 400 `password_too_short` under `MIN_PASSWORD_LENGTH`, 400 `password_matches_username`
+    on a casefold match. Pure; registration (05.1-16) and `check_new_password` share it."""
+    if len(password) < MIN_PASSWORD_LENGTH:
         raise BadRequestError("password_too_short", "Use at least 10 characters.")
-    if new_password.casefold() == user.username.casefold():
+    if password.casefold() == username.casefold():
         raise BadRequestError(
             "password_matches_username", "Your password can't be the same as your username."
         )
+
+
+async def check_new_password(user: User, new_password: str) -> None:
+    check_password_rules(user.username, new_password)
     if await _verify(new_password, user.password_hash):
         raise BadRequestError(
             "password_reused", "Choose a password different from your current one."

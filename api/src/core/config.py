@@ -96,6 +96,10 @@ class Settings(BaseSettings):
     VERIFY_EMAIL_RATE_LIMIT: str = "10/15minutes"
     # Confirmation mails one user may ask for per hour, counted from `auth_links` (D-12).
     VERIFY_RESEND_PER_USER_HOUR: int = 3
+    # POST /auth/register (/group12, D-30): per client address, and for all clients together
+    # (a flood guard: 9 teammates register once each). The per-GitHub-login cap is 05.1-18's.
+    REGISTER_RATE_LIMIT: str = "5/hour"
+    REGISTER_GLOBAL_RATE_LIMIT: str = "30/hour;100/day"
 
     # --- MCP (Model Context Protocol) endpoint at /mcp ---
     # Public URL of the API (issuer / resource URL the MCP auth metadata advertises).

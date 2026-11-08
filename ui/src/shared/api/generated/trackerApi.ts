@@ -90,6 +90,14 @@ const injectedRtkApi = api
         }),
         invalidatesTags: ["auth"],
       }),
+      register: build.mutation<RegisterApiResponse, RegisterApiArg>({
+        query: (queryArg) => ({
+          url: `/auth/register`,
+          method: "POST",
+          body: queryArg.registerRequest,
+        }),
+        invalidatesTags: ["auth"],
+      }),
       verifyEmail: build.mutation<VerifyEmailApiResponse, VerifyEmailApiArg>({
         query: (queryArg) => ({
           url: `/auth/verify-email`,
@@ -413,6 +421,11 @@ export type RefreshApiResponse =
 export type RefreshApiArg = {
   skutickrRefreshToken?: string | null;
 };
+export type RegisterApiResponse =
+  /** status 201 Successful Response */ LoginResponse;
+export type RegisterApiArg = {
+  registerRequest: RegisterRequest;
+};
 export type VerifyEmailApiResponse =
   /** status 200 Successful Response */ VerifyEmailResponse;
 export type VerifyEmailApiArg = {
@@ -651,6 +664,14 @@ export type RefreshResponse = {
   access_token: string;
   expires_in: number;
   token_type?: string;
+};
+export type RegisterRequest = {
+  email: string;
+  github_login: string;
+  name: string;
+  password: string;
+  telegram_handle: string;
+  username: string;
 };
 export type VerifyEmailResponse = {
   email_verified: boolean;
@@ -1161,6 +1182,7 @@ export const {
   useGetAuthOptionsQuery,
   useLazyGetAuthOptionsQuery,
   useRefreshMutation,
+  useRegisterMutation,
   useVerifyEmailMutation,
   useResendVerificationMutation,
   useListCyclesQuery,

@@ -4,7 +4,8 @@ Read-only by design. The tracker never writes to GitHub on anyone's behalf: no c
 commit statuses, check runs, assignees, reviewer requests or PR edits. The only writes the phase
 allows are redelivery requests for missed deliveries (04-12, `redeliver`) and the org invite a
 lead explicitly asks for (04-16, `invite`, with its reads `get_user` and `is_member`); this
-module has no method for anything else.
+module has no method for anything else. Self-registration (05.1-16) only reads: `get_user` and
+`is_member_strict`, the org gate that treats a 302 as an outage.
 
 The token (`GITHUB_TOKEN`, optional, D-24) travels only in the `Authorization` header. It is
 never put in a URL, logged, stored or echoed: errors carry a code and the HTTP status, never
@@ -466,6 +467,25 @@ class GitHubClient:
             return False
         _raise_for(response)
         return False
+
+    async def is_member_strict(self, org: str, login: str) -> bool:
+        """`GET /orgs/{org}/members/{login}` for the registration gate (D-28): True only on 204,
+        False only on 404. A 302 (the token's owner cannot see the org's members) raises
+        `GitHubUnavailable(status=302)`, because for a gate "cannot tell" must never read as
+        "not a member" or as "a member". Every other status raises through `_raise_for`, and an
+        unexpected 2xx raises `GitHubUnavailable` too. `is_member` keeps its lenient 302 for the
+        org invite."""
+        path = f"/orgs/{_check_login(org, 'organization')}/members/{_check_login(login)}"
+        response = await self._send(path)
+        status = response.status_code
+        if status == 204:
+            return True
+        if status == 404:
+            return False
+        if status == 302:
+            raise GitHubUnavailable(status=302)
+        _raise_for(response)
+        raise GitHubUnavailable(status=status)
 
     async def invite(self, org: str, invitee_id: int) -> None:
         """`POST /orgs/{org}/invitations {"invitee_id", "role": "direct_member"}` (201). The

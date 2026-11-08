@@ -2611,6 +2611,54 @@
         "title": "RefreshResponse",
         "type": "object"
       },
+      "RegisterRequest": {
+        "additionalProperties": false,
+        "description": "`POST /auth/register` from the `/group12` page (D-28). Every field is required; the caps\nhere are loose bounds, and `registration_service.validate` applies the real rules so the\nclient gets `username_invalid`, `email_invalid`, `telegram_invalid`, `github_login_invalid`,\n`password_too_short` or `password_matches_username`. Unknown keys are refused (422): there\nis no `role`, a registered account is always a member (T-05.1-56).",
+        "properties": {
+          "email": {
+            "maxLength": 320,
+            "title": "Email",
+            "type": "string"
+          },
+          "github_login": {
+            "maxLength": 64,
+            "title": "Github Login",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "password": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Password",
+            "type": "string"
+          },
+          "telegram_handle": {
+            "maxLength": 40,
+            "title": "Telegram Handle",
+            "type": "string"
+          },
+          "username": {
+            "maxLength": 64,
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "github_login",
+          "username",
+          "name",
+          "email",
+          "password",
+          "telegram_handle"
+        ],
+        "title": "RegisterRequest",
+        "type": "object"
+      },
       "ReportCycleInfo": {
         "properties": {
           "first_day": {
@@ -5218,6 +5266,48 @@
           }
         },
         "summary": "Refresh",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/register": {
+      "post": {
+        "description": "Public (D-28): a teammate in the GitHub org creates their own member account and is\nsigned in at once (201 with the refresh cookie). A confirmation mail goes to the email and\nevery active lead gets a bell notice. 403 `not_org_member`, 503 `registration_unavailable`\n(fail closed), 409 `github_account_taken` / `username_taken` / `email_taken` /\n`telegram_taken`, and the field codes of D-19.",
+        "operationId": "register",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Register",
         "tags": [
           "auth"
         ]

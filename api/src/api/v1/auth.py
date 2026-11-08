@@ -21,12 +21,19 @@ Email confirmation (Phase 5.1, AUTH-PL-05, D-20): `POST /verify-email` is public
 `POST /verify-email/resend` needs a signed-in user (the forced-change gate applies). Both are
 limited per client, and resend also per user (D-12).
 
+Self-registration (Phase 5.1, AUTH-PL-04..06, D-28): `POST /register` is public (the `/group12`
+page). The GitHub org gate runs with no DB session open: validate (no DB), Argon2 in a thread,
+GitHub through the `github_client()` seam (tests replace it), then the one transaction, the
+commit and a session. It fails closed (503 `registration_unavailable`) on any GitHub problem.
+Limited per client and for all clients together (D-30).
+
 Refresh JWTs are single-use and logout denylists the presented one (WR-02, ADR 0012).
 """
 
 from __future__ import annotations
 
 import uuid
+from contextlib import AbstractAsyncContextManager
 from datetime import datetime
 
 import jwt
@@ -49,6 +56,7 @@ from ...core.security import (
     create_refresh_token,
     decode_token,
 )
+from ...integrations.github_client import GitHubClient
 from ...models import User
 from ...schemas import (
     AuthOptionsResponse,
@@ -60,13 +68,14 @@ from ...schemas import (
     LoginRequest,
     LoginResponse,
     RefreshResponse,
+    RegisterRequest,
     UserResponse,
     VerifyEmailRequest,
     VerifyEmailResponse,
     VerifyResendAccepted,
 )
 from ...schemas.auth import self_view
-from ...services import auth_service, signin_service, user_service
+from ...services import auth_service, registration_service, signin_service, user_service
 
 router = APIRouter()
 limiter = Limiter(key_func=get_remote_address)
@@ -104,6 +113,17 @@ def _email_link_global_key() -> str:
 
 def _link_spend_global_key() -> str:
     return "link-spend-global"
+
+
+def _register_global_key() -> str:
+    return "register-global"
+
+
+def github_client() -> AbstractAsyncContextManager[GitHubClient | None]:
+    """The server's GitHub client for the registration gate, or None without `GITHUB_TOKEN`
+    (then registration is 503, D-29). Tests replace this with a client on
+    `httpx.MockTransport`; nothing here ever reaches the real GitHub in a test."""
+    return GitHubClient.maybe(settings)
 
 
 # The one answer to every email-link request (D-07): byte for byte the same whether or not an
@@ -167,6 +187,33 @@ async def get_auth_options() -> AuthOptionsResponse:
         password_login=True,
         registration=bool(settings.GITHUB_TOKEN.strip() and settings.GITHUB_ORG.strip()),
     )
+
+
+@router.post("/register", status_code=201, response_model=LoginResponse)
+@limiter.limit(lambda: settings.REGISTER_GLOBAL_RATE_LIMIT, key_func=_register_global_key)
+# Per client, closest to the function so slowapi checks it before the global bucket (D-30).
+@limiter.limit(lambda: settings.REGISTER_RATE_LIMIT)
+async def register(
+    request: Request,
+    response: Response,
+    data: RegisterRequest,
+    db: AsyncSession = Depends(get_db),
+) -> LoginResponse:
+    """Public (D-28): a teammate in the GitHub org creates their own member account and is
+    signed in at once (201 with the refresh cookie). A confirmation mail goes to the email and
+    every active lead gets a bell notice. 403 `not_org_member`, 503 `registration_unavailable`
+    (fail closed), 409 `github_account_taken` / `username_taken` / `email_taken` /
+    `telegram_taken`, and the field codes of D-19."""
+    inp = registration_service.validate(data)
+    prepared = await registration_service.hash_password(inp)
+    # No statement has run on `db` yet, so no transaction (and no SQLite write lock) is open
+    # while GitHub answers (the network rule, T-05.1-61).
+    async with github_client() as client:
+        identity = await registration_service.check_github(client, inp.github_login)
+    now = auth_service.utcnow()
+    user = await registration_service.create_member(db, prepared, identity, now=now)
+    await db.commit()
+    return _issue_session(response, user)
 
 
 @router.post("/email-link", status_code=202, response_model=EmailLinkAccepted)

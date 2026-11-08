@@ -553,6 +553,7 @@ def test_the_client_has_no_write_back_methods():
         "get_user",
         "invite",
         "is_member",
+        "is_member_strict",  # a read: the registration gate (05.1-16)
         "list_deliveries",
         "list_open_pulls",
         "list_reviews",

@@ -1,5 +1,6 @@
-"""Public sign-in options, the email-link sign-in bodies, the email confirmation bodies and the
-lead's one-time sign-in link (Phase 5.1, D-07, D-09, D-11, D-15, D-20, D-29)."""
+"""Public sign-in options, the email-link sign-in bodies, the email confirmation bodies, the
+lead's one-time sign-in link and the self-registration body (Phase 5.1, D-07, D-09, D-11, D-15,
+D-20, D-28, D-29)."""
 
 from __future__ import annotations
 
@@ -59,3 +60,20 @@ class LoginLinkResponse(BaseModel):
 
     url: str
     expires_at: datetime
+
+
+class RegisterRequest(BaseModel):
+    """`POST /auth/register` from the `/group12` page (D-28). Every field is required; the caps
+    here are loose bounds, and `registration_service.validate` applies the real rules so the
+    client gets `username_invalid`, `email_invalid`, `telegram_invalid`, `github_login_invalid`,
+    `password_too_short` or `password_matches_username`. Unknown keys are refused (422): there
+    is no `role`, a registered account is always a member (T-05.1-56)."""
+
+    model_config = {"extra": "forbid"}
+
+    github_login: str = Field(max_length=64)
+    username: str = Field(max_length=64)
+    name: str = Field(min_length=1, max_length=200)
+    email: str = Field(max_length=320)
+    password: str = Field(min_length=1, max_length=200)
+    telegram_handle: str = Field(max_length=40)
