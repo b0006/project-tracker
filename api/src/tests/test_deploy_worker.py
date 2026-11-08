@@ -274,3 +274,29 @@ def test_no_line_prints_a_generated_secret():
     # The generated value lives in one variable that is only ever appended to the env file.
     uses = [line for line in _script().splitlines() if "$gh_secret" in line]
     assert all('>>"$ENV_FILE"' in u or "=~" in u for u in uses), uses
+
+
+README = REMOTE.parents[1] / "README.md"
+COMPOSE = REMOTE.parents[1] / "compose.yml"
+
+
+def test_every_readme_recipe_that_recreates_the_api_restarts_the_ui():
+    """WR-03 (surface): nginx resolves `api` once at start (no resolver), so an api recreated
+    alone can come back on another address and every /api and /mcp call is 502 until the ui
+    restarts. Every recipe that recreates the api must restart the ui in the same line."""
+    text = README.read_text(encoding="utf-8")
+    recipes = re.findall(r"\$DC up -d --force-recreate api[^`\n]*", text)
+    assert recipes, "the README lost its recreate recipes"
+    for recipe in recipes:
+        assert "&& $DC restart ui" in recipe, recipe
+    assert "Recreated the api? Restart the ui." in text
+
+
+def test_a_full_deploy_always_replaces_the_ui_after_the_api():
+    """The deploy needs no explicit ui restart: the ui image is tagged with the release, so
+    every `up` recreates it, and it starts only after the new api is healthy."""
+    compose = COMPOSE.read_text(encoding="utf-8")
+    ui = compose[compose.index("\n  ui:") :]
+    assert "image: ulbi-tracker-ui:${RELEASE:-latest}" in ui
+    assert re.search(r"depends_on:\s*\n\s*api:\s*\n\s*condition: service_healthy", ui)
+    assert 'RELEASE="$REL" $DC up -d --remove-orphans' in _script()
