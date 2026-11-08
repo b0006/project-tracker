@@ -288,6 +288,39 @@ async def test_a_permanent_failure_does_not_stop_the_tick(resend_backend):
     assert ((await _row(first)).status, (await _row(second)).status) == ("failed", "sent")
 
 
+async def test_a_send_that_hangs_is_cut_off_as_a_whole(
+    resend_backend, monkeypatch: pytest.MonkeyPatch
+):
+    # WR-02: httpx's timeout is per phase; asyncio.timeout bounds the whole send.
+    monkeypatch.setattr(outbox, "SEND_TIMEOUT_SECONDS", 0.05)
+    row_id = await _queue_login(expires_at=NOW + timedelta(hours=2))
+
+    class Hanging:
+        async def send(self, msg):
+            await asyncio.sleep(5)
+
+    assert await _drain(NOW, Hanging()) == 0
+    row = await _row(row_id)
+    assert (row.status, row.attempts, row.last_error) == ("pending", 1, "timeout")
+    assert row.next_attempt_at == NOW + email_service.BACKOFF[0]
+
+
+async def test_no_row_is_claimed_past_the_step_deadline(
+    resend_backend, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(settings, "OUTBOX_STEP_DEADLINE_SECONDS", 20.0)
+    ids = [await _queue_login(to=f"u{i}@example.com") for i in range(3)]
+    # The deadline is read once, then before each claim: the first send "takes" 30 s.
+    clock = iter([0.0, 0.0, 30.0, 30.0])
+    monkeypatch.setattr(outbox, "_clock", lambda: next(clock))
+    client, rec = mailer(_answer(200, {"id": "ok"}))
+    assert await _drain(NOW, client) == 1
+    await client.aclose()
+    assert len(rec.requests) == 1
+    assert [(await _row(i)).status for i in ids] == ["sent", "pending", "pending"]
+    assert (await _row(ids[1])).attempts == 0
+
+
 async def test_a_crash_between_claim_and_record_resends_with_the_same_key(
     resend_backend, monkeypatch: pytest.MonkeyPatch
 ):

@@ -16,8 +16,9 @@ outcome describes the provider and ends the tick (HI-01, WR-03): `hold` (the key
 domain was refused: the row keeps its body and its attempt, one WARNING), `throttled` (Resend's
 rate limit: the attempt is returned), `quota`, and `retry` (5xx, timeout, transport).
 
-At most `budget` (5) sends per tick, each with a 10 s timeout, so the 60 s heartbeat never goes
-stale. Backend `disabled` sends nothing: rows wait until a key is configured. Expired pending
+At most `budget` (5) sends per tick, each cut off after 10 s as a whole (`asyncio.timeout`), and
+no new row is claimed once the step ran `OUTBOX_STEP_DEADLINE_SECONDS` (20 s), so the 60 s
+heartbeat never goes stale (WR-02). Backend `disabled` sends nothing: rows wait until a key is configured. Expired pending
 rows are failed (bodies NULL) at the start of every drain, whatever the backend (WR-01).
 
 Logs carry the row id and the result code only, never an address, a body or a key. The one
@@ -29,16 +30,27 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from datetime import datetime
 
 from ..core.config import settings
-from ..integrations.resend_client import OutboundMessage, ResendClient, SendResult
+from ..integrations.resend_client import (
+    TIMEOUT_SECONDS,
+    OutboundMessage,
+    ResendClient,
+    SendResult,
+)
 from ..services import email_service
 from .scheduler import SessionFactory
 
 log = logging.getLogger("tracker.worker")
 
 OUTBOX_BATCH = 5
+# The whole-send cap (WR-02): httpx's timeout applies to each phase (connect, write, read, pool)
+# on its own, so one send could take several times that.
+SEND_TIMEOUT_SECONDS = TIMEOUT_SECONDS
+# The clock for the step deadline; a seam for the tests.
+_clock = time.monotonic
 
 
 def console_send(msg: OutboundMessage) -> SendResult:
@@ -68,8 +80,13 @@ async def drain_outbox(
     if backend == "resend" and client is None:
         return 0  # no client to send with: the rows wait, like `disabled`
     sent = 0
+    deadline = _clock() + settings.OUTBOX_STEP_DEADLINE_SECONDS
     for _ in range(budget):
         if stop.is_set():
+            break
+        if _clock() >= deadline:
+            # WR-02: what is left waits for the next tick; the heartbeat comes first.
+            log.info("outbox: step deadline reached; the rest waits for the next tick")
             break
         async with session_factory() as db:  # [txn 1] claim with a lease
             row = await email_service.next_due(db, now=now)
@@ -106,7 +123,10 @@ async def drain_outbox(
         # [no txn] the network call
         if client is not None and backend == "resend":
             try:
-                result = await client.send(msg)
+                async with asyncio.timeout(SEND_TIMEOUT_SECONDS):
+                    result = await client.send(msg)
+            except TimeoutError:
+                result = SendResult("retry", None, "timeout")
             except Exception as exc:  # never let one message stop the drain
                 result = SendResult("retry", None, type(exc).__name__)
         else:

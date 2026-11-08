@@ -178,6 +178,10 @@ class Settings(BaseSettings):
     EMAIL_BACKEND: Literal["resend", "console", "disabled"] | None = None
     # Messages the worker sends per rolling 24 h at most (A6): under Resend's free 100 per day.
     EMAIL_SEND_DAILY_BUDGET: int = Field(95, ge=1, le=10000)
+    # Wall time one outbox drain may take in all (WR-02): no new row is claimed past it, so a
+    # slow provider cannot push the tick past the 60 s heartbeat. Each send is also cut off at
+    # the Resend client's 10 s timeout as a whole, not per connect/read phase.
+    OUTBOX_STEP_DEADLINE_SECONDS: float = Field(20.0, gt=0, le=55)
 
     @field_validator("EMAIL_BACKEND", mode="before")
     @classmethod
