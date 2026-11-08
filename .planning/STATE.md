@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 4
 current_phase_name: GitHub Automation and Background Worker
 status: executing
-stopped_at: Completed 04-10-PLAN.md
-last_updated: "2026-11-08T04:20:30.690Z"
+stopped_at: Completed 04-11-PLAN.md
+last_updated: "2026-11-08T04:36:18.283Z"
 last_activity: 2026-11-07
 last_activity_desc: Phase 4 execution started
-state_head: b52d543e567dd6a617455011de4cedfeab46a758
+state_head: 1a9aa718e273790edc9db612d3f69d8362482b6f
 progress:
   total_phases: 6
   completed_phases: 3
   total_plans: 47
-  completed_plans: 33
+  completed_plans: 34
   percent: 50
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 ## Current Position
 
 Phase: 4 (GitHub Automation and Background Worker) — EXECUTING
-Plan: 11 of 24
+Plan: 12 of 24
 Status: Ready to execute
 Last activity: 2026-11-07 — Phase 4 execution started
 
@@ -93,6 +93,7 @@ Progress: [█████░░░░░] 50% (3/6 phases; Phase 3: 7/7 plans, 
 | Phase 04 P08 | 8min | 2 tasks | 8 files |
 | Phase 04 P09 | 11min | 2 tasks | 12 files |
 | Phase 04 P10 | 15 min | 3 tasks | 16 files |
+| Phase 04 P11 | 11 min | 2 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -218,6 +219,9 @@ Recent decisions affecting current work:
 - [Phase 04]: 04-10: review hint = ready review_required PR waiting >= STUCK_AFTER_DAYS team days (ready_at, else created_at); CI hint = any own open PR with ci_state failure; review hints oldest first, then CI by number
 - [Phase 04]: 04-10: github_hints computed per view like blocked_hints, editable weeks only; ReportResponse.github_hints is required
 - [Phase 04]: 04-10: safeGithubUrl (shared/lib) allows only https with host exactly github.com, no credentials or port
+- [Phase 04]: 04-11: resync fetches the whole scope before any write; a one-ticket resync raises its first GitHub error (502) with nothing written; resync all counts failed tickets, a rejected token aborts it
+- [Phase 04]: 04-11: reconcile moves are credited to the driving link's author (never the lead), labelled via: reconcile; held = protected status whose unguarded target differs
+- [Phase 04]: 04-11: LEAD_ONLY_REST entry for POST /github/resync uses {} (UL-1 would be 404 on the empty matrix DB)
 
 ### Pending Todos
 
@@ -240,6 +244,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-08T04:20:30.288Z
-Stopped at: Completed 04-10-PLAN.md
+Last session: 2026-11-08T04:36:17.845Z
+Stopped at: Completed 04-11-PLAN.md
 Resume file: None
