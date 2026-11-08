@@ -146,12 +146,25 @@ describe('DocCommentForm', () => {
 
   it('shows the comment fallback for an unmapped code, never the raw detail', async () => {
     routes['POST /docs/pages/12/comments'] = () =>
-      json(422, { detail: 'A comment is 1 to 100,000 characters.', code: 'invalid_comment' })
+      json(500, { detail: 'Internal: db locked', code: 'internal_error' })
     renderWith(<DocCommentForm pageId={12} />)
     fireEvent.change(screen.getByPlaceholderText(PLACEHOLDER), { target: { value: 'Hi' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add comment' }))
     expect(await screen.findByText("Couldn't save the comment. Try again.")).toBeInTheDocument()
-    expect(screen.queryByText(/100,000/)).toBeNull()
+    expect(screen.queryByText(/db locked/)).toBeNull()
+  })
+
+  it('shows the invalid_comment copy from the error map, never the raw detail', async () => {
+    routes['POST /docs/pages/12/comments'] = () =>
+      json(422, { detail: 'A comment is 1 to 100,000 characters.', code: 'invalid_comment' })
+    renderWith(<DocCommentForm pageId={12} />)
+    fireEvent.change(screen.getByPlaceholderText(PLACEHOLDER), { target: { value: 'Hi' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add comment' }))
+    expect(
+      await screen.findByText('A comment needs some text, up to 100,000 characters.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('A comment is 1 to 100,000 characters.')).toBeNull()
+    expect(screen.getByPlaceholderText(PLACEHOLDER)).toHaveValue('Hi')
   })
 })
 
@@ -249,12 +262,14 @@ describe('DocCommentItem actions', () => {
     expect(writes()).toEqual([])
   })
 
-  it('a failed save keeps the editor open and shows the comment fallback', async () => {
+  it('a failed save keeps the editor open and shows the mapped copy', async () => {
     routes['PATCH /docs/comments/5'] = () => json(422, { detail: 'x', code: 'invalid_comment' })
     renderWith(<DocCommentItem comment={docComment()} />)
     fireEvent.click(screen.getByRole('button', { name: 'Edit comment by Max' }))
     fireEvent.click(screen.getByRole('button', { name: 'Save comment' }))
-    expect(await screen.findByText("Couldn't save the comment. Try again.")).toBeInTheDocument()
+    expect(
+      await screen.findByText('A comment needs some text, up to 100,000 characters.'),
+    ).toBeInTheDocument()
     // The editor stays open with the text (jsdom keeps the leaving loading icon in the name).
     expect(screen.getByRole('button', { name: /Save comment/ })).toBeEnabled()
     expect(screen.getByDisplayValue('Is the **flow** current?')).toBeInTheDocument()

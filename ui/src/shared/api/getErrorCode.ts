@@ -76,6 +76,8 @@ const ERROR_COPY: Record<string, string> = {
   invalid_doc_title: 'Give the page a title, under 200 characters.',
   invalid_doc_visibility: 'Pick who can see the page: everyone or leads only.',
   invalid_change_note: 'Keep the change note under 200 characters.',
+  // Doc comments (05-11): an empty or over-long body (the server's 1..100,000 after trimming).
+  invalid_comment: 'A comment needs some text, up to 100,000 characters.',
   // The server's generic 422 for a request body or parameter it can't read.
   invalid_input: "Some of the values sent aren't valid. Check them and try again.",
 }
