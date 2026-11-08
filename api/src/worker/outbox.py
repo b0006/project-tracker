@@ -5,7 +5,8 @@ network runners (RESEARCH Pattern 7, CLAUDE.md "no network call inside a transac
 
 1. session 1 picks the next due row (`email_service.next_due`: sign-in links first, then the
    oldest). An expired row is failed (`expired`) and never sent; once `EMAIL_SEND_DAILY_BUDGET`
-   rows went out in the last 24 h the drain stops (one WARNING per tick). Otherwise it claims
+   rows went out in the last 24 h the drain stops (one WARNING per tick), and once that budget
+   minus `EMAIL_LOGIN_LINK_RESERVE` went out only sign-in links are sent. Otherwise it claims
    the row with a lease (`attempts + 1`, `next_attempt_at = now + CLAIM_LEASE`), takes a plain
    snapshot and commits;
 2. with no session open, the message goes to Resend (`client.send`), or for the `console`
@@ -74,6 +75,22 @@ def _log_budget_spent(now: datetime) -> None:
     )
 
 
+# When the sign-in reserve was last logged: once an hour at most, so held confirmation mail does
+# not write a line every 5 s tick.
+_reserve_logged_at: datetime | None = None
+
+
+def _log_reserve_held(now: datetime) -> None:
+    global _reserve_logged_at
+    if _reserve_logged_at is not None and now - _reserve_logged_at < BUDGET_WARNING_EVERY:
+        return
+    _reserve_logged_at = now
+    log.info(
+        "outbox: the last %s sends of the daily budget are kept for sign-in links; other mail waits",
+        settings.EMAIL_LOGIN_LINK_RESERVE,
+    )
+
+
 def console_send(msg: OutboundMessage) -> SendResult:
     log.info("outbox: console send of row %s to %s\n%s", msg.id, msg.to_email, msg.body_text)
     return SendResult("sent", "console", "")
@@ -127,12 +144,20 @@ async def drain_outbox(
                 await db.commit()
                 log.warning("outbox: row %s failed: too_many_attempts", row_id)
                 continue
-            if (
-                await email_service.sent_in_last_24h(db, now=now)
-                >= settings.EMAIL_SEND_DAILY_BUDGET
-            ):
+            sent_24h = await email_service.sent_in_last_24h(db, now=now)
+            if sent_24h >= settings.EMAIL_SEND_DAILY_BUDGET:
                 await db.rollback()
                 _log_budget_spent(now)
+                break
+            if (
+                row.kind != "login_link"
+                and sent_24h >= settings.EMAIL_SEND_DAILY_BUDGET - settings.EMAIL_LOGIN_LINK_RESERVE
+            ):
+                # WR-01 (round 2): the rest of the day's budget is kept for sign-in links.
+                # `next_due` hands out every due `login_link` first, so none is waiting behind
+                # this row: the other kinds wait for the window to move.
+                await db.rollback()
+                _log_reserve_held(now)
                 break
             row.attempts += 1
             row.next_attempt_at = now + email_service.CLAIM_LEASE

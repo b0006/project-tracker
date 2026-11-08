@@ -181,6 +181,10 @@ class Settings(BaseSettings):
     EMAIL_BACKEND: Literal["resend", "console", "disabled"] | None = None
     # Messages the worker sends per rolling 24 h at most (A6): under Resend's free 100 per day.
     EMAIL_SEND_DAILY_BUDGET: int = Field(95, ge=1, le=10000)
+    # The part of that budget kept for sign-in links (WR-01 round 2): once the day's sends reach
+    # EMAIL_SEND_DAILY_BUDGET minus this, the worker sends only `login_link` rows and every other
+    # kind waits (confirmation links live 48 h). Must stay below the budget.
+    EMAIL_LOGIN_LINK_RESERVE: int = Field(20, ge=0, le=10000)
     # Wall time one outbox drain may take in all (WR-02): no new row is claimed past it, so a
     # slow provider cannot push the tick past the 60 s heartbeat. Each send is also cut off at
     # the Resend client's 10 s timeout as a whole, not per connect/read phase.
@@ -237,6 +241,13 @@ class Settings(BaseSettings):
                 "EMAIL_BACKEND=console is refused when ENVIRONMENT=production: "
                 "it would log sign-in links"
             )
+        return self
+
+    @model_validator(mode="after")
+    def _login_reserve_below_budget(self) -> Self:
+        if self.EMAIL_LOGIN_LINK_RESERVE >= self.EMAIL_SEND_DAILY_BUDGET:
+            # At or above the budget no confirmation mail would ever go out.
+            raise ValueError("EMAIL_LOGIN_LINK_RESERVE must be below EMAIL_SEND_DAILY_BUDGET")
         return self
 
     @model_validator(mode="after")

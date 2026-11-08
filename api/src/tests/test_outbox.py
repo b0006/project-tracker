@@ -67,6 +67,7 @@ def resend_backend(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(autouse=True)
 def _fresh_budget_warning(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(outbox, "_budget_warned_at", None)
+    monkeypatch.setattr(outbox, "_reserve_logged_at", None)
 
 
 async def _queue_login(
@@ -504,6 +505,65 @@ async def test_a_sign_in_link_is_sent_before_older_confirmation_mail(resend_back
     assert sent == 1
     await client.aclose()
     assert [(await _row(i)).status for i in older] == ["sent", "pending", "pending"]
+
+
+async def _sent_rows(count: int, *, at: datetime) -> None:
+    async with SessionLocal() as db:
+        for i in range(count):
+            db.add(
+                OutboundEmail(
+                    kind="verify_email",
+                    to_email=f"old{i}@example.com",
+                    subject="s",
+                    status="sent",
+                    attempts=1,
+                    idempotency_key=f"outbound-sent-{i}",
+                    created_at=at,
+                    next_attempt_at=at,
+                    sent_at=at,
+                )
+            )
+        await db.commit()
+
+
+async def test_the_end_of_the_daily_budget_is_kept_for_sign_in_links(
+    resend_backend, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    # WR-01 (round 2): once the day's sends reach the budget minus EMAIL_LOGIN_LINK_RESERVE,
+    # confirmation mail waits and only sign-in links go out.
+    assert settings.EMAIL_LOGIN_LINK_RESERVE == 20
+    monkeypatch.setattr(settings, "EMAIL_SEND_DAILY_BUDGET", 5)
+    monkeypatch.setattr(settings, "EMAIL_LOGIN_LINK_RESERVE", 2)
+    await _sent_rows(3, at=NOW - timedelta(hours=2))
+    verify_id = await _queue_verify(now=NOW - timedelta(minutes=5))
+    client, rec = mailer(_answer(200, {"id": "x"}))
+    with caplog.at_level("INFO", logger="tracker.worker"):
+        assert await _drain(NOW, client) == 0
+    assert rec.requests == []
+    assert (await _row(verify_id)).status == "pending"
+    assert [r for r in caplog.records if "kept for sign-in links" in r.getMessage()] != []
+
+    # A sign-in link still goes out from the reserve, up to the whole budget.
+    first = await _queue_login(to="a@example.com")
+    second = await _queue_login(to="b@example.com")
+    third = await _queue_login(to="c@example.com")
+    assert await _drain(NOW, client) == 2
+    assert [(await _row(i)).status for i in (first, second, third)] == ["sent", "sent", "pending"]
+    assert (await _row(verify_id)).status == "pending"
+
+    # Once the old sends leave the 24 h window, the confirmation goes out too (the third
+    # sign-in link expired unsent in the meantime: the whole budget was spent).
+    later = NOW + timedelta(hours=22, minutes=1)
+    assert await _drain(later, client) == 1
+    await client.aclose()
+    assert (await _row(verify_id)).status == "sent"
+    assert (await _row(third)).status == "failed"
+
+
+def test_the_sign_in_reserve_must_stay_below_the_budget():
+    assert _settings(EMAIL_SEND_DAILY_BUDGET=95, EMAIL_LOGIN_LINK_RESERVE=94)
+    with pytest.raises(ValueError, match="EMAIL_LOGIN_LINK_RESERVE"):
+        _settings(EMAIL_SEND_DAILY_BUDGET=20, EMAIL_LOGIN_LINK_RESERVE=20)
 
 
 # ── no session open during the call ─────────────────────────────────────────────────────────
