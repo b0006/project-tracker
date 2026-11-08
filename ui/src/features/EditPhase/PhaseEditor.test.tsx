@@ -3,10 +3,17 @@ import { configureStore } from '@reduxjs/toolkit'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App, Button, Form } from 'antd'
 import { Provider } from 'react-redux'
-import { MemoryRouter, Route, Routes, useLocation, useParams } from 'react-router-dom'
+import {
+  MemoryRouter,
+  Route,
+  Routes,
+  useLocation,
+  useNavigationType,
+  useParams,
+} from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { authReducer, setUser, type User } from '@/entities/User'
-import type { PhaseDetail, PhaseRow } from '@/entities/Phase'
+import { useGetPhaseQuery, type PhaseDetail, type PhaseRow } from '@/entities/Phase'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { CriteriaListEditor } from './CriteriaListEditor'
 import { PhaseEditor } from './index'
@@ -114,7 +121,12 @@ afterEach(() => {
   clearAccessToken()
 })
 
-const Where = () => <output aria-label="location">{useLocation().pathname}</output>
+const Where = () => (
+  <>
+    <output aria-label="location">{useLocation().pathname}</output>
+    <output aria-label="navigation">{useNavigationType()}</output>
+  </>
+)
 const PhasePageStub = () => <p>Phase page {useParams().num}</p>
 
 const CreateHarness = ({ seed }: { seed: PhaseRow[] }) => {
@@ -143,9 +155,15 @@ const makeStore = () => {
   return store
 }
 
-const mockApi = ({ list = [...ROWS, ...BACKLOG], labels = [], write }: Setup = {}, phaseReplies: PhaseDetail[] = []) => {
+/** `phaseReplies` answer GET /phases/{num} per number, in turn (the last repeats). */
+const mockApi = (
+  { list = [...ROWS, ...BACKLOG], labels = [], write }: Setup = {},
+  phaseReplies: Record<string, PhaseDetail[]> = {},
+) => {
   const writeQueue = Array.isArray(write) ? [...write] : write ? [write] : []
-  const phaseQueue = [...phaseReplies]
+  const phaseQueues = Object.fromEntries(
+    Object.entries(phaseReplies).map(([num, replies]) => [num, [...replies]]),
+  )
   fetchMock.mockImplementation(async (input: unknown) => {
     const req = input as Request
     const url = new URL(req.url)
@@ -154,8 +172,11 @@ const mockApi = ({ list = [...ROWS, ...BACKLOG], labels = [], write }: Setup = {
       gets.push(`${path}${url.search}`)
       if (path === '/phases') return json(200, { phases: list })
       if (path === '/labels') return json(200, labels)
-      if (path.startsWith('/phases/') && phaseQueue.length > 0) {
-        const reply = phaseQueue.length > 1 ? phaseQueue.shift()! : phaseQueue[0]
+      const queue = path.startsWith('/phases/')
+        ? phaseQueues[decodeURIComponent(path.slice('/phases/'.length))]
+        : undefined
+      if (queue && queue.length > 0) {
+        const reply = queue.length > 1 ? queue.shift()! : queue[0]
         return json(200, reply)
       }
       return json(404, { detail: 'nope', code: 'not_found' })
@@ -508,5 +529,356 @@ describe('CriteriaListEditor', () => {
     await waitFor(() => expect(rows()).toHaveLength(20))
     expect(addButton()).toBeDisabled()
     expect(screen.getByText('A phase can have up to 20 success criteria.')).toBeInTheDocument()
+  })
+})
+
+/** The detail page's part: the phase from its query, and the editor opened on it. */
+const EditHarness = () => {
+  const { num = '' } = useParams()
+  const { data } = useGetPhaseQuery({ num })
+  const [open, setOpen] = useState(false)
+  if (!data) return <p>Loading phase {num}</p>
+  return (
+    <>
+      <p>Phase page {data.num}</p>
+      <Button onClick={() => setOpen(true)}>Open editor</Button>
+      <PhaseEditor mode="edit" phase={data} open={open} onClose={() => setOpen(false)} />
+    </>
+  )
+}
+
+const renderEdit = (
+  loaded: PhaseDetail | PhaseDetail[],
+  setup: Setup = {},
+  more: Record<string, PhaseDetail[]> = {},
+) => {
+  const replies = Array.isArray(loaded) ? loaded : [loaded]
+  mockApi(setup, { [replies[0].num]: replies, ...more })
+  return render(
+    <Provider store={makeStore()}>
+      <MemoryRouter initialEntries={[`/roadmap/${replies[0].num}`]}>
+        <App>
+          <Routes>
+            <Route path="/roadmap/:num" element={<EditHarness />} />
+          </Routes>
+          <Where />
+        </App>
+      </MemoryRouter>
+    </Provider>,
+  )
+}
+
+const openEdit = async () => {
+  fireEvent.click(await screen.findByRole('button', { name: 'Open editor' }))
+  return drawer()
+}
+
+const save = (dialog: HTMLElement) =>
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Save phase' }))
+
+const drawerClosed = () =>
+  waitFor(() => expect(document.querySelector('.ant-drawer-open')).toBeNull())
+
+const phaseGets = (num: string) => gets.filter((g) => g === `/phases/${num}`)
+
+describe('PhaseEditor: edit', () => {
+  it('opens Edit phase 5 prefilled, with Save phase and Stop editing', async () => {
+    renderEdit(detail({ spec_labels: ['spec:messaging'], success_criteria: ['A member sends'] }))
+    const dialog = await openEdit()
+    expect(within(dialog).getByText('Edit phase 5')).toBeInTheDocument()
+    expect(screen.getByLabelText('Number')).toHaveValue('5')
+    expect(screen.getByLabelText('Theme')).toHaveValue('Каналы и сообщения')
+    expect(screen.getByLabelText('Scope')).toHaveValue('каналы и ЛС')
+    expect(screen.getByLabelText('Goal')).toHaveValue('Members chat.')
+    expect(criterion(1)).toHaveValue('A member sends')
+    expect(within(dialog).getByRole('button', { name: 'Save phase' })).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Stop editing' })).toBeInTheDocument()
+    expect(within(dialog).queryByRole('button', { name: /Park it in the backlog/ })).toBeNull()
+  })
+
+  it('PATCHes only the changed goal with the revision', async () => {
+    renderEdit(detail(), { write: { status: 200, body: detail({ goal: 'New goal', revision: 8 }) } })
+    const dialog = await openEdit()
+    type('Goal', 'New goal')
+    save(dialog)
+    expect(await screen.findByText('Saved phase 5.')).toBeInTheDocument()
+    expect(writes).toEqual([
+      { method: 'PATCH', path: '/phases/5', body: { goal: 'New goal', revision: 7 } },
+    ])
+    await drawerClosed()
+  })
+
+  it('saving with no change sends nothing, says so and closes', async () => {
+    renderEdit(detail({ depends_on: [{ num: '3', title: 'Theme 3 — scope 3', status: 'DONE' }] }))
+    const dialog = await openEdit()
+    save(dialog)
+    expect(await screen.findByText('No changes to save.')).toBeInTheDocument()
+    expect(writes).toEqual([])
+    await drawerClosed()
+  })
+
+  it('renumbers 5 to 5.5, replaces the URL and names both numbers', async () => {
+    renderEdit(
+      detail(),
+      { write: { status: 200, body: detail({ num: '5.5', revision: 8 }) } },
+      { '5.5': [detail({ num: '5.5', revision: 8 })] },
+    )
+    const dialog = await openEdit()
+    const renumberLine =
+      "Renumbering keeps the phase's tickets and dependencies. Other phases show the new number."
+    expect(within(dialog).queryByText(renumberLine)).toBeNull()
+    type('Number', '5.5')
+    expect(await within(dialog).findByText(renumberLine)).toBeInTheDocument()
+    save(dialog)
+    expect(await screen.findByText('Saved phase 5.5 (was 5).')).toBeInTheDocument()
+    expect(writes).toEqual([
+      { method: 'PATCH', path: '/phases/5', body: { num: '5.5', revision: 7 } },
+    ])
+    expect(screen.getByLabelText('location')).toHaveTextContent('/roadmap/5.5')
+    expect(screen.getByLabelText('navigation')).toHaveTextContent('REPLACE')
+  })
+
+  it('999.4 to 16 prefills Theme with the old title and asks to split it', async () => {
+    const item = detail({
+      num: '999.4',
+      is_backlog: true,
+      theme: null,
+      scope: [],
+      title: 'Web Push и email',
+    })
+    renderEdit(item, { write: { status: 200, body: detail({ num: '16' }) } }, { '16': [detail({ num: '16' })] })
+    const dialog = await openEdit()
+    expect(screen.getByLabelText('Title')).toHaveValue('Web Push и email')
+    type('Number', '16')
+    await waitFor(() => expect(screen.getByLabelText('Theme')).toHaveValue('Web Push и email'))
+    expect(screen.getByLabelText('Scope')).toHaveValue('')
+    expect(
+      within(dialog).getByText(
+        'A numbered phase needs a theme and a scope. Split the title into the two fields.',
+      ),
+    ).toBeInTheDocument()
+    save(dialog)
+    expect(await screen.findByText('List what the phase covers.')).toBeInTheDocument()
+    expect(writes).toEqual([])
+    type('Scope', 'браузер, почта')
+    save(dialog)
+    expect(await screen.findByText('Saved phase 16 (was 999.4).')).toBeInTheDocument()
+    expect(writes[0].body).toEqual({
+      num: '16',
+      title: 'Web Push и email — браузер, почта',
+      revision: 7,
+    })
+  })
+
+  it('5 to 999.20 prefills Title, sets To do and explains the backlog', async () => {
+    renderEdit(
+      detail({ status: 'IN_PROGRESS' }),
+      { write: { status: 200, body: detail({ num: '999.20' }) } },
+      { '999.20': [detail({ num: '999.20' })] },
+    )
+    const dialog = await openEdit()
+    type('Number', '999.20')
+    await waitFor(() =>
+      expect(screen.getByLabelText('Title')).toHaveValue('Каналы и сообщения — каналы и ЛС'),
+    )
+    expect(
+      within(dialog).getByText('Backlog items stay To do. Renumber it to schedule it again.'),
+    ).toBeInTheDocument()
+    expect(within(dialog).getByText('Status: To do (backlog items stay To do).')).toBeInTheDocument()
+    save(dialog)
+    expect(await screen.findByText('Saved phase 999.20 (was 5).')).toBeInTheDocument()
+    expect(writes[0].body).toEqual({ num: '999.20', status: 'TODO', revision: 7 })
+  })
+
+  it('puts phase_num_taken on Number and clears it when the number changes', async () => {
+    renderEdit(detail(), {
+      write: { status: 409, body: { detail: 'x', code: 'phase_num_taken' } },
+    })
+    const dialog = await openEdit()
+    type('Number', '6')
+    save(dialog)
+    expect(await screen.findByText('Phase 6 already exists. Pick another number.')).toBeInTheDocument()
+    type('Number', '6.1')
+    await waitFor(() =>
+      expect(screen.queryByText('Phase 6 already exists. Pick another number.')).toBeNull(),
+    )
+  })
+
+  it('puts invalid_phase_title on Theme', async () => {
+    renderEdit(detail(), {
+      write: { status: 422, body: { detail: 'x', code: 'invalid_phase_title' } },
+    })
+    const dialog = await openEdit()
+    type('Scope', 'каналы, ЛС')
+    save(dialog)
+    const theme = within(dialog).getByLabelText('Theme').closest('.ant-form-item') as HTMLElement
+    expect(
+      await within(theme).findByText(
+        'Write the title as a theme, a dash and the scope, like Files — upload, previews, limits. Backlog items (999.x) can use any title.',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('shows a phase_cycle path on Depends on as text', async () => {
+    renderEdit(detail(), {
+      write: { status: 422, body: { detail: 'x', code: 'phase_cycle', path: ['5', '6', '5'] } },
+    })
+    const dialog = await openEdit()
+    await pickOption('Depends on (optional)', '6 · Theme 6')
+    save(dialog)
+    expect(
+      await screen.findByText('That makes a loop: 5 → 6 → 5. Remove one of these dependencies.'),
+    ).toBeInTheDocument()
+  })
+
+  it('names unknown_phases on Depends on', async () => {
+    renderEdit(detail(), {
+      write: { status: 422, body: { detail: 'x', code: 'unknown_phases', nums: ['7.1'] } },
+    })
+    const dialog = await openEdit()
+    await pickOption('Depends on (optional)', '6 · Theme 6')
+    save(dialog)
+    expect(
+      await screen.findByText(
+        "These phases don't exist anymore: 7.1. Remove them and save again.",
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('keeps the form on stale_phase and Reload phase brings the new version', async () => {
+    renderEdit(
+      [detail(), detail({ goal: 'Their goal', revision: 9 })],
+      {
+        write: [
+          { status: 409, body: { detail: 'x', code: 'stale_phase', revision: 9 } },
+          { status: 200, body: detail({ goal: 'Mine again', revision: 10 }) },
+        ],
+      },
+    )
+    const dialog = await openEdit()
+    type('Goal', 'My goal')
+    save(dialog)
+    expect(await within(dialog).findByText('Someone else changed this phase.')).toBeInTheDocument()
+    expect(
+      within(dialog).getByText(
+        'Reload to see their version. Your edits are still in the form; copy anything you want to keep first.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText('Goal')).toHaveValue('My goal')
+    const before = phaseGets('5').length
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Reload phase' }))
+    await waitFor(() => expect(screen.getByLabelText('Goal')).toHaveValue('Their goal'))
+    expect(phaseGets('5').length).toBeGreaterThan(before)
+    expect(within(dialog).queryByText('Someone else changed this phase.')).toBeNull()
+    type('Goal', 'Mine again')
+    save(dialog)
+    expect(await screen.findByText('Saved phase 5.')).toBeInTheDocument()
+    expect(writes[1].body).toEqual({ goal: 'Mine again', revision: 9 })
+  })
+
+  it("toasts Couldn't save the phase on a server error", async () => {
+    renderEdit(detail(), { write: { status: 500, body: { detail: 'x', code: 'internal_error' } } })
+    const dialog = await openEdit()
+    type('Goal', 'New goal')
+    save(dialog)
+    expect(await screen.findByText("Couldn't save the phase. Try again.")).toBeInTheDocument()
+    expect(document.querySelector('.ant-drawer-open')).not.toBeNull()
+  })
+
+  it('asks before saving Done with open tickets; Keep phase open keeps the form', async () => {
+    renderEdit(
+      detail({ status: 'IN_PROGRESS', progress: { done: 1, total: 3, open_tickets: 2, by_status: {} } }),
+      { write: { status: 200, body: detail({ status: 'DONE', revision: 8 }) } },
+    )
+    const dialog = await openEdit()
+    await pickOption('Status', 'Done')
+    save(dialog)
+    const confirm = await screen.findByRole('dialog', { name: 'Mark phase 5 done with 2 open tickets?' })
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Keep phase open' }))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(writes).toEqual([])
+    expect(document.querySelector('.ant-drawer-open')).not.toBeNull()
+    save(dialog)
+    const again = await screen.findByRole('dialog', { name: 'Mark phase 5 done with 2 open tickets?' })
+    fireEvent.click(within(again).getByRole('button', { name: 'Mark phase done' }))
+    expect(await screen.findByText('Saved phase 5.')).toBeInTheDocument()
+    expect(writes[0].body).toEqual({ status: 'DONE', revision: 7 })
+  })
+
+  it('asks before closing with changes on Stop editing, the close button and Esc', async () => {
+    renderEdit(detail())
+    const dialog = await openEdit()
+    type('Goal', 'Typed')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Stop editing' }))
+    let confirm = await screen.findByRole('dialog', { name: 'Discard your changes?' })
+    expect(within(confirm).getByText('What you typed in this phase is lost.')).toBeInTheDocument()
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Keep editing' }))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(screen.getByLabelText('Goal')).toHaveValue('Typed')
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+    confirm = await screen.findByRole('dialog', { name: 'Discard your changes?' })
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Keep editing' }))
+    await new Promise((r) => setTimeout(r, 50))
+
+    fireEvent.keyDown(dialog, { key: 'Escape', code: 'Escape', keyCode: 27 })
+    confirm = await screen.findByRole('dialog', { name: 'Discard your changes?' })
+    const discard = within(confirm).getByRole('button', { name: 'Discard changes' })
+    expect(discard).toHaveClass('ant-btn-dangerous')
+    fireEvent.click(discard)
+    await drawerClosed()
+    expect(writes).toEqual([])
+  })
+
+  it('closes at once without changes', async () => {
+    renderEdit(detail())
+    const dialog = await openEdit()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Stop editing' }))
+    await drawerClosed()
+    expect(screen.queryByRole('dialog', { name: 'Discard your changes?' })).toBeNull()
+  })
+
+  it('shows loading while saving and ignores a second click', async () => {
+    renderEdit(detail(), { write: 'pending' })
+    const dialog = await openEdit()
+    type('Goal', 'New goal')
+    save(dialog)
+    await waitFor(() =>
+      expect(within(dialog).getByRole('button', { name: /Save phase/ })).toHaveClass(
+        'ant-btn-loading',
+      ),
+    )
+    save(dialog)
+    await new Promise((r) => setTimeout(r, 50))
+    expect(writes).toHaveLength(1)
+    expect(screen.getByLabelText('Goal')).not.toBeDisabled()
+  })
+
+  it('lists what the phase blocks, read only, and leaves itself out of Depends on', async () => {
+    renderEdit(
+      detail({
+        blocks: [
+          { num: '7', title: 'Theme 7 — scope 7', status: 'TODO' },
+          { num: '6', title: 'Theme 6 — scope 6', status: 'TODO' },
+        ],
+      }),
+    )
+    const dialog = await openEdit()
+    expect(within(dialog).getByText('Blocks: 6, 7. Change it on those phases.')).toBeInTheDocument()
+    fireEvent.mouseDown(screen.getByLabelText('Depends on (optional)'))
+    await waitFor(() =>
+      expect(document.querySelectorAll('.ant-select-item-option').length).toBeGreaterThan(0),
+    )
+    const titles = Array.from(document.querySelectorAll('.ant-select-item-option')).map((o) =>
+      o.getAttribute('title'),
+    )
+    expect(titles).not.toContain('5 · Theme 5')
+    expect(titles).toContain('4 · Theme 4')
+  })
+
+  it('says Blocks: no phase yet when nothing waits', async () => {
+    renderEdit(detail())
+    const dialog = await openEdit()
+    expect(within(dialog).getByText('Blocks: no phase yet.')).toBeInTheDocument()
   })
 })

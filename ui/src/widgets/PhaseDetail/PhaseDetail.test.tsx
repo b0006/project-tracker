@@ -1,5 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter } from 'react-router-dom'
@@ -248,6 +248,26 @@ describe('PhaseDetail', () => {
     expect(screen.queryByRole('combobox')).toBeNull()
     expect(screen.queryByRole('button', { name: /More actions/ })).toBeNull()
     expect(screen.queryByText(/in Edit phase/)).toBeNull()
+    expect(screen.queryByRole('button', { name: /Edit phase/ })).toBeNull()
     expect(screen.getByText('To do')).toBeInTheDocument()
+  })
+
+  it('gives a lead Edit phase next to More, opening the editor on the loaded phase', async () => {
+    renderDetail(phase(), 'lead')
+    const edit = screen.getByRole('button', { name: /Edit phase/ })
+    const more = screen.getByRole('button', { name: 'More actions for phase 5' })
+    const actions = screen.getByTestId('phase-lead-actions')
+    expect(actions).toContainElement(edit)
+    expect(actions).toContainElement(more)
+    fireEvent.click(edit)
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('Edit phase 5')).toBeInTheDocument()
+    expect(within(dialog).getByLabelText('Theme')).toHaveValue('Каналы и сообщения')
+    expect(within(dialog).getByRole('button', { name: 'Save phase' })).toBeInTheDocument()
+  })
+
+  it('gives a lead Edit phase on a backlog phase too', () => {
+    renderDetail(backlog(), 'lead')
+    expect(screen.getByRole('button', { name: /Edit phase/ })).toBeInTheDocument()
   })
 })
