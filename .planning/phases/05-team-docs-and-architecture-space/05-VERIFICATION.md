@@ -1,8 +1,8 @@
 ---
 phase: 05-team-docs-and-architecture-space
 verified: 2026-11-08T19:15:45Z
-status: human_needed
-score: 133/139 must-haves verified (4/4 roadmap success criteria; 129/135 plan truths, the other 6 are backstop truths routed to human verification)
+status: passed
+score: 139/139 must-haves verified (133 automated + 6 browser/backstop truths confirmed in 05-UAT.md, 14/14) (4/4 roadmap success criteria; 129/135 plan truths, the other 6 are backstop truths routed to human verification)
 covered_files:
   - ".dockerignore"
   - ".planning/phases/05-team-docs-and-architecture-space/05-01-PLAN.md"
@@ -76,7 +76,7 @@ covered_files:
   - "ui/src/widgets/Sidebar/Sidebar.tsx"
   - "ui/src/widgets/TeamView/SpecProgressPanel.tsx"
   - "ui/src/widgets/TicketDocLinks/TicketDocLinks.tsx"
-covered_digest: "v4:sha256:383cf38e4161b7756d3d131383d5cef9e32a0b14471f5dd711070f733dd4b72e"
+covered_digest: "v4:sha256:8af74ddbf70b1875f38b5c0fc837827fd6f3b967f636188ae47f72931b87a325"
 behavior_unverified: 0
 overrides_applied: 0
 human_verification:

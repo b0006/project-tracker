@@ -166,18 +166,18 @@ Cross-cutting rule for every requirement:
 
 ### Docs & Conventions
 
-- [ ] **DOCS-01**: The UI has a **Docs** section that renders markdown pages:
+- [x] **DOCS-01**: The UI has a **Docs** section that renders markdown pages:
   - the pattern library (frontend, backend and infra);
   - the tracker architecture;
   - ADRs;
   - the MCP setup guide.
   
   It has a page tree, full-text search and deep links to sections. Tickets can link to a doc section.
-- [ ] **DOCS-02**: A lead can create and edit doc pages in the UI or over MCP. Every edit is versioned, with author and history. Members read and comment.
-- [ ] **DOCS-03**: Members' AI clients can read the docs over MCP:
+- [x] **DOCS-02**: A lead can create and edit doc pages in the UI or over MCP. Every edit is versioned, with author and history. Members read and comment.
+- [x] **DOCS-03**: Members' AI clients can read the docs over MCP:
   - list, get and search;
   - `get_conventions(topic)` returns the relevant pattern-library rules (e.g. `fsd`, `api-layer`, `migrations`, `testing`), so the AI follows the team's patterns while coding the product.
-- [ ] **DOCS-04**: The team's product gets an architecture space:
+- [x] **DOCS-04**: The team's product gets an architecture space:
   - architecture pages and ADRs with a status (proposed / accepted / superseded), edited by the lead;
   - pages are linked to `spec:*` labels;
   - spec progress on the dashboard links to the matching architecture section.
@@ -281,10 +281,10 @@ Which phases cover which requirements. Updated during roadmap creation.
 | MCP-01 | Phase 2 | Complete |
 | MCP-02 | Phase 2 | Complete |
 | MCP-03 | Phase 2 | Complete |
-| DOCS-01 | Phase 5 | Pending |
-| DOCS-02 | Phase 5 | Pending |
-| DOCS-03 | Phase 5 | Pending |
-| DOCS-04 | Phase 5 | Pending |
+| DOCS-01 | Phase 5 | Complete |
+| DOCS-02 | Phase 5 | Complete |
+| DOCS-03 | Phase 5 | Complete |
+| DOCS-04 | Phase 5 | Complete |
 | AUTH-PL-01 | Phase 5.1 | Pending |
 | AUTH-PL-02 | Phase 5.1 | Pending |
 | AUTH-PL-03 | Phase 5.1 | Pending |

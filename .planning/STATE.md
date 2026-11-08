@@ -1,19 +1,19 @@
 ---
 gsd_state_version: "1.0"
-current_phase: 5
-current_phase_name: Team Docs and Architecture Space
-status: executing
-stopped_at: Completed 05-01-PLAN.md
-last_updated: "2026-11-08T13:37:22.131Z"
+current_phase: 6
+current_phase_name: Telegram Notifications
+status: planning
+stopped_at: Phase 5 complete, ready to plan Phase 6
+last_updated: "2026-11-08T14:45:00.000Z"
 last_activity: 2026-11-08
-last_activity_desc: 05-01 complete (docs schema, outline, sync, REST reads)
+last_activity_desc: Phase 5 complete (verified, UAT 14/14, threats_open 0, deployed release 20261108-133559-24c5743)
 state_head: b85878ffa5cef7a98b43d8e6b8bfc5da31038342
 progress:
-  total_phases: 6
-  completed_phases: 4
+  total_phases: 10
+  completed_phases: 5
   total_plans: 61
-  completed_plans: 47
-  percent: 67
+  completed_plans: 61
+  percent: 50
 ---
 
 # Project State
@@ -23,16 +23,21 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 
 **Core value:** The board must reflect reality with near-zero effort, so the lead can run the team and produce the Friday report «Что сделано / Что планируем / Сложности» without chasing anyone or clicking through Jira-style ceremony.
-**Current focus:** Phase 4 — GitHub Automation and Background Worker
+**Current focus:** Phase 6 — Telegram Notifications (Lane A runs 5.1 → 6; Lane B runs 5.2 → 5.3 → 5.4 on main)
 
 ## Current Position
 
-Phase: 5 (Team Docs and Architecture Space) — EXECUTING
-Plan: 14 of 14 complete (phase 5 plans done; next: phase verification, deploy, D-20 seed pages)
-Status: Executing
-Last activity: 2026-11-08 — 05-14 complete: docs pass. docs/ARCHITECTURE.md gains the Docs component, data model rows (doc_pages, append-only doc_page_versions, derived doc_sections + doc_sections_fts, doc_comments), flows 14 (docs sync) and 15 (read/search/write/doc links/MCP), rules 21-24, lead-only pages and untrusted doc text in the security model, docs known gaps, ADR 0019 link; CLAUDE.md: MCP 29 tools / cap 30 (ADR 0019), Docs bullet with every docs code, docs invariants (visible_clause), migrations 0001..0013 and next 0014, docs-sync CLI, docs key paths; CHANGELOG 0.11.0; REQUIREMENTS MCP-01 note; /github lists Docs sync (api 2305 passed, ui 1267 passed)
+Phase: 6 — Telegram Notifications (next per the lanes: Lane A 5.1 → 6 in a worktree branch; Lane B 5.2 → 5.3 → 5.4 on main)
+Plan: Not started
+Status: Ready to plan Phase 6
+Last activity: 2026-11-08 — Phase 5 complete:
+- 14 plans; 3 code-review rounds (2/2 critical, 34/35 warnings fixed, 1 Medium UX deferred)
+- security: 64/64 threats closed, threats_open 0
+- verified 133/139 automated + UAT 14/14
+- deployed release 20261108-133559-24c5743 (alembic 0014, MCP 29 tools)
+- D-20 seed pages pending a production lead token
 
-Progress: [███████░░░] 67% (3/6 phases; Phase 3: 7/7 plans, verified 15/15, UAT 13/13, deployed)
+Progress: [█████░░░░░] 50% (5/10 phases incl. inserted 5.1–5.4; Phase 5: 14/14 plans, UAT 14/14, deployed)
 
 ## Execution Lanes (after Phase 5)
 

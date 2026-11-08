@@ -47,7 +47,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 2: Weekly Cycles and Ticket Keys** - `UL-n` keys everywhere, Mon–Fri ISO-week cycles with planning, take-a-ticket, auto-add and carry-over, and the MCP tool conventions (completed 2026-11-07)
 - [x] **Phase 3: Friday Report and Team Dashboard** - Deterministic Russian Friday draft → edit → submit → team copy, plus the team and personal dashboard with stuck work, cycle and spec progress, and @mentions (completed 2026-11-07)
 - [x] **Phase 4: GitHub Automation and Background Worker** - One worker container, a scheduled Friday draft, a verified org webhook that drives ticket status from `UL-n`, a Development panel, and GitHub facts in the dashboard and report (completed 2026-11-08)
-- [ ] **Phase 5: Team Docs and Architecture Space** - A Docs section with the pattern library, architecture and ADRs, lead-edited versioned pages, `get_conventions` over MCP, and product architecture linked to `spec:*` labels
+- [x] **Phase 5: Team Docs and Architecture Space** - A Docs section with the pattern library, architecture and ADRs, lead-edited versioned pages, `get_conventions` over MCP, and product architecture linked to `spec:*` labels (completed 2026-11-08)
 - [ ] **Phase 5.1: Sign-in and Registration** (INSERTED) - Username/email + password sign-in with an email-link alternative that also replaces forgot-password (Resend), and self-registration through a secret, lead-managed invite link with email confirmation (active at once, the lead notified)
 - [ ] **Phase 5.2: Roadmap** (INSERTED) - Phases with dependencies and a 999.x backlog, tickets assigned to phases, a lead-edited Roadmap page, MCP roadmap tools, and an importer for the Slack-analog roadmap
 - [ ] **Phase 5.3: ТЗ Coverage** (INSERTED) - ТЗ items with stable IDs imported from the spec, statuses with suggestions from linked tickets, ticket ↔ ТЗ links and a coverage page
@@ -549,7 +549,7 @@ Phases 1 → 5 executed in order. After Phase 5, two lanes: Lane A 5.1 → 6 (it
 | 2. Weekly Cycles and Ticket Keys | 7/7 | Complete    | 2026-11-07 |
 | 3. Friday Report and Team Dashboard | 7/7 | Complete    | 2026-11-07 |
 | 4. GitHub Automation and Background Worker | 24/24 | Complete    | 2026-11-08 |
-| 5. Team Docs and Architecture Space | 14/14 | In Progress | - |
+| 5. Team Docs and Architecture Space | 14/14 | Complete    | 2026-11-08 |
 | 5.1. Sign-in and Registration | 0/TBD | Not started | - |
 | 5.2. Roadmap | 0/TBD | Not started | - |
 | 5.3. ТЗ Coverage | 0/TBD | Not started | - |
