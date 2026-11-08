@@ -489,7 +489,14 @@ describe('UnmappedAccountsPanel: someone else, dismiss, replace confirm, errors'
   it('a load error shows the Alert and Reload unmapped accounts asks again', async () => {
     answer['GET /github/unmapped'] = () => json(500, { detail: 'boom' })
     renderPanel()
-    expect(await screen.findByText("Couldn't load unmapped GitHub accounts.")).toBeInTheDocument()
+    const alert = (await screen.findByText("Couldn't load unmapped GitHub accounts.")).closest(
+      '.ant-alert',
+    )
+    // UI audit fix 3: the reload is the default 32 px button, like every other reload action, and
+    // the Alert keeps the 16 px md gap to the table.
+    const reload = screen.getByRole('button', { name: 'Reload unmapped accounts' })
+    expect(reload).not.toHaveClass('ant-btn-sm')
+    expect(alert).toHaveStyle({ marginBottom: '16px' })
     const before = calls('GET', '/github/unmapped').length
     delete answer['GET /github/unmapped']
     fireEvent.click(screen.getByRole('button', { name: 'Reload unmapped accounts' }))

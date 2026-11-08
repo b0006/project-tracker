@@ -113,18 +113,18 @@ export const UnmappedAccountsPanel = () => {
         showIcon
         title="Couldn't load unmapped GitHub accounts."
         action={
-          <Button size="small" loading={isFetching} onClick={() => void refetch()}>
+          <Button loading={isFetching} onClick={() => void refetch()}>
             Reload unmapped accounts
           </Button>
         }
-        style={{ marginBottom: token.marginMD }}
+        style={{ marginBottom: token.margin }}
       />
     )
   }
   if (!data || data.length === 0) return null
 
   return (
-    <Card title="Unmapped GitHub accounts" style={{ marginBottom: token.marginMD }}>
+    <Card title="Unmapped GitHub accounts" style={{ marginBottom: token.margin }}>
       <Text type="secondary" style={{ display: 'block', marginBottom: token.marginXS }}>
         {HELPER}
       </Text>

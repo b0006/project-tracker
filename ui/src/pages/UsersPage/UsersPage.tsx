@@ -133,7 +133,7 @@ export const UsersPage = () => {
 
   return (
     <div>
-      <Flex justify="space-between" align="center" gap={16} style={{ marginBottom: 16 }}>
+      <Flex justify="space-between" align="center" gap={16} style={{ marginBottom: token.margin }}>
         <Title level={3} style={{ margin: 0 }}>
           Users
         </Title>
@@ -162,7 +162,7 @@ export const UsersPage = () => {
               title="Couldn't refresh users."
               description="Showing the last loaded list. Check your connection and try again."
               action={<Button onClick={() => void refetch()}>Retry</Button>}
-              style={{ marginBottom: 16 }}
+              style={{ marginBottom: token.margin }}
             />
           )}
           {/* U20: GitHub accounts nobody is mapped to sit above the table, only when there are any. */}
@@ -173,7 +173,7 @@ export const UsersPage = () => {
               showIcon
               title="You're the only one here"
               description="Create an account for each teammate, then send them their login message. They'll set their own password when they first log in."
-              style={{ marginBottom: 16 }}
+              style={{ marginBottom: token.margin }}
             />
           )}
           <Table<User>

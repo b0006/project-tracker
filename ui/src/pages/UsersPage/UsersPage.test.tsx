@@ -132,6 +132,29 @@ describe('UsersPage', () => {
     expect(refetch).toHaveBeenCalledTimes(1)
   })
 
+  // UI audit fix 3: the page's block gaps are the md step of the scale (16 px, AntD `margin`),
+  // never a hand-written 16 nor `marginMD` (20 px, off the declared scale).
+  it('spaces the header, the Alerts and the unmapped card with the 16 px md token', () => {
+    listState = { data: [me], isFetching: false, isError: true }
+    unmappedRows = [
+      {
+        id: 7,
+        login: 'ivan-dev',
+        last_seen: new Date().toISOString(),
+        sample_ref: 'feat/UL-42-login',
+        suggestions: [],
+      },
+    ]
+    renderPage()
+    const blocks = [
+      screen.getByRole('heading', { level: 3, name: 'Users' }).parentElement,
+      screen.getByText("Couldn't refresh users.").closest('.ant-alert'),
+      screen.getByText('Unmapped GitHub accounts').closest('.ant-card'),
+      screen.getByText("You're the only one here").closest('.ant-alert'),
+    ]
+    for (const block of blocks) expect(block).toHaveStyle({ marginBottom: '16px' })
+  })
+
   it('a lead creates an account and sees the temporary password once, with no way to close but the button', async () => {
     createUser.mockReturnValue({
       reset: forgetCreateResult,
