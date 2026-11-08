@@ -1448,9 +1448,11 @@ async def get_conventions(
 # ── Ticket doc links (D-09, D-19) ─────────────────────────────────────────────
 
 DOC_LINK_LIMIT = 20
-# The longest anchor kept from a link (`doc_sections.anchor` is 300 characters): a longer fragment
-# can never name a section, and the cut keeps member-written junk short (05 review MCP WR-01).
-DOC_LINK_ANCHOR_MAX = 300
+# The longest anchor kept from a link. A stored anchor is at most `doc_outline.SLUG_MAX` code
+# points plus a duplicate suffix (`-1`, `-2`, …; 20 covers any count), so a longer fragment can
+# never name a section, and the cut keeps member-written junk short (05 review MCP WR-01, R2
+# IN-02: a link to a long heading now resolves, since its anchor is cut where the outline cuts).
+DOC_LINK_ANCHOR_MAX = doc_outline.SLUG_MAX + 20
 # Characters that end an anchor: whitespace, the closers of markdown links / autolinks /
 # brackets, quotes and a backtick.
 _ANCHOR_CHARS = r"[^\s)>\]\"'`]"

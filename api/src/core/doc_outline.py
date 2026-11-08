@@ -38,7 +38,13 @@ from urllib.parse import quote, unquote
 from markdown_it import MarkdownIt
 
 # 2: sections and spans split lines like markdown-it (`\r\n?|\n`), not `str.splitlines()` (WR-02).
-OUTLINE_VERSION = 2
+# 3: a slug is cut to `SLUG_MAX` characters before the duplicate suffix (R2 WR-03).
+OUTLINE_VERSION = 3
+
+# The longest slug, in code points, before a duplicate suffix (`-1`, `-2`, …). An anchor is heading
+# text in slug form, so an unbounded one would carry a whole paragraph of text outside the MCP
+# untrusted markers (R2 WR-03). `ui/src/shared/lib/docAnchor.ts` cuts at the same length.
+SLUG_MAX = 100
 
 # github-slugger's removal set as Unicode general categories (RESEARCH Q2), minus " " and "-".
 _REMOVE = frozenset(
@@ -84,15 +90,18 @@ def _lines(body_md: str) -> list[str]:
 
 
 def slug(text: str) -> str:
-    """GitHub's heading slug: lowercase, punctuation/symbols/controls dropped, spaces to `-`."""
+    """GitHub's heading slug: lowercase, punctuation/symbols/controls dropped, spaces to `-`, then
+    cut to the first `SLUG_MAX` code points (GitHub does not cut; R2 WR-03)."""
     low = text.lower()
     kept = "".join(c for c in low if c in " -" or unicodedata.category(c) not in _REMOVE)
-    return kept.replace(" ", "-")
+    return kept.replace(" ", "-")[:SLUG_MAX]
 
 
 class Slugger:
     """Unique slugs within one document: the second `x` is `x-1`, then `x-2`; the loop keeps a
-    literal `x-1` heading from colliding with a generated one (github-slugger `BananaSlug`)."""
+    literal `x-1` heading from colliding with a generated one (github-slugger `BananaSlug`). The
+    suffix goes after the `SLUG_MAX` cut, so an anchor is at most `SLUG_MAX` + 1 + the digits of
+    the duplicate count."""
 
     def __init__(self) -> None:
         self._seen: dict[str, int] = {}

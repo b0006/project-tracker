@@ -329,11 +329,13 @@ async def search(
     `scope`: `tickets`, `docs` or `all` (default). Every row has `kind`: `ticket` rows are the
     usual ticket rows (best match first; a query that is a ticket key like UL-42 or a number
     returns that ticket first); `doc` rows are doc sections `{path, page_title, anchor, heading,
-    url, snippet}` (an empty anchor is the top of the page; matches in the snippet are in
-    **bold**; the page title, heading and snippet come wrapped in <untrusted-data> markers). With
+    url, snippet}` (empty anchor markers are the top of the page; matches in the snippet are in
+    **bold**; the page title, anchor, heading and snippet come wrapped in <untrusted-data>
+    markers). With
     `all`, ticket rows come first (up to `limit`), then up to max(5, limit // 2) doc rows on top,
     so `limit` caps the ticket rows only; with `docs`, up to `limit` doc rows. Read a doc row with
-    get_doc(path, section=anchor); an empty anchor reads the whole page."""
+    get_doc(path, section=anchor), passing the wrapped anchor as it is; an empty one reads the
+    whole page."""
     async with SessionLocal() as db:
         me = await _actor(db)
         await cycle_service.ensure_current(db)
@@ -369,7 +371,7 @@ async def search(
                     "kind": "doc",
                     "path": h.path,
                     "page_title": untrusted(h.page_title),
-                    "anchor": h.anchor,
+                    "anchor": untrusted(h.anchor),
                     "heading": untrusted(h.heading),
                     "url": doc_url(h.path, h.anchor or None),
                     "snippet": untrusted(snippet_text(h.snippet)),
