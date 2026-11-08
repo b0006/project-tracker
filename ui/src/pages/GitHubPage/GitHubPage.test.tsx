@@ -231,6 +231,25 @@ describe('GitHubPage: Status card', () => {
     expect(icon).toHaveAttribute('aria-hidden', 'true')
   })
 
+  // ui2 WR-02: a fresh heartbeat whose last tick failed is not healthy.
+  it('warns when the worker is alive but its last tick failed, with WarningOutlined', async () => {
+    serveStatus({ worker: { age_seconds: 4, last_tick_ok: false } })
+    renderPage()
+    expect(
+      await screen.findByText(
+        'Worker: last seen 4 s ago, but its last run hit an error. GitHub updates may be delayed.',
+      ),
+    ).toBeInTheDocument()
+    expect(workerLine().querySelector('.anticon-warning')).not.toBeNull()
+    expect(workerLine().querySelector('.anticon-check-circle')).toBeNull()
+  })
+
+  it('keeps a fresh heartbeat with an unknown tick result healthy', async () => {
+    serveStatus({ worker: { age_seconds: 4, last_tick_ok: null } })
+    renderPage()
+    expect(await screen.findByText('Worker: last seen 4 s ago')).toBeInTheDocument()
+  })
+
   it('keeps exactly 60 s healthy (the compose healthcheck boundary)', async () => {
     serveStatus({ worker: { age_seconds: 60, last_tick_ok: true } })
     renderPage()

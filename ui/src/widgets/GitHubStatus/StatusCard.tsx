@@ -53,6 +53,15 @@ const Lines = ({ status }: { status: GithubStatusResponse }) => {
         Worker: not running. Scheduled drafts and GitHub updates are paused.
       </Line>
     )
+  } else if (age <= HEALTHY_MAX_SECONDS && status.worker.last_tick_ok === false) {
+    // Alive but failing (ui2 WR-02): the heartbeat is fresh, yet its last tick hit an error (a lock
+    // storm, a crashing job, a broken inbox drain). Never a green check then.
+    worker = (
+      <Line icon={WarningOutlined} color={token.colorWarning}>
+        Worker: last seen {formatAge(age)}, but its last run hit an error. GitHub updates may be
+        delayed.
+      </Line>
+    )
   } else if (age <= HEALTHY_MAX_SECONDS) {
     worker = (
       <Line icon={CheckCircleOutlined} color={token.colorSuccess}>
