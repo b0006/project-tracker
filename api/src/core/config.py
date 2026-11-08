@@ -97,6 +97,11 @@ class Settings(BaseSettings):
     # The one GitHub org whose repositories may move tickets (D-13). Deliveries for any other
     # owner (compared case-insensitively) are stored `ignored`, without their payload.
     GITHUB_ORG: str = "ulbi-project-group-12"
+    # Optional server token for the outbound REST client (D-24): reconcile, the delivery sweep and
+    # org invites use it; the webhook path needs only the secret above. A fine-grained PAT owned
+    # by the lead with the org as resource owner, never the lead's personal `gh` token. Empty
+    # means the tracker never calls GitHub (reconcile recomputes from stored snapshots only).
+    GITHUB_TOKEN: str = ""
 
     @model_validator(mode="after")
     def _production_guard(self) -> Self:

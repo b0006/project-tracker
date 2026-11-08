@@ -17,6 +17,9 @@ records as a failed attempt. The frozen dataclasses are what the services consum
 - `check_suite` (completed) and `status` → `CiFact` (RESEARCH Pattern 5 conclusion map);
 - `pull_request_review` (submitted, dismissed) → `ReviewFact`, carrying the embedded PR snapshot.
 
+The `*_from_rest` converters turn the REST answers reconcile fetches (`integrations.github_client`)
+into the same snapshots and facts, so recovery feeds the same `github_service.apply_*` path.
+
 Anything else parses to `ParsedDelivery(kind="ignored")`.
 """
 
@@ -150,6 +153,26 @@ def _pr_snapshot(pr: GhPullRequest, repository: GhRepoRef, sender: GhUser | None
         merged_at=pr.merged_at,
         sender=actor_ref(sender) if sender is not None else None,
     )
+
+
+# ── REST reads (reconcile, GH-06) ──────────────────────────────────────────────────────────
+
+
+class _GhRestBaseRef(GhBranchRef):
+    repo: GhRepoRef  # always present on the base side; it stands in for `repository`
+
+
+class _GhRestPull(GhPullRequest):
+    base: _GhRestBaseRef
+
+
+def pr_snapshot_from_rest(pull: dict[str, Any]) -> PrSnapshot:
+    """`GET /repos/{o}/{r}/pulls/{n}` as the snapshot the `pull_request` delivery for the same PR
+    produces (the REST object is the webhook shape). The repository and its `default_branch` come
+    from `base.repo`; `sender` is None (a read has no actor). Raises `pydantic.ValidationError`
+    (a `ValueError`) on an object that lacks what the engine needs."""
+    pr = _GhRestPull.model_validate(pull)
+    return _pr_snapshot(pr, pr.base.repo, None)
 
 
 # ── Pushes and branch create / delete ──────────────────────────────────────────────────────

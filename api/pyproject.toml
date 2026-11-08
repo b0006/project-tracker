@@ -22,13 +22,14 @@ dependencies = [
     "typer>=0.15.0",
     "mcp>=2.3,<3",
     "tzdata==2026.5",
+    # Outbound GitHub REST client (src/integrations/, Phase 4 GH-06); was a dev-only test client.
+    "httpx>=0.28.0",
 ]
 
 [project.optional-dependencies]
 dev = [
     "pytest>=8.3.0",
     "pytest-asyncio>=0.24.0",
-    "httpx>=0.28.0",
     "ruff==0.17.2",
     "time-machine==3.5.1",
 ]

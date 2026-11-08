@@ -18,6 +18,10 @@ Do not rename them. Codes in use:
 - 413: payload_too_large (a GitHub webhook body over 5 MB)
 - 415: unsupported_media_type (a signed GitHub webhook that is not `application/json`)
 - 503: webhook_disabled (GITHUB_WEBHOOK_SECRET is not configured, so no delivery is trusted)
+- 502: github_unavailable (GitHub timed out, refused the connection or answered 5xx),
+  github_token_rejected (GitHub answered 401 to GITHUB_TOKEN), github_rate_limited (GitHub
+  answered 429, or 403 with no rate limit left); raised by the adapters from the
+  `integrations.github_client` errors, never with GitHub's response body
 - 404: not_found
 - 422: invalid_ticket_key, invalid_cycle_key, invalid_plan, invalid_labels (more than 20 labels
   or a new label over 50 characters, see `ticket_service.check_labels`), invalid_input (any other value that
@@ -131,3 +135,12 @@ class ServiceUnavailableError(AppError):
     status_code = 503
     code = "service_unavailable"
     detail = "This service is not available right now."
+
+
+class BadGatewayError(AppError):
+    """An upstream service the tracker called (GitHub) failed. The code says how; the detail never
+    carries the upstream response body or a credential."""
+
+    status_code = 502
+    code = "github_unavailable"
+    detail = "GitHub is not reachable right now. Try again later."

@@ -1,0 +1,212 @@
+"""A small GitHub REST v3 client for recovery (GH-06, D-22, D-24).
+
+Read-only by design. The tracker never writes to GitHub on anyone's behalf: no comments, labels,
+commit statuses, check runs, assignees, reviewer requests or PR edits. The only writes the phase
+allows are redelivery requests for missed deliveries (04-12) and the org invite a lead explicitly
+asks for (04-16); this module has no method for anything else.
+
+The token (`GITHUB_TOKEN`, optional, D-24) travels only in the `Authorization` header. It is
+never put in a URL, logged, stored or echoed: errors carry a code and the HTTP status, never
+GitHub's response body or a request header. `repo` is validated against `_REPO_RE` before any
+path is built, and ref segments are URL-quoted, so stored data cannot steer a request elsewhere.
+
+Use `GitHubClient.maybe(settings)`: it yields `None` without a token, so callers degrade to
+"recompute from what we know" instead of trying.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from typing import TYPE_CHECKING, Any
+from urllib.parse import quote
+
+import httpx
+
+from ..core.errors import BadGatewayError
+
+if TYPE_CHECKING:
+    from ..core.config import Settings
+
+API_URL = "https://api.github.com"
+API_VERSION = "2022-11-28"
+USER_AGENT = "ulbi-tracker"
+TIMEOUT_SECONDS = 10.0
+
+# GitHub's own limits: owner ≤ 39 of [A-Za-z0-9-], repository ≤ 100 of [A-Za-z0-9._-].
+_REPO_RE = re.compile(r"^[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}$")
+_SHA_RE = re.compile(r"^[0-9a-fA-F]{7,64}$")
+
+
+class InvalidRepoError(ValueError):
+    """A repo, number, sha or ref that may not be put in a GitHub API path. Raised before any
+    request is made. The message never repeats the value."""
+
+
+class GitHubError(Exception):
+    """A GitHub call that did not give an answer. `code` is the 502 code the adapters return;
+    `status` is GitHub's HTTP status (None for a timeout or a transport error)."""
+
+    code = "github_unavailable"
+    detail = "GitHub is not reachable right now. Try again later."
+
+    def __init__(self, *, status: int | None = None) -> None:
+        self.status = status
+        suffix = f", HTTP {status}" if status is not None else ""
+        super().__init__(f"{self.detail} (code: {self.code}{suffix})")
+
+    def as_app_error(self) -> BadGatewayError:
+        return BadGatewayError(self.code, self.detail)
+
+
+class GitHubUnavailable(GitHubError):  # noqa: N818 (names fixed by the phase plan)
+    """5xx, a timeout, a transport error, a redirect, a body that is not JSON, or any status the
+    client does not map more precisely."""
+
+
+class GitHubTokenRejected(GitHubError):  # noqa: N818 (names fixed by the phase plan)
+    """401: the token is missing, expired or revoked."""
+
+    code = "github_token_rejected"
+    detail = "GitHub rejected the server token. Ask the lead to replace GITHUB_TOKEN."
+
+
+class GitHubForbidden(GitHubError):  # noqa: N818 (names fixed by the phase plan)
+    """403 that is not a rate limit: the token lacks a permission (a fine-grained token without
+    access to this repository or endpoint). For the adapters the remedy is the token's, so the
+    code is `github_token_rejected`."""
+
+    code = "github_token_rejected"
+    detail = "The server token is not allowed to read that from GitHub."
+
+
+class GitHubRateLimited(GitHubError):  # noqa: N818 (names fixed by the phase plan)
+    """429, or 403 with no primary rate limit left or a `retry-after` (secondary limit)."""
+
+    code = "github_rate_limited"
+    detail = "GitHub's rate limit is used up. Try again later."
+
+
+class GitHubNotFound(GitHubError):  # noqa: N818 (names fixed by the phase plan)
+    """404 / 410: the repository, PR or branch does not exist (or the token cannot see it)."""
+
+    detail = "GitHub does not have that (or the server token cannot see it)."
+
+
+def _check_repo(repo: str) -> str:
+    if not isinstance(repo, str) or not _REPO_RE.fullmatch(repo):
+        raise InvalidRepoError("Not an owner/name repository.")
+    if repo.split("/", 1)[1] in {".", ".."}:
+        raise InvalidRepoError("Not an owner/name repository.")
+    return repo
+
+
+def _check_number(number: int) -> int:
+    if type(number) is not int or number < 1:
+        raise InvalidRepoError("Not a pull request number.")
+    return number
+
+
+def _check_sha(sha: str) -> str:
+    if not isinstance(sha, str) or not _SHA_RE.fullmatch(sha):
+        raise InvalidRepoError("Not a commit sha.")
+    return sha
+
+
+def _quote_ref(ref: str) -> str:
+    if not isinstance(ref, str) or not ref or len(ref) > 255 or any(ord(c) < 32 for c in ref):
+        raise InvalidRepoError("Not a branch name.")
+    return quote(ref, safe="")
+
+
+def _raise_for(response: httpx.Response) -> None:
+    status = response.status_code
+    if 200 <= status < 300:
+        return
+    if status == 401:
+        raise GitHubTokenRejected(status=status)
+    if status == 429:
+        raise GitHubRateLimited(status=status)
+    if status == 403:
+        if response.headers.get("x-ratelimit-remaining") == "0" or response.headers.get(
+            "retry-after"
+        ):
+            raise GitHubRateLimited(status=status)
+        raise GitHubForbidden(status=status)
+    if status in (404, 410):
+        raise GitHubNotFound(status=status)
+    raise GitHubUnavailable(status=status)
+
+
+class GitHubClient:
+    """One `httpx.AsyncClient` with the server token. Create it with `maybe(settings)` in app
+    code; tests pass an `httpx.MockTransport`."""
+
+    def __init__(
+        self,
+        token: str,
+        *,
+        transport: httpx.AsyncBaseTransport | None = None,
+        base_url: str = API_URL,
+    ) -> None:
+        # httpx logs every request URL at INFO; keep it (and anything it may grow) out of the logs.
+        logging.getLogger("httpx").setLevel(logging.WARNING)
+        self._http = httpx.AsyncClient(
+            base_url=base_url,
+            timeout=TIMEOUT_SECONDS,
+            transport=transport,
+            follow_redirects=False,
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Accept": "application/vnd.github+json",
+                "X-GitHub-Api-Version": API_VERSION,
+                "User-Agent": USER_AGENT,
+            },
+        )
+
+    def __repr__(self) -> str:
+        return "GitHubClient()"
+
+    @classmethod
+    @asynccontextmanager
+    async def maybe(
+        cls, settings: Settings, *, transport: httpx.AsyncBaseTransport | None = None
+    ) -> AsyncIterator[GitHubClient | None]:
+        """A client when `GITHUB_TOKEN` is set, else `None` (D-24). Closed on exit."""
+        token = (settings.GITHUB_TOKEN or "").strip()
+        if not token:
+            yield None
+            return
+        client = cls(token, transport=transport)
+        try:
+            yield client
+        finally:
+            await client.aclose()
+
+    async def aclose(self) -> None:
+        await self._http.aclose()
+
+    async def _send(self, path: str, *, params: dict[str, Any] | None = None) -> httpx.Response:
+        try:
+            return await self._http.get(path, params=params)
+        except httpx.TransportError:  # TimeoutException is a TransportError
+            # `from None`: the httpx exception names the request; nothing of it travels on.
+            raise GitHubUnavailable() from None
+
+    async def _get_json(self, path: str, *, params: dict[str, Any] | None = None) -> Any:
+        response = await self._send(path, params=params)
+        _raise_for(response)
+        try:
+            return response.json()
+        except ValueError:
+            raise GitHubUnavailable(status=response.status_code) from None
+
+    async def get_pull(self, repo: str, number: int) -> dict[str, Any]:
+        """`GET /repos/{repo}/pulls/{number}`: the webhook `pull_request` object."""
+        path = f"/repos/{_check_repo(repo)}/pulls/{_check_number(number)}"
+        data = await self._get_json(path)
+        if not isinstance(data, dict):
+            raise GitHubUnavailable(status=200)
+        return data
