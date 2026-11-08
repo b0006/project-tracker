@@ -14,32 +14,39 @@ This document covers:
 
 SkuTickr uses **Alembic** (the SQLAlchemy migration tool) against a single-file SQLite database. Every schema change is a numbered Python file under [`api/alembic/versions/`](../api/alembic/versions/).
 
-Three migrations exist today:
+Twelve migrations exist today (`0001`..`0012`); the next one is `0013_<slug>.py`:
 
 | ID | What it does |
 |---|---|
 | `0001_initial_users_and_api_tokens` | Creates `users` + `api_tokens`. |
 | `0002_tickets_and_friends` | Creates `tickets`, `comments`, `attachments`, `watchers`, `activity_events`, `notifications`, plus FTS5 virtual tables + sync triggers. |
 | `0003_username_multi_assignee` | Renames `users.email` → `users.username`, drops `users.avatar_url`, creates the `ticket_assignees` M2M (backfilling from the old single `tickets.assignee_id`), drops `tickets.assignee_id`. |
+| `0004_collapse_backlog_to_todo` | Folds the old BACKLOG status into TODO. |
+| `0005_user_avatar_color` | Adds `users.avatar_color`. |
+| `0006_roles_and_account_security` | Roles, forced password change, `token_version`, case-insensitive usernames, and the repair of the tickets FTS triggers lost in 0003. |
+| `0007_revoked_refresh_tokens` | The refresh-JWT denylist (ADR 0012). |
+| `0008_refresh_successor_jti` | `revoked_refresh_tokens.successor_jti`. |
+| `0009_weekly_cycles` | `cycles`, `cycle_tickets`, `tickets.cycle_id` (raw `ALTER TABLE … ADD COLUMN … REFERENCES`, no rebuild). |
+| `0010_ticket_key_watermark` | The one-row `ticket_key_watermark`, so ticket ids are never reused. |
+| `0011_reports_and_mentions` | `weekly_reports`, `weekly_report_submissions` (append-only triggers), `notifications.reason`. |
+| `0012_github_and_worker` | The whole Phase 4 schema: `scheduled_runs`, `github_deliveries`, `ticket_git_links`, `github_unmapped_accounts`, the `users` GitHub columns and `is_system`, the `github` system user, and a batch-mode rebuild of `notifications` (nullable `event_id`, `link`, CHECK `ck_notifications_event_or_reminder`). |
 
 ### Where Alembic tracks state
 
-Alembic writes a single row to the `alembic_version` table recording the **currently-applied** revision. On every startup (`alembic upgrade head`) it compares that row to the list of migration files and applies only what's missing. Data in other tables is untouched.
+Alembic writes a single row to the `alembic_version` table recording the **currently-applied** revision. On every `alembic upgrade head` it compares that row to the list of migration files and applies only what's missing. Data in other tables is untouched.
 
-### What runs on startup
+### Where migrations run (since Phase 4)
 
-[`api/Dockerfile`](../api/Dockerfile) ends with:
+Migrations run in the **one-shot `migrate` service**, not in the api ([ADR 0016](../docs/adr/0016-worker-container-and-migrate-one-shot.md), superseding ADR 0006). In [`deploy/compose.yml`](../deploy/compose.yml):
 
-```dockerfile
-CMD ["sh", "-c", "alembic upgrade head && uvicorn src.main:app --host 0.0.0.0 --port 8100"]
-```
+1. `migrate` (same image as the api, `restart: "no"`) runs `alembic upgrade head` and exits.
+2. `api` (uvicorn, `--workers 1`) and `worker` (`python -m src.worker`) start only after `migrate` exited 0 (`depends_on: migrate: condition: service_completed_successfully`). A failed migration keeps both from starting.
 
-So every container start (prod and dev) is:
+The production api command is exec-form uvicorn and never runs Alembic. The `CMD` at the end of [`api/Dockerfile`](../api/Dockerfile) still chains `alembic upgrade head && uvicorn …` for running the image on its own, but both compose files override it. The dev compose (`docker-compose.dev.yml`) has the same `migrate` + `worker` pair. Locally without Docker, run `.venv/bin/alembic upgrade head` from `api/` yourself.
 
-1. Apply any new migrations.
-2. Start the API.
+**A normal deploy still ships migrations for you** (`deploy/scripts/deploy.sh`): `remote-install.sh` snapshots the DB, runs `compose up`, then requires `ulbi-tracker-migrate-1` to be `exited 0` and prints its logs otherwise.
 
-**That means a normal deploy ships migrations for you** — no separate step.
+**Current behaviour to know (Compose v5.6.1, 04-20 dry run):** `compose up` recreates and stops the old api, worker and ui *before* `migrate` starts. A deploy is a short outage (migration plus startup), and a failed migration leaves the whole stack down until a fix or a rollback (`deploy/README.md`, "Rollback and removal"). Nothing writes to the DB while `migrate` runs. Keep migrations short.
 
 ---
 
@@ -65,7 +72,7 @@ The schema is defined by the SQLAlchemy models under [`api/src/models/`](../api/
 
 4. Apply locally:
    ```bash
-   docker compose restart api      # `alembic upgrade head` runs on startup
+   docker compose -f docker-compose.dev.yml up -d migrate   # or, without Docker: cd api && .venv/bin/alembic upgrade head
    ```
 
 ### Option B: handwritten (required for data-touching migrations)
@@ -96,6 +103,8 @@ def upgrade() -> None:
 
 > **Never use `batch_alter_table` on `tickets` or `comments`.** Batch mode rebuilds the table, and the rebuild drops the FTS5 sync triggers. Step 4 above is exactly what silently broke ticket search in 0003; 0006 had to recreate the triggers and reindex. For these two tables, use plain `op.add_column(...)` / `op.drop_column(...)` / `op.create_index(...)` (SQLite runs them in place). Anything else (rename, type or constraint change) needs a hand-written migration that recreates the triggers afterwards, as in 0006. `alembic/env.py` enforces this for autogenerate (`src/core/migration_guard.py`), and `src/tests/test_migration_guard.py` fails on any new revision that batches either table.
 
+> **Batch mode was allowed once, on `notifications` (0012).** 0012 rebuilt `notifications` with `batch_alter_table(recreate="always")` to make `event_id` nullable and add `link` and a CHECK, which SQLite cannot do in place. That was safe because `notifications` has no FTS table, no triggers of its own, and no other table references it. Reflection kept the rows, the three `ix_notifications_*` indexes and both `ON DELETE CASCADE` foreign keys, and `test_migrations.py` asserts that the FTS and append-only triggers on the other tables survive. Before batching any other table, check the same three things; `tickets` and `comments` stay forbidden.
+
 **Rules for data migrations:**
 - **Backfill before dropping**. The INSERT above must run before `drop_column`; otherwise the source column is already gone.
 - **Always write a `downgrade()`** — even if imperfect. It's your escape hatch.
@@ -108,7 +117,7 @@ def upgrade() -> None:
 
 ### Naming
 
-`NNNN_short_description.py` where `NNNN` is the next 4-digit id (`0004`, `0005`, ...). The `revision` string inside the file should match (`revision: str = "0004"`), and `down_revision` points at the previous one (`down_revision = "0003"`).
+`NNNN_short_description.py` where `NNNN` is the next 4-digit id (next: `0013`; ADR 0008). The `revision` string inside the file should match (`revision: str = "0004"`), and `down_revision` points at the previous one (`down_revision = "0003"`).
 
 ### Rollback
 
