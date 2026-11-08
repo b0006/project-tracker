@@ -300,3 +300,16 @@ def test_a_full_deploy_always_replaces_the_ui_after_the_api():
     assert "image: ulbi-tracker-ui:${RELEASE:-latest}" in ui
     assert re.search(r"depends_on:\s*\n\s*api:\s*\n\s*condition: service_healthy", ui)
     assert 'RELEASE="$REL" $DC up -d --remove-orphans' in _script()
+
+
+def test_the_rollback_recipe_stops_the_worker_removes_orphans_and_moves_current_back():
+    """WR-04 (surface): a rollback to a release without `migrate`/`worker` must not leave the
+    newer worker running, and `current` + release.env must name the release that runs again."""
+    text = README.read_text(encoding="utf-8")
+    rollback = text[text.index("## Rollback and removal") : text.index("## Box contract")]
+    recipe = rollback[: rollback.index("**Previous release when the failed one migrated")]
+    stop, up = recipe.index("$DC stop worker"), recipe.index("up -d --build --remove-orphans")
+    flip = recipe.index('ln -sfn "/opt/ulbi-tracker/releases/$OLD" /opt/ulbi-tracker/current')
+    assert stop < up < flip
+    assert 'echo "RELEASE=$OLD" >/etc/ulbi-tracker/release.env' in recipe
+    assert "up -d --build`" not in rollback  # the old command without --remove-orphans is gone
