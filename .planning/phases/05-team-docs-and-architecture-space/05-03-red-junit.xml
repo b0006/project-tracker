@@ -1,0 +1,277 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="29" failures="10" errors="0" time="0.165061333">
+    <testsuite name="src/shared/ui/Markdown/Markdown.test.tsx" timestamp="2026-11-08T14:22:55.221Z" hostname="Mac" tests="29" failures="10" errors="0" skipped="0" time="0.165061333">
+        <testcase classname="src/shared/ui/Markdown/Markdown.test.tsx" name="Markdown ticket autolinks &gt; links &quot;See UL-42 now&quot; as UL-42 to /tickets/UL-42" time="0.056443417">
+        </testcase>
+        <testcase classname="src/shared/ui/Markdown/Markdown.test.tsx" name="Markdown ticket autolinks &gt; links &quot;See ul-42 now&quot; as UL-42 to /tickets/UL-42" time="0.006727833">
+        </testcase>
+        <testcase classname="src/shared/ui/Markdown/Markdown.test.tsx" name="Markdown ticket autolinks &gt; links &quot;See #42 now&quot; as UL-42 to /tickets/UL-42" time="0.006767458">
+        </testcase>
+        <testcase classname="src/shared/ui/Markdown/Markdown.test.tsx" name="Markdown ticket autolinks &gt; links &quot;UL-42&quot; as UL-42 to /tickets/UL-42" time="0.005054625">
+        </testcase>
+        <testcase classname="src/shared/ui/Markdown/Markdown.test.tsx" name="Markdown ticket autolinks &gt; links &quot;(#42).&quot; as UL-42 to /tickets/UL-42" time="0.004875291">
+        </testcase>
+        <testcase classname="src/shared/ui/Markdown/Markdown.test.tsx" name="Markdown ticket autolinks &gt; leaves &quot;abc#42x&quot; as plain text" time="0.001175708">
+        </testcase>
+        <testcase classname="src/shared/ui/Markdown/Markdown.test.tsx" name="Markdown ticket autolinks &gt; leaves &quot;UL-42x&quot; as plain text" time="0.000677083">
+        </testcase>
+        <testcase classname="src/shared/ui/Markdown/Markdown.test.tsx" name="Markdown ticket autolinks &gt; leaves &quot;abc#42&quot; as plain text" time="0.000595792">
+        </testcase>
+        <testcase classname="src/shared/ui/Markdown/Markdown.test.tsx" name="Markdown ticket autolinks &gt; leaves &quot;XUL-42&quot; as plain text" time="0.000635625">
+        </testcase>
+        <testcase classname="src/shared/ui/Markdown/Markdown.test.tsx" name="Markdown ticket autolinks &gt; leaves &quot;#0 and UL-0&quot; as plain text" time="0.000735041">
+        </testcase>
+        <testcase classname="src/shared/ui/Markdown/Markdown.test.tsx" name="Markdown ticket autolinks &gt; links several refs in one paragraph" time="0.006007375">
+        </testcase>
+        <testcase classname="src/shared/ui/Markdown/Markdown.test.tsx" name="Markdown link rule (every mode) &gt; renders a /docs link as an in-app router link with no target" time="0.007515292">
+            <failure message="expect(element).not.toHaveAttribute(&quot;target&quot;) // element.hasAttribute(&quot;target&quot;)
+
+Expected the element not to have attribute:
+  target
+Received:
+  target=&quot;_blank&quot;" type="Error">
+Error: expect(element).not.toHaveAttribute(&quot;target&quot;) // element.hasAttribute(&quot;target&quot;)
+
+Expected the element not to have attribute:
+  target
+Received:
+  target=&quot;_blank&quot;
+ ❯ Proxy.methodWrapper ../../../../../../Mobile%20Documents/com%7Eapple%7ECloudDocs/Developer/ulbitv/project-tracker/ui/node_modules.nosync/chai/index.js:1700:25
+ ❯ src/shared/ui/Markdown/Markdown.test.tsx:50:22
+            </failure>
+        </testcase>
+        <testcase classname="src/shared/ui/Markdown/Markdown.test.tsx" name="Markdown link rule (every mode) &gt; never treats a protocol-relative //host link as in-app" time="0.005586625">
+            <failure message="expected &lt;a href=&quot;//evil.example/x&quot; …(3)&gt;&lt;/a&gt; to be null" type="AssertionError">
+AssertionError: expected &lt;a href=&quot;//evil.example/x&quot; …(3)&gt;&lt;/a&gt; to be null
+
+- Expected:
+null
+
++ Received:
+&lt;a
+  href=&quot;//evil.example/x&quot;
+  node=&quot;[object Object]&quot;
+  rel=&quot;noreferrer&quot;
+  target=&quot;_blank&quot;
+&gt;
+  a
+&lt;/a&gt;
+
+ ❯ src/shared/ui/Markdown/Markdown.test.tsx:56:55
+            </failure>
+        </testcase>
+        <testcase classname="src/shared/ui/Markdown/Markdown.test.tsx" name="Markdown link rule (every mode) &gt; renders an absolute link on this origin as a router link to its path, search and hash" time="0.006727125">
+            <failure message="expected &apos;http://localhost:3000/docs/guides/mcp…&apos; to be &apos;/docs/guides/mcp-setup?x=1#%D0%BA%D0%…&apos; // Object.is equality" type="AssertionError">
+AssertionError: expected &apos;http://localhost:3000/docs/guides/mcp…&apos; to be &apos;/docs/guides/mcp-setup?x=1#%D0%BA%D0%…&apos; // Object.is equality
+
+Expected: &quot;/docs/guides/mcp-setup?x=1#%D0%BA%D0%BB%D1%8E%D1%87%D0%B8-%D0%B7%D0%B0%D0%B4%D0%B0%D1%87&quot;
+Received: &quot;http://localhost:3000/docs/guides/mcp-setup?x=1#%D0%BA%D0%BB%D1%8E%D1%87%D0%B8-%D0%B7%D0%B0%D0%B4%D0%B0%D1%87&quot;
+
+ ❯ src/shared/ui/Markdown/Markdown.test.tsx:64:39
+            </failure>
+        </testcase>
+        <testcase classname="src/shared/ui/Markdown/Markdown.test.tsx" name="Markdown link rule (every mode) &gt; opens an external link in a new tab with noopener noreferrer" time="0.005076084">
+            <failure message="expected &apos;noreferrer&apos; to contain &apos;noopener&apos;" type="AssertionError">
+AssertionError: expected &apos;noreferrer&apos; to contain &apos;noopener&apos;
+
+Expected: &quot;noopener&quot;
+Received: &quot;noreferrer&quot;
+
+ ❯ src/shared/ui/Markdown/Markdown.test.tsx:75:38
+            </failure>
+        </testcase>
+        <testcase classname="src/shared/ui/Markdown/Markdown.test.tsx" name="Markdown link rule (every mode) &gt; opens a mailto link in a new tab too" time="0.004189625">
+        </testcase>
+        <testcase classname="src/shared/ui/Markdown/Markdown.test.tsx" name="Markdown link rule (every mode) &gt; keeps a bare #anchor a plain in-page link" time="0.004546">
+            <failure message="expect(element).not.toHaveAttribute(&quot;target&quot;) // element.hasAttribute(&quot;target&quot;)
+
+Expected the element not to have attribute:
+  target
+Received:
+  target=&quot;_blank&quot;" type="Error">
+Error: expect(element).not.toHaveAttribute(&quot;target&quot;) // element.hasAttribute(&quot;target&quot;)
+
+Expected the element not to have attribute:
+  target
+Received:
+  target=&quot;_blank&quot;
+ ❯ Proxy.methodWrapper ../../../../../../Mobile%20Documents/com%7Eapple%7ECloudDocs/Developer/ulbitv/project-tracker/ui/node_modules.nosync/chai/index.js:1700:25
+ ❯ src/shared/ui/Markdown/Markdown.test.tsx:88:22
+            </failure>
+        </testcase>
+        <testcase classname="src/shared/ui/Markdown/Markdown.test.tsx" name="Markdown link rule (every mode) &gt; renders no javascript: href" time="0.001013375">
+        </testcase>
+        <testcase classname="src/shared/ui/Markdown/Markdown.test.tsx" name="Markdown ticketHashRefs &gt; docs mode leaves #42 as text and still links UL-42" time="0.005211041">
+            <failure message="expected [ …(2) ] to have a length of 1 but got 2" type="AssertionError">
+AssertionError: expected [ …(2) ] to have a length of 1 but got 2
+
+- Expected
++ Received
+
+- 1
++ 2
+
+ ❯ Proxy.methodWrapper ../../../../../../Mobile%20Documents/com%7Eapple%7ECloudDocs/Developer/ulbitv/project-tracker/ui/node_modules.nosync/chai/index.js:1700:25
+ ❯ src/shared/ui/Markdown/Markdown.test.tsx:102:19
+            </failure>
+        </testcase>
+        <testcase classname="src/shared/ui/Markdown/Markdown.test.tsx" name="Markdown ticketHashRefs &gt; links both forms by default" time="0.004790625">
+        </testcase>
+        <testcase classname="src/shared/ui/Markdown/Markdown.test.tsx" name="Markdown images &gt; renders an external image as an &quot;Image: alt&quot; link in a new tab, never an img" time="0.001786167">
+            <failure message="expected &lt;img alt=&quot;logo&quot; …(3)&gt;&lt;/img&gt; to be null" type="AssertionError">
+AssertionError: expected &lt;img alt=&quot;logo&quot; …(3)&gt;&lt;/img&gt; to be null
+
+- Expected:
+null
+
++ Received:
+&lt;img
+  alt=&quot;logo&quot;
+  node=&quot;[object Object]&quot;
+  src=&quot;https://example.com/a.png&quot;
+  style=&quot;max-width: 100%; border-radius: 4px;&quot;
+/&gt;
+
+ ❯ src/shared/ui/Markdown/Markdown.test.tsx:117:44
+            </failure>
+        </testcase>
+        <testcase classname="src/shared/ui/Markdown/Markdown.test.tsx" name="Markdown images &gt; names an external image without alt by its host" time="0.007426625">
+            <failure message="Unable to find an accessible element with the role &quot;link&quot; and name &quot;Image: cdn.example.org&quot;
+
+Here are the accessible roles:
+
+  paragraph:
+
+  Name &quot;&quot;:
+  [36m&lt;p[39m
+    [33mstyle[39m=[32m&quot;margin: 0px 0px 8px;&quot;[39m
+  [36m/&gt;[39m
+
+  --------------------------------------------------
+  presentation:
+
+  Name &quot;&quot;:
+  [36m&lt;img[39m
+    [33malt[39m=[32m&quot;&quot;[39m
+    [33mnode[39m=[32m&quot;[object Object]&quot;[39m
+    [33msrc[39m=[32m&quot;https://cdn.example.org/a.png&quot;[39m
+    [33mstyle[39m=[32m&quot;max-width: 100%; border-radius: 4px;&quot;[39m
+  [36m/&gt;[39m
+
+  --------------------------------------------------
+
+Ignored nodes: comments, script, style
+[36m&lt;body&gt;[39m
+  [36m&lt;div&gt;[39m
+    [36m&lt;div[39m
+      [33mclass[39m=[32m&quot;markdown-body&quot;[39m
+      [33mstyle[39m=[32m&quot;line-height: 1.6;&quot;[39m
+    [36m&gt;[39m
+      [36m&lt;p[39m
+        [33mstyle[39m=[32m&quot;margin: 0px 0px 8px;&quot;[39m
+      [36m&gt;[39m
+        [36m&lt;img[39m
+          [33malt[39m=[32m&quot;&quot;[39m
+          [33mnode[39m=[32m&quot;[object Object]&quot;[39m
+          [33msrc[39m=[32m&quot;https://cdn.example.org/a.png&quot;[39m
+          [33mstyle[39m=[32m&quot;max-width: 100%; border-radius: 4px;&quot;[39m
+        [36m/&gt;[39m
+      [36m&lt;/p&gt;[39m
+    [36m&lt;/div&gt;[39m
+  [36m&lt;/div&gt;[39m
+[36m&lt;/body&gt;[39m" type="TestingLibraryElementError">
+TestingLibraryElementError: Unable to find an accessible element with the role &quot;link&quot; and name &quot;Image: cdn.example.org&quot;
+
+Here are the accessible roles:
+
+  paragraph:
+
+  Name &quot;&quot;:
+  &lt;p
+    style=&quot;margin: 0px 0px 8px;&quot;
+  /&gt;
+
+  --------------------------------------------------
+  presentation:
+
+  Name &quot;&quot;:
+  &lt;img
+    alt=&quot;&quot;
+    node=&quot;[object Object]&quot;
+    src=&quot;https://cdn.example.org/a.png&quot;
+    style=&quot;max-width: 100%; border-radius: 4px;&quot;
+  /&gt;
+
+  --------------------------------------------------
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;markdown-body&quot;
+      style=&quot;line-height: 1.6;&quot;
+    &gt;
+      &lt;p
+        style=&quot;margin: 0px 0px 8px;&quot;
+      &gt;
+        &lt;img
+          alt=&quot;&quot;
+          node=&quot;[object Object]&quot;
+          src=&quot;https://cdn.example.org/a.png&quot;
+          style=&quot;max-width: 100%; border-radius: 4px;&quot;
+        /&gt;
+      &lt;/p&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+ ❯ Object.getElementError node_modules.nosync/@testing-library/dom/dist/config.js:37:19
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:76:38
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:52:17
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:95:19
+ ❯ src/shared/ui/Markdown/Markdown.test.tsx:126:19
+            </failure>
+        </testcase>
+        <testcase classname="src/shared/ui/Markdown/Markdown.test.tsx" name="Markdown images &gt; renders a same-origin attachment image inline" time="0.000879334">
+        </testcase>
+        <testcase classname="src/shared/ui/Markdown/Markdown.test.tsx" name="Markdown docs mode &gt; does not render a raw script element" time="0.001782042">
+        </testcase>
+        <testcase classname="src/shared/ui/Markdown/Markdown.test.tsx" name="Markdown docs mode &gt; gives a fenced &quot;# not a heading&quot; no heading element" time="0.001050667">
+        </testcase>
+        <testcase classname="src/shared/ui/Markdown/Markdown.test.tsx" name="Markdown docs mode &gt; sets ids without the user-content- prefix, tabIndex -1 and the heading link slot" time="0.007634292">
+        </testcase>
+        <testcase classname="src/shared/ui/Markdown/Markdown.test.tsx" name="Markdown docs mode &gt; wraps a table in its own horizontal scroll box" time="0.004866417">
+            <failure message="expect(element).toHaveStyle()
+
+- Expected
+
+- overflowX: auto;" type="Error">
+Error: expect(element).toHaveStyle()
+
+- Expected
+
+- overflowX: auto;
+ ❯ Proxy.methodWrapper ../../../../../../Mobile%20Documents/com%7Eapple%7ECloudDocs/Developer/ulbitv/project-tracker/ui/node_modules.nosync/chai/index.js:1700:25
+ ❯ src/shared/ui/Markdown/Markdown.test.tsx:172:34
+            </failure>
+        </testcase>
+        <testcase classname="src/shared/ui/Markdown/Markdown.test.tsx" name="Markdown docs mode &gt; lets a code block scroll inside its box" time="0.003563084">
+            <failure message="expect(element).toHaveStyle()
+
+- Expected
+
+- maxWidth: 100%;
+- overflowX: auto;" type="Error">
+Error: expect(element).toHaveStyle()
+
+- Expected
+
+- maxWidth: 100%;
+- overflowX: auto;
+ ❯ Proxy.methodWrapper ../../../../../../Mobile%20Documents/com%7Eapple%7ECloudDocs/Developer/ulbitv/project-tracker/ui/node_modules.nosync/chai/index.js:1700:25
+ ❯ src/shared/ui/Markdown/Markdown.test.tsx:177:44
+            </failure>
+        </testcase>
+        <testcase classname="src/shared/ui/Markdown/Markdown.test.tsx" name="Markdown docs mode &gt; leaves ticket and comment headings without ids by default" time="0.000545833">
+        </testcase>
+    </testsuite>
+</testsuites>

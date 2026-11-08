@@ -32,3 +32,153 @@ describe('Markdown ticket autolinks', () => {
     expect(screen.getByRole('link', { name: 'UL-8' })).toHaveAttribute('href', '/tickets/UL-8')
   })
 })
+
+const renderDocs = (md: string, extra: Record<string, unknown> = {}) =>
+  render(
+    <MemoryRouter>
+      <Markdown headingIds ticketHashRefs={false} {...extra}>
+        {md}
+      </Markdown>
+    </MemoryRouter>,
+  )
+
+describe('Markdown link rule (every mode)', () => {
+  it('renders a /docs link as an in-app router link with no target', () => {
+    renderMd('[a](/docs/tracker/architecture#data-model)')
+    const link = screen.getByRole('link', { name: 'a' })
+    expect(link).toHaveAttribute('href', '/docs/tracker/architecture#data-model')
+    expect(link).not.toHaveAttribute('target')
+    expect(link).not.toHaveAttribute('rel')
+  })
+
+  it('never treats a protocol-relative //host link as in-app', () => {
+    const { container } = renderMd('[a](//evil.example/x)')
+    expect(screen.queryByRole('link', { name: 'a' })).toBeNull()
+    expect(container.querySelector('[href*="evil.example"]')).toBeNull()
+    expect(screen.getByText('a')).toBeInTheDocument()
+  })
+
+  it('renders an absolute link on this origin as a router link to its path, search and hash', () => {
+    renderMd(`[a](${window.location.origin}/docs/guides/mcp-setup?x=1#ключи-задач)`)
+    const link = screen.getByRole('link', { name: 'a' })
+    expect(link.getAttribute('href')).toBe(
+      `/docs/guides/mcp-setup?x=1#${encodeURIComponent('ключи-задач')}`,
+    )
+    expect(link).not.toHaveAttribute('target')
+  })
+
+  it('opens an external link in a new tab with noopener noreferrer', () => {
+    renderMd('[a](https://example.com/page)')
+    const link = screen.getByRole('link', { name: 'a' })
+    expect(link).toHaveAttribute('href', 'https://example.com/page')
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(link.getAttribute('rel')).toContain('noopener')
+    expect(link.getAttribute('rel')).toContain('noreferrer')
+  })
+
+  it('opens a mailto link in a new tab too', () => {
+    renderMd('[mail](mailto:lead@example.com)')
+    expect(screen.getByRole('link', { name: 'mail' })).toHaveAttribute('target', '_blank')
+  })
+
+  it('keeps a bare #anchor a plain in-page link', () => {
+    renderMd('[x](#data-model)')
+    const link = screen.getByRole('link', { name: 'x' })
+    expect(link).toHaveAttribute('href', '#data-model')
+    expect(link).not.toHaveAttribute('target')
+  })
+
+  it('renders no javascript: href', () => {
+    const { container } = renderMd('[x](javascript:alert(1))')
+    expect(container.querySelector('[href^="javascript"]')).toBeNull()
+    expect(screen.getByText('x')).toBeInTheDocument()
+  })
+})
+
+describe('Markdown ticketHashRefs', () => {
+  it('docs mode leaves #42 as text and still links UL-42', () => {
+    renderDocs('Fixed in #42, see UL-42')
+    const links = screen.getAllByRole('link')
+    expect(links).toHaveLength(1)
+    expect(links[0]).toHaveAttribute('href', '/tickets/UL-42')
+    expect(screen.getByText(/Fixed in #42/)).toBeInTheDocument()
+  })
+
+  it('links both forms by default', () => {
+    renderMd('Fixed in #41, see UL-42')
+    expect(screen.getByRole('link', { name: 'UL-41' })).toHaveAttribute('href', '/tickets/UL-41')
+    expect(screen.getByRole('link', { name: 'UL-42' })).toHaveAttribute('href', '/tickets/UL-42')
+  })
+})
+
+describe('Markdown images', () => {
+  it('renders an external image as an "Image: alt" link in a new tab, never an img', () => {
+    const { container } = renderMd('![logo](https://example.com/a.png)')
+    expect(container.querySelector('img')).toBeNull()
+    const link = screen.getByRole('link', { name: 'Image: logo' })
+    expect(link).toHaveAttribute('href', 'https://example.com/a.png')
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(link.getAttribute('rel')).toContain('noopener')
+  })
+
+  it('names an external image without alt by its host', () => {
+    renderMd('![](https://cdn.example.org/a.png)')
+    expect(screen.getByRole('link', { name: 'Image: cdn.example.org' })).toBeInTheDocument()
+  })
+
+  it('renders a same-origin attachment image inline', () => {
+    const { container } = renderMd('![s](/api/v1/attachments/1)')
+    const img = container.querySelector('img')
+    expect(img).not.toBeNull()
+    expect(img).toHaveAttribute('src', '/api/v1/attachments/1')
+    expect(img).toHaveAttribute('alt', 's')
+  })
+})
+
+describe('Markdown docs mode', () => {
+  it('does not render a raw script element', () => {
+    const { container } = renderDocs('<script>window.x = 1</script>\n\n## Title')
+    expect(container.querySelector('script')).toBeNull()
+    expect(container.querySelector('h2')).toHaveAttribute('id', 'title')
+  })
+
+  it('gives a fenced "# not a heading" no heading element', () => {
+    const { container } = renderDocs('```bash\n# not a heading\n```\n')
+    expect(container.querySelector('h1, h2, h3, h4, h5, h6')).toBeNull()
+    expect(container.querySelector('pre')).not.toBeNull()
+  })
+
+  it('sets ids without the user-content- prefix, tabIndex -1 and the heading link slot', () => {
+    const { container } = renderDocs('# Top\n\n## Пятничный отчёт\n\n##### Deep', {
+      renderHeadingLink: (anchor: string, text: string) => (
+        <button type="button" data-anchor={anchor}>{`Copy ${text}`}</button>
+      ),
+    })
+    const h2 = container.querySelector('h2')
+    expect(h2).toHaveAttribute('id', 'пятничный-отчёт')
+    expect(h2).toHaveAttribute('tabindex', '-1')
+    expect(screen.getByRole('button', { name: 'Copy Пятничный отчёт' })).toHaveAttribute(
+      'data-anchor',
+      'пятничный-отчёт',
+    )
+    expect(container.querySelector('h5')).toHaveAttribute('id', 'deep')
+    expect(screen.queryByRole('button', { name: 'Copy Deep' })).toBeNull()
+    expect(container.innerHTML).not.toContain('user-content-')
+  })
+
+  it('wraps a table in its own horizontal scroll box', () => {
+    const { container } = renderMd('| a | b |\n|---|---|\n| 1 | 2 |\n')
+    const table = container.querySelector('table')
+    expect(table?.parentElement).toHaveStyle({ overflowX: 'auto' })
+  })
+
+  it('lets a code block scroll inside its box', () => {
+    const { container } = renderMd('```\n' + 'x'.repeat(400) + '\n```\n')
+    expect(container.querySelector('pre')).toHaveStyle({ overflowX: 'auto', maxWidth: '100%' })
+  })
+
+  it('leaves ticket and comment headings without ids by default', () => {
+    const { container } = renderMd('## Title')
+    expect(container.querySelector('h2')).not.toHaveAttribute('id')
+  })
+})
