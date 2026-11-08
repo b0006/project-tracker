@@ -6,6 +6,7 @@ to the list for assignee pickers (D-05).
 
 from __future__ import annotations
 
+import logging
 from contextlib import AbstractAsyncContextManager
 
 from fastapi import APIRouter, Depends, status
@@ -31,6 +32,7 @@ from ...services import user_service
 from ...worker import runners
 
 router = APIRouter()
+log = logging.getLogger(__name__)
 
 
 def github_client() -> AbstractAsyncContextManager[GitHubClient | None]:
@@ -42,13 +44,23 @@ def github_client() -> AbstractAsyncContextManager[GitHubClient | None]:
 async def _invite(db: AsyncSession, login: str | None) -> InviteResult:
     """The org invite of D-20, after the handle is committed. Ends the session's read
     transaction first (the refresh opened one, and every transaction holds the SQLite write
-    lock), so nothing is open while GitHub answers (T-04-42). Never raises for GitHub."""
+    lock), so nothing is open while GitHub answers (T-04-42).
+
+    Total (WR-06 surface): the account or handle is already committed, and on create the
+    one-time temporary password is only in this response, so no exception from the optional
+    invite (an httpx error the client does not map, a bug in the runner) may turn the request
+    into a 500. Anything unexpected is `failed` / `other`; the log names the exception class
+    only, never a message that could carry a request detail."""
     await db.commit()
-    async with github_client() as client:
-        if client is None or login is None:
-            outcome = runners.NO_TOKEN
-        else:
-            outcome = await runners.invite_to_org(client, org=settings.GITHUB_ORG, login=login)
+    try:
+        async with github_client() as client:
+            if client is None or login is None:
+                outcome = runners.NO_TOKEN
+            else:
+                outcome = await runners.invite_to_org(client, org=settings.GITHUB_ORG, login=login)
+    except Exception as exc:  # never lose the temporary password over the optional invite
+        log.error("org invite failed unexpectedly: %s", type(exc).__name__)
+        return InviteResult(status="failed", reason="other")
     return InviteResult(status=outcome.status, reason=outcome.reason)
 
 

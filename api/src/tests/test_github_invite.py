@@ -326,6 +326,49 @@ async def test_create_keeps_the_account_and_handle_when_the_invite_fails(
     assert user.github_login == "ivan-dev"
 
 
+@pytest.mark.parametrize(
+    "boom",
+    [httpx.DecodingError("bad content-encoding"), RuntimeError("a bug in the runner")],
+)
+async def test_an_unexpected_invite_crash_keeps_the_temporary_password(
+    client: AsyncClient, lead_auth, monkeypatch, github, boom, caplog
+):
+    """WR-06 (surface): the account is committed before the invite, so a crash the client does
+    not map (httpx.DecodingError is a RequestError, not a TransportError) must not turn the
+    create into a 500 and lose the one-time password. It is `failed` / `other`."""
+
+    async def crash(*_a, **_k):
+        raise boom
+
+    monkeypatch.setattr(runners, "invite_to_org", crash)
+    r = await client.post(
+        "/api/v1/users",
+        json={"username": "ivan", "name": "Ivan", "github_login": "ivan-dev", "send_invite": True},
+        headers=lead_auth,
+    )
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert body["invite"] == {"status": "failed", "reason": "other"}
+    assert len(body["temporary_password"]) == 16
+    assert str(boom) not in caplog.text  # only the exception class is logged
+    async with SessionLocal() as db:
+        user = (await db.execute(select(User).where(User.username == "ivan"))).scalar_one()
+    assert user.github_login == "ivan-dev" and user.must_change_password
+
+
+async def test_an_unexpected_invite_crash_on_patch_keeps_the_saved_handle(
+    client: AsyncClient, lead_auth, alice, monkeypatch, github
+):
+    async def crash(*_a, **_k):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(runners, "invite_to_org", crash)
+    r = await _patch(client, alice.id, {"github_login": "alice-gh", "send_invite": True}, lead_auth)
+    assert r.status_code == 200, r.text
+    assert r.json()["invite"] == {"status": "failed", "reason": "other"}
+    assert await _handle(alice.id) == "alice-gh"
+
+
 async def test_create_without_send_invite_has_no_invite(client: AsyncClient, lead_auth, github):
     r = await client.post(
         "/api/v1/users",
