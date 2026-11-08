@@ -18,17 +18,28 @@ export interface ActivityEvent {
 }
 
 // Why this user got the notification (D-21): mention > review_requested > assigned > watching.
-// `report_reminder` (D-06) is the Friday notice with no ticket event behind it.
+// `report_reminder` (D-06) is the Friday notice with no ticket event behind it; `member_joined`
+// (D-21, D-32) is the leads' notice that someone registered themselves.
 export type NotificationReason =
-  | 'mention' | 'review_requested' | 'assigned' | 'watching' | 'report_reminder'
+  | 'mention' | 'review_requested' | 'assigned' | 'watching' | 'report_reminder' | 'member_joined'
+
+// The account an event-less notice is about (`member_joined`: who registered).
+export interface NotificationSubjectUser {
+  id: number
+  username: string
+  name: string
+  github_login: string | null
+}
 
 export interface Notification {
   id: number
   user_id: number
-  event_id: number | null   // null for an event-less notice (`report_reminder`)
+  event_id: number | null   // null for an event-less notice (`report_reminder`, `member_joined`)
   reason?: NotificationReason
   read_at: string | null
   created_at: string
   event: ActivityEvent | null
   link?: string | null      // in-app path of an event-less notice (`/report?cycle=2026-W46`)
+  // Set for `member_joined`; null when that account is gone (and for every other reason).
+  subject_user?: NotificationSubjectUser | null
 }

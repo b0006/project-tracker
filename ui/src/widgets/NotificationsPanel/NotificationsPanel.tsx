@@ -1,5 +1,5 @@
 import { Button, Drawer, Empty, Flex, Spin, Tag, Typography, theme } from 'antd'
-import { CheckOutlined, FileTextOutlined } from '@ant-design/icons'
+import { CheckOutlined, FileTextOutlined, UserAddOutlined } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
 import {
   describeEvent,
@@ -10,7 +10,7 @@ import {
   type Notification,
 } from '@/entities/Notification'
 import { formatTicketKey } from '@/entities/Ticket'
-import { getRouteReport, getRouteTicket } from '@/shared/const/router'
+import { getRouteReport, getRouteTicket, getRouteUsers } from '@/shared/const/router'
 import { useUsersById } from '@/shared/lib/tickets/useUsersById'
 
 const { Text } = Typography
@@ -33,11 +33,22 @@ const REPORT_LINK = /^\/report(?:\?cycle=(?:current|previous|\d{4}-W\d{2}))?$/
 const reportLinkOf = (n: Notification) =>
   typeof n.link === 'string' && REPORT_LINK.test(n.link) ? n.link : getRouteReport()
 
-const targetOf = (n: Notification) => (n.event ? getRouteTicket(keyOf(n.event)) : reportLinkOf(n))
+// A `member_joined` notice opens the new member's row on the Users page only when the link is
+// exactly `/users?user=<id>`; anything else opens `/users` (Interaction Contract 10).
+const USERS_LINK = /^\/users\?user=\d+$/
+const usersLinkOf = (n: Notification) =>
+  typeof n.link === 'string' && USERS_LINK.test(n.link) ? n.link : getRouteUsers()
 
-// A row renders when it has a ticket event, or is the event-less `report_reminder` (D-06). An
-// event-less notice of a reason this build doesn't know is skipped rather than mislabelled.
-const isShown = (n: Notification) => n.event != null || n.reason === 'report_reminder'
+const targetOf = (n: Notification) => {
+  if (n.event) return getRouteTicket(keyOf(n.event))
+  return n.reason === 'member_joined' ? usersLinkOf(n) : reportLinkOf(n)
+}
+
+// A row renders when it has a ticket event, or is one of the event-less notices: the
+// `report_reminder` (D-06) or the leads' `member_joined` (D-21). An event-less notice of a reason
+// this build doesn't know is skipped rather than mislabelled.
+const isShown = (n: Notification) =>
+  n.event != null || n.reason === 'report_reminder' || n.reason === 'member_joined'
 
 export const NotificationsPanel = ({ open, onClose }: Props) => {
   const navigate = useNavigate()
@@ -104,6 +115,16 @@ export const NotificationsPanel = ({ open, onClose }: Props) => {
                     <Tag color="blue">{keyOf(event)}</Tag>
                     <Text strong>{described.actor}</Text>{' '}
                     <Text>{isMention ? 'mentioned you' : described.summary}</Text>
+                  </span>
+                ) : n.reason === 'member_joined' ? (
+                  // The leads' notice that someone registered themselves (D-32, U34). Names and
+                  // logins are people-written: React text only.
+                  <span>
+                    <Tag icon={<UserAddOutlined />}>New member</Tag>
+                    <Text strong>{n.subject_user?.name}</Text>{' '}
+                    <Text>
+                      {`(@${n.subject_user?.username}, GitHub @${n.subject_user?.github_login}) registered themselves`}
+                    </Text>
                   </span>
                 ) : (
                   // The event-less `report_reminder` row (D-06): no ticket, so a neutral Report tag

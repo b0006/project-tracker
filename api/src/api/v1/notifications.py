@@ -1,7 +1,8 @@
 """/api/v1/notifications — inbox + mark-read + unread-count.
 
-Ticket notifications carry their event; a notice without one (`report_reminder`, D-06) carries
-`event: null` and its `link`.
+Ticket notifications carry their event; a notice without one (`report_reminder`, D-06;
+`member_joined`, D-21) carries `event: null` and its `link`. A `member_joined` row also carries
+`subject_user` (who registered, D-32), or null when that account is gone.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from ...schemas import (
     EventResponse,
     MarkReadRequest,
     NotificationResponse,
+    NotificationSubjectUser,
     UnreadCountResponse,
 )
 
@@ -54,6 +56,13 @@ async def list_notifications(
         )
         events_by_id = {e.id: e for e in ev_rows}
 
+    # The accounts the event-less notices are about (`member_joined`), in one IN query.
+    subject_ids = {n.subject_user_id for n in rows if n.subject_user_id is not None}
+    subjects_by_id: dict[int, User] = {}
+    if subject_ids:
+        user_rows = (await db.execute(select(User).where(User.id.in_(subject_ids)))).scalars().all()
+        subjects_by_id = {u.id: u for u in user_rows}
+
     out: list[NotificationResponse] = []
     for n in rows:
         # A row with no event (the report reminder, D-06) is served with its link. A row whose
@@ -61,6 +70,7 @@ async def list_notifications(
         ev = events_by_id.get(n.event_id) if n.event_id is not None else None
         if n.event_id is not None and ev is None:
             continue
+        subject = subjects_by_id.get(n.subject_user_id) if n.subject_user_id is not None else None
         out.append(
             NotificationResponse(
                 id=n.id,
@@ -71,6 +81,16 @@ async def list_notifications(
                 created_at=n.created_at,
                 event=EventResponse.model_validate(ev) if ev is not None else None,
                 link=n.link,
+                subject_user=(
+                    NotificationSubjectUser(
+                        id=subject.id,
+                        username=subject.username,
+                        name=subject.name,
+                        github_login=subject.github_login,
+                    )
+                    if subject is not None
+                    else None
+                ),
             )
         )
     return out

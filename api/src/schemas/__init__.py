@@ -33,7 +33,13 @@ from .doc import (
     DocTreeResponse,
     DocTreeRow,
 )
-from .event import EventResponse, MarkReadRequest, NotificationResponse, UnreadCountResponse
+from .event import (
+    EventResponse,
+    MarkReadRequest,
+    NotificationResponse,
+    NotificationSubjectUser,
+    UnreadCountResponse,
+)
 from .github import (
     DeliveryRow,
     DevBranch,
@@ -175,6 +181,7 @@ __all__ = [
     "MyWorkGroup",
     "MyWorkResponse",
     "NotificationResponse",
+    "NotificationSubjectUser",
     "PlanItem",
     "PlanRequest",
     "PlanResponse",

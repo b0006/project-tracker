@@ -245,3 +245,33 @@ describe('NotificationsPanel: the Friday report reminder (D-06, U27)', () => {
     ).not.toBeInTheDocument()
   })
 })
+
+describe('NotificationsPanel: the leads\' new-member notice (D-21, D-32, U34)', () => {
+  it('renders the New member tag and the D-32 sentence; a click marks it read and opens the row', async () => {
+    NOTIFICATIONS = [
+      {
+        id: 30,
+        user_id: 1,
+        event_id: null,
+        reason: 'member_joined',
+        read_at: null,
+        created_at: '2026-11-13T13:00:00Z',
+        event: null,
+        link: '/users?user=7',
+        subject_user: { id: 7, username: 'ivan', name: 'Ivan Petrov', github_login: 'ivan-p' },
+      },
+      ...BASE_NOTIFICATIONS,
+    ]
+    renderPanel()
+    const sentence = await screen.findByText('(@ivan, GitHub @ivan-p) registered themselves')
+    expect(screen.getByText('Ivan Petrov')).toBeInTheDocument()
+    expect(screen.getByText('New member').closest('.ant-tag')).not.toBeNull()
+    expect(screen.getByRole('img', { name: 'user-add' })).toBeInTheDocument()
+    // The ticket row is unchanged next to it.
+    expect(screen.getByText('added it to 2026-W46')).toBeInTheDocument()
+
+    fireEvent.click(sentence)
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/users?user=7'))
+    expect(READ_BODIES).toEqual([{ ids: [30] }])
+  })
+})

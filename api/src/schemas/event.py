@@ -25,19 +25,30 @@ class EventResponse(BaseModel):
         return format_ticket_key(self.ticket_id)
 
 
+class NotificationSubjectUser(BaseModel):
+    """The account an event-less notice is about (`member_joined`: who registered, D-32)."""
+
+    id: int
+    username: str
+    name: str
+    github_login: str | None
+
+
 class NotificationResponse(BaseModel):
     id: int
     user_id: int
-    # NULL for a notice with no ticket event behind it (`report_reminder`, D-06); such a row
-    # carries `link` instead of `event`.
+    # NULL for a notice with no ticket event behind it (`report_reminder`, D-06; `member_joined`,
+    # D-21); such a row carries `link` instead of `event`.
     event_id: int | None
     # Why this user got it (D-21): mention | review_requested | assigned | watching |
-    # report_reminder.
+    # report_reminder | member_joined.
     reason: str = "watching"
     read_at: datetime | None
     created_at: datetime
     event: EventResponse | None = None
     link: str | None = None
+    # Set for `member_joined` (D-32); null for every other reason, and when that account is gone.
+    subject_user: NotificationSubjectUser | None = None
 
     model_config = {"from_attributes": True}
 
