@@ -2,7 +2,7 @@
 the read model every surface shows.
 
 This module owns every roadmap rule; REST, MCP, the CLI and the importer call it, so they share
-one read model (like `team_query_service`) and one set of checks. Number and title rules come
+one read model (as the team views do) and one set of checks. Number and title rules come
 from the pure `core/phase_nums.py`.
 
 Rules (same as `docs_service`):
@@ -24,10 +24,10 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..core.enums import AREAS
+from ..core.enums import AREAS, STATUSES
 from ..core.errors import ConflictError, NotFoundError, UnprocessableError
 from ..core.phase_nums import (
     MAX_CRITERIA,
@@ -48,6 +48,8 @@ from ..models import Phase, PhaseLink, Ticket, User
 from .authz import Actor, require_lead
 
 OPEN_STATUSES = ("TODO", "IN_PROGRESS")
+RECENTLY_CLOSED = 8
+LIST_VIEWS = ("open", "done", "backlog", "all")
 
 
 def _now() -> datetime:
@@ -147,10 +149,39 @@ def _empty_progress() -> ProgressView:
     return ProgressView(done=0, total=0, open_tickets=0, by_status={})
 
 
+async def _progress_by_phase(db: AsyncSession) -> dict[int, ProgressView]:
+    """Ticket progress of every phase that holds tickets, in one GROUP BY (D-06). `done` is
+    DONE; `total` is every status except WONTFIX (dropped work is not work left), as the cycle
+    progress counts; `open_tickets` is every status except DONE and WONTFIX. The rule is copied
+    from the cycle progress on purpose: the roadmap read model stays its own."""
+    rows = (
+        await db.execute(
+            select(Ticket.phase_id, Ticket.status, func.count())
+            .where(Ticket.phase_id.is_not(None))
+            .group_by(Ticket.phase_id, Ticket.status)
+        )
+    ).all()
+    counts: dict[int, dict[str, int]] = {}
+    for phase_id, status, n in rows:
+        counts.setdefault(phase_id, {})[status] = n
+    order = {s: i for i, s in enumerate(STATUSES)}
+    out = {}
+    for phase_id, by_status in counts.items():
+        by_status = dict(sorted(by_status.items(), key=lambda kv: order.get(kv[0], len(order))))
+        out[phase_id] = ProgressView(
+            done=by_status.get("DONE", 0),
+            total=sum(n for s, n in by_status.items() if s != "WONTFIX"),
+            open_tickets=sum(n for s, n in by_status.items() if s not in ("DONE", "WONTFIX")),
+            by_status=by_status,
+        )
+    return out
+
+
 async def _views(db: AsyncSession) -> list[PhaseView]:
     """Every phase as a view, in number order."""
     phases = list((await db.execute(select(Phase))).scalars())
     links = (await db.execute(select(PhaseLink.phase_id, PhaseLink.depends_on_id))).all()
+    progress = await _progress_by_phase(db)
     by_id = {p.id: p for p in phases}
     deps: dict[int, list[Phase]] = {}
     dependants: dict[int, list[Phase]] = {}
@@ -187,7 +218,7 @@ async def _views(db: AsyncSession) -> list[PhaseView]:
                 depends_on=depends_on,
                 blocks=refs(dependants.get(p.id, [])),
                 ready=all(d.status == "DONE" for d in depends_on),
-                progress=_empty_progress(),
+                progress=progress.get(p.id) or _empty_progress(),
                 closed_at=p.closed_at,
                 revision=p.revision,
                 goal=p.goal,
@@ -197,6 +228,13 @@ async def _views(db: AsyncSession) -> list[PhaseView]:
             )
         )
     return views
+
+
+def _recently_closed(done: list[PhaseView]) -> list[PhaseView]:
+    """The newest closes first (then by number); a DONE phase without `closed_at` is oldest."""
+    floor = datetime.min.replace(tzinfo=UTC)
+    by_number = sorted(done, key=lambda v: num_key(v.num))
+    return sorted(by_number, key=lambda v: v.closed_at or floor, reverse=True)[:RECENTLY_CLOSED]
 
 
 async def overview(db: AsyncSession) -> RoadmapView:
@@ -210,7 +248,7 @@ async def overview(db: AsyncSession) -> RoadmapView:
     return RoadmapView(
         counts=counts,
         open=[v for v in numbered if v.status in OPEN_STATUSES],
-        recently_closed=[v for v in numbered if v.status == "DONE"],
+        recently_closed=_recently_closed([v for v in numbered if v.status == "DONE"]),
         backlog=backlog,
     )
 
@@ -218,8 +256,24 @@ async def overview(db: AsyncSession) -> RoadmapView:
 async def list_phases(
     db: AsyncSession, *, view: str = "all", area: str | None = None, q: str | None = None
 ) -> list[PhaseView]:
-    """Phases in number order."""
-    return await _views(db)
+    """Phases in number order (D-09). `view`: open (numbered TODO and IN_PROGRESS), done,
+    backlog (999.x) or all; `area` one ticket area; `q` matches the number or the title, any
+    case. An unknown view is 422 `invalid_input`."""
+    if view not in LIST_VIEWS:
+        raise UnprocessableError("invalid_input", "view is open, done, backlog or all.")
+    views = await _views(db)
+    if view == "open":
+        views = [v for v in views if not v.is_backlog and v.status in OPEN_STATUSES]
+    elif view == "done":
+        views = [v for v in views if v.status == "DONE"]
+    elif view == "backlog":
+        views = [v for v in views if v.is_backlog]
+    if area:
+        views = [v for v in views if v.area == area]
+    needle = (q or "").strip().casefold()
+    if needle:
+        views = [v for v in views if needle in v.num.casefold() or needle in v.title.casefold()]
+    return views
 
 
 async def detail(db: AsyncSession, num: object) -> PhaseDetailView:
