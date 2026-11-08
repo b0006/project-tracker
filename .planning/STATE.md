@@ -28,9 +28,9 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 ## Current Position
 
 Phase: 5 (Team Docs and Architecture Space) — EXECUTING
-Plan: 04 of 14 complete (next: 05-05)
+Plan: 05 of 14 complete (next: 05-06)
 Status: Executing
-Last activity: 2026-11-08 — 05-04 complete: docs tag in codegen (useListDocTreeQuery, useGetDocPageQuery), entities/Doc (Doc per path, DocTree), router helpers getRouteDocs/getRouteDoc/getRouteNewDoc, the first lazy page DocsPage on /docs and /docs/* for everyone, DocView (skeleton, error + Reload page, one No page here for 404/422/invalid paths, title rule, document.title) (ui 1038 passed; api untouched)
+Last activity: 2026-11-08 — 05-05 complete: Docs sidebar item for everyone, entities/Doc buildTree (fixed groups, folder labels, ADRs, ordering, ADR folders collapsed unless current) + DocStatusTag/RepoTag/LeadOnlyTag, widgets/DocsTree (column, Pages drawer, landing; skeleton, No docs yet, Couldn't load the docs), DocView breadcrumb + Superseded by alert + meta row + Supersedes line (ui 1091 passed; api untouched)
 
 Progress: [███████░░░] 67% (3/6 phases; Phase 3: 7/7 plans, verified 15/15, UAT 13/13, deployed)
 
