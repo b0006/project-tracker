@@ -4,15 +4,20 @@
   REST handler, MCP tool or CLI command owns the transaction; a service undoes its own failed write
   with a savepoint, WR-13);
 - the MCP package never imports the REST layer (`src.api` or a relative `..api`); both adapters
-  call the same services instead.
+  call the same services instead;
+- only `event_logger` and `notification_service` build `Notification` rows, and the event-less
+  reasons `notify_user` accepts are exactly the ones the notifications CHECK allows (D-21).
 """
 
 from __future__ import annotations
 
 import ast
+import importlib.util
+import re
 from pathlib import Path
 
 import pytest
+from sqlalchemy import CheckConstraint
 
 SRC = Path(__file__).resolve().parents[1]
 SERVICES = sorted((SRC / "services").glob("*.py"))
@@ -125,3 +130,42 @@ def test_the_writer_rule_sees_the_notice_writer():
     tree = ast.parse(NOTICE_WRITER.read_text(encoding="utf-8"))
     assert _constructs(tree, {"Notification"}), "notification_service no longer builds rows"
     assert not _constructs(tree, {"ActivityEvent"})
+
+
+# The CHECK that lets a notice have no ticket event (model, migration 0014, and through
+# `create_all` the test DB that conftest builds).
+_EVENTLESS_CHECK = "ck_notifications_event_or_reminder"
+MIGRATION_0014 = SRC.parent / "alembic" / "versions" / "0014_signin.py"
+
+
+def _model_check_text() -> str:
+    from src.models import Notification
+
+    checks = [
+        c
+        for c in Notification.__table__.constraints
+        if isinstance(c, CheckConstraint) and c.name == _EVENTLESS_CHECK
+    ]
+    assert len(checks) == 1, f"Notification has {len(checks)} {_EVENTLESS_CHECK} constraints"
+    return str(checks[0].sqltext)
+
+
+def test_eventless_reasons_mirror_the_notifications_check():
+    """D-21, T-05.1-48: `notify_user` accepts exactly the reasons the DB lets through without an
+    event, so neither can drift: a reason the service sends but the CHECK refuses would fail at
+    flush, and a reason the CHECK allows but the service refuses is a hole for hand-written rows."""
+    from src.services.notification_service import EVENTLESS_REASONS
+
+    reasons = set(re.findall(r"'([^']*)'", _model_check_text()))
+    assert reasons == set(EVENTLESS_REASONS)
+    assert reasons == {"report_reminder", "member_joined"}
+
+
+def test_the_model_check_is_the_migration_0014_check():
+    """The model (and so the conftest `create_all` schema) carries migration 0014's CHECK text."""
+    spec = importlib.util.spec_from_file_location("migration_0014", MIGRATION_0014)
+    assert spec is not None and spec.loader is not None
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    assert migration._NOTIFICATIONS_CHECK == _EVENTLESS_CHECK
+    assert _model_check_text() == migration._CHECK_0014
