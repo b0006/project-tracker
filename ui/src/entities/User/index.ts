@@ -19,6 +19,7 @@ export {
 } from './model/selectors'
 export { RoleTag } from './ui/RoleTag'
 export { buildLoginMessage } from './lib/loginMessage'
+export { startSession } from './lib/startSession'
 // Auth + users endpoints are generated from the OpenAPI schema (D-33). Hook names follow the
 // backend handler names; run `npm run codegen` after changing an endpoint.
 export {
@@ -38,9 +39,19 @@ export {
   useReactivateUserMutation,
   useResetPasswordMutation,
   useSetUserRoleMutation,
+  // Sign-in options and the email-link sign-in (05.1-05). Public routes: no session needed.
+  useGetAuthOptionsQuery,
+  useRequestEmailLinkMutation,
+  useSignInWithCodeMutation,
+  useConsumeEmailLinkMutation,
 } from '@/shared/api'
 export type { LogoutReason } from '@/shared/api'
 export type {
+  AuthOptionsResponse,
+  EmailLinkAccepted,
+  EmailLinkCodeRequest,
+  EmailLinkConsumeRequest,
+  EmailLinkRequest,
   ChangePasswordRequest,
   LoginRequest,
   LoginResponse,

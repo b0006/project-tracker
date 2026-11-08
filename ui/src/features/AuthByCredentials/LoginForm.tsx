@@ -1,8 +1,9 @@
 import { useState } from 'react'
-import { Alert, Button, Form, Input, type AlertProps } from 'antd'
+import { Alert, Button, Divider, Form, Input, type AlertProps } from 'antd'
+import { MailOutlined } from '@ant-design/icons'
 import { useNavigate, useLocation } from 'react-router-dom'
-import { setUser, useLoginMutation } from '@/entities/User'
-import { errorMessage, getErrorCode, setAccessToken } from '@/shared/api'
+import { startSession, useLoginMutation } from '@/entities/User'
+import { errorMessage, getErrorCode } from '@/shared/api'
 import { useAppDispatch } from '@/shared/lib/hooks'
 import { getRouteRoot } from '@/shared/const/router'
 
@@ -26,26 +27,47 @@ const toLoginError = (e: unknown): LoginError => {
   return { type: 'error', title: errorMessage(code) }
 }
 
-export const LoginForm = () => {
+interface LoginFormProps {
+  /** `GET /auth/options` → `email_login`; undefined while it loads or when it failed. */
+  emailLogin?: boolean
+  initialIdentifier?: string
+  /** "Sign in by email link", with the identifier typed so far. */
+  onEmailLink?: (identifier: string) => void
+  /** "Forgot password?" while email sign-in is on, with the identifier typed so far. */
+  onForgot?: (identifier: string) => void
+}
+
+export const LoginForm = ({
+  emailLogin,
+  initialIdentifier,
+  onEmailLink,
+  onForgot,
+}: LoginFormProps) => {
   const [login, { isLoading }] = useLoginMutation()
   const dispatch = useAppDispatch()
   const navigate = useNavigate()
   const location = useLocation()
+  const [form] = Form.useForm<{ username: string; password: string }>()
   const [error, setError] = useState<LoginError | null>(null)
+
+  const identifier = () => String(form.getFieldValue('username') ?? '').trim()
+
+  const handleForgot = () => {
+    if (emailLogin === true) onForgot?.(identifier())
+  }
 
   const handleFinish = async (values: { username: string; password: string }) => {
     setError(null)
     try {
-      // Trim only: no charset or case rule on Login, so legacy usernames keep working and the
-      // server matches case-insensitively (SEC-06).
+      // Trim only: the identifier is a username or an email (D-05), with no charset or case rule,
+      // so legacy usernames keep working and the server matches case-insensitively (SEC-06).
       const req = login({
         loginRequest: { username: values.username.trim(), password: values.password },
       })
       // Drop the request (password) and the result (access token) from the mutation cache once
       // read, success or failure: the token lives in memory only (tokenManager).
       const res = await req.unwrap().finally(() => req.reset())
-      setAccessToken(res.access_token)
-      dispatch(setUser(res.user))
+      startSession(dispatch, res)
       const from = (location.state as LocationState | null)?.from
       navigate(from?.pathname ? `${from.pathname}${from.search ?? ''}` : getRouteRoot(), {
         replace: true,
@@ -56,12 +78,18 @@ export const LoginForm = () => {
   }
 
   return (
-    <Form layout="vertical" onFinish={handleFinish} autoComplete="on">
+    <Form
+      form={form}
+      layout="vertical"
+      onFinish={handleFinish}
+      autoComplete="on"
+      initialValues={{ username: initialIdentifier ?? '' }}
+    >
       {error && <Alert {...error} showIcon={error.type === 'warning'} style={{ marginBottom: 16 }} />}
       <Form.Item
-        label="Username"
+        label="Username or email"
         name="username"
-        rules={[{ required: true, whitespace: true, message: 'Username is required' }]}
+        rules={[{ required: true, whitespace: true, message: 'Enter your username or email.' }]}
       >
         <Input
           size="large"
@@ -72,18 +100,37 @@ export const LoginForm = () => {
           autoFocus
         />
       </Form.Item>
-      <Form.Item
-        label="Password"
-        name="password"
-        rules={[{ required: true, message: 'Password is required' }]}
-      >
-        <Input.Password size="large" autoComplete="current-password" />
-      </Form.Item>
+      {/* The link sits on the label row but outside the <label>, so the field's name stays
+          "Password" (UI-SPEC "Password step"). */}
+      <div style={{ position: 'relative' }}>
+        <Form.Item
+          label="Password"
+          name="password"
+          rules={[{ required: true, message: 'Enter your password.' }]}
+        >
+          <Input.Password size="large" autoComplete="current-password" />
+        </Form.Item>
+        <Button
+          type="link"
+          onClick={handleForgot}
+          style={{ position: 'absolute', top: 0, right: 0, padding: 0, height: 'auto' }}
+        >
+          Forgot password?
+        </Button>
+      </div>
       <Form.Item>
         <Button type="primary" htmlType="submit" size="large" block loading={isLoading}>
-          Log in
+          Sign in
         </Button>
       </Form.Item>
+      {emailLogin === true && (
+        <>
+          <Divider plain>or</Divider>
+          <Button size="large" block icon={<MailOutlined />} onClick={() => onEmailLink?.(identifier())}>
+            Sign in by email link
+          </Button>
+        </>
+      )}
     </Form>
   )
 }

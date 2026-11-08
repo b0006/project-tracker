@@ -1,13 +1,17 @@
-import { Alert, Card, Typography, theme, type AlertProps } from 'antd'
-import { Navigate } from 'react-router-dom'
+import { useState } from 'react'
+import { Alert, Typography, type AlertProps } from 'antd'
+import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useSelector } from 'react-redux'
 import { LoginForm } from '@/features/AuthByCredentials'
+import { CodeStep, EmailStep, type EmailStepVariant } from '@/features/AuthByEmailLink'
 import {
   selectIsAuthenticated,
   selectIsInitializing,
   selectLogoutReason,
+  useGetAuthOptionsQuery,
   type LogoutReason,
 } from '@/entities/User'
+import { AuthLayout } from '@/shared/ui/AuthLayout'
 import { getRouteRoot } from '@/shared/const/router'
 import { APP_NAME } from '@/shared/const/app'
 
@@ -19,7 +23,7 @@ const LOGOUT_BANNER: Record<LogoutReason, Pick<AlertProps, 'type' | 'title' | 'd
     type: 'info',
     title: "You've been logged out.",
     description:
-      'Your password was changed or reset. Log in with your current password. If your lead reset it, use the temporary password they sent you.',
+      'Your password was changed or reset. Sign in with your current password. If your lead reset it, use the temporary password they sent you.',
   },
   account_deactivated: {
     type: 'warning',
@@ -33,11 +37,31 @@ const LOGOUT_BANNER: Record<LogoutReason, Pick<AlertProps, 'type' | 'title' | 'd
   },
 }
 
+interface LocationState {
+  from?: { pathname?: string; search?: string }
+}
+
+type Step = 'password' | 'email' | 'code'
+
+// U36: the email step starts from the password step's identifier when it looks like an email.
+const asEmail = (identifier: string) => (identifier.includes('@') ? identifier : '')
+
+/**
+ * The login card (UI-SPEC Contract 2): one card, three steps held here, password → email →
+ * code. The typed email and the step live in component state only; nothing reaches the URL.
+ */
 export const LoginPage = () => {
-  const { token } = theme.useToken()
   const isAuthenticated = useSelector(selectIsAuthenticated)
   const isInitializing = useSelector(selectIsInitializing)
   const logoutReason = useSelector(selectLogoutReason)
+  const navigate = useNavigate()
+  const location = useLocation()
+  // The password step renders at once; the email option waits for a `true` answer (D-15).
+  const { data: options } = useGetAuthOptionsQuery()
+  const [step, setStep] = useState<Step>('password')
+  const [variant, setVariant] = useState<EmailStepVariant>('signin')
+  const [identifier, setIdentifier] = useState('')
+  const [email, setEmail] = useState('')
 
   if (!isInitializing && isAuthenticated) {
     return <Navigate to={getRouteRoot()} replace />
@@ -45,26 +69,58 @@ export const LoginPage = () => {
 
   const banner = logoutReason ? LOGOUT_BANNER[logoutReason] : null
 
+  const openEmailStep = (next: EmailStepVariant) => (typed: string) => {
+    setIdentifier(typed)
+    setEmail(asEmail(typed))
+    setVariant(next)
+    setStep('email')
+  }
+
+  const onSignedIn = () => {
+    const from = (location.state as LocationState | null)?.from
+    navigate(from?.pathname ? `${from.pathname}${from.search ?? ''}` : getRouteRoot(), {
+      replace: true,
+    })
+  }
+
+  const backToPassword = () => setStep('password')
+
   return (
-    <div
-      style={{
-        display: 'grid',
-        placeItems: 'center',
-        minHeight: '100vh',
-        background: token.colorBgLayout,
-        padding: 24,
-      }}
-    >
-      <Card style={{ width: '100%', maxWidth: 420 }}>
-        <Title level={3} style={{ marginBottom: 4 }}>
-          {APP_NAME}
-        </Title>
-        <Text type="secondary" style={{ display: 'block', marginBottom: 24 }}>
-          Sign in to continue
-        </Text>
-        {banner && <Alert showIcon {...banner} style={{ marginBottom: 16 }} />}
-        <LoginForm />
-      </Card>
-    </div>
+    <AuthLayout>
+      <Title level={3} style={{ marginBottom: 4 }}>
+        {APP_NAME}
+      </Title>
+      <Text type="secondary" style={{ display: 'block', marginBottom: 24 }}>
+        Sign in to continue
+      </Text>
+      {banner && <Alert showIcon {...banner} style={{ marginBottom: 16 }} />}
+      {step === 'password' && (
+        <LoginForm
+          emailLogin={options?.email_login}
+          initialIdentifier={identifier}
+          onEmailLink={openEmailStep('signin')}
+          onForgot={openEmailStep('reset')}
+        />
+      )}
+      {step === 'email' && (
+        <EmailStep
+          variant={variant}
+          initialEmail={email}
+          onSent={(sent) => {
+            setEmail(sent)
+            setStep('code')
+          }}
+          onBack={backToPassword}
+        />
+      )}
+      {step === 'code' && (
+        <CodeStep
+          email={email}
+          onUseDifferentEmail={() => setStep('email')}
+          onBack={backToPassword}
+          onSignedIn={onSignedIn}
+        />
+      )}
+    </AuthLayout>
   )
 }
