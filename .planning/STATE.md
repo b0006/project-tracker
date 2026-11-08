@@ -34,6 +34,14 @@ Last activity: 2026-11-08 — 05-03 complete: TS slugger port (shared/lib/docAnc
 
 Progress: [███████░░░] 67% (3/6 phases; Phase 3: 7/7 plans, verified 15/15, UAT 13/13, deployed)
 
+## Execution Lanes (after Phase 5)
+
+Decided 2026-11-08 (lead): phases 5.1–5.4 inserted (5.1 = sign-in and registration; Phase 6 keeps its scope and dependencies, no Telegram sign-in).
+
+- **Lane A:** 5.1 → 6, in its own worktree branch, in parallel with Lane B.
+- **Lane B:** 5.2 → 5.3 → 5.4, on `main`, after Phase 5.
+- Merges and deploys go one at a time, coordinated by the main session.
+
 ## Performance Metrics
 
 **Velocity:**

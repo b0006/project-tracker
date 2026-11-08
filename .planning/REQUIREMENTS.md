@@ -124,6 +124,40 @@ Cross-cutting rule for every requirement:
 - [ ] **TG-03**: A lead can post the team Friday report to the team Telegram chat with one click. Long reports are split cleanly.
 - [ ] **TG-04**: A Telegram failure never breaks a tracker action. The in-app bell always receives every notification.
 
+### Sign-in and Registration (Phase 5.1)
+
+- [ ] **AUTH-PL-01**: A user signs in with username or email plus a password; passwords stay.
+- [ ] **AUTH-PL-02**: "Sign in by email link" sits alongside: one email with a magic link and a 6-digit code; the link opens a page with a POST button; single-use, valid 15 minutes, rate-limited, same response whether or not the account exists. It also replaces the forgot-password flow.
+- [ ] **AUTH-PL-03**: Mail goes through Resend from `noreply@ulbi.soadap.com`, with SPF/DKIM added via `deploy/scripts/dns.sh`; the key is `RESEND_API_KEY` (value kept by the lead outside the repo).
+- [ ] **AUTH-PL-04**: Registration by secret invite link `/join/<token>`: a random token of at least 16 characters (never a guessable slug), stored hashed; the lead creates, rotates and revokes links on the Users page, each with an expiry and a max-uses cap.
+- [ ] **AUTH-PL-05**: The registration form takes username, name, email, password, Telegram @handle and GitHub username (feeding Phase 4's `github_login` mapping); the email is confirmed by a link.
+- [ ] **AUTH-PL-06**: A self-registered account is active straight away (no pending state, no approval) and is always a member, never a lead; each lead gets a bell notification for every new self-registration and can deactivate it from the Users page; every step is rate-limited; an ADR records the reversal of Phase 1's "no self-signup" rule.
+- [ ] **AUTH-PL-07**: Lead-created accounts and the lead's "copy one-time sign-in link" fallback (Users page and CLI `login-link --username`) stay; existing lead-created users get an email added by the lead; sessions and `skut_` API/MCP tokens are unchanged.
+
+### Roadmap (Phase 5.2)
+
+- [ ] **RMAP-01**: Phases have a number (decimals allowed), a title "Theme — a, b, c", an area, a goal, success criteria, a status and `depends_on` / `blocks`; a 999.x backlog holds unscheduled work.
+- [ ] **RMAP-02**: Tickets can be assigned to a phase; a phase shows its tickets and progress.
+- [ ] **RMAP-03**: A lead-edited Roadmap page shows counts by status, open phases with dependencies and recently closed phases (modelled on project.affini.us).
+- [ ] **RMAP-04**: MCP `roadmap`, `list_phases` and `get_phase` return the same data.
+- [ ] **RMAP-05**: An idempotent importer loads `ulbitv/reports/slack-analog-roadmap.json` (15 phases, 118 tickets, 13 backlog).
+
+### ТЗ Coverage (Phase 5.3)
+
+- [ ] **TZ-01**: ТЗ items have stable IDs `TZ-<SECTION>-<nn>`, the original Russian text, a section and a required/optional flag, imported from `tz_requirements` (191 items).
+- [ ] **TZ-02**: Each item has a status (not started / in progress / done / dropped) set by the lead, with a suggestion from its linked tickets.
+- [ ] **TZ-03**: Tickets link to ТЗ items (`tz_refs`).
+- [ ] **TZ-04**: A ТЗ page shows per-section and overall coverage % and an "uncovered" list.
+- [ ] **TZ-05**: MCP `tz_coverage` returns the coverage data.
+
+### Flow (Phase 5.4)
+
+- [ ] **FLOW-01**: Soft WIP limits, never blocking: 1 IN_PROGRESS per person (2 if one is BLOCKED) and at most 5 IN_REVIEW per team, set by env with no settings UI.
+- [ ] **FLOW-02**: Over a limit: a red column counter, a warning on take/move, and "review queue full, review first" on My work and Team.
+- [ ] **FLOW-03**: An async daily form (Progress / Blocker / Help, with `UL-n` links) is posted by 13:00 `TEAM_TZ`.
+- [ ] **FLOW-04**: The Team page shows who has posted today's daily.
+- [ ] **FLOW-05**: Daily blockers feed the stuck flags and the Friday report's «Сложности» hints.
+
 ### MCP & API
 
 - [x] **MCP-01**: Every v1 feature is available as REST endpoints and as flat, verb-named MCP tools (about 20–25 in total). Tools take human keys: `UL-42`, usernames, `2026-W46`, `spec:auth`.
@@ -186,7 +220,7 @@ Deferred. Tracked, but not in the current roadmap.
 | Auto-posting the report without the lead | The lead decides what goes to the channel |
 | Two-way GitHub Issues sync | The tracker is the source of truth; Issues are disabled in product repos |
 | Russian UI / i18n | The team is fine with English; only the report text is Russian |
-| Email notifications | The bell and Telegram cover it; SMTP adds a dependency |
+| Email notifications | The bell and Telegram cover it. Email is used only for sign-in links and registration confirmation (Phase 5.1, via Resend) |
 | Multi-tenant / productizing | Internal tool for one team |
 | Mobile app | The responsive web UI is enough |
 | Telegram as a full UI | The bot notifies and posts; work happens in the tracker or over MCP |
@@ -251,6 +285,28 @@ Which phases cover which requirements. Updated during roadmap creation.
 | DOCS-02 | Phase 5 | Pending |
 | DOCS-03 | Phase 5 | Pending |
 | DOCS-04 | Phase 5 | Pending |
+| AUTH-PL-01 | Phase 5.1 | Pending |
+| AUTH-PL-02 | Phase 5.1 | Pending |
+| AUTH-PL-03 | Phase 5.1 | Pending |
+| AUTH-PL-04 | Phase 5.1 | Pending |
+| AUTH-PL-05 | Phase 5.1 | Pending |
+| AUTH-PL-06 | Phase 5.1 | Pending |
+| AUTH-PL-07 | Phase 5.1 | Pending |
+| RMAP-01 | Phase 5.2 | Pending |
+| RMAP-02 | Phase 5.2 | Pending |
+| RMAP-03 | Phase 5.2 | Pending |
+| RMAP-04 | Phase 5.2 | Pending |
+| RMAP-05 | Phase 5.2 | Pending |
+| TZ-01 | Phase 5.3 | Pending |
+| TZ-02 | Phase 5.3 | Pending |
+| TZ-03 | Phase 5.3 | Pending |
+| TZ-04 | Phase 5.3 | Pending |
+| TZ-05 | Phase 5.3 | Pending |
+| FLOW-01 | Phase 5.4 | Pending |
+| FLOW-02 | Phase 5.4 | Pending |
+| FLOW-03 | Phase 5.4 | Pending |
+| FLOW-04 | Phase 5.4 | Pending |
+| FLOW-05 | Phase 5.4 | Pending |
 | PLAT-01 | Phase 1 | Complete |
 | PLAT-02 | Phase 1 | Complete |
 | PLAT-03 | Phase 1 | Complete |
@@ -260,11 +316,11 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 **Coverage:**
 
-- v1 requirements: 59 total
-- Mapped to phases: 59
+- v1 requirements: 81 total
+- Mapped to phases: 81
 - Unmapped: 0
 
-**Per phase:** Phase 1: 16 · Phase 2: 12 · Phase 3: 12 · Phase 4: 11 · Phase 5: 4 · Phase 6: 4
+**Per phase:** Phase 1: 16 · Phase 2: 12 · Phase 3: 12 · Phase 4: 11 · Phase 5: 4 · Phase 5.1: 7 · Phase 5.2: 5 · Phase 5.3: 5 · Phase 5.4: 5 · Phase 6: 4
 
 **Split-delivery notes** (each requirement is owned by exactly one phase; a later phase finishes one part of it):
 
