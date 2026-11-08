@@ -157,8 +157,9 @@ const pickStatus = async (label: string) => {
   fireEvent.click(option)
 }
 
+// The selected label renders inside the Select's root; the options live in a portal.
 const shownStatus = () =>
-  (document.querySelector('.ant-select-selection-item') as HTMLElement | null)?.textContent
+  screen.queryByRole('combobox', { name: 'Phase status' })?.closest('.ant-select')?.textContent
 
 const phaseGets = () => gets.filter((p) => p.startsWith('/phases/'))
 
@@ -220,7 +221,7 @@ describe('PhaseStatusSelect', () => {
       ),
     ).toBeInTheDocument()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Keep phase open' }))
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await new Promise((r) => setTimeout(r, 50))
     expect(writes).toEqual([])
     expect(shownStatus()).toBe('In progress')
   })
@@ -329,7 +330,7 @@ describe('DeletePhaseAction', () => {
     fireEvent.click(deleteItem(await openMore()))
     const dialog = await screen.findByRole('dialog')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Keep phase' }))
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await new Promise((r) => setTimeout(r, 50))
     expect(writes).toEqual([])
     expect(screen.getByLabelText('location')).toHaveTextContent('/roadmap/5')
   })

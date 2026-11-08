@@ -13,6 +13,7 @@ import {
   type PhaseDetail as PhaseDetailData,
   type PhaseLinkRef,
 } from '@/entities/Phase'
+import { DeletePhaseAction, PhaseStatusSelect } from '@/features/EditPhase'
 import { getRouteBoard, getRoutePhase, getRouteRoadmap } from '@/shared/const/router'
 import { Markdown } from '@/shared/ui/Markdown'
 
@@ -108,7 +109,8 @@ const DepGroup = ({
 
 interface Props {
   phase: PhaseDetailData
-  /** Shows the lead's "Add … in Edit phase." hints (absent for members, U26). */
+  /** The lead's status Select, More menu and "Add … in Edit phase." hints; members get none of
+   * them, absent rather than disabled (D-12, U26). The server refuses member writes anyway. */
   isLead: boolean
   /** The phase's tickets table, composed by the page (widget → widget imports are not allowed). */
   ticketsSlot: ReactNode
@@ -122,6 +124,7 @@ interface Props {
  */
 export const PhaseDetail = ({ phase, isLead, ticketsSlot }: Props) => {
   const { token } = theme.useToken()
+  const screens = Grid.useBreakpoint()
   const cardStyles = useCardStyles()
   const backlog = isBacklogNum(phase.num)
   const heading = `${phase.num} · ${!backlog && phase.theme ? phase.theme : phase.title}`
@@ -143,7 +146,12 @@ export const PhaseDetail = ({ phase, isLead, ticketsSlot }: Props) => {
           </Text>
         )}
         <Flex wrap gap={8} align="center" style={{ minWidth: 0 }}>
-          <PhaseStatusTag status={phase.status} />
+          {/* A 999.x phase is always To do (D-03): the tag, never a Select, even for a lead. */}
+          {isLead && !backlog ? (
+            <PhaseStatusSelect phase={phase} />
+          ) : (
+            <PhaseStatusTag status={phase.status} />
+          )}
           <Tag style={{ marginInlineEnd: 0 }}>{phase.area}</Tag>
           {phase.optional && <OptionalTag />}
           {phase.schedule && (
@@ -159,6 +167,15 @@ export const PhaseDetail = ({ phase, isLead, ticketsSlot }: Props) => {
               <Tag style={{ marginInlineEnd: 0 }}>{label}</Tag>
             </Link>
           ))}
+          {isLead && (
+            <Flex
+              gap={8}
+              wrap
+              style={screens.md ? { marginInlineStart: 'auto' } : { width: '100%' }}
+            >
+              <DeletePhaseAction phase={phase} />
+            </Flex>
+          )}
         </Flex>
         <div style={{ marginTop: 8, minWidth: 0 }}>
           <PhaseProgress num={phase.num} progress={phase.progress} showOpen />

@@ -100,6 +100,22 @@ const ERROR_COPY: Record<string, string> = {
   invalid_change_note: 'Keep the change note under 200 characters.',
   // Doc comments (05-11): an empty or over-long body (the server's 1..100,000 after trimming).
   invalid_comment: 'A comment needs some text, up to 100,000 characters.',
+  // Roadmap (Phase 5.2, UI-SPEC "Error code → copy map additions"). Details the body adds
+  // (`path`, `nums`, `count`, `errors`, `revision`) come from getErrorExtra and render beside the
+  // line as React text, never interpolated into it (U27).
+  invalid_phase_num:
+    'Phase numbers are digits separated by dots, like 5, 5.2 or 999.4, with no leading zeros.',
+  invalid_phase_title:
+    'Write the title as a theme, a dash and the scope, like Files — upload, previews, limits. Backlog items (999.x) can use any title.',
+  phase_num_taken: 'Another phase already has this number. Pick another one.',
+  phase_cycle: 'That makes phases wait on each other in a loop. Remove one of the dependencies.',
+  unknown_phases: "Some phases in Depends on don't exist anymore. Remove them and save again.",
+  phase_has_tickets:
+    'This phase still has tickets. Move them or set their Phase to None, then delete it.',
+  stale_phase: 'Someone else changed this phase. Reload it to see their version.',
+  invalid_roadmap_file:
+    "This file doesn't match the roadmap format. Fix the problems listed and try again.",
+  payload_too_large: 'This file is larger than 2 MB. Pick the roadmap .json file.',
   // The server's generic 422 for a request body or parameter it can't read.
   invalid_input: "Some of the values sent aren't valid. Check them and try again.",
 }
@@ -157,4 +173,17 @@ export const getErrorKeys = (error: unknown): string[] => {
   if (!isRecord(error) || error.status !== 422 || !isRecord(error.data)) return []
   const { keys } = error.data
   return Array.isArray(keys) && keys.every((k) => typeof k === 'string') ? keys : []
+}
+
+/**
+ * The extra fields of an error body besides `detail` and `code` (ADR 0015's additive fields:
+ * `count`, `path`, `nums`, `errors`, `revision`), e.g. `{ count: 2 }` for `phase_has_tickets`;
+ * `{}` for anything without a record body. The values are untrusted: callers check their types
+ * and render them as React text beside the static line.
+ */
+export const getErrorExtra = (error: unknown): Record<string, unknown> => {
+  if (!isRecord(error) || !isRecord(error.data) || Array.isArray(error.data)) return {}
+  return Object.fromEntries(
+    Object.entries(error.data).filter(([key]) => key !== 'detail' && key !== 'code'),
+  )
 }
