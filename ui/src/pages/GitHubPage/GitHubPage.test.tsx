@@ -2,11 +2,12 @@ import { configureStore } from '@reduxjs/toolkit'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useGetGithubStatusQuery } from '@/entities/GitHub'
 import { authReducer, setUser, type User } from '@/entities/User'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
+import { AppRouter } from '@/app/providers/router/AppRouter'
 import { RoutePaths } from '@/shared/const/router'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
 import { GitHubPage } from './GitHubPage'
@@ -17,6 +18,11 @@ vi.mock('@/entities/GitHub', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/entities/GitHub')>()
   return { ...actual, useGetGithubStatusQuery: vi.fn(actual.useGetGithubStatusQuery) }
 })
+
+// The route case renders the real AppRouter (the RequireLead wrapper and its copy live there);
+// the shell and My work are stubs, so only the route table and the guards are under test.
+vi.mock('@/widgets/AppShell', () => ({ AppShell: () => <Outlet /> }))
+vi.mock('@/pages/MyWorkPage', () => ({ MyWorkPage: () => <div>My work page</div> }))
 
 class NoopResizeObserver {
   observe() {}
@@ -271,5 +277,66 @@ describe('GitHubPage: Status card', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reload GitHub status' }))
     expect(await screen.findByText('Worker: last seen 4 s ago')).toBeInTheDocument()
     expect(requests.filter((p) => p === '/github/status').length).toBeGreaterThanOrEqual(2)
+  })
+})
+
+describe('GitHubPage: cache', () => {
+  it('refetches the status when the GitHubStatus tag is invalidated', async () => {
+    serve()
+    const store = renderPage()
+    await screen.findByText('Worker: last seen 4 s ago')
+    const before = requests.filter((p) => p === '/github/status').length
+    store.dispatch(rtkApi.util.invalidateTags(['GitHubStatus']))
+    await waitFor(() =>
+      expect(requests.filter((p) => p === '/github/status').length).toBeGreaterThan(before),
+    )
+  })
+})
+
+const Where = () => <output aria-label="location">{useLocation().pathname}</output>
+
+const renderRoute = (role: 'lead' | 'member') => {
+  const user = { ...lead, id: role === 'lead' ? 1 : 4, role } as User
+  const store = configureStore({
+    reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
+    middleware: (gDM) => gDM().concat(rtkApi.middleware),
+  })
+  store.dispatch(setUser(user))
+  serve((path) => (path === '/auth/me' ? json(200, user) : undefined))
+  render(
+    <Provider store={store}>
+      <MemoryRouter initialEntries={['/github']}>
+        <App>
+          <AppRouter />
+          <Where />
+        </App>
+      </MemoryRouter>
+    </Provider>,
+  )
+}
+
+describe('/github route', () => {
+  it('keeps a member out with the GitHub copy and sends them to My work', async () => {
+    renderRoute('member')
+    expect(await screen.findByText('Leads only')).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Only a team lead can see the GitHub status. Your tickets still follow your branches and PRs.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/^Worker:/)).toBeNull()
+    expect(requests).not.toContain('/github/status')
+
+    const goHome = screen.getByRole('button', { name: 'Go to My work' })
+    expect(goHome).toHaveClass('ant-btn-primary')
+    fireEvent.click(goHome)
+    expect(await screen.findByText('My work page')).toBeInTheDocument()
+    expect(screen.getByLabelText('location')).toHaveTextContent(/^\/$/)
+  })
+
+  it('opens the GitHub page for a lead', async () => {
+    renderRoute('lead')
+    expect(await screen.findByText('Worker: last seen 4 s ago')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 3, name: 'GitHub' })).toBeInTheDocument()
   })
 })

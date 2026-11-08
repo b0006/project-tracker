@@ -110,7 +110,31 @@ describe('Sidebar', () => {
     expect(labels.slice(board, board + 3)).toEqual(['Board', 'Cycles', 'Active'])
   })
 
-  it('orders the whole menu for a lead (final Phase 3 order)', () => {
+  it('shows GitHub (GithubOutlined) to a lead right after Users (U23)', () => {
+    renderAs('lead')
+    const items = screen.getAllByRole('menuitem')
+    const labels = items.map((el) => el.textContent)
+    expect(labels[labels.indexOf('Users') + 1]).toBe('GitHub')
+    expect(items[labels.indexOf('GitHub')].querySelector('.anticon-github')).not.toBeNull()
+  })
+
+  it('hides GitHub from a member', () => {
+    renderAs('member')
+    expect(screen.queryByText('GitHub')).toBeNull()
+    expect(document.querySelector('.anticon-github')).toBeNull()
+  })
+
+  it('highlights GitHub on /github and navigates there', () => {
+    renderAs('lead', '/github')
+    const item = screen.getAllByRole('menuitem').find((el) => el.textContent === 'GitHub')
+    expect(item).toHaveClass('ant-menu-item-selected')
+    const selected = screen
+      .getAllByRole('menuitem')
+      .filter((el) => el.classList.contains('ant-menu-item-selected'))
+    expect(selected).toHaveLength(1)
+  })
+
+  it('orders the whole menu for a lead (Phase 4 order)', () => {
     renderAs('lead')
     const labels = screen.getAllByRole('menuitem').map((el) => el.textContent)
     expect(labels).toEqual([
@@ -124,6 +148,7 @@ describe('Sidebar', () => {
       'Backlog',
       'Archive',
       'Users',
+      'GitHub',
       'Settings',
     ])
   })
@@ -165,9 +190,24 @@ describe('Sidebar', () => {
       expect(screen.getAllByRole('menuitem')[0]).toHaveTextContent('My work')
     })
 
-    it('keeps Users lead-only', () => {
+    it('keeps Users and GitHub lead-only', () => {
       renderAs('member', '/', { onNavigate: vi.fn() })
       expect(screen.queryByText('Users')).toBeNull()
+      expect(screen.queryByText('GitHub')).toBeNull()
+    })
+
+    it('shows a lead the same list, GitHub after Users, and goes to /github', () => {
+      const onNavigate = vi.fn()
+      renderAs('lead', '/', { onNavigate })
+      const labels = screen.getAllByRole('menuitem').map((el) => el.textContent)
+      expect(labels.slice(labels.indexOf('Users'), labels.indexOf('Users') + 3)).toEqual([
+        'Users',
+        'GitHub',
+        'Settings',
+      ])
+      fireEvent.click(screen.getByRole('menuitem', { name: /GitHub/ }))
+      expect(screen.getByLabelText('location')).toHaveTextContent('/github')
+      expect(onNavigate).toHaveBeenCalledTimes(1)
     })
 
     it('navigates, then calls onNavigate', () => {
