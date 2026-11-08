@@ -93,6 +93,7 @@ async def resolve_mentions(db: AsyncSession, body: str, *, author_id: int) -> di
             select(User.id, User.username).where(
                 func.lower(User.username).in_(sorted(candidates)),
                 User.is_active.is_(True),
+                User.is_system.is_(False),  # D-18: `@github` notifies nobody
             )
         )
     ).all()

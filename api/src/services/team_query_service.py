@@ -170,7 +170,12 @@ def _cycle_ref(c: Cycle) -> CycleRef:
 
 
 async def _active_users(db: AsyncSession) -> list[User]:
-    rows = (await db.execute(select(User).where(User.is_active.is_(True)))).scalars().all()
+    """The team roster: active people, never the built-in GitHub account (D-18)."""
+    rows = (
+        (await db.execute(select(User).where(User.is_active.is_(True), User.is_system.is_(False))))
+        .scalars()
+        .all()
+    )
     return sorted(rows, key=_roster_order)
 
 

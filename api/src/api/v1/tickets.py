@@ -37,7 +37,10 @@ async def _validate_assignees(db: AsyncSession, user_ids: list[int]) -> None:
     if not user_ids:
         return
     result = await db.execute(
-        select(User.id).where(User.id.in_(user_ids), User.is_active.is_(True))
+        # D-18: nobody can assign a ticket to the built-in GitHub account.
+        select(User.id).where(
+            User.id.in_(user_ids), User.is_active.is_(True), User.is_system.is_(False)
+        )
     )
     found = set(result.scalars().all())
     missing = set(user_ids) - found

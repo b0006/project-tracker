@@ -282,3 +282,124 @@ def test_cli_refuses_the_system_user(tmp_path: Path):
         assert "Temporary password" not in r.stdout
 
     assert _system_row(tmp_path) == before
+
+
+# ── Task 2: never a teammate (users, assignees, MCP, mentions, team, report) ─
+
+
+async def test_users_list_never_shows_it_and_detail_is_404(
+    client: AsyncClient, system_user, lead_auth, member_auth, member
+):
+    for auth in (lead_auth, member_auth):
+        r = await client.get("/api/v1/users", headers=auth)
+        assert r.status_code == 200, r.text
+        names = {u["username"] for u in r.json()}
+        assert names == {"lead", "member"}
+        _assert_code(
+            await client.get(f"/api/v1/users/{system_user.id}", headers=auth), 404, "not_found"
+        )
+    # A real user's detail still works.
+    r = await client.get(f"/api/v1/users/{member.id}", headers=member_auth)
+    assert r.status_code == 200, r.text
+
+
+async def test_it_cannot_be_assigned_on_rest(client: AsyncClient, system_user, member_auth):
+    unknown = await client.post(
+        "/api/v1/tickets",
+        json={"title": "t", "area": "FRONTEND", "assignees": [999_999]},
+        headers=member_auth,
+    )
+    r = await client.post(
+        "/api/v1/tickets",
+        json={"title": "t", "area": "FRONTEND", "assignees": [system_user.id]},
+        headers=member_auth,
+    )
+    assert r.status_code == unknown.status_code == 400, r.text
+    assert str(system_user.id) in r.json()["detail"]
+
+    r = await client.post(
+        "/api/v1/tickets", json={"title": "t", "area": "FRONTEND"}, headers=member_auth
+    )
+    assert r.status_code == 201, r.text
+    tid = r.json()["id"]
+    r = await client.patch(
+        f"/api/v1/tickets/{tid}", json={"assignees": [system_user.id]}, headers=member_auth
+    )
+    assert r.status_code == 400, r.text
+    r = await client.get(f"/api/v1/tickets/{tid}", headers=member_auth)
+    assert r.json()["assignees"] == []
+
+
+async def test_mcp_never_resolves_it(system_user, alice, bob, as_user):
+    as_user(alice)
+    me = await m.whoami()
+    assert {u["username"] for u in me["teammates"]} == {"alice", "bob"}
+    for name in ("github", "GitHub"):
+        with pytest.raises(m.ToolError) as exc:
+            await m.list_tickets(assignee=name)
+        assert f"Unknown user '{name}'" in str(exc.value)
+        assert "github" not in str(exc.value).split("Valid usernames:")[1]
+    with pytest.raises(m.ToolError, match="Unknown user 'github'"):
+        await m.create_ticket(title="t", area="FRONTEND", assignees=["github"])
+
+
+async def test_at_github_in_a_comment_notifies_nobody(
+    client: AsyncClient, system_user, alice_auth, bob
+):
+    from src.models import Notification
+
+    r = await client.post(
+        "/api/v1/tickets", json={"title": "t", "area": "FRONTEND"}, headers=alice_auth
+    )
+    tid = r.json()["id"]
+    r = await client.post(
+        f"/api/v1/tickets/{tid}/comments",
+        json={"body_md": "ping @github and @GitHub and @bob"},
+        headers=alice_auth,
+    )
+    assert r.status_code == 201, r.text
+    async with SessionLocal() as db:
+        to_bot = (
+            await db.execute(
+                select(func.count())
+                .select_from(Notification)
+                .where(Notification.user_id == system_user.id)
+            )
+        ).scalar_one()
+        to_bob = (
+            await db.execute(
+                select(func.count())
+                .select_from(Notification)
+                .where(Notification.user_id == bob.id, Notification.reason == "mention")
+            )
+        ).scalar_one()
+    assert to_bot == 0
+    assert to_bob == 1
+
+
+async def test_team_status_has_no_github_person(
+    client: AsyncClient, system_user, alice, alice_auth, as_user
+):
+    r = await client.get("/api/v1/team/status", headers=alice_auth)
+    assert r.status_code == 200, r.text
+    assert [p["username"] for p in r.json()["people"]] == ["alice"]
+    as_user(alice)
+    assert [p["username"] for p in (await m.team_status())["people"]] == ["alice"]
+
+
+async def test_report_roster_skips_it(client: AsyncClient, system_user, alice, lead_auth):
+    r = await client.get("/api/v1/reports/team", params={"cycle": "current"}, headers=lead_auth)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["expected"] == 1  # alice only: neither the lead nor GitHub counts
+    assert [u["username"] for u in body["missing"]] == ["alice"]
+
+    r = await client.post(
+        "/api/v1/reports/team/drafts", json={"cycle": "current"}, headers=lead_auth
+    )
+    assert r.status_code == 200, r.text
+    from src.models import WeeklyReport
+
+    async with SessionLocal() as db:
+        owners = (await db.execute(select(WeeklyReport.user_id))).scalars().all()
+    assert owners == [alice.id]

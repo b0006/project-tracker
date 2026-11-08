@@ -74,13 +74,13 @@ async def _resolve_usernames(db, usernames: list[str], actor: User) -> list[int]
         if name.lower() == "me":
             ids.append(actor.id)
             continue
-        u = await get_user_by_username_ci(db, name, active_only=True)
+        u = await get_user_by_username_ci(db, name, active_only=True)  # never the GitHub account
         if u is None:
             valid = (
                 (
                     await db.execute(
                         select(User.username)
-                        .where(User.is_active.is_(True))
+                        .where(User.is_active.is_(True), User.is_system.is_(False))
                         .order_by(User.username)
                     )
                 )
@@ -107,7 +107,13 @@ async def whoami() -> dict[str, Any]:
     async with SessionLocal() as db:
         me = await _actor(db)
         users = (
-            (await db.execute(select(User).where(User.is_active.is_(True)).order_by(User.username)))
+            (
+                await db.execute(
+                    select(User)
+                    .where(User.is_active.is_(True), User.is_system.is_(False))  # D-18
+                    .order_by(User.username)
+                )
+            )
             .scalars()
             .all()
         )

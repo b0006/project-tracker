@@ -6,12 +6,13 @@ to the list for assignee pickers (D-05).
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...core.db import get_db
 from ...core.deps import get_current_user
+from ...core.errors import NotFoundError
 from ...models import User
 from ...schemas import (
     RoleChangeRequest,
@@ -33,7 +34,11 @@ async def list_users(
     rows = (
         (
             await db.execute(
-                select(User).order_by(User.is_active.desc(), User.name.asc(), User.id.asc())
+                # The built-in GitHub account is never a teammate (D-18): not in the users table,
+                # the assignee pickers or mention autocomplete.
+                select(User)
+                .where(User.is_system.is_(False))
+                .order_by(User.is_active.desc(), User.name.asc(), User.id.asc())
             )
         )
         .scalars()
@@ -64,8 +69,8 @@ async def get_user(
     db: AsyncSession = Depends(get_db),
 ) -> UserResponse:
     u = await db.get(User, user_id)
-    if not u:
-        raise HTTPException(status_code=404, detail="User not found")
+    if not u or u.is_system:  # D-18: the GitHub account is not a user you can look up
+        raise NotFoundError("not_found", "User not found.")
     return UserResponse.model_validate(u)
 
 

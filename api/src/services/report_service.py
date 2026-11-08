@@ -618,8 +618,16 @@ def _roster_order(user: User) -> tuple[str, int]:
 
 
 async def _active_users(db: AsyncSession, role: str) -> list[User]:
+    """The report roster for `role`. The built-in GitHub account (role `member`) is never in it
+    (D-18): it is not expected, not missing, never drafted and never reminded."""
     rows = (
-        (await db.execute(select(User).where(User.role == role, User.is_active.is_(True))))
+        (
+            await db.execute(
+                select(User).where(
+                    User.role == role, User.is_active.is_(True), User.is_system.is_(False)
+                )
+            )
+        )
         .scalars()
         .all()
     )
