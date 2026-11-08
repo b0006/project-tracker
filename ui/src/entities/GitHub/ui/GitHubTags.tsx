@@ -144,10 +144,11 @@ const REVIEW: Record<Exclude<ReviewState, 'none'>, { color?: string; icon: React
   },
 }
 
-/** `none` renders nothing. */
+/** `none` renders nothing, and so does a state this build doesn't know (a newer server). */
 export const ReviewTag = ({ state, compact }: { state: ReviewState; compact?: boolean }) => {
   if (state === 'none') return null
-  const r = REVIEW[state]
+  const r = REVIEW[state] as (typeof REVIEW)[keyof typeof REVIEW] | undefined
+  if (!r) return null
   return (
     <GhTag color={r.color} icon={r.icon} label={`Review: ${r.text.toLowerCase()}`} compact={compact}>
       {r.text}
@@ -164,10 +165,11 @@ const CI: Record<
   failure: { color: 'error', icon: <CloseCircleOutlined />, text: 'CI failing', word: 'failing' },
 }
 
-/** `none` renders nothing. */
+/** `none` renders nothing, and so does a state this build doesn't know (a newer server). */
 export const CiTag = ({ state, compact }: { state: CiState; compact?: boolean }) => {
   if (state === 'none') return null
-  const c = CI[state]
+  const c = CI[state] as (typeof CI)[keyof typeof CI] | undefined
+  if (!c) return null
   return (
     <GhTag color={c.color} icon={c.icon} label={`CI checks: ${c.word}`} compact={compact}>
       {c.text}

@@ -85,6 +85,18 @@ describe('GitHub tags', () => {
     expect(container).toBeEmptyDOMElement()
   })
 
+  // ui1 IN-01: a state from a newer server (or a stale cached payload) renders nothing instead of
+  // crashing the Development panel or the Team card.
+  it('ReviewTag and CiTag render nothing for a state this build does not know', () => {
+    const { container } = render(
+      <>
+        <ReviewTag state={'dismissed' as never} />
+        <CiTag state={'neutral' as never} />
+      </>,
+    )
+    expect(container).toBeEmptyDOMElement()
+  })
+
   it.each([
     ['review_required' as const, 'Review needed', 'Review: review needed'],
     ['approved' as const, 'Approved', 'Review: approved'],
