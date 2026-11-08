@@ -116,8 +116,14 @@ def _check_sha(sha: str) -> str:
 
 
 def _quote_ref(ref: str) -> str:
-    if not isinstance(ref, str) or not ref or len(ref) > 255 or any(ord(c) < 32 for c in ref):
+    if (
+        not isinstance(ref, str)
+        or ref in {"", ".", ".."}
+        or len(ref) > 255
+        or any(ord(c) < 32 or ord(c) == 127 for c in ref)
+    ):
         raise InvalidRepoError("Not a branch name.")
+    # `safe=""`: a slash in `feat/UL-1-x` goes out as %2F, so a ref is always one path segment.
     return quote(ref, safe="")
 
 
@@ -210,3 +216,49 @@ class GitHubClient:
         if not isinstance(data, dict):
             raise GitHubUnavailable(status=200)
         return data
+
+    async def list_reviews(self, repo: str, number: int) -> list[dict[str, Any]]:
+        """`GET /repos/{repo}/pulls/{number}/reviews?per_page=100`, oldest first. States are
+        UPPERCASE here (the webhook sends lower case); `review_facts_from_rest` normalises."""
+        path = f"/repos/{_check_repo(repo)}/pulls/{_check_number(number)}/reviews"
+        data = await self._get_json(path, params={"per_page": 100})
+        if not isinstance(data, list):
+            raise GitHubUnavailable(status=200)
+        return data
+
+    async def check_suites(self, repo: str, sha: str) -> list[dict[str, Any]] | None:
+        """`GET /repos/{repo}/commits/{sha}/check-suites?per_page=100` → the `check_suites` list.
+        `None` when GitHub answers 403 without a rate limit: a fine-grained token may not be
+        granted check-suite access (RESEARCH A3), so reconcile keeps the stored CI state and the
+        webhooks keep delivering CI live. A rate limit still raises."""
+        path = f"/repos/{_check_repo(repo)}/commits/{_check_sha(sha)}/check-suites"
+        try:
+            data = await self._get_json(path, params={"per_page": 100})
+        except GitHubForbidden:
+            return None
+        suites = data.get("check_suites") if isinstance(data, dict) else None
+        if not isinstance(suites, list):
+            raise GitHubUnavailable(status=200)
+        return suites
+
+    async def combined_status(self, repo: str, sha: str) -> dict[str, Any]:
+        """`GET /repos/{repo}/commits/{sha}/status` → `{state, total_count, statuses}`.
+        `total_count == 0` means no statuses at all (GitHub still says `pending`, Pitfall 4)."""
+        path = f"/repos/{_check_repo(repo)}/commits/{_check_sha(sha)}/status"
+        data = await self._get_json(path)
+        if not isinstance(data, dict):
+            raise GitHubUnavailable(status=200)
+        return {
+            "state": data.get("state"),
+            "total_count": data.get("total_count", 0),
+            "statuses": data.get("statuses") or [],
+        }
+
+    async def branch_exists(self, repo: str, ref: str) -> bool:
+        """`GET /repos/{repo}/branches/{ref}`: True on 200, False on 404 (deleted)."""
+        path = f"/repos/{_check_repo(repo)}/branches/{_quote_ref(ref)}"
+        response = await self._send(path)
+        if response.status_code == 404:
+            return False
+        _raise_for(response)
+        return True

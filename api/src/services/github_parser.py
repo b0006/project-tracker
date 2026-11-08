@@ -460,6 +460,101 @@ def parse_review(payload: dict[str, Any]) -> ReviewFact:
     )
 
 
+# ── REST reviews and CI (reconcile, GH-06) ──────────────────────────────────────────────────
+
+
+def review_facts_from_rest(
+    repo: str, number: int, reviews: list[dict[str, Any]], *, pr: PrSnapshot
+) -> list[ReviewFact]:
+    """`GET /pulls/{n}/reviews` as the facts the `pull_request_review` deliveries produce, oldest
+    first. REST states are UPPERCASE (`APPROVED`, `CHANGES_REQUESTED`, `COMMENTED`,
+    `DISMISSED`) and are lowercased. A `PENDING` review (an unsubmitted draft) and a review whose
+    account was deleted (`user: null`) are skipped. `pr` is the PR's snapshot (from
+    `pr_snapshot_from_rest`), embedded like the webhook embeds it."""
+    facts: list[ReviewFact] = []
+    for raw in reviews:
+        if not isinstance(raw, dict) or raw.get("user") is None:
+            continue
+        review = GhReview.model_validate(raw)
+        state = review.state.lower()
+        if state == "pending":
+            continue
+        facts.append(
+            ReviewFact(
+                repo=repo,
+                pr_number=number,
+                reviewer=actor_ref(review.user),
+                state=state,
+                submitted_at=review.submitted_at,
+                pr=pr,
+            )
+        )
+    return facts
+
+
+class GhStatusEntry(_Model):
+    context: str
+    state: str
+    updated_at: datetime
+
+
+class GhCombinedStatus(_Model):
+    total_count: int = 0
+    statuses: list[GhStatusEntry] = Field(default_factory=list)
+
+
+def ci_facts_from_rest(
+    repo: str,
+    sha: str,
+    suites: list[dict[str, Any]] | None,
+    status: dict[str, Any] | None,
+) -> list[CiFact]:
+    """`GET /commits/{sha}/check-suites` and `GET /commits/{sha}/status` as the facts the
+    `check_suite` and `status` deliveries produce. Per `app.slug` only the latest completed suite
+    counts (newest `updated_at`, then highest id: a re-run adds a suite for the same sha); a suite
+    that has not completed is skipped, as the webhook path applies only `completed`. A combined
+    status with `total_count == 0` means "no statuses", never pending (Pitfall 4). `suites=None`
+    (the token may not read check suites, RESEARCH A3) gives only the status facts."""
+    facts: list[CiFact] = []
+    latest: dict[str, GhCheckSuite] = {}
+    for raw in suites or []:
+        suite = GhCheckSuite.model_validate(raw)
+        if suite.status is not None and suite.status != "completed":
+            continue
+        current = latest.get(suite.app.slug)
+        if current is None or (suite.updated_at, suite.id) > (current.updated_at, current.id):
+            latest[suite.app.slug] = suite
+    for slug in sorted(latest):
+        suite = latest[slug]
+        facts.append(
+            CiFact(
+                repo=repo,
+                head_sha=suite.head_sha,
+                pr_numbers=tuple(sorted({p.number for p in suite.pull_requests})),
+                source="suite",
+                name=slug,
+                conclusion=suite_conclusion(suite.conclusion),
+                updated_at=suite.updated_at,
+                suite_id=suite.id,
+            )
+        )
+    combined = GhCombinedStatus.model_validate(status) if status is not None else None
+    if combined is not None and combined.total_count > 0:
+        for entry in sorted(combined.statuses, key=lambda e: e.context):
+            facts.append(
+                CiFact(
+                    repo=repo,
+                    head_sha=sha,
+                    pr_numbers=(),
+                    source="status",
+                    name=entry.context,
+                    conclusion=_STATUS_STATES.get(entry.state.lower(), "none"),
+                    updated_at=entry.updated_at,
+                )
+            )
+    return facts
+
+
 # ── The dispatcher ─────────────────────────────────────────────────────────────────────────
 
 # D-10: the actions the engine applies; any other action of these events is ignored.
