@@ -2,9 +2,9 @@
 schema_version: 1
 open_count: 0
 waived_count: 0
-fixed_count: 6
-total_count: 6
-last_updated: 2026-11-07T23:37:50.276Z
+fixed_count: 7
+total_count: 7
+last_updated: 2026-11-08T23:00:35.542Z
 ---
 
 # Broken Windows Ledger
@@ -21,6 +21,7 @@ last_updated: 2026-11-07T23:37:50.276Z
 | 4 | 3 | unrun-verify | ui/src/widgets/TeamView/PersonCard.tsx |  | 03-06 backstop: person cards with long Russian names/usernames at ~330px card width (1280px and 768px) not checked visually yet | fixed |  | 2026-11-07T20:52:25.551Z | 2026-11-07T23:37:50.028Z |
 | 5 | 3 | unrun-verify | ui/src/pages/TeamPage/TeamPage.tsx |  | 03-06 backstop: nine person cards with one person holding 8+ in-progress tickets (no inner or horizontal scroll) not checked visually yet | fixed |  | 2026-11-07T20:52:25.653Z | 2026-11-07T23:37:50.152Z |
 | 6 | 3 | unrun-verify | ui/src/widgets/AppShell/AppShell.tsx |  | 03-07 backstop: at 375 px and 320 px check Sider hidden, Drawer nav opens/closes, no horizontal scroll on /, /team, /report, /report/team, /users, and the one-time password reveal modal fits (visual, not run in the autonomous session) | fixed |  | 2026-11-07T21:13:56.197Z | 2026-11-07T23:37:50.276Z |
+| 7 | 5.2 | deviation | api/src/tests/test_roadmap_import.py |  | 05.2-04: the blocks-warning test drops '11' from phase 6's blocks and adds '9' (the plan said drop '9', which phase 6 does not list) | fixed |  | 2026-11-08T23:00:19.654Z | 2026-11-08T23:00:35.542Z |
 
 ````json
 [
@@ -95,6 +96,19 @@ last_updated: 2026-11-07T23:37:50.276Z
     "reason": "",
     "recorded_at": "2026-11-07T21:13:56.197Z",
     "resolved_at": "2026-11-07T23:37:50.276Z"
+  },
+  {
+    "id": 7,
+    "kind": "deviation",
+    "phase": "5.2",
+    "file": "api/src/tests/test_roadmap_import.py",
+    "line": null,
+    "description": "05.2-04: the blocks-warning test drops '11' from phase 6's blocks and adds '9' (the plan said drop '9', which phase 6 does not list)",
+    "status": "fixed",
+    "reason": "",
+    "recorded_at": "2026-11-08T23:00:19.654Z",
+    "resolved_at": "2026-11-08T23:00:35.542Z",
+    "milestone": null
   }
 ]
 ````
