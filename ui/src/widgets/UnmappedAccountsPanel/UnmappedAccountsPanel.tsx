@@ -1,11 +1,11 @@
 import { useState } from 'react'
-import { Card, Flex, Grid, Typography, theme } from 'antd'
+import { Alert, Button, Card, Flex, Grid, Typography, theme } from 'antd'
 import {
   githubProfileUrl,
   useListUnmappedAccountsQuery,
   type UnmappedAccountRow,
 } from '@/entities/GitHub'
-import { MapToButtons } from '@/features/MapGitHubAccount'
+import { DismissAccountButton, MapToButtons, MapToSelect } from '@/features/MapGitHubAccount'
 import { formatTeamDay } from '@/shared/lib/formatTeamDay'
 import { UserAvatar } from '@/shared/ui/UserAvatar'
 
@@ -86,6 +86,8 @@ const UnmappedRow = ({ account, first }: RowProps) => {
               No likely match.
             </Text>
           )}
+          <MapToSelect account={account} disabled={busy} onBusyChange={setBusy} block={phone} />
+          <DismissAccountButton account={account} disabled={busy} onBusyChange={setBusy} />
         </Flex>
       </Flex>
     </li>
@@ -95,13 +97,30 @@ const UnmappedRow = ({ account, first }: RowProps) => {
 /**
  * The lead's **Unmapped GitHub accounts** card on the Users page (D-21, GH-07, UI-SPEC U20–U22):
  * GitHub accounts that moved tickets but match no teammate, newest first (server order), each with
- * up to three suggested teammates to map it to in one click. Not rendered while it loads or when
- * no undismissed account is left. A 9-person org yields a handful, so the card lists them all.
+ * up to three suggested teammates to map it to in one click, **Someone else…** and **Dismiss
+ * account**. Not rendered while it loads or when no undismissed account is left; a first load
+ * that fails shows an error with a reload. A 9-person org yields a handful, so it lists them all.
  */
 export const UnmappedAccountsPanel = () => {
   const { token } = theme.useToken()
-  const { data } = useListUnmappedAccountsQuery()
+  const { data, isError, isFetching, refetch } = useListUnmappedAccountsQuery()
 
+  // Only a list that never loaded shows the error; a failed refetch keeps the last rows.
+  if (isError && !data) {
+    return (
+      <Alert
+        type="error"
+        showIcon
+        title="Couldn't load unmapped GitHub accounts."
+        action={
+          <Button size="small" loading={isFetching} onClick={() => void refetch()}>
+            Reload unmapped accounts
+          </Button>
+        }
+        style={{ marginBottom: token.marginMD }}
+      />
+    )
+  }
   if (!data || data.length === 0) return null
 
   return (

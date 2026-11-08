@@ -1,7 +1,12 @@
-import { useRef, useState } from 'react'
-import { App, Button, Grid } from 'antd'
-import { UserSwitchOutlined } from '@ant-design/icons'
-import { useMapUnmappedAccountMutation, type UnmappedAccountRow } from '@/entities/GitHub'
+import { useMemo, useRef, useState } from 'react'
+import { App, Button, Grid, Select } from 'antd'
+import { StopOutlined, UserSwitchOutlined } from '@ant-design/icons'
+import {
+  useDismissUnmappedAccountMutation,
+  useMapUnmappedAccountMutation,
+  type UnmappedAccountRow,
+} from '@/entities/GitHub'
+import { useListUsersQuery } from '@/entities/User'
 import { errorMessage, getErrorCode } from '@/shared/api'
 
 /** The most suggestion buttons a row shows (UI-SPEC "Unmapped GitHub accounts"). */
@@ -10,6 +15,8 @@ const MAX_SUGGESTIONS = 3
 interface MapTarget {
   user_id: number
   name: string
+  /** The teammate's current handle; a different one asks before it is replaced. */
+  github_login?: string | null
 }
 
 interface RowProps {
@@ -20,18 +27,23 @@ interface RowProps {
   onBusyChange?: (busy: boolean) => void
 }
 
+const sameLogin = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+
 /**
- * Sends the map request for one account and shows its toast. The ref stops a double click before
- * the disabled state has rendered. Success and failure both refetch the unmapped list, the users
- * table and the GitHub status (`entities/GitHub` cache tags), so the mapped row leaves.
+ * Maps one account to a teammate (D-21, UI-SPEC Contract 6). When the teammate already has a
+ * different handle, `modal.confirm` asks first (the only surprising effect, U21): **Keep** sends
+ * nothing, **Replace handle** stays loading until the server answers. Otherwise it maps at once.
+ * The ref stops a double click before the disabled state has rendered. Success and failure both
+ * refetch the unmapped list, the users table and the GitHub status (`entities/GitHub` cache tags),
+ * so the mapped row leaves and a stale one (`unmapped_account_not_found`) goes too.
  */
 const useMapAccount = (account: UnmappedAccountRow, onBusyChange?: (busy: boolean) => void) => {
-  const { message } = App.useApp()
+  const { message, modal } = App.useApp()
   const [mapAccount] = useMapUnmappedAccountMutation()
   const inFlight = useRef(false)
   const [pendingId, setPendingId] = useState<number | null>(null)
 
-  const map = async (target: MapTarget) => {
+  const send = async (target: MapTarget) => {
     if (inFlight.current) return
     inFlight.current = true
     setPendingId(target.user_id)
@@ -53,15 +65,31 @@ const useMapAccount = (account: UnmappedAccountRow, onBusyChange?: (busy: boolea
     }
   }
 
+  const map = (target: MapTarget) => {
+    const old = target.github_login
+    if (!old || sameLogin(old, account.login)) {
+      void send(target)
+      return
+    }
+    modal.confirm({
+      title: `Replace ${target.name}'s GitHub handle?`,
+      content: `${target.name} is mapped to @${old}. Mapping @${account.login} replaces it.`,
+      okText: 'Replace handle',
+      cancelText: `Keep @${old}`,
+      onOk: () => send(target),
+    })
+  }
+
   return { map, pendingId }
 }
 
-/** Small buttons on a desktop row, the 32px touch height below `md` (Phase 2 touch rule). */
+/** Small controls on a desktop row, the 32px touch height below `md` (Phase 2 touch rule). */
 const useRowControlSize = () => (Grid.useBreakpoint().md === false ? 'middle' : 'small')
 
 /**
  * Up to three **Map to {Name}** buttons for an unmapped account, in the server's order (D-21,
- * UI-SPEC U21). A click maps at once. The caller renders "No likely match." when there are none.
+ * UI-SPEC U21). One click maps, after the replace confirm when needed. The caller renders
+ * "No likely match." when there are none.
  */
 export const MapToButtons = ({ account, disabled = false, onBusyChange }: RowProps) => {
   const size = useRowControlSize()
@@ -77,11 +105,100 @@ export const MapToButtons = ({ account, disabled = false, onBusyChange }: RowPro
           aria-label={`Map @${account.login} to ${s.name}`}
           loading={pendingId === s.user_id}
           disabled={disabled && pendingId !== s.user_id}
-          onClick={() => void map(s)}
+          onClick={() => map(s)}
         >
           {`Map to ${s.name}`}
         </Button>
       ))}
     </>
+  )
+}
+
+interface SelectProps extends RowProps {
+  /** Full row width on a phone (UI-SPEC Responsive, Users). */
+  block?: boolean
+}
+
+/**
+ * **Someone else…**: every active teammate (the users list never holds the built-in GitHub
+ * account), searchable by name, for a wrong or missing suggestion (U21). Choosing maps at once,
+ * with the same replace confirm. A teammate whose handle is this login already is left out. The
+ * Select remounts after each choice, so it shows its placeholder again.
+ */
+export const MapToSelect = ({ account, disabled = false, onBusyChange, block }: SelectProps) => {
+  const size = useRowControlSize()
+  const { data: users } = useListUsersQuery()
+  const { map, pendingId } = useMapAccount(account, onBusyChange)
+  const [resetKey, setResetKey] = useState(0)
+
+  const teammates = useMemo(
+    () =>
+      (users ?? [])
+        .filter((u) => u.is_active && !(u.github_login && sameLogin(u.github_login, account.login)))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [users, account.login],
+  )
+
+  return (
+    <Select<number>
+      key={resetKey}
+      aria-label={`Map @${account.login} to someone else`}
+      placeholder="Someone else…"
+      size={size}
+      showSearch
+      optionFilterProp="label"
+      options={teammates.map((u) => ({ value: u.id, label: u.name }))}
+      loading={pendingId !== null}
+      disabled={disabled || pendingId !== null}
+      style={block ? { width: '100%' } : { minWidth: 180 }}
+      onChange={(id) => {
+        const user = teammates.find((u) => u.id === id)
+        setResetKey((k) => k + 1)
+        if (user) map({ user_id: user.id, name: user.name, github_login: user.github_login })
+      }}
+    />
+  )
+}
+
+/**
+ * **Dismiss account** (text, `StopOutlined`, U22): no confirm, the row leaves and is not shown
+ * again in this phase. Its activity keeps moving tickets, credited to GitHub. A success or a
+ * failure refetches the unmapped list and the GitHub status; no user changes.
+ */
+export const DismissAccountButton = ({ account, disabled = false, onBusyChange }: RowProps) => {
+  const { message } = App.useApp()
+  const size = useRowControlSize()
+  const [dismissAccount, { isLoading }] = useDismissUnmappedAccountMutation()
+  const inFlight = useRef(false)
+
+  const dismiss = async () => {
+    if (inFlight.current) return
+    inFlight.current = true
+    onBusyChange?.(true)
+    try {
+      await dismissAccount({ accountId: account.id }).unwrap()
+      message.success(
+        `Dismissed @${account.login}. Its activity keeps moving tickets, credited to GitHub.`,
+      )
+    } catch (e) {
+      message.error(errorMessage(getErrorCode(e)))
+    } finally {
+      inFlight.current = false
+      onBusyChange?.(false)
+    }
+  }
+
+  return (
+    <Button
+      type="text"
+      size={size}
+      icon={<StopOutlined />}
+      aria-label={`Dismiss @${account.login}`}
+      loading={isLoading}
+      disabled={disabled && !isLoading}
+      onClick={() => void dismiss()}
+    >
+      Dismiss account
+    </Button>
   )
 }

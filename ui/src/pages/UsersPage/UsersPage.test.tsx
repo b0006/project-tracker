@@ -29,8 +29,8 @@ vi.mock('@/entities/GitHub', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/entities/GitHub')>()),
   useGetGithubStatusQuery: () => ({ data: undefined, isLoading: true }),
   useListUnmappedAccountsQuery: () => ({ data: unmappedRows }),
-  useMapUnmappedAccountMutation: () => [vi.fn()],
-  useDismissUnmappedAccountMutation: () => [vi.fn()],
+  useMapUnmappedAccountMutation: () => [vi.fn(), { isLoading: false }],
+  useDismissUnmappedAccountMutation: () => [vi.fn(), { isLoading: false }],
 }))
 
 // AntD's Table measures itself; jsdom has no ResizeObserver.
