@@ -118,6 +118,12 @@ def _link_spend_global_key() -> str:
     return "link-spend-global"
 
 
+# Spending a link by its token and by its code share one bucket per client and one for all
+# clients (IN-01): slowapi scopes a plain limit to its endpoint, which would double both.
+LINK_SPEND_SCOPE = "link-spend"
+LINK_SPEND_GLOBAL_SCOPE = "link-spend-global"
+
+
 def _register_global_key() -> str:
     return "register-global"
 
@@ -262,8 +268,12 @@ async def request_email_link(
 
 
 @router.post("/email-link/consume", response_model=LoginResponse)
-@limiter.limit(lambda: settings.LINK_SPEND_GLOBAL_RATE_LIMIT, key_func=_link_spend_global_key)
-@limiter.limit(lambda: settings.LINK_SPEND_RATE_LIMIT)
+@limiter.shared_limit(
+    lambda: settings.LINK_SPEND_GLOBAL_RATE_LIMIT,
+    scope=LINK_SPEND_GLOBAL_SCOPE,
+    key_func=_link_spend_global_key,
+)
+@limiter.shared_limit(lambda: settings.LINK_SPEND_RATE_LIMIT, scope=LINK_SPEND_SCOPE)
 async def consume_email_link(
     request: Request,
     response: Response,
@@ -279,8 +289,12 @@ async def consume_email_link(
 
 
 @router.post("/email-link/code", response_model=LoginResponse)
-@limiter.limit(lambda: settings.LINK_SPEND_GLOBAL_RATE_LIMIT, key_func=_link_spend_global_key)
-@limiter.limit(lambda: settings.LINK_SPEND_RATE_LIMIT)
+@limiter.shared_limit(
+    lambda: settings.LINK_SPEND_GLOBAL_RATE_LIMIT,
+    scope=LINK_SPEND_GLOBAL_SCOPE,
+    key_func=_link_spend_global_key,
+)
+@limiter.shared_limit(lambda: settings.LINK_SPEND_RATE_LIMIT, scope=LINK_SPEND_SCOPE)
 async def sign_in_with_code(
     request: Request,
     response: Response,

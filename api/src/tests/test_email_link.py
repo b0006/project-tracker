@@ -569,7 +569,7 @@ async def test_the_per_client_request_limit_answers_429_rate_limited(
 async def test_the_per_client_spend_limit_answers_429_rate_limited(
     emailed: User, monkeypatch: pytest.MonkeyPatch
 ):
-    monkeypatch.setattr(settings, "LINK_SPEND_RATE_LIMIT", "2/15minutes")
+    monkeypatch.setattr(settings, "LINK_SPEND_RATE_LIMIT", "4/15minutes")
     transport = ASGITransport(app=app, client=("198.51.100.23", 1234))
     async with AsyncClient(transport=transport, base_url="http://test") as c:
         for _ in range(2):
@@ -577,9 +577,26 @@ async def test_the_per_client_spend_limit_answers_429_rate_limited(
             _assert_invalid_link(await c.post(CODE, json={"email": ADDRESS, "code": "000000"}))
         r_consume = await c.post(CONSUME, json={"token": "nope"})
         r_code = await c.post(CODE, json={"email": ADDRESS, "code": "000000"})
-    # Each route has its own per-client bucket of 2.
+    # IN-01: both routes draw on one per-client bucket of 4.
     assert r_consume.status_code == 429 and r_code.status_code == 429
     assert r_code.json().get("code") == "rate_limited", r_code.text
+
+
+async def test_the_global_spend_limit_is_one_bucket_for_both_routes(
+    emailed: User, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(settings, "LINK_SPEND_GLOBAL_RATE_LIMIT", "3/hour")
+    statuses = []
+    for i in range(4):
+        transport = ASGITransport(app=app, client=(f"198.51.100.{30 + i}", 1234))
+        async with AsyncClient(transport=transport, base_url="http://test") as c:
+            path, body = (
+                (CONSUME, {"token": "nope"})
+                if i % 2 == 0
+                else (CODE, {"email": ADDRESS, "code": "000000"})
+            )
+            statuses.append((await c.post(path, json=body)).status_code)
+    assert statuses == [400, 400, 400, 429]
 
 
 @pytest.mark.parametrize(
