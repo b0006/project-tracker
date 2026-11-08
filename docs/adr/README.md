@@ -2,7 +2,7 @@
 
 Each ADR records a deviation from `docs/pattern-library/` (or another decision worth keeping), in the pattern library §11 template: front matter `id`, `title`, `status`, `date`, `deciders`, then Context, Options considered, Decision, Consequences, Follow-ups. One page at most, title under 10 words.
 
-New deviations take the **next number** (`0019-…`). Never reuse or renumber. To replace a decision, add a new ADR and set the old one's status to `superseded by NNNN`. The architecture overview is [`../ARCHITECTURE.md`](../ARCHITECTURE.md).
+New deviations take the **next number** (`0020-…`). Never reuse or renumber. To replace a decision, add a new ADR and set the old one's status to `superseded by NNNN`. The architecture overview is [`../ARCHITECTURE.md`](../ARCHITECTURE.md).
 
 | # | Title | Status | Link |
 |---|---|---|---|
