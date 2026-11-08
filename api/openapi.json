@@ -8593,6 +8593,47 @@
       }
     },
     "/phases/{num}": {
+      "delete": {
+        "description": "A lead deletes a phase that no ticket references; its dependency links go with it. A member\nis 403 `forbidden` before any check; a phase with tickets is 409 `phase_has_tickets` (body\nadds `count`), an unknown number 404 `not_found`.",
+        "operationId": "delete_phase",
+        "parameters": [
+          {
+            "description": "Phase number like 5, 5.2 or 999.4",
+            "in": "path",
+            "name": "num",
+            "required": true,
+            "schema": {
+              "description": "Phase number like 5, 5.2 or 999.4",
+              "title": "Num",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Phase",
+        "tags": [
+          "roadmap"
+        ]
+      },
       "get": {
         "description": "One phase with its goal, success criteria, notes and tickets.",
         "operationId": "get_phase",

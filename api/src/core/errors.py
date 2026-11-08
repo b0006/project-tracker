@@ -15,7 +15,8 @@ Do not rename them. Codes in use:
   page), stale_doc (a doc saved with an old `revision`; the REST body adds `revision`, the
   current one), phase_num_taken (a roadmap phase created with a number another phase holds),
   stale_phase (a phase edited with an old `revision`; the REST body adds `revision`, the current
-  one)
+  one), phase_has_tickets (a phase deleted while tickets still reference it; the REST body adds
+  `count`)
 - 400: username_invalid, invalid_current_password, password_too_short, password_matches_username,
   password_reused, cannot_deactivate_self, cannot_reset_self, role_invalid, invalid_delivery (a
   signed GitHub webhook without valid X-GitHub-Delivery / X-GitHub-Event headers or without a
@@ -50,7 +51,9 @@ Do not rename them. Codes in use:
   backlog root 999), invalid_phase_title (a numbered phase title that is not «Theme — a, b, c»,
   or any title over 200 characters), invalid_phase (another phase field over its limit or not
   allowed; the REST body adds `field`), unknown_phases (`depends_on` names numbers no phase has;
-  the REST body adds `nums`, in number order); invalid_spec_labels also covers phase spec labels
+  the REST body adds `nums`, in number order), phase_cycle (a phase that would depend on itself,
+  directly or through other phases; the REST body adds `path`, the loop's numbers in dependency
+  order, e.g. ["5", "6", "5"]); invalid_spec_labels also covers phase spec labels
 
 `extra` (ADR 0015) carries additive fields for one error, such as `keys`. The REST handler merges
 it into the body without ever overriding `detail` or `code`; MCP shows only `detail`, so anything

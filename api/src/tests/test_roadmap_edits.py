@@ -24,8 +24,9 @@ async def _create(client: AsyncClient, auth: dict, **body) -> dict:
     return r.json()
 
 
-async def _patch(client: AsyncClient, auth: dict, num: str, **body):
-    return await client.patch(f"{BASE}/phases/{num}", json=body, headers=auth)
+# The path number is positional-only, so a body may carry its own `num` (a renumber).
+async def _patch(client: AsyncClient, auth: dict, path_num: str, /, **body):
+    return await client.patch(f"{BASE}/phases/{path_num}", json=body, headers=auth)
 
 
 async def _stored(num: str) -> Phase:

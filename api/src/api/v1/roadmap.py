@@ -6,7 +6,7 @@ Reads are for any active user; writes are lead-only, checked in the service befo
 flush); the reads write nothing.
 
 The handler names drive the generated hooks (`getRoadmap`, `listPhases`, `getPhase`,
-`createPhase`, `updatePhase`), which collide with no hand-written endpoint. The service module is imported whole
+`createPhase`, `updatePhase`, `deletePhase`), which collide with no hand-written endpoint. The service module is imported whole
 so a handler name never shadows a service function. `{num}` is a plain `str` segment, so dotted
 numbers (`/phases/5.2`, `/phases/999.10`) route as they are.
 """
@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Path, Query
+from fastapi import APIRouter, Depends, Path, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...core.db import get_db
@@ -111,3 +111,17 @@ async def update_phase(
     )
     await db.commit()
     return await _detail_response(db, phase.num)
+
+
+@router.delete("/phases/{num}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_phase(
+    num: str = _PHASE_NUM,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """A lead deletes a phase that no ticket references; its dependency links go with it. A member
+    is 403 `forbidden` before any check; a phase with tickets is 409 `phase_has_tickets` (body
+    adds `count`), an unknown number 404 `not_found`."""
+    await roadmap_service.delete_phase(db, actor=current_user, num=num)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

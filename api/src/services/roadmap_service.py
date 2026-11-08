@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.enums import AREAS, STATUSES
@@ -468,20 +468,98 @@ def _check_revision(phase: Phase, revision: object) -> None:
         )
 
 
+def _find_cycle(edges: dict[int, list[int]], start: int) -> list[int] | None:
+    """A path start → … → start along `edges` (phase id → the ids it depends on), or None. An
+    iterative DFS with a visited set, so it ends on any graph (T-05.2-09); each adjacency list is
+    walked in the order given, so the path found is deterministic."""
+    visited = {start}
+    path = [start]
+    stack = [iter(edges.get(start, ()))]
+    while stack:
+        nxt = next(stack[-1], None)
+        if nxt is None:
+            stack.pop()
+            path.pop()
+            continue
+        if nxt == start:
+            return [*path, start]
+        if nxt in visited:
+            continue
+        visited.add(nxt)
+        path.append(nxt)
+        stack.append(iter(edges.get(nxt, ())))
+    return None
+
+
+def _cycle_error(path: list[str]) -> UnprocessableError:
+    return UnprocessableError(
+        "phase_cycle",
+        f"That makes phases wait on each other in a loop: {' → '.join(path)}.",
+        extra={"path": path},
+    )
+
+
+async def _check_links(db: AsyncSession, phase: Phase, new_num: str, deps: list[Phase]) -> None:
+    """Refuse a dependency list that would make a loop (D-04): the phase itself is `phase_cycle`
+    with `path` [n, n]; otherwise every stored edge, with this phase's own edges replaced by the
+    new list, is searched from this phase. The stored graph is acyclic, so a loop can only run
+    through the edited phase. `path` lists numbers in dependency order, this phase under its new
+    number."""
+    if any(d.id == phase.id for d in deps):
+        raise _cycle_error([new_num, new_num])
+    nums: dict[int, str] = dict((await db.execute(select(Phase.id, Phase.num))).all())
+    nums[phase.id] = new_num
+    edges: dict[int, list[int]] = {}
+    for phase_id, depends_on_id in (
+        await db.execute(select(PhaseLink.phase_id, PhaseLink.depends_on_id))
+    ).all():
+        if phase_id != phase.id and phase_id in nums and depends_on_id in nums:
+            edges.setdefault(phase_id, []).append(depends_on_id)
+    edges[phase.id] = [d.id for d in deps]
+    for targets in edges.values():
+        targets.sort(key=lambda i: num_key(nums[i]))
+    path = _find_cycle(edges, phase.id)
+    if path is not None:
+        raise _cycle_error([nums[i] for i in path])
+
+
+async def _dependency_ids(db: AsyncSession, phase_id: int) -> set[int]:
+    rows = await db.execute(select(PhaseLink.depends_on_id).where(PhaseLink.phase_id == phase_id))
+    return set(rows.scalars())
+
+
 # Order: role (403), number (422 `invalid_phase_num`, 404 `not_found`), revision (422
-# `revision_required`, 409 `stale_phase` with the current `revision`), fields (422, as on create).
-# The fields are validated and normalised first, then compared with the stored ones: a patch that
-# changes nothing writes nothing and keeps the revision. Status entering DONE sets `closed_at`,
-# leaving it clears it (D-06: the API never refuses DONE over open tickets, the UI confirms first).
+# `revision_required`, 409 `stale_phase` with the current `revision`), the new number (422
+# `invalid_phase_num`), fields (422, as on create; a renumber re-checks the title and status, since
+# their rules depend on the number), number taken (409 `phase_num_taken`), dependencies (422
+# `unknown_phases`, `phase_cycle`). Everything is validated and normalised first, then compared
+# with the stored values: a patch that changes nothing writes nothing and keeps the revision.
+# Status entering DONE sets `closed_at`, leaving it clears it (D-06: the API never refuses DONE
+# over open tickets, the UI confirms first). A renumber keeps the id, so tickets and links follow
+# (D-03); `depends_on` replaces this phase's own edges only, so `blocks` stays the inverse.
 async def update_phase(db: AsyncSession, *, actor: Actor, num: object, patch: dict) -> Phase:
     """A lead edits a phase with the `revision` they loaded (D-08, D-09). Only flushes."""
     require_lead(actor)
     phase = await _get_by_num(db, num)
     _check_revision(phase, patch.get("revision"))
+    new_num = normalise_num(patch["num"]) if "num" in patch else phase.num
+    renumber = new_num != phase.num
     fields = {k: patch[k] for k in _EDIT_FIELDS if k in patch}
-    clean = _validate_fields(fields, backlog=is_backlog(phase.num))
+    if renumber:
+        fields.setdefault("title", phase.title)
+        fields.setdefault("status", phase.status)
+    clean = _validate_fields(fields, backlog=is_backlog(new_num))
+    if renumber and await find_by_num(db, new_num) is not None:
+        raise ConflictError("phase_num_taken", "Another phase already has this number.")
+    new_deps: set[int] | None = None
+    if "depends_on" in patch:
+        deps = await _resolve_nums(db, patch["depends_on"] or [])
+        await _check_links(db, phase, new_num, deps)
+        new_deps = {d.id for d in deps}
+        if new_deps == await _dependency_ids(db, phase.id):
+            new_deps = None
     changed = {k: v for k, v in clean.items() if getattr(phase, k) != v}
-    if not changed:
+    if not changed and not renumber and new_deps is None:
         return phase
     now = _now()
     if "status" in changed:
@@ -491,8 +569,42 @@ async def update_phase(db: AsyncSession, *, actor: Actor, num: object, patch: di
             phase.closed_at = None
     for key, value in changed.items():
         setattr(phase, key, value)
+    if renumber:
+        phase.num = new_num
+    if new_deps is not None:
+        await db.execute(delete(PhaseLink).where(PhaseLink.phase_id == phase.id))
+        for dep_id in sorted(new_deps):
+            db.add(PhaseLink(phase_id=phase.id, depends_on_id=dep_id))
     phase.revision += 1
     phase.updated_at = now
     phase.updated_by = actor.id if isinstance(actor, User) else None
     await db.flush()
     return phase
+
+
+# Order: role (403), number (422 `invalid_phase_num`, 404 `not_found`), tickets (409
+# `phase_has_tickets` with `count`, any status: a ticket never loses its phase), delete. The links
+# in both directions go with the phase: the FKs cascade, and they are deleted explicitly too so the
+# result never depends on the connection's `foreign_keys` setting. No soft archive (D-08).
+async def delete_phase(db: AsyncSession, *, actor: Actor, num: object) -> None:
+    """A lead deletes a phase no ticket references (D-08). Only flushes."""
+    require_lead(actor)
+    phase = await _get_by_num(db, num)
+    count = (
+        await db.execute(
+            select(func.count()).select_from(Ticket).where(Ticket.phase_id == phase.id)
+        )
+    ).scalar_one()
+    if count:
+        raise ConflictError(
+            "phase_has_tickets",
+            f"This phase still has tickets ({count}). Move them to another phase first.",
+            extra={"count": count},
+        )
+    await db.execute(
+        delete(PhaseLink).where(
+            or_(PhaseLink.phase_id == phase.id, PhaseLink.depends_on_id == phase.id)
+        )
+    )
+    await db.delete(phase)
+    await db.flush()
