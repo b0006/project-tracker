@@ -81,6 +81,14 @@ const EmailLine = ({ email }: { email: GithubStatusResponse['email'] }) => {
       </Line>
     )
   }
+  if (email.failed_24h > 0) {
+    return (
+      <Line icon={MailOutlined} color={token.colorError}>
+        Email: {plural(email.failed_24h, 'message')} failed in the last 24 h. Check the worker logs.
+        ({email.pending} waiting, {email.sent_24h} sent.)
+      </Line>
+    )
+  }
   return (
     <Line icon={MailOutlined} color={token.colorSuccess}>
       {`Email: on. ${email.pending} waiting, ${email.sent_24h} sent in the last 24 h.`}
