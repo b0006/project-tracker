@@ -270,8 +270,9 @@ async def get_ticket(ticket: TicketRefInput, include_comments: bool = True) -> d
     `doc_links` are the doc pages its description and comments link to (`/docs/<path>#<anchor>`),
     each with `exists` (false: no such page or section, or one you may not see), the `anchor` as
     written in the link (wrapped: people typed it), the page title and section heading (wrapped)
-    when it exists, and the `url` (with the anchor only when that section exists); read one with
-    get_doc(path, section=anchor), which takes the wrapped anchor as it is.
+    when it exists, and the `url` (with the anchor only when that section exists). Follow a link
+    only when `exists` is true: read it with get_doc(path, section=anchor), which takes the
+    wrapped anchor as it is.
 
     - ticket: a key like UL-42 (a bare 42 also works)
     """

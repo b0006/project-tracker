@@ -128,9 +128,12 @@ async def get_doc(path: str, section: str | None = None) -> dict[str, Any]:
             return out
         span = doc_outline.section_span(view.body_md, anchor)
         if span is None:
+            # Never echo the anchor: it can be any member-written fragment of a ticket's doc link
+            # (get_ticket tells the model to pass it here), and an error is outside the markers
+            # (R2 WR-04).
             raise NotFoundError(
                 "not_found",
-                f"This page has no section {anchor!r}. Use one of the anchors in its outline "
+                "This page has no such section. Use one of the anchors in its outline "
                 "(get_doc without section lists them).",
             )
         heading = next(h for h in doc_outline.outline(view.body_md) if h.anchor == anchor)

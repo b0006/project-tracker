@@ -568,7 +568,8 @@ async def validate_fields(
         if target != "adr":
             raise UnprocessableError(
                 "invalid_doc_status",
-                f"{superseded_by} is not an ADR. A superseded ADR needs the ADR that replaces it.",
+                # The path is not echoed: errors reach MCP clients outside the untrusted markers.
+                "superseded_by is not an ADR page. A superseded ADR needs the ADR that replaces it.",
             )
     else:
         superseded_by = None
