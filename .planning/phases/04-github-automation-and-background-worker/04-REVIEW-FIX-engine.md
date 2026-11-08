@@ -70,7 +70,7 @@ Every fix has a regression test. The WR-01 / WR-02 / WR-05 tests were also check
 **Commit:** 9409548
 **Applied fix:** `sweep_deliveries` now gives up on a guid in two cases:
 - Its newest attempt got one of our receiver's deterministic refusals, `SWEEP_PERMANENT_STATUSES = {400, 413, 415}`.
-- It was already redelivered `SWEEP_MAX_REDELIVERIES_PER_GUID = 6` times. I picked 6 instead of the suggested 3 so that a guid survives about three hours of sweeps through an outage.
+- It was already redelivered `SWEEP_MAX_REDELIVERIES_PER_GUID = 6` times. I picked 6 instead of the suggested 3 so that a guid survives about six hours of sweeps through an outage (corrected in R2 IN-03: a guid is redelivered about once an hour, because its own redelivery is younger than `SWEEP_QUIET` at the next sweep).
 
 401 (a secret being rotated) and 503 (webhook disabled) stay eligible. `SweepResult.given_up` counts the skipped guids, and the log line includes the count.
 **Tests:** `test_deterministic_refusals_and_worn_out_guids_never_crowd_out_new_misses` sets up 30 old 400/413/415 guids, one worn-out guid and one guid that was redelivered and then refused with 413. Only the 401, 503, 500 and 502 misses are redelivered: `eligible=4`, `given_up=32`.

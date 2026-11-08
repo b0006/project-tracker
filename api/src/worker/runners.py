@@ -535,8 +535,11 @@ _GUID_LOOKUP_CHUNK = 500
 # 415 `unsupported_media_type`. A redelivery gets the same answer, so such a guid is never asked
 # for again. 401 and 503 stay eligible: a fixed secret makes them succeed.
 SWEEP_PERMANENT_STATUSES = frozenset({400, 413, 415})
-# Redeliveries per guid before the sweep gives up on it (about three hours of sweeps through an
-# outage), so failing guids cannot crowd newer misses out of the 20-a-run cap for three days.
+# Redeliveries per guid before the sweep gives up on it, so failing guids cannot crowd newer
+# misses out of the 20-a-run cap for three days. A guid's own redelivery is an attempt younger
+# than `SWEEP_QUIET` at the next half-hourly sweep, so a guid is redelivered about once an hour:
+# the cap covers about six hours of outage, not three (IN-03 R2). 401 and 503 attempts count too
+# (a botched secret rotation); a longer outage is healed only by the nightly reconcile.
 SWEEP_MAX_REDELIVERIES_PER_GUID = 6
 
 
