@@ -104,6 +104,24 @@ describe('TicketList', () => {
     for (const box of boxes) expect(box).toHaveAccessibleName()
   })
 
+  it('the Title cell shows the PR badge after the ticket badges; a row without pr shows none (U9)', () => {
+    renderList([
+      ticket(1, {
+        carry_count: 1,
+        pr: { count: 1, state: 'merged', review: 'approved', ci: 'success' },
+      }),
+      ticket(2),
+    ])
+    const row1 = screen.getByRole('link', { name: 'Ticket 1' }).closest('tr') as HTMLElement
+    const pr = within(row1).getByLabelText('Pull request: merged')
+    expect(pr).toHaveTextContent('Merged')
+    const carried = within(row1).getByLabelText('Carried over 1 time')
+    expect(carried.compareDocumentPosition(pr) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+    const row2 = screen.getByRole('link', { name: 'Ticket 2' }).closest('tr') as HTMLElement
+    expect(within(row2).queryByLabelText(/^Pull request/)).not.toBeInTheDocument()
+  })
+
   it('uses the emptyText it is given', () => {
     renderList([], "No tickets in this week's cycle match these filters.")
     expect(screen.getByText("No tickets in this week's cycle match these filters.")).toBeInTheDocument()

@@ -168,6 +168,60 @@ describe('KanbanBoard: badges', () => {
   })
 })
 
+describe('KanbanBoard: the PR badge (D-25, U8)', () => {
+  it('a card with a pr summary shows the badge in the badge row after TicketBadges', () => {
+    serve()
+    renderBoard([
+      ticket(42, {
+        carry_count: 1,
+        pr: { count: 1, state: 'open', review: 'changes_requested', ci: 'failure' },
+      }),
+    ])
+    const card = cardOf('Ticket 42')
+    const pr = within(card).getByLabelText('Pull request: open, changes requested, CI failing')
+    expect(pr).toHaveTextContent('PR open')
+    expect(within(card).getByText('CI failing')).toBeInTheDocument()
+    const carried = within(card).getByLabelText('Carried over 1 time')
+    expect(carried.compareDocumentPosition(pr) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('a pr summary alone opens the badge row; a card without one keeps no badge row', () => {
+    serve()
+    renderBoard([
+      ticket(42, { pr: { count: 1, state: 'draft', review: 'none', ci: 'none' } }),
+      ticket(43, { pr: null }),
+    ])
+    expect(within(cardOf('Ticket 42')).getByLabelText('Pull request: draft')).toHaveTextContent(
+      'Draft PR',
+    )
+    const plain = cardOf('Ticket 43')
+    expect(within(plain).queryByLabelText(/^Pull request/)).not.toBeInTheDocument()
+    // The title link's next sibling is the status row, not an empty badge row.
+    const link = within(plain).getByRole('link', { name: 'Ticket 43' })
+    expect(link.nextElementSibling?.querySelector('.ant-select')).not.toBeNull()
+  })
+
+  it('a pointer drag that starts on the badge still starts the card drag (backstop)', async () => {
+    serve()
+    renderBoard([ticket(42, { pr: { count: 1, state: 'open', review: 'none', ci: 'none' } })])
+    const card = cardOf('Ticket 42')
+    const badge = within(card).getByLabelText('Pull request: open')
+    expect(card).toHaveStyle({ cursor: 'grab' })
+    const init = { isPrimary: true, button: 0, pointerId: 1 }
+    await act(async () => {
+      fireEvent.pointerDown(badge, { ...init, clientX: 10, clientY: 10 })
+    })
+    await act(async () => {
+      fireEvent.pointerMove(document, { ...init, clientX: 40, clientY: 40 })
+    })
+    // dnd-kit's PointerSensor activated (distance 5 px): the card is being dragged.
+    await waitFor(() => expect(cardOf('Ticket 42')).toHaveStyle({ cursor: 'grabbing' }))
+    await act(async () => {
+      fireEvent.pointerUp(document, { ...init, clientX: 40, clientY: 40 })
+    })
+  })
+})
+
 describe('KanbanBoard: the auto-add toast', () => {
   it('a move into IN_PROGRESS that joins this week as mid-cycle work says so', async () => {
     serve((body) =>
