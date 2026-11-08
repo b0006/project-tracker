@@ -101,3 +101,48 @@ def test_alembic_fails_closed_in_production(tmp_path):
     assert r.returncode != 0
     assert "JWT_SECRET" in r.stderr
     assert not db.exists()
+
+
+# ── GITHUB_WEBHOOK_SECRET (D-08) ───────────────────────────────────────────────
+
+SHORT_WEBHOOK_SECRET = "w" * 31
+
+
+def _guard_message(stderr: str) -> str:
+    """The validation error text only: a traceback's paths and line numbers can hold any digit."""
+    lines = stderr.splitlines()
+    start = next(i for i, line in enumerate(lines) if "validation error" in line)
+    return "\n".join(line for line in lines[start:] if "errors.pydantic.dev" not in line)
+
+
+def test_production_refuses_a_short_webhook_secret(tmp_path):
+    r = _import_config(
+        tmp_path,
+        ENVIRONMENT="production",
+        JWT_SECRET=LONG_SECRET,
+        GITHUB_WEBHOOK_SECRET=SHORT_WEBHOOK_SECRET,
+    )
+    assert r.returncode != 0
+    assert "GITHUB_WEBHOOK_SECRET" in r.stderr
+    assert SHORT_WEBHOOK_SECRET not in r.stderr  # never the value
+    assert "31" not in _guard_message(r.stderr)  # nor its length
+
+
+def test_production_accepts_a_32_character_webhook_secret(tmp_path):
+    r = _import_config(
+        tmp_path, ENVIRONMENT="production", JWT_SECRET=LONG_SECRET, GITHUB_WEBHOOK_SECRET="w" * 32
+    )
+    assert r.returncode == 0, r.stderr
+
+
+def test_production_accepts_no_webhook_secret(tmp_path):
+    # Empty is allowed: the receiver then refuses every delivery (503 webhook_disabled).
+    r = _import_config(
+        tmp_path, ENVIRONMENT="production", JWT_SECRET=LONG_SECRET, GITHUB_WEBHOOK_SECRET=""
+    )
+    assert r.returncode == 0, r.stderr
+
+
+def test_development_accepts_a_short_webhook_secret(tmp_path):
+    r = _import_config(tmp_path, GITHUB_WEBHOOK_SECRET=SHORT_WEBHOOK_SECRET)
+    assert r.returncode == 0, r.stderr
