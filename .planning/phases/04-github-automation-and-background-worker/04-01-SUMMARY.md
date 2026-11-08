@@ -220,6 +220,8 @@ None. No new network endpoint or auth path. T-04-04 (data loss in the notificati
 
 Ready for 04-02. Test DBs (`create_all`, wiped by `_truncate`) have no system user, as planned; 04-02 adds the lazy `user_service.github_system_user`. The D-18 exclusions of `is_system` across rosters, login and pickers are 04-02's code-path inventory. Only the first-run banner was handled here.
 
+REP-05 is listed in `requirements-completed` because the plan's frontmatter lists it, but only its storage and bell-REST part ships here. The REQUIREMENTS.md checkbox stays open until 04-03 (the Friday job) and 04-15 (the bell UI) land; `requirements.mark-complete` was reverted for that reason.
+
 ## Self-Check: PASSED
 
 - All 5 created files exist on disk; commits `4cc4508` and `492ed25` are ancestors of HEAD.

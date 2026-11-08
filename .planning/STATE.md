@@ -3,17 +3,17 @@ gsd_state_version: "1.0"
 current_phase: 4
 current_phase_name: GitHub Automation and Background Worker
 status: executing
-stopped_at: Phase 4 UI-SPEC approved
-last_updated: "2026-11-08T02:13:07.519Z"
+stopped_at: Completed 04-01-PLAN.md
+last_updated: "2026-11-08T02:27:09.341Z"
 last_activity: 2026-11-07
-last_activity_desc: Phase 3 complete, transitioned to Phase 4
-state_head: 0ee55cbfdc4e41c3c86eca7d581f719a13b7dde1
+last_activity_desc: Phase 4 execution started
+state_head: 691cc695e7d8a5a057f3d78ef0128a98c8c41e07
 progress:
   total_phases: 6
   completed_phases: 3
   total_plans: 47
-  completed_plans: 23
-  percent: 49
+  completed_plans: 24
+  percent: 50
 ---
 
 # Project State
@@ -27,12 +27,12 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 
 ## Current Position
 
-Phase: 4 (GitHub Automation and Background Worker) — READY TO EXECUTE
-Plan: Not started
+Phase: 4 (GitHub Automation and Background Worker) — EXECUTING
+Plan: 2 of 24
 Status: Ready to execute
-Last activity: 2026-11-07 — Phase 3 complete, transitioned to Phase 4
+Last activity: 2026-11-07 — Phase 4 execution started
 
-Progress: [█████░░░░░] 49% (3/6 phases; Phase 3: 7/7 plans, verified 15/15, UAT 13/13, deployed)
+Progress: [█████░░░░░] 50% (3/6 phases; Phase 3: 7/7 plans, verified 15/15, UAT 13/13, deployed)
 
 ## Performance Metrics
 
@@ -83,6 +83,7 @@ Progress: [█████░░░░░] 49% (3/6 phases; Phase 3: 7/7 plans, 
 | Phase 03 P05 | 16 min | 3 tasks | 27 files |
 | Phase 03 P06 | 10 min | 3 tasks | 26 files |
 | Phase 03 P07 | 16 min | 3 tasks | 26 files |
+| Phase 04 P01 | 10 min | 2 tasks | 15 files |
 
 ## Accumulated Context
 
@@ -174,6 +175,9 @@ Recent decisions affecting current work:
 - [Phase 03]: 03-07: Phone shell below md (screens.md === false): no fixed Sider, Sidebar variant="drawer" in a left Drawer (closable false, own Close navigation button) that closes on navigation; Content padding 16; header title hidden below sm
 
 - [Phase 3 close]: Deployed release 20261107-180253-d7217cc (pre-deploy snapshot at 0010; production now at alembic 0011). 7 plans (report backend+UI, team report, mentions, read model, Team page, My work + phone shell); code review 3 parallel passes scoped from the git diff (Phase 2's SUMMARY-scope miss avoided) + R2 re-review: 18/18 critical+warning fixed; UI audit 17/24 (top 3 fixed); 03-SECURITY threats_open 0 (32 threats, T-03-16 fixed, 2 accepted); 03-VERIFICATION passed 15/15 (re-verified after fixes); UAT 13/13 in the browser and over MCP. MCP surface is 23 tools. Next migration 0012. Tests: api 1072, ui 636.
+- [Phase 04]: 04-01: migration 0012 re-adopts a downgraded system-user row (unusable hash) instead of creating a second github account
+- [Phase 04]: 04-01: first-run banner ignores is_system users
+- [Phase 04]: 04-01: all 0012 CHECKs named and mirrored in the models so create_all test DBs enforce them
 
 ### Pending Todos
 
@@ -196,6 +200,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-08T00:27:23.273Z
-Stopped at: Phase 4 UI-SPEC approved
-Resume file: .planning/phases/04-github-automation-and-background-worker/04-UI-SPEC.md
+Last session: 2026-11-08T02:27:08.979Z
+Stopped at: Completed 04-01-PLAN.md
+Resume file: None
