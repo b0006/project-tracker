@@ -15,6 +15,7 @@ import {
   FileTextOutlined,
   IdcardOutlined,
   CloseOutlined,
+  GithubOutlined,
 } from '@ant-design/icons'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useSelector } from 'react-redux'
@@ -27,6 +28,7 @@ import {
   getRouteBacklog,
   getRouteBoard,
   getRouteCycles,
+  getRouteGitHub,
   getRouteMyBacklog,
   getRouteReport,
   getRouteRoot,
@@ -67,7 +69,7 @@ export const Sidebar = ({
   const { token } = theme.useToken()
   const { tokens } = useThemeContext()
   const [logoHovered, setLogoHovered] = useState(false)
-  // Members get no Users item at all, not a disabled one (UI-SPEC §1). The sidebar renders
+  // Members get no Users or GitHub item at all, not a disabled one (UI-SPEC §1). The sidebar renders
   // only after the session boot has set the user, so the item never flashes for a member.
   const isLead = useSelector(selectIsLead)
 
@@ -84,7 +86,13 @@ export const Sidebar = ({
     { key: getRouteMyBacklog(), icon: <InboxOutlined />,        label: 'My Backlog' },
     { key: getRouteBacklog(),   icon: <UnorderedListOutlined />, label: 'Backlog' },
     { key: getRouteArchive(),   icon: <ContainerOutlined />,    label: 'Archive' },
-    ...(isLead ? [{ key: getRouteUsers(), icon: <IdcardOutlined />, label: 'Users' }] : []),
+    // Lead-only, like Users, and right after it (UI-SPEC U23): the GitHub status page.
+    ...(isLead
+      ? [
+          { key: getRouteUsers(),  icon: <IdcardOutlined />, label: 'Users' },
+          { key: getRouteGitHub(), icon: <GithubOutlined />, label: 'GitHub' },
+        ]
+      : []),
     { key: getRouteSettings(),  icon: <SettingOutlined />,      label: 'Settings' },
   ]
 

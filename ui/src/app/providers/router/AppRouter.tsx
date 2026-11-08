@@ -12,6 +12,7 @@ import { UsersPage } from '@/pages/UsersPage'
 import { TeamPage } from '@/pages/TeamPage'
 import { ReportPage } from '@/pages/ReportPage'
 import { TeamReportPage } from '@/pages/TeamReportPage'
+import { GitHubPage } from '@/pages/GitHubPage'
 import { SettingsPage } from '@/pages/SettingsPage'
 import { HealthPage } from '@/pages/HealthPage'
 import { ChangePasswordPage } from '@/pages/ChangePasswordPage'
@@ -26,6 +27,7 @@ import {
   getRouteChangePassword,
   getRouteCycles,
   getRouteDashboard,
+  getRouteGitHub,
   getRouteHealth,
   getRouteLogin,
   getRouteMyBacklog,
@@ -87,6 +89,19 @@ export const AppRouter = () => (
         element={
           <RequireLead>
             <UsersPage />
+          </RequireLead>
+        }
+      />
+      <Route
+        path={getRouteGitHub()}
+        element={
+          // My work is Home (/). RequireLead's default label is 'Go to my work'; the GitHub copy
+          // capitalises it (UI-SPEC "GitHub page"), so the action is passed explicitly.
+          <RequireLead
+            subTitle="Only a team lead can see the GitHub status. Your tickets still follow your branches and PRs."
+            action={{ label: 'Go to My work', to: getRouteRoot() }}
+          >
+            <GitHubPage />
           </RequireLead>
         }
       />

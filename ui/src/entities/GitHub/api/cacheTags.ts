@@ -7,10 +7,15 @@ import { trackerApi } from '@/shared/api'
 // - a resync can move tickets (D-22): only a success refetches the Development cards, the ticket
 //   (its status), the ticket lists and the team views. A failure changed nothing, so nothing
 //   refetches. All Development cards refetch, since a ref may be cached as `UL-42` or `42`.
+// - the GitHub page's status (`GitHubStatus`): one lead-only payload, polled while /github is
+//   open; a resync or a mapping can invalidate it without reloading the per-ticket cards.
 trackerApi.enhanceEndpoints({
   endpoints: {
     getTicketDevelopment: {
       providesTags: (_r, _e, { ticketRef }) => [{ type: 'TicketDevelopment', id: ticketRef }],
+    },
+    getGithubStatus: {
+      providesTags: ['GitHubStatus'],
     },
     resyncGithub: {
       invalidatesTags: (result) =>

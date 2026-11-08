@@ -17,6 +17,7 @@ export const RoutePaths = {
   report: '/report',
   teamReport: '/report/team',
   users: '/users',
+  github: '/github',
   settings: '/settings',
   health: '/health',
 } as const
@@ -46,5 +47,7 @@ export const getRouteReport = (cycle?: string) =>
 export const getRouteTeamReport = (cycle?: string) =>
   cycle ? `${RoutePaths.teamReport}?cycle=${encodeURIComponent(cycle)}` : RoutePaths.teamReport
 export const getRouteUsers = () => RoutePaths.users
+// The lead's GitHub status page (UI-SPEC U23); members get the RequireLead 403 in place.
+export const getRouteGitHub = () => RoutePaths.github
 export const getRouteSettings = () => RoutePaths.settings
 export const getRouteHealth = () => RoutePaths.health
