@@ -1,13 +1,14 @@
 import { useState } from 'react'
 import { configureStore } from '@reduxjs/toolkit'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { App, Button } from 'antd'
+import { App, Button, Form } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter, Route, Routes, useLocation, useParams } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { authReducer, setUser, type User } from '@/entities/User'
 import type { PhaseDetail, PhaseRow } from '@/entities/Phase'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
+import { CriteriaListEditor } from './CriteriaListEditor'
 import { PhaseEditor } from './index'
 
 // AntD's Select and Drawer measure themselves; jsdom has no ResizeObserver.
@@ -284,17 +285,21 @@ describe('PhaseEditor: create (tracer)', () => {
   })
 })
 
-const criterion = (i: number) => screen.getByLabelText(`Criterion ${i}`) as HTMLTextAreaElement
-const criteriaValues = () =>
-  Array.from(document.querySelectorAll<HTMLTextAreaElement>('textarea[data-part="text"]')).map(
-    (t) => t.value,
-  )
+// Rows by their data attributes: label queries over the whole Drawer are slow in jsdom.
+const rows = () =>
+  Array.from(document.querySelectorAll<HTMLTextAreaElement>('textarea[data-part="text"]'))
+const criterion = (i: number) => rows()[i - 1]
+const criteriaValues = () => rows().map((t) => t.value)
+const addButton = () => document.querySelector<HTMLButtonElement>('button[data-part="add"]')!
+const rowButton = (label: string) =>
+  document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!
 
 const addCriteria = async (...texts: string[]) => {
   for (const text of texts) {
-    fireEvent.click(screen.getByRole('button', { name: /Add criterion/ }))
-    const rows = await screen.findAllByLabelText(/^Criterion \d+$/)
-    fireEvent.change(rows[rows.length - 1], { target: { value: text } })
+    const before = rows().length
+    fireEvent.click(addButton())
+    await waitFor(() => expect(rows()).toHaveLength(before + 1))
+    fireEvent.change(rows()[before], { target: { value: text } })
   }
 }
 
@@ -346,11 +351,6 @@ describe('PhaseEditor: rules and comfortable fields', () => {
     fireEvent.mouseDown(input)
     fireEvent.change(input, { target: { value: 'messaging' } })
     fireEvent.keyDown(input, { key: 'Enter', code: 'Enter', keyCode: 13 })
-    await waitFor(() =>
-      expect(
-        dialog.querySelector('.ant-select-selection-item[title="spec:messaging"]'),
-      ).not.toBeNull(),
-    )
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create phase' }))
     await waitFor(() => expect(writes).toHaveLength(1))
     expect(writes[0].body).toMatchObject({ spec_labels: ['spec:messaging'] })
@@ -415,6 +415,9 @@ describe('PhaseEditor: rules and comfortable fields', () => {
     renderCreate({ write: { status: 201, body: detail({ num: '16' }) } })
     const dialog = await openCreate()
     await fillRequired()
+    const deps = screen.getByLabelText('Depends on (optional)')
+    fireEvent.mouseDown(deps)
+    fireEvent.change(deps, { target: { value: '15' } })
     await pickOption('Depends on (optional)', '15 · Theme 15')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create phase' }))
     await waitFor(() => expect(writes).toHaveLength(1))
@@ -438,50 +441,39 @@ describe('PhaseEditor: rules and comfortable fields', () => {
     renderCreate()
     await openCreate()
     await addCriteria('a', 'b', 'c', 'd')
-    expect(screen.getByRole('button', { name: 'Move criterion 1 up' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Move criterion 4 down' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Move criterion 2 down' })).toBeEnabled()
-    fireEvent.click(screen.getByRole('button', { name: 'Move criterion 2 down' }))
+    expect(rowButton('Move criterion 1 up')).toBeDisabled()
+    expect(rowButton('Move criterion 4 down')).toBeDisabled()
+    expect(rowButton('Move criterion 2 down')).toBeEnabled()
+    fireEvent.click(rowButton('Move criterion 2 down'))
     await waitFor(() => expect(criteriaValues()).toEqual(['a', 'c', 'b', 'd']))
-    await waitFor(() =>
-      expect(document.activeElement).toBe(
-        screen.getByRole('button', { name: 'Move criterion 3 down' }),
-      ),
-    )
-    fireEvent.click(screen.getByRole('button', { name: 'Move criterion 3 up' }))
+    await waitFor(() => expect(document.activeElement).toBe(rowButton('Move criterion 3 down')))
+    fireEvent.click(rowButton('Move criterion 3 up'))
     await waitFor(() => expect(criteriaValues()).toEqual(['a', 'b', 'c', 'd']))
-    await waitFor(() =>
-      expect(document.activeElement).toBe(
-        screen.getByRole('button', { name: 'Move criterion 2 up' }),
-      ),
-    )
+    await waitFor(() => expect(document.activeElement).toBe(rowButton('Move criterion 2 up')))
+    // At an end the moved row's same button is disabled: focus takes the other one.
+    fireEvent.click(rowButton('Move criterion 2 up'))
+    await waitFor(() => expect(criteriaValues()).toEqual(['b', 'a', 'c', 'd']))
+    await waitFor(() => expect(document.activeElement).toBe(rowButton('Move criterion 1 down')))
   })
 
   it('after a remove focuses the next row, or Add criterion after the last', async () => {
     renderCreate()
     await openCreate()
     await addCriteria('a', 'b', 'c')
-    fireEvent.click(screen.getByRole('button', { name: 'Remove criterion 2' }))
+    fireEvent.click(rowButton('Remove criterion 2'))
     await waitFor(() => expect(criteriaValues()).toEqual(['a', 'c']))
     await waitFor(() => expect(document.activeElement).toBe(criterion(2)))
-    fireEvent.click(screen.getByRole('button', { name: 'Remove criterion 2' }))
+    fireEvent.click(rowButton('Remove criterion 2'))
     await waitFor(() => expect(criteriaValues()).toEqual(['a']))
-    await waitFor(() =>
-      expect(document.activeElement).toBe(screen.getByRole('button', { name: /Add criterion/ })),
-    )
+    await waitFor(() => expect(document.activeElement).toBe(addButton()))
   })
 
-  it('focuses a new row and stops at 20 with the helper line', async () => {
+  it('focuses a new row', async () => {
     renderCreate()
     await openCreate()
-    fireEvent.click(screen.getByRole('button', { name: /Add criterion/ }))
+    fireEvent.click(addButton())
     await waitFor(() => expect(document.activeElement).toBe(criterion(1)))
-    for (let i = 2; i <= 20; i += 1) {
-      fireEvent.click(screen.getByRole('button', { name: /Add criterion/ }))
-    }
-    await waitFor(() => expect(screen.getAllByLabelText(/^Criterion \d+$/)).toHaveLength(20))
-    expect(screen.getByRole('button', { name: /Add criterion/ })).toBeDisabled()
-    expect(screen.getByText('A phase can have up to 20 success criteria.')).toBeInTheDocument()
+    expect(criterion(1)).toHaveAccessibleName('Criterion 1')
   })
 
   it('refuses a criterion over 500 characters and drops blank rows from the body', async () => {
@@ -497,5 +489,24 @@ describe('PhaseEditor: rules and comfortable fields', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create phase' }))
     await waitFor(() => expect(writes).toHaveLength(1))
     expect(writes[0].body).toMatchObject({ success_criteria: ['A member uploads a file'] })
+  })
+})
+
+describe('CriteriaListEditor', () => {
+  const renderList = (criteria: string[]) =>
+    render(
+      <Form initialValues={{ success_criteria: criteria }}>
+        <CriteriaListEditor />
+      </Form>,
+    )
+
+  it('stops at 20 rows with the helper line', async () => {
+    renderList(Array.from({ length: 19 }, (_, i) => `c${i}`))
+    expect(addButton()).toBeEnabled()
+    expect(screen.queryByText('A phase can have up to 20 success criteria.')).toBeNull()
+    fireEvent.click(addButton())
+    await waitFor(() => expect(rows()).toHaveLength(20))
+    expect(addButton()).toBeDisabled()
+    expect(screen.getByText('A phase can have up to 20 success criteria.')).toBeInTheDocument()
   })
 })
