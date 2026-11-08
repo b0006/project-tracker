@@ -16,7 +16,7 @@
     {
       "number": "3",
       "name": "Friday Report and Team Dashboard",
-      "status": "in_progress"
+      "status": "complete"
     },
     {
       "number": "4",
@@ -35,9 +35,9 @@
     }
   ],
   "next": {
-    "command": "/gsd:progress --next",
-    "label": "Advance to the next step (verify)",
-    "reason": "Phase 3 of 6 · 33% · ready to verify"
+    "command": "/gsd-progress --next",
+    "label": "Advance to the next step (plan phase 4)",
+    "reason": "Phase 4 of 6 — needs a plan"
   },
-  "updated_at": "2026-11-07T21:15:51.994Z"
+  "updated_at": "2026-11-08T00:04:34.787Z"
 }

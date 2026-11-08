@@ -45,7 +45,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 
 - [x] **Phase 1: Secure Team Onboarding** - Hardened auth and attachments, lead-created accounts with forced password change, lead/member roles, CI and architecture docs (the gate before any invite) (completed 2026-11-07)
 - [x] **Phase 2: Weekly Cycles and Ticket Keys** - `UL-n` keys everywhere, Mon–Fri ISO-week cycles with planning, take-a-ticket, auto-add and carry-over, and the MCP tool conventions (completed 2026-11-07)
-- [ ] **Phase 3: Friday Report and Team Dashboard** - Deterministic Russian Friday draft → edit → submit → team copy, plus the team and personal dashboard with stuck work, cycle and spec progress, and @mentions
+- [x] **Phase 3: Friday Report and Team Dashboard** - Deterministic Russian Friday draft → edit → submit → team copy, plus the team and personal dashboard with stuck work, cycle and spec progress, and @mentions (completed 2026-11-07)
 - [ ] **Phase 4: GitHub Automation and Background Worker** - One worker container, a scheduled Friday draft, a verified org webhook that drives ticket status from `UL-n`, a Development panel, and GitHub facts in the dashboard and report
 - [ ] **Phase 5: Team Docs and Architecture Space** - A Docs section with the pattern library, architecture and ADRs, lead-edited versioned pages, `get_conventions` over MCP, and product architecture linked to `spec:*` labels
 - [ ] **Phase 6: Telegram Notifications** - Deep-link account linking, "needs you" DMs, and one-click posting of the team report to the chat, never breaking the bell
@@ -191,7 +191,7 @@ Plans:
   4. Each user's personal view shows their cycle tickets, what's waiting on them and their report status. Writing `@username` in a comment notifies that person through the bell, even if they don't watch the ticket, and the mention shows up in their "waiting on you" list.
   5. The dashboard flags tickets with no status movement for N days. It shows the cycle's progress (done/total) and progress per `spec:*` label (closed/total). The same team status, my-work and spec-progress data is available over REST and MCP.
 
-**Plans:** 7/7 plans executed in 7 waves (sequential on main; the report loop first because the first team Friday is close)
+**Plans:** 7/7 plans complete in 7 waves (sequential on main; the report loop first because the first team Friday is close)
 
 Plans:
 **Wave 1**
@@ -341,7 +341,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 |-------|----------------|--------|-----------|
 | 1. Secure Team Onboarding | 9/9 | Complete    | 2026-11-07 |
 | 2. Weekly Cycles and Ticket Keys | 7/7 | Complete    | 2026-11-07 |
-| 3. Friday Report and Team Dashboard | 7/7 | In Progress|  |
+| 3. Friday Report and Team Dashboard | 7/7 | Complete    | 2026-11-07 |
 | 4. GitHub Automation and Background Worker | 0/TBD | Not started | - |
 | 5. Team Docs and Architecture Space | 0/TBD | Not started | - |
 | 6. Telegram Notifications | 0/TBD | Not started | - |

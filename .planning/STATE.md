@@ -1,44 +1,44 @@
 ---
 gsd_state_version: "1.0"
-current_phase: 3
-current_phase_name: Friday Report and Team Dashboard
-status: verifying
-stopped_at: Completed 03-07-PLAN.md
-last_updated: "2026-11-07T21:16:23.877Z"
+current_phase: 4
+current_phase_name: GitHub Automation and Background Worker
+status: planning
+stopped_at: Phase 3 complete and deployed, ready to plan Phase 4
+last_updated: "2026-11-08T00:05:12.280Z"
 last_activity: 2026-11-07
-last_activity_desc: Completed 03-07 (My work, phone shell, phase docs)
-state_head: 9a7031ec94815819ee6597e1c28a69d4ff0e3d07
+last_activity_desc: Phase 3 complete, transitioned to Phase 4
+state_head: d7217cccf3e87a60943e50a7aef2caf105fc4e9d
 progress:
   total_phases: 6
-  completed_phases: 0
+  completed_phases: 3
   total_plans: 23
   completed_plans: 23
-  percent: 0
+  percent: 50
 ---
 
 # Project State
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-11-06)
+See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 
 **Core value:** The board must reflect reality with near-zero effort, so the lead can run the team and produce the Friday report «Что сделано / Что планируем / Сложности» without chasing anyone or clicking through Jira-style ceremony.
-**Current focus:** Phase 3 — Friday Report and Team Dashboard
+**Current focus:** Phase 4 — GitHub Automation and Background Worker
 
 ## Current Position
 
-Phase: 3 (Friday Report and Team Dashboard) — EXECUTING
-Plan: 7 of 7
-Status: All 7 plans executed — awaiting code review and phase verification (orchestrator)
-Last activity: 2026-11-07 — Completed 03-07 (My work, phone shell, phase docs)
+Phase: 4 — GitHub Automation and Background Worker
+Plan: Not started
+Status: Ready to plan
+Last activity: 2026-11-07 — Phase 3 complete, transitioned to Phase 4
 
-Progress: [░░░░░░░░░░] 0% (2/6 phases; Phase 3: 7/7 plans executed, not yet verified)
+Progress: [█████░░░░░] 50% (3/6 phases; Phase 3: 7/7 plans, verified 15/15, UAT 13/13, deployed)
 
 ## Performance Metrics
 
 **Velocity:**
 
-- Total plans completed: 16
+- Total plans completed: 23
 - Average duration: -
 - Total execution time: 0.0 hours
 
@@ -48,6 +48,7 @@ Progress: [░░░░░░░░░░] 0% (2/6 phases; Phase 3: 7/7 plans ex
 |-------|-------|-------|----------|
 | 1 | 9 | - | - |
 | 2 | 7 | - | - |
+| 3 | 7 | - | - |
 
 **Recent Trend:**
 
@@ -172,6 +173,8 @@ Recent decisions affecting current work:
 - [Phase 03]: 03-07: markRead/markAllRead and the applied submit, regenerate and created drafts invalidate 'team'; My work also refetches on every visit (refetchOnMountOrArgChange) because opening /report creates the draft without touching 'team'
 - [Phase 03]: 03-07: Phone shell below md (screens.md === false): no fixed Sider, Sidebar variant="drawer" in a left Drawer (closable false, own Close navigation button) that closes on navigation; Content padding 16; header title hidden below sm
 
+- [Phase 3 close]: Deployed release 20261107-180253-d7217cc (pre-deploy snapshot at 0010; production now at alembic 0011). 7 plans (report backend+UI, team report, mentions, read model, Team page, My work + phone shell); code review 3 parallel passes scoped from the git diff (Phase 2's SUMMARY-scope miss avoided) + R2 re-review: 18/18 critical+warning fixed; UI audit 17/24 (top 3 fixed); 03-SECURITY threats_open 0 (32 threats, T-03-16 fixed, 2 accepted); 03-VERIFICATION passed 15/15 (re-verified after fixes); UAT 13/13 in the browser and over MCP. MCP surface is 23 tools. Next migration 0012. Tests: api 1072, ui 636.
+
 ### Pending Todos
 
 None yet.
@@ -180,7 +183,6 @@ None yet.
 
 - [Before invites — user action]: measure Cloudflare ~16 KB throttling from teammates' Russian connections (the main JS bundle is 1.6 MB raw / ~534 KB compressed; if it stalls, code-split or revisit serving through Cloudflare). The production `users` audit was done on 2026-11-07: only `andrew`, id 1, no case duplicates, now `lead`.
 - [UI backlog]: `.planning/todos/pending/` has 1 low-priority item from Phase 1 UAT (stale "temp password" tag in the Users list); the phone-width app shell todo was closed by 03-07.
-- [Phase 3]: The first team Friday is a deadline. If it is close, build the report half of Phase 3 before the dashboard.
 - [Phase 4]: Needs `gh auth refresh -s admin:org_hook` (or the hook created in the GitHub UI) and a product or test repo in the org. Today only `project-tracker` exists.
 - [Phase 6]: It is unknown whether «Еженедельные отчёты» is a Telegram group, a supergroup topic or a channel. Resolve this in research.
 
@@ -194,6 +196,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-07T21:15:53.072Z
-Stopped at: Completed 03-07-PLAN.md
+Last session: 2026-11-08T00:05:12.005Z
+Stopped at: Phase 3 complete and deployed, ready to plan Phase 4
 Resume file: None
