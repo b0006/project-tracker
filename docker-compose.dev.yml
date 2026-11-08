@@ -1,12 +1,43 @@
+# Dev override (README): `migrate` runs the schema upgrade once, then the api (with --reload)
+# and the single background worker start from the same image, env file and data volume.
+x-dev-api: &dev-api
+  image: skutickr-api:latest
+  env_file:
+    - .env
+  volumes:
+    - skutickr-data:/data
+    - ./api/src:/app/src
+    - ./api/alembic:/app/alembic
+    - ./api/alembic.ini:/app/alembic.ini
+
 services:
+  migrate:
+    <<: *dev-api
+    pull_policy: never
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+
   api:
     volumes:
       - skutickr-data:/data
       - ./api/src:/app/src
       - ./api/alembic:/app/alembic
       - ./api/alembic.ini:/app/alembic.ini
-    command: >
-      sh -c "alembic upgrade head && uvicorn src.main:app --host 0.0.0.0 --port 8100 --reload"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    command: ["uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "8100", "--reload"]
+
+  worker:
+    <<: *dev-api
+    pull_policy: never
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    # No --reload: restart the container after changing worker code.
+    command: ["python", "-m", "src.worker"]
+    restart: unless-stopped
+    stop_grace_period: 30s
 
   ui:
     environment:
