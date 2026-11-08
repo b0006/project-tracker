@@ -1,7 +1,7 @@
 import { useId, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { App, Button, Flex, Grid, Input, Typography, theme } from 'antd'
 import type { TextAreaRef } from 'antd/es/input/TextArea'
-import { SyncOutlined } from '@ant-design/icons'
+import { PullRequestOutlined, SyncOutlined } from '@ant-design/icons'
 import {
   useLazyGetMyReportQuery,
   useRegenerateReportMutation,
@@ -13,6 +13,7 @@ import { TicketKey } from '@/entities/Ticket'
 import { errorMessage, getErrorCode, getErrorKeys } from '@/shared/api'
 import { getRouteTicket } from '@/shared/const/router'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
+import { safeGithubUrl } from '@/shared/lib/safeGithubUrl'
 import { ReportTooLongAlert, StaleDraftAlert, UnknownKeysAlert } from './ReportAlerts'
 import { SubmitReportModal, type SubmitRequest } from './SubmitReportModal'
 import { sectionsOf, useReportAutosave, type SaveStatus } from './useReportAutosave'
@@ -24,6 +25,14 @@ const SECTION_MAX = 4000
 const TOTAL_MAX = 10000
 /** The total line appears only once the report gets close to its limit. */
 const TOTAL_SHOW_FROM = 9000
+
+/** One hint row on one line, cut with an ellipsis. */
+const hintTextStyle = {
+  minWidth: 0,
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  whiteSpace: 'nowrap',
+} as const
 
 const fmt = (n: number) => n.toLocaleString('en-US')
 
@@ -434,6 +443,41 @@ export const ReportEditor = ({ report, cycle, onReportChange, onReadOnly, ref }:
                     </a>
                   </Flex>
                 ))}
+              </Flex>
+            )}
+            {isProblems && latest.github_hints.length > 0 && (
+              <Flex
+                vertical
+                gap={4}
+                style={{ marginTop: fieldError || latest.blocked_hints.length > 0 ? 8 : 16 }}
+              >
+                <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
+                  From GitHub, in case they belong here:
+                </Text>
+                {/* Suggestions only (D-27): the member's text is never touched. React text only. */}
+                {latest.github_hints.map((h, i) => {
+                  const href = safeGithubUrl(h.url)
+                  return (
+                    <Flex key={`${i}-${h.text}`} align="center" gap={8} style={{ minWidth: 0 }}>
+                      <PullRequestOutlined aria-hidden style={{ color: token.colorTextSecondary }} />
+                      {href ? (
+                        <a
+                          href={href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title={`${h.text} (opens GitHub in a new tab)`}
+                          style={hintTextStyle}
+                        >
+                          {h.text}
+                        </a>
+                      ) : (
+                        <Text title={h.text} style={hintTextStyle}>
+                          {h.text}
+                        </Text>
+                      )}
+                    </Flex>
+                  )
+                })}
               </Flex>
             )}
           </Flex>
