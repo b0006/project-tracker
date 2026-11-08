@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 6
+open_count: 7
 waived_count: 0
-fixed_count: 9
-total_count: 15
-last_updated: 2026-11-08T23:31:33.055Z
+fixed_count: 10
+total_count: 17
+last_updated: 2026-11-08T23:57:36.751Z
 ---
 
 # Broken Windows Ledger
@@ -29,7 +29,9 @@ last_updated: 2026-11-08T23:31:33.055Z
 | 12 | 5.2 | unrun-verify | ui/src/widgets/RoadmapOverview/OpenPhaseRow.tsx |  | 05.2-06 backstop: phase 11's 45-character schedule and phase 6's 3 deps + Blocks 11, 12, 15 wrap on line 2 at 320px; needs a visual check after the real import | open |  | 2026-11-08T23:20:11.320Z |  |
 | 13 | 5.2 | unrun-verify | ui/src/widgets/RoadmapOverview/OpenPhaseRow.tsx |  | 05.2-06 backstop: phase 15 shows its own ★ plus the Optional tag cleanly at 320px, title not rewritten; needs a visual check after the real import | open |  | 2026-11-08T23:20:11.425Z |  |
 | 14 | 5.2 | unrun-verify | ui/src/widgets/PhaseDetail/PhaseDetail.tsx |  | 05.2-07 backstop: at 320px phase 13's Tickets table (11 tickets after the real import) scrolls inside its card with no horizontal page scroll, and the lead's status Select is full width; needs a visual check on a dev DB | open |  | 2026-11-08T23:31:32.948Z |  |
-| 15 | 5.2 | stub | ui/src/widgets/PhaseDetail/PhaseDetail.tsx |  | 05.2-07: the lead's empty goal/criteria hints say 'Add … in Edit phase.' but the Edit phase button (and the editor Drawer) arrives in 05.2-08; More holds only Delete phase until then | open |  | 2026-11-08T23:31:33.055Z |  |
+| 15 | 5.2 | stub | ui/src/widgets/PhaseDetail/PhaseDetail.tsx |  | 05.2-07: the lead's empty goal/criteria hints say 'Add … in Edit phase.' but the Edit phase button (and the editor Drawer) arrives in 05.2-08; More holds only Delete phase until then | fixed |  | 2026-11-08T23:31:33.055Z | 2026-11-08T23:57:36.538Z |
+| 16 | 5.2 | unrun-verify | ui/src/features/EditPhase/PhaseEditor.tsx |  | 05.2-08 backstop: at 320px in the full-width Drawer, the Depends on dropdown with 27 options (phase 13 after the real import) fits the viewport and its tags collapse with maxTagCount=responsive; needs a visual check on a dev DB | open |  | 2026-11-08T23:57:36.647Z |  |
+| 17 | 5.2 | unrun-verify | ui/src/features/EditPhase/CriteriaListEditor.tsx |  | 05.2-08 backstop: at 320px with 20 success criteria and a 4,000-character goal the Drawer body scrolls, the footer with Save phase stays pinned and criterion inputs wrap; needs a visual check on a dev DB | open |  | 2026-11-08T23:57:36.751Z |  |
 
 ````json
 [
@@ -212,9 +214,35 @@ last_updated: 2026-11-08T23:31:33.055Z
     "file": "ui/src/widgets/PhaseDetail/PhaseDetail.tsx",
     "line": null,
     "description": "05.2-07: the lead's empty goal/criteria hints say 'Add … in Edit phase.' but the Edit phase button (and the editor Drawer) arrives in 05.2-08; More holds only Delete phase until then",
-    "status": "open",
+    "status": "fixed",
     "reason": "",
     "recorded_at": "2026-11-08T23:31:33.055Z",
+    "resolved_at": "2026-11-08T23:57:36.538Z",
+    "milestone": null
+  },
+  {
+    "id": 16,
+    "kind": "unrun-verify",
+    "phase": "5.2",
+    "file": "ui/src/features/EditPhase/PhaseEditor.tsx",
+    "line": null,
+    "description": "05.2-08 backstop: at 320px in the full-width Drawer, the Depends on dropdown with 27 options (phase 13 after the real import) fits the viewport and its tags collapse with maxTagCount=responsive; needs a visual check on a dev DB",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-11-08T23:57:36.647Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 17,
+    "kind": "unrun-verify",
+    "phase": "5.2",
+    "file": "ui/src/features/EditPhase/CriteriaListEditor.tsx",
+    "line": null,
+    "description": "05.2-08 backstop: at 320px with 20 success criteria and a 4,000-character goal the Drawer body scrolls, the footer with Save phase stays pinned and criterion inputs wrap; needs a visual check on a dev DB",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-11-08T23:57:36.751Z",
     "resolved_at": null,
     "milestone": null
   }
