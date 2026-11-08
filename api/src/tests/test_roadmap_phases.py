@@ -7,12 +7,14 @@ its own code, and a member's write is 403 before any check.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
 
 from src.core.db import SessionLocal
-from src.models import Phase, PhaseLink
+from src.models import Phase, PhaseLink, Ticket
 
 BASE = "/api/v1"
 
@@ -219,3 +221,165 @@ async def test_a_member_is_refused_before_any_check(client: AsyncClient, lead_au
         r = await client.post(f"{BASE}/phases", json=body, headers=member_auth)
         assert r.status_code == 403, (body, r.text)
         assert r.json()["code"] == "forbidden"
+
+
+# ── Task 3: the read model ───────────────────────────────────────────────────
+
+
+async def _seed_roadmap(client: AsyncClient, auth: dict) -> None:
+    """1 DONE; 2 IN_PROGRESS on 1; 3 TODO on 1 and 2; 5.10 and 5.9 TODO (FULLSTACK); 999.10 and
+    999.2 in the backlog."""
+    await _create(
+        client, auth, num="1", title="Фундамент — монорепо, CI", area="INFRA", status="DONE"
+    )
+    await _create(
+        client,
+        auth,
+        num="2",
+        title="Доска — колонки, фильтры",
+        area="FRONTEND",
+        status="IN_PROGRESS",
+        depends_on=["1"],
+    )
+    await _create(
+        client,
+        auth,
+        num="3",
+        title="Файлы — загрузка, превью",
+        area="BACKEND",
+        depends_on=["1", "2"],
+    )
+    await _create(client, auth, num="5.10", title="Поиск — индекс, ранжирование", area="FULLSTACK")
+    await _create(client, auth, num="5.9", title="Уведомления — колокол, почта", area="FULLSTACK")
+    await _create(client, auth, num="999.10", title="PWA", area="FRONTEND", notes_md="Later.")
+    await _create(client, auth, num="999.2", title="Тёмная тема", area="DESIGN", notes_md="Maybe.")
+
+
+async def test_the_overview_counts_orders_and_links_the_phases(
+    client: AsyncClient, lead_auth, member_auth
+):
+    await _seed_roadmap(client, lead_auth)
+    r = await client.get(f"{BASE}/roadmap", headers=member_auth)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["counts"] == {"TODO": 3, "IN_PROGRESS": 1, "DONE": 1, "backlog": 2}
+    assert [p["num"] for p in body["open"]] == ["2", "3", "5.9", "5.10"]
+    rows = {p["num"]: p for p in body["open"]}
+    assert rows["2"]["ready"] is True
+    assert rows["3"]["ready"] is False
+    assert [(d["num"], d["status"]) for d in rows["3"]["depends_on"]] == [
+        ("1", "DONE"),
+        ("2", "IN_PROGRESS"),
+    ]
+    assert rows["5.9"]["ready"] is True  # no dependencies
+    assert [p["num"] for p in body["recently_closed"]] == ["1"]
+    assert [b["num"] for b in body["recently_closed"][0]["blocks"]] == ["2", "3"]
+    assert [(p["num"], p["notes_md"]) for p in body["backlog"]] == [
+        ("999.2", "Maybe."),
+        ("999.10", "Later."),
+    ]
+    assert all(p["is_backlog"] and p["status"] == "TODO" for p in body["backlog"])
+
+
+async def test_recently_closed_is_the_eight_newest_closes(client: AsyncClient, lead_auth):
+    for i in range(1, 11):
+        await _create(client, lead_auth, **_body(num=str(i), status="DONE"))
+    base = datetime(2026, 1, 1, tzinfo=UTC)
+    async with SessionLocal() as db:
+        # Phase i closed on day (i * 7) % 11, so the close order differs from the number order.
+        for phase in (await db.execute(select(Phase))).scalars():
+            phase.closed_at = base + timedelta(days=(int(phase.num) * 7) % 11)
+        await db.commit()
+    expected = sorted(range(1, 11), key=lambda i: (i * 7) % 11, reverse=True)[:8]
+    r = await client.get(f"{BASE}/roadmap", headers=lead_auth)
+    assert [p["num"] for p in r.json()["recently_closed"]] == [str(i) for i in expected]
+
+
+async def _ticket_in_phase(client: AsyncClient, auth: dict, phase_num: str, status: str) -> int:
+    r = await client.post(
+        f"{BASE}/tickets",
+        json={"title": f"Ticket {status}", "area": "BACKEND", "status": status},
+        headers=auth,
+    )
+    assert r.status_code == 201, r.text
+    ticket_id = r.json()["id"]
+    async with SessionLocal() as db:
+        phase = (await db.execute(select(Phase).where(Phase.num == phase_num))).scalar_one()
+        ticket = await db.get(Ticket, ticket_id)
+        ticket.phase_id = phase.id
+        await db.commit()
+    return ticket_id
+
+
+async def test_progress_counts_the_tickets_of_each_phase(
+    client: AsyncClient, lead_auth, member_auth
+):
+    await _create(client, lead_auth, **PHASE_1)
+    await _create(client, lead_auth, **_body(num="2"))
+    ids = [
+        await _ticket_in_phase(client, lead_auth, "1", s)
+        for s in ("DONE", "DONE", "TODO", "WONTFIX", "IN_REVIEW")
+    ]
+    r = await client.get(f"{BASE}/roadmap", headers=member_auth)
+    rows = {p["num"]: p for p in r.json()["open"]}
+    assert rows["1"]["progress"] == {
+        "done": 2,
+        "total": 4,
+        "open_tickets": 2,
+        "by_status": {"DONE": 2, "TODO": 1, "WONTFIX": 1, "IN_REVIEW": 1},
+    }
+    assert rows["2"]["progress"] == {"done": 0, "total": 0, "open_tickets": 0, "by_status": {}}
+    r = await client.get(f"{BASE}/phases/1", headers=member_auth)
+    assert [t["id"] for t in r.json()["tickets"]] == ids
+    assert r.json()["progress"]["total"] == 4
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("", ["1", "2", "3", "5.9", "5.10", "999.2", "999.10"]),
+        ("?view=all", ["1", "2", "3", "5.9", "5.10", "999.2", "999.10"]),
+        ("?view=open", ["2", "3", "5.9", "5.10"]),
+        ("?view=done", ["1"]),
+        ("?view=backlog", ["999.2", "999.10"]),
+        ("?area=FULLSTACK", ["5.9", "5.10"]),
+        ("?view=open&area=INFRA", []),
+        ("?q=5.1", ["5.10"]),
+        ("?q=файл", ["3"]),
+        ("?q=ФАЙЛ", ["3"]),
+        ("?q=pwa", ["999.10"]),
+        ("?view=backlog&q=999.1", ["999.10"]),
+    ],
+)
+async def test_the_phase_list_filters_by_view_area_and_text(
+    client: AsyncClient, lead_auth, member_auth, query: str, expected: list[str]
+):
+    await _seed_roadmap(client, lead_auth)
+    for auth in (lead_auth, member_auth):
+        r = await client.get(f"{BASE}/phases{query}", headers=auth)
+        assert r.status_code == 200, r.text
+        assert [p["num"] for p in r.json()["phases"]] == expected
+
+
+async def test_an_unknown_view_is_422(client: AsyncClient, member_auth):
+    r = await client.get(f"{BASE}/phases?view=nope", headers=member_auth)
+    assert r.status_code == 422, r.text
+
+
+async def test_dotted_numbers_route_and_bad_numbers_are_refused(
+    client: AsyncClient, lead_auth, member_auth
+):
+    await _seed_roadmap(client, lead_auth)
+    ticket_id = await _ticket_in_phase(client, lead_auth, "5.10", "TODO")
+    for auth in (lead_auth, member_auth):
+        r = await client.get(f"{BASE}/phases/5.10", headers=auth)
+        assert r.status_code == 200, r.text
+        assert r.json()["num"] == "5.10"
+        assert [t["id"] for t in r.json()["tickets"]] == [ticket_id]
+        r = await client.get(f"{BASE}/phases/999.10", headers=auth)
+        assert r.status_code == 200, r.text
+        assert r.json()["is_backlog"] is True and r.json()["tickets"] == []
+        r = await client.get(f"{BASE}/phases/9.9", headers=auth)
+        assert r.status_code == 404 and r.json()["code"] == "not_found"
+        r = await client.get(f"{BASE}/phases/5.02", headers=auth)
+        assert r.status_code == 422 and r.json()["code"] == "invalid_phase_num"

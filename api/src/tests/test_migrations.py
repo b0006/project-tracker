@@ -19,6 +19,8 @@ from src.core.security import verify_password
 API_ROOT = Path(__file__).resolve().parents[2]
 
 HEAD = "0015"
+# The revision before the roadmap migration (Phase 5.2); the roadmap tests below use only these two.
+PREV_HEAD = "0014"
 
 ALL_TRIGGERS = {
     "tickets_ai",
@@ -1183,6 +1185,89 @@ def test_0015_downgrade_restores_0014(db: Path):
     _ok(db, "upgrade", "head")
     assert _version(db) == HEAD
     assert _columns(db, "users") >= USER_SIGNIN_COLUMNS
+
+
+# ── Roadmap: phases, phase_links, ticket_imports, tickets.phase_id (Phase 5.2) ─
+
+ROADMAP_TABLES = {"phases", "phase_links", "ticket_imports"}
+ROADMAP_INDEXES = {
+    "ix_phase_links_depends_on_id",
+    "ix_ticket_imports_ticket_id",
+    "ix_tickets_phase_id",
+}
+_INSERT_PHASE = (
+    "INSERT INTO phases (num, title, area, status, created_at, updated_at) "
+    "VALUES (?, 'Тема — a, b', 'BACKEND', ?, datetime('now'), datetime('now'))"
+)
+_INSERT_IMPORT = (
+    "INSERT INTO ticket_imports (ticket_id, source, source_key, imported_at) "
+    "VALUES (1, 'roadmap', ?, datetime('now'))"
+)
+
+
+def test_roadmap_migration_upgrade_keeps_tickets_and_triggers(db: Path):
+    _ok(db, "upgrade", PREV_HEAD)
+    _exec(db, (_INSERT_USER, ("andrew", "Andrew")), (_INSERT_TICKET, ("Kept ticket",)))
+    before = _q(db, "SELECT id, title, body_md, area, status, reporter_id FROM tickets")
+    triggers = _names(db, "trigger")
+
+    _ok(db, "upgrade", HEAD)
+
+    assert _version(db) == HEAD
+    assert _q(db, "SELECT id, title, body_md, area, status, reporter_id FROM tickets") == before
+    assert _q(db, "SELECT phase_id FROM tickets") == [(None,)]
+    assert _names(db, "trigger") == triggers
+    assert _names(db, "trigger") >= ALL_TRIGGERS
+    assert "phases" in {r[2] for r in _q(db, "PRAGMA foreign_key_list(tickets)")}
+    assert _names(db, "table") >= ROADMAP_TABLES
+    assert _names(db, "index") >= ROADMAP_INDEXES
+    assert _q(db, "SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH 'Kept'") == [(1,)]
+    # The triggers still fire: a ticket written after the upgrade is searchable.
+    _exec(db, (_INSERT_TICKET, ("Fresh roadmap ticket",)))
+    assert _q(db, "SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH 'Fresh'") == [(2,)]
+
+    _exec(db, (_INSERT_PHASE, ("1", "TODO")), (_INSERT_PHASE, ("2", "DONE")))
+    assert _q(db, "SELECT goal, success_criteria, spec_labels, optional, revision FROM phases") == [
+        ("", "[]", "[]", 0, 1),
+        ("", "[]", "[]", 0, 1),
+    ]
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        _exec(db, (_INSERT_PHASE, ("3", "VERIFYING")))
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+        _exec(db, (_INSERT_PHASE, ("1", "TODO")))
+    _exec(db, ("INSERT INTO phase_links (phase_id, depends_on_id) VALUES (2, 1)", ()))
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        _exec(db, ("INSERT INTO phase_links (phase_id, depends_on_id) VALUES (1, 1)", ()))
+    _exec(db, (_INSERT_IMPORT, ("1:kept ticket",)))
+    assert _q(db, "SELECT tz_refs, extra FROM ticket_imports") == [("[]", "{}")]
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+        _exec(db, (_INSERT_IMPORT, ("1:kept ticket",)))
+
+
+def test_roadmap_migration_downgrade_drops_only_the_roadmap_schema(db: Path):
+    _ok(db, "upgrade", HEAD)
+    _exec(
+        db,
+        (_INSERT_USER, ("andrew", "Andrew")),
+        (_INSERT_TICKET, ("Kept ticket",)),
+        (_INSERT_PHASE, ("1", "TODO")),
+        (_INSERT_IMPORT, ("1:kept ticket",)),
+    )
+    triggers = _names(db, "trigger")
+
+    _ok(db, "downgrade", PREV_HEAD)
+
+    assert _version(db) == PREV_HEAD
+    assert not ROADMAP_TABLES & _names(db, "table")
+    assert not ROADMAP_INDEXES & _names(db, "index")
+    assert "phase_id" not in _columns(db, "tickets")
+    assert _names(db, "trigger") == triggers
+    assert _q(db, "SELECT id, title FROM tickets") == [(1, "Kept ticket")]
+    assert _q(db, "SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH 'Kept'") == [(1,)]
+
+    _ok(db, "upgrade", HEAD)
+    assert _version(db) == HEAD
+    assert "phase_id" in _columns(db, "tickets")
 
 
 def test_check_and_single_head(db: Path):
