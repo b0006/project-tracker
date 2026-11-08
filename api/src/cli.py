@@ -1,9 +1,16 @@
-"""Admin CLI: `python -m src.cli create-user | reset-password | set-role | github-reconcile | seed`.
+"""Admin CLI: `python -m src.cli create-user | reset-password | set-role | create-api-token |
+revoke-api-token | github-reconcile | seed`.
 
 The operator (shell access on the box) acts as `SYSTEM`, which passes the lead checks in
 `user_service`. Passwords are never taken on the command line, where they would land in shell
 history (T-01-20): `create-user` and `reset-password` generate a one-time temporary password and
 print it once. The user must replace it at first sign-in.
+
+`create-api-token` issues a `skut_` API token for an active account that has set its own password
+and prints it once (only the sha256 is stored), so an operator can script against the API without
+ever handling the user's password; `revoke-api-token` revokes it by id. Both are for operational
+checks (e.g. a temporary token for a production smoke test) and leave an `api_tokens` row the user
+also sees in Settings → API tokens.
 
 `github-reconcile` runs the same resync as the lead's button and the nightly job
 (`worker/runners.reconcile`, D-22) as `SYSTEM`, with the server token when `GITHUB_TOKEN` is set
@@ -13,16 +20,17 @@ print it once. The user must replace it at first sign-in.
 from __future__ import annotations
 
 import asyncio
+from datetime import UTC, datetime
 
 import typer
 from sqlalchemy import func, select
 
 from .core.config import settings
 from .core.db import SessionLocal
-from .core.errors import AppError, NotFoundError
-from .core.security import hash_password
+from .core.errors import AppError, ConflictError, NotFoundError
+from .core.security import generate_api_token, hash_password
 from .integrations.github_client import GitHubClient, GitHubError
-from .models import Ticket, User
+from .models import ApiToken, Ticket, User
 from .services import user_service
 from .services.authz import SYSTEM
 from .services.ticket_service import create_ticket
@@ -149,6 +157,63 @@ def _reconcile_lines(result: runners.ReconcileResult) -> list[str]:
     lines += [f"  {o.key}: {o.moved[0]} -> {o.moved[1]}" for o in result.moved if o.moved]
     lines += [f"  {o.key}: held ({o.held})" for o in result.held if o.held]
     return lines
+
+
+async def _create_api_token(username: str, name: str) -> tuple[ApiToken, User, str]:
+    async with SessionLocal() as db:
+        user = await user_service.get_user_by_username_ci(db, username, exclude_system=False)
+        if user is None:
+            raise NotFoundError("not_found", f"No user named {username.strip()!r}.")
+        if user.is_system:
+            raise ConflictError("system_user", "The built-in GitHub account cannot hold tokens.")
+        if not user.is_active:
+            raise ConflictError("account_deactivated", "This account is deactivated.")
+        if user.must_change_password:
+            raise ConflictError(
+                "password_change_required",
+                "This account must set its own password before it can hold API tokens.",
+            )
+        raw, hashed = generate_api_token()
+        rec = ApiToken(user_id=user.id, name=name.strip()[:120] or "cli", token_hash=hashed)
+        db.add(rec)
+        await db.commit()
+        await db.refresh(rec)
+        return rec, user, raw
+
+
+async def _revoke_api_token(token_id: int) -> ApiToken:
+    async with SessionLocal() as db:
+        rec = await db.get(ApiToken, token_id)
+        if rec is None:
+            raise NotFoundError("not_found", f"No API token #{token_id}.")
+        if rec.revoked_at is None:
+            rec.revoked_at = datetime.now(UTC)
+            await db.commit()
+        return rec
+
+
+@app.command("create-api-token")
+def create_api_token(
+    username: str = typer.Option(..., "--username", "-u"),
+    name: str = typer.Option(..., "--name", "-n", help="shown in Settings → API tokens"),
+) -> None:
+    """Issue an API token for an account and print it once (only its hash is stored)."""
+    try:
+        rec, user, raw = asyncio.run(_create_api_token(username, name))
+    except AppError as e:
+        raise _fail(e) from None
+    typer.echo(f"API token #{rec.id} '{rec.name}' for {user.username} (shown once): {raw}")
+    typer.echo(f"Revoke it with: python -m src.cli revoke-api-token --id {rec.id}")
+
+
+@app.command("revoke-api-token")
+def revoke_api_token(token_id: int = typer.Option(..., "--id")) -> None:
+    """Revoke an API token by id (idempotent)."""
+    try:
+        rec = asyncio.run(_revoke_api_token(token_id))
+    except AppError as e:
+        raise _fail(e) from None
+    typer.echo(f"API token #{rec.id} '{rec.name}' revoked")
 
 
 @app.command("github-reconcile")

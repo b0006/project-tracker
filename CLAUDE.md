@@ -84,6 +84,7 @@ npm --prefix ui run codegen
 python -m src.cli create-user --username <u> --name "<Name>" --role member   # prints a one-time temp password
 python -m src.cli reset-password --username <u>                               # new temp password, sessions + API tokens revoked
 python -m src.cli set-role --username <u> --role lead|member                  # recovery; never removes the last lead
+python -m src.cli create-api-token --username <u> --name <label>              # prints a skut_ token once (ops smoke tests); revoke-api-token --id <n>
 python -m src.cli github-reconcile [--ticket UL-n]                           # resync GitHub (recompute only without GITHUB_TOKEN)
 python -m src.cli seed                                                        # dev only, refused when ENVIRONMENT=production
 ```

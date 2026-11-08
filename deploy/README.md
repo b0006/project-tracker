@@ -42,7 +42,7 @@ The first run writes the env file, starts the stack, installs the edge site and 
 - Logs: `ssh root@164.90.135.230 docker logs --tail 100 ulbi-tracker-api-1` (or `ulbi-tracker-ui-1`, `ulbi-tracker-worker-1`, `ulbi-tracker-migrate-1`).
 - Health: `curl https://ulbi.soadap.com/api/v1/health`.
 - Create a user: Users page in the UI, or
-  `docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file /etc/ulbi-tracker/ulbi-tracker.env exec api python -m src.cli create-user -u <login> -n "<Name>" --role member` (prints a one-time temporary password; `reset-password -u <login>` issues a new one)
+  `docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file /etc/ulbi-tracker/ulbi-tracker.env exec api python -m src.cli create-user -u <login> -n "<Name>" --role member` (prints a one-time temporary password; `reset-password -u <login>` issues a new one). For an operational smoke test without anyone's password, `create-api-token -u <login> -n <label>` prints a `skut_` token once (only its hash is stored); revoke it afterwards with `revoke-api-token --id <n>`
 - Backups: `/etc/cron.d/ulbi-tracker-backup` runs at 04:40. It makes a SQLite online backup and an attachments tarball, and keeps 14 days in `/var/lib/ulbi-tracker/data/backups`.
 - Pre-deploy snapshots: before the migration (the one-shot `migrate` service, `alembic upgrade head`), `remote-install.sh` writes `/var/lib/ulbi-tracker/data/backups/pre-deploy-<release>.sqlite`. It uses the SQLite online backup in a throwaway container from the new api image, checks integrity, and keeps the last 5. The deploy log prints the alembic revision of each snapshot. If the snapshot fails, the deploy stops before anything changed.
 

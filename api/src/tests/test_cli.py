@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from src.core.security import TEMP_PASSWORD_ALPHABET, verify_password
+from src.core.security import TEMP_PASSWORD_ALPHABET, hash_api_token, verify_password
 
 API_ROOT = Path(__file__).resolve().parents[2]
 _TEMP_RE = re.compile(r"^Temporary password \(shown once\): (\S+)$", re.MULTILINE)
@@ -217,3 +217,56 @@ async def test_github_reconcile_with_a_token_refetches_as_system(monkeypatch, le
     assert await _status(a) == "IN_REVIEW"
     (move,) = await _moves(a)
     assert move.actor_id == bob.id  # credited to the PR author even though SYSTEM ran it
+
+
+_TOKEN_RE = re.compile(
+    r"^API token #(\d+) 'smoke' for (\S+) \(shown once\): (skut_\S+)$", re.MULTILINE
+)
+
+
+def _token_row(tmp_path: Path, token_id: int) -> tuple:
+    with sqlite3.connect(tmp_path / "cli.db") as conn:
+        return conn.execute(
+            "SELECT user_id, name, token_hash, revoked_at FROM api_tokens WHERE id = ?",
+            (token_id,),
+        ).fetchone()
+
+
+def _activate(tmp_path: Path, username: str) -> None:
+    with sqlite3.connect(tmp_path / "cli.db") as conn:
+        conn.execute(
+            "UPDATE users SET must_change_password = 0 WHERE lower(username) = lower(?)",
+            (username,),
+        )
+
+
+def test_create_api_token_prints_it_once_and_stores_only_the_hash(db: Path):
+    assert _cli(db, "create-user", "-u", "andrew", "-n", "Andrew", "-r", "lead").returncode == 0
+    _activate(db, "andrew")
+    r = _cli(db, "create-api-token", "-u", "ANDREW", "-n", "smoke")
+    assert r.returncode == 0, r.stderr
+    match = _TOKEN_RE.search(r.stdout)
+    assert match, r.stdout
+    token_id, username, raw = int(match.group(1)), match.group(2), match.group(3)
+    assert username == "andrew"
+    user_id, name, token_hash, revoked_at = _token_row(db, token_id)
+    assert name == "smoke" and revoked_at is None
+    assert token_hash == hash_api_token(raw) and raw not in token_hash
+    assert user_id == _row(db, "andrew")[0]
+
+    r = _cli(db, "revoke-api-token", "--id", str(token_id))
+    assert r.returncode == 0 and "revoked" in r.stdout
+    assert _token_row(db, token_id)[3] is not None
+    # idempotent
+    assert _cli(db, "revoke-api-token", "--id", str(token_id)).returncode == 0
+
+
+def test_create_api_token_refuses_pending_unknown_and_system_accounts(db: Path):
+    assert _cli(db, "create-user", "-u", "petra", "-n", "Petra").returncode == 0
+    r = _cli(db, "create-api-token", "-u", "petra", "-n", "smoke")
+    assert r.returncode == 1 and "password_change_required" in r.stderr
+    r = _cli(db, "create-api-token", "-u", "nobody", "-n", "smoke")
+    assert r.returncode == 1 and "not_found" in r.stderr
+    r = _cli(db, "create-api-token", "-u", "github", "-n", "smoke")
+    assert r.returncode == 1 and ("system_user" in r.stderr or "not_found" in r.stderr)
+    assert _cli(db, "revoke-api-token", "--id", "999").returncode == 1
