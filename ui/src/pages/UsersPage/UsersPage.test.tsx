@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter } from 'react-router-dom'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { authReducer, setUser, type User } from '@/entities/User'
 import { UsersPage } from './UsersPage'
 
@@ -357,6 +357,71 @@ describe('UsersPage', () => {
       renderPage()
       expect(screen.getByText(evil)).toBeInTheDocument()
       expect(document.querySelector('img[src="x"]')).toBeNull()
+    })
+  })
+
+  describe('Registration link (D-27, U18, Interaction Contract 8)', () => {
+    const URL_TEXT = `${window.location.origin}/group12`
+    const fetchSpy = vi.fn()
+
+    const stubClipboard = (writeText: ReturnType<typeof vi.fn>) =>
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+
+    beforeEach(() => {
+      fetchSpy.mockReset()
+      vi.stubGlobal('fetch', fetchSpy)
+    })
+
+    afterEach(() => {
+      vi.unstubAllGlobals()
+      Reflect.deleteProperty(navigator, 'clipboard')
+    })
+
+    const onboardingAlert = () => screen.getByText("You're the only one here").closest('.ant-alert') as HTMLElement
+    const footnote = () => screen.getByTestId('registration-footnote')
+
+    it('the onboarding Alert points at the registration link instead of hand-made accounts', () => {
+      renderPage()
+      expect(
+        within(onboardingAlert()).getByText(
+          'Send your team the registration link. Anyone in the ulbi-project-group-12 GitHub organization can register there and joins as a member. You can also create accounts for them.',
+        ),
+      ).toBeInTheDocument()
+      const action = within(onboardingAlert()).getByRole('button', { name: /Copy registration link/ })
+      expect(action).toHaveClass('ant-btn-sm')
+      expect(action).toHaveClass('ant-btn-default')
+      expect(action.querySelector('.anticon-copy')).not.toBeNull()
+    })
+
+    it('copying from the Alert writes {origin}/group12, toasts, and makes no request', async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined)
+      stubClipboard(writeText)
+      renderPage()
+      fireEvent.click(within(onboardingAlert()).getByRole('button', { name: /Copy registration link/ }))
+      expect(await screen.findByText('Registration link copied')).toBeInTheDocument()
+      expect(writeText).toHaveBeenCalledWith(URL_TEXT)
+      expect(within(footnote()).getByText(URL_TEXT)).toBeInTheDocument()
+      expect(fetchSpy).not.toHaveBeenCalled()
+    })
+
+    it('the footnote always shows the URL in code text with its own copy button', async () => {
+      listState.data = [me, user({ id: 2, name: 'Boris', username: 'boris', role: 'member' })]
+      const writeText = vi.fn().mockResolvedValue(undefined)
+      stubClipboard(writeText)
+      renderPage()
+      expect(screen.queryByText("You're the only one here")).not.toBeInTheDocument()
+      expect(footnote()).toHaveTextContent(
+        `Teammates in the ulbi-project-group-12 GitHub organization can register themselves at ${URL_TEXT}`,
+      )
+      const code = within(footnote()).getByText(URL_TEXT)
+      expect(code.closest('code')).not.toBeNull()
+      const button = within(footnote()).getByRole('button', { name: /Copy registration link/ })
+      expect(button).toHaveClass('ant-btn-link')
+      expect(button).toHaveClass('ant-btn-sm')
+      fireEvent.click(button)
+      expect(await screen.findByText('Registration link copied')).toBeInTheDocument()
+      expect(writeText).toHaveBeenCalledWith(URL_TEXT)
+      expect(fetchSpy).not.toHaveBeenCalled()
     })
   })
 

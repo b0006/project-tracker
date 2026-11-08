@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
-import { Alert, Button, Flex, Space, Table, Tag, Tooltip, Typography, theme } from 'antd'
-import { PlusOutlined } from '@ant-design/icons'
+import { Alert, App, Button, Flex, Grid, Space, Table, Tag, Tooltip, Typography, theme } from 'antd'
+import { CopyOutlined, PlusOutlined } from '@ant-design/icons'
 import type { TableColumnsType } from 'antd'
 import { useSelector } from 'react-redux'
 import {
@@ -16,6 +16,7 @@ import { UserForm } from '@/features/UserForm'
 import { UserAdminActions } from '@/features/UserAdminActions'
 import { UnmappedAccountsPanel } from '@/widgets/UnmappedAccountsPanel'
 import { UserAvatar } from '@/shared/ui/UserAvatar'
+import { getRouteRegister } from '@/shared/const/router'
 
 const { Title, Text, Link } = Typography
 
@@ -24,6 +25,9 @@ const NOT_SEEN_YET =
 const UNCONFIRMED_TIP = 'Not confirmed yet. Signing in with an email link sent to it confirms it.'
 const SYSTEM_FOOTNOTE =
   "Work from GitHub accounts that aren't mapped to anyone is credited to the built-in GitHub account. It can't log in and isn't listed here."
+const ONBOARDING_HINT =
+  'Send your team the registration link. Anyone in the ulbi-project-group-12 GitHub organization can register there and joins as a member. You can also create accounts for them.'
+const COPY_REGISTRATION_LINK = 'Copy registration link'
 
 // Active first, then deactivated; alphabetical by display name inside each group (UI-SPEC §2).
 const byActiveThenName = (a: User, b: User) =>
@@ -36,12 +40,26 @@ const byActiveThenName = (a: User, b: User) =>
 export const UsersPage = () => {
   const me = useSelector(selectUser)
   const { token } = theme.useToken()
+  const { message } = App.useApp()
+  const screens = Grid.useBreakpoint()
   const { data, isFetching, isError, refetch } = useListUsersQuery()
   const [createOpen, setCreateOpen] = useState(false)
 
   const users = useMemo(() => [...(data ?? [])].sort(byActiveThenName), [data])
   const activeCount = users.filter((u) => u.is_active).length
   const activeLeadCount = users.filter((u) => u.is_active && isLeadUser(u)).length
+
+  // D-27, Interaction Contract 8: the fixed public registration link is not a secret. It is
+  // built on the client and needs no request; the footnote keeps it selectable by hand.
+  const registrationUrl = window.location.origin + getRouteRegister()
+  const copyRegistrationLink = async () => {
+    try {
+      await navigator.clipboard.writeText(registrationUrl)
+      message.success('Registration link copied')
+    } catch {
+      message.error("Couldn't copy. Select the link and copy it by hand.")
+    }
+  }
 
   const columns: TableColumnsType<User> = [
     {
@@ -227,7 +245,12 @@ export const UsersPage = () => {
               type="info"
               showIcon
               title="You're the only one here"
-              description="Create an account for each teammate, then send them their login message. They'll set their own password when they first log in."
+              description={ONBOARDING_HINT}
+              action={
+                <Button size="small" icon={<CopyOutlined />} onClick={() => void copyRegistrationLink()}>
+                  {COPY_REGISTRATION_LINK}
+                </Button>
+              }
               style={{ marginBottom: token.margin }}
             />
           )}
@@ -246,6 +269,29 @@ export const UsersPage = () => {
           >
             {SYSTEM_FOOTNOTE}
           </Text>
+          {/* U18: the registration link, always. Below sm the URL wraps and the button gets its
+              own line, so the page never scrolls sideways. */}
+          <div
+            data-testid="registration-footnote"
+            style={{ fontSize: token.fontSizeSM, marginTop: token.marginXS }}
+          >
+            <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
+              Teammates in the ulbi-project-group-12 GitHub organization can register themselves at{' '}
+            </Text>
+            <Text code style={{ fontSize: token.fontSizeSM, overflowWrap: 'anywhere' }}>
+              {registrationUrl}
+            </Text>
+            <span style={{ display: screens.sm === false ? 'block' : 'inline' }}>
+              <Button
+                type="link"
+                size="small"
+                icon={<CopyOutlined />}
+                onClick={() => void copyRegistrationLink()}
+              >
+                {COPY_REGISTRATION_LINK}
+              </Button>
+            </span>
+          </div>
         </>
       )}
 
