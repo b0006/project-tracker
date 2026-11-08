@@ -52,7 +52,8 @@ Progress: [██████░░░░] 60% (6/10 phases incl. inserted 5.1�
 Decided 2026-11-08 (lead): phases 5.1–5.4 inserted (5.1 = sign-in and registration; Phase 6 keeps its scope and dependencies, no Telegram sign-in).
 
 - **Lane A:** 5.1 → 6, in its own worktree branch, in parallel with Lane B.
-- **Lane B:** 5.2 → 5.3 → 5.4, on `main`, after Phase 5.
+- **Lane B:** 5.2 → 5.3 → 5.4, after Phase 5, each on its own branch (`lane-b/5.2-roadmap` in `~/worktrees/ulbi-tracker-lane-b`), merged to `main` one at a time.
+  - 5.2 Roadmap: planned 2026-11-08 (11 plans / 11 waves, checker passed r2; UI-SPEC approved); executing on `lane-b/5.2-roadmap`, rebased on main after the 5.1 merge (840f6a0). Migration `0016_roadmap`, tool-budget ADR 0022 (cap 36).
 - Merges and deploys go one at a time, coordinated by the main session.
 
 ## Performance Metrics
