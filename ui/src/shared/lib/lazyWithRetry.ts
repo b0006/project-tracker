@@ -37,10 +37,13 @@ const defaultDeps: RecoveryDeps = {
 
 /** Reload once for a chunk error; false when a recent reload already tried (or storage fails). */
 const reloadOnce = (deps: RecoveryDeps): boolean => {
+  // Offline: a reload cannot fetch the new build either, so let the error boundary show it.
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false
   try {
     const store = deps.storage()
     const last = Number(store.getItem(RELOAD_KEY) ?? 0)
-    if (last && deps.now() - last < RELOAD_WINDOW_MS) return false
+    // abs(): a clock moved backwards must not disable recovery for good.
+    if (last && Math.abs(deps.now() - last) < RELOAD_WINDOW_MS) return false
     store.setItem(RELOAD_KEY, String(deps.now()))
   } catch {
     return false

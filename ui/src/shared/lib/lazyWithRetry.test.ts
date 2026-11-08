@@ -98,3 +98,40 @@ describe('importWithRecovery', () => {
     expect(d.reload).not.toHaveBeenCalled()
   })
 })
+
+describe('reload guards (05-REVIEW-R2-ui IN-04)', () => {
+  const chunkError = () => Promise.reject(new Error('Failed to fetch dynamically imported module: /x.js'))
+  const memoryStorage = (initial: Record<string, string> = {}) => {
+    const data = { ...initial }
+    return {
+      getItem: (k: string) => data[k] ?? null,
+      setItem: (k: string, v: string) => { data[k] = v },
+    } as unknown as Storage
+  }
+
+  it('does not reload while the browser is offline', async () => {
+    const spy = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    const reload = vi.fn()
+    await expect(
+      importWithRecovery(chunkError, { reload, storage: () => memoryStorage(), now: () => 1_000_000 }),
+    ).rejects.toThrow()
+    expect(reload).not.toHaveBeenCalled()
+    spy.mockRestore()
+  })
+
+  it('still guards against a loop when the clock moved backwards', async () => {
+    const reload = vi.fn()
+    const storage = memoryStorage({ 'chunk-reload-at': String(1_000_000) })
+    await expect(
+      importWithRecovery(chunkError, { reload, storage: () => storage, now: () => 999_000 }),
+    ).rejects.toThrow()
+    expect(reload).not.toHaveBeenCalled()
+  })
+
+  it('recovers again after the clock jumped far backwards', async () => {
+    const reload = vi.fn()
+    const storage = memoryStorage({ 'chunk-reload-at': String(10_000_000) })
+    void importWithRecovery(chunkError, { reload, storage: () => storage, now: () => 1_000_000 })
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
+  })
+})
