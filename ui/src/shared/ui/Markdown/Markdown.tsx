@@ -121,6 +121,9 @@ interface MdContextValue {
 // and focus on a heading or its button survives (WR-03).
 const MdContext = createContext<MdContextValue | null>(null)
 
+// True inside a link: an external image there renders as text, never a link inside a link (WR-04).
+const InLinkContext = createContext(false)
+
 const useMd = (): MdContextValue => {
   const value = useContext(MdContext)
   if (!value) throw new Error('Markdown components render only inside <Markdown>')
@@ -129,34 +132,57 @@ const useMd = (): MdContextValue => {
 
 type Props_<T extends keyof JSX.IntrinsicElements> = JSX.IntrinsicElements[T] & ExtraProps
 
+/** The element's own props, without react-markdown's hast `node` (never a DOM attribute). */
+const domProps = <T extends ExtraProps>(props: T): Omit<T, 'node'> => {
+  const copy = { ...props }
+  delete copy.node
+  return copy
+}
+
 const MdImg = ({ src, alt }: Props_<'img'>) => {
+  const inLink = useContext(InLinkContext)
   const url = typeof src === 'string' ? src : ''
   const target = url ? linkTarget(url) : null
   if (target && (target.kind === 'route' || target.kind === 'server')) {
     return <img src={target.href} alt={alt ?? ''} style={{ maxWidth: '100%', borderRadius: 4 }} />
   }
   if (target?.kind === 'external' && HTTP.test(url)) {
+    const label = `Image: ${alt || hostOf(url)}`
+    if (inLink) return <>{label}</>
     return (
       <a href={url} {...NEW_TAB}>
-        Image: {alt || hostOf(url)}
+        {label}
       </a>
     )
   }
   return alt ? <>{alt}</> : null
 }
 
-const MdLink = ({ href, title, children: inner }: Props_<'a'>) => {
-  const target = href ? linkTarget(href) : null
-  if (!target) return <>{inner}</>
+// The sanitiser prefixes every generated id (and aria-describedby) with this; footnote hrefs are
+// generated too, so they get the same prefix to keep pointing at their targets.
+const CLOBBER_PREFIX = 'user-content-'
+
+const isFootnoteLink = (props: Record<string, unknown>) =>
+  'data-footnote-ref' in props || 'data-footnote-backref' in props
+
+// Everything else the sanitiser kept (`id`, `className`, `aria-*`, `data-footnote-*`) is passed
+// through, so footnote references and back-references keep their ids and targets (WR-09).
+const MdLink = (props: Props_<'a'>) => {
+  const { href, children, ...rest } = domProps(props)
+  const footnoteHref =
+    href?.startsWith('#') && isFootnoteLink(rest) ? `#${CLOBBER_PREFIX}${href.slice(1)}` : href
+  const target = footnoteHref ? linkTarget(footnoteHref) : null
+  if (!target) return <>{children}</>
+  const inner = <InLinkContext.Provider value>{children}</InLinkContext.Provider>
   if (target.kind === 'route') {
     return (
-      <Link to={target.href} title={title}>
+      <Link {...rest} to={target.href}>
         {inner}
       </Link>
     )
   }
   return (
-    <a href={target.href} title={title} {...(target.kind === 'external' && NEW_TAB)}>
+    <a {...rest} href={target.href} {...(target.kind === 'external' && NEW_TAB)}>
       {inner}
     </a>
   )
@@ -171,9 +197,14 @@ const MdParagraph = ({ children: inner }: Props_<'p'>) => {
   )
 }
 
-const MdListItem = ({ children: inner }: Props_<'li'>) => {
+const MdListItem = ({ id, className, children: inner }: Props_<'li'>) => {
   const { ticketRe } = useMd()
-  return <li style={{ overflowWrap: 'anywhere' }}>{autolinkTickets(inner, ticketRe)}</li>
+  // `id` is a footnote definition's target; `className` marks task list items.
+  return (
+    <li id={id} className={className} style={{ overflowWrap: 'anywhere' }}>
+      {autolinkTickets(inner, ticketRe)}
+    </li>
+  )
 }
 
 const MdPre = ({ children: inner }: Props_<'pre'>) => {
@@ -209,8 +240,15 @@ const MdTable = ({ children: inner }: Props_<'table'>) => {
   )
 }
 
+/** Outside docs mode only the footnotes label needs a change: hidden, as on GitHub. */
+const BaseH2 = (props: Props_<'h2'>) => {
+  const { style, ...rest } = domProps(props)
+  return <h2 {...rest} style={isScreenReaderOnly(rest.className) ? VISUALLY_HIDDEN : style} />
+}
+
 const BASE_COMPONENTS: Components = {
   img: MdImg,
+  h2: BaseH2,
   a: MdLink,
   p: MdParagraph,
   li: MdListItem,
@@ -218,14 +256,47 @@ const BASE_COMPONENTS: Components = {
   table: MdTable,
 }
 
+// remark-gfm's screen-reader-only "Footnotes" label: hidden, as on GitHub, never a docs section.
+const VISUALLY_HIDDEN: CSSProperties = {
+  position: 'absolute',
+  width: 1,
+  height: 1,
+  padding: 0,
+  margin: -1,
+  overflow: 'hidden',
+  clip: 'rect(0, 0, 0, 0)',
+  whiteSpace: 'nowrap',
+  border: 0,
+}
+
+const isScreenReaderOnly = (className: unknown) =>
+  typeof className === 'string' && className.split(/\s+/).includes('sr-only')
+
 /** A docs-mode h1-h4: the server's anchor as its id, focusable for deep links, the link slot. */
 const docHeading = (Tag: HeadingTag) =>
-  function DocHeading({ node, id, children: inner }: Props_<typeof Tag>) {
+  function DocHeading({ node, id, className, children: inner }: Props_<typeof Tag>) {
     const { headingStyle, renderHeadingLink } = useMd()
+    if (isScreenReaderOnly(className)) {
+      return (
+        <Tag id={id} className={className} style={VISUALLY_HIDDEN}>
+          {inner}
+        </Tag>
+      )
+    }
     return (
-      <Tag id={id} tabIndex={-1} style={headingStyle[Tag]}>
+      <Tag id={id} className={className} tabIndex={-1} style={headingStyle[Tag]}>
         {inner}
         {id !== undefined && renderHeadingLink?.(id, node ? hastText(node) : '')}
+      </Tag>
+    )
+  }
+
+/** A docs-mode h5/h6: an anchor and focusable (a deep link can land there), no link slot. */
+const minorHeading = (Tag: 'h5' | 'h6') =>
+  function MinorHeading({ id, className, children: inner }: Props_<typeof Tag>) {
+    return (
+      <Tag id={id} className={className} tabIndex={-1} style={{ scrollMarginTop: 80 }}>
+        {inner}
       </Tag>
     )
   }
@@ -277,6 +348,8 @@ const DOCS_COMPONENTS: Components = {
   h2: docHeading('h2'),
   h3: docHeading('h3'),
   h4: docHeading('h4'),
+  h5: minorHeading('h5'),
+  h6: minorHeading('h6'),
   th: DocTh,
   td: DocTd,
   strong: DocStrong,
@@ -288,6 +361,9 @@ type PluggableList = NonNullable<Options['rehypePlugins']>
 const BASE_REHYPE: PluggableList = [rehypeSanitize]
 const DOCS_REHYPE: PluggableList = [rehypeSanitize, rehypeHeadingIds]
 const REMARK: PluggableList = [remarkGfm]
+// No prefix from remark-rehype: rehype-sanitize adds `user-content-` to every generated id itself,
+// so with both the footnote ids came out double-prefixed and no footnote link had a target.
+const REMARK_REHYPE: Options['remarkRehypeOptions'] = { clobberPrefix: '' }
 
 /**
  * Renders markdown, sanitised by rehype-sanitize (no raw HTML). Autolinks `UL-42`, `ul-42` and
@@ -322,6 +398,7 @@ export const Markdown = ({
       <MdContext.Provider value={ctx}>
         <ReactMarkdown
           remarkPlugins={REMARK}
+          remarkRehypeOptions={REMARK_REHYPE}
           rehypePlugins={headingIds ? DOCS_REHYPE : BASE_REHYPE}
           components={headingIds ? DOCS_COMPONENTS : BASE_COMPONENTS}
         >

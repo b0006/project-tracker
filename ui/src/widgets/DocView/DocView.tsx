@@ -376,6 +376,8 @@ export const DocView = ({ path, version }: Props) => {
     shown !== undefined &&
     (!viewingVersion || versionData !== undefined) &&
     anchor !== null &&
+    // A footnote link's target (`user-content-fn-1`) is in the body, not a section.
+    !anchor.startsWith('user-content-') &&
     !shown.sections.some((s) => s.anchor === anchor) &&
     closedFor !== `${shown.path}${hash}`
   const shownKey = shown ? `${shown.path}@${shown.version}` : undefined

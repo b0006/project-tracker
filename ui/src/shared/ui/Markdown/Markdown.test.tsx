@@ -275,3 +275,46 @@ describe('Markdown re-renders (WR-03)', () => {
     expect(document.activeElement).toBe(button)
   })
 })
+
+describe('Markdown linked images and footnotes (WR-04, WR-09)', () => {
+  it('renders a badge inside a link as one link to the outer target, never nested anchors', () => {
+    const { container } = renderMd('[![CI](https://img.shields.io/x.svg)](https://github.com/x)')
+    expect(container.querySelector('a a')).toBeNull()
+    const links = screen.getAllByRole('link')
+    expect(links).toHaveLength(1)
+    expect(links[0]).toHaveAttribute('href', 'https://github.com/x')
+    expect(links[0]).toHaveTextContent('Image: CI')
+  })
+
+  it('keeps footnote ids and aria so the reference and the back-reference have targets', () => {
+    const { container } = renderMd('Text[^1]\n\n[^1]: Note.\n')
+    const ref = container.querySelector('a[data-footnote-ref]')
+    const back = container.querySelector('a[data-footnote-backref]')
+    expect(ref).not.toBeNull()
+    expect(back).not.toBeNull()
+    const refTarget = ref!.getAttribute('href')!.slice(1)
+    const backTarget = back!.getAttribute('href')!.slice(1)
+    expect(container.querySelector(`[id="${refTarget}"]`)?.tagName).toBe('LI')
+    expect(ref).toHaveAttribute('id', backTarget)
+    const label = ref!.getAttribute('aria-describedby')!
+    expect(container.querySelector(`[id="${label}"]`)).toHaveTextContent('Footnotes')
+  })
+
+  it('keeps the footnotes label hidden in docs mode: no anchor, no link slot, no docs heading', () => {
+    const { container } = renderDocs('## Notes\n\nText[^1]\n\n[^1]: Note.\n', {
+      renderHeadingLink: (anchor: string) => <button type="button">{`Copy ${anchor}`}</button>,
+    })
+    const label = container.querySelector('h2.sr-only')
+    expect(label).not.toBeNull()
+    expect(label).not.toHaveAttribute('id', 'footnotes')
+    expect(label).toHaveStyle({ position: 'absolute' })
+    expect(screen.getAllByRole('button')).toHaveLength(1)
+    expect(screen.getByRole('button', { name: 'Copy notes' })).toBeInTheDocument()
+  })
+
+  it('makes docs h5 and h6 focusable deep-link targets', () => {
+    const { container } = renderDocs('##### Five\n\n###### Six')
+    expect(container.querySelector('h5')).toHaveAttribute('tabindex', '-1')
+    expect(container.querySelector('h6')).toHaveAttribute('tabindex', '-1')
+  })
+})
