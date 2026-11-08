@@ -8,6 +8,10 @@ phase on every row, and the phase lists the ticket and counts it in its progress
 from __future__ import annotations
 
 from httpx import AsyncClient
+from sqlalchemy import func, select
+
+from src.core.db import SessionLocal
+from src.models import ActivityEvent, Notification, Ticket
 
 BASE = "/api/v1"
 
@@ -62,3 +66,215 @@ async def test_tracer_member_puts_a_ticket_in_a_phase_and_the_phase_shows_it(
     assert [x["key"] for x in detail["tickets"]] == [t["key"]]
     assert detail["tickets"][0]["phase"]["num"] == "5.2"
     assert detail["progress"]["total"] == 1
+
+
+# ── Task 2: clearing, filtering, bulk edits and renumbers ───────────────────
+
+
+async def _put(client: AsyncClient, auth: dict, key: str, phase_id: int | None):
+    return await client.patch(f"{BASE}/tickets/{key}", json={"phase_id": phase_id}, headers=auth)
+
+
+async def test_null_clears_the_phase_and_the_same_phase_twice_writes_one_event(
+    client: AsyncClient, lead_auth, member_auth
+):
+    phase = await _phase(client, lead_auth, **PHASE_52)
+    t = await _ticket(client, member_auth)
+    for _ in range(2):
+        r = await _put(client, member_auth, t["key"], phase["id"])
+        assert r.status_code == 200, r.text
+    assert len(await _events(client, member_auth, t["key"])) == 1
+
+    r = await _put(client, member_auth, t["key"], None)
+    assert r.status_code == 200, r.text
+    assert r.json()["phase"] is None
+    events = await _events(client, member_auth, t["key"])
+    assert [e["payload_json"] for e in events] == [
+        {"from": None, "to": "5.2"},
+        {"from": "5.2", "to": None},
+    ]
+
+    # Already in no phase: a null again writes nothing.
+    r = await _put(client, member_auth, t["key"], None)
+    assert r.status_code == 200, r.text
+    assert len(await _events(client, member_auth, t["key"])) == 2
+
+
+async def test_an_unknown_phase_id_is_422_and_changes_nothing(
+    client: AsyncClient, lead_auth, member_auth
+):
+    phase = await _phase(client, lead_auth, **PHASE_52)
+    t = await _ticket(client, member_auth)
+    await _put(client, member_auth, t["key"], phase["id"])
+
+    r = await client.patch(
+        f"{BASE}/tickets/{t['key']}",
+        json={"phase_id": 999999, "title": "Renamed too"},
+        headers=member_auth,
+    )
+    assert r.status_code == 422, r.text
+    assert r.json()["code"] == "unknown_phases"
+    assert r.json()["ids"] == [999999]
+
+    r = await client.get(f"{BASE}/tickets/{t['key']}", headers=member_auth)
+    assert r.json()["phase"]["num"] == "5.2"
+    assert r.json()["title"] == "Phase probe"
+    assert len(await _events(client, member_auth, t["key"])) == 1
+    assert await _events(client, member_auth, t["key"], kind="EDIT") == []
+
+
+async def test_a_phase_move_notifies_the_ordinary_edit_audience(
+    client: AsyncClient, lead_auth, alice, alice_auth, bob, bob_auth, carol, carol_auth
+):
+    phase = await _phase(client, lead_auth, **PHASE_52)
+    t = await _ticket(client, alice_auth, assignees=[alice.id])
+    r = await client.post(f"{BASE}/tickets/{t['key']}/watch", headers=bob_auth)
+    assert r.status_code == 204, r.text
+
+    r = await _put(client, carol_auth, t["key"], phase["id"])
+    assert r.status_code == 200, r.text
+
+    async with SessionLocal() as db:
+        rows = (
+            await db.execute(
+                select(Notification.user_id, Notification.reason)
+                .join(ActivityEvent, ActivityEvent.id == Notification.event_id)
+                .where(ActivityEvent.kind == "PHASE_CHANGE")
+                .order_by(Notification.user_id)
+            )
+        ).all()
+    assert [(uid, reason) for uid, reason in rows] == [
+        (alice.id, "assigned"),
+        (bob.id, "watching"),
+    ]
+    assert carol.id not in {uid for uid, _ in rows}
+
+
+async def test_create_takes_a_phase_id(client: AsyncClient, lead_auth, member_auth):
+    phase = await _phase(client, lead_auth, **PHASE_52)
+    t = await _ticket(client, member_auth, phase_id=phase["id"])
+    assert t["phase"] == {"id": phase["id"], "num": "5.2", "title": PHASE_52["title"]}
+    r = await client.get(f"{BASE}/phases/5.2", headers=member_auth)
+    assert [x["key"] for x in r.json()["tickets"]] == [t["key"]]
+    # The CREATE event is unchanged; creating in a phase is no phase move.
+    assert await _events(client, member_auth, t["key"]) == []
+
+    r = await client.post(
+        f"{BASE}/tickets",
+        json={"title": "Nowhere", "area": "BACKEND", "phase_id": 999999},
+        headers=member_auth,
+    )
+    assert r.status_code == 422, r.text
+    assert r.json()["code"] == "unknown_phases"
+    assert r.json()["ids"] == [999999]
+    async with SessionLocal() as db:
+        assert (await db.execute(select(func.count()).select_from(Ticket))).scalar_one() == 1
+
+
+async def test_bulk_patch_moves_each_ticket_with_one_event_each(
+    client: AsyncClient, lead_auth, member_auth
+):
+    phase = await _phase(client, lead_auth, **PHASE_52)
+    a = await _ticket(client, member_auth, title="A")
+    b = await _ticket(client, member_auth, title="B")
+    r = await client.patch(
+        f"{BASE}/tickets/bulk",
+        json={
+            "items": [
+                {"id": a["id"], "phase_id": phase["id"]},
+                {"id": b["id"], "phase_id": phase["id"]},
+            ]
+        },
+        headers=member_auth,
+    )
+    assert r.status_code == 200, r.text
+    assert r.json() == {"updated": 2, "not_found": []}
+    for t in (a, b):
+        events = await _events(client, member_auth, t["key"])
+        assert [e["payload_json"] for e in events] == [{"from": None, "to": "5.2"}]
+    r = await client.get(f"{BASE}/phases/5.2", headers=member_auth)
+    assert r.json()["progress"]["total"] == 2
+
+
+async def test_the_phase_filter_on_the_ticket_list(client: AsyncClient, lead_auth, member_auth):
+    p52 = await _phase(client, lead_auth, **PHASE_52)
+    p6 = await _phase(client, lead_auth, num="6", title="Next — x", area="TRACKER")
+    in52 = await _ticket(client, member_auth, title="In 5.2", phase_id=p52["id"])
+    in6 = await _ticket(client, member_auth, title="In 6", phase_id=p6["id"])
+    loose = await _ticket(client, member_auth, title="Loose")
+
+    async def keys(query: str) -> list[str]:
+        r = await client.get(f"{BASE}/tickets{query}", headers=member_auth)
+        assert r.status_code == 200, r.text
+        return sorted(t["key"] for t in r.json()["items"])
+
+    everything = sorted(t["key"] for t in (in52, in6, loose))
+    assert await keys("") == everything
+    assert await keys("?phase=") == everything
+    assert await keys("?phase=5.2") == [in52["key"]]
+    assert await keys("?phase=%205.2%20") == [in52["key"]]
+    assert await keys("?phase=none") == [loose["key"]]
+    assert await keys("?phase=NONE") == [loose["key"]]
+    assert await keys("?phase=7.7") == []
+    assert await keys("?phase=5.2&q=In&status=TODO") == [in52["key"]]
+
+    r = await client.get(f"{BASE}/tickets?phase=5.2", headers=member_auth)
+    assert r.json()["total"] == 1
+    assert r.json()["items"][0]["phase"] == {
+        "id": p52["id"],
+        "num": "5.2",
+        "title": PHASE_52["title"],
+    }
+    r = await client.get(f"{BASE}/tickets?phase=none", headers=member_auth)
+    assert r.json()["items"][0]["phase"] is None
+
+    for bad in ("5.02", "abc", "999"):
+        r = await client.get(f"{BASE}/tickets?phase={bad}", headers=member_auth)
+        assert r.status_code == 422, (bad, r.text)
+        assert r.json()["code"] == "invalid_phase_num"
+
+
+async def test_a_renumber_shows_at_once_and_history_keeps_the_old_number(
+    client: AsyncClient, lead_auth, member_auth
+):
+    phase = await _phase(client, lead_auth, **PHASE_52)
+    t = await _ticket(client, member_auth)
+    await _put(client, member_auth, t["key"], phase["id"])
+
+    r = await client.patch(
+        f"{BASE}/phases/5.2", json={"num": "5.3", "revision": 1}, headers=lead_auth
+    )
+    assert r.status_code == 200, r.text
+
+    r = await client.get(f"{BASE}/tickets/{t['key']}", headers=member_auth)
+    assert r.json()["phase"] == {"id": phase["id"], "num": "5.3", "title": PHASE_52["title"]}
+    r = await client.get(f"{BASE}/tickets?phase=5.3", headers=member_auth)
+    assert [x["key"] for x in r.json()["items"]] == [t["key"]]
+    assert (await client.get(f"{BASE}/tickets?phase=5.2", headers=member_auth)).json()[
+        "items"
+    ] == []
+    events = await _events(client, member_auth, t["key"])
+    assert [e["payload_json"] for e in events] == [{"from": None, "to": "5.2"}]
+
+    r = await client.delete(f"{BASE}/phases/5.3", headers=lead_auth)
+    assert r.status_code == 409, r.text
+    assert r.json()["code"] == "phase_has_tickets"
+    assert r.json()["count"] == 1
+
+
+async def test_done_tickets_never_change_the_phase_status(
+    client: AsyncClient, lead_auth, member_auth
+):
+    phase = await _phase(client, lead_auth, **PHASE_52, status="IN_PROGRESS")
+    tickets = [await _ticket(client, member_auth, phase_id=phase["id"]) for _ in range(2)]
+    for t in tickets:
+        r = await client.patch(
+            f"{BASE}/tickets/{t['key']}", json={"status": "DONE"}, headers=member_auth
+        )
+        assert r.status_code == 200, r.text
+
+    r = await client.get(f"{BASE}/phases/5.2", headers=member_auth)
+    body = r.json()
+    assert body["status"] == "IN_PROGRESS"
+    assert body["progress"]["done"] == 2 and body["progress"]["total"] == 2
+    assert body["closed_at"] is None
