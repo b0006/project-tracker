@@ -140,8 +140,16 @@ blocked: 0
 
 None found.
 
+## D-20 seed content (production, after approval)
+
+Done on 2026-11-08 after the user approved the ssh token step.
+
+- **Token:** a temporary API token (#5, lead `soadap`) was created in the api container and never printed.
+- **Seeded:** 8 team pages via `POST /api/v1/docs/pages` (`project/tz`, `project/stream-3`, `lead/teamlead-memo` with visibility lead, `project/stream-3-kickoff` with the «Расшифровка» transcript section, `product/architecture` with 10 `spec:*` labels, `project/process` re-read so it includes §12 «GSD в команде», `project/roadmap` with the static-research note on top, `project/gsd`).
+- **Verified live:** the tree has 32 pages; the memo is `visibility: lead`; the §12 anchor `12-gsd-в-команде` that `project/gsd` links to exists; spec progress `spec:realtime` → `product/architecture`; lead search finds the memo; MCP shows 29 tools and `get_conventions('fsd')` works.
+- **Revoked:** token #5 was revoked afterwards; `/auth/me` with it then answered 401.
+- **Note:** Cloudflare refuses Python's default User-Agent (error 1010), so the seed client sends `ulbi-tracker-seed/1.0`.
+
 ## Deferred Follow-Ups
 
-- **D-20 seed content in production** (eight team pages, including the lead-only `lead/teamlead-memo`): the script is ready and was proven locally. All 8 pages were created, and the cross-page links resolve, including `project/gsd` → `project/process#12-gsd-в-команде`. The production run is waiting on a temporary lead API token, which this session was not permitted to create over ssh. The user can create one, or approve the action, and then run it.
-- **Authenticated checks on the live production site**: covered by the identical release images locally (same docs bundle key). A live repeat needs the same token.
-- **Safari attachment popup-blocker fallback**: not covered in this run.
+- **Safari attachment popup-blocker fallback:** not covered in this run.

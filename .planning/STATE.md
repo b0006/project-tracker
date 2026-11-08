@@ -35,7 +35,7 @@ Last activity: 2026-11-08 — Phase 5 complete:
 - security: 64/64 threats closed, threats_open 0
 - verified 133/139 automated + UAT 14/14
 - deployed release 20261108-133559-24c5743 (alembic 0014, MCP 29 tools)
-- D-20 seed pages pending a production lead token
+- D-20 seed pages created in production (8 pages, temporary token revoked)
 
 Progress: [█████░░░░░] 50% (5/10 phases incl. inserted 5.1–5.4; Phase 5: 14/14 plans, UAT 14/14, deployed)
 
