@@ -24,3 +24,4 @@ New deviations take the **next number** (`0019-…`). Never reuse or renumber. T
 | 0016 | Worker container and one-shot migrate | accepted (supersedes 0006) | [0016](0016-worker-container-and-migrate-one-shot.md) |
 | 0017 | GitHub status by snapshot and recompute | accepted | [0017](0017-github-status-snapshot-recompute.md) |
 | 0018 | A github system user marked is_system | accepted | [0018](0018-github-system-user.md) |
+| 0019 | MCP tool budget raised to 30 | accepted | [0019](0019-mcp-tool-budget-30.md) |

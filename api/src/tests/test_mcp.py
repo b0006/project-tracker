@@ -297,7 +297,11 @@ REPORT_TOOLS = {"draft_weekly_report", "submit_weekly_report", "team_report"}
 TEAM_TOOLS = {"team_status", "spec_progress"}
 # Phase 4 (D-25, D-29): a ticket's development status and the confirmed manual PR link.
 GITHUB_TOOLS = {"ticket_dev_status", "link_pr"}
-ALL_TOOLS = TICKET_TOOLS | CYCLE_TOOLS | USER_TOOLS | REPORT_TOOLS | TEAM_TOOLS | GITHUB_TOOLS
+# Phase 5 (D-11, D-12): the docs tools, under the cap of 30 set by ADR 0019.
+DOC_TOOLS = {"list_docs", "get_doc"}
+ALL_TOOLS = (
+    TICKET_TOOLS | CYCLE_TOOLS | USER_TOOLS | REPORT_TOOLS | TEAM_TOOLS | GITHUB_TOOLS | DOC_TOOLS
+)
 TOOLS_TAKING_A_TICKET = {
     "get_ticket",
     "update_ticket",
@@ -309,13 +313,15 @@ TOOLS_TAKING_A_TICKET = {
 }
 
 
-async def test_tool_names_are_exactly_the_locked_25_and_never_handle_passwords():
+async def test_tool_names_are_exactly_the_locked_set_and_never_handle_passwords():
     """D-15: no MCP tool creates users or resets passwords (a temporary password must never pass
-    through an AI provider). D-24: flat tools, between 18 and 25; exactly 25 with ticket_dev_status and link_pr (D-29)."""
+    through an AI provider). D-24 capped the flat tools at 25 (reached by Phase 4, D-29); ADR 0019
+    (docs/adr/0019-mcp-tool-budget-30.md, D-12) raised the cap to 30 for the docs tools and leaves
+    one slot for Phase 6. A new tool means updating this set and that budget on purpose."""
     names = {t.name for t in await m.mcp.list_tools()}
     assert names == ALL_TOOLS
-    assert len(names) == 25
-    assert 18 <= len(names) <= 25
+    assert len(names) == 27
+    assert len(names) <= 30
     assert not any("create_user" in n or "reset_password" in n for n in names)
 
 

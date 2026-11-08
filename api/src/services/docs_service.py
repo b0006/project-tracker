@@ -382,7 +382,10 @@ async def _supersede_links(
     return superseded_by, [(r.path, r.title) for r in rows]
 
 
-async def get_page(db: AsyncSession, *, actor: Actor, path: str) -> PageView:
+async def get_page(db: AsyncSession, *, actor: Actor, path: str, link_base: str = "") -> PageView:
+    """The current version of a page the actor may see (archived pages included). Repo bodies get
+    their links between repo docs rewritten to `{link_base}/docs/...`: `""` (relative) for REST,
+    `settings.PUBLIC_UI_URL` for MCP, whose clients have no page to resolve a relative link."""
     check_path(path)
     page = await _visible_page(db, actor, path)
     version = await _current_version(db, page)
@@ -396,7 +399,7 @@ async def get_page(db: AsyncSession, *, actor: Actor, path: str) -> PageView:
     if relpath is not None:
         # Links between repo docs resolve to doc pages on read; the version keeps the raw source
         # (Pitfall 7). Link text never changes a heading, so the outline above stays valid.
-        body = doc_outline.rewrite_links(relpath, body, base="")
+        body = doc_outline.rewrite_links(relpath, body, base=link_base)
     superseded_by, supersedes = await _supersede_links(db, actor, page)
     return PageView(
         page=page,
