@@ -257,7 +257,10 @@ describe('UsersPage', () => {
     it('no handle shows a secondary dash', () => {
       listState.data = [me, user({ id: 2, name: 'Boris', username: 'boris', role: 'member', github_login: null })]
       renderPage()
-      const dash = within(rowFor('Boris')).getByText('—')
+      // Email and Telegram (05.1-15) also show a dash for Boris, so read the GitHub cell.
+      const headers = screen.getAllByRole('columnheader').map((h) => h.textContent)
+      const githubCell = within(rowFor('Boris')).getAllByRole('cell')[headers.indexOf('GitHub')]
+      const dash = within(githubCell).getByText('—')
       expect(dash.closest('.ant-typography')).toHaveClass('ant-typography-secondary')
     })
 

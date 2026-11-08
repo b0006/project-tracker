@@ -6,6 +6,7 @@ import {
   GithubOutlined,
   KeyOutlined,
   LinkOutlined,
+  MailOutlined,
   MoreOutlined,
   StopOutlined,
   UserSwitchOutlined,
@@ -25,6 +26,7 @@ import {
 import { errorMessage, getErrorCode } from '@/shared/api'
 import { getRouteRoot } from '@/shared/const/router'
 import { OneTimeSecret } from '@/shared/ui/OneTimeSecret'
+import { ContactDetailsModal } from './ContactDetailsModal'
 import { GitHubHandleModal } from './GitHubHandleModal'
 import { SignInLinkReveal, type SignInLink } from './SignInLinkReveal'
 
@@ -54,8 +56,8 @@ interface Reveal {
  * The lead's controls for one Users row (UI-SPEC §2, §3): reset password (confirm → one-time
  * reveal), copy a one-time sign-in link (confirm → reveal, U22/U23: active teammates other than
  * the caller), make lead / member, deactivate, and reactivate. Every action is open menu → pick →
- * confirm, except Reactivate and GitHub handle (its own modal, U15: every active user, the lead
- * included). The last active lead cannot be demoted or deactivated here; the
+ * confirm, except Reactivate, GitHub handle and Email and Telegram (their own modals, U15/U24:
+ * every active user, the lead included). The last active lead cannot be demoted or deactivated here; the
  * server's `last_lead` guard stays authoritative for races.
  */
 export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
@@ -71,6 +73,7 @@ export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
   const [reveal, setReveal] = useState<Reveal | null>(null)
   const [revealOpen, setRevealOpen] = useState(false)
   const [handleOpen, setHandleOpen] = useState(false)
+  const [contactOpen, setContactOpen] = useState(false)
   const [signInLink, setSignInLink] = useState<SignInLink | null>(null)
   const [signInLinkOpen, setSignInLinkOpen] = useState(false)
   // AntD keeps Esc and Not now live while the confirm's OK loads, so the menu could start a second
@@ -227,6 +230,8 @@ export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
   }
 
   const githubItem = { key: 'github', icon: <GithubOutlined />, label: 'GitHub handle' }
+  // U24: every active user, the lead included.
+  const contactItem = { key: 'contact', icon: <MailOutlined />, label: 'Email and Telegram' }
 
   let items: MenuProps['items']
   if (!user.is_active) {
@@ -240,10 +245,11 @@ export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
     ]
   } else if (isSelf) {
     // Your own password lives in Settings; the server refuses self-deactivation.
-    items = isLead ? [githubItem, roleItem] : [githubItem]
+    items = isLead ? [githubItem, contactItem, roleItem] : [githubItem, contactItem]
   } else {
     items = [
       githubItem,
+      contactItem,
       {
         key: 'signin-link',
         icon: <LinkOutlined />,
@@ -267,6 +273,7 @@ export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
 
   const onMenuClick: MenuProps['onClick'] = ({ key }) => {
     if (key === 'github') setHandleOpen(true)
+    else if (key === 'contact') setContactOpen(true)
     else if (key === 'signin-link') confirmSignInLink()
     else if (key === 'reset') confirmReset()
     else if (key === 'role') confirmRole()
@@ -285,7 +292,15 @@ export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
         />
       </Dropdown>
       {user.is_active && (
-        <GitHubHandleModal user={user} open={handleOpen} onClose={() => setHandleOpen(false)} />
+        <>
+          <GitHubHandleModal user={user} open={handleOpen} onClose={() => setHandleOpen(false)} />
+          <ContactDetailsModal
+            user={user}
+            isSelf={isSelf}
+            open={contactOpen}
+            onClose={() => setContactOpen(false)}
+          />
+        </>
       )}
       <SignInLinkReveal
         open={signInLinkOpen}

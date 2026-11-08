@@ -1,7 +1,16 @@
 import { useRef, useState } from 'react'
 import { App, Button, Checkbox, Form, Input, Modal, Radio, Space, Typography, theme } from 'antd'
-import { GithubOutlined } from '@ant-design/icons'
-import { buildLoginMessage, useCreateUserMutation } from '@/entities/User'
+import { GithubOutlined, MailOutlined } from '@ant-design/icons'
+import {
+  buildLoginMessage,
+  EMAIL_INVALID,
+  EMAIL_MAX,
+  isValidTelegram,
+  normalizeEmail,
+  normalizeTelegram,
+  TELEGRAM_INVALID,
+  useCreateUserMutation,
+} from '@/entities/User'
 import {
   InviteOutcomeAlert,
   isValidGithubHandle,
@@ -23,6 +32,8 @@ interface FormValues {
   username: string
   name: string
   role: 'member' | 'lead'
+  email?: string
+  telegram_handle?: string
   github_login?: string
   send_invite?: boolean
 }
@@ -40,6 +51,10 @@ interface Reveal {
 const USERNAME_RE = /^[A-Za-z0-9._-]{2,32}$/
 const USERNAME_INVALID = 'Use 2–32 letters, numbers, dots, dashes or underscores.'
 
+const EMAIL_EXTRA =
+  "They can sign in with it and get sign-in links. It's saved as unconfirmed, and no email is sent now."
+const TELEGRAM_EXTRA = 'Their Telegram username. A leading @ is fine.'
+
 const HANDLE_EXTRA =
   'Their GitHub username. Tickets move when they push or open PRs either way; with the handle, the work is credited to them. A leading @ is fine.'
 
@@ -49,12 +64,19 @@ const FIELD_OF_CODE: Record<string, keyof FormValues> = {
   username_invalid: 'username',
   github_login_taken: 'github_login',
   github_login_invalid: 'github_login',
+  email_taken: 'email',
+  email_invalid: 'email',
+  telegram_taken: 'telegram_handle',
+  telegram_invalid: 'telegram_handle',
 }
 
 /**
  * Create account (UI-SPEC "Create account modal", §3): one modal with two steps, form → reveal,
  * like IssueApiTokenModal. The ternary below swaps the props of the same Modal in place. While
  * the temporary password shows, the only exit is "I've saved the password".
+ *
+ * The optional Email and Telegram (D-02) follow Display name and go with the create request only
+ * when filled, with the registration-page rules and their server codes under the fields.
  *
  * The optional GitHub handle (U15–U17) goes with the create request, and with a server token and
  * a valid handle an unchecked invite checkbox appears (nothing while the GitHub status loads, the
@@ -91,6 +113,9 @@ export const UserForm = ({ open, onClose }: Props) => {
       return
     }
     const githubLogin = normalizeGithubHandle(values.github_login)
+    // D-02: sent only when filled; a lead-set email is saved unconfirmed and no mail goes out.
+    const email = normalizeEmail(values.email)
+    const telegram = normalizeTelegram(values.telegram_handle)
     const sendInvite = showInvite && values.send_invite === true && githubLogin !== ''
     const org = status?.org ?? ''
     submitting.current = true
@@ -100,6 +125,8 @@ export const UserForm = ({ open, onClose }: Props) => {
           username: values.username.trim(),
           name: values.name.trim(),
           role: values.role,
+          ...(email ? { email } : {}),
+          ...(telegram ? { telegram_handle: telegram } : {}),
           ...(githubLogin ? { github_login: githubLogin } : {}),
           ...(sendInvite ? { send_invite: true } : {}),
         },
@@ -191,6 +218,7 @@ export const UserForm = ({ open, onClose }: Props) => {
     >
       <Form
         form={form}
+        name="create-account"
         layout="vertical"
         preserve={false}
         initialValues={{ role: 'member' }}
@@ -228,6 +256,48 @@ export const UserForm = ({ open, onClose }: Props) => {
           ]}
         >
           <Input placeholder="Andrey Petrov" onPressEnter={() => void handleSubmit()} />
+        </Form.Item>
+        <Form.Item
+          label="Email (optional)"
+          name="email"
+          extra={EMAIL_EXTRA}
+          rules={[
+            { type: 'email', transform: (v?: string) => v?.trim(), message: EMAIL_INVALID },
+            { max: EMAIL_MAX, transform: (v?: string) => v?.trim(), message: EMAIL_INVALID },
+          ]}
+        >
+          <Input
+            prefix={<MailOutlined />}
+            type="email"
+            placeholder="andrey@example.com"
+            autoComplete="off"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            onPressEnter={() => void handleSubmit()}
+          />
+        </Form.Item>
+        <Form.Item
+          label="Telegram (optional)"
+          name="telegram_handle"
+          extra={TELEGRAM_EXTRA}
+          rules={[
+            {
+              validator: (_, value: string | undefined) => {
+                const handle = normalizeTelegram(value)
+                if (handle === null || isValidTelegram(handle)) return Promise.resolve()
+                return Promise.reject(new Error(TELEGRAM_INVALID))
+              },
+            },
+          ]}
+        >
+          <Input
+            placeholder="@ivan_petrov"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            onPressEnter={() => void handleSubmit()}
+          />
         </Form.Item>
         <Form.Item
           label="GitHub handle (optional)"
