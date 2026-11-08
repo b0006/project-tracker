@@ -7,10 +7,12 @@ reads (GET and PATCH) into `doc_links`; list rows keep them empty.
 from __future__ import annotations
 
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
 from httpx import AsyncClient
 
+from src.core.config import settings
 from src.core.db import SessionLocal
 from src.services import docs_service
 
@@ -80,3 +82,165 @@ async def test_list_rows_keep_doc_links_empty(client: AsyncClient, synced, membe
 async def test_a_ticket_without_links_has_none(client: AsyncClient, synced, member_auth):
     t = await _ticket(client, member_auth, "Nothing to read here.")
     assert await _links(client, member_auth, t["key"]) == []
+
+
+# ── Stale, hidden, encoded and foreign links (Task 2) ────────────────────────
+
+MCP_ANCHOR = "1-получите-личный-токен"
+MCP_HEADING = "1. Получите личный токен"
+
+
+async def _team_page(client: AsyncClient, lead_auth: dict, **body) -> dict:
+    payload = {"title": "Login flow", "body_md": "Intro.\n\n## Flow\n\nSteps.\n", **body}
+    r = await client.post("/api/v1/docs/pages", json=payload, headers=lead_auth)
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+async def test_an_absolute_link_on_the_ui_host_with_an_encoded_cyrillic_anchor_resolves(
+    client: AsyncClient, synced, member_auth, monkeypatch
+):
+    monkeypatch.setattr(settings, "PUBLIC_UI_URL", "https://ulbi.soadap.com/")
+    encoded = quote(MCP_ANCHOR)
+    t = await _ticket(
+        client, member_auth, f"Setup: https://ulbi.soadap.com/docs/guides/mcp-setup#{encoded}"
+    )
+    [link] = await _links(client, member_auth, t["key"])
+    assert link["path"] == "guides/mcp-setup"
+    assert link["anchor"] == MCP_ANCHOR
+    assert link["section_heading"] == MCP_HEADING
+    assert link["exists"] is True
+
+
+async def test_a_missing_section_keeps_the_page_title_and_a_missing_page_has_none(
+    client: AsyncClient, synced, member_auth
+):
+    t = await _ticket(client, member_auth, "/docs/tracker/architecture#gone and /docs/product/nope")
+    assert await _links(client, member_auth, t["key"]) == [
+        {
+            "path": "tracker/architecture",
+            "anchor": "gone",
+            "page_title": "Architecture: Project Tracker",
+            "section_heading": None,
+            "exists": False,
+        },
+        {
+            "path": "product/nope",
+            "anchor": None,
+            "page_title": None,
+            "section_heading": None,
+            "exists": False,
+        },
+    ]
+
+
+async def test_a_lead_only_page_is_missing_for_a_member_and_titled_for_the_lead(
+    client: AsyncClient, lead_auth, member_auth
+):
+    await _team_page(
+        client, lead_auth, path="lead/teamlead-memo", title="Памятка тимлида", visibility="lead"
+    )
+    t = await _ticket(client, member_auth, "See /docs/lead/teamlead-memo#flow")
+    assert await _links(client, lead_auth, t["key"]) == [
+        {
+            "path": "lead/teamlead-memo",
+            "anchor": "flow",
+            "page_title": "Памятка тимлида",
+            "section_heading": "Flow",
+            "exists": True,
+        }
+    ]
+    assert await _links(client, member_auth, t["key"]) == [
+        {
+            "path": "lead/teamlead-memo",
+            "anchor": "flow",
+            "page_title": None,
+            "section_heading": None,
+            "exists": False,
+        }
+    ]
+
+
+async def test_an_archived_page_still_exists(client: AsyncClient, lead_auth, member_auth):
+    page = await _team_page(client, lead_auth, path="product/login")
+    r = await client.post(f"/api/v1/docs/pages/{page['id']}/archive", headers=lead_auth)
+    assert r.status_code == 200, r.text
+    t = await _ticket(client, member_auth, "/docs/product/login#flow")
+    [link] = await _links(client, member_auth, t["key"])
+    assert link["exists"] is True
+    assert link["page_title"] == "Login flow"
+    assert link["section_heading"] == "Flow"
+
+
+async def test_links_are_deduplicated_in_order_description_first(
+    client: AsyncClient, synced, member_auth
+):
+    t = await _ticket(
+        client,
+        member_auth,
+        "/docs/tracker/architecture#data-model then /docs/tracker/architecture#data-model "
+        "and (/docs/conventions/frontend)",
+    )
+    r = await client.post(
+        f"{TICKETS}/{t['key']}/comments",
+        json={
+            "body_md": "[again](/docs/tracker/architecture#data-model) and /docs/guides/mcp-setup"
+        },
+        headers=member_auth,
+    )
+    assert r.status_code == 201, r.text
+    links = await _links(client, member_auth, t["key"])
+    assert [(x["path"], x["anchor"]) for x in links] == [
+        ("tracker/architecture", "data-model"),
+        ("conventions/frontend", None),
+        ("guides/mcp-setup", None),
+    ]
+
+
+async def test_comments_come_oldest_first_and_at_most_twenty_links_are_kept(
+    client: AsyncClient, member_auth
+):
+    t = await _ticket(client, member_auth, " ".join(f"/docs/product/p{i}" for i in range(15)))
+    for body in (
+        "/docs/product/c1 /docs/product/c2",
+        "/docs/product/c3 /docs/product/c4",
+        " ".join(f"/docs/product/c{i}" for i in range(5, 11)),
+    ):
+        r = await client.post(
+            f"{TICKETS}/{t['key']}/comments", json={"body_md": body}, headers=member_auth
+        )
+        assert r.status_code == 201, r.text
+    links = await _links(client, member_auth, t["key"])
+    assert len(links) == docs_service.DOC_LINK_LIMIT == 20
+    assert [x["path"] for x in links] == [f"product/p{i}" for i in range(15)] + [
+        f"product/c{i}" for i in range(1, 6)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("https://evil.example/docs/x", []),
+        ("foo/docs/x", []),
+        ("/docs/a/b/c/d/e", []),
+        ("/docs/x/", [("x", None)]),
+        ("/docs/a/b/c/d", [("a/b/c/d", None)]),
+        ("see /docs/tracker/architecture#data-model.", [("tracker/architecture", "data-model")]),
+        ("`/docs/x#y`", []),
+        ("/docs/x#", [("x", None)]),
+        ("/docs/Tracker/x", []),
+        ("/docs/_new", []),
+        ("<http://localhost:5173/docs/x#y>", [("x", "y")]),
+    ],
+)
+def test_extraction_rules(text, expected, monkeypatch):
+    monkeypatch.setattr(settings, "PUBLIC_UI_URL", "http://localhost:5173")
+    got = docs_service.extract_doc_links([text])
+    assert [(r.path, r.anchor) for r in got] == expected
+
+
+def test_only_the_configured_host_counts_as_absolute(monkeypatch):
+    monkeypatch.setattr(settings, "PUBLIC_UI_URL", "https://ulbi.soadap.com")
+    assert docs_service.extract_doc_links(["http://localhost:5173/docs/x"]) == []
+    got = docs_service.extract_doc_links(["https://ulbi.soadap.com/docs/x"])
+    assert [(r.path, r.anchor) for r in got] == [("x", None)]
