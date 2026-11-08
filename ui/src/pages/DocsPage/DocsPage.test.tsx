@@ -1,5 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { authReducer, setUser, type User } from '@/entities/User'
 import type { DocPage, DocTreeRow } from '@/entities/Doc'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
+import { APP_NAME } from '@/shared/const/app'
 import { RoutePaths, getRouteDocs } from '@/shared/const/router'
 import { DocsPage } from './DocsPage'
 
@@ -149,5 +150,20 @@ describe('DocsPage', () => {
     expect(frontend).toHaveAttribute('href', '/docs/conventions/frontend')
     const links = screen.getAllByRole('link').map((a) => a.getAttribute('href'))
     expect(links).toEqual(['/docs/conventions/frontend', '/docs/tracker/architecture'])
+  })
+
+  it.each(['/docs/Bad_Path', '/docs/a/b/c/d/e', '/docs/a/../b'])(
+    'shows No page here for %s and sends no request',
+    async (url) => {
+      renderAt(url)
+      expect(await screen.findByText('No page here')).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: 'Go to Docs' })).toHaveAttribute('href', '/docs')
+      expect(requests.filter((r) => r.startsWith('/docs/pages'))).toEqual([])
+    },
+  )
+
+  it('titles the landing Docs · {APP_NAME}', async () => {
+    renderAt('/docs', { '/docs/tree': () => json(200, { pages: [] }) })
+    await waitFor(() => expect(document.title).toBe(`Docs · ${APP_NAME}`))
   })
 })

@@ -1,0 +1,613 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="14" failures="10" errors="0" time="9.409066167">
+    <testsuite name="src/pages/DocsPage/DocsPage.test.tsx" timestamp="2026-11-08T14:35:12.986Z" hostname="Mac" tests="7" failures="4" errors="0" skipped="0" time="4.229967417">
+        <testcase classname="src/pages/DocsPage/DocsPage.test.tsx" name="DocsPage &gt; renders /docs/tracker/architecture with the server anchors as heading ids" time="0.106194541">
+        </testcase>
+        <testcase classname="src/pages/DocsPage/DocsPage.test.tsx" name="DocsPage &gt; trims a trailing slash off the splat" time="0.033733167">
+        </testcase>
+        <testcase classname="src/pages/DocsPage/DocsPage.test.tsx" name="DocsPage &gt; lists every tree page on /docs as a link, ordered by path" time="0.048138875">
+        </testcase>
+        <testcase classname="src/pages/DocsPage/DocsPage.test.tsx" name="DocsPage &gt; shows No page here for /docs/Bad_Path and sends no request" time="1.010503584">
+            <failure message="Unable to find an element with the text: No page here. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    /&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    /&gt;
+  &lt;/div&gt;
+&lt;/body&gt;" type="TestingLibraryElementError">
+TestingLibraryElementError: Unable to find an element with the text: No page here. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    /&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    /&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+ ❯ waitForWrapper node_modules.nosync/@testing-library/dom/dist/wait-for.js:163:27
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:86:33
+ ❯ src/pages/DocsPage/DocsPage.test.tsx:159:27
+            </failure>
+        </testcase>
+        <testcase classname="src/pages/DocsPage/DocsPage.test.tsx" name="DocsPage &gt; shows No page here for /docs/a/b/c/d/e and sends no request" time="1.011872125">
+            <failure message="Unable to find an element with the text: No page here. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    /&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    /&gt;
+  &lt;/div&gt;
+&lt;/body&gt;" type="TestingLibraryElementError">
+TestingLibraryElementError: Unable to find an element with the text: No page here. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    /&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    /&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+ ❯ waitForWrapper node_modules.nosync/@testing-library/dom/dist/wait-for.js:163:27
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:86:33
+ ❯ src/pages/DocsPage/DocsPage.test.tsx:159:27
+            </failure>
+        </testcase>
+        <testcase classname="src/pages/DocsPage/DocsPage.test.tsx" name="DocsPage &gt; shows No page here for /docs/a/../b and sends no request" time="1.006381375">
+            <failure message="Unable to find an element with the text: No page here. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    /&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    /&gt;
+  &lt;/div&gt;
+&lt;/body&gt;" type="TestingLibraryElementError">
+TestingLibraryElementError: Unable to find an element with the text: No page here. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    /&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    /&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+ ❯ waitForWrapper node_modules.nosync/@testing-library/dom/dist/wait-for.js:163:27
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:86:33
+ ❯ src/pages/DocsPage/DocsPage.test.tsx:159:27
+            </failure>
+        </testcase>
+        <testcase classname="src/pages/DocsPage/DocsPage.test.tsx" name="DocsPage &gt; titles the landing Docs · {APP_NAME}" time="1.012140833">
+            <failure message="expected &apos;&apos; to be &apos;Docs · Project Tracker&apos; // Object.is equality
+
+Ignored nodes: comments, script, style
+&lt;html&gt;
+  &lt;head /&gt;
+  &lt;body&gt;
+    &lt;div&gt;
+      &lt;div
+        class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+      &gt;
+        &lt;div
+          style=&quot;max-width: 760px;&quot;
+        &gt;
+          &lt;h3
+            class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+          &gt;
+            Docs
+          &lt;/h3&gt;
+          &lt;div
+            class=&quot;ant-typography ant-typography-secondary css-dev-only-do-not-override-xogyor css-var-root&quot;
+          &gt;
+            The team&apos;s conventions, the tracker&apos;s architecture and ADRs, and the product&apos;s architecture. Pages marked Maintained in the repo change through pull requests.
+          &lt;/div&gt;
+          &lt;div
+            class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-stretch ant-flex-vertical&quot;
+            style=&quot;gap: 4px;&quot;
+          /&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/body&gt;
+&lt;/html&gt;..." type="AssertionError">
+AssertionError: expected &apos;&apos; to be &apos;Docs · Project Tracker&apos; // Object.is equality
+
+Ignored nodes: comments, script, style
+&lt;html&gt;
+  &lt;head /&gt;
+  &lt;body&gt;
+    &lt;div&gt;
+      &lt;div
+        class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+      &gt;
+        &lt;div
+          style=&quot;max-width: 760px;&quot;
+        &gt;
+          &lt;h3
+            class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+          &gt;
+            Docs
+          &lt;/h3&gt;
+          &lt;div
+            class=&quot;ant-typography ant-typography-secondary css-dev-only-do-not-override-xogyor css-var-root&quot;
+          &gt;
+            The team&apos;s conventions, the tracker&apos;s architecture and ADRs, and the product&apos;s architecture. Pages marked Maintained in the repo change through pull requests.
+          &lt;/div&gt;
+          &lt;div
+            class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-stretch ant-flex-vertical&quot;
+            style=&quot;gap: 4px;&quot;
+          /&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/body&gt;
+&lt;/html&gt;...
+
+- Expected
++ Received
+
+- Docs · Project Tracker
+
+ ❯ src/pages/DocsPage/DocsPage.test.tsx:167:48
+ ❯ runWithExpensiveErrorDiagnosticsDisabled node_modules.nosync/@testing-library/dom/dist/config.js:47:12
+ ❯ checkCallback node_modules.nosync/@testing-library/dom/dist/wait-for.js:124:77
+ ❯ Timeout.checkRealTimersCallback node_modules.nosync/@testing-library/dom/dist/wait-for.js:118:16
+            </failure>
+        </testcase>
+    </testsuite>
+    <testsuite name="src/widgets/DocView/DocView.test.tsx" timestamp="2026-11-08T14:35:12.989Z" hostname="Mac" tests="7" failures="6" errors="0" skipped="0" time="5.17909875">
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView states &gt; shows the page skeleton (a title and 8 rows) while the page loads" time="0.065677833">
+            <failure message="expected null not to be null" type="AssertionError">
+AssertionError: expected null not to be null
+ ❯ src/widgets/DocView/DocView.test.tsx:105:26
+            </failure>
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView states &gt; says it could not load the page on a 500, and Reload page fetches again" time="1.009066042">
+            <failure message="Unable to find an element with the text: Couldn&apos;t load this page.. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    /&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    /&gt;
+  &lt;/div&gt;
+&lt;/body&gt;" type="TestingLibraryElementError">
+TestingLibraryElementError: Unable to find an element with the text: Couldn&apos;t load this page.. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    /&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    /&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+ ❯ waitForWrapper node_modules.nosync/@testing-library/dom/dist/wait-for.js:163:27
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:86:33
+ ❯ src/widgets/DocView/DocView.test.tsx:115:25
+            </failure>
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView states &gt; shows No page here for a not_found answer" time="1.013537375">
+            <failure message="Unable to find an element with the text: No page here. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    /&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    /&gt;
+  &lt;/div&gt;
+&lt;/body&gt;" type="TestingLibraryElementError">
+TestingLibraryElementError: Unable to find an element with the text: No page here. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    /&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    /&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+ ❯ waitForWrapper node_modules.nosync/@testing-library/dom/dist/wait-for.js:163:27
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:86:33
+ ❯ src/widgets/DocView/DocView.test.tsx:127:25
+            </failure>
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView states &gt; shows No page here for a invalid_doc_path answer" time="1.007599875">
+            <failure message="Unable to find an element with the text: No page here. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    /&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    /&gt;
+  &lt;/div&gt;
+&lt;/body&gt;" type="TestingLibraryElementError">
+TestingLibraryElementError: Unable to find an element with the text: No page here. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    /&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    /&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+ ❯ waitForWrapper node_modules.nosync/@testing-library/dom/dist/wait-for.js:163:27
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:86:33
+ ❯ src/widgets/DocView/DocView.test.tsx:127:25
+            </failure>
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView title rule &gt; uses the body h1 as the title and synthesizes nothing" time="0.0606245">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView title rule &gt; synthesizes one 24/600 title above a body with no leading h1, with no Copy link" time="1.007865458">
+            <failure message="Unable to find role=&quot;heading&quot;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;h2
+            id=&quot;overview&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Overview
+          &lt;/h2&gt;
+          
+
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            The login flow.
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;h2
+            id=&quot;overview&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Overview
+          &lt;/h2&gt;
+          
+
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            The login flow.
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;" type="TestingLibraryElementError">
+TestingLibraryElementError: Unable to find role=&quot;heading&quot;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;h2
+            id=&quot;overview&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Overview
+          &lt;/h2&gt;
+          
+
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            The login flow.
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;h2
+            id=&quot;overview&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Overview
+          &lt;/h2&gt;
+          
+
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            The login flow.
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+ ❯ waitForWrapper node_modules.nosync/@testing-library/dom/dist/wait-for.js:163:27
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:86:33
+ ❯ src/widgets/DocView/DocView.test.tsx:163:32
+            </failure>
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView document.title &gt; names the page and restores the previous title on unmount" time="1.013279209">
+            <failure message="expected &apos;Before&apos; to be &apos;Architecture: Project Tracker · Docs …&apos; // Object.is equality
+
+Ignored nodes: comments, script, style
+&lt;html&gt;
+  &lt;head&gt;
+    &lt;title&gt;
+      Before
+    &lt;/title&gt;
+  &lt;/head&gt;
+  &lt;body&gt;
+    &lt;div&gt;
+      &lt;div
+        class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+      &gt;
+        &lt;div
+          style=&quot;max-width: 760px; min-width: 0px;&quot;
+        &gt;
+          &lt;div
+            class=&quot;markdown-body&quot;
+            style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+          &gt;
+            &lt;h1
+              id=&quot;architecture-project-tracker&quot;
+              style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+              tabindex=&quot;-1&quot;
+            &gt;
+              Architecture: Project Tracker
+            &lt;/h1&gt;
+            
+
+            &lt;h2
+              id=&quot;data-model&quot;
+              style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+              tabindex=&quot;-1&quot;
+            &gt;
+              Data model
+            &lt;/h2&gt;
+            
+
+            &lt;p
+              style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+            &gt;
+              Tables.
+            &lt;/p&gt;
+          &lt;/div&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/body&gt;
+&lt;/html&gt;..." type="AssertionError">
+AssertionError: expected &apos;Before&apos; to be &apos;Architecture: Project Tracker · Docs …&apos; // Object.is equality
+
+Ignored nodes: comments, script, style
+&lt;html&gt;
+  &lt;head&gt;
+    &lt;title&gt;
+      Before
+    &lt;/title&gt;
+  &lt;/head&gt;
+  &lt;body&gt;
+    &lt;div&gt;
+      &lt;div
+        class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+      &gt;
+        &lt;div
+          style=&quot;max-width: 760px; min-width: 0px;&quot;
+        &gt;
+          &lt;div
+            class=&quot;markdown-body&quot;
+            style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+          &gt;
+            &lt;h1
+              id=&quot;architecture-project-tracker&quot;
+              style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+              tabindex=&quot;-1&quot;
+            &gt;
+              Architecture: Project Tracker
+            &lt;/h1&gt;
+            
+
+            &lt;h2
+              id=&quot;data-model&quot;
+              style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+              tabindex=&quot;-1&quot;
+            &gt;
+              Data model
+            &lt;/h2&gt;
+            
+
+            &lt;p
+              style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+            &gt;
+              Tables.
+            &lt;/p&gt;
+          &lt;/div&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/body&gt;
+&lt;/html&gt;...
+
+Expected: &quot;Architecture: Project Tracker · Docs · Project Tracker&quot;
+Received: &quot;Before&quot;
+
+ ❯ src/widgets/DocView/DocView.test.tsx:181:30
+ ❯ runWithExpensiveErrorDiagnosticsDisabled node_modules.nosync/@testing-library/dom/dist/config.js:47:12
+ ❯ checkCallback node_modules.nosync/@testing-library/dom/dist/wait-for.js:124:77
+ ❯ Timeout.checkRealTimersCallback node_modules.nosync/@testing-library/dom/dist/wait-for.js:118:16
+            </failure>
+        </testcase>
+    </testsuite>
+</testsuites>
