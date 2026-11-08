@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { describeEvent, type ActivityEvent, type EventKind } from '@/entities/Notification'
+import { KIND_LABEL, describeEvent, type ActivityEvent, type EventKind } from '@/entities/Notification'
 
 const nameOf = (id: number | null | undefined) => (id === 1 ? 'Lena' : id == null ? '—' : `#${id}`)
 
@@ -91,3 +91,64 @@ describe('describeEvent: existing kinds keep their wording', () => {
     expect(summary(kind, payload)).toBe(expected)
   })
 })
+
+describe('describeEvent: GitHub (D-17, U28)', () => {
+  const gh = (payload: Record<string, unknown>, kind = 'GIT_LINK', actor_id: number | null = 99) =>
+    describeEvent(event(kind, payload, actor_id), nameOf)
+
+  it('credits the github system user (not in the users list) to GitHub', () => {
+    expect(gh({ change: 'linked', kind: 'pr', pr: 12, source: 'github' }).actor).toBe('GitHub')
+  })
+
+  it('credits a mapped teammate by name', () => {
+    expect(gh({ change: 'linked', kind: 'pr', pr: 12, source: 'github' }, 'GIT_LINK', 1).actor).toBe(
+      'Lena',
+    )
+  })
+
+  it('an unknown actor without source github keeps the #id fallback', () => {
+    expect(gh({ change: 'linked_manually', kind: 'pr', pr: 12, source: 'manual' }).actor).toBe('#99')
+  })
+
+  it.each([
+    [{ from: 'IN_PROGRESS', to: 'IN_REVIEW', source: 'github', pr: 12, ref: 'feat/UL-42-login' }, 'status IN_PROGRESS → IN_REVIEW · from PR #12'],
+    [{ from: 'TODO', to: 'IN_PROGRESS', source: 'github', ref: 'feat/UL-42-login', pr: null }, 'status TODO → IN_PROGRESS · from branch feat/UL-42-login'],
+    [{ from: 'IN_REVIEW', to: 'DONE', source: 'github', via: 'reconcile' }, 'status IN_REVIEW → DONE'],
+    [{ from: 'TODO', to: 'IN_PROGRESS' }, 'status TODO → IN_PROGRESS'],
+  ])('STATUS_CHANGE %j → %s', (payload, expected) => {
+    expect(gh(payload, 'STATUS_CHANGE').summary).toBe(expected)
+  })
+
+  it.each([
+    [{ change: 'linked', kind: 'pr', pr: 12 }, 'linked PR #12'],
+    [{ change: 'linked', kind: 'branch', ref: 'feat/UL-42-login' }, 'linked branch feat/UL-42-login'],
+    [{ change: 'revert_linked', kind: 'pr', pr: 14 }, "linked revert PR #14 (it doesn't move the ticket)"],
+    [{ change: 'revert_linked', kind: 'branch', ref: 'revert-12' }, "linked revert branch revert-12 (it doesn't move the ticket)"],
+    [{ change: 'unlinked', kind: 'pr', pr: 12 }, 'unlinked PR #12'],
+    [{ change: 'review_changed', kind: 'pr', pr: 12, review: 'changes_requested' }, 'PR #12: changes requested'],
+    [{ change: 'review_changed', kind: 'pr', pr: 12, review: 'approved' }, 'PR #12: approved'],
+    [{ change: 'review_changed', kind: 'pr', pr: 12, review: 'review_required' }, 'PR #12: review needed'],
+    [{ change: 'ci_changed', kind: 'pr', pr: 12, ci: 'failure' }, 'PR #12: CI failing'],
+    [{ change: 'ci_changed', kind: 'pr', pr: 12, ci: 'success' }, 'PR #12: CI passed'],
+    [{ change: 'ci_changed', kind: 'pr', pr: 12, ci: 'pending' }, 'PR #12: CI running'],
+    [{ change: 'linked_manually', kind: 'pr', pr: 12 }, 'linked PR #12 by hand'],
+    [{ change: 'something_new', kind: 'pr', pr: 12 }, 'GitHub update'],
+    [{ change: 'ci_changed', kind: 'pr', pr: 12, ci: 'weird' }, 'GitHub update'],
+    [{ change: 'linked', kind: 'pr' }, 'GitHub update'],
+    [{}, 'GitHub update'],
+  ])('GIT_LINK %j → %s', (payload, expected) => {
+    expect(gh({ source: 'github', ...payload }).summary).toBe(expected)
+  })
+
+  it('a markup ref stays a plain string (rendered as React text)', () => {
+    const ref = '<img src=x onerror=alert(1)>'
+    expect(gh({ change: 'linked', kind: 'branch', ref, source: 'github' }).summary).toBe(
+      `linked branch ${ref}`,
+    )
+  })
+
+  it('KIND_LABEL.GIT_LINK is GitHub update', () => {
+    expect(KIND_LABEL.GIT_LINK).toBe('GitHub update')
+  })
+})
+

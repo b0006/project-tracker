@@ -1,8 +1,8 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { authReducer } from '@/entities/User'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
@@ -48,6 +48,7 @@ const note = (id: number, reason: string | undefined, event: object) => ({
 })
 
 let NOTIFICATIONS: unknown[] = []
+let READ_BODIES: unknown[] = []
 
 const BASE_NOTIFICATIONS = [
   {
@@ -70,10 +71,16 @@ const BASE_NOTIFICATIONS = [
 
 beforeEach(() => {
   NOTIFICATIONS = BASE_NOTIFICATIONS
+  READ_BODIES = []
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: unknown) => {
-      const path = new URL((input as Request).url).pathname
+      const req = input as Request
+      const path = new URL(req.url).pathname
+      if (req.method === 'POST' && path.endsWith('/notifications/read')) {
+        READ_BODIES.push(JSON.parse(await req.clone().text()))
+        return new Response(null, { status: 204 })
+      }
       if (path.endsWith('/notifications')) return json(NOTIFICATIONS)
       if (path.endsWith('/users')) return json(USERS)
       return json([])
@@ -87,6 +94,9 @@ afterEach(() => {
   clearAccessToken()
 })
 
+// Shows where a click-through navigated to.
+const Where = () => <div data-testid="where">{useLocation().pathname + useLocation().search}</div>
+
 const renderPanel = () => {
   const store = configureStore({
     reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
@@ -97,6 +107,7 @@ const renderPanel = () => {
       <MemoryRouter>
         <App>
           <NotificationsPanel open onClose={() => {}} />
+          <Where />
         </App>
       </MemoryRouter>
     </Provider>,
@@ -143,5 +154,67 @@ describe('NotificationsPanel', () => {
     expect(await screen.findByText(payload)).toBeInTheDocument()
     expect(container.querySelector('img')).toBeNull()
     expect(document.querySelector('img')).toBeNull()
+  })
+
+  it('the GitHub system user (not in the users list) is credited as GitHub', async () => {
+    NOTIFICATIONS = [
+      note(13, 'watching', {
+        id: 13,
+        ticket_id: 42,
+        ticket_key: 'UL-42',
+        actor_id: 99,
+        kind: 'GIT_LINK',
+        payload_json: { change: 'ci_changed', kind: 'pr', pr: 12, ci: 'failure', source: 'github' },
+        created_at: '2026-11-09T10:00:00Z',
+      }),
+    ]
+    renderPanel()
+    expect(await screen.findByText('PR #12: CI failing')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText('GitHub')).toBeInTheDocument())
+  })
+})
+
+describe('NotificationsPanel: the Friday report reminder (D-06, U27)', () => {
+  const reminder = (id: number, link: string | null) => ({
+    id,
+    user_id: 2,
+    event_id: null,
+    reason: 'report_reminder',
+    read_at: null,
+    created_at: '2026-11-13T13:00:00Z',
+    event: null,
+    link,
+  })
+
+  it('renders the Report tag and the D-06 sentence; a click opens the report and marks it read', async () => {
+    NOTIFICATIONS = [reminder(20, '/report?cycle=2026-W46'), ...BASE_NOTIFICATIONS]
+    renderPanel()
+    const sentence = await screen.findByText(
+      'Your weekly report draft is ready — review and submit it.',
+    )
+    expect(screen.getByText('Report').closest('.ant-tag')).not.toBeNull()
+    // The mention / ticket rows are unchanged next to it.
+    expect(screen.getByText('added it to 2026-W46')).toBeInTheDocument()
+    expect(screen.getByText('UL-42')).toBeInTheDocument()
+
+    fireEvent.click(sentence)
+    await waitFor(() =>
+      expect(screen.getByTestId('where')).toHaveTextContent('/report?cycle=2026-W46'),
+    )
+    expect(READ_BODIES).toEqual([{ ids: [20] }])
+  })
+
+  it.each([
+    ['https://evil.example/report'],
+    ['/tickets/UL-1'],
+    ['/reporting'],
+    [null],
+  ])('a link %s that is not a /report link falls back to /report', async (link) => {
+    NOTIFICATIONS = [reminder(21, link)]
+    renderPanel()
+    fireEvent.click(
+      await screen.findByText('Your weekly report draft is ready — review and submit it.'),
+    )
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(/^\/report$/))
   })
 })
