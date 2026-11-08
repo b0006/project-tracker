@@ -25,8 +25,9 @@ import { trackerApi } from '@/shared/api'
 //   they invalidate its page's list; delete answers 204 with only the comment id in its argument,
 //   so it invalidates every cached comment list (only the open page's list is mounted);
 // - a ticket's `doc_links` (exists, page title, section heading) are resolved when the ticket is
-//   read, so a save, archive or unarchive also invalidates `Ticket`: the ticket Docs card never
-//   shows a stale title or "exists" from the cache (IN-01). Only mounted ticket queries refetch;
+//   read, so a create, save, archive or unarchive also invalidates `Ticket`: the ticket Docs card
+//   never shows a stale title or "exists" from the cache (IN-01). A create matters most: "Create
+//   this page" starts from a ticket's missing link (R2 WR-03). Only mounted ticket queries refetch;
 // - "Linked from tickets" (05-11) depends on ticket text, which no docs write changes, so it
 //   provides no tag; the page view refetches it on every visit instead.
 trackerApi.enhanceEndpoints({
@@ -64,7 +65,9 @@ trackerApi.enhanceEndpoints({
     },
     createDocPage: {
       invalidatesTags: (result) =>
-        result ? ['DocTree', 'DocHistory', 'team', { type: 'Doc', id: result.path }] : [],
+        result
+          ? ['DocTree', 'DocHistory', 'team', 'Ticket', { type: 'Doc', id: result.path }]
+          : [],
     },
     saveDocPage: {
       invalidatesTags: (result) =>
