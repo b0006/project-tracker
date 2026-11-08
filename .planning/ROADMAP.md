@@ -370,7 +370,23 @@ Plans:
   3. A member's AI client can list, get and search docs over MCP. `get_conventions` with a topic such as `fsd`, `api-layer`, `migrations` or `testing` returns the matching pattern-library rules.
   4. The lead keeps product architecture pages and ADRs, each with a proposed, accepted or superseded status, linked to `spec:*` labels. Opening a spec's progress on the dashboard leads to its architecture section.
 
-**Plans**: TBD
+**Plans:** 14 plans in 13 waves (each plan has at most 15 files and starts with a tracer task; numbered in execution order, sequential on main; wave 2 holds two independent plans)
+
+Plans:
+- [ ] 05-01-PLAN.md — Migration 0013 (docs tables, FTS, append-only versions, visibility), the outline module, the repo sync service, and the REST tree and page read
+- [ ] 05-02-PLAN.md — The worker job `docs_sync`, the `docs-sync` CLI and `DOCS_SOURCE_DIR`, plus the repo-root image build with `.dockerignore` and the deploy.sh bundle
+- [ ] 05-03-PLAN.md — The TS slugger port with a fixture shared with pytest, Markdown docs mode, in-app `/docs` links, and the bundle link check
+- [ ] 05-04-PLAN.md — The lazy DocsPage and DocView (UI tracer), the docs codegen and route helpers
+- [ ] 05-05-PLAN.md — The Docs sidebar item, the grouped page tree, page meta, ADR status tags and supersede links
+- [ ] 05-06-PLAN.md — Docs search (FTS5, prefix terms, visibility), the outline, Copy link and deep-link scrolling
+- [ ] 05-07-PLAN.md — Lead writes over REST: create, save with revision and `stale_doc`, versions, restore, archive, validation, and the authz matrix
+- [ ] 05-08-PLAN.md — The editor UI (New page / Edit, ADR fields, spec labels, Visible to) and its error copy
+- [ ] 05-09-PLAN.md — The History drawer, old-version view, Restore, and Archive / Unarchive in the UI
+- [ ] 05-10-PLAN.md — Ticket `doc_links` and the ticket page Docs card
+- [ ] 05-11-PLAN.md — Doc comments (backend + UI) and "Linked from tickets"
+- [ ] 05-12-PLAN.md — MCP `list_docs`, `get_doc`, `get_conventions`, `save_doc`, the `search` scope, ADR 0019 (cap 30) and `_docs/MCP-SETUP.md`
+- [ ] 05-13-PLAN.md — Spec progress `docs`, the Team page "Architecture →" link, and the lead-only page leak sweep
+- [ ] 05-14-PLAN.md — ARCHITECTURE.md, CLAUDE.md (MCP 29/30, next migration 0014), CHANGELOG and the Docs sync job row
 **UI hint**: yes
 **Research flag**: no.
 **Notes**:
