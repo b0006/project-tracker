@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 4
 current_phase_name: GitHub Automation and Background Worker
 status: executing
-stopped_at: Completed 04-04-PLAN.md
-last_updated: "2026-11-08T03:00:46.671Z"
+stopped_at: Completed 04-05-PLAN.md
+last_updated: "2026-11-08T03:12:22.121Z"
 last_activity: 2026-11-07
 last_activity_desc: Phase 4 execution started
-state_head: c59fc578e46f998aa308d5842de5ddf2bbf0fb50
+state_head: 9be0c5360ae6d55da0db7abd630635647b678151
 progress:
   total_phases: 6
   completed_phases: 3
   total_plans: 47
-  completed_plans: 27
+  completed_plans: 28
   percent: 50
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 ## Current Position
 
 Phase: 4 (GitHub Automation and Background Worker) — EXECUTING
-Plan: 5 of 24
+Plan: 6 of 24
 Status: Ready to execute
 Last activity: 2026-11-07 — Phase 4 execution started
 
@@ -87,6 +87,7 @@ Progress: [█████░░░░░] 50% (3/6 phases; Phase 3: 7/7 plans, 
 | Phase 04 P02 | 6min | 2 tasks | 13 files |
 | Phase 04 P03 | 11min | 3 tasks | 13 files |
 | Phase 04 P04 | 6 min | 2 tasks | 11 files |
+| Phase 04 P05 | 12 min | 2 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -190,6 +191,9 @@ Recent decisions affecting current work:
 - [Phase 04]: 04-04: the webhook 202 body is queued / ignored / duplicate (payload-less rows answer ignored, edge row 3)
 - [Phase 04]: 04-04: InvalidDeliveryError (400 invalid_delivery) lives in github_service so the pure inbox_row and the route share one code
 - [Phase 04]: 04-04: .env.example keeps GITHUB_ORG commented out; an empty value would ignore every delivery
+- [Phase 04]: 04-05: IN_REVIEW -> IN_PROGRESS needs closed_unmerged_now and a closed driving PR among the links; Pattern 3's 'not open_prs' gate dropped
+- [Phase 04]: 04-05: fork and Bot-authored PRs are link-only already in apply_pr_snapshot (D-13)
+- [Phase 04]: 04-05: stored/logged delivery errors carry no payload text (describe_error: pydantic loc+type only, SQL driver message only), one line, <= 500 chars
 
 ### Pending Todos
 
@@ -212,6 +216,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-08T03:00:46.627Z
-Stopped at: Completed 04-04-PLAN.md
+Last session: 2026-11-08T03:12:21.747Z
+Stopped at: Completed 04-05-PLAN.md
 Resume file: None
