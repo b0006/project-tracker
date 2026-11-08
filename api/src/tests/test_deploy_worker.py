@@ -151,6 +151,12 @@ def test_an_empty_secret_key_is_left_alone_but_stops_the_deploy_before_anything_
         "GITHUB_WEBHOOK_SECRET=short-but-not-empty-0123456789a\r",  # a CRLF line ending
         # the last line wins, as in compose
         "GITHUB_WEBHOOK_SECRET=" + "a" * 64 + "\nGITHUB_WEBHOOK_SECRET=abc",
+        # IN-07 R2: measured as compose reads it, so an inline comment or padding never counts
+        "GITHUB_WEBHOOK_SECRET=short-but-not-empty  # rotated 2026-11, the old one was longer",
+        "GITHUB_WEBHOOK_SECRET=short-but-not-empty-0123456789a" + " " * 8,
+        "GITHUB_WEBHOOK_SECRET=" + " " * 8 + "short-but-not-empty-0123456789a",
+        'GITHUB_WEBHOOK_SECRET="short-but-not-empty-0123456789a" # a comment after the quote',
+        "GITHUB_WEBHOOK_SECRET='short-but-not-empty' and some text after the closing quote",
     ],
 )
 def test_a_short_secret_stops_the_deploy_and_is_never_printed(tmp_path: Path, line: str):
@@ -166,7 +172,17 @@ def test_a_short_secret_stops_the_deploy_and_is_never_printed(tmp_path: Path, li
 @needs_tools
 @pytest.mark.parametrize(
     "value",
-    ["x" * 32, "0123456789abcdef" * 4, '"' + "q" * 32 + '"', "'" + "s" * 40 + "'"],
+    [
+        "x" * 32,
+        "0123456789abcdef" * 4,
+        '"' + "q" * 32 + '"',
+        "'" + "s" * 40 + "'",
+        # IN-07 R2: what compose keeps is what counts
+        "x" * 32 + "   # rotated 2026-11",
+        "  " + "y" * 32 + "  ",
+        "abc#" + "z" * 28,  # a '#' with no space before it is part of the value
+        '"' + "w" * 16 + " #" + "w" * 16 + '"  # quoted: the " #" inside the quotes stays',
+    ],
 )
 def test_a_secret_of_32_or_more_characters_passes(tmp_path: Path, value: str):
     env_file = tmp_path / "ulbi-tracker.env"

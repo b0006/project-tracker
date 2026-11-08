@@ -70,15 +70,28 @@ fi
 # --- github secret check (WR-01 surface): before the build, the snapshot or any container change
 # An empty secret makes the webhook smoke check below answer 503, and one under 32 characters makes
 # the production guard stop `migrate` and the api; either would only show after the stack was
-# replaced. The value is read into one variable, measured and dropped; it is never printed. The
-# last line wins (as in compose), and one pair of surrounding quotes is not counted.
+# replaced. The value is read into one variable, measured and dropped; it is never printed. It
+# is measured the way compose's env-file parser reads it (IN-07 R2): the last line wins, leading
+# whitespace goes, a quoted value is what lies between its quotes (a comment after the closing
+# quote is ignored), and an unquoted value ends at the first " #" with trailing whitespace
+# trimmed. Not modelled: `$VAR` expansion in unquoted or double-quoted values and backslash
+# escapes inside double quotes (a generated hex secret has neither; keep it a plain KEY=value).
 gh_value="$(sed -n 's/^GITHUB_WEBHOOK_SECRET=//p' "$ENV_FILE" | tail -n 1)"
 gh_value="${gh_value%$'\r'}"
-case "$gh_value" in
-  \"*\" | \'*\') [ "${#gh_value}" -lt 2 ] || gh_value="${gh_value:1:${#gh_value}-2}" ;;
-esac
+gh_value="${gh_value#"${gh_value%%[![:space:]]*}"}"
+gh_quote="${gh_value:0:1}"
+if [ "$gh_quote" = '"' ] || [ "$gh_quote" = "'" ]; then
+  gh_value="${gh_value:1}"
+  case "$gh_value" in
+    *"$gh_quote"*) gh_value="${gh_value%%"$gh_quote"*}" ;;
+    *) gh_value="$gh_quote$gh_value" ;;  # no closing quote: measured as written
+  esac
+else
+  gh_value="${gh_value%% #*}"
+  gh_value="${gh_value%"${gh_value##*[![:space:]]}"}"
+fi
 gh_len="${#gh_value}"
-unset gh_value
+unset gh_value gh_quote
 if [ "$gh_len" -eq 0 ]; then
   die "GITHUB_WEBHOOK_SECRET is empty in $ENV_FILE. Set a random value of at least 32 characters (openssl rand -hex 32, and the same on the GitHub hook), or delete the line so this script generates one. Nothing was changed"
 elif [ "$gh_len" -lt 32 ]; then
