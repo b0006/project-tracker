@@ -53,6 +53,52 @@ const status = (over: Record<string, unknown> = {}) => ({
   ...over,
 })
 
+const STARTED_AT = '2026-11-06T12:00:00Z'
+const FINISHED_AT = '2026-11-06T12:00:05Z'
+
+const run = (over: Record<string, unknown> = {}) => ({
+  period_key: '2026-W45',
+  status: 'done',
+  started_at: STARTED_AT,
+  finished_at: FINISHED_AT,
+  attempts: 1,
+  error: null,
+  ...over,
+})
+
+// The server order is not the page order: the card lays the three jobs out in its own order
+// and never shows `prune` (UI-SPEC names three jobs).
+const jobs = () => [
+  { job: 'prune', enabled: true, off_reason: null, last_run: run({ period_key: '2026-11-06' }) },
+  { job: 'github_delivery_sweep', enabled: false, off_reason: 'needs_token_and_hook', last_run: null },
+  { job: 'github_reconcile', enabled: false, off_reason: 'needs_token', last_run: null },
+  { job: 'friday_drafts', enabled: true, off_reason: null, last_run: run() },
+]
+
+const delivery = (over: Record<string, unknown> = {}) => ({
+  delivery_id: 'd-1',
+  event: 'pull_request',
+  action: 'opened',
+  repo: 'project-tracker',
+  status: 'done',
+  error: null,
+  received_at: RECEIVED_AT,
+  processed_at: RECEIVED_AT,
+  ...over,
+})
+
+const deliveries = () => [
+  delivery(),
+  delivery({ delivery_id: 'd-2', event: 'ping', action: null, status: 'ignored' }),
+  delivery({ delivery_id: 'd-3', event: 'push', action: null, status: 'pending', processed_at: null }),
+  delivery({
+    delivery_id: 'd-4',
+    action: 'closed',
+    status: 'failed',
+    error: 'GitHub answered 502 while fetching the pull request.',
+  }),
+]
+
 const fetchMock = vi.fn()
 const requests: string[] = []
 
@@ -64,6 +110,8 @@ const serve = (handler: (path: string) => Response | undefined = () => undefined
     const res = handler(path)
     if (res) return res
     if (path === '/github/status') return json(200, status())
+    if (path === '/system/jobs') return json(200, jobs())
+    if (path === '/github/deliveries') return json(200, deliveries())
     return json(404, { detail: 'nope', code: 'not_found' })
   })
 }
@@ -101,6 +149,13 @@ const renderPage = () => {
   )
   return store
 }
+
+const card = (title: string) =>
+  screen.getByText(title, { selector: '.ant-card-head-title' }).closest('.ant-card') as HTMLElement
+
+/** The job row that starts with this name. */
+const jobRow = (name: string) =>
+  within(card('Scheduled jobs')).getByText(name).closest('[data-job]') as HTMLElement
 
 const workerLine = () => screen.getByText(/^Worker:/).closest('[aria-live]') as HTMLElement
 
@@ -255,11 +310,13 @@ describe('GitHubPage: Status card', () => {
     expect(screen.getByText('1 unmapped GitHub account.')).toBeInTheDocument()
   })
 
-  it('shows a Skeleton in the Status card on first load', async () => {
+  it('shows a Skeleton in each data card on first load', async () => {
     fetchMock.mockImplementation(() => new Promise<Response>(() => {}))
     renderPage()
-    await waitFor(() => expect(document.querySelectorAll('.ant-card .ant-skeleton')).toHaveLength(1))
-    expect(screen.getByText('Status', { selector: '.ant-card-head-title' })).toBeInTheDocument()
+    await waitFor(() => expect(document.querySelectorAll('.ant-card .ant-skeleton')).toHaveLength(3))
+    for (const title of ['Status', 'Scheduled jobs', 'Recent deliveries']) {
+      expect(card(title).querySelector('.ant-skeleton')).not.toBeNull()
+    }
     expect(screen.getByRole('heading', { level: 3, name: 'GitHub' })).toBeInTheDocument()
   })
 
@@ -280,7 +337,215 @@ describe('GitHubPage: Status card', () => {
   })
 })
 
+describe('GitHubPage: Scheduled jobs card', () => {
+  it('lists the three jobs in the UI-SPEC order with their schedules, and never prune', async () => {
+    serve()
+    renderPage()
+    await screen.findByText('Friday drafts')
+    const rows = within(card('Scheduled jobs')).getAllByText(
+      /^(Friday drafts|Nightly GitHub resync|Missed delivery sweep)$/,
+    )
+    expect(rows.map((r) => r.textContent)).toEqual([
+      'Friday drafts',
+      'Nightly GitHub resync',
+      'Missed delivery sweep',
+    ])
+    expect(screen.getByText('Fridays at 15:00 Moscow time')).toBeInTheDocument()
+    expect(screen.getByText('every night, needs a GitHub token')).toBeInTheDocument()
+    expect(
+      screen.getByText('every 30 minutes, needs a GitHub token and the hook id'),
+    ).toBeInTheDocument()
+    expect(within(card('Scheduled jobs')).queryByText(/prune/i)).toBeNull()
+    expect(card('Scheduled jobs').querySelectorAll('[data-job]')).toHaveLength(3)
+  })
+
+  it('shows a done run with the period and the finished time', async () => {
+    serve()
+    renderPage()
+    await screen.findByText('Friday drafts')
+    const row = jobRow('Friday drafts')
+    expect(within(row).getByText('Done')).toBeInTheDocument()
+    expect(within(row).getByText(`2026-W45 · ${formatTimestamp(FINISHED_AT)}`)).toBeInTheDocument()
+  })
+
+  it('shows Off with the missing prerequisite for the GitHub jobs', async () => {
+    serve()
+    renderPage()
+    await screen.findByText('Friday drafts')
+    const nightly = jobRow('Nightly GitHub resync')
+    expect(within(nightly).getByText('Off')).toBeInTheDocument()
+    expect(within(nightly).getByText('Needs a GitHub token.')).toBeInTheDocument()
+    const sweep = jobRow('Missed delivery sweep')
+    expect(within(sweep).getByText('Off')).toBeInTheDocument()
+    expect(within(sweep).getByText('Needs a GitHub token and GITHUB_HOOK_ID.')).toBeInTheDocument()
+  })
+
+  it('shows Running with the start time, Not run yet, and Failed with the attempt and error', async () => {
+    const longError = 'x'.repeat(2000)
+    serve((path) =>
+      path === '/system/jobs'
+        ? json(200, [
+            {
+              job: 'friday_drafts',
+              enabled: true,
+              off_reason: null,
+              last_run: run({ status: 'running', finished_at: null }),
+            },
+            { job: 'github_reconcile', enabled: true, off_reason: null, last_run: null },
+            {
+              job: 'github_delivery_sweep',
+              enabled: true,
+              off_reason: null,
+              last_run: run({ status: 'failed', attempts: 2, error: longError }),
+            },
+          ])
+        : undefined,
+    )
+    renderPage()
+    await screen.findByText('Friday drafts')
+
+    const friday = jobRow('Friday drafts')
+    expect(within(friday).getByText('Running')).toBeInTheDocument()
+    expect(within(friday).getByText(`started ${formatTimestamp(STARTED_AT)}`)).toBeInTheDocument()
+
+    expect(within(jobRow('Nightly GitHub resync')).getByText('Not run yet')).toBeInTheDocument()
+
+    const sweep = jobRow('Missed delivery sweep')
+    expect(within(sweep).getByText('Failed')).toBeInTheDocument()
+    expect(
+      within(sweep).getByText(`${formatTimestamp(FINISHED_AT)} · attempt 2 of 3`),
+    ).toBeInTheDocument()
+    // The 2,000-character error: two lines at most, the full text in the title.
+    const error = within(sweep).getByText(longError)
+    expect(error).toHaveAttribute('title', longError)
+    expect(error).toHaveStyle({ overflow: 'hidden', WebkitLineClamp: '2' })
+  })
+
+  it('fails on its own with Reload scheduled jobs while the Status card still shows', async () => {
+    let fail = true
+    serve((path) =>
+      path === '/system/jobs' && fail ? json(500, { detail: 'boom', code: 'internal' }) : undefined,
+    )
+    renderPage()
+    expect(await screen.findByText("Couldn't load the scheduled jobs.")).toBeInTheDocument()
+    expect(within(card('Scheduled jobs')).getByRole('alert')).toBeInTheDocument()
+    expect(await screen.findByText('Worker: last seen 4 s ago')).toBeInTheDocument()
+
+    fail = false
+    fireEvent.click(screen.getByRole('button', { name: 'Reload scheduled jobs' }))
+    expect(await screen.findByText('Friday drafts')).toBeInTheDocument()
+  })
+})
+
+describe('GitHubPage: Recent deliveries card', () => {
+  it('shows each delivery with its time, event.action, repo and status tag', async () => {
+    serve()
+    renderPage()
+    const box = await waitFor(() => {
+      const c = card('Recent deliveries')
+      expect(within(c).getByText('pull_request.opened')).toBeInTheDocument()
+      return c
+    })
+    const code = within(box).getByText('pull_request.opened')
+    expect(code.closest('code')).not.toBeNull()
+    expect(within(box).getByText('ping')).toBeInTheDocument()
+    expect(within(box).getByText('push')).toBeInTheDocument()
+    expect(within(box).getByText('pull_request.closed')).toBeInTheDocument()
+    expect(within(box).getAllByText('project-tracker')).toHaveLength(4)
+    expect(within(box).getAllByText(formatTimestamp(RECEIVED_AT))).toHaveLength(4)
+    for (const tag of ['Processed', 'Ignored', 'Queued', 'Failed']) {
+      expect(within(box).getByText(tag)).toBeInTheDocument()
+    }
+  })
+
+  it('shows the failed delivery error on one line with the full text in the title', async () => {
+    serve()
+    renderPage()
+    const text = 'GitHub answered 502 while fetching the pull request.'
+    const error = await screen.findByText(text)
+    expect(error).toHaveAttribute('title', text)
+    expect(error).toHaveStyle({ whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden' })
+  })
+
+  it('asks for at most 20 deliveries', async () => {
+    serve()
+    renderPage()
+    await screen.findByText('pull_request.opened')
+    const urls = fetchMock.mock.calls.map(([input]) => (input as Request).url)
+    expect(urls.some((u) => /\/github\/deliveries\?limit=20$/.test(u))).toBe(true)
+  })
+
+  it('says no deliveries yet when the list is empty', async () => {
+    serve((path) => (path === '/github/deliveries' ? json(200, []) : undefined))
+    renderPage()
+    expect(
+      await screen.findByText(
+        "No deliveries yet. Once the webhook is set up, GitHub's ping shows up here.",
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('is read-only: no redeliver button', async () => {
+    serve()
+    renderPage()
+    await screen.findByText('pull_request.opened')
+    expect(within(card('Recent deliveries')).queryByRole('button')).toBeNull()
+    expect(screen.queryByText(/redeliver/i)).toBeNull()
+  })
+
+  it('fails on its own with Reload recent deliveries, and reloads', async () => {
+    let fail = true
+    serve((path) =>
+      path === '/github/deliveries' && fail
+        ? json(500, { detail: 'boom', code: 'internal' })
+        : undefined,
+    )
+    renderPage()
+    expect(await screen.findByText("Couldn't load recent deliveries.")).toBeInTheDocument()
+    expect(within(card('Recent deliveries')).getByRole('alert')).toBeInTheDocument()
+    expect(await screen.findByText('Friday drafts')).toBeInTheDocument()
+
+    fail = false
+    fireEvent.click(screen.getByRole('button', { name: 'Reload recent deliveries' }))
+    expect(await screen.findByText('pull_request.opened')).toBeInTheDocument()
+  })
+
+  it('places jobs and deliveries full width below the first row', async () => {
+    serve()
+    renderPage()
+    await screen.findByText('pull_request.opened')
+    for (const title of ['Scheduled jobs', 'Recent deliveries']) {
+      const col = card(title).closest('.ant-col')
+      expect(col).toHaveClass('ant-col-24')
+      expect(col).not.toHaveClass('ant-col-lg-12')
+    }
+  })
+
+  it('offers no configuration: no switches, inputs or selects on the page', async () => {
+    serve()
+    renderPage()
+    await screen.findByText('pull_request.opened')
+    expect(screen.queryByRole('switch')).toBeNull()
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(screen.queryByRole('combobox')).toBeNull()
+  })
+})
+
 describe('GitHubPage: cache', () => {
+  it('refetches the jobs and deliveries when their tags are invalidated', async () => {
+    serve()
+    const store = renderPage()
+    await screen.findByText('pull_request.opened')
+    await screen.findByText('Friday drafts')
+    const count = (p: string) => requests.filter((r) => r === p).length
+    const jobsBefore = count('/system/jobs')
+    const deliveriesBefore = count('/github/deliveries')
+    store.dispatch(rtkApi.util.invalidateTags(['GitHubJobs']))
+    await waitFor(() => expect(count('/system/jobs')).toBeGreaterThan(jobsBefore))
+    store.dispatch(rtkApi.util.invalidateTags(['GitHubDeliveries']))
+    await waitFor(() => expect(count('/github/deliveries')).toBeGreaterThan(deliveriesBefore))
+  })
+
   it('refetches the status when the GitHubStatus tag is invalidated', async () => {
     serve()
     const store = renderPage()
