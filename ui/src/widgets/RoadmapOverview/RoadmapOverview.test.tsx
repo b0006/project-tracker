@@ -1,11 +1,12 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PhaseLinkRef, PhaseRow, RoadmapResponse } from '@/entities/Phase'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
+import { formatTimestamp } from '@/shared/lib/formatTimestamp'
 import { RoadmapOverview } from './RoadmapOverview'
 
 // jsdom has no ResizeObserver; AntD's Tooltip and Collapse helpers may ask for one.
@@ -279,5 +280,187 @@ describe('RoadmapOverview open phase rows', () => {
     expect(line2.style.paddingInlineStart).toBe('')
     const chipLine = li.querySelector('code')!.closest('.ant-flex')!
     expect(chipLine).not.toContainElement(within(li).getByRole('link', { name: /^Phase 5: / }))
+  })
+})
+
+/** A Done phase closed `daysAgo` days before 2026-11-08 noon UTC. */
+const done = (num: string, daysAgo: number, over: Partial<PhaseRow> = {}): PhaseRow =>
+  row({
+    id: 100 + Number(num),
+    num,
+    title: `Тема ${num} — объём ${num}`,
+    theme: `Тема ${num}`,
+    scope: [`объём ${num}`],
+    status: 'DONE',
+    closed_at: new Date(Date.UTC(2026, 10, 8, 12) - daysAgo * 86_400_000).toISOString(),
+    ...over,
+  })
+
+/** Done phases 1..n, phase n closed most recently (so the newest first order is n, n-1, …). */
+const doneRange = (n: number) => Array.from({ length: n }, (_, i) => done(String(i + 1), n - i))
+
+const closedList = () => screen.getByRole('list', { name: 'Recently closed' })
+const closedNums = () =>
+  within(closedList())
+    .getAllByRole('listitem')
+    .map((li) => li.querySelector('a')!.getAttribute('href')!.replace('/roadmap/', ''))
+
+const backlogItem = (num: string, over: Partial<PhaseRow> = {}): PhaseRow =>
+  row({
+    id: 900 + Number(num.split('.')[1]),
+    num,
+    title: `Идея ${num}`,
+    theme: null,
+    scope: [],
+    is_backlog: true,
+    schedule: null,
+    ...over,
+  })
+
+describe('RoadmapOverview recently closed', () => {
+  it('lists the closed phases newest first with their closed date', () => {
+    const rows = [done('3', 1), done('1', 9), done('2', 4)]
+    renderOverview(roadmap({ counts: { TODO: 1, IN_PROGRESS: 0, DONE: 3, backlog: 0 }, recently_closed: rows }))
+    expect(closedNums()).toEqual(['3', '2', '1'])
+    const first = within(closedList()).getAllByRole('listitem')[0]
+    expect(within(first).getByText(`Closed ${formatTimestamp(rows[0].closed_at!)}`)).toBeInTheDocument()
+    const link = within(first).getByRole('link', { name: 'Phase 3: Тема 3 — объём 3' })
+    expect(link).toHaveAttribute('title', 'Тема 3 — объём 3')
+  })
+
+  it('says so when no phase is closed yet', () => {
+    renderOverview(roadmap())
+    expect(screen.getByText('No phases closed yet.')).toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: 'Recently closed' })).toBeNull()
+  })
+
+  it('has no Show all button with exactly 8 done phases', () => {
+    renderOverview(
+      roadmap({ counts: { TODO: 1, IN_PROGRESS: 0, DONE: 8, backlog: 0 }, recently_closed: doneRange(8).reverse() }),
+    )
+    expect(closedNums()).toHaveLength(8)
+    expect(screen.queryByRole('button', { name: /Show all/ })).toBeNull()
+  })
+
+  it('loads every done phase once on Show all, newest closed first, and Show fewer goes back to 8', async () => {
+    const all = doneRange(12)
+    const recent = [...all].reverse().slice(0, 8)
+    renderOverview(
+      roadmap({ counts: { TODO: 1, IN_PROGRESS: 0, DONE: 12, backlog: 0 }, recently_closed: recent }),
+      // The server lists by number; the card sorts by closed date.
+      [all],
+    )
+    expect(closedNums()).toHaveLength(8)
+    expect(requests).toEqual([])
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 12 done phases' }))
+    await waitFor(() => expect(closedNums()).toHaveLength(12))
+    expect(closedNums()).toEqual(['12', '11', '10', '9', '8', '7', '6', '5', '4', '3', '2', '1'])
+    expect(requests).toEqual(['/phases?view=done'])
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show fewer' }))
+    expect(closedNums()).toEqual(['12', '11', '10', '9', '8', '7', '6', '5'])
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 12 done phases' }))
+    await waitFor(() => expect(closedNums()).toHaveLength(12))
+    expect(requests).toEqual(['/phases?view=done'])
+  })
+
+  it('shows the failure inside the card and reloads the done phases', async () => {
+    const all = doneRange(12)
+    renderOverview(
+      roadmap({
+        counts: { TODO: 1, IN_PROGRESS: 0, DONE: 12, backlog: 0 },
+        recently_closed: [...all].reverse().slice(0, 8),
+      }),
+      [500, all],
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 12 done phases' }))
+    const card = closedList().closest('.ant-card') as HTMLElement
+    expect(await within(card).findByText("Couldn't load the done phases.")).toBeInTheDocument()
+
+    fireEvent.click(within(card).getByRole('button', { name: 'Reload done phases' }))
+    await waitFor(() => expect(closedNums()).toHaveLength(12))
+    expect(screen.queryByText("Couldn't load the done phases.")).toBeNull()
+  })
+})
+
+describe('RoadmapOverview backlog', () => {
+  const items = [
+    backlogItem('999.10', { area: 'INFRA' }),
+    backlogItem('999.2', {
+      area: 'FRONTEND',
+      notes_md: '**Позже:** нужен *PWA*.\nВторая строка <b>не</b> разметка.',
+    }),
+  ]
+
+  it('starts collapsed, with the count and the hint in its header', () => {
+    renderOverview(roadmap({ counts: { TODO: 1, IN_PROGRESS: 0, DONE: 0, backlog: 2 }, backlog: items }))
+    const header = screen.getByRole('button', { name: /Backlog/ })
+    expect(header).toHaveAttribute('aria-expanded', 'false')
+    expect(header).toHaveTextContent('Backlog')
+    expect(header).toHaveTextContent('2')
+    expect(header).toHaveTextContent('Ideas parked for later (999.x).')
+    expect(screen.queryByRole('list', { name: 'Backlog' })).toBeNull()
+  })
+
+  it('lists the items in 999.N order with the area tag and the notes as plain text', () => {
+    renderOverview(roadmap({ counts: { TODO: 1, IN_PROGRESS: 0, DONE: 0, backlog: 2 }, backlog: items }))
+    fireEvent.click(screen.getByRole('button', { name: /Backlog/ }))
+    const list = screen.getByRole('list', { name: 'Backlog' })
+    const rows = within(list).getAllByRole('listitem')
+    expect(rows.map((li) => li.querySelector('a.phase-title-link')!.getAttribute('href'))).toEqual([
+      '/roadmap/999.2',
+      '/roadmap/999.10',
+    ])
+    expect(within(rows[0]).getByText('FRONTEND')).toBeInTheDocument()
+    const notes = within(rows[0]).getByText(/Позже/)
+    expect(notes.textContent).toBe('**Позже:** нужен *PWA*.\nВторая строка <b>не</b> разметка.')
+    expect(notes).toHaveAttribute('title', notes.textContent)
+    expect(list.querySelector('strong, b, em')).toBeNull()
+    expect(within(rows[1]).getByText('INFRA')).toBeInTheDocument()
+  })
+
+  it('says how to park an idea when the backlog is empty', () => {
+    renderOverview(roadmap())
+    fireEvent.click(screen.getByRole('button', { name: /Backlog/ }))
+    expect(
+      screen.getByText('The backlog is empty. Number a phase 999.1 or higher to park an idea here.'),
+    ).toBeInTheDocument()
+  })
+})
+
+describe('RoadmapOverview sections', () => {
+  it('reads the empty Open phases line when nothing is open', () => {
+    renderOverview(
+      roadmap({ counts: { TODO: 0, IN_PROGRESS: 0, DONE: 2, backlog: 0 }, open: [], recently_closed: doneRange(2) }),
+    )
+    expect(
+      screen.getByText('No open phases. Every numbered phase is done, or the rest wait in the backlog.'),
+    ).toBeInTheDocument()
+  })
+
+  it('puts Open phases in a 16-wide column and Recently closed then Backlog in an 8-wide one from xl', () => {
+    renderOverview(roadmap({ recently_closed: doneRange(1) }))
+    const open = openList().closest('.ant-col') as HTMLElement
+    const right = closedList().closest('.ant-col') as HTMLElement
+    expect(open).toHaveClass('ant-col-xl-16', 'ant-col-xs-24')
+    expect(right).toHaveClass('ant-col-xl-8', 'ant-col-xs-24')
+    expect(right).toContainElement(screen.getByRole('button', { name: /Backlog/ }))
+    // Below xl the columns stack in DOM order: Open, Recently closed, Backlog.
+    expect(open.compareDocumentPosition(right) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const closedCard = closedList().closest('.ant-card') as HTMLElement
+    expect(
+      closedCard.compareDocumentPosition(screen.getByRole('button', { name: /Backlog/ })) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+  })
+
+  it('lays the tiles out 2 x 2 below md and 4 in a row from md', () => {
+    viewport(375)
+    renderOverview(roadmap())
+    const tile = document.querySelector('.ant-statistic')!.closest('.ant-col') as HTMLElement
+    expect(tile).toHaveTextContent('To do')
+    expect(tile).toHaveClass('ant-col-xs-12', 'ant-col-md-6')
   })
 })
