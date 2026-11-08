@@ -22,6 +22,7 @@ export {
   useListGithubDeliveriesQuery,
 } from '@/shared/api'
 export type { GithubStatusResponse, JobState, JobRun, DeliveryRow } from '@/shared/api'
+export { normalizeGithubHandle, isValidGithubHandle, githubProfileUrl } from './lib/githubHandle'
 export { PrStateTag, ReviewTag, CiTag, LinkedOnlyTag, RevertTag } from './ui/GitHubTags'
 export { PrBadge } from './ui/PrBadge'
 export { PrRow } from './ui/PrRow'

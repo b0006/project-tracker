@@ -54,6 +54,12 @@ const ERROR_COPY: Record<string, string> = {
     "GitHub refused the server's token. Check the token on the server, or resync without it.",
   github_rate_limited: 'GitHub is rate-limiting the tracker. Try again in a few minutes.',
   invalid_pr_url: "Give a pull request URL from the team's GitHub org.",
+  // GitHub handles on the Users page (D-19). The two github_login_* codes show as field errors.
+  github_login_invalid:
+    'GitHub handles use letters, numbers and single dashes, up to 39 characters.',
+  github_login_taken: 'Another account already has this GitHub handle.',
+  unmapped_account_not_found: 'That account was already mapped or dismissed.',
+  system_user: "The GitHub account is built in and can't be changed.",
   // The server's generic 422 for a request body or parameter it can't read.
   invalid_input: "Some of the values sent aren't valid. Check them and try again.",
 }

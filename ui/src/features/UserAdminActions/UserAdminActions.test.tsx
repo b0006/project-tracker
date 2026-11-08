@@ -3,6 +3,7 @@ import { App } from 'antd'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { User } from '@/entities/User'
+import { GitHubHandleModal } from './GitHubHandleModal'
 import { UserAdminActions } from './UserAdminActions'
 
 const resetPassword = vi.fn()
@@ -239,19 +240,26 @@ describe('UserAdminActions', () => {
     const CLEARING_NOTE =
       'Clearing it stops crediting their GitHub work to them. Past activity keeps its author.'
 
+    const onClose = vi.fn()
+
+    // The modal's own contract, rendered directly so open/close is read from onClose (AntD's
+    // motion leaves jsdom visibility meaningless). The menu path is covered just below.
     const openHandle = async (target: User) => {
-      renderActions(target)
-      fireEvent.click(item(openMenu(target.name), 'GitHub handle'))
+      render(
+        <App>
+          <GitHubHandleModal user={target} open onClose={onClose} />
+        </App>,
+      )
       expect(await screen.findByText(`GitHub handle for ${target.name}`)).toBeInTheDocument()
       return screen.getByRole('dialog')
     }
 
-    // The modal is either gone (destroyed) or hidden once it has closed.
-    const expectClosed = (title: string) =>
-      waitFor(() => {
-        const el = screen.queryByText(title)
-        if (el) expect(el).not.toBeVisible()
-      })
+    it('the GitHub handle menu item opens the modal for that user', async () => {
+      renderActions(user({ github_login: 'boris-gh' }))
+      fireEvent.click(item(openMenu('Boris'), 'GitHub handle'))
+      expect(await screen.findByText('GitHub handle for Boris')).toBeInTheDocument()
+      expect(screen.getByLabelText('GitHub handle')).toHaveValue('boris-gh')
+    })
 
     const typeHandle = (dialog: HTMLElement, value: string) =>
       fireEvent.change(within(dialog).getByLabelText('GitHub handle'), { target: { value } })
@@ -286,7 +294,7 @@ describe('UserAdminActions', () => {
         userId: 2,
         userPatchRequest: { github_login: 'Ivan-Dev' },
       })
-      await expectClosed('GitHub handle for Boris')
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
     })
 
     it.each(['-a', 'a--b', 'a'.repeat(40), 'a_b', 'a-'])(
@@ -332,7 +340,7 @@ describe('UserAdminActions', () => {
       save(dialog)
       expect(await within(dialog).findByText(copy)).toBeInTheDocument()
       expect(document.querySelector('.ant-message')?.textContent ?? '').not.toContain(copy)
-      expect(screen.getByText('GitHub handle for Boris')).toBeVisible()
+      expect(onClose).not.toHaveBeenCalled()
     })
 
     it('any other server error is the mapped toast and the modal stays open', async () => {
@@ -341,14 +349,14 @@ describe('UserAdminActions', () => {
       typeHandle(dialog, 'boris-gh')
       save(dialog)
       expect(await screen.findByText('Only a lead can do that.')).toBeInTheDocument()
-      expect(screen.getByText('GitHub handle for Boris')).toBeVisible()
+      expect(onClose).not.toHaveBeenCalled()
     })
 
     it('Close without saving closes with no request', async () => {
       const dialog = await openHandle(user())
       typeHandle(dialog, 'boris-gh')
       fireEvent.click(within(dialog).getByRole('button', { name: 'Close without saving' }))
-      await expectClosed('GitHub handle for Boris')
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
       expect(patchUser).not.toHaveBeenCalled()
     })
 
@@ -358,7 +366,7 @@ describe('UserAdminActions', () => {
       expect(document.querySelector('.ant-modal-close')).toBeNull()
       expect(within(dialog).getByRole('button', { name: 'Close without saving' })).toBeDisabled()
       fireEvent.keyDown(dialog, { key: 'Escape' })
-      expect(screen.getByText('GitHub handle for Boris')).toBeVisible()
+      expect(onClose).not.toHaveBeenCalled()
     })
   })
 })

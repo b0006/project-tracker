@@ -1,14 +1,20 @@
 import { useMemo, useState } from 'react'
-import { Alert, Button, Flex, Space, Table, Tag, Tooltip, Typography } from 'antd'
+import { Alert, Button, Flex, Space, Table, Tag, Tooltip, Typography, theme } from 'antd'
 import { PlusOutlined } from '@ant-design/icons'
 import type { TableColumnsType } from 'antd'
 import { useSelector } from 'react-redux'
 import { RoleTag, isLeadUser, selectUser, useListUsersQuery, type User } from '@/entities/User'
+import { githubProfileUrl } from '@/entities/GitHub'
 import { UserForm } from '@/features/UserForm'
 import { UserAdminActions } from '@/features/UserAdminActions'
 import { UserAvatar } from '@/shared/ui/UserAvatar'
 
-const { Title, Text } = Typography
+const { Title, Text, Link } = Typography
+
+const NOT_SEEN_YET =
+  "GitHub hasn't sent any activity from this handle yet. The account is matched by GitHub's numeric id the first time it shows up, so check the spelling if this stays."
+const SYSTEM_FOOTNOTE =
+  "Work from GitHub accounts that aren't mapped to anyone is credited to the built-in GitHub account. It can't log in and isn't listed here."
 
 // Active first, then deactivated; alphabetical by display name inside each group (UI-SPEC §2).
 const byActiveThenName = (a: User, b: User) =>
@@ -20,6 +26,7 @@ const byActiveThenName = (a: User, b: User) =>
  */
 export const UsersPage = () => {
   const me = useSelector(selectUser)
+  const { token } = theme.useToken()
   const { data, isFetching, isError, refetch } = useListUsersQuery()
   const [createOpen, setCreateOpen] = useState(false)
 
@@ -44,7 +51,7 @@ export const UsersPage = () => {
             {u.name}
           </Text>
           {u.id === me?.id && (
-            <Text type="secondary" style={{ fontSize: 12 }}>
+            <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
               {' (you)'}
             </Text>
           )}
@@ -56,6 +63,39 @@ export const UsersPage = () => {
       title: 'Username',
       dataIndex: 'username',
       ellipsis: { showTitle: true },
+    },
+    {
+      // U18: the handle links to the profile only after GitHub's rule and the shared link guard
+      // (T-04-44); "not seen yet" until the first delivery binds GitHub's numeric id (D-19).
+      key: 'github',
+      title: 'GitHub',
+      width: 160,
+      render: (_, u) => {
+        if (!u.github_login) return <Text type="secondary">—</Text>
+        const href = githubProfileUrl(u.github_login)
+        const handle = `@${u.github_login}`
+        return (
+          <span>
+            {href ? (
+              <Link href={href} target="_blank" rel="noopener noreferrer">
+                {handle}
+              </Link>
+            ) : (
+              <Text>{handle}</Text>
+            )}
+            {!u.github_linked && (
+              <Tooltip title={NOT_SEEN_YET}>
+                <Text
+                  type="secondary"
+                  style={{ fontSize: token.fontSizeSM, marginInlineStart: token.marginXXS }}
+                >
+                  · not seen yet
+                </Text>
+              </Tooltip>
+            )}
+          </span>
+        )
+      },
     },
     {
       key: 'role',
@@ -139,8 +179,15 @@ export const UsersPage = () => {
             dataSource={users}
             columns={columns}
             pagination={false}
-            scroll={{ x: 720 }}
+            scroll={{ x: 880 }}
           />
+          {/* U19: the built-in GitHub account is explained, not listed. */}
+          <Text
+            type="secondary"
+            style={{ display: 'block', fontSize: token.fontSizeSM, marginTop: token.marginXS }}
+          >
+            {SYSTEM_FOOTNOTE}
+          </Text>
         </>
       )}
 

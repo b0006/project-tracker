@@ -3,6 +3,7 @@ import { App, Button, Dropdown, Grid, Modal, Tooltip, Typography } from 'antd'
 import type { MenuProps } from 'antd'
 import {
   CheckCircleOutlined,
+  GithubOutlined,
   KeyOutlined,
   MoreOutlined,
   StopOutlined,
@@ -22,6 +23,7 @@ import {
 import { errorMessage, getErrorCode } from '@/shared/api'
 import { getRouteRoot } from '@/shared/const/router'
 import { OneTimeSecret } from '@/shared/ui/OneTimeSecret'
+import { GitHubHandleModal } from './GitHubHandleModal'
 
 const { Text } = Typography
 
@@ -43,7 +45,8 @@ interface Reveal {
 /**
  * The lead's controls for one Users row (UI-SPEC §2, §3): reset password (confirm → one-time
  * reveal), make lead / member, deactivate, and reactivate. Every action is open menu → pick →
- * confirm, except Reactivate. The last active lead cannot be demoted or deactivated here; the
+ * confirm, except Reactivate and GitHub handle (its own modal, U15: every active user, the lead
+ * included). The last active lead cannot be demoted or deactivated here; the
  * server's `last_lead` guard stays authoritative for races.
  */
 export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
@@ -57,6 +60,7 @@ export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
   const [fetchMe] = useLazyMeQuery()
   const [reveal, setReveal] = useState<Reveal | null>(null)
   const [revealOpen, setRevealOpen] = useState(false)
+  const [handleOpen, setHandleOpen] = useState(false)
   // Reactivate has no confirm, so nothing else shows that it is running or stops a second click.
   // The ref guards synchronously (state only updates after a render); the state drives the UI.
   const reactivatingRef = useRef(false)
@@ -176,6 +180,8 @@ export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
     disabled: isLead && isLastLead,
   }
 
+  const githubItem = { key: 'github', icon: <GithubOutlined />, label: 'GitHub handle' }
+
   let items: MenuProps['items']
   if (!user.is_active) {
     items = [
@@ -188,9 +194,10 @@ export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
     ]
   } else if (isSelf) {
     // Your own password lives in Settings; the server refuses self-deactivation.
-    items = isLead ? [roleItem] : []
+    items = isLead ? [githubItem, roleItem] : [githubItem]
   } else {
     items = [
+      githubItem,
       { key: 'reset', icon: <KeyOutlined />, label: 'Reset password' },
       roleItem,
       { type: 'divider' },
@@ -207,7 +214,8 @@ export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
   if (items.length === 0) return null
 
   const onMenuClick: MenuProps['onClick'] = ({ key }) => {
-    if (key === 'reset') confirmReset()
+    if (key === 'github') setHandleOpen(true)
+    else if (key === 'reset') confirmReset()
     else if (key === 'role') confirmRole()
     else if (key === 'deactivate') confirmDeactivate()
     else if (key === 'reactivate') void reactivate()
@@ -223,6 +231,9 @@ export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
           loading={reactivating}
         />
       </Dropdown>
+      {user.is_active && (
+        <GitHubHandleModal user={user} open={handleOpen} onClose={() => setHandleOpen(false)} />
+      )}
       <Modal
         open={revealOpen}
         title={reveal ? `Password reset for ${reveal.name}` : undefined}
