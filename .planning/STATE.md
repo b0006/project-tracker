@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 4
 current_phase_name: GitHub Automation and Background Worker
 status: executing
-stopped_at: Completed 04-22-PLAN.md
-last_updated: "2026-11-08T07:30:39.565Z"
+stopped_at: Completed 04-23-PLAN.md
+last_updated: "2026-11-08T07:42:28.075Z"
 last_activity: 2026-11-07
 last_activity_desc: Phase 4 execution started
-state_head: 79e7d62b797f5867f26f2871ebda8f6842d67ca8
+state_head: 0aa6e8f5d2f3f737c418f600826bd1bce141e0ce
 progress:
   total_phases: 6
   completed_phases: 3
   total_plans: 47
-  completed_plans: 45
+  completed_plans: 46
   percent: 50
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 ## Current Position
 
 Phase: 4 (GitHub Automation and Background Worker) — EXECUTING
-Plan: 23 of 24
+Plan: 24 of 24
 Status: Ready to execute
 Last activity: 2026-11-07 — Phase 4 execution started
 
@@ -105,6 +105,7 @@ Progress: [█████░░░░░] 50% (3/6 phases; Phase 3: 7/7 plans, 
 | Phase 04 P20 | 25min | 2 tasks | 11 files |
 | Phase 04 P21 | 9 min | 2 tasks | 12 files |
 | Phase 04 P22 | 12 min | 2 tasks | 13 files |
+| Phase 04 P23 | 8 min | 2 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -267,6 +268,9 @@ Recent decisions affecting current work:
 - [Phase 04]: 04-22: handle rule, @-stripping (normalizeGithubHandle / isValidGithubHandle / githubProfileUrl) and the invite outcome copy (InviteOutcomeAlert) live in entities/GitHub, shared by UserForm and UserAdminActions
 - [Phase 04]: 04-22: the invite checkbox and the no-token line share one condition (valid handle in the field); a loading or failed GitHub status shows neither and sends no send_invite
 - [Phase 04]: 04-22: GitHub handle is the first row-menu item for every active user, own row included; after an invite the edit modal shows only the outcome Alert with a Close footer
+- [Phase 04]: 04-23: createUser and patchUser also invalidate GitHubUnmapped and GitHubStatus (entities/User cacheTags), so a handle save that binds an unmapped account refreshes the card and the unmapped count
+- [Phase 04]: 04-23: map and dismiss invalidate their tags on failure too, so a stale row (unmapped_account_not_found) leaves on the refetch
+- [Phase 04]: 04-23: unmapped 'last seen {day}' uses the browser's local day for the timestamp and today; per-row busy state lives in the row and each control reports through onBusyChange
 
 ### Pending Todos
 
@@ -289,6 +293,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-08T07:30:39.110Z
-Stopped at: Completed 04-22-PLAN.md
+Last session: 2026-11-08T07:42:27.618Z
+Stopped at: Completed 04-23-PLAN.md
 Resume file: None
