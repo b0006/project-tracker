@@ -1,10 +1,21 @@
-import type { MouseEvent } from 'react'
-import { Alert, Button, Result, Skeleton, Typography, theme } from 'antd'
-import { useNavigate } from 'react-router-dom'
-import { useGetDocPageQuery } from '@/entities/Doc'
+import { Fragment, type CSSProperties, type MouseEvent } from 'react'
+import { Alert, Breadcrumb, Button, Flex, Result, Skeleton, Tag, Typography, theme } from 'antd'
+import { Link, useNavigate } from 'react-router-dom'
+import {
+  adrNumber,
+  breadcrumbLabels,
+  DocStatusTag,
+  LeadOnlyTag,
+  RepoTag,
+  useGetDocPageQuery,
+  useListDocTreeQuery,
+  type DocPage,
+  type DocRef,
+} from '@/entities/Doc'
 import { getErrorCode } from '@/shared/api'
 import { APP_NAME } from '@/shared/const/app'
-import { getRouteDocs } from '@/shared/const/router'
+import { getRouteBoard, getRouteDoc, getRouteDocs } from '@/shared/const/router'
+import { formatTimestamp } from '@/shared/lib/formatTimestamp'
 import { useDocumentTitle } from '@/shared/lib/hooks'
 import { Markdown } from '@/shared/ui/Markdown'
 
@@ -53,6 +64,104 @@ export const DocNotFound = ({ path }: NotFoundProps) => {
   )
 }
 
+const ONE_LINE: CSSProperties = {
+  display: 'inline-block',
+  maxWidth: '100%',
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  whiteSpace: 'nowrap',
+  verticalAlign: 'bottom',
+}
+
+/** The board filtered to one label; encoded, so a label can never add query parameters (T-05-22).
+ * The same route helper and `?label=` parameter as the Team page Specs panel. */
+const boardForLabel = (label: string) => `${getRouteBoard()}?label=${encodeURIComponent(label)}`
+
+/** An ADR link's text: `0016 Worker container and migrate one-shot` (React text, T-05-20). */
+const adrText = (ref: DocRef) => {
+  const number = adrNumber(ref.path)
+  return number ? `${number} ${ref.title}` : ref.title
+}
+
+const AdrLink = ({ docRef }: { docRef: DocRef }) => (
+  <Link to={getRouteDoc(docRef.path)}>{adrText(docRef)}</Link>
+)
+
+/**
+ * The page chrome above the title (UI-SPEC Interaction Contract 3, "Page view"): Breadcrumb →
+ * the superseded banner → the meta row (status, repo, Lead only, spec labels, who and when) → the
+ * "Supersedes …" line. Every title, label and name is React text.
+ */
+const DocMeta = ({ page }: { page: DocPage }) => {
+  const { token } = theme.useToken()
+  // The tree is cached (the tree column reads the same query); labels fall back to the segments.
+  const { data: tree } = useListDocTreeQuery()
+  const crumbs = breadcrumbLabels(page.path, tree?.pages)
+  const isAdr = page.kind === 'adr'
+  const when = formatTimestamp(page.updated_at)
+  // A repo page reads as synced; a team page names its version author (null is the repo, D-07).
+  const metaText =
+    page.source === 'repo'
+      ? `Synced from the repo ${when}`
+      : `Updated ${when} by ${page.author?.name ?? 'Repo'}`
+  const small: CSSProperties = { fontSize: token.fontSizeSM }
+
+  return (
+    <Flex vertical gap={8} data-testid="doc-meta" style={{ marginBottom: 16, minWidth: 0 }}>
+      {crumbs.length > 0 && (
+        <Breadcrumb
+          aria-label="Breadcrumb"
+          separator="›"
+          items={crumbs.map((label, i) => ({
+            key: `${i}`,
+            title: (
+              <span title={label} style={ONE_LINE}>
+                {label}
+              </span>
+            ),
+          }))}
+        />
+      )}
+      {isAdr && page.status === 'superseded' && page.superseded_by && (
+        <Alert
+          type="info"
+          showIcon
+          title={
+            <>
+              Superseded by <AdrLink docRef={page.superseded_by} />.
+            </>
+          }
+        />
+      )}
+      <Flex wrap gap={4} align="center" style={{ minWidth: 0 }}>
+        {isAdr && <DocStatusTag status={page.status} />}
+        {page.source === 'repo' && <RepoTag />}
+        {page.visibility === 'lead' && <LeadOnlyTag />}
+        {page.spec_labels.map((label) => (
+          <Link key={label} to={boardForLabel(label)}>
+            <Tag style={{ marginInlineEnd: 0, cursor: 'pointer' }}>{label}</Tag>
+          </Link>
+        ))}
+        <Text type="secondary" title={metaText} style={{ ...small, ...ONE_LINE }}>
+          {metaText}
+        </Text>
+      </Flex>
+      {isAdr && page.supersedes.length > 0 && (
+        <Text type="secondary" style={small}>
+          Supersedes{' '}
+          {page.supersedes.map((ref, i) => (
+            <Fragment key={ref.path}>
+              {i > 0 && ', '}
+              <AdrLink docRef={ref} />
+            </Fragment>
+          ))}
+          .
+        </Text>
+      )}
+    </Flex>
+  )
+}
+
 interface Props {
   /** A valid doc path (`tracker/architecture`); the page checks the path rule before rendering. */
   path: string
@@ -87,6 +196,7 @@ export const DocView = ({ path }: Props) => {
     const hasOwnTitle = page.body_md.trimStart().startsWith('# ')
     content = (
       <>
+        <DocMeta page={page} />
         {!hasOwnTitle && (
           <Title
             level={1}

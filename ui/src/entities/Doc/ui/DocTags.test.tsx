@@ -2,6 +2,13 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { DocStatusTag, LeadOnlyTag, RepoTag } from './DocTags'
 
+class NoopResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+globalThis.ResizeObserver ??= NoopResizeObserver as unknown as typeof ResizeObserver
+
 describe('DocStatusTag', () => {
   it.each([
     ['proposed', 'Proposed', 'ant-tag-warning', '.anticon-clock-circle'],

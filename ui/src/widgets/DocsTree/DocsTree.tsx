@@ -1,11 +1,13 @@
 import { useMemo, useState, type CSSProperties, type Key } from 'react'
-import { Tree, Typography, theme } from 'antd'
+import { Alert, Button, Empty, Skeleton, Tree, Typography, theme } from 'antd'
 import type { TreeDataNode } from 'antd'
 import { Link } from 'react-router-dom'
 import {
   adrNumber,
   buildTree,
+  DocStatusTag,
   folderKey,
+  LeadOnlyTag,
   useListDocTreeQuery,
   type DocTreeNode,
 } from '@/entities/Doc'
@@ -53,7 +55,7 @@ const toTreeData = (nodes: DocTreeNode[]): DocsTreeDataNode[] =>
  */
 export const DocsTree = ({ currentPath, variant, onNavigate }: Props) => {
   const { token } = theme.useToken()
-  const { data } = useListDocTreeQuery(undefined, {
+  const { data, isError, refetch } = useListDocTreeQuery(undefined, {
     refetchOnFocus: true,
     refetchOnMountOrArgChange: true,
   })
@@ -75,7 +77,10 @@ export const DocsTree = ({ currentPath, variant, onNavigate }: Props) => {
 
   const renderTitle = (node: DocsTreeDataNode) => {
     const { doc } = node
-    const number = doc.page?.kind === 'adr' ? adrNumber(doc.path) : null
+    const isAdr = doc.page?.kind === 'adr'
+    const number = isAdr ? adrNumber(doc.path) : null
+    const status = isAdr ? doc.page?.status : null
+    const superseded = status === 'superseded'
     const label = (
       <span style={{ display: 'flex', alignItems: 'baseline', gap: 4, minWidth: 0 }}>
         {number && (
@@ -86,9 +91,26 @@ export const DocsTree = ({ currentPath, variant, onNavigate }: Props) => {
             {number}
           </Text>
         )}
-        <span title={doc.label} style={ONE_LINE}>
-          {doc.label}
-        </span>
+        {superseded ? (
+          <Text type="secondary" title={doc.label} style={ONE_LINE}>
+            {doc.label}
+          </Text>
+        ) : (
+          <span title={doc.label} style={ONE_LINE}>
+            {doc.label}
+          </span>
+        )}
+        {/* Accepted is the normal case and stays quiet (UI-SPEC). */}
+        {(status === 'proposed' || superseded) && (
+          <span style={{ flexShrink: 0 }}>
+            <DocStatusTag status={status} />
+          </span>
+        )}
+        {doc.page?.visibility === 'lead' && (
+          <span style={{ flexShrink: 0 }}>
+            <LeadOnlyTag />
+          </span>
+        )}
       </span>
     )
     if (!doc.page) return label
@@ -105,8 +127,22 @@ export const DocsTree = ({ currentPath, variant, onNavigate }: Props) => {
 
   const selectedKeys = currentPath ? [currentPath, folderKey(currentPath)] : []
 
-  return (
-    <nav aria-label="Docs pages" className={`docs-tree docs-tree-${variant}`}>
+  let body
+  if (data && data.pages.length === 0) {
+    body = (
+      <Empty
+        image={Empty.PRESENTED_IMAGE_SIMPLE}
+        description={
+          <>
+            <Text strong>No docs yet</Text>
+            <br />
+            <Text type="secondary">The repo docs show up here after the next release syncs them.</Text>
+          </>
+        }
+      />
+    )
+  } else if (data) {
+    body = (
       <Tree<DocsTreeDataNode>
         blockNode
         treeData={treeData}
@@ -115,6 +151,25 @@ export const DocsTree = ({ currentPath, variant, onNavigate }: Props) => {
         onExpand={(keys) => setToggled(keys)}
         titleRender={renderTitle}
       />
+    )
+  } else if (isError) {
+    // The content column still loads the page; only the tree says it failed.
+    body = (
+      <Alert
+        type="error"
+        showIcon
+        title="Couldn't load the docs."
+        description="Check your connection and try again."
+        action={<Button onClick={() => void refetch()}>Reload docs</Button>}
+      />
+    )
+  } else {
+    body = <Skeleton active title={false} paragraph={{ rows: 8 }} />
+  }
+
+  return (
+    <nav aria-label="Docs pages" className={`docs-tree docs-tree-${variant}`}>
+      {body}
     </nav>
   )
 }

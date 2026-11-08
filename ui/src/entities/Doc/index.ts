@@ -13,3 +13,4 @@ export {
   segmentLabel,
 } from './lib/buildTree'
 export type { DocTree, DocTreeGroup, DocTreeNode } from './lib/buildTree'
+export { DocStatusTag, LeadOnlyTag, RepoTag } from './ui/DocTags'
