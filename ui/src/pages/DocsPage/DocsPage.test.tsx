@@ -150,7 +150,7 @@ const renderAt = (
     if (/^\/docs\/pages\/\d+\/(comments|linked-from)$/.test(path)) return json(200, { items: [] })
     return json(404, { detail: 'Not found', code: 'not_found' })
   })
-  return render(
+  const view = render(
     <Provider store={store}>
       <MemoryRouter initialEntries={[url]}>
         <App>
@@ -163,6 +163,7 @@ const renderAt = (
       </MemoryRouter>
     </Provider>,
   )
+  return { ...view, store }
 }
 
 describe('DocsPage', () => {
@@ -896,5 +897,43 @@ describe('DocsPage per-page state (WR-01)', () => {
     await screen.findByRole('heading', { level: 2, name: /^Data model/ })
     expect(screen.getByPlaceholderText(COMMENT_PLACEHOLDER)).toHaveValue('')
     expect(screen.queryByDisplayValue('Draft for the frontend page')).toBeNull()
+  })
+})
+
+describe('DocsPage scroll and focus on navigation only (WR-02, WR-03)', () => {
+  it('opening another page from the tree scrolls the window to the top', async () => {
+    viewport(1280)
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    renderAt('/docs/tracker/architecture', twoPageRoutes())
+    const column = await screen.findByTestId('docs-tree-column')
+    await screen.findByRole('heading', { level: 2, name: /^Data model/ })
+    scrollTo.mockClear()
+    fireEvent.click(await within(column).findByRole('link', { name: 'Frontend pattern library' }))
+    await screen.findByRole('heading', { level: 1, name: /^Frontend/ })
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledWith({ top: 0 }))
+  })
+
+  it("a refetch with a teammate's new version neither re-jumps to the hash nor moves focus", async () => {
+    viewport(1280)
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
+    let version = 3
+    const { store } = renderAt('/docs/tracker/architecture#data-model', {
+      ...outlineRoutes(() => outlinePage({ version, revision: version })),
+    })
+    const heading = await screen.findByRole('heading', { level: 2, name: /^Data model/ })
+    await waitFor(() => expect(document.activeElement).toBe(heading))
+    const jumps = scroll.mock.calls.length
+    // The reader moves on (focus elsewhere), then the page refetches with version 4.
+    const other = screen.getByRole('heading', { level: 2, name: /^Деплой/ })
+    other.focus()
+    version = 4
+    store.dispatch(rtkApi.util.invalidateTags([{ type: 'Doc', id: 'tracker/architecture' }]))
+    await waitFor(() =>
+      expect(requests.filter((r) => r === '/docs/pages/by-path/tracker/architecture').length).toBeGreaterThan(1),
+    )
+    await new Promise((r) => setTimeout(r, 50))
+    expect(scroll.mock.calls.length).toBe(jumps)
+    expect(document.activeElement).toBe(other)
   })
 })

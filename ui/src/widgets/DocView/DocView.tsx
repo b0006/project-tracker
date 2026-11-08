@@ -347,7 +347,7 @@ export const DocView = ({ path, version }: Props) => {
     { refetchOnFocus: true, refetchOnMountOrArgChange: true },
   )
   useDocumentTitle(page ? `${page.title} · Docs · ${APP_NAME}` : undefined)
-  const { hash } = useLocation()
+  const { hash, key: navKey } = useLocation()
   const isLead = useSelector(selectIsLead)
   // History and old versions are the lead's (D-16): a member's `?version=` shows the current page.
   const shownVersion = isLead ? version : undefined
@@ -381,7 +381,6 @@ export const DocView = ({ path, version }: Props) => {
     !anchor.startsWith('user-content-') &&
     !shown.sections.some((s) => s.anchor === anchor) &&
     closedFor !== `${shown.path}${hash}`
-  const shownKey = shown ? `${shown.path}@${shown.version}` : undefined
   // Stable across refetches, so the body's headings and their Copy links update in place.
   const linkPath = shown?.path ?? path
   const renderHeadingLink = useCallback(
@@ -391,19 +390,32 @@ export const DocView = ({ path, version }: Props) => {
     [linkPath],
   )
 
-  // After the body renders (and on every hash change): a deep link scrolls to its heading at
-  // once, under the fixed header (scroll-margin-top), and focuses it; a page opened without a
-  // hash focuses its title, so screen readers start at the content (U34).
+  const hasShown = shown !== undefined
+  const versionReady = !viewingVersion || versionData !== undefined
+  // The navigation the effect below last handled (router entry, page, shown version), and the
+  // page it was on. A refetch, such as a teammate's save arriving on tab focus, changes none of
+  // them, so the reader's scroll and focus stay where they are (WR-03).
+  const handledNav = useRef<string | null>(null)
+  const lastPath = useRef<string | null>(null)
+
+  // After the body renders, once per navigation (a link, Back, a hash change, opening or leaving
+  // an old version): a deep link scrolls to its heading at once, under the fixed header
+  // (scroll-margin-top), and focuses it; another page opened without a hash starts at the top
+  // (the window is the scroll container, WR-02); either way a page with no hash focuses its
+  // title, so screen readers start at the content (U34).
   useEffect(() => {
     const content = contentRef.current
-    if (!pagePath || !shownKey || !content) return
-    if (hash.length > 1) {
-      const target = hashAnchor(hash)
-      if (target !== null) jumpToHeading(target, content)
-      return
-    }
-    content.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true })
-  }, [hash, pagePath, shownKey])
+    if (!pagePath || !hasShown || !versionReady || !content) return
+    const nav = `${navKey}|${pagePath}|${shownVersion ?? ''}`
+    if (handledNav.current === nav) return
+    handledNav.current = nav
+    const newPage = lastPath.current !== pagePath
+    lastPath.current = pagePath
+    const target = hashAnchor(hash)
+    if (target !== null && jumpToHeading(target, content)) return
+    if (newPage) window.scrollTo({ top: 0 })
+    if (target === null) content.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true })
+  }, [hash, navKey, pagePath, shownVersion, hasShown, versionReady])
 
   // Opening an old version leaves the editor (Edit is hidden while one is shown).
   if (viewingVersion && editingPath !== null) setEditingPath(null)
