@@ -34,6 +34,7 @@ The docs rules shared by REST, MCP, the CLI and the worker. Rules:
 from __future__ import annotations
 
 import hashlib
+import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -406,7 +407,12 @@ async def list_tree(db: AsyncSession, *, actor: Actor) -> list[DocPage]:
 
 # ── Writes (team pages, D-01, D-05, D-07, D-14, D-19) ─────────────────────────
 
-DOC_BODY_MAX = 200_000
+DOC_BODY_MAX = 200_000  # characters (gate decision "Size cap")
+ADR_STATUSES = ("proposed", "accepted", "superseded")
+SPEC_LABEL_RE = re.compile(r"^spec:[a-z0-9-]+$")
+MAX_SPEC_LABELS = 10
+VISIBILITIES = ("team", "lead")
+CHANGE_NOTE_MAX = 200
 
 
 @dataclass(frozen=True)
@@ -452,7 +458,14 @@ async def validate_fields(
     visibility: str,
     change_note: str | None,
 ) -> ValidatedFields:
-    """The rules every team-page write shares (REST create/save and MCP `save_doc`)."""
+    """The rules every team-page write shares (REST create/save and MCP `save_doc`, D-14):
+    title 1-200 characters after trimming (`invalid_doc_title`); body at most `DOC_BODY_MAX`
+    (`doc_too_long`); an ADR needs a status in `ADR_STATUSES`, a plain page has none, and
+    `superseded` needs `superseded_by` = the path of another existing ADR page, repo or team
+    (`invalid_doc_status`; it is dropped for any other status); spec labels match `SPEC_LABEL_RE`,
+    deduplicated in order, at most `MAX_SPEC_LABELS` (`invalid_spec_labels`); visibility in
+    `VISIBILITIES` (`invalid_doc_visibility`); a change note at most 200 characters after trimming,
+    blank = none (`invalid_change_note`)."""
     title = title.strip()
     if not 1 <= len(title) <= TITLE_MAX:
         raise UnprocessableError(
@@ -462,14 +475,60 @@ async def validate_fields(
         raise UnprocessableError(
             "doc_too_long", f"A page body is at most {DOC_BODY_MAX:,} characters."
         )
+    status_error = UnprocessableError(
+        "invalid_doc_status",
+        "ADRs need a status: proposed, accepted or superseded. A superseded ADR needs the ADR "
+        "that replaces it.",
+    )
+    if kind == "adr":
+        if status not in ADR_STATUSES:
+            raise status_error
+    elif status is not None:
+        raise UnprocessableError(
+            "invalid_doc_status", "Only an ADR has a status; a plain page has none."
+        )
+    if status == "superseded":
+        if (
+            not superseded_by
+            or superseded_by == page_path
+            or not doc_outline.is_valid_path(superseded_by)
+        ):
+            raise status_error
+        target = (
+            await db.execute(select(DocPage.kind).where(DocPage.path == superseded_by))
+        ).scalar_one_or_none()
+        if target != "adr":
+            raise UnprocessableError(
+                "invalid_doc_status",
+                f"{superseded_by} is not an ADR. A superseded ADR needs the ADR that replaces it.",
+            )
+    else:
+        superseded_by = None
+    labels = list(dict.fromkeys(spec_labels))
+    if len(labels) > MAX_SPEC_LABELS or not all(
+        isinstance(label, str) and SPEC_LABEL_RE.fullmatch(label) for label in labels
+    ):
+        raise UnprocessableError(
+            "invalid_spec_labels",
+            f"Spec labels look like spec:login, up to {MAX_SPEC_LABELS} per page.",
+        )
+    if visibility not in VISIBILITIES:
+        raise UnprocessableError(
+            "invalid_doc_visibility", "Visibility is team (everyone) or lead (leads only)."
+        )
+    note = (change_note or "").strip() or None
+    if note is not None and len(note) > CHANGE_NOTE_MAX:
+        raise UnprocessableError(
+            "invalid_change_note", f"A change note is at most {CHANGE_NOTE_MAX} characters."
+        )
     return ValidatedFields(
         title=title,
         body_md=body_md,
         status=status,
         superseded_by_path=superseded_by,
-        spec_labels=list(spec_labels),
+        spec_labels=labels,
         visibility=visibility,
-        change_note=change_note,
+        change_note=note,
     )
 
 
@@ -669,6 +728,33 @@ async def save_page(
     await db.flush()
     await _rebuild_sections(db, page, fields.body_md)
     return SaveResult(page=page, changed=True)
+
+
+async def _set_archived(db: AsyncSession, *, actor: Actor, page_id: int, archived: bool) -> DocPage:
+    require_lead(actor)
+    page = await _visible_page_by_id(db, actor, page_id)
+    _check_writable(page)
+    if (page.archived_at is not None) == archived:
+        return page  # already in that state: idempotent, nothing written
+    now = _now()
+    page.archived_at = now if archived else None
+    page.revision += 1
+    page.updated_at = now
+    page.updated_by = _actor_id(actor)
+    await db.flush()
+    return page
+
+
+async def archive_page(db: AsyncSession, *, actor: Actor, page_id: int) -> DocPage:
+    """A lead archives a team page (soft, reversible, D-05): it leaves the tree and search, its
+    URL still answers with `archived: true`. Already archived: a no-op. No version is written
+    (archive is not a content change). Only flushes."""
+    return await _set_archived(db, actor=actor, page_id=page_id, archived=True)
+
+
+async def unarchive_page(db: AsyncSession, *, actor: Actor, page_id: int) -> DocPage:
+    """The reverse of `archive_page`; a no-op on a page that is not archived."""
+    return await _set_archived(db, actor=actor, page_id=page_id, archived=False)
 
 
 # ── Versions (any active user may read them, gate decision A6) ────────────────

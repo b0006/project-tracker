@@ -195,6 +195,33 @@ async def save_doc_page(
     return response
 
 
+@router.post("/pages/{page_id:int}/archive", response_model=DocPageResponse)
+async def archive_doc_page(
+    page_id: int,
+    db: AsyncSession = Depends(get_db),
+    current: User = Depends(get_current_user),
+) -> DocPageResponse:
+    """A lead archives a team page (soft and reversible; idempotent). It leaves the tree and
+    search; its URL still answers with `archived: true`. A repo page is 409 `doc_read_only`."""
+    page = await docs_service.archive_page(db, actor=current, page_id=page_id)
+    response = page_to_response(await docs_service.get_page(db, actor=current, path=page.path))
+    await db.commit()
+    return response
+
+
+@router.post("/pages/{page_id:int}/unarchive", response_model=DocPageResponse)
+async def unarchive_doc_page(
+    page_id: int,
+    db: AsyncSession = Depends(get_db),
+    current: User = Depends(get_current_user),
+) -> DocPageResponse:
+    """A lead brings an archived team page back (idempotent)."""
+    page = await docs_service.unarchive_page(db, actor=current, page_id=page_id)
+    response = page_to_response(await docs_service.get_page(db, actor=current, path=page.path))
+    await db.commit()
+    return response
+
+
 @router.get("/pages/{page_id:int}/versions", response_model=DocVersionListResponse)
 async def list_doc_versions(
     page_id: int,

@@ -115,6 +115,26 @@ const injectedRtkApi = api
         }),
         invalidatesTags: ["docs"],
       }),
+      archiveDocPage: build.mutation<
+        ArchiveDocPageApiResponse,
+        ArchiveDocPageApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/docs/pages/${queryArg.pageId}/archive`,
+          method: "POST",
+        }),
+        invalidatesTags: ["docs"],
+      }),
+      unarchiveDocPage: build.mutation<
+        UnarchiveDocPageApiResponse,
+        UnarchiveDocPageApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/docs/pages/${queryArg.pageId}/unarchive`,
+          method: "POST",
+        }),
+        invalidatesTags: ["docs"],
+      }),
       listDocVersions: build.query<
         ListDocVersionsApiResponse,
         ListDocVersionsApiArg
@@ -438,6 +458,16 @@ export type SaveDocPageApiResponse =
 export type SaveDocPageApiArg = {
   pageId: number;
   docSaveRequest: DocSaveRequest;
+};
+export type ArchiveDocPageApiResponse =
+  /** status 200 Successful Response */ DocPageResponse;
+export type ArchiveDocPageApiArg = {
+  pageId: number;
+};
+export type UnarchiveDocPageApiResponse =
+  /** status 200 Successful Response */ DocPageResponse;
+export type UnarchiveDocPageApiArg = {
+  pageId: number;
 };
 export type ListDocVersionsApiResponse =
   /** status 200 Successful Response */ DocVersionListResponse;
@@ -1240,6 +1270,8 @@ export const {
   useGetDocPageQuery,
   useLazyGetDocPageQuery,
   useSaveDocPageMutation,
+  useArchiveDocPageMutation,
+  useUnarchiveDocPageMutation,
   useListDocVersionsQuery,
   useLazyListDocVersionsQuery,
   useGetDocVersionQuery,

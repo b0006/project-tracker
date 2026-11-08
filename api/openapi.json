@@ -5818,6 +5818,102 @@
         ]
       }
     },
+    "/docs/pages/{page_id}/archive": {
+      "post": {
+        "description": "A lead archives a team page (soft and reversible; idempotent). It leaves the tree and\nsearch; its URL still answers with `archived: true`. A repo page is 409 `doc_read_only`.",
+        "operationId": "archive_doc_page",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "title": "Page Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocPageResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Archive Doc Page",
+        "tags": [
+          "docs"
+        ]
+      }
+    },
+    "/docs/pages/{page_id}/unarchive": {
+      "post": {
+        "description": "A lead brings an archived team page back (idempotent).",
+        "operationId": "unarchive_doc_page",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "title": "Page Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocPageResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Unarchive Doc Page",
+        "tags": [
+          "docs"
+        ]
+      }
+    },
     "/docs/pages/{page_id}/versions": {
       "get": {
         "description": "Every version of a page, newest first. Any active user may read them (gate decision A6);\na page the caller may not see is 404 `not_found`.",
