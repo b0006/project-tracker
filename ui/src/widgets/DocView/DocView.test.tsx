@@ -161,6 +161,31 @@ describe('DocView title rule', () => {
     expect(h1s[0]).toHaveAttribute('id', 'architecture-project-tracker')
   })
 
+  it.each([
+    ['a tab after #', '#\tArchitecture: Project Tracker\n\nText.\n', 'Architecture: Project Tracker'],
+    ['a setext h1', 'Architecture: Project Tracker\n=====\n\nText.\n', 'Architecture: Project Tracker'],
+    ['leading blank lines', '\n\n# Architecture: Project Tracker\n\nText.\n', 'Architecture: Project Tracker'],
+  ])('takes %s as the body h1: one h1 only (IN-03)', async (_name, body_md, text) => {
+    renderView('tracker/architecture', [() => json(200, page({ body_md }))])
+    await screen.findByText('Text.')
+    const h1s = screen.getAllByRole('heading', { level: 1 })
+    expect(h1s).toHaveLength(1)
+    expect(h1s[0]).toHaveTextContent(text)
+  })
+
+  it.each([
+    ['a fenced # line', '```bash\n# not a heading\n```\n\nText.\n'],
+    ['an indented code # line', '    # not a heading\n\nText.\n'],
+    ['#hashtag text', '#hashtag first\n\nText.\n'],
+  ])('synthesizes the title above %s (IN-03)', async (_name, body_md) => {
+    renderView('tracker/architecture', [() => json(200, page({ body_md }))])
+    await screen.findByText('Text.')
+    const h1s = screen.getAllByRole('heading', { level: 1 })
+    expect(h1s).toHaveLength(1)
+    expect(h1s[0]).toHaveTextContent('Architecture: Project Tracker')
+    expect(h1s[0]).not.toHaveAttribute('id')
+  })
+
   it('synthesizes one 24/600 title above a body with no leading h1, with no Copy link', async () => {
     renderView('product/login', [
       () =>
