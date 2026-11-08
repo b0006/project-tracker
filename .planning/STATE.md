@@ -1,19 +1,19 @@
 ---
 gsd_state_version: "1.0"
-current_phase: 4
-current_phase_name: GitHub Automation and Background Worker
-status: executing
-stopped_at: Completed 04-24-PLAN.md
-last_updated: "2026-11-08T07:53:57.772Z"
-last_activity: 2026-11-07
-last_activity_desc: Phase 4 execution started
-state_head: dfcf121224900ac9e6e8db0d1c6d0bd944864993
+current_phase: 5
+current_phase_name: Team Docs and Architecture Space
+status: planning
+stopped_at: Phase 4 complete, ready to plan Phase 5
+last_updated: "2026-11-08T10:29:19.449Z"
+last_activity: 2026-11-08
+last_activity_desc: Phase 4 complete, transitioned to Phase 5
+state_head: 42b440513b820252a3880c1997aecc827ef007af
 progress:
   total_phases: 6
-  completed_phases: 3
+  completed_phases: 4
   total_plans: 47
   completed_plans: 47
-  percent: 50
+  percent: 67
 ---
 
 # Project State
@@ -27,18 +27,18 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 
 ## Current Position
 
-Phase: 4 (GitHub Automation and Background Worker) — EXECUTING
-Plan: 24 of 24 (all executed)
-Status: All Phase 4 plans executed; ready for phase verification
-Last activity: 2026-11-08 — 04-24 docs (ADRs 0016-0018, ARCHITECTURE, MIGRATIONS, CLAUDE.md, CHANGELOG 0.10.0)
+Phase: 5 — Team Docs and Architecture Space
+Plan: Not started
+Status: Ready to plan
+Last activity: 2026-11-08 — Phase 4 complete, transitioned to Phase 5
 
-Progress: [█████░░░░░] 50% (3/6 phases; Phase 3: 7/7 plans, verified 15/15, UAT 13/13, deployed)
+Progress: [███████░░░] 67% (3/6 phases; Phase 3: 7/7 plans, verified 15/15, UAT 13/13, deployed)
 
 ## Performance Metrics
 
 **Velocity:**
 
-- Total plans completed: 23
+- Total plans completed: 47
 - Average duration: -
 - Total execution time: 0.0 hours
 
@@ -49,6 +49,7 @@ Progress: [█████░░░░░] 50% (3/6 phases; Phase 3: 7/7 plans, 
 | 1 | 9 | - | - |
 | 2 | 7 | - | - |
 | 3 | 7 | - | - |
+| 4 | 24 | - | - |
 
 **Recent Trend:**
 
@@ -275,6 +276,8 @@ Recent decisions affecting current work:
 - [Phase 04]: 04-24: Compose v5.6.1 recreate-before-migrate outage recorded as current behaviour (ADR 0016 follow-up: run migrate before up); no deploy script changed
 - [Phase 04]: 04-24: _docs/MIGRATIONS.md is English, updated in English; SkuTickr-era ops sections left alone
 
+- [Phase 4 close]: Deployed release 20261108-042812-42b4405 (pre-deploy snapshot at 0011; migrate ran as its own step before `up`; production now at alembic 0012; worker container healthy, heartbeat + friday_drafts catch-up for 2026-W45). 24 plans in 17 waves (8 planned, split after plan-checker scope blocker); code review 4 lanes + R2: 1/1 critical, 27/27 warning fixed; 04-SECURITY 58 threats, threats_open 0 (2 accepted); 04-VERIFICATION passed 150/150 (re-verified after UI-audit fixes); UAT 18/18 with live GitHub deliveries in production (sandbox repo hook, now deleted; sandbox archived); UI audit 21/24 (top 3 fixed). MCP surface is 25 tools. Next migration 0013. Tests: api 2002 (+3 load), ui 937. No GitHub hook is live and no GITHUB_TOKEN is on the box (least privilege) — see Blockers.
+
 ### Pending Todos
 
 None yet.
@@ -283,7 +286,9 @@ None yet.
 
 - [Before invites — user action]: measure Cloudflare ~16 KB throttling from teammates' Russian connections (the main JS bundle is 1.6 MB raw / ~534 KB compressed; if it stalls, code-split or revisit serving through Cloudflare). The production `users` audit was done on 2026-11-07: only `andrew`, id 1, no case duplicates, now `lead`.
 - [UI backlog]: `.planning/todos/pending/` has 1 low-priority item from Phase 1 UAT (stale "temp password" tag in the Users list); the phone-width app shell todo was closed by 03-07.
-- [Phase 4]: Needs `gh auth refresh -s admin:org_hook` (or the hook created in the GitHub UI) and a product or test repo in the org. Today only `project-tracker` exists.
+- [After Phase 4 — user action]: no GitHub hook is live. To turn automation on for every org repo: `gh auth refresh -h github.com -s admin:org_hook`, then create the org hook with the box secret piped from the env file (recipe in deploy/README.md "GitHub"); then set `GITHUB_HOOK_SCOPE=org` / `GITHUB_HOOK_ID` if a token is added.
+- [After Phase 4 — user action, optional]: add a fine-grained `GITHUB_TOKEN` (org-owned; read Contents/Metadata/Pull requests/Commit statuses, Webhooks R/W, Members R/W) to enable the fetched resync, nightly reconcile, missed-delivery sweep and org invites. Without it, resync recomputes from stored snapshots.
+- [After Phase 4]: production ticket ids start at UL-3 (UL-1/UL-2 were the deleted smoke-test tickets; ids are never reused).
 - [Phase 6]: It is unknown whether «Еженедельные отчёты» is a Telegram group, a supergroup topic or a channel. Resolve this in research.
 
 ## Deferred Items
@@ -297,5 +302,5 @@ Items acknowledged and deferred at milestone close, most recent first:
 ## Session Continuity
 
 Last session: 2026-11-08T07:53:57.292Z
-Stopped at: Completed 04-24-PLAN.md
+Stopped at: Phase 4 complete, ready to plan Phase 5
 Resume file: None

@@ -46,7 +46,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 1: Secure Team Onboarding** - Hardened auth and attachments, lead-created accounts with forced password change, lead/member roles, CI and architecture docs (the gate before any invite) (completed 2026-11-07)
 - [x] **Phase 2: Weekly Cycles and Ticket Keys** - `UL-n` keys everywhere, Mon–Fri ISO-week cycles with planning, take-a-ticket, auto-add and carry-over, and the MCP tool conventions (completed 2026-11-07)
 - [x] **Phase 3: Friday Report and Team Dashboard** - Deterministic Russian Friday draft → edit → submit → team copy, plus the team and personal dashboard with stuck work, cycle and spec progress, and @mentions (completed 2026-11-07)
-- [ ] **Phase 4: GitHub Automation and Background Worker** - One worker container, a scheduled Friday draft, a verified org webhook that drives ticket status from `UL-n`, a Development panel, and GitHub facts in the dashboard and report
+- [x] **Phase 4: GitHub Automation and Background Worker** - One worker container, a scheduled Friday draft, a verified org webhook that drives ticket status from `UL-n`, a Development panel, and GitHub facts in the dashboard and report (completed 2026-11-08)
 - [ ] **Phase 5: Team Docs and Architecture Space** - A Docs section with the pattern library, architecture and ADRs, lead-edited versioned pages, `get_conventions` over MCP, and product architecture linked to `spec:*` labels
 - [ ] **Phase 6: Telegram Notifications** - Deep-link account linking, "needs you" DMs, and one-click posting of the team report to the chat, never breaking the bell
 
@@ -254,7 +254,7 @@ Plans:
   4. Friday drafts appear on their own at 15:00 MSK, and each member gets a bell reminder. Drafts list merged PRs and PRs stuck in review or failing CI.
   5. One background worker container runs the scheduled jobs and the GitHub queue, and migrations run once before the api and worker start. A load test with concurrent UI, MCP, webhook and worker writes shows no "database is locked" errors.
 
-**Plans:** 24/24 plans executed in 17 waves (re-sliced after plan-check iteration 1 so every plan stays under 15 files and every task under 10; numbered in execution order, sequential on main with one executor; waves 2, 6, 10, 11, 12, 14 and 15 hold two independent plans each)
+**Plans:** 24/24 plans complete in 17 waves (re-sliced after plan-check iteration 1 so every plan stays under 15 files and every task under 10; numbered in execution order, sequential on main with one executor; waves 2, 6, 10, 11, 12, 14 and 15 hold two independent plans each)
 
 Plans:
 **Wave 1**
@@ -419,6 +419,6 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 | 1. Secure Team Onboarding | 9/9 | Complete    | 2026-11-07 |
 | 2. Weekly Cycles and Ticket Keys | 7/7 | Complete    | 2026-11-07 |
 | 3. Friday Report and Team Dashboard | 7/7 | Complete    | 2026-11-07 |
-| 4. GitHub Automation and Background Worker | 24/24 | In Progress|  |
+| 4. GitHub Automation and Background Worker | 24/24 | Complete    | 2026-11-08 |
 | 5. Team Docs and Architecture Space | 0/TBD | Not started | - |
 | 6. Telegram Notifications | 0/TBD | Not started | - |

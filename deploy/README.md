@@ -77,7 +77,7 @@ GitHub moves tickets by sending webhook deliveries to `https://ulbi.soadap.com/a
 
 **The secret** is `GITHUB_WEBHOOK_SECRET` in `/etc/ulbi-tracker/ulbi-tracker.env`. The first deploy after Phase 4 generates it on the box (`openssl rand -hex 32`) and logs only "added GITHUB_WEBHOOK_SECRET". No deploy ever changes it once it is there, because a new value would silently break the hook. Never print it, paste it into chat or commit it. To rotate it on purpose, edit the env file, run `$DC up -d --force-recreate api && $DC restart ui` and set the new value on the hook the same way as below.
 
-**Before you turn the hook on (sandbox caution):** the `tracker-webhook-sandbox` repo is in the org and its old branches and PRs carry the keys `UL-1`…`UL-11`. Once the real receiver has the secret, any delivery from them moves the **real** UL-1…UL-11. So first delete the sandbox's old `UL-*` branches (and close its PRs). Then check the whole path with one smoke-test ticket: create a ticket (say UL-57), push a branch `feat/UL-57-smoke` and open a draft PR in the sandbox, watch UL-57 go to IN_PROGRESS, then set UL-57 to WONTFIX and delete the branch. Only then point the team's repos at the hook.
+**Live check done (2026-11-08).** The whole path was verified in production with a repo hook on the private sandbox `ulbi-project-group-12/tracker-webhook-sandbox` and two temporary tickets (push, draft, ready, multi-PR, merge, close, revert, BLOCKED, failing CI, redelivery, forged signature, unmapped → mapped). Afterwards the tickets were deleted (so real tickets start at UL-3), the sandbox hook and branches were deleted and the sandbox repo was **archived**. No hook is live until you create the org hook below. If you ever reuse a sandbox repo, delete its old `UL-*` branches first: a delivery from them moves the real tickets with those keys.
 
 **Setting up the hook.** It is a repo hook today (it needs no new token scope). Settings → Webhooks → Add webhook, or `gh api`:
 
@@ -92,7 +92,26 @@ GitHub moves tickets by sending webhook deliveries to `https://ulbi.soadap.com/a
   (`gh api repos/<owner>/<repo>/hooks` lists the hooks and their ids.)
 - Then **Redeliver** the `ping` under Recent Deliveries: it must show **202**. 401 means the secret on the hook and on the box differ; 503 means the box has no secret.
 
-**Repo hook now, org hook later.** One org-level hook covers every repo in the org. Creating it needs the `admin:org_hook` scope on the lead's `gh` login: `gh auth refresh -s admin:org_hook`, then `gh api orgs/ulbi-project-group-12/hooks …` with the same URL, events and secret (`-F 'config[secret]=@-'`). After it works, delete the repo hooks so each event does not arrive twice (a duplicate delivery is harmless, it is just noise). The receiver handles both kinds the same way.
+**Org hook (recommended: one hook for every repo in the org).** It needs the `admin:org_hook` scope on the lead's `gh` login, which the current login does not have:
+
+```bash
+gh auth refresh -h github.com -s admin:org_hook
+```
+
+```bash
+ssh root@164.90.135.230 "sed -n 's/^GITHUB_WEBHOOK_SECRET=//p' /etc/ulbi-tracker/ulbi-tracker.env" | tr -d '\n' \
+  | gh api -X POST orgs/ulbi-project-group-12/hooks -f name=web -F active=true \
+      -f 'events[]=pull_request' -f 'events[]=pull_request_review' -f 'events[]=push' \
+      -f 'events[]=create' -f 'events[]=delete' -f 'events[]=check_suite' -f 'events[]=status' \
+      -f 'config[url]=https://ulbi.soadap.com/api/v1/github/webhook' -f 'config[content_type]=json' \
+      -f 'config[insecure_ssl]=0' -F 'config[secret]=@-' --jq .id
+```
+
+```bash
+gh api orgs/ulbi-project-group-12/hooks/<hook-id>/deliveries --jq '.[0] | [.event, .status_code] | @tsv'
+```
+
+The last command must show `ping 202`. The secret goes from the box into GitHub without being printed. A repo hook (the recipe above, `repos/<owner>/<repo>/hooks`) works the same way; if both exist, delete the repo hooks so each event does not arrive twice (a duplicate delivery is harmless, it is just noise). With a `GITHUB_TOKEN`, set `GITHUB_HOOK_SCOPE=org` and `GITHUB_HOOK_ID=<hook-id>` for the delivery sweep.
 
 **Optional `GITHUB_TOKEN`.** The core (webhook → ticket status) needs only the secret. A token lets **Resync** (one ticket or all) refetch PRs and branches from GitHub (without one it only recomputes from what the webhooks stored), and turns on the nightly reconcile, the delivery sweep and the org invite when a lead records a teammate's GitHub handle. Use a **fine-grained personal access token** with resource owner = the org `ulbi-project-group-12`, and add it to the env file by hand as `GITHUB_TOKEN=` (then `$DC up -d --force-recreate api worker && $DC restart ui`). Permissions:
 
