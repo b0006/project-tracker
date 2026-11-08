@@ -2,7 +2,7 @@
 // «Theme — scope», the default numbers and the request body. No React, no request: the Drawer
 // (PhaseEditor) reads and writes these values, and every rule here is unit-tested.
 import { comparePhaseNum, isBacklogNum, isValidPhaseNum, numKey } from '@/entities/Phase'
-import type { PhaseCreate } from '@/entities/Phase'
+import type { PhaseCreate, PhaseDetail, PhasePatch } from '@/entities/Phase'
 
 /** One space, an em dash (U+2014), one space: the server's `TITLE_SEP`. */
 export const TITLE_SEP = ' — '
@@ -251,3 +251,64 @@ export const dependencyChoices = <T extends { num: string }>(
     ...others.filter((p) => isBacklogNum(p.num)).sort(byNum),
   ]
 }
+
+/**
+ * A loaded phase as form values (UI-SPEC U17): a numbered phase splits its title into theme and
+ * scope, a 999.x phase keeps the free title. Blank optional fields are empty strings.
+ */
+export const formValuesOf = (phase: PhaseDetail): PhaseFormValues => {
+  const backlog = isBacklogNum(phase.num)
+  const { theme, scope } = backlog ? { theme: '', scope: '' } : splitTitle(phase.title)
+  return {
+    num: phase.num,
+    theme,
+    scope,
+    title: backlog ? phase.title : '',
+    area: phase.area,
+    status: phase.status,
+    schedule: phase.schedule ?? '',
+    optional: phase.optional,
+    goal: phase.goal,
+    success_criteria: [...phase.success_criteria],
+    depends_on: phase.depends_on.map((d) => d.num),
+    spec_labels: [...phase.spec_labels],
+    notes_md: phase.notes_md ?? '',
+  }
+}
+
+const sameList = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((item, i) => item === b[i])
+const sameSet = (a: readonly string[], b: readonly string[]) =>
+  sameList([...new Set(a)].sort(), [...new Set(b)].sort())
+
+/**
+ * The fields of `next` that differ from `base`, both normalised request bodies: criteria compare
+ * in order, dependencies and spec labels as sets (their order means nothing).
+ */
+export const bodyDiff = (base: PhaseCreate, next: PhaseCreate): PhasePatch => {
+  const patch: PhasePatch = {}
+  const scalar = ['num', 'title', 'area', 'status', 'goal', 'schedule', 'optional', 'notes_md'] as const
+  for (const key of scalar) {
+    if (base[key] !== next[key]) Object.assign(patch, { [key]: next[key] })
+  }
+  if (!sameList(base.success_criteria ?? [], next.success_criteria ?? [])) {
+    patch.success_criteria = next.success_criteria
+  }
+  if (!sameSet(base.depends_on ?? [], next.depends_on ?? [])) patch.depends_on = next.depends_on
+  if (!sameSet(base.spec_labels ?? [], next.spec_labels ?? [])) patch.spec_labels = next.spec_labels
+  return patch
+}
+
+/**
+ * What an edit changes (UI-SPEC "Save with no change", Contract 4): the loaded phase goes through
+ * the same normalising as the form, so an untouched form is `{}`, a typed-and-reverted field
+ * is no change, and the composed title only counts when theme, scope or title really changed.
+ */
+export const changedFields = (loaded: PhaseDetail, values: PhaseFormValues): PhasePatch =>
+  bodyDiff(toCreateBody(formValuesOf(loaded)), toCreateBody(values))
+
+/** The PATCH body: only the changed fields, plus the revision the form was loaded at (D-08). */
+export const toPatchBody = (changed: PhasePatch, revision: number): PhasePatch => ({
+  ...changed,
+  revision,
+})

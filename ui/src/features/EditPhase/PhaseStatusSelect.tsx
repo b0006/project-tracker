@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { App, Grid, Select } from 'antd'
 import { PHASE_STATUS_WORD, useUpdatePhaseMutation, type PhaseDetail } from '@/entities/Phase'
 import { errorMessage, getErrorCode } from '@/shared/api'
-import { plural } from '@/shared/lib/plural'
+import { markDoneConfirm, needsMarkDoneConfirm } from './markDoneConfirm'
 
 const STATUSES = ['TODO', 'IN_PROGRESS', 'DONE'] as const
 const OPTIONS = STATUSES.map((value) => ({ value, label: PHASE_STATUS_WORD[value] }))
@@ -48,13 +48,9 @@ export const PhaseStatusSelect = ({ phase }: Props) => {
   }
 
   const onChange = (status: string) => {
-    const open = phase.progress.open_tickets
-    if (status === 'DONE' && phase.status !== 'DONE' && open > 0) {
+    if (needsMarkDoneConfirm(phase, status)) {
       modal.confirm({
-        title: `Mark phase ${num} done with ${plural(open, 'open ticket')}?`,
-        content: `They stay in phase ${num} with their current status. Move them to a later phase or close them when you can.`,
-        okText: 'Mark phase done',
-        cancelText: 'Keep phase open',
+        ...markDoneConfirm(num, phase.progress.open_tickets),
         onOk: () => {
           void send('DONE')
         },

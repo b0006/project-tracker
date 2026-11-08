@@ -1,6 +1,18 @@
-import type { ReactNode } from 'react'
-import { Breadcrumb, Card, Col, Flex, Grid, Row, Skeleton, Tag, theme, Typography } from 'antd'
-import { CalendarOutlined } from '@ant-design/icons'
+import { useState, type ReactNode } from 'react'
+import {
+  Breadcrumb,
+  Button,
+  Card,
+  Col,
+  Flex,
+  Grid,
+  Row,
+  Skeleton,
+  Tag,
+  theme,
+  Typography,
+} from 'antd'
+import { CalendarOutlined, EditOutlined } from '@ant-design/icons'
 import { Link } from 'react-router-dom'
 import {
   isBacklogNum,
@@ -13,7 +25,7 @@ import {
   type PhaseDetail as PhaseDetailData,
   type PhaseLinkRef,
 } from '@/entities/Phase'
-import { DeletePhaseAction, PhaseStatusSelect } from '@/features/EditPhase'
+import { DeletePhaseAction, PhaseEditor, PhaseStatusSelect } from '@/features/EditPhase'
 import { getRouteBoard, getRoutePhase, getRouteRoadmap } from '@/shared/const/router'
 import { Markdown } from '@/shared/ui/Markdown'
 
@@ -109,8 +121,9 @@ const DepGroup = ({
 
 interface Props {
   phase: PhaseDetailData
-  /** The lead's status Select, More menu and "Add … in Edit phase." hints; members get none of
-   * them, absent rather than disabled (D-12, U26). The server refuses member writes anyway. */
+  /** The lead's status Select, Edit phase, More menu and "Add … in Edit phase." hints; members
+   * get none of them, absent rather than disabled (D-12, U26). The server refuses member writes
+   * anyway. */
   isLead: boolean
   /** The phase's tickets table, composed by the page (widget → widget imports are not allowed). */
   ticketsSlot: ReactNode
@@ -132,6 +145,7 @@ export const PhaseDetail = ({ phase, isLead, ticketsSlot }: Props) => {
   const goal = phase.goal.trim()
   const notes = phase.notes_md?.trim() ?? ''
   const ticketCount = phase.tickets.length
+  const [editing, setEditing] = useState(false)
 
   return (
     <Flex vertical gap={24} style={{ minWidth: 0 }}>
@@ -172,7 +186,11 @@ export const PhaseDetail = ({ phase, isLead, ticketsSlot }: Props) => {
               gap={8}
               wrap
               style={screens.md ? { marginInlineStart: 'auto' } : { width: '100%' }}
+              data-testid="phase-lead-actions"
             >
+              <Button icon={<EditOutlined aria-hidden />} onClick={() => setEditing(true)}>
+                Edit phase
+              </Button>
               <DeletePhaseAction phase={phase} />
             </Flex>
           )}
@@ -259,6 +277,9 @@ export const PhaseDetail = ({ phase, isLead, ticketsSlot }: Props) => {
           ticketsSlot
         )}
       </Card>
+      {isLead && (
+        <PhaseEditor mode="edit" phase={phase} open={editing} onClose={() => setEditing(false)} />
+      )}
     </Flex>
   )
 }

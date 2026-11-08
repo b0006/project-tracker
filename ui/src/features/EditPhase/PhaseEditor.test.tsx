@@ -573,8 +573,18 @@ const openEdit = async () => {
   return drawer()
 }
 
+// While a save runs the button's name gains AntD's loading icon label.
 const save = (dialog: HTMLElement) =>
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Save phase' }))
+  fireEvent.click(within(dialog).getByRole('button', { name: /Save phase/ }))
+
+/**
+ * An App.useApp() confirm by its title (AntD gives the confirm dialog no accessible name). The
+ * newest one: under jsdom a closed confirm stays in the DOM.
+ */
+const confirmDialog = async (title: string) => {
+  const found = await screen.findAllByText(title)
+  return found[found.length - 1].closest('[role="dialog"]') as HTMLElement
+}
 
 const drawerClosed = () =>
   waitFor(() => expect(document.querySelector('.ant-drawer-open')).toBeNull())
@@ -793,13 +803,13 @@ describe('PhaseEditor: edit', () => {
     const dialog = await openEdit()
     await pickOption('Status', 'Done')
     save(dialog)
-    const confirm = await screen.findByRole('dialog', { name: 'Mark phase 5 done with 2 open tickets?' })
+    const confirm = await confirmDialog('Mark phase 5 done with 2 open tickets?')
     fireEvent.click(within(confirm).getByRole('button', { name: 'Keep phase open' }))
     await new Promise((r) => setTimeout(r, 50))
     expect(writes).toEqual([])
     expect(document.querySelector('.ant-drawer-open')).not.toBeNull()
     save(dialog)
-    const again = await screen.findByRole('dialog', { name: 'Mark phase 5 done with 2 open tickets?' })
+    const again = await confirmDialog('Mark phase 5 done with 2 open tickets?')
     fireEvent.click(within(again).getByRole('button', { name: 'Mark phase done' }))
     expect(await screen.findByText('Saved phase 5.')).toBeInTheDocument()
     expect(writes[0].body).toEqual({ status: 'DONE', revision: 7 })
@@ -810,19 +820,31 @@ describe('PhaseEditor: edit', () => {
     const dialog = await openEdit()
     type('Goal', 'Typed')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Stop editing' }))
-    let confirm = await screen.findByRole('dialog', { name: 'Discard your changes?' })
+    // One confirm per close attempt (a closed one stays in the jsdom DOM).
+    const count = async (n: number) =>
+      waitFor(() =>
+        expect(
+          new Set(
+            screen.getAllByText('Discard your changes?').map((el) => el.closest('[role="dialog"]')),
+          ).size,
+        ).toBe(n),
+      )
+    await count(1)
+    let confirm = await confirmDialog('Discard your changes?')
     expect(within(confirm).getByText('What you typed in this phase is lost.')).toBeInTheDocument()
     fireEvent.click(within(confirm).getByRole('button', { name: 'Keep editing' }))
     await new Promise((r) => setTimeout(r, 50))
     expect(screen.getByLabelText('Goal')).toHaveValue('Typed')
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
-    confirm = await screen.findByRole('dialog', { name: 'Discard your changes?' })
+    await count(2)
+    confirm = await confirmDialog('Discard your changes?')
     fireEvent.click(within(confirm).getByRole('button', { name: 'Keep editing' }))
     await new Promise((r) => setTimeout(r, 50))
 
     fireEvent.keyDown(dialog, { key: 'Escape', code: 'Escape', keyCode: 27 })
-    confirm = await screen.findByRole('dialog', { name: 'Discard your changes?' })
+    await count(3)
+    confirm = await confirmDialog('Discard your changes?')
     const discard = within(confirm).getByRole('button', { name: 'Discard changes' })
     expect(discard).toHaveClass('ant-btn-dangerous')
     fireEvent.click(discard)
@@ -835,7 +857,7 @@ describe('PhaseEditor: edit', () => {
     const dialog = await openEdit()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Stop editing' }))
     await drawerClosed()
-    expect(screen.queryByRole('dialog', { name: 'Discard your changes?' })).toBeNull()
+    expect(screen.queryByText('Discard your changes?')).toBeNull()
   })
 
   it('shows loading while saving and ignores a second click', async () => {
