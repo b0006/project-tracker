@@ -119,7 +119,7 @@ async def test_member_sees_no_trace_of_a_lead_page(client, secret, lead, member,
         await client.delete(f"{API}/docs/comments/{cid}", headers=auth),
         await client.delete(f"{API}/docs/comments/{MISSING_ID}", headers=auth),
     )
-    search = await _get(client, auth, f"/docs/search?q={WORD}")
+    search = await _get(client, auth, "/docs/search?q=zebracorn")
     assert search.status_code == 200 and search.json()["hits"] == []
     ticket = (await _get(client, auth, f"/tickets/{secret['ticket']}")).json()
     assert ticket["doc_links"] == [
@@ -159,9 +159,9 @@ async def test_member_sees_no_trace_of_a_lead_page(client, secret, lead, member,
     with pytest.raises(m.ToolError) as hidden_section:
         await m.get_doc(PATH, section=ANCHOR)
     assert str(hidden_section.value) == str(missing.value)
-    assert await m.search(WORD, scope="docs") == []
+    assert await m.search("zebracorn", scope="docs") == []
     assert await m.search(WORD, scope="all") == []
-    assert (await m.get_conventions(WORD))["suggestions"] == []
+    assert (await m.get_conventions("zebracorn"))["suggestions"] == []
     mcp_specs = (await m.spec_progress())["items"]
     assert LABEL not in {row["label"] for row in mcp_specs}
     links = (await m.get_ticket(secret["ticket"]))["doc_links"]
@@ -190,7 +190,7 @@ async def test_lead_sees_the_lead_page_everywhere(client, secret, lead, login, a
     assert [c["body_md"] for c in comments] == ["Только для лида."]
     linked = (await _get(client, auth, f"/docs/pages/{pid}/linked-from")).json()["items"]
     assert [t["key"] for t in linked] == [secret["ticket"]]
-    hits = (await _get(client, auth, f"/docs/search?q={WORD}")).json()["hits"]
+    hits = (await _get(client, auth, "/docs/search?q=zebracorn")).json()["hits"]
     assert [(h["path"], h["anchor"]) for h in hits] == [(PATH, ANCHOR)]
     ticket = (await _get(client, auth, f"/tickets/{secret['ticket']}")).json()
     assert ticket["doc_links"] == [
@@ -212,8 +212,8 @@ async def test_lead_sees_the_lead_page_everywhere(client, secret, lead, login, a
     assert PATH in {r["path"] for r in await m.list_docs()}
     out = await m.get_doc(PATH, section=ANCHOR)
     assert WORD in _unwrap(out["section"]["text"])
-    assert {r["path"] for r in await m.search(WORD, scope="docs")} == {PATH}
-    assert PATH in {s["path"] for s in (await m.get_conventions(WORD))["suggestions"]}
+    assert {r["path"] for r in await m.search("zebracorn", scope="docs")} == {PATH}
+    assert PATH in {s["path"] for s in (await m.get_conventions("zebracorn"))["suggestions"]}
     mcp_row = next(r for r in (await m.spec_progress())["items"] if r["label"] == LABEL)
     assert [(d["path"], _unwrap(d["title"])) for d in mcp_row["docs"]] == [(PATH, TITLE)]
     links = (await m.get_ticket(secret["ticket"]))["doc_links"]
