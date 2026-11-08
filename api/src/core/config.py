@@ -108,6 +108,16 @@ class Settings(BaseSettings):
                 "JWT_SECRET must be a random value of at least 32 characters "
                 "when ENVIRONMENT=production"
             )
+        # Empty is allowed (the receiver then refuses every delivery); a short one is not.
+        if (
+            self.ENVIRONMENT == "production"
+            and self.GITHUB_WEBHOOK_SECRET
+            and len(self.GITHUB_WEBHOOK_SECRET) < _MIN_PROD_SECRET_LEN
+        ):
+            raise ValueError(
+                "GITHUB_WEBHOOK_SECRET must be empty or a random value of at least 32 characters "
+                "when ENVIRONMENT=production"
+            )
         return self
 
     @model_validator(mode="after")
