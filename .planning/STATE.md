@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 4
 current_phase_name: GitHub Automation and Background Worker
 status: executing
-stopped_at: Completed 04-21-PLAN.md
-last_updated: "2026-11-08T07:15:27.726Z"
+stopped_at: Completed 04-22-PLAN.md
+last_updated: "2026-11-08T07:30:39.565Z"
 last_activity: 2026-11-07
 last_activity_desc: Phase 4 execution started
-state_head: 4b99807eaa38c8e3663e6c60b1e59ba9c38b0516
+state_head: 79e7d62b797f5867f26f2871ebda8f6842d67ca8
 progress:
   total_phases: 6
   completed_phases: 3
   total_plans: 47
-  completed_plans: 44
+  completed_plans: 45
   percent: 50
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 ## Current Position
 
 Phase: 4 (GitHub Automation and Background Worker) — EXECUTING
-Plan: 22 of 24
+Plan: 23 of 24
 Status: Ready to execute
 Last activity: 2026-11-07 — Phase 4 execution started
 
@@ -104,6 +104,7 @@ Progress: [█████░░░░░] 50% (3/6 phases; Phase 3: 7/7 plans, 
 | Phase 04 P19 | 6min | 2 tasks | 13 files |
 | Phase 04 P20 | 25min | 2 tasks | 11 files |
 | Phase 04 P21 | 9 min | 2 tasks | 12 files |
+| Phase 04 P22 | 12 min | 2 tasks | 13 files |
 
 ## Accumulated Context
 
@@ -263,6 +264,9 @@ Recent decisions affecting current work:
 - [Phase 04]: 04-21: JOB_COPY lives in widgets/GitHubStatus/jobCopy.ts (react-refresh lint); unknown jobs such as prune are not rendered; Off wins over an older run
 - [Phase 04]: 04-21: Resync all result counts already-up-to-date as checked - moved - failed; a failed run toasts and still closes the confirm; incomplete gets no extra copy
 - [Phase 04]: 04-21: Jobs and deliveries cards fail on their own with 'Couldn't load the scheduled jobs.' / 'Couldn't load recent deliveries.' and their own reload buttons
+- [Phase 04]: 04-22: handle rule, @-stripping (normalizeGithubHandle / isValidGithubHandle / githubProfileUrl) and the invite outcome copy (InviteOutcomeAlert) live in entities/GitHub, shared by UserForm and UserAdminActions
+- [Phase 04]: 04-22: the invite checkbox and the no-token line share one condition (valid handle in the field); a loading or failed GitHub status shows neither and sends no send_invite
+- [Phase 04]: 04-22: GitHub handle is the first row-menu item for every active user, own row included; after an invite the edit modal shows only the outcome Alert with a Close footer
 
 ### Pending Todos
 
@@ -285,6 +289,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-08T07:15:27.261Z
-Stopped at: Completed 04-21-PLAN.md
+Last session: 2026-11-08T07:30:39.110Z
+Stopped at: Completed 04-22-PLAN.md
 Resume file: None
