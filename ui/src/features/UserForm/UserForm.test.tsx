@@ -18,6 +18,42 @@ const freshToken = () => {
   return `${b64({ alg: 'none' })}.${b64({ exp: Math.floor(Date.now() / 1000) + 3600 })}.sig`
 }
 
+const ORG = 'ulbi-project-group-12'
+const INVITE_LABEL = `Send an invite to ${ORG} on GitHub`
+const NO_TOKEN = 'Org invites need a GitHub token on the server. Invite them on GitHub instead.'
+
+const created = (over: Record<string, unknown> = {}) => ({
+  user: {
+    id: 9,
+    username: 'andrey',
+    name: 'Andrey',
+    role: 'member',
+    is_active: true,
+    must_change_password: true,
+    avatar_color: null,
+    github_login: 'ivan-dev',
+    github_linked: false,
+  },
+  temporary_password: SECRET,
+  ...over,
+})
+
+const status = (token_configured: boolean) => ({
+  org: ORG,
+  token_configured,
+  webhook_configured: true,
+  sweep_configured: true,
+  unmapped_count: 0,
+  last_delivery: null,
+  queue: { pending: 0, failed: 0 },
+  worker: { age_seconds: 1, last_tick_ok: true },
+})
+
+const urlOf = (input: unknown) => (input instanceof Request ? input.url : String(input))
+const isStatus = (input: unknown) => urlOf(input).endsWith('/github/status')
+const createCalls = (fetchMock: ReturnType<typeof vi.fn>) =>
+  fetchMock.mock.calls.filter(([input]) => urlOf(input).endsWith('/users'))
+
 // The real store and the real generated endpoint: no mocked hooks, so a no-op reset shows up.
 const makeStore = () =>
   configureStore({
@@ -40,19 +76,8 @@ describe('UserForm against the real store', () => {
   })
 
   it('the temporary password is shown once and is not left in the RTK mutation cache (CR-UI-01)', async () => {
-    fetchMock.mockResolvedValue(
-      json(201, {
-        user: {
-          id: 9,
-          username: 'andrey',
-          name: 'Andrey',
-          role: 'member',
-          is_active: true,
-          must_change_password: true,
-          avatar_color: null,
-        },
-        temporary_password: SECRET,
-      }),
+    fetchMock.mockImplementation((input: unknown) =>
+      Promise.resolve(isStatus(input) ? json(200, status(true)) : json(201, created())),
     )
     const store = makeStore()
     render(
@@ -69,7 +94,7 @@ describe('UserForm against the real store', () => {
 
     expect(await screen.findByText('Account created for Andrey')).toBeInTheDocument()
     expect(screen.getByLabelText('Temporary password')).toHaveTextContent(SECRET)
-    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(createCalls(fetchMock)).toHaveLength(1)
     // The component still holds the secret for the reveal; the store must not.
     await waitFor(() => expect(JSON.stringify(store.getState())).not.toContain(SECRET))
     expect(Object.keys(store.getState().api.mutations)).toHaveLength(0)
@@ -77,7 +102,11 @@ describe('UserForm against the real store', () => {
 
   it('while the create request is in flight the modal cannot be closed, so the reveal is not lost (WR-UI-04)', async () => {
     let respond: (r: Response) => void = () => {}
-    fetchMock.mockImplementation(() => new Promise<Response>((resolve) => (respond = resolve)))
+    fetchMock.mockImplementation((input: unknown) =>
+      isStatus(input)
+        ? Promise.resolve(json(200, status(true)))
+        : new Promise<Response>((resolve) => (respond = resolve)),
+    )
     const onClose = vi.fn()
     render(
       <Provider store={makeStore()}>
@@ -104,5 +133,153 @@ describe('UserForm against the real store', () => {
       }),
     )
     expect(await screen.findByText('Account created for Andrey')).toBeInTheDocument()
+  })
+
+  describe('GitHub handle and org invite (U15-U17)', () => {
+    const renderForm = (statusResponse: () => Promise<Response>, createResponse = created()) => {
+      fetchMock.mockImplementation((input: unknown) =>
+        isStatus(input) ? statusResponse() : Promise.resolve(json(201, createResponse)),
+      )
+      render(
+        <Provider store={makeStore()}>
+          <App>
+            <UserForm open onClose={() => {}} />
+          </App>
+        </Provider>,
+      )
+      return screen.getByRole('dialog')
+    }
+
+    const fill = (dialog: HTMLElement, handle: string) => {
+      fireEvent.change(within(dialog).getByLabelText('Username'), { target: { value: 'andrey' } })
+      fireEvent.change(within(dialog).getByLabelText('Display name'), { target: { value: 'Andrey' } })
+      fireEvent.change(within(dialog).getByLabelText('GitHub handle (optional)'), {
+        target: { value: handle },
+      })
+    }
+
+    const submit = (dialog: HTMLElement) =>
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Create account' }))
+
+    const sentBody = async () => {
+      const [input] = createCalls(fetchMock)[0]
+      return JSON.parse(await (input as Request).clone().text()) as Record<string, unknown>
+    }
+
+    it('the handle field sits after Display name with its extra text', () => {
+      const dialog = renderForm(() => Promise.resolve(json(200, status(true))))
+      const labels = Array.from(dialog.querySelectorAll('.ant-form-item-label label')).map(
+        (l) => l.textContent,
+      )
+      expect(labels.indexOf('GitHub handle (optional)')).toBe(labels.indexOf('Display name') + 1)
+      expect(
+        within(dialog).getByText(
+          'Their GitHub username. Tickets move when they push or open PRs either way; with the handle, the work is credited to them. A leading @ is fine.',
+        ),
+      ).toBeInTheDocument()
+      expect(within(dialog).getByPlaceholderText('ivan-dev')).toBeInTheDocument()
+    })
+
+    it('while the status loads neither the checkbox nor the no-token line shows', async () => {
+      const dialog = renderForm(() => new Promise<Response>(() => {}))
+      fill(dialog, 'ivan-dev')
+      await waitFor(() => expect(fetchMock).toHaveBeenCalled())
+      expect(within(dialog).queryByLabelText(INVITE_LABEL)).not.toBeInTheDocument()
+      expect(within(dialog).queryByText(NO_TOKEN)).not.toBeInTheDocument()
+    })
+
+    it('without a token the no-token line shows and no send_invite is sent', async () => {
+      const dialog = renderForm(() => Promise.resolve(json(200, status(false))))
+      fill(dialog, '@ivan-dev ')
+      expect(await within(dialog).findByText(NO_TOKEN)).toBeInTheDocument()
+      expect(within(dialog).queryByLabelText(INVITE_LABEL)).not.toBeInTheDocument()
+      submit(dialog)
+      expect(await screen.findByText('Account created for Andrey')).toBeInTheDocument()
+      const body = await sentBody()
+      expect(body.github_login).toBe('ivan-dev')
+      expect(body).not.toHaveProperty('send_invite')
+    })
+
+    it('a ticked invite is sent and its outcome sits above the temporary password', async () => {
+      const dialog = renderForm(
+        () => Promise.resolve(json(200, status(true))),
+        created({ invite: { status: 'invited', reason: null } }),
+      )
+      fill(dialog, 'ivan-dev')
+      const box = await within(dialog).findByLabelText(INVITE_LABEL)
+      expect(box).not.toBeChecked()
+      fireEvent.click(box)
+      submit(dialog)
+
+      const alert = await screen.findByText(
+        `Handle saved. An invite to ${ORG} is on its way to @ivan-dev.`,
+      )
+      expect(alert.closest('.ant-alert')).toHaveClass('ant-alert-success')
+      const password = screen.getByLabelText('Temporary password')
+      expect(alert.compareDocumentPosition(password) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(await sentBody()).toMatchObject({ github_login: 'ivan-dev', send_invite: true })
+    })
+
+    it('a failed invite still reveals the account, with the warning Alert', async () => {
+      const dialog = renderForm(
+        () => Promise.resolve(json(200, status(true))),
+        created({ invite: { status: 'failed', reason: 'forbidden' } }),
+      )
+      fill(dialog, 'ivan-dev')
+      fireEvent.click(await within(dialog).findByLabelText(INVITE_LABEL))
+      submit(dialog)
+      const alert = await screen.findByText(
+        "Handle saved, but the invite didn't go through: the server's GitHub token isn't allowed to send org invites. You can invite them on GitHub instead.",
+      )
+      expect(alert.closest('.ant-alert')).toHaveClass('ant-alert-warning')
+      expect(screen.getByLabelText('Temporary password')).toHaveTextContent(SECRET)
+    })
+
+    it('no handle sends neither field and shows no invite Alert', async () => {
+      const dialog = renderForm(() => Promise.resolve(json(200, status(true))))
+      fill(dialog, '')
+      submit(dialog)
+      expect(await screen.findByText('Account created for Andrey')).toBeInTheDocument()
+      const body = await sentBody()
+      expect(body).not.toHaveProperty('github_login')
+      expect(body).not.toHaveProperty('send_invite')
+      expect(document.querySelector('.ant-alert')).toBeNull()
+    })
+
+    it('an invalid handle is refused on the client', async () => {
+      const dialog = renderForm(() => Promise.resolve(json(200, status(true))))
+      fill(dialog, 'a_b')
+      submit(dialog)
+      expect(
+        await within(dialog).findByText(
+          'GitHub handles use letters, numbers and single dashes, up to 39 characters.',
+        ),
+      ).toBeInTheDocument()
+      expect(createCalls(fetchMock)).toHaveLength(0)
+    })
+
+    it('a server github_login_taken lands under the handle field', async () => {
+      fetchMock.mockImplementation((input: unknown) =>
+        Promise.resolve(
+          isStatus(input)
+            ? json(200, status(true))
+            : json(409, { detail: 'raw', code: 'github_login_taken' }),
+        ),
+      )
+      render(
+        <Provider store={makeStore()}>
+          <App>
+            <UserForm open onClose={() => {}} />
+          </App>
+        </Provider>,
+      )
+      const dialog = screen.getByRole('dialog')
+      fill(dialog, 'ivan-dev')
+      submit(dialog)
+      expect(
+        await within(dialog).findByText('Another account already has this GitHub handle.'),
+      ).toBeInTheDocument()
+      expect(screen.queryByText('Account created for Andrey')).not.toBeInTheDocument()
+    })
   })
 })

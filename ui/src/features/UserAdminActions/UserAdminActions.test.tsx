@@ -368,5 +368,109 @@ describe('UserAdminActions', () => {
       fireEvent.keyDown(dialog, { key: 'Escape' })
       expect(onClose).not.toHaveBeenCalled()
     })
+
+    describe('org invite (U17)', () => {
+      const ORG = 'ulbi-project-group-12'
+      const INVITE_LABEL = `Send an invite to ${ORG} on GitHub`
+      const NO_TOKEN = 'Org invites need a GitHub token on the server. Invite them on GitHub instead.'
+
+      const withToken = (token_configured = true) => {
+        statusState = { data: { token_configured, org: ORG }, isLoading: false }
+      }
+
+      it('while the GitHub status loads there is neither the checkbox nor the no-token line', async () => {
+        const dialog = await openHandle(user())
+        typeHandle(dialog, 'ivan-dev')
+        expect(within(dialog).queryByLabelText(INVITE_LABEL)).not.toBeInTheDocument()
+        expect(within(dialog).queryByText(NO_TOKEN)).not.toBeInTheDocument()
+      })
+
+      it('with a token the unchecked checkbox shows only once the field holds a valid handle', async () => {
+        withToken()
+        const dialog = await openHandle(user())
+        expect(within(dialog).queryByLabelText(INVITE_LABEL)).not.toBeInTheDocument()
+        typeHandle(dialog, '@ivan-dev')
+        expect(await within(dialog).findByLabelText(INVITE_LABEL)).not.toBeChecked()
+        typeHandle(dialog, 'a--b')
+        await waitFor(() =>
+          expect(within(dialog).queryByLabelText(INVITE_LABEL)).not.toBeInTheDocument(),
+        )
+        expect(within(dialog).queryByText(NO_TOKEN)).not.toBeInTheDocument()
+      })
+
+      it('without a token the no-token line replaces the checkbox', async () => {
+        withToken(false)
+        const dialog = await openHandle(user())
+        typeHandle(dialog, 'ivan-dev')
+        expect(await within(dialog).findByText(NO_TOKEN)).toBeInTheDocument()
+        expect(within(dialog).queryByLabelText(INVITE_LABEL)).not.toBeInTheDocument()
+      })
+
+      it('an unticked checkbox sends no send_invite and closes with the toast', async () => {
+        withToken()
+        patchUser.mockReturnValue(ok({ ...user({ github_login: 'ivan-dev' }), invite: null }))
+        const dialog = await openHandle(user())
+        typeHandle(dialog, 'ivan-dev')
+        await within(dialog).findByLabelText(INVITE_LABEL)
+        save(dialog)
+        expect(await screen.findByText('GitHub handle saved for Boris.')).toBeInTheDocument()
+        expect(patchUser).toHaveBeenCalledWith({
+          userId: 2,
+          userPatchRequest: { github_login: 'ivan-dev' },
+        })
+        expect(onClose).toHaveBeenCalledTimes(1)
+      })
+
+      const saveWithInvite = async (invite: { status: string; reason?: string | null }) => {
+        withToken()
+        patchUser.mockReturnValue(ok({ ...user({ github_login: 'ivan-dev' }), invite }))
+        const dialog = await openHandle(user())
+        typeHandle(dialog, 'ivan-dev')
+        fireEvent.click(await within(dialog).findByLabelText(INVITE_LABEL))
+        save(dialog)
+        await waitFor(() =>
+          expect(patchUser).toHaveBeenCalledWith({
+            userId: 2,
+            userPatchRequest: { github_login: 'ivan-dev', send_invite: true },
+          }),
+        )
+        return dialog
+      }
+
+      it.each([
+        [{ status: 'invited' }, 'success', `Handle saved. An invite to ${ORG} is on its way to @ivan-dev.`],
+        [{ status: 'already_member' }, 'info', `Handle saved. @ivan-dev is already in ${ORG}.`],
+        [
+          { status: 'failed', reason: 'user_not_found' },
+          'warning',
+          "Handle saved, but the invite didn't go through: GitHub has no user @ivan-dev. You can invite them on GitHub instead.",
+        ],
+        [
+          { status: 'failed', reason: 'forbidden' },
+          'warning',
+          "Handle saved, but the invite didn't go through: the server's GitHub token isn't allowed to send org invites. You can invite them on GitHub instead.",
+        ],
+        [
+          { status: 'failed', reason: 'rate_limited' },
+          'warning',
+          "Handle saved, but the invite didn't go through: GitHub is rate-limiting the tracker, try again later. You can invite them on GitHub instead.",
+        ],
+        [
+          { status: 'failed', reason: 'other' },
+          'warning',
+          "Handle saved, but the invite didn't go through: GitHub didn't accept the invite. You can invite them on GitHub instead.",
+        ],
+      ])('outcome %o shows an inline %s Alert and the footer becomes Close', async (invite, type, copy) => {
+        const dialog = await saveWithInvite(invite)
+        const text = await within(dialog).findByText(copy)
+        expect(text.closest('.ant-alert')).toHaveClass(`ant-alert-${type}`)
+        expect(within(dialog).queryByRole('button', { name: 'Save GitHub handle' })).not.toBeInTheDocument()
+        expect(within(dialog).queryByRole('button', { name: 'Close without saving' })).not.toBeInTheDocument()
+        // The handle is saved in all three cases, so no error toast; the Alert is the outcome.
+        expect(onClose).not.toHaveBeenCalled()
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+        expect(onClose).toHaveBeenCalledTimes(1)
+      })
+    })
   })
 })
