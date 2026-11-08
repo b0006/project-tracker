@@ -663,7 +663,7 @@ const versionOf = (over: Record<string, unknown> = {}) => ({
 const PAGE_GET = 'GET /docs/pages/by-path/product/login-flow'
 
 describe('DocView history (lead)', () => {
-  it('a lead sees Edit then History on a team page, and History opens the drawer', async () => {
+  it('a lead sees Edit, History and More on a team page, and History opens the drawer', async () => {
     renderAs('lead', 'product/login-flow', {
       [PAGE_GET]: () => json(200, teamPage({ version: 3, revision: 3 })),
       'GET /docs/pages/12/versions': () =>
@@ -680,8 +680,8 @@ describe('DocView history (lead)', () => {
     const meta = await screen.findByTestId('doc-meta')
     const buttons = within(meta)
       .getAllByRole('button')
-      .map((b) => b.textContent)
-    expect(buttons).toEqual(['Edit', 'History'])
+      .map((b) => b.getAttribute('aria-label') ?? b.textContent)
+    expect(buttons).toEqual(['Edit', 'History', 'More actions for Login flow'])
     fireEvent.click(within(meta).getByRole('button', { name: 'History' }))
     expect(await screen.findByText('Fixed the token example')).toBeInTheDocument()
     expect(screen.getByText('This is the first version.')).toBeInTheDocument()

@@ -38,7 +38,7 @@ import {
 } from '@/entities/Doc'
 import { selectIsLead } from '@/entities/User'
 import { DocHistoryDrawer, VersionBanner } from '@/features/DocHistory'
-import { DocEditor } from '@/features/EditDoc'
+import { ArchiveMenu, DocEditor, UnarchiveButton } from '@/features/EditDoc'
 import { getErrorCode } from '@/shared/api'
 import { APP_NAME } from '@/shared/const/app'
 import { getRouteBoard, getRouteDoc, getRouteDocs, getRouteNewDoc } from '@/shared/const/router'
@@ -401,8 +401,9 @@ export const DocView = ({ path, version }: Props) => {
   const editing =
     page !== undefined && !viewingVersion && editingPath === page.path && page.source === 'team'
   const isTeam = page?.source === 'team'
-  // Lead-only page actions (UI-SPEC "Page view", U11): Edit · History on a team page; repo pages
-  // change through pull requests, so they get History only. An old version hides Edit (U24).
+  // Lead-only page actions (UI-SPEC "Page view", U11): Edit · History · More on a team page; repo
+  // pages change through pull requests, so they get History only. An old version hides Edit and
+  // More (U24). Nothing anywhere deletes a page (D-05).
   const actions =
     isLead && page ? (
       <>
@@ -422,6 +423,7 @@ export const DocView = ({ path, version }: Props) => {
         >
           History
         </Button>
+        {isTeam && !viewingVersion && <ArchiveMenu page={page} />}
       </>
     ) : undefined
 
@@ -462,9 +464,20 @@ export const DocView = ({ path, version }: Props) => {
           page={shown}
           actions={actions}
           banners={
-            viewingVersion && versionData ? (
-              <VersionBanner page={page} version={versionData} />
-            ) : undefined
+            <>
+              {page.archived && (
+                // Everyone sees it (links to an archived page keep working); a lead can undo it
+                // on a team page. Not closable: it is what the page is.
+                <Alert
+                  type="warning"
+                  showIcon
+                  title="This page is archived."
+                  description="It's hidden from the tree and search, but links to it still work."
+                  action={isLead && isTeam ? <UnarchiveButton page={page} /> : undefined}
+                />
+              )}
+              {viewingVersion && versionData && <VersionBanner page={page} version={versionData} />}
+            </>
           }
           missingSection={missingSection}
           onCloseMissing={() => setClosedFor(`${shown.path}${hash}`)}

@@ -14,7 +14,10 @@ import { trackerApi } from '@/shared/api'
 //   puts the saved page straight into the page cache, so the view the editor returns to shows
 //   the new version at once. A failed write (`stale_doc`, a 422) invalidates nothing;
 // - a page's history (`DocHistory`, id = the page id) covers the version list and every single
-//   version (05-09), so a save (a Restore is one) refetches the drawer and the version view.
+//   version (05-09), so a save (a Restore is one) refetches the drawer and the version view;
+// - archive and unarchive (05-09) are idempotent and answer the page: the answer goes straight
+//   into the page cache (the archived banner shows at once) and they invalidate the page, the
+//   tree and the team views (an archived page leaves the tree, search and spec progress).
 trackerApi.enhanceEndpoints({
   endpoints: {
     getDocPage: {
@@ -58,6 +61,30 @@ trackerApi.enhanceEndpoints({
           }
         } catch {
           // The editor shows the error; the cache keeps what it had.
+        }
+      },
+    },
+    archiveDocPage: {
+      invalidatesTags: (result) =>
+        result ? ['docs', 'DocTree', 'team', { type: 'Doc', id: result.path }] : [],
+      async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled
+          dispatch(trackerApi.util.upsertQueryData('getDocPage', { path: data.path }, data))
+        } catch {
+          // The action toasts the error; the cache keeps what it had.
+        }
+      },
+    },
+    unarchiveDocPage: {
+      invalidatesTags: (result) =>
+        result ? ['docs', 'DocTree', 'team', { type: 'Doc', id: result.path }] : [],
+      async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled
+          dispatch(trackerApi.util.upsertQueryData('getDocPage', { path: data.path }, data))
+        } catch {
+          // The action toasts the error; the cache keeps what it had.
         }
       },
     },
