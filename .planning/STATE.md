@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 4
 current_phase_name: GitHub Automation and Background Worker
 status: executing
-stopped_at: Completed 04-23-PLAN.md
-last_updated: "2026-11-08T07:42:28.075Z"
+stopped_at: Completed 04-24-PLAN.md
+last_updated: "2026-11-08T07:53:57.772Z"
 last_activity: 2026-11-07
 last_activity_desc: Phase 4 execution started
-state_head: 0aa6e8f5d2f3f737c418f600826bd1bce141e0ce
+state_head: dfcf121224900ac9e6e8db0d1c6d0bd944864993
 progress:
   total_phases: 6
   completed_phases: 3
   total_plans: 47
-  completed_plans: 46
+  completed_plans: 47
   percent: 50
 ---
 
@@ -28,9 +28,9 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 ## Current Position
 
 Phase: 4 (GitHub Automation and Background Worker) — EXECUTING
-Plan: 24 of 24
-Status: Ready to execute
-Last activity: 2026-11-07 — Phase 4 execution started
+Plan: 24 of 24 (all executed)
+Status: All Phase 4 plans executed; ready for phase verification
+Last activity: 2026-11-08 — 04-24 docs (ADRs 0016-0018, ARCHITECTURE, MIGRATIONS, CLAUDE.md, CHANGELOG 0.10.0)
 
 Progress: [█████░░░░░] 50% (3/6 phases; Phase 3: 7/7 plans, verified 15/15, UAT 13/13, deployed)
 
@@ -106,6 +106,7 @@ Progress: [█████░░░░░] 50% (3/6 phases; Phase 3: 7/7 plans, 
 | Phase 04 P21 | 9 min | 2 tasks | 12 files |
 | Phase 04 P22 | 12 min | 2 tasks | 13 files |
 | Phase 04 P23 | 8 min | 2 tasks | 10 files |
+| Phase 04 P24 | 9min | 2 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -271,6 +272,8 @@ Recent decisions affecting current work:
 - [Phase 04]: 04-23: createUser and patchUser also invalidate GitHubUnmapped and GitHubStatus (entities/User cacheTags), so a handle save that binds an unmapped account refreshes the card and the unmapped count
 - [Phase 04]: 04-23: map and dismiss invalidate their tags on failure too, so a stale row (unmapped_account_not_found) leaves on the refetch
 - [Phase 04]: 04-23: unmapped 'last seen {day}' uses the browser's local day for the timestamp and today; per-row busy state lives in the row and each control reports through onBusyChange
+- [Phase 04]: 04-24: Compose v5.6.1 recreate-before-migrate outage recorded as current behaviour (ADR 0016 follow-up: run migrate before up); no deploy script changed
+- [Phase 04]: 04-24: _docs/MIGRATIONS.md is English, updated in English; SkuTickr-era ops sections left alone
 
 ### Pending Todos
 
@@ -293,6 +296,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-08T07:42:27.618Z
-Stopped at: Completed 04-23-PLAN.md
+Last session: 2026-11-08T07:53:57.292Z
+Stopped at: Completed 04-24-PLAN.md
 Resume file: None
