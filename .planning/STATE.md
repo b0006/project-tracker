@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 4
 current_phase_name: GitHub Automation and Background Worker
 status: executing
-stopped_at: Completed 04-09-PLAN.md
-last_updated: "2026-11-08T04:08:53.868Z"
+stopped_at: Completed 04-10-PLAN.md
+last_updated: "2026-11-08T04:20:30.690Z"
 last_activity: 2026-11-07
 last_activity_desc: Phase 4 execution started
-state_head: 47e1dc4964cc99200179d95e417a3ceb65a38ebe
+state_head: b52d543e567dd6a617455011de4cedfeab46a758
 progress:
   total_phases: 6
   completed_phases: 3
   total_plans: 47
-  completed_plans: 32
+  completed_plans: 33
   percent: 50
 ---
 
@@ -28,11 +28,11 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 ## Current Position
 
 Phase: 4 (GitHub Automation and Background Worker) — EXECUTING
-Plan: 10 of 24
+Plan: 11 of 24
 Status: Ready to execute
 Last activity: 2026-11-07 — Phase 4 execution started
 
-Progress: [░░░░░░░░░░] 0% (3/6 phases; Phase 3: 7/7 plans, verified 15/15, UAT 13/13, deployed)
+Progress: [█████░░░░░] 50% (3/6 phases; Phase 3: 7/7 plans, verified 15/15, UAT 13/13, deployed)
 
 ## Performance Metrics
 
@@ -92,6 +92,7 @@ Progress: [░░░░░░░░░░] 0% (3/6 phases; Phase 3: 7/7 plans, v
 | Phase 04 P07 | 8min | 2 tasks | 11 files |
 | Phase 04 P08 | 8min | 2 tasks | 8 files |
 | Phase 04 P09 | 11min | 2 tasks | 12 files |
+| Phase 04 P10 | 15 min | 3 tasks | 16 files |
 
 ## Accumulated Context
 
@@ -213,6 +214,10 @@ Recent decisions affecting current work:
 - [Phase 04]: 04-09: review requests match by bound id, else github_login ignoring case when unbound; no handle = no reviews; drafts included
 - [Phase 04]: 04-09: prs_waiting_review = open, ready, review_required, oldest ready first; waiting_days clamped at 0, created_at fallback
 - [Phase 04]: 04-09: UserResponse exposes github_login + derived github_linked, never github_user_id
+- [Phase 04]: 04-10: the «Что сделано» PR suffix lists driving, non-revert merged PRs in number order; IN_REVIEW lines get none
+- [Phase 04]: 04-10: review hint = ready review_required PR waiting >= STUCK_AFTER_DAYS team days (ready_at, else created_at); CI hint = any own open PR with ci_state failure; review hints oldest first, then CI by number
+- [Phase 04]: 04-10: github_hints computed per view like blocked_hints, editable weeks only; ReportResponse.github_hints is required
+- [Phase 04]: 04-10: safeGithubUrl (shared/lib) allows only https with host exactly github.com, no credentials or port
 
 ### Pending Todos
 
@@ -235,6 +240,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-08T04:08:53.822Z
-Stopped at: Completed 04-09-PLAN.md
+Last session: 2026-11-08T04:20:30.288Z
+Stopped at: Completed 04-10-PLAN.md
 Resume file: None
