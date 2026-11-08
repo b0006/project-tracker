@@ -156,6 +156,35 @@ async def test_at_most_twenty_redeliveries_per_run_oldest_first(lead):
     assert (result.redelivered, result.eligible) == (20, 25)
 
 
+async def test_deterministic_refusals_and_worn_out_guids_never_crowd_out_new_misses(lead):
+    """WR-04: a delivery our receiver refuses for good (413 over 5 MB, 400 `invalid_delivery`,
+    415) never gets a 2xx, so it was redelivered every hour for three days; 20 of them filled
+    every run's cap and starved real misses. They are now given up, as is a guid already
+    redelivered `SWEEP_MAX_REDELIVERIES_PER_GUID` times; 401/503 (a secret being fixed) stay."""
+    fake = FakeHook(f"/repos/{REPO}/hooks/{HOOK}")
+    old = NOW - timedelta(days=2)
+    for i in range(10):  # older than any real miss: they used to sort first
+        fake.add(f"g-big-{i}", old + timedelta(minutes=i), 413)
+        fake.add(f"g-bad-{i}", old + timedelta(minutes=i), 400)
+        fake.add(f"g-type-{i}", old + timedelta(minutes=i), 415)
+    worn = NOW - timedelta(days=1)
+    fake.add("g-worn", worn, 500)
+    for n in range(runners.SWEEP_MAX_REDELIVERIES_PER_GUID):
+        fake.add("g-worn", worn + timedelta(hours=1 + n), 502, redelivery=True)
+    # Redelivered once already, then refused for good: given up too.
+    fake.add("g-now-too-big", NOW - timedelta(hours=5), 500)
+    fake.add("g-now-too-big", NOW - timedelta(hours=4), 413, redelivery=True)
+    unsigned = fake.add("g-unsigned", NOW - timedelta(hours=3), 401)
+    disabled = fake.add("g-disabled", NOW - timedelta(hours=2, minutes=30), 503)
+    missed = fake.add("g-missed", NOW - timedelta(hours=2), 500)
+    retried = fake.add("g-retried", NOW - timedelta(hours=1, minutes=30), 502, redelivery=True)
+
+    result = await _sweep(fake)
+
+    assert fake.posts == [unsigned, disabled, missed, retried]
+    assert (result.eligible, result.given_up, result.redelivered) == (4, 32, 4)
+
+
 async def test_the_org_scope_uses_the_org_hook_path(lead):
     fake = FakeHook(f"/orgs/{ORG}/hooks/{HOOK}")
     only = fake.add("g-1", NOW - timedelta(hours=1), 404)

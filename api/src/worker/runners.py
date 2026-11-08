@@ -476,18 +476,40 @@ SWEEP_WINDOW = timedelta(days=3)
 SWEEP_MAX_REDELIVERIES = 20
 SWEEP_QUIET = timedelta(minutes=30)
 _GUID_LOOKUP_CHUNK = 500
+# Our receiver's deterministic refusals (WR-04): 400 `invalid_delivery`, 413 `payload_too_large`,
+# 415 `unsupported_media_type`. A redelivery gets the same answer, so such a guid is never asked
+# for again. 401 and 503 stay eligible: a fixed secret makes them succeed.
+SWEEP_PERMANENT_STATUSES = frozenset({400, 413, 415})
+# Redeliveries per guid before the sweep gives up on it (about three hours of sweeps through an
+# outage), so failing guids cannot crowd newer misses out of the 20-a-run cap for three days.
+SWEEP_MAX_REDELIVERIES_PER_GUID = 6
 
 
 @dataclass
 class SweepResult:
     """What one sweep did: `listed` attempts read back to the window, `eligible` guids (not in
-    the inbox, no 2xx attempt, none younger than 30 min), `redelivered` (GitHub accepted the
+    the inbox, no 2xx attempt, none younger than 30 min, not given up), `given_up` guids skipped
+    for good (our receiver refused the newest attempt deterministically, or the guid was already
+    redelivered `SWEEP_MAX_REDELIVERIES_PER_GUID` times), `redelivered` (GitHub accepted the
     request) and `failed` (GitHub refused one; the rest went on)."""
 
     listed: int = 0
     eligible: int = 0
+    given_up: int = 0
     redelivered: int = 0
     failed: int = 0
+
+
+def _newest(tries: list[HookDelivery]) -> HookDelivery:
+    return max(tries, key=lambda t: (t.delivered_at, int(t.id)))
+
+
+def _given_up(tries: list[HookDelivery]) -> bool:
+    """A guid the sweep no longer asks for (WR-04)."""
+    return (
+        _newest(tries).status_code in SWEEP_PERMANENT_STATUSES
+        or sum(t.redelivery for t in tries) >= SWEEP_MAX_REDELIVERIES_PER_GUID
+    )
 
 
 async def _known_guids(session_factory: SessionFactory, guids: list[str]) -> set[str]:
@@ -518,7 +540,9 @@ async def sweep_deliveries(
 
     Lists the hook's deliveries newest first back to `now - 3 days` (no session open), groups
     the attempts by guid and keeps a guid only when it has no 2xx attempt and no attempt younger
-    than 30 minutes; one short read drops the guids the inbox already has. Then up to
+    than 30 minutes, and gives up on a guid our receiver refused deterministically (400, 413,
+    415) or that was already redelivered `SWEEP_MAX_REDELIVERIES_PER_GUID` times (WR-04); one
+    short read drops the guids the inbox already has. Then up to
     `SWEEP_MAX_REDELIVERIES` guids, oldest first (they leave GitHub's window first), are
     redelivered through their newest attempt id. A rejected token, a missing permission or a
     rate limit ends the run (raised); a refused single redelivery is counted and the rest go on.
@@ -532,19 +556,17 @@ async def sweep_deliveries(
     by_guid: dict[str, list[HookDelivery]] = {}
     for attempt in attempts:
         by_guid.setdefault(attempt.guid, []).append(attempt)
-    candidates = {
+    missed = {
         guid: tries
         for guid, tries in by_guid.items()
         if not any(200 <= t.status_code < 300 for t in tries)
         and all(t.delivered_at <= now - SWEEP_QUIET for t in tries)
     }
+    candidates = {guid: tries for guid, tries in missed.items() if not _given_up(tries)}
+    result.given_up = len(missed) - len(candidates)
     known = await _known_guids(session_factory, sorted(candidates)) if candidates else set()
     eligible = sorted(
-        (
-            max(tries, key=lambda t: (t.delivered_at, int(t.id)))
-            for guid, tries in candidates.items()
-            if guid not in known
-        ),
+        (_newest(tries) for guid, tries in candidates.items() if guid not in known),
         key=lambda t: (min(x.delivered_at for x in by_guid[t.guid]), int(t.id)),
     )
     result.eligible = len(eligible)
@@ -559,9 +581,10 @@ async def sweep_deliveries(
             continue
         result.redelivered += 1
     log.info(
-        "delivery sweep: %s attempts, %s eligible, %s redelivered, %s refused",
+        "delivery sweep: %s attempts, %s eligible, %s given up, %s redelivered, %s refused",
         result.listed,
         result.eligible,
+        result.given_up,
         result.redelivered,
         result.failed,
     )
