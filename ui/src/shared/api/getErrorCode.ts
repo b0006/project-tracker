@@ -7,8 +7,9 @@
  * Besides the server codes, getErrorCode() returns three client-side codes so callers need no
  * status checks of their own: `rate_limited` (HTTP 429), `network_error` (the request never
  * got an answer), and a schema-level 422 is folded into the domain code for the same field
- * (`username` → `username_invalid`, `new_password` → `password_too_short`, `email` →
- * `email_invalid`, …; see VALIDATION_FIELD_CODE).
+ * (`username` → `username_invalid`, `email` → `email_invalid`, …; see VALIDATION_FIELD_CODE). A
+ * password field's 422 is `password_too_long` for an over-long value and `password_too_short`
+ * otherwise; /login shows either as `invalid_credentials`.
  */
 
 export const GENERIC_ERROR = 'Something went wrong. Try again.'
@@ -19,6 +20,8 @@ const ERROR_COPY: Record<string, string> = {
   last_lead: 'The team needs at least one lead. Make someone else a lead first.',
   invalid_current_password: 'That password is incorrect.',
   password_too_short: 'Use at least 10 characters.',
+  // A client-side code: the schema's 200-character cap on a password field (see getErrorCode).
+  password_too_long: 'Use at most 200 characters.',
   password_matches_username: "Your password can't be the same as your username.",
   password_reused: 'Choose a password different from your current one.',
   cannot_deactivate_self: "You can't deactivate your own account.",
@@ -88,15 +91,19 @@ const ERROR_COPY: Record<string, string> = {
 // Field name in a 422 `loc` → the domain code the service would have returned for it.
 const VALIDATION_FIELD_CODE: Record<string, string> = {
   username: 'username_invalid',
-  new_password: 'password_too_short',
   email: 'email_invalid',
   telegram_handle: 'telegram_invalid',
   github_login: 'github_login_invalid',
-  // The registration body's password field.
-  password: 'password_too_short',
 }
 
+// The new-password fields (change password, registration and login bodies): a length 422 says
+// which way it failed, by pydantic's error `type` or its `ctx.max_length`.
+const PASSWORD_FIELDS: ReadonlySet<string> = new Set(['new_password', 'password'])
+
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null
+
+const isTooLong = (item: Record<string, unknown>): boolean =>
+  item.type === 'string_too_long' || (isRecord(item.ctx) && typeof item.ctx.max_length === 'number')
 
 export const getErrorCode = (error: unknown): string | undefined => {
   if (!isRecord(error)) return undefined
@@ -111,6 +118,9 @@ export const getErrorCode = (error: unknown): string | undefined => {
     for (const item of data.detail) {
       if (!isRecord(item) || !Array.isArray(item.loc)) continue
       const field = item.loc[item.loc.length - 1]
+      if (typeof field === 'string' && PASSWORD_FIELDS.has(field)) {
+        return isTooLong(item) ? 'password_too_long' : 'password_too_short'
+      }
       if (typeof field === 'string' && Object.hasOwn(VALIDATION_FIELD_CODE, field)) {
         return VALIDATION_FIELD_CODE[field]
       }

@@ -59,6 +59,7 @@ const MAX_LENGTH = 200
 const CODE_FIELD: Record<string, keyof Values> = {
   invalid_current_password: 'current_password',
   password_too_short: 'new_password',
+  password_too_long: 'new_password',
   password_matches_username: 'new_password',
   password_reused: 'new_password',
 }

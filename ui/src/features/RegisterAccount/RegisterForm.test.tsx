@@ -209,6 +209,7 @@ describe('RegisterForm: server refusals (D-29, U15, U19)', () => {
     ['telegram_invalid', 'Telegram', 'Telegram usernames use 5–32 letters, numbers or underscores.'],
     ['github_login_invalid', 'GitHub username', 'GitHub handles use letters, numbers and single dashes, up to 39 characters.'],
     ['password_too_short', 'Password', 'Use at least 10 characters.'],
+    ['password_too_long', 'Password', 'Use at most 200 characters.'],
     ['password_matches_username', 'Password', "Your password can't be the same as your username."],
   ]
 
@@ -239,6 +240,26 @@ describe('RegisterForm: server refusals (D-29, U15, U19)', () => {
         'Telegram usernames use 5–32 letters, numbers or underscores.',
       ),
     ).toBeInTheDocument()
+  })
+
+  it('a too-long password 422 says at most 200 characters, not at least 10', async () => {
+    registerReply = () =>
+      json(422, {
+        detail: [
+          { loc: ['body', 'password'], msg: 'too long', type: 'string_too_long', ctx: { max_length: 200 } },
+        ],
+      })
+    renderForm()
+    fillValid()
+    submit()
+    expect(await within(itemOf('Password')).findByText('Use at most 200 characters.')).toBeInTheDocument()
+    expect(screen.queryByText('Use at least 10 characters.')).toBeNull()
+  })
+
+  it('the password inputs stop at the schema limit of 200 characters', () => {
+    renderForm()
+    expect(field('Password')).toHaveAttribute('maxlength', '200')
+    expect(field('Confirm password')).toHaveAttribute('maxlength', '200')
   })
 })
 

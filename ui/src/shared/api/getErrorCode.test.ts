@@ -7,6 +7,7 @@ const COPY: Record<string, string> = {
   last_lead: 'The team needs at least one lead. Make someone else a lead first.',
   invalid_current_password: 'That password is incorrect.',
   password_too_short: 'Use at least 10 characters.',
+  password_too_long: 'Use at most 200 characters.',
   password_matches_username: "Your password can't be the same as your username.",
   password_reused: 'Choose a password different from your current one.',
   cannot_deactivate_self: "You can't deactivate your own account.",
@@ -96,8 +97,27 @@ describe('getErrorCode', () => {
       data: { detail: [{ loc: ['body', field], msg: 'too long', type: 'string_too_long' }] },
     })
     expect(getErrorCode(v422('username'))).toBe('username_invalid')
-    expect(getErrorCode(v422('new_password'))).toBe('password_too_short')
     expect(getErrorCode(v422('name'))).toBeUndefined()
+  })
+
+  it('tells a too-long password 422 from a too-short one, by type or ctx', () => {
+    const v422 = (field: string, item: Record<string, unknown>) => ({
+      status: 422,
+      data: { detail: [{ loc: ['body', field], msg: 'x', ...item }] },
+    })
+    for (const field of ['new_password', 'password']) {
+      expect(getErrorCode(v422(field, { type: 'string_too_long', ctx: { max_length: 200 } }))).toBe(
+        'password_too_long',
+      )
+      expect(getErrorCode(v422(field, { type: 'other', ctx: { max_length: 200 } }))).toBe(
+        'password_too_long',
+      )
+      expect(getErrorCode(v422(field, { type: 'string_too_short', ctx: { min_length: 1 } }))).toBe(
+        'password_too_short',
+      )
+      expect(getErrorCode(v422(field, { type: 'missing' }))).toBe('password_too_short')
+    }
+    expect(errorMessage('password_too_long')).toBe('Use at most 200 characters.')
   })
 
   it('folds a schema 422 on the contact and registration fields into their domain codes', () => {

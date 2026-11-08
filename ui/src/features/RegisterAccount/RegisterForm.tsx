@@ -32,6 +32,8 @@ interface FormValues {
 const USERNAME_RE = /^[A-Za-z0-9._-]{2,32}$/
 const NAME_MAX = 200
 const PASSWORD_MIN = 10
+// The schema limit (RegisterRequest max_length); the input stops there.
+const PASSWORD_MAX = 200
 
 const GITHUB_EXTRA =
   'Your GitHub account must be a member of the ulbi-project-group-12 organization on GitHub. We check this when you create the account. A leading @ is fine.'
@@ -51,6 +53,7 @@ const FIELD_OF_CODE: Record<string, keyof FormValues> = {
   telegram_taken: 'telegram_handle',
   telegram_invalid: 'telegram_handle',
   password_too_short: 'password',
+  password_too_long: 'password',
   password_matches_username: 'password',
 }
 
@@ -268,7 +271,7 @@ export const RegisterForm = ({ onRegistered }: RegisterFormProps) => {
           }),
         ]}
       >
-        <Input.Password size="large" autoComplete="new-password" />
+        <Input.Password size="large" autoComplete="new-password" maxLength={PASSWORD_MAX} />
       </Form.Item>
       <Form.Item
         label="Confirm password"
@@ -284,7 +287,7 @@ export const RegisterForm = ({ onRegistered }: RegisterFormProps) => {
           }),
         ]}
       >
-        <Input.Password size="large" autoComplete="new-password" />
+        <Input.Password size="large" autoComplete="new-password" maxLength={PASSWORD_MAX} />
       </Form.Item>
       <Form.Item
         label="Telegram"

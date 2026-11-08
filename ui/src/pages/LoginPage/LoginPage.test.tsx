@@ -112,6 +112,22 @@ describe('LoginPage', () => {
     expect(await screen.findByText('Invalid username, email or password.')).toBeInTheDocument()
   })
 
+  it('a too-long password 422 shows the credentials copy, not a new-password length rule', async () => {
+    answer = () =>
+      json(422, {
+        detail: [
+          { loc: ['body', 'password'], msg: 'too long', type: 'string_too_long', ctx: { max_length: 200 } },
+        ],
+      })
+    renderLogin()
+    fireEvent.change(screen.getByLabelText('Username or email'), { target: { value: 'andrey' } })
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'x'.repeat(201) } })
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByText('Invalid username, email or password.')).toBeInTheDocument()
+    expect(screen.queryByText('Use at most 200 characters.')).toBeNull()
+    expect(screen.queryByText('Use at least 10 characters.')).toBeNull()
+  })
+
   it('neither the password nor the access token stays in the store after a login (WR-UI-05)', async () => {
     const b64 = (o: object) => btoa(JSON.stringify(o)).replace(/=+$/, '')
     const token = `${b64({ alg: 'none' })}.${b64({ exp: Math.floor(Date.now() / 1000) + 3600, m: 'AT-MARKER' })}.sig`

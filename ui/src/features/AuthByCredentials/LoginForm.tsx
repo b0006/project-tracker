@@ -17,6 +17,11 @@ type LoginError = Pick<AlertProps, 'type' | 'title' | 'description'>
 // deactivated after a correct password (D19), so that case is a warning, not a credentials error.
 const toLoginError = (e: unknown): LoginError => {
   const code = getErrorCode(e)
+  // A schema 422 on the password (over 200 characters): no account has such a password, so it is
+  // the ordinary credentials line, never a new-password length rule.
+  if (code === 'password_too_long' || code === 'password_too_short') {
+    return { type: 'error', title: errorMessage('invalid_credentials') }
+  }
   if (code === 'account_deactivated') {
     return {
       type: 'warning',

@@ -116,6 +116,26 @@ describe('ChangePasswordForm', () => {
     expect(onSuccess).not.toHaveBeenCalled()
   })
 
+  it('a too-long new password 422 lands under New password with the at-most copy', async () => {
+    changePassword.mockReturnValue({
+      reset: forgetResult,
+      unwrap: () =>
+        Promise.reject({
+          status: 422,
+          data: {
+            detail: [
+              { loc: ['body', 'new_password'], msg: 'x', type: 'string_too_long', ctx: { max_length: 200 } },
+            ],
+          },
+        }),
+    })
+    renderForm('settings')
+    fill('my-current-pass', 'a-good-new-password')
+    submit('Change password')
+    const line = await screen.findByText('Use at most 200 characters.')
+    expect(screen.getByLabelText('New password').closest('.ant-form-item')).toContainElement(line)
+  })
+
   it('uses the mode-specific copy for a server password_reused', async () => {
     changePassword.mockReturnValue({
       reset: forgetResult,
