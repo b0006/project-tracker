@@ -19,7 +19,7 @@ from src.core.config import settings
 from src.core.db import SessionLocal
 from src.core.errors import ForbiddenError
 from src.models import GithubDelivery, GithubUnmappedAccount, OutboundEmail, ScheduledRun, User
-from src.services import github_service
+from src.services import email_service, github_service
 from src.worker import health
 
 URL = "/api/v1/github/status"
@@ -274,6 +274,45 @@ async def test_the_lead_sees_the_backend_and_the_outbox_counts_of_the_last_24_ho
         "sent_24h": 1,
         "failed_24h": 1,
     }
+
+
+async def test_a_disabled_backend_says_disabled(
+    client: AsyncClient, lead_auth, heartbeat_path, monkeypatch
+):
+    monkeypatch.setattr(settings, "EMAIL_BACKEND", "disabled")
+    await _outbound(status="pending")  # queued mail waits; the counts still show it (D-13)
+    email = (await client.get(URL, headers=lead_auth)).json()["email"]
+    assert (email["backend"], email["pending"]) == ("disabled", 1)
+
+
+async def test_resend_with_a_key_says_resend(
+    client: AsyncClient, lead_auth, heartbeat_path, monkeypatch
+):
+    # ENVIRONMENT stays development: production would also refuse the test JWT secret.
+    monkeypatch.setattr(settings, "EMAIL_BACKEND", "resend")
+    monkeypatch.setattr(settings, "RESEND_API_KEY", RESEND_KEY)
+    r = await client.get(URL, headers=lead_auth)
+    assert r.json()["email"]["backend"] == "resend"
+    assert RESEND_KEY not in r.text
+
+
+async def test_resend_without_a_key_says_disabled(
+    client: AsyncClient, lead_auth, heartbeat_path, monkeypatch
+):
+    monkeypatch.setattr(settings, "EMAIL_BACKEND", "resend")
+    monkeypatch.setattr(settings, "RESEND_API_KEY", "  ")
+    assert (await client.get(URL, headers=lead_auth)).json()["email"]["backend"] == "disabled"
+
+
+async def test_a_member_is_refused_before_any_outbox_count(
+    client: AsyncClient, member_auth, heartbeat_path, monkeypatch
+):
+    async def _must_not_run(*_args, **_kwargs):
+        raise AssertionError("outbox_counts ran before the lead check")
+
+    monkeypatch.setattr(email_service, "outbox_counts", _must_not_run)
+    r = await client.get(URL, headers=member_auth)
+    assert (r.status_code, r.json()["code"]) == (403, "forbidden")
 
 
 # ── Scheduled jobs (D-07) ────────────────────────────────────────────────────────────────────

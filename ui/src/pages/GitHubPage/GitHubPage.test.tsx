@@ -1,6 +1,6 @@
 import { configureStore } from '@reduxjs/toolkit'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { App } from 'antd'
+import { App, theme } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -435,6 +435,62 @@ describe('GitHubPage: Status card', () => {
     const icon = emailLine().querySelector('.anticon-mail')
     expect(icon).not.toBeNull()
     expect(icon).toHaveAttribute('aria-hidden', 'true')
+  })
+
+  describe('the Email line in each backend state (05.1 D-13, D-14, U33)', () => {
+    const token = theme.getDesignToken()
+    const emailIcon = () => emailLine().querySelector('.anticon-mail') as HTMLElement
+
+    it('shows the on line in the success color', async () => {
+      serve()
+      renderPage()
+      await screen.findByText('Email: on. 1 waiting, 3 sent in the last 24 h.')
+      expect(emailIcon()).toHaveStyle({ color: token.colorSuccess })
+    })
+
+    it('says email is off without a Resend key, in the warning color, whatever the counts', async () => {
+      serveStatus({ email: { backend: 'disabled', pending: 2, sent_24h: 0, failed_24h: 1 } })
+      renderPage()
+      expect(
+        await screen.findByText(
+          'Email: off. Sign-in links are hidden on the login page, and confirmation emails wait until RESEND_API_KEY is set on the server.',
+        ),
+      ).toBeInTheDocument()
+      expect(emailIcon()).toHaveStyle({ color: token.colorWarning })
+      expect(screen.queryByText(/failed in the last 24 h/)).toBeNull()
+    })
+
+    it('says console only for the console backend, in the warning color, whatever the counts', async () => {
+      serveStatus({ email: { backend: 'console', pending: 0, sent_24h: 4, failed_24h: 2 } })
+      renderPage()
+      expect(
+        await screen.findByText('Email: console only. Messages go to the worker log, not to inboxes.'),
+      ).toBeInTheDocument()
+      expect(emailIcon()).toHaveStyle({ color: token.colorWarning })
+      expect(screen.queryByText(/failed in the last 24 h/)).toBeNull()
+    })
+
+    it('names one failed message with the counts, in the error color', async () => {
+      serveStatus({ email: { backend: 'resend', pending: 0, sent_24h: 2, failed_24h: 1 } })
+      renderPage()
+      expect(
+        await screen.findByText(
+          'Email: 1 message failed in the last 24 h. Check the worker logs. (0 waiting, 2 sent.)',
+        ),
+      ).toBeInTheDocument()
+      expect(emailIcon()).toHaveStyle({ color: token.colorError })
+      expect(screen.queryByText(/^Email: on\./)).toBeNull()
+    })
+
+    it('pluralises two failed messages', async () => {
+      serveStatus({ email: { backend: 'resend', pending: 3, sent_24h: 5, failed_24h: 2 } })
+      renderPage()
+      expect(
+        await screen.findByText(
+          'Email: 2 messages failed in the last 24 h. Check the worker logs. (3 waiting, 5 sent.)',
+        ),
+      ).toBeInTheDocument()
+    })
   })
 
   it('shows a Skeleton in each data card on first load', async () => {
