@@ -153,7 +153,8 @@ async def _finish_sign_in(db: AsyncSession, *, link: AuthLink, now: datetime) ->
 
 async def consume_link(db: AsyncSession, *, token: str, now: datetime) -> User:
     """Spend a `login` or `lead_login` link by its token (the link page's button, D-09) and
-    return the user to sign in. Every refusal is `invalid_link`. Only flushes."""
+    return the user to sign in. Wrong codes do not count against the token (WR-04). Every
+    refusal is `invalid_link`. Only flushes."""
     link = (
         await db.execute(
             select(AuthLink).where(
@@ -164,9 +165,9 @@ async def consume_link(db: AsyncSession, *, token: str, now: datetime) -> User:
     ).scalar_one_or_none()
     if link is None:
         raise InvalidLinkError()
-    if not await auth_link_service.claim(
-        db, link_id=link.id, now=now, max_attempts=settings.LINK_CODE_MAX_ATTEMPTS
-    ):
+    # No attempts cap here (WR-04): wrong codes, which anyone who knows the address can send,
+    # must not kill the 256-bit token in the owner's inbox.
+    if not await auth_link_service.claim(db, link_id=link.id, now=now):
         raise InvalidLinkError()
     return await _finish_sign_in(db, link=link, now=now)
 
@@ -224,9 +225,8 @@ async def verify_email(db: AsyncSession, *, token: str, now: datetime) -> User:
     ).scalar_one_or_none()
     if link is None:
         raise InvalidLinkError()
-    if not await auth_link_service.claim(
-        db, link_id=link.id, now=now, max_attempts=settings.LINK_CODE_MAX_ATTEMPTS
-    ):
+    # A confirmation link has no code, so no attempts cap (WR-09).
+    if not await auth_link_service.claim(db, link_id=link.id, now=now):
         raise InvalidLinkError()
     user = await db.get(User, link.user_id)
     if (

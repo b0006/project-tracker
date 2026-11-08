@@ -133,19 +133,25 @@ def link_url(path: str, token: str) -> str:
     return settings.PUBLIC_UI_URL.rstrip("/") + path + "#" + token
 
 
-async def claim(db: AsyncSession, *, link_id: int, now: datetime, max_attempts: int) -> bool:
+async def claim(
+    db: AsyncSession, *, link_id: int, now: datetime, max_attempts: int | None = None
+) -> bool:
     """Spend a link atomically: one conditional UPDATE that sets `used_at` only while the link is
-    unused, not superseded, unexpired and under `max_attempts` wrong codes. True only for the one
-    caller whose UPDATE changed the row, so two concurrent spends never both succeed."""
+    unused, not superseded and unexpired, and, with `max_attempts`, under that many wrong codes.
+    True only for the one caller whose UPDATE changed the row, so two concurrent spends never both
+    succeed. Only the code path passes `max_attempts`: the 6-digit code is guessable, the 256-bit
+    token is not, so wrong codes never kill the token (WR-04)."""
+    conditions = [
+        AuthLink.id == link_id,
+        AuthLink.used_at.is_(None),
+        AuthLink.superseded_at.is_(None),
+        AuthLink.expires_at > now,
+    ]
+    if max_attempts is not None:
+        conditions.append(AuthLink.attempts < max_attempts)
     result = await db.execute(
         update(AuthLink)
-        .where(
-            AuthLink.id == link_id,
-            AuthLink.used_at.is_(None),
-            AuthLink.superseded_at.is_(None),
-            AuthLink.expires_at > now,
-            AuthLink.attempts < max_attempts,
-        )
+        .where(*conditions)
         .values(used_at=now)
         .execution_options(synchronize_session=False)
     )

@@ -207,9 +207,10 @@ async def test_a_wrong_code_is_counted_even_though_the_answer_is_an_error(
     assert link.used_at is None
 
 
-async def test_five_wrong_codes_kill_the_link_for_the_code_and_the_token(
+async def test_five_wrong_codes_kill_the_code_but_never_the_token(
     client: AsyncClient, emailed: User
 ):
+    # WR-04: anyone who knows the address can send wrong codes; only the guessable code dies.
     token, code = await _request_secrets(client)
     wrong = f"{(int(code) + 1) % 10**6:06d}"
     for _ in range(5):
@@ -217,7 +218,11 @@ async def test_five_wrong_codes_kill_the_link_for_the_code_and_the_token(
     (link,) = await _links()
     assert link.attempts == 5
     _assert_invalid_link(await client.post(CODE, json={"email": ADDRESS, "code": code}))
-    _assert_invalid_link(await client.post(CONSUME, json={"token": token}))
+    client.cookies.clear()
+    r = await client.post(CONSUME, json={"token": token})
+    client.cookies.clear()
+    assert r.status_code == 200, r.text
+    assert r.json()["user"]["id"] == emailed.id
 
 
 async def test_a_code_for_an_unknown_address_is_refused_without_a_write(
@@ -468,7 +473,7 @@ async def test_two_concurrent_spends_of_one_link_succeed_exactly_once(file_db):
 
     async def spend(factory) -> bool:
         async with factory() as db:
-            ok = await auth_link_service.claim(db, link_id=link_id, now=now, max_attempts=5)
+            ok = await auth_link_service.claim(db, link_id=link_id, now=now)
             await db.commit()
             return ok
 
