@@ -100,6 +100,68 @@ describe('Markdown link rule (every mode)', () => {
   })
 })
 
+describe('Markdown links to this origin (CR-01, WR-01, WR-05)', () => {
+  const isRouterLink = (el: HTMLElement) => el.hasAttribute('data-discover')
+
+  it('keeps an attachment link a plain same-tab link, never a router link', () => {
+    renderMd('[spec.pdf](/api/v1/attachments/5)')
+    const link = screen.getByRole('link', { name: 'spec.pdf' })
+    expect(link).toHaveAttribute('href', '/api/v1/attachments/5')
+    expect(isRouterLink(link)).toBe(false)
+    expect(link).not.toHaveAttribute('target')
+  })
+
+  it('keeps /mcp and an unknown path plain links too', () => {
+    renderMd('[m](/mcp) and [u](/healthz)')
+    for (const name of ['m', 'u']) {
+      expect(isRouterLink(screen.getByRole('link', { name }))).toBe(false)
+    }
+  })
+
+  it('makes /docs and the other app routes router links', () => {
+    renderMd('[d](/docs/tracker/architecture) [t](/tickets/UL-4) [b](/board?label=x) [h](/)')
+    for (const name of ['d', 't', 'b', 'h']) {
+      expect(isRouterLink(screen.getByRole('link', { name }))).toBe(true)
+    }
+  })
+
+  it('keeps an attachment link working in a ticket body and in a comment', () => {
+    // Tickets and comments render through the same default mode.
+    renderMd('Logs attached: [server.log](/api/v1/attachments/12)\n\n- see [trace.txt](/api/v1/attachments/13)')
+    const body = screen.getByRole('link', { name: 'server.log' })
+    const item = screen.getByRole('link', { name: 'trace.txt' })
+    expect(body).toHaveAttribute('href', '/api/v1/attachments/12')
+    expect(item).toHaveAttribute('href', '/api/v1/attachments/13')
+    expect(isRouterLink(body) || isRouterLink(item)).toBe(false)
+  })
+
+  it('refuses a same-origin URL whose path starts with //', () => {
+    const { container } = renderMd(`[a](${window.location.origin}//evil.example/login)`)
+    expect(screen.queryByRole('link', { name: 'a' })).toBeNull()
+    expect(container.querySelector('[href*="evil.example"]')).toBeNull()
+  })
+
+  it('refuses a relative path that normalises to //host', () => {
+    const { container } = renderMd('[a](/.//evil.example/x)')
+    expect(screen.queryByRole('link', { name: 'a' })).toBeNull()
+    expect(container.querySelector('[href*="evil.example"]')).toBeNull()
+  })
+
+  it('resolves relative links against the current page instead of dropping them', () => {
+    renderMd('[rel](guides/x) and [q](?a=1)')
+    const rel = screen.getByRole('link', { name: 'rel' })
+    expect(rel.getAttribute('href')).toBe(new URL('guides/x', window.location.href).pathname)
+    expect(screen.getByRole('link', { name: 'q' }).getAttribute('href')).toContain('?a=1')
+  })
+
+  it('keeps a link title on router, plain and external links', () => {
+    renderMd('[a](/docs/x "Doc") [b](/api/v1/attachments/1 "File") [c](https://e.com "Ext")')
+    expect(screen.getByRole('link', { name: 'a' })).toHaveAttribute('title', 'Doc')
+    expect(screen.getByRole('link', { name: 'b' })).toHaveAttribute('title', 'File')
+    expect(screen.getByRole('link', { name: 'c' })).toHaveAttribute('title', 'Ext')
+  })
+})
+
 describe('Markdown ticketHashRefs', () => {
   it('docs mode leaves #42 as text and still links UL-42', () => {
     renderDocs('Fixed in #42, see UL-42')

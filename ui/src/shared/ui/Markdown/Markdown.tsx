@@ -4,7 +4,7 @@ import remarkGfm from 'remark-gfm'
 import rehypeSanitize from 'rehype-sanitize'
 import { Link } from 'react-router-dom'
 import { theme } from 'antd'
-import { getRouteTicket } from '@/shared/const/router'
+import { getRouteTicket, RoutePaths } from '@/shared/const/router'
 import { formatTicketKey, parseTicketRef } from '@/shared/lib/tickets/ticketKey'
 import { hastText, rehypeHeadingIds } from './rehypeHeadingIds'
 
@@ -22,21 +22,61 @@ interface Props {
 type Token = ReturnType<typeof theme.useToken>['token']
 
 type HeadingTag = 'h1' | 'h2' | 'h3' | 'h4'
-const EXTERNAL = /^(https?:|mailto:)/i
+const SCHEME = /^[a-z][a-z\d+.-]*:/i
 const HTTP = /^https?:/i
+const MAILTO = /^mailto:/i
 const NEW_TAB = { target: '_blank', rel: 'noopener noreferrer' } as const
 
+// The first path segment of every app route (`docs`, `tickets`, `board`, ...): only these paths are
+// router links. Server paths on this origin (`/api/v1/attachments/5`, `/mcp`) and anything else
+// stay plain same-tab links, so an attachment downloads instead of landing on the catch-all (CR-01).
+const APP_SEGMENTS = new Set(
+  Object.values(RoutePaths)
+    .map((route) => route.split('/')[1])
+    .filter(Boolean),
+)
+
+const isAppRoute = (path: string): boolean => {
+  const segment = /^\/([^/?#]*)/.exec(path)?.[1] ?? ''
+  return segment === '' || APP_SEGMENTS.has(segment)
+}
+
+/** Where a link goes: an app route (router link), another path on this origin (plain link), an
+ * in-page `#anchor`, or off-site (new tab). null: no link at all, only its text. */
+type LinkTarget = { kind: 'route' | 'server' | 'hash' | 'external'; href: string }
+
+/** The path, search and hash of a URL on this origin; null for another origin, or for a path that
+ * starts with `//` or `/\`, which a browser or the router reads as another host (WR-01). */
+const sameOriginPath = (url: URL): string | null => {
+  if (url.origin !== window.location.origin) return null
+  const path = `${url.pathname}${url.search}${url.hash}`
+  return path.startsWith('//') || path.startsWith('/\\') ? null : path
+}
+
+const onThisOrigin = (url: URL): LinkTarget | null => {
+  const path = sameOriginPath(url)
+  if (path === null) return null
+  return { kind: isAppRoute(path) ? 'route' : 'server', href: path }
+}
+
 /**
- * The in-app path for an href, or null. A single leading `/` (never `//` or `/\`, which browsers
- * read as another host) is a path in this app; an absolute http(s) URL counts only when its
- * origin is exactly this window's origin. Everything else leaves the app (D-09, D-17, U29).
+ * The target of a markdown href (D-09, D-17, U29). An absolute http(s) URL on exactly this
+ * window's origin and every relative reference (`/docs/x`, `../guides/x`, `?a=1`), resolved against
+ * the current page as a browser would, become paths on this origin; a protocol-relative `//host`
+ * is refused. Other http(s) URLs and mailto open in a new tab; any other scheme is no link.
  */
-const inAppPath = (href: string): string | null => {
-  if (href.startsWith('/')) return href[1] === '/' || href[1] === '\\' ? null : href
-  if (!HTTP.test(href)) return null
+const linkTarget = (href: string): LinkTarget | null => {
+  if (href.startsWith('#')) return { kind: 'hash', href }
+  if (href.startsWith('//') || href.startsWith('/\\') || href.startsWith('\\')) return null
   try {
-    const url = new URL(href)
-    return url.origin === window.location.origin ? `${url.pathname}${url.search}${url.hash}` : null
+    if (SCHEME.test(href)) {
+      if (MAILTO.test(href)) return { kind: 'external', href }
+      if (!HTTP.test(href)) return null
+      const url = new URL(href)
+      if (url.origin !== window.location.origin) return { kind: 'external', href }
+      return onThisOrigin(url)
+    }
+    return onThisOrigin(new URL(href, window.location.href))
   } catch {
     return null
   }
@@ -91,10 +131,11 @@ type Props_<T extends keyof JSX.IntrinsicElements> = JSX.IntrinsicElements[T] & 
 
 const MdImg = ({ src, alt }: Props_<'img'>) => {
   const url = typeof src === 'string' ? src : ''
-  if (url && inAppPath(url) !== null) {
-    return <img src={url} alt={alt ?? ''} style={{ maxWidth: '100%', borderRadius: 4 }} />
+  const target = url ? linkTarget(url) : null
+  if (target && (target.kind === 'route' || target.kind === 'server')) {
+    return <img src={target.href} alt={alt ?? ''} style={{ maxWidth: '100%', borderRadius: 4 }} />
   }
-  if (url && HTTP.test(url)) {
+  if (target?.kind === 'external' && HTTP.test(url)) {
     return (
       <a href={url} {...NEW_TAB}>
         Image: {alt || hostOf(url)}
@@ -104,19 +145,21 @@ const MdImg = ({ src, alt }: Props_<'img'>) => {
   return alt ? <>{alt}</> : null
 }
 
-const MdLink = ({ href, children: inner }: Props_<'a'>) => {
-  if (!href) return <>{inner}</>
-  const path = inAppPath(href)
-  if (path !== null) return <Link to={path}>{inner}</Link>
-  if (href.startsWith('#')) return <a href={href}>{inner}</a>
-  if (EXTERNAL.test(href)) {
+const MdLink = ({ href, title, children: inner }: Props_<'a'>) => {
+  const target = href ? linkTarget(href) : null
+  if (!target) return <>{inner}</>
+  if (target.kind === 'route') {
     return (
-      <a href={href} {...NEW_TAB}>
+      <Link to={target.href} title={title}>
         {inner}
-      </a>
+      </Link>
     )
   }
-  return <>{inner}</>
+  return (
+    <a href={target.href} title={title} {...(target.kind === 'external' && NEW_TAB)}>
+      {inner}
+    </a>
+  )
 }
 
 const MdParagraph = ({ children: inner }: Props_<'p'>) => {
@@ -248,8 +291,9 @@ const REMARK: PluggableList = [remarkGfm]
 
 /**
  * Renders markdown, sanitised by rehype-sanitize (no raw HTML). Autolinks `UL-42`, `ul-42` and
- * (unless `ticketHashRefs` is false) `#42` ticket refs to their detail pages. Links to this app
- * open in the same tab as router links, other http(s) and mailto links in a new tab; external
+ * (unless `ticketHashRefs` is false) `#42` ticket refs to their detail pages. Links to an app route
+ * open in the same tab as router links, other paths on this origin (attachments, `/api`, `/mcp`)
+ * as plain same-tab links, other http(s) and mailto links in a new tab; external
  * images render as links because the CSP allows only same-origin images. Wide code blocks and
  * tables scroll inside their own box.
  */
