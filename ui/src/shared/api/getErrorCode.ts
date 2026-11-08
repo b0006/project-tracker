@@ -47,6 +47,13 @@ const ERROR_COPY: Record<string, string> = {
     'Your report is too long. Each section can have up to 4,000 characters and the whole report up to 10,000.',
   stale_draft:
     'This draft changed somewhere else, for example in another tab or your AI client. Reload it to get the latest version.',
+  // GitHub (Phase 4): a resync or a manual link that reached GitHub and failed. The server's
+  // detail never reaches the UI; nothing was changed in all three cases.
+  github_unavailable: "GitHub didn't answer. Nothing was changed; try again in a minute.",
+  github_token_rejected:
+    "GitHub refused the server's token. Check the token on the server, or resync without it.",
+  github_rate_limited: 'GitHub is rate-limiting the tracker. Try again in a few minutes.',
+  invalid_pr_url: "Give a pull request URL from the team's GitHub org.",
   // The server's generic 422 for a request body or parameter it can't read.
   invalid_input: "Some of the values sent aren't valid. Check them and try again.",
 }

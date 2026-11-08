@@ -3,11 +3,18 @@ import { trackerApi } from '@/shared/api'
 // The generated GitHub endpoints all use their OpenAPI tag ('github'). Kept here, not in the
 // generated file, which codegen overwrites:
 // - the Development panel caches per ticket (`TicketDevelopment`, id = the ref the page asked
-//   with), so one ticket's refetch never reloads another's.
+//   with), so one ticket's refetch never reloads another's;
+// - a resync can move tickets (D-22): only a success refetches the Development cards, the ticket
+//   (its status), the ticket lists and the team views. A failure changed nothing, so nothing
+//   refetches. All Development cards refetch, since a ref may be cached as `UL-42` or `42`.
 trackerApi.enhanceEndpoints({
   endpoints: {
     getTicketDevelopment: {
       providesTags: (_r, _e, { ticketRef }) => [{ type: 'TicketDevelopment', id: ticketRef }],
+    },
+    resyncGithub: {
+      invalidatesTags: (result) =>
+        result ? ['TicketDevelopment', 'Ticket', { type: 'TicketList', id: 'LIST' }, 'team'] : [],
     },
   },
 })

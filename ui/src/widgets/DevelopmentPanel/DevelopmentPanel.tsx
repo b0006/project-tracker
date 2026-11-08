@@ -14,6 +14,7 @@ import {
   type PullRequestRow,
 } from '@/entities/GitHub'
 import { CopyBranchButton } from '@/features/CopyBranch'
+import { ResyncTicketButton } from '@/features/ResyncGitHub'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
 import { UserAvatar } from '@/shared/ui/UserAvatar'
 
@@ -263,7 +264,7 @@ export const DevelopmentPanel = ({ ticketRef, ticketKey, branchName }: Props) =>
   }
 
   return (
-    <Card size="small" title="Development">
+    <Card size="small" title="Development" extra={<ResyncTicketButton ticketKey={ticketKey} />}>
       {body}
     </Card>
   )
