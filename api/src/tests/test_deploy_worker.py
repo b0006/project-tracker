@@ -257,6 +257,13 @@ def test_a_failed_migration_dies_before_anything_is_replaced():
     assert "$DC up" not in step and "$BASE/current" not in step
 
 
+def test_a_release_without_the_dockerignore_stops_before_the_build():
+    """MCP IN-06: the api build context is the release root, filtered only by .dockerignore."""
+    text = _script()
+    check = text.index('[ -f "$RDIR/.dockerignore" ] || die')
+    assert check < text.index("$DC build") and check < text.index("snapshot_db.py")
+
+
 def test_a_failed_docs_sync_dies_before_anything_is_replaced():
     """MCP WR-04: the docs sync runs on every deploy (a bundle key that was synced before never
     re-runs in the worker, e.g. a redeploy after a rollback), and a broken bundle stops the deploy

@@ -107,6 +107,9 @@ chmod 700 /var/lib/ulbi-tracker "$DATA"
 find "$RDIR" -name '._*' -type f -delete 2>/dev/null || true
 
 # --- build + start -------------------------------------------------------------
+# The api image is built from the release root (`context: ..`); only the shipped allow-list
+# .dockerignore keeps that context to the api sources and the docs bundle (05 review IN-06).
+[ -f "$RDIR/.dockerignore" ] || die "the release has no .dockerignore: the api build context would be the whole release dir; nothing was changed"
 log "compose build (release $REL)"
 RELEASE="$REL" $DC build --pull -q
 
