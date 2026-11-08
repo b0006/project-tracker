@@ -11,8 +11,7 @@ const probeApi = rtkApi.injectEndpoints({
   }),
 })
 
-// Any path through the real base query, for the public /auth/* calls the generated client does
-// not have yet (`/auth/register` arrives with 05.1-16).
+// Any path through the real base query, for probing the public /auth/* calls directly.
 const rawApi = rtkApi.injectEndpoints({
   endpoints: (build) => ({
     raw: build.mutation<unknown, { url: string; method: string }>({
