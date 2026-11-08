@@ -254,7 +254,18 @@ Plans:
   4. Friday drafts appear on their own at 15:00 MSK, and each member gets a bell reminder. Drafts list merged PRs and PRs stuck in review or failing CI.
   5. One background worker container runs the scheduled jobs and the GitHub queue, and migrations run once before the api and worker start. A load test with concurrent UI, MCP, webhook and worker writes shows no "database is locked" errors.
 
-**Plans**: TBD
+**Plans:** 8 plans in 8 waves (sequential on main; worker and schema first, then the webhook engine, the read side, recovery + MCP, and the UI slices; deploy files and docs last)
+
+Plans:
+- [ ] 04-01-PLAN.md — Worker container + one-shot migrate: migration 0012 (all Phase 4 tables, `github` system user, notifications rebuild), `scheduled_runs` scheduler, Friday 15:00 MSK drafts + bell reminder, worker loop/heartbeat/SIGTERM, system-user exclusions, compose topology
+- [ ] 04-02-PLAN.md — Webhook engine: HMAC fail-closed receiver + inbox (202, dedupe), worker drain, pure key matcher and parser, snapshot upserts, pure `desired_status` with guards, `GIT_LINK` events, identity binding + unmapped capture
+- [ ] 04-03-PLAN.md — Read side: `GET /tickets/{ref}/development`, `pr` summary on ticket rows, team/My work PR slots, `github_login` on users, Friday draft GitHub facts + the editor's hint block
+- [ ] 04-04-PLAN.md — Recovery + MCP: GitHub REST client, lead resync (one / all, budget), CLI `github-reconcile`, nightly reconcile, missed-delivery sweep, MCP `ticket_dev_status` + `link_pr` (25 tools)
+- [ ] 04-05-PLAN.md — UI: Development panel + per-ticket Resync, PR badges on board and lists, bell reminder and GitHub event copy, Team Open PRs / Waiting for review, My work Reviews requested
+- [ ] 04-06-PLAN.md — Lead `/github` page end to end: status, scheduled jobs and recent deliveries REST, Status / Jobs / Deliveries / Resync all cards, sidebar item
+- [ ] 04-07-PLAN.md — Users end to end: GitHub handle (create/edit), optional org invite with inline outcome, unmapped accounts prompt with suggestions, map and dismiss
+- [ ] 04-08-PLAN.md — PLAT-05 load test (+ negative controls, CI step), remote-install (secret append, migrate check, worker health, webhook smoke), runbook, ARCHITECTURE, ADRs 0016–0018, CLAUDE.md, CHANGELOG
+
 **UI hint**: yes
 **Research flag**: yes. Run `/gsd-plan-phase 4 --research-phase` and validate against a real test repo. Cover:
 
