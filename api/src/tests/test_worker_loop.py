@@ -25,8 +25,10 @@ from src.core.config import settings
 from src.core.db import SessionLocal
 from src.models import (
     ActivityEvent,
+    AuthLink,
     Cycle,
     GithubDelivery,
+    OutboundEmail,
     ScheduledRun,
     Ticket,
     User,
@@ -389,3 +391,59 @@ async def test_prune_keeps_the_inbox_small_once_a_day(alice):
             )
         ).scalar_one()
         assert n == 2
+
+
+async def test_prune_drops_week_old_links_and_finished_mail(alice):
+    now = datetime(2026, 11, 13, 9, tzinfo=UTC)
+    old = now - timedelta(days=8)
+    young = now - timedelta(days=6)
+    async with SessionLocal() as db:
+        for i, created in enumerate([old, young]):
+            db.add(
+                AuthLink(
+                    user_id=alice.id,
+                    purpose="login",
+                    token_hash=f"{i:064d}",
+                    created_at=created,
+                    expires_at=created + timedelta(minutes=15),
+                )
+            )
+        for i, (status, created) in enumerate(
+            [
+                ("sent", old),
+                ("failed", old),
+                ("pending", old),
+                ("sent", young),
+                ("failed", young),
+            ]
+        ):
+            db.add(
+                OutboundEmail(
+                    kind="login_link",
+                    to_email="a@example.com",
+                    subject=f"m-{i}",
+                    status=status,
+                    idempotency_key=f"outbound-prune-{i}",
+                    created_at=created,
+                    next_attempt_at=created,
+                )
+            )
+        await db.commit()
+
+    with _travel(now):
+        outcomes = await scheduler.run_due(SessionLocal, now=now, stop=asyncio.Event())
+    assert ("prune", "2026-11-13", "done") in [(o.job, o.period_key, o.status) for o in outcomes]
+
+    async with SessionLocal() as db:
+        links = (await db.execute(select(AuthLink.created_at))).scalars().all()
+        assert links == [young]
+        mail = (
+            await db.execute(
+                select(OutboundEmail.subject, OutboundEmail.status).order_by(OutboundEmail.id)
+            )
+        ).all()
+        assert [tuple(m) for m in mail] == [
+            ("m-2", "pending"),
+            ("m-3", "sent"),
+            ("m-4", "failed"),
+        ]

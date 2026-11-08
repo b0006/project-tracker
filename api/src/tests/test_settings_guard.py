@@ -146,3 +146,50 @@ def test_production_accepts_no_webhook_secret(tmp_path):
 def test_development_accepts_a_short_webhook_secret(tmp_path):
     r = _import_config(tmp_path, GITHUB_WEBHOOK_SECRET=SHORT_WEBHOOK_SECRET)
     assert r.returncode == 0, r.stderr
+
+
+# ── EMAIL_BACKEND (Phase 5.1, D-14, A10) ───────────────────────────────────────────────────
+
+FAKE_RESEND_KEY = "re_test_only_not_real"
+
+
+def test_production_refuses_the_console_email_backend(tmp_path):
+    r = _import_config(
+        tmp_path,
+        ENVIRONMENT="production",
+        JWT_SECRET=LONG_SECRET,
+        EMAIL_BACKEND="console",
+        RESEND_API_KEY=FAKE_RESEND_KEY,
+    )
+    assert r.returncode != 0
+    assert "EMAIL_BACKEND=console is refused" in r.stderr
+    assert FAKE_RESEND_KEY not in r.stderr  # never the key
+
+
+def test_production_starts_without_a_resend_key(tmp_path):
+    r = _run(
+        ["-c", "from src.core.config import settings; print(settings.email_backend)"],
+        tmp_path,
+        ENVIRONMENT="production",
+        JWT_SECRET=LONG_SECRET,
+    )
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.strip() == "disabled"
+
+
+def test_production_with_a_resend_key_sends_through_resend(tmp_path):
+    r = _run(
+        ["-c", "from src.core.config import settings; print(settings.email_backend)"],
+        tmp_path,
+        ENVIRONMENT="production",
+        JWT_SECRET=LONG_SECRET,
+        RESEND_API_KEY=FAKE_RESEND_KEY,
+    )
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.strip() == "resend"
+    assert FAKE_RESEND_KEY not in r.stdout + r.stderr
+
+
+def test_development_allows_the_console_email_backend(tmp_path):
+    r = _import_config(tmp_path, EMAIL_BACKEND="console")
+    assert r.returncode == 0, r.stderr

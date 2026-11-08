@@ -10,18 +10,19 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Callable
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
 import pytest
 
-from src.core.config import settings
+from src.core.config import Settings, settings
 from src.core.db import SessionLocal
 from src.integrations.resend_client import ResendClient
 from src.models import OutboundEmail
 from src.services import email_service
-from src.worker import loop
+from src.worker import loop, outbox
 
 from .test_reports import _travel
 
@@ -129,3 +130,308 @@ async def test_a_queued_sign_in_mail_is_sent_by_one_tick_and_leaves_no_body(
     assert row.sent_at is not None
     assert row.attempts == 1
     assert row.body_text is None and row.body_html is None
+
+
+# ── helpers for driving the drain directly ──────────────────────────────────────────────────
+
+
+async def _drain(at: datetime, client: ResendClient | None, factory=SessionLocal) -> int:
+    with _travel(at):
+        return await outbox.drain_outbox(factory, client=client, now=at, stop=asyncio.Event())
+
+
+def _answer(status: int, data=None, *, content: bytes | None = None) -> Handler:
+    if content is not None:
+        return lambda request: httpx.Response(status, content=content)
+    return lambda request: httpx.Response(status, json=data)
+
+
+# ── retries, permanent failures, quota ──────────────────────────────────────────────────────
+
+
+async def test_a_retryable_failure_backs_off_then_fails_at_five_attempts(resend_backend):
+    row_id = await _queue_login(expires_at=NOW + timedelta(hours=2))
+    client, rec = mailer(_answer(503, {"name": "service_unavailable", "message": "down"}))
+    at = NOW
+    waits = []
+    for attempt in range(1, 5):
+        assert await _drain(at, client) == 0
+        row = await _row(row_id)
+        assert (row.status, row.attempts, row.last_error) == (
+            "pending",
+            attempt,
+            "service_unavailable",
+        )
+        waits.append(row.next_attempt_at - at)
+        # Not due a second before the backoff ends: nothing is sent.
+        assert await _drain(row.next_attempt_at - timedelta(seconds=1), client) == 0
+        assert len(rec.requests) == attempt
+        at = row.next_attempt_at
+    assert waits == [
+        timedelta(seconds=30),
+        timedelta(minutes=2),
+        timedelta(minutes=5),
+        timedelta(minutes=15),
+    ]
+    assert await _drain(at, client) == 0
+    await client.aclose()
+    row = await _row(row_id)
+    assert (row.status, row.attempts) == ("failed", 5)
+    assert row.body_text is None and row.body_html is None
+    assert len(rec.requests) == 5
+    # Every attempt reused the one stored key.
+    assert {r.headers["Idempotency-Key"] for r in rec.requests} == {row.idempotency_key}
+
+
+async def test_a_permanent_failure_fails_at_once_with_the_code_only(resend_backend):
+    row_id = await _queue_login()
+    leak = f"alice@example.com is invalid for key {KEY}"
+    client, rec = mailer(_answer(422, {"name": "invalid_parameter", "message": leak}))
+    assert await _drain(NOW, client) == 0
+    await client.aclose()
+    row = await _row(row_id)
+    assert (row.status, row.attempts, row.last_error) == ("failed", 1, "invalid_parameter")
+    assert row.body_text is None and row.body_html is None
+    assert len(rec.requests) == 1
+
+
+async def test_a_quota_answer_waits_until_the_next_utc_midnight(resend_backend):
+    row_id = await _queue_login(expires_at=NOW + timedelta(days=2))
+    client, rec = mailer(_answer(429, {"name": "daily_quota_exceeded", "message": "x"}))
+    assert await _drain(NOW, client) == 0
+    row = await _row(row_id)
+    assert row.status == "pending"
+    assert row.next_attempt_at == datetime(2026, 11, 12, 0, 0, tzinfo=UTC)
+    assert row.attempts == 0  # the provider's quota is not this message's fault
+    assert row.last_error == "daily_quota_exceeded"
+    assert await _drain(datetime(2026, 11, 11, 23, 59, tzinfo=UTC), client) == 0
+    assert len(rec.requests) == 1
+    await client.aclose()
+
+
+async def test_a_crash_between_claim_and_record_resends_with_the_same_key(
+    resend_backend, monkeypatch: pytest.MonkeyPatch
+):
+    row_id = await _queue_login()
+    client, rec = mailer(_answer(200, {"id": "first"}))
+    real = email_service.record_result
+
+    async def crashed(*args, **kwargs):  # the worker died before recording
+        return None
+
+    monkeypatch.setattr(email_service, "record_result", crashed)
+    await _drain(NOW, client)
+    row = await _row(row_id)
+    assert (row.status, row.attempts) == ("pending", 1)
+    assert row.next_attempt_at == NOW + email_service.CLAIM_LEASE
+    assert row.body_text is not None
+
+    monkeypatch.setattr(email_service, "record_result", real)
+    assert await _drain(NOW + timedelta(minutes=1), client) == 0  # still leased
+    assert len(rec.requests) == 1
+    assert await _drain(NOW + email_service.CLAIM_LEASE, client) == 1
+    await client.aclose()
+    keys = [r.headers["Idempotency-Key"] for r in rec.requests]
+    assert len(keys) == 2 and keys[0] == keys[1] == row.idempotency_key
+    row = await _row(row_id)
+    assert (row.status, row.attempts, row.provider_id) == ("sent", 2, "first")
+
+
+# ── expiry and the daily budget ─────────────────────────────────────────────────────────────
+
+
+async def test_an_expired_row_is_failed_and_never_sent(resend_backend):
+    row_id = await _queue_login(
+        now=NOW - timedelta(minutes=20), expires_at=NOW - timedelta(minutes=5)
+    )
+    client, rec = mailer(_answer(200, {"id": "never"}))
+    assert await _drain(NOW, client) == 0
+    await client.aclose()
+    assert rec.requests == []
+    row = await _row(row_id)
+    assert (row.status, row.last_error) == ("failed", "expired")
+    assert row.body_text is None and row.body_html is None
+
+
+async def test_nothing_is_sent_once_the_daily_budget_is_used(
+    resend_backend, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    monkeypatch.setattr(settings, "EMAIL_SEND_DAILY_BUDGET", 2)
+    async with SessionLocal() as db:
+        for i in range(2):
+            db.add(
+                OutboundEmail(
+                    kind="login_link",
+                    to_email=f"old{i}@example.com",
+                    subject="s",
+                    status="sent",
+                    attempts=1,
+                    idempotency_key=f"outbound-old-{i}",
+                    created_at=NOW - timedelta(hours=3),
+                    next_attempt_at=NOW - timedelta(hours=3),
+                    sent_at=NOW - timedelta(hours=2),
+                )
+            )
+        await db.commit()
+    row_id = await _queue_login(expires_at=NOW + timedelta(days=2))
+    client, rec = mailer(_answer(200, {"id": "x"}))
+    with caplog.at_level("WARNING", logger="tracker.worker"):
+        assert await _drain(NOW, client) == 0
+    assert rec.requests == []
+    assert (await _row(row_id)).status == "pending"
+    assert [r for r in caplog.records if "budget" in r.getMessage()] != []
+    # A day later the old sends left the window: the row goes out.
+    assert await _drain(NOW + timedelta(hours=23), client) == 1
+    await client.aclose()
+
+
+# ── no session open during the call ─────────────────────────────────────────────────────────
+
+
+class TrackingFactory:
+    """A session factory that counts the sessions currently open."""
+
+    def __init__(self) -> None:
+        self.open = 0
+
+    @asynccontextmanager
+    async def __call__(self):
+        async with SessionLocal() as db:
+            self.open += 1
+            try:
+                yield db
+            finally:
+                self.open -= 1
+
+
+async def test_no_session_is_open_while_resend_answers(resend_backend):
+    await _queue_login()
+    await _queue_login(to="bob@example.com")
+    factory = TrackingFactory()
+    seen: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(factory.open)
+        return httpx.Response(200, json={"id": f"id-{len(seen)}"})
+
+    client, _rec = mailer(handler)
+    assert await _drain(NOW, client, factory) == 2
+    await client.aclose()
+    assert seen == [0, 0]
+    assert factory.open == 0
+
+
+# ── backends ────────────────────────────────────────────────────────────────────────────────
+
+
+async def test_the_console_backend_logs_the_message_and_marks_it_sent(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    monkeypatch.setattr(settings, "EMAIL_BACKEND", None)
+    monkeypatch.setattr(settings, "RESEND_API_KEY", "")
+    assert settings.email_backend == "console"  # the development default
+    row_id = await _queue_login()
+    with caplog.at_level("INFO", logger="tracker.worker"):
+        assert await _drain(NOW, None) == 1
+    console = [r.getMessage() for r in caplog.records if "console send" in r.getMessage()]
+    assert len(console) == 1
+    assert f"row {row_id}" in console[0] and URL in console[0]
+    row = await _row(row_id)
+    assert (row.status, row.provider_id) == ("sent", "console")
+    assert row.body_text is None
+
+
+async def test_the_disabled_backend_leaves_rows_pending(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(settings, "EMAIL_BACKEND", "disabled")
+    monkeypatch.setattr(settings, "RESEND_API_KEY", KEY)
+    row_id = await _queue_login()
+    client, rec = mailer(_answer(200, {"id": "x"}))
+    assert await _drain(NOW, client) == 0
+    await client.aclose()
+    assert rec.requests == []
+    row = await _row(row_id)
+    assert (row.status, row.attempts) == ("pending", 0)
+
+
+def _settings(**values) -> Settings:
+    base = {"EMAIL_BACKEND": None, "RESEND_API_KEY": "", "JWT_SECRET": "z" * 40}
+    return Settings(_env_file=None, **{**base, **values})
+
+
+def test_the_backend_follows_the_environment():
+    assert _settings().email_backend == "console"
+    assert _settings(RESEND_API_KEY=KEY).email_backend == "console"
+    assert _settings(ENVIRONMENT="production", RESEND_API_KEY=KEY).email_backend == "resend"
+    assert _settings(ENVIRONMENT="production").email_backend == "disabled"
+    assert _settings(ENVIRONMENT="production", RESEND_API_KEY="  ").email_backend == "disabled"
+    assert _settings(EMAIL_BACKEND="resend").email_backend == "disabled"
+    assert _settings(EMAIL_BACKEND="resend", RESEND_API_KEY=KEY).email_backend == "resend"
+    assert _settings(EMAIL_BACKEND="disabled", RESEND_API_KEY=KEY).email_backend == "disabled"
+    assert _settings(EMAIL_BACKEND="").email_backend == "console"  # blank means unset
+    assert _settings().EMAIL_SEND_DAILY_BUDGET == 95
+
+
+# ── the key never leaks ─────────────────────────────────────────────────────────────────────
+
+
+async def test_the_key_never_reaches_a_log_line_or_last_error(
+    resend_backend, caplog: pytest.LogCaptureFixture
+):
+    first = await _queue_login()
+    second = await _queue_login(to="bob@example.com")
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        if len(calls) == 1:
+            raise httpx.ConnectError(f"cannot reach with {KEY}", request=request)
+        return httpx.Response(401, json={"name": "missing_api_key", "message": f"bad {KEY}"})
+
+    client = ResendClient(KEY, transport=httpx.MockTransport(handler))
+    with caplog.at_level("DEBUG"):
+        await _drain(NOW, client)
+    await client.aclose()
+    assert len(calls) == 2
+    assert KEY not in caplog.text
+    assert all(KEY not in r.getMessage() for r in caplog.records)
+    assert "alice@example.com" not in caplog.text and "bob@example.com" not in caplog.text
+    assert (await _row(first)).last_error == "transport"
+    assert (await _row(second)).last_error == "missing_api_key"
+    for row_id in (first, second):
+        assert KEY not in ((await _row(row_id)).last_error or "")
+
+
+# ── builders and counts ─────────────────────────────────────────────────────────────────────
+
+
+def test_the_builders_hold_the_d08_lines_and_escape_the_html():
+    subject, text, html = email_service.login_link_message('https://x/#a"<b>', "123456")
+    assert subject == "Your sign-in link for Ulbi Tracker" and "123456" not in subject
+    for part in (text, html):
+        assert "Or enter this code: " in part
+        assert "The link and the code work once, for 15 minutes." in part
+        assert "If you did not ask for this, ignore this email." in part
+    assert '"<b>' not in html and "&quot;&lt;b&gt;" in html
+    subject, text, html = email_service.verify_email_message("https://x/verify#t<")
+    assert subject == "Confirm your email for Ulbi Tracker"
+    for part in (text, html):
+        assert "Confirm this address for your Ulbi Tracker account:" in part
+        assert "The link works once, for 48 hours." in part
+        assert "If you did not ask for this, ignore this email." in part
+    assert "t<" not in html and "t&lt;" in html
+
+
+async def test_outbox_counts_report_pending_sent_and_failed_of_the_last_day(resend_backend):
+    await _queue_login()
+    sent = await _queue_login(to="b@example.com")
+    failed = await _queue_login(to="c@example.com")
+    async with SessionLocal() as db:
+        s = await db.get(OutboundEmail, sent)
+        s.status, s.sent_at = "sent", NOW - timedelta(hours=1)
+        email_service.fail(await db.get(OutboundEmail, failed), error="x", now=NOW)
+        await db.commit()
+    async with SessionLocal() as db:
+        counts = await email_service.outbox_counts(db, now=NOW)
+        later = await email_service.outbox_counts(db, now=NOW + timedelta(hours=25))
+    assert counts == email_service.OutboxCounts("resend", 1, 1, 1)
+    assert later == email_service.OutboxCounts("resend", 1, 0, 0)

@@ -10,13 +10,16 @@ from __future__ import annotations
 import json
 
 import httpx
+import pytest
 
+from src.core.config import settings
 from src.integrations.resend_client import (
     API_URL,
     TIMEOUT_SECONDS,
     USER_AGENT,
     OutboundMessage,
     ResendClient,
+    classify,
 )
 
 from .test_outbox import KEY, Recorder
@@ -64,3 +67,86 @@ async def test_repr_never_shows_the_key():
         assert "bob@example.com" not in repr(MSG) and "text part" not in repr(MSG)
     finally:
         await client.aclose()
+
+
+# ── classification (RESEARCH Pitfall 4) ─────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("status", "name", "outcome"),
+    [
+        (200, None, "sent"),
+        (400, "validation_error", "permanent"),
+        (401, "missing_api_key", "permanent"),
+        (403, "invalid_permission", "permanent"),
+        (409, "invalid_idempotent_request", "permanent"),
+        (422, "invalid_parameter", "permanent"),
+        (409, "concurrent_idempotent_requests", "retry"),
+        (429, "rate_limit_exceeded", "retry"),
+        (500, "application_error", "retry"),
+        (503, "service_unavailable", "retry"),
+        (429, "daily_quota_exceeded", "quota"),
+        (429, "monthly_quota_exceeded", "quota"),
+    ],
+)
+async def test_classify_maps_every_answer(status, name, outcome):
+    leak = f"bob@example.com {KEY} provider message"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if status == 200:
+            return httpx.Response(200, json={"id": "re-2"})
+        return httpx.Response(status, json={"statusCode": status, "name": name, "message": leak})
+
+    client = ResendClient(KEY, transport=httpx.MockTransport(handler))
+    try:
+        result = await client.send(MSG)
+    finally:
+        await client.aclose()
+    assert result.outcome == outcome
+    if outcome == "sent":
+        assert (result.provider_id, result.error) == ("re-2", "")
+    else:
+        assert result.provider_id is None
+        assert result.error == name  # the provider's name only, never its message
+        assert KEY not in result.error and "bob@" not in result.error
+
+
+@pytest.mark.parametrize(
+    ("status", "content", "outcome", "error"),
+    [
+        (503, b"<html>bad gateway</html>", "retry", "http_503"),
+        (429, b"slow down", "retry", "http_429"),
+        (418, b"teapot", "permanent", "http_418"),
+        (400, b'{"name": "Not A Code With ' + KEY.encode() + b'"}', "permanent", "http_400"),
+    ],
+)
+def test_a_body_that_is_not_usable_json_falls_back_to_the_status(status, content, outcome, error):
+    result = classify(httpx.Response(status, content=content))
+    assert (result.outcome, result.error) == (outcome, error)
+
+
+async def test_a_timeout_or_a_transport_error_is_retried():
+    def timeout(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectTimeout(f"timed out {KEY}", request=request)
+
+    def refused(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError(f"refused {KEY}", request=request)
+
+    for handler, code in ((timeout, "timeout"), (refused, "transport")):
+        client = ResendClient(KEY, transport=httpx.MockTransport(handler))
+        try:
+            result = await client.send(MSG)
+        finally:
+            await client.aclose()
+        assert (result.outcome, result.provider_id, result.error) == ("retry", None, code)
+
+
+async def test_maybe_yields_none_without_a_key(monkeypatch):
+    monkeypatch.setattr(settings, "RESEND_API_KEY", "   ")
+    async with ResendClient.maybe(settings) as client:
+        assert client is None
+    monkeypatch.setattr(settings, "RESEND_API_KEY", KEY)
+    async with ResendClient.maybe(
+        settings, transport=httpx.MockTransport(lambda r: httpx.Response(200))
+    ) as client:
+        assert isinstance(client, ResendClient)
