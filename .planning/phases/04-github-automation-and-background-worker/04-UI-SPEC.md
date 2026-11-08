@@ -312,6 +312,8 @@ Not on this page, by rule: PR counts per person, "PRs merged", review times per 
 | Card **Recent deliveries** | Last 20, newest first. Row: `{timestamp}` (12px secondary) · `pull_request.opened` (`Text code`) · `project-tracker` (12px secondary) · status tag `Processed` / `Ignored` / `Queued` / `Failed` · failed: the error, 12px secondary, one-line ellipsis with `title` |
 | Deliveries, empty | No deliveries yet. Once the webhook is set up, GitHub's ping shows up here. |
 | Page load error | **Couldn't load the GitHub status.** Action **Reload GitHub status** |
+| Scheduled jobs load error (in the card; the other cards stay) | **Couldn't load the scheduled jobs.** Action **Reload scheduled jobs** |
+| Recent deliveries load error (in the card; the other cards stay) | **Couldn't load recent deliveries.** Action **Reload recent deliveries** |
 
 ### Bell and Activity
 
