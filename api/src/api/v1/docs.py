@@ -21,9 +21,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...core.db import get_db
 from ...core.deps import get_current_user
+from ...core.ticket_keys import format_ticket_key
 from ...models import User
 from ...schemas import (
     DocAuthor,
+    DocBacklink,
+    DocBacklinksResponse,
     DocCommentCreate,
     DocCommentListResponse,
     DocCommentPatch,
@@ -362,3 +365,17 @@ async def delete_doc_comment(
     `forbidden`; a deleted or hidden comment is 404 `not_found`."""
     await docs_service.delete_comment(db, actor=current, comment_id=comment_id)
     await db.commit()
+
+
+@router.get("/pages/{page_id:int}/linked-from", response_model=DocBacklinksResponse)
+async def list_doc_backlinks(
+    page_id: int,
+    db: AsyncSession = Depends(get_db),
+    current: User = Depends(get_current_user),
+) -> DocBacklinksResponse:
+    """The tickets whose description or comments link to this page (D-09), newest first, at most
+    20. A page the caller may not see is 404 `not_found`."""
+    tickets = await docs_service.list_backlinks(db, actor=current, page_id=page_id)
+    return DocBacklinksResponse(
+        items=[DocBacklink(id=t.id, key=format_ticket_key(t.id), title=t.title) for t in tickets]
+    )

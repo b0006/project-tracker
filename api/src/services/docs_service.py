@@ -33,7 +33,9 @@ The docs rules shared by REST, MCP, the CLI and the worker. Rules:
   description, then the comments oldest first, for `/docs/<path>#<anchor>` (relative, or absolute
   on `settings.PUBLIC_UI_URL` only), and resolves at most `DOC_LINK_LIMIT` of them in two queries
   with `visible_clause(actor)`, so a member sees a lead-only target exactly like a missing one.
-  Archived pages still resolve (their URL works).
+  Archived pages still resolve (their URL works). "Linked from" (`list_backlinks`) is the reverse:
+  a bounded LIKE finds candidate tickets, and the same regex confirms each one links exactly this
+  path, so `/docs/product/login` never matches `/docs/product/login-flow`;
 - comments (D-06, D-07): any active user except the github system user comments on any page they
   can see (repo or team, archived too); authors edit their own, authors or a lead delete (soft:
   `deleted_at`). A comment on a page hidden from the actor is 404 like the page. Doc comments
@@ -50,7 +52,7 @@ from functools import lru_cache
 from pathlib import Path
 from urllib.parse import unquote
 
-from sqlalchemy import column, delete, func, literal_column, select, table, true
+from sqlalchemy import column, delete, func, literal_column, or_, select, table, true
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -1048,6 +1050,47 @@ async def resolve_doc_links(
                 exists=page is not None and (ref.anchor is None or key in headings),
             )
         )
+    return out
+
+
+def _links_to(texts: list[str], path: str) -> bool:
+    """True when one of `texts` holds a doc link to exactly `path` (any anchor): the same regex as
+    `extract_doc_links`, with no dedupe limit, so a ticket full of other links still counts."""
+    pattern = _doc_link_re(settings.PUBLIC_UI_URL)
+    return any(
+        m.group("path") == path
+        for text in texts
+        if text and "/docs/" in text
+        for m in pattern.finditer(text)
+    )
+
+
+async def list_backlinks(
+    db: AsyncSession, *, actor: Actor, page_id: int, limit: int = DOC_LINK_LIMIT
+) -> list[Ticket]:
+    """The tickets whose description or a comment links to this page (D-09 "Linked from"), newest
+    first (ticket `updated_at`, then id), at most `limit`. A page hidden from the actor is 404
+    (D-19). Candidates come from a LIKE on `/docs/<path>`; the stored path is `[a-z0-9-/]` only,
+    so it holds no LIKE wildcard, and it is bound as a parameter. Each candidate is confirmed by
+    the doc-link regex, which drops longer paths, other hosts, inline code and capitals."""
+    page = await _visible_page_by_id(db, actor, page_id)
+    needle = f"%/docs/{page.path}%"
+    comment_texts: dict[int, list[str]] = {}
+    for ticket_id, body in await db.execute(
+        select(Comment.ticket_id, Comment.body_md).where(Comment.body_md.like(needle))
+    ):
+        comment_texts.setdefault(ticket_id, []).append(body)
+    candidates = await db.execute(
+        select(Ticket)
+        .where(or_(Ticket.body_md.like(needle), Ticket.id.in_(comment_texts.keys())))
+        .order_by(Ticket.updated_at.desc(), Ticket.id.desc())
+    )
+    out: list[Ticket] = []
+    for ticket in candidates.scalars():
+        if _links_to([ticket.body_md or "", *comment_texts.get(ticket.id, [])], page.path):
+            out.append(ticket)
+            if len(out) >= limit:
+                break
     return out
 
 

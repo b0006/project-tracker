@@ -191,3 +191,16 @@ class DocCommentResponse(BaseModel):
 
 class DocCommentListResponse(BaseModel):
     items: list[DocCommentResponse]  # oldest first; deleted comments never appear
+
+
+# ── Linked from tickets (D-09) ────────────────────────────────────────────────
+
+
+class DocBacklink(BaseModel):
+    id: int
+    key: str  # UL-42
+    title: str
+
+
+class DocBacklinksResponse(BaseModel):
+    items: list[DocBacklink]  # newest first, at most 20; only for pages the caller may see

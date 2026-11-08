@@ -1216,6 +1216,45 @@
         "title": "DocAuthor",
         "type": "object"
       },
+      "DocBacklink": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "title"
+        ],
+        "title": "DocBacklink",
+        "type": "object"
+      },
+      "DocBacklinksResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DocBacklink"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "DocBacklinksResponse",
+        "type": "object"
+      },
       "DocCommentCreate": {
         "properties": {
           "body_md": {
@@ -6211,6 +6250,54 @@
           }
         ],
         "summary": "Add Doc Comment",
+        "tags": [
+          "docs"
+        ]
+      }
+    },
+    "/docs/pages/{page_id}/linked-from": {
+      "get": {
+        "description": "The tickets whose description or comments link to this page (D-09), newest first, at most\n20. A page the caller may not see is 404 `not_found`.",
+        "operationId": "list_doc_backlinks",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "title": "Page Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocBacklinksResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Doc Backlinks",
         "tags": [
           "docs"
         ]

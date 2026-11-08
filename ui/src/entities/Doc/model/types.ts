@@ -11,4 +11,5 @@ export type {
   DocVersionRow,
   DocVersionListResponse as DocVersionList,
   DocCommentResponse as DocComment,
+  DocBacklink,
 } from '@/shared/api'

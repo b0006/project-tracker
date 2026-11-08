@@ -22,7 +22,9 @@ import { trackerApi } from '@/shared/api'
 //   section refetches alone after an add, edit or delete. A comment write touches nothing else:
 //   doc comments notify nobody and are no page content (D-06). Add and edit answer the comment, so
 //   they invalidate its page's list; delete answers 204 with only the comment id in its argument,
-//   so it invalidates every cached comment list (only the open page's list is mounted).
+//   so it invalidates every cached comment list (only the open page's list is mounted);
+// - "Linked from tickets" (05-11) depends on ticket text, which no docs write changes, so it
+//   provides no tag; the page view refetches it on every visit instead.
 trackerApi.enhanceEndpoints({
   endpoints: {
     getDocPage: {
@@ -45,6 +47,9 @@ trackerApi.enhanceEndpoints({
     },
     addDocComment: {
       invalidatesTags: (result) => (result ? [{ type: 'DocComments', id: result.page_id }] : []),
+    },
+    listDocBacklinks: {
+      providesTags: [],
     },
     editDocComment: {
       invalidatesTags: (result) => (result ? [{ type: 'DocComments', id: result.page_id }] : []),

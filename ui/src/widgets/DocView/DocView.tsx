@@ -47,6 +47,7 @@ import { formatTimestamp } from '@/shared/lib/formatTimestamp'
 import { useDocumentTitle } from '@/shared/lib/hooks'
 import { Markdown } from '@/shared/ui/Markdown'
 import { CommentsSection } from './CommentsSection'
+import { LinkedFromSection } from './LinkedFromSection'
 import { jumpToHeading } from './lib/outline'
 import './DocView.css'
 
@@ -501,7 +502,9 @@ export const DocView = ({ path, version }: Props) => {
         >
           {shown.body_md}
         </Markdown>
-        {/* Comments belong to the page, not a version (U24); archived pages keep them open (U26). */}
+        {/* Linked from tickets, then Comments (Contract 3 order). Both belong to the page, not a
+            version (U24); archived pages keep comments open (U26). */}
+        {!viewingVersion && <LinkedFromSection pageId={page.id} />}
         {!viewingVersion && <CommentsSection pageId={page.id} />}
         {isLead && (
           <DocHistoryDrawer page={page} open={historyOpen} onClose={() => setHistoryOpen(false)} />

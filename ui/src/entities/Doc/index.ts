@@ -11,6 +11,7 @@ export type {
   DocVersionRow,
   DocVersionList,
   DocComment,
+  DocBacklink,
 } from './model/types'
 // Docs endpoints are generated from the OpenAPI schema (tag `docs`); the rest of the UI reaches
 // them only through this barrel. Run `npm run codegen` after changing a docs route.
@@ -29,6 +30,7 @@ export {
   useAddDocCommentMutation,
   useEditDocCommentMutation,
   useDeleteDocCommentMutation,
+  useListDocBacklinksQuery,
 } from '@/shared/api'
 export {
   buildTree,

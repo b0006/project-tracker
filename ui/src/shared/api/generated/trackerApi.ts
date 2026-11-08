@@ -166,6 +166,15 @@ const injectedRtkApi = api
         }),
         invalidatesTags: ["docs"],
       }),
+      listDocBacklinks: build.query<
+        ListDocBacklinksApiResponse,
+        ListDocBacklinksApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/docs/pages/${queryArg.pageId}/linked-from`,
+        }),
+        providesTags: ["docs"],
+      }),
       unarchiveDocPage: build.mutation<
         UnarchiveDocPageApiResponse,
         UnarchiveDocPageApiArg
@@ -525,6 +534,11 @@ export type AddDocCommentApiResponse =
 export type AddDocCommentApiArg = {
   pageId: number;
   docCommentCreate: DocCommentCreate;
+};
+export type ListDocBacklinksApiResponse =
+  /** status 200 Successful Response */ DocBacklinksResponse;
+export type ListDocBacklinksApiArg = {
+  pageId: number;
 };
 export type UnarchiveDocPageApiResponse =
   /** status 200 Successful Response */ DocPageResponse;
@@ -919,6 +933,14 @@ export type DocCommentListResponse = {
 };
 export type DocCommentCreate = {
   body_md: string;
+};
+export type DocBacklink = {
+  id: number;
+  key: string;
+  title: string;
+};
+export type DocBacklinksResponse = {
+  items: DocBacklink[];
 };
 export type DocVersionRow = {
   author: DocAuthor | null;
@@ -1364,6 +1386,8 @@ export const {
   useListDocCommentsQuery,
   useLazyListDocCommentsQuery,
   useAddDocCommentMutation,
+  useListDocBacklinksQuery,
+  useLazyListDocBacklinksQuery,
   useUnarchiveDocPageMutation,
   useListDocVersionsQuery,
   useLazyListDocVersionsQuery,
