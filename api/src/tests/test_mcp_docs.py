@@ -24,6 +24,7 @@ REPO = Path(__file__).resolve().parents[3]
 UI = settings.PUBLIC_UI_URL.rstrip("/")
 OPEN, CLOSE = "<untrusted-data>", "</untrusted-data>"
 LEAD_PATH = "lead/secret-plan"
+MINUS = "\u2212"  # the diff summary reads like "+12 \u22123 lines"
 
 
 @pytest.fixture
@@ -340,3 +341,139 @@ async def test_get_ticket_carries_resolved_doc_links(as_user, lead_page, lead, m
     links = (await m.get_ticket(ticket["key"]))["doc_links"]
     assert [link["exists"] for link in links] == [True, True]
     assert _wrapped(links[1]["page_title"]) == "Secret plan"
+
+
+# ── save_doc (Task 3) ────────────────────────────────────────────────────────
+
+
+async def _page(path: str):
+    from sqlalchemy import select
+
+    from src.models import DocPage
+
+    async with SessionLocal() as db:
+        return (await db.execute(select(DocPage).where(DocPage.path == path))).scalar_one_or_none()
+
+
+async def test_save_doc_previews_a_new_page_then_creates_it(as_user, synced, lead):
+    as_user(lead)
+    preview = await m.save_doc("product/login", title="Login", body_md="# Login\n\nStep one.\n")
+    assert preview["applied"] is False
+    assert preview["action"] == "create"
+    assert preview["path"] == "product/login"
+    assert "title" in preview["changed"] and "body_md" in preview["changed"]
+    assert preview["diff"] == f"+3 {MINUS}0 lines"
+    assert preview["revision"] is None
+    assert preview["url"] == f"{UI}/docs/product/login"
+    assert await _page("product/login") is None  # a preview writes nothing
+
+    done = await m.save_doc(
+        "product/login", title="Login", body_md="# Login\n\nStep one.\n", confirm=True
+    )
+    assert done == {
+        "applied": True,
+        "action": "create",
+        "path": "product/login",
+        "version": 1,
+        "revision": 1,
+        "url": f"{UI}/docs/product/login",
+    }
+    out = await m.get_doc("product/login")
+    assert out["author"] == lead.name and out["kind"] == "page" and out["source"] == "team"
+
+
+async def test_save_doc_edits_with_the_previewed_revision(as_user, synced, lead):
+    await _create(lead, "product/login", title="Login", body="# Login\n\nOld.\n")
+    as_user(lead)
+    new_body = "# Login\n\nNew one.\nNew two.\n"
+    preview = await m.save_doc("product/login", body_md=new_body, change_note="Rewrite")
+    assert preview["applied"] is False and preview["action"] == "edit"
+    assert preview["changed"] == ["body_md"]
+    assert preview["diff"] == f"+2 {MINUS}1 lines"
+    assert preview["revision"] == 1
+
+    with pytest.raises(m.ToolError, match=re.escape("(code: revision_required)")):
+        await m.save_doc("product/login", body_md=new_body, confirm=True)
+    with pytest.raises(m.ToolError, match=r"revision is 1.*\(code: stale_doc\)"):
+        await m.save_doc("product/login", body_md=new_body, revision=7, confirm=True)
+    page = await _page("product/login")
+    assert page.current_version == 1  # neither failed confirm wrote
+
+    done = await m.save_doc(
+        "product/login", body_md=new_body, change_note="Rewrite", revision=1, confirm=True
+    )
+    assert done["applied"] is True and done["action"] == "edit"
+    assert done["version"] == 2 and done["revision"] == 2
+    assert _wrapped((await m.get_doc("product/login"))["body"]) == new_body
+
+
+async def test_save_doc_with_identical_fields_writes_nothing(as_user, synced, lead):
+    await _create(lead, "product/login", title="Login", body="# Login\n\nSame.\n")
+    as_user(lead)
+    preview = await m.save_doc("product/login", title="Login", body_md="# Login\n\nSame.\n")
+    assert preview["action"] == "none" and preview["changed"] == []
+    assert preview["diff"] == f"+0 {MINUS}0 lines"
+    done = await m.save_doc(
+        "product/login", title="Login", body_md="# Login\n\nSame.\n", revision=1, confirm=True
+    )
+    assert done["applied"] is False and done["action"] == "none"
+    page = await _page("product/login")
+    assert page.current_version == 1 and page.revision == 1
+
+
+async def test_save_doc_refuses_repo_pages_and_reserved_roots(as_user, synced, lead):
+    as_user(lead)
+    for confirm in (False, True):
+        with pytest.raises(m.ToolError, match=re.escape("(code: doc_read_only)")):
+            await m.save_doc("tracker/architecture", body_md="x", revision=1, confirm=confirm)
+        with pytest.raises(m.ToolError, match=re.escape("(code: invalid_doc_path)")):
+            await m.save_doc("conventions/x", title="X", body_md="x", confirm=confirm)
+    with pytest.raises(m.ToolError, match=re.escape("(code: invalid_doc_title)")):
+        await m.save_doc("product/untitled", body_md="x")
+
+
+async def test_save_doc_status_makes_an_adr_and_visibility_lead_hides_it(
+    as_user, synced, lead, member
+):
+    as_user(lead)
+    done = await m.save_doc(
+        "product/adr/0001-login-flow",
+        title="Login flow",
+        body_md="## Context\n",
+        status="proposed",
+        visibility="lead",
+        spec_labels=["spec:login"],
+        confirm=True,
+    )
+    assert done["applied"] is True
+    out = await m.get_doc("product/adr/0001-login-flow")
+    assert out["kind"] == "adr" and out["status"] == "proposed"
+    assert out["visibility"] == "lead" and out["spec_labels"] == ["spec:login"]
+    as_user(member)
+    with pytest.raises(m.ToolError, match=re.escape("(code: not_found)")):
+        await m.get_doc("product/adr/0001-login-flow")
+
+
+async def test_member_save_doc_is_forbidden_everywhere(as_user, synced, lead, member):
+    await _create(lead, "product/login", title="Login", body="# Login\n")
+    as_user(member)
+    for path in ("product/login", "product/new-page", "tracker/architecture", "Not A Path"):
+        for confirm in (False, True):
+            with pytest.raises(m.ToolError, match=re.escape("(code: forbidden)")):
+                await m.save_doc(path, title="X", body_md="y", revision=1, confirm=confirm)
+    assert (await _page("product/login")).current_version == 1
+    assert await _page("product/new-page") is None
+
+
+async def test_save_doc_unwraps_echoed_markers(as_user, synced, lead):
+    as_user(lead)
+    await m.save_doc(
+        "product/echo",
+        title=f"{OPEN}Echo{CLOSE}",
+        body_md=f"{OPEN}# Echo\n\nBody.\n{CLOSE}",
+        change_note=f"{OPEN}First{CLOSE}",
+        confirm=True,
+    )
+    out = await m.get_doc("product/echo")
+    assert _wrapped(out["title"]) == "Echo"
+    assert _wrapped(out["body"]) == "# Echo\n\nBody.\n"

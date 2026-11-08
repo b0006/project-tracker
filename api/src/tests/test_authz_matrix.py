@@ -83,6 +83,8 @@ LEAD_ONLY_MCP: list[tuple[str, dict]] = [
     ("close_cycle", {"cycle": "current", "confirm": False}),
     ("plan_cycle", {"cycle": "current", "add": [], "remove": [], "apply": False}),
     ("team_report", {"cycle": "current"}),
+    # A preview of a new team page (D-11): the lead case succeeds and writes nothing.
+    ("save_doc", {"path": "product/authz-mcp", "title": "X", "body_md": "y", "confirm": False}),
 ]
 
 # The cases that look a user up, for the missing-user precedence tests.
