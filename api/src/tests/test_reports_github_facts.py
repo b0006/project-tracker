@@ -17,9 +17,13 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
+import pytest
 import time_machine
 
+from src import mcp_server as m
+from src.core.config import settings
 from src.core.db import SessionLocal
+from src.mcp_server.serializers import untrusted
 from src.models import Cycle, Ticket, TicketGitLink, User
 from src.services import cycle_service, report_service, ticket_service
 
@@ -167,3 +171,151 @@ async def test_without_github_rows_the_draft_is_the_phase_3_draft(alice):
     await _pr(tid, 12)
     again = await _draft(alice, w46)
     assert again == await _draft(alice, w46)
+
+
+# ── Task 2: review and CI trouble on the member's own PRs, as hints ──────────
+
+
+@pytest.fixture
+def as_user(monkeypatch):
+    def _set(user):
+        monkeypatch.setattr("src.mcp_server.auth._token_user_id", lambda: user.id)
+
+    return _set
+
+
+@pytest.fixture(autouse=True)
+def _stuck_after_three(monkeypatch):
+    monkeypatch.setattr(settings, "STUCK_AFTER_DAYS", 3)
+
+
+async def _handle(user: User, login: str) -> None:
+    async with SessionLocal() as db:
+        row = await db.get(User, user.id)
+        assert row is not None
+        row.github_login = login
+        await db.commit()
+
+
+def _open(**fields: Any) -> dict[str, Any]:
+    """An open ready PR by `alice-gh` with no verdict yet."""
+    return {
+        "state": "open",
+        "review_state": "review_required",
+        "author_login": "alice-gh",
+        "ci_state": "success",
+        **fields,
+    }
+
+
+def _hints(draft) -> list[tuple[str, str | None]]:
+    return [(h.text, h.url) for h in draft.github_hints]
+
+
+def _url(n: int) -> str:
+    return f"https://github.com/{REPO}/pull/{n}"
+
+
+# Friday 2026-11-13 15:00 Moscow; ready Tuesday 2026-11-10 11:00 Moscow is 3 team days ago.
+READY_3_DAYS = datetime(2026, 11, 10, 8, tzinfo=UTC)
+READY_2_DAYS = datetime(2026, 11, 11, 8, tzinfo=UTC)
+
+
+async def test_a_pr_waiting_three_days_for_review_is_a_hint_not_text(alice):
+    await _handle(alice, "alice-gh")
+    w46 = await _cycle(TUESDAY_W46)
+    tid = await _new(alice, "Login form", assignees=[alice.id])
+    await _pr(tid, 12, **_open(ready_at=READY_3_DAYS))
+
+    draft = await _draft(alice, w46)
+    assert _hints(draft) == [("PR #12 ждёт ревью 3 дня", _url(12))]
+    assert "PR #12" not in draft.done + draft.planned
+
+
+async def test_two_days_of_waiting_is_not_yet_a_hint(alice):
+    await _handle(alice, "alice-gh")
+    w46 = await _cycle(TUESDAY_W46)
+    tid = await _new(alice, "Login form", assignees=[alice.id])
+    await _pr(tid, 12, **_open(ready_at=READY_2_DAYS))
+
+    assert _hints(await _draft(alice, w46)) == []
+
+
+async def test_failing_ci_is_a_hint(alice):
+    await _handle(alice, "alice-gh")
+    w46 = await _cycle(TUESDAY_W46)
+    tid = await _new(alice, "Login form", assignees=[alice.id])
+    await _pr(tid, 14, **_open(ready_at=READY_2_DAYS, ci_state="failure"))
+
+    assert _hints(await _draft(alice, w46)) == [("PR #14: CI падает", _url(14))]
+
+
+async def test_review_hints_come_oldest_first_then_ci_hints_by_number(alice):
+    await _handle(alice, "alice-gh")
+    w46 = await _cycle(TUESDAY_W46)
+    tid = await _new(alice, "Login form", assignees=[alice.id])
+    await _pr(tid, 20, **_open(ready_at=READY_3_DAYS, ci_state="failure"))
+    await _pr(tid, 12, **_open(ready_at=datetime(2026, 11, 5, 8, tzinfo=UTC)))
+    await _pr(tid, 14, **_open(ready_at=READY_2_DAYS, ci_state="failure"))
+    # A PR with a verdict no longer waits for review.
+    await _pr(tid, 16, **_open(ready_at=READY_3_DAYS, review_state="approved"))
+
+    draft = await _draft(alice, w46)
+    assert _hints(draft) == [
+        ("PR #12 ждёт ревью 8 дней", _url(12)),
+        ("PR #20 ждёт ревью 3 дня", _url(20)),
+        ("PR #14: CI падает", _url(14)),
+        ("PR #20: CI падает", _url(20)),
+    ]
+    assert draft == await _draft(alice, w46)
+
+
+async def test_only_the_members_own_prs_are_hints(alice, bob):
+    await _handle(alice, "alice-gh")
+    await _handle(bob, "bob-gh")
+    w46 = await _cycle(TUESDAY_W46)
+    tid = await _new(alice, "Login form", assignees=[alice.id, bob.id])
+    await _pr(tid, 30, **_open(ready_at=READY_3_DAYS, ci_state="failure", author_login="bob-gh"))
+
+    assert _hints(await _draft(alice, w46)) == []
+    assert [t for t, _ in _hints(await _draft(bob, w46))] == [
+        "PR #30 ждёт ревью 3 дня",
+        "PR #30: CI падает",
+    ]
+
+
+async def test_rest_returns_github_hints_and_problems_stays_empty(client, login, alice):
+    await _handle(alice, "alice-gh")
+    await _cycle(TUESDAY_W46)
+    tid = await _new(alice, "Login form", assignees=[alice.id])
+    await _pr(tid, 12, **_open(ready_at=READY_3_DAYS, ci_state="failure"))
+
+    with _travel(FRIDAY_W46):
+        auth = await login(client, alice.username)
+        r = await client.get("/api/v1/reports/me", headers=auth)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["problems"] == ""
+    assert body["github_hints"] == [
+        {"text": "PR #12 ждёт ревью 3 дня", "url": _url(12)},
+        {"text": "PR #12: CI падает", "url": _url(12)},
+    ]
+
+
+async def test_mcp_wraps_the_hint_text_and_agrees_with_rest(client, login, alice, as_user):
+    await _handle(alice, "alice-gh")
+    await _cycle(TUESDAY_W46)
+    tid = await _new(alice, "Login form", assignees=[alice.id])
+    await _pr(tid, 12, **_open(ready_at=READY_3_DAYS))
+
+    as_user(alice)
+    with _travel(FRIDAY_W46):
+        draft = await m.draft_weekly_report()
+        auth = await login(client, alice.username)
+        rest = (await client.get("/api/v1/reports/me", headers=auth)).json()
+    assert draft["github_hints"] == [
+        {"text": untrusted(h["text"]), "url": h["url"]} for h in rest["github_hints"]
+    ]
+    assert draft["github_hints"] == [
+        {"text": untrusted("PR #12 ждёт ревью 3 дня"), "url": _url(12)}
+    ]
