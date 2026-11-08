@@ -43,10 +43,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
 from ..core import doc_outline
-from ..core.errors import NotFoundError, UnprocessableError
+from ..core.errors import ConflictError, NotFoundError, UnprocessableError
 from ..models import DocPage, DocPageVersion, DocSection, User
 from . import search_service
-from .authz import Actor, SystemActor, is_lead
+from .authz import Actor, SystemActor, is_lead, require_lead
 
 TITLE_MAX = 200
 NOT_FOUND_DETAIL = "Page not found."
@@ -402,6 +402,156 @@ async def list_tree(db: AsyncSession, *, actor: Actor) -> list[DocPage]:
         .order_by(DocPage.path)
     )
     return list(rows.scalars())
+
+
+# ── Writes (team pages, D-01, D-05, D-07, D-14, D-19) ─────────────────────────
+
+DOC_BODY_MAX = 200_000
+
+
+@dataclass(frozen=True)
+class ValidatedFields:
+    """Every versioned field of a team page, checked and normalized by `validate_fields`."""
+
+    title: str
+    body_md: str
+    status: str | None
+    superseded_by_path: str | None
+    spec_labels: list[str]
+    visibility: str
+    change_note: str | None
+
+
+def _actor_id(actor: Actor) -> int | None:
+    # The CLI operator (SYSTEM) has no user row; its versions read as authorless.
+    return None if isinstance(actor, SystemActor) else actor.id
+
+
+def check_team_path(path: str) -> None:
+    """A team page path: the D-03 path rule, and never under a repo root (a team page can never
+    impersonate a repo page). `project/`, `lead/`, `product/` and every other root are open."""
+    check_path(path)
+    if path.split("/", 1)[0] in doc_outline.REPO_ROOTS:
+        raise UnprocessableError(
+            "invalid_doc_path",
+            f"The roots {', '.join(r + '/' for r in doc_outline.REPO_ROOTS)} hold the repo docs; "
+            "pick another root, such as product/.",
+        )
+
+
+async def validate_fields(
+    db: AsyncSession,
+    *,
+    kind: str,
+    page_path: str,
+    title: str,
+    body_md: str,
+    status: str | None,
+    superseded_by: str | None,
+    spec_labels: list[str],
+    visibility: str,
+    change_note: str | None,
+) -> ValidatedFields:
+    """The rules every team-page write shares (REST create/save and MCP `save_doc`)."""
+    title = title.strip()
+    if not 1 <= len(title) <= TITLE_MAX:
+        raise UnprocessableError(
+            "invalid_doc_title", f"A page title is 1 to {TITLE_MAX} characters."
+        )
+    if len(body_md) > DOC_BODY_MAX:
+        raise UnprocessableError(
+            "doc_too_long", f"A page body is at most {DOC_BODY_MAX:,} characters."
+        )
+    return ValidatedFields(
+        title=title,
+        body_md=body_md,
+        status=status,
+        superseded_by_path=superseded_by,
+        spec_labels=list(spec_labels),
+        visibility=visibility,
+        change_note=change_note,
+    )
+
+
+def _add_version(
+    db: AsyncSession, *, page: DocPage, version: int, fields: ValidatedFields, actor: Actor
+) -> None:
+    db.add(
+        DocPageVersion(
+            page_id=page.id,
+            version=version,
+            title=fields.title,
+            body_md=fields.body_md,
+            status=fields.status,
+            superseded_by_path=fields.superseded_by_path,
+            visibility=fields.visibility,
+            spec_labels=list(fields.spec_labels),
+            author_id=_actor_id(actor),
+            source_ref=None,
+            change_note=fields.change_note,
+            created_at=_now(),
+        )
+    )
+
+
+async def create_page(
+    db: AsyncSession,
+    *,
+    actor: Actor,
+    path: str,
+    title: str,
+    body_md: str,
+    status: str | None = None,
+    superseded_by: str | None = None,
+    spec_labels: list[str] | None = None,
+    visibility: str = "team",
+    change_note: str | None = None,
+) -> DocPage:
+    """A lead creates a team page with version 1. Giving a status makes it an ADR (the kind is
+    fixed at creation). 409 `doc_path_taken` when any page (any visibility, archived or not)
+    holds the path. Only flushes."""
+    require_lead(actor)
+    check_team_path(path)
+    taken = (await db.execute(select(DocPage.id).where(DocPage.path == path))).first()
+    if taken is not None:
+        raise ConflictError("doc_path_taken", "A page already has this path.")
+    kind = "adr" if status else "page"
+    fields = await validate_fields(
+        db,
+        kind=kind,
+        page_path=path,
+        title=title,
+        body_md=body_md,
+        status=status,
+        superseded_by=superseded_by,
+        spec_labels=spec_labels or [],
+        visibility=visibility,
+        change_note=change_note,
+    )
+    now = _now()
+    page = DocPage(
+        path=path,
+        title=fields.title,
+        source="team",
+        kind=kind,
+        status=fields.status,
+        superseded_by_path=fields.superseded_by_path,
+        visibility=fields.visibility,
+        spec_labels=list(fields.spec_labels),
+        position=0,
+        current_version=1,
+        revision=1,
+        created_at=now,
+        updated_at=now,
+        created_by=_actor_id(actor),
+        updated_by=_actor_id(actor),
+    )
+    db.add(page)
+    await db.flush()
+    _add_version(db, page=page, version=1, fields=fields, actor=actor)
+    await db.flush()
+    await _rebuild_sections(db, page, fields.body_md)
+    return page
 
 
 # ── Search ────────────────────────────────────────────────────────────────────

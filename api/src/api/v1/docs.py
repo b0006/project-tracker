@@ -1,8 +1,11 @@
-"""/api/v1/docs — the docs tree and page reads (Phase 5, D-01, D-03, D-07, D-08, D-19, DOCS-01).
+"""/api/v1/docs — the docs tree, page reads and the lead's team-page writes (Phase 5, D-01, D-03,
+D-05, D-07, D-08, D-14, D-19, DOCS-01, DOCS-02, DOCS-04).
 
 Thin adapter: every rule (path validation, the visibility filter, link rewriting) lives in
 `docs_service`, so MCP gets the same behaviour. A lead-only page is 404 `not_found` for a member,
-exactly like a missing path. Both routes use `get_current_user` (the forced-change gate).
+exactly like a missing path. Every route uses `get_current_user` (the forced-change gate). Writes
+are lead-only in the service (`require_lead` before any lookup), commit here, and there is no
+delete route: archive is the only removal, and it is reversible.
 
 Route shapes: static paths (`/tree`, `/search`) and the `/pages/by-path/{path:path}` splat
 for reads by path; later sub-resources use int ids (`/pages/{page_id:int}/…`), so the greedy
@@ -21,6 +24,7 @@ from ...core.deps import get_current_user
 from ...models import User
 from ...schemas import (
     DocAuthor,
+    DocCreateRequest,
     DocPageResponse,
     DocRef,
     DocSearchHit,
@@ -124,3 +128,31 @@ async def get_doc_page(
 ) -> DocPageResponse:
     view = await docs_service.get_page(db, actor=current, path=path)
     return page_to_response(view)
+
+
+# ── Writes: lead only, checked in docs_service before any lookup (D-07) ───────
+
+
+@router.post("/pages", response_model=DocPageResponse, status_code=201)
+async def create_doc_page(
+    data: DocCreateRequest,
+    db: AsyncSession = Depends(get_db),
+    current: User = Depends(get_current_user),
+) -> DocPageResponse:
+    """A lead creates a team page (version 1). A member is 403 `forbidden`; a taken path is 409
+    `doc_path_taken`; a repo root or a malformed path is 422 `invalid_doc_path`."""
+    page = await docs_service.create_page(
+        db,
+        actor=current,
+        path=data.path,
+        title=data.title,
+        body_md=data.body_md,
+        status=data.status,
+        superseded_by=data.superseded_by,
+        spec_labels=data.spec_labels,
+        visibility=data.visibility,
+        change_note=data.change_note,
+    )
+    response = page_to_response(await docs_service.get_page(db, actor=current, path=page.path))
+    await db.commit()
+    return response

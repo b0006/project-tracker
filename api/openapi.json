@@ -1216,6 +1216,75 @@
         "title": "DocAuthor",
         "type": "object"
       },
+      "DocCreateRequest": {
+        "properties": {
+          "body_md": {
+            "title": "Body Md",
+            "type": "string"
+          },
+          "change_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Note"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "spec_labels": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Spec Labels",
+            "type": "array"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "superseded_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Superseded By"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "visibility": {
+            "default": "team",
+            "title": "Visibility",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "title",
+          "body_md"
+        ],
+        "title": "DocCreateRequest",
+        "type": "object"
+      },
       "DocPageResponse": {
         "properties": {
           "archived": {
@@ -5238,6 +5307,53 @@
         "summary": "Dashboard",
         "tags": [
           "dashboard"
+        ]
+      }
+    },
+    "/docs/pages": {
+      "post": {
+        "description": "A lead creates a team page (version 1). A member is 403 `forbidden`; a taken path is 409\n`doc_path_taken`; a repo root or a malformed path is 422 `invalid_doc_path`.",
+        "operationId": "create_doc_page",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocPageResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Doc Page",
+        "tags": [
+          "docs"
         ]
       }
     },

@@ -92,6 +92,17 @@ const injectedRtkApi = api
         query: (queryArg) => ({ url: `/cycles/${queryArg.cycle}/unassigned` }),
         providesTags: ["cycles"],
       }),
+      createDocPage: build.mutation<
+        CreateDocPageApiResponse,
+        CreateDocPageApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/docs/pages`,
+          method: "POST",
+          body: queryArg.docCreateRequest,
+        }),
+        invalidatesTags: ["docs"],
+      }),
       getDocPage: build.query<GetDocPageApiResponse, GetDocPageApiArg>({
         query: (queryArg) => ({ url: `/docs/pages/by-path/${queryArg.path}` }),
         providesTags: ["docs"],
@@ -386,6 +397,11 @@ export type CycleUnassignedApiResponse =
 export type CycleUnassignedApiArg = {
   /** current | next | 2026-W46 */
   cycle: string;
+};
+export type CreateDocPageApiResponse =
+  /** status 201 Successful Response */ DocPageResponse;
+export type CreateDocPageApiArg = {
+  docCreateRequest: DocCreateRequest;
 };
 export type GetDocPageApiResponse =
   /** status 200 Successful Response */ DocPageResponse;
@@ -719,6 +735,16 @@ export type DocPageResponse = {
   updated_at: string;
   version: number;
   visibility: string;
+};
+export type DocCreateRequest = {
+  body_md: string;
+  change_note?: string | null;
+  path: string;
+  spec_labels?: string[];
+  status?: string | null;
+  superseded_by?: string | null;
+  title: string;
+  visibility?: string;
 };
 export type DocSearchHit = {
   anchor: string;
@@ -1118,6 +1144,7 @@ export const {
   usePlanCycleMutation,
   useCycleUnassignedQuery,
   useLazyCycleUnassignedQuery,
+  useCreateDocPageMutation,
   useGetDocPageQuery,
   useLazyGetDocPageQuery,
   useSearchDocsQuery,

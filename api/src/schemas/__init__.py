@@ -27,6 +27,7 @@ from .cycle import (
 from .dashboard import DashboardResponse, DashboardStats
 from .doc import (
     DocAuthor,
+    DocCreateRequest,
     DocPageResponse,
     DocRef,
     DocSearchHit,
@@ -136,6 +137,7 @@ __all__ = [
     "DevPullRequest",
     "DevelopmentResponse",
     "DocAuthor",
+    "DocCreateRequest",
     "DocPageResponse",
     "DocRef",
     "DocSearchHit",

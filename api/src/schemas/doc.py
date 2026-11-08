@@ -76,3 +76,20 @@ class DocSearchHit(BaseModel):
 class DocSearchResponse(BaseModel):
     q: str
     hits: list[DocSearchHit]
+
+
+# ── Writes (team pages, D-05, D-14, D-19) ────────────────────────────────────
+# No length or pattern rules here: `docs_service.validate_fields` owns them, so REST and MCP
+# answer with the same codes (invalid_doc_title, doc_too_long, invalid_doc_status, …).
+
+
+class DocCreateRequest(BaseModel):
+    path: str
+    title: str
+    body_md: str
+    # A status makes the page an ADR (proposed | accepted | superseded); the kind is fixed then.
+    status: str | None = None
+    superseded_by: str | None = None  # the path of the ADR that replaces this one
+    spec_labels: list[str] = []
+    visibility: str = "team"  # team | lead (D-19)
+    change_note: str | None = None
