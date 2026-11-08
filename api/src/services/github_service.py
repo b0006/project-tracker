@@ -330,7 +330,10 @@ def desired_status(
         return None
     if FORWARD[target] > FORWARD[current]:
         return target
-    if current == "IN_REVIEW" and target == "IN_PROGRESS" and closed_unmerged_now:
+    # The one backward move: only in the unit that saw a driving PR close unmerged, and only if
+    # such a PR is among the links (a stray flag alone never moves a ticket back).
+    closed_pr = any(p.state == "closed" for p in prs)
+    if current == "IN_REVIEW" and target == "IN_PROGRESS" and closed_unmerged_now and closed_pr:
         return target
     return None
 
