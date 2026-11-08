@@ -62,6 +62,8 @@ export {
   // Email confirmation (05.1-08). verify-email is public; the resend needs a session.
   useVerifyEmailMutation,
   useResendVerificationMutation,
+  // Self-registration at /group12 (05.1-16). Public: no session needed.
+  useRegisterMutation,
 } from '@/shared/api'
 export type { LogoutReason } from '@/shared/api'
 export type {
@@ -74,6 +76,7 @@ export type {
   LoginRequest,
   LoginLinkResponse,
   LoginResponse,
+  RegisterRequest,
   RoleChangeRequest,
   TemporaryPasswordResponse,
   UserCreateRequest,
