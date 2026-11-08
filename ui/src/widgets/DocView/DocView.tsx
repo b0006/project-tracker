@@ -1,5 +1,6 @@
 import {
   Fragment,
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -378,6 +379,14 @@ export const DocView = ({ path, version }: Props) => {
     !shown.sections.some((s) => s.anchor === anchor) &&
     closedFor !== `${shown.path}${hash}`
   const shownKey = shown ? `${shown.path}@${shown.version}` : undefined
+  // Stable across refetches, so the body's headings and their Copy links update in place.
+  const linkPath = shown?.path ?? path
+  const renderHeadingLink = useCallback(
+    (headingAnchor: string, text: string) => (
+      <CopyHeadingLink path={linkPath} anchor={headingAnchor} heading={text} />
+    ),
+    [linkPath],
+  )
 
   // After the body renders (and on every hash change): a deep link scrolls to its heading at
   // once, under the fixed header (scroll-margin-top), and focuses it; a page opened without a
@@ -496,9 +505,7 @@ export const DocView = ({ path, version }: Props) => {
         <Markdown
           headingIds
           ticketHashRefs={false}
-          renderHeadingLink={(headingAnchor, text) => (
-            <CopyHeadingLink path={shown.path} anchor={headingAnchor} heading={text} />
-          )}
+          renderHeadingLink={renderHeadingLink}
         >
           {shown.body_md}
         </Markdown>

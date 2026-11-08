@@ -187,3 +187,29 @@ describe('Markdown docs mode', () => {
     expect(container.querySelector('h2')).not.toHaveAttribute('id')
   })
 })
+
+describe('Markdown re-renders (WR-03)', () => {
+  it('keeps headings and their link buttons mounted, and focus on them, across re-renders', () => {
+    const md = '## Overview\n\nText'
+    const link = (anchor: string, text: string) => (
+      <button type="button" data-anchor={anchor}>{`Copy ${text}`}</button>
+    )
+    const tree = (render: typeof link) => (
+      <MemoryRouter>
+        <Markdown headingIds ticketHashRefs={false} renderHeadingLink={render}>
+          {md}
+        </Markdown>
+      </MemoryRouter>
+    )
+    const { container, rerender } = render(tree(link))
+    const h2 = container.querySelector('h2')
+    const button = screen.getByRole('button', { name: 'Copy Overview' })
+    button.focus()
+    // A new (inline) renderHeadingLink on every parent render, as DocView passed before.
+    rerender(tree((a, t) => link(a, t)))
+    rerender(tree((a, t) => link(a, t)))
+    expect(container.querySelector('h2')).toBe(h2)
+    expect(screen.getByRole('button', { name: 'Copy Overview' })).toBe(button)
+    expect(document.activeElement).toBe(button)
+  })
+})
