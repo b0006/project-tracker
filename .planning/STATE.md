@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 4
 current_phase_name: GitHub Automation and Background Worker
 status: executing
-stopped_at: Completed 04-11-PLAN.md
-last_updated: "2026-11-08T04:36:18.283Z"
+stopped_at: Completed 04-12-PLAN.md
+last_updated: "2026-11-08T04:57:28.821Z"
 last_activity: 2026-11-07
 last_activity_desc: Phase 4 execution started
-state_head: 1a9aa718e273790edc9db612d3f69d8362482b6f
+state_head: 526e486542fd29effe3d4ace7f5e16cb956313ac
 progress:
   total_phases: 6
   completed_phases: 3
   total_plans: 47
-  completed_plans: 34
+  completed_plans: 35
   percent: 50
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 ## Current Position
 
 Phase: 4 (GitHub Automation and Background Worker) — EXECUTING
-Plan: 12 of 24
+Plan: 13 of 24
 Status: Ready to execute
 Last activity: 2026-11-07 — Phase 4 execution started
 
@@ -94,6 +94,7 @@ Progress: [█████░░░░░] 50% (3/6 phases; Phase 3: 7/7 plans, 
 | Phase 04 P09 | 11min | 2 tasks | 12 files |
 | Phase 04 P10 | 15 min | 3 tasks | 16 files |
 | Phase 04 P11 | 11 min | 2 tasks | 9 files |
+| Phase 04 P12 | 17min | 2 tasks | 13 files |
 
 ## Accumulated Context
 
@@ -222,6 +223,10 @@ Recent decisions affecting current work:
 - [Phase 04]: 04-11: resync fetches the whole scope before any write; a one-ticket resync raises its first GitHub error (502) with nothing written; resync all counts failed tickets, a rejected token aborts it
 - [Phase 04]: 04-11: reconcile moves are credited to the driving link's author (never the lead), labelled via: reconcile; held = protected status whose unguarded target differs
 - [Phase 04]: 04-11: LEAD_ONLY_REST entry for POST /github/resync uses {} (UL-1 would be 404 on the empty matrix DB)
+- [Phase 04]: 04-12: resync all budget is projected (now + slowest ticket > deadline stops starting tickets); CLI and nightly use 600 s, REST 40 s
+- [Phase 04]: 04-12: resync all lists every known repo's open PRs first and applies uncovered ones via apply_discovered after the tickets; tickets count once; DONE/WONTFIX not reported
+- [Phase 04]: 04-12: network scheduled jobs claim running + commit, work with no session, finish done/failed; stale running reclaimed after 30 min while attempts < 3; heartbeat keepalive every 15 s
+- [Phase 04]: 04-12: delivery sweep redelivers oldest first through the guid's newest attempt id, max 20; 401/403/rate limit ends the run, other refusals are counted
 
 ### Pending Todos
 
@@ -244,6 +249,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-08T04:36:17.845Z
-Stopped at: Completed 04-11-PLAN.md
+Last session: 2026-11-08T04:57:28.416Z
+Stopped at: Completed 04-12-PLAN.md
 Resume file: None
