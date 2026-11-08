@@ -88,7 +88,8 @@ def _now() -> datetime:
 
 
 class DocsBundleError(RuntimeError):
-    """The bundle under the docs root is incomplete; the sync refuses it before any write."""
+    """The bundle under the docs root is incomplete, unreadable or has a bad ADR front matter; the
+    sync refuses it before any write."""
 
 
 _BUNDLE_KEY_LEN = 12
@@ -121,9 +122,18 @@ def bundle_key(root: Path) -> str:
     if memo is not None and memo[0] == signature:
         return memo[1]
     digest = hashlib.sha256()
-    for file in sorted(doc_outline.read_bundle(root), key=lambda f: f.relpath):
-        digest.update(file.relpath.encode("utf-8") + b"\0")
-        digest.update(file.raw.encode("utf-8") + b"\0")
+    try:
+        for file in sorted(doc_outline.read_bundle(root), key=lambda f: f.relpath):
+            digest.update(file.relpath.encode("utf-8") + b"\0")
+            digest.update(file.raw.encode("utf-8") + b"\0")
+    except (OSError, UnicodeDecodeError):
+        # IN-01: an unreadable or non-UTF-8 file must not make the worker's due check raise on
+        # every tick (no claim, no attempt cap, no `failed` row). It gets its own period, keyed
+        # on the files' stat signature, so the run happens once, fails in `sync_repo_docs` with
+        # the reason and is recorded like any broken bundle; a fixed file changes the key.
+        key = f"unreadable-{hashlib.sha256(repr(signature).encode()).hexdigest()[:_BUNDLE_KEY_LEN]}"
+        _bundle_key_memo[root] = (signature, key)
+        return key
     digest.update(f"outline:{doc_outline.OUTLINE_VERSION}".encode())
     key = digest.hexdigest()[:_BUNDLE_KEY_LEN]
     _bundle_key_memo[root] = (signature, key)
@@ -204,7 +214,13 @@ async def sync_repo_docs(db: AsyncSession, *, root: Path, source_ref: str) -> Sy
     Raises `DocsBundleError` before any write when a fixed file is missing or the ADR set is
     empty while repo ADR pages exist. Only flushes; the caller commits."""
     result = SyncResult()
-    files = doc_outline.read_bundle(root)
+    try:
+        files = doc_outline.read_bundle(root)
+    except (OSError, UnicodeDecodeError) as e:
+        # IN-06: one error type for every broken bundle, so the CLI and the worker report it.
+        raise DocsBundleError(
+            f"the docs bundle under {root} cannot be read ({e}); nothing was changed"
+        ) from e
     present = {f.relpath for f in files}
     missing = [relpath for relpath in doc_outline.FIXED_BUNDLE if relpath not in present]
     if missing:
@@ -218,7 +234,10 @@ async def sync_repo_docs(db: AsyncSession, *, root: Path, source_ref: str) -> Sy
         for f in files
         if doc_outline.is_adr_relpath(f.relpath)
     }
-    contents = [_repo_content(f, adr_paths) for f in files]
+    try:
+        contents = [_repo_content(f, adr_paths) for f in files]
+    except ValueError as e:  # `adr_meta`: an unknown ADR status or a missing title (IN-06)
+        raise DocsBundleError(f"{e}; nothing was changed") from e
     # Only repo rows are ever selected, so a team page is never read or written here.
     existing = {
         p.path: p

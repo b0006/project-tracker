@@ -220,6 +220,39 @@ async def test_an_empty_adr_set_next_to_repo_adr_pages_is_refused(bundle: Path):
     assert all(page.archived_at is None for page in (await _pages()).values())
 
 
+async def test_an_unreadable_bundle_file_is_one_recorded_failed_run(bundle: Path):
+    """IN-01: a non-UTF-8 bundle file used to make the due check raise on every tick (no claim,
+    no attempt cap, no `failed` row). It now gets an `unreadable-…` period whose run fails with
+    the reason, once; a fixed file is a new key again."""
+    target = bundle / "docs/ARCHITECTURE.md"
+    good = target.read_bytes()
+    target.write_bytes(b"# Broken \xff\xfe\n")
+    key = docs_service.bundle_key(bundle)
+    assert key.startswith("unreadable-") and len(key) <= 64
+    (outcome,) = await _tick()
+    assert (outcome.status, outcome.period_key) == ("failed", key)
+    async with SessionLocal() as db:
+        error = (
+            await db.execute(select(ScheduledRun.error).where(ScheduledRun.period_key == key))
+        ).scalar_one()
+    assert "cannot be read" in (error or "")
+    assert await _pages() == {}
+    target.write_bytes(good)
+    (outcome,) = await _tick()
+    assert outcome.status == "done" and not outcome.period_key.startswith("unreadable-")
+
+
+async def test_a_bad_adr_status_is_a_bundle_error_with_the_file_name(bundle: Path):
+    """IN-06: `adr_meta`'s ValueError is a `DocsBundleError`, like every broken bundle, so the CLI
+    prints the reason instead of a traceback and the worker records it."""
+    adr = _adr_files(bundle)[0]
+    adr.write_text(adr.read_text(encoding="utf-8").replace("status: accepted", "status: maybe", 1))
+    async with SessionLocal() as db:
+        with pytest.raises(docs_service.DocsBundleError, match=adr.name):
+            await docs_service.sync_repo_docs(db, root=bundle, source_ref="x")
+        await db.rollback()
+
+
 async def test_a_team_page_is_never_touched_by_the_sync(bundle: Path):
     now = datetime(2026, 11, 1, tzinfo=UTC)
     async with SessionLocal() as db:
@@ -440,3 +473,10 @@ def test_the_cli_syncs_prints_the_counts_and_refuses_a_broken_bundle(tmp_path: P
     assert broken.stderr.startswith("docs-sync: ")
     assert "docs/ARCHITECTURE.md" in broken.stderr
     assert "Traceback" not in broken.stderr
+
+    # IN-06: an unreadable file is the same clean exit 1, not a traceback.
+    (root / "docs/ARCHITECTURE.md").write_bytes(b"# Broken \xff\n")
+    unreadable = _run(tmp_path, root, "-m", "src.cli", "docs-sync")
+    assert unreadable.returncode == 1, unreadable.stdout + unreadable.stderr
+    assert unreadable.stderr.startswith("docs-sync: ") and "cannot be read" in unreadable.stderr
+    assert "Traceback" not in unreadable.stderr
