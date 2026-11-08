@@ -17,7 +17,7 @@ from __future__ import annotations
 from contextlib import AbstractAsyncContextManager
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, Path
+from fastapi import APIRouter, Depends, Path, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...core.config import settings
@@ -26,15 +26,17 @@ from ...core.deps import get_current_user
 from ...integrations.github_client import GitHubClient, GitHubError
 from ...models import User
 from ...schemas import (
+    DeliveryRow,
     DevelopmentResponse,
     GithubStatusResponse,
+    JobState,
     ResyncHeld,
     ResyncMove,
     ResyncRequest,
     ResyncResponse,
 )
 from ...services import github_service, ticket_service
-from ...worker import health, runners
+from ...worker import health, runners, scheduler
 
 router = APIRouter()
 
@@ -125,3 +127,29 @@ async def get_github_status(
         unmapped_count=view.unmapped_count,
         last_delivery=view.last_delivery,
     )
+
+
+@router.get("/system/jobs", response_model=list[JobState])
+async def list_system_jobs(
+    me: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[JobState]:
+    """Lead only (D-07). Every scheduled worker job, whether it is on (or which prerequisite is
+    missing: `needs_token`, `needs_token_and_hook`) and its last run."""
+    specs = [github_service.JobSpec(name=j.name, needs=j.needs) for j in scheduler.JOBS.values()]
+    rows = await github_service.job_states(db, actor=me, jobs=specs)
+    await db.commit()
+    return rows
+
+
+@router.get("/github/deliveries", response_model=list[DeliveryRow])
+async def list_github_deliveries(
+    limit: int = Query(20, ge=1, le=20),
+    me: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[DeliveryRow]:
+    """Lead only (D-09). The newest webhook deliveries (default and at most 20), newest first,
+    with their processing status and error; never the payload."""
+    rows = await github_service.recent_deliveries(db, actor=me, limit=limit)
+    await db.commit()
+    return rows

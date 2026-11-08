@@ -181,3 +181,43 @@ class GithubStatusResponse(BaseModel):
     queue: QueueCounts
     unmapped_count: int
     last_delivery: LastDelivery | None
+
+
+# ── Scheduled jobs and recent deliveries (D-07, D-09) ────────────────────────────────────────
+
+
+class JobRun(BaseModel):
+    """One `scheduled_runs` row: `status` is `running`, `done` or `failed`; `error` is at most
+    500 characters (the worker stores no more)."""
+
+    period_key: str
+    status: Literal["running", "done", "failed"]
+    started_at: datetime
+    finished_at: datetime | None
+    attempts: int
+    error: str | None
+
+
+class JobState(BaseModel):
+    """A registered worker job. `enabled` is false when its prerequisite is missing:
+    `needs_token` (GITHUB_TOKEN) or `needs_token_and_hook` (the token plus GITHUB_HOOK_ID and
+    GITHUB_HOOK_SCOPE). `last_run` is the newest run by start time, or null."""
+
+    job: str
+    enabled: bool
+    off_reason: Literal["needs_token", "needs_token_and_hook"] | None
+    last_run: JobRun | None
+
+
+class DeliveryRow(BaseModel):
+    """One webhook inbox row, never its payload. `status` is `pending`, `done`, `failed` or
+    `ignored`."""
+
+    delivery_id: str
+    event: str
+    action: str | None
+    repo: str | None
+    status: Literal["pending", "done", "failed", "ignored"]
+    received_at: datetime
+    processed_at: datetime | None
+    error: str | None

@@ -70,11 +70,21 @@ from ..core import github_keys
 from ..core.config import settings
 from ..core.errors import BadRequestError
 from ..core.ticket_keys import format_ticket_key
-from ..models import GithubDelivery, GithubUnmappedAccount, Ticket, TicketGitLink, User
+from ..models import (
+    GithubDelivery,
+    GithubUnmappedAccount,
+    ScheduledRun,
+    Ticket,
+    TicketGitLink,
+    User,
+)
 from ..schemas import (
+    DeliveryRow,
     DevBranch,
     DevPullRequest,
     GitAuthor,
+    JobRun,
+    JobState,
     LastDelivery,
     PrSummary,
     QueueCounts,
@@ -2222,3 +2232,105 @@ async def status(
             else LastDelivery(received_at=newest[0], event=newest[1], action=newest[2])
         ),
     )
+
+
+@dataclass(frozen=True)
+class JobSpec:
+    """A registered worker job as the jobs view needs it. The adapter builds these from the
+    scheduler registry, so this module never imports the worker."""
+
+    name: str
+    needs: str | None = None  # "token" | "token_and_hook"
+
+
+_JOB_ERROR_MAX = 500
+
+
+def _off_reason(needs: str | None) -> str | None:
+    if needs == "token" and not token_configured():
+        return "needs_token"
+    if needs == "token_and_hook" and not sweep_configured():
+        return "needs_token_and_hook"
+    return None
+
+
+async def job_states(db: AsyncSession, *, actor: Actor, jobs: Sequence[JobSpec]) -> list[JobState]:
+    """Every registered job in registry order, whether its prerequisite is configured, and its
+    newest run by start time (D-07). Lead only, checked first. One query for all last runs."""
+    require_lead(actor)
+    names = [j.name for j in jobs]
+    latest: dict[str, ScheduledRun] = {}
+    if names:
+        ranked = (
+            select(
+                ScheduledRun.id,
+                func.row_number()
+                .over(
+                    partition_by=ScheduledRun.job,
+                    order_by=(ScheduledRun.started_at.desc(), ScheduledRun.id.desc()),
+                )
+                .label("rn"),
+            )
+            .where(ScheduledRun.job.in_(names))
+            .subquery()
+        )
+        rows = await db.execute(
+            select(ScheduledRun)
+            .join(ranked, ranked.c.id == ScheduledRun.id)
+            .where(ranked.c.rn == 1)
+        )
+        latest = {run.job: run for run in rows.scalars()}
+    out: list[JobState] = []
+    for spec in jobs:
+        reason = _off_reason(spec.needs)
+        run = latest.get(spec.name)
+        out.append(
+            JobState(
+                job=spec.name,
+                enabled=reason is None,
+                off_reason=reason,
+                last_run=None
+                if run is None
+                else JobRun(
+                    period_key=run.period_key,
+                    status=run.status,
+                    started_at=run.started_at,
+                    finished_at=run.finished_at,
+                    attempts=run.attempts,
+                    error=run.error[:_JOB_ERROR_MAX] if run.error is not None else None,
+                ),
+            )
+        )
+    return out
+
+
+async def recent_deliveries(db: AsyncSession, *, actor: Actor, limit: int) -> list[DeliveryRow]:
+    """The newest webhook inbox rows, newest first (D-09), without payloads. Lead only."""
+    require_lead(actor)
+    rows = await db.execute(
+        select(
+            GithubDelivery.delivery_id,
+            GithubDelivery.event,
+            GithubDelivery.action,
+            GithubDelivery.repo_full_name,
+            GithubDelivery.status,
+            GithubDelivery.received_at,
+            GithubDelivery.processed_at,
+            GithubDelivery.error,
+        )
+        .order_by(GithubDelivery.received_at.desc(), GithubDelivery.id.desc())
+        .limit(limit)
+    )
+    return [
+        DeliveryRow(
+            delivery_id=r.delivery_id,
+            event=r.event,
+            action=r.action,
+            repo=r.repo_full_name,
+            status=r.status,
+            received_at=r.received_at,
+            processed_at=r.processed_at,
+            error=r.error,
+        )
+        for r in rows
+    ]

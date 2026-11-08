@@ -27,11 +27,14 @@ from .cycle import (
 from .dashboard import DashboardResponse, DashboardStats
 from .event import EventResponse, MarkReadRequest, NotificationResponse, UnreadCountResponse
 from .github import (
+    DeliveryRow,
     DevBranch,
     DevelopmentResponse,
     DevPullRequest,
     GitAuthor,
     GithubStatusResponse,
+    JobRun,
+    JobState,
     LastDelivery,
     PrSummary,
     QueueCounts,
@@ -115,6 +118,7 @@ __all__ = [
     "CycleResponse",
     "DashboardResponse",
     "DashboardStats",
+    "DeliveryRow",
     "DevBranch",
     "DevPullRequest",
     "DevelopmentResponse",
@@ -123,6 +127,8 @@ __all__ = [
     "GithubHint",
     "GithubStatusResponse",
     "InviteResult",
+    "JobRun",
+    "JobState",
     "LastDelivery",
     "LoginRequest",
     "LoginResponse",

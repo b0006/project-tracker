@@ -91,6 +91,18 @@ const injectedRtkApi = api
         query: (queryArg) => ({ url: `/cycles/${queryArg.cycle}/unassigned` }),
         providesTags: ["cycles"],
       }),
+      listGithubDeliveries: build.query<
+        ListGithubDeliveriesApiResponse,
+        ListGithubDeliveriesApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/github/deliveries`,
+          params: {
+            limit: queryArg.limit,
+          },
+        }),
+        providesTags: ["github"],
+      }),
       resyncGithub: build.mutation<ResyncGithubApiResponse, ResyncGithubApiArg>(
         {
           query: (queryArg) => ({
@@ -175,6 +187,13 @@ const injectedRtkApi = api
       specProgress: build.query<SpecProgressApiResponse, SpecProgressApiArg>({
         query: () => ({ url: `/specs/progress` }),
         providesTags: ["team"],
+      }),
+      listSystemJobs: build.query<
+        ListSystemJobsApiResponse,
+        ListSystemJobsApiArg
+      >({
+        query: () => ({ url: `/system/jobs` }),
+        providesTags: ["github"],
       }),
       teamStatus: build.query<TeamStatusApiResponse, TeamStatusApiArg>({
         query: () => ({ url: `/team/status` }),
@@ -321,6 +340,11 @@ export type CycleUnassignedApiArg = {
   /** current | next | 2026-W46 */
   cycle: string;
 };
+export type ListGithubDeliveriesApiResponse =
+  /** status 200 Successful Response */ DeliveryRow[];
+export type ListGithubDeliveriesApiArg = {
+  limit?: number;
+};
 export type ResyncGithubApiResponse =
   /** status 200 Successful Response */ ResyncResponse;
 export type ResyncGithubApiArg = {
@@ -370,6 +394,9 @@ export type SubmitReportApiArg = {
 export type SpecProgressApiResponse =
   /** status 200 Successful Response */ SpecProgressResponse;
 export type SpecProgressApiArg = void;
+export type ListSystemJobsApiResponse =
+  /** status 200 Successful Response */ JobState[];
+export type ListSystemJobsApiArg = void;
 export type TeamStatusApiResponse =
   /** status 200 Successful Response */ TeamStatusResponse;
 export type TeamStatusApiArg = void;
@@ -585,6 +612,16 @@ export type UnassignedResponse = {
   cycle: CycleResponse;
   items: TicketResponse[];
 };
+export type DeliveryRow = {
+  action: string | null;
+  delivery_id: string;
+  error: string | null;
+  event: string;
+  processed_at: string | null;
+  received_at: string;
+  repo: string | null;
+  status: "pending" | "done" | "failed" | "ignored";
+};
 export type ResyncHeld = {
   key: string;
   status: string;
@@ -791,6 +828,20 @@ export type SpecProgressRow = {
 export type SpecProgressResponse = {
   items: SpecProgressRow[];
 };
+export type JobRun = {
+  attempts: number;
+  error: string | null;
+  finished_at: string | null;
+  period_key: string;
+  started_at: string;
+  status: "running" | "done" | "failed";
+};
+export type JobState = {
+  enabled: boolean;
+  job: string;
+  last_run: JobRun | null;
+  off_reason: ("needs_token" | "needs_token_and_hook") | null;
+};
 export type TeamPerson = {
   avatar_color: string | null;
   blocked: TeamTicket[];
@@ -918,6 +969,8 @@ export const {
   usePlanCycleMutation,
   useCycleUnassignedQuery,
   useLazyCycleUnassignedQuery,
+  useListGithubDeliveriesQuery,
+  useLazyListGithubDeliveriesQuery,
   useResyncGithubMutation,
   useGetGithubStatusQuery,
   useLazyGetGithubStatusQuery,
@@ -933,6 +986,8 @@ export const {
   useSubmitReportMutation,
   useSpecProgressQuery,
   useLazySpecProgressQuery,
+  useListSystemJobsQuery,
+  useLazyListSystemJobsQuery,
   useTeamStatusQuery,
   useLazyTeamStatusQuery,
   useGetTicketDevelopmentQuery,

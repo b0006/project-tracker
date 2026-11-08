@@ -76,13 +76,15 @@ class Job:
     """A registered job. `periods(db, now)` returns the period keys that are due at `now`.
     A DB job's `run(db, *, period_key, now)` does the work and only flushes; a network job's
     `run(session_factory, *, client, period_key, now)` opens its own short sessions.
-    `enabled(client)` says whether the job may run at all (a token, the hook settings)."""
+    `enabled(client)` says whether the job may run at all (a token, the hook settings); `needs`
+    names that prerequisite for the lead's jobs view (`GET /system/jobs`)."""
 
     name: str
     kind: Literal["db", "network"]
     run: Callable[..., Awaitable[None]]
     periods: Callable[[AsyncSession, datetime], Awaitable[list[str]]]
     enabled: Callable[[Any], bool] = _always
+    needs: Literal["token", "token_and_hook"] | None = None
 
 
 @dataclass(frozen=True)
@@ -180,6 +182,7 @@ JOBS: dict[str, Job] = {
         run=_run_reconcile,
         periods=_nightly_key,
         enabled=_has_client,
+        needs="token",
     ),
     "github_delivery_sweep": Job(
         name="github_delivery_sweep",
@@ -187,6 +190,7 @@ JOBS: dict[str, Job] = {
         run=_run_sweep,
         periods=_half_hour_keys,
         enabled=_has_hook,
+        needs="token_and_hook",
     ),
 }
 
