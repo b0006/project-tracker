@@ -10,11 +10,13 @@ from __future__ import annotations
 
 import logging
 import threading
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
-from httpx import AsyncClient
+import time_machine
+from httpx import ASGITransport, AsyncClient
+from limits import parse
 from sqlalchemy import func, insert, select, update
 
 from src.api.v1 import auth as auth_routes
@@ -690,3 +692,139 @@ async def test_tracer_one_github_login_is_capped_before_argon2_and_github(
     assert github.paths[-2:] == ["/users/petr-dev", f"/orgs/{ORG}/members/petr-dev"]
     assert hashed[-1] == "petr-dev"
     await _assert_nothing_written()
+
+
+def _client_at(address: str) -> AsyncClient:
+    """A client whose requests come from `address` (slowapi keys the per-client limit on it)."""
+    transport = ASGITransport(app=app, client=(address, 1234))
+    return AsyncClient(transport=transport, base_url="http://test")
+
+
+async def test_one_client_over_its_limit_is_refused_before_github(
+    client: AsyncClient, github: FakeGitHub, lead, monkeypatch: pytest.MonkeyPatch
+):
+    _limits(monkeypatch, REGISTER_RATE_LIMIT="2/hour")
+    github.member_status = 404
+    logins = ["ivan-dev", "petr-dev", "oleg-dev"]  # three logins: the per-login cap is not it
+    results = []
+    for login in logins:
+        github.user_body = {"login": login, "id": IVAN_GH, "type": "User"}
+        results.append(await client.post(REGISTER, json=_body(github_login=login)))
+    assert [r.status_code for r in results[:2]] == [403, 403]
+    _assert_rate_limited(results[2])
+    assert "/users/oleg-dev" not in github.paths  # the refused attempt never reached GitHub
+    assert len(github.requests) == 4
+
+    # Another client address still gets through.
+    async with _client_at("198.51.100.7") as other:
+        r = await other.post(REGISTER, json=_body(github_login="oleg-dev"))
+    _assert_error(r, 403, "not_org_member")
+
+
+async def test_all_clients_together_are_capped(
+    github: FakeGitHub, lead, monkeypatch: pytest.MonkeyPatch
+):
+    _limits(monkeypatch, REGISTER_GLOBAL_RATE_LIMIT="3/hour")
+    github.member_status = 404
+    codes = []
+    for n in range(4):
+        async with _client_at(f"198.51.100.{n + 1}") as c:
+            codes.append(await c.post(REGISTER, json=_body()))
+    assert [r.status_code for r in codes[:3]] == [403, 403, 403]
+    _assert_rate_limited(codes[3])
+    assert len(github.requests) == 6  # three attempts reached GitHub, the fourth did not
+
+
+def test_the_per_client_register_limit_is_evaluated_before_the_global_one():
+    # Both limits are callables, so slowapi keeps them in `_dynamic_route_limits` (not
+    # `_route_limits`) and evaluates them in list order, bottom decorator first. It stops at the
+    # first refusal, so a client over its own limit never spends the global bucket.
+    name = "src.api.v1.auth.register"
+    assert name not in limiter._route_limits
+    groups = limiter._dynamic_route_limits[name]
+    assert [g.key_function.__name__ for g in groups] == [
+        "get_remote_address",
+        "_register_global_key",
+    ]
+
+
+async def test_one_client_over_its_limit_does_not_drain_the_global_bucket(
+    github: FakeGitHub, lead, monkeypatch: pytest.MonkeyPatch
+):
+    _limits(monkeypatch, REGISTER_RATE_LIMIT="2/hour", REGISTER_GLOBAL_RATE_LIMIT="3/hour")
+    github.member_status = 404
+    async with _client_at("198.51.100.1") as greedy:
+        codes = [(await greedy.post(REGISTER, json=_body())).status_code for _ in range(5)]
+    assert codes == [403, 403, 429, 429, 429]
+    async with _client_at("198.51.100.2") as polite:
+        first = await polite.post(REGISTER, json=_body())
+        second = await polite.post(REGISTER, json=_body())
+    _assert_error(first, 403, "not_org_member")  # the global bucket had one attempt left
+    _assert_rate_limited(second)
+
+
+async def test_every_spelling_of_one_login_shares_the_per_login_cap(
+    github: FakeGitHub, lead, monkeypatch: pytest.MonkeyPatch
+):
+    _limits(monkeypatch, REGISTER_PER_LOGIN_RATE_LIMIT="2/hour")
+    github.member_status = 404
+    # Different client addresses: the cap is per login, for all clients together.
+    results = []
+    for n, login in enumerate(["IVAN-DEV", "@ivan-dev", "ivan-dev"]):
+        async with _client_at(f"198.51.100.{n + 1}") as c:
+            results.append(await c.post(REGISTER, json=_body(github_login=login)))
+    assert [r.status_code for r in results[:2]] == [403, 403]
+    _assert_rate_limited(results[2])
+    assert github.paths.count(f"/orgs/{ORG}/members/Ivan-Dev") == 2
+
+
+async def test_the_per_login_cap_frees_up_after_an_hour_and_on_reset(
+    client: AsyncClient, github: FakeGitHub, lead, monkeypatch: pytest.MonkeyPatch
+):
+    _limits(monkeypatch, REGISTER_PER_LOGIN_RATE_LIMIT="2/hour")
+    github.member_status = 404
+    t0 = datetime(2026, 11, 11, 9, 0, tzinfo=UTC)
+    with time_machine.travel(t0, tick=False) as traveller:
+        for _ in range(2):
+            _assert_error(await client.post(REGISTER, json=_body()), 403, "not_org_member")
+        _assert_rate_limited(await client.post(REGISTER, json=_body()))
+        traveller.move_to(t0 + timedelta(minutes=59))
+        _assert_rate_limited(await client.post(REGISTER, json=_body()))
+        traveller.move_to(t0 + timedelta(hours=1, seconds=1))
+        _assert_error(await client.post(REGISTER, json=_body()), 403, "not_org_member")
+        _assert_error(await client.post(REGISTER, json=_body()), 403, "not_org_member")
+        _assert_rate_limited(await client.post(REGISTER, json=_body()))
+        limiter.reset()
+        _assert_error(await client.post(REGISTER, json=_body()), 403, "not_org_member")
+
+
+async def test_a_validation_failure_spends_no_per_login_attempt(
+    client: AsyncClient, github: FakeGitHub, lead, monkeypatch: pytest.MonkeyPatch
+):
+    _limits(monkeypatch, REGISTER_PER_LOGIN_RATE_LIMIT="1/hour")
+    item = parse("1/hour")
+    for _ in range(3):
+        r = await client.post(REGISTER, json=_body(github_login="-bad-"))
+        assert r.status_code in (400, 422), r.text
+        assert r.json()["code"] != "rate_limited"
+    for _ in range(3):  # a valid login with a bad password: refused before the cap too
+        r = await client.post(REGISTER, json=_body(password="short"))
+        assert r.status_code in (400, 422), r.text
+        assert r.json()["code"] != "rate_limited"
+    assert github.requests == []
+    for login in ("-bad-", "ivan-dev"):
+        assert limiter.limiter.get_window_stats(item, "register-login", login).remaining == 1
+
+    github.member_status = 404
+    _assert_error(await client.post(REGISTER, json=_body()), 403, "not_org_member")
+    _assert_rate_limited(await client.post(REGISTER, json=_body()))
+
+
+async def test_options_report_registration_only_with_a_token_and_an_org(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(settings, "GITHUB_TOKEN", TOKEN)
+    monkeypatch.setattr(settings, "GITHUB_ORG", ORG)
+    assert (await client.get("/api/v1/auth/options")).json()["registration"] is True
+    monkeypatch.setattr(settings, "GITHUB_TOKEN", "")
+    assert (await client.get("/api/v1/auth/options")).json()["registration"] is False
