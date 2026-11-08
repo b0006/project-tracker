@@ -127,8 +127,9 @@ export const NotificationsPanel = ({ open, onClose }: Props) => {
                   </span>
                 ) : n.reason === 'member_joined' ? (
                   // The leads' notice that someone registered themselves (D-32, U34). Names and
-                  // logins are people-written: React text only.
-                  <span>
+                  // logins are people-written: React text only. A 200-character name with no
+                  // spaces wraps inside the drawer instead of pushing it sideways.
+                  <span style={{ overflowWrap: 'anywhere' }}>
                     <Tag icon={<UserAddOutlined />}>New member</Tag>
                     {n.subject_user ? (
                       <>

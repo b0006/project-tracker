@@ -310,6 +310,14 @@ describe('NotificationsPanel: the leads\' new-member notice (D-21, D-32, U34)', 
     await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/users'))
   })
 
+  it('a 200-character name with no spaces wraps inside the row', async () => {
+    const long = 'N'.repeat(200)
+    NOTIFICATIONS = [joined(35, '/users?user=7', { ...IVAN, name: long })]
+    renderPanel()
+    const name = await screen.findByText(long)
+    expect(name.closest('span[style]')).toHaveStyle({ overflowWrap: 'anywhere' })
+  })
+
   it('a hostile name, username or login renders as literal text and creates no img element', async () => {
     const payload = '<img src=x onerror=alert(1)>'
     NOTIFICATIONS = [
