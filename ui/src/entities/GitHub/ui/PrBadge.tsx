@@ -1,4 +1,4 @@
-import { Space, Tag, Tooltip } from 'antd'
+import { Space, Tooltip } from 'antd'
 import {
   CloseCircleOutlined,
   EditOutlined,
@@ -8,7 +8,7 @@ import {
 import type { ReactNode } from 'react'
 import { plural } from '@/shared/lib/plural'
 import type { PrSummary } from '../model/types'
-import { CiTag, ReviewTag } from './GitHubTags'
+import { CiTag, GhTag, ReviewTag } from './GitHubTags'
 
 interface Props {
   /** The ticket's `pr` summary from list and board rows (D-25); null or missing renders nothing. */
@@ -44,15 +44,14 @@ const CI_WORD: Record<PrSummary['ci'], string | null> = {
   failure: 'failing',
 }
 
-const tagStyle = { marginInlineEnd: 0 }
-
 /**
  * The PR badge on board cards and ticket list rows (GH-05, D-25, UI-SPEC U8 / Interaction
  * Contract 2). One outlined state tag for the most advanced driving PR, plus compact
  * `Changes requested` / `CI failing` tags only while the PR is still open and they apply; count,
- * review and CI details go in the tooltip and the aria-label. Reads only the four summary fields,
- * renders them as React text, and the tags are plain spans: not focusable, no pointer handlers,
- * so a card drag that starts on the badge still moves the card.
+ * review and CI details go in the tooltip and the tag's screen-reader text (`Pull request: open,
+ * review needed, CI failing`). Reads only the four summary fields, renders them as React text, and
+ * the tags are plain spans: not focusable, no pointer handlers, so a card drag that starts on the
+ * badge still moves the card.
  */
 export const PrBadge = ({ pr }: Props) => {
   if (!pr) return null
@@ -80,9 +79,9 @@ export const PrBadge = ({ pr }: Props) => {
     <Tooltip title={tooltip}>
       <span>
         <Space size={4} wrap>
-          <Tag variant="outlined" color={s.color} icon={s.icon} aria-label={label} style={tagStyle}>
+          <GhTag color={s.color} icon={s.icon} label={label} compact>
             {s.text}
-          </Tag>
+          </GhTag>
           {changesRequested && <ReviewTag state="changes_requested" compact />}
           {ciFailing && <CiTag state="failure" compact />}
         </Space>

@@ -9,6 +9,10 @@ import type { Ticket } from '@/entities/Ticket'
 import { rtkApi } from '@/shared/api'
 import { TicketList } from './TicketList'
 
+// A GitHub tag by the text a screen reader reads (its visually hidden meaning, ui1 WR-03).
+const tagNamed = (scope: Pick<typeof screen, 'getByText'>, name: string) =>
+  scope.getByText(name, { selector: '[data-visually-hidden]' }).closest('.ant-tag') as HTMLElement
+
 class NoopResizeObserver {
   observe() {}
   unobserve() {}
@@ -113,7 +117,7 @@ describe('TicketList', () => {
       ticket(2),
     ])
     const row1 = screen.getByRole('link', { name: 'Ticket 1' }).closest('tr') as HTMLElement
-    const pr = within(row1).getByLabelText('Pull request: merged')
+    const pr = tagNamed(within(row1), 'Pull request: merged')
     expect(pr).toHaveTextContent('Merged')
     const carried = within(row1).getByLabelText('Carried over 1 time')
     expect(carried.compareDocumentPosition(pr) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()

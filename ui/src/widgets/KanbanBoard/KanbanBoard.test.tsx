@@ -10,6 +10,10 @@ import type { Ticket } from '@/entities/Ticket'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { KanbanBoard } from './KanbanBoard'
 
+// A GitHub tag by the text a screen reader reads (its visually hidden meaning, ui1 WR-03).
+const tagNamed = (scope: Pick<typeof screen, 'getByText'>, name: string) =>
+  scope.getByText(name, { selector: '[data-visually-hidden]' }).closest('.ant-tag') as HTMLElement
+
 class NoopResizeObserver {
   observe() {}
   unobserve() {}
@@ -178,7 +182,7 @@ describe('KanbanBoard: the PR badge (D-25, U8)', () => {
       }),
     ])
     const card = cardOf('Ticket 42')
-    const pr = within(card).getByLabelText('Pull request: open, changes requested, CI failing')
+    const pr = tagNamed(within(card), 'Pull request: open, changes requested, CI failing')
     expect(pr).toHaveTextContent('PR open')
     expect(within(card).getByText('CI failing')).toBeInTheDocument()
     const carried = within(card).getByLabelText('Carried over 1 time')
@@ -191,7 +195,7 @@ describe('KanbanBoard: the PR badge (D-25, U8)', () => {
       ticket(42, { pr: { count: 1, state: 'draft', review: 'none', ci: 'none' } }),
       ticket(43, { pr: null }),
     ])
-    expect(within(cardOf('Ticket 42')).getByLabelText('Pull request: draft')).toHaveTextContent(
+    expect(tagNamed(within(cardOf('Ticket 42')), 'Pull request: draft')).toHaveTextContent(
       'Draft PR',
     )
     const plain = cardOf('Ticket 43')
@@ -205,7 +209,7 @@ describe('KanbanBoard: the PR badge (D-25, U8)', () => {
     serve()
     renderBoard([ticket(42, { pr: { count: 1, state: 'open', review: 'none', ci: 'none' } })])
     const card = cardOf('Ticket 42')
-    const badge = within(card).getByLabelText('Pull request: open')
+    const badge = tagNamed(within(card), 'Pull request: open')
     expect(card).toHaveStyle({ cursor: 'grab' })
     const init = { isPrimary: true, button: 0, pointerId: 1 }
     await act(async () => {

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { cloneElement, isValidElement, type ReactElement, type ReactNode } from 'react'
 import { Tag, Tooltip } from 'antd'
 import {
   CheckCircleOutlined,
@@ -13,30 +13,50 @@ import {
   PullRequestOutlined,
   RollbackOutlined,
 } from '@ant-design/icons'
+import { VisuallyHidden } from '@/shared/ui/VisuallyHidden'
 import type { CiState, PrState, ReviewState } from '../model/types'
 
 // GitHub tags (UI-SPEC "Color", Interaction Contract 9): always outlined, always icon + word, so
-// they never read as a (filled) ticket status tag and color is never the only cue. Every tag has
-// an aria-label with the full meaning.
+// they never read as a (filled) ticket status tag and color is never the only cue. Every tag
+// carries its full meaning to assistive tech (ui1 WR-03). An AntD Tag is a role-less <span>, where
+// ARIA 1.2 prohibits `aria-label` and screen readers often skip it, so the meaning is real text in
+// a visually hidden span; the short visible word and the icon are `aria-hidden`, so it is read once.
+
+const hideIcon = (icon: ReactNode) =>
+  isValidElement(icon)
+    ? cloneElement(icon as ReactElement<{ 'aria-hidden'?: boolean }>, { 'aria-hidden': true })
+    : icon
 
 interface GhTagProps {
   color?: string
   icon?: ReactNode
+  /** What a screen reader reads instead of the visible word. */
   label: string
   compact?: boolean
   children: ReactNode
 }
 
-const GhTag = ({ color, icon, label, compact, children }: GhTagProps) => (
+export const GhTag = ({ color, icon, label, compact, children }: GhTagProps) => (
   <Tag
     variant="outlined"
     color={color}
-    icon={icon}
-    aria-label={label}
+    icon={hideIcon(icon)}
     style={compact ? { marginInlineEnd: 0 } : undefined}
   >
-    {children}
+    <span aria-hidden="true">{children}</span>
+    <VisuallyHidden>{label}</VisuallyHidden>
   </Tag>
+)
+
+/**
+ * A tag whose tooltip explains it. The wrapper is focusable and the tooltip also opens on focus, so
+ * keyboard users get the sentence too; it is also in the tag's hidden text, so a screen reader reads
+ * it without opening the tooltip. Only for non-draggable surfaces (the Development panel).
+ */
+const Explained = ({ title, children }: { title: string; children: ReactNode }) => (
+  <Tooltip title={title} trigger={['hover', 'focus']}>
+    <span tabIndex={0}>{children}</span>
+  </Tooltip>
 )
 
 interface PrStateTagProps {
@@ -74,19 +94,18 @@ export const PrStateTag = ({
   if (state === 'merged') {
     if (mergedInto) {
       const target = defaultBranch || 'the default branch'
+      const why = `Merged into ${mergedInto}, not ${target}, so the ticket stays in review.`
       return (
-        <Tooltip title={`Merged into ${mergedInto}, not ${target}, so the ticket stays in review.`}>
-          <span>
-            <GhTag
-              color="purple"
-              icon={<MergeOutlined />}
-              label={`Pull request: merged into ${mergedInto}`}
-              compact={compact}
-            >
-              {`Merged into ${mergedInto}`}
-            </GhTag>
-          </span>
-        </Tooltip>
+        <Explained title={why}>
+          <GhTag
+            color="purple"
+            icon={<MergeOutlined />}
+            label={`Pull request: merged into ${mergedInto}. ${why}`}
+            compact={compact}
+          >
+            {`Merged into ${mergedInto}`}
+          </GhTag>
+        </Explained>
       )
     }
     return (
@@ -136,10 +155,13 @@ export const ReviewTag = ({ state, compact }: { state: ReviewState; compact?: bo
   )
 }
 
-const CI: Record<Exclude<CiState, 'none'>, { color?: string; icon: ReactNode; text: string }> = {
-  pending: { icon: <ClockCircleOutlined />, text: 'CI running' },
-  success: { color: 'success', icon: <CheckCircleOutlined />, text: 'CI passed' },
-  failure: { color: 'error', icon: <CloseCircleOutlined />, text: 'CI failing' },
+const CI: Record<
+  Exclude<CiState, 'none'>,
+  { color?: string; icon: ReactNode; text: string; word: string }
+> = {
+  pending: { icon: <ClockCircleOutlined />, text: 'CI running', word: 'running' },
+  success: { color: 'success', icon: <CheckCircleOutlined />, text: 'CI passed', word: 'passed' },
+  failure: { color: 'error', icon: <CloseCircleOutlined />, text: 'CI failing', word: 'failing' },
 }
 
 /** `none` renders nothing. */
@@ -147,7 +169,7 @@ export const CiTag = ({ state, compact }: { state: CiState; compact?: boolean })
   if (state === 'none') return null
   const c = CI[state]
   return (
-    <GhTag color={c.color} icon={c.icon} label={c.text} compact={compact}>
+    <GhTag color={c.color} icon={c.icon} label={`CI checks: ${c.word}`} compact={compact}>
       {c.text}
     </GhTag>
   )
@@ -165,22 +187,25 @@ export const LinkedOnlyTag = ({ ticketKey, kind = 'pr' }: LinkedOnlyTagProps) =>
       ? `${ticketKey} is only mentioned in this PR's description or commits, so it doesn't move the ticket. Put ${ticketKey} in the branch name or the PR title to let it move the ticket.`
       : `${ticketKey} is only mentioned in this branch's commits, so it doesn't move the ticket. Put ${ticketKey} in the branch name to let it move the ticket.`
   return (
-    <Tooltip title={title}>
-      <span>
-        <GhTag icon={<LinkOutlined />} label="Linked only: doesn't move the ticket">
-          Linked only
-        </GhTag>
-      </span>
-    </Tooltip>
+    <Explained title={title}>
+      <GhTag icon={<LinkOutlined />} label={`Linked only: doesn't move the ticket. ${title}`}>
+        Linked only
+      </GhTag>
+    </Explained>
   )
 }
 
+const REVERT_WHY =
+  "This PR reverts earlier work. It's linked and flagged here, but it never moves the ticket."
+
 export const RevertTag = () => (
-  <Tooltip title="This PR reverts earlier work. It's linked and flagged here, but it never moves the ticket.">
-    <span>
-      <GhTag color="orange" icon={<RollbackOutlined />} label="Revert: never moves the ticket">
-        Revert
-      </GhTag>
-    </span>
-  </Tooltip>
+  <Explained title={REVERT_WHY}>
+    <GhTag
+      color="orange"
+      icon={<RollbackOutlined />}
+      label={`Revert: never moves the ticket. ${REVERT_WHY}`}
+    >
+      Revert
+    </GhTag>
+  </Explained>
 )

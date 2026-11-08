@@ -2,6 +2,10 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { PrBadge, PrRow, type PrSummary, type TeamPr } from '@/entities/GitHub'
 
+// A GitHub tag by the text a screen reader reads (its visually hidden meaning, ui1 WR-03).
+const tagNamed = (scope: Pick<typeof screen, 'getByText'>, name: string) =>
+  scope.getByText(name, { selector: '[data-visually-hidden]' }).closest('.ant-tag') as HTMLElement
+
 // AntD's Tooltip measures its popup; jsdom has no ResizeObserver.
 class NoopResizeObserver {
   observe() {}
@@ -21,7 +25,7 @@ const summary = (over: Partial<PrSummary> = {}): PrSummary => ({
 describe('PrBadge (D-25, UI-SPEC U8)', () => {
   it('an open PR with approval and passing CI is one calm tag; the details live in the tooltip', async () => {
     render(<PrBadge pr={summary({ count: 2, review: 'approved', ci: 'success' })} />)
-    const tag = screen.getByLabelText('Pull request: open, approved')
+    const tag = tagNamed(screen, 'Pull request: open, approved')
     expect(tag).toHaveTextContent('PR open')
     expect(tag.className).toContain('ant-tag-outlined')
     // Approved / passed are tooltip-only: no extra tags on the card.
@@ -39,7 +43,7 @@ describe('PrBadge (D-25, UI-SPEC U8)', () => {
   it('changes requested and CI failing add their compact tags and the aria-label says both', () => {
     render(<PrBadge pr={summary({ review: 'changes_requested', ci: 'failure' })} />)
     expect(
-      screen.getByLabelText('Pull request: open, changes requested, CI failing'),
+      tagNamed(screen, 'Pull request: open, changes requested, CI failing'),
     ).toHaveTextContent('PR open')
     expect(screen.getByText('Changes requested')).toBeInTheDocument()
     expect(screen.getByText('CI failing')).toBeInTheDocument()
@@ -47,7 +51,7 @@ describe('PrBadge (D-25, UI-SPEC U8)', () => {
 
   it('review needed is spelled out in the aria-label of an open PR', () => {
     render(<PrBadge pr={summary({ ci: 'failure' })} />)
-    expect(screen.getByLabelText('Pull request: open, review needed, CI failing')).toBeInTheDocument()
+    expect(tagNamed(screen, 'Pull request: open, review needed, CI failing')).toBeInTheDocument()
   })
 
   it.each([
@@ -56,17 +60,26 @@ describe('PrBadge (D-25, UI-SPEC U8)', () => {
     ['closed' as const, 'Pull request: closed without merging', 'PR closed'],
   ])('state %s reads "%s"', (state, label, text) => {
     render(<PrBadge pr={summary({ state, review: 'none' })} />)
-    expect(screen.getByLabelText(label)).toHaveTextContent(text)
+    expect(tagNamed(screen, label)).toHaveTextContent(text)
   })
 
   it('the tooltip says none for a missing review or CI and pluralizes one PR', async () => {
     render(<PrBadge pr={summary({ state: 'draft', review: 'none', ci: 'pending' })} />)
-    fireEvent.mouseEnter(screen.getByLabelText('Pull request: draft'))
+    fireEvent.mouseEnter(tagNamed(screen, 'Pull request: draft'))
     await waitFor(() =>
       expect(
         screen.getByText('1 pull request. Most advanced: draft. Review: none. CI: running.'),
       ).toBeInTheDocument(),
     )
+  })
+
+  // ui1 WR-03: the meaning is read as text, once: the visible word is hidden from screen
+  // readers and the role-less tag span carries no aria-label.
+  it('reads the full meaning as text, not as an aria-label', () => {
+    render(<PrBadge pr={summary({ review: 'changes_requested', ci: 'failure' })} />)
+    const tag = tagNamed(screen, 'Pull request: open, changes requested, CI failing')
+    expect(tag).not.toHaveAttribute('aria-label')
+    expect(screen.getByText('PR open')).toHaveAttribute('aria-hidden', 'true')
   })
 
   it.each([[null], [undefined]])('pr %s renders nothing', (pr) => {

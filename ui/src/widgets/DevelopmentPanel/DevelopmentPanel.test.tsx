@@ -8,6 +8,10 @@ import type { BranchRow, PullRequestRow } from '@/entities/GitHub'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { DevelopmentPanel } from './DevelopmentPanel'
 
+// A GitHub tag by the text a screen reader reads (its visually hidden meaning, ui1 WR-03).
+const tagNamed = (scope: Pick<typeof screen, 'getByText'>, name: string) =>
+  scope.getByText(name, { selector: '[data-visually-hidden]' }).closest('.ant-tag') as HTMLElement
+
 // AntD's Tooltip measures itself; jsdom has no ResizeObserver.
 class NoopResizeObserver {
   observe() {}
@@ -177,7 +181,7 @@ describe('DevelopmentPanel', () => {
     expect(link).toHaveAttribute('target', '_blank')
     expect(link).toHaveAttribute('rel', 'noopener noreferrer')
     expect(link).toHaveAttribute('title', 'Fix login (opens GitHub in a new tab)')
-    expect(screen.getByLabelText('Pull request: open')).toHaveTextContent('PR open')
+    expect(tagNamed(screen, 'Pull request: open')).toHaveTextContent('PR open')
     expect(screen.getByText('project-tracker#12')).toBeInTheDocument()
     expect(screen.getByText('feat/UL-42-login → main')).toBeInTheDocument()
     expect(screen.getByText('Ivan Petrov')).toBeInTheDocument()
@@ -238,7 +242,7 @@ describe('DevelopmentPanel', () => {
     expect(within(rows[0]).queryByText('Linked only')).toBeNull()
     expect(within(rows[1]).getByText('Linked only')).toBeInTheDocument()
     expect(within(rows[2]).getByText('Revert')).toBeInTheDocument()
-    expect(within(rows[2]).getByLabelText('Pull request: merged')).toHaveTextContent('Merged')
+    expect(tagNamed(within(rows[2]), 'Pull request: merged')).toHaveTextContent('Merged')
     expect(within(rows[3]).getByText('Merged into develop')).toBeInTheDocument()
 
     fireEvent.mouseEnter(within(rows[3]).getByText('Merged into develop'))

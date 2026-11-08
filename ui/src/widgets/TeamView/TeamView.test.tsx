@@ -9,6 +9,10 @@ import type { StuckTicket, TeamPerson, TeamTicket } from '@/entities/Team'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { PersonCard, SpecProgressPanel, StuckPanel, WaitingForReviewPanel } from './index'
 
+// A GitHub tag by the text a screen reader reads (its visually hidden meaning, ui1 WR-03).
+const tagNamed = (scope: Pick<typeof screen, 'getByText'>, name: string) =>
+  scope.getByText(name, { selector: '[data-visually-hidden]' }).closest('.ant-tag') as HTMLElement
+
 const ticket = (id: number, title: string, over: Partial<TeamTicket> = {}): TeamTicket => ({
   id,
   key: `UL-${id}`,
@@ -187,8 +191,8 @@ describe('PersonCard: Open PRs (D-26, U10)', () => {
       .map((a) => a.textContent)
     expect(titles).toEqual(['Zeta search', 'Alpha login'])
 
-    expect(screen.getByLabelText('Pull request: draft')).toHaveTextContent('Draft')
-    expect(screen.getByLabelText('Pull request: open')).toHaveTextContent('Open')
+    expect(tagNamed(screen, 'Pull request: draft')).toHaveTextContent('Draft')
+    expect(tagNamed(screen, 'Pull request: open')).toHaveTextContent('Open')
     // One TicketKey per linked ticket, linking into the app.
     expect(screen.getByRole('link', { name: 'UL-52' })).toHaveAttribute('href', '/tickets/UL-52')
     expect(screen.getByRole('link', { name: 'UL-53' })).toHaveAttribute('href', '/tickets/UL-53')
