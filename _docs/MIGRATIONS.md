@@ -14,7 +14,7 @@ This document covers:
 
 SkuTickr uses **Alembic** (the SQLAlchemy migration tool) against a single-file SQLite database. Every schema change is a numbered Python file under [`api/alembic/versions/`](../api/alembic/versions/).
 
-Twelve migrations exist today (`0001`..`0012`); the next one is `0013_<slug>.py`:
+Fourteen migrations exist today (`0001`..`0014`); the next one is `0015_<slug>.py`:
 
 | ID | What it does |
 |---|---|
@@ -30,6 +30,8 @@ Twelve migrations exist today (`0001`..`0012`); the next one is `0013_<slug>.py`
 | `0010_ticket_key_watermark` | The one-row `ticket_key_watermark`, so ticket ids are never reused. |
 | `0011_reports_and_mentions` | `weekly_reports`, `weekly_report_submissions` (append-only triggers), `notifications.reason`. |
 | `0012_github_and_worker` | The whole Phase 4 schema: `scheduled_runs`, `github_deliveries`, `ticket_git_links`, `github_unmapped_accounts`, the `users` GitHub columns and `is_system`, the `github` system user, and a batch-mode rebuild of `notifications` (nullable `event_id`, `link`, CHECK `ck_notifications_event_or_reminder`). |
+| `0013_docs` | The Docs schema: `doc_pages` (visibility CHECK), `doc_page_versions` (append-only triggers), `doc_sections` + the external-content FTS5 index `doc_sections_fts` and its triggers, `doc_comments`. New tables only. |
+| `0014_docs_search_unstemmed` | Rebuilds `doc_sections_fts` with `tokenize='unicode61 remove_diacritics 2'` (no porter, so prefix search matches partly typed words) and refills it from `doc_sections`; the triggers are re-created. `tickets_fts` / `comments_fts` untouched. |
 
 ### Where Alembic tracks state
 
@@ -121,7 +123,7 @@ def upgrade() -> None:
 
 ### Naming
 
-`NNNN_short_description.py` where `NNNN` is the next 4-digit id (next: `0013`; ADR 0008). The `revision` string inside the file should match (`revision: str = "0004"`), and `down_revision` points at the previous one (`down_revision = "0003"`).
+`NNNN_short_description.py` where `NNNN` is the next 4-digit id (next: `0015`; ADR 0008). The `revision` string inside the file should match (`revision: str = "0004"`), and `down_revision` points at the previous one (`down_revision = "0003"`).
 
 ### Rollback
 

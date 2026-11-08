@@ -86,6 +86,18 @@ async def test_russian_inflection_matches_by_prefix(client: AsyncClient, synced,
     assert any(m.startswith("отчёт") and m != "отчёт" for m in marked), marked
 
 
+@pytest.mark.parametrize("q", ["conventi", "migrati", "migratio", "authenticat", "refres"])
+async def test_a_partly_typed_english_word_matches_by_prefix(
+    client: AsyncClient, synced, member_auth, q: str
+):
+    """WR-01 (migration 0014): no porter stemming, so the prefix is compared against whole words
+    and a word typed halfway still finds its sections."""
+    hits = await _search(client, member_auth, q)
+    assert hits, q
+    marked = [m.lower() for h in hits for m in _marked(h["snippet"])]
+    assert any(m.startswith(q) for m in marked), (q, marked[:5])
+
+
 async def test_every_snippet_marks_its_match(client: AsyncClient, synced, member_auth):
     for q in ("refresh", "отчёт", "worker"):
         hits = await _search(client, member_auth, q)

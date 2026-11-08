@@ -68,9 +68,11 @@ _FTS_DDL = [
          VALUES ('delete', old.id, old.body_md);
          INSERT INTO comments_fts(rowid, body_md) VALUES (new.id, new.body_md);
        END""",
-    # Migration 0013: the docs section index, the same external-content shape as tickets_fts.
+    # Migrations 0013 + 0014: the docs section index, the same external-content shape as
+    # tickets_fts, without porter since 0014 (prefix search on partly typed words, WR-01).
     "CREATE VIRTUAL TABLE IF NOT EXISTS doc_sections_fts USING fts5("
-    "heading, text, content='doc_sections', content_rowid='id', tokenize='porter unicode61')",
+    "heading, text, content='doc_sections', content_rowid='id', "
+    "tokenize='unicode61 remove_diacritics 2')",
     """CREATE TRIGGER IF NOT EXISTS doc_sections_ai AFTER INSERT ON doc_sections BEGIN
          INSERT INTO doc_sections_fts(rowid, heading, text) VALUES (new.id, new.heading, new.text);
        END""",

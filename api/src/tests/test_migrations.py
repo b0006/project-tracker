@@ -18,7 +18,7 @@ from src.core.security import verify_password
 
 API_ROOT = Path(__file__).resolve().parents[2]
 
-HEAD = "0013"
+HEAD = "0014"
 
 ALL_TRIGGERS = {
     "tickets_ai",
@@ -862,7 +862,7 @@ def test_0013_upgrade_from_0012_creates_the_docs_schema(db: Path):
     _exec(db, (_INSERT_USER, ("andrew", "Andrew")), (_INSERT_TICKET, ("Kept",)))
     users = _q(db, "SELECT id, username FROM users ORDER BY id")
 
-    _ok(db, "upgrade", "head")
+    _ok(db, "upgrade", "0013")
 
     assert _version(db) == "0013"
     assert _names(db, "table") >= DOCS_TABLES | {"doc_sections_fts"}
@@ -928,6 +928,58 @@ def test_0013_downgrade_drops_only_the_docs_schema(db: Path):
     _ok(db, "upgrade", "head")
     assert _version(db) == HEAD
     assert _names(db, "trigger") >= ALL_TRIGGERS | APPEND_ONLY_TRIGGERS | DOCS_TRIGGERS
+
+
+# ── 0014: docs search without porter (05 WR-01) ──────────────────────────────
+
+_FTS_SQL = "SELECT sql FROM sqlite_master WHERE name = 'doc_sections_fts'"
+_PREFIX = "SELECT rowid FROM doc_sections_fts WHERE doc_sections_fts MATCH ?"
+_INSERT_SECTION_2 = (
+    "INSERT INTO doc_sections (page_id, anchor, heading, level, position, text) "
+    "VALUES (1, 'conventions', 'Conventions', 2, 2, 'authentication and migrations')"
+)
+
+
+def test_0014_rebuilds_the_docs_index_without_porter_and_keeps_every_section(db: Path):
+    _ok(db, "upgrade", "0013")
+    _exec(
+        db,
+        (_INSERT_PAGE, ("product/login", "Login")),
+        (_INSERT_SECTION, ()),
+        (_INSERT_SECTION_2, ()),
+    )
+    # Porter stems: a partly typed word finds nothing under 0013.
+    assert _q(db, _PREFIX, ('"authenticat"*',)) == []
+    tickets_sql = _q(
+        db, "SELECT sql FROM sqlite_master WHERE name IN ('tickets_fts', 'comments_fts')"
+    )
+    triggers = _names(db, "trigger")
+
+    _ok(db, "upgrade", "0014")
+
+    assert _version(db) == "0014"
+    [(sql,)] = _q(db, _FTS_SQL)
+    assert "unicode61 remove_diacritics 2" in sql and "porter" not in sql
+    # The existing sections were refilled from doc_sections, and prefixes now match.
+    assert _q(db, _PREFIX, ('"authenticat"*',)) == [(2,)]
+    assert _q(db, _PREFIX, ('"conventi"*',)) == [(2,)]
+    assert _q(db, _PREFIX, ("flight",)) == [(1,)]
+    # The triggers follow the new table; tickets and comments FTS are untouched.
+    assert _names(db, "trigger") == triggers
+    assert _q(
+        db, "SELECT sql FROM sqlite_master WHERE name IN ('tickets_fts', 'comments_fts')"
+    ) == (tickets_sql)
+    _exec(db, ("DELETE FROM doc_sections WHERE id = 1", ()))
+    assert _q(db, _PREFIX, ("flight",)) == []
+    _exec(db, ("UPDATE doc_sections SET text = 'refreshed tokens' WHERE id = 2", ()))
+    assert _q(db, _PREFIX, ('"refresh"*',)) == [(2,)]
+    assert _q(db, _PREFIX, ('"authenticat"*',)) == []
+
+    _ok(db, "downgrade", "0013")
+    [(sql,)] = _q(db, _FTS_SQL)
+    assert "porter unicode61" in sql
+    assert _q(db, _PREFIX, ("refreshed",)) == [(2,)]
+    assert _names(db, "trigger") == triggers
 
 
 def test_check_and_single_head(db: Path):
