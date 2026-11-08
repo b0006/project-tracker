@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 3
+open_count: 4
 waived_count: 0
-fixed_count: 7
-total_count: 10
-last_updated: 2026-11-08T23:10:41.779Z
+fixed_count: 9
+total_count: 13
+last_updated: 2026-11-08T23:20:11.425Z
 ---
 
 # Broken Windows Ledger
@@ -22,9 +22,12 @@ last_updated: 2026-11-08T23:10:41.779Z
 | 5 | 3 | unrun-verify | ui/src/pages/TeamPage/TeamPage.tsx |  | 03-06 backstop: nine person cards with one person holding 8+ in-progress tickets (no inner or horizontal scroll) not checked visually yet | fixed |  | 2026-11-07T20:52:25.653Z | 2026-11-07T23:37:50.152Z |
 | 6 | 3 | unrun-verify | ui/src/widgets/AppShell/AppShell.tsx |  | 03-07 backstop: at 375 px and 320 px check Sider hidden, Drawer nav opens/closes, no horizontal scroll on /, /team, /report, /report/team, /users, and the one-time password reveal modal fits (visual, not run in the autonomous session) | fixed |  | 2026-11-07T21:13:56.197Z | 2026-11-07T23:37:50.276Z |
 | 7 | 5.2 | deviation | api/src/tests/test_roadmap_import.py |  | 05.2-04: the blocks-warning test drops '11' from phase 6's blocks and adds '9' (the plan said drop '9', which phase 6 does not list) | fixed |  | 2026-11-08T23:00:19.654Z | 2026-11-08T23:00:35.542Z |
-| 8 | 5.2 | stub | ui/src/widgets/RoadmapOverview/RoadmapOverview.tsx |  | 05.2-05: the populated overview has no Recently closed card or Backlog panel yet (the loading skeleton already shows Recently closed); 05.2-06 adds both | open |  | 2026-11-08T23:10:41.530Z |  |
+| 8 | 5.2 | stub | ui/src/widgets/RoadmapOverview/RoadmapOverview.tsx |  | 05.2-05: the populated overview has no Recently closed card or Backlog panel yet (the loading skeleton already shows Recently closed); 05.2-06 adds both | fixed |  | 2026-11-08T23:10:41.530Z | 2026-11-08T23:20:11.005Z |
 | 9 | 5.2 | stub | ui/src/pages/RoadmapPage/RoadmapPage.tsx |  | 05.2-05: no lead header actions and no emptyActions passed yet (New phase in 05.2-08, Import roadmap in 05.2-09); a lead's empty roadmap shows the body with no buttons | open |  | 2026-11-08T23:10:41.655Z |  |
-| 10 | 5.2 | stub | ui/src/widgets/RoadmapOverview/RoadmapOverview.tsx |  | 05.2-05: open phase rows show line 1 only; line 2 (area, schedule, readiness, blocks) and line 3 (progress) arrive in 05.2-06 | open |  | 2026-11-08T23:10:41.779Z |  |
+| 10 | 5.2 | stub | ui/src/widgets/RoadmapOverview/RoadmapOverview.tsx |  | 05.2-05: open phase rows show line 1 only; line 2 (area, schedule, readiness, blocks) and line 3 (progress) arrive in 05.2-06 | fixed |  | 2026-11-08T23:10:41.779Z | 2026-11-08T23:20:11.109Z |
+| 11 | 5.2 | unrun-verify | ui/src/widgets/RoadmapOverview/OpenPhaseRow.tsx |  | 05.2-06 backstop: phase 10's ~100-character title and 7-item scope wrap without ellipsis in Open phases at 320px and 375px, no horizontal page scroll; needs a visual check after the real import | open |  | 2026-11-08T23:20:11.216Z |  |
+| 12 | 5.2 | unrun-verify | ui/src/widgets/RoadmapOverview/OpenPhaseRow.tsx |  | 05.2-06 backstop: phase 11's 45-character schedule and phase 6's 3 deps + Blocks 11, 12, 15 wrap on line 2 at 320px; needs a visual check after the real import | open |  | 2026-11-08T23:20:11.320Z |  |
+| 13 | 5.2 | unrun-verify | ui/src/widgets/RoadmapOverview/OpenPhaseRow.tsx |  | 05.2-06 backstop: phase 15 shows its own ★ plus the Optional tag cleanly at 320px, title not rewritten; needs a visual check after the real import | open |  | 2026-11-08T23:20:11.425Z |  |
 
 ````json
 [
@@ -119,10 +122,10 @@ last_updated: 2026-11-08T23:10:41.779Z
     "file": "ui/src/widgets/RoadmapOverview/RoadmapOverview.tsx",
     "line": null,
     "description": "05.2-05: the populated overview has no Recently closed card or Backlog panel yet (the loading skeleton already shows Recently closed); 05.2-06 adds both",
-    "status": "open",
+    "status": "fixed",
     "reason": "",
     "recorded_at": "2026-11-08T23:10:41.530Z",
-    "resolved_at": null
+    "resolved_at": "2026-11-08T23:20:11.005Z"
   },
   {
     "id": 9,
@@ -143,10 +146,49 @@ last_updated: 2026-11-08T23:10:41.779Z
     "file": "ui/src/widgets/RoadmapOverview/RoadmapOverview.tsx",
     "line": null,
     "description": "05.2-05: open phase rows show line 1 only; line 2 (area, schedule, readiness, blocks) and line 3 (progress) arrive in 05.2-06",
-    "status": "open",
+    "status": "fixed",
     "reason": "",
     "recorded_at": "2026-11-08T23:10:41.779Z",
-    "resolved_at": null
+    "resolved_at": "2026-11-08T23:20:11.109Z"
+  },
+  {
+    "id": 11,
+    "kind": "unrun-verify",
+    "phase": "5.2",
+    "file": "ui/src/widgets/RoadmapOverview/OpenPhaseRow.tsx",
+    "line": null,
+    "description": "05.2-06 backstop: phase 10's ~100-character title and 7-item scope wrap without ellipsis in Open phases at 320px and 375px, no horizontal page scroll; needs a visual check after the real import",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-11-08T23:20:11.216Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 12,
+    "kind": "unrun-verify",
+    "phase": "5.2",
+    "file": "ui/src/widgets/RoadmapOverview/OpenPhaseRow.tsx",
+    "line": null,
+    "description": "05.2-06 backstop: phase 11's 45-character schedule and phase 6's 3 deps + Blocks 11, 12, 15 wrap on line 2 at 320px; needs a visual check after the real import",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-11-08T23:20:11.320Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 13,
+    "kind": "unrun-verify",
+    "phase": "5.2",
+    "file": "ui/src/widgets/RoadmapOverview/OpenPhaseRow.tsx",
+    "line": null,
+    "description": "05.2-06 backstop: phase 15 shows its own ★ plus the Optional tag cleanly at 320px, title not rewritten; needs a visual check after the real import",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-11-08T23:20:11.425Z",
+    "resolved_at": null,
+    "milestone": null
   }
 ]
 ````
