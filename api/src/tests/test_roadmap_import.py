@@ -13,6 +13,8 @@ lives only in `ticket_imports.extra.suggested_owner`.
 from __future__ import annotations
 
 import json
+import re
+import sqlite3
 import time
 from pathlib import Path
 
@@ -593,3 +595,134 @@ async def test_the_reporter_must_be_an_active_lead(lead, member):
         boss.is_active = False
         with pytest.raises(ForbiddenError):
             await roadmap_service.import_roadmap(db, actor=SYSTEM, document=_doc(), reporter=boss)
+
+
+# ── Task 3: the CLI (local and dev; production imports go over REST) ────────
+
+
+def _cli_db(tmp_path: Path) -> Path:
+    from .test_cli import _cli, _run
+
+    r = _run(tmp_path, "-m", "alembic", "upgrade", "head")
+    assert r.returncode == 0, r.stdout + r.stderr
+    for username, role in (("boss", "lead"), ("exlead", "lead"), ("worker", "member")):
+        r = _cli(
+            tmp_path, "create-user", "--username", username, "--name", username, "--role", role
+        )
+        assert r.returncode == 0, r.stdout + r.stderr
+    with sqlite3.connect(tmp_path / "cli.db") as conn:
+        conn.execute("UPDATE users SET is_active = 0 WHERE username = 'exlead'")
+    return tmp_path
+
+
+def _sql(tmp_path: Path, query: str) -> list[tuple]:
+    with sqlite3.connect(tmp_path / "cli.db") as conn:
+        return conn.execute(query).fetchall()
+
+
+def _cli_counts(tmp_path: Path) -> dict[str, int]:
+    return {
+        table: _sql(tmp_path, f"SELECT COUNT(*) FROM {table}")[0][0]
+        for table in ("phases", "phase_links", "tickets", "ticket_imports", "notifications")
+    }
+
+
+def _import_cli(tmp_path: Path, *args: str):
+    from .test_cli import _cli
+
+    return _cli(tmp_path, "import-roadmap", *args)
+
+
+def test_cli_previews_then_applies_as_the_lead(tmp_path: Path):
+    db = _cli_db(tmp_path)
+    before = _cli_counts(db)
+
+    r = _import_cli(db, "--file", str(FIXTURE), "--as", "boss")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "phases: 15 to create" in r.stdout
+    assert "backlog items: 13 to create" in r.stdout
+    assert "dependencies: 23 to add" in r.stdout
+    assert "tickets: 118 to create (44 TODO, 74 BACKLOG)" in r.stdout
+    assert "warnings: 0" in r.stdout
+    assert "--apply" in r.stdout
+    assert _cli_counts(db) == before
+
+    r = _import_cli(db, "--file", str(FIXTURE), "--as", "BOSS", "--apply")
+    assert r.returncode == 0, r.stdout + r.stderr
+    first, last = _sql(db, "SELECT MIN(id), MAX(id) FROM tickets")[0]
+    assert f"created UL-{first}..UL-{last}" in r.stdout
+    assert last - first + 1 == 118
+    counts = _cli_counts(db)
+    assert (counts["phases"], counts["tickets"], counts["ticket_imports"]) == (28, 118, 118)
+    assert counts["notifications"] == 0
+    boss_id = _sql(db, "SELECT id FROM users WHERE username = 'boss'")[0][0]
+    assert _sql(db, "SELECT DISTINCT reporter_id FROM tickets") == [(boss_id,)]
+    assert _sql(db, "SELECT COUNT(*) FROM ticket_assignees") == [(0,)]
+    assert _sql(db, "SELECT DISTINCT user_id FROM watchers") == [(boss_id,)]
+
+    r = _import_cli(db, "--file", str(FIXTURE), "--as", "boss", "--apply")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "phases: 0 to create" in r.stdout
+    assert "tickets: 0 to create" in r.stdout
+    assert "118 exist" in r.stdout
+    assert "created UL-" not in r.stdout
+    assert _cli_counts(db) == counts
+
+
+@pytest.mark.parametrize(
+    ("username", "code"),
+    [
+        ("nobody", "not_found"),
+        ("exlead", "forbidden"),
+        ("worker", "forbidden"),
+        ("github", "system_user"),
+        ("GitHub", "system_user"),
+    ],
+)
+def test_cli_refuses_anyone_but_an_active_lead(tmp_path: Path, username: str, code: str):
+    db = _cli_db(tmp_path)
+    before = _cli_counts(db)
+    r = _import_cli(db, "--file", str(FIXTURE), "--as", username, "--apply")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert re.search(rf"^error: .+ \(code: {code}\)$", r.stderr, re.MULTILINE), r.stderr
+    assert "Traceback" not in r.stderr
+    assert _cli_counts(db) == before
+
+
+def test_cli_lists_the_first_ten_problems_of_a_malformed_file(tmp_path: Path):
+    db = _cli_db(tmp_path)
+    doc = _doc()
+    for ticket in [t for p in doc["phases"] for t in p["tickets"]][:60]:
+        ticket["area"] = "MOBILE"
+    bad = db / "bad.json"
+    bad.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+    before = _cli_counts(db)
+    r = _import_cli(db, "--file", str(bad), "--as", "boss", "--apply")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "(code: invalid_roadmap_file)" in r.stderr
+    problems = [line for line in r.stderr.splitlines() if line.startswith("  phases[")]
+    assert len(problems) == 10
+    assert (
+        problems[0]
+        == "  phases[0].tickets[0].area: area is one of "
+        + ", ".join(
+            ["FRONTEND", "BACKEND", "FULLSTACK", "INFRA", "DESIGN", "QA", "DOCS", "TRACKER"]
+        )
+        + "."
+    )
+    assert "and 40 more" in r.stderr
+    assert _cli_counts(db) == before
+
+
+def test_cli_refuses_a_missing_or_non_json_file(tmp_path: Path):
+    db = _cli_db(tmp_path)
+    r = _import_cli(db, "--file", str(db / "missing.json"), "--as", "boss")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert r.stderr.startswith("error: ")
+    assert "Traceback" not in r.stderr
+    junk = db / "junk.json"
+    junk.write_text("{not json", encoding="utf-8")
+    r = _import_cli(db, "--file", str(junk), "--as", "boss")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "(code: invalid_roadmap_file)" in r.stderr
+    assert "{not json" not in r.stderr
