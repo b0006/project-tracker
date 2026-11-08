@@ -221,6 +221,60 @@ describe('GitHubPage: Status card', () => {
     expect(workerLive()).toHaveTextContent(/^Worker may have stopped$/)
   })
 
+  // UI audit fix 2 (IN-02): the live region stays mounted through a failed poll and keeps the
+  // last known state word, so an age-only change across the error announces nothing and a state
+  // change across it is still announced, by the same region.
+  it('keeps the same live region through a failed poll and announces a state change across it', async () => {
+    let fail = false
+    let worker = { age_seconds: 4, last_tick_ok: true }
+    serve((path) => {
+      if (path !== '/github/status') return undefined
+      return fail ? json(500, { detail: 'boom', code: 'internal' }) : json(200, status({ worker }))
+    })
+    const store = renderPage()
+    await screen.findByText('Worker: last seen 4 s ago')
+    const live = workerLive()
+    expect(live).toHaveTextContent(/^Worker healthy$/)
+
+    fail = true
+    store.dispatch(rtkApi.util.invalidateTags(['GitHubStatus']))
+    expect(await screen.findByText("Couldn't load the GitHub status.")).toBeInTheDocument()
+    expect(screen.queryByText(/^Worker:/)).toBeNull()
+    expect(workerLive()).toBe(live)
+    expect(live).toHaveTextContent(/^Worker healthy$/)
+    expect(within(card('Status')).getByRole('alert').closest('[aria-live]')).toBeNull()
+
+    // Back with only a new age: same region, same words, so nothing is announced.
+    fail = false
+    worker = { age_seconds: 9, last_tick_ok: true }
+    fireEvent.click(screen.getByRole('button', { name: 'Reload GitHub status' }))
+    await screen.findByText('Worker: last seen 9 s ago')
+    expect(workerLive()).toBe(live)
+    expect(live).toHaveTextContent(/^Worker healthy$/)
+
+    // A state change that happens while the poll is failing is announced once it is back.
+    fail = true
+    store.dispatch(rtkApi.util.invalidateTags(['GitHubStatus']))
+    await screen.findByText("Couldn't load the GitHub status.")
+    fail = false
+    worker = { age_seconds: 180, last_tick_ok: true }
+    fireEvent.click(screen.getByRole('button', { name: 'Reload GitHub status' }))
+    await screen.findByText(/^Worker: last seen 3 min ago/)
+    expect(workerLive()).toBe(live)
+    expect(live).toHaveTextContent(/^Worker may have stopped$/)
+    expect(document.querySelectorAll('[aria-live]')).toHaveLength(1)
+  })
+
+  it('keeps the live region mounted and empty while the first load is pending or failed', async () => {
+    serve((path) =>
+      path === '/github/status' ? json(500, { detail: 'boom', code: 'internal' }) : undefined,
+    )
+    renderPage()
+    expect(await screen.findByText("Couldn't load the GitHub status.")).toBeInTheDocument()
+    expect(workerLive()).toHaveAttribute('aria-live', 'polite')
+    expect(workerLive()).toBeEmptyDOMElement()
+  })
+
   it('places the Status card in a half-width column on large screens', async () => {
     serve()
     renderPage()

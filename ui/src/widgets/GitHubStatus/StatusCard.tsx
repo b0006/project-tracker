@@ -48,23 +48,31 @@ const Line = ({ icon: Icon, color, children }: LineProps) => (
   </Flex>
 )
 
+type WorkerState = 'not running' | 'running with errors' | 'healthy' | 'may have stopped'
+
+/** The worker's state word: all the live region announces (ui2 WR-03). */
+const workerState = ({ worker }: GithubStatusResponse): WorkerState => {
+  const age = worker.age_seconds
+  if (age === null) return 'not running'
+  if (age <= HEALTHY_MAX_SECONDS && worker.last_tick_ok === false) return 'running with errors'
+  if (age <= HEALTHY_MAX_SECONDS) return 'healthy'
+  return 'may have stopped'
+}
+
 const Lines = ({ status }: { status: GithubStatusResponse }) => {
   const { token } = theme.useToken()
   const age = status.worker.age_seconds
   const { pending, failed } = status.queue
+  const state = workerState(status)
 
   let worker: ReactNode
-  // The state word alone is what the live region announces (ui2 WR-03).
-  let state: string
   if (age === null) {
-    state = 'not running'
     worker = (
       <Line icon={DisconnectOutlined} color={token.colorError}>
         Worker: not running. Scheduled drafts and GitHub updates are paused.
       </Line>
     )
-  } else if (age <= HEALTHY_MAX_SECONDS && status.worker.last_tick_ok === false) {
-    state = 'running with errors'
+  } else if (state === 'running with errors') {
     // Alive but failing (ui2 WR-02): the heartbeat is fresh, yet its last tick hit an error (a lock
     // storm, a crashing job, a broken inbox drain). Never a green check then.
     worker = (
@@ -73,15 +81,13 @@ const Lines = ({ status }: { status: GithubStatusResponse }) => {
         delayed.
       </Line>
     )
-  } else if (age <= HEALTHY_MAX_SECONDS) {
-    state = 'healthy'
+  } else if (state === 'healthy') {
     worker = (
       <Line icon={CheckCircleOutlined} color={token.colorSuccess}>
         Worker: last seen {formatAge(age)}
       </Line>
     )
   } else {
-    state = 'may have stopped'
     worker = (
       <Line icon={WarningOutlined} color={token.colorWarning}>
         Worker: last seen {formatAge(age)}. It may have stopped; scheduled drafts and GitHub
@@ -115,10 +121,6 @@ const Lines = ({ status }: { status: GithubStatusResponse }) => {
 
   return (
     <Flex vertical gap={8}>
-      {/* Only the worker state is live, and only its state word: the visible line carries the age,
-          which changes on every 15 s poll and would be re-announced each time (ui2 WR-03). The
-          hidden text changes, and is announced once, only when the state changes. */}
-      <VisuallyHidden aria-live="polite">{`Worker ${state}`}</VisuallyHidden>
       {worker}
       {webhook}
       <Line
@@ -162,6 +164,9 @@ const Lines = ({ status }: { status: GithubStatusResponse }) => {
  */
 export const StatusCard = () => {
   const { data: status, isError, refetch } = useGetGithubStatusQuery(undefined, POLLING)
+  // RTK keeps the last successful response in `data` when a poll fails, so the state word below
+  // is the last known one.
+  const lastState = status ? workerState(status) : null
 
   let body: ReactNode
   if (isError) {
@@ -179,5 +184,16 @@ export const StatusCard = () => {
     body = <Lines status={status} />
   }
 
-  return <Card title="Status">{body}</Card>
+  return (
+    <Card title="Status">
+      {/* Only the worker state is live, and only its state word: the visible line carries the age,
+          which changes on every 15 s poll and would be re-announced each time (ui2 WR-03). The
+          hidden text changes, and is announced once, only when the state changes. It sits above the
+          error / lines switch and is fed the last known status, so a failed poll neither unmounts
+          it (a remounted region resets and misses the next change) nor changes its words, and a
+          state change across the error is still announced (UI audit fix 2, IN-02). */}
+      <VisuallyHidden aria-live="polite">{lastState ? `Worker ${lastState}` : ''}</VisuallyHidden>
+      {body}
+    </Card>
+  )
 }
