@@ -24,6 +24,9 @@ import { trackerApi } from '@/shared/api'
 //   doc comments notify nobody and are no page content (D-06). Add and edit answer the comment, so
 //   they invalidate its page's list; delete answers 204 with only the comment id in its argument,
 //   so it invalidates every cached comment list (only the open page's list is mounted);
+// - a ticket's `doc_links` (exists, page title, section heading) are resolved when the ticket is
+//   read, so a save, archive or unarchive also invalidates `Ticket`: the ticket Docs card never
+//   shows a stale title or "exists" from the cache (IN-01). Only mounted ticket queries refetch;
 // - "Linked from tickets" (05-11) depends on ticket text, which no docs write changes, so it
 //   provides no tag; the page view refetches it on every visit instead.
 trackerApi.enhanceEndpoints({
@@ -70,6 +73,7 @@ trackerApi.enhanceEndpoints({
               'DocTree',
               'DocHistory',
               'team',
+              'Ticket',
               { type: 'Doc', id: result.page.path },
               { type: 'DocHistory', id: result.page.id },
             ]
@@ -89,7 +93,7 @@ trackerApi.enhanceEndpoints({
     },
     archiveDocPage: {
       invalidatesTags: (result) =>
-        result ? ['DocTree', 'team', { type: 'Doc', id: result.path }] : [],
+        result ? ['DocTree', 'team', 'Ticket', { type: 'Doc', id: result.path }] : [],
       async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
         try {
           const { data } = await queryFulfilled
@@ -101,7 +105,7 @@ trackerApi.enhanceEndpoints({
     },
     unarchiveDocPage: {
       invalidatesTags: (result) =>
-        result ? ['DocTree', 'team', { type: 'Doc', id: result.path }] : [],
+        result ? ['DocTree', 'team', 'Ticket', { type: 'Doc', id: result.path }] : [],
       async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
         try {
           const { data } = await queryFulfilled
