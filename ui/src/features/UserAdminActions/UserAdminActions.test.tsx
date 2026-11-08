@@ -468,7 +468,10 @@ describe('UserAdminActions', () => {
         expect(within(dialog).queryByRole('button', { name: 'Close without saving' })).not.toBeInTheDocument()
         // The handle is saved in all three cases, so no error toast; the Alert is the outcome.
         expect(onClose).not.toHaveBeenCalled()
-        fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+        // The footer's Close (the header X is also labelled Close).
+        const footer = dialog.querySelector('.ant-modal-footer') as HTMLElement
+        expect(within(footer).getAllByRole('button').map((b) => b.textContent)).toEqual(['Close'])
+        fireEvent.click(within(footer).getByRole('button', { name: 'Close' }))
         expect(onClose).toHaveBeenCalledTimes(1)
       })
     })

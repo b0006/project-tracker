@@ -243,7 +243,8 @@ describe('UserForm against the real store', () => {
       const body = await sentBody()
       expect(body).not.toHaveProperty('github_login')
       expect(body).not.toHaveProperty('send_invite')
-      expect(document.querySelector('.ant-alert')).toBeNull()
+      // The reveal's own Alert is the password warning; there is no invite outcome.
+      expect(screen.queryByText(/Handle saved/)).not.toBeInTheDocument()
     })
 
     it('an invalid handle is refused on the client', async () => {

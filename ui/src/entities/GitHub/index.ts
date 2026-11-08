@@ -21,10 +21,11 @@ export {
   useListSystemJobsQuery,
   useListGithubDeliveriesQuery,
 } from '@/shared/api'
-export type { GithubStatusResponse, JobState, JobRun, DeliveryRow } from '@/shared/api'
+export type { GithubStatusResponse, JobState, JobRun, DeliveryRow, InviteResult } from '@/shared/api'
 export { normalizeGithubHandle, isValidGithubHandle, githubProfileUrl } from './lib/githubHandle'
 export { PrStateTag, ReviewTag, CiTag, LinkedOnlyTag, RevertTag } from './ui/GitHubTags'
 export { PrBadge } from './ui/PrBadge'
+export { InviteOutcomeAlert } from './ui/InviteOutcomeAlert'
 export { PrRow } from './ui/PrRow'
 // The one GitHub link guard lives in shared (04-10); this is a re-export, never a second copy.
 export { safeGithubUrl } from '@/shared/lib/safeGithubUrl'

@@ -1,6 +1,14 @@
 import { useRef, useState } from 'react'
-import { App, Button, Form, Input, Modal, Radio, Space, Typography } from 'antd'
+import { App, Button, Checkbox, Form, Input, Modal, Radio, Space, Typography, theme } from 'antd'
+import { GithubOutlined } from '@ant-design/icons'
 import { buildLoginMessage, useCreateUserMutation } from '@/entities/User'
+import {
+  InviteOutcomeAlert,
+  isValidGithubHandle,
+  normalizeGithubHandle,
+  useGetGithubStatusQuery,
+  type InviteResult,
+} from '@/entities/GitHub'
 import { errorMessage, getErrorCode } from '@/shared/api'
 import { OneTimeSecret } from '@/shared/ui/OneTimeSecret'
 
@@ -15,6 +23,8 @@ interface FormValues {
   username: string
   name: string
   role: 'member' | 'lead'
+  github_login?: string
+  send_invite?: boolean
 }
 
 // The one-time reveal. Component state only: never Redux, the RTK cache, the URL or storage.
@@ -22,21 +32,44 @@ interface Reveal {
   name: string
   username: string
   password: string
+  // The org invite outcome (U17), shown above the password. Never holds the password.
+  invite: { result: InviteResult; login: string; org: string } | null
 }
 
 // D-19, checked on the trimmed value (the trimmed value is what gets sent).
 const USERNAME_RE = /^[A-Za-z0-9._-]{2,32}$/
 const USERNAME_INVALID = 'Use 2–32 letters, numbers, dots, dashes or underscores.'
 
+const HANDLE_EXTRA =
+  'Their GitHub username. Tickets move when they push or open PRs either way; with the handle, the work is credited to them. A leading @ is fine.'
+
+// Codes that belong to a field: shown under it, never as a toast.
+const FIELD_OF_CODE: Record<string, keyof FormValues> = {
+  username_taken: 'username',
+  username_invalid: 'username',
+  github_login_taken: 'github_login',
+  github_login_invalid: 'github_login',
+}
+
 /**
  * Create account (UI-SPEC "Create account modal", §3): one modal with two steps, form → reveal,
  * like IssueApiTokenModal. The ternary below swaps the props of the same Modal in place. While
  * the temporary password shows, the only exit is "I've saved the password".
+ *
+ * The optional GitHub handle (U15–U17) goes with the create request, and with a server token and
+ * a valid handle an unchecked invite checkbox appears (nothing while the GitHub status loads, the
+ * no-token line without a token). The invite outcome sits at the top of the reveal step.
  */
 export const UserForm = ({ open, onClose }: Props) => {
   const { message } = App.useApp()
+  const { token } = theme.useToken()
   const [form] = Form.useForm<FormValues>()
   const [createUser, { isLoading }] = useCreateUserMutation()
+  const { data: status } = useGetGithubStatusQuery(undefined, { skip: !open })
+  const typedHandle = normalizeGithubHandle(Form.useWatch('github_login', form))
+  const handleValid = typedHandle !== '' && isValidGithubHandle(typedHandle)
+  const showInvite = handleValid && status?.token_configured === true
+  const showNoToken = handleValid && status?.token_configured === false
   const [reveal, setReveal] = useState<Reveal | null>(null)
   const submitting = useRef(false)
 
@@ -57,19 +90,35 @@ export const UserForm = ({ open, onClose }: Props) => {
     } catch {
       return
     }
+    const githubLogin = normalizeGithubHandle(values.github_login)
+    const sendInvite = showInvite && values.send_invite === true && githubLogin !== ''
+    const org = status?.org ?? ''
     submitting.current = true
     try {
       const req = createUser({
-        userCreateRequest: { username: values.username.trim(), name: values.name.trim(), role: values.role },
+        userCreateRequest: {
+          username: values.username.trim(),
+          name: values.name.trim(),
+          role: values.role,
+          ...(githubLogin ? { github_login: githubLogin } : {}),
+          ...(sendInvite ? { send_invite: true } : {}),
+        },
       })
       // Read the result once, then drop it from the mutation cache. Reset through the request's
       // own handle: the hook's `reset` is a closure from an earlier render and would be a no-op.
       const res = await req.unwrap().finally(() => req.reset())
-      setReveal({ name: res.user.name, username: res.user.username, password: res.temporary_password })
+      setReveal({
+        name: res.user.name,
+        username: res.user.username,
+        password: res.temporary_password,
+        invite: res.invite
+          ? { result: res.invite, login: res.user.github_login ?? githubLogin, org }
+          : null,
+      })
     } catch (e: unknown) {
       const code = getErrorCode(e)
-      if (code === 'username_taken' || code === 'username_invalid') {
-        form.setFields([{ name: 'username', errors: [errorMessage(code)] }])
+      if (code !== undefined && Object.hasOwn(FIELD_OF_CODE, code)) {
+        form.setFields([{ name: FIELD_OF_CODE[code], errors: [errorMessage(code)] }])
       } else {
         message.error(errorMessage(code))
       }
@@ -93,6 +142,14 @@ export const UserForm = ({ open, onClose }: Props) => {
         </Button>
       }
     >
+      {reveal.invite && (
+        <InviteOutcomeAlert
+          invite={reveal.invite.result}
+          login={reveal.invite.login}
+          org={reveal.invite.org}
+          style={{ marginBottom: token.marginMD }}
+        />
+      )}
       <OneTimeSecret
         value={reveal.password}
         label="Temporary password"
@@ -172,6 +229,42 @@ export const UserForm = ({ open, onClose }: Props) => {
         >
           <Input placeholder="Andrey Petrov" onPressEnter={() => void handleSubmit()} />
         </Form.Item>
+        <Form.Item
+          label="GitHub handle (optional)"
+          name="github_login"
+          extra={HANDLE_EXTRA}
+          rules={[
+            {
+              validator: (_, value: string | undefined) => {
+                const v = normalizeGithubHandle(value)
+                if (!v || isValidGithubHandle(v)) return Promise.resolve()
+                return Promise.reject(new Error(errorMessage('github_login_invalid')))
+              },
+            },
+          ]}
+        >
+          <Input
+            prefix={<GithubOutlined />}
+            placeholder="ivan-dev"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            onPressEnter={() => void handleSubmit()}
+          />
+        </Form.Item>
+        {showInvite && (
+          <Form.Item name="send_invite" valuePropName="checked">
+            <Checkbox>Send an invite to {status.org} on GitHub</Checkbox>
+          </Form.Item>
+        )}
+        {showNoToken && (
+          <Text
+            type="secondary"
+            style={{ display: 'block', fontSize: token.fontSizeSM, marginBottom: token.marginMD }}
+          >
+            Org invites need a GitHub token on the server. Invite them on GitHub instead.
+          </Text>
+        )}
         <Form.Item
           label="Role"
           name="role"
