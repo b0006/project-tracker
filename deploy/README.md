@@ -77,7 +77,7 @@ GitHub moves tickets by sending webhook deliveries to `https://ulbi.soadap.com/a
 
 **The secret** is `GITHUB_WEBHOOK_SECRET` in `/etc/ulbi-tracker/ulbi-tracker.env`. The first deploy after Phase 4 generates it on the box (`openssl rand -hex 32`) and logs only "added GITHUB_WEBHOOK_SECRET". No deploy ever changes it once it is there, because a new value would silently break the hook. Never print it, paste it into chat or commit it. To rotate it on purpose, edit the env file, run `$DC up -d --force-recreate api && $DC restart ui` and set the new value on the hook the same way as below.
 
-**Live check done (2026-11-08).** The whole path was verified in production with a repo hook on the private sandbox `ulbi-project-group-12/tracker-webhook-sandbox` and two temporary tickets (push, draft, ready, multi-PR, merge, close, revert, BLOCKED, failing CI, redelivery, forged signature, unmapped → mapped). Afterwards the tickets were deleted (so real tickets start at UL-3), the sandbox hook and branches were deleted and the sandbox repo was **archived**. Since 2026-11-08 the **org hook** below is live (id `708974591`, ping 202). If you ever reuse a sandbox repo, delete its old `UL-*` branches first: a delivery from them moves the real tickets with those keys.
+**Live check done (2026-11-08).** The whole path was verified in production with a repo hook on the private sandbox `ulbi-project-group-12/tracker-webhook-sandbox` and two temporary tickets (push, draft, ready, multi-PR, merge, close, revert, BLOCKED, failing CI, redelivery, forged signature, unmapped → mapped). Afterwards the tickets were deleted (so real tickets start at UL-3), the sandbox hook and branches were deleted and the sandbox repo was **archived**. Since 2026-11-08 the **org hook** below is live (id `708979257`, ping 202). If you ever reuse a sandbox repo, delete its old `UL-*` branches first: a delivery from them moves the real tickets with those keys.
 
 **Setting up the hook.** It is a repo hook today (it needs no new token scope). Settings → Webhooks → Add webhook, or `gh api`:
 
@@ -92,26 +92,41 @@ GitHub moves tickets by sending webhook deliveries to `https://ulbi.soadap.com/a
   (`gh api repos/<owner>/<repo>/hooks` lists the hooks and their ids.)
 - Then **Redeliver** the `ping` under Recent Deliveries: it must show **202**. 401 means the secret on the hook and on the box differ; 503 means the box has no secret.
 
-**Org hook (recommended: one hook for every repo in the org).** **Live since 2026-11-08: hook id `708974591`, ping 202.** Managing it needs the `admin:org_hook` scope on the lead's `gh` login (granted 2026-11-08); to recreate it on another login:
+**Org hook (recommended: one hook for every repo in the org).** **Live since 2026-11-08: hook id `708979257`, created with the server's `GITHUB_TOKEN`, ping 202.**
+
+**Create the org hook with the server's token, never with `gh`.** GitHub hides a hook created through an OAuth app (the `gh` CLI is one) from every other credential: the server token then sees no hook, and the delivery sweep fails with 404. That happened on 2026-11-08: the first hook, `708974591`, made with `gh`, was deleted and recreated as below. The flip side is that `gh` cannot see this hook either, so manage it on the org's Settings → Webhooks page or through the server token. Two org hooks with the same URL are refused (422 "Hook already exists"), so delete the old one first; deliveries in the few seconds in between are lost and come back only through **Resync**.
+
+The fine-grained token needs the **organization** permission Webhooks (read and write). This runs inside the api container, so neither the token nor the secret is printed:
 
 ```bash
-gh auth refresh -h github.com -s admin:org_hook
+ssh root@164.90.135.230 'docker exec -i ulbi-tracker-api-1 python -' <<'EOF'
+import httpx
+from src.core.config import settings as s
+h = {"Authorization": f"Bearer {s.GITHUB_TOKEN}", "Accept": "application/vnd.github+json"}
+body = {"name": "web", "active": True,
+        "events": ["pull_request", "pull_request_review", "push", "create", "delete", "check_suite", "status"],
+        "config": {"url": "https://ulbi.soadap.com/api/v1/github/webhook", "content_type": "json",
+                   "insecure_ssl": "0", "secret": s.GITHUB_WEBHOOK_SECRET}}
+r = httpx.post(f"https://api.github.com/orgs/{s.GITHUB_ORG}/hooks", headers=h, json=body)
+print(r.status_code, r.json().get("id"))
+EOF
 ```
+
+Then set `GITHUB_HOOK_ID=<the printed id>` in the env file and run `$DC up -d --no-build --force-recreate api worker && $DC restart ui`. Check the ping (it must show `ping 202`):
 
 ```bash
-ssh root@164.90.135.230 "sed -n 's/^GITHUB_WEBHOOK_SECRET=//p' /etc/ulbi-tracker/ulbi-tracker.env" | tr -d '\n' \
-  | gh api -X POST orgs/ulbi-project-group-12/hooks -f name=web -F active=true \
-      -f 'events[]=pull_request' -f 'events[]=pull_request_review' -f 'events[]=push' \
-      -f 'events[]=create' -f 'events[]=delete' -f 'events[]=check_suite' -f 'events[]=status' \
-      -f 'config[url]=https://ulbi.soadap.com/api/v1/github/webhook' -f 'config[content_type]=json' \
-      -f 'config[insecure_ssl]=0' -F 'config[secret]=@-' --jq .id
+ssh root@164.90.135.230 'docker exec -i ulbi-tracker-api-1 python -' <<'EOF'
+import httpx
+from src.core.config import settings as s
+h = {"Authorization": f"Bearer {s.GITHUB_TOKEN}", "Accept": "application/vnd.github+json"}
+r = httpx.get(f"https://api.github.com/orgs/{s.GITHUB_ORG}/hooks/{s.GITHUB_HOOK_ID}/deliveries", headers=h)
+print([(d["event"], d["status_code"]) for d in r.json()][:5])
+EOF
 ```
 
-```bash
-gh api orgs/ulbi-project-group-12/hooks/<hook-id>/deliveries --jq '.[0] | [.event, .status_code] | @tsv'
-```
+Without a server token, the `gh` route works for the webhook alone. It needs `gh auth refresh -h github.com -s admin:org_hook`, then the repo-hook recipe above with `orgs/ulbi-project-group-12/hooks`, `-f name=web` and `config[...]` field names. Recreate the hook with the token as soon as you add one.
 
-The last command must show `ping 202`. The secret goes from the box into GitHub without being printed. A repo hook (the recipe above, `repos/<owner>/<repo>/hooks`) works the same way; if both exist, delete the repo hooks so each event does not arrive twice (a duplicate delivery is harmless, it is just noise). With a `GITHUB_TOKEN`, set `GITHUB_HOOK_SCOPE=org` and `GITHUB_HOOK_ID=<hook-id>` for the delivery sweep.
+If a repo hook also exists, delete it so each event does not arrive twice (a duplicate delivery is harmless, it is just noise). The server env has `GITHUB_HOOK_SCOPE=org` and `GITHUB_HOOK_ID=708979257` for the delivery sweep.
 
 **Optional `GITHUB_TOKEN`.** The core (webhook → ticket status) needs only the secret. A token lets **Resync** (one ticket or all) refetch PRs and branches from GitHub (without one it only recomputes from what the webhooks stored), and turns on the nightly reconcile, the delivery sweep and the org invite when a lead records a teammate's GitHub handle. Use a **fine-grained personal access token** with resource owner = the org `ulbi-project-group-12`, and add it to the env file by hand as `GITHUB_TOKEN=` (then `$DC up -d --force-recreate api worker && $DC restart ui`). Permissions:
 
@@ -120,10 +135,18 @@ The last command must show `ping 202`. The secret goes from the box into GitHub 
 | Contents, Metadata | read | branches, repositories |
 | Pull requests | read | PRs and reviews (resync, reconcile) |
 | Commit statuses | read | CI state |
-| Webhooks | read and write | the delivery sweep: list the hook's deliveries and redeliver failed ones |
+| Webhooks (organization) | read and write | create the org hook, and the delivery sweep: list its deliveries and redeliver failed ones |
 | Members (organization) | read and write | the org invite |
 
 Check suites may not be readable with a fine-grained token (GitHub does not list a Checks permission for them); then the resync keeps the CI state the webhooks delivered, which still arrives live. **Never put the lead's personal `gh` token on the box**: it can do far more than this.
+
+**Installed 2026-11-08.** To install or rotate the token without it ever being shown, copy it, then run this on the Mac. It refuses anything that is not a `github_pat_` token and replaces the old line:
+
+```bash
+pbpaste | tr -d '[:space:]' | ssh root@164.90.135.230 'set -e; f=/etc/ulbi-tracker/ulbi-tracker.env; t=$(cat); case "$t" in github_pat_*) ;; *) echo "Clipboard is not a fine-grained token"; exit 1;; esac; sed -i "/^GITHUB_TOKEN=/d" "$f"; printf "GITHUB_TOKEN=%s\n" "$t" >> "$f"; DC="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file $f"; $DC up -d --no-build --force-recreate api worker && $DC restart ui && echo "Token installed, services restarted"'
+```
+
+When the token expires, the sweep, the nightly reconcile and invites stop (the `/github` page shows the job errors); the webhook itself keeps working.
 
 **Delivery sweep.** With a token, also set `GITHUB_HOOK_ID=<the hook's numeric id>` and `GITHUB_HOOK_SCOPE=repo:<owner>/<name>` (a repo hook) or `GITHUB_HOOK_SCOPE=org` (the org hook of `GITHUB_ORG`). Every 30 minutes the worker then asks GitHub for that hook's failed deliveries of the last 3 days and requests a redelivery of the ones it never stored. Without both keys the sweep is off and missed deliveries come back only through **Resync**. The api refuses to start when either key has the wrong shape.
 
