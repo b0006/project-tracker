@@ -1,27 +1,50 @@
-import ReactMarkdown from 'react-markdown'
+import type { ReactNode } from 'react'
+import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeSanitize from 'rehype-sanitize'
 import { Link } from 'react-router-dom'
 import { getRouteTicket } from '@/shared/const/router'
 import { formatTicketKey, parseTicketRef } from '@/shared/lib/tickets/ticketKey'
+import { hastText, rehypeHeadingIds } from './rehypeHeadingIds'
 
 interface Props {
   children: string
+  /** Docs mode: h1-h6 get the server's anchors as ids (set after sanitising), h1-h4 a link slot. */
+  headingIds?: boolean
+  /** Rendered after each h1-h4's text in docs mode (the Copy link button, from a higher layer). */
+  renderHeadingLink?: (anchor: string, text: string) => ReactNode
+  /** `#42` autolinks to UL-42 (default). Docs mode passes false: `#` numbers are common there. */
+  ticketHashRefs?: boolean
 }
+
+const HEADING_TAGS = ['h1', 'h2', 'h3', 'h4'] as const
 
 /**
  * Renders markdown. Autolinks `UL-42`, `ul-42` and `#42` ticket refs to their detail pages.
  * Paragraphs get wrapped so that raw ref tokens resolve to React Router Links instead of text.
  */
-export const Markdown = ({ children }: Props) => {
+export const Markdown = ({ children, headingIds = false, renderHeadingLink }: Props) => {
   if (!children) return <span style={{ color: '#999' }}>—</span>
+
+  const headings: Components = {}
+  if (headingIds) {
+    for (const Tag of HEADING_TAGS) {
+      headings[Tag] = ({ node, id, children: inner }) => (
+        <Tag id={id} tabIndex={-1}>
+          {inner}
+          {id !== undefined && renderHeadingLink?.(id, node ? hastText(node) : '')}
+        </Tag>
+      )
+    }
+  }
 
   return (
     <div className="markdown-body" style={{ lineHeight: 1.6 }}>
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
-        rehypePlugins={[rehypeSanitize]}
+        rehypePlugins={headingIds ? [rehypeSanitize, rehypeHeadingIds] : [rehypeSanitize]}
         components={{
+          ...headings,
           img: ({ ...p }) => (
             <img {...p} style={{ maxWidth: '100%', borderRadius: 4 }} alt={p.alt ?? ''} />
           ),

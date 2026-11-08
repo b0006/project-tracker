@@ -1,0 +1,95 @@
+import { createElement } from 'react'
+import { render } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import { describe, expect, it } from 'vitest'
+import { Markdown } from '@/shared/ui/Markdown'
+import cases from './docAnchor.cases.json'
+import {
+  DOC_PATH_RE,
+  createSlugger,
+  isReservedDocPath,
+  isValidDocPath,
+  pathSlug,
+  slugify,
+} from './docAnchor'
+
+interface AnchorCase {
+  name: string
+  markdown: string
+  anchors: string[]
+}
+
+describe('slugify', () => {
+  it.each([
+    ['Data model', 'data-model'],
+    ['2.5 Public API: `index.ts` (rule)', '25-public-api-indexts-rule'],
+    ['1. Получите личный токен', '1-получите-личный-токен'],
+    ['Пятничный отчёт', 'пятничный-отчёт'],
+    ['REST mutation → service', 'rest-mutation--service'],
+    ['Infra / Docker', 'infra--docker'],
+    ['snake_case', 'snake_case'],
+    ['Ⓐ circled', '-circled'],
+  ])('%j → %j', (text, slug) => {
+    expect(slugify(text)).toBe(slug)
+  })
+})
+
+describe('createSlugger', () => {
+  it('suffixes duplicates and never collides with a literal -1 heading', () => {
+    const slug = createSlugger()
+    expect(['A', 'A', 'A', 'A-1'].map(slug)).toEqual(['a', 'a-1', 'a-2', 'a-1-1'])
+  })
+
+  it('starts fresh for every document', () => {
+    expect(createSlugger()('A')).toBe('a')
+    expect(createSlugger()('A')).toBe('a')
+  })
+})
+
+describe('doc paths', () => {
+  it.each(['conventions', 'team/onboarding', 'a/b/c/d', 'x-1/y-2'])('%j is valid', (path) => {
+    expect(isValidDocPath(path)).toBe(true)
+  })
+
+  it.each(['', 'A', 'a/', '/a', 'a//b', 'a/b/c/d/e', 'a_b', 'док', 'a'.repeat(201)])(
+    '%j is invalid',
+    (path) => {
+      expect(isValidDocPath(path)).toBe(false)
+    },
+  )
+
+  it('matches the server PATH_RE shape', () => {
+    expect(DOC_PATH_RE.test('tracker/adr/0016-worker')).toBe(true)
+  })
+
+  it('reserves the repo roots only by first segment', () => {
+    expect(isReservedDocPath('conventions')).toBe(true)
+    expect(isReservedDocPath('tracker/adr/x')).toBe(true)
+    expect(isReservedDocPath('guides/new')).toBe(true)
+    expect(isReservedDocPath('team/tracker')).toBe(false)
+    expect(isReservedDocPath('trackers')).toBe(false)
+  })
+
+  it.each([
+    ['Login flow', 'login-flow'],
+    ['Вход в систему', ''],
+    ['  API -- v2 (draft)  ', 'api-v2-draft'],
+    ['Release 1.2: notes', 'release-12-notes'],
+  ])('pathSlug(%j) → %j', (title, slug) => {
+    expect(pathSlug(title)).toBe(slug)
+  })
+})
+
+describe('docAnchor.cases.json: rendered heading ids equal the server anchors', () => {
+  it('holds the bundled files and the edge cases', () => {
+    expect((cases as AnchorCase[]).length).toBeGreaterThan(14)
+  })
+
+  it.each((cases as AnchorCase[]).map((c) => [c.name, c] as const))('%s', (_name, c) => {
+    const { container } = render(
+      createElement(MemoryRouter, null, createElement(Markdown, { headingIds: true }, c.markdown)),
+    )
+    const ids = Array.from(container.querySelectorAll('h1, h2, h3, h4, h5, h6')).map((h) => h.id)
+    expect(ids).toEqual(c.anchors)
+  })
+})

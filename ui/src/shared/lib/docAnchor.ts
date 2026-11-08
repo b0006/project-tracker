@@ -1,0 +1,54 @@
+/**
+ * Doc anchors and doc paths: the browser port of `api/src/core/doc_outline.py` (`slug`, `Slugger`,
+ * `PATH_RE`, `REPO_ROOTS`). Change both together: `docAnchor.cases.json` is read by pytest
+ * (`test_doc_outline.py`) and by vitest (`docAnchor.test.ts`), so a drift on either side fails CI.
+ *
+ * The slug is github-slugger's: lowercase, drop the Unicode categories below except a space or `-`,
+ * then spaces become `-`. Both ports also drop alphabetic symbols such as `Ⓐ` (GitHub keeps
+ * them; Python's stdlib has no `Alphabetic` property). Duplicates get `-1`, `-2`, … with a loop so
+ * a literal `x-1` heading never collides with a generated one.
+ */
+
+const REMOVE = /[\p{No}\p{Pd}\p{Ps}\p{Pe}\p{Pi}\p{Pf}\p{Po}\p{S}\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Z}]/gu
+
+export const slugify = (value: string): string =>
+  value
+    .toLowerCase()
+    .replace(REMOVE, (c) => (c === ' ' || c === '-' ? c : ''))
+    .replace(/ /g, '-')
+
+/** A slugger for one document: call it on every heading (h1-h6) in document order. */
+export const createSlugger = (): ((text: string) => string) => {
+  const seen = new Map<string, number>()
+  return (text: string) => {
+    const base = slugify(text)
+    let result = base
+    while (seen.has(result)) {
+      const n = (seen.get(base) ?? 0) + 1
+      seen.set(base, n)
+      result = `${base}-${n}`
+    }
+    seen.set(result, 0)
+    return result
+  }
+}
+
+/** A doc page path: 1-4 segments of `[a-z0-9-]` (the server's `PATH_RE`, max 200 chars). */
+export const DOC_PATH_RE = /^[a-z0-9-]+(\/[a-z0-9-]+){0,3}$/
+export const DOC_PATH_MAX = 200
+
+/** First path segments owned by repo docs; team pages cannot live under them. */
+export const REPO_ROOTS = ['conventions', 'tracker', 'guides'] as const
+
+export const isValidDocPath = (path: string): boolean =>
+  path.length <= DOC_PATH_MAX && DOC_PATH_RE.test(path)
+
+export const isReservedDocPath = (path: string): boolean =>
+  (REPO_ROOTS as readonly string[]).includes(path.split('/')[0] ?? '')
+
+/** A path segment from a title: the slug, kept to `[a-z0-9-]`, dashes collapsed and trimmed. */
+export const pathSlug = (title: string): string =>
+  slugify(title)
+    .replace(/[^a-z0-9-]/g, '')
+    .replace(/-{2,}/g, '-')
+    .replace(/^-+|-+$/g, '')

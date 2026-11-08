@@ -1,0 +1,459 @@
+[
+  {
+    "name": "docs/pattern-library/frontend.md",
+    "markdown": "# Frontend pattern library\n\n## 0. TL;DR\n\n## 1. Recommended stack and why\n\n## 2. FSD structure\n\n### 2.1 Reference tree\n\n### 2.2 Layers: what goes where\n\n### 2.3 Segments (rule)\n\n### 2.4 Naming (rule)\n\n### 2.5 Public API: `index.ts` (rule)\n\n### 2.6 Import direction (rule)\n\n### 2.7 Cross-entity references: `@x` (rule)\n\n### 2.8 Enforcement\n\n## 3. API layer (RTK Query)\n\n### 3.1 Shape\n\n### 3.2 Base URL helper\n\n### 3.3 Root API\n\n### 3.4 Entity endpoints with tag invalidation\n\n### 3.5 Token storage\n\n### 3.6 Refresh: single flight with three outcomes\n\n### 3.7 Error handling\n\n## 4. State management\n\n### 4.1 Store\n\n### 4.2 Typed hooks\n\n### 4.3 Slice selectors without importing `RootState`\n\n### 4.4 What goes where\n\n## 5. Routing\n\n### 5.1 Route constants (Ulbi style)\n\n### 5.2 Route config with guard metadata\n\n### 5.3 Lazy pages (rule: every page)\n\n### 5.4 Guards\n\n## 6. Providers and app composition\n\n## 7. Theming (AntD 6)\n\n## 8. i18n\n\n## 9. Forms (AntD)\n\n## 10. Testing\n\n## 11. Lint, format, hooks, commits, CI\n\n### 11.1 Scripts (template `package.json`)\n\n### 11.2 Prettier (rule: config committed)\n\n### 11.3 Pre-commit\n\n### 11.4 Commits (rule)\n\n### 11.5 Branching (rule)\n\n### 11.6 CI (GitHub Actions, one job per PR)\n\n## 12. Good first tasks for juniors\n\n## 13. Anti-patterns seen in the projects (do not repeat)\n\n## 14. Things to borrow, by project\n",
+    "anchors": [
+      "frontend-pattern-library",
+      "0-tldr",
+      "1-recommended-stack-and-why",
+      "2-fsd-structure",
+      "21-reference-tree",
+      "22-layers-what-goes-where",
+      "23-segments-rule",
+      "24-naming-rule",
+      "25-public-api-indexts-rule",
+      "26-import-direction-rule",
+      "27-cross-entity-references-x-rule",
+      "28-enforcement",
+      "3-api-layer-rtk-query",
+      "31-shape",
+      "32-base-url-helper",
+      "33-root-api",
+      "34-entity-endpoints-with-tag-invalidation",
+      "35-token-storage",
+      "36-refresh-single-flight-with-three-outcomes",
+      "37-error-handling",
+      "4-state-management",
+      "41-store",
+      "42-typed-hooks",
+      "43-slice-selectors-without-importing-rootstate",
+      "44-what-goes-where",
+      "5-routing",
+      "51-route-constants-ulbi-style",
+      "52-route-config-with-guard-metadata",
+      "53-lazy-pages-rule-every-page",
+      "54-guards",
+      "6-providers-and-app-composition",
+      "7-theming-antd-6",
+      "8-i18n",
+      "9-forms-antd",
+      "10-testing",
+      "11-lint-format-hooks-commits-ci",
+      "111-scripts-template-packagejson",
+      "112-prettier-rule-config-committed",
+      "113-pre-commit",
+      "114-commits-rule",
+      "115-branching-rule",
+      "116-ci-github-actions-one-job-per-pr",
+      "12-good-first-tasks-for-juniors",
+      "13-anti-patterns-seen-in-the-projects-do-not-repeat",
+      "14-things-to-borrow-by-project"
+    ]
+  },
+  {
+    "name": "docs/pattern-library/backend-and-infra.md",
+    "markdown": "# Backend, database, architecture and infra pattern library\n\n## 1. Recommended backend stack\n\n### If the team prefers JS/TS: NestJS alternative\n\n## 2. Project / directory layout\n\n## 3. Request lifecycle essentials (from royalCRM)\n\n## 4. Database patterns\n\n### 4.1 Schema conventions (team standard)\n\n### 4.2 Least-privilege DB role (from kopkocrm)\n\n### 4.3 Migrations workflow (Alembic)\n\n### 4.4 Seeding\n\n### 4.5 Database library: reusable tables he already has\n\n## 5. API conventions\n\n### 5.1 Auth pattern\n\n### 5.2 Error handling and response envelope\n\n### 5.3 Pagination\n\n### 5.4 OpenAPI → frontend types (FE/BE contract)\n\n## 6. Background jobs, file storage, email\n\n### 6.1 Background jobs\n\n### 6.2 Transactional outbox (email/SMS/webhooks out)\n\n### 6.3 File storage\n\n### 6.4 Email\n\n## 7. Testing strategy, lint, type checks, pre-commit\n\n### 7.1 Testing\n\n### 7.2 Lint and types\n\n### 7.3 Pre-commit\n\n## 8. Infra: Docker Compose (dev / prod)\n\n### 8.1 Dev\n\n### 8.2 Prod\n\n### 8.3 Dockerfile\n\n## 9. Reverse proxy and TLS (Caddy)\n\n## 10. Secrets, deploy to a single VPS, backups, monitoring\n\n### 10.1 Env and secrets\n\n### 10.2 Provisioning a fresh Contabo VPS\n\n### 10.3 Deploy pipeline: build once, promote the image\n\n### 10.4 Backups\n\n### 10.5 Monitoring and observability\n\n## 11. Architecture Decision Records\n\n## 12. Anti-patterns observed (avoid)\n",
+    "anchors": [
+      "backend-database-architecture-and-infra-pattern-library",
+      "1-recommended-backend-stack",
+      "if-the-team-prefers-jsts-nestjs-alternative",
+      "2-project--directory-layout",
+      "3-request-lifecycle-essentials-from-royalcrm",
+      "4-database-patterns",
+      "41-schema-conventions-team-standard",
+      "42-least-privilege-db-role-from-kopkocrm",
+      "43-migrations-workflow-alembic",
+      "44-seeding",
+      "45-database-library-reusable-tables-he-already-has",
+      "5-api-conventions",
+      "51-auth-pattern",
+      "52-error-handling-and-response-envelope",
+      "53-pagination",
+      "54-openapi--frontend-types-febe-contract",
+      "6-background-jobs-file-storage-email",
+      "61-background-jobs",
+      "62-transactional-outbox-emailsmswebhooks-out",
+      "63-file-storage",
+      "64-email",
+      "7-testing-strategy-lint-type-checks-pre-commit",
+      "71-testing",
+      "72-lint-and-types",
+      "73-pre-commit",
+      "8-infra-docker-compose-dev--prod",
+      "81-dev",
+      "82-prod",
+      "83-dockerfile",
+      "9-reverse-proxy-and-tls-caddy",
+      "10-secrets-deploy-to-a-single-vps-backups-monitoring",
+      "101-env-and-secrets",
+      "102-provisioning-a-fresh-contabo-vps",
+      "103-deploy-pipeline-build-once-promote-the-image",
+      "104-backups",
+      "105-monitoring-and-observability",
+      "11-architecture-decision-records",
+      "12-anti-patterns-observed-avoid"
+    ]
+  },
+  {
+    "name": "docs/ARCHITECTURE.md",
+    "markdown": "# Architecture: Project Tracker\n\n## Components\n\n## Data model\n\n## Request flows\n\n### 1. UI → nginx → REST (with the forced-change gate and the `tv` check)\n\n### 2. REST mutation → service → `log_event`\n\n### 3. MCP → `ApiTokenVerifier` → `_actor` → tool → service\n\n### 4. Attachment upload and download\n\n### 5. CSP report\n\n### 6. GitHub webhook → inbox → worker → recompute\n\n### 7. Lazy cycle lifecycle\n\n### 8. Planning, taking and auto-add\n\n### 9. Friday report\n\n### 10. Team status and my work\n\n### 11. Scheduled jobs\n\n### 12. Resync and the delivery sweep\n\n### 13. Friday reminder\n\n## Deploy topology\n\n## Rules every phase keeps\n\n## Security model\n\n## Known gaps\n\n## Deviations\n",
+    "anchors": [
+      "architecture-project-tracker",
+      "components",
+      "data-model",
+      "request-flows",
+      "1-ui--nginx--rest-with-the-forced-change-gate-and-the-tv-check",
+      "2-rest-mutation--service--log_event",
+      "3-mcp--apitokenverifier--_actor--tool--service",
+      "4-attachment-upload-and-download",
+      "5-csp-report",
+      "6-github-webhook--inbox--worker--recompute",
+      "7-lazy-cycle-lifecycle",
+      "8-planning-taking-and-auto-add",
+      "9-friday-report",
+      "10-team-status-and-my-work",
+      "11-scheduled-jobs",
+      "12-resync-and-the-delivery-sweep",
+      "13-friday-reminder",
+      "deploy-topology",
+      "rules-every-phase-keeps",
+      "security-model",
+      "known-gaps",
+      "deviations"
+    ]
+  },
+  {
+    "name": "_docs/MCP-SETUP.md",
+    "markdown": "# Подключение трекера к AI-ассистенту (MCP)\n\n## 1. Получите личный токен\n\n## 2. Выберите клиент\n\n### Cline (VS Code)\n\n### Roo Code / Kilo Code (VS Code)\n\n### OpenCode (терминал)\n\n### Zed\n\n### Claude Code (только для тех, у кого есть легальный доступ)\n\n### SourceCraft Code Assistant / GigaCode\n\n## 3. Проверка\n\n## Ключи задач\n\n## Циклы\n\n## GitHub\n\n## Инструменты\n\n### Чтение (можно автоподтверждать)\n\n### Изменения (подтверждайте вручную)\n\n## Предпросмотр и подтверждение\n\n## Пятничный отчёт\n\n## Недоверенный текст\n\n## Примеры запросов\n\n## Правила\n",
+    "anchors": [
+      "подключение-трекера-к-ai-ассистенту-mcp",
+      "1-получите-личный-токен",
+      "2-выберите-клиент",
+      "cline-vs-code",
+      "roo-code--kilo-code-vs-code",
+      "opencode-терминал",
+      "zed",
+      "claude-code-только-для-тех-у-кого-есть-легальный-доступ",
+      "sourcecraft-code-assistant--gigacode",
+      "3-проверка",
+      "ключи-задач",
+      "циклы",
+      "github",
+      "инструменты",
+      "чтение-можно-автоподтверждать",
+      "изменения-подтверждайте-вручную",
+      "предпросмотр-и-подтверждение",
+      "пятничный-отчёт",
+      "недоверенный-текст",
+      "примеры-запросов",
+      "правила"
+    ]
+  },
+  {
+    "name": "docs/adr/0001-layer-first-backend-layout.md",
+    "markdown": "## Context\n\n## Options considered\n\n## Decision\n\n## Consequences\n\n## Follow-ups\n",
+    "anchors": [
+      "context",
+      "options-considered",
+      "decision",
+      "consequences",
+      "follow-ups"
+    ]
+  },
+  {
+    "name": "docs/adr/0002-adr-location.md",
+    "markdown": "## Context\n\n## Options considered\n\n## Decision\n\n## Consequences\n\n## Follow-ups\n",
+    "anchors": [
+      "context",
+      "options-considered",
+      "decision",
+      "consequences",
+      "follow-ups"
+    ]
+  },
+  {
+    "name": "docs/adr/0003-error-envelope-detail-code.md",
+    "markdown": "## Context\n\n## Options considered\n\n## Decision\n\n## Consequences\n\n## Follow-ups\n",
+    "anchors": [
+      "context",
+      "options-considered",
+      "decision",
+      "consequences",
+      "follow-ups"
+    ]
+  },
+  {
+    "name": "docs/adr/0004-stateless-jwt-with-token-version.md",
+    "markdown": "## Context\n\n## Options considered\n\n## Decision\n\n## Consequences\n\n## Follow-ups\n",
+    "anchors": [
+      "context",
+      "options-considered",
+      "decision",
+      "consequences",
+      "follow-ups"
+    ]
+  },
+  {
+    "name": "docs/adr/0005-tests-build-schema-with-create-all.md",
+    "markdown": "## Context\n\n## Options considered\n\n## Decision\n\n## Consequences\n\n## Follow-ups\n",
+    "anchors": [
+      "context",
+      "options-considered",
+      "decision",
+      "consequences",
+      "follow-ups"
+    ]
+  },
+  {
+    "name": "docs/adr/0006-migrations-in-api-container-command.md",
+    "markdown": "## Context\n\n## Options considered\n\n## Decision\n\n## Consequences\n\n## Follow-ups\n",
+    "anchors": [
+      "context",
+      "options-considered",
+      "decision",
+      "consequences",
+      "follow-ups"
+    ]
+  },
+  {
+    "name": "docs/adr/0007-rtk-query-codegen-openapi.md",
+    "markdown": "## Context\n\n## Options considered\n\n## Decision\n\n## Consequences\n\n## Follow-ups\n",
+    "anchors": [
+      "context",
+      "options-considered",
+      "decision",
+      "consequences",
+      "follow-ups"
+    ]
+  },
+  {
+    "name": "docs/adr/0008-migration-file-naming.md",
+    "markdown": "## Context\n\n## Options considered\n\n## Decision\n\n## Consequences\n\n## Follow-ups\n",
+    "anchors": [
+      "context",
+      "options-considered",
+      "decision",
+      "consequences",
+      "follow-ups"
+    ]
+  },
+  {
+    "name": "docs/adr/0009-english-ui-without-i18n.md",
+    "markdown": "## Context\n\n## Options considered\n\n## Decision\n\n## Consequences\n\n## Follow-ups\n",
+    "anchors": [
+      "context",
+      "options-considered",
+      "decision",
+      "consequences",
+      "follow-ups"
+    ]
+  },
+  {
+    "name": "docs/adr/0010-two-fixed-roles-no-permission-catalog.md",
+    "markdown": "## Context\n\n## Options considered\n\n## Decision\n\n## Consequences\n\n## Follow-ups\n",
+    "anchors": [
+      "context",
+      "options-considered",
+      "decision",
+      "consequences",
+      "follow-ups"
+    ]
+  },
+  {
+    "name": "docs/adr/0011-fsd-boundary-lint-deferred.md",
+    "markdown": "## Context\n\n## Options considered\n\n## Decision\n\n## Consequences\n\n## Follow-ups\n",
+    "anchors": [
+      "context",
+      "options-considered",
+      "decision",
+      "consequences",
+      "follow-ups"
+    ]
+  },
+  {
+    "name": "docs/adr/0012-refresh-jwt-denylist.md",
+    "markdown": "## Context\n\n## Options considered\n\n## Decision\n\n## Consequences\n\n## Follow-ups\n",
+    "anchors": [
+      "context",
+      "options-considered",
+      "decision",
+      "consequences",
+      "follow-ups"
+    ]
+  },
+  {
+    "name": "docs/adr/0013-time-machine-instead-of-freezegun.md",
+    "markdown": "## Context\n\n## Options considered\n\n## Decision\n\n## Consequences\n\n## Follow-ups\n",
+    "anchors": [
+      "context",
+      "options-considered",
+      "decision",
+      "consequences",
+      "follow-ups"
+    ]
+  },
+  {
+    "name": "docs/adr/0014-lazy-cycle-lifecycle-on-read-paths.md",
+    "markdown": "## Context\n\n## Options considered\n\n## Decision\n\n## Consequences\n\n## Follow-ups\n",
+    "anchors": [
+      "context",
+      "options-considered",
+      "decision",
+      "consequences",
+      "follow-ups"
+    ]
+  },
+  {
+    "name": "docs/adr/0015-app-error-extra-payload.md",
+    "markdown": "## Context\n\n## Options considered\n\n## Decision\n\n## Consequences\n\n## Follow-ups\n",
+    "anchors": [
+      "context",
+      "options-considered",
+      "decision",
+      "consequences",
+      "follow-ups"
+    ]
+  },
+  {
+    "name": "docs/adr/0016-worker-container-and-migrate-one-shot.md",
+    "markdown": "## Context\n\n## Options considered\n\n## Decision\n\n## Consequences\n\n## Follow-ups\n",
+    "anchors": [
+      "context",
+      "options-considered",
+      "decision",
+      "consequences",
+      "follow-ups"
+    ]
+  },
+  {
+    "name": "docs/adr/0017-github-status-snapshot-recompute.md",
+    "markdown": "## Context\n\n## Options considered\n\n## Decision\n\n## Consequences\n\n## Follow-ups\n",
+    "anchors": [
+      "context",
+      "options-considered",
+      "decision",
+      "consequences",
+      "follow-ups"
+    ]
+  },
+  {
+    "name": "docs/adr/0018-github-system-user.md",
+    "markdown": "## Context\n\n## Options considered\n\n## Decision\n\n## Consequences\n\n## Follow-ups\n",
+    "anchors": [
+      "context",
+      "options-considered",
+      "decision",
+      "consequences",
+      "follow-ups"
+    ]
+  },
+  {
+    "name": "duplicates and a literal -1",
+    "markdown": "## A\n\n## A\n\n## A\n\n## A-1\n",
+    "anchors": [
+      "a",
+      "a-1",
+      "a-2",
+      "a-1-1"
+    ]
+  },
+  {
+    "name": "inline code, emphasis and a link",
+    "markdown": "## Use `rtkApi` with *care* and [docs](https://example.com/x)\n",
+    "anchors": [
+      "use-rtkapi-with-care-and-docs"
+    ]
+  },
+  {
+    "name": "image alt is not heading text",
+    "markdown": "## Logo ![the alt](/api/v1/attachments/1) here\n",
+    "anchors": [
+      "logo--here"
+    ]
+  },
+  {
+    "name": "setext headings",
+    "markdown": "Setext one\n==========\n\nSetext two\n----------\n",
+    "anchors": [
+      "setext-one",
+      "setext-two"
+    ]
+  },
+  {
+    "name": "fenced # is not a heading",
+    "markdown": "## Before\n\n```bash\n# not a heading\n# 1. DB dump\n```\n\n## After\n",
+    "anchors": [
+      "before",
+      "after"
+    ]
+  },
+  {
+    "name": "cyrillic with yo",
+    "markdown": "## Пятничный отчёт\n\n## Ёлка и ЁЖ\n",
+    "anchors": [
+      "пятничный-отчёт",
+      "ёлка-и-ёж"
+    ]
+  },
+  {
+    "name": "arrow",
+    "markdown": "### 2. REST mutation → service → `log_event`\n",
+    "anchors": [
+      "2-rest-mutation--service--log_event"
+    ]
+  },
+  {
+    "name": "slash",
+    "markdown": "## Infra / Docker Compose (dev / prod)\n",
+    "anchors": [
+      "infra--docker-compose-dev--prod"
+    ]
+  },
+  {
+    "name": "ampersand entity",
+    "markdown": "## Secrets &amp; deploy & backups\n",
+    "anchors": [
+      "secrets--deploy--backups"
+    ]
+  },
+  {
+    "name": "circled letter dropped",
+    "markdown": "## Ⓐ circled\n",
+    "anchors": [
+      "-circled"
+    ]
+  },
+  {
+    "name": "all levels count for duplicates",
+    "markdown": "# Notes\n\n##### Notes\n\n###### Notes\n\n## Notes\n",
+    "anchors": [
+      "notes",
+      "notes-1",
+      "notes-2",
+      "notes-3"
+    ]
+  },
+  {
+    "name": "punctuation and numbers",
+    "markdown": "## 2.5 Public API: `index.ts` (rule)\n\n## What's new? \"Quotes\" — dash, ½ & 100%\n",
+    "anchors": [
+      "25-public-api-indexts-rule",
+      "whats-new-quotes--dash---100"
+    ]
+  },
+  {
+    "name": "heading in a blockquote and a list",
+    "markdown": "> ## Quoted\n\n- ## Listed\n",
+    "anchors": [
+      "quoted",
+      "listed"
+    ]
+  },
+  {
+    "name": "underscore kept",
+    "markdown": "## snake_case_name\n",
+    "anchors": [
+      "snake_case_name"
+    ]
+  }
+]
