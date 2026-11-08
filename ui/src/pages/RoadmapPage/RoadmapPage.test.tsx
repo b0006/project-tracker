@@ -1,5 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { authReducer, setUser, type User } from '@/entities/User'
 import type { PhaseRow, RoadmapResponse } from '@/entities/Phase'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
+import { APP_NAME } from '@/shared/const/app'
+import { RoadmapOverview } from '@/widgets/RoadmapOverview'
 import { RoadmapPage } from './RoadmapPage'
 
 // AntD's Statistic and Tag measure nothing, but Card/Grid helpers may; jsdom has no ResizeObserver.
@@ -91,16 +93,37 @@ afterEach(() => {
   clearAccessToken()
 })
 
-const renderPage = (body: RoadmapResponse = roadmap()) => {
+type Reply = RoadmapResponse | 'pending' | 500
+
+const EMPTY: RoadmapResponse = {
+  counts: { TODO: 0, IN_PROGRESS: 0, DONE: 0, backlog: 0 },
+  open: [],
+  recently_closed: [],
+  backlog: [],
+}
+
+const makeStore = (role: 'lead' | 'member' = 'member') => {
   const store = configureStore({
     reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
     middleware: (gDM) => gDM().concat(rtkApi.middleware),
   })
-  store.dispatch(setUser(member))
+  store.dispatch(setUser({ ...member, id: role === 'lead' ? 1 : 4, role } as User))
+  return store
+}
+
+// `replies` answer GET /roadmap in turn; the last one repeats.
+const renderPage = (replies: Reply | Reply[] = roadmap(), role: 'lead' | 'member' = 'member') => {
+  const queue = Array.isArray(replies) ? [...replies] : [replies]
+  const store = makeStore(role)
   fetchMock.mockImplementation(async (input: unknown) => {
     const path = new URL((input as Request).url).pathname.replace(/^\/api\/v1/, '')
     requests.push(path)
-    if (path === '/roadmap') return json(200, body)
+    if (path === '/roadmap') {
+      const reply = queue.length > 1 ? queue.shift()! : queue[0]
+      if (reply === 'pending') return new Promise<Response>(() => {})
+      if (reply === 500) return json(500, { detail: 'boom', code: 'internal_error' })
+      return json(200, reply)
+    }
     return json(404, { detail: 'nope', code: 'not_found' })
   })
   return render(
@@ -158,5 +181,117 @@ describe('RoadmapPage: overview', () => {
     expect(within(rows[1]).getByText('Optional')).toBeInTheDocument()
     // The card title carries the open count.
     expect(screen.getByText('Open phases').parentElement).toHaveTextContent('Open phases2')
+  })
+})
+
+// A card by its title text.
+const cardTitled = (title: string) =>
+  screen
+    .getByText(title, { selector: '.ant-card-head-title, .ant-card-head-title *' })
+    .closest('.ant-card') as HTMLElement
+
+describe('RoadmapPage: states', () => {
+  it('shows tile, Open phases and Recently closed skeletons while it loads', async () => {
+    const { container } = renderPage('pending')
+    await waitFor(() => expect(requests).toContain('/roadmap'))
+    const tiles = container.querySelectorAll('.ant-card-small')
+    expect(tiles).toHaveLength(4)
+    tiles.forEach((t) => {
+      expect(t.querySelectorAll('.ant-skeleton-paragraph > li')).toHaveLength(1)
+    })
+    expect(cardTitled('Open phases').querySelectorAll('.ant-skeleton-paragraph > li')).toHaveLength(
+      6,
+    )
+    expect(
+      cardTitled('Recently closed').querySelectorAll('.ant-skeleton-paragraph > li'),
+    ).toHaveLength(2)
+    expect(screen.queryByRole('list', { name: 'Open phases' })).toBeNull()
+  })
+
+  it('replaces tiles and sections with a reload Alert when the roadmap fails', async () => {
+    renderPage([500, roadmap()])
+    expect(await screen.findByText("Couldn't load the roadmap.")).toBeInTheDocument()
+    expect(screen.getByText('Check your connection and try again.')).toBeInTheDocument()
+    expect(screen.queryByText('To do', { selector: '.ant-statistic-title' })).toBeNull()
+    expect(screen.queryByText('Open phases')).toBeNull()
+
+    const before = requests.filter((p) => p === '/roadmap').length
+    fireEvent.click(screen.getByRole('button', { name: 'Reload roadmap' }))
+    expect(await screen.findByRole('list', { name: 'Open phases' })).toBeInTheDocument()
+    expect(requests.filter((p) => p === '/roadmap').length).toBe(before + 1)
+    expect(screen.queryByText("Couldn't load the roadmap.")).toBeNull()
+  })
+
+  it('tells a member the roadmap is empty, with no action', async () => {
+    renderPage(EMPTY)
+    expect(await screen.findByText('No roadmap yet')).toBeInTheDocument()
+    expect(
+      screen.getByText('Your lead adds the phases here. Check back later.'),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText('Import the roadmap file, or add the first phase by hand.'),
+    ).toBeNull()
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(screen.queryByText('To do', { selector: '.ant-statistic-title' })).toBeNull()
+  })
+
+  it('tells a lead how to start an empty roadmap', async () => {
+    renderPage(EMPTY, 'lead')
+    expect(await screen.findByText('No roadmap yet')).toBeInTheDocument()
+    expect(
+      screen.getByText('Import the roadmap file, or add the first phase by hand.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('Your lead adds the phases here. Check back later.')).toBeNull()
+  })
+
+  it('sets the document title while open and restores it on unmount', async () => {
+    document.title = 'Before'
+    const { unmount } = renderPage()
+    await screen.findByRole('list', { name: 'Open phases' })
+    expect(document.title).toBe(`Roadmap · ${APP_NAME}`)
+    unmount()
+    expect(document.title).toBe('Before')
+  })
+
+  it('renders markup in a phase title as literal text', async () => {
+    const evil = '<img src=x onerror=alert(1)>'
+    const { container } = renderPage(
+      roadmap({ open: [row({ title: `${evil} — x`, theme: evil, scope: ['x'] })] }),
+    )
+    const list = await screen.findByRole('list', { name: 'Open phases' })
+    expect(within(list).getByText(evil)).toBeInTheDocument()
+    expect(container.querySelector('img')).toBeNull()
+  })
+})
+
+describe('RoadmapOverview: empty slot', () => {
+  it('renders the actions the page passes for a lead', () => {
+    render(
+      <MemoryRouter>
+        <RoadmapOverview
+          data={EMPTY}
+          isLead
+          emptyActions={<button type="button">New phase</button>}
+        />
+      </MemoryRouter>,
+    )
+    expect(screen.getByText('No roadmap yet')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'New phase' })).toBeInTheDocument()
+  })
+
+  it('shows no actions to a member even when given some', () => {
+    render(
+      <MemoryRouter>
+        <RoadmapOverview
+          data={EMPTY}
+          isLead={false}
+          emptyActions={<button type="button">New phase</button>}
+        />
+      </MemoryRouter>,
+    )
+    expect(
+      screen.getByText('Your lead adds the phases here. Check back later.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button')).toBeNull()
   })
 })
