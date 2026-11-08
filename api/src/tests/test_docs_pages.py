@@ -130,3 +130,191 @@ async def test_project_and_lead_roots_take_cyrillic_pages_as_written(
     r = await _get(client, member_auth, "lead/teamlead-memo")
     assert r.status_code == 404, r.text
     assert r.json()["code"] == "not_found"
+
+
+# ── Save, versions, restore (Task 2) ─────────────────────────────────────────
+
+MISSING_ID = 999_999
+
+
+async def _save(client: AsyncClient, auth: dict, page_id: int, **body):
+    return await client.put(f"{BASE}/pages/{page_id}", json=body, headers=auth)
+
+
+async def _saved(client: AsyncClient, auth: dict, page_id: int, **body) -> dict:
+    r = await _save(client, auth, page_id, **body)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def test_a_save_appends_version_2_by_the_lead(client: AsyncClient, lead, lead_auth):
+    page = await _create(client, lead_auth)
+    out = await _saved(
+        client,
+        lead_auth,
+        page["id"],
+        revision=1,
+        body_md=LOGIN_BODY + "\n## Errors\n\nWrong password.\n",
+        change_note="Add errors",
+    )
+    assert out["changed"] is True
+    assert out["page"]["version"] == 2
+    assert out["page"]["revision"] == 2
+    assert out["page"]["author"]["id"] == lead.id
+    assert "errors" in {s["anchor"] for s in out["page"]["sections"]}
+    assert await _version_count(page["id"]) == 2
+
+    r = await client.get(f"{BASE}/pages/{page['id']}/versions", headers=lead_auth)
+    assert r.status_code == 200, r.text
+    rows = r.json()["versions"]
+    assert rows[0]["version"] == 2
+    assert rows[0]["change_note"] == "Add errors"
+    assert rows[0]["author"]["id"] == lead.id
+
+
+async def test_a_stale_save_is_409_with_the_current_revision(client: AsyncClient, lead_auth):
+    page = await _create(client, lead_auth)
+    await _saved(client, lead_auth, page["id"], revision=1, body_md="First edit.\n")
+    r = await _save(client, lead_auth, page["id"], revision=1, body_md="Second edit.\n")
+    assert r.status_code == 409, r.text
+    assert r.json()["code"] == "stale_doc"
+    assert r.json()["revision"] == 2
+    assert r.json()["detail"] == "Someone else saved this page. Reload to see their version."
+    assert await _version_count(page["id"]) == 2
+
+
+async def test_a_save_that_changes_nothing_writes_no_version(client: AsyncClient, lead_auth):
+    page = await _create(client, lead_auth, spec_labels=["spec:login"])
+    out = await _saved(
+        client,
+        lead_auth,
+        page["id"],
+        revision=1,
+        title="Login flow",
+        body_md=LOGIN_BODY,
+        status=None,
+        superseded_by=None,
+        spec_labels=["spec:login"],
+        visibility="team",
+        change_note="Only a note",
+    )
+    assert out["changed"] is False
+    assert out["page"]["version"] == 1
+    assert out["page"]["revision"] == 1
+    assert await _version_count(page["id"]) == 1
+
+
+async def test_versions_list_newest_first_and_read_one(client: AsyncClient, lead, lead_auth):
+    page = await _create(client, lead_auth, change_note="First draft")
+    await _saved(client, lead_auth, page["id"], revision=1, title="Login", body_md="# New\n")
+    r = await client.get(f"{BASE}/pages/{page['id']}/versions", headers=lead_auth)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["page_id"] == page["id"]
+    assert body["path"] == "product/login"
+    assert body["current_version"] == 2
+    assert [v["version"] for v in body["versions"]] == [2, 1]
+    first = body["versions"][1]
+    assert first["title"] == "Login flow"
+    assert first["change_note"] == "First draft"
+    assert first["author"] == {"id": lead.id, "username": "lead", "name": "Lead"}
+    assert first["status"] is None
+    assert first["visibility"] == "team"
+    assert first["source_ref"] is None
+    assert first["created_at"]
+
+    r = await client.get(f"{BASE}/pages/{page['id']}/versions/1", headers=lead_auth)
+    assert r.status_code == 200, r.text
+    v1 = r.json()
+    assert v1["version"] == 1
+    assert v1["current_version"] == 2
+    assert v1["title"] == "Login flow"
+    assert v1["body_md"] == LOGIN_BODY
+    assert [s["anchor"] for s in v1["sections"]] == ["flow"]
+    assert v1["source"] == "team"
+    assert v1["kind"] == "page"
+    assert v1["author"]["id"] == lead.id
+
+    r = await client.get(f"{BASE}/pages/{page['id']}/versions/9", headers=lead_auth)
+    assert r.status_code == 404, r.text
+    assert r.json()["code"] == "not_found"
+    r = await client.get(f"{BASE}/pages/{MISSING_ID}/versions", headers=lead_auth)
+    assert r.status_code == 404, r.text
+
+
+async def test_restore_saves_an_old_version_as_a_new_one(client: AsyncClient, lead_auth):
+    page = await _create(client, lead_auth)
+    await _saved(client, lead_auth, page["id"], revision=1, title="Login v2", body_md="Changed.\n")
+    v1 = (await client.get(f"{BASE}/pages/{page['id']}/versions/1", headers=lead_auth)).json()
+    out = await _saved(
+        client,
+        lead_auth,
+        page["id"],
+        revision=2,
+        title=v1["title"],
+        body_md=v1["body_md"],
+        status=v1["status"],
+        spec_labels=v1["spec_labels"],
+        visibility=v1["visibility"],
+        change_note="Restored version 1",
+    )
+    assert out["changed"] is True
+    assert out["page"]["version"] == 3
+    assert out["page"]["body_md"] == LOGIN_BODY
+    assert out["page"]["title"] == "Login flow"
+    rows = (await client.get(f"{BASE}/pages/{page['id']}/versions", headers=lead_auth)).json()
+    assert [(v["version"], v["title"]) for v in rows["versions"]] == [
+        (3, "Login flow"),
+        (2, "Login v2"),
+        (1, "Login flow"),
+    ]
+    assert rows["versions"][0]["change_note"] == "Restored version 1"
+    v2 = (await client.get(f"{BASE}/pages/{page['id']}/versions/2", headers=lead_auth)).json()
+    assert v2["body_md"] == "Changed.\n"
+
+
+async def test_visibility_is_a_versioned_field_that_hides_the_page_from_members(
+    client: AsyncClient, lead_auth, member_auth
+):
+    page = await _create(client, lead_auth)
+    out = await _saved(client, lead_auth, page["id"], revision=1, visibility="lead")
+    assert out["changed"] is True
+    assert out["page"]["visibility"] == "lead"
+    rows = (await client.get(f"{BASE}/pages/{page['id']}/versions", headers=lead_auth)).json()
+    assert [v["visibility"] for v in rows["versions"]] == ["lead", "team"]
+
+    missing = [
+        await _get(client, member_auth, "product/nope"),
+        await client.get(f"{BASE}/pages/{MISSING_ID}/versions", headers=member_auth),
+        await client.get(f"{BASE}/pages/{MISSING_ID}/versions/1", headers=member_auth),
+    ]
+    hidden = [
+        await _get(client, member_auth, "product/login"),
+        await client.get(f"{BASE}/pages/{page['id']}/versions", headers=member_auth),
+        await client.get(f"{BASE}/pages/{page['id']}/versions/1", headers=member_auth),
+    ]
+    for gone, secret in zip(missing, hidden, strict=True):
+        assert gone.status_code == secret.status_code == 404, secret.text
+        assert secret.json() == gone.json()
+        assert secret.json()["code"] == "not_found"
+
+    assert (await _get(client, lead_auth, "product/login")).status_code == 200
+    r = await client.get(f"{BASE}/pages/{page['id']}/versions", headers=lead_auth)
+    assert r.status_code == 200
+    r = await client.get(f"{BASE}/pages/{page['id']}/versions/1", headers=lead_auth)
+    assert r.status_code == 200
+    assert r.json()["visibility"] == "team"
+
+
+async def test_members_read_versions_but_never_save(client: AsyncClient, lead_auth, member_auth):
+    page = await _create(client, lead_auth)
+    r = await client.get(f"{BASE}/pages/{page['id']}/versions", headers=member_auth)
+    assert r.status_code == 200, r.text
+    assert [v["version"] for v in r.json()["versions"]] == [1]
+    r = await client.get(f"{BASE}/pages/{page['id']}/versions/1", headers=member_auth)
+    assert r.status_code == 200, r.text
+    for page_id in (page["id"], MISSING_ID):
+        r = await _save(client, member_auth, page_id, revision=1, body_md="Member edit.\n")
+        assert r.status_code == 403, r.text
+        assert r.json()["code"] == "forbidden"
+    assert await _version_count(page["id"]) == 1
