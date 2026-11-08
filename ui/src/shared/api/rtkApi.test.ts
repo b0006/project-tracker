@@ -11,6 +11,16 @@ const probeApi = rtkApi.injectEndpoints({
   }),
 })
 
+// Any path through the real base query, for the public /auth/* calls the generated client does
+// not have yet (`/auth/register` arrives with 05.1-16).
+const rawApi = rtkApi.injectEndpoints({
+  endpoints: (build) => ({
+    raw: build.mutation<unknown, { url: string; method: string }>({
+      query: ({ url, method }) => ({ url, method, body: method === 'GET' ? undefined : {} }),
+    }),
+  }),
+})
+
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
@@ -146,6 +156,41 @@ describe('baseQueryWithReauth', () => {
     await store.dispatch(trackerApi.endpoints.logout.initiate())
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(urlOf(fetchMock.mock.calls[0])).toContain('/auth/logout')
+  })
+
+  it.each([
+    ['GET', '/auth/options'],
+    ['POST', '/auth/email-link'],
+    ['POST', '/auth/email-link/consume'],
+    ['POST', '/auth/email-link/code'],
+    ['POST', '/auth/register'],
+    ['POST', '/auth/verify-email'],
+  ])('a public %s %s never triggers a proactive refresh (Pitfall 10)', async (method, url) => {
+    const b64 = (o: object) => btoa(JSON.stringify(o)).replace(/=+$/, '')
+    setAccessToken(`${b64({ alg: 'none' })}.${b64({ exp: Math.floor(Date.now() / 1000) + 10 })}.old`)
+    fetchMock.mockImplementation(async () => json(200, {}))
+    const { store } = setup()
+    await store.dispatch(rawApi.endpoints.raw.initiate({ url, method }))
+    expect(fetchMock.mock.calls.map(urlOf)).toEqual([expect.stringMatching(new RegExp(`/api/v1${url}$`))])
+  })
+
+  it.each([
+    ['GET', '/auth/me'],
+    ['POST', '/auth/verify-email/resend'],
+  ])('a session-bound %s %s still refreshes an expiring token first', async (method, url) => {
+    const b64 = (o: object) => btoa(JSON.stringify(o)).replace(/=+$/, '')
+    setAccessToken(`${b64({ alg: 'none' })}.${b64({ exp: Math.floor(Date.now() / 1000) + 10 })}.old`)
+    fetchMock.mockImplementation(async (...call: unknown[]) =>
+      urlOf(call).includes('/auth/refresh')
+        ? json(200, { access_token: freshToken(), expires_in: 3600 })
+        : json(200, {}),
+    )
+    const { store } = setup()
+    await store.dispatch(rawApi.endpoints.raw.initiate({ url, method }))
+    const urls = fetchMock.mock.calls.map(urlOf)
+    expect(urls).toHaveLength(2)
+    expect(urls[0]).toContain('/auth/refresh')
+    expect(urls[1]).toMatch(new RegExp(`/api/v1${url}$`))
   })
 
   it('a refresh that lands after a logout does not re-arm the token (WR-33 epoch guard)', async () => {

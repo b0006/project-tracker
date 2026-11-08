@@ -11,8 +11,18 @@ import { AppRouter } from './AppRouter'
 // The route table and its guards are under test (the /github RequireLead wiring and its copy live
 // in AppRouter), not the pages: the shell and My work are stubs. Moved here from the GitHub page
 // test (ui2 IN-01), where importing `app/` went against the FSD direction.
-vi.mock('@/widgets/AppShell', () => ({ AppShell: () => <Outlet /> }))
+// The spy tells the public routes (no sidebar, header or bell) from the shelled ones.
+const shell = vi.hoisted(() => ({ renders: 0 }))
+vi.mock('@/widgets/AppShell', () => ({
+  AppShell: () => {
+    shell.renders += 1
+    return <Outlet />
+  },
+}))
 vi.mock('@/pages/MyWorkPage', () => ({ MyWorkPage: () => <div>My work page</div> }))
+vi.mock('@/pages/ChangePasswordPage', () => ({
+  ChangePasswordPage: () => <div>Change password page</div>,
+}))
 
 class NoopResizeObserver {
   observe() {}
@@ -58,6 +68,7 @@ beforeEach(() => {
   requests.length = 0
   vi.stubGlobal('fetch', fetchMock)
   setAccessToken(freshToken())
+  shell.renders = 0
 })
 
 afterEach(() => {
@@ -117,5 +128,68 @@ describe('AppRouter: /github route', () => {
     renderRoute('lead')
     expect(await screen.findByText('Worker: last seen 4 s ago')).toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 3, name: 'GitHub' })).toBeInTheDocument()
+  })
+})
+
+describe('AppRouter: /signin/link route', () => {
+  const linkUser = {
+    ...lead,
+    id: 9,
+    username: 'olga',
+    role: 'member',
+    must_change_password: true,
+  } as User
+
+  // A fresh tab opened from the email: no session in memory and the store still initializing.
+  const openLink = (url: string) => {
+    clearAccessToken()
+    window.history.replaceState(null, '', url)
+    const store = configureStore({
+      reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
+      middleware: (gDM) => gDM().concat(rtkApi.middleware),
+    })
+    fetchMock.mockImplementation(async (input: unknown) => {
+      const path = new URL((input as Request).url).pathname.replace(/^\/api\/v1/, '')
+      requests.push(path)
+      if (path === '/auth/email-link/consume')
+        return json(200, { access_token: freshToken(), expires_in: 3600, user: linkUser })
+      if (path === '/auth/me') return json(200, linkUser)
+      return json(404, { detail: 'nope', code: 'not_found' })
+    })
+    render(
+      <Provider store={store}>
+        <MemoryRouter initialEntries={['/signin/link']}>
+          <App>
+            <AppRouter />
+            <Where />
+          </App>
+        </MemoryRouter>
+      </Provider>,
+    )
+    return store
+  }
+
+  afterEach(() => window.history.replaceState(null, '', '/'))
+
+  it('is public: no shell, no session boot and no request on open', async () => {
+    openLink('/signin/link#tok123')
+    expect(await screen.findByText('Finish signing in')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument()
+    expect(window.location.hash).toBe('')
+    expect(shell.renders).toBe(0)
+    expect(requests).toEqual([])
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('a link sign-in that must change its password lands on /change-password, never in the shell', async () => {
+    const store = openLink('/signin/link#tok123')
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in' }))
+
+    expect(await screen.findByText('Change password page')).toBeInTheDocument()
+    expect(screen.getByLabelText('location')).toHaveTextContent(/^\/change-password$/)
+    expect(store.getState().auth.user).toMatchObject({ id: 9, must_change_password: true })
+    expect(shell.renders).toBe(0)
+    expect(screen.queryByText('My work page')).toBeNull()
+    expect(requests).not.toContain('/auth/refresh')
   })
 })
