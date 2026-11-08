@@ -15,6 +15,7 @@ distinct from the hand-written ticket endpoints.
 from __future__ import annotations
 
 from contextlib import AbstractAsyncContextManager
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Path
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -26,13 +27,14 @@ from ...integrations.github_client import GitHubClient, GitHubError
 from ...models import User
 from ...schemas import (
     DevelopmentResponse,
+    GithubStatusResponse,
     ResyncHeld,
     ResyncMove,
     ResyncRequest,
     ResyncResponse,
 )
 from ...services import github_service, ticket_service
-from ...worker import runners
+from ...worker import health, runners
 
 router = APIRouter()
 
@@ -96,4 +98,30 @@ async def resync_github(
             if o.moved is not None
         ],
         held=[ResyncHeld(key=o.key, status=o.held) for o in result.held if o.held is not None],
+    )
+
+
+@router.get("/github/status", response_model=GithubStatusResponse)
+async def get_github_status(
+    me: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> GithubStatusResponse:
+    """Lead only (D-07). Whether the worker is alive (heartbeat age in whole seconds, null when
+    it never ran), whether the webhook secret, the token and the delivery sweep are configured
+    (booleans only, never the values), the inbox counts, the newest delivery and the number of
+    unmapped GitHub accounts."""
+    # The heartbeat is a small local file; the adapter reads it so the service never touches
+    # the worker package.
+    beat = health.read_heartbeat(settings.WORKER_HEARTBEAT_PATH)
+    view = await github_service.status(db, actor=me, heartbeat=beat, now=datetime.now(UTC))
+    await db.commit()
+    return GithubStatusResponse(
+        org=view.org,
+        webhook_configured=view.webhook_configured,
+        token_configured=view.token_configured,
+        sweep_configured=view.sweep_configured,
+        worker=view.worker,
+        queue=view.queue,
+        unmapped_count=view.unmapped_count,
+        last_delivery=view.last_delivery,
     )

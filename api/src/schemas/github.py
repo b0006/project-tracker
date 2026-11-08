@@ -143,3 +143,41 @@ class ResyncResponse(BaseModel):
     incomplete: bool
     moved: list[ResyncMove]
     held: list[ResyncHeld]
+
+
+# ── Lead status (D-07, D-23, D-24) ───────────────────────────────────────────────────────────
+
+
+class WorkerHealth(BaseModel):
+    """The worker heartbeat as of the response: whole seconds since the last tick (never
+    negative), or null when no heartbeat file exists or it cannot be read. `last_tick_ok` is
+    false when the last tick raised."""
+
+    age_seconds: int | None
+    last_tick_ok: bool | None
+
+
+class QueueCounts(BaseModel):
+    pending: int
+    failed: int
+
+
+class LastDelivery(BaseModel):
+    received_at: datetime
+    event: str
+    action: str | None
+
+
+class GithubStatusResponse(BaseModel):
+    """`GET /github/status` (lead only). Configuration is booleans only: never the webhook
+    secret, the token, the hook id or a file path. `sweep_configured` needs the token, the hook
+    id and the hook scope (D-23). `last_delivery` is the newest inbox row, a ping included."""
+
+    org: str
+    webhook_configured: bool
+    token_configured: bool
+    sweep_configured: bool
+    worker: WorkerHealth
+    queue: QueueCounts
+    unmapped_count: int
+    last_delivery: LastDelivery | None

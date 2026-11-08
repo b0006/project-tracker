@@ -1233,6 +1233,59 @@
         "title": "GithubHint",
         "type": "object"
       },
+      "GithubStatusResponse": {
+        "description": "`GET /github/status` (lead only). Configuration is booleans only: never the webhook\nsecret, the token, the hook id or a file path. `sweep_configured` needs the token, the hook\nid and the hook scope (D-23). `last_delivery` is the newest inbox row, a ping included.",
+        "properties": {
+          "last_delivery": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LastDelivery"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "org": {
+            "title": "Org",
+            "type": "string"
+          },
+          "queue": {
+            "$ref": "#/components/schemas/QueueCounts"
+          },
+          "sweep_configured": {
+            "title": "Sweep Configured",
+            "type": "boolean"
+          },
+          "token_configured": {
+            "title": "Token Configured",
+            "type": "boolean"
+          },
+          "unmapped_count": {
+            "title": "Unmapped Count",
+            "type": "integer"
+          },
+          "webhook_configured": {
+            "title": "Webhook Configured",
+            "type": "boolean"
+          },
+          "worker": {
+            "$ref": "#/components/schemas/WorkerHealth"
+          }
+        },
+        "required": [
+          "org",
+          "webhook_configured",
+          "token_configured",
+          "sweep_configured",
+          "worker",
+          "queue",
+          "unmapped_count",
+          "last_delivery"
+        ],
+        "title": "GithubStatusResponse",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "code": {
@@ -1286,6 +1339,37 @@
           "status"
         ],
         "title": "InviteResult",
+        "type": "object"
+      },
+      "LastDelivery": {
+        "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action"
+          },
+          "event": {
+            "title": "Event",
+            "type": "string"
+          },
+          "received_at": {
+            "format": "date-time",
+            "title": "Received At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "received_at",
+          "event",
+          "action"
+        ],
+        "title": "LastDelivery",
         "type": "object"
       },
       "LoginRequest": {
@@ -1845,6 +1929,24 @@
           "ci"
         ],
         "title": "PrSummary",
+        "type": "object"
+      },
+      "QueueCounts": {
+        "properties": {
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "pending": {
+            "title": "Pending",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pending",
+          "failed"
+        ],
+        "title": "QueueCounts",
         "type": "object"
       },
       "RefreshResponse": {
@@ -3579,6 +3681,39 @@
         ],
         "title": "ValidationError",
         "type": "object"
+      },
+      "WorkerHealth": {
+        "description": "The worker heartbeat as of the response: whole seconds since the last tick (never\nnegative), or null when no heartbeat file exists or it cannot be read. `last_tick_ok` is\nfalse when the last tick raised.",
+        "properties": {
+          "age_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age Seconds"
+          },
+          "last_tick_ok": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Tick Ok"
+          }
+        },
+        "required": [
+          "age_seconds",
+          "last_tick_ok"
+        ],
+        "title": "WorkerHealth",
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -4530,6 +4665,33 @@
           }
         ],
         "summary": "Resync Github",
+        "tags": [
+          "github"
+        ]
+      }
+    },
+    "/github/status": {
+      "get": {
+        "description": "Lead only (D-07). Whether the worker is alive (heartbeat age in whole seconds, null when\nit never ran), whether the webhook secret, the token and the delivery sweep are configured\n(booleans only, never the values), the inbox counts, the newest delivery and the number of\nunmapped GitHub accounts.",
+        "operationId": "get_github_status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GithubStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Github Status",
         "tags": [
           "github"
         ]

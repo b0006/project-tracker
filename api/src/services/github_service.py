@@ -67,10 +67,19 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core import github_keys
+from ..core.config import settings
 from ..core.errors import BadRequestError
 from ..core.ticket_keys import format_ticket_key
 from ..models import GithubDelivery, GithubUnmappedAccount, Ticket, TicketGitLink, User
-from ..schemas import DevBranch, DevPullRequest, GitAuthor, PrSummary
+from ..schemas import (
+    DevBranch,
+    DevPullRequest,
+    GitAuthor,
+    LastDelivery,
+    PrSummary,
+    QueueCounts,
+    WorkerHealth,
+)
 from . import github_parser, ticket_service, user_service
 from .authz import Actor, require_lead
 from .event_logger import log_event
@@ -2130,3 +2139,86 @@ async def apply_discovered(
             continue
         outcomes.append(await _settle(db, ticket, before=status, now=now))
     return outcomes
+
+
+# ── Lead status (D-07, D-23, D-24) ───────────────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class GithubStatusView:
+    org: str
+    webhook_configured: bool
+    token_configured: bool
+    sweep_configured: bool
+    worker: WorkerHealth
+    queue: QueueCounts
+    unmapped_count: int
+    last_delivery: LastDelivery | None
+
+
+def token_configured() -> bool:
+    return bool(settings.GITHUB_TOKEN)
+
+
+def sweep_configured() -> bool:
+    """The missed-delivery sweep needs the token, the hook id and the hook scope (D-23)."""
+    return bool(settings.GITHUB_TOKEN and settings.GITHUB_HOOK_ID and settings.GITHUB_HOOK_SCOPE)
+
+
+def worker_health(heartbeat: dict[str, Any] | None, now: datetime) -> WorkerHealth:
+    """Whole seconds since the heartbeat's `ts` (rounded down, never negative), or null when
+    there is no heartbeat or its `ts` cannot be read. Pure: the adapter reads the file."""
+    if heartbeat is None:
+        return WorkerHealth(age_seconds=None, last_tick_ok=None)
+    ok = heartbeat.get("last_tick_ok")
+    ok = ok if isinstance(ok, bool) else None
+    ts = _parse_iso(heartbeat.get("ts"))
+    if ts is None:
+        return WorkerHealth(age_seconds=None, last_tick_ok=ok)
+    age = int((now.astimezone(UTC) - ts).total_seconds() // 1)
+    return WorkerHealth(age_seconds=max(age, 0), last_tick_ok=ok)
+
+
+async def status(
+    db: AsyncSession, *, actor: Actor, heartbeat: dict[str, Any] | None, now: datetime
+) -> GithubStatusView:
+    """The lead's automation status (GitHub page). Lead only, checked first. Configuration is
+    reported as booleans only; the worker age comes from the heartbeat the adapter read."""
+    require_lead(actor)
+    counts = dict(
+        (
+            await db.execute(
+                select(GithubDelivery.status, func.count())
+                .where(GithubDelivery.status.in_(("pending", "failed")))
+                .group_by(GithubDelivery.status)
+            )
+        ).all()
+    )
+    newest = (
+        await db.execute(
+            select(GithubDelivery.received_at, GithubDelivery.event, GithubDelivery.action)
+            .order_by(GithubDelivery.received_at.desc(), GithubDelivery.id.desc())
+            .limit(1)
+        )
+    ).first()
+    unmapped = (
+        await db.execute(
+            select(func.count())
+            .select_from(GithubUnmappedAccount)
+            .where(GithubUnmappedAccount.dismissed_at.is_(None))
+        )
+    ).scalar_one()
+    return GithubStatusView(
+        org=settings.GITHUB_ORG,
+        webhook_configured=bool(settings.GITHUB_WEBHOOK_SECRET),
+        token_configured=token_configured(),
+        sweep_configured=sweep_configured(),
+        worker=worker_health(heartbeat, now),
+        queue=QueueCounts(pending=counts.get("pending", 0), failed=counts.get("failed", 0)),
+        unmapped_count=unmapped,
+        last_delivery=(
+            None
+            if newest is None
+            else LastDelivery(received_at=newest[0], event=newest[1], action=newest[2])
+        ),
+    )

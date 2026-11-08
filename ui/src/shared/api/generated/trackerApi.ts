@@ -101,6 +101,13 @@ const injectedRtkApi = api
           invalidatesTags: ["github"],
         },
       ),
+      getGithubStatus: build.query<
+        GetGithubStatusApiResponse,
+        GetGithubStatusApiArg
+      >({
+        query: () => ({ url: `/github/status` }),
+        providesTags: ["github"],
+      }),
       getMyWork: build.query<GetMyWorkApiResponse, GetMyWorkApiArg>({
         query: () => ({ url: `/me/work` }),
         providesTags: ["team"],
@@ -319,6 +326,9 @@ export type ResyncGithubApiResponse =
 export type ResyncGithubApiArg = {
   resyncRequest: ResyncRequest;
 };
+export type GetGithubStatusApiResponse =
+  /** status 200 Successful Response */ GithubStatusResponse;
+export type GetGithubStatusApiArg = void;
 export type GetMyWorkApiResponse =
   /** status 200 Successful Response */ MyWorkResponse;
 export type GetMyWorkApiArg = void;
@@ -595,6 +605,29 @@ export type ResyncResponse = {
 };
 export type ResyncRequest = {
   ticket?: string | null;
+};
+export type LastDelivery = {
+  action: string | null;
+  event: string;
+  received_at: string;
+};
+export type QueueCounts = {
+  failed: number;
+  pending: number;
+};
+export type WorkerHealth = {
+  age_seconds: number | null;
+  last_tick_ok: boolean | null;
+};
+export type GithubStatusResponse = {
+  last_delivery: LastDelivery | null;
+  org: string;
+  queue: QueueCounts;
+  sweep_configured: boolean;
+  token_configured: boolean;
+  unmapped_count: number;
+  webhook_configured: boolean;
+  worker: WorkerHealth;
 };
 export type ReportCycleInfo = {
   first_day: string;
@@ -886,6 +919,8 @@ export const {
   useCycleUnassignedQuery,
   useLazyCycleUnassignedQuery,
   useResyncGithubMutation,
+  useGetGithubStatusQuery,
+  useLazyGetGithubStatusQuery,
   useGetMyWorkQuery,
   useLazyGetMyWorkQuery,
   useGetMyReportQuery,
