@@ -38,6 +38,10 @@ Identity (D-17, D-19, D-21): `resolve_actor` credits every move and event to the
 the GitHub account (numeric id first, then a case-insensitive login match that binds the id), or
 to the `github` system user, queueing the unknown account in `github_unmapped_accounts`.
 
+Read side (D-25): `development` (a ticket's PRs and branches in the Edge 13 order, authors
+mapped to teammates) and `pr_summaries` (the most advanced driving PR per ticket, one query per
+page) read stored snapshots only.
+
 No network code here, ever: anything that talks to api.github.com lives in the worker runners,
 which fetch first and then call this module in short transactions.
 """
@@ -49,6 +53,7 @@ from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import quote
 
 from sqlalchemy import delete, func, or_, select, text, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -56,7 +61,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core import github_keys
 from ..core.errors import BadRequestError
+from ..core.ticket_keys import format_ticket_key
 from ..models import GithubDelivery, GithubUnmappedAccount, Ticket, TicketGitLink, User
+from ..schemas import DevBranch, DevPullRequest, GitAuthor, PrSummary
 from . import github_parser, ticket_service, user_service
 from .authz import Actor
 from .event_logger import log_event
@@ -1057,3 +1064,228 @@ async def recompute(
         db, actor=actor, ticket=ticket, patch={"status": target}, event_extra=extra
     )
     return target
+
+
+# ── Read side: a ticket's Development data and the PR summary on ticket rows (D-25) ──────────
+#
+# Stored snapshots only: nothing here calls GitHub or writes a row. REST
+# (`GET /tickets/{ref}/development`, `TicketResponse.pr`) and MCP (`ticket_dev_status`, 04-14)
+# read the same functions.
+
+_GITHUB = "https://github.com"
+
+# Edge 13: ready open, draft, merged, closed (unknown last) within driving, then linked-only.
+_DEV_PR_RANK = {"open": 0, "draft": 1, "merged": 2, "closed": 3, "unknown": 4}
+# D-25: the most advanced driving PR, merged > open ready > draft > closed.
+_SUMMARY_RANK = {"merged": 0, "open": 1, "draft": 2, "closed": 3}
+
+
+@dataclass(frozen=True)
+class DevelopmentView:
+    """A ticket's branches and PRs in the server-defined order (Edge 13)."""
+
+    ticket_key: str
+    pull_requests: list[DevPullRequest]
+    branches: list[DevBranch]
+
+
+def _pr_phase(state: str, draft: bool) -> str:
+    """`open` (ready), `draft`, `merged`, `closed` or `unknown`."""
+    if state == "open":
+        return "draft" if draft else "open"
+    return state
+
+
+def merged_into_default(state: str, base_ref: str | None, default_branch: str | None) -> bool:
+    """Whether a PR counts as merged for DONE: the same test `desired_status` applies (D-15)."""
+    return state == "merged" and base_ref == default_branch
+
+
+def _stamp(link: TicketGitLink) -> datetime:
+    return link.gh_updated_at or link.updated_at
+
+
+def _repo_name(repo: str) -> str:
+    return repo.split("/", 1)[-1]
+
+
+def branch_url(repo: str, ref: str) -> str:
+    """`https://github.com/{repo}/tree/{ref}`, escaped, so a ref can never leave the path."""
+    return f"{_GITHUB}/{quote(repo, safe='/')}/tree/{quote(ref, safe='/')}"
+
+
+async def _authors(db: AsyncSession, links: Sequence[TicketGitLink]) -> dict[int, GitAuthor]:
+    """The mapped teammate behind each link's GitHub account, in one users query: a user whose
+    bound `github_user_id` is the account's id, else one whose `github_login` matches
+    case-insensitively and is not bound to another id. The system user is never matched."""
+    ids = {link.author_github_id for link in links if link.author_github_id is not None}
+    logins = {link.author_login.lower() for link in links if link.author_login}
+    users: list[User] = []
+    if ids or logins:
+        conditions = []
+        if ids:
+            conditions.append(User.github_user_id.in_(sorted(ids)))
+        if logins:
+            conditions.append(func.lower(User.github_login).in_(sorted(logins)))
+        rows = await db.execute(
+            select(User).where(User.is_system.is_(False), or_(*conditions)).order_by(User.id)
+        )
+        users = list(rows.scalars())
+    by_id = {u.github_user_id: u for u in users if u.github_user_id is not None}
+    by_login: dict[str, User] = {}
+    for u in users:
+        if u.github_login:
+            by_login.setdefault(u.github_login.lower(), u)
+
+    out: dict[int, GitAuthor] = {}
+    for link in links:
+        gid, login = link.author_github_id, link.author_login
+        user = by_id.get(gid) if gid is not None else None
+        if user is None and login:
+            held = by_login.get(login.lower())
+            if held is not None and (
+                held.github_user_id is None or gid is None or held.github_user_id == gid
+            ):
+                user = held
+        out[link.id] = GitAuthor(
+            login=login,
+            user_id=user.id if user is not None else None,
+            name=user.name if user is not None else None,
+        )
+    return out
+
+
+async def development(db: AsyncSession, ticket: Ticket) -> DevelopmentView:
+    """The ticket's PRs and branches from stored snapshots (D-25), in the Edge 13 order:
+
+    - PRs: driving before linked-only; within each, ready open, draft, merged, closed (unknown
+      last); newest GitHub update first; ties by PR number, then repo;
+    - branches: driving before linked-only, existing before deleted, then by name (repo, id as
+      the last tie-breakers). A branch that is the head of a listed PR is not repeated.
+    """
+    links = list(
+        (
+            await db.execute(
+                select(TicketGitLink)
+                .where(TicketGitLink.ticket_id == ticket.id)
+                .order_by(TicketGitLink.id)
+            )
+        ).scalars()
+    )
+    prs = [link for link in links if link.kind == "pr"]
+    heads = {(p.repo_full_name, p.ref) for p in prs}
+    branches = [
+        link
+        for link in links
+        if link.kind == "branch" and (link.repo_full_name, link.ref) not in heads
+    ]
+    authors = await _authors(db, [*prs, *branches])
+
+    prs.sort(
+        key=lambda p: (
+            not p.drives,
+            _DEV_PR_RANK.get(_pr_phase(p.state, p.draft), len(_DEV_PR_RANK)),
+            -_stamp(p).timestamp(),
+            p.pr_number or 0,
+            p.repo_full_name,
+            p.id,
+        )
+    )
+    branches.sort(key=lambda b: (not b.drives, b.state != "open", b.ref, b.repo_full_name, b.id))
+    return DevelopmentView(
+        ticket_key=format_ticket_key(ticket.id),
+        pull_requests=[
+            DevPullRequest(
+                id=p.id,
+                repo=p.repo_full_name,
+                repo_name=_repo_name(p.repo_full_name),
+                number=p.pr_number or 0,
+                title=p.title,
+                url=p.url,
+                state=p.state,
+                draft=bool(p.draft),
+                head_ref=p.ref,
+                base_ref=p.base_ref,
+                default_branch=p.default_branch,
+                merged_into_default=merged_into_default(p.state, p.base_ref, p.default_branch),
+                review_state=p.review_state,
+                ci_state=p.ci_state,
+                is_revert=bool(p.is_revert),
+                drives=bool(p.drives),
+                source=p.source,
+                author=authors[p.id],
+                updated_at=_stamp(p),
+            )
+            for p in prs
+        ],
+        branches=[
+            DevBranch(
+                id=b.id,
+                repo=b.repo_full_name,
+                repo_name=_repo_name(b.repo_full_name),
+                ref=b.ref,
+                url=branch_url(b.repo_full_name, b.ref),
+                exists=b.state == "open",
+                drives=bool(b.drives),
+                author=authors[b.id],
+                updated_at=_stamp(b),
+            )
+            for b in branches
+        ],
+    )
+
+
+async def pr_summaries(db: AsyncSession, ticket_ids: Iterable[int]) -> dict[int, PrSummary]:
+    """`{ticket_id: PrSummary}` for every ticket with at least one driving PR, in one
+    `ticket_git_links` query for the whole page (D-25, T-04-21).
+
+    Only driving, non-revert PRs in a known state count; the chosen PR is the most advanced
+    (merged > open ready > draft > closed; newest update, then PR number, then repo break
+    ties) and lends its review and CI state. Tickets with only linked-only or revert PRs, or no
+    links, are absent (their rows carry `pr: null`).
+    """
+    wanted = sorted(set(ticket_ids))
+    if not wanted:
+        return {}
+    rows = (
+        await db.execute(
+            select(
+                TicketGitLink.ticket_id,
+                TicketGitLink.repo_full_name,
+                TicketGitLink.pr_number,
+                TicketGitLink.state,
+                TicketGitLink.draft,
+                TicketGitLink.review_state,
+                TicketGitLink.ci_state,
+                TicketGitLink.gh_updated_at,
+                TicketGitLink.updated_at,
+            ).where(
+                TicketGitLink.ticket_id.in_(wanted),
+                TicketGitLink.kind == "pr",
+                TicketGitLink.drives.is_(True),
+                TicketGitLink.is_revert.is_(False),
+                TicketGitLink.state.in_(("open", "closed", "merged")),
+            )
+        )
+    ).all()
+    grouped: dict[int, list[Any]] = {}
+    for r in rows:
+        grouped.setdefault(r.ticket_id, []).append(r)
+    out: dict[int, PrSummary] = {}
+    for ticket_id, prs in grouped.items():
+        best = min(
+            prs,
+            key=lambda r: (
+                _SUMMARY_RANK[_pr_phase(r.state, bool(r.draft))],
+                -(r.gh_updated_at or r.updated_at).timestamp(),
+                r.pr_number or 0,
+                r.repo_full_name,
+            ),
+        )
+        out[ticket_id] = PrSummary(
+            count=len(prs),
+            state=_pr_phase(best.state, bool(best.draft)),
+            review=best.review_state,
+            ci=best.ci_state,
+        )
+    return out

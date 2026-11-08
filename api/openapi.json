@@ -871,6 +871,243 @@
         "title": "DashboardStats",
         "type": "object"
       },
+      "DevBranch": {
+        "properties": {
+          "author": {
+            "$ref": "#/components/schemas/GitAuthor"
+          },
+          "drives": {
+            "title": "Drives",
+            "type": "boolean"
+          },
+          "exists": {
+            "title": "Exists",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "repo": {
+            "title": "Repo",
+            "type": "string"
+          },
+          "repo_name": {
+            "title": "Repo Name",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "repo",
+          "repo_name",
+          "ref",
+          "url",
+          "exists",
+          "drives",
+          "author",
+          "updated_at"
+        ],
+        "title": "DevBranch",
+        "type": "object"
+      },
+      "DevPullRequest": {
+        "properties": {
+          "author": {
+            "$ref": "#/components/schemas/GitAuthor"
+          },
+          "base_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Ref"
+          },
+          "ci_state": {
+            "enum": [
+              "none",
+              "pending",
+              "success",
+              "failure"
+            ],
+            "title": "Ci State",
+            "type": "string"
+          },
+          "default_branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Branch"
+          },
+          "draft": {
+            "title": "Draft",
+            "type": "boolean"
+          },
+          "drives": {
+            "title": "Drives",
+            "type": "boolean"
+          },
+          "head_ref": {
+            "title": "Head Ref",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "is_revert": {
+            "title": "Is Revert",
+            "type": "boolean"
+          },
+          "merged_into_default": {
+            "title": "Merged Into Default",
+            "type": "boolean"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "repo": {
+            "title": "Repo",
+            "type": "string"
+          },
+          "repo_name": {
+            "title": "Repo Name",
+            "type": "string"
+          },
+          "review_state": {
+            "enum": [
+              "none",
+              "review_required",
+              "approved",
+              "changes_requested"
+            ],
+            "title": "Review State",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "webhook",
+              "reconcile",
+              "manual"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "open",
+              "closed",
+              "merged",
+              "unknown"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "id",
+          "repo",
+          "repo_name",
+          "number",
+          "title",
+          "url",
+          "state",
+          "draft",
+          "head_ref",
+          "base_ref",
+          "default_branch",
+          "merged_into_default",
+          "review_state",
+          "ci_state",
+          "is_revert",
+          "drives",
+          "source",
+          "author",
+          "updated_at"
+        ],
+        "title": "DevPullRequest",
+        "type": "object"
+      },
+      "DevelopmentResponse": {
+        "description": "`GET /tickets/{ticket_ref}/development`. The order is server-defined and stable (Edge 13):\ndriving PRs (ready open, draft, merged, closed; newest update first; ties by PR number), then\nlinked-only PRs in the same order; branches driving before linked, existing before deleted,\nthen by name. A branch that is the head of a listed PR is not repeated.",
+        "properties": {
+          "branches": {
+            "items": {
+              "$ref": "#/components/schemas/DevBranch"
+            },
+            "title": "Branches",
+            "type": "array"
+          },
+          "pull_requests": {
+            "items": {
+              "$ref": "#/components/schemas/DevPullRequest"
+            },
+            "title": "Pull Requests",
+            "type": "array"
+          },
+          "ticket_key": {
+            "title": "Ticket Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket_key",
+          "pull_requests",
+          "branches"
+        ],
+        "title": "DevelopmentResponse",
+        "type": "object"
+      },
       "EventResponse": {
         "properties": {
           "actor_id": {
@@ -923,6 +1160,51 @@
           "ticket_key"
         ],
         "title": "EventResponse",
+        "type": "object"
+      },
+      "GitAuthor": {
+        "description": "The GitHub account behind a PR or a push. `user_id` and `name` are the mapped teammate\n(bound numeric id first, else a case-insensitive login match), or null when unmapped.",
+        "properties": {
+          "login": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Login"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          }
+        },
+        "required": [
+          "login",
+          "user_id",
+          "name"
+        ],
+        "title": "GitAuthor",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -5049,6 +5331,56 @@
         "summary": "Add Comment",
         "tags": [
           "comments"
+        ]
+      }
+    },
+    "/tickets/{ticket_ref}/development": {
+      "get": {
+        "description": "The ticket's pull requests and branches from stored GitHub snapshots, in a stable\nserver-defined order (driving PRs first). Any signed-in teammate may read it.",
+        "operationId": "get_ticket_development",
+        "parameters": [
+          {
+            "description": "Ticket key like UL-42, or the bare number",
+            "in": "path",
+            "name": "ticket_ref",
+            "required": true,
+            "schema": {
+              "description": "Ticket key like UL-42, or the bare number",
+              "title": "Ticket Ref",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevelopmentResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Ticket Development",
+        "tags": [
+          "github"
         ]
       }
     },

@@ -4,6 +4,7 @@ export const addTagTypes = [
   "cycles",
   "team",
   "reports",
+  "github",
   "users",
 ] as const;
 const injectedRtkApi = api
@@ -161,6 +162,15 @@ const injectedRtkApi = api
       teamStatus: build.query<TeamStatusApiResponse, TeamStatusApiArg>({
         query: () => ({ url: `/team/status` }),
         providesTags: ["team"],
+      }),
+      getTicketDevelopment: build.query<
+        GetTicketDevelopmentApiResponse,
+        GetTicketDevelopmentApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/tickets/${queryArg.ticketRef}/development`,
+        }),
+        providesTags: ["github"],
       }),
       takeTicket: build.mutation<TakeTicketApiResponse, TakeTicketApiArg>({
         query: (queryArg) => ({
@@ -338,6 +348,12 @@ export type SpecProgressApiArg = void;
 export type TeamStatusApiResponse =
   /** status 200 Successful Response */ TeamStatusResponse;
 export type TeamStatusApiArg = void;
+export type GetTicketDevelopmentApiResponse =
+  /** status 200 Successful Response */ DevelopmentResponse;
+export type GetTicketDevelopmentApiArg = {
+  /** Ticket key like UL-42, or the bare number */
+  ticketRef: string;
+};
 export type TakeTicketApiResponse =
   /** status 200 Successful Response */ TicketResponse;
 export type TakeTicketApiArg = {
@@ -712,6 +728,48 @@ export type TeamStatusResponse = {
   stuck_after_days: number;
   today: string;
 };
+export type GitAuthor = {
+  login: string | null;
+  name: string | null;
+  user_id: number | null;
+};
+export type DevBranch = {
+  author: GitAuthor;
+  drives: boolean;
+  exists: boolean;
+  id: number;
+  ref: string;
+  repo: string;
+  repo_name: string;
+  updated_at: string;
+  url: string;
+};
+export type DevPullRequest = {
+  author: GitAuthor;
+  base_ref: string | null;
+  ci_state: "none" | "pending" | "success" | "failure";
+  default_branch: string | null;
+  draft: boolean;
+  drives: boolean;
+  head_ref: string;
+  id: number;
+  is_revert: boolean;
+  merged_into_default: boolean;
+  number: number;
+  repo: string;
+  repo_name: string;
+  review_state: "none" | "review_required" | "approved" | "changes_requested";
+  source: "webhook" | "reconcile" | "manual";
+  state: "open" | "closed" | "merged" | "unknown";
+  title: string | null;
+  updated_at: string;
+  url: string | null;
+};
+export type DevelopmentResponse = {
+  branches: DevBranch[];
+  pull_requests: DevPullRequest[];
+  ticket_key: string;
+};
 export type TemporaryPasswordResponse = {
   temporary_password: string;
   user: UserResponse;
@@ -760,6 +818,8 @@ export const {
   useLazySpecProgressQuery,
   useTeamStatusQuery,
   useLazyTeamStatusQuery,
+  useGetTicketDevelopmentQuery,
+  useLazyGetTicketDevelopmentQuery,
   useTakeTicketMutation,
   useListUsersQuery,
   useLazyListUsersQuery,

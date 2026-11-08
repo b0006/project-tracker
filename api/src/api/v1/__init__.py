@@ -8,6 +8,7 @@ from . import (
     csp_report,
     cycles,
     dashboard,
+    github,
     github_webhook,
     health,
     labels,
@@ -36,6 +37,8 @@ router.include_router(cycles.router, tags=["cycles"])
 router.include_router(reports.router, tags=["reports"])
 # No prefix: /team/status, /me/work and /specs/progress (one read model, D-13).
 router.include_router(team.router, tags=["team"])
+# No prefix: /tickets/{ticket_ref}/development and, later, the /github/* lead routes (D-25).
+router.include_router(github.router, tags=["github"])
 router.include_router(health.router, tags=["health"])
 router.include_router(csp_report.router, tags=["csp"])
 # Public, HMAC-verified GitHub receiver (D-08); hidden from the schema like csp-report.

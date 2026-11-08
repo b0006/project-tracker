@@ -26,6 +26,7 @@ from .cycle import (
 )
 from .dashboard import DashboardResponse, DashboardStats
 from .event import EventResponse, MarkReadRequest, NotificationResponse, UnreadCountResponse
+from .github import DevBranch, DevelopmentResponse, DevPullRequest, GitAuthor, PrSummary
 from .report import (
     CreateDraftsRequest,
     CreateDraftsResponse,
@@ -96,7 +97,11 @@ __all__ = [
     "CycleResponse",
     "DashboardResponse",
     "DashboardStats",
+    "DevBranch",
+    "DevPullRequest",
+    "DevelopmentResponse",
     "EventResponse",
+    "GitAuthor",
     "LoginRequest",
     "LoginResponse",
     "MarkReadRequest",
@@ -110,6 +115,7 @@ __all__ = [
     "PlanItem",
     "PlanRequest",
     "PlanResponse",
+    "PrSummary",
     "RefreshResponse",
     "ReportCycleInfo",
     "ReportRegenerateRequest",

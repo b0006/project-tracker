@@ -12,15 +12,18 @@ const config = {
   exportName: 'trackerApi',
   hooks: { queries: true, lazyQueries: true, mutations: true },
   tag: true,
-  // Only the auth, users, cycles, reports and team tags. Other endpoints are still hand-written
-  // per entity (D-33), and generating them would collide with those names. The api-tokens router has
-  // its own tag. Cycle handler names (getCycle, listCycles, cycleHistory, closeCycle) and report
+  // Only the auth, users, cycles, reports, team and github tags. Other endpoints are still
+  // hand-written per entity (D-33), and generating them would collide with those names. The
+  // api-tokens router has its own tag. Cycle handler names (getCycle, listCycles, cycleHistory, closeCycle) and report
   // handler names (getMyReport, saveReport, regenerateReport, submitReport) are distinct from
   // every hand-written endpoint, and so are the team handler names (teamStatus, getMyWork,
-  // specProgress; getMyWork, not getDashboard).
+  // specProgress; getMyWork, not getDashboard). The github handler names (getTicketDevelopment,
+  // and later getGithubStatus, listGithubDeliveries, listSystemJobs, resyncGithub,
+  // listUnmappedAccounts, mapUnmappedAccount, dismissUnmappedAccount) never collide with the
+  // hand-written ticket endpoints. The generated addTagTypes gains 'github' on its own.
   filterEndpoints: (_name, def) =>
     (def.operation.tags ?? []).some((t) =>
-      ['auth', 'users', 'cycles', 'reports', 'team'].includes(t),
+      ['auth', 'users', 'cycles', 'reports', 'team', 'github'].includes(t),
     ),
 }
 

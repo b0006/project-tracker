@@ -1,0 +1,86 @@
+"""GitHub read schemas (D-25): a ticket's Development data and the compact PR summary on ticket
+rows.
+
+Everything here comes from stored `ticket_git_links` snapshots; no request reaches GitHub. Text
+fields (titles, refs, logins) are untrusted org-member input: the API returns them as plain text,
+the UI renders them as text and guards links with `safeGithubUrl` (T-04-18).
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel
+
+PrState = Literal["open", "closed", "merged", "unknown"]
+ReviewState = Literal["none", "review_required", "approved", "changes_requested"]
+CiState = Literal["none", "pending", "success", "failure"]
+LinkSource = Literal["webhook", "reconcile", "manual"]
+
+
+class GitAuthor(BaseModel):
+    """The GitHub account behind a PR or a push. `user_id` and `name` are the mapped teammate
+    (bound numeric id first, else a case-insensitive login match), or null when unmapped."""
+
+    login: str | None
+    user_id: int | None
+    name: str | None
+
+
+class DevPullRequest(BaseModel):
+    id: int  # the link row id (stable per ticket and PR)
+    repo: str  # `owner/name`
+    repo_name: str  # the repo without the owner, for `project-tracker#12`
+    number: int
+    title: str | None
+    url: str | None  # GitHub's html_url from the snapshot
+    state: PrState
+    draft: bool
+    head_ref: str
+    base_ref: str | None
+    default_branch: str | None
+    # Merged into the repo's default branch: only this counts as DONE (D-15). A merge into
+    # another branch (e.g. develop) is false, with `base_ref` saying where it went.
+    merged_into_default: bool
+    review_state: ReviewState
+    ci_state: CiState
+    is_revert: bool
+    drives: bool  # false = "Linked only": the key is only in the body or commits (D-11)
+    source: LinkSource
+    author: GitAuthor
+    updated_at: datetime  # GitHub's updated_at when known, else when the tracker stored it
+
+
+class DevBranch(BaseModel):
+    id: int
+    repo: str
+    repo_name: str
+    ref: str
+    url: str  # `https://github.com/{repo}/tree/{ref}`, built server-side
+    exists: bool  # false once the branch was deleted on GitHub
+    drives: bool
+    author: GitAuthor  # who pushed last
+    updated_at: datetime
+
+
+class DevelopmentResponse(BaseModel):
+    """`GET /tickets/{ticket_ref}/development`. The order is server-defined and stable (Edge 13):
+    driving PRs (ready open, draft, merged, closed; newest update first; ties by PR number), then
+    linked-only PRs in the same order; branches driving before linked, existing before deleted,
+    then by name. A branch that is the head of a listed PR is not repeated."""
+
+    ticket_key: str
+    pull_requests: list[DevPullRequest]
+    branches: list[DevBranch]
+
+
+class PrSummary(BaseModel):
+    """The most advanced driving PR of a ticket (merged > open ready > draft > closed), on every
+    REST ticket row. `count` is the number of driving PRs; revert and linked-only PRs are not
+    counted, so a ticket with only those has `pr: null`."""
+
+    count: int
+    state: Literal["open", "draft", "merged", "closed"]
+    review: ReviewState
+    ci: CiState
