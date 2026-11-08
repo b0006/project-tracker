@@ -13,6 +13,10 @@
   release.env < compose up < this release's migrate container check < api health < worker
   health < the webhook fail-closed smoke < the edge site (T-04-47, T-04-50).
 - No line logs, echoes or prints `openssl` output except the append into the env file.
+- The Resend key check (Phase 5.1, D-16) runs for real between its markers: a missing or empty
+  `RESEND_API_KEY` logs one warning and the deploy goes on; a present key logs nothing, and
+  its value never reaches the output (T-05.1-05). It sits after the github secret check and
+  before the build.
 """
 
 from __future__ import annotations
@@ -29,6 +33,8 @@ START = "# --- github env keys"
 END = "# --- end github env keys"
 CHECK_START = "# --- github secret check"
 CHECK_END = "# --- end github secret check"
+RESEND_START = "# --- resend key check"
+RESEND_END = "# --- end resend key check"
 
 needs_tools = pytest.mark.skipif(
     shutil.which("bash") is None or shutil.which("openssl") is None,
@@ -356,3 +362,63 @@ def test_the_rollback_flips_current_only_when_the_older_release_came_up():
     restore = _shell_commands(rollback[split:])
     assert "docker stop ulbi-tracker-api-1 ulbi-tracker-worker-1" in restore
     assert not any("$DC" in c for c in commands + restore)
+
+
+def _run_resend(env_file: Path) -> subprocess.CompletedProcess:
+    return _run_block(env_file, start=RESEND_START, end=RESEND_END)
+
+
+@needs_tools
+@pytest.mark.parametrize(
+    "env",
+    [
+        "JWT_SECRET=x\nGITHUB_ORG=o\n",  # no RESEND_API_KEY line
+        "JWT_SECRET=x\nRESEND_API_KEY=\n",  # an empty value
+        'RESEND_API_KEY=""\n',  # empty between quotes
+        "RESEND_API_KEY=re_old_value\nRESEND_API_KEY=\n",  # the last line wins
+    ],
+)
+def test_a_missing_or_empty_resend_key_warns_once_and_the_deploy_goes_on(tmp_path: Path, env: str):
+    env_file = tmp_path / "ulbi-tracker.env"
+    env_file.write_text(env, encoding="utf-8")
+    r = _run_resend(env_file)
+    assert r.returncode == 0, r.stderr
+    out = (r.stdout + r.stderr).splitlines()
+    warnings = [line for line in out if "WARNING" in line]
+    assert len(warnings) == 1 and "RESEND_API_KEY" in warnings[0], out
+    assert out[-1] == "CHECK-PASSED"
+    assert "re_old_value" not in r.stdout + r.stderr
+    assert env_file.read_text(encoding="utf-8") == env  # never written
+
+
+@needs_tools
+@pytest.mark.parametrize(
+    "line",
+    [
+        "RESEND_API_KEY=re_test_value_123",
+        'RESEND_API_KEY="re_test_value_123"',
+        "RESEND_API_KEY=re_test_value_123\r",
+    ],
+)
+def test_a_present_resend_key_logs_nothing_and_is_never_printed(tmp_path: Path, line: str):
+    env_file = tmp_path / "ulbi-tracker.env"
+    env = f"JWT_SECRET=x\n{line}\nGITHUB_ORG=o\n"
+    env_file.write_text(env, encoding="utf-8")
+    r = _run_resend(env_file)
+    assert r.returncode == 0, r.stderr
+    assert r.stdout == "CHECK-PASSED\n" and r.stderr == ""
+    assert "re_test_value_123" not in r.stdout + r.stderr
+    assert env_file.read_text(encoding="utf-8") == env
+
+
+def test_the_resend_check_runs_after_the_secret_check_and_before_the_build():
+    text = _script()
+    assert text.index(CHECK_END) < text.index(RESEND_START) < text.index(RESEND_END)
+    assert text.index(RESEND_END) < text.index("$DC build")
+    block = _block(RESEND_START, RESEND_END)
+    # The value is tested for emptiness, never echoed, never appended, and dropped.
+    for line in block.splitlines():
+        if re.search(r"\b(log|echo|printf|die)\b", line):
+            assert "rs_value" not in line, line
+    assert "unset rs_value" in block
+    assert ">>" not in block and "die " not in block

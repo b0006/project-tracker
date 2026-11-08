@@ -150,3 +150,157 @@ def test_a_second_run_against_the_quoted_copy_is_unchanged_and_writes_nothing(
     assert r.returncode == 0, r.stderr
     assert r.stdout == "dns: unchanged TXT resend._domainkey.ulbi.soadap.com\n"
     assert fake_curl.writes() == []
+
+
+def test_mx_sends_its_priority_and_no_proxied_field(fake_curl: FakeCloudflare):
+    r = fake_curl.run(
+        "--type", "MX", "--name", "send.ulbi", "--zone", "soadap.com",
+        "--content", "feedback-smtp.eu-west-1.amazonses.com", "--priority", "10",
+    )  # fmt: skip
+    assert r.returncode == 0, r.stderr
+    assert r.stdout == "dns: created MX send.ulbi.soadap.com (DNS only)\n"
+    (post,) = fake_curl.writes()
+    body = json.loads(post["data"])
+    assert body["type"] == "MX" and body["name"] == "send.ulbi.soadap.com"
+    assert body["content"] == "feedback-smtp.eu-west-1.amazonses.com"
+    assert body["priority"] == 10
+    assert "proxied" not in body
+
+
+def test_mx_priority_defaults_to_10(fake_curl: FakeCloudflare):
+    r = fake_curl.run("--type", "MX", "--name", "send.ulbi", "--content", "mx.example")
+    assert r.returncode == 0, r.stderr
+    (post,) = fake_curl.writes()
+    assert json.loads(post["data"])["priority"] == 10
+
+
+def test_an_mx_with_another_priority_is_updated(fake_curl: FakeCloudflare):
+    fake_curl.records([{"id": "mx1", "type": "MX", "content": "mx.example", "priority": 20}])
+    r = fake_curl.run("--type", "MX", "--name", "send.ulbi", "--content", "mx.example")
+    assert r.returncode == 0, r.stderr
+    assert r.stdout == "dns: updated MX send.ulbi.soadap.com (DNS only)\n"
+    (put,) = fake_curl.writes()
+    assert put["method"] == "PUT" and put["url"].endswith("/dns_records/mx1")
+
+
+def test_cname_is_sent_with_proxied_false(fake_curl: FakeCloudflare):
+    r = fake_curl.run("--type", "CNAME", "--name", "x", "--content", "y.example")
+    assert r.returncode == 0, r.stderr
+    assert r.stdout == "dns: created CNAME x.soadap.com (DNS only)\n"
+    (post,) = fake_curl.writes()
+    body = json.loads(post["data"])
+    assert body["type"] == "CNAME" and body["name"] == "x.soadap.com"
+    assert body["proxied"] is False
+
+
+def test_the_zone_defaults_to_the_last_two_labels(fake_curl: FakeCloudflare):
+    r = fake_curl.run(*DKIM)
+    assert r.returncode == 0, r.stderr
+    assert fake_curl.requests()[0]["url"].endswith("/zones?name=soadap.com&status=active")
+    (post,) = fake_curl.writes()
+    assert json.loads(post["data"])["name"] == "resend._domainkey.ulbi.soadap.com"
+
+
+def test_an_absolute_name_is_not_doubled(fake_curl: FakeCloudflare):
+    r = fake_curl.run(
+        "--type", "TXT", "--name", "send.ulbi.soadap.com", "--zone", "soadap.com",
+        "--content", "v=spf1 include:amazonses.com ~all",
+    )  # fmt: skip
+    assert r.returncode == 0, r.stderr
+    assert "type=TXT&name=send.ulbi.soadap.com" in fake_curl.requests()[1]["url"]
+    (post,) = fake_curl.writes()
+    assert json.loads(post["data"])["name"] == "send.ulbi.soadap.com"
+
+
+def test_a_different_txt_value_on_the_single_record_is_updated(fake_curl: FakeCloudflare):
+    fake_curl.records([{"id": "rec1", "type": "TXT", "content": '"p=OLD"'}])
+    r = fake_curl.run(*DKIM, "--zone", "soadap.com")
+    assert r.returncode == 0, r.stderr
+    assert r.stdout == "dns: updated TXT resend._domainkey.ulbi.soadap.com (DNS only)\n"
+    (put,) = fake_curl.writes()
+    assert put["method"] == "PUT" and put["url"].endswith("/zones/zone123/dns_records/rec1")
+    body = json.loads(put["data"])
+    assert body["content"] == "p=ABC" and "proxied" not in body
+
+
+def test_two_matching_records_are_refused_and_nothing_is_written(fake_curl: FakeCloudflare):
+    fake_curl.records(
+        [
+            {"id": "rec1", "type": "TXT", "content": '"p=ABC"'},
+            {"id": "rec2", "type": "TXT", "content": '"v=something-else"'},
+        ]
+    )
+    r = fake_curl.run(*DKIM, "--zone", "soadap.com")
+    assert r.returncode == 1
+    assert (
+        "dns: more than one TXT record named resend._domainkey.ulbi.soadap.com; refusing to guess"
+        in r.stderr
+    )
+    assert fake_curl.writes() == []
+
+
+def test_the_content_is_never_printed(fake_curl: FakeCloudflare):
+    secretish = "p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDexample"
+    for records in ([], [{"id": "rec1", "type": "TXT", "content": '"p=OLD"'}]):
+        fake_curl.records(records)
+        r = fake_curl.run(
+            "--type", "TXT", "--name", "resend._domainkey.ulbi", "--content", secretish
+        )
+        assert r.returncode == 0, r.stderr
+        assert secretish not in r.stdout + r.stderr
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("--type", "A", "--name", "x", "--content", "1.2.3.4"),
+        ("--type", "AAAA", "--name", "x", "--content", "::1"),
+        ("--type", "TXT", "--name", "x"),
+        ("--type", "TXT", "--content", "v=1"),
+        ("--type", "MX", "--name", "x", "--content", "mx.example", "--priority", "ten"),
+        ("--type", "TXT", "--name", "x", "--content", "v=1", "--priority", "10"),
+    ],
+)
+def test_bad_record_arguments_exit_2_before_any_request(fake_curl: FakeCloudflare, args):
+    r = fake_curl.run(*args)
+    assert r.returncode == 2
+    assert "usage:" in r.stderr
+    assert fake_curl.requests() == []
+
+
+def test_a_mode_without_type_creates_the_proxied_a_record_as_before(fake_curl: FakeCloudflare):
+    r = fake_curl.run("--host", "ulbi.soadap.com", "--ip", "1.2.3.4")
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.splitlines() == [
+        "dns: created A ulbi.soadap.com -> 1.2.3.4 (proxied)",
+        "dns: resolves to: 104.21.0.1 (Cloudflare proxy addresses are expected)",
+    ]
+    reqs = fake_curl.requests()
+    assert reqs[0]["url"].endswith("/zones?name=soadap.com&status=active")
+    assert reqs[1]["url"].endswith("/dns_records?type=A&name=ulbi.soadap.com")
+    (post,) = fake_curl.writes()
+    assert json.loads(post["data"]) == {
+        "type": "A",
+        "name": "ulbi.soadap.com",
+        "content": "1.2.3.4",
+        "proxied": True,
+        "ttl": 1,
+        "comment": "project tracker (ulbi-tracker) on the shared edge",
+    }
+
+
+def test_a_mode_updates_an_existing_a_record_as_before(fake_curl: FakeCloudflare):
+    fake_curl.records([{"id": "a1", "type": "A", "content": "9.9.9.9"}])
+    r = fake_curl.run("--host", "ulbi.soadap.com", "--ip", "1.2.3.4")
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.splitlines()[0] == "dns: updated A ulbi.soadap.com -> 1.2.3.4 (proxied)"
+    (put,) = fake_curl.writes()
+    assert put["method"] == "PUT" and put["url"].endswith("/zones/zone123/dns_records/a1")
+    assert json.loads(put["data"])["proxied"] is True
+
+
+def test_no_dmarc_record_is_written_by_the_script():
+    code = [
+        line for line in DNS.read_text(encoding="utf-8").splitlines() if not line.startswith("#")
+    ]
+    assert not any("_dmarc" in line for line in code)
