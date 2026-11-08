@@ -18,6 +18,7 @@ from .tools.cycles import (
     plan_cycle,
     take_ticket,
 )
+from .tools.github import ticket_dev_status
 from .tools.reports import draft_weekly_report, submit_weekly_report, team_report
 from .tools.team import spec_progress, team_status
 from .tools.tickets import (
@@ -61,6 +62,7 @@ __all__ = [
     "take_ticket",
     "team_report",
     "team_status",
+    "ticket_dev_status",
     "ticket_history",
     "tools",
     "update_ticket",

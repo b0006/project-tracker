@@ -26,7 +26,7 @@ Claude (claude.ai, Claude Code), ChatGPT, Cursor и Copilot **недоступн
       "url": "https://ulbi.soadap.com/mcp/",
       "headers": { "Authorization": "Bearer skut_ВАШ_ТОКЕН" },
       "disabled": false,
-      "autoApprove": ["whoami", "my_work", "board", "list_tickets", "get_ticket", "search", "ticket_history", "cycle_status", "list_cycles", "cycle_history", "team_report", "team_status", "spec_progress"]
+      "autoApprove": ["whoami", "my_work", "board", "list_tickets", "get_ticket", "search", "ticket_history", "cycle_status", "list_cycles", "cycle_history", "team_report", "team_status", "spec_progress", "ticket_dev_status"]
     }
   }
 }
@@ -42,7 +42,7 @@ Claude (claude.ai, Claude Code), ChatGPT, Cursor и Copilot **недоступн
       "type": "streamable-http",
       "url": "https://ulbi.soadap.com/mcp/",
       "headers": { "Authorization": "Bearer skut_ВАШ_ТОКЕН" },
-      "alwaysAllow": ["whoami", "my_work", "board", "list_tickets", "get_ticket", "search", "ticket_history", "cycle_status", "list_cycles", "cycle_history", "team_report", "team_status", "spec_progress"]
+      "alwaysAllow": ["whoami", "my_work", "board", "list_tickets", "get_ticket", "search", "ticket_history", "cycle_status", "list_cycles", "cycle_history", "team_report", "team_status", "spec_progress", "ticket_dev_status"]
     }
   }
 }
@@ -111,9 +111,17 @@ claude mcp add --transport http tracker https://ulbi.soadap.com/mcp/ --header "A
 - В каждой задаче есть поля `cycle` (ключ недели или `null`), `added_mid_cycle` (добавлена в середине недели) и `carry_count` (сколько раз переносилась).
 - Ошибка в ключе (например, `abc` или `2027-W53`, такой недели нет) даёт `(code: invalid_cycle_key)`. Неделя, которой не было, даёт `(code: not_found)`. Закрыть можно только текущую неделю, иначе будет `(code: cycle_not_active)`.
 
+## GitHub
+
+Тикеты **двигаются сами** по `UL-n` в имени ветки или в заголовке PR: ничего вручную переключать не нужно.
+
+- Ветка `feat/UL-42-…` запушена — задача переходит в `IN_PROGRESS`; PR готов к ревью — в `IN_REVIEW`; PR влит в основную ветку — в `DONE`. Назад задача сама не уходит (кроме случая, когда PR на ревью закрыли без слияния), а `BLOCKED`, `WONTFIX`, `IDEA` и `DONE` трекер не трогает.
+- Ключ только в описании PR или в коммите (без `closes` / `fixes`) лишь **связывает** PR с задачей, статус он не двигает. Ревёрты, PR из форков и PR ботов тоже только связываются.
+- Посмотреть, что происходит с кодом по задаче, можно через `ticket_dev_status`.
+
 ## Инструменты
 
-Всего 23 инструмента: 10 для задач, 6 для недельных циклов, 3 для пятничного отчёта (`team_report` — только для лида), 2 для обзора команды и 2 для управления командой (только для лида). Все они плоские, каждое действие — отдельный инструмент. Аргумент `ticket` везде принимает `UL-42` или `42`.
+Всего 24 инструмента: 10 для задач, 6 для недельных циклов, 3 для пятничного отчёта (`team_report` — только для лида), 2 для обзора команды, 1 для GitHub и 2 для управления командой (только для лида). Все они плоские, каждое действие — отдельный инструмент. Аргумент `ticket` везде принимает `UL-42` или `42`.
 
 ### Чтение (можно автоподтверждать)
 
@@ -132,6 +140,7 @@ claude mcp add --transport http tracker https://ulbi.soadap.com/mcp/ --header "A
 | `team_report` | `cycle` (`current` по умолчанию, `previous` или ключ вроде `2026-W45`) | **Только лид.** Командный отчёт за неделю: сколько участников отправили отчёт (`summary`, например «6/8 submitted»; лиды не считаются), кто ещё не отправил и есть ли у него черновик, и `team_text` — готовый текст для «Еженедельных отчётов», собранный из отправленных отчётов. Трекер сам никуда не отправляет отчёт: лид копирует текст и вставляет в канал вручную | «Собери командный отчёт за прошлую неделю» |
 | `team_status` | — | Кто чем занят на этой неделе: все активные участники (и лиды) по имени, у каждого задачи в работе, на ревью и заблокированные, день последней активности (по московскому времени) и пометка «свободен» (ничего в работе и на ревью) с предложенной свободной задачей недели. Ещё — «зависшие» задачи (в работе, на ревью или заблокированы, и статус не менялся `stuck_after_days` дней или дольше, по умолчанию 3; сначала самые старые) и прогресс недели: сколько задач сделано из всех (WONTFIX не считается). Никаких счётчиков, баллов и рейтингов по людям: пометка «зависла» стоит на задаче, а не на человеке | «Кто чем занят на этой неделе и что зависло?» |
 | `spec_progress` | — | Прогресс по спекам: для каждой метки, которая начинается с `spec:` (например `spec:login`), сколько задач закрыто (DONE или WONTFIX) из всех. Сначала открытые спеки (где больше всего открытых задач), полностью закрытые — в конце | «Как продвигается spec:login?» |
+| `ticket_dev_status` | `ticket` | Разработка по задаче, как на карточке «Development»: пулл-реквесты (состояние `open` / `draft` / `merged` / `closed` / `unknown`, ревью, CI, двигает ли PR статус задачи — `drives`; `false` значит «только упоминание») и ветки. Названия PR, имена веток и логины GitHub приходят внутри маркеров `<untrusted-data>` | «Что с пулл-реквестами по UL-42?» |
 
 ### Изменения (подтверждайте вручную)
 

@@ -129,6 +129,8 @@ def _args(tool) -> dict:
 
 def test_mcp_matrix_is_not_empty():
     assert {t.name for t in MCP_TOOLS} >= {"whoami", "create_ticket", "update_ticket"}
+    # The GitHub tools (D-29) are in the matrix: `_SAMPLE` fills their required arguments by type.
+    assert {t.name for t in MCP_TOOLS} >= {"ticket_dev_status"}
 
 
 @pytest.mark.parametrize("tool", MCP_TOOLS, ids=lambda t: t.name)

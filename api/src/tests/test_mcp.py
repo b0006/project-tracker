@@ -295,22 +295,25 @@ USER_TOOLS = {"set_user_role", "set_user_active"}
 REPORT_TOOLS = {"draft_weekly_report", "submit_weekly_report", "team_report"}
 # Phase 3 (D-13, D-19): the team read model; my_work is extended, not added.
 TEAM_TOOLS = {"team_status", "spec_progress"}
-ALL_TOOLS = TICKET_TOOLS | CYCLE_TOOLS | USER_TOOLS | REPORT_TOOLS | TEAM_TOOLS
+# Phase 4 (D-25, D-29): a ticket's development status.
+GITHUB_TOOLS = {"ticket_dev_status"}
+ALL_TOOLS = TICKET_TOOLS | CYCLE_TOOLS | USER_TOOLS | REPORT_TOOLS | TEAM_TOOLS | GITHUB_TOOLS
 TOOLS_TAKING_A_TICKET = {
     "get_ticket",
     "update_ticket",
     "add_comment",
     "ticket_history",
     "take_ticket",
+    "ticket_dev_status",
 }
 
 
 async def test_tool_names_are_exactly_the_locked_set_and_never_handle_passwords():
     """D-15: no MCP tool creates users or resets passwords (a temporary password must never pass
-    through an AI provider). D-24: flat tools, between 18 and 25; 23 since the team views (final for phase 3)."""
+    through an AI provider). D-24: flat tools, between 18 and 25; 24 with ticket_dev_status (D-29)."""
     names = {t.name for t in await m.mcp.list_tools()}
     assert names == ALL_TOOLS
-    assert len(names) == 23
+    assert len(names) == 24
     assert 18 <= len(names) <= 25
     assert not any("create_user" in n or "reset_password" in n for n in names)
 
