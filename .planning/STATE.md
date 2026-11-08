@@ -28,9 +28,9 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 ## Current Position
 
 Phase: 5 (Team Docs and Architecture Space) — EXECUTING
-Plan: 07 of 14 complete (next: 05-08)
+Plan: 08 of 14 complete (next: 05-09)
 Status: Executing
-Last activity: 2026-11-08 — 05-07 complete: lead team-page writes over REST (POST /docs/pages, PUT /docs/pages/{id} with revision → 409 stale_doc + revision, versions list/read for every active user, restore = save, archive/unarchive idempotent, repo pages 409 doc_read_only, no delete route), validate_fields (ADR status + superseded_by, spec labels, 200k body cap, title/visibility/note), versioned lead-only visibility (hidden = 404), authz matrix rows (api 2202 passed, ui 1119 passed)
+Last activity: 2026-11-08 — 05-08 complete: lead doc editor in the UI (features/EditDoc: create on /docs/_new with path auto-follow, Kind/ADR status/Superseded by/spec labels/Visible to, Write/Preview; Edit in place on team pages with the loaded revision, no-change toast, stale_doc Copy my text/Reload page, doc_read_only Back to page, Discard confirm + beforeunload), New page entry points + Create this page on the 404, member 403 on /docs/_new, MarkdownEditor attachments prop, U35 error copy (api 2202 untouched, ui 1185 passed)
 
 Progress: [███████░░░] 67% (3/6 phases; Phase 3: 7/7 plans, verified 15/15, UAT 13/13, deployed)
 
