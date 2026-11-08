@@ -1,6 +1,8 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { App } from 'antd'
 import { MemoryRouter } from 'react-router-dom'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { clearAccessToken, setAccessToken } from '@/shared/api'
 import { Markdown } from './Markdown'
 
 const renderMd = (md: string) =>
@@ -193,13 +195,6 @@ describe('Markdown images', () => {
     expect(screen.getByRole('link', { name: 'Image: cdn.example.org' })).toBeInTheDocument()
   })
 
-  it('renders a same-origin attachment image inline', () => {
-    const { container } = renderMd('![s](/api/v1/attachments/1)')
-    const img = container.querySelector('img')
-    expect(img).not.toBeNull()
-    expect(img).toHaveAttribute('src', '/api/v1/attachments/1')
-    expect(img).toHaveAttribute('alt', 's')
-  })
 })
 
 describe('Markdown docs mode', () => {
@@ -331,5 +326,142 @@ describe('Markdown empty heading slugs (WR-02)', () => {
     expect(intro).toHaveAttribute('id', 'intro')
     expect(intro2).toHaveAttribute('id', 'intro-1')
     expect(screen.queryByRole('button', { name: 'Copy ' })).toBeNull()
+  })
+})
+
+describe('Markdown attachments load with the access token (R2 WR-01)', () => {
+  const fetchMock = vi.fn()
+  const createObjectURL = vi.fn<(obj: Blob | MediaSource) => string>(() => 'blob:mock')
+  const revokeObjectURL = vi.fn()
+  const realCreate = URL.createObjectURL
+  const realRevoke = URL.revokeObjectURL
+
+  const file = (type: string, name = 'shot.png') =>
+    new Response(new Uint8Array([0x89, 0x50, 0x4e, 0x47]), {
+      headers: {
+        'Content-Type': type,
+        'Content-Disposition': `inline; filename="x"; filename*=UTF-8''${encodeURIComponent(name)}`,
+      },
+    })
+
+  const renderInApp = (md: string) =>
+    render(
+      <MemoryRouter>
+        <App>
+          <Markdown>{md}</Markdown>
+        </App>
+      </MemoryRouter>,
+    )
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    createObjectURL.mockImplementation(() => 'blob:mock')
+    fetchMock.mockImplementation(async () => file('image/png'))
+    vi.stubGlobal('fetch', fetchMock)
+    URL.createObjectURL = createObjectURL
+    URL.revokeObjectURL = revokeObjectURL
+    setAccessToken('test-token')
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+    URL.createObjectURL = realCreate
+    URL.revokeObjectURL = realRevoke
+    clearAccessToken()
+  })
+
+  const authHeader = (call: unknown[]) =>
+    (call[1] as RequestInit).headers as Record<string, string>
+
+  it('a click on an attachment link fetches it with the Bearer token and downloads it, no navigation', async () => {
+    fetchMock.mockImplementation(async () => file('application/octet-stream', 'spec v2.pdf'))
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    renderInApp('[spec.pdf](/api/v1/attachments/5)')
+    const link = screen.getByRole('link', { name: 'spec.pdf' })
+    expect(link).toHaveAttribute('href', '/api/v1/attachments/5')
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true })
+    link.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+    await waitFor(() => expect(click).toHaveBeenCalledTimes(1))
+    expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/api\/v1\/attachments\/5$/)
+    expect(authHeader(fetchMock.mock.calls[0])).toEqual({ Authorization: 'Bearer test-token' })
+    // The temporary download link carries the server's file name, never an error body.
+    expect((click.mock.contexts[0] as HTMLAnchorElement).download).toBe('spec v2.pdf')
+    expect((createObjectURL.mock.calls[0][0] as Blob).type).toBe('application/octet-stream')
+  })
+
+  it('a same-origin absolute attachment URL behaves the same', async () => {
+    const open = vi.spyOn(window, 'open').mockImplementation(() => window)
+    renderInApp(`[s](${window.location.origin}/api/v1/attachments/7?x=1)`)
+    fireEvent.click(screen.getByRole('link', { name: 's' }))
+    await waitFor(() => expect(open).toHaveBeenCalledWith('blob:mock', '_blank'))
+    expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/api\/v1\/attachments\/7$/)
+  })
+
+  it('an image attachment opens in a new tab from a blob typed by the server', async () => {
+    const open = vi.spyOn(window, 'open').mockImplementation(() => window)
+    renderInApp('[shot](/api/v1/attachments/3)')
+    fireEvent.click(screen.getByRole('link', { name: 'shot' }))
+    await waitFor(() => expect(open).toHaveBeenCalledWith('blob:mock', '_blank'))
+    expect((createObjectURL.mock.calls[0][0] as Blob).type).toBe('image/png')
+  })
+
+  it('an expired access token refreshes once and the fetch retries with the new one', async () => {
+    const b64 = (o: object) => btoa(JSON.stringify(o)).replace(/=+$/, '')
+    const fresh = `${b64({ alg: 'none' })}.${b64({ exp: Math.floor(Date.now() / 1000) + 3600 })}.sig`
+    let attachmentCalls = 0
+    fetchMock.mockImplementation(async (url: unknown) => {
+      if (String(url).endsWith('/auth/refresh')) {
+        return new Response(JSON.stringify({ access_token: fresh }), {
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      attachmentCalls += 1
+      return attachmentCalls === 1 ? new Response('{}', { status: 401 }) : file('image/png')
+    })
+    renderInApp('![shot.png](/api/v1/attachments/1)')
+    expect(await screen.findByRole('img', { name: 'shot.png' })).toHaveAttribute('src', 'blob:mock')
+    const retry = fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/attachments/1'))[1]
+    expect(authHeader(retry)).toEqual({ Authorization: `Bearer ${fresh}` })
+  })
+
+  it('a failed download shows the mapped error and saves nothing', async () => {
+    fetchMock.mockImplementation(
+      async () =>
+        new Response(JSON.stringify({ detail: 'raw', code: 'forbidden' }), {
+          status: 403,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    )
+    renderInApp('[spec.pdf](/api/v1/attachments/5)')
+    fireEvent.click(screen.getByRole('link', { name: 'spec.pdf' }))
+    expect(await screen.findByText('Only a lead can do that.')).toBeInTheDocument()
+    expect(createObjectURL).not.toHaveBeenCalled()
+  })
+
+  it('renders a pasted screenshot from an authenticated blob URL and revokes it on unmount', async () => {
+    const { unmount } = renderInApp('![shot.png](/api/v1/attachments/1)')
+    const img = await screen.findByRole('img', { name: 'shot.png' })
+    expect(img).toHaveAttribute('src', 'blob:mock')
+    expect(authHeader(fetchMock.mock.calls[0])).toEqual({ Authorization: 'Bearer test-token' })
+    expect(revokeObjectURL).not.toHaveBeenCalled()
+    unmount()
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock')
+  })
+
+  it('an attachment image that is no inline image by the server shows as a link to the file', async () => {
+    fetchMock.mockImplementation(async () => file('application/octet-stream'))
+    const { container } = renderInApp('![x.svg](/api/v1/attachments/2)')
+    const link = await screen.findByRole('link', { name: 'x.svg' })
+    expect(link).toHaveAttribute('href', '/api/v1/attachments/2')
+    expect(container.querySelector('img')).toBeNull()
+    expect(createObjectURL).not.toHaveBeenCalled()
+  })
+
+  it('a non-attachment same-origin image still renders as a plain img', () => {
+    const { container } = renderMd('![logo](/favicon.svg)')
+    expect(container.querySelector('img')).toHaveAttribute('src', '/favicon.svg')
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })

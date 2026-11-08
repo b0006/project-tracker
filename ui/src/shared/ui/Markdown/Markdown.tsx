@@ -4,8 +4,10 @@ import remarkGfm from 'remark-gfm'
 import rehypeSanitize from 'rehype-sanitize'
 import { Link } from 'react-router-dom'
 import { theme } from 'antd'
+import { attachmentPath } from '@/shared/api'
 import { getRouteTicket, RoutePaths } from '@/shared/const/router'
 import { formatTicketKey, parseTicketRef } from '@/shared/lib/tickets/ticketKey'
+import { AttachmentImage, AttachmentLink } from './AttachmentFile'
 import { hastText, rehypeHeadingIds } from './rehypeHeadingIds'
 
 interface Props {
@@ -28,8 +30,9 @@ const MAILTO = /^mailto:/i
 const NEW_TAB = { target: '_blank', rel: 'noopener noreferrer' } as const
 
 // The first path segment of every app route (`docs`, `tickets`, `board`, ...): only these paths are
-// router links. Server paths on this origin (`/api/v1/attachments/5`, `/mcp`) and anything else
-// stay plain same-tab links, so an attachment downloads instead of landing on the catch-all (CR-01).
+// router links. Server paths on this origin (`/mcp`, `/healthz`) and anything else stay plain
+// same-tab links, never the catch-all (CR-01); an attachment (`/api/v1/attachments/5`) is fetched
+// with the token (R2 WR-01).
 const APP_SEGMENTS = new Set(
   Object.values(RoutePaths)
     .map((route) => route.split('/')[1])
@@ -143,6 +146,8 @@ const MdImg = ({ src, alt }: Props_<'img'>) => {
   const inLink = useContext(InLinkContext)
   const url = typeof src === 'string' ? src : ''
   const target = url ? linkTarget(url) : null
+  const file = target?.kind === 'server' ? attachmentPath(target.href) : null
+  if (file) return <AttachmentImage path={file} alt={alt} inLink={inLink} />
   if (target && (target.kind === 'route' || target.kind === 'server')) {
     return <img src={target.href} alt={alt ?? ''} style={{ maxWidth: '100%', borderRadius: 4 }} />
   }
@@ -179,6 +184,14 @@ const MdLink = (props: Props_<'a'>) => {
       <Link {...rest} to={target.href}>
         {inner}
       </Link>
+    )
+  }
+  const file = target.kind === 'server' ? attachmentPath(target.href) : null
+  if (file) {
+    return (
+      <AttachmentLink {...rest} href={file}>
+        {inner}
+      </AttachmentLink>
     )
   }
   return (
@@ -368,8 +381,9 @@ const REMARK_REHYPE: Options['remarkRehypeOptions'] = { clobberPrefix: '' }
 /**
  * Renders markdown, sanitised by rehype-sanitize (no raw HTML). Autolinks `UL-42`, `ul-42` and
  * (unless `ticketHashRefs` is false) `#42` ticket refs to their detail pages. Links to an app route
- * open in the same tab as router links, other paths on this origin (attachments, `/api`, `/mcp`)
- * as plain same-tab links, other http(s) and mailto links in a new tab; external
+ * open in the same tab as router links; attachment links and images load with the access token
+ * (an image opens in a new tab, another file downloads); other paths on this origin (`/api`,
+ * `/mcp`) are plain same-tab links, other http(s) and mailto links open in a new tab; external
  * images render as links because the CSP allows only same-origin images. Wide code blocks and
  * tables scroll inside their own box.
  */

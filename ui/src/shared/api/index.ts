@@ -5,6 +5,14 @@ export * from './generated/trackerApi'
 export { api, API_BASE_URL } from './apiConfig'
 export { getErrorCode, getErrorKeys, errorMessage, GENERIC_ERROR } from './getErrorCode'
 export {
+  attachmentId,
+  attachmentPath,
+  fetchAttachment,
+  openAttachment,
+  saveBlob,
+  type AttachmentFile,
+} from './attachmentFile'
+export {
   setAccessToken,
   getAccessToken,
   clearAccessToken,
