@@ -73,7 +73,7 @@ Cross-cutting rule for every requirement:
   - the submitted report is stored as an unchangeable snapshot.
 - [x] **REP-03**: The team report is assembled from the submissions and can be copied in the format of the «Еженедельные отчёты» channel.
 - [x] **REP-04**: The lead sees who has and hasn't submitted (e.g. "6/8 submitted").
-- [ ] **REP-05**: Drafts are generated automatically on Friday at 15:00 MSK, and members get a reminder (bell, and Telegram when linked).
+- [x] **REP-05**: Drafts are generated automatically on Friday at 15:00 MSK, and members get a reminder (bell, and Telegram when linked).
 - [x] **REP-06**: The draft includes GitHub facts: merged PRs, and PRs stuck in review or failing CI.
 - [x] **REP-07**: A member can draft, polish and submit their report entirely from an AI client over MCP.
 
@@ -95,27 +95,27 @@ Cross-cutting rule for every requirement:
 
 ### GitHub Integration
 
-- [ ] **GH-01**: The tracker receives GitHub org webhooks:
+- [x] **GH-01**: The tracker receives GitHub org webhooks:
   - each request is verified (HMAC over the raw body);
   - each delivery is processed once, however often it is redelivered.
-- [ ] **GH-02**: The lead records a teammate's GitHub handle when creating or editing their account. No "Sign in with GitHub" is needed:
+- [x] **GH-02**: The lead records a teammate's GitHub handle when creating or editing their account. No "Sign in with GitHub" is needed:
   - mappings are stored by GitHub's numeric user id, so renames don't break them;
   - optionally, the same step sends the GitHub org invite.
-- [ ] **GH-07**: Activity from an unmapped GitHub account in the org still updates tickets, credited to a `github` system user. The lead gets a one-click "map @login → user" prompt, with suggested matches.
-- [ ] **GH-03**: Status follows the code automatically, from `UL-n` in the branch name or PR title:
+- [x] **GH-07**: Activity from an unmapped GitHub account in the org still updates tickets, credited to a `github` system user. The lead gets a one-click "map @login → user" prompt, with suggested matches.
+- [x] **GH-03**: Status follows the code automatically, from `UL-n` in the branch name or PR title:
   - branch created / draft PR → IN_PROGRESS;
   - PR ready for review → IN_REVIEW;
   - merged into the default branch → DONE;
   - closed unmerged → IN_PROGRESS.
   
   Keys in PR bodies and commits only link, unless next to a closing keyword.
-- [ ] **GH-04**: Automation never fights people:
+- [x] **GH-04**: Automation never fights people:
   - it never touches BLOCKED or WONTFIX;
   - it never reopens DONE;
   - with multiple PRs, DONE waits until no closing PR is open;
   - revert PRs only link and flag.
-- [ ] **GH-05**: Each ticket has a Development panel: branches, PRs with state, review status and CI result. Board cards show a PR badge.
-- [ ] **GH-06**: A lead can resync GitHub state for a ticket or the whole team (reconcile), and missed deliveries are recovered.
+- [x] **GH-05**: Each ticket has a Development panel: branches, PRs with state, review status and CI result. Board cards show a PR badge.
+- [x] **GH-06**: A lead can resync GitHub state for a ticket or the whole team (reconcile), and missed deliveries are recovered.
 
 ### Telegram
 
@@ -160,8 +160,8 @@ Cross-cutting rule for every requirement:
   
   It is updated by every phase that changes the architecture, and `CLAUDE.md` no longer describes the Skuware era.
 - [x] **PLAT-04**: New code follows `docs/pattern-library/`, and every deviation is recorded as an ADR in `docs/adr/`.
-- [ ] **PLAT-05**: The tracker shows no "database is locked" errors under concurrent use (UI + MCP + webhooks + worker). This is verified by a load test.
-- [ ] **PLAT-06**: A single background worker container runs the scheduled jobs and the GitHub and Telegram queues. Migrations run in a one-shot step before the api and worker start.
+- [x] **PLAT-05**: The tracker shows no "database is locked" errors under concurrent use (UI + MCP + webhooks + worker). This is verified by a load test.
+- [x] **PLAT-06**: A single background worker container runs the scheduled jobs and the GitHub and Telegram queues. Migrations run in a one-shot step before the api and worker start.
 
 ## v2 Requirements
 
@@ -224,7 +224,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | REP-02 | Phase 3 | Complete |
 | REP-03 | Phase 3 | Complete |
 | REP-04 | Phase 3 | Complete |
-| REP-05 | Phase 4 | Pending |
+| REP-05 | Phase 4 | Complete |
 | REP-06 | Phase 4 | Complete |
 | REP-07 | Phase 3 | Complete |
 | DASH-01 | Phase 3 | Complete |
@@ -233,13 +233,13 @@ Which phases cover which requirements. Updated during roadmap creation.
 | DASH-04 | Phase 3 | Complete |
 | DASH-05 | Phase 3 | Complete |
 | DASH-06 | Phase 3 | Complete |
-| GH-01 | Phase 4 | Pending |
-| GH-02 | Phase 4 | Pending |
-| GH-07 | Phase 4 | Pending |
-| GH-03 | Phase 4 | Pending |
-| GH-04 | Phase 4 | Pending |
-| GH-05 | Phase 4 | Pending |
-| GH-06 | Phase 4 | Pending |
+| GH-01 | Phase 4 | Complete |
+| GH-02 | Phase 4 | Complete |
+| GH-07 | Phase 4 | Complete |
+| GH-03 | Phase 4 | Complete |
+| GH-04 | Phase 4 | Complete |
+| GH-05 | Phase 4 | Complete |
+| GH-06 | Phase 4 | Complete |
 | TG-01 | Phase 6 | Pending |
 | TG-02 | Phase 6 | Pending |
 | TG-03 | Phase 6 | Pending |
@@ -255,8 +255,8 @@ Which phases cover which requirements. Updated during roadmap creation.
 | PLAT-02 | Phase 1 | Complete |
 | PLAT-03 | Phase 1 | Complete |
 | PLAT-04 | Phase 1 | Complete |
-| PLAT-05 | Phase 4 | Pending |
-| PLAT-06 | Phase 4 | Pending |
+| PLAT-05 | Phase 4 | Complete |
+| PLAT-06 | Phase 4 | Complete |
 
 **Coverage:**
 
@@ -271,6 +271,8 @@ Which phases cover which requirements. Updated during roadmap creation.
 - DASH-01 and DASH-03 are owned by Phase 3. Their PR parts (each person's open PRs, PRs waiting for review) are filled in by Phase 4 through the same read model, and are out of scope for Phase 3 verification.
 - MENT-01 is owned by Phase 3 (bell delivery). The Telegram delivery of mentions is TG-02 in Phase 6.
 - REP-05 is owned by Phase 4 (scheduled drafts plus the bell reminder). The Telegram delivery of the reminder arrives with Phase 6.
+- PLAT-06 is complete for the worker, the scheduled jobs, the GitHub inbox and the one-shot `migrate` step (Phase 4). The Telegram queue it names is added to the same worker in Phase 6.
+- GH-06's missed-delivery recovery (fetched resync, nightly reconcile, delivery sweep) is built and tested; in production it switches on once a fine-grained `GITHUB_TOKEN` (+ `GITHUB_HOOK_ID`) is configured. Without it, resync recomputes from stored snapshots.
 - MCP-01, MCP-02 and MCP-03 are set in Phase 2, and every later phase ships its tools under them. PLAT-03 and PLAT-04 are set in Phase 1, and every phase that changes the architecture updates `docs/ARCHITECTURE.md` and records deviations as ADRs.
 
 ---

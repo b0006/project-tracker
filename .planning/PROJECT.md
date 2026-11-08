@@ -35,18 +35,12 @@ The board must reflect reality with near-zero effort, so the lead can run the te
 - ✓ Weekly cycles: one active ISO-week cycle in TEAM_TZ (Mon–Fri planning, Mon→Mon window), lead planning with preview → apply, member Take, auto-add on IN_PROGRESS, lazy idempotent close with carry-over and per-cycle history, This week / Next week filters, `UL-n` keys and copy-branch. — Phase 2
 - ✓ Friday report: a deterministic (no LLM) Russian draft «Что сделано / Что планируем / Сложности», one line per `UL-n` from the week's activity, «Сложности» always in the member's own words; edit with autosave, submit with key validation into an append-only snapshot (DB triggers); the lead's "X/Y submitted" with who is missing and a one-click copy in the «Еженедельные отчёты» format; the whole loop over MCP (preview/confirm). Never auto-posted. — Phase 3
 - ✓ Team dashboard: one read model (`team_query_service`) behind REST and MCP — who runs what (current / in review / blocked, "Free" + suggested next, last active by day, no per-person metrics), stuck tickets, cycle progress, `spec:*` label progress, the personal My work view (cycle tickets, mentions waiting on me, report status); `@username` mentions ring the bell even without watching. PR columns arrive with Phase 4. — Phase 3
+- ✓ GitHub automation and the background worker: a verified webhook receiver (HMAC over the raw body, fail-closed, dedupe by delivery id, 202) feeds a DB inbox drained by one `worker` container; a pure snapshot + recompute rule moves tickets from `UL-n` in branch names and PR titles (draft/branch → IN_PROGRESS, ready → IN_REVIEW, merged into the default branch → DONE once no other driving PR is open, closed unmerged → IN_PROGRESS), never touches BLOCKED/WONTFIX/IDEA, never leaves DONE, and only links/flags reverts; `github_login` + numeric `github_user_id` with a `github` system user and a one-click unmapped-account mapping; a Development panel, PR badges, team/My work PR rows, GitHub facts in the Friday draft, Friday 15:00 MSK drafts + bell reminder, lead resync and a one-shot `migrate` service. Verified live against real GitHub deliveries in production. — Phase 4
 
 ### Active
 
 <!-- This milestone. Core-first: the team must be able to start using it ASAP. -->
 
-- [ ] Team dashboard PR facts (Phase 4): each person's linked open PRs and the PRs waiting for review, filled into the `open_prs` / `prs_waiting_review` / `reviews` slots the Phase 3 read model already ships.
-- [ ] GitHub integration, fully automatic:
-  - org/repo webhook with HMAC verification;
-  - `UL-n` keys found in branch names, PR titles/bodies and commits;
-  - branch → IN_PROGRESS, PR opened → IN_REVIEW, merged → DONE, closed unmerged → back to IN_PROGRESS;
-  - a Development panel on the ticket (branch, PRs, review state, CI);
-  - `github_login` on users.
 - [ ] Telegram bot:
   - personal notifications (assigned, review requested, mentioned);
   - the Friday report posted to the team chat;
@@ -120,8 +114,8 @@ The board must reflect reality with near-zero effort, so the lead can run the te
 | Base on the April zip / fork seed, not the Affini fork | The Affini fork is read-only and Affini-specific | ✓ Good |
 | Weekly cycles (Mon–Fri) aligned with the Friday report | One rhythm for planning and reporting; no Scrum ceremony | ✓ Good (Phase 2: ISO weeks in TEAM_TZ, lazy close with carry-over, ADR 0014; Phase 3: the report window is the cycle window) |
 | Spec progress via labels, not epics | No hierarchy; the cheapest concept that answers "are we on track" | ✓ Good (Phase 3: `spec:*` closed/total via `json_each`) |
-| GitHub drives status fully automatically via `UL-n` keys | The board reflects the code with zero manual status updates | — Pending |
-| Ticket key `UL-n` (not `#n`) in Git | `#n` collides with GitHub issue/PR numbers | — Pending |
+| GitHub drives status fully automatically via `UL-n` keys | The board reflects the code with zero manual status updates | ✓ Good (Phase 4: snapshot + recompute, forward-only, ADR 0017; verified live with real deliveries) |
+| Ticket key `UL-n` (not `#n`) in Git | `#n` collides with GitHub issue/PR numbers | ✓ Good (Phase 4: branch/title drive, body/commit link unless a closing keyword; revert detection runs first) |
 | English UI; Friday report in Russian | i18n cost isn't worth it for devs | ✓ Good (Phase 3: English chrome, Russian draft/channel text) |
 | Light roles (lead/admin vs member) | "Lead plans, team self-serves" without a permission system | ✓ Good (Phase 1: `role IN ('lead','member')`, `require_lead` in services, ADR 0010) |
 | Telegram bot with the in-app bell as fallback | The team chats in Telegram, but it is ~95% blocked in Russia | — Pending |
@@ -131,6 +125,8 @@ The board must reflect reality with near-zero effort, so the lead can run the te
 | Enforced CSP allowing Cloudflare's injected analytics beacon | The edge injects it; Cloudflare already terminates TLS, so no new trusted party | ✓ Good (Phase 1, after a Report-Only bake) |
 | Deterministic Friday draft, no LLM on the server; members polish through their own AI client | No server LLM cost, no invented work; the draft is one line per `UL-n` and «Сложности» is always the member's words | ✓ Good (Phase 3: append-only snapshots, preview/confirm submit, never auto-posted) |
 | One read model for dashboard, report and MCP; no per-person metrics | Avoid the dashboard-as-surveillance trap; one place to add PR facts in Phase 4 | ✓ Good (Phase 3: `team_query_service`; "Free" not "idle"; stuck flags on tickets) |
+| Separate `worker` container + one-shot `migrate`, DB-backed inbox and `scheduled_runs` | No scheduler in the api lifespan, idempotent jobs, no Redis/APScheduler/cron; migration runs before the stack is replaced | ✓ Good (Phase 4: ADR 0016; load test shows no "database is locked") |
+| Optional `GITHUB_TOKEN`, not provisioned from the lead's personal token | Least privilege; webhook automation needs only the HMAC secret | — Pending (fetched resync, sweep and org invites wait for a fine-grained token) |
 | Shared DO droplet behind Cloudflare | Reuses the existing edge pattern; Russian reachability is a known risk | ⚠️ Revisit after the team tests from Russia |
 
 ## Evolution
@@ -151,4 +147,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-11-08 after Phase 3*
+*Last updated: 2026-11-08 after Phase 4*
