@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 4
 current_phase_name: GitHub Automation and Background Worker
 status: executing
-stopped_at: Completed 04-12-PLAN.md
-last_updated: "2026-11-08T04:57:28.821Z"
+stopped_at: Completed 04-13-PLAN.md
+last_updated: "2026-11-08T05:10:08.000Z"
 last_activity: 2026-11-07
 last_activity_desc: Phase 4 execution started
-state_head: 526e486542fd29effe3d4ace7f5e16cb956313ac
+state_head: ac2b5877fa1add93196681d373e5d0c69b8ec424
 progress:
   total_phases: 6
   completed_phases: 3
   total_plans: 47
-  completed_plans: 35
+  completed_plans: 36
   percent: 50
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 ## Current Position
 
 Phase: 4 (GitHub Automation and Background Worker) — EXECUTING
-Plan: 13 of 24
+Plan: 14 of 24
 Status: Ready to execute
 Last activity: 2026-11-07 — Phase 4 execution started
 
@@ -95,6 +95,7 @@ Progress: [█████░░░░░] 50% (3/6 phases; Phase 3: 7/7 plans, 
 | Phase 04 P10 | 15 min | 3 tasks | 16 files |
 | Phase 04 P11 | 11 min | 2 tasks | 9 files |
 | Phase 04 P12 | 17min | 2 tasks | 13 files |
+| Phase 04 P13 | 8min | 2 tasks | 16 files |
 
 ## Accumulated Context
 
@@ -227,6 +228,9 @@ Recent decisions affecting current work:
 - [Phase 04]: 04-12: resync all lists every known repo's open PRs first and applies uncovered ones via apply_discovered after the tickets; tickets count once; DONE/WONTFIX not reported
 - [Phase 04]: 04-12: network scheduled jobs claim running + commit, work with no session, finish done/failed; stale running reclaimed after 30 min while attempts < 3; heartbeat keepalive every 15 s
 - [Phase 04]: 04-12: delivery sweep redelivers oldest first through the guid's newest attempt id, max 20; 401/403/rate limit ends the run, other refusals are counted
+- [Phase 04]: 04-13: entities/GitHub owns the GitHub tags (outlined, icon + word, aria-label) and re-exports safeGithubUrl; DevelopmentPanel reads currentData with refetchOnFocus, no polling
+- [Phase 04]: 04-13: resyncGithub invalidates TicketDevelopment (all), Ticket, TicketList LIST and team on success only; github_rate_limited copy 'GitHub is rate-limiting the tracker. Try again in a few minutes.'
+- [Phase 04]: 04-13: linked-only branches get a branch-specific tooltip; a PR in state unknown shows a neutral 'PR' tag; a deleted branch keeps its name without a link
 
 ### Pending Todos
 
