@@ -40,6 +40,15 @@ LEAD_ONLY_REST: list[tuple[str, str, dict | None]] = [
     ("GET", "/api/v1/github/status", None),
     ("GET", "/api/v1/system/jobs", None),
     ("GET", "/api/v1/github/deliveries", None),
+    # Unmapped GitHub accounts (D-21): the list here; map and dismiss in LEAD_ONLY_REST_BY_ID.
+    ("GET", "/api/v1/github/unmapped", None),
+]
+
+# Lead-only writes on a row id, called with MISSING_ID so nothing can be written: a member gets
+# 403 `forbidden` before any lookup (authorization before existence), a lead the 404 `code`.
+LEAD_ONLY_REST_BY_ID: list[tuple[str, str, dict | None, str]] = [
+    ("POST", "/api/v1/github/unmapped/{id}/map", {"user_id": 1}, "unmapped_account_not_found"),
+    ("POST", "/api/v1/github/unmapped/{id}/dismiss", None, "unmapped_account_not_found"),
 ]
 
 # (tool name, arguments). `{other}` is replaced by the other member's username.
@@ -117,6 +126,20 @@ async def test_missing_user_is_404_for_a_lead_and_403_for_a_member(
     r = await client.request(method, url, json=body, headers=member_auth)
     assert r.status_code == 403, r.text
     assert r.json()["code"] == "forbidden"
+
+
+@pytest.mark.parametrize("case", LEAD_ONLY_REST_BY_ID, ids=lambda c: f"{c[0]} {c[1]}")
+async def test_missing_row_is_404_for_a_lead_and_403_for_a_member(
+    client: AsyncClient, lead_auth, member_auth, case
+):
+    method, path, body, code = case
+    url = path.format(id=MISSING_ID)
+    r = await client.request(method, url, json=body, headers=member_auth)
+    assert r.status_code == 403, r.text
+    assert r.json()["code"] == "forbidden"
+    r = await client.request(method, url, json=body, headers=lead_auth)
+    assert r.status_code == 404, r.text
+    assert r.json()["code"] == code
 
 
 async def test_member_may_edit_only_their_own_profile(client: AsyncClient, member, member_auth):
