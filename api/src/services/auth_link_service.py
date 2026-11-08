@@ -11,7 +11,7 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from sqlalchemy import update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.config import settings
@@ -53,6 +53,24 @@ async def cancel_links(
         .execution_options(synchronize_session=False)
     )
     return result.rowcount or 0
+
+
+async def count_links_since(
+    db: AsyncSession, *, user_id: int, purpose: str, since: datetime
+) -> int:
+    """How many links of `purpose` `user_id` was issued after `since`, used or not. Caps counted
+    from the table survive a restart (D-12)."""
+    return (
+        await db.execute(
+            select(func.count())
+            .select_from(AuthLink)
+            .where(
+                AuthLink.user_id == user_id,
+                AuthLink.purpose == purpose,
+                AuthLink.created_at > since,
+            )
+        )
+    ).scalar_one()
 
 
 async def create_link(

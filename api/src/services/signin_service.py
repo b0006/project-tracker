@@ -274,15 +274,8 @@ async def resend_verification(db: AsyncSession, *, user: User, now: datetime) ->
         raise ConflictError("email_missing", "Add an email in Settings first.")
     if user.email_verified_at is not None:
         raise ConflictError("email_already_verified", "Your email is already confirmed.")
-    recent = await _count(
-        db,
-        select(func.count())
-        .select_from(AuthLink)
-        .where(
-            AuthLink.user_id == user.id,
-            AuthLink.purpose == "verify_email",
-            AuthLink.created_at > now - timedelta(hours=1),
-        ),
+    recent = await auth_link_service.count_links_since(
+        db, user_id=user.id, purpose="verify_email", since=now - timedelta(hours=1)
     )
     if recent >= settings.VERIFY_RESEND_PER_USER_HOUR:
         log.info("verify resend capped user=%s", user.id)

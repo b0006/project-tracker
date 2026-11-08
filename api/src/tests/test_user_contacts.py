@@ -372,6 +372,49 @@ async def test_a_reset_or_deactivation_during_the_proof_writes_nothing(
     assert (await _db_user(member.id)).email is None
 
 
+async def test_self_email_changes_share_the_hourly_confirmation_cap(
+    client: AsyncClient, member, member_auth
+):
+    # WR-01: every real self change mails the new address; switching back and forth must not
+    # mail third-party inboxes without end or drain the daily send budget.
+    for i in range(3):
+        r = await _patch(
+            client, member_auth, member.id, email=f"me{i}@example.com", current_password=_PW
+        )
+        assert r.status_code == 200, r.text
+    async with SessionLocal() as db:
+        queued = (await db.execute(select(func.count()).select_from(OutboundEmail))).scalar_one()
+    assert queued == 3
+
+    r = await _patch(client, member_auth, member.id, email="me9@example.com", current_password=_PW)
+    assert r.status_code == 429, r.text
+    assert r.json()["code"] == "rate_limited"
+    assert (await _db_user(member.id)).email == "me2@example.com"  # nothing saved
+    async with SessionLocal() as db:
+        assert (await db.execute(select(func.count()).select_from(OutboundEmail))).scalar_one() == 3
+    # A case-only change sends no mail, so it is never capped; neither is a lead's change.
+    r = await _patch(client, member_auth, member.id, email="ME2@example.com")
+    assert r.status_code == 200, r.text
+
+
+async def test_patch_users_has_a_per_client_limit(
+    client: AsyncClient, member, member_auth, monkeypatch
+):
+    from src.api.v1.auth import limiter
+    from src.core.config import settings
+
+    monkeypatch.setattr(settings, "PROFILE_PATCH_RATE_LIMIT", "2/minute")
+    limiter.reset()
+    try:
+        for _ in range(2):
+            assert (await _patch(client, member_auth, member.id, name="M")).status_code == 200
+        r = await _patch(client, member_auth, member.id, name="M")
+        assert r.status_code == 429, r.text
+        assert r.json()["code"] == "rate_limited"
+    finally:
+        limiter.reset()
+
+
 async def test_a_self_case_only_email_change_needs_no_password(
     client: AsyncClient, lead_auth, member, member_auth
 ):

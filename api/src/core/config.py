@@ -102,8 +102,12 @@ class Settings(BaseSettings):
     LINK_CODE_MAX_WRONG_PER_DAY: int = 15
     # POST /auth/verify-email and /auth/verify-email/resend, per client address (D-12).
     VERIFY_EMAIL_RATE_LIMIT: str = "10/15minutes"
-    # Confirmation mails one user may ask for per hour, counted from `auth_links` (D-12).
+    # Confirmation mails one user may get per hour, counted from `auth_links` (D-12): the resend
+    # route and a self email change (WR-01) share it.
     VERIFY_RESEND_PER_USER_HOUR: int = 3
+    # PATCH /users/{id} per client address (WR-01): a flood guard on profile edits, far above
+    # what a person editing the Users page or Settings ever sends.
+    PROFILE_PATCH_RATE_LIMIT: str = "30/minute"
     # POST /auth/register (/group12, D-30): per client address, and for all clients together
     # (a flood guard: 9 teammates register once each).
     REGISTER_RATE_LIMIT: str = "5/hour"

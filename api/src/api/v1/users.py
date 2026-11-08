@@ -13,7 +13,7 @@ import traceback
 from contextlib import AbstractAsyncContextManager
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -36,6 +36,7 @@ from ...schemas import (
 from ...schemas.auth import SHOW_CONTACT
 from ...services import authz, signin_service, user_service
 from ...worker import runners
+from .auth import limiter
 
 router = APIRouter()
 log = logging.getLogger(__name__)
@@ -155,7 +156,9 @@ async def get_user(
 
 
 @router.patch("/{user_id}", response_model=UserPatchResponse)
+@limiter.limit(lambda: settings.PROFILE_PATCH_RATE_LIMIT)
 async def patch_user(
+    request: Request,
     user_id: int,
     data: UserPatchRequest,
     current_user: User = Depends(get_current_user),
@@ -170,7 +173,9 @@ async def patch_user(
     `email` and `telegram_handle` are self-or-lead fields. Changing your own email needs
     `current_password` (D-03, 400 `invalid_current_password`) unless you signed in by an email
     link less than 15 minutes ago (the fresh link window, D-10); the address is stored unverified
-    and your unused sign-in and verify links are cancelled (A3)."""
+    and your unused sign-in and verify links are cancelled (A3). A confirmation mail goes to the
+    new address, at most 3 an hour together with resends: above that the change is 429
+    `rate_limited` and nothing is saved."""
     changes = data.model_dump(exclude_unset=True)
     proof = None
     if "email" in changes and user_id == current_user.id:

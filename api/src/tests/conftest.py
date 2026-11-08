@@ -27,6 +27,8 @@ os.environ["LOGIN_RATE_LIMIT"] = "1000/minute"
 os.environ["LOGIN_GLOBAL_RATE_LIMIT"] = "100000/minute"
 # The email-link answer floor (WR-03) would add 0.3 s to every request; one test sets it back.
 os.environ["EMAIL_LINK_MIN_RESPONSE_SECONDS"] = "0"
+# The per-client PATCH /users limit (WR-01): the suite edits profiles far more often than people.
+os.environ["PROFILE_PATCH_RATE_LIMIT"] = "100000/minute"
 
 from src.core.db import SessionLocal, engine, make_engine
 from src.core.security import hash_password
