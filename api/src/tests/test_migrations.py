@@ -878,6 +878,7 @@ def test_0013_upgrade_from_0012_creates_the_docs_schema(db: Path):
     assert _q(db, "SELECT id, title FROM tickets") == [(1, "Kept")]
     assert "visibility" in _columns(db, "doc_pages")
     assert "visibility" in _columns(db, "doc_page_versions")
+    assert "lead_only" in _columns(db, "doc_comments")  # R2 WR-05
     assert _q(db, "SELECT visibility FROM doc_pages") == []
 
     _exec(db, (_INSERT_PAGE, ("product/login", "Login")), (_INSERT_VERSION, ()))

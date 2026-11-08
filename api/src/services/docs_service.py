@@ -1673,13 +1673,27 @@ def _comment_body(body_md: str) -> str:
     return body
 
 
+def comment_visible_clause(actor: Actor) -> ColumnElement[bool]:
+    """`visible_clause` for one comment (D-19, R2 WR-05): a comment written while its page was
+    lead-only (`lead_only`) stays hidden from members after the page becomes `team`, exactly like
+    the versions saved then. Comment reads use both clauses."""
+    if isinstance(actor, SystemActor) or is_lead(actor):
+        return true()
+    return DocComment.lead_only.is_(False)
+
+
 async def list_comments(db: AsyncSession, *, actor: Actor, page_id: int) -> list[CommentView]:
-    """A page's comments, oldest first, never the deleted ones. A hidden page is 404 (D-19)."""
+    """A page's comments, oldest first, never the deleted ones. A hidden page is 404 (D-19); a
+    member never sees the comments written while the page was lead-only."""
     page = await _visible_page_by_id(db, actor, page_id)
     rows = await db.execute(
         select(DocComment, User)
         .join(User, User.id == DocComment.author_id)
-        .where(DocComment.page_id == page.id, DocComment.deleted_at.is_(None))
+        .where(
+            DocComment.page_id == page.id,
+            DocComment.deleted_at.is_(None),
+            comment_visible_clause(actor),
+        )
         .order_by(DocComment.created_at, DocComment.id)
     )
     return [CommentView(comment=c, author=u) for c, u in rows.tuples()]
@@ -1688,14 +1702,20 @@ async def list_comments(db: AsyncSession, *, actor: Actor, page_id: int) -> list
 async def add_comment(db: AsyncSession, *, actor: Actor, page_id: int, body_md: str) -> CommentView:
     """Any active user comments on a page they can see (D-06). The github system user and the CLI
     operator never comment (403, D-07); a missing or hidden page is 404 (D-19); a blank or
-    oversized body is 422 `invalid_comment`. No event, no notification. Only flushes."""
+    oversized body is 422 `invalid_comment`. No event, no notification. Only flushes. A comment
+    on a lead-only page is `lead_only` for good (R2 WR-05)."""
     if isinstance(actor, SystemActor) or actor.is_system:
         raise ForbiddenError("forbidden", "This account can't comment.")
     page = await _visible_page_by_id(db, actor, page_id)
     body = _comment_body(body_md)
     now = _now()
     comment = DocComment(
-        page_id=page.id, author_id=actor.id, body_md=body, created_at=now, updated_at=now
+        page_id=page.id,
+        author_id=actor.id,
+        body_md=body,
+        created_at=now,
+        updated_at=now,
+        lead_only=page.visibility == "lead",
     )
     db.add(comment)
     await db.flush()
@@ -1703,8 +1723,9 @@ async def add_comment(db: AsyncSession, *, actor: Actor, page_id: int, body_md: 
 
 
 async def _visible_comment(db: AsyncSession, actor: Actor, comment_id: int) -> DocComment:
-    """A live comment on a page the actor may see; a deleted one, a missing one and one on a
-    hidden page all look the same (404, D-19)."""
+    """A live comment on a page the actor may see; a deleted one, a missing one, one on a hidden
+    page and, for a member, one written while the page was lead-only all look the same (404,
+    D-19, R2 WR-05)."""
     comment = (
         await db.execute(
             select(DocComment)
@@ -1713,6 +1734,7 @@ async def _visible_comment(db: AsyncSession, actor: Actor, comment_id: int) -> D
                 DocComment.id == comment_id,
                 DocComment.deleted_at.is_(None),
                 visible_clause(actor),
+                comment_visible_clause(actor),
             )
         )
     ).scalar_one_or_none()

@@ -227,15 +227,16 @@ async def test_lead_only_history_stays_hidden_after_the_page_becomes_team(
     """CR-01: a lead writes a secret on a lead-only page, removes it and switches the page to
     `team`. Members now see the page, but never the versions saved while it was lead-only: the
     list leaves them out (title and change note too) and reading one is the same 404 as a
-    version that does not exist. Comments are not page content: the ones written while the page
-    was lead-only become visible with it (docs/ARCHITECTURE.md, known decisions)."""
+    version that does not exist. The same holds for the comments written while the page was
+    lead-only (R2 WR-05): members never list them, and editing or deleting one is the same 404 as
+    a comment that does not exist; comments written after the switch are visible to everyone."""
     async with SessionLocal() as db:
         actor = await db.get(User, lead.id)
         page = await docs_service.create_page(
             db, actor=actor, path=PATH, title=TITLE, body_md=BODY, visibility="lead",
             change_note="secret draft",
         )  # fmt: skip
-        await docs_service.add_comment(
+        secret_comment = await docs_service.add_comment(
             db, actor=actor, page_id=page.id, body_md="Written while lead-only."
         )
         saved = await docs_service.save_page(
@@ -244,8 +245,13 @@ async def test_lead_only_history_stays_hidden_after_the_page_becomes_team(
             change_note="published",
         )  # fmt: skip
         assert saved.changed
+        public_comment = await docs_service.add_comment(
+            db, actor=actor, page_id=page.id, body_md="Written after the switch."
+        )
         await db.commit()
         pid = page.id
+        secret_cid, public_cid = secret_comment.comment.id, public_comment.comment.id
+        assert secret_comment.comment.lead_only and not public_comment.comment.lead_only
 
     member_auth = await login(client, member.username)
     page_r = await _get(client, member_auth, f"/docs/pages/by-path/{PATH}")
@@ -262,10 +268,28 @@ async def test_lead_only_history_stays_hidden_after_the_page_becomes_team(
     seen = repr((page_r.json(), listed.json()))
     assert WORD not in seen and TITLE not in seen and "secret draft" not in seen
     comments = (await _get(client, member_auth, f"/docs/pages/{pid}/comments")).json()["items"]
-    assert [c["body_md"] for c in comments] == ["Written while lead-only."]
+    assert [c["body_md"] for c in comments] == ["Written after the switch."]
+    edit = {"body_md": "Seen?"}
+    _assert_missing(
+        await client.patch(f"{API}/docs/comments/{secret_cid}", headers=member_auth, json=edit),
+        await client.patch(f"{API}/docs/comments/{MISSING_ID}", headers=member_auth, json=edit),
+    )
+    _assert_missing(
+        await client.delete(f"{API}/docs/comments/{secret_cid}", headers=member_auth),
+        await client.delete(f"{API}/docs/comments/{MISSING_ID}", headers=member_auth),
+    )
+    # The comment the member may see answers as usual (403: not the author, not a lead).
+    r = await client.delete(f"{API}/docs/comments/{public_cid}", headers=member_auth)
+    assert r.status_code == 403, r.text
 
     lead_auth = await login(client, lead.username)
     all_rows = (await _get(client, lead_auth, f"/docs/pages/{pid}/versions")).json()["versions"]
     assert [(v["version"], v["visibility"]) for v in all_rows] == [(2, "team"), (1, "lead")]
     old = await _get(client, lead_auth, f"/docs/pages/{pid}/versions/1")
     assert old.status_code == 200 and WORD in old.json()["body_md"]
+    # Leads keep every comment.
+    lead_comments = (await _get(client, lead_auth, f"/docs/pages/{pid}/comments")).json()["items"]
+    assert [c["body_md"] for c in lead_comments] == [
+        "Written while lead-only.",
+        "Written after the switch.",
+    ]
