@@ -7,6 +7,10 @@ PRs in the same order, then branches (driving before linked, existing before del
 name). A branch that is the head of a listed PR is not repeated. Authors are mapped to the
 teammate behind the account (bound numeric id first, else an unbound case-insensitive login).
 
+Every REST ticket row carries `pr = {count, state, review, ci} | null`: the most advanced
+driving PR (merged > open ready > draft > closed), computed for a whole page in one
+`ticket_git_links` query (T-04-21).
+
 Links are seeded directly (the webhook path that writes them is covered by
 `test_github_scenarios.py`).
 """
@@ -18,10 +22,13 @@ from typing import Any
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import event
 
-from src.core.db import SessionLocal
+from src.core.db import SessionLocal, engine
 from src.models import TicketGitLink, User
 from src.services import github_service, ticket_service
+
+from .test_cycles import THURSDAY_W46, _seed, _travel
 
 REPO = "ulbi-project-group-12/project-tracker"
 OTHER_REPO = "ulbi-project-group-12/landing"
@@ -291,3 +298,133 @@ async def test_signing_in_is_required(client: AsyncClient, member):
     t = await _ticket(member)
     r = await client.get(f"/api/v1/tickets/UL-{t}/development")
     assert r.status_code == 401
+
+
+# ── The PR summary on every ticket row (Task 2) ──────────────────────────────────────────────
+
+
+async def _summaries(ids: list[int]) -> dict[int, dict]:
+    async with SessionLocal() as db:
+        got = await github_service.pr_summaries(db, ids)
+    return {k: v.model_dump() for k, v in got.items()}
+
+
+async def test_the_summary_is_the_most_advanced_driving_pr(member):
+    merged_and_open = await _ticket(member)
+    await _pr(merged_and_open, 12, state="merged", review_state="approved", ci_state="success")
+    await _pr(merged_and_open, 14, review_state="changes_requested", ci_state="failure")
+    ready_and_draft = await _ticket(member)
+    await _pr(ready_and_draft, 20, draft=True, gh_updated_at=at(15))
+    await _pr(ready_and_draft, 21, review_state="review_required", ci_state="pending")
+    draft_only = await _ticket(member)
+    await _pr(draft_only, 30, draft=True)
+    closed_only = await _ticket(member)
+    await _pr(closed_only, 40, state="closed", ci_state="failure")
+    develop = await _ticket(member)
+    await _pr(develop, 45, state="merged", base_ref="develop")
+    linked_only = await _ticket(member)
+    await _pr(linked_only, 50, drives=False, state="merged")
+    await _pr(linked_only, 51, drives=False, is_revert=True, state="merged")
+    await _branch(linked_only, f"feat/UL-{linked_only}-x")  # a branch is not a PR
+    unknown = await _ticket(member)
+    await _pr(unknown, 60, state="unknown")
+    nothing = await _ticket(member)
+    ids = [
+        merged_and_open,
+        ready_and_draft,
+        draft_only,
+        closed_only,
+        develop,
+        linked_only,
+        unknown,
+        nothing,
+    ]
+
+    assert await _summaries(ids) == {
+        merged_and_open: {"count": 2, "state": "merged", "review": "approved", "ci": "success"},
+        ready_and_draft: {
+            "count": 2,
+            "state": "open",
+            "review": "review_required",
+            "ci": "pending",
+        },
+        draft_only: {"count": 1, "state": "draft", "review": "none", "ci": "none"},
+        closed_only: {"count": 1, "state": "closed", "review": "none", "ci": "failure"},
+        # A merge into develop is still "merged" on the badge; only the status rule (D-15) and
+        # the Development row (`merged_into_default`) tell main from develop.
+        develop: {"count": 1, "state": "merged", "review": "none", "ci": "none"},
+    }
+    assert await _summaries([]) == {}
+
+
+async def test_ties_go_to_the_newest_update_then_the_lower_number(member):
+    t = await _ticket(member)
+    await _pr(t, 5, ci_state="failure", gh_updated_at=at(9))
+    await _pr(t, 3, ci_state="success", gh_updated_at=at(9))
+    await _pr(t, 9, ci_state="pending", gh_updated_at=at(8))
+    assert (await _summaries([t]))[t]["ci"] == "success"
+    await _pr(t, 11, ci_state="pending", gh_updated_at=at(10))
+    assert (await _summaries([t]))[t] == {
+        "count": 4,
+        "state": "open",
+        "review": "none",
+        "ci": "pending",
+    }
+
+
+async def test_every_rest_ticket_route_carries_the_pr_summary(client, login, lead, alice):
+    with_pr, without = await _seed(
+        lead, [("With PR", "TODO", [alice.id]), ("Free", "TODO", [])], THURSDAY_W46
+    )
+    await _pr(with_pr, 12, ci_state="failure")
+    await _pr(without, 13, drives=False)
+    summary = {"count": 1, "state": "open", "review": "none", "ci": "failure"}
+    with _travel(THURSDAY_W46):
+        auth = await login(client, alice.username)
+        listed = await client.get("/api/v1/tickets", headers=auth)
+        board = await client.get("/api/v1/tickets?view=active&cycle=current", headers=auth)
+        single = await client.get(f"/api/v1/tickets/UL-{with_pr}", headers=auth)
+        detail_none = await client.get(f"/api/v1/tickets/UL-{without}", headers=auth)
+        dash = await client.get("/api/v1/dashboard", headers=auth)
+        cycle = await client.get("/api/v1/cycles/current", headers=auth)
+        patched = await client.patch(
+            f"/api/v1/tickets/UL-{with_pr}", json={"priority": "HIGH"}, headers=auth
+        )
+        free_list = await client.get("/api/v1/cycles/current/unassigned", headers=auth)
+        taken = await client.post(f"/api/v1/tickets/UL-{without}/take", headers=auth)
+
+    for r in (listed, board, single, detail_none, dash, cycle, patched, free_list, taken):
+        assert r.status_code < 300, r.text
+    expected = {f"UL-{with_pr}": summary, f"UL-{without}": None}
+    assert {t["key"]: t["pr"] for t in listed.json()["items"]} == expected
+    assert {t["key"]: t["pr"] for t in board.json()["items"]} == expected
+    assert {t["key"]: t["pr"] for t in cycle.json()["tickets"]} == expected
+    assert single.json()["pr"] == summary
+    assert patched.json()["pr"] == summary
+    assert detail_none.json()["pr"] is None  # Edge 12: no driving PR, no summary
+    assert [t["pr"] for t in dash.json()["my_open_tickets"]] == [summary]
+    assert [t["pr"] for t in free_list.json()["items"]] == [None]
+    assert taken.json()["pr"] is None
+
+
+async def test_a_page_of_twenty_tickets_reads_the_links_once(client, member, member_auth):
+    ids = [await _ticket(member, f"t{i}") for i in range(20)]
+    for n, t in enumerate(ids):
+        await _pr(t, 100 + n, state="merged" if n % 2 else "open")
+
+    statements: list[str] = []
+
+    def count(_conn, _cursor, statement, *_args):
+        if "ticket_git_links" in statement:
+            statements.append(statement)
+
+    event.listen(engine.sync_engine, "before_cursor_execute", count)
+    try:
+        r = await client.get("/api/v1/tickets?limit=20", headers=member_auth)
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", count)
+    assert r.status_code == 200, r.text
+    items = r.json()["items"]
+    assert len(items) == 20
+    assert all(t["pr"] is not None for t in items)
+    assert len(statements) == 1, statements
