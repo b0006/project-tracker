@@ -379,9 +379,28 @@ async def test_a_github_error_writes_nothing(monkeypatch, member, as_user, statu
     t = await _ticket(member)
     with_token(monkeypatch, Recorder(status=status))
     as_user(member)
-    code = {500: "github_unavailable", 404: "github_unavailable", 401: "github_token_rejected"}
+    code = {500: "github_unavailable", 404: "pr_not_found", 401: "github_token_rejected"}
     with pytest.raises(m.ToolError, match=rf"\(code: {code.get(status, 'github_rate_limited')}\)"):
         await m.link_pr(f"UL-{t}", PR_URL, confirm=True)
+    assert await _links(t) == []
+    assert await _git_events(t) == []
+
+
+@pytest.mark.parametrize("status", [404, 410])
+async def test_a_missing_or_invisible_pr_is_a_4xx_never_github_unavailable(
+    monkeypatch, member, as_user, status
+):
+    """WR-05 (surface): GitHub's 404 / 410 is a typo'd number or a repository the token cannot
+    see. It is 404 `pr_not_found` (a client mistake, not the retryable 502), nothing is written,
+    and the detail says what to check."""
+    t = await _ticket(member)
+    fake = with_token(monkeypatch, Recorder(status=status))
+    as_user(member)
+    with pytest.raises(m.ToolError, match=r"\(code: pr_not_found\)") as err:
+        await m.link_pr(f"UL-{t}", PR_URL)
+    assert "github_unavailable" not in str(err.value)
+    assert "no such pull request" in str(err.value)
+    assert len(fake.requests) == 1
     assert await _links(t) == []
     assert await _git_events(t) == []
 

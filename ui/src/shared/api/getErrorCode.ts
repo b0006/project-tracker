@@ -54,6 +54,8 @@ const ERROR_COPY: Record<string, string> = {
     "GitHub refused the server's token. Check the token on the server, or resync without it.",
   github_rate_limited: 'GitHub is rate-limiting the tracker. Try again in a few minutes.',
   invalid_pr_url: "Give a pull request URL from the team's GitHub org.",
+  pr_not_found:
+    "GitHub has no such pull request, or the server's token can't see that repository. Check the PR number.",
   // GitHub handles on the Users page (D-19). The two github_login_* codes show as field errors.
   github_login_invalid:
     'GitHub handles use letters, numbers and single dashes, up to 39 characters.',

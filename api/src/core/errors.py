@@ -22,7 +22,9 @@ Do not rename them. Codes in use:
   github_token_rejected (GitHub answered 401 to GITHUB_TOKEN), github_rate_limited (GitHub
   answered 429, or 403 with no rate limit left); raised by the adapters from the
   `integrations.github_client` errors, never with GitHub's response body
-- 404: not_found
+- 404: not_found, pr_not_found (`link_pr` with GITHUB_TOKEN: GitHub answered 404 / 410 for the
+  pull request, a wrong number or a repository the token was not granted; a client mistake, so
+  never the retryable 502 github_unavailable)
 - 422: invalid_ticket_key, invalid_cycle_key, invalid_plan, invalid_labels (more than 20 labels
   or a new label over 50 characters, see `ticket_service.check_labels`), invalid_input (any other value that
   is not valid; also every schema-level validation failure that has no more specific code, see

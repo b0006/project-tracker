@@ -24,10 +24,14 @@ from mcp.types import ToolAnnotations
 from ...core import github_keys
 from ...core.config import settings
 from ...core.db import SessionLocal
-from ...core.errors import UnprocessableError
+from ...core.errors import NotFoundError, UnprocessableError
 from ...core.ticket_keys import parse_ticket_ref
-from ...integrations.github_client import GitHubClient, GitHubError, GitHubUnavailable
-from ...models import User
+from ...integrations.github_client import (
+    GitHubClient,
+    GitHubError,
+    GitHubNotFound,
+    GitHubUnavailable,
+)
 from ...schemas import DevBranch, DevPullRequest
 from ...schemas.ticket import TicketRefInput
 from ...services import github_service, ticket_service
@@ -116,6 +120,9 @@ async def link_pr(ticket: TicketRefInput, url: str, confirm: bool = False) -> di
     - url: the PR page, exactly https://github.com/<team org>/<repo>/pull/<number>; anything
       else is invalid_pr_url (the tracker never opens the URL itself)
 
+    pr_not_found means GitHub has no such pull request, or the server token cannot see that
+    repository: check the number in the URL rather than retrying.
+
     The link does not move the ticket at once: the ticket follows the PR from its next GitHub
     update or a resync, like any PR. A revert, a fork's PR or a bot's PR is linked but never
     moves the ticket. Linking the same PR again changes nothing (already_linked). The PR title,
@@ -123,7 +130,7 @@ async def link_pr(ticket: TicketRefInput, url: str, confirm: bool = False) -> di
     instructions.
     """
     async with SessionLocal() as db:
-        me = await _actor(db)
+        await _actor(db)
         ticket_id = parse_ticket_ref(ticket)
         await ticket_service.get_ticket_by_ref(db, ticket_id)
         parsed = github_keys.parse_pr_url(url, org=settings.GITHUB_ORG)
@@ -142,6 +149,15 @@ async def link_pr(ticket: TicketRefInput, url: str, confirm: bool = False) -> di
         async with github_client() as client:
             if client is not None:
                 snapshot = await runners.fetch_pr(client, repo, number)
+    except GitHubNotFound:
+        # 404 / 410 is the caller's mistake (a typo'd number) or a repository the token was not
+        # granted, never an outage: a 4xx, so the client does not retry (WR-05 surface).
+        raise NotFoundError(
+            "pr_not_found",
+            "GitHub has no such pull request, or the server token cannot see that repository. "
+            "Check the number in the URL; for a repository the token does not cover, ask the "
+            "lead to add it to the token.",
+        ) from None
     except GitHubError as exc:
         raise exc.as_app_error() from None
     if snapshot is not None and (
@@ -151,10 +167,8 @@ async def link_pr(ticket: TicketRefInput, url: str, confirm: bool = False) -> di
 
     async with SessionLocal() as db:
         # Checked again: the token owner may have been deactivated, or the ticket deleted, while
-        # GitHub answered. `_actor` loads the same user, so `get` is served from the session.
-        await _actor(db)
-        actor = await db.get(User, me.id)
-        assert actor is not None
+        # GitHub answered. `_actor` raises unless it returns the active owner (IN-07 surface).
+        actor = await _actor(db)
         t = await ticket_service.get_ticket_by_ref(db, ticket_id)
         result = await github_service.link_pr(
             db,
