@@ -216,12 +216,12 @@ async def register(
     signed in at once (201 with the refresh cookie). A confirmation mail goes to the email and
     every active lead gets a bell notice. 403 `not_org_member`, 503 `registration_unavailable`
     (fail closed), 409 `github_account_taken` / `username_taken` / `email_taken` /
-    `telegram_taken`, and the field codes of D-19.
-
-    Limits, in this order, each 429 `rate_limited` (D-30): per client address
-    (`REGISTER_RATE_LIMIT`), for all clients together (`REGISTER_GLOBAL_RATE_LIMIT`), then, once
-    the body is valid, per GitHub login (`REGISTER_PER_LOGIN_RATE_LIMIT`). All three come before
-    Argon2 and any GitHub request; a body that fails validation spends no per-login attempt."""
+    `telegram_taken`, and the field codes of D-19."""
+    # Limits, in this order, each 429 `rate_limited` (D-30): per client address
+    # (`REGISTER_RATE_LIMIT`), for all clients together (`REGISTER_GLOBAL_RATE_LIMIT`), then, once
+    # the body is valid, per GitHub login (`REGISTER_PER_LOGIN_RATE_LIMIT`). All three come before
+    # Argon2 and any GitHub request; a body that fails validation spends no per-login attempt.
+    # (A comment, not the docstring: the docstring is the OpenAPI description.)
     inp = registration_service.validate(data)
     _check_register_login_cap(inp.github_login)
     prepared = await registration_service.hash_password(inp)
