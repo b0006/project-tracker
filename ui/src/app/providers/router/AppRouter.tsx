@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ReactNode } from 'react'
+import { Suspense, type ReactNode } from 'react'
 import { Skeleton } from 'antd'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { LoginPage } from '@/pages/LoginPage'
@@ -42,9 +42,13 @@ import {
   getRouteUsers,
   RoutePaths,
 } from '@/shared/const/router'
+import { lazyWithRetry } from '@/shared/lib/lazyWithRetry'
 
-// The first lazy page (D-16): the docs space loads on its first visit, not with the app.
-const DocsPage = lazy(() => import('@/pages/DocsPage').then((m) => ({ default: m.DocsPage })))
+// The first lazy page (D-16): the docs space loads on its first visit, not with the app. After a
+// deploy an open tab's old chunk is gone: the import reloads the page once instead of failing.
+const DocsPage = lazyWithRetry(() =>
+  import('@/pages/DocsPage').then((m) => ({ default: m.DocsPage })),
+)
 
 const PageFallback = ({ children }: { children: ReactNode }) => (
   <Suspense fallback={<Skeleton active title paragraph={{ rows: 8 }} />}>{children}</Suspense>
