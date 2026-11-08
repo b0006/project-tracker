@@ -224,6 +224,25 @@ describe('Sign in by email link and code', () => {
     expect(document.activeElement).toBe(identifier)
   })
 
+  it('Back to password while the link is being sent stays on the password step when the answer lands', async () => {
+    let release: (r: Response) => void = () => {}
+    handlers['/auth/email-link'] = () => new Promise<Response>((resolve) => (release = resolve))
+    renderAt()
+    fireEvent.click(await screen.findByRole('button', { name: /Sign in by email link/ }))
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'ivan@example.com' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Email me a link' }))
+    await waitFor(() => expect(bodies['/auth/email-link']).toHaveLength(1))
+
+    fireEvent.click(screen.getByRole('button', { name: /Back to password/ }))
+    await screen.findByLabelText('Username or email')
+    await act(async () => {
+      release(json(202, { message: 'sent' }))
+      await new Promise((r) => setTimeout(r, 20))
+    })
+    expect(screen.queryByText('Check your email')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Username or email')).toBeInTheDocument()
+  })
+
   it('a rate-limited send stays on the email step with the Alert', async () => {
     handlers['/auth/email-link'] = () => json(429, { detail: 'Rate limit exceeded' })
     renderAt()

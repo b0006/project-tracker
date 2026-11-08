@@ -47,6 +47,15 @@ export const EmailStep = ({ variant, initialEmail, onSent, onBack }: EmailStepPr
   const [error, setError] = useState<string | null>(null)
   // One request at a time: the loading button blocks clicks, this also blocks Enter.
   const inFlight = useRef(false)
+  // False once the step is gone (Back to password while the send ran): a late answer then must
+  // not move the page on to the code step. Set inside the effect, so StrictMode's re-run keeps it.
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+    }
+  }, [])
   const copy = EMAIL_STEP_COPY[variant]
 
   const handleFinish = async (values: { email: string }) => {
@@ -59,9 +68,9 @@ export const EmailStep = ({ variant, initialEmail, onSent, onBack }: EmailStepPr
       // The 202 body is the same whether or not an account uses the address (D-07): read
       // nothing from it, and drop it from the cache at once.
       await req.unwrap().finally(() => req.reset())
-      onSent(email)
+      if (alive.current) onSent(email)
     } catch (e: unknown) {
-      setError(errorMessage(getErrorCode(e)))
+      if (alive.current) setError(errorMessage(getErrorCode(e)))
     } finally {
       inFlight.current = false
     }
