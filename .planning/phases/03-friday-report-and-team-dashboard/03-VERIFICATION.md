@@ -159,7 +159,7 @@ covered_files:
   - "ui/src/widgets/TeamView/TeamTicketRow.tsx"
   - "ui/src/widgets/TeamView/TeamView.test.tsx"
   - "ui/src/widgets/TeamView/index.ts"
-covered_digest: "v3:sha256:9a59b62b6e935b1500da4862bf9a7365780ee540887ec9aab4df14f0463241ea"
+covered_digest: "v3:sha256:5864ed242d0046552be8d4d0564e3eb3997a481bdef57e69a635b1dca5519397"
 behavior_unverified: 0
 overrides_applied: 0
 re_verification:
@@ -434,3 +434,5 @@ The user asked for a YOLO run and delegated verification, so the orchestrator ra
 
 Suites at the time of this resolution: api 1072 passed (incl. the new parametrized writer guard and the T-03-16 cap test), ui 635 passed, lint/build clean; CI flake (jsdom `scrollIntoView` in the Mentions dropdown) fixed in `3f49c6d`.
 
+
+> Fingerprint refresh (orchestrator, 2026-11-08): after the deploy, CHANGELOG.md's 0.9.0 heading gained the release id (docs only). The digest was recomputed with `gsd-tools query verification.fingerprint` over the same 155 covered files; no source changed.
