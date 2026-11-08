@@ -237,7 +237,11 @@ describe('GitHubPage: Status card', () => {
     await screen.findByText('Worker: last seen 4 s ago')
     expect(vi.mocked(useGetGithubStatusQuery)).toHaveBeenCalledWith(
       undefined,
-      expect.objectContaining({ pollingInterval: 15000, skipPollingIfUnfocused: true }),
+      expect.objectContaining({
+        pollingInterval: 15000,
+        skipPollingIfUnfocused: true,
+        refetchOnFocus: true,
+      }),
     )
   })
 
@@ -773,16 +777,30 @@ describe('GitHubPage: cache', () => {
 
   it('shows the ping in Recent deliveries after the lead comes back from GitHub', async () => {
     let rows: unknown[] = []
-    serve((path) => (path === '/github/deliveries' ? json(200, rows) : undefined))
+    let last: Record<string, unknown> | null = null
+    serve((path) => {
+      if (path === '/github/deliveries') return json(200, rows)
+      if (path === '/github/status') return json(200, status({ last_delivery: last }))
+      return undefined
+    })
     const store = renderPage()
     expect(
       await screen.findByText(
         "No deliveries yet. Once the webhook is set up, GitHub's ping shows up here.",
       ),
     ).toBeInTheDocument()
+    expect(
+      screen.getByText("Webhook: on. No deliveries yet. Send a ping from the hook's settings on GitHub."),
+    ).toBeInTheDocument()
     rows = [delivery({ event: 'ping', action: null, status: 'ignored' })]
+    last = { event: 'ping', action: null, received_at: RECEIVED_AT }
     store.dispatch(rtkApi.internalActions.onFocus())
     expect(await within(card('Recent deliveries')).findByText('ping')).toBeInTheDocument()
+    // R2 ui IN-01: the polled Status card refetches on focus too, so it never still says
+    // "No deliveries yet" next to the ping for up to 15 s.
+    expect(
+      await screen.findByText(`Webhook: on. Last delivery ${formatTimestamp(RECEIVED_AT)} (ping).`),
+    ).toBeInTheDocument()
   })
 
   it('refetches the status when the GitHubStatus tag is invalidated', async () => {

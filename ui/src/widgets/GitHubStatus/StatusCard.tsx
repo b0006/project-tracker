@@ -25,8 +25,14 @@ const HEALTHY_MAX_SECONDS = 60
 
 // The only polling the GitHub work adds (U24): while this card is mounted, i.e. on the lead-only
 // /github page, and only while the tab has focus. The age shown is the server's number at each
-// response; the browser never adds its own clock.
-const POLLING = { pollingInterval: 15000, skipPollingIfUnfocused: true } as const
+// response; the browser never adds its own clock. RTK does not poll at once on refocus, so the
+// card also refetches on focus: after the D-09 ping check in another tab it agrees with the
+// focus-refetched Recent deliveries instead of lagging them by up to 15 s (R2 ui IN-01).
+const POLLING = {
+  pollingInterval: 15000,
+  skipPollingIfUnfocused: true,
+  refetchOnFocus: true,
+} as const
 
 interface LineProps {
   icon: ComponentType<{ 'aria-hidden'?: boolean; style?: CSSProperties }>
