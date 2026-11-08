@@ -224,9 +224,10 @@ def test_deploy_order_migrate_first_then_current_then_up_and_checks():
         text.index("$DC build"),
         text.index("snapshot_db.py"),
         text.index(migrate_run),
-        text.index(docs_sync),
         text.index('ln -sfn "$RDIR" "$BASE/current"'),
         text.index('echo "RELEASE=$REL" >"$ENV_DIR/release.env"'),
+        text.index("die_current() {"),
+        text.index(docs_sync),
         text.index("$DC up -d"),
         text.index("ulbi-tracker-migrate-1"),
         text.index("ulbi-tracker-api-1"),
@@ -237,7 +238,8 @@ def test_deploy_order_migrate_first_then_current_then_up_and_checks():
     assert order == sorted(order), order
     # The migration is its own step: only one `up`, and only after the migration exited 0.
     assert text.count("$DC up -d") == 1 and text.count(migrate_run) == 1
-    # MCP WR-04: every deploy syncs this release's docs bundle once, before anything is replaced.
+    # MCP WR-04: every deploy syncs this release's docs bundle once. Round 2 WR-01: only after
+    # `current` names this release (the DB has its schema), and before `up` replaces anything.
     assert text.count(docs_sync) == 1
     # `current` and release.env are written once, never again after the checks.
     assert text.count('ln -sfn "$RDIR" "$BASE/current"') == 1
@@ -264,17 +266,20 @@ def test_a_release_without_the_dockerignore_stops_before_the_build():
     assert check < text.index("$DC build") and check < text.index("snapshot_db.py")
 
 
-def test_a_failed_docs_sync_dies_before_anything_is_replaced():
+def test_a_failed_docs_sync_dies_as_current_before_anything_is_replaced():
     """MCP WR-04: the docs sync runs on every deploy (a bundle key that was synced before never
-    re-runs in the worker, e.g. a redeploy after a rollback), and a broken bundle stops the deploy
-    with the current release still serving."""
+    re-runs in the worker, e.g. a redeploy after a rollback). Round 2 WR-01: it runs after
+    `current` and release.env switched (the DB is already at this release's head, so leaving
+    `current` on the previous release would make its `migrate` fail on the next `$DC up`), and a
+    broken bundle stops the deploy with `die_current` before `up` replaced any container."""
     text = _script()
-    step = text[
-        text.index("# --- docs sync on every deploy") : text.index("# --- record the release")
-    ]
+    step = text[text.index("# --- docs sync on every deploy") : text.index("$DC up -d")]
+    assert text.index("# --- record the release") < text.index("# --- docs sync on every deploy")
     assert "|| docs_rc=$?" in step and 'if [ "$docs_rc" != 0 ]' in step
-    assert re.search(r'^\s*die "docs-sync failed', step, re.M) and "keeps serving" in step
-    assert "$DC up" not in step and "$BASE/current" not in step and "die_current" not in step
+    assert re.search(r'^\s*die_current "docs-sync failed', step, re.M)
+    assert "keep serving" in step
+    assert not re.search(r'^\s*die "', step, re.M)
+    assert "$BASE/current" not in step
 
 
 def test_after_up_every_failure_names_the_current_release_and_shows_logs():
