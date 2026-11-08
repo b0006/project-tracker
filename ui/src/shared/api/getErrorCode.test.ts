@@ -32,6 +32,11 @@ const COPY: Record<string, string> = {
     'Your report is too long. Each section can have up to 4,000 characters and the whole report up to 10,000.',
   stale_draft:
     'This draft changed somewhere else, for example in another tab or your AI client. Reload it to get the latest version.',
+  github_unavailable: "GitHub didn't answer. Nothing was changed; try again in a minute.",
+  github_token_rejected:
+    "GitHub refused the server's token. Check the token on the server, or resync without it.",
+  github_rate_limited: 'GitHub is rate-limiting the tracker. Try again in a few minutes.',
+  invalid_pr_url: "Give a pull request URL from the team's GitHub org.",
 }
 
 describe('getErrorCode', () => {

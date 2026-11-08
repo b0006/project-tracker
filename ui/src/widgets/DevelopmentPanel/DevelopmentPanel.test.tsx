@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { authReducer } from '@/entities/User'
+import { authReducer, setUser, type User } from '@/entities/User'
 import type { BranchRow, PullRequestRow } from '@/entities/GitHub'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { DevelopmentPanel } from './DevelopmentPanel'
@@ -67,11 +67,25 @@ const devPath = (input: unknown) =>
 
 const fetchMock = vi.fn()
 
-const renderPanel = (branchName: string | null = 'feat/UL-42-fix-login') => {
+const renderPanel = (
+  branchName: string | null = 'feat/UL-42-fix-login',
+  role: 'lead' | 'member' = 'member',
+) => {
   const store = configureStore({
     reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
     middleware: (gDM) => gDM().concat(rtkApi.middleware),
   })
+  store.dispatch(
+    setUser({
+      id: 1,
+      username: role,
+      name: role === 'lead' ? 'Lena' : 'Max',
+      role,
+      is_active: true,
+      must_change_password: false,
+      avatar_color: null,
+    } as User),
+  )
   return render(
     <Provider store={store}>
       <App>
@@ -98,6 +112,21 @@ describe('DevelopmentPanel', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     clearAccessToken()
+  })
+
+  it('shows Resync in the card header for a lead only', async () => {
+    respond([])
+    renderPanel('feat/UL-42-fix-login', 'lead')
+    expect(
+      await screen.findByRole('button', { name: 'Resync UL-42 with GitHub' }),
+    ).toBeInTheDocument()
+  })
+
+  it('shows no Resync to a member', async () => {
+    respond([])
+    renderPanel('feat/UL-42-fix-login', 'member')
+    expect(await screen.findByText('No branches or pull requests yet')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Resync/ })).toBeNull()
   })
 
   it('shows a skeleton inside the Development card while loading', () => {
