@@ -1931,6 +1931,26 @@
         "title": "LastDelivery",
         "type": "object"
       },
+      "LoginLinkResponse": {
+        "description": "A lead's one-time sign-in link for a teammate (D-11): `<PUBLIC_UI_URL>/signin/link#<token>`,\nsingle use, until `expires_at` (24 hours). The only response that carries a sign-in link, and\nit is shown once: only the token's sha256 is stored, so it can never be read back.",
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "expires_at"
+        ],
+        "title": "LoginLinkResponse",
+        "type": "object"
+      },
       "LoginRequest": {
         "properties": {
           "password": {
@@ -7891,6 +7911,54 @@
           }
         ],
         "summary": "Patch User",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/users/{user_id}/login-link": {
+      "post": {
+        "description": "Lead-only (D-11): a one-time sign-in link for a teammate, valid 24 hours, superseding\ntheir older unused ones. No request body. The URL is in this response and nowhere else (not\nin a log, not over MCP); it works whether or not the teammate has an email.",
+        "operationId": "create_login_link",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginLinkResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Login Link",
         "tags": [
           "users"
         ]

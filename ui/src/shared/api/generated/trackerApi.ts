@@ -332,6 +332,16 @@ const injectedRtkApi = api
         }),
         invalidatesTags: ["users"],
       }),
+      createLoginLink: build.mutation<
+        CreateLoginLinkApiResponse,
+        CreateLoginLinkApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/users/${queryArg.userId}/login-link`,
+          method: "POST",
+        }),
+        invalidatesTags: ["users"],
+      }),
       reactivateUser: build.mutation<
         ReactivateUserApiResponse,
         ReactivateUserApiArg
@@ -556,6 +566,11 @@ export type PatchUserApiResponse =
 export type PatchUserApiArg = {
   userId: number;
   userPatchRequest: UserPatchRequest;
+};
+export type CreateLoginLinkApiResponse =
+  /** status 200 Successful Response */ LoginLinkResponse;
+export type CreateLoginLinkApiArg = {
+  userId: number;
 };
 export type ReactivateUserApiResponse =
   /** status 200 Successful Response */ UserResponse;
@@ -1127,6 +1142,10 @@ export type UserPatchRequest = {
   telegram_handle?: string | null;
   username?: string | null;
 };
+export type LoginLinkResponse = {
+  expires_at: string;
+  url: string;
+};
 export type RoleChangeRequest = {
   role: "lead" | "member";
 };
@@ -1189,6 +1208,7 @@ export const {
   useGetUserQuery,
   useLazyGetUserQuery,
   usePatchUserMutation,
+  useCreateLoginLinkMutation,
   useReactivateUserMutation,
   useResetPasswordMutation,
   useSetUserRoleMutation,

@@ -1,4 +1,5 @@
-"""/api/v1/users — list, create, detail, patch, role, reset password, deactivate, reactivate.
+"""/api/v1/users — list, create, detail, patch, role, reset password, sign-in link, deactivate,
+reactivate.
 
 Creating accounts is lead-only; the check lives in `user_service` (D-06). Members keep read access
 to the list for assignee pickers (D-05). Every user in a response goes through `user_out`, so a
@@ -24,6 +25,7 @@ from ...integrations.github_client import GitHubClient
 from ...models import User
 from ...schemas import (
     InviteResult,
+    LoginLinkResponse,
     RoleChangeRequest,
     TemporaryPasswordResponse,
     UserCreateRequest,
@@ -32,7 +34,7 @@ from ...schemas import (
     UserResponse,
 )
 from ...schemas.auth import SHOW_CONTACT
-from ...services import authz, user_service
+from ...services import authz, signin_service, user_service
 from ...worker import runners
 
 router = APIRouter()
@@ -215,6 +217,22 @@ async def reset_password(
     await db.commit()
     await db.refresh(u)
     return TemporaryPasswordResponse(user=user_out(u, current_user), temporary_password=temp)
+
+
+@router.post("/{user_id}/login-link", response_model=LoginLinkResponse)
+async def create_login_link(
+    user_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> LoginLinkResponse:
+    """Lead-only (D-11): a one-time sign-in link for a teammate, valid 24 hours, superseding
+    their older unused ones. No request body. The URL is in this response and nowhere else (not
+    in a log, not over MCP); it works whether or not the teammate has an email."""
+    url, expires_at = await signin_service.create_lead_login_link(
+        db, actor=current_user, user_id=user_id, now=utcnow()
+    )
+    await db.commit()
+    return LoginLinkResponse(url=url, expires_at=expires_at)
 
 
 @router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)

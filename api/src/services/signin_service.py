@@ -16,6 +16,10 @@ which the adapter commits before re-raising (the `RefreshRefusedAfterWriteError`
 Email confirmation (D-20) lives here too: `verify_email` spends a 48-hour `verify_email` link
 without signing anyone in, and `resend_verification` queues another one, capped per user.
 
+So does the lead's one-time sign-in link (D-11): `create_lead_login_link` issues a 24-hour
+`lead_login` link for a teammate, returned once to the lead (REST) or the operator (CLI) and
+never offered over MCP, because like a temporary password it is a credential.
+
 No token, code, URL or address is ever logged: log lines carry ids only.
 """
 
@@ -28,14 +32,17 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.config import settings
-from ..core.errors import BadRequestError, ConflictError, RateLimitedError
+from ..core.errors import BadRequestError, ConflictError, NotFoundError, RateLimitedError
 from ..core.security import code_matches, hash_secret
 from ..models import AuthLink, OutboundEmail, User
 from . import auth_link_service, email_service, user_service
+from .authz import Actor, require_lead
 
 log = logging.getLogger("tracker.signin")
 
 LOGIN_LINK_TTL = timedelta(minutes=15)
+# The lead's copied sign-in link lives 24 hours and works once (D-11).
+LEAD_LINK_TTL = timedelta(hours=24)
 INVALID_LINK = "This sign-in link or code is invalid or has expired. Ask for a new one."
 # Purposes a link page's token may sign in with. `verify_email` is unknown here: a 48-hour
 # confirmation link must never open a session.
@@ -261,3 +268,44 @@ async def resend_verification(db: AsyncSession, *, user: User, now: datetime) ->
         log.info("verify resend capped user=%s", user.id)
         raise RateLimitedError()
     await auth_link_service.issue_verify_link(db, user=user, now=now)
+
+
+async def create_lead_login_link(
+    db: AsyncSession, *, actor: Actor, user_id: int, now: datetime
+) -> tuple[str, datetime]:
+    """A lead (or the CLI operator as `SYSTEM`) issues a one-time sign-in link for a teammate
+    (D-11) and gets `(url, expires_at)` back once. The link is a 24-hour `lead_login` link with no
+    code and no address, so it works whether or not the user has an email, and spending it never
+    confirms one (A2). Issuing it supersedes the user's older unused `lead_login` links.
+
+    Lead-only, checked first (before the lookup), so a member learns nothing about ids: 403
+    `forbidden`. Then 404 `not_found`, 409 `system_user` for the built-in GitHub account and 409
+    `account_deactivated` for an inactive user. One audit line per link, with ids only, never
+    the token or the URL (D-22). Only flushes; the adapter commits."""
+    require_lead(actor)
+    target = await db.get(User, user_id)
+    if target is None:
+        raise NotFoundError("not_found", "User not found.")
+    if target.is_system:
+        raise ConflictError("system_user", "The GitHub account is built in and can't be changed.")
+    if not target.is_active:
+        raise ConflictError(
+            "account_deactivated", "This account is deactivated. Reactivate it first."
+        )
+    issued = await auth_link_service.create_link(
+        db,
+        user=target,
+        purpose="lead_login",
+        ttl=LEAD_LINK_TTL,
+        email=None,
+        created_by_id=actor.id if isinstance(actor, User) else None,
+        with_code=False,
+        now=now,
+    )
+    log.info(
+        "lead sign-in link created actor=%s target=%s link=%s",
+        actor.id if isinstance(actor, User) else "SYSTEM",
+        target.id,
+        issued.row.id,
+    )
+    return auth_link_service.link_url("/signin/link", issued.token), issued.row.expires_at

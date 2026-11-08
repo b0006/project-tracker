@@ -1,7 +1,9 @@
-"""Public sign-in options, the email-link sign-in bodies and the email confirmation bodies
-(Phase 5.1, D-07, D-09, D-15, D-20, D-29)."""
+"""Public sign-in options, the email-link sign-in bodies, the email confirmation bodies and the
+lead's one-time sign-in link (Phase 5.1, D-07, D-09, D-11, D-15, D-20, D-29)."""
 
 from __future__ import annotations
+
+from datetime import datetime
 
 from pydantic import BaseModel, Field
 
@@ -48,3 +50,12 @@ class VerifyResendAccepted(BaseModel):
     """A new confirmation mail is queued for the caller's own address."""
 
     message: str
+
+
+class LoginLinkResponse(BaseModel):
+    """A lead's one-time sign-in link for a teammate (D-11): `<PUBLIC_UI_URL>/signin/link#<token>`,
+    single use, until `expires_at` (24 hours). The only response that carries a sign-in link, and
+    it is shown once: only the token's sha256 is stored, so it can never be read back."""
+
+    url: str
+    expires_at: datetime

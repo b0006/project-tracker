@@ -23,6 +23,8 @@ MISSING_ID = 999_999
 LEAD_ONLY_REST: list[tuple[str, str, dict | None]] = [
     ("POST", "/api/v1/users", {"username": "newcomer", "name": "Newcomer"}),
     ("POST", "/api/v1/users/{other}/reset-password", None),
+    # The lead's one-time sign-in link (05.1 D-11): a credential for another account.
+    ("POST", "/api/v1/users/{other}/login-link", None),
     ("DELETE", "/api/v1/users/{other}", None),
     ("POST", "/api/v1/users/{other}/reactivate", None),
     ("PATCH", "/api/v1/users/{other}/role", {"role": "lead"}),
