@@ -353,6 +353,8 @@ async def test_the_sandbox_sequence_ends_the_same_in_any_order_and_on_replay(
         await _replay(client, order, run_keys, f"sandbox-shuffle-{seed}", "first")
         assert await _statuses(run_keys) == EXPECTED_STATUSES, seed
         assert await _snapshot(run_keys) == expected, seed
+        # WR-01: CI (and every other stored dimension) no longer depends on delivery order.
+        assert await _snapshot(run_keys, full=True) == full, seed
         await _assert_each_transition_once(run_keys)
 
 
@@ -586,7 +588,7 @@ async def test_ci_failure_pings_exactly_the_assignees_once(
     assert link.checks_json["by_app"]["github-actions"]["suite_id"] == 114945147727
 
 
-async def test_ci_for_another_sha_is_ignored_and_a_new_head_resets_it(
+async def test_ci_for_another_sha_waits_for_its_head_and_a_new_head_resets_it(
     client: AsyncClient, alice: User
 ):
     a = await _ticket(alice)
@@ -600,12 +602,51 @@ async def test_ci_for_another_sha_is_ignored_and_a_new_head_resets_it(
     assert link.ci_state == "success"
     await deliver(client, "pull_request_synchronize", keys)  # new head
     [link] = await _links([a])
-    assert (link.ci_state, link.checks_json["head_sha"][:7]) == ("pending", "9f499d9")
-    assert link.checks_json["by_app"] == {}
+    # WR-01: the suite for 9f499d9 that arrived before the synchronize is not lost.
+    assert (link.ci_state, link.checks_json["head_sha"][:7]) == ("success", "9f499d9")
+    assert set(link.checks_json["by_app"]) == {"github-actions"}
     await deliver(client, "status_failure", keys)  # a legacy status on the new head
     [link] = await _links([a])
     assert link.ci_state == "failure"
     assert link.checks_json["statuses"]["ci/legacy"]["state"] == "failure"
+
+
+async def test_a_new_head_with_no_ci_yet_is_none_not_pending(client: AsyncClient, alice: User):
+    """WR-02: a push that runs no CI (`paths:` filter, `[skip ci]`) used to leave the PR at
+    `pending` for good; until a fact for the new head arrives the state is `none`."""
+    a = await _ticket(alice)
+    keys = {1: a, **NOWHERE}
+    await deliver(client, "pull_request_ready_for_review", keys)  # head 4f48c45
+    await deliver(client, "check_suite_success", keys)
+    await deliver(client, "pull_request_synchronize", keys)  # head 9f499d9, no CI for it yet
+    [link] = await _links([a])
+    assert (link.ci_state, link.checks_json["head_sha"][:7]) == ("none", "9f499d9")
+    assert link.checks_json["by_app"] == {} and link.checks_json["statuses"] == {}
+
+
+async def test_ci_that_finished_before_the_pr_opened_is_kept_and_notifies(
+    client: AsyncClient, team: dict[str, int]
+):
+    """WR-01: a branch is pushed, CI (`on: push`) fails, and only then is the PR opened (or the
+    PR delivery is retried after the suite). The failure lands on the PR and pings the
+    assignees once, exactly as when the suite arrives after the PR."""
+    t = team["ticket"]
+    keys = {9: t, 10: 999_999}
+    await deliver(client, "check_suite_failure", keys)  # no PR row knows this head yet
+    assert await _links([t]) == []
+    await deliver(client, "pull_request_opened_lowercase_title", keys)
+    [link] = await _links([t])
+    assert link.ci_state == "failure"
+    assert link.checks_json["by_app"]["github-actions"]["conclusion"] == "failure"
+    ci = [e for e in await _events(t, "GIT_LINK") if e.payload_json["change"] == "ci_changed"]
+    assert len(ci) == 1 and ci[0].payload_json["ci"] == "failure"
+    assert await _notified(ci[0].id) == {team["bob"]: "watching", team["carol"]: "watching"}
+
+    # A replay of the PR delivery and a redelivered suite change nothing more.
+    await deliver(client, "pull_request_opened_lowercase_title", keys)
+    await deliver(client, "check_suite_failure", keys)
+    again = [e for e in await _events(t, "GIT_LINK") if e.payload_json["change"] == "ci_changed"]
+    assert len(again) == 1
 
 
 async def test_ci_after_a_merge_into_develop_is_matched_by_head_sha(

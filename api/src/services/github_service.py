@@ -13,12 +13,15 @@ function upserts it into `ticket_git_links`:
   ref, title and closing-keyword body keys drive, other body keys only link), plus every ticket
   with a driving branch link on the same repo + head ref. Reverts, forks and Bot authors only
   link (D-12, D-13). Non-manual rows of tickets the PR no longer names are deleted (a title
-  edit dropped the key). A new head sha resets the CI facts.
+  edit dropped the key). A new head sha resets the CI facts to those already received for it
+  (`_stored_ci_facts`, WR-01), else to `none` until a fact for that sha arrives (WR-02).
 - `apply_branch_snapshot`: pushes and branch create/delete, by `uq_git_links_branch`; tags and
   the default branch are skipped, a deleted branch is state `closed`.
 - `apply_ci_fact` (check suites and commit statuses, matched by PR number and by
-  `(repo, head_sha)`; facts for another sha are ignored) and `apply_review_fact` (newest review
-  per reviewer; `commented` changes nothing). Neither moves a ticket.
+  `(repo, head_sha)`; a fact for a sha no PR row holds yet is kept in its inbox row and folded in
+  when a PR snapshot reaches that head, so CI does not depend on delivery order) and
+  `apply_review_fact` (newest review per reviewer; `commented` changes nothing). Neither moves a
+  ticket.
 
 After a PR or branch upsert, `recompute` asks the pure `desired_status` for the ticket's target
 over *all* its links and applies it through `ticket_service.update_ticket(event_extra={source:
@@ -59,10 +62,11 @@ import json
 import re
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass, replace
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from urllib.parse import quote
 
+from pydantic import ValidationError
 from sqlalchemy import delete, func, or_, select, text, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -392,8 +396,70 @@ def _empty_checks(head_sha: str | None) -> dict[str, Any]:
     return {"head_sha": head_sha, "by_app": {}, "statuses": {}}
 
 
-def _had_ci(ci_state: str, checks: dict[str, Any]) -> bool:
-    return ci_state != "none" or bool(checks.get("by_app")) or bool(checks.get("statuses"))
+def _ci_entry(fact: CiFact) -> dict[str, Any]:
+    if fact.source == "suite":
+        return {
+            "conclusion": fact.conclusion,
+            "updated_at": _iso(fact.updated_at),
+            "suite_id": fact.suite_id,
+        }
+    return {"state": fact.conclusion, "updated_at": _iso(fact.updated_at)}
+
+
+def fold_ci_fact(checks: dict[str, Any], fact: CiFact) -> dict[str, Any] | None:
+    """`checks` with `fact` folded in (per app or context the newest `updated_at` wins; a fact for
+    another sha starts from empty checks), or None when it changes nothing. Pure."""
+    if checks.get("head_sha") != fact.head_sha:
+        checks = _empty_checks(fact.head_sha)
+    bucket = "by_app" if fact.source == "suite" else "statuses"
+    entries = dict(checks.get(bucket) or {})
+    entry = _ci_entry(fact)
+    current = entries.get(fact.name)
+    if current == entry:
+        return None
+    current_at = _parse_iso(current.get("updated_at")) if isinstance(current, dict) else None
+    if current_at is not None and fact.updated_at < current_at:
+        return None
+    entries[fact.name] = entry
+    return {**checks, bucket: entries}
+
+
+# How far back a PR snapshot looks for CI deliveries of its new head (WR-01): a branch pushed
+# and built some days before its PR was opened still gets its CI result.
+CI_SEED_WINDOW = timedelta(days=7)
+_CI_EVENTS = ("check_suite", "status")
+
+
+async def _stored_ci_facts(
+    db: AsyncSession, repo: str, head_sha: str | None, *, now: datetime
+) -> list[CiFact]:
+    """The CI facts already received for `(repo, head_sha)` (WR-01): `check_suite` / `status`
+    deliveries applied while no PR row held that sha (CI that finished before the PR was opened,
+    or before a `synchronize` was processed) changed nothing then, but their payloads stay in the
+    inbox for 30 days. Read in delivery order; unreadable rows are skipped."""
+    if not head_sha:
+        return []
+    rows = await db.execute(
+        select(GithubDelivery.event, GithubDelivery.action, GithubDelivery.payload_json)
+        .where(
+            GithubDelivery.status == "done",
+            GithubDelivery.event.in_(_CI_EVENTS),
+            GithubDelivery.repo_full_name == repo,
+            GithubDelivery.received_at >= now - CI_SEED_WINDOW,
+            GithubDelivery.payload_json.contains(head_sha, autoescape=True),
+        )
+        .order_by(GithubDelivery.id)
+    )
+    facts: list[CiFact] = []
+    for event, action, payload in rows.tuples():
+        try:
+            parsed = github_parser.parse_delivery(event, action, json.loads(payload or ""))
+        except (ValueError, ValidationError):
+            continue
+        fact = parsed.ci
+        if fact is not None and fact.repo == repo and fact.head_sha == head_sha:
+            facts.append(fact)
+    return facts
 
 
 def ci_state_for(checks: dict[str, Any]) -> str:
@@ -562,6 +628,8 @@ async def apply_pr_snapshot(
     ready = snap.state == "open" and not snap.draft
     applied: dict[int, bool] = {}
     new_links: list[int] = []
+    seed: list[CiFact] | None = None  # CI already received for the new head, read once (WR-01)
+    ci_seeded: list[tuple[int, str]] = []
     for ticket_id in sorted(tickets):
         prev = by_ticket.get(ticket_id)
         drives = ticket_id in drive
@@ -576,6 +644,7 @@ async def apply_pr_snapshot(
             ready_at = snap.updated_at
 
         base = prev if prev is not None else sibling
+        fresh_head = base is None
         if base is None:
             checks, ci_state, reviews = _empty_checks(snap.head_sha), "none", {}
         else:
@@ -586,11 +655,22 @@ async def apply_pr_snapshot(
                 None,
                 snap.head_sha,
             ):
-                # A new head sha: the old CI facts no longer apply (pending if it had CI).
-                ci_state = "pending" if _had_ci(ci_state, checks) else "none"
-                checks = _empty_checks(snap.head_sha)
+                # A new head sha: the old CI facts no longer apply. Until a fact for the new
+                # sha arrives the state is `none`, never `pending`: a push that runs no CI
+                # (`paths:` filter, `[skip ci]`) would otherwise read "pending" for good (WR-02).
+                ci_state, checks, fresh_head = "none", _empty_checks(snap.head_sha), True
             elif checks.get("head_sha") is None:
                 checks = {**_empty_checks(snap.head_sha), **checks, "head_sha": snap.head_sha}
+        if fresh_head and snap.head_sha:
+            # CI that finished before this snapshot reached the head (WR-01).
+            if seed is None:
+                seed = await _stored_ci_facts(db, snap.repo, snap.head_sha, now=now)
+            for fact in seed:
+                checks = fold_ci_fact(checks, fact) or checks
+            if seed:
+                ci_state = ci_state_for(checks)
+                if ci_state != (prev.ci_state if prev is not None else "none"):
+                    ci_seeded.append((ticket_id, ci_state))
 
         values: dict[str, Any] = {
             "ticket_id": ticket_id,
@@ -666,6 +746,14 @@ async def apply_pr_snapshot(
     for r in gone:
         await _git_link_event(
             db, r.ticket_id, actor=actor, payload={"change": "unlinked", **base_payload}
+        )
+    for ticket_id, ci_state in ci_seeded:
+        await _git_link_event(
+            db,
+            ticket_id,
+            actor=actor,
+            payload={"change": "ci_changed", **base_payload, "ci": ci_state},
+            notify_assignees=ci_state == "failure",
         )
 
     extra = {
@@ -1051,31 +1139,15 @@ async def apply_ci_fact(
             .order_by(TicketGitLink.id)
         )
     ).all()
-    bucket = "by_app" if fact.source == "suite" else "statuses"
-    if fact.source == "suite":
-        entry: dict[str, Any] = {
-            "conclusion": fact.conclusion,
-            "updated_at": _iso(fact.updated_at),
-            "suite_id": fact.suite_id,
-        }
-    else:
-        entry = {"state": fact.conclusion, "updated_at": _iso(fact.updated_at)}
     changed: list[tuple[Any, str]] = []
     for r in rows:
         if r.head_sha != fact.head_sha:
-            continue  # a fact for an older (or not yet seen) head
-        checks = dict(r.checks_json or {})
-        if checks.get("head_sha") != fact.head_sha:
-            checks = _empty_checks(fact.head_sha)
-        entries = dict(checks.get(bucket) or {})
-        current = entries.get(fact.name)
-        if current == entry:
+            # A fact for an older head, or one no PR row reached yet: the inbox row keeps it,
+            # and `apply_pr_snapshot` folds it in when a snapshot reaches that head (WR-01).
             continue
-        current_at = _parse_iso(current.get("updated_at")) if isinstance(current, dict) else None
-        if current_at is not None and fact.updated_at < current_at:
+        checks = fold_ci_fact(dict(r.checks_json or {}), fact)
+        if checks is None:
             continue
-        entries[fact.name] = entry
-        checks[bucket] = entries
         ci_state = ci_state_for(checks)
         await db.execute(
             update(TicketGitLink)
@@ -1085,6 +1157,78 @@ async def apply_ci_fact(
         if ci_state != r.ci_state:
             changed.append((r, ci_state))
     await db.flush()
+    await _ci_changed_events(
+        db, changed, repo=fact.repo, actor=actor, delivery_id=delivery_id, now=now
+    )
+
+
+async def replace_ci(
+    db: AsyncSession,
+    *,
+    repo: str,
+    number: int,
+    head_sha: str,
+    facts: Sequence[CiFact],
+    now: datetime,
+) -> None:
+    """Reconcile, when the token could read both check suites and statuses (WR-02): GitHub's
+    answer replaces the CI dimension of the PR's rows at `head_sha` wholesale, so a stale
+    `pending` (a suite that never completed, a status left pending) is cleared, and a sha with
+    no completed suite and no status is `none`. Rows already at another head are left alone.
+    Writes `ci_changed` like `apply_ci_fact`; credited to each PR's author."""
+    checks = _empty_checks(head_sha)
+    for fact in facts:
+        if fact.head_sha == head_sha:
+            checks = fold_ci_fact(checks, fact) or checks
+    ci_state = ci_state_for(checks)
+    rows = (
+        await db.execute(
+            select(
+                TicketGitLink.id,
+                TicketGitLink.ticket_id,
+                TicketGitLink.pr_number,
+                TicketGitLink.ref,
+                TicketGitLink.title,
+                TicketGitLink.ci_state,
+                TicketGitLink.checks_json,
+                TicketGitLink.author_login,
+                TicketGitLink.author_github_id,
+            )
+            .where(
+                TicketGitLink.kind == "pr",
+                TicketGitLink.repo_full_name == repo,
+                TicketGitLink.pr_number == number,
+                TicketGitLink.head_sha == head_sha,
+            )
+            .order_by(TicketGitLink.id)
+        )
+    ).all()
+    changed: list[tuple[Any, str]] = []
+    for r in rows:
+        if r.checks_json == checks and r.ci_state == ci_state:
+            continue
+        await db.execute(
+            update(TicketGitLink)
+            .where(TicketGitLink.id == r.id)
+            .values(checks_json=checks, ci_state=ci_state)
+        )
+        if ci_state != r.ci_state:
+            changed.append((r, ci_state))
+    await db.flush()
+    await _ci_changed_events(db, changed, repo=repo, actor=None, delivery_id=None, now=now)
+
+
+async def _ci_changed_events(
+    db: AsyncSession,
+    changed: Sequence[tuple[Any, str]],
+    *,
+    repo: str,
+    actor: Actor | None,
+    delivery_id: str | None,
+    now: datetime | None,
+) -> None:
+    """One `ci_changed` GIT_LINK event per changed row; turning `failure` notifies the
+    assignees. With `actor=None` each is credited to the row's PR author (no capture)."""
     authors: dict[int, User] = {}
     for r, ci_state in changed:
         credited: Actor
@@ -1111,7 +1255,7 @@ async def apply_ci_fact(
             payload={
                 "change": "ci_changed",
                 "kind": "pr",
-                "repo": fact.repo,
+                "repo": repo,
                 "pr": r.pr_number,
                 "ref": r.ref,
                 "title": r.title,
@@ -1992,11 +2136,14 @@ async def recompute_stored(db: AsyncSession, *, ticket_id: int, now: datetime) -
 @dataclass(frozen=True)
 class FetchedPr:
     """One PR as GitHub reports it now: the snapshot, its submitted reviews and the CI facts for
-    its head sha (only commit statuses when the token may not read check suites)."""
+    its head sha (only commit statuses when the token may not read check suites). `ci_complete`
+    is true when both check suites and statuses were read, so `ci` is GitHub's whole CI answer
+    for the head and replaces the stored one (WR-02)."""
 
     snapshot: PrSnapshot
     reviews: tuple[ReviewFact, ...]
     ci: tuple[CiFact, ...]
+    ci_complete: bool = False
 
 
 @dataclass(frozen=True)
@@ -2081,8 +2228,10 @@ async def apply_reconciled(
     Each PR snapshot goes through `apply_pr_snapshot` (credited to the PR author; staleness
     rules as for deliveries; `closed_unmerged_now` comes from the stored-vs-fetched transition,
     so a PR that closed unmerged while the deliveries were lost moves IN_REVIEW → IN_PROGRESS
-    here), then its reviews (`apply_review_fact`, credited to each reviewer) and CI facts
-    (`apply_ci_fact`; with no check-suite facts the stored suites stay). Branches whose existence
+    here), then its reviews (`apply_review_fact`, credited to each reviewer) and CI: with
+    `ci_complete` GitHub's answer replaces the stored CI of the head (`replace_ci`, so a stale
+    `pending` clears, WR-02); otherwise the facts are folded in (`apply_ci_fact`; the stored
+    suites stay when the token may not read them). Branches whose existence
     changed go through `apply_branch_snapshot`. New links are `source: reconcile`; every move is
     labelled `via: reconcile`. Returns `moved` or `held` like `recompute_stored`."""
     ticket = await db.get(Ticket, ticket_id)
@@ -2103,8 +2252,13 @@ async def apply_reconciled(
         for review in pr.reviews:
             reviewer = await resolve_actor(db, review.reviewer, sample_ref=snap.head_ref, now=now)
             await apply_review_fact(db, review, actor=reviewer, delivery_id=None)
-        for fact in pr.ci:
-            await apply_ci_fact(db, fact, actor=None, delivery_id=None, now=now)
+        if pr.ci_complete and snap.head_sha:
+            await replace_ci(
+                db, repo=snap.repo, number=snap.number, head_sha=snap.head_sha, facts=pr.ci, now=now
+            )
+        else:
+            for fact in pr.ci:
+                await apply_ci_fact(db, fact, actor=None, delivery_id=None, now=now)
     for branch in fetched.branches:
         await _apply_branch_existence(db, branch, now=now)
     return await _settle(db, ticket, before=before, now=now)

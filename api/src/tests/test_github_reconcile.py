@@ -70,6 +70,16 @@ async def _moves(ticket_id: int) -> list[ActivityEvent]:
         return list(rows.scalars())
 
 
+async def _events_of(ticket_id: int) -> list[ActivityEvent]:
+    async with SessionLocal() as db:
+        rows = await db.execute(
+            select(ActivityEvent)
+            .where(ActivityEvent.ticket_id == ticket_id)
+            .order_by(ActivityEvent.id)
+        )
+        return list(rows.scalars())
+
+
 async def _resync(client: AsyncClient, auth: dict, body: dict[str, Any]) -> dict:
     r = await client.post(URL, json=body, headers=auth)
     assert r.status_code == 200, r.text
@@ -462,6 +472,61 @@ async def test_check_suites_403_keeps_the_stored_ci_state(
 
     assert body["mode"] == "fetched" and body["tickets_failed"] == 0
     assert (await _link(a, 6))["ci_state"] == "success"
+
+
+async def test_reconcile_replaces_a_stale_pending_ci_wholesale(
+    client: AsyncClient, lead: User, lead_auth: dict, bob: User, github: FakeGitHub
+):
+    """WR-02: a status left `pending` (or a suite that never completed) kept the badge at
+    "CI pending" for good, and reconcile could not clear it because it only folded in facts.
+    With suites and statuses both readable, GitHub's answer replaces the stored CI."""
+    await _mapped_bob(bob)
+    a = await _ticket(lead)
+    ref = f"feat/UL-{a}-work"
+    stale = {
+        "head_sha": SHA,
+        "by_app": {},
+        "statuses": {"ci/legacy": {"state": "pending", "updated_at": _when(9)}},
+    }
+    await _bobs_ready_pr(a, 6, ref=ref, head_sha=SHA, ci_state="pending", checks_json=stale)
+    github.pulls[6] = rest_pull(6, ref)
+    github.suites = [
+        {  # still queued: skipped, as on the webhook path
+            "id": 77,
+            "status": "queued",
+            "conclusion": None,
+            "head_sha": SHA,
+            "app": {"slug": "some-app"},
+            "updated_at": _when(10),
+            "pull_requests": [],
+        }
+    ]
+    github.statuses = []  # GitHub reports no status at all now
+
+    await _resync(client, lead_auth, {"ticket": f"UL-{a}"})
+
+    link = await _link(a, 6)
+    assert link["ci_state"] == "none"
+    async with SessionLocal() as db:
+        checks = (
+            await db.execute(
+                select(TicketGitLink.checks_json).where(
+                    TicketGitLink.ticket_id == a, TicketGitLink.pr_number == 6
+                )
+            )
+        ).scalar_one()
+    assert checks == {"head_sha": SHA, "by_app": {}, "statuses": {}}
+
+    suite = load_fixture("check_suite_failure")["payload"]["check_suite"]
+    github.suites = [{**suite, "head_sha": SHA, "updated_at": _when(11), "pull_requests": []}]
+    await _resync(client, lead_auth, {"ticket": f"UL-{a}"})
+    assert (await _link(a, 6))["ci_state"] == "failure"
+    ci = [
+        e.payload_json["ci"]
+        for e in await _events_of(a)
+        if e.kind == "GIT_LINK" and e.payload_json["change"] == "ci_changed"
+    ]
+    assert ci == ["none", "failure"]
 
 
 async def test_a_deleted_branch_is_refetched_as_deleted(

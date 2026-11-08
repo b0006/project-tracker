@@ -207,7 +207,12 @@ class _Fetcher:
             ci = github_parser.ci_facts_from_rest(pr.repo, snap.head_sha, suites, status)
         except ValueError:
             raise GitHubUnavailable(status=200) from None
-        return FetchedPr(snapshot=snap, reviews=tuple(review_facts), ci=tuple(ci))
+        return FetchedPr(
+            snapshot=snap,
+            reviews=tuple(review_facts),
+            ci=tuple(ci),
+            ci_complete=suites is not None,
+        )
 
     def _repo_visible(self, repo: str) -> asyncio.Task[bool]:
         """Whether the token can see `repo`, asked once per run and only when a branch 404s."""
