@@ -11,6 +11,11 @@ const setUserRole = vi.fn()
 const deactivateUser = vi.fn()
 const reactivateUser = vi.fn()
 const fetchMe = vi.fn()
+const patchUser = vi.fn()
+let patchLoading = false
+let statusState: { data?: { token_configured: boolean; org: string }; isLoading: boolean } = {
+  isLoading: true,
+}
 
 vi.mock('@/entities/User', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/entities/User')>()),
@@ -19,6 +24,12 @@ vi.mock('@/entities/User', async (importOriginal) => ({
   useDeactivateUserMutation: () => [deactivateUser],
   useReactivateUserMutation: () => [reactivateUser],
   useLazyMeQuery: () => [fetchMe],
+  usePatchUserMutation: () => [patchUser, { isLoading: patchLoading }],
+}))
+
+vi.mock('@/entities/GitHub', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/entities/GitHub')>()),
+  useGetGithubStatusQuery: () => statusState,
 }))
 
 // AntD's Dropdown and Tooltip measure themselves; jsdom has no ResizeObserver.
@@ -93,11 +104,18 @@ const confirmOk = async (okLabel: string) => {
 describe('UserAdminActions', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    patchLoading = false
+    statusState = { isLoading: true }
   })
 
-  it('an active teammate gets Reset password, Make lead and Deactivate', () => {
+  it('an active teammate gets GitHub handle, Reset password, Make lead and Deactivate', () => {
     renderActions(user())
-    expect(menuItemLabels(openMenu('Boris'))).toEqual(['Reset password', 'Make lead', 'Deactivate'])
+    expect(menuItemLabels(openMenu('Boris'))).toEqual([
+      'GitHub handle',
+      'Reset password',
+      'Make lead',
+      'Deactivate',
+    ])
   })
 
   it('the last active lead has Make member and Deactivate disabled, with the tooltip', async () => {
@@ -116,9 +134,9 @@ describe('UserAdminActions', () => {
     expect(item(menu, 'Make member')).not.toHaveAttribute('aria-disabled', 'true')
   })
 
-  it('your own row offers only Make member', () => {
+  it('your own row offers GitHub handle and Make member (U15: the lead too)', () => {
     renderActions(me, 2)
-    expect(menuItemLabels(openMenu('Lena'))).toEqual(['Make member'])
+    expect(menuItemLabels(openMenu('Lena'))).toEqual(['GitHub handle', 'Make member'])
   })
 
   it('a deactivated row offers only Reactivate, with no confirm', async () => {
@@ -213,5 +231,134 @@ describe('UserAdminActions', () => {
     await waitFor(() => expect(fetchMe).toHaveBeenCalledTimes(1))
     expect(await screen.findByText('Lena is now a member')).toBeInTheDocument()
     expect(setUserRole).toHaveBeenCalledWith({ userId: 1, roleChangeRequest: { role: 'member' } })
+  })
+
+  describe('GitHub handle modal', () => {
+    const HANDLE_INVALID =
+      'GitHub handles use letters, numbers and single dashes, up to 39 characters.'
+    const CLEARING_NOTE =
+      'Clearing it stops crediting their GitHub work to them. Past activity keeps its author.'
+
+    const openHandle = async (target: User) => {
+      renderActions(target)
+      fireEvent.click(item(openMenu(target.name), 'GitHub handle'))
+      expect(await screen.findByText(`GitHub handle for ${target.name}`)).toBeInTheDocument()
+      return screen.getByRole('dialog')
+    }
+
+    // The modal is either gone (destroyed) or hidden once it has closed.
+    const expectClosed = (title: string) =>
+      waitFor(() => {
+        const el = screen.queryByText(title)
+        if (el) expect(el).not.toBeVisible()
+      })
+
+    const typeHandle = (dialog: HTMLElement, value: string) =>
+      fireEvent.change(within(dialog).getByLabelText('GitHub handle'), { target: { value } })
+
+    const save = (dialog: HTMLElement) =>
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Save GitHub handle' }))
+
+    it('opens pre-filled with the current handle and the clearing note', async () => {
+      const dialog = await openHandle(user({ github_login: 'boris-gh' }))
+      expect(within(dialog).getByLabelText('GitHub handle')).toHaveValue('boris-gh')
+      expect(within(dialog).getByText(CLEARING_NOTE)).toBeInTheDocument()
+      expect(within(dialog).getByRole('button', { name: 'Close without saving' })).toBeInTheDocument()
+      expect(within(dialog).getByRole('button', { name: 'Save GitHub handle' })).toHaveClass(
+        'ant-btn-primary',
+      )
+    })
+
+    it('with no handle the field is empty and there is no clearing note', async () => {
+      const dialog = await openHandle(user())
+      expect(within(dialog).getByLabelText('GitHub handle')).toHaveValue('')
+      expect(within(dialog).queryByText(CLEARING_NOTE)).not.toBeInTheDocument()
+      expect(within(dialog).getByPlaceholderText('ivan-dev')).toBeInTheDocument()
+    })
+
+    it('strips a leading @ and spaces, sends the handle and toasts (U16)', async () => {
+      patchUser.mockReturnValue(ok(user({ github_login: 'Ivan-Dev' })))
+      const dialog = await openHandle(user())
+      typeHandle(dialog, ' @Ivan-Dev ')
+      save(dialog)
+      expect(await screen.findByText('GitHub handle saved for Boris.')).toBeInTheDocument()
+      expect(patchUser).toHaveBeenCalledWith({
+        userId: 2,
+        userPatchRequest: { github_login: 'Ivan-Dev' },
+      })
+      await expectClosed('GitHub handle for Boris')
+    })
+
+    it.each(['-a', 'a--b', 'a'.repeat(40), 'a_b', 'a-'])(
+      'refuses %s on the client with the field error',
+      async (value) => {
+        const dialog = await openHandle(user())
+        typeHandle(dialog, value)
+        save(dialog)
+        expect(await within(dialog).findByText(HANDLE_INVALID)).toBeInTheDocument()
+        expect(patchUser).not.toHaveBeenCalled()
+      },
+    )
+
+    it('accepts 39 characters', async () => {
+      patchUser.mockReturnValue(ok(user({ github_login: 'a'.repeat(39) })))
+      const dialog = await openHandle(user())
+      typeHandle(dialog, 'a'.repeat(39))
+      save(dialog)
+      await waitFor(() =>
+        expect(patchUser).toHaveBeenCalledWith({
+          userId: 2,
+          userPatchRequest: { github_login: 'a'.repeat(39) },
+        }),
+      )
+    })
+
+    it('clearing the field sends null and toasts the removal', async () => {
+      patchUser.mockReturnValue(ok(user({ github_login: null })))
+      const dialog = await openHandle(user({ github_login: 'boris-gh' }))
+      typeHandle(dialog, '  ')
+      save(dialog)
+      expect(await screen.findByText('GitHub handle removed for Boris.')).toBeInTheDocument()
+      expect(patchUser).toHaveBeenCalledWith({ userId: 2, userPatchRequest: { github_login: null } })
+    })
+
+    it.each([
+      ['github_login_taken', 409, 'Another account already has this GitHub handle.'],
+      ['github_login_invalid', 422, HANDLE_INVALID],
+    ])('a server %s lands as a field error, not a toast', async (code, status, copy) => {
+      patchUser.mockReturnValue(fail(code, status))
+      const dialog = await openHandle(user())
+      typeHandle(dialog, 'taken-one')
+      save(dialog)
+      expect(await within(dialog).findByText(copy)).toBeInTheDocument()
+      expect(document.querySelector('.ant-message')?.textContent ?? '').not.toContain(copy)
+      expect(screen.getByText('GitHub handle for Boris')).toBeVisible()
+    })
+
+    it('any other server error is the mapped toast and the modal stays open', async () => {
+      patchUser.mockReturnValue(fail('forbidden', 403))
+      const dialog = await openHandle(user())
+      typeHandle(dialog, 'boris-gh')
+      save(dialog)
+      expect(await screen.findByText('Only a lead can do that.')).toBeInTheDocument()
+      expect(screen.getByText('GitHub handle for Boris')).toBeVisible()
+    })
+
+    it('Close without saving closes with no request', async () => {
+      const dialog = await openHandle(user())
+      typeHandle(dialog, 'boris-gh')
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Close without saving' }))
+      await expectClosed('GitHub handle for Boris')
+      expect(patchUser).not.toHaveBeenCalled()
+    })
+
+    it('while the save is in flight Esc does not close and the buttons are locked', async () => {
+      patchLoading = true
+      const dialog = await openHandle(user())
+      expect(document.querySelector('.ant-modal-close')).toBeNull()
+      expect(within(dialog).getByRole('button', { name: 'Close without saving' })).toBeDisabled()
+      fireEvent.keyDown(dialog, { key: 'Escape' })
+      expect(screen.getByText('GitHub handle for Boris')).toBeVisible()
+    })
   })
 })

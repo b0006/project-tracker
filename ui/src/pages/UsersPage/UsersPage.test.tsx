@@ -21,6 +21,12 @@ vi.mock('@/entities/User', async (importOriginal) => ({
   useReactivateUserMutation: () => [vi.fn()],
   useSetUserRoleMutation: () => [vi.fn()],
   useLazyMeQuery: () => [vi.fn()],
+  usePatchUserMutation: () => [vi.fn(), { isLoading: false }],
+}))
+
+vi.mock('@/entities/GitHub', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/entities/GitHub')>()),
+  useGetGithubStatusQuery: () => ({ data: undefined, isLoading: true }),
 }))
 
 // AntD's Table measures itself; jsdom has no ResizeObserver.
@@ -184,5 +190,65 @@ describe('UsersPage', () => {
     renderPage()
     fillAndSubmit(openCreate(), 'andrey', 'Andrey')
     expect(await screen.findByText('Only a lead can do that.')).toBeInTheDocument()
+  })
+
+  describe('GitHub column (U18, U19)', () => {
+    const NOT_SEEN_TIP =
+      "GitHub hasn't sent any activity from this handle yet. The account is matched by GitHub's numeric id the first time it shows up, so check the spelling if this stays."
+
+    const rowFor = (name: string) =>
+      screen.getAllByRole('row').find((r) => within(r).queryByText(name)) as HTMLElement
+
+    it('the GitHub column comes right after Username', () => {
+      renderPage()
+      const headers = screen.getAllByRole('columnheader').map((h) => h.textContent)
+      expect(headers.indexOf('GitHub')).toBe(headers.indexOf('Username') + 1)
+      // The table scrolls inside itself on phones (scroll x 880 with the new column).
+      expect(screen.getByRole('table')).toHaveStyle({ width: '880px' })
+    })
+
+    it('a bound handle is an external @login link with no note', () => {
+      listState.data = [me, user({ id: 2, name: 'Boris', username: 'boris', role: 'member', github_login: 'boris-gh', github_linked: true })]
+      renderPage()
+      const link = within(rowFor('Boris')).getByRole('link', { name: '@boris-gh' })
+      expect(link).toHaveAttribute('href', 'https://github.com/boris-gh')
+      expect(link).toHaveAttribute('target', '_blank')
+      expect(link).toHaveAttribute('rel', expect.stringContaining('noopener'))
+      expect(within(rowFor('Boris')).queryByText(/not seen yet/)).not.toBeInTheDocument()
+    })
+
+    it('a handle GitHub has not sent yet carries the not seen yet note with its tooltip', async () => {
+      listState.data = [me, user({ id: 2, name: 'Boris', username: 'boris', role: 'member', github_login: 'boris-gh', github_linked: false })]
+      renderPage()
+      const row = rowFor('Boris')
+      expect(within(row).getByRole('link', { name: '@boris-gh' })).toBeInTheDocument()
+      const note = within(row).getByText('· not seen yet')
+      fireEvent.mouseEnter(note)
+      expect(await screen.findByText(NOT_SEEN_TIP)).toBeInTheDocument()
+    })
+
+    it('no handle shows a secondary dash', () => {
+      listState.data = [me, user({ id: 2, name: 'Boris', username: 'boris', role: 'member', github_login: null })]
+      renderPage()
+      const dash = within(rowFor('Boris')).getByText('—')
+      expect(dash.closest('.ant-typography')).toHaveClass('ant-typography-secondary')
+    })
+
+    it('a login that fails GitHub\'s rule is text, never a link (T-04-44)', () => {
+      listState.data = [me, user({ id: 2, name: 'Boris', username: 'boris', role: 'member', github_login: 'evil/../x', github_linked: true })]
+      renderPage()
+      const row = rowFor('Boris')
+      expect(within(row).getByText('@evil/../x')).toBeInTheDocument()
+      expect(within(row).queryByRole('link')).not.toBeInTheDocument()
+    })
+
+    it('the footnote under the table explains the built-in GitHub account', () => {
+      renderPage()
+      expect(
+        screen.getByText(
+          "Work from GitHub accounts that aren't mapped to anyone is credited to the built-in GitHub account. It can't log in and isn't listed here.",
+        ),
+      ).toBeInTheDocument()
+    })
   })
 })
