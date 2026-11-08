@@ -2,18 +2,18 @@
 gsd_state_version: "1.0"
 current_phase: "5.1"
 current_phase_name: Sign-in and Registration
-status: verifying
-stopped_at: Phase 5.1 executed and verified on lane-a, merging origin/main (Phase 5) and deploying
+status: phase-complete
+stopped_at: Phase 5.1 complete and deployed (release 20261108-173128-123fd1e); Lane B 5.2 in progress on its own branch
 last_updated: "2026-11-08T18:00:00.000Z"
 last_activity: 2026-11-08
-last_activity_desc: Phase 5.1 executed and verified on lane-a (verification 157/166, threats_open 0); origin/main (Phase 5) merged in, migration renumbered 0015 and ADR 0021; deploy next
+last_activity_desc: Phase 5.1 deployed (release 20261108-173128-123fd1e, alembic 0015); the lead signed in by email link on production; UAT 6 pass, 1 non-blocking issue (RUM beacon), 2 skipped
 state_head: 3c300b5bf0eb2dbeeb07a407540a008e651b43af
 progress:
   total_phases: 10
-  completed_phases: 5
+  completed_phases: 6
   total_plans: 82
   completed_plans: 82
-  percent: 50
+  percent: 60
 ---
 
 # Project State
@@ -23,13 +23,13 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 
 **Core value:** The board must reflect reality with near-zero effort, so the lead can run the team and produce the Friday report «Что сделано / Что планируем / Сложности» without chasing anyone or clicking through Jira-style ceremony.
-**Current focus:** Phase 5.1 — Sign-in and Registration (Lane A: executed and verified on `lane-a/5.1-signin`, merging/deploying). Lane B: Phase 5.2 (Roadmap) in progress on its own branch.
+**Current focus:** Lane B: Phase 5.2 (Roadmap) in progress on its own branch. Phase 5.1 (Lane A) is complete and deployed; Lane A continues with Phase 6 (Telegram) after 5.2–5.4 per the lanes plan.
 
 ## Current Position
 
-Phase: 5.1 (Sign-in and Registration) — executed and verified on lane-a, merging/deploying
+Phase: 5.1 (Sign-in and Registration) — COMPLETE (deployed 2026-11-08, release 20261108-173128-123fd1e)
 Plan: 21 of 21
-Status: Phase 5.1 executed and verified; origin/main (Phase 5) merged into `lane-a/5.1-signin`; deploy and post-deploy UAT next (the orchestrator marks 5.1 complete after the deploy)
+Status: Phase 5.1 complete — main at the 5.1 merge, CI green, deployed, alembic 0015, Resend domain verified, the lead signed in by email link on production; UAT 6/9 pass, 1 non-blocking issue (RUM beacon keeps the fragment in the navigation timing entry → CSP follow-up), 2 skipped (phone OTP, two-tab banner)
 Last activity: 2026-11-08 — Phase 5.1 executed and verified on lane-a:
 - 21 plans in 10 waves; code review rounds 1–3 fixed
 - security: 74/74 threats closed, threats_open 0
@@ -45,7 +45,7 @@ Phase 5 (complete, on main):
 
 Lane B: Phase 5.2 (Roadmap) in progress on its own branch.
 
-Progress: [█████░░░░░] 50% (5/10 phases incl. inserted 5.1–5.4 complete; Phase 5: 14/14 plans, UAT 14/14, deployed; Phase 5.1: 21/21 plans executed and verified, not yet deployed)
+Progress: [██████░░░░] 60% (6/10 phases incl. inserted 5.1–5.4 complete; Phase 5: 14/14 plans, deployed; Phase 5.1: 21/21 plans, deployed 2026-11-08)
 
 ## Execution Lanes (after Phase 5)
 

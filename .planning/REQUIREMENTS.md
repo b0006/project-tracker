@@ -126,13 +126,13 @@ Cross-cutting rule for every requirement:
 
 ### Sign-in and Registration (Phase 5.1)
 
-- [ ] **AUTH-PL-01**: A user signs in with username or email plus a password; passwords stay.
-- [ ] **AUTH-PL-02**: "Sign in by email link" sits alongside: one email with a magic link and a 6-digit code; the link opens a page with a POST button; single-use, valid 15 minutes, rate-limited, same response whether or not the account exists. It also replaces the forgot-password flow.
-- [ ] **AUTH-PL-03**: Mail goes through Resend from `noreply@ulbi.soadap.com`, with SPF/DKIM added via `deploy/scripts/dns.sh`; the key is `RESEND_API_KEY` (value kept by the lead outside the repo).
-- [ ] **AUTH-PL-04**: Registration through the one fixed public link `/group12` (no invite tokens and no lead-managed links), gated by GitHub organization membership. The server checks the typed GitHub username with `GET /orgs/ulbi-project-group-12/members/{login}`, using the production `GITHUB_TOKEN` (204 = member). It also resolves and stores the numeric `github_user_id`. A non-member is refused with a clear message. A missing token or a GitHub outage fails closed with "registration temporarily unavailable". One account per GitHub account: an id already bound to any account is refused (409). Rate-limited per IP and globally. (Amended 2026-11-08 by the lead: this replaces the secret invite links.)
-- [ ] **AUTH-PL-05**: The registration form takes the GitHub username (required; it feeds Phase 4's `github_login` / `github_user_id` mapping), plus username, name, email, password and Telegram @handle. The email is confirmed by a link.
-- [ ] **AUTH-PL-06**: A self-registered account is active straight away (no pending state, no approval) and is always a member, never a lead; each lead gets a bell notification for every new self-registration and can deactivate it from the Users page; every step is rate-limited; an ADR records the reversal of Phase 1's "no self-signup" rule, and the accepted risk that the gate proves org membership, not ownership of the GitHub account.
-- [ ] **AUTH-PL-07**: Lead-created accounts and the lead's "copy one-time sign-in link" fallback (Users page and CLI `login-link --username`) stay; existing lead-created users get an email added by the lead; sessions and `skut_` API/MCP tokens are unchanged.
+- [x] **AUTH-PL-01**: A user signs in with username or email plus a password; passwords stay.
+- [x] **AUTH-PL-02**: "Sign in by email link" sits alongside: one email with a magic link and a 6-digit code; the link opens a page with a POST button; single-use, valid 15 minutes, rate-limited, same response whether or not the account exists. It also replaces the forgot-password flow.
+- [x] **AUTH-PL-03**: Mail goes through Resend from `noreply@ulbi.soadap.com`, with SPF/DKIM added via `deploy/scripts/dns.sh`; the key is `RESEND_API_KEY` (value kept by the lead outside the repo).
+- [x] **AUTH-PL-04**: Registration through the one fixed public link `/group12` (no invite tokens and no lead-managed links), gated by GitHub organization membership. The server checks the typed GitHub username with `GET /orgs/ulbi-project-group-12/members/{login}`, using the production `GITHUB_TOKEN` (204 = member). It also resolves and stores the numeric `github_user_id`. A non-member is refused with a clear message. A missing token or a GitHub outage fails closed with "registration temporarily unavailable". One account per GitHub account: an id already bound to any account is refused (409). Rate-limited per IP and globally. (Amended 2026-11-08 by the lead: this replaces the secret invite links.)
+- [x] **AUTH-PL-05**: The registration form takes the GitHub username (required; it feeds Phase 4's `github_login` / `github_user_id` mapping), plus username, name, email, password and Telegram @handle. The email is confirmed by a link.
+- [x] **AUTH-PL-06**: A self-registered account is active straight away (no pending state, no approval) and is always a member, never a lead; each lead gets a bell notification for every new self-registration and can deactivate it from the Users page; every step is rate-limited; an ADR records the reversal of Phase 1's "no self-signup" rule, and the accepted risk that the gate proves org membership, not ownership of the GitHub account.
+- [x] **AUTH-PL-07**: Lead-created accounts and the lead's "copy one-time sign-in link" fallback (Users page and CLI `login-link --username`) stay; existing lead-created users get an email added by the lead; sessions and `skut_` API/MCP tokens are unchanged.
 
 ### Roadmap (Phase 5.2)
 
@@ -285,13 +285,13 @@ Which phases cover which requirements. Updated during roadmap creation.
 | DOCS-02 | Phase 5 | Complete |
 | DOCS-03 | Phase 5 | Complete |
 | DOCS-04 | Phase 5 | Complete |
-| AUTH-PL-01 | Phase 5.1 | Pending |
-| AUTH-PL-02 | Phase 5.1 | Pending |
-| AUTH-PL-03 | Phase 5.1 | Pending |
-| AUTH-PL-04 | Phase 5.1 | Pending |
-| AUTH-PL-05 | Phase 5.1 | Pending |
-| AUTH-PL-06 | Phase 5.1 | Pending |
-| AUTH-PL-07 | Phase 5.1 | Pending |
+| AUTH-PL-01 | Phase 5.1 | Complete |
+| AUTH-PL-02 | Phase 5.1 | Complete |
+| AUTH-PL-03 | Phase 5.1 | Complete |
+| AUTH-PL-04 | Phase 5.1 | Complete |
+| AUTH-PL-05 | Phase 5.1 | Complete |
+| AUTH-PL-06 | Phase 5.1 | Complete |
+| AUTH-PL-07 | Phase 5.1 | Complete |
 | RMAP-01 | Phase 5.2 | Pending |
 | RMAP-02 | Phase 5.2 | Pending |
 | RMAP-03 | Phase 5.2 | Pending |
