@@ -990,3 +990,62 @@ describe('DocView comments (05-11)', () => {
     expect(requests).not.toContain(COMMENTS)
   })
 })
+
+const LINKED_FROM = 'GET /docs/pages/12/linked-from'
+
+describe('DocView Linked from tickets (05-11)', () => {
+  it('lists the linking tickets after the body and before Comments, as key + title links', async () => {
+    renderAs('member', 'product/login-flow', {
+      [PAGE_GET]: () => json(200, teamPage()),
+      [LINKED_FROM]: () =>
+        json(200, {
+          items: [
+            { id: 42, key: 'UL-42', title: 'Fix the <b>login</b> redirect' },
+            { id: 7, key: 'UL-7', title: 'Login page copy' },
+          ],
+        }),
+    })
+    const heading = await screen.findByRole('heading', { level: 5, name: 'Linked from tickets' })
+    const section = screen.getByRole('region', { name: 'Linked from tickets' })
+    const first = within(section).getByRole('link', { name: /Fix the <b>login<\/b> redirect/ })
+    expect(first).toHaveAttribute('href', '/tickets/UL-42')
+    expect(within(section).getByText('UL-42')).toBeInTheDocument()
+    expect(within(section).getByRole('link', { name: /Login page copy/ })).toHaveAttribute(
+      'href',
+      '/tickets/UL-7',
+    )
+    // Order in the content column: body → Linked from → Comments.
+    const body = screen.getByText('Sign in.')
+    const comments = await screen.findByRole('heading', { level: 5, name: 'Comments' })
+    expect(body.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(heading.compareDocumentPosition(comments) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // Rows only, no count.
+    expect(within(section).queryByText(/\b2\b/)).toBeNull()
+  })
+
+  it('is absent when no ticket links the page', async () => {
+    renderAs('member', 'product/login-flow', {
+      [PAGE_GET]: () => json(200, teamPage()),
+      [LINKED_FROM]: () => json(200, { items: [] }),
+    })
+    await screen.findByRole('heading', { level: 5, name: 'Comments' })
+    await waitFor(() => expect(requests).toContain(LINKED_FROM))
+    expect(screen.queryByRole('heading', { name: 'Linked from tickets' })).toBeNull()
+  })
+
+  it('is absent while an old version is shown and never loads', async () => {
+    renderAs(
+      'lead',
+      'product/login-flow',
+      {
+        [PAGE_GET]: () => json(200, teamPage({ version: 3, revision: 3 })),
+        'GET /docs/pages/12/versions/1': () => json(200, versionOf()),
+        [LINKED_FROM]: () => json(200, { items: [{ id: 42, key: 'UL-42', title: 'Fix' }] }),
+      },
+      1,
+    )
+    await screen.findByTestId('doc-version-banner')
+    expect(screen.queryByRole('heading', { name: 'Linked from tickets' })).toBeNull()
+    expect(requests).not.toContain(LINKED_FROM)
+  })
+})

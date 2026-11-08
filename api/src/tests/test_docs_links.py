@@ -244,3 +244,83 @@ def test_only_the_configured_host_counts_as_absolute(monkeypatch):
     assert docs_service.extract_doc_links(["http://localhost:5173/docs/x"]) == []
     got = docs_service.extract_doc_links(["https://ulbi.soadap.com/docs/x"])
     assert [(r.path, r.anchor) for r in got] == [("x", None)]
+
+
+# ── Linked from tickets (05-11 Task 3: D-09, D-19) ───────────────────────────
+
+
+async def _backlinks(client: AsyncClient, auth: dict, page_id: int):
+    return await client.get(f"/api/v1/docs/pages/{page_id}/linked-from", headers=auth)
+
+
+async def _comment(client: AsyncClient, auth: dict, key: str, body_md: str) -> None:
+    r = await client.post(f"{TICKETS}/{key}/comments", json={"body_md": body_md}, headers=auth)
+    assert r.status_code == 201, r.text
+
+
+async def test_linked_from_lists_description_and_comment_links_but_not_a_longer_path(
+    client: AsyncClient, lead_auth, member_auth
+):
+    page = await _team_page(client, lead_auth, path="product/login")
+    await _team_page(client, lead_auth, path="product/login-flow", title="Login flow 2")
+    by_body = await _ticket(client, member_auth, "Read [the flow](/docs/product/login#flow).")
+    by_comment = await _ticket(client, member_auth, "Nothing here.")
+    await _comment(client, member_auth, by_comment["key"], "See /docs/product/login")
+    near_miss = await _ticket(client, member_auth, "Only /docs/product/login-flow here.")
+    await _comment(client, member_auth, near_miss["key"], "and /docs/product/login-flow#flow")
+    await _ticket(
+        client, member_auth, "Capitals /docs/Product/login and code `/docs/product/login`"
+    )
+
+    r = await _backlinks(client, member_auth, page["id"])
+    assert r.status_code == 200, r.text
+    items = r.json()["items"]
+    assert {i["id"] for i in items} == {by_body["id"], by_comment["id"]}
+    row = next(i for i in items if i["id"] == by_body["id"])
+    assert row == {"id": by_body["id"], "key": by_body["key"], "title": "Linked"}
+
+
+async def test_an_absolute_link_on_the_ui_host_counts(
+    client: AsyncClient, lead_auth, member_auth, monkeypatch
+):
+    monkeypatch.setattr(settings, "PUBLIC_UI_URL", "https://ulbi.soadap.com/")
+    page = await _team_page(client, lead_auth, path="product/login")
+    t = await _ticket(client, member_auth, "https://ulbi.soadap.com/docs/product/login#flow")
+    await _ticket(client, member_auth, "https://evil.example/docs/product/login")
+    items = (await _backlinks(client, member_auth, page["id"])).json()["items"]
+    assert [i["id"] for i in items] == [t["id"]]
+
+
+async def test_linked_from_is_newest_first_and_at_most_twenty(
+    client: AsyncClient, lead_auth, member_auth
+):
+    page = await _team_page(client, lead_auth, path="product/login")
+    tickets = [await _ticket(client, member_auth, "/docs/product/login") for _ in range(22)]
+    # Touch the oldest one: it becomes the newest.
+    r = await client.patch(
+        f"{TICKETS}/{tickets[0]['key']}", json={"title": "Touched"}, headers=member_auth
+    )
+    assert r.status_code == 200, r.text
+    items = (await _backlinks(client, member_auth, page["id"])).json()["items"]
+    assert len(items) == docs_service.DOC_LINK_LIMIT == 20
+    assert [i["id"] for i in items] == [tickets[0]["id"]] + [t["id"] for t in reversed(tickets[3:])]
+    assert items[0]["title"] == "Touched"
+
+
+async def test_a_page_nobody_links_has_no_backlinks(client: AsyncClient, lead_auth, member_auth):
+    page = await _team_page(client, lead_auth, path="product/login")
+    await _ticket(client, member_auth, "No links.")
+    assert (await _backlinks(client, member_auth, page["id"])).json() == {"items": []}
+
+
+async def test_a_lead_only_page_hides_its_backlinks_from_members(
+    client: AsyncClient, lead_auth, member_auth
+):
+    page = await _team_page(client, lead_auth, path="lead/plan", visibility="lead")
+    t = await _ticket(client, member_auth, "/docs/lead/plan")
+    missing = await _backlinks(client, member_auth, 999_999)
+    r = await _backlinks(client, member_auth, page["id"])
+    assert r.status_code == 404, r.text
+    assert r.json() == missing.json()
+    lead_items = (await _backlinks(client, lead_auth, page["id"])).json()["items"]
+    assert [i["id"] for i in lead_items] == [t["id"]]
