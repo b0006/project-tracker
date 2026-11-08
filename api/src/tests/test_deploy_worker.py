@@ -308,8 +308,35 @@ def test_the_rollback_recipe_stops_the_worker_removes_orphans_and_moves_current_
     text = README.read_text(encoding="utf-8")
     rollback = text[text.index("## Rollback and removal") : text.index("## Box contract")]
     recipe = rollback[: rollback.index("**Previous release when the failed one migrated")]
-    stop, up = recipe.index("$DC stop worker"), recipe.index("up -d --build --remove-orphans")
+    stop = recipe.index("docker stop ulbi-tracker-worker-1")
+    up = recipe.index("up -d --build --remove-orphans")
     flip = recipe.index('ln -sfn "/opt/ulbi-tracker/releases/$OLD" /opt/ulbi-tracker/current')
     assert stop < up < flip
     assert 'echo "RELEASE=$OLD" >/etc/ulbi-tracker/release.env' in recipe
     assert "up -d --build`" not in rollback  # the old command without --remove-orphans is gone
+
+
+def _shell_commands(block: str) -> list[str]:
+    """The commands of a fenced bash block: continuation lines joined, comments dropped."""
+    start = block.index("```bash") + len("```bash")
+    code = block[start : block.index("```", start)]
+    joined = re.sub(r"\\\n\s*", " ", code)
+    commands = (re.sub(r"(^|\s+)#.*$", "", c).strip() for c in joined.splitlines())
+    return [c for c in commands if c]
+
+
+def test_the_rollback_flips_current_only_when_the_older_release_came_up():
+    """WR-03 (R2): `current` / release.env were switched on their own line, so a failed `up`
+    of the older release still pointed them at it. The snapshot-restore item relies on
+    `current` naming the failed release, and its stop must not depend on that compose file."""
+    text = README.read_text(encoding="utf-8")
+    rollback = text[text.index("## Rollback and removal") : text.index("## Box contract")]
+    split = rollback.index("**Previous release when the failed one migrated")
+    commands = _shell_commands(rollback[:split])
+    [chain] = [c for c in commands if "up -d --build --remove-orphans" in c]
+    up, flip = chain.index("--remove-orphans"), chain.index("ln -sfn")
+    assert up < flip and "&& ln -sfn" in chain and '&& echo "RELEASE=$OLD"' in chain, chain
+    assert not any("ln -sfn" in c for c in commands if c is not chain)
+    restore = _shell_commands(rollback[split:])
+    assert "docker stop ulbi-tracker-api-1 ulbi-tracker-worker-1" in restore
+    assert not any("$DC" in c for c in commands + restore)

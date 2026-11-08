@@ -115,24 +115,24 @@ Check suites may not be readable with a fine-grained token (GitHub does not list
 - **Previous release** (`<older>` is a directory under `/opt/ulbi-tracker/releases`):
   ```bash
   OLD=<older>
-  DC="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file /etc/ulbi-tracker/ulbi-tracker.env"
-  $DC stop worker      # first: the newer worker must not keep running its code on the old release
-  cd "/opt/ulbi-tracker/releases/$OLD" && RELEASE="$OLD" docker compose -p ulbi-tracker -f deploy/compose.yml \
-    --env-file /etc/ulbi-tracker/ulbi-tracker.env up -d --build --remove-orphans
-  ln -sfn "/opt/ulbi-tracker/releases/$OLD" /opt/ulbi-tracker/current && echo "RELEASE=$OLD" >/etc/ulbi-tracker/release.env
+  docker stop ulbi-tracker-worker-1   # first: the newer worker must not keep running its code on the old release
+  cd "/opt/ulbi-tracker/releases/$OLD" \
+    && RELEASE="$OLD" docker compose -p ulbi-tracker -f deploy/compose.yml \
+         --env-file /etc/ulbi-tracker/ulbi-tracker.env up -d --build --remove-orphans \
+    && ln -sfn "/opt/ulbi-tracker/releases/$OLD" /opt/ulbi-tracker/current \
+    && echo "RELEASE=$OLD" >/etc/ulbi-tracker/release.env
   ```
-  `--remove-orphans` removes the containers of services the older compose file does not have: a release from before Phase 4 has no `migrate` or `worker`, so `ulbi-tracker-worker-1` and `ulbi-tracker-migrate-1` go; stopping the worker first means it never runs the newer code against the older api and schema, not even for the seconds before `up` removes it. The ui is replaced after the api as in a deploy (its image is tagged with the release), so it needs no restart. The last line points `current` and `release.env` back at the older release: the deploy points them at a new release as soon as its migration succeeded, so after a failed deploy they name the failed one. If the older release's own `migrate` fails with "Can't locate revision", the failed release migrated the schema: use the next item.
+  `--remove-orphans` removes the containers of services the older compose file does not have: a release from before Phase 4 has no `migrate` or `worker`, so `ulbi-tracker-worker-1` and `ulbi-tracker-migrate-1` go; stopping the worker first (by container name, whichever compose file `current` names) means it never runs the newer code against the older api and schema, not even for the seconds before `up` removes it. The ui is replaced after the api as in a deploy (its image is tagged with the release), so it needs no restart. The `ln` and `echo` point `current` and `release.env` back at the older release, and they run only when `up` succeeded (one `&&` chain): the deploy points them at a new release as soon as its migration succeeded, so after a failed deploy they name the failed one, and they must keep naming it while the older release is not running. If the older release's own `migrate` fails with "Can't locate revision", the failed release migrated the schema: `current` still names the failed release, so use the next item.
 - **Previous release when the failed one migrated the schema:** the old code must also get the old schema back. Restore the snapshot taken right before the failed release (`pre-deploy-<failed-release>.sqlite`). Writes made since that deploy are lost, so check the time first. Then start the older release:
   ```bash
-  DC="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file /etc/ulbi-tracker/ulbi-tracker.env"
   D=/var/lib/ulbi-tracker/data
-  $DC stop api worker                            # nothing may write while the file is swapped
+  docker stop ulbi-tracker-api-1 ulbi-tracker-worker-1   # nothing may write while the file is swapped
   cp -p "$D/tracker.db" "$D/backups/before-restore-$(date +%Y%m%d-%H%M%S).sqlite"
   cp "$D/backups/pre-deploy-<failed-release>.sqlite" "$D/tracker.db"
   rm -f "$D/tracker.db-wal" "$D/tracker.db-shm"  # they belong to the replaced file
   # then the "Previous release" commands above, with OLD = the release before the failed one
   ```
-  `current` points at the failed release here (the deploy switched it once the migration succeeded), so `$DC` stops the failed release's api and worker. When the failed release's migration died, nothing was replaced and the previous release is still running: a rollback is needed only if the old code cannot run on the revisions that did apply (the deploy log shows which ran); then restore the snapshot as above.
+  The containers are stopped by name, so this works whichever release `current` names (`restart: unless-stopped` leaves a stopped container stopped; a release without a worker just reports "No such container" for it). Check with `docker ps --filter name=ulbi-tracker-` that neither runs before the copy. When the failed release's migration died, nothing was replaced and the previous release is still running: a rollback is needed only if the old code cannot run on the revisions that did apply (the deploy log shows which ran); then restore the snapshot as above.
 - Take the site off the edge (never restart the edge itself):
   `flock /run/lock/edge-reload.lock sh -c 'rm -f /srv/edge/caddy/sites/ulbi.caddy && docker exec edge caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile'`
 
