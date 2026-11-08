@@ -514,8 +514,8 @@ export const DocView = ({ path, version }: Props) => {
         </Markdown>
         {/* Linked from tickets, then Comments (Contract 3 order). Both belong to the page, not a
             version (U24); archived pages keep comments open (U26). */}
-        {!viewingVersion && <LinkedFromSection pageId={page.id} />}
-        {!viewingVersion && <CommentsSection pageId={page.id} />}
+        {!viewingVersion && <LinkedFromSection key={page.id} pageId={page.id} />}
+        {!viewingVersion && <CommentsSection key={page.id} pageId={page.id} />}
         {isLead && (
           <DocHistoryDrawer page={page} open={historyOpen} onClose={() => setHistoryOpen(false)} />
         )}

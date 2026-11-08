@@ -236,7 +236,9 @@ const DocsPageLayout = ({ path, version, isPhone, outline }: LayoutProps) => (
       </aside>
     )}
     <div style={{ flex: 1, minWidth: 0 }}>
-      <DocView path={path} version={version} />
+      {/* Keyed by path: a page's comment draft, editor and History drawer never carry over to
+          another page, even when that page is already cached (WR-01). */}
+      <DocView key={path} path={path} version={version} />
     </div>
     {outline && (
       <aside data-testid="docs-outline-column" style={stickyColumn(OUTLINE_COLUMN_WIDTH)}>

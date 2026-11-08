@@ -858,3 +858,43 @@ describe('DocsPage ?version= (05-09)', () => {
     expect(screen.queryByTestId('doc-version-banner')).toBeNull()
   })
 })
+
+const COMMENT_PLACEHOLDER = "Write a comment… Markdown works. Comments on docs don't notify anyone."
+
+const twoPageRoutes = () => ({
+  ...outlineRoutes(),
+  '/docs/pages/by-path/conventions/frontend': () =>
+    json(
+      200,
+      page({
+        id: 8,
+        path: 'conventions/frontend',
+        title: 'Frontend pattern library',
+        body_md: '# Frontend\n\nText.\n',
+        sections: [{ anchor: 'frontend', heading: 'Frontend', level: 1 }],
+      }),
+    ),
+})
+
+describe('DocsPage per-page state (WR-01)', () => {
+  beforeEach(() => {
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+  })
+
+  it('a comment draft typed on one page never shows under another, cached page', async () => {
+    viewport(1280)
+    renderAt('/docs/tracker/architecture', twoPageRoutes())
+    const column = await screen.findByTestId('docs-tree-column')
+    await screen.findByRole('heading', { level: 2, name: /^Data model/ })
+    fireEvent.click(await within(column).findByRole('link', { name: 'Frontend pattern library' }))
+    await screen.findByRole('heading', { level: 1, name: /^Frontend/ })
+    fireEvent.change(await screen.findByPlaceholderText(COMMENT_PLACEHOLDER), {
+      target: { value: 'Draft for the frontend page' },
+    })
+    // Back to the first page, which is still in the cache: same render, no skeleton.
+    fireEvent.click(within(column).getByRole('link', { name: 'Architecture: Project Tracker' }))
+    await screen.findByRole('heading', { level: 2, name: /^Data model/ })
+    expect(screen.getByPlaceholderText(COMMENT_PLACEHOLDER)).toHaveValue('')
+    expect(screen.queryByDisplayValue('Draft for the frontend page')).toBeNull()
+  })
+})

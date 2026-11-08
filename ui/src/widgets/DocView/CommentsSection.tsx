@@ -15,11 +15,14 @@ interface Props {
  */
 export const CommentsSection = ({ pageId }: Props) => {
   const { token } = theme.useToken()
-  const { data, isLoading, isError, refetch } = useListDocCommentsQuery({ pageId })
+  // `currentData`: never another page's comments while this page's list loads (WR-01).
+  const { currentData: data, isLoading, isFetching, isError, refetch } = useListDocCommentsQuery({
+    pageId,
+  })
   const comments = data?.items ?? []
 
   let list
-  if (isLoading) {
+  if (isLoading || (!data && isFetching)) {
     list = <Skeleton active avatar paragraph={{ rows: 2 }} />
   } else if (isError && !data) {
     list = (

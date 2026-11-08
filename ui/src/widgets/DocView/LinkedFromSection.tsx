@@ -17,7 +17,11 @@ interface Props {
  * are React text.
  */
 export const LinkedFromSection = ({ pageId }: Props) => {
-  const { data } = useListDocBacklinksQuery({ pageId }, { refetchOnMountOrArgChange: true })
+  // `currentData`: never another page's rows while this page's list loads (WR-01).
+  const { currentData: data } = useListDocBacklinksQuery(
+    { pageId },
+    { refetchOnMountOrArgChange: true },
+  )
   const items = data?.items ?? []
   if (items.length === 0) return null
 
