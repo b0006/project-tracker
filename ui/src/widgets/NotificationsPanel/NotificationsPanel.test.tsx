@@ -217,4 +217,13 @@ describe('NotificationsPanel: the Friday report reminder (D-06, U27)', () => {
     )
     await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(/^\/report$/))
   })
+
+  it('an event-less row of an unknown reason is skipped, not mislabelled as the reminder', async () => {
+    NOTIFICATIONS = [{ ...reminder(22, '/report'), reason: 'something_new' }, ...BASE_NOTIFICATIONS]
+    renderPanel()
+    expect(await screen.findByText('added it to 2026-W46')).toBeInTheDocument()
+    expect(
+      screen.queryByText('Your weekly report draft is ready — review and submit it.'),
+    ).not.toBeInTheDocument()
+  })
 })

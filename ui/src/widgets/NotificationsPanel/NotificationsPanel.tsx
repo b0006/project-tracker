@@ -1,15 +1,16 @@
 import { Button, Drawer, Empty, Flex, Spin, Tag, Typography, theme } from 'antd'
-import { CheckOutlined } from '@ant-design/icons'
+import { CheckOutlined, FileTextOutlined } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
 import {
   describeEvent,
   useListNotificationsQuery,
   useMarkAllReadMutation,
   useMarkReadMutation,
+  type ActivityEvent,
   type Notification,
 } from '@/entities/Notification'
 import { formatTicketKey } from '@/entities/Ticket'
-import { getRouteTicket } from '@/shared/const/router'
+import { getRouteReport, getRouteTicket } from '@/shared/const/router'
 import { useUsersById } from '@/shared/lib/tickets/useUsersById'
 
 const { Text } = Typography
@@ -19,19 +20,34 @@ interface Props {
   onClose: () => void
 }
 
-const keyOf = (n: Notification) => n.event.ticket_key || formatTicketKey(n.event.ticket_id)
+const keyOf = (event: ActivityEvent) => event.ticket_key || formatTicketKey(event.ticket_id)
+
+// D-06 (UI-SPEC U27), verbatim.
+const REMINDER_TEXT = 'Your weekly report draft is ready — review and submit it.'
+
+// An event-less notice opens the server's in-app link only when it is a report path
+// (`/report`, `/report?cycle=…`, `/report/…`); anything else falls back to `/report`.
+const reportLinkOf = (n: Notification) =>
+  typeof n.link === 'string' && /^\/report(?:[?/]|$)/.test(n.link) ? n.link : getRouteReport()
+
+const targetOf = (n: Notification) => (n.event ? getRouteTicket(keyOf(n.event)) : reportLinkOf(n))
+
+// A row renders when it has a ticket event, or is the event-less `report_reminder` (D-06). An
+// event-less notice of a reason this build doesn't know is skipped rather than mislabelled.
+const isShown = (n: Notification) => n.event != null || n.reason === 'report_reminder'
 
 export const NotificationsPanel = ({ open, onClose }: Props) => {
   const navigate = useNavigate()
   const { token } = theme.useToken()
   const { nameOf } = useUsersById()
-  const { data, isLoading } = useListNotificationsQuery({ limit: 50 }, { skip: !open })
+  const { data: raw, isLoading } = useListNotificationsQuery({ limit: 50 }, { skip: !open })
+  const data = raw?.filter(isShown)
   const [markRead] = useMarkReadMutation()
   const [markAllRead] = useMarkAllReadMutation()
 
   const clickThrough = async (n: Notification) => {
     if (!n.read_at) await markRead([n.id]).unwrap().catch(() => {})
-    navigate(getRouteTicket(keyOf(n)))
+    navigate(targetOf(n))
     onClose()
   }
 
@@ -52,11 +68,12 @@ export const NotificationsPanel = ({ open, onClose }: Props) => {
       {data && data.length > 0 && (
         <Flex vertical>
           {data.map((n, i) => {
-            const { actor, summary } = describeEvent(n.event, nameOf)
+            const event = n.event
+            const described = event ? describeEvent(event, nameOf) : null
             // D-21 / U25: only `mention` has its own copy; every other reason (and none) keeps
             // the shared describeEvent summary. The excerpt is people-written text: React text only.
-            const isMention = n.reason === 'mention'
-            const excerpt = isMention ? String(n.event.payload_json.excerpt ?? '') : ''
+            const isMention = event != null && n.reason === 'mention'
+            const excerpt = isMention ? String(event.payload_json.excerpt ?? '') : ''
             return (
               <Flex
                 key={n.id}
@@ -79,10 +96,20 @@ export const NotificationsPanel = ({ open, onClose }: Props) => {
                   }
                 }}
               >
-                <span>
-                  <Tag color="blue">{keyOf(n)}</Tag>
-                  <Text strong>{actor}</Text> <Text>{isMention ? 'mentioned you' : summary}</Text>
-                </span>
+                {event && described ? (
+                  <span>
+                    <Tag color="blue">{keyOf(event)}</Tag>
+                    <Text strong>{described.actor}</Text>{' '}
+                    <Text>{isMention ? 'mentioned you' : described.summary}</Text>
+                  </span>
+                ) : (
+                  // The event-less `report_reminder` row (D-06): no ticket, so a neutral Report tag
+                  // replaces the key tag, and the click opens the report.
+                  <span>
+                    <Tag icon={<FileTextOutlined />}>Report</Tag>
+                    <Text>{REMINDER_TEXT}</Text>
+                  </span>
+                )}
                 {isMention && excerpt && (
                   <Text type="secondary" ellipsis>
                     {excerpt}

@@ -3,6 +3,9 @@ export type EventKind =
   | 'PRIORITY_CHANGE' | 'TYPE_CHANGE' | 'COMMENT_ADD' | 'COMMENT_EDIT' | 'COMMENT_DELETE'
   | 'ATTACHMENT_ADD' | 'ATTACHMENT_DELETE' | 'CLOSE' | 'REOPEN' | 'WATCH' | 'UNWATCH'
   | 'CYCLE_CHANGE'   // payload {from, to, reason: plan | auto_add | carry_over} (D-13)
+  // payload {change: linked | revert_linked | unlinked | review_changed | ci_changed |
+  // linked_manually, kind: pr | branch, repo, pr, ref, title, review, ci, source} (D-17)
+  | 'GIT_LINK'
 
 export interface ActivityEvent {
   id: number
@@ -15,14 +18,17 @@ export interface ActivityEvent {
 }
 
 // Why this user got the notification (D-21): mention > review_requested > assigned > watching.
-export type NotificationReason = 'mention' | 'review_requested' | 'assigned' | 'watching'
+// `report_reminder` (D-06) is the Friday notice with no ticket event behind it.
+export type NotificationReason =
+  | 'mention' | 'review_requested' | 'assigned' | 'watching' | 'report_reminder'
 
 export interface Notification {
   id: number
   user_id: number
-  event_id: number
+  event_id: number | null   // null for an event-less notice (`report_reminder`)
   reason?: NotificationReason
   read_at: string | null
   created_at: string
-  event: ActivityEvent
+  event: ActivityEvent | null
+  link?: string | null      // in-app path of an event-less notice (`/report?cycle=2026-W46`)
 }

@@ -7,6 +7,8 @@ import type { ActivityEvent } from '../model/types'
  * them. Summaries are plain strings, rendered as React text, never as HTML.
  *
  * The system actor (`actor_id: null`: lazy close, carry-over, CLI) is credited to "Tracker".
+ * GitHub-driven events (D-17, UI-SPEC U28) credit the mapped teammate; the `github` system user
+ * is not in the users list (D-18), so a miss on an event with `source: "github"` reads "GitHub".
  */
 
 /** Fallback words for kinds without their own sentence. */
@@ -20,9 +22,11 @@ export const KIND_LABEL: Record<string, string> = {
   CLOSE: 'closed',
   REOPEN: 'reopened',
   CYCLE_CHANGE: 'cycle change',
+  GIT_LINK: 'GitHub update',
 }
 
 export const SYSTEM_ACTOR = 'Tracker'
+export const GITHUB_ACTOR = 'GitHub'
 
 const keyOrNone = (v: unknown) => (typeof v === 'string' && v ? v : 'none')
 
@@ -36,12 +40,66 @@ const describeCycleChange = (p: Record<string, unknown>): string => {
   return `cycle ${keyOrNone(p.from)} → ${keyOrNone(p.to)}`
 }
 
+const prNumber = (v: unknown): number | null =>
+  typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : null
+
+const nonEmpty = (v: unknown): string | null => (typeof v === 'string' && v ? v : null)
+
+/** `· from PR #12` / `· from branch feat/UL-42-login` on a GitHub-driven move. */
+const statusSuffix = (p: Record<string, unknown>): string => {
+  if (p.source !== 'github') return ''
+  const pr = prNumber(p.pr)
+  if (pr) return ` · from PR #${pr}`
+  const ref = nonEmpty(p.ref)
+  return ref ? ` · from branch ${ref}` : ''
+}
+
+const REVIEW_WORD: Record<string, string> = {
+  approved: 'approved',
+  changes_requested: 'changes requested',
+  review_required: 'review needed',
+}
+
+const CI_WORD: Record<string, string> = {
+  failure: 'CI failing',
+  success: 'CI passed',
+  pending: 'CI running',
+}
+
+/** One short summary per GIT_LINK `change` (D-17); anything unexpected reads "GitHub update". */
+const describeGitLink = (p: Record<string, unknown>): string => {
+  const pr = prNumber(p.pr)
+  const ref = nonEmpty(p.ref)
+  const subject = p.kind === 'branch' ? (ref ? `branch ${ref}` : null) : pr ? `PR #${pr}` : null
+  const fallback = KIND_LABEL.GIT_LINK
+  switch (p.change) {
+    case 'linked':
+      return subject ? `linked ${subject}` : fallback
+    case 'revert_linked':
+      return subject ? `linked revert ${subject} (it doesn't move the ticket)` : fallback
+    case 'unlinked':
+      return subject ? `unlinked ${subject}` : fallback
+    case 'linked_manually':
+      return pr ? `linked PR #${pr} by hand` : fallback
+    case 'review_changed': {
+      const word = REVIEW_WORD[String(p.review)]
+      return pr && word ? `PR #${pr}: ${word}` : fallback
+    }
+    case 'ci_changed': {
+      const word = CI_WORD[String(p.ci)]
+      return pr && word ? `PR #${pr}: ${word}` : fallback
+    }
+    default:
+      return fallback
+  }
+}
+
 const describeSummary = (e: ActivityEvent): string => {
   const p = (e.payload_json ?? {}) as Record<string, unknown>
   switch (e.kind) {
     case 'CREATE': return p.title ? `created: ${String(p.title)}` : 'created the ticket'
     case 'EDIT': return `edited ${String(p.field ?? 'ticket')}`
-    case 'STATUS_CHANGE': return `status ${p.from} → ${p.to}`
+    case 'STATUS_CHANGE': return `status ${p.from} → ${p.to}${statusSuffix(p)}`
     case 'ASSIGNEE_CHANGE': return 'assignee changed'
     case 'AREA_CHANGE': return `area ${p.from} → ${p.to}`
     case 'PRIORITY_CHANGE': return `priority ${p.from} → ${p.to}`
@@ -55,14 +113,28 @@ const describeSummary = (e: ActivityEvent): string => {
     case 'CLOSE': return 'closed'
     case 'REOPEN': return 'reopened'
     case 'CYCLE_CHANGE': return describeCycleChange(p)
+    case 'GIT_LINK': return describeGitLink(p)
     default: return KIND_LABEL[e.kind] ?? String(e.kind).toLowerCase().replace(/_/g, ' ')
   }
+}
+
+const describeActor = (
+  event: ActivityEvent,
+  nameOf: (id: number | null | undefined) => string,
+): string => {
+  if (event.actor_id == null) return SYSTEM_ACTOR
+  const name = nameOf(event.actor_id)
+  // `useUsersById` falls back to `#id` for an id outside the users list: on a GitHub-driven event
+  // that is the `github` system user (D-18).
+  const p = (event.payload_json ?? {}) as Record<string, unknown>
+  if (p.source === 'github' && name === `#${event.actor_id}`) return GITHUB_ACTOR
+  return name
 }
 
 export const describeEvent = (
   event: ActivityEvent,
   nameOf: (id: number | null | undefined) => string,
 ): { actor: string; summary: string } => ({
-  actor: event.actor_id == null ? SYSTEM_ACTOR : nameOf(event.actor_id),
+  actor: describeActor(event, nameOf),
   summary: describeSummary(event),
 })
