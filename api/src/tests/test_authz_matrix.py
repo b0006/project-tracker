@@ -50,6 +50,8 @@ LEAD_ONLY_REST: list[tuple[str, str, dict | None]] = [
         "/api/v1/docs/pages",
         {"path": "product/authz-check", "title": "Authz check", "body_md": "x"},
     ),
+    # The roadmap (D-08, D-21): adding a phase is lead-only.
+    ("POST", "/api/v1/phases", {"num": "1", "title": "Тема — a, b", "area": "BACKEND"}),
 ]
 
 # Lead-only writes on a row id, called with MISSING_ID so nothing can be written: a member gets
@@ -75,6 +77,10 @@ LEAD_ONLY_REST_BY_ID: list[tuple[str, str, dict | None, str]] = [
     ),
     ("POST", "/api/v1/docs/pages/{id}/archive", None, "not_found"),
     ("POST", "/api/v1/docs/pages/{id}/unarchive", None, "not_found"),
+    # The roadmap (D-08, D-21): edit and delete a phase by number. The path carries a literal,
+    # well-formed missing number, because MISSING_ID (999999) is not a valid phase number.
+    ("PATCH", "/api/v1/phases/9.9", {"title": "X — y", "revision": 1}, "not_found"),
+    ("DELETE", "/api/v1/phases/9.9", None, "not_found"),
 ]
 
 # (tool name, arguments). `{other}` is replaced by the other member's username.

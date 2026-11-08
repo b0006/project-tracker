@@ -11,7 +11,7 @@ from httpx import AsyncClient
 from sqlalchemy import select
 
 from src.core.db import SessionLocal
-from src.models import Phase, Ticket
+from src.models import Phase, PhaseLink, Ticket
 
 BASE = "/api/v1"
 
@@ -254,3 +254,248 @@ async def test_a_member_is_refused_before_any_check(client: AsyncClient, lead_au
         assert r.status_code == 403, (num, body, r.text)
         assert r.json()["code"] == "forbidden"
     assert (await _stored("1")).revision == 1
+
+
+# ── Task 2: numbers, dependencies and delete ─────────────────────────────────
+
+
+async def _phase(client: AsyncClient, auth: dict, num: str, **over) -> dict:
+    return await _create(client, auth, num=num, title=f"Тема {num} — a", area="BACKEND", **over)
+
+
+async def _get(client: AsyncClient, auth: dict, num: str) -> dict:
+    r = await client.get(f"{BASE}/phases/{num}", headers=auth)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _nums(refs: list[dict]) -> list[str]:
+    return [x["num"] for x in refs]
+
+
+async def _links() -> set[tuple[str, str]]:
+    """Every stored edge as (phase num, depends-on num)."""
+    async with SessionLocal() as db:
+        nums = dict((await db.execute(select(Phase.id, Phase.num))).all())
+        rows = (await db.execute(select(PhaseLink.phase_id, PhaseLink.depends_on_id))).all()
+    return {(nums[a], nums[b]) for a, b in rows}
+
+
+async def _ticket_in(client: AsyncClient, auth: dict, num: str) -> int:
+    r = await client.post(f"{BASE}/tickets", json={"title": "T", "area": "BACKEND"}, headers=auth)
+    assert r.status_code == 201, r.text
+    ticket_id = r.json()["id"]
+    async with SessionLocal() as db:
+        phase = (await db.execute(select(Phase).where(Phase.num == num))).scalar_one()
+        ticket = await db.get(Ticket, ticket_id)
+        ticket.phase_id = phase.id
+        await db.commit()
+    return ticket_id
+
+
+async def test_renumber_keeps_the_id_so_tickets_and_links_follow(client: AsyncClient, lead_auth):
+    four = await _phase(client, lead_auth, "4")
+    await _phase(client, lead_auth, "5", depends_on=["4"])
+    ticket_id = await _ticket_in(client, lead_auth, "4")
+
+    r = await _patch(client, lead_auth, "4", num="4.1", revision=1)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["num"] == "4.1"
+    assert body["id"] == four["id"]
+    assert body["revision"] == 2
+    assert [t["id"] for t in body["tickets"]] == [ticket_id]
+    assert _nums(body["blocks"]) == ["5"]
+
+    r = await client.get(f"{BASE}/phases/4", headers=lead_auth)
+    assert r.status_code == 404, r.text
+    assert _nums((await _get(client, lead_auth, "5"))["depends_on"]) == ["4.1"]
+    async with SessionLocal() as db:
+        assert (await db.get(Ticket, ticket_id)).phase_id == four["id"]
+
+
+async def test_renumber_to_a_taken_or_malformed_number_is_refused(client: AsyncClient, lead_auth):
+    await _phase(client, lead_auth, "4")
+    await _phase(client, lead_auth, "5")
+    r = await _patch(client, lead_auth, "4", num="5", revision=1)
+    assert r.status_code == 409, r.text
+    assert r.json()["code"] == "phase_num_taken"
+    r = await _patch(client, lead_auth, "4", num="04", revision=1)
+    assert r.status_code == 422, r.text
+    assert r.json()["code"] == "invalid_phase_num"
+    r = await _patch(client, lead_auth, "4", num=4.1, revision=1)
+    assert r.status_code == 422, r.text
+    assert r.json()["code"] == "invalid_phase_num"
+    stored = await _stored("4")
+    assert stored.revision == 1
+    # The same number is no change at all.
+    r = await _patch(client, lead_auth, "4", num="4", revision=1)
+    assert r.status_code == 200, r.text
+    assert r.json()["revision"] == 1
+
+
+async def test_renumber_into_and_out_of_the_backlog_follows_its_rules(
+    client: AsyncClient, lead_auth
+):
+    await _phase(client, lead_auth, "6", status="IN_PROGRESS")
+    r = await _patch(client, lead_auth, "6", num="999.20", revision=1)
+    assert r.status_code == 422, r.text
+    assert r.json()["code"] == "invalid_phase"
+    assert r.json()["field"] == "status"
+
+    r = await _patch(
+        client, lead_auth, "6", num="999.20", status="TODO", title="Свободная идея", revision=1
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["is_backlog"] is True
+    roadmap = (await client.get(f"{BASE}/roadmap", headers=lead_auth)).json()
+    assert _nums(roadmap["backlog"]) == ["999.20"]
+    assert roadmap["open"] == []
+
+    # Back to a numbered phase: the free title is no longer enough.
+    r = await _patch(client, lead_auth, "999.20", num="16", revision=2)
+    assert r.status_code == 422, r.text
+    assert r.json()["code"] == "invalid_phase_title"
+    r = await _patch(client, lead_auth, "999.20", num="16", title="Бэклог", revision=2)
+    assert r.status_code == 422, r.text
+    assert r.json()["code"] == "invalid_phase_title"
+    r = await _patch(client, lead_auth, "999.20", num="16", title="Тема — a", revision=2)
+    assert r.status_code == 200, r.text
+    assert r.json()["num"] == "16"
+    assert r.json()["is_backlog"] is False
+    assert r.json()["theme"] == "Тема"
+
+
+async def test_a_two_phase_loop_is_refused_with_its_path(client: AsyncClient, lead_auth):
+    await _phase(client, lead_auth, "5")
+    await _phase(client, lead_auth, "6")
+    r = await _patch(client, lead_auth, "6", depends_on=["5"], revision=1)
+    assert r.status_code == 200, r.text
+    assert r.json()["revision"] == 2
+
+    r = await _patch(client, lead_auth, "5", depends_on=["6"], revision=1)
+    assert r.status_code == 422, r.text
+    assert r.json()["code"] == "phase_cycle"
+    assert r.json()["path"] == ["5", "6", "5"]
+    assert await _links() == {("6", "5")}
+    assert (await _stored("5")).revision == 1
+
+
+async def test_a_phase_cannot_depend_on_itself(client: AsyncClient, lead_auth):
+    await _phase(client, lead_auth, "5")
+    r = await _patch(client, lead_auth, "5", depends_on=["5"], revision=1)
+    assert r.status_code == 422, r.text
+    assert r.json()["code"] == "phase_cycle"
+    assert r.json()["path"] == ["5", "5"]
+    assert await _links() == set()
+
+
+async def test_a_three_step_loop_is_refused_with_the_path_in_order(client: AsyncClient, lead_auth):
+    await _phase(client, lead_auth, "3")
+    await _phase(client, lead_auth, "2", depends_on=["3"])
+    await _phase(client, lead_auth, "1", depends_on=["2"])
+    r = await _patch(client, lead_auth, "3", depends_on=["1"], revision=1)
+    assert r.status_code == 422, r.text
+    assert r.json()["code"] == "phase_cycle"
+    assert r.json()["path"] == ["3", "1", "2", "3"]
+    assert await _links() == {("1", "2"), ("2", "3")}
+
+
+async def test_unknown_dependencies_are_refused(client: AsyncClient, lead_auth):
+    await _phase(client, lead_auth, "5")
+    r = await _patch(client, lead_auth, "5", depends_on=["77"], revision=1)
+    assert r.status_code == 422, r.text
+    assert r.json()["code"] == "unknown_phases"
+    assert r.json()["nums"] == ["77"]
+
+
+async def test_depends_on_replaces_only_this_phases_list(client: AsyncClient, lead_auth):
+    await _phase(client, lead_auth, "3")
+    await _phase(client, lead_auth, "4")
+    await _phase(client, lead_auth, "5", depends_on=["3", "4"])
+    await _phase(client, lead_auth, "6", depends_on=["5", "4"])
+
+    r = await _patch(client, lead_auth, "5", depends_on=["4"], revision=1)
+    assert r.status_code == 200, r.text
+    assert _nums(r.json()["depends_on"]) == ["4"]
+    assert r.json()["revision"] == 2
+    assert _nums((await _get(client, lead_auth, "3"))["blocks"]) == []
+    assert _nums((await _get(client, lead_auth, "4"))["blocks"]) == ["5", "6"]
+
+    # The same list in another order is no change.
+    r = await _patch(client, lead_auth, "5", depends_on=["4", "4"], revision=2)
+    assert r.status_code == 200, r.text
+    assert r.json()["revision"] == 2
+
+    r = await _patch(client, lead_auth, "5", depends_on=[], revision=2)
+    assert r.status_code == 200, r.text
+    assert r.json()["depends_on"] == []
+    assert r.json()["revision"] == 3
+    assert await _links() == {("6", "5"), ("6", "4")}
+
+
+async def test_a_loop_through_a_renumbered_phase_names_the_new_number(
+    client: AsyncClient, lead_auth
+):
+    await _phase(client, lead_auth, "5")
+    await _phase(client, lead_auth, "6", depends_on=["5"])
+    r = await _patch(client, lead_auth, "5", num="5.1", depends_on=["6"], revision=1)
+    assert r.status_code == 422, r.text
+    assert r.json()["code"] == "phase_cycle"
+    assert r.json()["path"] == ["5.1", "6", "5.1"]
+    assert (await _stored("5")).revision == 1
+
+
+async def test_delete_removes_a_phase_without_tickets_and_its_links(client: AsyncClient, lead_auth):
+    await _phase(client, lead_auth, "3")
+    await _phase(client, lead_auth, "4", depends_on=["3"])
+    await _phase(client, lead_auth, "5", depends_on=["4"])
+
+    r = await client.delete(f"{BASE}/phases/4", headers=lead_auth)
+    assert r.status_code == 204, r.text
+    r = await client.get(f"{BASE}/phases/4", headers=lead_auth)
+    assert r.status_code == 404, r.text
+    assert await _links() == set()
+    assert (await _get(client, lead_auth, "5"))["depends_on"] == []
+    assert (await _get(client, lead_auth, "3"))["blocks"] == []
+
+
+async def test_delete_of_a_phase_with_tickets_is_refused(client: AsyncClient, lead_auth):
+    await _phase(client, lead_auth, "4")
+    await _ticket_in(client, lead_auth, "4")
+    closed = await _ticket_in(client, lead_auth, "4")
+    r = await client.patch(f"{BASE}/tickets/{closed}", json={"status": "DONE"}, headers=lead_auth)
+    assert r.status_code == 200, r.text
+
+    r = await client.delete(f"{BASE}/phases/4", headers=lead_auth)
+    assert r.status_code == 409, r.text
+    assert r.json()["code"] == "phase_has_tickets"
+    assert r.json()["count"] == 2
+    assert (await _stored("4")).num == "4"
+
+
+async def test_delete_of_an_unknown_or_malformed_number(client: AsyncClient, lead_auth):
+    r = await client.delete(f"{BASE}/phases/9.9", headers=lead_auth)
+    assert r.status_code == 404, r.text
+    assert r.json()["code"] == "not_found"
+    r = await client.delete(f"{BASE}/phases/5.02", headers=lead_auth)
+    assert r.status_code == 422, r.text
+    assert r.json()["code"] == "invalid_phase_num"
+
+
+async def test_a_member_is_refused_on_every_renumber_relink_and_delete(
+    client: AsyncClient, lead_auth, member_auth
+):
+    await _phase(client, lead_auth, "4")
+    await _phase(client, lead_auth, "5")
+    for body in ({"num": "4.1", "revision": 1}, {"depends_on": ["5"], "revision": 1}):
+        r = await _patch(client, member_auth, "4", **body)
+        assert r.status_code == 403, r.text
+        assert r.json()["code"] == "forbidden"
+    for num in ("4", "9.9", "5.02"):
+        r = await client.delete(f"{BASE}/phases/{num}", headers=member_auth)
+        assert r.status_code == 403, (num, r.text)
+        assert r.json()["code"] == "forbidden"
+    stored = await _stored("4")
+    assert stored.revision == 1
+    assert await _links() == set()
