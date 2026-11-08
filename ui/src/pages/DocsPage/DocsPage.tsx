@@ -1,11 +1,12 @@
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { Button, Drawer, Flex, Grid, Input, Typography, theme } from 'antd'
-import { FolderOutlined, ProfileOutlined } from '@ant-design/icons'
+import { Button, Drawer, Flex, Grid, Input, Result, Typography, theme } from 'antd'
+import { FolderOutlined, PlusOutlined, ProfileOutlined } from '@ant-design/icons'
 import { useSelector } from 'react-redux'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useGetDocPageQuery, useListDocTreeQuery, type DocSectionRef } from '@/entities/Doc'
 import { selectIsLead } from '@/entities/User'
 import { DocsTree } from '@/widgets/DocsTree'
+import { DocEditor, parseNewDocQuery } from '@/features/EditDoc'
 import {
   DOC_SEARCH_MIN,
   DocNotFound,
@@ -16,7 +17,7 @@ import {
   jumpToHeading,
 } from '@/widgets/DocView'
 import { APP_NAME } from '@/shared/const/app'
-import { getRouteDocs } from '@/shared/const/router'
+import { getRouteDoc, getRouteDocs, getRouteNewDoc } from '@/shared/const/router'
 import { isValidDocPath } from '@/shared/lib/docAnchor'
 import { useDocumentTitle } from '@/shared/lib/hooks'
 import { VisuallyHidden } from '@/shared/ui/VisuallyHidden'
@@ -39,15 +40,27 @@ const stickyColumn = (width: number) =>
     overflowY: 'auto',
   }) as const
 
-/** The "No product pages" line (UI-SPEC "Docs landing"); the lead's New page joins in 05-08. */
+/** The "No product pages" line (UI-SPEC "Docs landing"); a lead gets **New page** with it. */
 const NoProductPages = () => {
   const isLead = useSelector(selectIsLead)
+  const navigate = useNavigate()
+  if (!isLead) {
+    return (
+      <Text type="secondary">
+        No product architecture pages yet. Your lead adds them as the product spec takes shape.
+      </Text>
+    )
+  }
   return (
-    <Text type="secondary">
-      {isLead
-        ? 'No product architecture pages yet.'
-        : 'No product architecture pages yet. Your lead adds them as the product spec takes shape.'}
-    </Text>
+    <Flex gap={8} align="center" wrap>
+      <Text type="secondary">No product architecture pages yet.</Text>
+      <Button
+        icon={<PlusOutlined aria-hidden />}
+        onClick={() => navigate(getRouteNewDoc({ path: 'product/' }))}
+      >
+        New page
+      </Button>
+    </Flex>
   )
 }
 
@@ -220,6 +233,60 @@ const DocsPageLayout = ({ path, isPhone, outline }: LayoutProps) => (
   </Flex>
 )
 
+/** A member on `/docs/_new` (UI-SPEC "403"): writes are the lead's, reading and comments are not. */
+const LeadsOnly = () => {
+  const navigate = useNavigate()
+  return (
+    <Result
+      status="403"
+      title="Leads only"
+      subTitle="Only a team lead can create doc pages. You can read and comment on every page."
+      style={{ paddingTop: 48 }}
+      extra={
+        <Button type="primary" onClick={() => navigate(getRouteDocs())}>
+          Go to Docs
+        </Button>
+      }
+    />
+  )
+}
+
+/**
+ * `/docs/_new` (U33, Contract 8): the lead's create editor beside the tree column (from `md`),
+ * prefilled from `?path=` and `?spec=` once; members get the 403. Creating opens the new page in
+ * place of the editor (no history entry for the editor); Discard draft goes back to where the
+ * lead came from, or to the landing when the editor was the first page opened.
+ */
+const NewDoc = ({ isPhone }: { isPhone: boolean }) => {
+  const isLead = useSelector(selectIsLead)
+  const navigate = useNavigate()
+  const location = useLocation()
+  const [initial] = useState(() => parseNewDocQuery(location.search))
+  useDocumentTitle(`New page · Docs · ${APP_NAME}`)
+  if (!isLead) return <LeadsOnly />
+  const back = () => {
+    if (location.key !== 'default') navigate(-1)
+    else navigate(getRouteDocs())
+  }
+  return (
+    <Flex gap={24} align="flex-start">
+      {!isPhone && (
+        <aside data-testid="docs-tree-column" style={stickyColumn(TREE_COLUMN_WIDTH)}>
+          <DocsTree variant="column" />
+        </aside>
+      )}
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <DocEditor
+          mode="create"
+          initial={initial}
+          onDone={(path) => navigate(getRouteDoc(path), { replace: true })}
+          onCancel={back}
+        />
+      </div>
+    </Flex>
+  )
+}
+
 /** `/docs?q=…`: the results in the content column, with the landing's tree-less layout. */
 const DocsSearch = ({ q }: { q: string }) => {
   useDocumentTitle(`Docs · ${APP_NAME}`)
@@ -255,6 +322,8 @@ export const DocsPage = () => {
 
   let body
   if (!splat) body = q ? <DocsSearch q={q} /> : <DocsLanding />
+  // `_new` is outside the path alphabet, so it is checked before the path rule (U33).
+  else if (splat === '_new') body = <NewDoc isPhone={isPhone} />
   else if (!isPage) body = <DocNotFound path={splat} />
   else body = <DocsPageLayout path={splat} isPhone={isPhone} outline={isWide ? sections : null} />
 

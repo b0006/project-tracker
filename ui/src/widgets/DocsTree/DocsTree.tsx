@@ -1,7 +1,9 @@
 import { useMemo, useState, type CSSProperties, type Key } from 'react'
-import { Alert, Button, Empty, Skeleton, Tree, Typography, theme } from 'antd'
+import { Alert, Button, Empty, Grid, Skeleton, Tree, Typography, theme } from 'antd'
 import type { TreeDataNode } from 'antd'
-import { Link } from 'react-router-dom'
+import { PlusOutlined } from '@ant-design/icons'
+import { useSelector } from 'react-redux'
+import { Link, useNavigate } from 'react-router-dom'
 import {
   adrNumber,
   buildTree,
@@ -11,7 +13,8 @@ import {
   useListDocTreeQuery,
   type DocTreeNode,
 } from '@/entities/Doc'
-import { getRouteDoc } from '@/shared/const/router'
+import { selectIsLead } from '@/entities/User'
+import { getRouteDoc, getRouteNewDoc } from '@/shared/const/router'
 import './DocsTree.css'
 
 const { Text } = Typography
@@ -48,6 +51,25 @@ const toTreeData = (nodes: DocTreeNode[]): DocsTreeDataNode[] =>
     children: doc.children.length > 0 ? toTreeData(doc.children) : undefined,
   }))
 
+/** The lead's **New page** (UI-SPEC "Toolbar"): default, small, 32px tall below `md`; opens
+ * the editor with the path following the title under `product/`. */
+export const NewPageButton = ({ onNavigate }: { onNavigate?: () => void }) => {
+  const navigate = useNavigate()
+  const screens = Grid.useBreakpoint()
+  return (
+    <Button
+      size={screens.md === false ? 'middle' : 'small'}
+      icon={<PlusOutlined aria-hidden />}
+      onClick={() => {
+        onNavigate?.()
+        navigate(getRouteNewDoc({ path: 'product/' }))
+      }}
+    >
+      New page
+    </Button>
+  )
+}
+
 /**
  * The Docs page tree (D-03, D-16, UI-SPEC "Tree group labels and node labels"): groups and labels
  * from `buildTree` only, as an AntD `Tree` whose page titles are router links (Cmd/Ctrl-click opens
@@ -55,6 +77,7 @@ const toTreeData = (nodes: DocTreeNode[]): DocsTreeDataNode[] =>
  */
 export const DocsTree = ({ currentPath, variant, onNavigate }: Props) => {
   const { token } = theme.useToken()
+  const isLead = useSelector(selectIsLead)
   const { data, isError, refetch } = useListDocTreeQuery(undefined, {
     refetchOnFocus: true,
     refetchOnMountOrArgChange: true,
@@ -139,7 +162,9 @@ export const DocsTree = ({ currentPath, variant, onNavigate }: Props) => {
             <Text type="secondary">The repo docs show up here after the next release syncs them.</Text>
           </>
         }
-      />
+      >
+        {isLead && <NewPageButton onNavigate={onNavigate} />}
+      </Empty>
     )
   } else if (data) {
     body = (
@@ -167,8 +192,17 @@ export const DocsTree = ({ currentPath, variant, onNavigate }: Props) => {
     body = <Skeleton active title={false} paragraph={{ rows: 8 }} />
   }
 
+  // The lead's New page tops the tree column and the Pages drawer (the landing has its own in
+  // the no-product line; an empty tree has it in the empty state).
+  const showNewPage = isLead && variant !== 'landing' && !(data && data.pages.length === 0)
+
   return (
     <nav aria-label="Docs pages" className={`docs-tree docs-tree-${variant}`}>
+      {showNewPage && (
+        <div style={{ marginBottom: 12 }}>
+          <NewPageButton onNavigate={onNavigate} />
+        </div>
+      )}
       {body}
     </nav>
   )

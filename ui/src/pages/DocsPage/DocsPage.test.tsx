@@ -119,7 +119,7 @@ const viewport = (width: number) => {
 
 const renderAt = (
   url: string,
-  routes: Record<string, () => Response> = {},
+  routes: Record<string, (req: Request) => Response | Promise<Response>> = {},
   role: 'member' | 'lead' = 'member',
 ) => {
   const store = configureStore({
@@ -142,8 +142,10 @@ const renderAt = (
     const path = url.pathname.replace(/^\/api\/v1/, '')
     requests.push(path)
     urls.push(`${path}${url.search}`)
-    const handler = routes[path]
-    return handler ? handler() : json(404, { detail: 'Not found', code: 'not_found' })
+    const req = input as Request
+    // `METHOD /path` handlers win over the plain `/path` ones (writes next to reads).
+    const handler = routes[`${req.method} ${path}`] ?? routes[path]
+    return handler ? handler(req) : json(404, { detail: 'Not found', code: 'not_found' })
   })
   return render(
     <Provider store={store}>
@@ -640,5 +642,97 @@ describe('DocsPage outline', () => {
     fireEvent.click(await within(column).findByRole('link', { name: 'Frontend pattern library' }))
     const title = await screen.findByRole('heading', { level: 1, name: /^Frontend/ })
     await waitFor(() => expect(document.activeElement).toBe(title))
+  })
+})
+
+const leadRoutes = (over: Record<string, (req: Request) => Response | Promise<Response>> = {}) => ({
+  '/docs/tree': () =>
+    json(200, { pages: [row('tracker/architecture', 'Architecture: Project Tracker')] }),
+  '/docs/pages/by-path/tracker/architecture': () => json(200, page()),
+  '/specs/progress': () => json(200, { items: [] }),
+  ...over,
+})
+
+describe('DocsPage new page (lead)', () => {
+  it("a lead's New page tops the tree column and opens /docs/_new?path=product/", async () => {
+    viewport(1024)
+    renderAt('/docs/tracker/architecture', leadRoutes(), 'lead')
+    const column = await screen.findByTestId('docs-tree-column')
+    fireEvent.click(await within(column).findByRole('button', { name: 'New page' }))
+    await waitFor(() =>
+      expect(decodeURIComponent(screen.getByTestId('location').textContent ?? '')).toBe(
+        '/docs/_new?path=product/',
+      ),
+    )
+    expect(await screen.findByRole('heading', { level: 3, name: 'New page' })).toBeInTheDocument()
+    expect(document.title).toBe(`New page · Docs · ${APP_NAME}`)
+  })
+
+  it('a member sees no New page in the tree column', async () => {
+    viewport(1024)
+    renderAt('/docs/tracker/architecture', leadRoutes(), 'member')
+    const column = await screen.findByTestId('docs-tree-column')
+    await within(column).findByRole('link', { name: 'Architecture: Project Tracker' })
+    expect(within(column).queryByRole('button', { name: 'New page' })).toBeNull()
+  })
+
+  it('New page tops the Pages drawer below md', async () => {
+    viewport(375)
+    renderAt('/docs/tracker/architecture', leadRoutes(), 'lead')
+    fireEvent.click(await screen.findByRole('button', { name: /Pages/ }))
+    const drawer = await screen.findByRole('dialog')
+    expect(await within(drawer).findByRole('button', { name: 'New page' })).toBeInTheDocument()
+  })
+
+  it('creating a page navigates to it', async () => {
+    viewport(1024)
+    const created = page({
+      id: 21,
+      path: 'product/login-flow',
+      title: 'Login flow',
+      source: 'team',
+      body_md: '## Steps\n\nSign in.\n',
+      sections: [{ anchor: 'steps', heading: 'Steps', level: 2 }],
+      version: 1,
+      revision: 1,
+      author: { id: 4, name: 'Max', username: 'max' },
+    })
+    let posted: unknown = null
+    renderAt(
+      '/docs/_new?path=product/',
+      leadRoutes({
+        'POST /docs/pages': async (req) => {
+          posted = await req.json()
+          return json(201, created)
+        },
+        '/docs/pages/by-path/product/login-flow': () => json(200, created),
+      }),
+      'lead',
+    )
+    fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Login flow' } })
+    fireEvent.change(screen.getByPlaceholderText('Write in markdown…'), {
+      target: { value: '## Steps\n\nSign in.\n' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Create page' }))
+    await waitFor(() =>
+      expect(screen.getByTestId('location').textContent).toBe('/docs/product/login-flow'),
+    )
+    expect(posted).toMatchObject({ path: 'product/login-flow', title: 'Login flow' })
+    expect(await screen.findByRole('heading', { level: 2, name: /^Steps/ })).toBeInTheDocument()
+    expect(await screen.findByText('Created Login flow.')).toBeInTheDocument()
+  })
+
+  it('the landing tells a lead there are no product pages and offers New page', async () => {
+    renderAt(
+      '/docs',
+      { '/docs/tree': () => json(200, { pages: [row('conventions/frontend', 'Frontend')] }) },
+      'lead',
+    )
+    fireEvent.click(await screen.findByRole('button', { name: 'New page' }))
+    await waitFor(() =>
+      expect(decodeURIComponent(screen.getByTestId('location').textContent ?? '')).toBe(
+        '/docs/_new?path=product/',
+      ),
+    )
   })
 })

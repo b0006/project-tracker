@@ -7,7 +7,12 @@ import { trackerApi } from '@/shared/api'
 // - the tree (`DocTree`) is one payload: every page the caller may see, ordered by path. A new,
 //   archived or retitled page invalidates it;
 // - search provides no tag (UI-SPEC Contract 7): a result list is never refetched by a docs write,
-//   only by a new query or Search again.
+//   only by a new query or Search again;
+// - a create or a save (05-08) invalidates the page by its path (a 404 cached for a path the
+//   lead just created refetches too), the tree (new, retitled, re-labelled, now lead-only), the
+//   page history and the team views (spec progress lists doc pages by spec label). A save also
+//   puts the saved page straight into the page cache, so the view the editor returns to shows
+//   the new version at once. A failed write (`stale_doc`, a 422) invalidates nothing.
 trackerApi.enhanceEndpoints({
   endpoints: {
     getDocPage: {
@@ -18,6 +23,28 @@ trackerApi.enhanceEndpoints({
     },
     searchDocs: {
       providesTags: [],
+    },
+    createDocPage: {
+      invalidatesTags: (result) =>
+        result ? ['docs', 'DocTree', 'DocHistory', 'team', { type: 'Doc', id: result.path }] : [],
+    },
+    saveDocPage: {
+      invalidatesTags: (result) =>
+        result?.changed
+          ? ['docs', 'DocTree', 'DocHistory', 'team', { type: 'Doc', id: result.page.path }]
+          : [],
+      async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled
+          if (data.changed) {
+            dispatch(
+              trackerApi.util.upsertQueryData('getDocPage', { path: data.page.path }, data.page),
+            )
+          }
+        } catch {
+          // The editor shows the error; the cache keeps what it had.
+        }
+      },
     },
   },
 })
