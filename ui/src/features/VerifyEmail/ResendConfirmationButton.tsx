@@ -1,14 +1,49 @@
-import { Button, type ButtonProps } from 'antd'
+import { useRef } from 'react'
+import { App, Button, type ButtonProps } from 'antd'
+import { SendOutlined } from '@ant-design/icons'
+import { useResendVerificationMutation } from '@/entities/User'
+import { errorMessage, getErrorCode } from '@/shared/api'
 
 interface ResendConfirmationButtonProps {
+  /** The saved address the link goes to, named in the success toast. */
   email: string
   size?: ButtonProps['size']
   type?: ButtonProps['type']
 }
 
-// RED stub (05.1-12 Task 2): the label only, no request yet.
-export const ResendConfirmationButton = ({ size, type }: ResendConfirmationButtonProps) => (
-  <Button size={size} type={type}>
-    Resend confirmation
-  </Button>
-)
+/**
+ * **Resend confirmation** (UI-SPEC "Settings" and "Banners", Contract 6): a signed-in
+ * `POST /auth/verify-email/resend` with the button loading, then a toast. Used by the Settings
+ * email line and the confirm-email banner (05.1-14). A refusal toasts its shared copy: a rate
+ * limit, or `email_already_verified` when the address was confirmed meanwhile.
+ */
+export const ResendConfirmationButton = ({
+  email,
+  size,
+  type = 'default',
+}: ResendConfirmationButtonProps) => {
+  const { message } = App.useApp()
+  const [resend, { isLoading }] = useResendVerificationMutation()
+  // A second press while the request runs does nothing.
+  const inFlight = useRef(false)
+
+  const onClick = async () => {
+    if (inFlight.current) return
+    inFlight.current = true
+    try {
+      const req = resend()
+      await req.unwrap().finally(() => req.reset())
+      message.success(`Confirmation link sent to ${email}. It works for 48 hours.`)
+    } catch (e: unknown) {
+      message.error(errorMessage(getErrorCode(e)))
+    } finally {
+      inFlight.current = false
+    }
+  }
+
+  return (
+    <Button size={size} type={type} icon={<SendOutlined />} loading={isLoading} onClick={onClick}>
+      Resend confirmation
+    </Button>
+  )
+}

@@ -18,12 +18,18 @@ interface ConfirmEmailProps {
  * Contract 3, D-20). Nothing is sent on mount, so a mail scanner's prefetch cannot spend the
  * link. Only the button POSTs the token, once at a time. It never signs anyone in: success shows
  * the Result, and Go to the tracker goes to `/`, where AuthGuard boots a session or asks for one.
+ *
+ * No token (opened without a fragment, or reloaded after the page cleared it) and an
+ * `invalid_link` answer (used, expired, superseded, or the address changed since) end the page
+ * with Go to the tracker. The invalid line is this page's own: the shared one speaks of a
+ * sign-in link (U12). A rate limit or a network error keeps Confirm email for a retry.
  */
 export const ConfirmEmail = ({ token }: ConfirmEmailProps) => {
   const [verify, { isLoading }] = useVerifyEmailMutation()
   const navigate = useNavigate()
   const [error, setError] = useState<string | null>(null)
   const [confirmed, setConfirmed] = useState(false)
+  const [dead, setDead] = useState(false)
   // A second press while the request runs does nothing (the ConsumeLink pattern).
   const inFlight = useRef(false)
 
@@ -38,7 +44,9 @@ export const ConfirmEmail = ({ token }: ConfirmEmailProps) => {
       await req.unwrap().finally(() => req.reset())
       setConfirmed(true)
     } catch (e: unknown) {
-      setError(errorMessage(getErrorCode(e)))
+      const code = getErrorCode(e)
+      if (code === 'invalid_link') setDead(true)
+      else setError(errorMessage(code))
       inFlight.current = false
     }
   }
@@ -58,16 +66,44 @@ export const ConfirmEmail = ({ token }: ConfirmEmailProps) => {
     )
   }
 
+  // Its own key: a fresh button, not the Confirm email one with its leaving loading icon.
+  const goHomeButton = (
+    <Button key="home" type="primary" size="large" block autoFocus onClick={goHome}>
+      Go to the tracker
+    </Button>
+  )
+
+  if (!token || dead) {
+    return (
+      <>
+        <Alert
+          type="error"
+          showIcon
+          title={
+            token
+              ? 'This confirmation link is invalid or has expired.'
+              : 'This confirmation link is incomplete.'
+          }
+          description={
+            token ? 'Sign in and send a new one from Settings.' : 'Open it from the email again.'
+          }
+          style={{ marginBottom: 16 }}
+        />
+        {goHomeButton}
+      </>
+    )
+  }
+
   return (
     <>
       <Paragraph>Press the button to confirm this address for your {APP_NAME} account.</Paragraph>
       {error && <Alert type="error" showIcon title={error} style={{ marginBottom: 16 }} />}
       <Button
+        key="confirm"
         type="primary"
         size="large"
         block
         autoFocus
-        disabled={!token}
         loading={isLoading}
         onClick={confirm}
       >
