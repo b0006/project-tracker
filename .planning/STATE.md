@@ -28,9 +28,9 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 ## Current Position
 
 Phase: 5 (Team Docs and Architecture Space) — EXECUTING
-Plan: 10 of 14 complete (next: 05-11)
+Plan: 11 of 14 complete (next: 05-12)
 Status: Executing
-Last activity: 2026-11-08 — 05-10 complete: ticket doc_links resolved on read (docs_service.resolve_doc_links: description then comments oldest first, relative or PUBLIC_UI_URL-absolute /docs/<path>#<anchor>, percent-decoded, deduped, at most 20, two queries with visible_clause so a member sees a lead-only target as exists:false with no title; archived pages still exist) on GET and PATCH /tickets/{ref}; ticket page Docs card (widgets/TicketDocLinks) before Activity with Missing section / Missing page rows; comment edit/delete now refetch the ticket (api 2224 passed, ui 1235 passed)
+Last activity: 2026-11-08 — 05-11 complete: doc comments (any active member or lead on any page they can see, oldest first, author edit, author-or-lead soft delete, 422 invalid_comment, no notification or event, github user refused, lead-only page comments 404 for members) over GET/POST /docs/pages/{id}/comments and PATCH/DELETE /docs/comments/{id}; features/DocComments and the DocView Comments section; "Linked from tickets" (GET /docs/pages/{id}/linked-from: LIKE candidates confirmed by the doc-link regex, newest first, at most 20) between the body and Comments; both hidden in the version view (api 2259 passed, ui 1261 passed)
 
 Progress: [███████░░░] 67% (3/6 phases; Phase 3: 7/7 plans, verified 15/15, UAT 13/13, deployed)
 
