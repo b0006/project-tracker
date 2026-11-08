@@ -20,6 +20,19 @@ export {
 export { RoleTag } from './ui/RoleTag'
 export { buildLoginMessage } from './lib/loginMessage'
 export { startSession } from './lib/startSession'
+export {
+  EMAIL_MAX,
+  EMAIL_INVALID,
+  TELEGRAM_RE,
+  TELEGRAM_INVALID,
+  normalizeEmail,
+  normalizeTelegram,
+  isValidTelegram,
+  emailDiffers,
+  contactPatch,
+  CONTACT_FIELD_OF_CODE,
+} from './lib/contactRules'
+export type { ContactValues } from './lib/contactRules'
 // Auth + users endpoints are generated from the OpenAPI schema (D-33). Hook names follow the
 // backend handler names; run `npm run codegen` after changing an endpoint.
 export {

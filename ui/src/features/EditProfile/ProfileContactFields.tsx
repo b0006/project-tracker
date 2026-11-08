@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react'
 import { Form, Input, Space, Tag, theme } from 'antd'
 import { CheckCircleOutlined, MailOutlined } from '@ant-design/icons'
-import type { User } from '@/entities/User'
 import {
   EMAIL_INVALID,
   EMAIL_MAX,
@@ -10,7 +9,8 @@ import {
   TELEGRAM_INVALID,
   TELEGRAM_RE,
   type ContactValues,
-} from './contactPatch'
+  type User,
+} from '@/entities/User'
 
 interface ProfileContactFieldsProps {
   /** The saved account: the email state line reads it, never the typed value. */

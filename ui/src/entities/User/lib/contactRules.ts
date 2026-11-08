@@ -1,6 +1,9 @@
-import type { User, UserPatchRequest } from '@/entities/User'
+import type { UserPatchRequest } from '@/shared/api'
+import type { User } from '../model/types'
 
-// The pure part of the Settings contact fields (kept apart from the component for fast refresh).
+// The pure email and Telegram rules, shared by the Settings contact fields (features/EditProfile)
+// and the lead's Users-page tools (features/UserForm, features/UserAdminActions). They live in the
+// entity because a feature never imports another feature.
 // Server rules mirrored for early feedback (user_service.clean_email / clean_telegram); the
 // server stays the authority and answers email_invalid / telegram_invalid under the same fields.
 export const EMAIL_MAX = 320
@@ -8,7 +11,7 @@ export const EMAIL_INVALID = 'Enter a valid email address, like ivan@example.com
 export const TELEGRAM_RE = /^[A-Za-z0-9_]{5,32}$/
 export const TELEGRAM_INVALID = 'Telegram usernames use 5–32 letters, numbers or underscores.'
 
-/** The contact part of the Settings Profile form. */
+/** The contact part of a form that edits an account's email and Telegram. */
 export interface ContactValues {
   email?: string
   telegram_handle?: string
@@ -18,7 +21,7 @@ export interface ContactValues {
 type ContactPatch = Pick<UserPatchRequest, 'email' | 'telegram_handle' | 'current_password'>
 
 /** The email as the server stores it: trimmed; blank is none. */
-const normalizeEmail = (raw: string | undefined | null): string | null => {
+export const normalizeEmail = (raw: string | undefined | null): string | null => {
   const trimmed = (raw ?? '').trim()
   return trimmed === '' ? null : trimmed
 }
@@ -37,19 +40,23 @@ export const normalizeTelegram = (raw: string | undefined | null): string | null
 export const emailDiffers = (typed: string | undefined | null, saved: string | undefined | null) =>
   (typed ?? '').trim().toLowerCase() !== (saved ?? '').trim().toLowerCase()
 
+/** True when the handle (as stored, without `@`) passes the server's Telegram rule. */
+export const isValidTelegram = (handle: string | null | undefined): handle is string =>
+  typeof handle === 'string' && TELEGRAM_RE.test(handle)
+
 /**
- * The changed contact fields of the Profile form, ready for `PATCH /users/{id}`: `email` (trimmed,
+ * The changed contact fields of a form, ready for `PATCH /users/{id}`: `email` (trimmed,
  * blank → null) and `telegram_handle` (one `@` dropped, blank → null) only when they differ from
- * the saved values, and `current_password` only with a different address (D-03). The caller
- * merges it with the other changed Profile fields into one request.
+ * the saved account's values, and `current_password` only with a different address (D-03). The
+ * caller merges it with any other changed fields into one request.
  */
-export const contactPatch = (values: ContactValues, me: User): ContactPatch => {
+export const contactPatch = (values: ContactValues, saved: User): ContactPatch => {
   const patch: ContactPatch = {}
   const email = normalizeEmail(values.email)
-  if (email !== (me.email ?? null)) patch.email = email
+  if (email !== (saved.email ?? null)) patch.email = email
   const telegram = normalizeTelegram(values.telegram_handle)
-  if (telegram !== (me.telegram_handle ?? null)) patch.telegram_handle = telegram
-  if (emailDiffers(values.email, me.email) && values.current_password) {
+  if (telegram !== (saved.telegram_handle ?? null)) patch.telegram_handle = telegram
+  if (emailDiffers(values.email, saved.email) && values.current_password) {
     patch.current_password = values.current_password
   }
   return patch
