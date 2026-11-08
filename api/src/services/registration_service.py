@@ -44,7 +44,8 @@ from ..core.errors import (
     ServiceUnavailableError,
     UnprocessableError,
 )
-from ..integrations.github_client import GitHubClient, GitHubError
+from ..core.github_keys import GITHUB_LOGIN_RE
+from ..integrations.github_client import GitHubClient, GitHubError, InvalidRepoError
 from ..models import GithubUnmappedAccount, User
 from ..schemas.signin import RegisterRequest
 from . import auth_link_service, notification_service, user_service
@@ -154,8 +155,10 @@ async def check_github(client: GitHubClient | None, login: str) -> GitHubIdentit
     No client (no `GITHUB_TOKEN`) or a blank `GITHUB_ORG` is 503 `registration_unavailable`.
     `get_user` 404 is 403 `not_org_member` (GitHub has no such account). The members call uses
     GitHub's canonical login: 204 is a member, 404 is 403 `not_org_member`, and anything else is
-    503 `registration_unavailable`, as is any `GitHubError` or a body without a string `login`
-    and an integer `id`."""
+    503 `registration_unavailable`, as is any `GitHubError`, an org that is not an org handle,
+    and a body that does not name the typed account: the `login` must be a GitHub handle equal
+    to the typed one apart from letter case, and the `id` a positive integer. Only values GitHub
+    returned for this very handle are ever bound."""
     org = (settings.GITHUB_ORG or "").strip()
     if client is None or not org:
         raise _unavailable()
@@ -164,11 +167,18 @@ async def check_github(client: GitHubClient | None, login: str) -> GitHubIdentit
         if data is None:
             raise _not_member()
         canonical, github_id = data.get("login"), data.get("id")
-        if not isinstance(canonical, str) or type(github_id) is not int:
+        if (
+            not isinstance(canonical, str)
+            or not GITHUB_LOGIN_RE.fullmatch(canonical)
+            or canonical.lower() != login.lower()
+            or type(github_id) is not int
+            or github_id < 1
+        ):
             raise _unavailable()
         if not await client.is_member_strict(org, canonical):
             raise _not_member()
-    except GitHubError:
+    except (GitHubError, InvalidRepoError):
+        # InvalidRepoError: GITHUB_ORG is set but is not an org handle (a misconfiguration).
         raise _unavailable() from None
     return GitHubIdentity(id=github_id, login=canonical)
 
