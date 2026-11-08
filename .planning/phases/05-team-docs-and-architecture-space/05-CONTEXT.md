@@ -140,3 +140,4 @@ Out of scope (anti-Jira, ROADMAP note "not a wiki"): spaces, page permissions be
   - **Dependency:** the `markdown-it-py` direct pin is the version already locked (4.2.0, older than 14 days), so no human checkpoint is needed.
 
 - 2026-11-08 (orchestrator): scope addition from the lead via the parent session — D-19 lead-only visibility, D-20 seed pages after deploy.
+- 2026-11-08 (orchestrator): D-20 amended (from the lead, via the parent session): fourth seed page `project/stream-3-kickoff` (visibility team) = sources/stream-3-kickoff-summary.md + a closing section «Расшифровка» with the full transcript from sources/stream-3-kickoff-meeting.subtitles.txt; if that exceeds the 200k body cap, the transcript becomes its own page `project/stream-3-kickoff-transcript` linked from the summary.
