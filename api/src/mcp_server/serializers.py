@@ -23,6 +23,7 @@ from ..core.ticket_keys import branch_name, format_ticket_key
 from ..models import Cycle, Ticket, User
 
 if TYPE_CHECKING:
+    from ..schemas import PrSummary
     from ..services.cycle_service import TicketCycleInfo
 
 _UI_URL = settings.PUBLIC_UI_URL.rstrip("/")
@@ -174,11 +175,23 @@ def _user(u: User) -> dict[str, Any]:
     return {"id": u.id, "username": u.username, "name": u.name}
 
 
-def _ticket_brief(t: Ticket, info: TicketCycleInfo | None = None) -> dict[str, Any]:
+class _Unset:
+    """`_ticket_brief(pr=...)` was not given: the row has no `pr` key at all."""
+
+
+_UNSET = _Unset()
+
+
+def _ticket_brief(
+    t: Ticket, info: TicketCycleInfo | None = None, pr: PrSummary | _Unset | None = _UNSET
+) -> dict[str, Any]:
     """Key first (D-05): the model names tickets `UL-42`; `id` stays as a secondary field.
     `info` (from `cycle_service.ticket_cycle_info`) adds the cycle badges (D-16): `cycle` (the
-    current cycle's key), `added_mid_cycle` and `carry_count`."""
-    return {
+    current cycle's key), `added_mid_cycle` and `carry_count`. `pr` (from one
+    `github_service.pr_summaries` call per result, D-25) adds the REST row's `pr` summary
+    `{count, state, review, ci}`, `None` for a ticket without a driving PR; rows built without
+    it (search, cycle and team views) have no `pr` key rather than a misleading null."""
+    row = {
         "key": format_ticket_key(t.id),
         "id": t.id,
         "title": t.title,
@@ -194,6 +207,9 @@ def _ticket_brief(t: Ticket, info: TicketCycleInfo | None = None) -> dict[str, A
         "carry_count": info.carry_count if info is not None else 0,
         "url": _url(t.id),
     }
+    if not isinstance(pr, _Unset):
+        row["pr"] = pr.model_dump(mode="json") if pr is not None else None
+    return row
 
 
 def _ticket_full(

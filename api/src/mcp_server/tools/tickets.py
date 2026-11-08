@@ -5,8 +5,10 @@ Every write goes through the same services as REST (`ticket_service`, `comment_s
 in the ticket history under the token owner's name and fans out notifications.
 
 Every ticket row carries the cycle badges (`cycle`, `added_mid_cycle`, `carry_count`, D-16) from
-one `cycle_service.ticket_cycle_info` call per result. The read tools run `ensure_current` first
-and commit, so the badges are never a week stale on Monday morning (D-12, RESEARCH A2).
+one `cycle_service.ticket_cycle_info` call per result; `list_tickets` and `board` rows also carry
+the REST `pr` summary from one `github_service.pr_summaries` call per result (D-25). The read
+tools run `ensure_current` first and commit, so the badges are never a week stale on Monday
+morning (D-12, RESEARCH A2).
 """
 
 from __future__ import annotations
@@ -25,7 +27,13 @@ from ...models import ActivityEvent, Comment, Ticket, TicketAssignee, User
 from ...schemas.comment import COMMENT_MAX_CHARS
 from ...schemas.team import my_work_response
 from ...schemas.ticket import TicketCreate, TicketPatch, TicketRefInput
-from ...services import comment_service, cycle_service, search_service, team_query_service
+from ...services import (
+    comment_service,
+    cycle_service,
+    github_service,
+    search_service,
+    team_query_service,
+)
 from ...services.ticket_service import create_ticket as svc_create_ticket
 from ...services.ticket_service import update_ticket as svc_update_ticket
 from ...services.user_service import get_user_by_username_ci
@@ -190,7 +198,8 @@ async def list_tickets(
     limit: int = 50,
     offset: int = 0,
 ) -> dict[str, Any]:
-    """List tickets, newest-updated first. Filters combine with AND.
+    """List tickets, newest-updated first. Filters combine with AND. Each row's `pr` is the
+    most advanced pull request that drives the ticket, `{count, state, review, ci}`, or null.
 
     - status: one status, e.g. "IN_PROGRESS"
     - view: "active" (TODO/IN_PROGRESS/IN_REVIEW/BLOCKED), "backlog" (IDEA/BACKLOG), "archive" (DONE/WONTFIX)
@@ -242,8 +251,12 @@ async def list_tickets(
             .all()
         )
         info = await cycle_service.ticket_cycle_info(db, list(rows))
+        prs = await github_service.pr_summaries(db, [t.id for t in rows])
         await db.commit()  # persist any lazy close (ADR 0014)
-        return {"total": total, "items": [_ticket_brief(t, info[t.id]) for t in rows]}
+        return {
+            "total": total,
+            "items": [_ticket_brief(t, info[t.id], pr=prs.get(t.id)) for t in rows],
+        }
 
 
 @mcp.tool()
@@ -318,7 +331,8 @@ async def board(
 ) -> dict[str, Any]:
     """The Kanban board: TODO / IN_PROGRESS / IN_REVIEW / BLOCKED columns with their
     tickets. Optional filters: area, assignee (username or "me"), cycle: current | next | none |
-    2026-W46 (e.g. cycle="current" for this week's board)."""
+    2026-W46 (e.g. cycle="current" for this week's board). Each row's `pr` is the most advanced
+    pull request that drives the ticket, `{count, state, review, ci}`, or null."""
     async with SessionLocal() as db:
         me = await _actor(db)
         await cycle_service.ensure_current(db)
@@ -339,10 +353,11 @@ async def board(
             stmt = stmt.where(in_cycle)
         rows = (await db.execute(stmt.order_by(Ticket.updated_at.desc()))).scalars().all()
         info = await cycle_service.ticket_cycle_info(db, list(rows))
+        prs = await github_service.pr_summaries(db, [t.id for t in rows])
         await db.commit()  # persist any lazy close (ADR 0014)
         cols: dict[str, list[dict[str, Any]]] = {c: [] for c in BOARD_COLUMNS}
         for t in rows:
-            cols[t.status].append(_ticket_brief(t, info[t.id]))
+            cols[t.status].append(_ticket_brief(t, info[t.id], pr=prs.get(t.id)))
         return {"counts": {c: len(v) for c, v in cols.items()}, "columns": cols}
 
 
