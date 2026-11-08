@@ -1,7 +1,7 @@
 import type { MouseEvent, ReactNode } from 'react'
 import { Anchor, Typography, theme, type AnchorProps } from 'antd'
 import type { DocSectionRef } from '@/entities/Doc'
-import { hasOutline, jumpToHeading } from './lib/outline'
+import { hasOutline, jumpToHeading, replaceHash } from './lib/outline'
 
 const { Text } = Typography
 
@@ -50,7 +50,7 @@ export const DocOutline = ({ sections, onNavigate }: Props) => {
     event.preventDefault()
     const anchor = link.href.slice(1)
     jumpToHeading(anchor)
-    window.history.replaceState(window.history.state, '', `#${encodeURIComponent(anchor)}`)
+    replaceHash(anchor)
     onNavigate?.(anchor)
   }
 

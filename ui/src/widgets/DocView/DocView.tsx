@@ -49,7 +49,7 @@ import { useDocumentTitle } from '@/shared/lib/hooks'
 import { Markdown } from '@/shared/ui/Markdown'
 import { CommentsSection } from './CommentsSection'
 import { LinkedFromSection } from './LinkedFromSection'
-import { jumpToHeading } from './lib/outline'
+import { jumpToHeading, replaceHash } from './lib/outline'
 import './DocView.css'
 
 const { Text, Title } = Typography
@@ -176,8 +176,7 @@ const CopyHeadingLink = ({ path, anchor, heading }: { path: string; anchor: stri
   const { message } = App.useApp()
   const copy = async () => {
     const route = getRouteDoc(path, anchor)
-    const hashAt = route.indexOf('#')
-    if (hashAt >= 0) window.history.replaceState(window.history.state, '', route.slice(hashAt))
+    if (anchor) replaceHash(anchor)
     try {
       await navigator.clipboard.writeText(`${window.location.origin}${route}`)
       message.success('Link copied. Paste it into a ticket to link this section.')
@@ -208,6 +207,23 @@ const hashAnchor = (hash: string): string | null => {
   } catch {
     return null
   }
+}
+
+/**
+ * The hash the address bar shows: the router's after every navigation, then whatever the outline
+ * or a Copy link put there with replaceState (announced by a `hashchange` event, which a native
+ * `#anchor` click also fires). The router alone would keep the old hash (WR-07).
+ */
+const useLiveHash = (routerHash: string, navKey: string): string => {
+  const [live, setLive] = useState({ navKey, hash: routerHash })
+  // A navigation resets it to the router's hash (adjusting state during render).
+  if (live.navKey !== navKey) setLive({ navKey, hash: routerHash })
+  useEffect(() => {
+    const onHashChange = () => setLive((s) => ({ ...s, hash: window.location.hash }))
+    window.addEventListener('hashchange', onHashChange)
+    return () => window.removeEventListener('hashchange', onHashChange)
+  }, [])
+  return live.navKey === navKey ? live.hash : routerHash
 }
 
 /**
@@ -370,7 +386,10 @@ export const DocView = ({ path, version }: Props) => {
   // The notice a reader closed, per page and hash, so it stays closed until the link changes.
   const [closedFor, setClosedFor] = useState<string | null>(null)
   const pagePath = page?.path
-  const anchor = hashAnchor(hash)
+  // The address bar's hash for the notice (the outline and Copy link change it without a
+  // navigation); the jump below follows navigations only.
+  const liveHash = useLiveHash(hash, navKey)
+  const anchor = hashAnchor(liveHash)
   // The server's sections are the page's anchors (the fixture test proves the body ids match).
   // While a version is shown its own sections are the anchors (Contract 6).
   const missingSection =
@@ -380,7 +399,7 @@ export const DocView = ({ path, version }: Props) => {
     // A footnote link's target (`user-content-fn-1`) is in the body, not a section.
     !anchor.startsWith('user-content-') &&
     !shown.sections.some((s) => s.anchor === anchor) &&
-    closedFor !== `${shown.path}${hash}`
+    closedFor !== `${shown.path}${liveHash}`
   // Stable across refetches, so the body's headings and their Copy links update in place.
   const linkPath = shown?.path ?? path
   const renderHeadingLink = useCallback(
@@ -506,7 +525,7 @@ export const DocView = ({ path, version }: Props) => {
             </>
           }
           missingSection={missingSection}
-          onCloseMissing={() => setClosedFor(`${shown.path}${hash}`)}
+          onCloseMissing={() => setClosedFor(`${shown.path}${liveHash}`)}
         />
         {!hasOwnTitle && (
           <Title

@@ -937,3 +937,30 @@ describe('DocsPage scroll and focus on navigation only (WR-02, WR-03)', () => {
     expect(document.activeElement).toBe(other)
   })
 })
+
+describe('DocsPage missing-section notice follows the address bar (WR-07)', () => {
+  const NOTICE = /That section isn't on this page anymore/
+
+  it('clears when an outline click replaces a stale hash with a real section', async () => {
+    viewport(1280)
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    renderAt('/docs/tracker/architecture#renamed-section', outlineRoutes())
+    expect(await screen.findByText(NOTICE)).toBeInTheDocument()
+    const nav = await screen.findByRole('navigation', { name: 'On this page' })
+    fireEvent.click(within(nav).getByRole('link', { name: 'Деплой' }))
+    await waitFor(() => expect(screen.queryByText(NOTICE)).toBeNull())
+    window.history.replaceState(null, '', '/')
+  })
+
+  it('shows when a hashchange brings in a hash the page does not have', async () => {
+    viewport(1280)
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    renderAt('/docs/tracker/architecture', outlineRoutes())
+    await screen.findByRole('heading', { level: 2, name: /^Data model/ })
+    expect(screen.queryByText(NOTICE)).toBeNull()
+    window.history.replaceState(null, '', '#gone')
+    fireEvent(window, new Event('hashchange'))
+    expect(await screen.findByText(NOTICE)).toBeInTheDocument()
+    window.history.replaceState(null, '', '/')
+  })
+})
