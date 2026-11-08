@@ -43,31 +43,41 @@ describe('GitHub tags', () => {
     const { container } = render(
       <PrStateTag state="merged" mergedInto="develop" defaultBranch="main" />,
     )
-    expect(spoken(onlyTag(container))).toBe(`Pull request: merged into develop. ${why}`)
+    expect(spoken(onlyTag(container))).toBe(
+      'Pull request: merged into develop, not main, so the ticket stays in review.',
+    )
     expect(screen.getByText('Merged into develop')).toHaveAttribute('aria-hidden', 'true')
     const wrapper = onlyTag(container).parentElement as HTMLElement
     expect(wrapper).toHaveAttribute('tabindex', '0')
     fireEvent.focus(wrapper)
     await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(why))
+    // R2 ui WR-02: the open tooltip never becomes the focused span's description, or the
+    // sentence already in the hidden text would be read twice.
+    expect(wrapper).not.toHaveAttribute('aria-describedby')
   })
 
   it.each([
     [
       <LinkedOnlyTag key="pr" ticketKey="UL-42" />,
-      "Linked only: doesn't move the ticket. UL-42 is only mentioned in this PR's description or commits, so it doesn't move the ticket. Put UL-42 in the branch name or the PR title to let it move the ticket.",
+      "Linked only. UL-42 is only mentioned in this PR's description or commits, so it doesn't move the ticket. Put UL-42 in the branch name or the PR title to let it move the ticket.",
     ],
     [
       <LinkedOnlyTag key="branch" ticketKey="UL-42" kind="branch" />,
-      "Linked only: doesn't move the ticket. UL-42 is only mentioned in this branch's commits, so it doesn't move the ticket. Put UL-42 in the branch name to let it move the ticket.",
+      "Linked only. UL-42 is only mentioned in this branch's commits, so it doesn't move the ticket. Put UL-42 in the branch name to let it move the ticket.",
     ],
     [
       <RevertTag key="revert" />,
-      "Revert: never moves the ticket. This PR reverts earlier work. It's linked and flagged here, but it never moves the ticket.",
+      "Revert. This PR reverts earlier work. It's linked and flagged here, but it never moves the ticket.",
     ],
-  ])('explained tag %# reads its whole explanation and is keyboard-focusable', (el, label) => {
+  ])('explained tag %# reads its whole explanation once and is keyboard-focusable', async (el, label) => {
     const { container } = render(el)
     expect(spoken(onlyTag(container))).toBe(label)
-    expect(onlyTag(container).parentElement).toHaveAttribute('tabindex', '0')
+    const wrapper = onlyTag(container).parentElement as HTMLElement
+    expect(wrapper).toHaveAttribute('tabindex', '0')
+    // R2 ui WR-02: focus opens the tooltip, but it never adds a description repeating the text.
+    fireEvent.focus(wrapper)
+    await waitFor(() => expect(screen.getByRole('tooltip')).toBeInTheDocument())
+    expect(wrapper).not.toHaveAttribute('aria-describedby')
   })
 
   it('the icon is decoration only', () => {

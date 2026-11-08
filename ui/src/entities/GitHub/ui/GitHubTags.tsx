@@ -1,6 +1,7 @@
 import {
   cloneElement,
   isValidElement,
+  type ComponentProps,
   type CSSProperties,
   type ReactElement,
   type ReactNode,
@@ -70,16 +71,29 @@ export const GhTag = ({ color, icon, label, compact, truncate, children }: GhTag
 )
 
 /**
+ * The tooltip's focus target. It takes the Trigger's ref and handlers, but not the
+ * `aria-describedby` that `@rc-component/tooltip` adds while the tooltip is open: the sentence is
+ * already in the tag's hidden text, so a description would read it a second time on focus
+ * (R2 ui WR-02). The tooltip stays visual only.
+ */
+const FocusTarget = (props: ComponentProps<'span'>) => {
+  const rest = { ...props }
+  delete rest['aria-describedby']
+  return <span {...rest} />
+}
+
+/**
  * A tag whose tooltip explains it. The wrapper is focusable and the tooltip also opens on focus, so
- * keyboard users get the sentence too; it is also in the tag's hidden text, so a screen reader reads
- * it without opening the tooltip. Only for non-draggable surfaces (the Development panel).
+ * sighted keyboard users see the sentence too. The sentence is read from the tag's hidden text, in
+ * browse mode and on focus alike, and only from there. Only for non-draggable surfaces (the
+ * Development panel).
  */
 const Explained = ({ title, children }: { title: string; children: ReactNode }) => (
   <Tooltip title={title} trigger={['hover', 'focus']}>
     {/* inline-flex + maxWidth: a truncating tag inside resolves its 100% against the row. */}
-    <span tabIndex={0} style={{ display: 'inline-flex', maxWidth: '100%' }}>
+    <FocusTarget tabIndex={0} style={{ display: 'inline-flex', maxWidth: '100%' }}>
       {children}
-    </span>
+    </FocusTarget>
   </Tooltip>
 )
 
@@ -124,7 +138,7 @@ export const PrStateTag = ({
           <GhTag
             color="purple"
             icon={<MergeOutlined />}
-            label={`Pull request: merged into ${mergedInto}. ${why}`}
+            label={`Pull request: merged into ${mergedInto}, not ${target}, so the ticket stays in review.`}
             compact={compact}
             truncate
           >
@@ -215,7 +229,7 @@ export const LinkedOnlyTag = ({ ticketKey, kind = 'pr' }: LinkedOnlyTagProps) =>
       : `${ticketKey} is only mentioned in this branch's commits, so it doesn't move the ticket. Put ${ticketKey} in the branch name to let it move the ticket.`
   return (
     <Explained title={title}>
-      <GhTag icon={<LinkOutlined />} label={`Linked only: doesn't move the ticket. ${title}`}>
+      <GhTag icon={<LinkOutlined />} label={`Linked only. ${title}`}>
         Linked only
       </GhTag>
     </Explained>
@@ -227,11 +241,7 @@ const REVERT_WHY =
 
 export const RevertTag = () => (
   <Explained title={REVERT_WHY}>
-    <GhTag
-      color="orange"
-      icon={<RollbackOutlined />}
-      label={`Revert: never moves the ticket. ${REVERT_WHY}`}
-    >
+    <GhTag color="orange" icon={<RollbackOutlined />} label={`Revert. ${REVERT_WHY}`}>
       Revert
     </GhTag>
   </Explained>
