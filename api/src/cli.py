@@ -1,5 +1,5 @@
 """Admin CLI: `python -m src.cli create-user | reset-password | login-link | set-role |
-create-api-token | revoke-api-token | github-reconcile | docs-sync | seed`.
+create-api-token | revoke-api-token | github-reconcile | docs-sync | import-roadmap | seed`.
 
 The operator (shell access on the box) acts as `SYSTEM`, which passes the lead checks in
 `user_service`. Passwords are never taken on the command line, where they would land in shell
@@ -26,24 +26,37 @@ also sees in Settings → API tokens.
 rollback to older docs, Pitfall 6). It also rebuilds the derived sections of the team pages,
 commits and prints the counts. A broken bundle (a missing fixed file, or no ADR left while repo
 ADR pages exist) changes nothing and exits 1 with the reason.
+
+`import-roadmap --file F --as <lead> [--apply]` runs the roadmap importer (Phase 5.2, D-15) for
+local and dev use: production imports go over `POST /api/v1/roadmap/import`, since the file is not
+on the box. It acts as `SYSTEM` but credits every ticket to the `--as` user, who must be an active
+lead (the system user is refused by `is_system`); it previews unless `--apply` is given.
 """
 
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import UTC, datetime
+from pathlib import Path
 
 import typer
 from sqlalchemy import func, select
 
 from .core.config import docs_source_dir, settings
 from .core.db import SessionLocal
-from .core.errors import AppError, ConflictError, NotFoundError
+from .core.errors import (
+    AppError,
+    ConflictError,
+    ForbiddenError,
+    NotFoundError,
+    UnprocessableError,
+)
 from .core.security import generate_api_token, hash_password
 from .integrations.github_client import GitHubClient, GitHubError
 from .models import ApiToken, Ticket, User
-from .services import docs_service, signin_service, user_service
-from .services.authz import SYSTEM
+from .services import docs_service, roadmap_service, signin_service, user_service
+from .services.authz import SYSTEM, is_lead
 from .services.ticket_service import create_ticket
 from .worker import runners
 
@@ -297,6 +310,93 @@ def docs_sync() -> None:
         f"docs-sync: {result.created} created, {result.updated} updated, "
         f"{result.unchanged} unchanged, {result.archived} archived (bundle {key})"
     )
+
+
+_IMPORT_PROBLEMS_SHOWN = 10
+
+
+def _read_roadmap_file(path: Path) -> tuple[object, int]:
+    """The document and its size in bytes. A missing or unreadable file is `not_found`; text that
+    is not JSON is `invalid_roadmap_file` (the parser's message only, never the file's text)."""
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        raise NotFoundError("not_found", f"Can't read the file {str(path)!r}.") from None
+    try:
+        return json.loads(raw.decode("utf-8")), len(raw)
+    except (UnicodeDecodeError, json.JSONDecodeError) as e:
+        reason = e.msg if isinstance(e, json.JSONDecodeError) else "not UTF-8"
+        raise UnprocessableError(
+            "invalid_roadmap_file", f"The file is not JSON ({reason})."
+        ) from None
+
+
+async def _import_roadmap(
+    path: Path, username: str, apply: bool
+) -> tuple[roadmap_service.ImportReport, str]:
+    document, size = _read_roadmap_file(path)
+    async with SessionLocal() as db:
+        # exclude_system=False: the GitHub account is then refused with `system_user`, which says
+        # why, where `not_found` would mislead (as the recovery commands do).
+        user = await user_service.get_user_by_username_ci(db, username, exclude_system=False)
+        if user is None:
+            raise NotFoundError("not_found", f"No user named {username.strip()!r}.")
+        if user.is_system:
+            raise ConflictError("system_user", "The built-in GitHub account can't import.")
+        if not is_lead(user):
+            raise ForbiddenError("forbidden", f"{user.username} is not an active lead.")
+        report = await roadmap_service.import_roadmap(
+            db, actor=SYSTEM, document=document, apply=apply, reporter=user, document_bytes=size
+        )
+        if apply:
+            await db.commit()
+        return report, user.username
+
+
+def _import_lines(report: roadmap_service.ImportReport, username: str) -> list[str]:
+    def phases(counts) -> str:
+        return f"{counts.create} to create, {counts.unchanged} unchanged, {counts.differs} differ"
+
+    t = report.tickets
+    lines = [
+        f"import-roadmap ({'applied' if report.applied else 'preview'}, reporter {username}):",
+        f"  phases: {phases(report.phases)}",
+        f"  backlog items: {phases(report.backlog)}",
+        f"  dependencies: {report.links_add} to add",
+        f"  tickets: {t.create} to create ({t.create_todo} TODO, {t.create_backlog} BACKLOG), "
+        f"{t.exists} exist, {t.deleted_skipped} deleted in the tracker (skipped)",
+        f"  warnings: {len(report.warnings)}",
+        *(f"    {w}" for w in report.warnings),
+    ]
+    if report.created_keys is not None:
+        lines.append(f"created {report.created_keys.first}..{report.created_keys.last}")
+    if not report.applied:
+        lines.append("Preview only: nothing was written. Run again with --apply to import.")
+    return lines
+
+
+@app.command("import-roadmap")
+def import_roadmap(
+    file: Path = typer.Option(..., "--file", "-f", help="the roadmap JSON file"),
+    as_username: str = typer.Option(
+        ..., "--as", help="the active lead the tickets are reported by"
+    ),
+    apply: bool = typer.Option(False, "--apply", help="import and commit (default: preview)"),
+) -> None:
+    """Preview (default) or import the roadmap file as a lead (local and dev use; production
+    imports go over POST /api/v1/roadmap/import, since the file is not on the box)."""
+    try:
+        report, username = asyncio.run(_import_roadmap(file, as_username, apply))
+    except AppError as e:
+        failure = _fail(e)
+        problems = (e.extra.get("errors") or []) if e.code == "invalid_roadmap_file" else []
+        for problem in problems[:_IMPORT_PROBLEMS_SHOWN]:
+            typer.echo(f"  {problem['path']}: {problem['message']}", err=True)
+        if len(problems) > _IMPORT_PROBLEMS_SHOWN:
+            typer.echo(f"  … and {len(problems) - _IMPORT_PROBLEMS_SHOWN} more", err=True)
+        raise failure from None
+    for line in _import_lines(report, username):
+        typer.echo(line)
 
 
 async def _seed() -> list[str]:
