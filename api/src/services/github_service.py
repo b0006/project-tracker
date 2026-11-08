@@ -34,6 +34,10 @@ of times, end in the same PR and branch snapshots and the same statuses.
 `review_changed`, `ci_changed`, all with `notify=False`, except a review turning
 `changes_requested` and CI turning `failure`, which notify exactly the ticket's assignees.
 
+Identity (D-17, D-19, D-21): `resolve_actor` credits every move and event to the teammate behind
+the GitHub account (numeric id first, then a case-insensitive login match that binds the id), or
+to the `github` system user, queueing the unknown account in `github_unmapped_accounts`.
+
 No network code here, ever: anything that talks to api.github.com lives in the worker runners,
 which fetch first and then call this module in short transactions.
 """
@@ -46,17 +50,17 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import delete, or_, select, text, update
+from sqlalchemy import delete, func, or_, select, text, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core import github_keys
 from ..core.errors import BadRequestError
-from ..models import GithubDelivery, Ticket, TicketGitLink, User
+from ..models import GithubDelivery, GithubUnmappedAccount, Ticket, TicketGitLink, User
 from . import github_parser, ticket_service, user_service
 from .authz import Actor
 from .event_logger import log_event
-from .github_parser import BranchSnapshot, CiFact, PrSnapshot, ReviewFact
+from .github_parser import ActorRef, BranchSnapshot, CiFact, PrSnapshot, ReviewFact
 
 # Events the worker applies (every INTEGRATE row of COVERAGE.md); everything else, and the
 # actions `github_parser.is_handled` filters out (other pull_request actions, a check_suite that
@@ -187,19 +191,115 @@ async def record_failure(db: AsyncSession, row_id: int, error: str, *, max_attem
 async def apply_parsed(
     db: AsyncSession, parsed: github_parser.ParsedDelivery, *, delivery_id: str, now: datetime
 ) -> None:
-    """Apply one parsed delivery. Every move and GIT_LINK event is credited to the `github`
-    system user (identity binding comes with `resolve_actor`)."""
-    system = await user_service.github_system_user(db)
+    """Apply one parsed delivery, crediting the teammate behind each GitHub account (D-17):
+    PR state → the PR author, a push / create / delete → the sender, a review → the reviewer,
+    CI → the author of each linked PR."""
     if parsed.pr is not None:
-        await apply_pr_snapshot(db, parsed.pr, actor=system, delivery_id=delivery_id)
+        snap = parsed.pr
+        actor = await resolve_actor(db, snap.author, sample_ref=snap.head_ref, now=now)
+        await apply_pr_snapshot(db, snap, actor=actor, delivery_id=delivery_id)
     elif parsed.branch is not None:
-        await apply_branch_snapshot(db, parsed.branch, actor=system, delivery_id=delivery_id)
+        branch = parsed.branch
+        actor = await resolve_actor(db, branch.sender, sample_ref=branch.ref, now=now)
+        await apply_branch_snapshot(db, branch, actor=actor, delivery_id=delivery_id)
     elif parsed.review is not None:
+        review = parsed.review
         # The embedded PR first, so a review that arrives before `opened` still links.
-        await apply_pr_snapshot(db, parsed.review.pr, actor=system, delivery_id=delivery_id)
-        await apply_review_fact(db, parsed.review, actor=system, delivery_id=delivery_id)
+        author = await resolve_actor(db, review.pr.author, sample_ref=review.pr.head_ref, now=now)
+        await apply_pr_snapshot(db, review.pr, actor=author, delivery_id=delivery_id)
+        reviewer = await resolve_actor(db, review.reviewer, sample_ref=review.pr.head_ref, now=now)
+        await apply_review_fact(db, review, actor=reviewer, delivery_id=delivery_id)
     elif parsed.ci is not None:
-        await apply_ci_fact(db, parsed.ci, actor=system, delivery_id=delivery_id)
+        await apply_ci_fact(db, parsed.ci, actor=None, delivery_id=delivery_id, now=now)
+
+
+# ── Identity (D-19 binding, D-21 capture) ────────────────────────────────────────────────────
+
+_LOGIN_MAX = 64
+_SAMPLE_REF_MAX = 300
+
+
+async def _login_holder(
+    db: AsyncSession, login: str, *, except_id: int | None = None
+) -> User | None:
+    stmt = select(User).where(
+        func.lower(User.github_login) == login.lower(), User.is_system.is_(False)
+    )
+    if except_id is not None:
+        stmt = stmt.where(User.id != except_id)
+    return (await db.execute(stmt.limit(1))).scalar_one_or_none()
+
+
+async def resolve_actor(
+    db: AsyncSession,
+    ref: ActorRef,
+    *,
+    sample_ref: str | None,
+    now: datetime,
+    capture: bool = True,
+) -> User:
+    """The tracker user behind one GitHub account (RESEARCH Pattern 10). Only flushes.
+
+    1. A user whose `github_user_id` is the account's numeric id: that user. Their stored login
+       is refreshed when GitHub reports a new one (a rename, not a case change) and no other
+       user holds it, so renames are safe.
+    2. Else a user whose `github_login` matches case-insensitively and has no id bound yet: the
+       id is bound now (and any unmapped row for it removed). A login never re-binds a user who
+       already has another id (T-04-16).
+    3. Else the `github` system user, and the account is upserted once into
+       `github_unmapped_accounts` (keyed by the id; `login`, `last_seen` and `sample_ref`
+       refreshed, `first_seen` and `dismissed_at` kept) for the lead's mapping prompt (D-21).
+
+    A Bot is always the system user and never captured. A mapped but deactivated user is
+    credited as the system user. `capture=False` resolves without writing the unmapped row
+    (CI facts, whose actor is a stored PR author rather than the delivery's own).
+    """
+    system = await user_service.github_system_user(db)
+    if ref.is_bot:
+        return system
+    user = (
+        await db.execute(
+            select(User)
+            .where(User.github_user_id == ref.github_id, User.is_system.is_(False))
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if user is not None:
+        login = ref.login[:_LOGIN_MAX]
+        if (
+            login
+            and (user.github_login or "").lower() != login.lower()
+            and await _login_holder(db, login, except_id=user.id) is None
+        ):
+            user.github_login = login
+            await db.flush()
+        return user if user.is_active else system
+    user = await _login_holder(db, ref.login)
+    if user is not None and user.github_user_id is None:
+        user.github_user_id = ref.github_id
+        await db.execute(
+            delete(GithubUnmappedAccount).where(
+                GithubUnmappedAccount.github_user_id == ref.github_id
+            )
+        )
+        await db.flush()
+        return user if user.is_active else system
+    if capture:
+        values = {
+            "github_user_id": ref.github_id,
+            "login": ref.login[:_LOGIN_MAX],
+            "first_seen": now,
+            "last_seen": now,
+            "sample_ref": (sample_ref or "")[:_SAMPLE_REF_MAX] or None,
+        }
+        stmt = sqlite_insert(GithubUnmappedAccount).values(**values)
+        stmt = stmt.on_conflict_do_update(
+            index_elements=["github_user_id"],
+            set_={k: getattr(stmt.excluded, k) for k in ("login", "last_seen", "sample_ref")},
+        )
+        await db.execute(stmt)
+        await db.flush()
+    return system
 
 
 # ── Shared helpers ───────────────────────────────────────────────────────────────────────────
@@ -649,12 +749,18 @@ async def apply_branch_snapshot(
 
 
 async def apply_ci_fact(
-    db: AsyncSession, fact: CiFact, *, actor: Actor, delivery_id: str | None
+    db: AsyncSession,
+    fact: CiFact,
+    *,
+    actor: Actor | None,
+    delivery_id: str | None,
+    now: datetime | None = None,
 ) -> None:
     """Record one CI fact on every PR link it belongs to (by PR number or by `(repo, head_sha)`,
     RESEARCH Pitfall 3). Facts for a sha other than the link's current head are ignored; per app
     (suites) or context (statuses) the newest `updated_at` wins. Writes `ci_changed` when the
-    aggregate changes; turning `failure` notifies the assignees. Never moves a ticket."""
+    aggregate changes; turning `failure` notifies the assignees. Never moves a ticket. With
+    `actor=None` each event is credited to the linked PR's author (`resolve_actor`, no capture)."""
     match = TicketGitLink.head_sha == fact.head_sha
     if fact.pr_numbers:
         match = or_(match, TicketGitLink.pr_number.in_(list(fact.pr_numbers)))
@@ -669,6 +775,8 @@ async def apply_ci_fact(
                 TicketGitLink.head_sha,
                 TicketGitLink.ci_state,
                 TicketGitLink.checks_json,
+                TicketGitLink.author_login,
+                TicketGitLink.author_github_id,
             )
             .where(
                 TicketGitLink.kind == "pr",
@@ -712,11 +820,29 @@ async def apply_ci_fact(
         if ci_state != r.ci_state:
             changed.append((r, ci_state))
     await db.flush()
+    authors: dict[int, User] = {}
     for r, ci_state in changed:
+        credited: Actor
+        if actor is not None:
+            credited = actor
+        elif r.author_github_id is None:
+            credited = await user_service.github_system_user(db)
+        else:
+            if r.author_github_id not in authors:
+                authors[r.author_github_id] = await resolve_actor(
+                    db,
+                    ActorRef(
+                        login=r.author_login or "", github_id=r.author_github_id, is_bot=False
+                    ),
+                    sample_ref=r.ref,
+                    now=now or datetime.now(UTC),
+                    capture=False,
+                )
+            credited = authors[r.author_github_id]
         await _git_link_event(
             db,
             r.ticket_id,
-            actor=actor,
+            actor=credited,
             payload={
                 "change": "ci_changed",
                 "kind": "pr",

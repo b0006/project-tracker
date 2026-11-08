@@ -30,6 +30,7 @@ from src.core.db import SessionLocal
 from src.models import (
     ActivityEvent,
     GithubDelivery,
+    GithubUnmappedAccount,
     Notification,
     Ticket,
     TicketGitLink,
@@ -375,7 +376,12 @@ async def test_the_in_order_run_writes_one_git_link_event_per_change(
     ci = [p["ci"] for p in one if p["change"] == "ci_changed" and p["pr"] == 1]
     assert ci == ["success", "success"]  # first head, then the head after the synchronize
     assert all(p["source"] == "github" and p["delivery_id"] for p in one)
+    # The sandbox author (soadap) maps to no teammate: credited to `github`, queued once.
     assert all(e.actor_id == system for e in await _events(keys[1], "GIT_LINK"))
+    assert all(e.actor_id == system for e in await _events(keys[1], "STATUS_CHANGE"))
+    async with SessionLocal() as db:
+        unmapped = list((await db.execute(select(GithubUnmappedAccount))).scalars())
+    assert [(u.github_user_id, u.login) for u in unmapped] == [(2744130, "soadap")]
     assert not any(p["change"] == "unlinked" for p in one)
 
     eight = [e.payload_json["change"] for e in await _events(keys[8], "GIT_LINK")]
