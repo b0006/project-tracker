@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 4
 current_phase_name: GitHub Automation and Background Worker
 status: executing
-stopped_at: Completed 04-18-PLAN.md
-last_updated: "2026-11-08T06:26:14.148Z"
+stopped_at: Completed 04-19-PLAN.md
+last_updated: "2026-11-08T06:36:04.398Z"
 last_activity: 2026-11-07
 last_activity_desc: Phase 4 execution started
-state_head: 1dd793467cf43f3b6d67983ec77572ce9310b4f9
+state_head: 93f3620a6afc499aa1ded94573fc1f3d6cabf532
 progress:
   total_phases: 6
   completed_phases: 3
   total_plans: 47
-  completed_plans: 41
+  completed_plans: 42
   percent: 50
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 ## Current Position
 
 Phase: 4 (GitHub Automation and Background Worker) — EXECUTING
-Plan: 19 of 24
+Plan: 20 of 24
 Status: Ready to execute
 Last activity: 2026-11-07 — Phase 4 execution started
 
@@ -101,6 +101,7 @@ Progress: [█████░░░░░] 50% (3/6 phases; Phase 3: 7/7 plans, 
 | Phase 04 P16 | 13min | 2 tasks | 12 files |
 | Phase 04 P17 | 14min | 3 tasks | 18 files |
 | Phase 04 P18 | 12min | 3 tasks | 10 files |
+| Phase 04 P19 | 6min | 2 tasks | 13 files |
 
 ## Accumulated Context
 
@@ -252,6 +253,8 @@ Recent decisions affecting current work:
 - [Phase 04]: 04-18: map_unmapped deletes the row before set_github_login, then binds the account's numeric id; an id another user holds is 409 github_login_taken; past events never rewritten
 - [Phase 04]: 04-18: suggestion tiers exact token, then prefix/substring or a 4-letter shared prefix, then Levenshtein <= 2 on 4+ letter tokens; active non-system only; ties by name then id
 - [Phase 04]: 04-18: lead-only writes on a row id go in LEAD_ONLY_REST_BY_ID (member 403 before lookup, lead 404 with the row code)
+- [Phase 04]: 04-19: the GitHub Status card shows its error Alert whenever the latest status poll failed, even with cached data, so a frozen 'last seen 4 s ago' never stays on screen
+- [Phase 04]: 04-19: formatAge reads a negative age as '0 s ago' and NaN/Infinity as 'a while ago'; units round down, 60 s is '1 min ago' and still healthy
 
 ### Pending Todos
 
@@ -274,6 +277,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-08T06:26:13.670Z
-Stopped at: Completed 04-18-PLAN.md
+Last session: 2026-11-08T06:36:03.903Z
+Stopped at: Completed 04-19-PLAN.md
 Resume file: None

@@ -254,7 +254,7 @@ Plans:
   4. Friday drafts appear on their own at 15:00 MSK, and each member gets a bell reminder. Drafts list merged PRs and PRs stuck in review or failing CI.
   5. One background worker container runs the scheduled jobs and the GitHub queue, and migrations run once before the api and worker start. A load test with concurrent UI, MCP, webhook and worker writes shows no "database is locked" errors.
 
-**Plans:** 18/24 plans executed in 17 waves (re-sliced after plan-check iteration 1 so every plan stays under 15 files and every task under 10; numbered in execution order, sequential on main with one executor; waves 2, 6, 10, 11, 12, 14 and 15 hold two independent plans each)
+**Plans:** 19/24 plans executed in 17 waves (re-sliced after plan-check iteration 1 so every plan stays under 15 files and every task under 10; numbered in execution order, sequential on main with one executor; waves 2, 6, 10, 11, 12, 14 and 15 hold two independent plans each)
 
 Plans:
 **Wave 1**
@@ -316,7 +316,7 @@ Plans:
 
 **Wave 14** *(blocked on Wave 13 completion)*
 
-- [ ] 04-19-PLAN.md — UI: lead `/github` page with the Status card, `formatAge`, route and sidebar item
+- [x] 04-19-PLAN.md — UI: lead `/github` page with the Status card, `formatAge`, route and sidebar item
 - [ ] 04-20-PLAN.md — PLAT-05 load test (+ negative controls, CI step), remote-install (secret append, migrate check, worker health, webhook smoke), runbook
 
 **Wave 15** *(blocked on Wave 14 completion)*
@@ -419,6 +419,6 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 | 1. Secure Team Onboarding | 9/9 | Complete    | 2026-11-07 |
 | 2. Weekly Cycles and Ticket Keys | 7/7 | Complete    | 2026-11-07 |
 | 3. Friday Report and Team Dashboard | 7/7 | Complete    | 2026-11-07 |
-| 4. GitHub Automation and Background Worker | 18/24 | In Progress|  |
+| 4. GitHub Automation and Background Worker | 19/24 | In Progress|  |
 | 5. Team Docs and Architecture Space | 0/TBD | Not started | - |
 | 6. Telegram Notifications | 0/TBD | Not started | - |
