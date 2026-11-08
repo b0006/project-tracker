@@ -46,7 +46,7 @@ from ..models import (
     WeeklyReport,
     WeeklyReportSubmission,
 )
-from . import cycle_service
+from . import cycle_service, github_service
 from .authz import Actor, require_lead
 
 PROBLEMS_HINT = (
@@ -173,6 +173,8 @@ async def build_draft(db: AsyncSession, *, user: User, cycle: Cycle) -> DraftSec
     - Сделано: tickets assigned to `user` now and still DONE whose move into DONE falls in the
       window, by that move's time then id; then tickets assigned to `user` now and still
       IN_REVIEW that moved into IN_REVIEW in the window (by anyone), suffixed ` (на ревью)`.
+      A DONE line ends with its driving, non-revert merged PRs, ` (PR #12, #14)`, read from the
+      stored snapshots (no GitHub call at draft time, D-27).
       A ticket reopened after its DONE move is not done (RESEARCH A4).
     - Планируем: tickets assigned to `user`, not DONE / WONTFIX / IDEA, in the active cycle or
       the week after it (relative to the active cycle at build time, also for a previous-week
@@ -199,7 +201,11 @@ async def build_draft(db: AsyncSession, *, user: User, cycle: Cycle) -> DraftSec
             .order_by(review_ev.c.at, Ticket.id)
         )
     ).all()
-    done_lines = [report_format.draft_line(r.id, r.title) for r in done_rows]
+    merged = await github_service.merged_prs_for(db, [r.id for r in done_rows])
+    done_lines = [
+        report_format.draft_line(r.id, r.title, report_format.pr_suffix(merged.get(r.id, [])))
+        for r in done_rows
+    ]
     done_lines += [
         report_format.draft_line(r.id, r.title, report_format.IN_REVIEW_SUFFIX) for r in review_rows
     ]

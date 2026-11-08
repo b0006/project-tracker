@@ -1323,6 +1323,31 @@ async def pr_summaries(db: AsyncSession, ticket_ids: Iterable[int]) -> dict[int,
     return out
 
 
+async def merged_prs_for(db: AsyncSession, ticket_ids: Iterable[int]) -> dict[int, list[int]]:
+    """`{ticket_id: [PR number, …]}` (number order, once each) of the driving, non-revert, merged
+    PRs of each ticket, for the Friday draft's «Что сделано» suffix (D-27). Tickets without one
+    are absent. One `ticket_git_links` query."""
+    wanted = sorted(set(ticket_ids))
+    if not wanted:
+        return {}
+    rows = (
+        await db.execute(
+            select(TicketGitLink.ticket_id, TicketGitLink.pr_number).where(
+                TicketGitLink.ticket_id.in_(wanted),
+                TicketGitLink.kind == "pr",
+                TicketGitLink.drives.is_(True),
+                TicketGitLink.is_revert.is_(False),
+                TicketGitLink.state == "merged",
+                TicketGitLink.pr_number.is_not(None),
+            )
+        )
+    ).all()
+    out: dict[int, set[int]] = {}
+    for r in rows:
+        out.setdefault(r.ticket_id, set()).add(r.pr_number)
+    return {tid: sorted(numbers) for tid, numbers in out.items()}
+
+
 # ── Team read model rows (D-26) ──────────────────────────────────────────────────────────────
 #
 # PRs here are rows on work, never numbers on people (Phase 3 anti-surveillance rule): nothing

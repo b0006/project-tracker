@@ -62,6 +62,29 @@ def draft_line(ticket_id: int, title: str, suffix: str = "") -> str:
     return f"- {format_ticket_key(ticket_id)} {one_line_title(title)}{suffix}"
 
 
+def ru_days(n: int) -> str:
+    """`1 день`, `2 дня`, `5 дней`, `11 дней`, `21 день`: the Russian plural of «день»."""
+    if n % 10 == 1 and n % 100 != 11:
+        word = "день"
+    elif 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14:
+        word = "дня"
+    else:
+        word = "дней"
+    return f"{n} {word}"
+
+
+def pr_suffix(numbers: list[int]) -> str:
+    """` (PR #12)` / ` (PR #12, #14)` (number order, once each) for a DONE line; `""` for none."""
+    if not numbers:
+        return ""
+    return " (PR " + ", ".join(f"#{n}" for n in sorted(set(numbers))) + ")"
+
+
+# GitHub hints next to «Сложности» (D-27): suggestions the member may use, never pre-filled text.
+REVIEW_WAIT_HINT = "PR #{n} ждёт ревью {days}"
+CI_FAIL_HINT = "PR #{n}: CI падает"
+
+
 def normalize_section(text: str) -> str:
     """`\\r\\n` → `\\n`, trailing spaces stripped per line, leading/trailing blank lines dropped."""
     lines = [line.rstrip() for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
