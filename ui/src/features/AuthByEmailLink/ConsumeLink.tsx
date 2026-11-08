@@ -1,0 +1,52 @@
+import { useRef, useState } from 'react'
+import { Alert, Button, Typography } from 'antd'
+import { startSession, useConsumeEmailLinkMutation } from '@/entities/User'
+import { errorMessage, getErrorCode } from '@/shared/api'
+import { useAppDispatch } from '@/shared/lib/hooks'
+
+const { Paragraph } = Typography
+
+interface ConsumeLinkProps {
+  /** The link token from the URL fragment, held in the page's component state only. */
+  token: string
+  onSignedIn: () => void
+}
+
+/**
+ * The one-button spend of an emailed or lead-made sign-in link (UI-SPEC Contract 3, D-09).
+ * Nothing is sent on mount, so a mail scanner's prefetch cannot burn the link. Only the button
+ * POSTs the token, once at a time.
+ */
+export const ConsumeLink = ({ token, onSignedIn }: ConsumeLinkProps) => {
+  const [consume, { isLoading }] = useConsumeEmailLinkMutation()
+  const dispatch = useAppDispatch()
+  const [error, setError] = useState<string | null>(null)
+  // A second press while the request runs does nothing (the UserForm `submitting` pattern).
+  const inFlight = useRef(false)
+
+  const signIn = async () => {
+    if (inFlight.current) return
+    inFlight.current = true
+    setError(null)
+    try {
+      const req = consume({ emailLinkConsumeRequest: { token } })
+      // The answer carries the access token: read it once and drop it from the cache.
+      const res = await req.unwrap().finally(() => req.reset())
+      startSession(dispatch, res)
+      onSignedIn()
+    } catch (e: unknown) {
+      setError(errorMessage(getErrorCode(e)))
+      inFlight.current = false
+    }
+  }
+
+  return (
+    <>
+      <Paragraph>Press the button to sign in. This link works once.</Paragraph>
+      {error && <Alert type="error" showIcon title={error} style={{ marginBottom: 16 }} />}
+      <Button type="primary" size="large" block autoFocus loading={isLoading} onClick={signIn}>
+        Sign in
+      </Button>
+    </>
+  )
+}

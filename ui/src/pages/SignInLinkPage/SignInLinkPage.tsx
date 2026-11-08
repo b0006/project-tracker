@@ -1,0 +1,36 @@
+import { Typography } from 'antd'
+import { useNavigate } from 'react-router-dom'
+import { ConsumeLink } from '@/features/AuthByEmailLink'
+import { AuthLayout } from '@/shared/ui/AuthLayout'
+import { useFragmentToken } from '@/shared/lib/hooks'
+import { getRouteRoot } from '@/shared/const/router'
+import { APP_NAME } from '@/shared/const/app'
+
+const { Title, Text } = Typography
+
+/**
+ * `/signin/link#<token>`: the page an emailed sign-in link (or a lead's one-time link) opens
+ * (D-08, D-09, UI-SPEC "Sign-in link page"). Public, outside AuthGuard: it never boots the
+ * session (U38) and sends nothing until the person presses Sign in. The token comes only from
+ * the fragment, read once and cleared at once (A12).
+ */
+export const SignInLinkPage = () => {
+  const token = useFragmentToken()
+  const navigate = useNavigate()
+
+  // No toast (U39): the link banner on `/` says what happened. AuthGuard sends a user who must
+  // change their password on to /change-password (U9).
+  const onSignedIn = () => navigate(getRouteRoot(), { replace: true })
+
+  return (
+    <AuthLayout>
+      <Title level={3} style={{ marginBottom: 4 }}>
+        {APP_NAME}
+      </Title>
+      <Text type="secondary" style={{ display: 'block', marginBottom: 24 }}>
+        Finish signing in
+      </Text>
+      {token && <ConsumeLink token={token} onSignedIn={onSignedIn} />}
+    </AuthLayout>
+  )
+}

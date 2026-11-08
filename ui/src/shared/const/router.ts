@@ -3,6 +3,10 @@ import { formatTicketKey } from '@/shared/lib/tickets/ticketKey'
 export const RoutePaths = {
   root: '/',
   login: '/login',
+  // Public sign-in and registration pages, siblings of /login (UI-SPEC Contract 1, D-25, D-27).
+  signInLink: '/signin/link',
+  register: '/group12',
+  verifyEmail: '/verify-email',
   changePassword: '/change-password',
   dashboard: '/dashboard',
   board: '/board',
@@ -24,6 +28,11 @@ export const RoutePaths = {
 
 export const getRouteRoot = () => RoutePaths.root
 export const getRouteLogin = () => RoutePaths.login
+// The emailed link carries its token in the fragment, which the page reads once and clears (A12).
+export const getRouteSignInLink = () => RoutePaths.signInLink
+// The team's fixed registration link (D-27).
+export const getRouteRegister = () => RoutePaths.register
+export const getRouteVerifyEmail = () => RoutePaths.verifyEmail
 export const getRouteChangePassword = () => RoutePaths.changePassword
 export const getRouteDashboard = () => RoutePaths.dashboard
 export const getRouteBoard = () => RoutePaths.board
@@ -49,5 +58,7 @@ export const getRouteTeamReport = (cycle?: string) =>
 export const getRouteUsers = () => RoutePaths.users
 // The lead's GitHub status page (UI-SPEC U23); members get the RequireLead 403 in place.
 export const getRouteGitHub = () => RoutePaths.github
-export const getRouteSettings = () => RoutePaths.settings
+// `password` jumps to the Change password card (the link-session banner, UI-SPEC Contract 1).
+export const getRouteSettings = (section?: 'password') =>
+  section ? `${RoutePaths.settings}#${section}` : RoutePaths.settings
 export const getRouteHealth = () => RoutePaths.health
