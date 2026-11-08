@@ -393,7 +393,7 @@ export type GetUserApiArg = {
   userId: number;
 };
 export type PatchUserApiResponse =
-  /** status 200 Successful Response */ UserResponse;
+  /** status 200 Successful Response */ UserPatchResponse;
 export type PatchUserApiArg = {
   userId: number;
   userPatchRequest: UserPatchRequest;
@@ -830,7 +830,12 @@ export type DevelopmentResponse = {
   pull_requests: DevPullRequest[];
   ticket_key: string;
 };
+export type InviteResult = {
+  reason?: string | null;
+  status: "invited" | "already_member" | "failed";
+};
 export type TemporaryPasswordResponse = {
+  invite?: InviteResult | null;
   temporary_password: string;
   user: UserResponse;
 };
@@ -838,12 +843,26 @@ export type UserCreateRequest = {
   github_login?: string | null;
   name: string;
   role?: "lead" | "member";
+  send_invite?: boolean;
+  username: string;
+};
+export type UserPatchResponse = {
+  avatar_color?: string | null;
+  github_linked?: boolean;
+  github_login?: string | null;
+  id: number;
+  invite?: InviteResult | null;
+  is_active: boolean;
+  must_change_password: boolean;
+  name: string;
+  role: string;
   username: string;
 };
 export type UserPatchRequest = {
   avatar_color?: string | null;
   github_login?: string | null;
   name?: string | null;
+  send_invite?: boolean;
   username?: string | null;
 };
 export type RoleChangeRequest = {

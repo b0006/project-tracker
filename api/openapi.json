@@ -1258,6 +1258,36 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "InviteResult": {
+        "description": "The org invite's outcome (D-20). `reason` is set only for `failed`: `user_not_found`,\n`forbidden`, `rate_limited`, `no_token` (no `GITHUB_TOKEN` on the server) or `other`.",
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "status": {
+            "enum": [
+              "invited",
+              "already_member",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "InviteResult",
+        "type": "object"
+      },
       "LoginRequest": {
         "properties": {
           "password": {
@@ -2876,8 +2906,18 @@
         "type": "object"
       },
       "TemporaryPasswordResponse": {
-        "description": "The only response that ever carries a temporary password. Shown once.",
+        "description": "The only response that ever carries a temporary password. Shown once. `invite` is set\nonly when the create asked for one (`send_invite`).",
         "properties": {
+          "invite": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InviteResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "temporary_password": {
             "title": "Temporary Password",
             "type": "string"
@@ -3279,6 +3319,11 @@
             "title": "Role",
             "type": "string"
           },
+          "send_invite": {
+            "default": false,
+            "title": "Send Invite",
+            "type": "boolean"
+          },
           "username": {
             "maxLength": 64,
             "title": "Username",
@@ -3333,6 +3378,11 @@
             ],
             "title": "Name"
           },
+          "send_invite": {
+            "default": false,
+            "title": "Send Invite",
+            "type": "boolean"
+          },
           "username": {
             "anyOf": [
               {
@@ -3347,6 +3397,82 @@
           }
         },
         "title": "UserPatchRequest",
+        "type": "object"
+      },
+      "UserPatchResponse": {
+        "description": "`PATCH /users/{id}`: the user, plus the org invite's outcome when one was asked for.",
+        "properties": {
+          "avatar_color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Color"
+          },
+          "github_linked": {
+            "default": false,
+            "title": "Github Linked",
+            "type": "boolean"
+          },
+          "github_login": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Github Login"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "invite": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InviteResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "must_change_password": {
+            "title": "Must Change Password",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "username",
+          "name",
+          "is_active",
+          "role",
+          "must_change_password"
+        ],
+        "title": "UserPatchResponse",
         "type": "object"
       },
       "UserResponse": {
@@ -6067,7 +6193,7 @@
         ]
       },
       "post": {
-        "description": "Lead-only. The temporary password is in this response body and nowhere else (D-10).",
+        "description": "Lead-only. The temporary password is in this response body and nowhere else (D-10).\nWith `send_invite` the GitHub handle is invited to the org after the account is committed,\nand `invite` says how that went; the account and handle exist either way (D-20).",
         "operationId": "create_user",
         "requestBody": {
           "content": {
@@ -6198,7 +6324,7 @@
         ]
       },
       "patch": {
-        "description": "Self, or a lead for anyone. Profile fields only; no password writes here. The GitHub\nhandle (`github_login`) is lead-only, even on your own account (D-19).",
+        "description": "Self, or a lead for anyone. Profile fields only; no password writes here. The GitHub\nhandle (`github_login`) and `send_invite` are lead-only, even on your own account (D-19).\nWith `send_invite` the saved handle is invited to the org after the commit, outside any\ntransaction, and `invite` says how that went; the handle stays saved either way (D-20).",
         "operationId": "patch_user",
         "parameters": [
           {
@@ -6226,7 +6352,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UserResponse"
+                  "$ref": "#/components/schemas/UserPatchResponse"
                 }
               }
             },

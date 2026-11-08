@@ -20,13 +20,31 @@ class UserCreateRequest(BaseModel):
     # Optional GitHub handle (D-19). Cleaned and checked in user_service (a leading `@` and
     # surrounding spaces are dropped), so the client gets `github_login_invalid`.
     github_login: str | None = Field(default=None, max_length=64)
+    # Invite the handle to the org once the account is saved (D-20). Needs a handle.
+    send_invite: bool = False
+
+
+class InviteResult(BaseModel):
+    """The org invite's outcome (D-20). `reason` is set only for `failed`: `user_not_found`,
+    `forbidden`, `rate_limited`, `no_token` (no `GITHUB_TOKEN` on the server) or `other`."""
+
+    status: Literal["invited", "already_member", "failed"]
+    reason: str | None = None
 
 
 class TemporaryPasswordResponse(BaseModel):
-    """The only response that ever carries a temporary password. Shown once."""
+    """The only response that ever carries a temporary password. Shown once. `invite` is set
+    only when the create asked for one (`send_invite`)."""
 
     user: UserResponse
     temporary_password: str
+    invite: InviteResult | None = None
+
+
+class UserPatchResponse(UserResponse):
+    """`PATCH /users/{id}`: the user, plus the org invite's outcome when one was asked for."""
+
+    invite: InviteResult | None = None
 
 
 class UserPatchRequest(BaseModel):
@@ -44,6 +62,8 @@ class UserPatchRequest(BaseModel):
     # Lead only, even on your own account (D-19). An explicit null or "" clears the handle and
     # the bound GitHub id; any change of handle clears the bound id too.
     github_login: str | None = Field(default=None, max_length=64)
+    # Lead only: invite the (resulting) handle to the org after the save (D-20).
+    send_invite: bool = False
 
 
 class RoleChangeRequest(BaseModel):

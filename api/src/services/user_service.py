@@ -49,6 +49,7 @@ _GITHUB_LOGIN_INVALID = (
     "GitHub handles use letters, numbers and single dashes, up to 39 characters."
 )
 _GITHUB_LOGIN_TAKEN = "Another account already has this GitHub handle."
+_INVITE_NEEDS_HANDLE = "Add a GitHub handle to send an org invite."
 
 # Request keys that touch a GitHub identity: lead-only, even on the caller's own account (D-19,
 # T-04-38). A member who could set their own handle could claim someone else's pull requests.
@@ -173,9 +174,12 @@ async def create_user(
     name: str,
     role: str = "member",
     github_login: str | None = None,
+    send_invite: bool = False,
 ) -> tuple[User, str]:
     """Create an account with a one-time temporary password. Returns (user, temporary_password).
-    An optional GitHub handle is set the same way as on edit (`set_github_login`)."""
+    An optional GitHub handle is set the same way as on edit (`set_github_login`). `send_invite`
+    needs a handle (422 `github_login_invalid`); the invite itself is the adapter's, after the
+    commit (D-20)."""
     require_lead(actor)
     clean = validate_new_username(username)
     if role not in ROLES:
@@ -183,6 +187,8 @@ async def create_user(
     if await get_user_by_username_ci(db, clean, exclude_system=False) is not None:
         raise ConflictError("username_taken", _USERNAME_TAKEN)
     handle = _clean_github_login(github_login)
+    if send_invite and handle is None:
+        raise UnprocessableError("github_login_invalid", _INVITE_NEEDS_HANDLE)
     if handle is not None:
         await _check_github_login_free(db, handle, user_id=None)
 
@@ -407,9 +413,7 @@ async def update_profile(
             if "github_login" in changes:
                 await set_github_login(db, actor=actor, target=target, raw=changes["github_login"])
             if changes.get("send_invite") and target.github_login is None:
-                raise UnprocessableError(
-                    "github_login_invalid", "Add a GitHub handle to send an org invite."
-                )
+                raise UnprocessableError("github_login_invalid", _INVITE_NEEDS_HANDLE)
             await db.flush()
     except IntegrityError as exc:
         raise _conflict_from(exc) from exc

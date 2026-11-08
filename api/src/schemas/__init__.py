@@ -79,10 +79,12 @@ from .ticket import (
     UserLite,
 )
 from .user import (
+    InviteResult,
     RoleChangeRequest,
     TemporaryPasswordResponse,
     UserCreateRequest,
     UserPatchRequest,
+    UserPatchResponse,
 )
 
 __all__ = [
@@ -115,6 +117,7 @@ __all__ = [
     "EventResponse",
     "GitAuthor",
     "GithubHint",
+    "InviteResult",
     "LoginRequest",
     "LoginResponse",
     "MarkReadRequest",
@@ -164,5 +167,6 @@ __all__ = [
     "UserCreateRequest",
     "UserLite",
     "UserPatchRequest",
+    "UserPatchResponse",
     "UserResponse",
 ]

@@ -47,6 +47,7 @@ from ..integrations.github_client import (
     GitHubRateLimited,
     GitHubTokenRejected,
     GitHubUnavailable,
+    GitHubUnprocessable,
     HookDelivery,
     InvalidRepoError,
 )
@@ -510,3 +511,55 @@ async def sweep_deliveries(
         result.failed,
     )
     return result
+
+
+# ── Org invite (D-20) ─────────────────────────────────────────────────────────────────────
+
+
+InviteStatus = Literal["invited", "already_member", "failed"]
+InviteReason = Literal["user_not_found", "forbidden", "rate_limited", "other", "no_token"]
+
+
+@dataclass(frozen=True)
+class InviteOutcome:
+    """What happened to one org invite. `reason` is set only for `failed`."""
+
+    status: InviteStatus
+    reason: InviteReason | None = None
+
+
+NO_TOKEN = InviteOutcome("failed", "no_token")
+
+
+async def invite_to_org(client: GitHubClient, *, org: str, login: str) -> InviteOutcome:
+    """Invite `login` to `org` as a direct member (D-20, RESEARCH Pattern 10). Takes no session:
+    the adapter calls it after committing the handle, with nothing open (Pitfall 8).
+
+    `GET /users/{login}` (404 → `user_not_found`) → `GET /orgs/{org}/members/{login}` (204 →
+    `already_member`) → `POST /orgs/{org}/invitations` (201 → `invited`). A 401 or a 403 that is
+    not a rate limit is `forbidden` (the token's remedy), a 429 or rate-limited 403
+    `rate_limited`, a 422 and anything else `other`. One attempt, never a retry (T-04-41), and it
+    never raises for a GitHub-side failure. Logs the error code only."""
+    try:
+        account = await client.get_user(login)
+        if account is None:
+            return InviteOutcome("failed", "user_not_found")
+        invitee = account.get("id")
+        if type(invitee) is not int or invitee < 1:
+            return InviteOutcome("failed", "other")
+        if await client.is_member(org, login):
+            return InviteOutcome("already_member")
+        await client.invite(org, invitee)
+    except (GitHubTokenRejected, GitHubForbidden) as exc:
+        log.warning("org invite failed: %s", exc.code)
+        return InviteOutcome("failed", "forbidden")
+    except GitHubRateLimited as exc:
+        log.warning("org invite failed: %s", exc.code)
+        return InviteOutcome("failed", "rate_limited")
+    except GitHubUnprocessable:
+        log.warning("org invite failed: github_unprocessable")
+        return InviteOutcome("failed", "other")
+    except (GitHubError, InvalidRepoError) as exc:
+        log.warning("org invite failed: %s", getattr(exc, "code", "invalid_login"))
+        return InviteOutcome("failed", "other")
+    return InviteOutcome("invited")

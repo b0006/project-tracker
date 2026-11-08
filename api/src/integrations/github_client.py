@@ -2,8 +2,9 @@
 
 Read-only by design. The tracker never writes to GitHub on anyone's behalf: no comments, labels,
 commit statuses, check runs, assignees, reviewer requests or PR edits. The only writes the phase
-allows are redelivery requests for missed deliveries (04-12) and the org invite a lead explicitly
-asks for (04-16); this module has no method for anything else.
+allows are redelivery requests for missed deliveries (04-12, `redeliver`) and the org invite a
+lead explicitly asks for (04-16, `invite`, with its reads `get_user` and `is_member`); this
+module has no method for anything else.
 
 The token (`GITHUB_TOKEN`, optional, D-24) travels only in the `Authorization` header. It is
 never put in a URL, logged, stored or echoed: errors carry a code and the HTTP status, never
@@ -28,6 +29,7 @@ from urllib.parse import quote
 import httpx
 
 from ..core.errors import BadGatewayError
+from ..core.github_keys import GITHUB_LOGIN_RE
 
 if TYPE_CHECKING:
     from ..core.config import Settings
@@ -97,6 +99,11 @@ class GitHubRateLimited(GitHubError):  # noqa: N818 (names fixed by the phase pl
     detail = "GitHub's rate limit is used up. Try again later."
 
 
+class GitHubUnprocessable(GitHubUnavailable):
+    """422: GitHub understood the request and refused it (an invite to someone it cannot be
+    sent to). A `GitHubUnavailable`, so callers that do not care keep their behaviour."""
+
+
 class GitHubNotFound(GitHubError):  # noqa: N818 (names fixed by the phase plan)
     """404 / 410: the repository, PR or branch does not exist (or the token cannot see it)."""
 
@@ -133,6 +140,13 @@ def _quote_ref(ref: str) -> str:
         raise InvalidRepoError("Not a branch name.")
     # `safe=""`: a slash in `feat/UL-1-x` goes out as %2F, so a ref is always one path segment.
     return quote(ref, safe="")
+
+
+def _check_login(login: str, what: str = "GitHub username") -> str:
+    """A user or org login: GitHub's username rule, so it is always one plain path segment."""
+    if not isinstance(login, str) or not GITHUB_LOGIN_RE.fullmatch(login):
+        raise InvalidRepoError(f"Not a {what}.")
+    return login
 
 
 def _check_digits(value: str, what: str) -> str:
@@ -212,6 +226,8 @@ def _raise_for(response: httpx.Response) -> None:
         raise GitHubForbidden(status=status)
     if status in (404, 410):
         raise GitHubNotFound(status=status)
+    if status == 422:
+        raise GitHubUnprocessable(status=status)
     raise GitHubUnavailable(status=status)
 
 
@@ -408,6 +424,48 @@ class GitHubClient:
         path = f"{base}/deliveries/{_check_digits(delivery_id, 'delivery id')}/attempts"
         try:
             response = await self._http.post(path)
+        except httpx.TransportError:
+            raise GitHubUnavailable() from None
+        _raise_for(response)
+
+    async def get_user(self, login: str) -> dict[str, Any] | None:
+        """`GET /users/{login}`: the account (its numeric `id` is what an invite needs), or None
+        when GitHub has no such user (404)."""
+        response = await self._send(f"/users/{_check_login(login)}")
+        if response.status_code == 404:
+            return None
+        _raise_for(response)
+        try:
+            data = response.json()
+        except ValueError:
+            raise GitHubUnavailable(status=response.status_code) from None
+        if not isinstance(data, dict):
+            raise GitHubUnavailable(status=response.status_code)
+        return data
+
+    async def is_member(self, org: str, login: str) -> bool:
+        """`GET /orgs/{org}/members/{login}`: True on 204; False on 404, and on 302 (GitHub's
+        answer when the token's owner cannot see the org's members), so the invite is tried."""
+        path = f"/orgs/{_check_login(org, 'organization')}/members/{_check_login(login)}"
+        response = await self._send(path)
+        if response.status_code == 204:
+            return True
+        if response.status_code in (302, 404):
+            return False
+        _raise_for(response)
+        return False
+
+    async def invite(self, org: str, invitee_id: int) -> None:
+        """`POST /orgs/{org}/invitations {"invitee_id", "role": "direct_member"}` (201). The
+        second GitHub write the phase allows (04-16): only when a lead ticked "Send org invite",
+        once, never retried. Errors through `_raise_for` (422 → `GitHubUnprocessable`)."""
+        path = f"/orgs/{_check_login(org, 'organization')}/invitations"
+        if type(invitee_id) is not int or invitee_id < 1:
+            raise InvalidRepoError("Not a GitHub user id.")
+        try:
+            response = await self._http.post(
+                path, json={"invitee_id": invitee_id, "role": "direct_member"}
+            )
         except httpx.TransportError:
             raise GitHubUnavailable() from None
         _raise_for(response)

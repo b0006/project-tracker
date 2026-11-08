@@ -6,24 +6,50 @@ to the list for assignee pickers (D-05).
 
 from __future__ import annotations
 
+from contextlib import AbstractAsyncContextManager
+
 from fastapi import APIRouter, Depends, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ...core.config import settings
 from ...core.db import get_db
 from ...core.deps import get_current_user
 from ...core.errors import NotFoundError
+from ...integrations.github_client import GitHubClient
 from ...models import User
 from ...schemas import (
+    InviteResult,
     RoleChangeRequest,
     TemporaryPasswordResponse,
     UserCreateRequest,
     UserPatchRequest,
+    UserPatchResponse,
     UserResponse,
 )
 from ...services import user_service
+from ...worker import runners
 
 router = APIRouter()
+
+
+def github_client() -> AbstractAsyncContextManager[GitHubClient | None]:
+    """The server's GitHub client, or None without `GITHUB_TOKEN` (D-24). Tests replace this
+    with a client on `httpx.MockTransport`."""
+    return GitHubClient.maybe(settings)
+
+
+async def _invite(db: AsyncSession, login: str | None) -> InviteResult:
+    """The org invite of D-20, after the handle is committed. Ends the session's read
+    transaction first (the refresh opened one, and every transaction holds the SQLite write
+    lock), so nothing is open while GitHub answers (T-04-42). Never raises for GitHub."""
+    await db.commit()
+    async with github_client() as client:
+        if client is None or login is None:
+            outcome = runners.NO_TOKEN
+        else:
+            outcome = await runners.invite_to_org(client, org=settings.GITHUB_ORG, login=login)
+    return InviteResult(status=outcome.status, reason=outcome.reason)
 
 
 @router.get("", response_model=list[UserResponse])
@@ -53,7 +79,9 @@ async def create_user(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> TemporaryPasswordResponse:
-    """Lead-only. The temporary password is in this response body and nowhere else (D-10)."""
+    """Lead-only. The temporary password is in this response body and nowhere else (D-10).
+    With `send_invite` the GitHub handle is invited to the org after the account is committed,
+    and `invite` says how that went; the account and handle exist either way (D-20)."""
     u, temp = await user_service.create_user(
         db,
         actor=current_user,
@@ -61,10 +89,13 @@ async def create_user(
         name=data.name,
         role=data.role,
         github_login=data.github_login,
+        send_invite=data.send_invite,
     )
     await db.commit()
     await db.refresh(u)
-    return TemporaryPasswordResponse(user=UserResponse.model_validate(u), temporary_password=temp)
+    user = UserResponse.model_validate(u)
+    invite = await _invite(db, u.github_login) if data.send_invite else None
+    return TemporaryPasswordResponse(user=user, temporary_password=temp, invite=invite)
 
 
 @router.get("/{user_id}", response_model=UserResponse)
@@ -79,21 +110,25 @@ async def get_user(
     return UserResponse.model_validate(u)
 
 
-@router.patch("/{user_id}", response_model=UserResponse)
+@router.patch("/{user_id}", response_model=UserPatchResponse)
 async def patch_user(
     user_id: int,
     data: UserPatchRequest,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
-) -> UserResponse:
+) -> UserPatchResponse:
     """Self, or a lead for anyone. Profile fields only; no password writes here. The GitHub
-    handle (`github_login`) is lead-only, even on your own account (D-19)."""
+    handle (`github_login`) and `send_invite` are lead-only, even on your own account (D-19).
+    With `send_invite` the saved handle is invited to the org after the commit, outside any
+    transaction, and `invite` says how that went; the handle stays saved either way (D-20)."""
     u = await user_service.update_profile(
         db, actor=current_user, user_id=user_id, changes=data.model_dump(exclude_unset=True)
     )
     await db.commit()
     await db.refresh(u)
-    return UserResponse.model_validate(u)
+    user = UserResponse.model_validate(u)
+    invite = await _invite(db, u.github_login) if data.send_invite else None
+    return UserPatchResponse(**user.model_dump(), invite=invite)
 
 
 @router.patch("/{user_id}/role", response_model=UserResponse)
