@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
-import { Alert, App, Button, Card, ColorPicker, Form, Input, Space, Table, Tag, Typography } from 'antd'
+import { useEffect, useRef, useState } from 'react'
+import { Alert, App, Button, Card, ColorPicker, Form, Input, Space, Table, Tag, Typography, theme } from 'antd'
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons'
 import type { Color } from 'antd/es/color-picker'
-import type { TableColumnsType } from 'antd'
+import type { InputRef, TableColumnsType } from 'antd'
 import { useSelector } from 'react-redux'
+import { useLocation } from 'react-router-dom'
 import {
   isLeadUser,
   RoleTag,
@@ -22,6 +23,7 @@ import {
 import { IssueApiTokenModal } from '@/features/ApiTokens'
 import { ChangePasswordForm } from '@/features/ChangePassword'
 import { ThemeSwitcher } from '@/features/ThemeSwitcher'
+import { HEADER_HEIGHT } from '@/shared/const/layout'
 import { UserAvatar } from '@/shared/ui/UserAvatar'
 
 const { Title, Text } = Typography
@@ -43,6 +45,22 @@ export const SettingsPage = () => {
   const [issueOpen, setIssueOpen] = useState(false)
   // The fresh-link window (D-10): while open, the password card skips the current password.
   const link = useLinkSession()
+  const { token } = theme.useToken()
+  const location = useLocation()
+  const passwordCardRef = useRef<HTMLDivElement>(null)
+  const newPasswordRef = useRef<InputRef>(null)
+  const hasMe = me != null
+
+  // /settings#password (the link-session banner's target, U32): once the card is there, scroll it
+  // in below the fixed header (its scroll-margin-top) and put the cursor in New password. Done
+  // once per visit, so a re-render (a refetch of me) never yanks the page back to the card.
+  const landedOnPassword = useRef(false)
+  useEffect(() => {
+    if (landedOnPassword.current || !hasMe || location.hash !== '#password') return
+    landedOnPassword.current = true
+    passwordCardRef.current?.scrollIntoView({ block: 'start' })
+    newPasswordRef.current?.focus({ preventScroll: true })
+  }, [hasMe, location.hash])
 
   const [profileForm] = Form.useForm<{ username: string; name: string }>()
   const [pendingColor, setPendingColor] = useState<string | undefined>(undefined)
@@ -244,7 +262,12 @@ export const SettingsPage = () => {
       </Card>
 
       {/* id="password": the /settings#password target of the link-session banner (U32). */}
-      <Card id="password" title="Change password">
+      <Card
+        id="password"
+        ref={passwordCardRef}
+        title="Change password"
+        style={{ scrollMarginTop: HEADER_HEIGHT + token.margin }}
+      >
         <Text type="secondary" style={{ display: 'block', marginBottom: 8 }}>
           Changing your password logs you out on every other device and browser. Your API tokens
           keep working; revoke them below if you need to.
@@ -261,6 +284,7 @@ export const SettingsPage = () => {
             mode="settings"
             username={me.username}
             currentOptional={link != null}
+            newPasswordRef={newPasswordRef}
             onSuccess={() => message.success('Password changed. Other devices have been logged out.')}
           />
         )}

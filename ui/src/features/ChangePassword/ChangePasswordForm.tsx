@@ -1,4 +1,5 @@
-import { App, Button, Form, Input } from 'antd'
+import { useEffect, useState, type Ref } from 'react'
+import { App, Button, Form, Input, type InputRef } from 'antd'
 import { setUser, useChangePasswordMutation } from '@/entities/User'
 import { errorMessage, getErrorCode, setAccessToken } from '@/shared/api'
 import { useAppDispatch } from '@/shared/lib/hooks'
@@ -14,6 +15,8 @@ interface Props {
    * not sent. Display only; the server still decides.
    */
   currentOptional?: boolean
+  /** The New password input, for a page that moves the focus there (Settings `#password`). */
+  newPasswordRef?: Ref<InputRef>
 }
 
 interface Values {
@@ -30,6 +33,8 @@ const COPY = {
     currentRequired: 'Enter the temporary password you were given.',
     newExtra: "At least 10 characters. It can't be your username or the temporary password.",
     reused: 'Choose a password different from the temporary one.',
+    sessionEnded:
+      'Your sign-in link session ended. Enter the temporary password, or sign in by email link again.',
     submit: 'Set password',
   },
   settings: {
@@ -37,6 +42,8 @@ const COPY = {
     currentRequired: 'Enter your current password.',
     newExtra: "At least 10 characters. It can't be your username or your current password.",
     reused: 'Choose a password different from your current one.',
+    sessionEnded:
+      'Your sign-in link session ended. Enter your current password, or sign in by email link again.',
     submit: 'Change password',
   },
 } as const
@@ -63,14 +70,28 @@ const CODE_FIELD: Record<string, keyof Values> = {
  * user stays signed in. A wrong current password is a 400, which the base query never treats as
  * a dead session.
  */
-export const ChangePasswordForm = ({ mode, username, onSuccess, currentOptional = false }: Props) => {
+export const ChangePasswordForm = ({
+  mode,
+  username,
+  onSuccess,
+  currentOptional = false,
+  newPasswordRef,
+}: Props) => {
   const { message } = App.useApp()
   const dispatch = useAppDispatch()
   const [changePassword, { isLoading }] = useChangePasswordMutation()
   const [form] = Form.useForm<Values>()
   const copy = COPY[mode]
   const forced = mode === 'forced'
-  const askCurrent = !currentOptional
+  // The server answered invalid_current_password to a save without it: the window closed in
+  // between (UI-SPEC Interaction Contract 4). From then on the field is asked for again.
+  const [sessionEnded, setSessionEnded] = useState(false)
+  const askCurrent = !currentOptional || sessionEnded
+
+  // The field mounts on the render after the refusal; its error is set once it exists.
+  useEffect(() => {
+    if (sessionEnded) form.setFields([{ name: 'current_password', errors: [copy.sessionEnded] }])
+  }, [sessionEnded, form, copy.sessionEnded])
 
   const handleFinish = async (values: Values) => {
     try {
@@ -90,7 +111,9 @@ export const ChangePasswordForm = ({ mode, username, onSuccess, currentOptional 
     } catch (e: unknown) {
       const code = getErrorCode(e)
       const field = code !== undefined && Object.hasOwn(CODE_FIELD, code) ? CODE_FIELD[code] : undefined
-      if (field) {
+      if (code === 'invalid_current_password' && !askCurrent) {
+        setSessionEnded(true)
+      } else if (field) {
         const text = code === 'password_reused' ? copy.reused : errorMessage(code)
         form.setFields([{ name: field, errors: [text] }])
       } else {
@@ -141,7 +164,12 @@ export const ChangePasswordForm = ({ mode, username, onSuccess, currentOptional 
           }),
         ]}
       >
-        <Input.Password autoComplete="new-password" maxLength={MAX_LENGTH} autoFocus={forced && !askCurrent} />
+        <Input.Password
+          ref={newPasswordRef}
+          autoComplete="new-password"
+          maxLength={MAX_LENGTH}
+          autoFocus={forced && !askCurrent}
+        />
       </Form.Item>
       <Form.Item
         label="Confirm new password"
