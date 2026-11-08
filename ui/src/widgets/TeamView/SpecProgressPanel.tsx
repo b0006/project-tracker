@@ -1,16 +1,76 @@
-import { Alert, Button, Card, Empty, Flex, Progress, Skeleton, Tag, Typography, theme } from 'antd'
-import { Link } from 'react-router-dom'
+import type { MouseEvent } from 'react'
+import { PlusOutlined } from '@ant-design/icons'
+import { Alert, Button, Card, Empty, Flex, Grid, Progress, Skeleton, Tag, Typography, theme } from 'antd'
+import { useSelector } from 'react-redux'
+import { Link, useNavigate } from 'react-router-dom'
 import { progressFill, useSpecProgressQuery, type SpecProgressRow } from '@/entities/Team'
-import { getRouteBoard } from '@/shared/const/router'
+import { selectIsLead } from '@/entities/User'
+import { getRouteBoard, getRouteDoc, getRouteNewDoc } from '@/shared/const/router'
 
 const { Text } = Typography
 
 /** The board filtered to one label; encoded, so a label can never add query parameters. */
 const boardForLabel = (label: string) => `${getRouteBoard()}?label=${encodeURIComponent(label)}`
 
+/**
+ * The row's architecture item (D-15, UI-SPEC Contract 13, U30): the first page the server lists
+ * (plain pages first, then ADRs by path) as **Architecture →**, or **No architecture page yet**
+ * with a lead's **Create one** that opens the editor prefilled with the label under `product/`.
+ */
+const SpecArchitecture = ({ row }: { row: SpecProgressRow }) => {
+  const { token } = theme.useToken()
+  const isLead = useSelector(selectIsLead)
+  const screens = Grid.useBreakpoint()
+  const navigate = useNavigate()
+  const doc = row.docs?.[0]
+  const newDoc = getRouteNewDoc({ path: 'product/', spec: row.label })
+  // A real link (open in a new tab works); a plain click navigates in the app.
+  const inApp = (event: MouseEvent<HTMLElement>) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+      return
+    }
+    event.preventDefault()
+    navigate(newDoc)
+  }
+  if (doc) {
+    return (
+      <Link
+        to={getRouteDoc(doc.path)}
+        aria-label={`Architecture for ${row.label}: ${doc.title}`}
+        title={doc.title}
+        style={{ fontSize: token.fontSizeSM, flexShrink: 0 }}
+      >
+        Architecture →
+      </Link>
+    )
+  }
+  return (
+    <Flex align="center" gap={4} style={{ flexShrink: 0 }}>
+      <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
+        No architecture page yet
+      </Text>
+      {isLead && (
+        <Button
+          type="link"
+          // 24px, 32px below md (the Phase 2 touch rule).
+          size={screens.md === false ? 'middle' : 'small'}
+          icon={<PlusOutlined aria-hidden />}
+          href={newDoc}
+          onClick={inApp}
+          aria-label={`Create an architecture page for ${row.label}`}
+        >
+          Create one
+        </Button>
+      )}
+    </Flex>
+  )
+}
+
 const SpecRow = ({ row, first }: { row: SpecProgressRow; first: boolean }) => {
   const { token } = theme.useToken()
   const closed = row.total > 0 && row.closed >= row.total
+  const countText =
+    row.total === 0 ? 'No tickets yet' : closed ? 'All closed' : `${row.closed} / ${row.total} closed`
   return (
     <Flex
       align="center"
@@ -36,8 +96,9 @@ const SpecRow = ({ row, first }: { row: SpecProgressRow; first: boolean }) => {
         style={{ flex: '1 1 80px', minWidth: 80, margin: 0 }}
       />
       <Text type="secondary" style={{ fontSize: token.fontSizeSM, flexShrink: 0 }}>
-        {closed ? 'All closed' : `${row.closed} / ${row.total} closed`}
+        {countText}
       </Text>
+      <SpecArchitecture row={row} />
     </Flex>
   )
 }
@@ -45,8 +106,9 @@ const SpecRow = ({ row, first }: { row: SpecProgressRow; first: boolean }) => {
 /**
  * Progress per `spec:*` label (D-17, UI-SPEC "Specs", U16): each label links to the board
  * filtered by it, with a small green bar and "3 / 7 closed", never a share. The server sends
- * open specs first (most open first), then the fully closed ones, which read "All closed". The
- * panel owns its query, so it loads and fails on its own: a spec failure never hides the people.
+ * open specs first (most open first), then the fully closed ones, which read "All closed", and
+ * the labels only doc pages carry (0/0, "No tickets yet"). Each row ends with its architecture
+ * page link (D-15) or, without one, a lead's Create one. The panel owns its query, so it loads and fails on its own: a spec failure never hides the people.
  */
 export const SpecProgressPanel = () => {
   // Fresh on focus and reconnect, like the team status (Interaction Contract 4).
@@ -74,7 +136,7 @@ export const SpecProgressPanel = () => {
     body = (
       <Empty
         image={Empty.PRESENTED_IMAGE_SIMPLE}
-        description="No spec labels yet. Add a label like spec:login to tickets to follow a spec here."
+        description="No spec labels yet. Add a label like spec:login to tickets or a doc page to follow a spec here."
       />
     )
   } else {

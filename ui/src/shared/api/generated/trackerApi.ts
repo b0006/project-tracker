@@ -1227,8 +1227,15 @@ export type ReportSubmitRequest = {
   problems: string;
   revision: number;
 };
+export type SpecDocRef = {
+  kind: string;
+  path: string;
+  status?: string | null;
+  title: string;
+};
 export type SpecProgressRow = {
   closed: number;
+  docs?: SpecDocRef[];
   label: string;
   total: number;
 };

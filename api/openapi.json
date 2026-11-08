@@ -3674,6 +3674,41 @@
         "title": "SearchResponse",
         "type": "object"
       },
+      "SpecDocRef": {
+        "description": "A doc page that carries the spec label (D-15); only pages the caller may read.",
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "title",
+          "kind"
+        ],
+        "title": "SpecDocRef",
+        "type": "object"
+      },
       "SpecProgressResponse": {
         "description": "Open specs first (most open first), then label; fully closed specs last.",
         "properties": {
@@ -3696,6 +3731,14 @@
           "closed": {
             "title": "Closed",
             "type": "integer"
+          },
+          "docs": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SpecDocRef"
+            },
+            "title": "Docs",
+            "type": "array"
           },
           "label": {
             "title": "Label",
@@ -7425,7 +7468,7 @@
     },
     "/specs/progress": {
       "get": {
-        "description": "Closed over total for every `spec:*` label across all tickets.",
+        "description": "Closed over total for every `spec:*` label across all tickets, with the doc pages the\ncaller may read that carry the label (`docs`); a label only pages carry is a 0/0 row.",
         "operationId": "spec_progress",
         "responses": {
           "200": {
