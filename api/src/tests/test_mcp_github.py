@@ -18,12 +18,12 @@ from typing import Any
 import httpx
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import event, select
 
 from src import mcp_server as m
 from src.core import github_keys
 from src.core.config import settings
-from src.core.db import SessionLocal
+from src.core.db import SessionLocal, engine
 from src.integrations.github_client import GitHubClient
 from src.mcp_server.serializers import UNTRUSTED_CLOSE, UNTRUSTED_OPEN
 from src.mcp_server.tools import github as gh_tools
@@ -515,3 +515,60 @@ async def test_link_pr_is_a_write_tool_never_read_only():
     assert tool.annotations.idempotent_hint is True
     assert {"ticket", "url", "confirm"} <= set(tool.input_schema["properties"])
     assert tool.input_schema["properties"]["confirm"].get("default") is False
+
+
+# ── The pr summary on MCP list_tickets and board rows (D-25) ──────────────────────────────────
+
+
+async def test_list_tickets_and_board_rows_carry_the_rest_pr_summary(
+    client: AsyncClient, member, member_auth, as_user
+):
+    with_pr = await _ticket(member, "with a PR")
+    without = await _ticket(member, "no PR")
+    linked_only = await _ticket(member, "linked only")
+    await _pr(with_pr, 3, draft=True)
+    await _pr(with_pr, 4, review_state="approved", ci_state="failure")
+    await _pr(linked_only, 5, drives=False)
+    async with SessionLocal() as db:  # TODO is a board column
+        for t in (with_pr, without, linked_only):
+            ticket = await db.get(Ticket, t)
+            assert ticket is not None and ticket.status == "TODO"
+
+    rest = (await client.get("/api/v1/tickets?limit=50", headers=member_auth)).json()["items"]
+    expected = {t["key"]: t["pr"] for t in rest}
+    assert expected[f"UL-{with_pr}"] == {
+        "count": 2,
+        "state": "open",
+        "review": "approved",
+        "ci": "failure",
+    }
+    assert expected[f"UL-{without}"] is None and expected[f"UL-{linked_only}"] is None
+
+    as_user(member)
+    listed = await m.list_tickets()
+    assert {row["key"]: row["pr"] for row in listed["items"]} == expected
+    board = await m.board()
+    rows = [row for column in board["columns"].values() for row in column]
+    assert {row["key"]: row["pr"] for row in rows} == expected
+
+
+@pytest.mark.parametrize("tool", ["list_tickets", "board"])
+async def test_one_links_query_per_call(member, as_user, tool):
+    ids = [await _ticket(member, f"t{i}") for i in range(12)]
+    for n, t in enumerate(ids):
+        await _pr(t, 100 + n)
+    statements: list[str] = []
+
+    def count(_conn, _cursor, statement, *_args):
+        if "ticket_git_links" in statement:
+            statements.append(statement)
+
+    as_user(member)
+    event.listen(engine.sync_engine, "before_cursor_execute", count)
+    try:
+        out = await getattr(m, tool)()
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", count)
+    rows = out["items"] if tool == "list_tickets" else out["columns"]["TODO"]
+    assert len(rows) == 12 and all(row["pr"] is not None for row in rows)
+    assert len(statements) == 1, statements
