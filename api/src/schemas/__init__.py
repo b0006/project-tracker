@@ -28,6 +28,7 @@ from .dashboard import DashboardResponse, DashboardStats
 from .doc import (
     DocAuthor,
     DocCreateRequest,
+    DocLink,
     DocPageResponse,
     DocRef,
     DocSaveRequest,
@@ -143,6 +144,7 @@ __all__ = [
     "DevelopmentResponse",
     "DocAuthor",
     "DocCreateRequest",
+    "DocLink",
     "DocPageResponse",
     "DocRef",
     "DocSaveRequest",

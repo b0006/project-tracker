@@ -17,6 +17,7 @@ import { CommentForm } from '@/features/CommentForm'
 import { ActivityTimeline } from '@/widgets/ActivityTimeline'
 import { AttachmentsPanel } from '@/widgets/AttachmentsPanel'
 import { DevelopmentPanel } from '@/widgets/DevelopmentPanel'
+import { TicketDocLinks } from '@/widgets/TicketDocLinks'
 import { errorMessage, getErrorCode } from '@/shared/api'
 import { getRouteTicket } from '@/shared/const/router'
 import { TicketCycleLink, TicketCycleRow } from './ui/TicketCycleRow'
@@ -117,6 +118,7 @@ export const TicketPage = () => {
               ) : undefined
             }
           />
+          <TicketDocLinks links={data.doc_links ?? []} />
           <Card size="small" title="Activity">
             <ActivityTimeline events={events} />
           </Card>

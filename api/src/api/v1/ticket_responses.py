@@ -5,7 +5,9 @@ unassigned, take) goes through these functions, so derived fields are added in o
 (D-01, D-03), `branch_name` (D-06) and the cycle badges `cycle_key`, `added_mid_cycle`,
 `carry_count` (D-16), and the PR summary `pr` (Phase 4 D-25). Lists use `tickets_to_responses`,
 which makes one batched `ticket_cycle_info` call and one `github_service.pr_summaries` query per
-list; a single ticket goes through the same path with one id.
+list; a single ticket goes through the same path with one id. A single-ticket read with an
+`actor` also resolves `doc_links` (D-09, D-19) through `docs_service.resolve_doc_links`; list rows
+keep them empty.
 """
 
 from __future__ import annotations
@@ -14,8 +16,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...core.ticket_keys import branch_name, format_ticket_key
 from ...models import Ticket
-from ...schemas import PrSummary, TicketResponse
-from ...services import cycle_service, github_service
+from ...schemas import DocLink, PrSummary, TicketResponse
+from ...services import cycle_service, docs_service, github_service
+from ...services.authz import Actor
 
 
 def ticket_to_response(
@@ -53,5 +56,20 @@ async def tickets_to_responses(db: AsyncSession, tickets: list[Ticket]) -> list[
     return [ticket_to_response(t, info.get(t.id), prs.get(t.id)) for t in tickets]
 
 
-async def ticket_response(db: AsyncSession, t: Ticket) -> TicketResponse:
-    return (await tickets_to_responses(db, [t]))[0]
+async def ticket_response(
+    db: AsyncSession, t: Ticket, *, actor: Actor | None = None
+) -> TicketResponse:
+    response = (await tickets_to_responses(db, [t]))[0]
+    if actor is not None:
+        links = await docs_service.resolve_doc_links(db, actor=actor, ticket=t)
+        response.doc_links = [
+            DocLink(
+                path=link.path,
+                anchor=link.anchor,
+                page_title=link.page_title,
+                section_heading=link.section_heading,
+                exists=link.exists,
+            )
+            for link in links
+        ]
+    return response

@@ -128,6 +128,46 @@ describe('TicketPage /tickets/:ref', () => {
     expect(screen.getAllByRole('button', { name: /Copy branch/ })).toHaveLength(2)
   })
 
+  it('shows the Docs card in the sidebar column before Activity, only when the ticket has doc links (U28)', async () => {
+    const docLinks = [
+      {
+        path: 'tracker/architecture',
+        anchor: 'data-model',
+        page_title: 'Architecture: Project Tracker',
+        section_heading: 'Data model',
+        exists: true,
+      },
+    ]
+    fetchMock.mockImplementation(async (input: unknown) => {
+      const path = new URL(urlOf(input)).pathname
+      if (path.endsWith('/tickets/42')) return json(200, { ...TICKET, doc_links: docLinks })
+      return json(200, [])
+    })
+    renderAt('/tickets/UL-42')
+    const row = await screen.findByRole('link', { name: 'Architecture: Project Tracker › Data model' })
+    expect(row).toHaveAttribute('href', '/docs/tracker/architecture#data-model')
+    const titles = Array.from(document.querySelectorAll('.ant-card-head-title')).map(
+      (el) => el.textContent,
+    )
+    expect(titles.indexOf('Docs')).toBeGreaterThanOrEqual(0)
+    expect(titles.indexOf('Docs')).toBeLessThan(titles.indexOf('Activity'))
+  })
+
+  it('shows no Docs card for a ticket without doc links', async () => {
+    fetchMock.mockImplementation(async (input: unknown) => {
+      const path = new URL(urlOf(input)).pathname
+      if (path.endsWith('/tickets/42')) return json(200, { ...TICKET, doc_links: [] })
+      return json(200, [])
+    })
+    renderAt('/tickets/UL-42')
+    expect(await screen.findByText('UL-42 — Fix login')).toBeInTheDocument()
+    const titles = Array.from(document.querySelectorAll('.ant-card-head-title')).map(
+      (el) => el.textContent,
+    )
+    expect(titles).toContain('Activity')
+    expect(titles).not.toContain('Docs')
+  })
+
   it('/tickets/abc shows the invalid-ref copy without calling fetch', async () => {
     renderAt('/tickets/abc')
     expect(screen.getByText("There's no ticket “abc”. Ticket keys look like UL-42.")).toBeInTheDocument()

@@ -29,6 +29,11 @@ The docs rules shared by REST, MCP, the CLI and the worker. Rules:
   MATCH, `archived_at IS NULL` and `visible_clause(actor)` sit in one query, so a hidden or
   archived section never reaches ranking or snippets. Snippets mark matches with U+0002/U+0003,
   which section text never contains (C0 controls are stripped when sections are built).
+- ticket doc links (D-09) are resolved on read, never stored: `resolve_doc_links` scans the
+  description, then the comments oldest first, for `/docs/<path>#<anchor>` (relative, or absolute
+  on `settings.PUBLIC_UI_URL` only), and resolves at most `DOC_LINK_LIMIT` of them in two queries
+  with `visible_clause(actor)`, so a member sees a lead-only target exactly like a missing one.
+  Archived pages still resolve (their URL works).
 """
 
 from __future__ import annotations
@@ -37,15 +42,18 @@ import hashlib
 import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import lru_cache
 from pathlib import Path
+from urllib.parse import unquote
 
 from sqlalchemy import column, delete, func, literal_column, select, table, true
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
 from ..core import doc_outline
+from ..core.config import settings
 from ..core.errors import ConflictError, NotFoundError, UnprocessableError
-from ..models import DocPage, DocPageVersion, DocSection, User
+from ..models import Comment, DocPage, DocPageVersion, DocSection, Ticket, User
 from . import search_service
 from .authz import Actor, SystemActor, is_lead, require_lead
 
@@ -919,3 +927,120 @@ async def search_docs(db: AsyncSession, *, actor: Actor, q: str, limit: int) -> 
         )
         for r in rows
     ]
+
+
+# ── Ticket doc links (D-09, D-19) ─────────────────────────────────────────────
+
+DOC_LINK_LIMIT = 20
+# Characters that end an anchor: whitespace, the closers of markdown links / autolinks /
+# brackets, quotes and a backtick.
+_ANCHOR_CHARS = r"[^\s)>\]\"'`]"
+# Sentence punctuation right after a link (`see /docs/x#y.`) is never part of a slug: the slugger
+# drops punctuation (`doc_outline.slug`), so it is trimmed from the anchor.
+_ANCHOR_TRAILING = ".,;:!?"
+
+
+@lru_cache(maxsize=4)
+def _doc_link_re(public_ui_url: str) -> re.Pattern[str]:
+    """One linear regex (the segment repeats are bounded and `/`-separated): a boundary (start, whitespace, `(`, `<`, `[`),
+    the optional configured UI origin, `/docs/`, 1-4 path segments not followed by another
+    segment or a word character (an optional trailing `/` is fine), then an optional fragment."""
+    host = re.escape(public_ui_url.rstrip("/"))
+    return re.compile(
+        rf"(?:^|(?<=[\s(<\[]))(?:{host})?/docs/"
+        r"(?P<path>[a-z0-9-]+(?:/[a-z0-9-]+){0,3})/?(?![\w/-])"
+        rf"(?:#(?P<anchor>{_ANCHOR_CHARS}*))?"
+    )
+
+
+@dataclass(frozen=True)
+class DocLinkRef:
+    path: str
+    anchor: str | None
+
+
+@dataclass(frozen=True)
+class ResolvedDocLink:
+    path: str
+    anchor: str | None
+    page_title: str | None  # null when the page is missing or hidden from the actor (D-19)
+    section_heading: str | None  # null when there is no anchor or the section is missing
+    exists: bool
+
+
+def extract_doc_links(texts: list[str], *, limit: int = DOC_LINK_LIMIT) -> list[DocLinkRef]:
+    """Doc links in `texts`, in first-appearance order, deduplicated by (path, anchor), at most
+    `limit`. The anchor is percent-decoded (the UI copies Cyrillic anchors encoded); an empty
+    fragment is no anchor."""
+    pattern = _doc_link_re(settings.PUBLIC_UI_URL)
+    seen: set[tuple[str, str | None]] = set()
+    out: list[DocLinkRef] = []
+    for text in texts:
+        if not text or "/docs/" not in text:
+            continue
+        for m in pattern.finditer(text):
+            raw = m.group("anchor")
+            anchor = unquote(raw).rstrip(_ANCHOR_TRAILING) if raw else ""
+            key = (m.group("path"), anchor or None)
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(DocLinkRef(path=key[0], anchor=key[1]))
+            if len(out) >= limit:
+                return out
+    return out
+
+
+async def resolve_doc_links(
+    db: AsyncSession, *, actor: Actor, ticket: Ticket
+) -> list[ResolvedDocLink]:
+    """The ticket's doc links (D-09): description first, then comments oldest first. `exists` is
+    true when the page is found (archived counts) and, with an anchor, the anchor is one of its
+    sections. Pages are read with `visible_clause(actor)`, so a lead-only page is missing for a
+    member, with no title (D-19). Two queries at most after the comments: pages, sections."""
+    comments = (
+        await db.execute(
+            select(Comment.body_md)
+            .where(Comment.ticket_id == ticket.id)
+            .order_by(Comment.created_at, Comment.id)
+        )
+    ).scalars()
+    refs = extract_doc_links([ticket.body_md or "", *comments])
+    if not refs:
+        return []
+
+    pages = {
+        p.path: p
+        for p in (
+            await db.execute(
+                select(DocPage.id, DocPage.path, DocPage.title).where(
+                    DocPage.path.in_({r.path for r in refs}), visible_clause(actor)
+                )
+            )
+        )
+    }
+    anchors = {r.anchor for r in refs if r.anchor is not None and r.path in pages}
+    headings: dict[tuple[int, str], str] = {}
+    if anchors:
+        rows = await db.execute(
+            select(DocSection.page_id, DocSection.anchor, DocSection.heading).where(
+                DocSection.page_id.in_({p.id for p in pages.values()}),
+                DocSection.anchor.in_(anchors),
+            )
+        )
+        headings = {(r.page_id, r.anchor): r.heading for r in rows}
+
+    out: list[ResolvedDocLink] = []
+    for ref in refs:
+        page = pages.get(ref.path)
+        key = (page.id, ref.anchor) if page is not None and ref.anchor is not None else None
+        out.append(
+            ResolvedDocLink(
+                path=ref.path,
+                anchor=ref.anchor,
+                page_title=page.title if page is not None else None,
+                section_heading=headings.get(key) if key is not None else None,
+                exists=page is not None and (ref.anchor is None or key in headings),
+            )
+        )
+    return out

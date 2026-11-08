@@ -30,6 +30,19 @@ export interface Ticket {
   // The most advanced driving PR (merged > open ready > draft > closed), null when none (D-25).
   // Shape from the generated `PrSummary` (04-07): {count, state, review, ci}.
   pr?: PrSummary | null
+  // Doc links in the description and comments (D-09), resolved for the reader on single-ticket
+  // reads; list rows carry []. Mirrors the generated `DocLink`.
+  doc_links?: TicketDocLink[]
+}
+
+// `/docs/<path>#<anchor>` found in a ticket (D-09). `exists` is false for a missing page or
+// section, and for a page hidden from the reader (D-19: then both titles are null).
+export interface TicketDocLink {
+  path: string
+  anchor: string | null
+  page_title: string | null
+  section_heading: string | null
+  exists: boolean
 }
 
 export interface TicketListResponse {

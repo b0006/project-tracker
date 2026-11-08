@@ -1285,6 +1285,61 @@
         "title": "DocCreateRequest",
         "type": "object"
       },
+      "DocLink": {
+        "description": "A `/docs/<path>#<anchor>` link found in a ticket's description or comments (D-09).\n`exists` is false for a missing page or section, and for a page hidden from the reader (D-19:\nthen `page_title` and `section_heading` are null, exactly like a missing page).",
+        "properties": {
+          "anchor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anchor"
+          },
+          "exists": {
+            "title": "Exists",
+            "type": "boolean"
+          },
+          "page_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Title"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "section_heading": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Section Heading"
+          }
+        },
+        "required": [
+          "path",
+          "anchor",
+          "page_title",
+          "section_heading",
+          "exists"
+        ],
+        "title": "DocLink",
+        "type": "object"
+      },
       "DocPageResponse": {
         "properties": {
           "archived": {
@@ -4235,6 +4290,14 @@
               }
             ],
             "title": "Cycle Key"
+          },
+          "doc_links": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DocLink"
+            },
+            "title": "Doc Links",
+            "type": "array"
           },
           "due_date": {
             "anyOf": [

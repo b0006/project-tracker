@@ -680,6 +680,13 @@ export type CycleCounts = {
   tickets: number;
   unassigned: number;
 };
+export type DocLink = {
+  anchor: string | null;
+  exists: boolean;
+  page_title: string | null;
+  path: string;
+  section_heading: string | null;
+};
 export type PrSummary = {
   ci: "none" | "pending" | "success" | "failure";
   count: number;
@@ -696,6 +703,7 @@ export type TicketResponse = {
   closed_at: string | null;
   created_at: string;
   cycle_key?: string | null;
+  doc_links?: DocLink[];
   due_date: string | null;
   id: number;
   key: string;

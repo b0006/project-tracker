@@ -19,6 +19,18 @@ class DocAuthor(BaseModel):
     name: str
 
 
+class DocLink(BaseModel):
+    """A `/docs/<path>#<anchor>` link found in a ticket's description or comments (D-09).
+    `exists` is false for a missing page or section, and for a page hidden from the reader (D-19:
+    then `page_title` and `section_heading` are null, exactly like a missing page)."""
+
+    path: str
+    anchor: str | None
+    page_title: str | None
+    section_heading: str | None
+    exists: bool
+
+
 class DocRef(BaseModel):
     path: str
     title: str

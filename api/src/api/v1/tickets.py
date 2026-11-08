@@ -208,12 +208,12 @@ TicketRef = Path(description="Ticket key like UL-42, or the bare number")
 @router.get("/{ticket_ref}", response_model=TicketResponse)
 async def get_ticket(
     ticket_ref: str = TicketRef,
-    _: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> TicketResponse:
     await cycle_service.ensure_current(db)  # badges never a week stale (D-12)
     ticket = await get_ticket_by_ref(db, ticket_ref)
-    response = await ticket_response(db, ticket)
+    response = await ticket_response(db, ticket, actor=current_user)
     await db.commit()  # persist any lazy close (ADR 0014)
     return response
 
@@ -234,7 +234,7 @@ async def patch_ticket(
     await update_ticket(db, actor=current_user, ticket=ticket, patch=patch)
     await db.commit()
     await db.refresh(ticket, attribute_names=["assignees"])
-    return await ticket_response(db, ticket)
+    return await ticket_response(db, ticket, actor=current_user)
 
 
 @router.delete("/{ticket_ref}", status_code=status.HTTP_204_NO_CONTENT)

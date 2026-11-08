@@ -6,6 +6,7 @@ from typing import Annotated, Any
 from pydantic import BaseModel, Field, WithJsonSchema, field_validator
 
 from ..core.enums import AREAS, PRIORITIES, STATUSES, TYPES
+from .doc import DocLink
 from .github import PrSummary
 
 # WR-API-05: a ticket ref exactly as the client sent it (REST plan lists, every MCP `ticket`
@@ -196,6 +197,9 @@ class TicketResponse(BaseModel):
     # The most advanced driving PR (D-25): merged > open ready > draft > closed, with its review
     # and CI state; null when no PR drives the ticket. One ticket_git_links query per page.
     pr: PrSummary | None = None
+    # Doc links in the description and comments (D-09), resolved on single-ticket reads (GET and
+    # PATCH) for the reader (D-19); list rows keep it empty.
+    doc_links: list[DocLink] = []
 
 
 class TicketListResponse(BaseModel):
