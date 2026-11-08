@@ -3,6 +3,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useGetDashboardQuery } from '@/entities/Dashboard'
+import { useListNotificationsQuery, useUnreadCountQuery } from '@/entities/Notification'
 import { useGetTicketQuery, useListTicketsQuery } from '@/entities/Ticket'
 import { authReducer, setUser, type User } from '@/entities/User'
 import {
@@ -10,7 +12,9 @@ import {
   rtkApi,
   setAccessToken,
   trackerApi,
+  useGetCycleQuery,
   useGetGithubStatusQuery,
+  useGetMyReportQuery,
   useGetTicketDevelopmentQuery,
   useListSystemJobsQuery,
   useTeamStatusQuery,
@@ -263,13 +267,25 @@ const TeamSubscribers = () => {
   return null
 }
 
-const renderAll = (onResult = vi.fn(), subscribe = false) => {
+// ui1 WR-01: the other views a ticket move changes, the same set every ticket-moving write
+// invalidates: the cycle views, the Dashboard, the bell and the report hints.
+const MoveSubscribers = () => {
+  useGetCycleQuery({ cycle: 'current' })
+  useGetDashboardQuery()
+  useListNotificationsQuery({ limit: 50 })
+  useUnreadCountQuery()
+  useGetMyReportQuery({ cycle: 'current' })
+  return null
+}
+
+const renderAll = (onResult = vi.fn(), subscribe: false | 'team' | 'moves' = false) => {
   const store = makeStore('lead')
   render(
     <Provider store={store}>
       <App>
         <ResyncAllButton onResult={onResult} />
-        {subscribe && <TeamSubscribers />}
+        {subscribe === 'team' && <TeamSubscribers />}
+        {subscribe === 'moves' && <MoveSubscribers />}
       </App>
     </Provider>,
   )
@@ -368,7 +384,7 @@ describe('ResyncAllButton', () => {
       if (path.endsWith('/tickets')) return json(200, { items: [], total: 0 })
       return json(200, {})
     })
-    renderAll(vi.fn(), true)
+    renderAll(vi.fn(), 'team')
     await waitFor(() =>
       expect([
         gets('/github/status'),
@@ -385,5 +401,46 @@ describe('ResyncAllButton', () => {
       expect(gets('/tickets')).toBe(2)
       expect(gets('/team/status')).toBe(2)
     })
+  })
+
+  it('refetches the cycle views, the Dashboard, the bell and the report after a resync (ui1 WR-01)', async () => {
+    fetchMock.mockImplementation(async (input: unknown) => {
+      const path = pathOf(input)
+      if (path.endsWith('/github/resync')) return json(200, result())
+      if (path.endsWith('/notifications')) return json(200, [])
+      if (path.endsWith('/notifications/unread-count')) return json(200, { count: 0 })
+      return json(200, {})
+    })
+    renderAll(vi.fn(), 'moves')
+    const watched = [
+      '/cycles/current',
+      '/dashboard',
+      '/notifications',
+      '/notifications/unread-count',
+      '/reports/me',
+    ]
+    await waitFor(() => expect(watched.map(gets)).toEqual([1, 1, 1, 1, 1]))
+    fireEvent.click(allButton())
+    fireEvent.click(await screen.findByRole('button', { name: 'Resync all' }))
+    await waitFor(() => expect(watched.map(gets)).toEqual([2, 2, 2, 2, 2]))
+  })
+
+  it('refetches none of them after a failed resync', async () => {
+    fetchMock.mockImplementation(async (input: unknown) => {
+      const path = pathOf(input)
+      if (path.endsWith('/github/resync')) return json(502, { detail: 'x', code: 'github_unavailable' })
+      if (path.endsWith('/notifications')) return json(200, [])
+      if (path.endsWith('/notifications/unread-count')) return json(200, { count: 0 })
+      return json(200, {})
+    })
+    renderAll(vi.fn(), 'moves')
+    const watched = ['/cycles/current', '/dashboard', '/notifications', '/reports/me']
+    await waitFor(() => expect(watched.map(gets)).toEqual([1, 1, 1, 1]))
+    fireEvent.click(allButton())
+    fireEvent.click(await screen.findByRole('button', { name: 'Resync all' }))
+    expect(
+      await screen.findByText("GitHub didn't answer. Nothing was changed; try again in a minute."),
+    ).toBeInTheDocument()
+    expect(watched.map(gets)).toEqual([1, 1, 1, 1])
   })
 })

@@ -4,9 +4,14 @@ import { trackerApi } from '@/shared/api'
 // generated file, which codegen overwrites:
 // - the Development panel caches per ticket (`TicketDevelopment`, id = the ref the page asked
 //   with), so one ticket's refetch never reloads another's;
-// - a resync can move tickets (D-22): only a success refetches the Development cards, the ticket
-//   (its status), the ticket lists and the team views. A failure changed nothing, so nothing
-//   refetches. All Development cards refetch, since a ref may be cached as `UL-42` or `42`.
+// - a resync can move tickets (D-22): only a success refetches. It refetches everything a ticket
+//   move changes, the same set every other ticket-moving write invalidates (`patchTicket`,
+//   `bulkPatchTickets`, the cycle writes): the Development cards, the ticket (its status), the
+//   ticket lists, the Dashboard, the cycle views (a move into IN_PROGRESS auto-adds the ticket to
+//   the active week, and every move changes cycle counts), the team views, the bell (a move fans
+//   out to watchers through `log_event`) and the reports (`github_hints` are computed on read from
+//   the links a fetched resync rewrites). A failure changed nothing, so nothing refetches. All
+//   Development cards refetch, since a ref may be cached as `UL-42` or `42`.
 // - the GitHub page's status (`GitHubStatus`): one lead-only payload, polled while /github is
 //   open; a resync or a mapping can invalidate it without reloading the per-ticket cards.
 // - the GitHub page's scheduled jobs (`GitHubJobs`) and recent deliveries (`GitHubDeliveries`):
@@ -47,7 +52,12 @@ trackerApi.enhanceEndpoints({
               'TicketDevelopment',
               'Ticket',
               { type: 'TicketList', id: 'LIST' },
+              { type: 'Dashboard', id: 'ME' },
+              { type: 'Notification', id: 'LIST' },
+              { type: 'Notification', id: 'UNREAD_COUNT' },
+              'cycles',
               'team',
+              'reports',
               'GitHubStatus',
               'GitHubJobs',
             ]
