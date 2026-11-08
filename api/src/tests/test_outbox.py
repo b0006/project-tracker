@@ -64,6 +64,11 @@ def resend_backend(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "RESEND_API_KEY", KEY)
 
 
+@pytest.fixture(autouse=True)
+def _fresh_budget_warning(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(outbox, "_budget_warned_at", None)
+
+
 async def _queue_login(
     *, now: datetime = NOW, to: str = "alice@example.com", expires_at: datetime | None = None
 ) -> int:
@@ -446,6 +451,14 @@ async def test_nothing_is_sent_once_the_daily_budget_is_used(
     assert rec.requests == []
     assert (await _row(row_id)).status == "pending"
     assert [r for r in caplog.records if "budget" in r.getMessage()] != []
+
+    # IN-04: one WARNING an hour at most while the budget stays spent; INFO in between.
+    caplog.clear()
+    with caplog.at_level("INFO", logger="tracker.worker"):
+        for minutes in (1, 30, 59, 60):
+            assert await _drain(NOW + timedelta(minutes=minutes), client) == 0
+    levels = [r.levelname for r in caplog.records if "budget" in r.getMessage()]
+    assert levels == ["INFO", "INFO", "INFO", "WARNING"]
     # A day later the old sends left the window: the row goes out.
     assert await _drain(NOW + timedelta(hours=23), client) == 1
     await client.aclose()

@@ -31,7 +31,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from ..core.config import settings
 from ..integrations.resend_client import (
@@ -51,6 +51,26 @@ OUTBOX_BATCH = 5
 SEND_TIMEOUT_SECONDS = TIMEOUT_SECONDS
 # The clock for the step deadline; a seam for the tests.
 _clock = time.monotonic
+
+
+# When the budget WARNING was last logged (IN-04): once an hour at most, INFO in between, so a
+# spent budget does not write a WARNING every 5 s tick for up to a day.
+BUDGET_WARNING_EVERY = timedelta(hours=1)
+_budget_warned_at: datetime | None = None
+
+
+def _log_budget_spent(now: datetime) -> None:
+    global _budget_warned_at
+    if _budget_warned_at is None or now - _budget_warned_at >= BUDGET_WARNING_EVERY:
+        _budget_warned_at = now
+        level = logging.WARNING
+    else:
+        level = logging.INFO
+    log.log(
+        level,
+        "outbox: the daily send budget (%s) is used up; mail waits",
+        settings.EMAIL_SEND_DAILY_BUDGET,
+    )
 
 
 def console_send(msg: OutboundMessage) -> SendResult:
@@ -111,10 +131,7 @@ async def drain_outbox(
                 >= settings.EMAIL_SEND_DAILY_BUDGET
             ):
                 await db.rollback()
-                log.warning(
-                    "outbox: the daily send budget (%s) is used up; mail waits",
-                    settings.EMAIL_SEND_DAILY_BUDGET,
-                )
+                _log_budget_spent(now)
                 break
             row.attempts += 1
             row.next_attempt_at = now + email_service.CLAIM_LEASE
