@@ -329,6 +329,14 @@ export const DocsPage = () => {
   const isWide = screens.xl !== false
   const [pagesOpen, setPagesOpen] = useState(false)
   const [outlineOpen, setOutlineOpen] = useState(false)
+  // Both drawers close when the page changes (Back, a swipe, a link in the body), so a drawer left
+  // open never reopens by itself on the next page (IN-09). Adjusted during render.
+  const [drawersFor, setDrawersFor] = useState(splat)
+  if (drawersFor !== splat) {
+    setDrawersFor(splat)
+    setPagesOpen(false)
+    setOutlineOpen(false)
+  }
   // The heading an outline click in the drawer went to: focus goes back there once the drawer
   // has closed and returned focus to its button.
   const outlineTarget = useRef<string | null>(null)

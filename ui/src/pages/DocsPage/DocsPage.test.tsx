@@ -964,3 +964,22 @@ describe('DocsPage missing-section notice follows the address bar (WR-07)', () =
     window.history.replaceState(null, '', '/')
   })
 })
+
+describe('DocsPage drawers close on navigation (IN-09)', () => {
+  it('an outline drawer left open does not reopen on the next page with an outline', async () => {
+    viewport(1024)
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    renderAt('/docs/tracker/architecture', twoPageRoutes())
+    await screen.findByRole('heading', { level: 2, name: /^Data model/ })
+    fireEvent.click(await screen.findByRole('button', { name: /On this page/ }))
+    await screen.findByRole('dialog')
+    const column = screen.getByTestId('docs-tree-column')
+    // To a page with no outline (the drawer unmounts), then back to one with an outline.
+    fireEvent.click(await within(column).findByRole('link', { name: 'Frontend pattern library' }))
+    await screen.findByRole('heading', { level: 1, name: /^Frontend/ })
+    fireEvent.click(within(column).getByRole('link', { name: 'Architecture: Project Tracker' }))
+    await screen.findByRole('heading', { level: 2, name: /^Data model/ })
+    expect(await screen.findByRole('button', { name: /On this page/ })).toBeInTheDocument()
+    expect(document.querySelector('.ant-drawer-open')).toBeNull()
+  })
+})
