@@ -14,6 +14,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from typing import TYPE_CHECKING, Any
+from urllib.parse import quote
 
 from pydantic import ValidationError
 
@@ -169,6 +170,19 @@ def history_payload(kind: str, payload: dict[str, Any] | None) -> dict[str, Any]
 
 def _url(ticket_id: int) -> str:
     return f"{_UI_URL}/tickets/{format_ticket_key(ticket_id)}"
+
+
+def doc_url(path: str, anchor: str | None = None) -> str:
+    """A doc page's absolute URL in the web UI; with an anchor, the section's deep link (a
+    Cyrillic anchor is percent-encoded, as the UI's Copy link does)."""
+    url = f"{_UI_URL}/docs/{path}"
+    return f"{url}#{quote(anchor, safe='-_')}" if anchor else url
+
+
+def snippet_text(snippet: str) -> str:
+    """A docs search snippet with its U+0002/U+0003 match delimiters as markdown bold, ready for
+    `untrusted()` (the delimiters are control characters a model should never see)."""
+    return snippet.replace("\x02", "**").replace("\x03", "**")
 
 
 def _user(u: User) -> dict[str, Any]:

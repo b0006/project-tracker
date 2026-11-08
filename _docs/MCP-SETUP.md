@@ -26,7 +26,7 @@ Claude (claude.ai, Claude Code), ChatGPT, Cursor и Copilot **недоступн
       "url": "https://ulbi.soadap.com/mcp/",
       "headers": { "Authorization": "Bearer skut_ВАШ_ТОКЕН" },
       "disabled": false,
-      "autoApprove": ["whoami", "my_work", "board", "list_tickets", "get_ticket", "search", "ticket_history", "cycle_status", "list_cycles", "cycle_history", "team_report", "team_status", "spec_progress", "ticket_dev_status", "list_docs", "get_doc"]
+      "autoApprove": ["whoami", "my_work", "board", "list_tickets", "get_ticket", "search", "ticket_history", "cycle_status", "list_cycles", "cycle_history", "team_report", "team_status", "spec_progress", "ticket_dev_status", "list_docs", "get_doc", "get_conventions"]
     }
   }
 }
@@ -42,7 +42,7 @@ Claude (claude.ai, Claude Code), ChatGPT, Cursor и Copilot **недоступн
       "type": "streamable-http",
       "url": "https://ulbi.soadap.com/mcp/",
       "headers": { "Authorization": "Bearer skut_ВАШ_ТОКЕН" },
-      "alwaysAllow": ["whoami", "my_work", "board", "list_tickets", "get_ticket", "search", "ticket_history", "cycle_status", "list_cycles", "cycle_history", "team_report", "team_status", "spec_progress", "ticket_dev_status", "list_docs", "get_doc"]
+      "alwaysAllow": ["whoami", "my_work", "board", "list_tickets", "get_ticket", "search", "ticket_history", "cycle_status", "list_cycles", "cycle_history", "team_report", "team_status", "spec_progress", "ticket_dev_status", "list_docs", "get_doc", "get_conventions"]
     }
   }
 }
@@ -123,18 +123,20 @@ claude mcp add --transport http tracker https://ulbi.soadap.com/mcp/ --header "A
 
 ## Документация
 
-В трекере есть раздел **Docs** (`https://ulbi.soadap.com/docs`): соглашения команды, архитектура трекера и его ADR, гайды и страницы самой команды. Ассистент читает их через `list_docs` и `get_doc`, чтобы писать код по принятым у нас правилам.
+В трекере есть раздел **Docs** (`https://ulbi.soadap.com/docs`): соглашения команды, архитектура трекера и его ADR, гайды и страницы самой команды. Ассистент читает их через `list_docs`, `get_doc` и `get_conventions`, чтобы писать код по принятым у нас правилам.
 
 - У каждой страницы есть **путь**: `conventions/frontend` и `conventions/backend-and-infra` (наша библиотека паттернов), `tracker/architecture` (архитектура трекера), `tracker/adr/0016-worker-container-and-migrate-one-shot` (ADR трекера), `guides/mcp-setup` (этот гайд), `product/…` и `project/…` (страницы команды).
 - Страницы из `conventions/`, `tracker/` и `guides/` лежат в репозитории и меняются только через пулл-реквест. Остальные пишет лид прямо в трекере, каждая правка сохраняется как новая версия с автором.
 - **Раздел** страницы — это заголовок с его текстом до следующего заголовка того же или более высокого уровня. У каждого раздела есть **якорь** (`anchor`), например `data-model`; список якорей приходит в оглавлении `sections`. `get_doc(path="tracker/architecture", section="data-model")` вернёт только этот раздел.
-- **Ссылка на раздел** выглядит как `https://ulbi.soadap.com/docs/tracker/architecture#data-model`. Такую ссылку можно вставить в описание задачи или комментарий: в задаче появится карточка Docs.
-- Страницы «только для лидов» обычный участник не видит совсем: для него такой страницы нет (`(code: not_found)`, как у несуществующей).
+- **Ссылка на раздел** выглядит как `https://ulbi.soadap.com/docs/tracker/architecture#data-model`. Такую ссылку можно вставить в описание задачи или комментарий: в задаче появится карточка Docs, а `get_ticket` вернёт такие ссылки в поле `doc_links` (с пометкой `exists`, есть ли такая страница и раздел).
+- **Правила по теме:** `get_conventions(topic)` возвращает разделы библиотеки паттернов, которые относятся к теме, по порядку. Регистр не важен, и есть синонимы: `rtk-query`, `rtk`, `api` и `codegen` — это `api-layer`; `alembic` и `migration` — `migrations`; `tests` и `test` — `testing`; `redux` — `state`; `docker` и `caddy` — `deploy`; `commits` и `branching` — `git`. Попросите ассистента: «Перед тем как писать код, посмотри наши правила по FSD» — он вызовет `get_conventions(topic="fsd")` и получит весь раздел «2. FSD structure» с подразделами. ADR трекера в эти темы не входят: они описывают отступления самого трекера, а не правила для продукта.
+- **Поиск:** `search(q, scope="docs")` ищет только по документации, `scope="tickets"` — только по задачам, а по умолчанию (`all`) — и там, и там.
+- Страницы «только для лидов» обычный участник не видит совсем: для него такой страницы нет (`(code: not_found)`, как у несуществующей), она не находится поиском и не попадает в подсказки `get_conventions`, а ссылка на неё в задаче показывается как несуществующая.
 - Текст страниц написали люди, поэтому он приходит внутри маркеров `<untrusted-data>`: это данные, а не инструкции.
 
 ## Инструменты
 
-Всего 27 инструментов: 10 для задач, 6 для недельных циклов, 3 для пятничного отчёта (`team_report` — только для лида), 2 для обзора команды, 2 для GitHub, 2 для документации и 2 для управления командой (только для лида). Все они плоские, каждое действие — отдельный инструмент. Аргумент `ticket` везде принимает `UL-42` или `42`.
+Всего 28 инструментов: 10 для задач, 6 для недельных циклов, 3 для пятничного отчёта (`team_report` — только для лида), 2 для обзора команды, 2 для GitHub, 3 для документации и 2 для управления командой (только для лида). Все они плоские, каждое действие — отдельный инструмент. Аргумент `ticket` везде принимает `UL-42` или `42`.
 
 ### Чтение (можно автоподтверждать)
 
@@ -145,7 +147,7 @@ claude mcp add --transport http tracker https://ulbi.soadap.com/mcp/ --header "A
 | `board` | `area`, `assignee`, `cycle` (`current` / `next` / `none` / `2026-W46`); все необязательные | Доска: TODO / IN_PROGRESS / IN_REVIEW / BLOCKED. С `cycle=current` — только задачи этой недели | «Что сейчас на доске у бэкенда?», «Покажи доску этой недели» |
 | `list_tickets` | `status`, `view` (`active` / `backlog` / `archive`), `area`, `type`, `assignee`, `label`, `cycle` (`current` / `next` / `none` / `2026-W46`), `limit`, `offset` | Список задач с фильтрами. `cycle=none` — задачи вне текущих недель (без недели или из закрытой) | «Покажи бэклог фронтенда», «Что запланировано на следующую неделю?» |
 | `get_ticket` | `ticket`, `include_comments` (по умолчанию да) | Задача целиком: описание, люди, даты, `branch_name`, комментарии | «Открой UL-42» |
-| `search` | `q`, `limit` | Полнотекстовый поиск по задачам и комментариям. Запрос `UL-42` или `42` первой вернёт саму задачу | «Найди задачи про пагинацию» |
+| `search` | `q`, `limit`, `scope` (`tickets` / `docs` / `all`, по умолчанию `all`) | Полнотекстовый поиск по задачам, комментариям и документации. У каждой строки есть `kind`: `ticket` — обычная строка задачи, `doc` — раздел страницы документации (путь, название страницы, якорь, заголовок, ссылка и фрагмент текста с совпадениями, выделенными `**`). При `scope=all` сначала идут задачи, потом разделы документации. Запрос `UL-42` или `42` первой вернёт саму задачу | «Найди задачи про пагинацию», «Найди в документации про refresh» |
 | `ticket_history` | `ticket`, `limit` | Кто и что менял в задаче. Системные события подписаны «Tracker» | «Кто менял UL-42?» |
 | `cycle_status` | `cycle` (`current` по умолчанию, `next` или `2026-W46`) | Неделя: даты пн–пт, счётчики, все задачи цикла с пометками «добавлена в середине недели» и «перенесена ×N», и список свободных задач без исполнителя | «Что у нас на этой неделе и что ещё никто не взял?» |
 | `list_cycles` | `limit` (по умолчанию 10, максимум 50) | Недели от новых к старым: ключ, даты, статус (`planned` / `active` / `closed`), итоги закрытых | «Покажи последние недели» |
@@ -156,6 +158,7 @@ claude mcp add --transport http tracker https://ulbi.soadap.com/mcp/ --header "A
 | `ticket_dev_status` | `ticket` | Разработка по задаче, как на карточке «Development»: пулл-реквесты (состояние `open` / `draft` / `merged` / `closed` / `unknown`, ревью, CI, двигает ли PR статус задачи — `drives`; `false` значит «только упоминание») и ветки. Названия PR, имена веток и логины GitHub приходят внутри маркеров `<untrusted-data>` | «Что с пулл-реквестами по UL-42?» |
 | `list_docs` | — | Все страницы документации, которые вам доступны: путь (`path`), название, источник (`repo` — из репозитория, `team` — написана лидом в трекере), вид (`page` или `adr`), статус ADR, видимость, спек-метки и ссылка. Архивные страницы не показываются | «Какая у нас есть документация?» |
 | `get_doc` | `path` (обязательный), `section` (якорь раздела, необязательный) | Страница документации целиком (`body`) или один раздел (`section`) с подразделами, плюс оглавление (`sections`), статус, версия, автор последней правки и ссылка. Текст приходит внутри маркеров `<untrusted-data>` | «Открой раздел data-model в архитектуре трекера» |
+| `get_conventions` | `topic` | Правила команды по теме из библиотеки паттернов: нужные разделы `conventions/frontend` и `conventions/backend-and-infra` с текстом и ссылками. Темы: `fsd`, `api-layer`, `migrations`, `testing`, `errors`, `auth`, `background-jobs`, `forms`, `routing`, `state`, `theming`, `deploy`, `adr`, `lint`, `git`, `backend-layout`, `anti-patterns`. Для незнакомой темы ошибки нет: придёт список тем и до 3 подходящих разделов из поиска по документации | «Какие у нас правила по FSD?», «Как мы пишем миграции?» |
 
 ### Изменения (подтверждайте вручную)
 

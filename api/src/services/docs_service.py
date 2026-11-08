@@ -36,6 +36,9 @@ The docs rules shared by REST, MCP, the CLI and the worker. Rules:
   Archived pages still resolve (their URL works). "Linked from" (`list_backlinks`) is the reverse:
   a bounded LIKE finds candidate tickets, and the same regex confirms each one links exactly this
   path, so `/docs/product/login` never matches `/docs/product/login-flow`;
+- conventions (D-13): `CONVENTION_TOPICS` maps a topic (and `CONVENTION_ALIASES`) to ordered
+  `conventions/` sections, never tracker ADRs; `get_conventions` returns their spans, and an
+  unknown topic falls back to `search_docs` (so to `visible_clause`) for suggestions;
 - comments (D-06, D-07): any active user except the github system user comments on any page they
   can see (repo or team, archived too); authors edit their own, authors or a lead delete (soft:
   `deleted_at`). A comment on a page hidden from the actor is 404 like the page. Doc comments
@@ -937,6 +940,157 @@ async def search_docs(db: AsyncSession, *, actor: Actor, q: str, limit: int) -> 
         )
         for r in rows
     ]
+
+
+# ── Conventions by topic (D-13) ───────────────────────────────────────────────
+
+_F = "conventions/frontend"
+_B = "conventions/backend-and-infra"
+
+# The team's pattern library by topic: each topic is an ordered list of (path, anchor) sections.
+# Only `conventions/` pages, never the tracker's ADRs: those record the tracker's own deviations,
+# and a model coding the product would follow the wrong rule. `test_mcp_docs.py` fails when a
+# mapped anchor stops existing after a sync, so a heading edit cannot silently empty a topic.
+CONVENTION_TOPICS: dict[str, list[tuple[str, str]]] = {
+    "fsd": [(_F, "2-fsd-structure")],
+    "api-layer": [(_F, "3-api-layer-rtk-query"), (_B, "54-openapi--frontend-types-febe-contract")],
+    "migrations": [
+        (_B, "43-migrations-workflow-alembic"),
+        (_B, "41-schema-conventions-team-standard"),
+    ],
+    "testing": [(_F, "10-testing"), (_B, "71-testing")],
+    "errors": [(_B, "52-error-handling-and-response-envelope"), (_F, "37-error-handling")],
+    "auth": [
+        (_B, "51-auth-pattern"),
+        (_F, "35-token-storage"),
+        (_F, "36-refresh-single-flight-with-three-outcomes"),
+        (_F, "54-guards"),
+    ],
+    "background-jobs": [
+        (_B, "61-background-jobs"),
+        (_B, "62-transactional-outbox-emailsmswebhooks-out"),
+    ],
+    "forms": [(_F, "9-forms-antd")],
+    "routing": [(_F, "5-routing")],
+    "state": [(_F, "4-state-management")],
+    "theming": [(_F, "7-theming-antd-6")],
+    "deploy": [
+        (_B, "8-infra-docker-compose-dev--prod"),
+        (_B, "9-reverse-proxy-and-tls-caddy"),
+        (_B, "10-secrets-deploy-to-a-single-vps-backups-monitoring"),
+    ],
+    "adr": [(_B, "11-architecture-decision-records")],
+    "lint": [(_F, "11-lint-format-hooks-commits-ci"), (_B, "72-lint-and-types")],
+    "git": [(_F, "114-commits-rule"), (_F, "115-branching-rule")],
+    "backend-layout": [(_B, "2-project--directory-layout")],
+    "anti-patterns": [
+        (_F, "13-anti-patterns-seen-in-the-projects-do-not-repeat"),
+        (_B, "12-anti-patterns-observed-avoid"),
+    ],
+}
+CONVENTION_ALIASES: dict[str, str] = {
+    "feature-sliced": "fsd",
+    "structure": "fsd",
+    "layers": "fsd",
+    "rtk-query": "api-layer",
+    "rtk": "api-layer",
+    "api": "api-layer",
+    "codegen": "api-layer",
+    "alembic": "migrations",
+    "migration": "migrations",
+    "tests": "testing",
+    "test": "testing",
+    "error-handling": "errors",
+    "authentication": "auth",
+    "tokens": "auth",
+    "jobs": "background-jobs",
+    "worker": "background-jobs",
+    "outbox": "background-jobs",
+    "router": "routing",
+    "routes": "routing",
+    "redux": "state",
+    "store": "state",
+    "theme": "theming",
+    "antd": "theming",
+    "infra": "deploy",
+    "docker": "deploy",
+    "caddy": "deploy",
+    "adrs": "adr",
+    "decisions": "adr",
+    "format": "lint",
+    "pre-commit": "lint",
+    "commits": "git",
+    "branching": "git",
+    "project-layout": "backend-layout",
+}
+CONVENTION_SUGGESTIONS = 3
+
+
+@dataclass(frozen=True)
+class ConventionRule:
+    path: str
+    anchor: str
+    heading: str
+    text: str  # the section span (heading to the next heading of the same or a higher level)
+
+
+@dataclass
+class Conventions:
+    topic: str | None  # None: an unknown topic (no rules; `suggestions` from docs search)
+    rules: list[ConventionRule]
+    suggestions: list[DocHit]
+
+
+def convention_topic(topic: str) -> str | None:
+    """`topic` case-insensitively, through the aliases; None when it is not a mapped topic."""
+    key = topic.strip().lower()
+    key = CONVENTION_ALIASES.get(key, key)
+    return key if key in CONVENTION_TOPICS else None
+
+
+async def get_conventions(
+    db: AsyncSession, *, actor: Actor, topic: str, link_base: str = ""
+) -> Conventions:
+    """The team's rules for `topic` (D-13): each mapped section's span from the page's current
+    version, in the map's order, with repo links rewritten to `{link_base}/docs/...`. An unknown
+    topic is not an error: no rules, and the top `CONVENTION_SUGGESTIONS` docs search hits for the
+    words asked (through `visible_clause`, like every docs read). Pages are read through
+    `visible_clause` too; a mapped section missing from its page is skipped (the anchor test in
+    `test_mcp_docs.py` keeps that from happening silently)."""
+    key = convention_topic(topic)
+    if key is None:
+        hits = await search_docs(db, actor=actor, q=topic, limit=CONVENTION_SUGGESTIONS)
+        return Conventions(topic=None, rules=[], suggestions=hits)
+    pairs = CONVENTION_TOPICS[key]
+    pages = {
+        p.path: p
+        for p in (
+            await db.execute(
+                select(DocPage).where(
+                    DocPage.path.in_({path for path, _ in pairs}),
+                    DocPage.archived_at.is_(None),
+                    visible_clause(actor),
+                )
+            )
+        ).scalars()
+    }
+    bodies: dict[str, str] = {}
+    for path, page in pages.items():
+        version = await _current_version(db, page)
+        body = version.body_md if version else ""
+        relpath = doc_outline.repo_relpath(path) if page.source == "repo" else None
+        if relpath is not None:
+            body = doc_outline.rewrite_links(relpath, body, base=link_base)
+        bodies[path] = body
+    rules: list[ConventionRule] = []
+    for path, anchor in pairs:
+        body = bodies.get(path)
+        span = doc_outline.section_span(body, anchor) if body is not None else None
+        if body is None or span is None:
+            continue
+        heading = next(h.text for h in doc_outline.outline(body) if h.anchor == anchor)
+        rules.append(ConventionRule(path=path, anchor=anchor, heading=heading, text=span))
+    return Conventions(topic=key, rules=rules, suggestions=[])
 
 
 # ── Ticket doc links (D-09, D-19) ─────────────────────────────────────────────

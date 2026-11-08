@@ -13,7 +13,7 @@ morning (D-12, RESEARCH A2).
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import ValidationError
 from sqlalchemy import func, select
@@ -30,6 +30,7 @@ from ...schemas.ticket import TicketCreate, TicketPatch, TicketRefInput
 from ...services import (
     comment_service,
     cycle_service,
+    docs_service,
     github_service,
     search_service,
     team_query_service,
@@ -46,7 +47,9 @@ from ..serializers import (
     _user,
     _validation_message,
     cycle_dict,
+    doc_url,
     history_payload,
+    snippet_text,
     untrusted,
     untrusted_pr_rows,
 )
@@ -264,16 +267,33 @@ async def list_tickets(
 async def get_ticket(ticket: TicketRefInput, include_comments: bool = True) -> dict[str, Any]:
     """One ticket in full: description, people, dates, branch name and (by default) its comments.
     The title, description and comment bodies come wrapped in <untrusted-data> markers.
+    `doc_links` are the doc pages its description and comments link to (`/docs/<path>#<anchor>`),
+    each with `exists` (false: no such page or section, or one you may not see) and, when it
+    exists, the page title and section heading (wrapped) and the `url`; read one with get_doc.
 
     - ticket: a key like UL-42 (a bare 42 also works)
     """
     async with SessionLocal() as db:
-        await _actor(db)
+        me = await _actor(db)
         await cycle_service.ensure_current(db)
         t = await _get_ticket(db, ticket)
         reporter = await db.get(User, t.reporter_id)
         info = await cycle_service.ticket_cycle_info(db, [t])
         out = _ticket_full(t, reporter, info[t.id])
+        links = await docs_service.resolve_doc_links(db, actor=me, ticket=t)
+        out["doc_links"] = [
+            {
+                "path": link.path,
+                "anchor": link.anchor,
+                "page_title": untrusted(link.page_title) if link.page_title is not None else None,
+                "section_heading": (
+                    untrusted(link.section_heading) if link.section_heading is not None else None
+                ),
+                "exists": link.exists,
+                "url": doc_url(link.path, link.anchor),
+            }
+            for link in links
+        ]
         if include_comments:
             rows = (
                 await db.execute(
@@ -298,30 +318,61 @@ async def get_ticket(ticket: TicketRefInput, include_comments: bool = True) -> d
 
 @mcp.tool()
 @mcp_adapter
-async def search(q: str, limit: int = 20) -> list[dict[str, Any]]:
-    """Full-text search over ticket titles, descriptions and comments.
-    Returns matching tickets (deduplicated), best match first. A query that is a ticket key
-    (UL-42) or number (42) returns that ticket first."""
+async def search(
+    q: str, limit: int = 20, scope: Literal["tickets", "docs", "all"] = "all"
+) -> list[dict[str, Any]]:
+    """Full-text search over tickets (titles, descriptions, comments) and the team's docs.
+    `scope`: `tickets`, `docs` or `all` (default). Every row has `kind`: `ticket` rows are the
+    usual ticket rows (best match first; a query that is a ticket key like UL-42 or a number
+    returns that ticket first); `doc` rows are doc sections `{path, page_title, anchor, heading,
+    url, snippet}` (an empty anchor is the top of the page; matches in the snippet are in
+    **bold**, and the snippet comes wrapped in <untrusted-data> markers). With `all`, ticket rows
+    come first (up to `limit`), then up to max(5, limit // 2) doc rows; with `docs`, up to
+    `limit` doc rows. Read a doc row with get_doc(path, section=anchor)."""
     async with SessionLocal() as db:
-        await _actor(db)
+        me = await _actor(db)
         await cycle_service.ensure_current(db)
-        ids = await search_service.search_ticket_ids(db, q, limit=_limit(limit))
-        if not ids:
-            await db.commit()  # persist any lazy close (ADR 0014)
-            return []
-        rows = (
-            (
-                await db.execute(
-                    select(Ticket).options(selectinload(Ticket.assignees)).where(Ticket.id.in_(ids))
+        n = _limit(limit)
+        out: list[dict[str, Any]] = []
+        if scope in ("tickets", "all"):
+            ids = await search_service.search_ticket_ids(db, q, limit=n)
+            if ids:
+                rows = (
+                    (
+                        await db.execute(
+                            select(Ticket)
+                            .options(selectinload(Ticket.assignees))
+                            .where(Ticket.id.in_(ids))
+                        )
+                    )
+                    .scalars()
+                    .all()
                 )
+                by_id = {t.id: t for t in rows}
+                info = await cycle_service.ticket_cycle_info(db, list(rows))
+                out.extend(
+                    {**_ticket_brief(by_id[i], info[i]), "kind": "ticket"}
+                    for i in ids
+                    if i in by_id
+                )
+        if scope in ("docs", "all"):
+            hits = await docs_service.search_docs(
+                db, actor=me, q=q, limit=n if scope == "docs" else max(5, n // 2)
             )
-            .scalars()
-            .all()
-        )
-        by_id = {t.id: t for t in rows}
-        info = await cycle_service.ticket_cycle_info(db, list(rows))
+            out.extend(
+                {
+                    "kind": "doc",
+                    "path": h.path,
+                    "page_title": h.page_title,
+                    "anchor": h.anchor,
+                    "heading": h.heading,
+                    "url": doc_url(h.path, h.anchor or None),
+                    "snippet": untrusted(snippet_text(h.snippet)),
+                }
+                for h in hits
+            )
         await db.commit()  # persist any lazy close (ADR 0014)
-        return [_ticket_brief(by_id[i], info[i]) for i in ids if i in by_id]
+        return out
 
 
 @mcp.tool()
