@@ -1,5 +1,5 @@
-import { useRef } from 'react'
-import { App, Button, Form, Input, Typography, theme } from 'antd'
+import { useEffect, useRef, useState } from 'react'
+import { Alert, App, Button, Form, Input, Typography, theme } from 'antd'
 import { GithubOutlined, MailOutlined } from '@ant-design/icons'
 import { Link } from 'react-router-dom'
 import {
@@ -38,6 +38,22 @@ const GITHUB_EXTRA =
 
 const reject = (text: string) => Promise.reject(new Error(text))
 
+// Server codes that belong under a field (Interaction Contract 5). `github_account_taken` is not
+// here: it needs a Sign in link, so it renders through the GitHub field's controlled help.
+// Everything else (registration_unavailable, rate_limited, unknown) is the form-level Alert.
+const FIELD_OF_CODE: Record<string, keyof FormValues> = {
+  not_org_member: 'github_login',
+  github_login_invalid: 'github_login',
+  username_taken: 'username',
+  username_invalid: 'username',
+  email_taken: 'email',
+  email_invalid: 'email',
+  telegram_taken: 'telegram_handle',
+  telegram_invalid: 'telegram_handle',
+  password_too_short: 'password',
+  password_matches_username: 'password',
+}
+
 interface RegisterFormProps {
   /** Called once the session is written and the welcome toast is up. */
   onRegistered: () => void
@@ -55,10 +71,29 @@ export const RegisterForm = ({ onRegistered }: RegisterFormProps) => {
   const [form] = Form.useForm<FormValues>()
   const [register, { isLoading }] = useRegisterMutation()
   const submitting = useRef(false)
+  // Blur-only until the first press of Create account, then blur and change (U14), so a shown
+  // error clears as soon as the value is fixed.
+  const [submitted, setSubmitted] = useState(false)
+  // The form-level Alert; `seq` refocuses it even when the same line comes back.
+  const [formError, setFormError] = useState<{ text: string; seq: number } | null>(null)
+  const alertRef = useRef<HTMLDivElement>(null)
+  // github_account_taken: the D-29 line plus a Sign in link, cleared by any change of the field.
+  const [githubTaken, setGithubTaken] = useState(false)
+
+  useEffect(() => {
+    if (formError) alertRef.current?.focus()
+  }, [formError])
+
+  const focusField = (name: keyof FormValues) => {
+    ;(form.getFieldInstance(name) as { focus?: () => void } | undefined)?.focus?.()
+  }
 
   const handleFinish = async (values: FormValues) => {
     if (submitting.current) return
     submitting.current = true
+    setSubmitted(true)
+    setFormError(null)
+    setGithubTaken(false)
     try {
       // Exactly the six fields the server takes: never confirm_password, never a role (T-05.1-64).
       const req = register({
@@ -78,7 +113,16 @@ export const RegisterForm = ({ onRegistered }: RegisterFormProps) => {
       message.success(`Welcome to the team, ${res.user.name}.`)
       onRegistered()
     } catch (e: unknown) {
-      message.error(errorMessage(getErrorCode(e)))
+      const code = getErrorCode(e)
+      if (code === 'github_account_taken') {
+        setGithubTaken(true)
+        focusField('github_login')
+      } else if (code !== undefined && Object.hasOwn(FIELD_OF_CODE, code)) {
+        form.setFields([{ name: FIELD_OF_CODE[code], errors: [errorMessage(code)] }])
+        focusField(FIELD_OF_CODE[code])
+      } else {
+        setFormError((prev) => ({ text: errorMessage(code), seq: (prev?.seq ?? 0) + 1 }))
+      }
     } finally {
       submitting.current = false
     }
@@ -91,13 +135,29 @@ export const RegisterForm = ({ onRegistered }: RegisterFormProps) => {
       layout="vertical"
       requiredMark={false}
       onFinish={(values) => void handleFinish(values)}
+      onFinishFailed={() => setSubmitted(true)}
+      validateTrigger={submitted ? ['onBlur', 'onChange'] : 'onBlur'}
       scrollToFirstError={{ focus: true }}
     >
+      {formError && (
+        // The Alert keeps role="alert"; the wrapper takes focus so the refusal is read first.
+        <div ref={alertRef} tabIndex={-1} style={{ outline: 'none', marginBottom: token.marginMD }}>
+          <Alert type="error" title={formError.text} />
+        </div>
+      )}
       <Form.Item
         label="GitHub username"
         name="github_login"
         extra={GITHUB_EXTRA}
         validateFirst
+        validateStatus={githubTaken ? 'error' : undefined}
+        help={
+          githubTaken ? (
+            <>
+              {errorMessage('github_account_taken')} <Link to={getRouteLogin()}>Sign in</Link>
+            </>
+          ) : undefined
+        }
         rules={[
           {
             validator: (_, value: string | undefined) => {
@@ -118,6 +178,7 @@ export const RegisterForm = ({ onRegistered }: RegisterFormProps) => {
           autoCapitalize="none"
           autoCorrect="off"
           spellCheck={false}
+          onChange={() => setGithubTaken(false)}
         />
       </Form.Item>
       <Form.Item
@@ -174,9 +235,11 @@ export const RegisterForm = ({ onRegistered }: RegisterFormProps) => {
           { max: EMAIL_MAX, transform: (v?: string) => v?.trim(), message: EMAIL_INVALID },
         ]}
       >
+        {/* inputMode, not type="email": the native check would block the submit before the
+            form's own rules show their line. */}
         <Input
           size="large"
-          type="email"
+          inputMode="email"
           prefix={<MailOutlined />}
           placeholder="ivan@example.com"
           autoComplete="email"

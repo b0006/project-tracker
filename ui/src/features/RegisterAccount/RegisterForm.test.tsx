@@ -212,22 +212,21 @@ describe('RegisterForm: server refusals (D-29, U15, U19)', () => {
     ['password_matches_username', 'Password', "Your password can't be the same as your username."],
   ]
 
-  it('each field code lands under its own field and focuses it', async () => {
-    renderForm()
-    fillValid()
-    for (const [code, label, copy] of FIELD_CASES) {
+  for (const [code, label, copy] of FIELD_CASES) {
+    it(`${code} lands under ${label}, focused, and a fix clears it`, async () => {
       refuseWith(code.endsWith('_taken') ? 409 : 400, code)
+      renderForm()
+      fillValid()
       submit()
       expect(await within(itemOf(label)).findByText(copy)).toBeInTheDocument()
       expect(field(label)).toHaveFocus()
       expect(screen.queryByRole('alert')).toBeNull()
-      // Fixing the value (any change after the first submit) clears the server's line.
+      // Any change after the first submit revalidates, which clears the server's line.
       const value = (field(label) as HTMLInputElement).value
-      type(label, `${value} `)
-      type(label, value)
+      type(label, `${value}x`)
       await waitFor(() => expect(within(itemOf(label)).queryByText(copy)).toBeNull())
-    }
-  })
+    })
+  }
 
   it('a 422 on a body field maps to that field (the generated FastAPI detail)', async () => {
     registerReply = () =>
