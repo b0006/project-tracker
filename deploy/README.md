@@ -8,6 +8,7 @@ browser / MCP client --https--> Cloudflare (proxied) --https--> edge (caddy, /sr
    --http, project network--> ulbi-tracker-api-1 (FastAPI + SQLite in /var/lib/ulbi-tracker/data)
 
 ulbi-tracker-migrate-1  one-shot `alembic upgrade head`, runs on every deploy before api and worker start
+                        (remote-install.sh first runs it on its own, while the old release still serves)
 ulbi-tracker-worker-1   background worker: GitHub inbox, weekly cycle, Friday drafts (same image, same DB)
 ```
 
@@ -43,13 +44,13 @@ The first run writes the env file, starts the stack, installs the edge site and 
 - Create a user: Users page in the UI, or
   `docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file /etc/ulbi-tracker/ulbi-tracker.env exec api python -m src.cli create-user -u <login> -n "<Name>" --role member` (prints a one-time temporary password; `reset-password -u <login>` issues a new one)
 - Backups: `/etc/cron.d/ulbi-tracker-backup` runs at 04:40. It makes a SQLite online backup and an attachments tarball, and keeps 14 days in `/var/lib/ulbi-tracker/data/backups`.
-- Pre-deploy snapshots: before `compose up` (which runs the one-shot `migrate` service, `alembic upgrade head`, before the new api and worker start), `remote-install.sh` writes `/var/lib/ulbi-tracker/data/backups/pre-deploy-<release>.sqlite`. It uses the SQLite online backup in a throwaway container from the new api image, checks integrity, and keeps the last 5. The deploy log prints the alembic revision of each snapshot. If the snapshot fails, the deploy stops before anything changed.
+- Pre-deploy snapshots: before the migration (the one-shot `migrate` service, `alembic upgrade head`), `remote-install.sh` writes `/var/lib/ulbi-tracker/data/backups/pre-deploy-<release>.sqlite`. It uses the SQLite online backup in a throwaway container from the new api image, checks integrity, and keeps the last 5. The deploy log prints the alembic revision of each snapshot. If the snapshot fails, the deploy stops before anything changed.
 
 ## Worker and migrations
 
 The api image runs three ways (`deploy/compose.yml`):
 
-- **`migrate`** runs `alembic upgrade head` once per deploy and exits. The api and the worker start only after it exits 0 (`service_completed_successfully`). Compose recreates all containers first, so the old api, worker and ui stop before `migrate` runs: a deploy is a short outage while the migration runs, and nothing else writes to the DB meanwhile. If `migrate` fails, `remote-install.sh` prints its last 60 log lines and stops; the api, worker and ui stay down until you fix the release or roll back (below). Its log: `docker logs ulbi-tracker-migrate-1`.
+- **`migrate`** runs `alembic upgrade head` and exits. The api and the worker start only after it exits 0 (`service_completed_successfully`). Compose v5.6.1 stops the old api, worker and ui *before* it starts `migrate` inside `up`, so `remote-install.sh` does not let `up` do the migration: after the snapshot it runs `compose run --rm --no-deps migrate` on its own, **while the old release keeps serving**. If that fails, the script prints the last 60 lines of its output and stops; nothing was replaced and the old release keeps running (on whatever revisions did apply: each revision is its own transaction). Only after it exits 0 does `up -d --remove-orphans` replace the containers: a few seconds without the api, and `up`'s own `migrate` re-runs as a no-op (its log: `docker logs ulbi-tracker-migrate-1`). Because the old release runs on the new schema until then, every migration must work with the previous release's code (`_docs/MIGRATIONS.md`).
 - **`api`** is uvicorn with one process. It no longer migrates on start.
 - **`worker`** (`python -m src.worker`) is the background loop: it drains the GitHub delivery inbox, closes due weeks and carries tickets over, writes the Friday drafts at 15:00 Moscow time with a bell reminder, prunes old inbox rows and, with `GITHUB_TOKEN`, runs the nightly reconcile and the 30-minute delivery sweep. There is **exactly one worker**: the scheduler and the inbox assume a single consumer, so never `--scale worker=2`.
 
@@ -65,11 +66,11 @@ $DC restart worker                       # finishes its current unit of work, ex
 ```
 
 - **Heartbeat:** after every tick the worker writes `/data/worker.heartbeat` (`/var/lib/ulbi-tracker/data/worker.heartbeat` on the host) with the time and whether the last tick was ok. The compose healthcheck (`python -m src.worker.health`) is healthy while that file is under 60 s old. The lead's GitHub page in the UI shows the same thing.
-- **Deploy checks:** `remote-install.sh` requires `migrate` to have exited 0, then waits up to 90 s for the api and up to 120 s for the worker to be healthy, and dies with the last 60 log lines of the one that did not make it.
+- **Deploy checks, in order:** before anything changes, the env file must be root 0600 and `GITHUB_WEBHOOK_SECRET` at least 32 characters (an empty or short value stops the deploy; the value is never printed). Then build, snapshot, the separate migration (above). After it exited 0 the script points `/opt/ulbi-tracker/current` and `release.env` at the new release, because the DB now has its schema; a later failure therefore leaves `current` naming the release that is actually running, and the `$DC` recipes here never start the old image on the new schema. Then `up` (a failed `up` prints the migrate, api and worker logs), a check that `ulbi-tracker-migrate-1` is this release's image and exited 0, up to 90 s for the api and up to 120 s for the worker to be healthy (dying with the last 60 log lines of the one that did not make it), and the origin smoke checks. Every failure from here on says "release <rel> is current"; the edge site, the backup cron and the old-release cleanup run only when everything passed.
 
 ## GitHub
 
-GitHub moves tickets by sending webhook deliveries to `https://ulbi.soadap.com/api/v1/github/webhook`. The receiver trusts only the HMAC signature made with `GITHUB_WEBHOOK_SECRET`. Without that key it answers every request 503 (off); with it, an unsigned or wrongly signed request is 401. Every deploy checks this through nginx: an unsigned POST must answer 401, and a 503 stops the deploy as "GITHUB_WEBHOOK_SECRET missing".
+GitHub moves tickets by sending webhook deliveries to `https://ulbi.soadap.com/api/v1/github/webhook`. The receiver trusts only the HMAC signature made with `GITHUB_WEBHOOK_SECRET`. Without that key it answers every request 503 (off); with it, an unsigned or wrongly signed request is 401. Every deploy refuses an empty or shorter-than-32 value in the env file before it changes anything, and checks the result through nginx: an unsigned POST must answer 401 (a 503 stops the deploy as "GITHUB_WEBHOOK_SECRET missing"). Turning the receiver off on the box is therefore not a deployable state; to stop deliveries, disable the hook on GitHub instead.
 
 **The secret** is `GITHUB_WEBHOOK_SECRET` in `/etc/ulbi-tracker/ulbi-tracker.env`. The first deploy after Phase 4 generates it on the box (`openssl rand -hex 32`) and logs only "added GITHUB_WEBHOOK_SECRET". No deploy ever changes it once it is there, because a new value would silently break the hook. Never print it, paste it into chat or commit it. To rotate it on purpose, edit the env file, run `$DC up -d --force-recreate api` and set the new value on the hook the same way as below.
 
@@ -119,7 +120,7 @@ Check suites may not be readable with a fine-grained token (GitHub does not list
   rm -f "$D/tracker.db-wal" "$D/tracker.db-shm"  # they belong to the replaced file
   # then the "Previous release" command above, with <older> = the release before the failed one
   ```
-  If `current` already points at the failed release, the `$DC` path still works: only the api and the worker are stopped. When the failed release's `migrate` died, they are already down; restore the snapshot only if the migration got partway (the `migrate` log shows which revisions ran). A release from before Phase 4 has no `migrate` or `worker` service; its `up -d --remove-orphans` removes both.
+  If `current` already points at the failed release, the `$DC` path still works: only the api and the worker are stopped. When the failed release's migration died, nothing was replaced and the previous release is still running: a rollback is needed only if the old code cannot run on the revisions that did apply (the deploy log shows which ran); then restore the snapshot as above. A release from before Phase 4 has no `migrate` or `worker` service; its `up -d --remove-orphans` removes both.
 - Take the site off the edge (never restart the edge itself):
   `flock /run/lock/edge-reload.lock sh -c 'rm -f /srv/edge/caddy/sites/ulbi.caddy && docker exec edge caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile'`
 

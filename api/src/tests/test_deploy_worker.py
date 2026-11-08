@@ -5,8 +5,13 @@
   gains exactly one `GITHUB_WEBHOOK_SECRET=<64 hex>` and one `GITHUB_ORG`, a second run changes
   nothing, an existing secret is kept byte for byte (rotating it would break the live hook), and
   the generated value never reaches the script's output (T-04-45, T-04-46).
-- Static order: build < pre-deploy snapshot < compose up < migrate exit check < api health <
-  worker health < the webhook fail-closed smoke (T-04-47, T-04-50).
+- The secret check right after it (WR-01 surface) also runs for real: an empty value or one under
+  32 characters stops the deploy before the build, the snapshot or any container change, and
+  the value is never printed.
+- Static order (04-20 follow-up, WR-02 / IN-03 / IN-04 surface): build < pre-deploy snapshot <
+  `migrate` as its own one-off step (`run --rm`, the old stack keeps serving) < `current` +
+  release.env < compose up < this release's migrate container check < api health < worker
+  health < the webhook fail-closed smoke < the edge site (T-04-47, T-04-50).
 - No line logs, echoes or prints `openssl` output except the append into the env file.
 """
 
@@ -22,6 +27,8 @@ import pytest
 REMOTE = Path(__file__).resolve().parents[3] / "deploy" / "scripts" / "remote-install.sh"
 START = "# --- github env keys"
 END = "# --- end github env keys"
+CHECK_START = "# --- github secret check"
+CHECK_END = "# --- end github secret check"
 
 needs_tools = pytest.mark.skipif(
     shutil.which("bash") is None or shutil.which("openssl") is None,
@@ -33,19 +40,25 @@ def _script() -> str:
     return REMOTE.read_text(encoding="utf-8")
 
 
-def _block() -> str:
+def _block(start: str = START, end: str = END) -> str:
     text = _script()
-    return text[text.index(START) : text.index(END)]
+    return text[text.index(start) : text.index(end)]
 
 
-def _run_block(env_file: Path) -> subprocess.CompletedProcess:
+def _run_block(
+    env_file: Path, *, start: str = START, end: str = END
+) -> subprocess.CompletedProcess:
     harness = (
         "set -euo pipefail\n"
         "log() { printf 'remote: %s\\n' \"$*\"; }\n"
         "die() { printf 'remote: ERROR: %s\\n' \"$*\" >&2; exit 1; }\n"
-        f'ENV_FILE="{env_file}"\n' + _block()
+        f'ENV_FILE="{env_file}"\n' + _block(start, end) + "\necho CHECK-PASSED\n"
     )
     return subprocess.run(["bash", "-c", harness], capture_output=True, text=True, timeout=30)
+
+
+def _run_check(env_file: Path) -> subprocess.CompletedProcess:
+    return _run_block(env_file, start=CHECK_START, end=CHECK_END)
 
 
 def _lines(env_file: Path, key: str) -> list[str]:
@@ -76,12 +89,15 @@ def test_missing_keys_are_added_once_and_the_secret_is_never_printed(tmp_path: P
     out = first.stdout + first.stderr
     assert secret not in out
     assert "added GITHUB_WEBHOOK_SECRET" in out and "added GITHUB_ORG" in out
+    # The generated secret passes the preflight check that runs right after the block.
+    check = _run_check(env_file)
+    assert check.returncode == 0, check.stderr
 
     before = env_file.read_bytes()
     second = _run_block(env_file)
     assert second.returncode == 0, second.stderr
     assert env_file.read_bytes() == before
-    assert second.stdout + second.stderr == ""
+    assert second.stdout + second.stderr == "CHECK-PASSED\n"
 
 
 @needs_tools
@@ -101,13 +117,76 @@ def test_an_existing_secret_is_kept_byte_for_byte(tmp_path: Path):
 
 @needs_tools
 def test_an_empty_secret_key_is_left_alone(tmp_path: Path):
-    """An explicitly empty key (the lead turned the receiver off) is the lead's choice."""
+    """The keys block never rewrites a key that is there, even an empty one (the secret check
+    after it is what refuses an empty value, see below)."""
     env_file = tmp_path / "ulbi-tracker.env"
     original = "GITHUB_WEBHOOK_SECRET=\nGITHUB_ORG=other-org\n"
     env_file.write_text(original, encoding="utf-8")
     r = _run_block(env_file)
     assert r.returncode == 0, r.stderr
     assert env_file.read_text(encoding="utf-8") == original
+
+
+@needs_tools
+def test_an_empty_secret_key_is_left_alone_but_stops_the_deploy_before_anything_changes(
+    tmp_path: Path,
+):
+    """WR-01 (surface): the deploy smoke check needs a live receiver, so an empty secret is
+    refused in the preflight, not after the old stack was replaced."""
+    env_file = tmp_path / "ulbi-tracker.env"
+    env_file.write_text("GITHUB_WEBHOOK_SECRET=\nGITHUB_ORG=other-org\n", encoding="utf-8")
+    assert _run_block(env_file).returncode == 0  # the keys block keeps it byte for byte
+    r = _run_check(env_file)
+    assert r.returncode == 1
+    assert "GITHUB_WEBHOOK_SECRET is empty" in r.stderr and "Nothing was changed" in r.stderr
+    assert "CHECK-PASSED" not in r.stdout
+
+
+@needs_tools
+@pytest.mark.parametrize(
+    "line",
+    [
+        "GITHUB_WEBHOOK_SECRET=short-but-not-empty-0123456789a",  # 31 characters
+        'GITHUB_WEBHOOK_SECRET="short-but-not-empty-0123456789a"',  # quotes are not counted
+        "GITHUB_WEBHOOK_SECRET=short-but-not-empty-0123456789a\r",  # a CRLF line ending
+        # the last line wins, as in compose
+        "GITHUB_WEBHOOK_SECRET=" + "a" * 64 + "\nGITHUB_WEBHOOK_SECRET=abc",
+    ],
+)
+def test_a_short_secret_stops_the_deploy_and_is_never_printed(tmp_path: Path, line: str):
+    env_file = tmp_path / "ulbi-tracker.env"
+    env_file.write_text(f"JWT_SECRET=x\n{line}\nGITHUB_ORG=o\n", encoding="utf-8")
+    r = _run_check(env_file)
+    assert r.returncode == 1
+    assert "shorter than 32 characters" in r.stderr and "Nothing was changed" in r.stderr
+    out = r.stdout + r.stderr
+    assert "short-but-not-empty" not in out and "abc" not in out.replace("GITHUB", "")
+
+
+@needs_tools
+@pytest.mark.parametrize(
+    "value",
+    ["x" * 32, "0123456789abcdef" * 4, '"' + "q" * 32 + '"', "'" + "s" * 40 + "'"],
+)
+def test_a_secret_of_32_or_more_characters_passes(tmp_path: Path, value: str):
+    env_file = tmp_path / "ulbi-tracker.env"
+    env_file.write_text(f"GITHUB_WEBHOOK_SECRET={value}\nGITHUB_ORG=o\n", encoding="utf-8")
+    r = _run_check(env_file)
+    assert r.returncode == 0, r.stderr
+    assert r.stdout == "CHECK-PASSED\n" and r.stderr == ""
+
+
+def test_the_secret_check_runs_after_the_keys_and_before_anything_changes():
+    text = _script()
+    check = text.index(CHECK_START)
+    assert text.index(END) < check < text.index(CHECK_END) < text.index("$DC build")
+    assert text.index(CHECK_END) < text.index("snapshot_db.py") < text.index("$DC run")
+    block = _block(CHECK_START, CHECK_END)
+    # The value is measured, never echoed, and dropped.
+    for line in block.splitlines():
+        if re.search(r"\b(log|echo|printf|die)\b", line):
+            assert "gh_value" not in line and "gh_len" not in line, line
+    assert "unset gh_value" in block
 
 
 def test_the_block_runs_before_the_build_and_the_env_file_is_rechecked():
@@ -121,30 +200,61 @@ def test_the_block_runs_before_the_build_and_the_env_file_is_rechecked():
     assert recheck < text.index("$DC build")
 
 
-def test_deploy_order_migrate_check_health_waits_and_webhook_smoke():
+def test_deploy_order_migrate_first_then_current_then_up_and_checks():
     text = _script()
+    migrate_run = 'RELEASE="$REL" $DC run --rm -T --no-deps migrate'
     order = [
         text.index("$DC build"),
         text.index("snapshot_db.py"),
+        text.index(migrate_run),
+        text.index('ln -sfn "$RDIR" "$BASE/current"'),
+        text.index('echo "RELEASE=$REL" >"$ENV_DIR/release.env"'),
         text.index("$DC up -d"),
         text.index("ulbi-tracker-migrate-1"),
         text.index("ulbi-tracker-api-1"),
         text.index("ulbi-tracker-worker-1"),
         text.index("/api/v1/github/webhook"),
+        text.index("install-edge-site.sh"),
     ]
     assert order == sorted(order), order
-    # A failed migration stops the deploy with the migrate logs; compose up's own failure is
-    # caught so the logs can be shown.
-    assert "|| up_rc=$?" in text
-    migrate = text[text.index("ulbi-tracker-migrate-1") : text.index("ulbi-tracker-api-1")]
-    assert '"exited 0"' in migrate and "$DC logs --tail 60 migrate" in migrate
-    assert "die " in migrate
-    worker = text[
-        text.index('die "api did not become healthy"') : text.index("/api/v1/github/webhook")
-    ]
+    # The migration is its own step: only one `up`, and only after the migration exited 0.
+    assert text.count("$DC up -d") == 1 and text.count(migrate_run) == 1
+    # `current` and release.env are written once, never again after the checks.
+    assert text.count('ln -sfn "$RDIR" "$BASE/current"') == 1
+    assert text.count('>"$ENV_DIR/release.env"') == 1
+
+
+def test_a_failed_migration_dies_before_anything_is_replaced():
+    text = _script()
+    step = text[text.index("# --- migrate first") : text.index("# --- record the release")]
+    assert "|| mig_rc=$?" in step
+    assert 'if [ "$mig_rc" != 0 ]' in step
+    # The tail of the captured output, not `$DC logs migrate` (that would be the previous
+    # deploy's container: `run --rm` leaves none of its own).
+    assert "printf '%s\\n' \"$mig_out\" | tail -n 60 >&2" in step
+    assert "$DC logs" not in step
+    assert "keeps serving" in step and re.search(r"^\s*die \"migrate failed", step, re.M)
+    assert "$DC up" not in step and "$BASE/current" not in step
+
+
+def test_after_up_every_failure_names_the_current_release_and_shows_logs():
+    text = _script()
+    after = text[text.index("$DC up -d") : text.index("# --- edge site")]
+    # IN-03: a failed `up` prints the api and worker logs before it dies.
+    up_fail = after[: after.index("ulbi-tracker-migrate-1")]
+    assert "|| up_rc=$?" in up_fail
+    assert "$DC logs --tail 60 migrate api worker >&2" in up_fail
+    assert 'die_current "compose up failed' in up_fail
+    # IN-04: the migrate container counts only when it comes from this release's image.
+    assert "{{.Config.Image}} {{.State.Status}} {{.State.ExitCode}}" in after
+    assert '"ulbi-tracker-api:$REL exited 0"' in after
+    # WR-02: no bare `die` after the release was recorded; each says `current` moved.
+    assert not re.search(r"(^|[|&{;]\s*)die \"", after, re.M), after
+    assert "die_current" in text[: text.index("$DC up -d")]  # defined before it is used
+    worker = after[after.index('die_current "api did not become healthy"') :]
     assert "ulbi-tracker-worker-1" in worker
     assert "seq 1 60" in worker and "$DC logs --tail 60 worker" in worker
-    assert 'die "worker did not become healthy"' in worker
+    assert 'die_current "worker did not become healthy"' in worker
 
 
 def test_the_webhook_smoke_expects_401_and_names_a_503_as_the_missing_secret():
@@ -153,8 +263,8 @@ def test_the_webhook_smoke_expects_401_and_names_a_503_as_the_missing_secret():
     smoke = smoke[: smoke.index("esac")]
     assert "--post-data='{}'" in smoke and "Content-Type: application/json" in smoke
     assert re.search(r"^\s*401\) log ", smoke, re.M)
-    assert re.search(r"^\s*503\) die .*GITHUB_WEBHOOK_SECRET missing", smoke, re.M)
-    assert re.search(r"^\s*\*\) die ", smoke, re.M)
+    assert re.search(r"^\s*503\) die_current .*GITHUB_WEBHOOK_SECRET missing", smoke, re.M)
+    assert re.search(r"^\s*\*\) die_current ", smoke, re.M)
 
 
 def test_no_line_prints_a_generated_secret():

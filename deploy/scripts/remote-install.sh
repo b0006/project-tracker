@@ -45,8 +45,9 @@ fi
 
 # --- github env keys (Phase 4, D-24): added once, never rotated, never printed ------
 # A key that is already there (even empty) is kept byte for byte: rotating the webhook secret
-# would silently break the live GitHub hook. The secret is generated on the box straight into
-# the env file; only the key name is ever logged. GITHUB_TOKEN, GITHUB_HOOK_ID and
+# would silently break the live GitHub hook. The check right after this block then refuses an
+# empty or short value before anything is replaced. The secret is generated on the box straight
+# into the env file; only the key name is ever logged. GITHUB_TOKEN, GITHUB_HOOK_ID and
 # GITHUB_HOOK_SCOPE are optional and added by hand by the lead (deploy/README.md "GitHub").
 umask 077
 if ! grep -q '^GITHUB_WEBHOOK_SECRET=' "$ENV_FILE" || ! grep -q '^GITHUB_ORG=' "$ENV_FILE"; then
@@ -65,6 +66,26 @@ if ! grep -q '^GITHUB_ORG=' "$ENV_FILE"; then
   log "added GITHUB_ORG to $ENV_FILE"
 fi
 # --- end github env keys -------------------------------------------------------------
+
+# --- github secret check (WR-01 surface): before the build, the snapshot or any container change
+# An empty secret makes the webhook smoke check below answer 503, and one under 32 characters makes
+# the production guard stop `migrate` and the api; either would only show after the stack was
+# replaced. The value is read into one variable, measured and dropped; it is never printed. The
+# last line wins (as in compose), and one pair of surrounding quotes is not counted.
+gh_value="$(sed -n 's/^GITHUB_WEBHOOK_SECRET=//p' "$ENV_FILE" | tail -n 1)"
+gh_value="${gh_value%$'\r'}"
+case "$gh_value" in
+  \"*\" | \'*\') [ "${#gh_value}" -lt 2 ] || gh_value="${gh_value:1:${#gh_value}-2}" ;;
+esac
+gh_len="${#gh_value}"
+unset gh_value
+if [ "$gh_len" -eq 0 ]; then
+  die "GITHUB_WEBHOOK_SECRET is empty in $ENV_FILE. Set a random value of at least 32 characters (openssl rand -hex 32, and the same on the GitHub hook), or delete the line so this script generates one. Nothing was changed"
+elif [ "$gh_len" -lt 32 ]; then
+  die "GITHUB_WEBHOOK_SECRET in $ENV_FILE is shorter than 32 characters: the production guard would stop migrate and the api. Nothing was changed"
+fi
+unset gh_len
+# --- end github secret check --------------------------------------------------------
 [ "$(stat -c '%a %U' "$ENV_FILE")" = "600 root" ] || die "$ENV_FILE must be root 0600"
 mkdir -p "$DATA/attachments" "$DATA/backups" "$BASE/releases"
 chmod 700 /var/lib/ulbi-tracker "$DATA"
@@ -77,10 +98,9 @@ log "compose build (release $REL)"
 RELEASE="$REL" $DC build --pull -q
 
 # --- pre-deploy DB snapshot (WR-12) --------------------------------------------------
-# `compose up` runs the one-shot `migrate` service first, which applies the new migrations
-# (`alembic upgrade head`); the new api and worker start only after it exits 0. Take a restore
-# point first, so a release that fails after the migration can go back to the old code with the
-# matching schema (deploy/README.md "Rollback"). Runs in a throwaway, network-less
+# The migration below runs right after this, while the current release keeps serving. Take a
+# restore point first, so a release that fails after the migration can go back to the old code
+# with the matching schema (deploy/README.md "Rollback"). Runs in a throwaway, network-less
 # container from the image just built; touches only $DATA. A failed snapshot stops the deploy
 # before anything changed.
 if [ -f "$DATA/tracker.db" ]; then
@@ -95,21 +115,52 @@ else
   log "no database yet (first deploy): no snapshot"
 fi
 
-log "compose up (migrate, then api + worker, then ui)"
-# Compose (v5, checked locally) recreates every container first, so the old api, worker and ui
-# stop, then starts `migrate` and only on exit 0 the new api and worker (then the ui). When the
-# migration fails, `up` stops with an error and the tracker stays down until a fix or a
-# rollback; keep going just far enough to show why.
+# --- migrate first, as its own step (04-20 follow-up, ADR 0016) ----------------------------
+# Compose (v5.6.1, checked locally) recreates and stops the old api, worker and ui *before* it
+# starts `migrate`, so letting `up` run the migration made every deploy an outage and left the
+# whole stack down when the migration failed. Instead, run the release's `migrate` service once
+# as a one-off container (`run --rm`: its exit code is the migration's, and nothing is left
+# behind to be misread later) while the current release keeps serving. Each revision is its own
+# transaction, so a failure leaves the DB at the last revision that succeeded; migrations must
+# therefore keep working with the previous release's code (_docs/MIGRATIONS.md).
+log "migrate (release $REL) while the current release keeps serving"
+mig_rc=0
+mig_out="$(RELEASE="$REL" $DC run --rm -T --no-deps migrate 2>&1)" || mig_rc=$?
+if [ "$mig_rc" != 0 ]; then
+  printf '%s\n' "$mig_out" | tail -n 60 >&2
+  die "migrate failed (exit $mig_rc); nothing was replaced and the current release keeps serving. A release that ships several revisions may have applied the first ones (see the log above); fix the migration and deploy again (deploy/README.md \"Rollback\" if the old code cannot run on them)"
+fi
+printf '%s\n' "$mig_out" | tail -n 20 | sed 's/^/remote: migrate: /'
+unset mig_out
+log "migrate exited 0"
+
+# --- record the release (WR-02 surface) -----------------------------------------------
+# From here on the database has this release's schema, so `current` and release.env name this
+# release even if a later check fails: the day-to-day `$DC` recipes (deploy/README.md) then never
+# start the previous release's image on the newer schema. The checks below gate only the
+# Caddy site file, the backup cron and the old-release cleanup; a failure says so (die_current).
+ln -sfn "$RDIR" "$BASE/current"
+echo "RELEASE=$REL" >"$ENV_DIR/release.env"
+chmod +x "$RDIR"/deploy/scripts/*.sh
+log "current -> $REL"
+die_current() { die "$* (release $REL is current and has the new schema; deploy/README.md \"Rollback\")"; }
+
+log "compose up (replaces api + worker, then ui; migrate re-runs as a no-op)"
 up_rc=0
 RELEASE="$REL" $DC up -d --remove-orphans || up_rc=$?
-
-mig="$(docker inspect -f '{{.State.Status}} {{.State.ExitCode}}' ulbi-tracker-migrate-1 2>/dev/null || echo missing)"
-if [ "$mig" != "exited 0" ]; then
-  $DC logs --tail 60 migrate >&2 || true
-  die "migrate did not exit 0 ($mig): the api, worker and ui are down. Roll back per deploy/README.md \"Rollback\" (snapshot pre-deploy-$REL.sqlite)"
+if [ "$up_rc" != 0 ]; then
+  # A new api that never gets healthy fails `up` through ui's depends_on before the health
+  # loop below could print anything (IN-03 surface).
+  $DC logs --tail 60 migrate api worker >&2 || true
+  die_current "compose up failed (exit $up_rc) after a successful migration"
 fi
-log "migrate exited 0"
-[ "$up_rc" = 0 ] || die "compose up failed (exit $up_rc) after a successful migration"
+# `up` re-ran migrate from this release's image. Trust its exit code only if the container is
+# this release's: a stale one from the previous deploy also says "exited 0" (IN-04 surface).
+mig="$(docker inspect -f '{{.Config.Image}} {{.State.Status}} {{.State.ExitCode}}' ulbi-tracker-migrate-1 2>/dev/null || echo missing)"
+if [ "$mig" != "ulbi-tracker-api:$REL exited 0" ]; then
+  $DC logs --tail 60 migrate >&2 || true
+  die_current "ulbi-tracker-migrate-1 is not this release's successful run ($mig)"
+fi
 
 st=starting
 for _ in $(seq 1 45); do
@@ -117,7 +168,7 @@ for _ in $(seq 1 45); do
   [ "$st" = "healthy" ] && break
   sleep 2
 done
-[ "$st" = "healthy" ] || { $DC logs --tail 60 api >&2 || true; die "api did not become healthy"; }
+[ "$st" = "healthy" ] || { $DC logs --tail 60 api >&2 || true; die_current "api did not become healthy"; }
 
 # The worker is healthy once its heartbeat file is fresh (first check ~30 s after start).
 st=starting
@@ -126,34 +177,32 @@ for _ in $(seq 1 60); do
   [ "$st" = "healthy" ] && break
   sleep 2
 done
-[ "$st" = "healthy" ] || { $DC logs --tail 60 worker >&2 || true; die "worker did not become healthy"; }
+[ "$st" = "healthy" ] || { $DC logs --tail 60 worker >&2 || true; die_current "worker did not become healthy"; }
 log "worker healthy"
 
 # --- origin smoke through the UI's nginx (what the edge talks to) ------------------
-health="$($DC exec -T ui wget -qO- http://127.0.0.1/api/v1/health)" || die "origin smoke failed: nginx -> api"
+health="$($DC exec -T ui wget -qO- http://127.0.0.1/api/v1/health)" || die_current "origin smoke failed: nginx -> api"
 log "origin: /api/v1/health -> $health"
-$DC exec -T ui wget -qO- http://127.0.0.1/ | grep -q '<div id="root">' || die "origin smoke failed: UI index"
+$DC exec -T ui wget -qO- http://127.0.0.1/ | grep -q '<div id="root">' || die_current "origin smoke failed: UI index"
 code="$($DC exec -T ui sh -c "wget -S -qO- --header='Host: $PUBLIC_HOST' --post-data='{}' --header='Content-Type: application/json' http://127.0.0.1/mcp/ 2>&1 | awk '/HTTP\//{print \$2; exit}'" || true)"
-[ "$code" = "401" ] || die "origin smoke failed: /mcp/ without a token should answer 401 (got '${code:-nothing}')"
+[ "$code" = "401" ] || die_current "origin smoke failed: /mcp/ without a token should answer 401 (got '${code:-nothing}')"
 log "origin: /mcp/ without a token -> 401 (auth gate on)"
 # The public GitHub webhook must refuse an unsigned delivery (fail-closed). 503 means the
-# receiver has no secret: GITHUB_WEBHOOK_SECRET is missing or empty in the env file.
+# receiver has no secret: GITHUB_WEBHOOK_SECRET is missing or empty in the env file (the
+# preflight check refuses that before anything changes; this is the backstop).
 code="$($DC exec -T ui sh -c "wget -S -qO- --post-data='{}' --header='Content-Type: application/json' http://127.0.0.1/api/v1/github/webhook 2>&1 | awk '/HTTP\//{print \$2; exit}'" || true)"
 case "$code" in
   401) log "origin: /api/v1/github/webhook unsigned -> 401 (fail-closed)" ;;
-  503) die "origin smoke failed: /api/v1/github/webhook answered 503: GITHUB_WEBHOOK_SECRET missing in $ENV_FILE" ;;
-  *) die "origin smoke failed: /api/v1/github/webhook unsigned should answer 401 (got '${code:-nothing}')" ;;
+  503) die_current "origin smoke failed: /api/v1/github/webhook answered 503: GITHUB_WEBHOOK_SECRET missing in $ENV_FILE" ;;
+  *) die_current "origin smoke failed: /api/v1/github/webhook unsigned should answer 401 (got '${code:-nothing}')" ;;
 esac
 docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}}:{{join $v.Aliases ","}} {{end}}' ulbi-tracker-ui-1 | grep -q 'ulbi-web' \
-  || die "the ui container does not carry the ulbi-web alias on the edge network"
+  || die_current "the ui container does not carry the ulbi-web alias on the edge network"
 
 # --- edge site -----------------------------------------------------------------------
 log "installing the edge site file"
 bash "$RDIR/deploy/scripts/install-edge-site.sh" --host "$PUBLIC_HOST"
 
-ln -sfn "$RDIR" "$BASE/current"
-echo "RELEASE=$REL" >"$ENV_DIR/release.env"
-chmod +x "$RDIR"/deploy/scripts/*.sh
 install -m 0644 "$RDIR/deploy/cron/ulbi-tracker-backup" /etc/cron.d/ulbi-tracker-backup
 
 # keep the last 3 releases (never volumes, never other projects' images)

@@ -44,9 +44,13 @@ Migrations run in the **one-shot `migrate` service**, not in the api ([ADR 0016]
 
 The production api command is exec-form uvicorn and never runs Alembic. The `CMD` at the end of [`api/Dockerfile`](../api/Dockerfile) still chains `alembic upgrade head && uvicorn …` for running the image on its own, but both compose files override it. The dev compose (`docker-compose.dev.yml`) has the same `migrate` + `worker` pair. Locally without Docker, run `.venv/bin/alembic upgrade head` from `api/` yourself.
 
-**A normal deploy still ships migrations for you** (`deploy/scripts/deploy.sh`): `remote-install.sh` snapshots the DB, runs `compose up`, then requires `ulbi-tracker-migrate-1` to be `exited 0` and prints its logs otherwise.
+**A normal deploy still ships migrations for you** (`deploy/scripts/deploy.sh`): `remote-install.sh` snapshots the DB, then runs the release's `migrate` service as its own step (`compose run --rm --no-deps migrate`) **while the previous release keeps serving**. If it fails, the deploy stops with the last 60 lines of its output and nothing is replaced. Only after it exits 0 does `compose up` replace the api, worker and ui (Compose stops the old containers first, so that swap is a few seconds without the api; `up`'s own `migrate` re-runs as a no-op and must exit 0 from the new image).
 
-**Current behaviour to know (Compose v5.6.1, 04-20 dry run):** `compose up` recreates and stops the old api, worker and ui *before* `migrate` starts. A deploy is a short outage (migration plus startup), and a failed migration leaves the whole stack down until a fix or a rollback (`deploy/README.md`, "Rollback and removal"). Nothing writes to the DB while `migrate` runs. Keep migrations short.
+**What that means for every migration:**
+
+- **It must work with the previous release's code.** The old api and worker keep reading and writing during the migration and until the swap. Add before you use (a new nullable column or one with a server default, a new table, a new index), and drop or rename only in a later release, once no running code reads the old shape. A new `NOT NULL` column without a default would break the old code's inserts in that window.
+- **Keep it short.** It takes the SQLite write lock (`BEGIN IMMEDIATE`, one transaction per revision), so the old release's writes wait on it (`busy_timeout` 5 s) and may fail while a long revision runs.
+- **A release with several revisions can stop halfway.** Each revision commits on its own; a failure leaves the DB at the last one that succeeded, with the previous release still running on it. Fix forward, or restore the pre-deploy snapshot (`deploy/README.md`, "Rollback and removal").
 
 ---
 
