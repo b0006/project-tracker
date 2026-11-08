@@ -16,5 +16,6 @@ export type {
 // reaches them only through this barrel. Run `npm run codegen` after changing a GitHub route.
 export { useGetTicketDevelopmentQuery, useResyncGithubMutation } from '@/shared/api'
 export { PrStateTag, ReviewTag, CiTag, LinkedOnlyTag, RevertTag } from './ui/GitHubTags'
+export { PrBadge } from './ui/PrBadge'
 // The one GitHub link guard lives in shared (04-10); this is a re-export, never a second copy.
 export { safeGithubUrl } from '@/shared/lib/safeGithubUrl'

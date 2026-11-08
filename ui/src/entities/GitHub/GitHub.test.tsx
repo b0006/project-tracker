@@ -2,6 +2,14 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { PrBadge, type PrSummary } from '@/entities/GitHub'
 
+// AntD's Tooltip measures its popup; jsdom has no ResizeObserver.
+class NoopResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+globalThis.ResizeObserver ??= NoopResizeObserver as unknown as typeof ResizeObserver
+
 const summary = (over: Partial<PrSummary> = {}): PrSummary => ({
   count: 1,
   state: 'open',

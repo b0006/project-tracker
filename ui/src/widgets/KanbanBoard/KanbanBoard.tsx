@@ -22,6 +22,7 @@ import {
   type TicketStatus,
 } from '@/entities/Ticket'
 import { useCycleLabels } from '@/entities/Cycle'
+import { PrBadge } from '@/entities/GitHub'
 import { useMeQuery } from '@/entities/User'
 import { errorMessage, getErrorCode } from '@/shared/api'
 import { getRouteTicket } from '@/shared/const/router'
@@ -114,10 +115,15 @@ function TicketCard({
         <Link to={getRouteTicket(t.key || t.id)} onPointerDown={(e) => e.stopPropagation()}>
           <strong>{t.title}</strong>
         </Link>
-        {/* The badge row renders only when a badge applies, so plain cards keep their height. */}
-        {(t.added_mid_cycle || t.carry_count > 0) && (
+        {/* The badge row renders only when a badge applies (mid-cycle, carried or a PR, D-25), so
+            plain cards keep their height. The PR badge has no pointer handlers: a drag from it
+            still moves the card. */}
+        {(t.added_mid_cycle || t.carry_count > 0 || t.pr) && (
           <div style={{ marginTop: 4 }}>
-            <TicketBadges ticket={t} />
+            <Space size={4} wrap>
+              <TicketBadges ticket={t} />
+              <PrBadge pr={t.pr} />
+            </Space>
           </div>
         )}
         <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 8 }}>

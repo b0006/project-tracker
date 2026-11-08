@@ -1,3 +1,5 @@
+import type { PrSummary } from '@/shared/api'
+
 export type TicketArea = 'FRONTEND' | 'BACKEND' | 'FULLSTACK' | 'INFRA' | 'DESIGN' | 'QA' | 'DOCS' | 'TRACKER'
 export type TicketStatus =
   | 'IDEA' | 'BACKLOG' | 'TODO' | 'IN_PROGRESS' | 'IN_REVIEW' | 'BLOCKED' | 'DONE' | 'WONTFIX'
@@ -25,6 +27,9 @@ export interface Ticket {
   cycle_key: string | null   // the cycle the ticket is in now (`2026-W46`), null when none
   added_mid_cycle: boolean   // joined that cycle after it started (D-15)
   carry_count: number        // how many closes carried it over (D-16)
+  // The most advanced driving PR (merged > open ready > draft > closed), null when none (D-25).
+  // Shape from the generated `PrSummary` (04-07): {count, state, review, ci}.
+  pr?: PrSummary | null
 }
 
 export interface TicketListResponse {

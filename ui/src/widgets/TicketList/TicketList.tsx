@@ -3,6 +3,7 @@ import { Space, Table, Tag, Typography } from 'antd'
 import type { CheckboxProps, TableColumnsType, TableProps } from 'antd'
 import type { SorterResult } from 'antd/es/table/interface'
 import { Link } from 'react-router-dom'
+import { PrBadge } from '@/entities/GitHub'
 import { TicketBadges, TicketKey, formatTicketKey, type Ticket } from '@/entities/Ticket'
 import { getRouteTicket } from '@/shared/const/router'
 import { PRIORITY_COLOR, STATUS_COLOR, TYPE_COLOR } from '@/shared/lib/tickets/display'
@@ -75,6 +76,7 @@ export const TicketList = ({
           <Space size={8} wrap>
             <Link to={getRouteTicket(t.key || t.id)}>{title}</Link>
             <TicketBadges ticket={t} />
+            <PrBadge pr={t.pr} />
           </Space>
         ),
       },
