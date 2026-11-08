@@ -37,6 +37,10 @@ export interface RefreshResult {
 
 let accessToken: string | null = null
 let tokenExpiresAt: number | null = null
+// Client clock minus server clock, measured when the token is set (a token is set straight after
+// the server minted it, so its `iat` is the server's "now"). The link window is server time, and a
+// device whose clock is off would otherwise open or close it at the wrong moment.
+let clockOffsetMs = 0
 // The in-flight refresh, shared so concurrent 401s refresh once.
 let refreshPromise: Promise<RefreshResult> | null = null
 // Session epoch: bumped whenever the token is cleared (logout, a dead session). A refresh that
@@ -62,11 +66,14 @@ export function setAccessToken(token: string | null): void {
     try {
       const payload = decodeJwtPayload(token)
       tokenExpiresAt = payload.exp * 1000
+      clockOffsetMs = typeof payload.iat === 'number' ? Date.now() - payload.iat * 1000 : 0
     } catch {
       tokenExpiresAt = null
+      clockOffsetMs = 0
     }
   } else {
     tokenExpiresAt = null
+    clockOffsetMs = 0
   }
   notify()
 }
@@ -78,6 +85,7 @@ export function getAccessToken(): string | null {
 export function clearAccessToken(): void {
   accessToken = null
   tokenExpiresAt = null
+  clockOffsetMs = 0
   refreshPromise = null
   epoch++
   notify()
@@ -104,14 +112,15 @@ export function getRefreshPromise(): Promise<RefreshResult> | null {
  * The fresh-link window of the current access token, or null (D-10, U10). The payload is decoded
  * without verification, for display only: the server decides whether the current password may
  * be skipped. Nothing read here is stored. Refreshed tokens carry no `amr`, so a reload ends the
- * window in the UI exactly as it does on the server.
+ * window in the UI exactly as it does on the server. `until` is on the client's clock: the
+ * server's `auth_time` shifted by the offset measured when the token was set.
  */
 export function getLinkSession(now = Date.now()): LinkSession | null {
   if (!accessToken) return null
   try {
     const payload = decodeJwtPayload(accessToken)
     if (payload.amr !== 'link' || typeof payload.auth_time !== 'number') return null
-    const until = payload.auth_time * 1000 + LINK_WINDOW_MS
+    const until = payload.auth_time * 1000 + LINK_WINDOW_MS + clockOffsetMs
     return until > now ? { until: new Date(until) } : null
   } catch {
     return null

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   clearAccessToken,
   getLinkSession,
@@ -14,10 +14,19 @@ const jwt = (payload: object) => `${b64url({ alg: 'none' })}.${b64url(payload)}.
 
 const NOW = Date.UTC(2026, 10, 13, 13, 20, 0)
 const nowSec = Math.floor(NOW / 1000)
-const base = { sub: '3', username: 'andrey', exp: nowSec + 3600, iat: nowSec - 60 }
+const base = { sub: '3', username: 'andrey', exp: nowSec + 3600, iat: nowSec }
 
 describe('getLinkSession', () => {
-  afterEach(() => clearAccessToken())
+  // By default the token is set at NOW on a client whose clock agrees with the server's: iat is
+  // NOW, so the measured offset is zero.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(NOW)
+  })
+  afterEach(() => {
+    clearAccessToken()
+    vi.useRealTimers()
+  })
 
   it('is null without a token', () => {
     expect(getLinkSession(NOW)).toBeNull()
@@ -53,6 +62,34 @@ describe('getLinkSession', () => {
     const token = jwt({ ...base, name: '~~~>>>???', amr: 'link', auth_time: nowSec })
     expect(token.split('.')[1]).toMatch(/[-_]/)
     setAccessToken(token)
+    expect(getLinkSession(NOW)?.until.getTime()).toBe(nowSec * 1000 + LINK_WINDOW_MS)
+  })
+
+  it('a client clock 20 minutes ahead still sees the window open straight after a link sign-in', () => {
+    const ahead = NOW + 20 * 60 * 1000
+    vi.setSystemTime(ahead)
+    // Minted now on the server: iat = auth_time = server now.
+    setAccessToken(jwt({ ...base, iat: nowSec, amr: 'link', auth_time: nowSec }))
+    expect(getLinkSession(ahead + 60_000)).toEqual({
+      until: new Date(nowSec * 1000 + LINK_WINDOW_MS + 20 * 60 * 1000),
+    })
+    // And it closes 15 minutes later on the client's own clock.
+    expect(getLinkSession(ahead + LINK_WINDOW_MS)).toBeNull()
+  })
+
+  it('a client clock 10 minutes behind closes the window when the server does', () => {
+    const behind = NOW - 10 * 60 * 1000
+    vi.setSystemTime(behind)
+    setAccessToken(jwt({ ...base, iat: nowSec, amr: 'link', auth_time: nowSec }))
+    expect(getLinkSession(behind + LINK_WINDOW_MS - 1000)).not.toBeNull()
+    expect(getLinkSession(behind + LINK_WINDOW_MS)).toBeNull()
+  })
+
+  it('a token without iat uses no offset', () => {
+    vi.setSystemTime(NOW + 20 * 60 * 1000)
+    const noIat: Record<string, unknown> = { ...base, amr: 'link', auth_time: nowSec }
+    delete noIat.iat
+    setAccessToken(jwt(noIat))
     expect(getLinkSession(NOW)?.until.getTime()).toBe(nowSec * 1000 + LINK_WINDOW_MS)
   })
 
