@@ -8,21 +8,37 @@ WONTFIX, IDEA, DONE) is reported in `held` and left alone; running it again chan
 Lead only, checked first in `github_service.reconcile_scope` (a member gets 403 even for a
 missing ticket); a malformed key is 422, a missing ticket 404.
 
+With a token (`GITHUB_TOKEN` patched; the client always runs on `httpx.MockTransport`, so no test
+reaches the network) the resync refetches each linked PR (pull, reviews, check suites, combined
+status for the head sha) and branch, with no session open, then applies the snapshots through the
+webhook `apply_*` path in one short transaction per ticket (`mode: fetched`). GitHub errors map
+to 502 codes and change nothing; a 403 from check suites keeps the stored CI state (RESEARCH A3).
+
 Links are seeded directly, like `test_github_development.py`.
 """
 
 from __future__ import annotations
 
+import asyncio
+import copy
+import time
+from datetime import UTC, datetime
 from typing import Any
 
+import httpx
+import pytest
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import select, update
 
+from src.api.v1 import github as github_routes
+from src.core.config import settings
 from src.core.db import SessionLocal
-from src.models import ActivityEvent, Ticket, User
+from src.integrations.github_client import GitHubClient, GitHubUnavailable
+from src.models import ActivityEvent, Ticket, TicketGitLink, User
 from src.services import ticket_service
 
-from .test_github_development import _pr, _set, _ticket
+from .github_helpers import load_fixture
+from .test_github_development import REPO, _branch, _pr, _set, _ticket
 
 URL = "/api/v1/github/resync"
 BOB_GH = 2002
@@ -198,3 +214,409 @@ async def test_a_malformed_key_is_422_and_a_missing_ticket_404(
 async def test_resync_needs_a_session(client: AsyncClient):
     r = await client.post(URL, json={})
     assert r.status_code == 401
+
+
+# ── Fetched mode: a server token refetches from GitHub ──────────────────────────────────────
+
+TOKEN = "ghp_test_token_not_real_0123456789"
+SHA = "4f48c45eed674219f476820bd9594026b36bf550"
+
+
+def _when(hour: int) -> str:
+    return datetime(2026, 11, 5, hour, tzinfo=UTC).isoformat().replace("+00:00", "Z")
+
+
+def rest_pull(
+    number: int,
+    ref: str,
+    *,
+    state: str = "open",
+    draft: bool = False,
+    merged: bool = False,
+    updated: int = 10,
+    sha: str = SHA,
+) -> dict[str, Any]:
+    """A `GET /pulls/{n}` answer in the shape of the real webhook fixture's `pull_request`."""
+    pull = copy.deepcopy(load_fixture("pull_request_opened_draft")["payload"]["pull_request"])
+    pull.update(
+        number=number,
+        state="closed" if merged else state,
+        draft=draft,
+        merged=merged,
+        merged_at=_when(updated) if merged else None,
+        updated_at=_when(updated),
+        title=f"PR {number}",
+        body=None,
+        html_url=f"https://github.com/{REPO}/pull/{number}",
+        requested_reviewers=[],
+    )
+    pull["user"] = {"login": "bob-dev", "id": BOB_GH, "type": "User"}
+    pull["head"]["ref"], pull["head"]["sha"] = ref, sha
+    pull["base"]["ref"] = "main"
+    for side in ("head", "base"):
+        pull[side]["repo"]["full_name"] = REPO
+        pull[side]["repo"]["default_branch"] = "main"
+    return pull
+
+
+class FakeGitHub:
+    """A recording MockTransport handler serving pulls, reviews, CI and branches."""
+
+    def __init__(self) -> None:
+        self.pulls: dict[int, dict[str, Any]] = {}
+        self.reviews: dict[int, list[dict[str, Any]]] = {}
+        self.suites: list[dict[str, Any]] | None = []  # None: check suites answer 403
+        self.statuses: list[dict[str, Any]] = []
+        self.branches: set[str] = set()
+        self.fail: tuple[str, int, dict[str, str]] | None = None  # (path part, status, headers)
+        self.delay = 0.0
+        self.paths: list[str] = []
+
+    async def __call__(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.raw_path.decode().split("?", 1)[0]
+        self.paths.append(path)
+        assert request.headers["authorization"] == f"Bearer {TOKEN}"
+        if self.delay:
+            await asyncio.sleep(self.delay)
+        if self.fail is not None and self.fail[0] in path:
+            return httpx.Response(self.fail[1], headers=self.fail[2], json={"message": "nope"})
+        rest = path.removeprefix(f"/repos/{REPO}/")
+        parts = rest.split("/")
+        if parts[0] == "pulls" and len(parts) == 2:
+            pull = self.pulls.get(int(parts[1]))
+            return httpx.Response(200, json=pull) if pull else httpx.Response(404, json={})
+        if parts[0] == "pulls" and parts[2] == "reviews":
+            return httpx.Response(200, json=self.reviews.get(int(parts[1]), []))
+        if parts[0] == "commits" and parts[2] == "check-suites":
+            if self.suites is None:
+                return httpx.Response(403, json={"message": "Resource not accessible"})
+            return httpx.Response(
+                200, json={"total_count": len(self.suites), "check_suites": self.suites}
+            )
+        if parts[0] == "commits" and parts[2] == "status":
+            return httpx.Response(
+                200,
+                json={
+                    "state": "success" if self.statuses else "pending",
+                    "total_count": len(self.statuses),
+                    "statuses": self.statuses,
+                },
+            )
+        if parts[0] == "branches":
+            ref = httpx.URL("http://x/" + parts[1]).path[1:]
+            return (
+                httpx.Response(200, json={"name": ref})
+                if ref in self.branches
+                else (httpx.Response(404, json={"message": "Branch not found"}))
+            )
+        return httpx.Response(404, json={})
+
+
+@pytest.fixture
+def github(monkeypatch) -> FakeGitHub:
+    """A server token plus a fake GitHub behind the resync route."""
+    fake = FakeGitHub()
+    monkeypatch.setattr(settings, "GITHUB_TOKEN", TOKEN)
+    monkeypatch.setattr(
+        github_routes,
+        "github_client",
+        lambda: GitHubClient.maybe(settings, transport=httpx.MockTransport(fake)),
+    )
+    return fake
+
+
+async def _mapped_bob(bob: User) -> None:
+    await _set(bob.id, github_login="bob-dev", github_user_id=BOB_GH)
+
+
+async def _link(ticket_id: int, number: int) -> dict[str, Any]:
+    async with SessionLocal() as db:
+        row = (
+            await db.execute(
+                select(TicketGitLink).where(
+                    TicketGitLink.ticket_id == ticket_id, TicketGitLink.pr_number == number
+                )
+            )
+        ).scalar_one()
+        return {
+            c: getattr(row, c) for c in ("state", "draft", "review_state", "ci_state", "source")
+        }
+
+
+async def test_a_pr_that_became_ready_moves_the_ticket_credited_to_its_author(
+    client: AsyncClient, lead: User, lead_auth: dict, bob: User, github: FakeGitHub
+):
+    await _mapped_bob(bob)
+    a = await _ticket(lead)
+    ref = f"feat/UL-{a}-work"
+    await _bobs_ready_pr(a, 7, ref=ref, draft=True, head_sha=SHA, review_state="none")
+    await _set_status(a, "IN_PROGRESS", lead)
+    github.pulls[7] = rest_pull(7, ref)  # GitHub now says: ready for review
+
+    body = await _resync(client, lead_auth, {"ticket": f"UL-{a}"})
+
+    assert body["mode"] == "fetched"
+    assert body["moved"] == [
+        {"key": f"UL-{a}", "from_status": "IN_PROGRESS", "to_status": "IN_REVIEW"}
+    ]
+    assert (body["tickets_checked"], body["tickets_moved"], body["tickets_failed"]) == (1, 1, 0)
+    assert await _status(a) == "IN_REVIEW"
+    move = (await _moves(a))[-1]
+    assert move.actor_id == bob.id
+    assert move.payload_json["via"] == "reconcile"
+    assert (await _link(a, 7))["draft"] is False
+    assert any(p.endswith("/pulls/7/reviews") for p in github.paths)
+    assert any(p.endswith(f"/commits/{SHA}/check-suites") for p in github.paths)
+    assert any(p.endswith(f"/commits/{SHA}/status") for p in github.paths)
+
+    again = await _resync(client, lead_auth, {"ticket": f"UL-{a}"})
+
+    assert again["mode"] == "fetched" and again["tickets_moved"] == 0
+    assert [m.payload_json["to"] for m in await _moves(a)] == ["IN_PROGRESS", "IN_REVIEW"]
+
+
+async def test_a_pr_closed_unmerged_moves_the_ticket_back_to_in_progress(
+    client: AsyncClient, lead: User, lead_auth: dict, bob: User, github: FakeGitHub
+):
+    await _mapped_bob(bob)
+    a = await _ticket(lead)
+    ref = f"feat/UL-{a}-work"
+    await _bobs_ready_pr(a, 8, ref=ref, head_sha=SHA)
+    await _set_status(a, "IN_REVIEW", lead)
+    github.pulls[8] = rest_pull(8, ref, state="closed")
+
+    body = await _resync(client, lead_auth, {"ticket": f"UL-{a}"})
+
+    assert body["moved"] == [
+        {"key": f"UL-{a}", "from_status": "IN_REVIEW", "to_status": "IN_PROGRESS"}
+    ]
+    assert (await _link(a, 8))["state"] == "closed"
+
+
+async def test_reviews_and_ci_are_refetched(
+    client: AsyncClient, lead: User, lead_auth: dict, bob: User, github: FakeGitHub
+):
+    await _mapped_bob(bob)
+    a = await _ticket(lead)
+    ref = f"feat/UL-{a}-work"
+    await _bobs_ready_pr(a, 5, ref=ref, head_sha=SHA, review_state="review_required")
+    await _set_status(a, "IN_REVIEW", lead)
+    github.pulls[5] = rest_pull(5, ref)
+    review = load_fixture("pull_request_review_changes_requested")["payload"]["review"]
+    github.reviews[5] = [{**review, "state": "CHANGES_REQUESTED", "submitted_at": _when(10)}]
+    suite = load_fixture("check_suite_failure")["payload"]["check_suite"]
+    github.suites = [{**suite, "head_sha": SHA, "updated_at": _when(10), "pull_requests": []}]
+
+    await _resync(client, lead_auth, {"ticket": f"UL-{a}"})
+
+    link = await _link(a, 5)
+    assert link["review_state"] == "changes_requested"
+    assert link["ci_state"] == "failure"
+
+
+async def test_check_suites_403_keeps_the_stored_ci_state(
+    client: AsyncClient, lead: User, lead_auth: dict, bob: User, github: FakeGitHub
+):
+    await _mapped_bob(bob)
+    a = await _ticket(lead)
+    ref = f"feat/UL-{a}-work"
+    checks = {
+        "head_sha": SHA,
+        "by_app": {
+            "github-actions": {"conclusion": "success", "updated_at": _when(9), "suite_id": 1}
+        },
+        "statuses": {},
+    }
+    await _bobs_ready_pr(a, 6, ref=ref, head_sha=SHA, ci_state="success", checks_json=checks)
+    github.pulls[6] = rest_pull(6, ref)
+    github.suites = None  # the fine-grained token may not read check suites
+
+    body = await _resync(client, lead_auth, {"ticket": f"UL-{a}"})
+
+    assert body["mode"] == "fetched" and body["tickets_failed"] == 0
+    assert (await _link(a, 6))["ci_state"] == "success"
+
+
+async def test_a_deleted_branch_is_refetched_as_deleted(
+    client: AsyncClient, lead: User, lead_auth: dict, github: FakeGitHub
+):
+    a = await _ticket(lead)
+    await _branch(a, f"feat/UL-{a}-gone", author_login="bob-dev", author_github_id=BOB_GH)
+    await _branch(a, f"feat/UL-{a}-kept")
+    github.branches = {f"feat/UL-{a}-kept"}
+
+    body = await _resync(client, lead_auth, {"ticket": f"UL-{a}"})
+
+    assert body["mode"] == "fetched"
+    assert any(p.endswith("/branches/feat%2FUL-" + f"{a}-gone") for p in github.paths)
+    async with SessionLocal() as db:
+        rows = await db.execute(
+            select(TicketGitLink.ref, TicketGitLink.state).where(
+                TicketGitLink.ticket_id == a, TicketGitLink.kind == "branch"
+            )
+        )
+        states = dict(rows.all())
+    assert states == {f"feat/UL-{a}-gone": "closed", f"feat/UL-{a}-kept": "open"}
+
+
+@pytest.mark.parametrize(
+    ("fail", "code"),
+    [
+        (("pulls", 401, {}), "github_token_rejected"),
+        (("pulls", 500, {}), "github_unavailable"),
+        (("pulls", 429, {}), "github_rate_limited"),
+        (("pulls", 403, {"x-ratelimit-remaining": "0"}), "github_rate_limited"),
+        (("/reviews", 502, {}), "github_unavailable"),
+    ],
+)
+async def test_a_github_error_is_a_502_with_a_stable_code_and_changes_nothing(
+    client: AsyncClient,
+    lead: User,
+    lead_auth: dict,
+    bob: User,
+    github: FakeGitHub,
+    fail: tuple[str, int, dict[str, str]],
+    code: str,
+):
+    await _mapped_bob(bob)
+    a = await _ticket(lead)
+    ref = f"feat/UL-{a}-work"
+    await _bobs_ready_pr(a, 7, ref=ref, draft=True, head_sha=SHA)
+    await _set_status(a, "IN_PROGRESS", lead)
+    github.pulls[7] = rest_pull(7, ref)
+    github.fail = fail
+    before = len(await _moves(a))
+
+    r = await client.post(URL, json={"ticket": f"UL-{a}"}, headers=lead_auth)
+
+    assert r.status_code == 502, r.text
+    assert r.json()["code"] == code
+    assert TOKEN not in r.text and "nope" not in r.text
+    assert await _status(a) == "IN_PROGRESS"
+    assert (await _link(a, 7))["draft"] is True
+    assert len(await _moves(a)) == before
+
+
+async def test_resync_all_counts_a_failed_ticket_and_moves_the_rest(
+    client: AsyncClient, lead: User, lead_auth: dict, bob: User, github: FakeGitHub
+):
+    await _mapped_bob(bob)
+    ok = await _ticket(lead)
+    broken = await _ticket(lead)
+    await _bobs_ready_pr(ok, 1, ref=f"feat/UL-{ok}-a", draft=True, head_sha=SHA)
+    await _bobs_ready_pr(broken, 2, ref=f"feat/UL-{broken}-b", draft=True, head_sha=SHA)
+    github.pulls[1] = rest_pull(1, f"feat/UL-{ok}-a")
+    github.fail = ("/pulls/2", 500, {})
+
+    body = await _resync(client, lead_auth, {})
+
+    assert body["mode"] == "fetched"
+    assert (body["tickets_checked"], body["tickets_failed"]) == (1, 1)
+    assert [m["key"] for m in body["moved"]] == [f"UL-{ok}"]
+    assert await _status(broken) == "TODO"
+
+
+async def test_resync_all_with_a_rejected_token_changes_nothing(
+    client: AsyncClient, lead: User, lead_auth: dict, github: FakeGitHub
+):
+    a = await _ticket(lead)
+    await _bobs_ready_pr(a, 1, ref=f"feat/UL-{a}-a", head_sha=SHA)
+    github.fail = ("/repos/", 401, {})
+
+    r = await client.post(URL, json={}, headers=lead_auth)
+
+    assert r.status_code == 502 and r.json()["code"] == "github_token_rejected"
+    assert await _status(a) == "TODO"
+
+
+async def test_fetch_pr_reads_one_pull_into_a_snapshot():
+    from src.worker import runners
+
+    fake = FakeGitHub()
+    fake.pulls[3] = rest_pull(3, "feat/UL-3-x", draft=True)
+    client = GitHubClient(TOKEN, transport=httpx.MockTransport(fake))
+    try:
+        snap = await runners.fetch_pr(client, REPO, 3)
+    finally:
+        await client.aclose()
+    assert (snap.repo, snap.number, snap.state, snap.draft) == (REPO, 3, "open", True)
+    assert snap.author.github_id == BOB_GH
+    fake.pulls.clear()
+    client = GitHubClient(TOKEN, transport=httpx.MockTransport(fake))
+    try:
+        with pytest.raises(GitHubUnavailable):
+            await runners.fetch_pr(client, REPO, 3)
+    finally:
+        await client.aclose()
+
+
+async def test_no_transaction_is_open_while_github_is_slow(file_db):
+    """Pitfall 8: while the fake GitHub sleeps 3 s, another session's write commits at once."""
+    from src.worker import runners
+
+    first, second = file_db
+    async with first() as db:
+        lead = User(
+            username="lead",
+            name="Lead",
+            role="lead",
+            password_hash="!",
+            is_active=True,
+            must_change_password=False,
+        )
+        db.add(lead)
+        await db.flush()
+        ticket = await ticket_service.create_ticket(
+            db,
+            actor=lead,
+            title="slow",
+            body_md="",
+            area="BACKEND",
+            status="TODO",
+            priority="MEDIUM",
+            type="TASK",
+            assignees=[],
+            labels=[],
+            due_date=None,
+        )
+        ref = f"feat/UL-{ticket.id}-slow"
+        db.add(
+            TicketGitLink(
+                ticket_id=ticket.id,
+                repo_full_name=REPO,
+                kind="pr",
+                pr_number=4,
+                ref=ref,
+                state="open",
+                draft=True,
+                base_ref="main",
+                default_branch="main",
+                drives=True,
+                head_sha=SHA,
+                author_login="bob-dev",
+                author_github_id=BOB_GH,
+            )
+        )
+        await db.commit()
+        ticket_id = ticket.id
+
+    fake = FakeGitHub()
+    fake.pulls[4] = rest_pull(4, ref)
+    fake.delay = 3.0
+    client = GitHubClient(TOKEN, transport=httpx.MockTransport(fake))
+    try:
+        task = asyncio.create_task(
+            runners.reconcile(first, actor=lead, ticket_ref=ticket_id, client=client)
+        )
+        await asyncio.sleep(0.5)  # the runner is now waiting on GitHub
+        assert not task.done()
+        started = time.monotonic()
+        async with second() as db:
+            await db.execute(update(User).where(User.id == lead.id).values(name="Lead 2"))
+            await db.commit()
+        assert time.monotonic() - started < 1.0
+        result = await task
+    finally:
+        await client.aclose()
+    assert result.mode == "fetched"
+    assert result.tickets_moved == 1
