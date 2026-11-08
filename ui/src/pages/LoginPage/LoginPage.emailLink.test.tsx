@@ -6,8 +6,9 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { authReducer } from '@/entities/User'
 import { clearAccessToken, getAccessToken, rtkApi } from '@/shared/api'
-// The page owns the step state, so the flow is driven through it (the tracer of 05.1-07).
-import { LoginPage } from '@/pages/LoginPage'
+// The page owns the step state, so the email-link flow is driven through it and lives with the
+// page (a feature test never imports a page).
+import { LoginPage } from './LoginPage'
 
 const makeStore = () =>
   configureStore({
