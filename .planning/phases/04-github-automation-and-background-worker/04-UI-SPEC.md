@@ -188,7 +188,7 @@ Voice (inherited): plain, short sentences in second person. No exclamation marks
 | Card title | **Development** |
 | Card extra (lead only) | **Resync** (default, small, `CloudSyncOutlined`, `aria-label="Resync UL-42 with GitHub"`) |
 | Group labels (12px secondary, no counts) | **Pull requests**, then **Branches**. Each only when non-empty |
-| PR row, line 1 | `PrStateTag` · PR title as an external link (one-line ellipsis, `title` = full title) · `ExportOutlined` suffix inside the link (`aria-hidden`) |
+| PR row, line 1 | `PrStateTag` · PR title as an external link (one-line ellipsis, `title` = full title) · `ExportOutlined` suffix inside the link (`aria-hidden`). The state tag never shrinks (`flex: none`) and is capped at 60 % of the row, so a long title ellipsizes instead of sliding under the tag, and a long `Merged into <branch>` tag ellipsizes (R2 ui CR-01) |
 | PR row, line 2 (12px secondary, wraps) | `project-tracker#12` · `feat/UL-42-login → main` · author · `updated {timestamp}` |
 | Author (mapped) | `UserAvatar` size 16 + `{Name}` |
 | Author (unmapped) | `@ivan-dev` with tooltip: Not mapped to a teammate yet. A lead can map it on the Users page. |
@@ -196,6 +196,7 @@ Voice (inherited): plain, short sentences in second person. No exclamation marks
 | `Linked only` tooltip | UL-42 is only mentioned in this PR's description or commits, so it doesn't move the ticket. Put UL-42 in the branch name or the PR title to let it move the ticket. |
 | `Revert` tooltip | This PR reverts earlier work. It's linked and flagged here, but it never moves the ticket. |
 | `Merged` into a non-default branch | Tag text `Merged into develop`; tooltip: Merged into develop, not main, so the ticket stays in review. |
+| Explained tags (`Linked only`, `Revert`, `Merged into develop`): screen-reader text | Visually hidden text, read once (R2 ui WR-02): `Linked only. {tooltip sentence}` · `Revert. {tooltip sentence}` · `Pull request: merged into develop, not main, so the ticket stays in review.` The tag is a tab stop whose tooltip opens on hover and focus, visual only (no `aria-describedby`) |
 | Branch row | `BranchesOutlined` · `feat/UL-42-login` (`Text code`, ellipsis, external link to the branch) · `project-tracker` (12px secondary) · `Linked only` when not driving · `Deleted` when deleted · `updated {timestamp}` (12px secondary) |
 | Branches shown | Only branches that are not the head of a listed PR (a branch with a PR is already in its PR row) |
 | Empty | Heading and body from **Core elements**, then **Copy branch**. Without a `branch_name` the button is omitted |
@@ -215,13 +216,13 @@ Voice (inherited): plain, short sentences in second person. No exclamation marks
 
 ### PR badge (board cards and ticket list rows)
 
-| State (`pr.state`) | Badge text | aria-label (built from the summary) |
+| State (`pr.state`) | Badge text | Screen-reader text (visually hidden in the state tag, built from the summary) |
 |--------------------|-----------|---------------------------------------|
 | `draft` | `Draft PR` | `Pull request: draft` |
 | `open` | `PR open` | `Pull request: open, review needed` (review word appended when not `none`) |
 | `merged` | `Merged` | `Pull request: merged` |
 | `closed` | `PR closed` | `Pull request: closed without merging` |
-| Extra tags (only the ones that need action) | `CI failing` (`CiTag` compact), `Changes requested` (`ReviewTag` compact) | appended to the aria-label: `, CI failing`, `, changes requested` |
+| Extra tags (only the ones that need action) | `CI failing` (`CiTag` compact), `Changes requested` (`ReviewTag` compact) | appended to the state tag's text: `, CI failing`, `, changes requested`; the compact tags themselves are `aria-hidden`, so the badge reads once (R2 ui WR-01) |
 | Tooltip | `{plural(count,'pull request')}. Most advanced: {state}. Review: {review word or 'none'}. CI: {ci word or 'none'}.` e.g. 2 pull requests. Most advanced: open. Review: approved. CI: passed. | |
 | No `pr` summary | Nothing renders; a card without badges keeps its height | |
 
@@ -292,7 +293,7 @@ Not on this page, by rule: PR counts per person, "PRs merged", review times per 
 | Sidebar item (lead only, after Users) | `GithubOutlined` **GitHub** |
 | Member on `/github` | `Result status="403"`, title **Leads only**, subTitle: Only a team lead can see the GitHub status. Your tickets still follow your branches and PRs. Extra: **Go to My work** (primary) |
 | Title | **GitHub** · meta (secondary 14px): `ulbi-project-group-12` |
-| Card **Status**: worker line | healthy (age ≤ 60 s): `Worker: last seen 4 s ago` · stale (> 60 s): `Worker: last seen 3 min ago. It may have stopped; scheduled drafts and GitHub updates wait until it's back.` · missing: `Worker: not running. Scheduled drafts and GitHub updates are paused.` |
+| Card **Status**: worker line | healthy (age ≤ 60 s): `Worker: last seen 4 s ago` · alive but its last tick failed (age ≤ 60 s, `last_tick_ok === false`; `null` stays healthy), `WarningOutlined`: `Worker: last seen 4 s ago, but its last run hit an error. GitHub updates may be delayed.` · stale (> 60 s): `Worker: last seen 3 min ago. It may have stopped; scheduled drafts and GitHub updates wait until it's back.` · missing: `Worker: not running. Scheduled drafts and GitHub updates are paused.` |
 | Webhook line | set + deliveries: `Webhook: on. Last delivery {timestamp} (pull_request).` · set, none yet: `Webhook: on. No deliveries yet. Send a ping from the hook's settings on GitHub.` · not set: `Webhook: off. GitHub deliveries are refused until GITHUB_WEBHOOK_SECRET is set on the server.` |
 | Token line | set: `GitHub token: set. Resync fetches fresh data from GitHub, and org invites are on.` · not set: `GitHub token: not set. Resync recomputes from the data the tracker already has, and org invites are off.` |
 | Missed deliveries line | sweep on: `Missed deliveries: recovered every 30 minutes.` · off: `Missed deliveries are recovered only by resync.` (D-23) |
@@ -304,8 +305,10 @@ Not on this page, by rule: PR counts per person, "PRs merged", review times per 
 | Card **Resync** | Body: Fetches every open ticket that has GitHub links and moves the ones that are behind. Tickets in BLOCKED, WONTFIX, IDEA or DONE are never moved. Without a token it recomputes from stored data only. Button **Resync all tickets** (primary, `CloudSyncOutlined`) |
 | Resync all confirm (not destructive) | Title: Resync every ticket with GitHub links? Content: This can take up to a minute and may move several tickets. Each move shows in the ticket's history, credited to the PR author. OK **Resync all** / Cancel **Not now** |
 | While running | The OK button stays `loading`; afterwards the confirm closes and the card shows the result |
-| Result (Alert success in the card, closable) | Checked {plural(n,'ticket')}: {m} moved, {k} already up to date. (+ ` {f} couldn't be fetched; try again later.` when f > 0, Alert warning) · no token: prefix `Recomputed from stored data.` |
+| Result (Alert success in the card, closable) | Checked {plural(n,'ticket')}: {m} moved, {k} already up to date. (+ ` {f} couldn't be fetched; try again later.` when f > 0, Alert warning) (+ ` It stopped before checking every ticket; the nightly resync finishes the rest, or run it again.` when the server time-boxed the run, `incomplete`, Alert warning) · no token: prefix `Recomputed from stored data.` |
 | Nothing to resync | Alert info: No open tickets have GitHub links yet. |
+| Stopped before checking any ticket (`incomplete`, 0 checked) | Alert warning: It stopped before checking every ticket; the nightly resync finishes the rest, or run it again. |
+| Cancel during a run | **Not now** / Esc while OK is loading only closes the confirm; **Resync all tickets** stays disabled until that run answers (one team run at a time) |
 | Card **Recent deliveries** | Last 20, newest first. Row: `{timestamp}` (12px secondary) · `pull_request.opened` (`Text code`) · `project-tracker` (12px secondary) · status tag `Processed` / `Ignored` / `Queued` / `Failed` · failed: the error, 12px secondary, one-line ellipsis with `title` |
 | Deliveries, empty | No deliveries yet. Once the webhook is set up, GitHub's ping shows up here. |
 | Page load error | **Couldn't load the GitHub status.** Action **Reload GitHub status** |
@@ -338,6 +341,9 @@ The planner may rename codes, but each one that reaches the UI gets exactly one 
 | `github_login_taken` | Another account already has this GitHub handle. |
 | `github_unavailable` | GitHub didn't answer. Nothing was changed; try again in a minute. |
 | `github_token_rejected` | GitHub refused the server's token. Check the token on the server, or resync without it. |
+| `github_rate_limited` | GitHub is rate-limiting the tracker. Try again in a few minutes. |
+| `invalid_pr_url` | Give a pull request URL from the team's GitHub org. (MCP `link_pr` only today; no UI caller) |
+| `pr_not_found` | GitHub has no such pull request, or the server's token can't see that repository. Check the PR number. (MCP `link_pr` only today; no UI caller) |
 | `unmapped_account_not_found` | That account was already mapped or dismissed. |
 | `system_user` | The GitHub account is built in and can't be changed. |
 
@@ -367,7 +373,7 @@ The planner may rename codes, but each one that reaches the UI gets exactly one 
 - Input: the ticket's `pr` summary from list/board responses (`{count, state, review, ci}`, D-25). `null` or missing → renders nothing.
 - Board: inside the existing badge row of `TicketCard`, after `TicketBadges`; the row's render condition becomes "mid-cycle, carried, or `pr`". List: in the Title cell's `Space` after `TicketBadges`.
 - One outlined state tag, plus `CI failing` and `Changes requested` compact tags only when they apply. Approved / passed / running show in the tooltip only (calm cards).
-- The tags are not links and not focusable; the full meaning is in the state tag's `aria-label` (Phase 3 StuckTag rule). They do not stop pointer events, so dragging a card from the badge still works.
+- The tags are not links and not focusable; the full meaning is visually hidden text inside the state tag (an AntD Tag is a role-less span, where ARIA 1.2 prohibits `aria-label`). The visible word, the icon and the compact `CI failing` / `Changes requested` tags are `aria-hidden`, so the badge reads once: `Pull request: open, changes requested, CI failing`. They do not stop pointer events, so dragging a card from the badge still works.
 
 ### 3. Development panel (`widgets/DevelopmentPanel`)
 
@@ -406,7 +412,7 @@ The planner may rename codes, but each one that reaches the UI gets exactly one 
 ### 7. GitHub page (`pages/GitHubPage`, `widgets/GitHubStatus`)
 
 - Data: one lead-only status call (worker heartbeat age in seconds as of the response, webhook / token / sweep flags, org, queue counts, unmapped count, last delivery), one jobs call (`GET /system/jobs`, D-07), one recent-deliveries call. Each card loads and fails on its own.
-- The status query polls every 15 s **while this page is mounted** (`pollingInterval: 15000`, `skipPollingIfUnfocused: true`); this is the only new polling, scoped to one lead-only page, so the worker age stays honest. The age shown is the server's number; the browser does not add its own clock.
+- The status query polls every 15 s **while this page is mounted** (`pollingInterval: 15000`, `skipPollingIfUnfocused: true`, plus `refetchOnFocus: true` so it agrees with the focus-refetched cards right after the ping check); this is the only new polling, scoped to one lead-only page, so the worker age stays honest. The age shown is the server's number; the browser does not add its own clock.
 - **Resync all tickets** → `modal.confirm` → `POST /github/resync {}` from the confirm's `onOk` (returns the promise, so OK shows `loading`) → result Alert in the card → invalidate status, jobs, `TicketList`, `team`.
 - Recent deliveries are read-only (no redeliver button: resync covers recovery, D-22, D-23).
 - Layout: `Row gutter={[16,16]}`: Status `Col xs={24} lg={12}`, Resync `Col xs={24} lg={12}`; Scheduled jobs and Recent deliveries full width below. Below `lg` everything stacks in that order.
@@ -418,10 +424,11 @@ The planner may rename codes, but each one that reaches the UI gets exactly one 
 
 ### 9. Accessibility and keyboard notes
 
-- Every GitHub tag carries text; state tags have an `aria-label` with the full meaning (badge: `Pull request: open, review needed, CI failing`).
+- Every GitHub tag carries its full meaning as visually hidden text (`shared/ui/VisuallyHidden`), never as an `aria-label` on the role-less tag span; the short visible word and the icon are `aria-hidden`, so it is read once (badge: `Pull request: open, review needed, CI failing`).
+- The explained tags in the Development panel (`Linked only`, `Revert`, `Merged into develop`) are tab stops: their tooltip opens on hover and on focus for sighted keyboard users, and is visual only (no `aria-describedby`), because the same sentence is already in the hidden text. Board cards and list rows have no focusable tags.
 - External links have an accessible name of the PR title and `ExportOutlined` is `aria-hidden`; the link `title` adds "(opens GitHub in a new tab)".
 - Resync buttons name the ticket (`aria-label="Resync UL-42 with GitHub"`); map buttons name both sides (`aria-label="Map @ivan-dev to Ivan Petrov"`); Dismiss names the login.
-- Status lines on `/github` are text with a colored icon (`aria-hidden`); the meaning is in the words. The worker line is `aria-live="polite"` so a stale/healthy change is announced once.
+- Status lines on `/github` are text with a colored icon (`aria-hidden`); the meaning is in the words. The visible worker line is not live (its age changes on every 15 s poll); a separate visually hidden `aria-live="polite"` region holds only the state word (`Worker healthy` / `Worker running with errors` / `Worker may have stopped` / `Worker not running`), so a state change is announced once and a poll that only moves the age is silent.
 - Modals trap and restore focus (AntD default). `prefers-reduced-motion`: no new animation (no spinning sync icons; `loading` buttons only).
 
 ### 10. Responsive layout
@@ -490,7 +497,7 @@ Copy for the empty and error states lives in the Copywriting Contract above. Thi
 | loading | Resync (ticket) | ✅ covered | Button `loading`, disabled until the response |
 | populated | Resync outcomes | ✅ covered | Four toasts (moved / up to date / recompute only / protected status) |
 | error | Resync failures | ✅ covered | `github_unavailable`, `github_token_rejected` copy; nothing changes |
-| populated | PR badge states | ✅ covered | Four state texts, two action tags, tooltip, aria-label |
+| populated | PR badge states | ✅ covered | Four state texts, two action tags, tooltip, screen-reader text read once |
 | empty | Ticket without `pr` | ✅ covered | Badge renders nothing; card height unchanged |
 | zero-one-many | Badge tooltip count | ✅ covered | `plural(count,'pull request')` |
 | empty | Person without open PRs | ✅ covered | No Open PRs group, no header |
@@ -510,7 +517,7 @@ Copy for the empty and error states lives in the Copywriting Contract above. Thi
 | partial | Map target already has a handle | ✅ covered | Replace-handle confirm |
 | error | Unmapped load / map / dismiss errors | ✅ covered | Reload Alert; `unmapped_account_not_found`, `github_login_taken` copy |
 | loading | GitHub page cards | ✅ covered | Skeleton per card; each card fails alone with its own reload |
-| populated | Worker line | ✅ covered | healthy / stale / not running copy with icon color and `aria-live` |
+| populated | Worker line | ✅ covered | healthy / last run hit an error / stale / not running copy with icon color; the state word in a hidden `aria-live` region |
 | partial | Webhook off / on with no deliveries / on | ✅ covered | Three webhook lines |
 | partial | Token / sweep present or not | ✅ covered | Two lines each, D-23 copy verbatim |
 | populated | Scheduled jobs | ✅ covered | Done / Running / Failed (attempt n of 3 + error) / Not run yet / Off |
@@ -554,7 +561,7 @@ YOLO mode: no questions were asked. Each pick is grounded in CONTEXT D-01..D-31,
 | U5 | The Development empty state teaches the key rule and reuses **Copy branch** | Zero new surface; the fastest way to make the next push link |
 | U6 | Per-ticket **Resync** is a lead-only small default button in the panel header, no confirm; whole-team **Resync all tickets** sits on the GitHub page behind a non-destructive confirm | D-22 lead-only; one ticket is forward-only and cheap, a team-wide run can move many tickets at once |
 | U7 | `CloudSyncOutlined` for resync | `SyncOutlined` already means **Regenerate from activity** |
-| U8 | The PR badge is one outlined state tag (`Draft PR` / `PR open` / `Merged` / `PR closed`) plus `CI failing` / `Changes requested` only when they apply; count, review and CI details go in the tooltip and aria-label | Calm cards; only actionable problems get space; color is never the only cue |
+| U8 | The PR badge is one outlined state tag (`Draft PR` / `PR open` / `Merged` / `PR closed`) plus `CI failing` / `Changes requested` only when they apply; count, review and CI details go in the tooltip and the state tag's screen-reader text | Calm cards; only actionable problems get space; color is never the only cue |
 | U9 | The badge also renders in ticket list rows, next to `TicketBadges` in the Title cell | Same summary field, one line of code |
 | U10 | Person cards get an **Open PRs** group after Blocked, only when non-empty, no counts | D-26 and the Phase 3 anti-surveillance rule |
 | U11 | The team **Waiting for review** card sits under **Stuck** in the left column, oldest first, with "Waiting N days" on the PR | DASH-03: flags on work, never on people; reuses the Stuck layout slot |
@@ -579,7 +586,7 @@ YOLO mode: no questions were asked. Each pick is grounded in CONTEXT D-01..D-31,
 | U30 | No new primary on Team, My work, the ticket page or the unmapped prompt; **Resync all tickets** is the only primary on `/github` | One accent per screen (Phase 3 U8) |
 | U31 | Resync outcomes are toasts for one ticket and an in-card Alert for the team run, with counts of tickets only | Tickets, not people; the team result stays visible after the confirm closes |
 | U32 | The synchronous resync path is assumed; if it would exceed ~60 s the planner moves it to a worker job and the card shows the job row instead | nginx's proxy timeout; recorded as an unresolved assumption, not hidden |
-| U33 | New error codes get one static line each in `getErrorCode.ts` (`github_login_invalid`, `github_login_taken`, `github_unavailable`, `github_token_rejected`, `unmapped_account_not_found`, `system_user`); names may change, the one-line rule does not | Phase 2 U11: copy is static per code |
+| U33 | New error codes get one static line each in `getErrorCode.ts` (`github_login_invalid`, `github_login_taken`, `github_unavailable`, `github_token_rejected`, `github_rate_limited`, `invalid_pr_url`, `pr_not_found`, `unmapped_account_not_found`, `system_user`); names may change, the one-line rule does not | Phase 2 U11: copy is static per code |
 | U34 | Phone (320 px): every new surface wraps instead of scrolling the page; the users table keeps its own horizontal scroll (x 880) | Phase 3 phone shell; no new breakpoints |
 
 ---
