@@ -40,6 +40,27 @@ const githubStatus = {
   last_delivery: null,
 }
 
+const architecture = {
+  id: 7,
+  path: 'tracker/architecture',
+  title: 'Architecture: Project Tracker',
+  source: 'repo',
+  kind: 'page',
+  status: null,
+  visibility: 'team',
+  superseded_by: null,
+  supersedes: [],
+  spec_labels: [],
+  body_md: '# Architecture: Project Tracker\n\n## Data model\n',
+  sections: [],
+  version: 1,
+  revision: 1,
+  author: null,
+  updated_at: '2026-11-08T13:20:00Z',
+  archived: false,
+  archived_at: null,
+}
+
 const lead = {
   id: 1,
   username: 'lead',
@@ -67,7 +88,7 @@ afterEach(() => {
 
 const Where = () => <output aria-label="location">{useLocation().pathname}</output>
 
-const renderRoute = (role: 'lead' | 'member') => {
+const renderRoute = (role: 'lead' | 'member', url = '/github') => {
   const user = { ...lead, id: role === 'lead' ? 1 : 4, role } as User
   const store = configureStore({
     reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
@@ -80,11 +101,12 @@ const renderRoute = (role: 'lead' | 'member') => {
     if (path === '/auth/me') return json(200, user)
     if (path === '/github/status') return json(200, githubStatus)
     if (path === '/system/jobs' || path === '/github/deliveries') return json(200, [])
+    if (path === '/docs/pages/by-path/tracker/architecture') return json(200, architecture)
     return json(404, { detail: 'nope', code: 'not_found' })
   })
   render(
     <Provider store={store}>
-      <MemoryRouter initialEntries={['/github']}>
+      <MemoryRouter initialEntries={[url]}>
         <App>
           <AppRouter />
           <Where />
@@ -117,5 +139,15 @@ describe('AppRouter: /github route', () => {
     renderRoute('lead')
     expect(await screen.findByText('Worker: last seen 4 s ago')).toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 3, name: 'GitHub' })).toBeInTheDocument()
+  })
+})
+
+describe('AppRouter: /docs routes', () => {
+  it('loads the lazy Docs page for a member, with no lead gate', async () => {
+    renderRoute('member', '/docs/tracker/architecture')
+    const heading = await screen.findByRole('heading', { level: 2, name: 'Data model' })
+    expect(heading).toHaveAttribute('id', 'data-model')
+    expect(screen.queryByText('Leads only')).toBeNull()
+    expect(requests).toContain('/docs/pages/by-path/tracker/architecture')
   })
 })

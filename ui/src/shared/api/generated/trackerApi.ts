@@ -2,6 +2,7 @@ import { rtkApi as api } from "../rtkApi";
 export const addTagTypes = [
   "auth",
   "cycles",
+  "docs",
   "github",
   "team",
   "reports",
@@ -90,6 +91,14 @@ const injectedRtkApi = api
       >({
         query: (queryArg) => ({ url: `/cycles/${queryArg.cycle}/unassigned` }),
         providesTags: ["cycles"],
+      }),
+      getDocPage: build.query<GetDocPageApiResponse, GetDocPageApiArg>({
+        query: (queryArg) => ({ url: `/docs/pages/by-path/${queryArg.path}` }),
+        providesTags: ["docs"],
+      }),
+      listDocTree: build.query<ListDocTreeApiResponse, ListDocTreeApiArg>({
+        query: () => ({ url: `/docs/tree` }),
+        providesTags: ["docs"],
       }),
       listGithubDeliveries: build.query<
         ListGithubDeliveriesApiResponse,
@@ -368,6 +377,14 @@ export type CycleUnassignedApiArg = {
   /** current | next | 2026-W46 */
   cycle: string;
 };
+export type GetDocPageApiResponse =
+  /** status 200 Successful Response */ DocPageResponse;
+export type GetDocPageApiArg = {
+  path: string;
+};
+export type ListDocTreeApiResponse =
+  /** status 200 Successful Response */ DocTreeResponse;
+export type ListDocTreeApiArg = void;
 export type ListGithubDeliveriesApiResponse =
   /** status 200 Successful Response */ DeliveryRow[];
 export type ListGithubDeliveriesApiArg = {
@@ -652,6 +669,53 @@ export type PlanRequest = {
 export type UnassignedResponse = {
   cycle: CycleResponse;
   items: TicketResponse[];
+};
+export type DocAuthor = {
+  id: number;
+  name: string;
+  username: string;
+};
+export type DocSectionRef = {
+  anchor: string;
+  heading: string;
+  level: number;
+};
+export type DocRef = {
+  path: string;
+  title: string;
+};
+export type DocPageResponse = {
+  archived: boolean;
+  archived_at: string | null;
+  author: DocAuthor | null;
+  body_md: string;
+  id: number;
+  kind: string;
+  path: string;
+  revision: number;
+  sections: DocSectionRef[];
+  source: string;
+  spec_labels: string[];
+  status: string | null;
+  superseded_by: DocRef | null;
+  supersedes: DocRef[];
+  title: string;
+  updated_at: string;
+  version: number;
+  visibility: string;
+};
+export type DocTreeRow = {
+  kind: string;
+  path: string;
+  position: number;
+  source: string;
+  spec_labels: string[];
+  status: string | null;
+  title: string;
+  visibility: string;
+};
+export type DocTreeResponse = {
+  pages: DocTreeRow[];
 };
 export type DeliveryRow = {
   action: string | null;
@@ -1026,6 +1090,10 @@ export const {
   usePlanCycleMutation,
   useCycleUnassignedQuery,
   useLazyCycleUnassignedQuery,
+  useGetDocPageQuery,
+  useLazyGetDocPageQuery,
+  useListDocTreeQuery,
+  useLazyListDocTreeQuery,
   useListGithubDeliveriesQuery,
   useLazyListGithubDeliveriesQuery,
   useResyncGithubMutation,

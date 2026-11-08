@@ -1,3 +1,5 @@
+import { lazy, Suspense, type ReactNode } from 'react'
+import { Skeleton } from 'antd'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { LoginPage } from '@/pages/LoginPage'
 import { MyWorkPage } from '@/pages/MyWorkPage'
@@ -27,6 +29,7 @@ import {
   getRouteChangePassword,
   getRouteCycles,
   getRouteDashboard,
+  getRouteDocs,
   getRouteGitHub,
   getRouteHealth,
   getRouteLogin,
@@ -39,6 +42,13 @@ import {
   getRouteUsers,
   RoutePaths,
 } from '@/shared/const/router'
+
+// The first lazy page (D-16): the docs space loads on its first visit, not with the app.
+const DocsPage = lazy(() => import('@/pages/DocsPage').then((m) => ({ default: m.DocsPage })))
+
+const PageFallback = ({ children }: { children: ReactNode }) => (
+  <Suspense fallback={<Skeleton active title paragraph={{ rows: 8 }} />}>{children}</Suspense>
+)
 
 export const AppRouter = () => (
   <Routes>
@@ -106,6 +116,23 @@ export const AppRouter = () => (
         }
       />
       <Route path={getRouteSettings()} element={<SettingsPage />} />
+      {/* For everyone: lead-only controls hide by role and the server enforces (D-07, D-16). */}
+      <Route
+        path={getRouteDocs()}
+        element={
+          <PageFallback>
+            <DocsPage />
+          </PageFallback>
+        }
+      />
+      <Route
+        path={RoutePaths.docsPage}
+        element={
+          <PageFallback>
+            <DocsPage />
+          </PageFallback>
+        }
+      />
     </Route>
     <Route path="*" element={<Navigate to={getRouteRoot()} replace />} />
   </Routes>
