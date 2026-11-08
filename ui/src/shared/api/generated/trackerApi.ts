@@ -464,6 +464,12 @@ export type CycleCounts = {
   tickets: number;
   unassigned: number;
 };
+export type PrSummary = {
+  ci: "none" | "pending" | "success" | "failure";
+  count: number;
+  review: "none" | "review_required" | "approved" | "changes_requested";
+  state: "open" | "draft" | "merged" | "closed";
+};
 export type TicketResponse = {
   added_mid_cycle?: boolean;
   area: string;
@@ -478,6 +484,7 @@ export type TicketResponse = {
   id: number;
   key: string;
   labels: string[];
+  pr?: PrSummary | null;
   priority: string;
   reporter_id: number;
   status: string;

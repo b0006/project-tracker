@@ -6,6 +6,7 @@ from typing import Annotated, Any
 from pydantic import BaseModel, Field, WithJsonSchema, field_validator
 
 from ..core.enums import AREAS, PRIORITIES, STATUSES, TYPES
+from .github import PrSummary
 
 # WR-API-05: a ticket ref exactly as the client sent it (REST plan lists, every MCP `ticket`
 # argument). A lax `str | int` turned JSON `true` into 1 and `3.0` into 3 before
@@ -192,6 +193,9 @@ class TicketResponse(BaseModel):
     cycle_key: str | None = None
     added_mid_cycle: bool = False
     carry_count: int = 0
+    # The most advanced driving PR (D-25): merged > open ready > draft > closed, with its review
+    # and CI state; null when no PR drives the ticket. One ticket_git_links query per page.
+    pr: PrSummary | None = None
 
 
 class TicketListResponse(BaseModel):

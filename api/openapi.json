@@ -1745,6 +1745,53 @@
         "title": "PlanResponse",
         "type": "object"
       },
+      "PrSummary": {
+        "description": "The most advanced driving PR of a ticket (merged > open ready > draft > closed), on every\nREST ticket row. `count` is the number of driving PRs; revert and linked-only PRs are not\ncounted, so a ticket with only those has `pr: null`.",
+        "properties": {
+          "ci": {
+            "enum": [
+              "none",
+              "pending",
+              "success",
+              "failure"
+            ],
+            "title": "Ci",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "review": {
+            "enum": [
+              "none",
+              "review_required",
+              "approved",
+              "changes_requested"
+            ],
+            "title": "Review",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "open",
+              "draft",
+              "merged",
+              "closed"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "state",
+          "review",
+          "ci"
+        ],
+        "title": "PrSummary",
+        "type": "object"
+      },
       "RefreshResponse": {
         "properties": {
           "access_token": {
@@ -2840,6 +2887,16 @@
             },
             "title": "Labels",
             "type": "array"
+          },
+          "pr": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PrSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "priority": {
             "title": "Priority",
