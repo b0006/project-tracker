@@ -1,7 +1,8 @@
 import { trackerApi } from '@/shared/api'
 
-// The generated docs endpoints all use their OpenAPI tag ('docs'). Kept here, not in the
-// generated file, which codegen overwrites:
+// The generated docs endpoints all use their OpenAPI tag ('docs'). Every docs query's tags are
+// overridden here, so nothing provides 'docs' and no write invalidates it; a new docs query must get
+// its own entry below. Kept here, not in the generated file, which codegen overwrites:
 // - a page caches per path (`Doc`, id = the path the page asked with), so a save or a sync of one
 //   page (05-07 onwards) refetches that page only;
 // - the tree (`DocTree`) is one payload: every page the caller may see, ordered by path. A new,
@@ -60,13 +61,12 @@ trackerApi.enhanceEndpoints({
     },
     createDocPage: {
       invalidatesTags: (result) =>
-        result ? ['docs', 'DocTree', 'DocHistory', 'team', { type: 'Doc', id: result.path }] : [],
+        result ? ['DocTree', 'DocHistory', 'team', { type: 'Doc', id: result.path }] : [],
     },
     saveDocPage: {
       invalidatesTags: (result) =>
         result?.changed
           ? [
-              'docs',
               'DocTree',
               'DocHistory',
               'team',
@@ -89,7 +89,7 @@ trackerApi.enhanceEndpoints({
     },
     archiveDocPage: {
       invalidatesTags: (result) =>
-        result ? ['docs', 'DocTree', 'team', { type: 'Doc', id: result.path }] : [],
+        result ? ['DocTree', 'team', { type: 'Doc', id: result.path }] : [],
       async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
         try {
           const { data } = await queryFulfilled
@@ -101,7 +101,7 @@ trackerApi.enhanceEndpoints({
     },
     unarchiveDocPage: {
       invalidatesTags: (result) =>
-        result ? ['docs', 'DocTree', 'team', { type: 'Doc', id: result.path }] : [],
+        result ? ['DocTree', 'team', { type: 'Doc', id: result.path }] : [],
       async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
         try {
           const { data } = await queryFulfilled
