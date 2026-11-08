@@ -1,0 +1,20 @@
+import './api/cacheTags'
+
+export type {
+  PullRequestRow,
+  BranchRow,
+  DevelopmentResponse,
+  GitAuthor,
+  PrSummary,
+  ResyncResponse,
+  TeamPr,
+  PrState,
+  ReviewState,
+  CiState,
+} from './model/types'
+// GitHub endpoints are generated from the OpenAPI schema (tag `github`); the rest of the UI
+// reaches them only through this barrel. Run `npm run codegen` after changing a GitHub route.
+export { useGetTicketDevelopmentQuery, useResyncGithubMutation } from '@/shared/api'
+export { PrStateTag, ReviewTag, CiTag, LinkedOnlyTag, RevertTag } from './ui/GitHubTags'
+// The one GitHub link guard lives in shared (04-10); this is a re-export, never a second copy.
+export { safeGithubUrl } from '@/shared/lib/safeGithubUrl'

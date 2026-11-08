@@ -1,0 +1,270 @@
+import { Fragment, type CSSProperties, type ReactNode } from 'react'
+import { Alert, Button, Card, Empty, Flex, Skeleton, Tag, Tooltip, Typography, theme } from 'antd'
+import { BranchesOutlined, ExportOutlined } from '@ant-design/icons'
+import {
+  CiTag,
+  LinkedOnlyTag,
+  PrStateTag,
+  ReviewTag,
+  RevertTag,
+  safeGithubUrl,
+  useGetTicketDevelopmentQuery,
+  type BranchRow,
+  type GitAuthor,
+  type PullRequestRow,
+} from '@/entities/GitHub'
+import { CopyBranchButton } from '@/features/CopyBranch'
+import { formatTimestamp } from '@/shared/lib/formatTimestamp'
+import { UserAvatar } from '@/shared/ui/UserAvatar'
+
+const { Text } = Typography
+
+interface Props {
+  /** The ref the page was opened with (`UL-42`); also the cache id of the query. */
+  ticketRef: string
+  ticketKey: string
+  branchName?: string | null
+}
+
+const ELLIPSIS: CSSProperties = {
+  minWidth: 0,
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  whiteSpace: 'nowrap',
+}
+
+/**
+ * An external GitHub link, or the same text without a link when the server URL is not a plain
+ * `https://github.com/` one (UI-SPEC "External links", T-04-31). The text is always React text.
+ */
+const ExternalText = ({
+  url,
+  title,
+  children,
+}: {
+  url: string | null | undefined
+  title: string
+  children: ReactNode
+}) => {
+  const href = safeGithubUrl(url)
+  if (!href) {
+    return (
+      <span title={title} style={ELLIPSIS}>
+        {children}
+      </span>
+    )
+  }
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      title={`${title} (opens GitHub in a new tab)`}
+      style={{ display: 'inline-flex', alignItems: 'center', gap: 4, minWidth: 0 }}
+    >
+      <span style={ELLIPSIS}>{children}</span>
+      <ExportOutlined aria-hidden="true" style={{ flex: 'none' }} />
+    </a>
+  )
+}
+
+/** Mapped: initials avatar + name (never a GitHub avatar image, U12). Unmapped: `@login`. */
+const Author = ({ author }: { author: GitAuthor }) => {
+  if (author.user_id !== null && author.name) {
+    return (
+      <Flex component="span" align="center" gap={4} style={{ display: 'inline-flex' }}>
+        <UserAvatar name={author.name} size={16} />
+        {author.name}
+      </Flex>
+    )
+  }
+  if (author.login) {
+    return (
+      <Tooltip title="Not mapped to a teammate yet. A lead can map it on the Users page.">
+        <span>{`@${author.login}`}</span>
+      </Tooltip>
+    )
+  }
+  return null
+}
+
+/** `a · b · c`, wrapping, in the 12px secondary meta style. */
+const MetaLine = ({ parts }: { parts: ReactNode[] }) => {
+  const { token } = theme.useToken()
+  return (
+    <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
+      {parts.map((p, i) => (
+        <Fragment key={i}>
+          {i > 0 && ' · '}
+          {p}
+        </Fragment>
+      ))}
+    </Text>
+  )
+}
+
+const PrRowView = ({ pr, ticketKey }: { pr: PullRequestRow; ticketKey: string }) => {
+  const title = pr.title || `PR #${pr.number}`
+  const mergedElsewhere =
+    pr.state === 'merged' && !pr.merged_into_default && pr.base_ref ? pr.base_ref : null
+  const refs = pr.base_ref ? `${pr.head_ref} → ${pr.base_ref}` : pr.head_ref
+  const author = <Author author={pr.author} />
+  const meta: ReactNode[] = [
+    <Text code key="ref">{`${pr.repo_name}#${pr.number}`}</Text>,
+    <Text code key="refs">{refs}</Text>,
+    ...(pr.author.login || pr.author.name ? [author] : []),
+    `updated ${formatTimestamp(pr.updated_at)}`,
+  ]
+  const hasTags =
+    pr.review_state !== 'none' || pr.ci_state !== 'none' || !pr.drives || pr.is_revert
+
+  return (
+    <Flex vertical gap={4} data-testid="pr-row">
+      <Flex align="center" gap={8} style={{ minWidth: 0 }}>
+        <span style={{ flex: 'none' }}>
+          <PrStateTag
+            state={pr.state}
+            draft={pr.draft}
+            mergedInto={mergedElsewhere}
+            defaultBranch={pr.default_branch}
+          />
+        </span>
+        <ExternalText url={pr.url} title={title}>
+          {title}
+        </ExternalText>
+      </Flex>
+      <MetaLine parts={meta} />
+      {hasTags && (
+        <Flex wrap gap={4}>
+          <ReviewTag state={pr.review_state} />
+          <CiTag state={pr.ci_state} />
+          {!pr.drives && <LinkedOnlyTag ticketKey={ticketKey} />}
+          {pr.is_revert && <RevertTag />}
+        </Flex>
+      )}
+    </Flex>
+  )
+}
+
+const BranchRowView = ({ branch, ticketKey }: { branch: BranchRow; ticketKey: string }) => {
+  const { token } = theme.useToken()
+  const small = { fontSize: token.fontSizeSM }
+  return (
+    <Flex align="center" wrap gap={8} data-testid="branch-row" style={{ minWidth: 0 }}>
+      <BranchesOutlined aria-hidden="true" />
+      <Text code style={{ minWidth: 0, maxWidth: '100%', display: 'inline-flex' }}>
+        {/* A deleted branch has no page on GitHub any more: its name stays, without a link. */}
+        <ExternalText url={branch.exists ? branch.url : null} title={branch.ref}>
+          {branch.ref}
+        </ExternalText>
+      </Text>
+      <Text type="secondary" style={small}>
+        {branch.repo_name}
+      </Text>
+      {!branch.drives && <LinkedOnlyTag ticketKey={ticketKey} kind="branch" />}
+      {!branch.exists && <Tag variant="outlined">Deleted</Tag>}
+      <Text type="secondary" style={small}>
+        {`updated ${formatTimestamp(branch.updated_at)}`}
+      </Text>
+    </Flex>
+  )
+}
+
+const Group = ({ label, children }: { label: string; children: ReactNode[] }) => {
+  const { token } = theme.useToken()
+  return (
+    <Flex vertical>
+      <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
+        {label}
+      </Text>
+      {children.map((child, i) => (
+        <div
+          key={i}
+          style={{
+            padding: '8px 0',
+            borderTop: i === 0 ? undefined : `1px solid ${token.colorBorderSecondary}`,
+          }}
+        >
+          {child}
+        </div>
+      ))}
+    </Flex>
+  )
+}
+
+/**
+ * What GitHub knows about the ticket (D-25, UI-SPEC "Development panel", Contract 3): its PRs
+ * with state, review and CI, and its branches, in the server's order (driving first). It loads on
+ * its own, so a failure stays inside the card and the rest of the ticket page keeps working. It
+ * refetches when the tab regains focus, so a teammate's push shows without polling. The card
+ * grows with its rows; there is no inner scroll.
+ */
+export const DevelopmentPanel = ({ ticketRef, ticketKey, branchName }: Props) => {
+  // currentData, not data: data keeps the previous ticket's links while the next one loads.
+  const { currentData, isFetching, isError, refetch } = useGetTicketDevelopmentQuery(
+    { ticketRef },
+    { refetchOnFocus: true, refetchOnMountOrArgChange: true },
+  )
+
+  const prs = currentData?.pull_requests ?? []
+  // The server already hides a branch that is the head of a listed PR; the UI holds the same
+  // line, so a branch never shows twice.
+  const heads = new Set(prs.map((p) => `${p.repo}\n${p.head_ref}`))
+  const branches = (currentData?.branches ?? []).filter((b) => !heads.has(`${b.repo}\n${b.ref}`))
+
+  let body: ReactNode
+  if (!currentData && isError) {
+    body = (
+      <Alert
+        type="error"
+        showIcon
+        title="Couldn't load the development status."
+        description="Check your connection and try again."
+        action={<Button onClick={() => void refetch()}>Reload development status</Button>}
+      />
+    )
+  } else if (!currentData && isFetching) {
+    body = <Skeleton active title={false} paragraph={{ rows: 2 }} />
+  } else if (prs.length === 0 && branches.length === 0) {
+    body = (
+      <Empty
+        image={Empty.PRESENTED_IMAGE_SIMPLE}
+        description={
+          <Flex vertical gap={4}>
+            <Text strong>No branches or pull requests yet</Text>
+            <Text type="secondary">
+              {`Push a branch with ${ticketKey} in its name, or put ${ticketKey} in a PR title, and this ticket moves on its own.`}
+            </Text>
+          </Flex>
+        }
+      >
+        <CopyBranchButton branchName={branchName} />
+      </Empty>
+    )
+  } else {
+    body = (
+      <Flex vertical gap={16}>
+        {prs.length > 0 && (
+          <Group label="Pull requests">
+            {prs.map((pr) => (
+              <PrRowView key={pr.id} pr={pr} ticketKey={ticketKey} />
+            ))}
+          </Group>
+        )}
+        {branches.length > 0 && (
+          <Group label="Branches">
+            {branches.map((b) => (
+              <BranchRowView key={b.id} branch={b} ticketKey={ticketKey} />
+            ))}
+          </Group>
+        )}
+      </Flex>
+    )
+  }
+
+  return (
+    <Card size="small" title="Development">
+      {body}
+    </Card>
+  )
+}

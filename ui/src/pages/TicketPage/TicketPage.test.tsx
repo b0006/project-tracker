@@ -104,8 +104,28 @@ describe('TicketPage /tickets/:ref', () => {
 
     expect(await screen.findByText('UL-42 — Fix login')).toBeInTheDocument()
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/tickets/UL-42'))
-    expect(screen.getByRole('button', { name: /Copy branch/ })).toBeInTheDocument()
+    // The title card's Copy branch; the Development card's empty state may add a second one.
+    expect(screen.getAllByRole('button', { name: /Copy branch/ }).length).toBeGreaterThanOrEqual(1)
     expect(screen.getByTitle('feat/UL-42-fix-login')).toBeInTheDocument()
+  })
+
+  it('shows the Development card second in the main column, before Attachments (U2)', async () => {
+    fetchMock.mockImplementation(async (input: unknown) => {
+      const path = new URL(urlOf(input)).pathname
+      if (path.endsWith('/tickets/42')) return json(200, TICKET)
+      if (path.endsWith('/tickets/UL-42/development')) {
+        return json(200, { ticket_key: 'UL-42', pull_requests: [], branches: [] })
+      }
+      return json(200, [])
+    })
+    renderAt('/tickets/UL-42')
+    expect(await screen.findByText('No branches or pull requests yet')).toBeInTheDocument()
+    const titles = Array.from(document.querySelectorAll('.ant-card-head-title')).map(
+      (el) => el.textContent,
+    )
+    expect(titles.indexOf('Development')).toBeGreaterThanOrEqual(0)
+    expect(titles.indexOf('Development')).toBeLessThan(titles.indexOf('Attachments'))
+    expect(screen.getAllByRole('button', { name: /Copy branch/ })).toHaveLength(2)
   })
 
   it('/tickets/abc shows the invalid-ref copy without calling fetch', async () => {

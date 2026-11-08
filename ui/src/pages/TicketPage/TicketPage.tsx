@@ -16,6 +16,7 @@ import { CommentsFeed } from '@/widgets/CommentsFeed'
 import { CommentForm } from '@/features/CommentForm'
 import { ActivityTimeline } from '@/widgets/ActivityTimeline'
 import { AttachmentsPanel } from '@/widgets/AttachmentsPanel'
+import { DevelopmentPanel } from '@/widgets/DevelopmentPanel'
 import { errorMessage, getErrorCode } from '@/shared/api'
 import { getRouteTicket } from '@/shared/const/router'
 import { TicketCycleLink, TicketCycleRow } from './ui/TicketCycleRow'
@@ -85,6 +86,12 @@ export const TicketPage = () => {
               meta={meta}
             />
           </Card>
+          {/* Second card on every breakpoint: the code status shows before comments (U2). */}
+          <DevelopmentPanel
+            ticketRef={data.key || formatTicketKey(data.id)}
+            ticketKey={data.key || formatTicketKey(data.id)}
+            branchName={data.branch_name}
+          />
           <AttachmentsPanel attachments={attachments} onChanged={refetchAttachments} />
           <Card>
             <Title level={5} style={{ marginTop: 0 }}>Comments</Title>
