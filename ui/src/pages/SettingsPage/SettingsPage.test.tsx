@@ -343,4 +343,23 @@ describe('SettingsPage', () => {
     renderSettings()
     expect(screen.getByText('Roles are managed by a lead on the Users page.')).toHaveStyle({ fontSize: '12px' })
   })
+  it.each([
+    ['email_taken', 409, 'Email', 'Another account already uses this email.'],
+    ['telegram_invalid', 400, 'Telegram', 'Telegram usernames use 5–32 letters, numbers or underscores.'],
+    ['invalid_current_password', 400, 'Current password', 'That password is incorrect.'],
+  ])('a server %s lands under %s, not in a toast (Interaction Contract 7)', async (code, status, label, copy) => {
+    patchUser.mockReturnValue({
+      unwrap: () => Promise.reject({ status, data: { detail: 'raw text', code } }),
+    })
+    renderSettings({ email: 'ivan@example.com', email_verified: true, telegram_handle: null })
+    const profile = profileCard()
+    fireEvent.change(profile.getByLabelText('Email'), { target: { value: 'boris@example.com' } })
+    fireEvent.change(await profile.findByLabelText('Current password'), { target: { value: 'wrong-pw-1' } })
+    fireEvent.change(profile.getByLabelText('Telegram'), { target: { value: 'boris_tg' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save profile' }))
+    const field = profile.getByLabelText(label).closest('.ant-form-item') as HTMLElement
+    expect(await within(field).findByText(copy)).toBeInTheDocument()
+    expect(field.querySelector('.ant-form-item-explain-error')).toHaveTextContent(copy)
+    expect(document.querySelector('.ant-message')?.textContent ?? '').not.toContain(copy)
+  })
 })

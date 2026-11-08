@@ -17,6 +17,9 @@ globalThis.ResizeObserver ??= NoopResizeObserver as unknown as typeof ResizeObse
 
 vi.mock('@/features/Logout', () => ({ useLogout: () => vi.fn() }))
 vi.mock('@/widgets/NotificationBell', () => ({ NotificationBell: () => null }))
+vi.mock('@/widgets/AccountBanners', () => ({
+  AccountBanners: () => <div data-testid="account-banners" />,
+}))
 vi.mock('@/widgets/QuickOpen', () => ({
   QuickOpen: () => null,
   useQuickOpenShortcut: () => ({ open: false, setOpen: () => {}, restoreFocus: () => {} }),
@@ -213,5 +216,15 @@ describe('AppShell from md up (unchanged)', () => {
     renderShell()
     expect(document.querySelector('.ant-layout-sider-collapsed')).not.toBeNull()
     expect(content()).toHaveStyle({ marginLeft: '48px' })
+  })
+})
+
+describe('AppShell: account banners (U29, Interaction Contract 6)', () => {
+  it('renders the banners inside the content, directly above the page', () => {
+    viewport(1024)
+    renderShell()
+    const banners = screen.getByTestId('account-banners')
+    expect(content()).toContainElement(banners)
+    expect(banners.nextElementSibling).toHaveTextContent('Home page')
   })
 })
