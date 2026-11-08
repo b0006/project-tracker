@@ -2,10 +2,10 @@ import { configureStore } from '@reduxjs/toolkit'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { authReducer, setUser, type User } from '@/entities/User'
-import type { DocPage, DocTreeRow } from '@/entities/Doc'
+import type { DocPage, DocSearchHit, DocTreeRow } from '@/entities/Doc'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { APP_NAME } from '@/shared/const/app'
 import { RoutePaths, getRouteDocs } from '@/shared/const/router'
@@ -65,10 +65,29 @@ const row = (path: string, title: string): DocTreeRow => ({
 
 const fetchMock = vi.fn()
 const requests: string[] = []
+/** Full request URLs (path + query), for the search parameters. */
+const urls: string[] = []
+
+const hit = (over: Partial<DocSearchHit> = {}): DocSearchHit => ({
+  path: 'conventions/frontend',
+  page_title: 'Frontend pattern library',
+  anchor: '36-refresh-single-flight-with-three-outcomes',
+  heading: '3.6 Refresh: single flight with three outcomes',
+  snippet: 'One \u0002refresh\u0003 at a time, shared by every caller…',
+  visibility: 'team',
+  ...over,
+})
+
+/** The router location as text, so a test can read where a navigation went. */
+const LocationProbe = () => {
+  const location = useLocation()
+  return <output data-testid="location">{`${location.pathname}${location.search}${location.hash}`}</output>
+}
 
 beforeEach(() => {
   fetchMock.mockReset()
   requests.length = 0
+  urls.length = 0
   vi.stubGlobal('fetch', fetchMock)
   setAccessToken(freshToken())
 })
@@ -119,8 +138,10 @@ const renderAt = (
     } as User),
   )
   fetchMock.mockImplementation(async (input: unknown) => {
-    const path = new URL((input as Request).url).pathname.replace(/^\/api\/v1/, '')
+    const url = new URL((input as Request).url)
+    const path = url.pathname.replace(/^\/api\/v1/, '')
     requests.push(path)
+    urls.push(`${path}${url.search}`)
     const handler = routes[path]
     return handler ? handler() : json(404, { detail: 'Not found', code: 'not_found' })
   })
@@ -132,6 +153,7 @@ const renderAt = (
             <Route path={getRouteDocs()} element={<DocsPage />} />
             <Route path={RoutePaths.docsPage} element={<DocsPage />} />
           </Routes>
+          <LocationProbe />
         </App>
       </MemoryRouter>
     </Provider>,
@@ -287,5 +309,218 @@ describe('DocsPage', () => {
     fireEvent.click(await screen.findByRole('link', { name: 'Go to Docs' }))
     expect(await screen.findByRole('heading', { level: 3, name: 'Docs' })).toBeInTheDocument()
     expect(screen.queryByText('No page here')).toBeNull()
+  })
+})
+
+const searchRequests = () => urls.filter((u) => u.startsWith('/docs/search'))
+const field = () => screen.getByLabelText('Search docs')
+const search = (text: string) => {
+  fireEvent.change(field(), { target: { value: text } })
+  fireEvent.keyDown(field(), { key: 'Enter', code: 'Enter', keyCode: 13 })
+  // rc-input locks Enter until its keyup (one search per key press).
+  fireEvent.keyUp(field(), { key: 'Enter', code: 'Enter', keyCode: 13 })
+}
+const location = () => screen.getByTestId('location').textContent
+
+describe('DocsPage search', () => {
+  const pageRoutes = {
+    '/docs/pages/by-path/tracker/architecture': () => json(200, page()),
+    '/docs/tree': () => json(200, { pages: [] }),
+  }
+
+  it('has a search landmark with a labelled field on the landing and on a page', async () => {
+    renderAt('/docs', { '/docs/tree': () => json(200, { pages: [] }) })
+    expect(screen.getByRole('search')).toBeInTheDocument()
+    expect(within(screen.getByRole('search')).getByLabelText('Search docs')).toHaveAttribute(
+      'placeholder',
+      'Search docs',
+    )
+  })
+
+  it('Enter navigates to /docs?q=refresh and lists highlighted section hits with deep links', async () => {
+    viewport(1280)
+    renderAt('/docs/tracker/architecture', {
+      ...pageRoutes,
+      '/docs/search': () =>
+        json(200, {
+          q: 'refresh',
+          hits: [
+            hit(),
+            hit({
+              path: 'guides/mcp-setup',
+              page_title: 'Подключение MCP',
+              anchor: '1-получите-личный-токен',
+              heading: '1. Получите личный токен',
+              snippet: 'Токен для \u0002refresh\u0003',
+            }),
+            hit({
+              path: 'lead/memo',
+              page_title: 'Lead memo',
+              anchor: '',
+              heading: '',
+              snippet: 'Top of the page \u0002refresh\u0003',
+              visibility: 'lead',
+            }),
+          ],
+        }),
+    })
+    await screen.findByRole('heading', { level: 2, name: 'Data model' })
+    search('refresh')
+    expect(location()).toBe('/docs?q=refresh')
+    expect(await screen.findByRole('heading', { level: 5, name: 'Results for “refresh”' })).toBeInTheDocument()
+    expect(await screen.findByText('3 sections')).toHaveAttribute('aria-live', 'polite')
+    expect(searchRequests()).toEqual(['/docs/search?q=refresh&limit=20'])
+
+    const rows = screen.getAllByTestId('doc-search-hit')
+    expect(rows).toHaveLength(3)
+    expect(within(rows[0]).getByRole('link', { name: '3.6 Refresh: single flight with three outcomes' })).toHaveAttribute(
+      'href',
+      '/docs/conventions/frontend#36-refresh-single-flight-with-three-outcomes',
+    )
+    expect(within(rows[0]).getByText('/docs/conventions/frontend')).toBeInTheDocument()
+    expect(rows[0]).toHaveTextContent('Frontend pattern library · /docs/conventions/frontend')
+    const marks = rows[0].querySelectorAll('mark')
+    expect([...marks].map((m) => m.textContent)).toEqual(['refresh'])
+    expect(rows[0]).toHaveTextContent('One refresh at a time, shared by every caller…')
+    expect(rows[0].textContent).not.toContain('\u0002')
+    expect(rows[0].textContent).not.toContain('\u0003')
+    // A Cyrillic anchor is percent-encoded in the link (it survives any paste target).
+    expect(within(rows[1]).getByRole('link', { name: '1. Получите личный токен' })).toHaveAttribute(
+      'href',
+      `/docs/guides/mcp-setup#${encodeURIComponent('1-получите-личный-токен')}`,
+    )
+    // A top-of-page hit reads as the page title and links to the page; a lead page is tagged.
+    expect(within(rows[2]).getByRole('link', { name: 'Lead memo' })).toHaveAttribute('href', '/docs/lead/memo')
+    expect(within(rows[2]).getByText('Lead only')).toBeInTheDocument()
+    expect(within(rows[0]).queryByText('Lead only')).toBeNull()
+    // No outline column and no tree column on the results.
+    expect(screen.queryByTestId('docs-tree-column')).toBeNull()
+    expect(screen.getByLabelText('Search docs')).toHaveValue('refresh')
+  })
+
+  it('opens a result in the app', async () => {
+    renderAt('/docs?q=refresh', {
+      ...pageRoutes,
+      '/docs/search': () =>
+        json(200, { q: 'refresh', hits: [hit({ path: 'tracker/architecture', anchor: 'data-model', heading: 'Data model' })] }),
+    })
+    fireEvent.click(await screen.findByRole('link', { name: 'Data model' }))
+    expect(location()).toBe('/docs/tracker/architecture#data-model')
+    expect(await screen.findByRole('heading', { level: 2, name: 'Data model' })).toBeInTheDocument()
+  })
+
+  it('renders markup in titles and snippets as text, never as HTML', async () => {
+    renderAt('/docs?q=img', {
+      '/docs/search': () =>
+        json(200, {
+          q: 'img',
+          hits: [
+            hit({
+              heading: '<img src=x onerror="alert(1)">',
+              page_title: '<b>bold</b>',
+              snippet: '<img src=x onerror="alert(2)"> \u0002<script>alert(3)</script>\u0003',
+            }),
+          ],
+        }),
+    })
+    const row = await screen.findByTestId('doc-search-hit')
+    expect(row.querySelector('img, script, b')).toBeNull()
+    expect(row).toHaveTextContent('<img src=x onerror="alert(1)">')
+    expect(row.querySelector('mark')?.textContent).toBe('<script>alert(3)</script>')
+  })
+
+  it('sends nothing for one character and says to type at least 2', async () => {
+    renderAt('/docs/tracker/architecture', pageRoutes)
+    await screen.findByRole('heading', { level: 2, name: 'Data model' })
+    search(' a ')
+    expect(await screen.findByText('Type at least 2 characters.')).toBeInTheDocument()
+    expect(location()).toBe('/docs/tracker/architecture')
+    expect(searchRequests()).toEqual([])
+    fireEvent.change(field(), { target: { value: 'ab' } })
+    expect(screen.queryByText('Type at least 2 characters.')).toBeNull()
+  })
+
+  it('a /docs?q= link with one character sends nothing', async () => {
+    renderAt('/docs?q=a', {})
+    expect(await screen.findByText('Type at least 2 characters.')).toBeInTheDocument()
+    expect(searchRequests()).toEqual([])
+  })
+
+  it('says no sections match, and points to Quick open for tickets', async () => {
+    renderAt('/docs?q=xyz', { '/docs/search': () => json(200, { q: 'xyz', hits: [] }) })
+    expect(await screen.findByRole('heading', { level: 5, name: 'No sections match “xyz”' })).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Try fewer or different words. Docs search looks at headings and text. To find a ticket, use Quick open (Ctrl+K or ⌘K).',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByTestId('doc-search-hit')).toBeNull()
+  })
+
+  it('shows a 3-row skeleton while searching', () => {
+    const { container } = renderAt('/docs?q=refresh', {
+      '/docs/search': () => new Promise<Response>(() => {}) as unknown as Response,
+    })
+    const results = screen.getByTestId('doc-search-results')
+    const skeleton = results.querySelector('.ant-skeleton.ant-skeleton-active')
+    expect(skeleton).not.toBeNull()
+    expect(container.querySelectorAll('.ant-skeleton-paragraph > li')).toHaveLength(3)
+  })
+
+  it("says it couldn't search, and Search again asks again", async () => {
+    let calls = 0
+    renderAt('/docs?q=refresh', {
+      '/docs/search': () => {
+        calls += 1
+        return calls === 1
+          ? json(500, { detail: 'boom', code: 'internal_error' })
+          : json(200, { q: 'refresh', hits: [hit()] })
+      },
+    })
+    expect(await screen.findByText("Couldn't search the docs.")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Search again' }))
+    expect(await screen.findByTestId('doc-search-hit')).toBeInTheDocument()
+    expect(searchRequests()).toHaveLength(2)
+  })
+
+  it('says the first 20 are shown when the limit is reached', async () => {
+    renderAt('/docs?q=the', {
+      '/docs/search': () =>
+        json(200, {
+          q: 'the',
+          hits: Array.from({ length: 20 }, (_, i) => hit({ anchor: `s-${i}`, heading: `Section ${i}` })),
+        }),
+    })
+    expect(await screen.findByText('20 sections')).toBeInTheDocument()
+    expect(screen.getByText('Showing the first 20 sections. Add a word to narrow it down.')).toBeInTheDocument()
+  })
+
+  it('Esc returns to the page the search started from, even after a refined search', async () => {
+    renderAt('/docs/tracker/architecture', {
+      ...pageRoutes,
+      '/docs/search': () => json(200, { q: 'x', hits: [] }),
+    })
+    await screen.findByRole('heading', { level: 2, name: 'Data model' })
+    search('refresh')
+    expect(location()).toBe('/docs?q=refresh')
+    search('refresh token')
+    expect(location()).toBe('/docs?q=refresh%20token')
+    fireEvent.keyDown(field(), { key: 'Escape', code: 'Escape', keyCode: 27 })
+    expect(location()).toBe('/docs/tracker/architecture')
+    expect(await screen.findByText('Data model', { selector: 'h2' })).toBeInTheDocument()
+    expect(field()).toHaveValue('')
+  })
+
+  it('clearing the field returns to the landing when the search started there', async () => {
+    renderAt('/docs', {
+      '/docs/tree': () => json(200, { pages: [] }),
+      '/docs/search': () => json(200, { q: 'x', hits: [] }),
+    })
+    search('refresh')
+    expect(location()).toBe('/docs?q=refresh')
+    const clear = document.querySelector('.ant-input-clear-icon') as HTMLElement
+    fireEvent.click(clear)
+    expect(location()).toBe('/docs')
+    expect(await screen.findByRole('heading', { level: 3, name: 'Docs' })).toBeInTheDocument()
   })
 })

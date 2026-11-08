@@ -4,7 +4,7 @@ Thin adapter: every rule (path validation, the visibility filter, link rewriting
 `docs_service`, so MCP gets the same behaviour. A lead-only page is 404 `not_found` for a member,
 exactly like a missing path. Both routes use `get_current_user` (the forced-change gate).
 
-Route shapes: static paths (`/tree`, later `/search`) and the `/pages/by-path/{path:path}` splat
+Route shapes: static paths (`/tree`, `/search`) and the `/pages/by-path/{path:path}` splat
 for reads by path; later sub-resources use int ids (`/pages/{page_id:int}/…`), so the greedy
 splat can never swallow them (RESEARCH Pitfall 4). The handler names drive the generated hook
 names (`useListDocTreeQuery`, `useGetDocPageQuery`); the service module is imported whole so a
@@ -13,7 +13,7 @@ handler name never shadows a service function.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...core.db import get_db
@@ -23,6 +23,8 @@ from ...schemas import (
     DocAuthor,
     DocPageResponse,
     DocRef,
+    DocSearchHit,
+    DocSearchResponse,
     DocSectionRef,
     DocTreeResponse,
     DocTreeRow,
@@ -85,6 +87,32 @@ async def list_doc_tree(
             )
             for p in pages
         ]
+    )
+
+
+@router.get("/search", response_model=DocSearchResponse)
+async def search_docs(
+    q: str = Query(..., min_length=1, max_length=200),
+    limit: int = Query(20, ge=1, le=50),
+    db: AsyncSession = Depends(get_db),
+    current: User = Depends(get_current_user),
+) -> DocSearchResponse:
+    """Full-text search over doc sections (D-10), only pages the caller may see (D-19), never
+    archived ones. Under 2 characters (after trimming) finds nothing."""
+    hits = await docs_service.search_docs(db, actor=current, q=q, limit=limit)
+    return DocSearchResponse(
+        q=q.strip(),
+        hits=[
+            DocSearchHit(
+                path=h.path,
+                page_title=h.page_title,
+                anchor=h.anchor,
+                heading=h.heading,
+                snippet=h.snippet,
+                visibility=h.visibility,
+            )
+            for h in hits
+        ],
     )
 
 

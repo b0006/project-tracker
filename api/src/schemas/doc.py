@@ -60,3 +60,19 @@ class DocPageResponse(BaseModel):
     updated_at: datetime
     archived: bool
     archived_at: datetime | None
+
+
+class DocSearchHit(BaseModel):
+    path: str
+    page_title: str
+    anchor: str  # "" = a hit before the first heading (link to the page itself)
+    heading: str
+    # The FTS5 snippet: matches between U+0002 and U+0003, which doc text never contains. Clients
+    # split on them and render the parts as text (never parse it as HTML).
+    snippet: str
+    visibility: str  # team | lead
+
+
+class DocSearchResponse(BaseModel):
+    q: str
+    hits: list[DocSearchHit]

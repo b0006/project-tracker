@@ -5,7 +5,9 @@ import { trackerApi } from '@/shared/api'
 // - a page caches per path (`Doc`, id = the path the page asked with), so a save or a sync of one
 //   page (05-07 onwards) refetches that page only;
 // - the tree (`DocTree`) is one payload: every page the caller may see, ordered by path. A new,
-//   archived or retitled page invalidates it.
+//   archived or retitled page invalidates it;
+// - search provides no tag (UI-SPEC Contract 7): a result list is never refetched by a docs write,
+//   only by a new query or Search again.
 trackerApi.enhanceEndpoints({
   endpoints: {
     getDocPage: {
@@ -13,6 +15,9 @@ trackerApi.enhanceEndpoints({
     },
     listDocTree: {
       providesTags: ['DocTree'],
+    },
+    searchDocs: {
+      providesTags: [],
     },
   },
 })

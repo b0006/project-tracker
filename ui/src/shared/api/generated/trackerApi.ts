@@ -96,6 +96,16 @@ const injectedRtkApi = api
         query: (queryArg) => ({ url: `/docs/pages/by-path/${queryArg.path}` }),
         providesTags: ["docs"],
       }),
+      searchDocs: build.query<SearchDocsApiResponse, SearchDocsApiArg>({
+        query: (queryArg) => ({
+          url: `/docs/search`,
+          params: {
+            q: queryArg.q,
+            limit: queryArg.limit,
+          },
+        }),
+        providesTags: ["docs"],
+      }),
       listDocTree: build.query<ListDocTreeApiResponse, ListDocTreeApiArg>({
         query: () => ({ url: `/docs/tree` }),
         providesTags: ["docs"],
@@ -381,6 +391,12 @@ export type GetDocPageApiResponse =
   /** status 200 Successful Response */ DocPageResponse;
 export type GetDocPageApiArg = {
   path: string;
+};
+export type SearchDocsApiResponse =
+  /** status 200 Successful Response */ DocSearchResponse;
+export type SearchDocsApiArg = {
+  q: string;
+  limit?: number;
 };
 export type ListDocTreeApiResponse =
   /** status 200 Successful Response */ DocTreeResponse;
@@ -703,6 +719,18 @@ export type DocPageResponse = {
   updated_at: string;
   version: number;
   visibility: string;
+};
+export type DocSearchHit = {
+  anchor: string;
+  heading: string;
+  page_title: string;
+  path: string;
+  snippet: string;
+  visibility: string;
+};
+export type DocSearchResponse = {
+  hits: DocSearchHit[];
+  q: string;
 };
 export type DocTreeRow = {
   kind: string;
@@ -1092,6 +1120,8 @@ export const {
   useLazyCycleUnassignedQuery,
   useGetDocPageQuery,
   useLazyGetDocPageQuery,
+  useSearchDocsQuery,
+  useLazySearchDocsQuery,
   useListDocTreeQuery,
   useLazyListDocTreeQuery,
   useListGithubDeliveriesQuery,

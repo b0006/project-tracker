@@ -23,7 +23,12 @@ The docs rules shared by REST, MCP, the CLI and the worker. Rules:
   return unarchives it;
 - `bundle_key(root)` is the worker's `docs_sync` period: a hash of the bundle files plus
   `OUTLINE_VERSION`, memoized per process on the files' (size, mtime) so the 5 s tick does not
-  rehash them.
+  rehash them;
+- search (D-10) runs FTS5 over `doc_sections_fts` with the ticket search's `fts_escape`, plus a
+  prefix `*` on every term of 3+ characters (gate decision A4: Russian inflections match). The
+  MATCH, `archived_at IS NULL` and `visible_clause(actor)` sit in one query, so a hidden or
+  archived section never reaches ranking or snippets. Snippets mark matches with U+0002/U+0003,
+  which section text never contains (C0 controls are stripped when sections are built).
 """
 
 from __future__ import annotations
@@ -33,13 +38,14 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
-from sqlalchemy import delete, select, true
+from sqlalchemy import column, delete, func, literal_column, select, table, true
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
 from ..core import doc_outline
 from ..core.errors import NotFoundError, UnprocessableError
 from ..models import DocPage, DocPageVersion, DocSection, User
+from . import search_service
 from .authz import Actor, SystemActor, is_lead
 
 TITLE_MAX = 200
@@ -396,3 +402,81 @@ async def list_tree(db: AsyncSession, *, actor: Actor) -> list[DocPage]:
         .order_by(DocPage.path)
     )
     return list(rows.scalars())
+
+
+# ── Search ────────────────────────────────────────────────────────────────────
+
+SEARCH_MIN_CHARS = 2
+_PREFIX_MIN_CHARS = 3
+SNIPPET_START = "\x02"
+SNIPPET_END = "\x03"
+
+# The FTS5 table is not an ORM model (alembic ignores it); a lightweight Core table for the join,
+# and its bare name for MATCH and the auxiliary functions, which take the table itself.
+_SECTIONS_FTS = table("doc_sections_fts", column("rowid"))
+_FTS = literal_column("doc_sections_fts")
+
+
+@dataclass
+class DocHit:
+    path: str
+    page_title: str
+    anchor: str  # "" = the top of the page (text before the first heading)
+    heading: str
+    snippet: str  # matches between SNIPPET_START and SNIPPET_END
+    visibility: str
+
+
+def _match_expression(q: str) -> str:
+    """`fts_escape` (every term quoted, quotes removed inside) plus a trailing `*` on each term of
+    3+ characters. Terms without a letter or digit tokenize to nothing, so they are dropped; the
+    result is always a valid FTS5 expression or ""."""
+    terms = []
+    for quoted in search_service.fts_escape(q).split(" "):
+        inner = quoted[1:-1]
+        if not any(ch.isalnum() for ch in inner):
+            continue
+        terms.append(f"{quoted}*" if len(inner) >= _PREFIX_MIN_CHARS else quoted)
+    return " ".join(terms)
+
+
+async def search_docs(db: AsyncSession, *, actor: Actor, q: str, limit: int) -> list[DocHit]:
+    """Up to `limit` section hits, best first (bm25, heading weight 5, text 1), from pages the
+    actor may see and that are not archived. A query under 2 characters finds nothing."""
+    q = q.strip()
+    if len(q) < SEARCH_MIN_CHARS:
+        return []
+    match = _match_expression(q)
+    if not match:
+        return []
+    rows = await db.execute(
+        select(
+            DocPage.path,
+            DocPage.title,
+            DocSection.anchor,
+            DocSection.heading,
+            DocPage.visibility,
+            func.snippet(_FTS, -1, func.char(2), func.char(3), "…", 12).label("snippet"),
+        )
+        .select_from(_SECTIONS_FTS)
+        .join(DocSection, DocSection.id == _SECTIONS_FTS.c.rowid)
+        .join(DocPage, DocPage.id == DocSection.page_id)
+        .where(
+            _FTS.op("MATCH")(match),
+            DocPage.archived_at.is_(None),
+            visible_clause(actor),
+        )
+        .order_by(func.bm25(_FTS, 5.0, 1.0), DocPage.path, DocSection.position)
+        .limit(limit)
+    )
+    return [
+        DocHit(
+            path=r.path,
+            page_title=r.title,
+            anchor=r.anchor,
+            heading=r.heading,
+            snippet=r.snippet or "",
+            visibility=r.visibility,
+        )
+        for r in rows
+    ]

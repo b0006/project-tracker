@@ -6,4 +6,5 @@ export type {
   DocSectionRef,
   DocRef,
   DocAuthor,
+  DocSearchHit,
 } from '@/shared/api'

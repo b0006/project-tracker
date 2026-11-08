@@ -1369,6 +1369,65 @@
         "title": "DocRef",
         "type": "object"
       },
+      "DocSearchHit": {
+        "properties": {
+          "anchor": {
+            "title": "Anchor",
+            "type": "string"
+          },
+          "heading": {
+            "title": "Heading",
+            "type": "string"
+          },
+          "page_title": {
+            "title": "Page Title",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "snippet": {
+            "title": "Snippet",
+            "type": "string"
+          },
+          "visibility": {
+            "title": "Visibility",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "page_title",
+          "anchor",
+          "heading",
+          "snippet",
+          "visibility"
+        ],
+        "title": "DocSearchHit",
+        "type": "object"
+      },
+      "DocSearchResponse": {
+        "properties": {
+          "hits": {
+            "items": {
+              "$ref": "#/components/schemas/DocSearchHit"
+            },
+            "title": "Hits",
+            "type": "array"
+          },
+          "q": {
+            "title": "Q",
+            "type": "string"
+          }
+        },
+        "required": [
+          "q",
+          "hits"
+        ],
+        "title": "DocSearchResponse",
+        "type": "object"
+      },
       "DocSectionRef": {
         "properties": {
           "anchor": {
@@ -5224,6 +5283,68 @@
           }
         ],
         "summary": "Get Doc Page",
+        "tags": [
+          "docs"
+        ]
+      }
+    },
+    "/docs/search": {
+      "get": {
+        "description": "Full-text search over doc sections (D-10), only pages the caller may see (D-19), never\narchived ones. Under 2 characters (after trimming) finds nothing.",
+        "operationId": "search_docs",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocSearchResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Search Docs",
         "tags": [
           "docs"
         ]
