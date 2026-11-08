@@ -44,6 +44,9 @@ export {
   useRequestEmailLinkMutation,
   useSignInWithCodeMutation,
   useConsumeEmailLinkMutation,
+  // Email confirmation (05.1-08). verify-email is public; the resend needs a session.
+  useVerifyEmailMutation,
+  useResendVerificationMutation,
 } from '@/shared/api'
 export type { LogoutReason } from '@/shared/api'
 export type {
@@ -59,4 +62,7 @@ export type {
   TemporaryPasswordResponse,
   UserCreateRequest,
   UserPatchRequest,
+  VerifyEmailRequest,
+  VerifyEmailResponse,
+  VerifyResendAccepted,
 } from '@/shared/api'

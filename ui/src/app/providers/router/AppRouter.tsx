@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { LoginPage } from '@/pages/LoginPage'
 import { SignInLinkPage } from '@/pages/SignInLinkPage'
+import { VerifyEmailPage } from '@/pages/VerifyEmailPage'
 import { MyWorkPage } from '@/pages/MyWorkPage'
 import { BoardPage } from '@/pages/BoardPage'
 import { CyclesPage } from '@/pages/CyclesPage'
@@ -39,6 +40,7 @@ import {
   getRouteTeam,
   getRouteTeamReport,
   getRouteUsers,
+  getRouteVerifyEmail,
   RoutePaths,
 } from '@/shared/const/router'
 
@@ -47,6 +49,7 @@ export const AppRouter = () => (
     <Route path={getRouteLogin()} element={<LoginPage />} />
     {/* Public like /login: no AuthGuard (it never boots the session) and no app chrome (D-25). */}
     <Route path={getRouteSignInLink()} element={<SignInLinkPage />} />
+    <Route path={getRouteVerifyEmail()} element={<VerifyEmailPage />} />
     <Route path={getRouteHealth()} element={<HealthPage />} />
     {/* Needs the session but not the app chrome: no sidebar, header, bell or Cmd+K (UI-SPEC §4). */}
     <Route
