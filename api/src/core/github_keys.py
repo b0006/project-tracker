@@ -1,0 +1,84 @@
+"""Which tickets a branch, a pull request or a commit names (D-11, D-12). Pure: no DB, no
+settings, no clock.
+
+A key is `UL-<n>` with the report rule's boundaries, case-insensitive (`TICKET_KEY_IN_TEXT`,
+`(?<![A-Za-z0-9])UL-([0-9]+)(?!\\d)`): `ul-9`, `UL-9` and `Ul-9` are ticket 9, `XUL-9` is no key,
+`UL-90` is only ticket 90 and `UL-9x` is ticket 9. Ids above the key parser's cap are dropped.
+
+A key *drives* status when it is in the branch name (the PR head ref) or the PR title, or when it
+directly follows a closing keyword (`closes`, `fixes:`, `resolved` …) in a PR body or a commit
+message. Any other key only *links*. A revert (head ref `revert-…` or a title starting
+`Revert "`) never drives: everything it names is link-only, checked before any key matching
+(RESEARCH Pitfall 2).
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable
+
+from .report_format import TICKET_KEY_IN_TEXT
+from .ticket_keys import _MAX_ID
+
+# A closing keyword, an optional colon, whitespace, then a key (D-11).
+CLOSING_RE = re.compile(
+    r"(?i)(?<![A-Za-z0-9])(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+UL-([0-9]+)(?!\d)"
+)
+
+# More digits than any id can have: skipped before int(), so a hostile body cannot trip
+# Python's int-from-string digit limit (a ValueError would make the delivery poison).
+_MAX_DIGITS = len(str(_MAX_ID))
+
+
+def _ids(digits: Iterable[str]) -> set[int]:
+    out: set[int] = set()
+    for d in digits:
+        if len(d.lstrip("0")) > _MAX_DIGITS:
+            continue
+        n = int(d)
+        if 1 <= n <= _MAX_ID:
+            out.add(n)
+    return out
+
+
+def keys_in(text: str | None) -> set[int]:
+    """Every ticket id named in `text`."""
+    return _ids(TICKET_KEY_IN_TEXT.findall(text or ""))
+
+
+def closing_keys(text: str | None) -> set[int]:
+    """The ids that directly follow a closing keyword in `text`."""
+    return _ids(CLOSING_RE.findall(text or ""))
+
+
+def is_revert(head_ref: str | None, title: str | None) -> bool:
+    """GitHub's revert button names the branch `revert-<n>-<ref>` and the PR `Revert "<title>"`."""
+    return (head_ref or "").startswith("revert-") or (title or "").startswith('Revert "')
+
+
+def pr_keys(head_ref: str | None, title: str | None, body: str | None) -> tuple[set[int], set[int]]:
+    """(drive, link) for one pull request. Drive: head ref, title and closing-keyword body keys.
+    Link: every other body key. A revert drives nothing; everything it names only links."""
+    named = keys_in(head_ref) | keys_in(title) | keys_in(body)
+    if is_revert(head_ref, title):
+        return set(), named
+    drive = keys_in(head_ref) | keys_in(title) | closing_keys(body)
+    return drive, keys_in(body) - drive
+
+
+def branch_drives(ref: str | None, *, sender_is_bot: bool) -> set[int]:
+    """The ids a pushed branch name drives: none for a bot's push or a `revert-` branch."""
+    if sender_is_bot or (ref or "").startswith("revert-"):
+        return set()
+    return keys_in(ref)
+
+
+def commit_keys(messages: Iterable[str | None]) -> tuple[set[int], set[int]]:
+    """(drive, link) over a push's commit messages: closing-keyword keys drive the branch link,
+    plain keys only link."""
+    drive: set[int] = set()
+    named: set[int] = set()
+    for message in messages:
+        drive |= closing_keys(message)
+        named |= keys_in(message)
+    return drive, named - drive

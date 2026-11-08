@@ -208,6 +208,7 @@ async def update_ticket(
     ticket: Ticket,
     patch: dict[str, Any],
     cycle_reason: str | None = None,
+    event_extra: dict[str, Any] | None = None,
 ) -> Ticket:
     """Apply a patch dict, write one ActivityEvent per changed field, fan out notifications.
 
@@ -221,6 +222,9 @@ async def update_ticket(
       cycle (`cycle_service.auto_add`, D-22). No other transition does.
     - Unknown fields are ignored (caller should have validated via Pydantic).
     - `actor` may be SYSTEM (cycle carry-over); its events record `actor_id` NULL.
+    - `event_extra` (GitHub automation, D-17: `{source: "github", repo, pr, ref, delivery_id}`)
+      is merged into the STATUS_CHANGE, CLOSE and REOPEN payloads only, and never overrides
+      their own `field` / `from` / `to` keys.
     """
     if "labels" in patch:  # before any write, so a rejected patch leaves nothing behind
         check_labels(patch["labels"], ticket.labels)
@@ -278,18 +282,21 @@ async def update_ticket(
 
     for field, (old, new) in changed.items():
         kind = _KIND_FOR_FIELD.get(field, "EDIT")
+        extra = (event_extra or {}) if field == "status" else {}
         await log_event(
             db,
             ticket=ticket,
             actor_id=actor_id,
             kind=kind,
-            payload={"field": field, "from": _serialize(old), "to": _serialize(new)},
+            payload={**extra, "field": field, "from": _serialize(old), "to": _serialize(new)},
         )
         if field == "status" and new in CLOSED_STATUSES:
-            await log_event(db, ticket=ticket, actor_id=actor_id, kind="CLOSE", payload={"to": new})
+            await log_event(
+                db, ticket=ticket, actor_id=actor_id, kind="CLOSE", payload={**extra, "to": new}
+            )
         if field == "status" and old in CLOSED_STATUSES and new not in CLOSED_STATUSES:
             await log_event(
-                db, ticket=ticket, actor_id=actor_id, kind="REOPEN", payload={"to": new}
+                db, ticket=ticket, actor_id=actor_id, kind="REOPEN", payload={**extra, "to": new}
             )
 
     if assignee_change is not None:

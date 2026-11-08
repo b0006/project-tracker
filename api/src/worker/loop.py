@@ -1,8 +1,10 @@
 """The worker loop (D-02, D-03): one asyncio loop, one tick every `WORKER_TICK_SECONDS`.
 
 A tick runs its steps in order, each in try/except so a failure is logged and never stops the
-loop: (1) `cycle_service.ensure_current` in its own short transaction, so a due week closes even
-when nobody opens the app; (2) the due scheduled jobs (`scheduler.run_due`). Then it writes the
+loop: (1) the GitHub inbox drain (`inbox.drain_once`, up to `INBOX_BATCH` deliveries, one
+transaction each), first so a pushed PR moves its tickets within one tick; (2)
+`cycle_service.ensure_current` in its own short transaction, so a due week closes even when
+nobody opens the app; (3) the due scheduled jobs (`scheduler.run_due`). Then it writes the
 heartbeat, outside any session. Every unit of work opens a fresh session; no session or ORM
 object outlives its unit (RESEARCH Pitfall 7: `expire_on_commit=False` would keep stale rows).
 
@@ -24,10 +26,13 @@ from typing import Any
 from ..core.config import settings
 from ..core.db import SessionLocal, engine
 from ..services import cycle_service
-from . import health, scheduler
+from . import health, inbox, scheduler
 from .scheduler import SessionFactory
 
 log = logging.getLogger("tracker.worker")
+
+# Deliveries drained per tick; the rest wait for the next tick (a few seconds later).
+INBOX_BATCH = 50
 
 
 @dataclass
@@ -50,6 +55,10 @@ async def tick(
 ) -> TickResult:
     ok = True
     steps: list[tuple[str, Callable[[], Awaitable[object]]]] = [
+        (
+            "inbox",
+            lambda: inbox.drain_once(session_factory, limit=INBOX_BATCH, stop=stop, now=now),
+        ),
         ("cycle", lambda: _ensure_cycle(session_factory, now)),
         (
             "jobs",

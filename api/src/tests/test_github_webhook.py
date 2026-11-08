@@ -1,4 +1,5 @@
-"""POST /api/v1/github/webhook: verified over the raw bytes, stored once, 202 (GH-01, D-08, D-09).
+"""POST /api/v1/github/webhook: verified over the raw bytes, stored once, 202 (GH-01, D-08, D-09);
+then the next worker tick drains it and moves the tickets it names (GH-03, GH-04, D-15..D-17).
 
 Deliveries are real sandbox fixtures re-signed by `github_helpers.signed` exactly as GitHub signs
 them. Every refused request must leave `github_deliveries` empty.
@@ -11,14 +12,18 @@ import hmac
 import itertools
 import json
 import logging
+from datetime import UTC, datetime
 
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import func, select
 
+from src.core.config import settings
 from src.core.db import SessionLocal, get_db
 from src.main import app
-from src.models import GithubDelivery
+from src.models import ActivityEvent, GithubDelivery, Ticket, TicketGitLink, User
+from src.services import github_service, ticket_service, user_service
+from src.worker import loop
 
 from .github_helpers import (  # noqa: F401  (webhook_secret is a fixture)
     TEST_SECRET,
@@ -371,3 +376,153 @@ def test_load_fixture_rewrites_ticket_keys_word_bounded():
     assert pr["title"] == "UL-41 First change"
     assert pr["body"] == "closes UL-46, see UL-7"  # UL-7 is not mapped, so it stays
     assert pr["head"]["ref"] == "feat/UL-41-first-branch"
+
+
+# ── 04-05: the next worker tick drains the delivery and moves the tickets ──────────────────
+
+
+@pytest.fixture
+def heartbeat(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "WORKER_HEARTBEAT_PATH", str(tmp_path / "worker.heartbeat"))
+
+
+async def _ticket(reporter: User, status: str = "TODO", title: str = "work") -> int:
+    async with SessionLocal() as db:
+        actor = await db.get(User, reporter.id)
+        t = await ticket_service.create_ticket(
+            db,
+            actor=actor,
+            title=title,
+            body_md="",
+            area="BACKEND",
+            status=status,
+            priority="MEDIUM",
+            type="TASK",
+            assignees=[],
+            labels=[],
+            due_date=None,
+        )
+        await db.commit()
+        return t.id
+
+
+async def _status(ticket_id: int) -> str:
+    async with SessionLocal() as db:
+        return (await db.get(Ticket, ticket_id)).status
+
+
+async def _status_events(ticket_id: int) -> list[ActivityEvent]:
+    async with SessionLocal() as db:
+        rows = await db.execute(
+            select(ActivityEvent)
+            .where(ActivityEvent.ticket_id == ticket_id, ActivityEvent.kind == "STATUS_CHANGE")
+            .order_by(ActivityEvent.id)
+        )
+        return list(rows.scalars())
+
+
+async def _links(ticket_id: int) -> list[TicketGitLink]:
+    async with SessionLocal() as db:
+        rows = await db.execute(select(TicketGitLink).where(TicketGitLink.ticket_id == ticket_id))
+        return list(rows.scalars())
+
+
+async def _system_user_id() -> int:
+    async with SessionLocal() as db:
+        user = await user_service.github_system_user(db)
+        await db.commit()
+        return user.id
+
+
+async def _tick() -> loop.TickResult:
+    return await loop.tick(
+        now=datetime.now(UTC), session_factory=SessionLocal, client=None, stop=asyncio.Event()
+    )
+
+
+@pytest.mark.usefixtures("webhook_secret", "heartbeat")
+async def test_a_queued_draft_pr_moves_its_tickets_on_the_next_tick(
+    client: AsyncClient, alice: User
+):
+    a = await _ticket(alice, title="branch and title")
+    b = await _ticket(alice, title="closes in the body")
+    c = await _ticket(alice, title="see in the body")
+    fixture = load_fixture(DRAFT_PR, keys={1: a, 6: b, 7: c})
+    raw, headers = signed(fixture)
+
+    r = await client.post(URL, content=raw, headers=headers)
+    assert r.status_code == 202 and r.json() == {"status": "queued"}
+    assert [row.status for row in await _rows()] == ["pending"]
+    assert await _status(a) == "TODO"  # nothing happens until the worker runs
+
+    assert (await _tick()).ok is True
+
+    [row] = await _rows()
+    assert row.status == "done" and row.processed_at is not None and row.attempts == 0
+    assert await _status(a) == "IN_PROGRESS"  # head ref + title drive
+    assert await _status(b) == "IN_PROGRESS"  # "closes UL-b" drives
+    assert await _status(c) == "TODO"  # "see UL-c" only links
+    [link_c] = await _links(c)
+    assert link_c.drives is False and link_c.kind == "pr" and link_c.pr_number == 1
+    [link_a] = await _links(a)
+    assert link_a.drives is True and link_a.state == "open" and link_a.draft is True
+    assert link_a.ref == f"feat/UL-{a}-first-branch"
+
+    system_id = await _system_user_id()
+    [event] = await _status_events(a)
+    assert event.actor_id == system_id
+    assert event.payload_json == {
+        "source": "github",
+        "repo": "ulbi-project-group-12/tracker-webhook-sandbox",
+        "pr": 1,
+        "ref": f"feat/UL-{a}-first-branch",
+        "delivery_id": fixture["guid"],
+        "field": "status",
+        "from": "TODO",
+        "to": "IN_PROGRESS",
+    }
+    assert len(await _status_events(b)) == 1
+    assert await _status_events(c) == []
+
+    # A redelivery of the same guid is a duplicate: one row, no second move.
+    again = await client.post(URL, content=raw, headers=headers)
+    assert again.status_code == 202 and again.json() == {"status": "duplicate"}
+    assert await _count() == 1
+    await _tick()
+    assert len(await _status_events(a)) == 1
+    assert len(await _status_events(b)) == 1
+
+
+@pytest.mark.usefixtures("webhook_secret", "heartbeat")
+async def test_a_crash_mid_unit_leaves_the_row_pending_and_the_next_tick_applies_it_once(
+    client: AsyncClient, alice: User, monkeypatch
+):
+    a = await _ticket(alice)
+    raw, headers = signed(load_fixture(DRAFT_PR, keys={1: a}))
+    assert (await client.post(URL, content=raw, headers=headers)).json() == {"status": "queued"}
+
+    real = github_service.apply_pr_snapshot
+    calls = {"n": 0}
+
+    async def flaky(*args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            await real(*args, **kwargs)  # the writes happen, then the unit dies
+            raise RuntimeError("worker died mid-unit")
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(github_service, "apply_pr_snapshot", flaky)
+
+    await _tick()
+    [row] = await _rows()
+    assert row.status == "pending" and row.attempts == 1
+    assert row.error == "RuntimeError: worker died mid-unit"
+    assert await _status(a) == "TODO"  # rolled back with the unit
+    assert await _links(a) == []
+
+    await _tick()
+    [row] = await _rows()
+    assert row.status == "done" and row.attempts == 1
+    assert await _status(a) == "IN_PROGRESS"
+    assert len(await _status_events(a)) == 1
+    assert len(await _links(a)) == 1
