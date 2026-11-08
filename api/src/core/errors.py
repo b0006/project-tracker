@@ -39,7 +39,8 @@ Do not rename them. Codes in use:
   repo root), invalid_doc_title, doc_too_long (a doc body over 200,000 characters),
   invalid_doc_status (D-14 ADR status / superseded_by rules), invalid_spec_labels,
   invalid_doc_visibility, invalid_change_note, revision_required (an MCP `save_doc` edit
-  confirmed without the page `revision` from its preview)
+  confirmed without the page `revision` from its preview), invalid_comment (a doc comment body
+  that is empty or over 100,000 characters after trimming)
 
 `extra` (ADR 0015) carries additive fields for one error, such as `keys`. The REST handler merges
 it into the body without ever overriding `detail` or `code`; MCP shows only `detail`, so anything
