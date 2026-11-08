@@ -4,8 +4,11 @@ A tick runs its steps in order, each in try/except so a failure is logged and ne
 loop: (1) the GitHub inbox drain (`inbox.drain_once`, up to `INBOX_BATCH` deliveries, one
 transaction each), first so a pushed PR moves its tickets within one tick; (2)
 `cycle_service.ensure_current` in its own short transaction, so a due week closes even when
-nobody opens the app; (3) the due scheduled jobs (`scheduler.run_due`). Then it writes the
-heartbeat, outside any session. Every unit of work opens a fresh session; no session or ORM
+nobody opens the app; (3) the due scheduled jobs (`scheduler.run_due`, which also writes the
+heartbeat while a long network job runs). Then it writes the heartbeat, outside any session.
+
+`main` opens one `GitHubClient.maybe(settings)` for the life of the process (None without
+`GITHUB_TOKEN`, so the GitHub jobs are never due) and hands it to every tick. Every unit of work opens a fresh session; no session or ORM
 object outlives its unit (RESEARCH Pitfall 7: `expire_on_commit=False` would keep stale rows).
 
 SIGTERM / SIGINT set `stop`: the current unit finishes, the remaining steps are skipped, and the
@@ -25,6 +28,7 @@ from typing import Any
 
 from ..core.config import settings
 from ..core.db import SessionLocal, engine
+from ..integrations.github_client import GitHubClient
 from ..services import cycle_service
 from . import health, inbox, scheduler
 from .scheduler import SessionFactory
@@ -46,6 +50,11 @@ async def _ensure_cycle(session_factory: SessionFactory, now: datetime) -> None:
         await db.commit()
 
 
+def _keepalive() -> None:
+    """The heartbeat during a long scheduled job: the loop is alive and working."""
+    health.write_heartbeat(settings.WORKER_HEARTBEAT_PATH, ok=True)
+
+
 async def tick(
     *,
     now: datetime,
@@ -62,7 +71,9 @@ async def tick(
         ("cycle", lambda: _ensure_cycle(session_factory, now)),
         (
             "jobs",
-            lambda: scheduler.run_due(session_factory, now=now, client=client, stop=stop),
+            lambda: scheduler.run_due(
+                session_factory, now=now, client=client, stop=stop, keepalive=_keepalive
+            ),
         ),
     ]
     for name, step in steps:
@@ -104,7 +115,10 @@ async def main() -> None:
         running.add_signal_handler(sig, stop.set)
     log.info("worker started, tick every %s s", settings.WORKER_TICK_SECONDS)
     try:
-        await run_forever(stop)
+        async with GitHubClient.maybe(settings) as gh:
+            if gh is None:
+                log.info("no GITHUB_TOKEN: the GitHub reconcile and delivery sweep are off")
+            await run_forever(stop, client=gh)
     finally:
         await engine.dispose()
     log.info("worker stopped")

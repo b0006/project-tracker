@@ -12,6 +12,7 @@ GitHub is an `httpx.MockTransport` here; no test reaches the network.
 from __future__ import annotations
 
 import asyncio
+import signal
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -314,3 +315,62 @@ def test_the_hook_id_refuses_anything_but_digits(hook_id):
     with pytest.raises(ValidationError) as raised:
         Settings(_env_file=None, GITHUB_HOOK_ID=hook_id)
     assert "GITHUB_HOOK_ID must be empty or the hook's numeric id" in str(raised.value)
+
+
+# ── The worker side: one client for the process, a heartbeat during long jobs ──────────────
+
+
+async def test_a_long_network_job_keeps_the_heartbeat_fresh(lead, hook_settings, monkeypatch):
+    fake = FakeHook(f"/repos/{REPO}/hooks/{HOOK}")
+    fake.add("g-1", NOW - timedelta(hours=1), 500)
+    real = fake.__call__
+
+    async def slow(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(0.2)
+        return real(request)
+
+    beats: list[bool] = []
+    monkeypatch.setattr(scheduler, "KEEPALIVE_SECONDS", 0.02)
+    gh = GitHubClient(TOKEN, transport=httpx.MockTransport(slow))
+    try:
+        with _travel(NOW):
+            outcomes = await scheduler.run_due(
+                SessionLocal,
+                now=NOW,
+                client=gh,
+                stop=asyncio.Event(),
+                keepalive=lambda: beats.append(True),
+            )
+    finally:
+        await gh.aclose()
+    assert ("github_delivery_sweep", "done") in [(o.job, o.status) for o in outcomes]
+    assert len(beats) >= 3
+
+
+async def test_the_worker_opens_one_github_client_and_hands_it_to_the_loop(monkeypatch):
+    from src.worker import loop
+
+    seen: list[object] = []
+
+    async def run_forever(stop, *, client=None, **_kw):
+        seen.append(client)
+
+    class _Engine:
+        async def dispose(self) -> None:
+            return None
+
+    monkeypatch.setattr(loop, "run_forever", run_forever)
+    monkeypatch.setattr(loop, "engine", _Engine())
+    monkeypatch.setattr(settings, "GITHUB_TOKEN", TOKEN)
+    try:
+        await loop.main()
+        monkeypatch.setattr(settings, "GITHUB_TOKEN", "")
+        await loop.main()
+    finally:
+        running = asyncio.get_running_loop()
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            running.remove_signal_handler(sig)
+
+    first, second = seen
+    assert isinstance(first, GitHubClient)
+    assert second is None

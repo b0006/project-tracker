@@ -34,16 +34,23 @@ import time
 from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Literal
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ..integrations.github_client import (
     GitHubClient,
     GitHubError,
+    GitHubForbidden,
+    GitHubRateLimited,
     GitHubTokenRejected,
     GitHubUnavailable,
+    HookDelivery,
     InvalidRepoError,
 )
+from ..models import GithubDelivery
 from ..services import github_parser, github_service
 from ..services.authz import Actor
 from ..services.github_parser import PrSnapshot
@@ -57,9 +64,11 @@ from ..services.github_service import (
     ScopeTicket,
     TicketOutcome,
 )
-from .scheduler import SessionFactory
 
 log = logging.getLogger("tracker.worker")
+
+# Defined here, not imported from `scheduler`: the scheduler's jobs call these runners.
+SessionFactory = async_sessionmaker[AsyncSession]
 
 # A monotonic clock in seconds (`time.monotonic`; tests pass a fake one).
 Clock = Callable[[], float]
@@ -404,4 +413,100 @@ async def reconcile(
     # Every fetch is done: the writes are short and all run, even past the budget.
     await _apply_each(session_factory, scope, result, units, deadline=None, clock=clock)
     await _apply_discovered(session_factory, result, discovered, now=at)
+    return result
+
+
+# ── The missed-delivery sweep (D-23, RESEARCH Pattern 9) ───────────────────────────────────
+
+# GitHub redelivers only the last 3 days; secondary rate limits make 20 POSTs per run plenty
+# (a run every 30 minutes); a delivery GitHub tried in the last 30 minutes (often our previous
+# sweep's redelivery) may still be on its way.
+SWEEP_WINDOW = timedelta(days=3)
+SWEEP_MAX_REDELIVERIES = 20
+SWEEP_QUIET = timedelta(minutes=30)
+_GUID_LOOKUP_CHUNK = 500
+
+
+@dataclass
+class SweepResult:
+    """What one sweep did: `listed` attempts read back to the window, `eligible` guids (not in
+    the inbox, no 2xx attempt, none younger than 30 min), `redelivered` (GitHub accepted the
+    request) and `failed` (GitHub refused one; the rest went on)."""
+
+    listed: int = 0
+    eligible: int = 0
+    redelivered: int = 0
+    failed: int = 0
+
+
+async def _known_guids(session_factory: SessionFactory, guids: list[str]) -> set[str]:
+    """The guids already in `github_deliveries`, in one short read transaction."""
+    known: set[str] = set()
+    async with session_factory() as db:
+        for i in range(0, len(guids), _GUID_LOOKUP_CHUNK):
+            chunk = guids[i : i + _GUID_LOOKUP_CHUNK]
+            rows = await db.execute(
+                select(GithubDelivery.delivery_id).where(GithubDelivery.delivery_id.in_(chunk))
+            )
+            known.update(rows.scalars())
+        await db.commit()
+    return known
+
+
+async def sweep_deliveries(
+    session_factory: SessionFactory,
+    *,
+    client: GitHubClient,
+    scope: str,
+    hook_id: str,
+    org: str | None,
+    now: datetime,
+) -> SweepResult:
+    """Ask GitHub to redeliver what it failed to deliver to us (D-23).
+
+    Lists the hook's deliveries newest first back to `now - 3 days` (no session open), groups
+    the attempts by guid and keeps a guid only when it has no 2xx attempt and no attempt younger
+    than 30 minutes; one short read drops the guids the inbox already has. Then up to
+    `SWEEP_MAX_REDELIVERIES` guids, oldest first (they leave GitHub's window first), are
+    redelivered through their newest attempt id. A rejected token, a missing permission or a
+    rate limit ends the run (raised); a refused single redelivery is counted and the rest go on.
+    """
+    attempts = await client.list_deliveries(scope, hook_id, since=now - SWEEP_WINDOW, org=org)
+    result = SweepResult(listed=len(attempts))
+    by_guid: dict[str, list[HookDelivery]] = {}
+    for attempt in attempts:
+        by_guid.setdefault(attempt.guid, []).append(attempt)
+    candidates = {
+        guid: tries
+        for guid, tries in by_guid.items()
+        if not any(200 <= t.status_code < 300 for t in tries)
+        and all(t.delivered_at <= now - SWEEP_QUIET for t in tries)
+    }
+    known = await _known_guids(session_factory, sorted(candidates)) if candidates else set()
+    eligible = sorted(
+        (
+            max(tries, key=lambda t: (t.delivered_at, int(t.id)))
+            for guid, tries in candidates.items()
+            if guid not in known
+        ),
+        key=lambda t: (min(x.delivered_at for x in by_guid[t.guid]), int(t.id)),
+    )
+    result.eligible = len(eligible)
+    for newest in eligible[:SWEEP_MAX_REDELIVERIES]:
+        try:
+            await client.redeliver(scope, hook_id, newest.id, org=org)
+        except (GitHubTokenRejected, GitHubForbidden, GitHubRateLimited):
+            raise
+        except GitHubError as exc:
+            log.warning("redelivery of %s refused: %s", newest.guid, exc.code)
+            result.failed += 1
+            continue
+        result.redelivered += 1
+    log.info(
+        "delivery sweep: %s attempts, %s eligible, %s redelivered, %s refused",
+        result.listed,
+        result.eligible,
+        result.redelivered,
+        result.failed,
+    )
     return result

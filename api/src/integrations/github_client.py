@@ -18,8 +18,10 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import aclosing, asynccontextmanager
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
@@ -40,6 +42,10 @@ MAX_PAGES = 10
 # GitHub's own limits: owner ≤ 39 of [A-Za-z0-9-], repository ≤ 100 of [A-Za-z0-9._-].
 _REPO_RE = re.compile(r"^[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}$")
 _SHA_RE = re.compile(r"^[0-9a-fA-F]{7,64}$")
+_OWNER_RE = re.compile(r"^[A-Za-z0-9-]{1,39}$")
+_DIGITS_RE = re.compile(r"^[0-9]{1,20}$")
+# Deliveries are paged 100 at a time; 30 pages cover three busy days of a 9-person team.
+MAX_DELIVERY_PAGES = 30
 
 
 class InvalidRepoError(ValueError):
@@ -127,6 +133,67 @@ def _quote_ref(ref: str) -> str:
         raise InvalidRepoError("Not a branch name.")
     # `safe=""`: a slash in `feat/UL-1-x` goes out as %2F, so a ref is always one path segment.
     return quote(ref, safe="")
+
+
+def _check_digits(value: str, what: str) -> str:
+    if not isinstance(value, str) or not _DIGITS_RE.fullmatch(value):
+        raise InvalidRepoError(f"Not a {what}.")
+    return value
+
+
+def _hook_base(scope: str, hook_id: str, org: str | None) -> str:
+    """`/repos/{owner}/{name}/hooks/{id}` for `repo:<owner>/<name>`, `/orgs/{org}/hooks/{id}`
+    for `org` (D-23). Every segment is checked; the values are never repeated in the error."""
+    hook = _check_digits(hook_id, "hook id")
+    if scope == "org":
+        if not isinstance(org, str) or not _OWNER_RE.fullmatch(org):
+            raise InvalidRepoError("Not an organization.")
+        return f"/orgs/{org}/hooks/{hook}"
+    if isinstance(scope, str) and scope.startswith("repo:"):
+        return f"/repos/{_check_repo(scope.removeprefix('repo:'))}/hooks/{hook}"
+    raise InvalidRepoError("Not a hook scope.")
+
+
+@dataclass(frozen=True)
+class HookDelivery:
+    """One delivery attempt of a hook. `id` is GitHub's int64 attempt id kept as a string (it
+    exceeds 2^53, so a JSON number would lose digits in JavaScript); `guid` is the
+    `X-GitHub-Delivery` value the receiver stores as `github_deliveries.delivery_id`."""
+
+    id: str
+    guid: str
+    delivered_at: datetime
+    status_code: int
+    redelivery: bool
+
+
+def _hook_delivery(item: Any) -> HookDelivery | None:
+    """A list item as a `HookDelivery`, or None when it lacks what the sweep needs."""
+    if not isinstance(item, dict):
+        return None
+    raw_id, guid, at = item.get("id"), item.get("guid"), item.get("delivered_at")
+    if type(raw_id) is int and raw_id > 0:
+        delivery_id = str(raw_id)
+    elif isinstance(raw_id, str) and _DIGITS_RE.fullmatch(raw_id):
+        delivery_id = raw_id
+    else:
+        return None
+    if not isinstance(guid, str) or not guid or len(guid) > 64 or not isinstance(at, str):
+        return None
+    try:
+        when = datetime.fromisoformat(at.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=UTC)
+    code = item.get("status_code")
+    return HookDelivery(
+        id=delivery_id,
+        guid=guid,
+        delivered_at=when.astimezone(UTC),
+        status_code=code if type(code) is int else 0,
+        redelivery=bool(item.get("redelivery")),
+    )
 
 
 def _raise_for(response: httpx.Response) -> None:
@@ -224,7 +291,7 @@ class GitHubClient:
 
     async def _pages(
         self, path: str, *, params: dict[str, Any], max_pages: int
-    ) -> AsyncIterator[list[Any]]:
+    ) -> AsyncGenerator[list[Any], None]:
         """Each page of a list endpoint, following `rel="next"` up to `max_pages` pages. The
         first request uses `path` + `params`; later ones the link as GitHub wrote it (its
         query already carries `per_page` and the `page` / `cursor`)."""
@@ -307,3 +374,40 @@ class GitHubClient:
             return False
         _raise_for(response)
         return True
+
+    async def list_deliveries(
+        self, scope: str, hook_id: str, *, since: datetime, org: str | None = None
+    ) -> list[HookDelivery]:
+        """`GET …/hooks/{id}/deliveries?per_page=100`, newest first, following the `cursor`
+        links until a delivery older than `since` (GitHub redelivers only the last 3 days) or
+        the last page. Items the sweep cannot read are skipped."""
+        path = f"{_hook_base(scope, hook_id, org)}/deliveries"
+        found: list[HookDelivery] = []
+        pages = self._pages(path, params={"per_page": 100}, max_pages=MAX_DELIVERY_PAGES)
+        async with aclosing(pages):
+            async for page in pages:
+                older = False
+                for item in page:
+                    delivery = _hook_delivery(item)
+                    if delivery is None:
+                        continue
+                    if delivery.delivered_at < since:
+                        older = True
+                        continue
+                    found.append(delivery)
+                if older:
+                    break
+        return found
+
+    async def redeliver(
+        self, scope: str, hook_id: str, delivery_id: str, *, org: str | None = None
+    ) -> None:
+        """`POST …/hooks/{id}/deliveries/{delivery_id}/attempts` (202): ask GitHub to send a
+        failed delivery again. One of the two GitHub writes the phase allows (04-08)."""
+        base = _hook_base(scope, hook_id, org)
+        path = f"{base}/deliveries/{_check_digits(delivery_id, 'delivery id')}/attempts"
+        try:
+            response = await self._http.post(path)
+        except httpx.TransportError:
+            raise GitHubUnavailable() from None
+        _raise_for(response)

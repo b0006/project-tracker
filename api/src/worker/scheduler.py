@@ -11,7 +11,18 @@ new transaction as `failed` with `attempts + 1` and a truncated error. A `failed
 re-claimed no sooner than `RETRY_AFTER` later and only while `attempts < MAX_ATTEMPTS`, so a
 broken job runs at most three times per period.
 
-Jobs: `friday_drafts` (period = cycle key) and `prune` (period = `TEAM_TZ` date).
+A network job (D-22, D-23) must never hold the database while it waits on GitHub, so it claims
+differently: the claim writes the row as `running` and commits; the job then runs with no session
+open (its runner opens short ones); a fresh session marks the row `done` or `failed`. A crash
+mid-run leaves `running`, which a later run reclaims once `started_at` is `STALE_RUNNING` old.
+Reclaims and retries count as attempts, so a job that keeps crashing the worker stops after
+three. While a network job runs, `keepalive` (the loop's heartbeat writer) is called every
+`KEEPALIVE_SECONDS`, so a 10-minute nightly reconcile does not make the worker look dead.
+
+Jobs: `friday_drafts` (period = cycle key), `prune` (period = `TEAM_TZ` date),
+`github_reconcile` (period = `TEAM_TZ` date, due from 03:00, only with a token) and
+`github_delivery_sweep` (period = UTC half-hour like `2026-11-08T03:30Z`, only with a token,
+`GITHUB_HOOK_ID` and `GITHUB_HOOK_SCOPE`).
 
 Catch-up: `friday_drafts` is due for the active cycle from its Friday 15:00 `TEAM_TZ` and for
 the previous week's cycle (an existing row, never created), so a worker that was down on Friday
@@ -29,10 +40,11 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 from typing import Any, Literal
 
-from sqlalchemy import update
+from sqlalchemy import and_, or_, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from ..core.config import settings
 from ..core.cycle_calendar import first_last_day, parse_cycle_key, prev_week
 from ..models import Cycle, ScheduledRun
 from ..services import cycle_service
@@ -45,19 +57,32 @@ RETRY_AFTER = timedelta(seconds=60)
 ERROR_MAX_CHARS = 500
 # Friday 15:00 in TEAM_TZ (12:00 UTC for Moscow); zoneinfo does the conversion anyway.
 FRIDAY_DUE_LOCAL = time(15, 0)
+# The nightly reconcile: from 03:00 TEAM_TZ, once per local date.
+NIGHTLY_DUE_LOCAL = time(3, 0)
+# A `running` network claim older than this belongs to a crashed worker (the nightly reconcile's
+# budget is 10 minutes).
+STALE_RUNNING = timedelta(minutes=30)
+KEEPALIVE_SECONDS = 15.0
 
 SessionFactory = async_sessionmaker[AsyncSession]
 
 
+def _always(_client: Any) -> bool:
+    return True
+
+
 @dataclass(frozen=True)
 class Job:
-    """A registered job. `periods(db, now)` returns the period keys that are due at `now`;
-    `run(db, *, period_key, now)` does the work for one of them and only flushes."""
+    """A registered job. `periods(db, now)` returns the period keys that are due at `now`.
+    A DB job's `run(db, *, period_key, now)` does the work and only flushes; a network job's
+    `run(session_factory, *, client, period_key, now)` opens its own short sessions.
+    `enabled(client)` says whether the job may run at all (a token, the hook settings)."""
 
     name: str
     kind: Literal["db", "network"]
     run: Callable[..., Awaitable[None]]
     periods: Callable[[AsyncSession, datetime], Awaitable[list[str]]]
+    enabled: Callable[[Any], bool] = _always
 
 
 @dataclass(frozen=True)
@@ -108,11 +133,61 @@ async def _run_prune(db: AsyncSession, *, period_key: str, now: datetime) -> Non
     await jobs.prune(db, now=now)
 
 
+async def _nightly_key(_db: AsyncSession, now: datetime) -> list[str]:
+    """The `TEAM_TZ` date, once 03:00 local has passed (00:00 UTC for Moscow)."""
+    local = now.astimezone(cycle_service._tz())
+    return [local.date().isoformat()] if local.time() >= NIGHTLY_DUE_LOCAL else []
+
+
+def half_hour_key(now: datetime) -> str:
+    """The UTC half-hour bucket of `now`: `2026-11-08T03:30Z`."""
+    at = now.astimezone(UTC)
+    return f"{at:%Y-%m-%dT%H}:{'30' if at.minute >= 30 else '00'}Z"
+
+
+async def _half_hour_keys(_db: AsyncSession, now: datetime) -> list[str]:
+    return [half_hour_key(now)]
+
+
+def _has_client(client: Any) -> bool:
+    return client is not None
+
+
+def _has_hook(client: Any) -> bool:
+    return client is not None and bool(settings.GITHUB_HOOK_ID and settings.GITHUB_HOOK_SCOPE)
+
+
+async def _run_reconcile(
+    session_factory: SessionFactory, *, client: Any, period_key: str, now: datetime
+) -> None:
+    await jobs.github_reconcile(session_factory, client=client, now=now)
+
+
+async def _run_sweep(
+    session_factory: SessionFactory, *, client: Any, period_key: str, now: datetime
+) -> None:
+    await jobs.github_delivery_sweep(session_factory, client=client, now=now)
+
+
 JOBS: dict[str, Job] = {
     "friday_drafts": Job(
         name="friday_drafts", kind="db", run=_run_friday, periods=_friday_period_keys
     ),
     "prune": Job(name="prune", kind="db", run=_run_prune, periods=_today_key),
+    "github_reconcile": Job(
+        name="github_reconcile",
+        kind="network",
+        run=_run_reconcile,
+        periods=_nightly_key,
+        enabled=_has_client,
+    ),
+    "github_delivery_sweep": Job(
+        name="github_delivery_sweep",
+        kind="network",
+        run=_run_sweep,
+        periods=_half_hour_keys,
+        enabled=_has_hook,
+    ),
 }
 
 
@@ -206,15 +281,138 @@ async def _run_db_job(
     return RunOutcome(job=job.name, period_key=period_key, status="failed", error=error)
 
 
+# ── Network jobs: claim `running` and commit, work with no session, finish ──────────────
+
+
+async def _claim_network(db: AsyncSession, job: str, period_key: str, now: datetime) -> bool:
+    """Claim (job, period) as `running`: a fresh row, a `running` row left by a crash
+    (`started_at` at least `STALE_RUNNING` ago) or a `failed` row due for a retry; reclaims and
+    retries only while `attempts < MAX_ATTEMPTS`. The caller commits before the work starts."""
+    fresh = (
+        sqlite_insert(ScheduledRun)
+        .values(
+            job=job,
+            period_key=period_key,
+            status="running",
+            attempts=1,
+            started_at=now,
+            finished_at=None,
+        )
+        .on_conflict_do_nothing(index_elements=["job", "period_key"])
+        .returning(ScheduledRun.id)
+    )
+    if (await db.execute(fresh)).scalar_one_or_none() is not None:
+        return True
+    again = (
+        update(ScheduledRun)
+        .where(
+            ScheduledRun.job == job,
+            ScheduledRun.period_key == period_key,
+            ScheduledRun.attempts < MAX_ATTEMPTS,
+            or_(
+                and_(
+                    ScheduledRun.status == "running",
+                    ScheduledRun.started_at <= now - STALE_RUNNING,
+                ),
+                and_(
+                    ScheduledRun.status == "failed",
+                    ScheduledRun.finished_at <= now - RETRY_AFTER,
+                ),
+            ),
+        )
+        .values(
+            status="running",
+            attempts=ScheduledRun.attempts + 1,
+            error=None,
+            started_at=now,
+            finished_at=None,
+        )
+        .returning(ScheduledRun.id)
+        .execution_options(synchronize_session=False)
+    )
+    return (await db.execute(again)).scalar_one_or_none() is not None
+
+
+async def _finish_network(
+    session_factory: SessionFactory,
+    job: str,
+    period_key: str,
+    now: datetime,
+    *,
+    error: str | None,
+) -> None:
+    async with session_factory() as db:
+        await db.execute(
+            update(ScheduledRun)
+            .where(
+                ScheduledRun.job == job,
+                ScheduledRun.period_key == period_key,
+                ScheduledRun.status == "running",
+            )
+            .values(status="failed" if error else "done", finished_at=now, error=error)
+            .execution_options(synchronize_session=False)
+        )
+        await db.commit()
+
+
+async def _keeping_alive(work: Awaitable[None], keepalive: Callable[[], None] | None) -> None:
+    task = asyncio.ensure_future(work)
+    try:
+        while True:
+            done, _ = await asyncio.wait({task}, timeout=KEEPALIVE_SECONDS)
+            if done:
+                break
+            if keepalive is not None:
+                try:
+                    keepalive()
+                except OSError:
+                    log.exception("could not write the heartbeat")
+    finally:
+        if not task.done():
+            task.cancel()
+    task.result()
+
+
+async def _run_network_job(
+    session_factory: SessionFactory,
+    job: Job,
+    period_key: str,
+    now: datetime,
+    *,
+    client: Any,
+    keepalive: Callable[[], None] | None,
+) -> RunOutcome | None:
+    async with session_factory() as db:
+        if not await _claim_network(db, job.name, period_key, now):
+            await db.rollback()
+            return None
+        await db.commit()  # the claim is visible before GitHub is called
+    try:
+        await _keeping_alive(
+            job.run(session_factory, client=client, period_key=period_key, now=now), keepalive
+        )
+    except Exception as exc:
+        # GitHub errors carry a code and a status only, never a token, header or body.
+        error = repr(exc)[:ERROR_MAX_CHARS]
+        log.exception("job %s failed for %s", job.name, period_key)
+        await _finish_network(session_factory, job.name, period_key, now, error=error)
+        return RunOutcome(job=job.name, period_key=period_key, status="failed", error=error)
+    await _finish_network(session_factory, job.name, period_key, now, error=None)
+    log.info("job %s done for %s", job.name, period_key)
+    return RunOutcome(job=job.name, period_key=period_key, status="done")
+
+
 async def run_due(
     session_factory: SessionFactory,
     *,
     now: datetime,
     client: Any = None,
     stop: asyncio.Event,
+    keepalive: Callable[[], None] | None = None,
 ) -> list[RunOutcome]:
     """Run every due (job, period) once. One fresh session per unit; `stop` is checked between
-    units. A job whose due rule raises is logged and skipped; the error is re-raised after the
+    units. `client` is the loop's GitHub client (None without a token: the network jobs are not
+    due). A job whose due rule raises is logged and skipped; the error is re-raised after the
     other jobs had their turn, so the tick reports `last_tick_ok: false`."""
     now = now.astimezone(UTC)
     outcomes: list[RunOutcome] = []
@@ -222,8 +420,8 @@ async def run_due(
     for job in JOBS.values():
         if stop.is_set():
             break
-        if job.kind != "db":
-            continue  # network jobs (claim running → fetch → finish) arrive with 04-12
+        if not job.enabled(client):
+            continue
         try:
             async with session_factory() as db:
                 keys = await job.periods(db, now)
@@ -235,7 +433,12 @@ async def run_due(
         for key in keys:
             if stop.is_set():
                 break
-            outcome = await _run_db_job(session_factory, job, key, now)
+            if job.kind == "network":
+                outcome = await _run_network_job(
+                    session_factory, job, key, now, client=client, keepalive=keepalive
+                )
+            else:
+                outcome = await _run_db_job(session_factory, job, key, now)
             if outcome is not None:
                 outcomes.append(outcome)
     if first_error is not None:

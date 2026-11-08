@@ -8,15 +8,20 @@ env.py, the CLI and the MCP server alike. Development, CI and the OpenAPI export
 
 from __future__ import annotations
 
+import re
 from typing import Literal, Self
 from zoneinfo import ZoneInfo
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Development-only signing key. Anyone who reads this repo can forge tokens signed with it.
 DEV_JWT_SECRET = "dev-insecure-change-me"
 _MIN_PROD_SECRET_LEN = 32
+# GitHub's own limits (owner ≤ 39 of [A-Za-z0-9-], repository ≤ 100 of [A-Za-z0-9._-]), as the
+# client checks them; ASCII digits only for the hook id.
+_HOOK_REPO_SCOPE_RE = re.compile(r"repo:[A-Za-z0-9-]{1,39}/(?!\.\.?$)[A-Za-z0-9._-]{1,100}")
+_HOOK_ID_RE = re.compile(r"[0-9]{1,20}")
 
 
 class Settings(BaseSettings):
@@ -102,6 +107,27 @@ class Settings(BaseSettings):
     # by the lead with the org as resource owner, never the lead's personal `gh` token. Empty
     # means the tracker never calls GitHub (reconcile recomputes from stored snapshots only).
     GITHUB_TOKEN: str = ""
+    # The hook whose missed deliveries the worker re-requests every 30 minutes (D-23): its numeric
+    # id (digits only) and where it lives, `org` (the GITHUB_ORG org hook) or
+    # `repo:<owner>/<name>`. The sweep runs only when the token, the id and the scope are all set.
+    GITHUB_HOOK_ID: str = ""
+    GITHUB_HOOK_SCOPE: str = ""
+
+    @field_validator("GITHUB_HOOK_ID")
+    @classmethod
+    def _hook_id_is_digits(cls, value: str) -> str:
+        value = value.strip()
+        if value and not _HOOK_ID_RE.fullmatch(value):
+            raise ValueError("GITHUB_HOOK_ID must be empty or the hook's numeric id (digits only)")
+        return value
+
+    @field_validator("GITHUB_HOOK_SCOPE")
+    @classmethod
+    def _hook_scope_is_known(cls, value: str) -> str:
+        value = value.strip()
+        if value and value != "org" and not _HOOK_REPO_SCOPE_RE.fullmatch(value):
+            raise ValueError("GITHUB_HOOK_SCOPE must be empty, 'org' or 'repo:<owner>/<name>'")
+        return value
 
     @model_validator(mode="after")
     def _production_guard(self) -> Self:

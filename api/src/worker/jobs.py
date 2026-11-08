@@ -1,19 +1,31 @@
-"""The scheduled jobs' bodies (D-05, D-06, D-09). Each runs inside the scheduler's claim
-transaction and only flushes; `scheduler.run_due` commits the claim and the work together, or
-rolls both back.
+"""The scheduled jobs' bodies (D-05, D-06, D-09, D-22, D-23).
+
+DB jobs (`friday_drafts`, `prune`) run inside the scheduler's claim transaction and only flush;
+`scheduler.run_due` commits the claim and the work together, or rolls both back.
+
+Network jobs (`github_reconcile`, `github_delivery_sweep`) get the session factory instead: the
+scheduler has already committed their `running` claim, and the runners open their own short
+sessions around the GitHub calls, never one across them (Pitfall 8).
 """
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timedelta
 
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..core.config import settings
+from ..integrations.github_client import GitHubClient
 from ..models import Cycle, GithubDelivery, ScheduledRun, WeeklyReportSubmission
 from ..services import notification_service, report_service
 from ..services.authz import SYSTEM
 from ..services.notification_service import REPORT_REMINDER
+from . import runners
+from .runners import SessionFactory
+
+log = logging.getLogger("tracker.worker")
 
 # Processed deliveries are only diagnostics after a month; scheduled runs only history after half
 # a year (the Friday job never looks further back than last week).
@@ -65,3 +77,40 @@ async def prune(db: AsyncSession, *, now: datetime) -> None:
     )
     await db.execute(delete(ScheduledRun).where(ScheduledRun.started_at < now - RUN_RETENTION))
     await db.flush()
+
+
+async def github_reconcile(
+    session_factory: SessionFactory, *, client: GitHubClient, now: datetime
+) -> None:
+    """Nightly, after 03:00 `TEAM_TZ`, with a token (D-22): the lead's "Resync all" as `SYSTEM`,
+    with a 600 s budget (nobody waits behind a proxy). Failed tickets are logged and left for
+    the next night; a rejected token fails the run."""
+    result = await runners.reconcile(
+        session_factory,
+        actor=SYSTEM,
+        ticket_ref=None,
+        client=client,
+        now=now,
+        budget_seconds=runners.OFFLINE_BUDGET_SECONDS,
+    )
+    log.info(
+        "nightly reconcile: checked %s, moved %s, failed %s%s",
+        result.tickets_checked,
+        result.tickets_moved,
+        result.tickets_failed,
+        ", incomplete" if result.incomplete else "",
+    )
+
+
+async def github_delivery_sweep(
+    session_factory: SessionFactory, *, client: GitHubClient, now: datetime
+) -> None:
+    """Every UTC half-hour with a token, `GITHUB_HOOK_ID` and `GITHUB_HOOK_SCOPE` (D-23)."""
+    await runners.sweep_deliveries(
+        session_factory,
+        client=client,
+        scope=settings.GITHUB_HOOK_SCOPE,
+        hook_id=settings.GITHUB_HOOK_ID,
+        org=settings.GITHUB_ORG,
+        now=now,
+    )
