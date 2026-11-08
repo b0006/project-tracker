@@ -38,6 +38,7 @@ const report = (over: Partial<Report> = {}): Report => ({
   revision: 1,
   problems_hint: HINT,
   blocked_hints: [],
+  github_hints: [],
   generated_at: '2026-11-13T10:00:00Z',
   updated_at: '2026-11-13T10:00:00Z',
   submitted_at: null,
@@ -577,6 +578,46 @@ describe('EditReport: regenerate, hints and resubmission', () => {
     serve(() => undefined)
     renderEditor()
     expect(screen.queryByText('Your blocked tickets, in case they belong here:')).not.toBeInTheDocument()
+  })
+
+  it('lists GitHub hints after the blocked hints, links only safe GitHub URLs, never enters the text', async () => {
+    serve(() => undefined)
+    renderEditor(
+      report({
+        problems: '',
+        blocked_hints: [{ key: 'UL-21', title: 'Waiting for API access' }],
+        github_hints: [
+          { text: 'PR #12 ждёт ревью 3 дня', url: 'https://github.com/org/repo/pull/12' },
+          { text: 'PR #14: CI падает', url: 'http://evil.test/pull/14' },
+          { text: 'PR #15: CI падает', url: null },
+        ],
+      }),
+    )
+    const blocked = screen.getByText('Your blocked tickets, in case they belong here:')
+    const label = screen.getByText('From GitHub, in case they belong here:')
+    expect(blocked.compareDocumentPosition(label) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+    const link = screen.getByRole('link', { name: 'PR #12 ждёт ревью 3 дня' })
+    expect(link).toHaveAttribute('href', 'https://github.com/org/repo/pull/12')
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+
+    expect(screen.getByText('PR #14: CI падает').closest('a')).toBeNull()
+    expect(screen.getByText('PR #15: CI падает').closest('a')).toBeNull()
+    expect(screen.queryByRole('link', { name: 'PR #14: CI падает' })).not.toBeInTheDocument()
+    expect(section('Сложности').value).toBe('')
+  })
+
+  it('renders GitHub hint text as text, never as markup', () => {
+    serve(() => undefined)
+    renderEditor(report({ github_hints: [{ text: '<b>PR #1</b>', url: null }] }))
+    expect(screen.getByText('<b>PR #1</b>')).toBeInTheDocument()
+  })
+
+  it('shows no GitHub hints block when there are none', () => {
+    serve(() => undefined)
+    renderEditor()
+    expect(screen.queryByText('From GitHub, in case they belong here:')).not.toBeInTheDocument()
   })
 
   it('after a submission: Submit again, the version line and the updated-report modal', async () => {

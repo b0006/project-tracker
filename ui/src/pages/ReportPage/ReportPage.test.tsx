@@ -71,6 +71,7 @@ const report = (over: Record<string, unknown> = {}) => ({
   revision: 1,
   problems_hint: HINT,
   blocked_hints: [],
+  github_hints: [],
   generated_at: '2026-11-13T10:00:00Z',
   updated_at: '2026-11-13T10:00:00Z',
   submitted_at: null,
@@ -350,6 +351,7 @@ describe('ReportPage: last week, older weeks and the week link', () => {
               editable: false,
               status: 'submitted',
               blocked_hints: [],
+              github_hints: [],
               latest_submission: {
                 version: 2,
                 submitted_at: '2026-10-30T13:20:00Z',
