@@ -158,6 +158,8 @@ When the token expires, the sweep, the nightly reconcile and invites stop (the `
 
 The tracker sends two kinds of mail, both through Resend from `noreply@ulbi.soadap.com`: sign-in links with a 6-digit code (**Sign in by email link** on the login page, which also replaces "forgot password") and email confirmations (after registering at `/group12` or changing your own address). The api never sends: it queues rows in `outbound_emails`, and the worker's outbox step sends them with no transaction open, retries with backoff, nulls the bodies afterwards and sends at most 95 a day (Resend's free tier is 100).
 
+**A refused key or an unverified domain holds the mail, it does not lose it.** When Resend answers 401 or 403 (a missing, revoked or wrongly scoped key, or a sender domain whose DKIM has not verified yet) or `invalid_from_address`, the worker keeps the row and its body, does not count the attempt, tries again 5 minutes later and logs one `outbox: Resend refused the key or the sender domain (<code>)` WARNING per tick. Fix the key or the domain and the queue goes out on its own; rows whose link expires meanwhile are failed as `expired`. Expired mail is failed this way under every backend, `disabled` included, so the pending count on `/github` never just climbs. An outage, Resend's rate limit or the quota ends the tick after one row, so they do not burn the attempts of the rest of the queue.
+
 **Keys in `/etc/ulbi-tracker/ulbi-tracker.env`** (names only; never print, paste or commit a value):
 
 | Key | Default | What it does |
@@ -193,7 +195,7 @@ $DC up -d --no-build --force-recreate api worker && $DC restart ui
    CLOUDFLARE_EMAIL=<account e-mail> deploy/scripts/dns.sh --zone soadap.com --type MX  --name send.ulbi --content '<MX value from Resend>' --priority <its priority>
    CLOUDFLARE_EMAIL=<account e-mail> deploy/scripts/dns.sh --zone soadap.com --type TXT --name send.ulbi --content '<SPF value from Resend>'
    ```
-   That is DKIM TXT on `resend._domainkey.ulbi`, and SPF TXT plus MX on `send.ulbi` (the bounce domain). A relative name is joined to `--zone`; if Resend returns a name without `.ulbi`, pass the full name (`send.ulbi.soadap.com`), which dns.sh keeps as it is.
+   That is DKIM TXT on `resend._domainkey.ulbi`, and SPF TXT plus MX on `send.ulbi` (the bounce domain). A relative name is joined to `--zone`; if Resend returns a name without `.ulbi`, pass the full name (`send.ulbi.soadap.com`), which dns.sh keeps as it is. `--name` and `--zone` must be plain DNS names (letters, digits, `-`, `_`, dots); anything else stops with exit 2 before any request. dns.sh updates an existing TXT record only when it carries the same leading tag as the new value (`v=spf1`, DKIM `p=`/`v=DKIM1`, `v=DMARC1`). A TXT of another kind on the name (someone else's verification token in the shared zone) stops it with exit 1 and nothing written; pass `--replace` only when you mean to overwrite that record.
 3. **No DMARC record.** Do not create `_dmarc.ulbi.soadap.com`: the apex `_dmarc.soadap.com` (`p=quarantine`) already covers the subdomain, and a `p=none` record would weaken it. Never add one with dns.sh either.
 4. `POST /domains/<id>/verify`, then `GET /domains/<id>` until the status and the DKIM record are `verified`. **Send nothing before DKIM verifies:** under the apex `p=quarantine`, unsigned mail lands in spam.
 5. Record the setup here (ids and names only, never a key): domain id `(not set up yet)`, records `(not set up yet)`, box key `(sending-only restricted to the domain, or the file key)`.
