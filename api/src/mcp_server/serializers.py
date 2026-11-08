@@ -190,21 +190,26 @@ def _user(u: User) -> dict[str, Any]:
 
 
 class _Unset:
-    """`_ticket_brief(pr=...)` was not given: the row has no `pr` key at all."""
+    """`_ticket_brief(pr=...)` (or `phase=...`) was not given: the row has no such key at all."""
 
 
 _UNSET = _Unset()
 
 
 def _ticket_brief(
-    t: Ticket, info: TicketCycleInfo | None = None, pr: PrSummary | _Unset | None = _UNSET
+    t: Ticket,
+    info: TicketCycleInfo | None = None,
+    pr: PrSummary | _Unset | None = _UNSET,
+    phase: str | _Unset | None = _UNSET,
 ) -> dict[str, Any]:
     """Key first (D-05): the model names tickets `UL-42`; `id` stays as a secondary field.
     `info` (from `cycle_service.ticket_cycle_info`) adds the cycle badges (D-16): `cycle` (the
     current cycle's key), `added_mid_cycle` and `carry_count`. `pr` (from one
     `github_service.pr_summaries` call per result, D-25) adds the REST row's `pr` summary
     `{count, state, review, ci}`, `None` for a ticket without a driving PR; rows built without
-    it (search, cycle and team views) have no `pr` key rather than a misleading null."""
+    it (search, cycle and team views) have no `pr` key rather than a misleading null. `phase`
+    (Phase 5.2 D-05) is the roadmap phase number, `None` for a ticket in no phase, with the same
+    rule: rows built without it have no `phase` key."""
     row = {
         "key": format_ticket_key(t.id),
         "id": t.id,
@@ -223,13 +228,18 @@ def _ticket_brief(
     }
     if not isinstance(pr, _Unset):
         row["pr"] = pr.model_dump(mode="json") if pr is not None else None
+    if not isinstance(phase, _Unset):
+        row["phase"] = phase
     return row
 
 
 def _ticket_full(
-    t: Ticket, reporter: User | None, info: TicketCycleInfo | None = None
+    t: Ticket,
+    reporter: User | None,
+    info: TicketCycleInfo | None = None,
+    phase: str | _Unset | None = _UNSET,
 ) -> dict[str, Any]:
-    d = _ticket_brief(t, info)
+    d = _ticket_brief(t, info, phase=phase)
     d.update(
         {
             "title": untrusted(t.title),

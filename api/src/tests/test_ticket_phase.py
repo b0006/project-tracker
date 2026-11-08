@@ -386,3 +386,19 @@ async def test_mcp_ticket_rows_carry_the_phase_and_search_rows_do_not(
     hits = [row for row in await m.search("Zebra", scope="tickets") if row["kind"] == "ticket"]
     assert {row["key"] for row in hits} == set(expected)
     assert all("phase" not in row for row in hits)
+
+
+@pytest.mark.parametrize("tool", ["create_ticket", "update_ticket"])
+async def test_mcp_phase_as_a_json_number_is_refused_over_the_protocol(
+    client: AsyncClient, lead_auth, member, as_user, tool
+):
+    """Through the SDK's own argument validation too: 5.2 must never reach the parser as 5.2."""
+    await _phase(client, lead_auth, **PHASE_52)
+    as_user(member)
+    t = await m.create_ticket(title="MCP phase probe", area="BACKEND")
+    args = {"ticket": t["key"]} if tool == "update_ticket" else {"title": "X", "area": "QA"}
+    with pytest.raises(Exception, match=re.escape("(code: invalid_phase_num)")):
+        await m.mcp.call_tool(tool, {**args, "phase": 5.2})
+    assert await _phase_events(t["id"]) == []
+    async with SessionLocal() as db:
+        assert (await db.execute(select(func.count()).select_from(Ticket))).scalar_one() == 1
