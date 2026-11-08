@@ -440,7 +440,7 @@ Plans:
   4. The email is confirmed by a link. A self-registered account is active straight away (no pending state, no approval) and is always a member, never a lead. As the compensating control, each lead gets a bell notification for every new self-registration and can deactivate the account from the Users page as usual. Every step is rate-limited. An ADR records the reversal of Phase 1's "no self-signup" rule.
   5. Lead-created accounts and the lead's "copy one-time sign-in link" fallback (Users page and CLI `login-link --username`) still work; existing lead-created users get an email added by the lead; sessions and the `skut_` API / MCP tokens are unchanged.
 
-**Plans:** 8/21 plans executed in 10 waves
+**Plans:** 9/21 plans executed in 10 waves
 
 Plans:
 **Wave 1**
@@ -460,7 +460,7 @@ Plans:
 
 **Wave 5** *(blocked on Wave 4 completion)*
 - [x] 05.1-08-PLAN.md — Email confirmation API
-- [ ] 05.1-09-PLAN.md — UI: `/signin/link` page, fragment hook
+- [x] 05.1-09-PLAN.md — UI: `/signin/link` page, fragment hook
 - [ ] 05.1-10-PLAN.md — UI: link-window state on the password forms
 
 **Wave 6** *(blocked on Wave 5 completion)*
@@ -592,7 +592,7 @@ Phases 1 → 5 executed in order. After Phase 5, two lanes: Lane A 5.1 → 6 (it
 | 3. Friday Report and Team Dashboard | 7/7 | Complete    | 2026-11-07 |
 | 4. GitHub Automation and Background Worker | 24/24 | Complete    | 2026-11-08 |
 | 5. Team Docs and Architecture Space | 3/14 | In Progress | - |
-| 5.1. Sign-in and Registration | 8/21 | In Progress | - |
+| 5.1. Sign-in and Registration | 9/21 | In Progress | - |
 | 5.2. Roadmap | 0/TBD | Not started | - |
 | 5.3. ТЗ Coverage | 0/TBD | Not started | - |
 | 5.4. WIP Limits and Async Daily | 0/TBD | Not started | - |
