@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 4
 current_phase_name: GitHub Automation and Background Worker
 status: executing
-stopped_at: Completed 04-05-PLAN.md
-last_updated: "2026-11-08T03:12:22.121Z"
+stopped_at: Completed 04-06-PLAN.md
+last_updated: "2026-11-08T03:34:18.778Z"
 last_activity: 2026-11-07
 last_activity_desc: Phase 4 execution started
-state_head: 9be0c5360ae6d55da0db7abd630635647b678151
+state_head: 6e5cc60b408a7cd5434e5f5e71a35c294301b00a
 progress:
   total_phases: 6
   completed_phases: 3
   total_plans: 47
-  completed_plans: 28
+  completed_plans: 29
   percent: 50
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 ## Current Position
 
 Phase: 4 (GitHub Automation and Background Worker) — EXECUTING
-Plan: 6 of 24
+Plan: 7 of 24
 Status: Ready to execute
 Last activity: 2026-11-07 — Phase 4 execution started
 
@@ -88,6 +88,7 @@ Progress: [█████░░░░░] 50% (3/6 phases; Phase 3: 7/7 plans, 
 | Phase 04 P03 | 11min | 3 tasks | 13 files |
 | Phase 04 P04 | 6 min | 2 tasks | 11 files |
 | Phase 04 P05 | 12 min | 2 tasks | 9 files |
+| Phase 04 P06 | 20 min | 2 tasks | 66 files |
 
 ## Accumulated Context
 
@@ -194,6 +195,10 @@ Recent decisions affecting current work:
 - [Phase 04]: 04-05: IN_REVIEW -> IN_PROGRESS needs closed_unmerged_now and a closed driving PR among the links; Pattern 3's 'not open_prs' gate dropped
 - [Phase 04]: 04-05: fork and Bot-authored PRs are link-only already in apply_pr_snapshot (D-13)
 - [Phase 04]: 04-05: stored/logged delivery errors carry no payload text (describe_error: pydantic loc+type only, SQL driver message only), one line, <= 500 chars
+- [Phase 04]: 04-06: a deleted driving branch still targets IN_PROGRESS (a delete proves the push), so statuses are order-independent
+- [Phase 04]: 04-06: branch staleness uses repository.pushed_at for push, create and delete; PR staleness is per PR (an older snapshot neither inserts nor deletes)
+- [Phase 04]: 04-06: CI/review facts arriving before their PR link or for an unseen head sha are dropped; reconcile (04-12) restores them
+- [Phase 04]: 04-06: resolve_actor binds by numeric id, then case-insensitive login for users with no id; unknown non-bot accounts go to github_unmapped_accounts, deactivated teammates are credited as github
 
 ### Pending Todos
 
@@ -216,6 +221,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-08T03:12:21.747Z
-Stopped at: Completed 04-05-PLAN.md
+Last session: 2026-11-08T03:34:18.391Z
+Stopped at: Completed 04-06-PLAN.md
 Resume file: None
