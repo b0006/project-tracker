@@ -13,6 +13,7 @@ from .notification import Notification
 from .outbound_email import OutboundEmail
 from .report import WeeklyReport, WeeklyReportSubmission
 from .revoked_refresh_token import RevokedRefreshToken
+from .roadmap import Phase, PhaseLink, TicketImport
 from .scheduled_run import ScheduledRun
 from .ticket import Ticket, TicketAssignee
 from .ticket_key_watermark import TicketKeyWatermark
@@ -36,11 +37,14 @@ __all__ = [
     "GithubUnmappedAccount",
     "Notification",
     "OutboundEmail",
+    "Phase",
+    "PhaseLink",
     "RevokedRefreshToken",
     "ScheduledRun",
     "Ticket",
     "TicketAssignee",
     "TicketGitLink",
+    "TicketImport",
     "TicketKeyWatermark",
     "User",
     "Watcher",

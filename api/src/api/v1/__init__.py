@@ -15,6 +15,7 @@ from . import (
     labels,
     notifications,
     reports,
+    roadmap,
     search,
     team,
     tickets,
@@ -43,6 +44,9 @@ router.include_router(github.router, tags=["github"])
 # /docs/tree and /docs/pages/by-path/{path:path} (Phase 5). Later sub-resources use
 # /docs/pages/{page_id:int}/…, so the by-path splat never swallows them (RESEARCH Pitfall 4).
 router.include_router(docs.router, prefix="/docs", tags=["docs"])
+# No prefix: the paths carry /roadmap and /phases (Phase 5.2); dotted numbers such as /phases/5.2
+# route because {num} is a str segment.
+router.include_router(roadmap.router, tags=["roadmap"])
 router.include_router(health.router, tags=["health"])
 router.include_router(csp_report.router, tags=["csp"])
 # Public, HMAC-verified GitHub receiver (D-08); hidden from the schema like csp-report.

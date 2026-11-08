@@ -3086,6 +3086,469 @@
         "title": "NotificationSubjectUser",
         "type": "object"
       },
+      "PhaseCreate": {
+        "description": "A new phase. `num` is a string like \"5.2\"; `depends_on` lists phase numbers that exist\nalready. Limits (422 with a code, checked after the role check): title at most 200\ncharacters and «Theme — a, b, c» unless the number is 999.x (`invalid_phase_title`); goal and\nnotes at most 4000, at most 20 success criteria of at most 500, schedule at most 100, area one\nof the ticket areas, status TODO, IN_PROGRESS or DONE, a 999.x phase always TODO\n(`invalid_phase`, `field` names the field); at most 10 spec labels like spec:login\n(`invalid_spec_labels`).",
+        "properties": {
+          "area": {
+            "title": "Area",
+            "type": "string"
+          },
+          "depends_on": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Depends On",
+            "type": "array"
+          },
+          "goal": {
+            "default": "",
+            "title": "Goal",
+            "type": "string"
+          },
+          "notes_md": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes Md"
+          },
+          "num": {
+            "title": "Num",
+            "type": "string"
+          },
+          "optional": {
+            "default": false,
+            "title": "Optional",
+            "type": "boolean"
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schedule"
+          },
+          "spec_labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Spec Labels",
+            "type": "array"
+          },
+          "status": {
+            "default": "TODO",
+            "title": "Status",
+            "type": "string"
+          },
+          "success_criteria": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Success Criteria",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "num",
+          "title",
+          "area"
+        ],
+        "title": "PhaseCreate",
+        "type": "object"
+      },
+      "PhaseDetail": {
+        "properties": {
+          "area": {
+            "title": "Area",
+            "type": "string"
+          },
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/PhaseLinkRef"
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "depends_on": {
+            "items": {
+              "$ref": "#/components/schemas/PhaseLinkRef"
+            },
+            "title": "Depends On",
+            "type": "array"
+          },
+          "goal": {
+            "title": "Goal",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "is_backlog": {
+            "title": "Is Backlog",
+            "type": "boolean"
+          },
+          "notes_md": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes Md"
+          },
+          "num": {
+            "title": "Num",
+            "type": "string"
+          },
+          "optional": {
+            "title": "Optional",
+            "type": "boolean"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/PhaseProgress"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schedule"
+          },
+          "scope": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Scope",
+            "type": "array"
+          },
+          "spec_labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Spec Labels",
+            "type": "array"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "success_criteria": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Success Criteria",
+            "type": "array"
+          },
+          "theme": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Theme"
+          },
+          "tickets": {
+            "items": {
+              "$ref": "#/components/schemas/TicketResponse"
+            },
+            "title": "Tickets",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "num",
+          "title",
+          "theme",
+          "scope",
+          "is_backlog",
+          "area",
+          "status",
+          "optional",
+          "schedule",
+          "spec_labels",
+          "notes_md",
+          "depends_on",
+          "blocks",
+          "ready",
+          "progress",
+          "closed_at",
+          "revision",
+          "goal",
+          "success_criteria",
+          "created_at",
+          "updated_at",
+          "tickets"
+        ],
+        "title": "PhaseDetail",
+        "type": "object"
+      },
+      "PhaseLinkRef": {
+        "description": "A dependency or a dependant: enough to draw the chip.",
+        "properties": {
+          "num": {
+            "title": "Num",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "num",
+          "title",
+          "status"
+        ],
+        "title": "PhaseLinkRef",
+        "type": "object"
+      },
+      "PhaseListResponse": {
+        "properties": {
+          "phases": {
+            "items": {
+              "$ref": "#/components/schemas/PhaseRow"
+            },
+            "title": "Phases",
+            "type": "array"
+          }
+        },
+        "required": [
+          "phases"
+        ],
+        "title": "PhaseListResponse",
+        "type": "object"
+      },
+      "PhaseProgress": {
+        "description": "Tickets in the phase, computed on read (D-06): `done` is DONE, `total` every status but\nWONTFIX, `open_tickets` every status but DONE and WONTFIX. No tickets is 0 of 0.",
+        "properties": {
+          "by_status": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "By Status",
+            "type": "object"
+          },
+          "done": {
+            "title": "Done",
+            "type": "integer"
+          },
+          "open_tickets": {
+            "title": "Open Tickets",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "done",
+          "total",
+          "open_tickets",
+          "by_status"
+        ],
+        "title": "PhaseProgress",
+        "type": "object"
+      },
+      "PhaseRow": {
+        "properties": {
+          "area": {
+            "title": "Area",
+            "type": "string"
+          },
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/PhaseLinkRef"
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "depends_on": {
+            "items": {
+              "$ref": "#/components/schemas/PhaseLinkRef"
+            },
+            "title": "Depends On",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "is_backlog": {
+            "title": "Is Backlog",
+            "type": "boolean"
+          },
+          "notes_md": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes Md"
+          },
+          "num": {
+            "title": "Num",
+            "type": "string"
+          },
+          "optional": {
+            "title": "Optional",
+            "type": "boolean"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/PhaseProgress"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schedule"
+          },
+          "scope": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Scope",
+            "type": "array"
+          },
+          "spec_labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Spec Labels",
+            "type": "array"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "theme": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Theme"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "num",
+          "title",
+          "theme",
+          "scope",
+          "is_backlog",
+          "area",
+          "status",
+          "optional",
+          "schedule",
+          "spec_labels",
+          "notes_md",
+          "depends_on",
+          "blocks",
+          "ready",
+          "progress",
+          "closed_at",
+          "revision"
+        ],
+        "title": "PhaseRow",
+        "type": "object"
+      },
       "PlanItem": {
         "properties": {
           "action": {
@@ -3815,6 +4278,71 @@
           "held"
         ],
         "title": "ResyncResponse",
+        "type": "object"
+      },
+      "RoadmapCounts": {
+        "description": "Numbered phases by status, and the number of backlog (999.x) phases.",
+        "properties": {
+          "DONE": {
+            "title": "Done",
+            "type": "integer"
+          },
+          "IN_PROGRESS": {
+            "title": "In Progress",
+            "type": "integer"
+          },
+          "TODO": {
+            "title": "Todo",
+            "type": "integer"
+          },
+          "backlog": {
+            "title": "Backlog",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "TODO",
+          "IN_PROGRESS",
+          "DONE",
+          "backlog"
+        ],
+        "title": "RoadmapCounts",
+        "type": "object"
+      },
+      "RoadmapResponse": {
+        "properties": {
+          "backlog": {
+            "items": {
+              "$ref": "#/components/schemas/PhaseRow"
+            },
+            "title": "Backlog",
+            "type": "array"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/RoadmapCounts"
+          },
+          "open": {
+            "items": {
+              "$ref": "#/components/schemas/PhaseRow"
+            },
+            "title": "Open",
+            "type": "array"
+          },
+          "recently_closed": {
+            "items": {
+              "$ref": "#/components/schemas/PhaseRow"
+            },
+            "title": "Recently Closed",
+            "type": "array"
+          }
+        },
+        "required": [
+          "counts",
+          "open",
+          "recently_closed",
+          "backlog"
+        ],
+        "title": "RoadmapResponse",
         "type": "object"
       },
       "RoleChangeRequest": {
@@ -7780,6 +8308,192 @@
         ]
       }
     },
+    "/phases": {
+      "get": {
+        "description": "Phases in number order: open (numbered TODO and IN_PROGRESS), done, backlog (999.x) or\nall.",
+        "operationId": "list_phases",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "view",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "enum": [
+                "open",
+                "done",
+                "backlog",
+                "all"
+              ],
+              "title": "View",
+              "type": "string"
+            }
+          },
+          {
+            "description": "One ticket area, e.g. FULLSTACK",
+            "in": "query",
+            "name": "area",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "One ticket area, e.g. FULLSTACK",
+              "title": "Area"
+            }
+          },
+          {
+            "description": "Matches the number or the title, any case",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Matches the number or the title, any case",
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhaseListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Phases",
+        "tags": [
+          "roadmap"
+        ]
+      },
+      "post": {
+        "description": "A lead adds a phase. A member is 403 `forbidden` before any check; a malformed number is\n422 `invalid_phase_num`, a taken one 409 `phase_num_taken`; `depends_on` naming a phase that\ndoes not exist is 422 `unknown_phases` (body field `nums`).",
+        "operationId": "create_phase",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhaseCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhaseDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Phase",
+        "tags": [
+          "roadmap"
+        ]
+      }
+    },
+    "/phases/{num}": {
+      "get": {
+        "description": "One phase with its goal, success criteria, notes and tickets.",
+        "operationId": "get_phase",
+        "parameters": [
+          {
+            "description": "Phase number like 5, 5.2 or 999.4",
+            "in": "path",
+            "name": "num",
+            "required": true,
+            "schema": {
+              "description": "Phase number like 5, 5.2 or 999.4",
+              "title": "Num",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhaseDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Phase",
+        "tags": [
+          "roadmap"
+        ]
+      }
+    },
     "/reports/me": {
       "get": {
         "description": "My report for a week (`current`, `previous` or a key such as `2026-W45`). The draft is\ncreated from my activity on first open; weeks before the previous one are read-only.",
@@ -8102,6 +8816,33 @@
         "summary": "Submit Report",
         "tags": [
           "reports"
+        ]
+      }
+    },
+    "/roadmap": {
+      "get": {
+        "description": "Counts of numbered phases by status and of backlog phases, the open phases (TODO and\nIN_PROGRESS, in number order, with dependencies, readiness and progress), the recently\nclosed ones and the 999.x backlog.",
+        "operationId": "get_roadmap",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoadmapResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Roadmap",
+        "tags": [
+          "roadmap"
         ]
       }
     },

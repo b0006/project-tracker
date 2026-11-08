@@ -1,0 +1,185 @@
+"""Roadmap shapes (Phase 5.2, D-01..D-10): the overview, the phase list, the phase detail, the
+create body, and the converters from `roadmap_service` views.
+
+REST returns these models and MCP returns their JSON dump, so both surfaces carry the same fields
+and values. Phase numbers are strings everywhere. The request bodies are loose on purpose: the
+number fields take any JSON value and no field has a length cap here, so a member is refused
+with 403 before any 422, and every limit comes back with its domain code from the service.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import TYPE_CHECKING, Annotated, Any
+
+from pydantic import BaseModel, Field, WithJsonSchema
+
+from .ticket import TicketResponse
+
+if TYPE_CHECKING:
+    from ..services.roadmap_service import (
+        LinkView,
+        PhaseDetailView,
+        PhaseView,
+        ProgressView,
+        RoadmapView,
+    )
+
+# A phase number exactly as the client sent it. `roadmap_service` parses it after its role check
+# (`phase_nums.normalise_num`: strings only, so `5.10` can never arrive as the float 5.1).
+PhaseNumInput = Annotated[Any, WithJsonSchema({"type": "string"})]
+
+
+class PhaseLinkRef(BaseModel):
+    """A dependency or a dependant: enough to draw the chip."""
+
+    num: str
+    title: str
+    status: str
+
+
+class PhaseProgress(BaseModel):
+    """Tickets in the phase, computed on read (D-06): `done` is DONE, `total` every status but
+    WONTFIX, `open_tickets` every status but DONE and WONTFIX. No tickets is 0 of 0."""
+
+    done: int
+    total: int
+    open_tickets: int
+    by_status: dict[str, int]
+
+
+class PhaseRow(BaseModel):
+    id: int
+    num: str
+    title: str
+    # «Theme — a, b, c» split (D-02); null and [] for a backlog phase, whose title is free text.
+    theme: str | None
+    scope: list[str]
+    is_backlog: bool
+    area: str
+    status: str
+    optional: bool
+    schedule: str | None
+    spec_labels: list[str]
+    notes_md: str | None
+    depends_on: list[PhaseLinkRef]
+    blocks: list[PhaseLinkRef]
+    # Every dependency is DONE (true with none).
+    ready: bool
+    progress: PhaseProgress
+    closed_at: datetime | None
+    revision: int
+
+
+class RoadmapCounts(BaseModel):
+    """Numbered phases by status, and the number of backlog (999.x) phases."""
+
+    TODO: int
+    IN_PROGRESS: int
+    DONE: int
+    backlog: int
+
+
+class RoadmapResponse(BaseModel):
+    counts: RoadmapCounts
+    # Numbered TODO and IN_PROGRESS phases in number order.
+    open: list[PhaseRow]
+    # The last DONE phases, newest close first.
+    recently_closed: list[PhaseRow]
+    # Every 999.x phase in number order, unpaged.
+    backlog: list[PhaseRow]
+
+
+class PhaseListResponse(BaseModel):
+    phases: list[PhaseRow]
+
+
+class PhaseDetail(PhaseRow):
+    goal: str
+    success_criteria: list[str]
+    created_at: datetime
+    updated_at: datetime
+    tickets: list[TicketResponse]
+
+
+class PhaseCreate(BaseModel):
+    """A new phase. `num` is a string like "5.2"; `depends_on` lists phase numbers that exist
+    already. Limits (422 with a code, checked after the role check): title at most 200
+    characters and «Theme — a, b, c» unless the number is 999.x (`invalid_phase_title`); goal and
+    notes at most 4000, at most 20 success criteria of at most 500, schedule at most 100, area one
+    of the ticket areas, status TODO, IN_PROGRESS or DONE, a 999.x phase always TODO
+    (`invalid_phase`, `field` names the field); at most 10 spec labels like spec:login
+    (`invalid_spec_labels`)."""
+
+    num: PhaseNumInput
+    title: str
+    area: str
+    status: str = "TODO"
+    goal: str = ""
+    success_criteria: list[str] = Field(default_factory=list)
+    depends_on: list[PhaseNumInput] = Field(default_factory=list)
+    spec_labels: list[str] = Field(default_factory=list)
+    schedule: str | None = None
+    optional: bool = False
+    notes_md: str | None = None
+
+
+# ── Converters (the service returns dataclasses; REST and MCP share these) ───
+
+
+def _link(link: LinkView) -> PhaseLinkRef:
+    return PhaseLinkRef(num=link.num, title=link.title, status=link.status)
+
+
+def _progress(p: ProgressView) -> PhaseProgress:
+    return PhaseProgress(
+        done=p.done, total=p.total, open_tickets=p.open_tickets, by_status=dict(p.by_status)
+    )
+
+
+def _row_fields(view: PhaseView) -> dict[str, Any]:
+    return {
+        "id": view.id,
+        "num": view.num,
+        "title": view.title,
+        "theme": view.theme,
+        "scope": list(view.scope),
+        "is_backlog": view.is_backlog,
+        "area": view.area,
+        "status": view.status,
+        "optional": view.optional,
+        "schedule": view.schedule,
+        "spec_labels": list(view.spec_labels),
+        "notes_md": view.notes_md,
+        "depends_on": [_link(x) for x in view.depends_on],
+        "blocks": [_link(x) for x in view.blocks],
+        "ready": view.ready,
+        "progress": _progress(view.progress),
+        "closed_at": view.closed_at,
+        "revision": view.revision,
+    }
+
+
+def phase_row(view: PhaseView) -> PhaseRow:
+    return PhaseRow(**_row_fields(view))
+
+
+def roadmap_response(view: RoadmapView) -> RoadmapResponse:
+    return RoadmapResponse(
+        counts=RoadmapCounts(**view.counts),
+        open=[phase_row(v) for v in view.open],
+        recently_closed=[phase_row(v) for v in view.recently_closed],
+        backlog=[phase_row(v) for v in view.backlog],
+    )
+
+
+def phase_detail(view: PhaseDetailView, tickets: list[TicketResponse]) -> PhaseDetail:
+    p = view.phase
+    return PhaseDetail(
+        **_row_fields(p),
+        goal=p.goal,
+        success_criteria=list(p.success_criteria),
+        created_at=p.created_at,
+        updated_at=p.updated_at,
+        tickets=tickets,
+    )

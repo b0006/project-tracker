@@ -175,7 +175,11 @@ async def _truncate(_init_db):
             "attachments",
             "comments",
             "ticket_assignees",
+            "ticket_imports",  # Phase 5.2: before tickets (FK ON DELETE SET NULL)
             "tickets",
+            # Phase 5.2: after tickets (tickets.phase_id references phases), edges first.
+            "phase_links",
+            "phases",
             "ticket_key_watermark",  # CR-GAP-01: the next create re-seeds it from MAX(tickets.id)
             "cycles",
             "api_tokens",
