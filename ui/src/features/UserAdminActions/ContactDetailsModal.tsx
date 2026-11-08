@@ -61,19 +61,17 @@ export const ContactDetailsModal = ({ user, isSelf, open, onClose }: Props) => {
 
   const handleSave = async () => {
     if (submitting.current) return
-    let values: ContactValues
-    try {
-      values = await form.validateFields()
-    } catch {
-      return
-    }
-    const patch = contactPatch(values, user)
-    if (Object.keys(patch).length === 0) {
-      onClose()
-      return
-    }
+    // Taken before validation: two Enters (or Enter and a click) never both get past it.
     submitting.current = true
     try {
+      // A failed validation already shows its field errors; it is not an error to report.
+      const values = await form.validateFields().catch(() => null)
+      if (!values) return
+      const patch = contactPatch(values, user)
+      if (Object.keys(patch).length === 0) {
+        onClose()
+        return
+      }
       await patchUser({ userId: user.id, userPatchRequest: patch }).unwrap()
       const newAddress = isSelf && patch.email && emailDiffers(patch.email, user.email) ? patch.email : null
       message.success(

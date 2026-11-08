@@ -135,6 +135,36 @@ describe('UserForm against the real store', () => {
     expect(await screen.findByText('Account created for Andrey')).toBeInTheDocument()
   })
 
+  it('a double submit (during validation and during the request) creates one account', async () => {
+    let respond: (r: Response) => void = () => {}
+    fetchMock.mockImplementation((input: unknown) =>
+      isStatus(input)
+        ? Promise.resolve(json(200, status(true)))
+        : new Promise<Response>((resolve) => (respond = resolve)),
+    )
+    render(
+      <Provider store={makeStore()}>
+        <App>
+          <UserForm open onClose={() => {}} />
+        </App>
+      </Provider>,
+    )
+    const dialog = screen.getByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText('Username'), { target: { value: 'andrey' } })
+    fireEvent.change(within(dialog).getByLabelText('Display name'), { target: { value: 'Andrey' } })
+    const create = within(dialog).getByRole('button', { name: 'Create account' })
+    fireEvent.click(create)
+    fireEvent.click(create)
+    await waitFor(() => expect(createCalls(fetchMock)).toHaveLength(1))
+    fireEvent.click(create)
+    await new Promise((r) => setTimeout(r, 30))
+    expect(createCalls(fetchMock)).toHaveLength(1)
+
+    respond(json(201, created()))
+    expect(await screen.findByText('Account created for Andrey')).toBeInTheDocument()
+    expect(createCalls(fetchMock)).toHaveLength(1)
+  })
+
   describe('GitHub handle and org invite (U15-U17)', () => {
     const renderForm = (statusResponse: () => Promise<Response>, createResponse = created()) => {
       fetchMock.mockImplementation((input: unknown) =>

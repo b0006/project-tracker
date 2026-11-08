@@ -106,20 +106,18 @@ export const UserForm = ({ open, onClose }: Props) => {
 
   const handleSubmit = async () => {
     if (submitting.current) return
-    let values: FormValues
-    try {
-      values = await form.validateFields()
-    } catch {
-      return
-    }
-    const githubLogin = normalizeGithubHandle(values.github_login)
-    // D-02: sent only when filled; a lead-set email is saved unconfirmed and no mail goes out.
-    const email = normalizeEmail(values.email)
-    const telegram = normalizeTelegram(values.telegram_handle)
-    const sendInvite = showInvite && values.send_invite === true && githubLogin !== ''
-    const org = status?.org ?? ''
+    // Taken before validation: two Enters (or Enter and a click) never both get past it.
     submitting.current = true
     try {
+      // A failed validation already shows its field errors; it is not an error to report.
+      const values = await form.validateFields().catch(() => null)
+      if (!values) return
+      const githubLogin = normalizeGithubHandle(values.github_login)
+      // D-02: sent only when filled; a lead-set email is saved unconfirmed and no mail goes out.
+      const email = normalizeEmail(values.email)
+      const telegram = normalizeTelegram(values.telegram_handle)
+      const sendInvite = showInvite && values.send_invite === true && githubLogin !== ''
+      const org = status?.org ?? ''
       const req = createUser({
         userCreateRequest: {
           username: values.username.trim(),

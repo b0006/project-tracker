@@ -606,6 +606,25 @@ describe('UserAdminActions', () => {
       expect(onClose).not.toHaveBeenCalled()
     })
 
+    it('a double save (Enter and a click, during validation and during the request) sends one PATCH', async () => {
+      let release: (v: unknown) => void = () => {}
+      patchUser.mockReturnValue({
+        unwrap: () => new Promise((resolve) => (release = resolve)),
+        reset: forgetResetResult,
+      })
+      const dialog = await openContacts(boris())
+      type(dialog, 'Telegram (optional)', 'other_tg')
+      fireEvent.keyDown(within(dialog).getByLabelText('Telegram (optional)'), { key: 'Enter' })
+      save(dialog)
+      await waitFor(() => expect(patchUser).toHaveBeenCalledTimes(1))
+      save(dialog)
+      await new Promise((r) => setTimeout(r, 30))
+      expect(patchUser).toHaveBeenCalledTimes(1)
+      release(boris({ telegram_handle: 'other_tg' }))
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
+      expect(patchUser).toHaveBeenCalledTimes(1)
+    })
+
     it('Close without saving closes with no request', async () => {
       const dialog = await openContacts(boris())
       type(dialog, 'Telegram (optional)', 'other_tg')
