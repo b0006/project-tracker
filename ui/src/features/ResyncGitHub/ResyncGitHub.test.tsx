@@ -276,6 +276,18 @@ const renderAll = (onResult = vi.fn(), subscribe = false) => {
   return { store, onResult }
 }
 
+// AntD also renders the confirm title in a hidden aria-labelledby node; read the visible one.
+const confirmTitle = () =>
+  screen.queryByText('Resync every ticket with GitHub links?', {
+    selector: '.ant-modal-confirm-title',
+  })
+
+// jsdom fires no transitionend, so a closed confirm stays in the DOM in its leave state.
+const confirmClosed = () => {
+  const title = confirmTitle()
+  return title === null || title.closest('.ant-modal')?.classList.contains('ant-zoom-leave') === true
+}
+
 const allButton = () => screen.getByRole('button', { name: /Resync all tickets/ })
 
 describe('ResyncAllButton', () => {
@@ -299,7 +311,7 @@ describe('ResyncAllButton', () => {
   it('asks first with the UI-SPEC confirm, and Not now sends nothing', async () => {
     renderAll()
     fireEvent.click(allButton())
-    expect(await screen.findByText('Resync every ticket with GitHub links?')).toBeInTheDocument()
+    await waitFor(() => expect(confirmTitle()).toBeInTheDocument())
     expect(
       screen.getByText(
         "This can take up to a minute and may move several tickets. Each move shows in the ticket's history, credited to the PR author.",
@@ -308,7 +320,7 @@ describe('ResyncAllButton', () => {
     expect(screen.getByRole('button', { name: 'Resync all' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Not now' }))
     await waitFor(() =>
-      expect(screen.queryByText('Resync every ticket with GitHub links?')).toBeNull(),
+      expect(confirmClosed()).toBe(true),
     )
     expect(posts()).toHaveLength(0)
   })
@@ -323,13 +335,13 @@ describe('ResyncAllButton', () => {
     await waitFor(() => expect(posts()).toHaveLength(1))
     expect(await (posts()[0][0] as Request).clone().json()).toEqual({})
     await waitFor(() => expect(ok.className).toContain('ant-btn-loading'))
-    expect(screen.getByText('Resync every ticket with GitHub links?')).toBeInTheDocument()
+    expect(confirmClosed()).toBe(false)
 
     const r = result({ tickets_checked: 3, tickets_moved: 1 })
     release(json(200, r))
     await waitFor(() => expect(onResult).toHaveBeenCalledWith(r))
     await waitFor(() =>
-      expect(screen.queryByText('Resync every ticket with GitHub links?')).toBeNull(),
+      expect(confirmClosed()).toBe(true),
     )
     expect(posts()).toHaveLength(1)
   })
@@ -343,7 +355,7 @@ describe('ResyncAllButton', () => {
       await screen.findByText("GitHub didn't answer. Nothing was changed; try again in a minute."),
     ).toBeInTheDocument()
     await waitFor(() =>
-      expect(screen.queryByText('Resync every ticket with GitHub links?')).toBeNull(),
+      expect(confirmClosed()).toBe(true),
     )
     expect(onResult).not.toHaveBeenCalled()
   })
