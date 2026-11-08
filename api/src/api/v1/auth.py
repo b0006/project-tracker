@@ -1,6 +1,9 @@
 """/api/v1/auth — login, refresh, logout, me, change-password. Forked from Skuware auth_service,
 Redis-free, impersonation-free.
 
+`login` takes `{username, password}`, where `username` is the username or the account's email
+(D-05, Phase 5.1): the body, the response, the rate limits and the error codes are unchanged.
+
 `me` and `change_password` use `get_current_user_allow_pending`, so a user who still has to set
 their own password can reach them (D-14). `login`, `refresh` and `logout` take no user dependency.
 
@@ -77,8 +80,14 @@ async def login(
     data: LoginRequest,
     db: AsyncSession = Depends(get_db),
 ) -> LoginResponse:
-    # The lookup is case-insensitive (D-19).
-    user = await user_service.get_user_by_username_ci(db, data.username)
+    # The identifier is a username or an email (D-05), both matched case-insensitively (D-19).
+    # One containing `@` is tried as an email first, then as a username, so a legacy username
+    # with `@` still signs in. Either way exactly one Argon2 verify follows (a dummy one for an
+    # unknown identifier), so the response does not reveal which lookup found the account.
+    ident = data.username
+    user = await user_service.get_user_by_email_ci(db, ident) if "@" in ident else None
+    if user is None:
+        user = await user_service.get_user_by_username_ci(db, ident)
     # WR-09: end the read before Argon2. Under BEGIN IMMEDIATE the session holds the SQLite write
     # lock for its whole transaction. commit, not rollback: expire_on_commit=False keeps `user`
     # loaded, while a rollback would expire it.

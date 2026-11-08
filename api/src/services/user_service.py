@@ -109,6 +109,21 @@ async def get_user_by_username_ci(
     return (await db.execute(stmt)).scalar_one_or_none()
 
 
+async def get_user_by_email_ci(
+    db: AsyncSession, email: str, *, exclude_system: bool = True
+) -> User | None:
+    """The one email lookup (D-05): password sign-in, the email-link request and the code path
+    all find the account through it. Case-insensitive with both sides folded in SQLite (WR-03),
+    the same rule as `uq_users_email_lower`; the value is trimmed first.
+
+    The built-in GitHub account is invisible by default (D-18), so its email, if one is ever set,
+    never signs in. Uniqueness checks pass `exclude_system=False`."""
+    stmt = select(User).where(func.lower(User.email) == func.lower(email.strip()))
+    if exclude_system:
+        stmt = stmt.where(User.is_system.is_(False))
+    return (await db.execute(stmt)).scalar_one_or_none()
+
+
 async def github_system_user(db: AsyncSession) -> User:
     """The built-in GitHub account (D-18): the actor of GitHub-driven changes. Get-or-create, so
     every call returns the same row. Production gets the row from migration 0012; test DBs (built

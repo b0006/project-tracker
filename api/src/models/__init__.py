@@ -2,6 +2,7 @@
 
 from .api_token import ApiToken
 from .attachment import Attachment
+from .auth_link import AuthLink
 from .base import Base
 from .comment import Comment
 from .cycle import Cycle, CycleTicket
@@ -9,6 +10,7 @@ from .doc import DocComment, DocPage, DocPageVersion, DocSection
 from .event import ActivityEvent
 from .github import GithubDelivery, GithubUnmappedAccount, TicketGitLink
 from .notification import Notification
+from .outbound_email import OutboundEmail
 from .report import WeeklyReport, WeeklyReportSubmission
 from .revoked_refresh_token import RevokedRefreshToken
 from .scheduled_run import ScheduledRun
@@ -21,6 +23,7 @@ __all__ = [
     "ActivityEvent",
     "ApiToken",
     "Attachment",
+    "AuthLink",
     "Base",
     "Comment",
     "Cycle",
@@ -32,6 +35,7 @@ __all__ = [
     "GithubDelivery",
     "GithubUnmappedAccount",
     "Notification",
+    "OutboundEmail",
     "RevokedRefreshToken",
     "ScheduledRun",
     "Ticket",

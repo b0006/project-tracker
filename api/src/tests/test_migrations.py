@@ -18,7 +18,7 @@ from src.core.security import verify_password
 
 API_ROOT = Path(__file__).resolve().parents[2]
 
-HEAD = "0013"
+HEAD = "0014"
 
 ALL_TRIGGERS = {
     "tickets_ai",
@@ -862,7 +862,7 @@ def test_0013_upgrade_from_0012_creates_the_docs_schema(db: Path):
     _exec(db, (_INSERT_USER, ("andrew", "Andrew")), (_INSERT_TICKET, ("Kept",)))
     users = _q(db, "SELECT id, username FROM users ORDER BY id")
 
-    _ok(db, "upgrade", "head")
+    _ok(db, "upgrade", "0013")
 
     assert _version(db) == "0013"
     assert _names(db, "table") >= DOCS_TABLES | {"doc_sections_fts"}

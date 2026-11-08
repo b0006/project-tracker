@@ -156,6 +156,8 @@ async def _truncate(_init_db):
             "cycles",
             "api_tokens",
             "revoked_refresh_tokens",
+            "auth_links",  # Phase 5.1: sign-in links and the mail outbox, before users
+            "outbound_emails",
             "users",
         ):
             await conn.execute(sa_text(f"DELETE FROM {table}"))

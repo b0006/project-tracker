@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+from datetime import datetime
+
 from sqlalchemy import Boolean, CheckConstraint, Index, Integer, String, false, text
 from sqlalchemy.orm import Mapped, mapped_column
 
+from ..core.types import UTCDateTime
 from .base import Base, TimestampMixin
 
 
@@ -39,11 +42,23 @@ class User(Base, TimestampMixin):
     is_system: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=false()
     )
+    # Contact details (Phase 5.1, migration 0014). `email` is the optional second sign-in
+    # identifier (D-05), stored trimmed as typed and unique case-insensitively
+    # (uq_users_email_lower); `email_verified_at` is set once the owner proved the inbox.
+    # `telegram_handle` is stored without the leading `@` (uq_users_telegram_lower).
+    email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    email_verified_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    telegram_handle: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    # When the user registered themselves at the team's registration link (D-27); NULL for
+    # accounts a lead created.
+    self_registered_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
 
-    # Must match migrations 0006 and 0012 exactly.
+    # Must match migrations 0006, 0012 and 0014 exactly.
     __table_args__ = (
         CheckConstraint("role IN ('lead', 'member')", name="ck_users_role"),
         Index("uq_users_username_lower", text("lower(username)"), unique=True),
         Index("uq_users_github_login_lower", text("lower(github_login)"), unique=True),
         Index("uq_users_github_user_id", "github_user_id", unique=True),
+        Index("uq_users_email_lower", text("lower(email)"), unique=True),
+        Index("uq_users_telegram_lower", text("lower(telegram_handle)"), unique=True),
     )
