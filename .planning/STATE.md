@@ -1,17 +1,17 @@
 ---
 gsd_state_version: "1.0"
-current_phase: 5
-current_phase_name: Team Docs and Architecture Space
+current_phase: "5.1"
+current_phase_name: Sign-in and Registration
 status: executing
 stopped_at: Phase 5.1 UI-SPEC approved
-last_updated: "2026-11-08T14:48:16.983Z"
+last_updated: "2026-11-08T16:08:59.605Z"
 last_activity: 2026-11-08
 last_activity_desc: 05-01 complete (docs schema, outline, sync, REST reads)
-state_head: 4cf20ea4ec335efc806f055a2c11efb2e44fbec6
+state_head: 1f492e44ff397bb74f1e9ae501d069b982fe9c17
 progress:
   total_phases: 10
   completed_phases: 4
-  total_plans: 61
+  total_plans: 82
   completed_plans: 50
   percent: 40
 ---
@@ -27,9 +27,9 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 
 ## Current Position
 
-Phase: 5 (Team Docs and Architecture Space) — EXECUTING
+Phase: 5.1 (Sign-in and Registration) — READY TO EXECUTE
 Plan: 03 of 14 complete (next: 05-04)
-Status: Executing
+Status: Ready to execute
 Last activity: 2026-11-08 — 05-03 complete: TS slugger port (shared/lib/docAnchor) with a fixture shared by pytest and vitest, rehypeHeadingIds after sanitize, Markdown docs mode (headingIds, renderHeadingLink, ticketHashRefs), in-app /docs link rule, external images as links, scroll boxes, bundle-wide link check, A5 doc fix (api 2141 passed, ui 1022 passed)
 
 Progress: [████░░░░░░] 40% (3/6 phases; Phase 3: 7/7 plans, verified 15/15, UAT 13/13, deployed)

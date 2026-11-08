@@ -440,7 +440,49 @@ Plans:
   4. The email is confirmed by a link. A self-registered account is active straight away (no pending state, no approval) and is always a member, never a lead. As the compensating control, each lead gets a bell notification for every new self-registration and can deactivate the account from the Users page as usual. Every step is rate-limited. An ADR records the reversal of Phase 1's "no self-signup" rule.
   5. Lead-created accounts and the lead's "copy one-time sign-in link" fallback (Users page and CLI `login-link --username`) still work; existing lead-created users get an email added by the lead; sessions and the `skut_` API / MCP tokens are unchanged.
 
-**Plans**: TBD
+**Plans:** 21 plans in 10 waves
+
+Plans:
+**Wave 1**
+- [ ] 05.1-01-PLAN.md — Migration 0014 (whole schema), email + password sign-in
+- [ ] 05.1-02-PLAN.md — `dns.sh` record mode (`--zone`, TXT/MX/CNAME), `remote-install` RESEND_API_KEY warning
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 05.1-03-PLAN.md — Worker outbox, `resend_client`, mail backend settings, prune
+- [ ] 05.1-04-PLAN.md — Email/Telegram on accounts, D-04 privacy, password proof for own email change
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 05.1-05-PLAN.md — Email-link sign-in API (options, request, consume, code), `amr`/`auth_time`, limits, 429 code
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 05.1-06-PLAN.md — Fresh-link window for change-password (forgot password), link cancellation
+- [ ] 05.1-07-PLAN.md — UI: three-step login card with OTP, error copy
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 05.1-08-PLAN.md — Email confirmation API
+- [ ] 05.1-09-PLAN.md — UI: `/signin/link` page, fragment hook
+- [ ] 05.1-10-PLAN.md — UI: link-window state on the password forms
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [ ] 05.1-11-PLAN.md — Lead one-time sign-in link (REST + CLI `login-link`)
+- [ ] 05.1-12-PLAN.md — UI: `/verify-email` page, resend confirmation
+
+**Wave 7** *(blocked on Wave 6 completion)*
+- [ ] 05.1-13-PLAN.md — `member_joined` bell (API + bell row)
+- [ ] 05.1-14-PLAN.md — UI: Settings email/Telegram, account banners
+- [ ] 05.1-15-PLAN.md — UI: Users page contacts and sign-in link reveal
+
+**Wave 8** *(blocked on Wave 7 completion)*
+- [ ] 05.1-16-PLAN.md — Registration API with the GitHub org gate (fail closed, unique binding)
+- [ ] 05.1-17-PLAN.md — UI: Users page registration link, self-registered line, `?user=` highlight
+
+**Wave 9** *(blocked on Wave 8 completion)*
+- [ ] 05.1-18-PLAN.md — Per-GitHub-login registration cap and limit tests
+- [ ] 05.1-19-PLAN.md — UI: `/group12` registration page
+- [ ] 05.1-20-PLAN.md — Email outbox line on `/github` status
+
+**Wave 10** *(blocked on Wave 9 completion)*
+- [ ] 05.1-21-PLAN.md — ADR 0020 and docs
 **UI hint**: yes
 **Notes**:
 

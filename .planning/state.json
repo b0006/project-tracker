@@ -26,6 +26,26 @@
     {
       "number": "5",
       "name": "Team Docs and Architecture Space",
+      "status": "in_progress"
+    },
+    {
+      "number": "5.1",
+      "name": "Sign-in and Registration",
+      "status": "pending"
+    },
+    {
+      "number": "5.2",
+      "name": "Roadmap",
+      "status": "pending"
+    },
+    {
+      "number": "5.3",
+      "name": "ТЗ Coverage",
+      "status": "pending"
+    },
+    {
+      "number": "5.4",
+      "name": "WIP Limits and Async Daily",
       "status": "pending"
     },
     {
@@ -37,7 +57,7 @@
   "next": {
     "command": "/gsd-progress --next",
     "label": "Advance to the next step",
-    "reason": "Phase 5 of 6 · 67% · executing"
+    "reason": "Phase 6 of 10 · 40% · executing"
   },
-  "updated_at": "2026-11-08T13:37:22.151Z"
+  "updated_at": "2026-11-08T16:08:59.621Z"
 }
