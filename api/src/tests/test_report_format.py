@@ -84,3 +84,40 @@ def test_team_text():
 )
 def test_find_ticket_keys(texts, expected):
     assert rf.find_ticket_keys(*texts) == expected
+
+
+# ── GitHub facts in the draft (D-27, REP-06) ─────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("n", "expected"),
+    [
+        (0, "0 дней"),
+        (1, "1 день"),
+        (2, "2 дня"),
+        (4, "4 дня"),
+        (5, "5 дней"),
+        (11, "11 дней"),
+        (12, "12 дней"),
+        (14, "14 дней"),
+        (21, "21 день"),
+        (22, "22 дня"),
+        (25, "25 дней"),
+        (101, "101 день"),
+        (111, "111 дней"),
+    ],
+)
+def test_ru_days(n, expected):
+    assert rf.ru_days(n) == expected
+
+
+def test_pr_suffix():
+    assert rf.pr_suffix([12]) == " (PR #12)"
+    assert rf.pr_suffix([14, 12]) == " (PR #12, #14)"
+    assert rf.pr_suffix([12, 12]) == " (PR #12)"
+    assert rf.pr_suffix([]) == ""
+
+
+def test_hint_templates():
+    assert rf.REVIEW_WAIT_HINT.format(n=12, days=rf.ru_days(3)) == "PR #12 ждёт ревью 3 дня"
+    assert rf.CI_FAIL_HINT.format(n=14) == "PR #14: CI падает"
