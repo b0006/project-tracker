@@ -1,6 +1,6 @@
 # API Coverage — GitHub (webhooks + REST, `X-GitHub-Api-Version: 2022-11-28`)
 
-> Full coverage by default. Opt-outs are explicit, reasoned decisions. Decided at plan time (unattended run, 2026-11-08); plans 04-02 (webhooks), 04-04 (REST client: reconcile, sweep), 04-07 (REST client: invites) build the INTEGRATE rows.
+> Full coverage by default. Opt-outs are explicit, reasoned decisions. Decided at plan time (unattended run, 2026-11-08); re-mapped to the re-sliced plan set after plan-check iteration 1. Plans that build the INTEGRATE rows: 04-04 (webhook receiver; `ping` and every OPT-OUT event stored `ignored`), 04-05 (`pull_request` processing), 04-06 (every other handled webhook), 04-08 (REST client: `pulls/{n}`, reviews, check-suites, combined status, branches), 04-12 (REST client: `pulls?state=open`, hook deliveries, redelivery attempts), 04-14 (`link_pr` uses `pulls/{n}` via the client), 04-16 (REST client: invites).
 
 | capability | decision | reason |
 |---|---|---|
