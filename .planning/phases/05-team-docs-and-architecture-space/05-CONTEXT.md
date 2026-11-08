@@ -119,3 +119,13 @@ Out of scope (anti-Jira, ROADMAP note "not a wiki"): spaces, page permissions be
 </content>
 </invoke>
 - 2026-11-08 (orchestrator): UI-SPEC approved after 1 revision (checker: bare "Cancel" labels → specific labels). Researcher picks U1..U36 live in 05-UI-SPEC.md "Researcher picks"; notable: three columns only at xl+, history lead-only, heading ids set after rehype-sanitize via shared/lib/docAnchor.ts (shared fixture with the server slugger), /docs/_new?path=&spec= for new pages, no in-app route blocking (BrowserRouter), external images shown as links (CSP unchanged).
+- 2026-11-08 (orchestrator, after RESEARCH): open questions resolved —
+  - **Bundling:** build the api image from the repo root (`build: {context: .., dockerfile: api/Dockerfile}`) with an allow-list root `.dockerignore`. The docs go into `/app/repo-docs` with `DOCS_SOURCE_DIR` set there, so D-02 is settled this way. `deploy.sh` must ship `docs/` and `_docs/MCP-SETUP.md` too.
+  - **A6:** members may read page versions through REST and MCP, because reads are harmless and history is useful context for AI clients. The History UI stays lead-only, as U-picks and D-16 require.
+  - **Size cap:** team page bodies are limited to 200,000 characters, enforced as 422 `doc_too_long`.
+  - **A4:** doc search uses `search_service` sanitising plus prefix matching on each term. This still counts as "the same sanitising" for D-10.
+  - **A5:** fix the dead `../research_notes/…` link in `docs/pattern-library/backend-and-infra.md` by removing the link and keeping its text. Any repo link that still cannot be resolved becomes a GitHub link to `ulbi-project-group-12/project-tracker` on `main`.
+  - **Links:** repo-doc links are rewritten when a page is read, never stored in versions.
+  - **Sync key:** the `docs_sync` period key is the content hash plus `OUTLINE_VERSION`. The sync refuses to archive anything when a fixed repo file is missing; it fails the run instead.
+  - **ADR front matter:** parsed by a flat `key: value` parser, never PyYAML, with the ADR number taken from the filename.
+  - **Dependency:** the `markdown-it-py` direct pin is the version already locked (4.2.0, older than 14 days), so no human checkpoint is needed.
