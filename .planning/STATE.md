@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 4
 current_phase_name: GitHub Automation and Background Worker
 status: executing
-stopped_at: Completed 04-01-PLAN.md
-last_updated: "2026-11-08T02:27:09.341Z"
+stopped_at: Completed 04-02-PLAN.md
+last_updated: "2026-11-08T02:35:49.602Z"
 last_activity: 2026-11-07
 last_activity_desc: Phase 4 execution started
-state_head: 691cc695e7d8a5a057f3d78ef0128a98c8c41e07
+state_head: 37d47e7ae5b4bbfbc973606adb4ed16594c36c1e
 progress:
   total_phases: 6
   completed_phases: 3
   total_plans: 47
-  completed_plans: 24
+  completed_plans: 25
   percent: 50
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 ## Current Position
 
 Phase: 4 (GitHub Automation and Background Worker) — EXECUTING
-Plan: 2 of 24
+Plan: 3 of 24
 Status: Ready to execute
 Last activity: 2026-11-07 — Phase 4 execution started
 
@@ -84,6 +84,7 @@ Progress: [█████░░░░░] 50% (3/6 phases; Phase 3: 7/7 plans, 
 | Phase 03 P06 | 10 min | 3 tasks | 26 files |
 | Phase 03 P07 | 16 min | 3 tasks | 26 files |
 | Phase 04 P01 | 10 min | 2 tasks | 15 files |
+| Phase 04 P02 | 6min | 2 tasks | 13 files |
 
 ## Accumulated Context
 
@@ -178,6 +179,9 @@ Recent decisions affecting current work:
 - [Phase 04]: 04-01: migration 0012 re-adopts a downgraded system-user row (unusable hash) instead of creating a second github account
 - [Phase 04]: 04-01: first-run banner ignores is_system users
 - [Phase 04]: 04-01: all 0012 CHECKs named and mirrored in the models so create_all test DBs enforce them
+- [Phase 04]: github system user refused by login (invalid_credentials, dummy hash), JWT/API token/MCP (account_deactivated / None / not_authenticated), lead admin and CLI (409 system_user)
+- [Phase 04]: get_user_by_username_ci hides is_system by default; uniqueness checks and the CLI pass exclude_system=False
+- [Phase 04]: GET /users/{id} raises NotFoundError (404 code not_found) for unknown ids and the system user
 
 ### Pending Todos
 
@@ -200,6 +204,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-08T02:27:08.979Z
-Stopped at: Completed 04-01-PLAN.md
+Last session: 2026-11-08T02:35:49.218Z
+Stopped at: Completed 04-02-PLAN.md
 Resume file: None
