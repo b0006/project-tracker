@@ -11,6 +11,7 @@ import {
   selectUser,
   setUser,
   usePatchUserMutation,
+  type UserPatchRequest,
 } from '@/entities/User'
 import { errorMessage, getErrorCode, useLinkSession } from '@/shared/api'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
@@ -22,7 +23,15 @@ import {
 } from '@/entities/ApiToken'
 import { IssueApiTokenModal } from '@/features/ApiTokens'
 import { ChangePasswordForm } from '@/features/ChangePassword'
+import {
+  CONTACT_FIELD_OF_CODE,
+  contactPatch,
+  emailDiffers,
+  ProfileContactFields,
+  type ContactValues,
+} from '@/features/EditProfile'
 import { ThemeSwitcher } from '@/features/ThemeSwitcher'
+import { ResendConfirmationButton } from '@/features/VerifyEmail'
 import { HEADER_HEIGHT } from '@/shared/const/layout'
 import { UserAvatar } from '@/shared/ui/UserAvatar'
 
@@ -62,7 +71,7 @@ export const SettingsPage = () => {
     newPasswordRef.current?.focus({ preventScroll: true })
   }, [hasMe, location.hash])
 
-  const [profileForm] = Form.useForm<{ username: string; name: string }>()
+  const [profileForm] = Form.useForm<{ username: string; name: string } & ContactValues>()
   const [pendingColor, setPendingColor] = useState<string | undefined>(undefined)
 
   // Seed the profile form from `me`, keyed on the values, not the object: `me` gets a new
@@ -72,12 +81,21 @@ export const SettingsPage = () => {
   const meId = me?.id
   const meUsername = me?.username
   const meName = me?.name
+  const meEmail = me?.email ?? ''
+  const meTelegram = me?.telegram_handle ?? ''
   useEffect(() => {
     if (meId === undefined) return
-    const seed = (name: 'username' | 'name', value: string | undefined) =>
-      profileForm.isFieldTouched(name) ? [] : [{ name, value, touched: false }]
-    profileForm.setFields([...seed('username', meUsername), ...seed('name', meName)])
-  }, [meId, meUsername, meName, profileForm])
+    const seed = (
+      name: 'username' | 'name' | 'email' | 'telegram_handle',
+      value: string | undefined,
+    ) => (profileForm.isFieldTouched(name) ? [] : [{ name, value, touched: false }])
+    profileForm.setFields([
+      ...seed('username', meUsername),
+      ...seed('name', meName),
+      ...seed('email', meEmail),
+      ...seed('telegram_handle', meTelegram),
+    ])
+  }, [meId, meUsername, meName, meEmail, meTelegram, profileForm])
 
   const saveAvatarColor = async (color: string | null) => {
     if (!me) return
@@ -97,7 +115,9 @@ export const SettingsPage = () => {
     const values = await profileForm.validateFields().catch(() => null)
     if (!values) return
     try {
-      const patch: { username?: string; name?: string } = {}
+      // One PATCH with only the changed fields; the contact part adds the current password only
+      // for a different address (D-03).
+      const patch: UserPatchRequest = contactPatch(values, me)
       const username = values.username.trim()
       if (username !== me.username) patch.username = username
       if (values.name !== me.name) patch.name = values.name
@@ -106,17 +126,33 @@ export const SettingsPage = () => {
         return
       }
       const updated = await patchUser({ userId: me.id, userPatchRequest: patch }).unwrap()
-      // Saved: the fields hold the server's values again and count as untouched.
+      // Saved: the fields hold the server's values again and count as untouched. The current
+      // password field unmounts with the address now equal to the saved one, and drops its value.
       profileForm.setFields([
         { name: 'username', value: updated.username, touched: false },
         { name: 'name', value: updated.name, touched: false },
+        { name: 'email', value: updated.email ?? '', touched: false },
+        { name: 'telegram_handle', value: updated.telegram_handle ?? '', touched: false },
       ])
       dispatch(setUser(updated))
-      message.success('Profile updated')
+      const newAddress = patch.email && emailDiffers(patch.email, me.email) ? patch.email : null
+      message.success(
+        newAddress ? `Profile updated. Check ${newAddress} to confirm your new address.` : 'Profile updated',
+      )
     } catch (e: unknown) {
       const code = getErrorCode(e)
-      if (code !== undefined && USERNAME_CODES.has(code)) {
-        profileForm.setFields([{ name: 'username', errors: [errorMessage(code)] }])
+      const field =
+        code === undefined
+          ? undefined
+          : USERNAME_CODES.has(code)
+            ? 'username'
+            : Object.hasOwn(CONTACT_FIELD_OF_CODE, code)
+              ? CONTACT_FIELD_OF_CODE[code]
+              : undefined
+      // The current password field is not there inside the link window; if the server still
+      // asks for it (the window closed meanwhile), the toast says so instead.
+      if (field && !(field === 'current_password' && link)) {
+        profileForm.setFields([{ name: field, errors: [errorMessage(code)] }])
       } else {
         message.error(errorMessage(code))
       }
@@ -220,12 +256,14 @@ export const SettingsPage = () => {
           <Space size={8} align="center" wrap style={{ marginBottom: 16 }}>
             <Text strong>Role:</Text>
             <RoleTag isLead={isLeadUser(me)} />
-            <Text type="secondary" style={{ fontSize: 12 }}>
+            <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
               Roles are managed by a lead on the Users page.
             </Text>
           </Space>
         )}
-        <Form form={profileForm} layout="vertical" style={{ maxWidth: 480 }}>
+        {/* name="profile": field ids get a prefix, so this form's Current password never shares an
+            id with the Change password card's. */}
+        <Form form={profileForm} name="profile" layout="vertical" style={{ maxWidth: 480 }}>
           <Form.Item
             label="Username"
             name="username"
@@ -255,6 +293,15 @@ export const SettingsPage = () => {
           >
             <Input />
           </Form.Item>
+          {me && (
+            <ProfileContactFields
+              me={me}
+              linkWindowOpen={link != null}
+              resendSlot={
+                me.email ? <ResendConfirmationButton email={me.email} size="small" type="link" /> : null
+              }
+            />
+          )}
           <Button type="primary" onClick={saveProfile} loading={savingProfile}>
             Save profile
           </Button>

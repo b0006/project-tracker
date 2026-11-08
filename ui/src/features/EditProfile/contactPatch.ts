@@ -1,0 +1,65 @@
+import type { User, UserPatchRequest } from '@/entities/User'
+
+// The pure part of the Settings contact fields (kept apart from the component for fast refresh).
+// Server rules mirrored for early feedback (user_service.clean_email / clean_telegram); the
+// server stays the authority and answers email_invalid / telegram_invalid under the same fields.
+export const EMAIL_MAX = 320
+export const EMAIL_INVALID = 'Enter a valid email address, like ivan@example.com.'
+export const TELEGRAM_RE = /^[A-Za-z0-9_]{5,32}$/
+export const TELEGRAM_INVALID = 'Telegram usernames use 5–32 letters, numbers or underscores.'
+
+/** The contact part of the Settings Profile form. */
+export interface ContactValues {
+  email?: string
+  telegram_handle?: string
+  current_password?: string
+}
+
+type ContactPatch = Pick<UserPatchRequest, 'email' | 'telegram_handle' | 'current_password'>
+
+/** The email as the server stores it: trimmed; blank is none. */
+const normalizeEmail = (raw: string | undefined | null): string | null => {
+  const trimmed = (raw ?? '').trim()
+  return trimmed === '' ? null : trimmed
+}
+
+/** The handle as the server stores it: trimmed, one leading `@` dropped; blank is none. */
+export const normalizeTelegram = (raw: string | undefined | null): string | null => {
+  let handle = (raw ?? '').trim()
+  if (handle.startsWith('@')) handle = handle.slice(1)
+  return handle === '' ? null : handle
+}
+
+/**
+ * True while the typed address is a different address from the saved one, so the D-03 proof
+ * applies. Letter case alone is not a different address (the server folds it too).
+ */
+export const emailDiffers = (typed: string | undefined | null, saved: string | undefined | null) =>
+  (typed ?? '').trim().toLowerCase() !== (saved ?? '').trim().toLowerCase()
+
+/**
+ * The changed contact fields of the Profile form, ready for `PATCH /users/{id}`: `email` (trimmed,
+ * blank → null) and `telegram_handle` (one `@` dropped, blank → null) only when they differ from
+ * the saved values, and `current_password` only with a different address (D-03). The caller
+ * merges it with the other changed Profile fields into one request.
+ */
+export const contactPatch = (values: ContactValues, me: User): ContactPatch => {
+  const patch: ContactPatch = {}
+  const email = normalizeEmail(values.email)
+  if (email !== (me.email ?? null)) patch.email = email
+  const telegram = normalizeTelegram(values.telegram_handle)
+  if (telegram !== (me.telegram_handle ?? null)) patch.telegram_handle = telegram
+  if (emailDiffers(values.email, me.email) && values.current_password) {
+    patch.current_password = values.current_password
+  }
+  return patch
+}
+
+/** Server codes that belong under a contact field instead of in a toast (Interaction Contract 7). */
+export const CONTACT_FIELD_OF_CODE: Record<string, keyof ContactValues> = {
+  email_taken: 'email',
+  email_invalid: 'email',
+  telegram_taken: 'telegram_handle',
+  telegram_invalid: 'telegram_handle',
+  invalid_current_password: 'current_password',
+}

@@ -1,5 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter } from 'react-router-dom'
@@ -13,11 +13,13 @@ const patchUser = vi.fn()
 const changePassword = vi.fn()
 // The request handle's reset: the form drops the result from the mutation cache once read.
 const forgetResult = vi.fn()
+const resendVerification = vi.fn()
 
 vi.mock('@/entities/User', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/entities/User')>()),
   usePatchUserMutation: () => [patchUser, { isLoading: false }],
   useChangePasswordMutation: () => [changePassword, { isLoading: false }],
+  useResendVerificationMutation: () => [resendVerification, { isLoading: false }],
 }))
 
 vi.mock('@/entities/ApiToken', () => ({
@@ -74,6 +76,7 @@ const accessJwt = (claims: object = {}) => {
 const linkJwt = (secondsAgo = 60) =>
   accessJwt({ amr: 'link', auth_time: Math.floor(Date.now() / 1000) - secondsAgo })
 const NOTE_START = 'You signed in with an email link, so you can set a new password without the current one until'
+const profileCard = () => within(screen.getByText('Profile').closest('.ant-card') as HTMLElement)
 
 describe('SettingsPage', () => {
   beforeEach(() => {
@@ -278,5 +281,66 @@ describe('SettingsPage', () => {
     renderSettings()
     expect(scroll).not.toHaveBeenCalled()
     expect(screen.getByLabelText('New password')).not.toHaveFocus()
+  })
+  it('a new email and the current password go in one PATCH; the line then asks to confirm (D-03, U31)', async () => {
+    patchUser.mockReturnValue({
+      unwrap: () =>
+        Promise.resolve({
+          ...baseUser,
+          email: 'ivan@example.com',
+          email_verified: false,
+          telegram_handle: 'ivan_petrov',
+        }),
+    })
+    renderSettings({ email: null, email_verified: false, telegram_handle: null })
+    const profile = profileCard()
+    expect(profile.getByText('Add an email to sign in with it and to get sign-in links.')).toBeInTheDocument()
+    expect(profile.queryByLabelText('Current password')).toBeNull()
+
+    fireEvent.change(profile.getByLabelText('Email'), { target: { value: ' ivan@example.com ' } })
+    fireEvent.change(await profile.findByLabelText('Current password'), {
+      target: { value: 'old-password-1' },
+    })
+    fireEvent.change(profile.getByLabelText('Telegram'), { target: { value: '@ivan_petrov' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save profile' }))
+
+    expect(
+      await screen.findByText('Profile updated. Check ivan@example.com to confirm your new address.'),
+    ).toBeInTheDocument()
+    expect(patchUser).toHaveBeenCalledTimes(1)
+    expect(patchUser).toHaveBeenCalledWith({
+      userId: 3,
+      userPatchRequest: {
+        email: 'ivan@example.com',
+        telegram_handle: 'ivan_petrov',
+        current_password: 'old-password-1',
+      },
+    })
+    // The saved me (unconfirmed) drives the line; the password field is gone with its value.
+    expect(profile.getByText('unconfirmed').closest('.ant-tag')).toHaveClass('ant-tag-warning')
+    expect(profile.getByText('We sent a confirmation link to this address.')).toBeInTheDocument()
+    const resend = profile.getByRole('button', { name: /Resend confirmation/ })
+    expect(resend).toHaveClass('ant-btn-link', 'ant-btn-sm')
+    await waitFor(() => expect(profile.queryByLabelText('Current password')).toBeNull())
+    expect(profile.getByLabelText('Email')).toHaveValue('ivan@example.com')
+  })
+
+  it('a Telegram-only change sends just the handle and the plain toast', async () => {
+    patchUser.mockReturnValue({
+      unwrap: () => Promise.resolve({ ...baseUser, email: null, telegram_handle: 'ivan_petrov' }),
+    })
+    renderSettings()
+    fireEvent.change(profileCard().getByLabelText('Telegram'), { target: { value: 'ivan_petrov' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save profile' }))
+    expect(await screen.findByText('Profile updated')).toBeInTheDocument()
+    expect(patchUser).toHaveBeenCalledWith({
+      userId: 3,
+      userPatchRequest: { telegram_handle: 'ivan_petrov' },
+    })
+  })
+
+  it('the role line uses the small font token, not a literal', () => {
+    renderSettings()
+    expect(screen.getByText('Roles are managed by a lead on the Users page.')).toHaveStyle({ fontSize: '12px' })
   })
 })
