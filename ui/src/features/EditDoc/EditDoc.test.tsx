@@ -787,4 +787,38 @@ describe('DocEditor stale save copy (WR-08)', () => {
       ),
     )
   })
+
+  it('Copy my text names a changed ADR status, superseded-by and visibility (R2 IN-06)', async () => {
+    routes[SAVE] = () => json(409, { detail: 'stale', code: 'stale_doc', revision: 5 })
+    routes['GET /docs/tree'] = () =>
+      json(200, { pages: [adrRow('product/adr/0002-use-postgres', 'Use Postgres')] })
+    const writeText = vi.fn(async () => {})
+    stubClipboard(writeText)
+    renderEditor({
+      mode: 'edit',
+      page: docPage({ kind: 'adr', status: 'accepted', path: 'product/adr/0001-use-sqlite' }),
+    })
+    await waitFor(() => expect(calls.some((c) => c.path === '/docs/tree')).toBe(true))
+    fireEvent.mouseDown(screen.getByLabelText('Status'))
+    fireEvent.click(await screen.findByTitle('Superseded'))
+    fireEvent.mouseDown(screen.getByLabelText('Superseded by'))
+    fireEvent.click(await screen.findByTitle('0002 · Use Postgres'))
+    fireEvent.click(screen.getByText('Leads only'))
+    fireEvent.click(screen.getByRole('button', { name: 'Save page' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy my text' }))
+    await waitFor(() => expect(writeText).toHaveBeenCalled())
+    const text = (writeText.mock.calls[0] as unknown as [string])[0]
+    expect(text).toContain('Status: Superseded\nSuperseded by: product/adr/0002-use-postgres\nVisible to: Leads only\n')
+  })
+
+  it('Copy my text leaves out the status and visibility the lead did not change', async () => {
+    routes[SAVE] = () => json(409, { detail: 'stale', code: 'stale_doc', revision: 5 })
+    const writeText = vi.fn(async () => {})
+    stubClipboard(writeText)
+    renderEditor({ mode: 'edit', page: docPage({ kind: 'adr', status: 'accepted' }) })
+    fireEvent.change(content(), { target: { value: 'Body' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save page' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy my text' }))
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('Title: Login flow\n\nBody'))
+  })
 })

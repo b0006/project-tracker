@@ -66,6 +66,9 @@ const VISIBILITY_OPTIONS = [
   { value: 'lead', label: 'Leads only' },
 ]
 
+const optionLabel = (options: { value: string; label: string }[], value: string | null) =>
+  options.find((o) => o.value === value)?.label ?? value ?? ''
+
 const KIND_OPTIONS = [
   { value: 'page', label: 'Page' },
   { value: 'adr', label: 'ADR' },
@@ -304,17 +307,31 @@ export const DocEditor = ({ mode, page, initial, onDone, onCancel }: Props) => {
   }
 
   // Everything the lead typed that Reload would replace: the title, the labels, the change note
-  // and the body (WR-08).
-  const myText = () =>
-    [
+  // and the body (WR-08), plus the ADR status, superseded-by and visibility when the lead changed
+  // them, which Reload drops silently too (R2 IN-06).
+  const myText = () => {
+    const adr = values.kind === 'adr'
+    const statusChanged = adr && values.status !== loaded.status
+    const supersededChanged =
+      adr &&
+      values.status === 'superseded' &&
+      values.supersededBy !== '' &&
+      (statusChanged || values.supersededBy !== loaded.supersededBy)
+    return [
       `Title: ${values.title}`,
       values.specLabels.length > 0 ? `Spec labels: ${values.specLabels.join(', ')}` : null,
+      statusChanged ? `Status: ${optionLabel(STATUS_OPTIONS, values.status)}` : null,
+      supersededChanged ? `Superseded by: ${values.supersededBy}` : null,
+      values.visibility !== loaded.visibility
+        ? `Visible to: ${optionLabel(VISIBILITY_OPTIONS, values.visibility)}`
+        : null,
       values.changeNote.trim() ? `What changed: ${values.changeNote.trim()}` : null,
       '',
       values.body,
     ]
       .filter((line) => line !== null)
       .join('\n')
+  }
 
   const copyText = async () => {
     try {
