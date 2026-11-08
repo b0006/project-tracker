@@ -373,20 +373,46 @@ Plans:
 **Plans:** 14 plans in 13 waves (each plan has at most 15 files and starts with a tracer task; numbered in execution order, sequential on main; wave 2 holds two independent plans)
 
 Plans:
+**Wave 1**
 - [ ] 05-01-PLAN.md — Migration 0013 (docs tables, FTS, append-only versions, visibility), the outline module, the repo sync service, and the REST tree and page read
+
+**Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 05-02-PLAN.md — The worker job `docs_sync`, the `docs-sync` CLI and `DOCS_SOURCE_DIR`, plus the repo-root image build with `.dockerignore` and the deploy.sh bundle
 - [ ] 05-03-PLAN.md — The TS slugger port with a fixture shared with pytest, Markdown docs mode, in-app `/docs` links, and the bundle link check
+
+**Wave 3** *(blocked on Wave 2 completion)*
 - [ ] 05-04-PLAN.md — The lazy DocsPage and DocView (UI tracer), the docs codegen and route helpers
+
+**Wave 4** *(blocked on Wave 3 completion)*
 - [ ] 05-05-PLAN.md — The Docs sidebar item, the grouped page tree, page meta, ADR status tags and supersede links
+
+**Wave 5** *(blocked on Wave 4 completion)*
 - [ ] 05-06-PLAN.md — Docs search (FTS5, prefix terms, visibility), the outline, Copy link and deep-link scrolling
+
+**Wave 6** *(blocked on Wave 5 completion)*
 - [ ] 05-07-PLAN.md — Lead writes over REST: create, save with revision and `stale_doc`, versions, restore, archive, validation, and the authz matrix
+
+**Wave 7** *(blocked on Wave 6 completion)*
 - [ ] 05-08-PLAN.md — The editor UI (New page / Edit, ADR fields, spec labels, Visible to) and its error copy
+
+**Wave 8** *(blocked on Wave 7 completion)*
 - [ ] 05-09-PLAN.md — The History drawer, old-version view, Restore, and Archive / Unarchive in the UI
+
+**Wave 9** *(blocked on Wave 8 completion)*
 - [ ] 05-10-PLAN.md — Ticket `doc_links` and the ticket page Docs card
+
+**Wave 10** *(blocked on Wave 9 completion)*
 - [ ] 05-11-PLAN.md — Doc comments (backend + UI) and "Linked from tickets"
+
+**Wave 11** *(blocked on Wave 10 completion)*
 - [ ] 05-12-PLAN.md — MCP `list_docs`, `get_doc`, `get_conventions`, `save_doc`, the `search` scope, ADR 0019 (cap 30) and `_docs/MCP-SETUP.md`
+
+**Wave 12** *(blocked on Wave 11 completion)*
 - [ ] 05-13-PLAN.md — Spec progress `docs`, the Team page "Architecture →" link, and the lead-only page leak sweep
+
+**Wave 13** *(blocked on Wave 12 completion)*
 - [ ] 05-14-PLAN.md — ARCHITECTURE.md, CLAUDE.md (MCP 29/30, next migration 0014), CHANGELOG and the Docs sync job row
+
 **UI hint**: yes
 **Research flag**: no.
 **Notes**:
