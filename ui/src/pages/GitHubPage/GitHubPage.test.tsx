@@ -754,6 +754,40 @@ describe('GitHubPage: cache', () => {
     await waitFor(() => expect(count('/github/deliveries')).toBeGreaterThan(deliveriesBefore))
   })
 
+  // ui2 WR-04: the D-09 ping check happens in another tab; coming back must refresh the cards
+  // that are not polled, so they agree with the polled Status card.
+  it('refetches the jobs and deliveries when the window regains focus or goes online', async () => {
+    serve()
+    const store = renderPage()
+    await screen.findByText('pull_request.opened')
+    await screen.findByText('Friday drafts')
+    const count = (p: string) => requests.filter((r) => r === p).length
+    const jobsBefore = count('/system/jobs')
+    const deliveriesBefore = count('/github/deliveries')
+    store.dispatch(rtkApi.internalActions.onFocus())
+    await waitFor(() => {
+      expect(count('/system/jobs')).toBeGreaterThan(jobsBefore)
+      expect(count('/github/deliveries')).toBeGreaterThan(deliveriesBefore)
+    })
+    const jobsAfterFocus = count('/system/jobs')
+    store.dispatch(rtkApi.internalActions.onOnline())
+    await waitFor(() => expect(count('/system/jobs')).toBeGreaterThan(jobsAfterFocus))
+  })
+
+  it('shows the ping in Recent deliveries after the lead comes back from GitHub', async () => {
+    let rows: unknown[] = []
+    serve((path) => (path === '/github/deliveries' ? json(200, rows) : undefined))
+    const store = renderPage()
+    expect(
+      await screen.findByText(
+        "No deliveries yet. Once the webhook is set up, GitHub's ping shows up here.",
+      ),
+    ).toBeInTheDocument()
+    rows = [delivery({ event: 'ping', action: null, status: 'ignored' })]
+    store.dispatch(rtkApi.internalActions.onFocus())
+    expect(await within(card('Recent deliveries')).findByText('ping')).toBeInTheDocument()
+  })
+
   it('refetches the status when the GitHubStatus tag is invalidated', async () => {
     serve()
     const store = renderPage()

@@ -94,7 +94,13 @@ const Row = ({ d, stacked }: { d: DeliveryRow; stacked: boolean }) => {
  * delivery again; recovery is resync and the sweep (D-22, D-23). It loads and fails on its own.
  */
 export const DeliveriesCard = () => {
-  const { data: rows, isError, refetch } = useListGithubDeliveriesQuery({ limit: LIMIT })
+  // Not polled (U24), but refetched on focus and on every mount (ui2 WR-04): the D-09 setup check is
+  // "open /github, press ping on GitHub, come back", and the polled Status card must not say "Last
+  // delivery … (ping)" while this card still says "No deliveries yet".
+  const { data: rows, isError, refetch } = useListGithubDeliveriesQuery(
+    { limit: LIMIT },
+    { refetchOnFocus: true, refetchOnReconnect: true, refetchOnMountOrArgChange: true },
+  )
   const screens = Grid.useBreakpoint()
   const stacked = screens.md === false
 

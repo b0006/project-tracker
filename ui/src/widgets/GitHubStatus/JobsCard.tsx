@@ -113,7 +113,13 @@ const Rows = ({ jobs }: { jobs: JobState[] }) => {
  * fails on its own. State only: nothing here starts, stops or configures a job.
  */
 export const JobsCard = () => {
-  const { data: jobs, isError, refetch } = useListSystemJobsQuery()
+  // Not polled (U24), but refetched on focus and on every mount (ui2 WR-04), so a job that ran
+  // while the lead was in another tab shows up when they come back.
+  const { data: jobs, isError, refetch } = useListSystemJobsQuery(undefined, {
+    refetchOnFocus: true,
+    refetchOnReconnect: true,
+    refetchOnMountOrArgChange: true,
+  })
 
   let body: ReactNode
   if (isError) {
