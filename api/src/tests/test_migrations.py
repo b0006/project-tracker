@@ -930,6 +930,187 @@ def test_0013_downgrade_drops_only_the_docs_schema(db: Path):
     assert _names(db, "trigger") >= ALL_TRIGGERS | APPEND_ONLY_TRIGGERS | DOCS_TRIGGERS
 
 
+# ── 0014: sign-in (D-01 as amended by D-27, D-06, D-13 + A4/A5, D-21) ────────────
+
+SIGNIN_TABLES = {"auth_links", "outbound_emails"}
+SIGNIN_INDEXES = {
+    "uq_users_email_lower",
+    "uq_users_telegram_lower",
+    "ix_auth_links_user_purpose",
+    "ix_outbound_emails_status_next",
+}
+USER_SIGNIN_COLUMNS = {"email", "email_verified_at", "telegram_handle", "self_registered_at"}
+_INSERT_EVENTLESS = (
+    "INSERT INTO notifications (user_id, event_id, reason, link, subject_user_id, created_at) "
+    "VALUES (?, NULL, ?, ?, ?, datetime('now'))"
+)
+_INSERT_AUTH_LINK = (
+    "INSERT INTO auth_links (user_id, purpose, token_hash, created_at, expires_at) "
+    "VALUES (1, ?, ?, datetime('now'), datetime('now', '+15 minutes'))"
+)
+_INSERT_OUTBOUND = (
+    "INSERT INTO outbound_emails (kind, to_email, subject, idempotency_key, created_at, "
+    "next_attempt_at) VALUES ('login_link', 'a@x.io', 'Sign in', ?, datetime('now'), "
+    "datetime('now'))"
+)
+_NOTE_COLUMNS = "id, user_id, event_id, reason, link, read_at, created_at"
+
+
+def _seed_0013(db: Path) -> None:
+    _exec(
+        db,
+        (_INSERT_USER, ("andrew", "Andrew")),
+        (_INSERT_USER, ("zed", "Zed")),
+        (_INSERT_TICKET, ("Kept",)),
+        (
+            "INSERT INTO activity_events (ticket_id, actor_id, kind, payload_json, created_at) "
+            "VALUES (1, 1, 'CREATE', '{}', datetime('now'))",
+            (),
+        ),
+        (_INSERT_NOTE, (2, 1, "assigned")),
+        (
+            "INSERT INTO notifications (user_id, event_id, reason, link, created_at) "
+            "VALUES (2, NULL, 'report_reminder', '/report', datetime('now'))",
+            (),
+        ),
+    )
+
+
+def test_0014_upgrade_from_0013_keeps_rows_and_adds_the_signin_schema(db: Path):
+    _ok(db, "upgrade", "0013")
+    _seed_0013(db)
+    users = _q(db, "SELECT id, username, name, password_hash, is_active, is_system FROM users")
+    notes = _q(db, f"SELECT {_NOTE_COLUMNS} FROM notifications ORDER BY id")
+    triggers = _names(db, "trigger")
+    assert triggers >= ALL_TRIGGERS | APPEND_ONLY_TRIGGERS | DOCS_TRIGGERS
+
+    _ok(db, "upgrade", "0014")
+
+    assert _version(db) == "0014"
+    # Every users and notifications row and every trigger survive (the rebuild is notifications
+    # only; users gets plain ADD COLUMNs).
+    assert (
+        _q(db, "SELECT id, username, name, password_hash, is_active, is_system FROM users") == users
+    )
+    assert _q(db, f"SELECT {_NOTE_COLUMNS} FROM notifications ORDER BY id") == notes
+    assert _names(db, "trigger") == triggers
+    assert _q(db, "SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH 'Kept'") == [(1,)]
+
+    assert _columns(db, "users") >= USER_SIGNIN_COLUMNS
+    assert _q(db, "SELECT DISTINCT email, telegram_handle, self_registered_at FROM users") == [
+        (None, None, None)
+    ]
+    assert _names(db, "table") >= SIGNIN_TABLES
+    assert _names(db, "index") >= SIGNIN_INDEXES | NOTIFICATION_INDEXES
+    assert "subject_user_id" in _columns(db, "notifications")
+    assert _q(db, "SELECT DISTINCT subject_user_id FROM notifications") == [(None,)]
+    fks = {(r[2], r[3], r[6]) for r in _q(db, "PRAGMA foreign_key_list(notifications)")}
+    assert fks == {
+        ("users", "user_id", "CASCADE"),
+        ("activity_events", "event_id", "CASCADE"),
+        ("users", "subject_user_id", "SET NULL"),
+    }
+    table_sql = dict(_q(db, "SELECT name, sql FROM sqlite_master WHERE type = 'table'"))
+    assert "uq_auth_links_token_hash" in table_sql["auth_links"]
+    assert "ON DELETE CASCADE" in table_sql["auth_links"]
+    assert "uq_outbound_emails_idempotency_key" in table_sql["outbound_emails"]
+
+    # The second event-less reason (D-21) carries who registered; any other reason still needs
+    # an event.
+    _exec(db, (_INSERT_EVENTLESS, (1, "member_joined", "/users?user=2", 2)))
+    assert _q(
+        db,
+        "SELECT user_id, reason, link, subject_user_id FROM notifications "
+        "WHERE reason = 'member_joined'",
+    ) == [(1, "member_joined", "/users?user=2", 2)]
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        _exec(db, (_INSERT_EVENTLESS, (1, "watching", None, None)))
+
+    # Emails and Telegram handles are unique regardless of letter case.
+    _exec(db, ("UPDATE users SET email = 'Ivan@Example.com' WHERE id = 1", ()))
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+        _exec(db, ("UPDATE users SET email = 'ivan@example.COM' WHERE id = 2", ()))
+    _exec(db, ("UPDATE users SET telegram_handle = 'Ivan_TG' WHERE id = 1", ()))
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+        _exec(db, ("UPDATE users SET telegram_handle = 'ivan_tg' WHERE id = 2", ()))
+
+    # auth_links: three purposes only (no invites, D-27), one row per token hash.
+    _exec(db, (_INSERT_AUTH_LINK, ("login", "h" * 64)))
+    assert _q(db, "SELECT purpose, attempts, used_at, superseded_at FROM auth_links") == [
+        ("login", 0, None, None)
+    ]
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+        _exec(db, (_INSERT_AUTH_LINK, ("lead_login", "h" * 64)))
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        _exec(db, (_INSERT_AUTH_LINK, ("invite", "i" * 64)))
+
+    # outbound_emails: pending with no attempts by default, one row per idempotency key (A4).
+    _exec(db, (_INSERT_OUTBOUND, ("outbound-1",)))
+    assert _q(db, "SELECT status, attempts, sent_at FROM outbound_emails") == [("pending", 0, None)]
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+        _exec(db, (_INSERT_OUTBOUND, ("outbound-1",)))
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        _exec(
+            db,
+            (
+                "UPDATE outbound_emails SET status = 'queued' WHERE idempotency_key = ?",
+                ("outbound-1",),
+            ),
+        )
+
+
+def test_0014_downgrade_restores_0013(db: Path):
+    _ok(db, "upgrade", "0013")
+    _seed_0013(db)
+    _ok(db, "upgrade", "head")
+    _exec(
+        db,
+        (_INSERT_EVENTLESS, (1, "member_joined", "/users?user=2", 2)),
+        (
+            "UPDATE users SET email = 'andrew@example.com', telegram_handle = 'andrew_tg' "
+            "WHERE username = 'andrew'",
+            (),
+        ),
+        (_INSERT_AUTH_LINK, ("login", "h" * 64)),
+        (_INSERT_OUTBOUND, ("outbound-1",)),
+    )
+    triggers = _names(db, "trigger")
+
+    _ok(db, "downgrade", "0013")
+
+    assert _version(db) == "0013"
+    # Only the member_joined rows go; the ticket notification and the report reminder stay.
+    assert _q(db, "SELECT user_id, event_id, reason, link FROM notifications ORDER BY id") == [
+        (2, 1, "assigned", None),
+        (2, None, "report_reminder", "/report"),
+    ]
+    assert "subject_user_id" not in _columns(db, "notifications")
+    assert _names(db, "index") >= NOTIFICATION_INDEXES
+    assert not SIGNIN_TABLES & _names(db, "table")
+    assert not SIGNIN_INDEXES & _names(db, "index")
+    assert not USER_SIGNIN_COLUMNS & _columns(db, "users")
+    assert _q(db, "SELECT username FROM users WHERE is_system = 0 ORDER BY id") == [
+        ("andrew",),
+        ("zed",),
+    ]
+    assert _q(db, "SELECT id, title FROM tickets") == [(1, "Kept")]
+    assert _names(db, "trigger") == triggers
+    # The 0012 CHECK is back: an event-less member_joined is refused again.
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        _exec(
+            db,
+            (
+                "INSERT INTO notifications (user_id, event_id, reason, created_at) "
+                "VALUES (1, NULL, 'member_joined', datetime('now'))",
+                (),
+            ),
+        )
+
+    _ok(db, "upgrade", "head")
+    assert _version(db) == HEAD
+    assert _columns(db, "users") >= USER_SIGNIN_COLUMNS
+
+
 def test_check_and_single_head(db: Path):
     _ok(db, "upgrade", "head")
     r = _ok(db, "check")
