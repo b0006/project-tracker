@@ -1,1 +1,1 @@
-export { DocView } from './DocView'
+export { DocNotFound, DocView } from './DocView'

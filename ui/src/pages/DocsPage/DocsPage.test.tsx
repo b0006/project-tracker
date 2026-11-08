@@ -1,5 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -165,5 +165,12 @@ describe('DocsPage', () => {
   it('titles the landing Docs · {APP_NAME}', async () => {
     renderAt('/docs', { '/docs/tree': () => json(200, { pages: [] }) })
     await waitFor(() => expect(document.title).toBe(`Docs · ${APP_NAME}`))
+  })
+
+  it('Go to Docs opens the landing in the app', async () => {
+    renderAt('/docs/Bad_Path', { '/docs/tree': () => json(200, { pages: [] }) })
+    fireEvent.click(await screen.findByRole('link', { name: 'Go to Docs' }))
+    expect(await screen.findByRole('heading', { level: 3, name: 'Docs' })).toBeInTheDocument()
+    expect(screen.queryByText('No page here')).toBeNull()
   })
 })
