@@ -985,9 +985,24 @@ async def unarchive_page(db: AsyncSession, *, actor: Actor, page_id: int) -> Doc
 # ── Versions (any active user may read them, gate decision A6) ────────────────
 
 
+@dataclass(frozen=True)
+class VersionMeta:
+    """A history row without its body (WR-05): the list shows metadata only, so it never loads
+    `body_md` (up to `DOC_BODY_MAX` characters per version)."""
+
+    version: int
+    title: str
+    author_id: int | None
+    created_at: datetime
+    change_note: str | None
+    source_ref: str | None
+    status: str | None
+    visibility: str
+
+
 @dataclass
 class VersionRow:
-    version: DocPageVersion
+    version: VersionMeta
     author: User | None
 
 
@@ -1021,18 +1036,27 @@ def version_visible_clause(actor: Actor) -> ColumnElement[bool]:
 async def list_versions(
     db: AsyncSession, *, actor: Actor, page_id: int
 ) -> tuple[DocPage, list[VersionRow]]:
-    """Every version of a page the actor may see, newest first. A hidden page is 404; a version
-    saved while the page was lead-only is left out for members (with its title and change note)."""
+    """Every version of a page the actor may see, newest first, as metadata only (no bodies). A
+    hidden page is 404; a version saved while the page was lead-only is left out for members
+    (with its title and change note)."""
     page = await _visible_page_by_id(db, actor, page_id)
-    versions = list(
-        (
-            await db.execute(
-                select(DocPageVersion)
-                .where(DocPageVersion.page_id == page.id, version_visible_clause(actor))
-                .order_by(DocPageVersion.version.desc())
+    versions = [
+        VersionMeta(**row._asdict())
+        for row in await db.execute(
+            select(
+                DocPageVersion.version,
+                DocPageVersion.title,
+                DocPageVersion.author_id,
+                DocPageVersion.created_at,
+                DocPageVersion.change_note,
+                DocPageVersion.source_ref,
+                DocPageVersion.status,
+                DocPageVersion.visibility,
             )
-        ).scalars()
-    )
+            .where(DocPageVersion.page_id == page.id, version_visible_clause(actor))
+            .order_by(DocPageVersion.version.desc())
+        )
+    ]
     authors = await _authors(db, {v.author_id for v in versions if v.author_id is not None})
     return page, [
         VersionRow(version=v, author=authors.get(v.author_id) if v.author_id else None)
