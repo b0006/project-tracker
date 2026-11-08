@@ -76,7 +76,7 @@ covered_files:
   - "ui/src/widgets/Sidebar/Sidebar.tsx"
   - "ui/src/widgets/TeamView/SpecProgressPanel.tsx"
   - "ui/src/widgets/TicketDocLinks/TicketDocLinks.tsx"
-covered_digest: ""
+covered_digest: "v4:sha256:383cf38e4161b7756d3d131383d5cef9e32a0b14471f5dd711070f733dd4b72e"
 behavior_unverified: 0
 overrides_applied: 0
 human_verification:
