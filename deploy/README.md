@@ -77,7 +77,7 @@ GitHub moves tickets by sending webhook deliveries to `https://ulbi.soadap.com/a
 
 **The secret** is `GITHUB_WEBHOOK_SECRET` in `/etc/ulbi-tracker/ulbi-tracker.env`. The first deploy after Phase 4 generates it on the box (`openssl rand -hex 32`) and logs only "added GITHUB_WEBHOOK_SECRET". No deploy ever changes it once it is there, because a new value would silently break the hook. Never print it, paste it into chat or commit it. To rotate it on purpose, edit the env file, run `$DC up -d --force-recreate api && $DC restart ui` and set the new value on the hook the same way as below.
 
-**Live check done (2026-11-08).** The whole path was verified in production with a repo hook on the private sandbox `ulbi-project-group-12/tracker-webhook-sandbox` and two temporary tickets (push, draft, ready, multi-PR, merge, close, revert, BLOCKED, failing CI, redelivery, forged signature, unmapped → mapped). Afterwards the tickets were deleted (so real tickets start at UL-3), the sandbox hook and branches were deleted and the sandbox repo was **archived**. No hook is live until you create the org hook below. If you ever reuse a sandbox repo, delete its old `UL-*` branches first: a delivery from them moves the real tickets with those keys.
+**Live check done (2026-11-08).** The whole path was verified in production with a repo hook on the private sandbox `ulbi-project-group-12/tracker-webhook-sandbox` and two temporary tickets (push, draft, ready, multi-PR, merge, close, revert, BLOCKED, failing CI, redelivery, forged signature, unmapped → mapped). Afterwards the tickets were deleted (so real tickets start at UL-3), the sandbox hook and branches were deleted and the sandbox repo was **archived**. Since 2026-11-08 the **org hook** below is live (id `708974591`, ping 202). If you ever reuse a sandbox repo, delete its old `UL-*` branches first: a delivery from them moves the real tickets with those keys.
 
 **Setting up the hook.** It is a repo hook today (it needs no new token scope). Settings → Webhooks → Add webhook, or `gh api`:
 
@@ -92,7 +92,7 @@ GitHub moves tickets by sending webhook deliveries to `https://ulbi.soadap.com/a
   (`gh api repos/<owner>/<repo>/hooks` lists the hooks and their ids.)
 - Then **Redeliver** the `ping` under Recent Deliveries: it must show **202**. 401 means the secret on the hook and on the box differ; 503 means the box has no secret.
 
-**Org hook (recommended: one hook for every repo in the org).** It needs the `admin:org_hook` scope on the lead's `gh` login, which the current login does not have:
+**Org hook (recommended: one hook for every repo in the org).** **Live since 2026-11-08: hook id `708974591`, ping 202.** Managing it needs the `admin:org_hook` scope on the lead's `gh` login (granted 2026-11-08); to recreate it on another login:
 
 ```bash
 gh auth refresh -h github.com -s admin:org_hook
