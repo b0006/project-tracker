@@ -1,10 +1,11 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { App } from 'antd'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { App, theme } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { authReducer, setUser, type User } from '@/entities/User'
+import { formatTimestamp } from '@/shared/lib/formatTimestamp'
 import { UsersPage } from './UsersPage'
 
 const createUser = vi.fn()
@@ -56,18 +57,21 @@ const user = (over: Partial<User> = {}): User =>
 
 const me = user()
 
-const renderPage = () => {
+const renderPage = (path = '/users') => {
   const store = configureStore({ reducer: { auth: authReducer } })
   store.dispatch(setUser(me))
-  render(
+  const tree = () => (
     <Provider store={store}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[path]}>
         <App>
           <UsersPage />
         </App>
       </MemoryRouter>
-    </Provider>,
+    </Provider>
   )
+  const view = render(tree())
+  // The list hook reads `listState` on every render, so a rerender stands in for a (re)fetch.
+  return { rerender: () => view.rerender(tree()) }
 }
 
 const openCreate = () => {
@@ -422,6 +426,140 @@ describe('UsersPage', () => {
       expect(await screen.findByText('Registration link copied')).toBeInTheDocument()
       expect(writeText).toHaveBeenCalledWith(URL_TEXT)
       expect(fetchSpy).not.toHaveBeenCalled()
+    })
+
+    it('a refused clipboard toasts the copy-failed line and the URL stays in the footnote', async () => {
+      stubClipboard(vi.fn().mockRejectedValue(new Error('denied')))
+      renderPage()
+      fireEvent.click(within(onboardingAlert()).getByRole('button', { name: /Copy registration link/ }))
+      expect(
+        await screen.findByText("Couldn't copy. Select the link and copy it by hand."),
+      ).toBeInTheDocument()
+      expect(screen.queryByText('Registration link copied')).not.toBeInTheDocument()
+      expect(within(footnote()).getByText(URL_TEXT)).toBeInTheDocument()
+      expect(fetchSpy).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('Self-registered rows (D-27, U26)', () => {
+    const LAST_WEEK = '2026-11-02T10:15:00Z'
+    const nameCell = (name: string) => {
+      const row = screen.getAllByRole('row').find((r) => within(r).queryByText(name)) as HTMLElement
+      const headers = screen.getAllByRole('columnheader').map((h) => h.textContent)
+      return within(row).getAllByRole('cell')[headers.indexOf('Name')]
+    }
+
+    it('a self-registered row has a 12px secondary "Registered themselves on {date}" line; others keep one line', () => {
+      listState.data = [
+        me,
+        user({ id: 7, name: 'Ivan', username: 'ivan', role: 'member', self_registered_at: LAST_WEEK }),
+        user({ id: 2, name: 'Boris', username: 'boris', role: 'member', self_registered_at: null }),
+      ]
+      renderPage()
+      const line = within(nameCell('Ivan')).getByText(
+        `Registered themselves on ${formatTimestamp(LAST_WEEK)}`,
+      )
+      expect(line.closest('.ant-typography')).toHaveClass('ant-typography-secondary')
+      expect(line.closest('.ant-typography')).toHaveStyle({
+        fontSize: `${theme.getDesignToken().fontSizeSM}px`,
+      })
+      expect(within(nameCell('Boris')).queryByText(/Registered themselves/)).not.toBeInTheDocument()
+      expect(within(nameCell('Lena Lead')).queryByText(/Registered themselves/)).not.toBeInTheDocument()
+    })
+
+    it('a registration from today still names the day, never "on 16:20"', () => {
+      const today = new Date().toISOString()
+      listState.data = [me, user({ id: 7, name: 'Ivan', username: 'ivan', role: 'member', self_registered_at: today })]
+      renderPage()
+      const line = within(nameCell('Ivan')).getByText(/^Registered themselves on /)
+      expect(line.textContent).not.toBe(`Registered themselves on ${formatTimestamp(today)}`)
+      expect(line.textContent).toBe(`Registered themselves on ${formatTimestamp(today, new Date(0))}`)
+    })
+
+    it('a name with markup on a self-registered row renders as literal text (T-05.1-53)', () => {
+      const evil = '<img src=x onerror=alert(1)>'
+      listState.data = [me, user({ id: 7, name: evil, username: 'ivan', role: 'member', self_registered_at: LAST_WEEK })]
+      renderPage()
+      expect(screen.getByText(evil)).toBeInTheDocument()
+      expect(within(nameCell(evil)).getByText(/^Registered themselves on /)).toBeInTheDocument()
+      expect(document.querySelector('img[src="x"]')).toBeNull()
+    })
+  })
+
+  describe('?user=<id> highlight (D-21, D-32, U27)', () => {
+    const scrolled: Element[] = []
+    const scrollIntoView = vi.fn(function (this: Element) {
+      scrolled.push(this)
+    })
+    const team = () => [
+      me,
+      user({ id: 7, name: 'Ivan', username: 'ivan', role: 'member', self_registered_at: '2026-11-02T10:15:00Z' }),
+      user({ id: 2, name: 'Boris', username: 'boris', role: 'member' }),
+    ]
+    const rowOf = (id: number) => document.querySelector(`tr[data-row-key="${id}"]`) as HTMLElement
+    const tint = () => theme.getDesignToken().colorPrimaryBg
+    const tinted = () =>
+      Array.from(document.querySelectorAll<HTMLElement>('tbody tr')).filter((r) => r.style.background !== '')
+
+    beforeEach(() => {
+      scrolled.length = 0
+      scrollIntoView.mockClear()
+      Element.prototype.scrollIntoView = scrollIntoView as unknown as Element['scrollIntoView']
+    })
+
+    afterEach(() => {
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
+    })
+
+    it('/users?user=7 tints that row and scrolls it into view once after the first load, also after a refetch', () => {
+      listState = { data: undefined, isFetching: true, isError: false }
+      const { rerender } = renderPage('/users?user=7')
+      expect(scrollIntoView).not.toHaveBeenCalled()
+
+      listState = { data: team(), isFetching: false, isError: false }
+      rerender()
+      expect(rowOf(7)).toHaveStyle({ backgroundColor: tint() })
+      expect(rowOf(2)).not.toHaveStyle({ backgroundColor: tint() })
+      expect(tinted()).toEqual([rowOf(7)])
+      expect(scrollIntoView).toHaveBeenCalledTimes(1)
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center' })
+      expect(scrolled[0]).toBe(rowOf(7))
+
+      // A refetch brings a new list: the tint stays, the scroll does not repeat.
+      listState = { data: team(), isFetching: true, isError: false }
+      rerender()
+      listState = { data: team(), isFetching: false, isError: false }
+      rerender()
+      expect(rowOf(7)).toHaveStyle({ backgroundColor: tint() })
+      expect(scrollIntoView).toHaveBeenCalledTimes(1)
+    })
+
+    it('/users?user=999 (no such row) highlights nothing and scrolls nothing', () => {
+      listState.data = team()
+      expect(() => renderPage('/users?user=999')).not.toThrow()
+      expect(screen.getByText('Ivan')).toBeInTheDocument()
+      expect(tinted()).toEqual([])
+      expect(scrollIntoView).not.toHaveBeenCalled()
+    })
+
+    it('/users?user=abc, and digits with junk, highlight nothing and scroll nothing (T-05.1-71)', () => {
+      listState.data = team()
+      for (const path of ['/users?user=abc', '/users?user=7abc', '/users?user=7.0', '/users?user=']) {
+        expect(() => renderPage(path)).not.toThrow()
+        expect(tinted()).toEqual([])
+        expect(scrollIntoView).not.toHaveBeenCalled()
+        cleanup()
+      }
+    })
+
+    it('a lead reaches the self-registered member from the bell link and can still deactivate them (AUTH-PL-06)', async () => {
+      listState.data = team()
+      renderPage('/users?user=7')
+      const row = rowOf(7)
+      expect(row).toHaveStyle({ backgroundColor: tint() })
+      fireEvent.click(within(row).getByRole('button', { name: 'Actions for Ivan' }))
+      fireEvent.click(await screen.findByText('Deactivate'))
+      expect(await screen.findByText('Deactivate Ivan?')).toBeInTheDocument()
     })
   })
 
