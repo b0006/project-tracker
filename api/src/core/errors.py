@@ -137,9 +137,10 @@ class UnsupportedMediaTypeError(AppError):
 
 
 class RateLimitedError(AppError):
-    """429 `rate_limited` from a service: the service-side twin of slowapi's per-client 429, for
-    a cap counted from the DB (confirmation resends per user per hour, D-12). Same code and the
-    same kind of message, so the UI treats both alike."""
+    """429 `rate_limited` raised outside a slowapi decorator: the twin of slowapi's 429, for a cap
+    counted from the DB (confirmation resends per user per hour, D-12) or checked by hand in a
+    route after validation (the per-GitHub-login registration cap, which slowapi counts in
+    memory, D-30). Same code and the same kind of message, so the UI treats both alike."""
 
     status_code = 429
     code = "rate_limited"

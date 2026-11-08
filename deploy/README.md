@@ -9,7 +9,7 @@ browser / MCP client --https--> Cloudflare (proxied) --https--> edge (caddy, /sr
 
 ulbi-tracker-migrate-1  one-shot `alembic upgrade head`, runs on every deploy before api and worker start
                         (remote-install.sh first runs it on its own, while the old release still serves)
-ulbi-tracker-worker-1   background worker: GitHub inbox, weekly cycle, Friday drafts (same image, same DB)
+ulbi-tracker-worker-1   background worker: GitHub inbox, mail outbox, weekly cycle, Friday drafts (same image, same DB)
 ```
 
 | What | Where |
@@ -52,7 +52,7 @@ The api image runs three ways (`deploy/compose.yml`):
 
 - **`migrate`** runs `alembic upgrade head` and exits. The api and the worker start only after it exits 0 (`service_completed_successfully`). Compose v5.6.1 stops the old api, worker and ui *before* it starts `migrate` inside `up`, so `remote-install.sh` does not let `up` do the migration: after the snapshot it runs `compose run --rm --no-deps migrate` on its own, **while the old release keeps serving**. If that fails, the script prints the last 60 lines of its output and stops; nothing was replaced and the old release keeps running (on whatever revisions did apply: each revision is its own transaction). Only after it exits 0 does `up -d --remove-orphans` replace the containers: a few seconds without the api, and `up`'s own `migrate` re-runs as a no-op (its log: `docker logs ulbi-tracker-migrate-1`). Because the old release runs on the new schema until then, every migration must work with the previous release's code (`_docs/MIGRATIONS.md`).
 - **`api`** is uvicorn with one process. It no longer migrates on start.
-- **`worker`** (`python -m src.worker`) is the background loop: it drains the GitHub delivery inbox, closes due weeks and carries tickets over, writes the Friday drafts at 15:00 Moscow time with a bell reminder, prunes old inbox rows and, with `GITHUB_TOKEN`, runs the nightly reconcile and the 30-minute delivery sweep. There is **exactly one worker**: the scheduler and the inbox assume a single consumer, so never `--scale worker=2`.
+- **`worker`** (`python -m src.worker`) is the background loop: it drains the GitHub delivery inbox, closes due weeks and carries tickets over, writes the Friday drafts at 15:00 Moscow time with a bell reminder, sends queued mail (see "Email"), prunes old inbox rows, links and mail and, with `GITHUB_TOKEN`, runs the nightly reconcile and the 30-minute delivery sweep. There is **exactly one worker**: the scheduler and the inbox assume a single consumer, so never `--scale worker=2`.
 
 The `$DC` commands in this section and the next assume these two lines (the image tag is the current release):
 
@@ -153,6 +153,58 @@ When the token expires, the sweep, the nightly reconcile and invites stop (the `
 **Delivery sweep.** With a token, also set `GITHUB_HOOK_ID=<the hook's numeric id>` and `GITHUB_HOOK_SCOPE=repo:<owner>/<name>` (a repo hook) or `GITHUB_HOOK_SCOPE=org` (the org hook of `GITHUB_ORG`). Every 30 minutes the worker then asks GitHub for that hook's failed deliveries of the last 3 days and requests a redelivery of the ones it never stored. Without both keys the sweep is off and missed deliveries come back only through **Resync**. The api refuses to start when either key has the wrong shape.
 
 **Cloudflare.** GitHub's deliveries reach the origin through Cloudflare unchallenged today (Free plan, no custom WAF rules), so no rule is needed. Keep **Bot Fight Mode off**: on the Free plan a skip rule cannot exempt a path from it, and it would challenge GitHub. If a ping ever shows a Cloudflare challenge page instead of 202, add a WAF custom rule that skips only the path `/api/v1/github/webhook` (POST), nothing broader.
+
+## Email
+
+The tracker sends two kinds of mail, both through Resend from `noreply@ulbi.soadap.com`: sign-in links with a 6-digit code (**Sign in by email link** on the login page, which also replaces "forgot password") and email confirmations (after registering at `/group12` or changing your own address). The api never sends: it queues rows in `outbound_emails`, and the worker's outbox step sends them with no transaction open, retries with backoff, nulls the bodies afterwards and sends at most 95 a day (Resend's free tier is 100).
+
+**Keys in `/etc/ulbi-tracker/ulbi-tracker.env`** (names only; never print, paste or commit a value):
+
+| Key | Default | What it does |
+|---|---|---|
+| `RESEND_API_KEY` | empty | Required for mail. Without it the backend resolves to `disabled`: password sign-in and registration still work, the login page hides the email-link option (`GET /api/v1/auth/options` says `email_login: false`), and confirmation mail waits in the outbox until a key is set. `remote-install.sh` then logs `WARNING: RESEND_API_KEY is not set …` and still deploys; it never writes or prints the key. |
+| `EMAIL_FROM` | `Ulbi Tracker <noreply@ulbi.soadap.com>` | The sender. Leave it unset. |
+| `EMAIL_BACKEND` | unset | Unset resolves to `resend` with a key and `disabled` without one. `disabled` turns mail off on purpose. Production refuses `console` (it would print live sign-in links into the worker log). |
+
+**The key reaches the box piped, never echoed.** Prefer a **sending-only key restricted to the `ulbi.soadap.com` domain** over the lead's full-access key: mint it with the lead's key once the domain exists (below), and pipe the returned token straight into the env file. On the Mac (the lead's key file stays outside the repo, here `~/.ulbi/resend-api-key`; `printf` is a shell builtin, so the key never appears in a process list):
+
+```bash
+DOMAIN_ID=<the domain id recorded below>
+curl -s -X POST https://api.resend.com/api-keys \
+    -H @<(printf 'Authorization: Bearer %s\n' "$(tr -d '[:space:]' < ~/.ulbi/resend-api-key)") \
+    -H 'Content-Type: application/json' \
+    -d "{\"name\":\"ulbi-tracker-box\",\"permission\":\"sending_access\",\"domain_id\":\"$DOMAIN_ID\"}" \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"], end="")' \
+  | ssh root@164.90.135.230 'set -e; f=/etc/ulbi-tracker/ulbi-tracker.env; t=$(cat); case "$t" in re_*) ;; *) echo "Not a Resend key"; exit 1;; esac; sed -i "/^RESEND_API_KEY=/d" "$f"; printf "RESEND_API_KEY=%s\n" "$t" >> "$f"; DC="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file $f"; $DC up -d --no-build --force-recreate api worker && $DC restart ui && echo "Key installed, services restarted"'
+```
+
+If minting is not possible, pipe the file key the same way (`tr -d '[:space:]' < ~/.ulbi/resend-api-key | ssh …`, the same remote command) and note it here. After any change to these keys, the api (options, the outbox counts) and the worker (the sender) need the new env, and the ui must follow a recreated api (see "Worker and migrations"):
+
+```bash
+$DC up -d --no-build --force-recreate api worker && $DC restart ui
+```
+
+**Domain and DNS (once, before the first send).**
+
+1. Create the Resend domain `ulbi.soadap.com` with the lead's key: `POST https://api.resend.com/domains` with `{"name": "ulbi.soadap.com", "region": "eu-west-1", "open_tracking": false, "click_tracking": false}` (no tracking: it would rewrite the sign-in link and add a pixel). Confirm with `GET /domains/<id>` that the region is `eu-west-1` and both tracking flags are false.
+2. Write exactly the records that response lists, DNS-only, with `deploy/scripts/dns.sh` record mode (it reads the Cloudflare key the way the A record did, prints only the type and name, and a second run says `unchanged`):
+   ```bash
+   CLOUDFLARE_EMAIL=<account e-mail> deploy/scripts/dns.sh --zone soadap.com --type TXT --name resend._domainkey.ulbi --content '<DKIM value from Resend>'
+   CLOUDFLARE_EMAIL=<account e-mail> deploy/scripts/dns.sh --zone soadap.com --type MX  --name send.ulbi --content '<MX value from Resend>' --priority <its priority>
+   CLOUDFLARE_EMAIL=<account e-mail> deploy/scripts/dns.sh --zone soadap.com --type TXT --name send.ulbi --content '<SPF value from Resend>'
+   ```
+   That is DKIM TXT on `resend._domainkey.ulbi`, and SPF TXT plus MX on `send.ulbi` (the bounce domain). A relative name is joined to `--zone`; if Resend returns a name without `.ulbi`, pass the full name (`send.ulbi.soadap.com`), which dns.sh keeps as it is.
+3. **No DMARC record.** Do not create `_dmarc.ulbi.soadap.com`: the apex `_dmarc.soadap.com` (`p=quarantine`) already covers the subdomain, and a `p=none` record would weaken it. Never add one with dns.sh either.
+4. `POST /domains/<id>/verify`, then `GET /domains/<id>` until the status and the DKIM record are `verified`. **Send nothing before DKIM verifies:** under the apex `p=quarantine`, unsigned mail lands in spam.
+5. Record the setup here (ids and names only, never a key): domain id `(not set up yet)`, records `(not set up yet)`, box key `(sending-only restricted to the domain, or the file key)`.
+
+**Checks after deploy:**
+
+- `https://ulbi.soadap.com/group12` renders the registration form.
+- `curl -s https://ulbi.soadap.com/api/v1/auth/options` shows `"registration": true` (it needs `GITHUB_TOKEN` and `GITHUB_ORG`), and `"email_login": true` once the key is set.
+- The lead's `/github` page shows the Email line: off, console only, failures in the last 24 h, or on.
+- Test mail goes only to the lead's own address (put it on the lead's account first). Check SPF and DKIM `pass` in the message headers.
+- Create no teammate accounts and send nothing to teammates: they register themselves.
 
 ## Rollback and removal
 

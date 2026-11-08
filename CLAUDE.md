@@ -167,7 +167,7 @@ curl -s -X POST "$BASE/tickets" -H "Authorization: Bearer $TOKEN" -H 'Content-Ty
 | Generated client / codegen config | `ui/src/shared/api/generated/trackerApi.ts`, `ui/openapi-config.mjs` |
 | Auth guard, lead-only routes | `ui/src/app/providers/router/AuthGuard.tsx`, `RequireLead.tsx` |
 | Role selector | `ui/src/entities/User/model/selectors.ts` (`selectIsLead`) |
-| Users admin page (Email and Telegram columns, the registration link footnote and Copy registration link, "Registered themselves on …", the `?user=<id>` highlight the `member_joined` bell opens) | `ui/src/pages/UsersPage/` |
+| Users admin page (Email and Telegram columns, the registration link footnote and the onboarding Alert, both with Copy registration link, "Registered themselves on …", the `?user=<id>` highlight the `member_joined` bell opens) | `ui/src/pages/UsersPage/` |
 | My work (Home `/`; `/dashboard` redirects here) and its cards | `ui/src/pages/MyWorkPage/`, `ui/src/widgets/MyWork/` |
 | Team page (`/team`) | `ui/src/pages/TeamPage/`, `ui/src/widgets/TeamView/`, `ui/src/entities/Team/` |
 | My report (`/report`) and the report editor (autosave, regenerate, submit) | `ui/src/pages/ReportPage/`, `ui/src/features/EditReport/`, `ui/src/entities/Report/` |

@@ -111,3 +111,13 @@ def test_env_example_names_the_worker_settings_without_values():
     for key in ("WORKER_TICK_SECONDS", "WORKER_HEARTBEAT_PATH"):
         (line,) = [ln for ln in lines if ln.lstrip("# ").startswith(f"{key}=")]
         assert line.split("=", 1)[1] == "", line
+
+
+def test_env_example_names_the_email_settings_without_values():
+    """Phase 5.1 (D-14, D-26, T-05.1-69): the three email keys are named once each, commented or
+    not, and never carry a value, so no Resend key can ever land in the example file."""
+    lines = (ROOT / ".env.example").read_text(encoding="utf-8").splitlines()
+    for key in ("RESEND_API_KEY", "EMAIL_FROM", "EMAIL_BACKEND"):
+        (line,) = [ln for ln in lines if ln.lstrip("# ").startswith(f"{key}=")]
+        assert line.split("=", 1)[1] == "", line
+    assert "RESEND_API_KEY=" in lines, "RESEND_API_KEY stays an uncommented, empty line"
