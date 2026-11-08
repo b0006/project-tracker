@@ -48,6 +48,10 @@ HOLD_WAIT = timedelta(minutes=5)
 # A `throttled` answer (Resend's per-second rate limit, WR-03): our own pacing, so the attempt is
 # returned and the row is due again a few seconds later.
 THROTTLE_WAIT = timedelta(seconds=10)
+# A row with no `expires_at` never expires, but the answers that return the attempt (quota, hold,
+# throttled) would otherwise cycle it forever: past this age such an answer fails it (IN-07).
+UNEXPIRING_MAX_AGE = timedelta(days=7)
+_RETURNS_ATTEMPT = ("quota", "hold", "throttled")
 
 LOGIN_LINK_SUBJECT = "Your sign-in link for Ulbi Tracker"
 VERIFY_EMAIL_SUBJECT = "Confirm your email for Ulbi Tracker"
@@ -217,7 +221,13 @@ async def record_result(
     row = await db.get(OutboundEmail, row_id)
     if row is None or row.status != "pending":
         return
-    if result.outcome == "sent":
+    if (
+        result.outcome in _RETURNS_ATTEMPT
+        and row.expires_at is None
+        and row.created_at <= now - UNEXPIRING_MAX_AGE
+    ):
+        fail(row, error=result.error, now=now)
+    elif result.outcome == "sent":
         row.status = "sent"
         row.sent_at = now
         row.provider_id = result.provider_id

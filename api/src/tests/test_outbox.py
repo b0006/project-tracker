@@ -376,6 +376,33 @@ async def test_a_crash_loop_stops_resending_after_five_claims(
     assert row.body_text is None and row.body_html is None
 
 
+async def test_a_row_without_expiry_is_never_held_forever(resend_backend):
+    # IN-07: quota, hold and throttled return the attempt; without an `expires_at` nothing else
+    # would ever end the cycle, so past a week such an answer fails the row.
+    subject, text, html = email_service.verify_email_message(URL)
+    async with SessionLocal() as db:
+        row = await email_service.queue(
+            db,
+            kind="verify_email",
+            to_email="alice@example.com",
+            subject=subject,
+            body_text=text,
+            body_html=html,
+            expires_at=None,
+            now=NOW,
+        )
+        await db.commit()
+        row_id = row.id
+    client, _rec = mailer(_answer(429, {"name": "daily_quota_exceeded"}))
+    assert await _drain(NOW + timedelta(days=6), client) == 0
+    assert (await _row(row_id)).status == "pending"  # not expiring: it waits
+    assert await _drain(NOW + timedelta(days=7), client) == 0
+    await client.aclose()
+    row = await _row(row_id)
+    assert (row.status, row.last_error) == ("failed", "daily_quota_exceeded")
+    assert row.body_text is None and row.body_html is None
+
+
 # ── expiry and the daily budget ─────────────────────────────────────────────────────────────
 
 
