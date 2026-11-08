@@ -1,24 +1,61 @@
 #!/usr/bin/env bash
 # ============================================================================
-# dns.sh - create or update the proxied A record for the project tracker in the Cloudflare zone
+# dns.sh - create or update the proxied A record for the project tracker in the Cloudflare zone,
+# or (record mode) one DNS-only TXT, MX or CNAME record, such as the ones Resend needs for mail
 #
 #   CLOUDFLARE_API_TOKEN=<token> deploy/scripts/dns.sh [--host ulbi.soadap.com] [--ip 164.90.135.230] [--check]
 #   CLOUDFLARE_EMAIL=<account e-mail> deploy/scripts/dns.sh ...   (Global API Key from ~/.cloudflare/globalApiKey)
 #   --check only prints the zone's records for the host and changes nothing.
+#
+# Record mode (Phase 5.1, D-16):
+#   deploy/scripts/dns.sh --type TXT|MX|CNAME --name <name> --content <value> [--priority n] [--zone soadap.com]
+#   Record mode is DNS-only and never proxied: TXT and MX bodies carry no `proxied` field, a CNAME
+#   is sent with `proxied: false`. MX takes --priority (default 10). --zone defaults to the last two
+#   labels of the A-mode host (soadap.com). A name relative to the zone (`resend._domainkey.ulbi`, as
+#   Resend's domain API returns it) is joined to the zone; a name already ending in the zone is kept.
+#   Upsert by exact type + name: none -> create, one with the same content -> unchanged (TXT values
+#   compare without Cloudflare's surrounding quotes), one that differs -> update, more than one ->
+#   refuse and write nothing. Only the type and the name are printed, never the content.
+#   No DMARC record is ever written here (A7): the apex policy of the zone covers its subdomains.
 #
 # The token is read from the environment only (never from a file, never printed) and sent only
 # to api.cloudflare.com. It needs Zone:Read and DNS:Edit on the zone. Idempotent.
 # ============================================================================
 set -euo pipefail
 HOST="${TRACKER_PUBLIC_HOST:-ulbi.soadap.com}"; IP="${TRACKER_DEPLOY_IP:-164.90.135.230}"; CHECK=0
+TYPE=""; NAME=""; CONTENT=""; PRIORITY=""; ZONE_ARG=""; RECORD=0
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --host) HOST="$2"; shift 2 ;;
     --ip) IP="$2"; shift 2 ;;
     --check) CHECK=1; shift ;;
+    --type) TYPE="${2:-}"; RECORD=1; shift 2 ;;
+    --name) NAME="${2:-}"; shift 2 ;;
+    --content) CONTENT="${2:-}"; shift 2 ;;
+    --priority) PRIORITY="${2:-}"; shift 2 ;;
+    --zone) ZONE_ARG="${2:-}"; shift 2 ;;
     *) echo "usage: CLOUDFLARE_API_TOKEN=... dns.sh [--host h] [--ip a.b.c.d]" >&2; exit 2 ;;
   esac
 done
+# record mode: every argument is checked before any credential is read or any request is made
+record_usage() {
+  echo "dns: $1" >&2
+  echo "usage: CLOUDFLARE_API_TOKEN=... dns.sh --type TXT|MX|CNAME --name <name> --content <value> [--priority n] [--zone z]" >&2
+  exit 2
+}
+if [ "$RECORD" -eq 1 ]; then
+  TYPE="$(printf '%s' "$TYPE" | tr '[:lower:]' '[:upper:]')"
+  case "$TYPE" in TXT|MX|CNAME) ;; *) record_usage "--type must be TXT, MX or CNAME" ;; esac
+  [ -n "$NAME" ] || record_usage "--name is required with --type"
+  [ -n "$CONTENT" ] || record_usage "--content is required with --type"
+  [ "$CHECK" -eq 0 ] || record_usage "--check lists the A host only; it does not combine with --type"
+  if [ "$TYPE" = MX ]; then
+    PRIORITY="${PRIORITY:-10}"
+    [[ "$PRIORITY" =~ ^[0-9]{1,5}$ ]] && [ "$PRIORITY" -le 65535 ] || record_usage "--priority must be a number from 0 to 65535"
+  elif [ -n "$PRIORITY" ]; then
+    record_usage "--priority applies to MX records only"
+  fi
+fi
 # Auth: a scoped token (CLOUDFLARE_API_TOKEN) or the account's Global API Key (CLOUDFLARE_API_KEY, or
 # CLOUDFLARE_API_KEY_FILE pointing at a file holding only the key; default ~/.cloudflare/globalApiKey)
 # together with CLOUDFLARE_EMAIL. Values are read into this process only and sent only to api.cloudflare.com.
@@ -52,6 +89,57 @@ raw = sys.stdin.read()
 if not raw.strip(): sys.exit(1)
 r = json.loads(raw).get("result") or []
 print((r[0] if isinstance(r, list) else r).get(sys.argv[1], "") if r else "")' "$1"; }
+
+# --- record mode (D-16, A8): one DNS-only TXT / MX / CNAME record, upserted by type + name -------
+if [ "$RECORD" -eq 1 ]; then
+  if [ -n "$ZONE_ARG" ]; then ZONE="$ZONE_ARG"
+  else h="${HOST%.*}"; ZONE="${h##*.}.${HOST##*.}"; fi
+  ZONE="$(printf '%s' "${ZONE%.}" | tr '[:upper:]' '[:lower:]')"
+  NAME="$(printf '%s' "${NAME%.}" | tr '[:upper:]' '[:lower:]')"
+  case "$NAME" in
+    "$ZONE"|*".$ZONE") FQDN="$NAME" ;;
+    *) FQDN="$NAME.$ZONE" ;;
+  esac
+  ZID="$(cf "$API/zones?name=$ZONE&status=active" | jget id)"
+  [ -n "$ZID" ] || { echo "dns: zone $ZONE not found with this token" >&2; exit 1; }
+  # The decision is made in python: "none", "same <id>", "diff <id>" or "many". TXT content is
+  # compared without the quotes Cloudflare stores around it (a value split into several quoted
+  # strings is joined first); MX and CNAME targets compare case-insensitively without a final dot.
+  DECISION="$(cf "$API/zones/$ZID/dns_records?type=$TYPE&name=$FQDN" | python3 -c 'import json,re,sys
+t, want, prio = sys.argv[1], sys.argv[2], sys.argv[3]
+QS = "\"(?:[^\"\\\\]|\\\\.)*\""
+def norm(s):
+    s = (s or "").strip()
+    if t == "TXT":
+        if re.fullmatch(QS + r"(?:\s+" + QS + r")*", s):
+            return "".join(m[1:-1] for m in re.findall(QS, s))
+        return s
+    return s.rstrip(".").lower()
+recs = json.loads(sys.stdin.read()).get("result") or []
+if not recs: print("none"); sys.exit(0)
+if len(recs) > 1: print("many"); sys.exit(0)
+r = recs[0]
+rid = str(r.get("id", ""))
+if not re.fullmatch(r"[A-Za-z0-9]+", rid): print("dns: unexpected record id from Cloudflare", file=sys.stderr); sys.exit(1)
+same = norm(r.get("content")) == norm(want)
+if t == "MX": same = same and str(r.get("priority")) == prio
+if t == "CNAME": same = same and r.get("proxied") is False
+print(("same " if same else "diff ") + rid)' "$TYPE" "$CONTENT" "$PRIORITY")"
+  BODY="$(python3 -c 'import json,sys
+t, n, c, p = sys.argv[1:5]
+d = {"type": t, "name": n, "content": c, "ttl": 1, "comment": "project tracker (ulbi-tracker), DNS only"}
+if t == "CNAME": d["proxied"] = False
+if t == "MX": d["priority"] = int(p or 10)
+print(json.dumps(d))' "$TYPE" "$FQDN" "$CONTENT" "$PRIORITY")"
+  case "$DECISION" in
+    none) cf -X POST "$API/zones/$ZID/dns_records" --data "$BODY" >/dev/null && echo "dns: created $TYPE $FQDN (DNS only)" ;;
+    "same "*) echo "dns: unchanged $TYPE $FQDN" ;;
+    "diff "*) cf -X PUT "$API/zones/$ZID/dns_records/${DECISION#diff }" --data "$BODY" >/dev/null && echo "dns: updated $TYPE $FQDN (DNS only)" ;;
+    many) echo "dns: more than one $TYPE record named $FQDN; refusing to guess" >&2; exit 1 ;;
+    *) echo "dns: could not read the existing $TYPE records for $FQDN" >&2; exit 1 ;;
+  esac
+  exit 0
+fi
 
 ZID="$(cf "$API/zones?name=$ZONE&status=active" | jget id)"
 [ -n "$ZID" ] || { echo "dns: zone $ZONE not found with this token" >&2; exit 1; }

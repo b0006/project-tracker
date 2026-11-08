@@ -1,0 +1,152 @@
+"""AUTH-PL-03 (deploy side): `deploy/scripts/dns.sh` record mode, run for real with no network.
+
+A fake `curl` (and `dig`) goes first on PATH. It appends every request (method, URL, `--data`
+body) as one JSON line to a log and answers canned Cloudflare JSON chosen by URL: the zone
+lookup returns one zone, the record lookup returns the list the test configured, and a POST or
+PUT succeeds. Any URL outside api.cloudflare.com is refused, so nothing real is ever reached.
+HOME points into tmp_path, so the script can never fall back to a real key file.
+
+- Record mode (D-16, A7, A8): a DKIM TXT named relative to the zone is created DNS-only in
+  `soadap.com`; a second run against Cloudflare's quoted copy of the same value writes nothing.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+
+DNS = Path(__file__).resolve().parents[3] / "deploy" / "scripts" / "dns.sh"
+
+pytestmark = pytest.mark.skipif(
+    shutil.which("bash") is None or shutil.which("python3") is None,
+    reason="needs bash and python3",
+)
+
+FAKE_CURL = r"""#!/usr/bin/env python3
+import json, os, sys
+args = sys.argv[1:]
+method, data, url, headers = "GET", None, None, []
+i = 0
+while i < len(args):
+    a = args[i]
+    if a == "-X":
+        method = args[i + 1]; i += 2; continue
+    if a == "--data":
+        data = args[i + 1]; i += 2; continue
+    if a == "-H":
+        headers.append(args[i + 1]); i += 2; continue
+    if not a.startswith("-"):
+        url = a
+    i += 1
+state = os.environ["FAKE_CF_DIR"]
+with open(os.path.join(state, "requests.log"), "a") as log:
+    log.write(json.dumps({"method": method, "url": url, "data": data, "headers": headers}) + "\n")
+if not (url or "").startswith("https://api.cloudflare.com/client/v4/"):
+    sys.stderr.write("fake curl: refusing %r\n" % url)
+    sys.exit(99)
+path = url[len("https://api.cloudflare.com/client/v4"):]
+if method == "GET" and path.startswith("/zones?"):
+    reply = {"success": True, "result": [{"id": "zone123", "name": "soadap.com"}]}
+elif method == "GET" and "/dns_records?" in path:
+    with open(os.path.join(state, "records.json")) as f:
+        reply = {"success": True, "result": json.load(f)}
+elif method in ("POST", "PUT"):
+    reply = {"success": True, "result": {"id": "rec-new"}}
+else:
+    reply = {"success": False, "errors": [{"code": 0, "message": "fake: no route"}]}
+sys.stdout.write(json.dumps(reply))
+"""
+
+FAKE_DIG = "#!/bin/sh\necho 104.21.0.1\n"
+
+
+@dataclass
+class FakeCloudflare:
+    root: Path
+
+    def records(self, records: list[dict]) -> None:
+        (self.root / "records.json").write_text(json.dumps(records), encoding="utf-8")
+
+    def requests(self) -> list[dict]:
+        log = self.root / "requests.log"
+        if not log.exists():
+            return []
+        return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+
+    def writes(self) -> list[dict]:
+        return [r for r in self.requests() if r["method"] in ("POST", "PUT", "PATCH", "DELETE")]
+
+    def run(self, *args: str) -> subprocess.CompletedProcess:
+        (self.root / "requests.log").unlink(missing_ok=True)
+        env = {
+            k: v
+            for k, v in os.environ.items()
+            if not k.startswith(("CLOUDFLARE_", "TRACKER_PUBLIC_HOST", "TRACKER_DEPLOY_IP"))
+        }
+        env.update(
+            PATH=f"{self.root / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}",
+            HOME=str(self.root / "home"),
+            CLOUDFLARE_API_TOKEN="test-token",
+            FAKE_CF_DIR=str(self.root),
+        )
+        return subprocess.run(
+            ["bash", str(DNS), *args], capture_output=True, text=True, timeout=30, env=env
+        )
+
+
+@pytest.fixture
+def fake_curl(tmp_path: Path) -> FakeCloudflare:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (tmp_path / "home").mkdir()
+    for name, body in (("curl", FAKE_CURL), ("dig", FAKE_DIG)):
+        tool = bin_dir / name
+        tool.write_text(body, encoding="utf-8")
+        tool.chmod(0o755)
+    cf = FakeCloudflare(tmp_path)
+    cf.records([])
+    return cf
+
+
+DKIM = ("--type", "TXT", "--name", "resend._domainkey.ulbi", "--content", "p=ABC")
+
+
+def test_bash_syntax():
+    subprocess.run(["bash", "-n", str(DNS)], check=True)
+
+
+def test_a_dkim_txt_record_is_created_dns_only_in_the_zone(fake_curl: FakeCloudflare):
+    r = fake_curl.run(*DKIM, "--zone", "soadap.com")
+    assert r.returncode == 0, r.stderr
+    assert r.stdout == "dns: created TXT resend._domainkey.ulbi.soadap.com (DNS only)\n"
+
+    reqs = fake_curl.requests()
+    assert reqs[0]["url"].endswith("/zones?name=soadap.com&status=active")
+    assert reqs[1]["url"].endswith(
+        "/zones/zone123/dns_records?type=TXT&name=resend._domainkey.ulbi.soadap.com"
+    )
+    (post,) = fake_curl.writes()
+    assert post["method"] == "POST" and post["url"].endswith("/zones/zone123/dns_records")
+    body = json.loads(post["data"])
+    assert body["type"] == "TXT"
+    assert body["name"] == "resend._domainkey.ulbi.soadap.com"
+    assert body["content"] == "p=ABC"
+    assert body["ttl"] == 1
+    assert "proxied" not in body
+
+
+def test_a_second_run_against_the_quoted_copy_is_unchanged_and_writes_nothing(
+    fake_curl: FakeCloudflare,
+):
+    # Cloudflare stores TXT content quoted (RESEARCH Pitfall 8).
+    fake_curl.records([{"id": "rec1", "type": "TXT", "content": '"p=ABC"'}])
+    r = fake_curl.run(*DKIM, "--zone", "soadap.com")
+    assert r.returncode == 0, r.stderr
+    assert r.stdout == "dns: unchanged TXT resend._domainkey.ulbi.soadap.com\n"
+    assert fake_curl.writes() == []
