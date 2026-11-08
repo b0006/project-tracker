@@ -28,7 +28,8 @@ from ..core.config import settings
 from ..core.cycle_calendar import first_last_day
 from ..core.ticket_keys import format_ticket_key
 from ..models import ActivityEvent, Cycle, Notification, Ticket, TicketAssignee, User
-from . import cycle_service, report_service
+from . import cycle_service, github_service, report_service
+from .github_service import TeamPrRow
 
 PRIORITY_ORDER = ["URGENT", "HIGH", "MEDIUM", "LOW"]
 # What a person card shows: assigned tickets in these statuses (D-14).
@@ -104,7 +105,7 @@ class PersonRow:
     last_active_on: date | None
     free: bool
     suggested_next: TicketRow | None
-    open_prs: list = field(default_factory=list)  # Phase 4 fills it (GitHub)
+    open_prs: list[TeamPrRow] = field(default_factory=list)  # as author (D-26)
 
 
 @dataclass
@@ -147,7 +148,7 @@ class TeamStatus:
     stuck: list[StuckRow]
     stuck_after_days: int
     cycle_progress: CycleProgress
-    prs_waiting_review: list = field(default_factory=list)  # Phase 4 fills it (GitHub)
+    prs_waiting_review: list[TeamPrRow] = field(default_factory=list)  # D-26
 
 
 def _row(t: Ticket, stuck: dict[int, int] | None = None) -> TicketRow:
@@ -329,7 +330,8 @@ async def team_status(db: AsyncSession, *, now: datetime | None = None) -> TeamS
     """Who runs what this week: every active user (members and leads) in name order, with their
     in-progress, in-review and blocked tickets, the day they were last active, and, for a free
     person (nothing in progress or in review), a suggested unassigned ticket of the week. Also the
-    team-wide stuck list (oldest status change first, then id) and the week's progress."""
+    team-wide stuck list (oldest status change first, then id), the week's progress, each
+    person's open PRs and the ready PRs waiting for a review (D-26; one query each)."""
     now = _now(now)
     active = await cycle_service.ensure_current(db, now)
     users = await _active_users(db)
@@ -339,6 +341,7 @@ async def team_status(db: AsyncSession, *, now: datetime | None = None) -> TeamS
     today = team_date(now)
     last_moves = await _last_moves(db, working)
     stuck = _stuck_from(last_moves, working, today)
+    open_prs = await github_service.open_prs_by_user(db, users)
 
     by_user: dict[int, dict[str, list[TicketRow]]] = {
         u.id: {s: [] for s in ACTIVE_STATUSES} for u in users
@@ -368,6 +371,7 @@ async def team_status(db: AsyncSession, *, now: datetime | None = None) -> TeamS
                 last_active_on=last_active.get(u.id),
                 free=free,
                 suggested_next=suggested,
+                open_prs=open_prs.get(u.id, []),
             )
         )
     stuck_rows = sorted(
@@ -394,6 +398,7 @@ async def team_status(db: AsyncSession, *, now: datetime | None = None) -> TeamS
         stuck=stuck_rows,
         stuck_after_days=settings.STUCK_AFTER_DAYS,
         cycle_progress=await cycle_progress(db, active),
+        prs_waiting_review=await github_service.prs_waiting_review(db, today=today),
     )
 
 

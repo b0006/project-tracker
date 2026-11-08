@@ -228,4 +228,12 @@ async def test_people_stay_in_name_order_and_gain_no_pr_numbers(client, login, a
         assert numbers == ["id"]
     # Carol's PRs are rows on her card; nothing counts or orders people by them.
     assert len(_person(body, carol)["open_prs"]) == 6
-    assert not any("pr" in k for k in body if k != "prs_waiting_review")
+    assert set(body) == {
+        "today",
+        "cycle",
+        "people",
+        "stuck",
+        "stuck_after_days",
+        "prs_waiting_review",
+        "cycle_progress",
+    }

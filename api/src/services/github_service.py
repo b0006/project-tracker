@@ -40,7 +40,10 @@ to the `github` system user, queueing the unknown account in `github_unmapped_ac
 
 Read side (D-25): `development` (a ticket's PRs and branches in the Edge 13 order, authors
 mapped to teammates) and `pr_summaries` (the most advanced driving PR per ticket, one query per
-page) read stored snapshots only.
+page) read stored snapshots only. The team read model (D-26) takes its PR rows from here too:
+`open_prs_by_user` (each person's open ready and draft PRs as author) and `prs_waiting_review`
+(open ready PRs whose review state is `review_required`, oldest ready first), each one
+`ticket_git_links` query per request, a PR once per list with all its ticket keys.
 
 No network code here, ever: anything that talks to api.github.com lives in the worker runners,
 which fetch first and then call this module in short transactions.
@@ -51,7 +54,7 @@ from __future__ import annotations
 import json
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 from urllib.parse import quote
 
@@ -1289,3 +1292,134 @@ async def pr_summaries(db: AsyncSession, ticket_ids: Iterable[int]) -> dict[int,
             ci=best.ci_state,
         )
     return out
+
+
+# ── Team read model rows (D-26) ──────────────────────────────────────────────────────────────
+#
+# PRs here are rows on work, never numbers on people (Phase 3 anti-surveillance rule): nothing
+# counts, sums or orders people by their PRs. `team_query_service` and My work read these.
+
+
+@dataclass(frozen=True)
+class TeamPrRow:
+    """One open PR (grouped over its ticket links) for the team read model."""
+
+    repo: str
+    number: int
+    title: str | None
+    url: str | None
+    state: str  # `open` (ready) or `draft`
+    review_state: str
+    ci_state: str
+    head_ref: str
+    ticket_keys: tuple[str, ...]  # driving tickets first, then by ticket id
+    author: GitAuthor
+    ready_at: datetime | None  # the earliest instant any of its links saw it ready
+    updated_at: datetime
+    waiting_days: int | None = None
+    requested_on: date | None = None
+
+    @property
+    def repo_name(self) -> str:
+        return _repo_name(self.repo)
+
+
+@dataclass(frozen=True)
+class _OpenPr:
+    """The freshest link of one open PR, with every link of it."""
+
+    rep: TicketGitLink
+    links: tuple[TicketGitLink, ...]
+
+
+async def _open_prs(db: AsyncSession) -> list[_OpenPr]:
+    """Every open PR in one `ticket_git_links` query, grouped per (repo, number)."""
+    links = (
+        await db.execute(
+            select(TicketGitLink)
+            .where(TicketGitLink.kind == "pr", TicketGitLink.state == "open")
+            .order_by(TicketGitLink.id)
+        )
+    ).scalars()
+    grouped: dict[tuple[str, int], list[TicketGitLink]] = {}
+    for link in links:
+        grouped.setdefault((link.repo_full_name, link.pr_number or 0), []).append(link)
+    return [
+        _OpenPr(
+            rep=max(group, key=lambda r: (_stamp(r), r.updated_at, r.id)),
+            links=tuple(group),
+        )
+        for group in grouped.values()
+    ]
+
+
+def _team_pr_row(pr: _OpenPr, author: GitAuthor, **extra: Any) -> TeamPrRow:
+    rep = pr.rep
+    ready = [link.ready_at for link in pr.links if link.ready_at is not None]
+    ordered = sorted(pr.links, key=lambda link: (not link.drives, link.ticket_id))
+    return TeamPrRow(
+        repo=rep.repo_full_name,
+        number=rep.pr_number or 0,
+        title=rep.title,
+        url=rep.url,
+        state=_pr_phase(rep.state, bool(rep.draft)),
+        review_state=rep.review_state,
+        ci_state=rep.ci_state,
+        head_ref=rep.ref,
+        ticket_keys=tuple(dict.fromkeys(format_ticket_key(link.ticket_id) for link in ordered)),
+        author=author,
+        ready_at=min(ready) if ready else None,
+        updated_at=_stamp(rep),
+        **extra,
+    )
+
+
+def _newest_first(row: TeamPrRow) -> tuple[Any, ...]:
+    """A person's PRs: ready before draft, newest update first, then number and repo."""
+    return (row.state != "open", -row.updated_at.timestamp(), row.number, row.repo)
+
+
+async def open_prs_by_user(db: AsyncSession, users: Iterable[User]) -> dict[int, list[TeamPrRow]]:
+    """`{user_id: [TeamPrRow]}`: each given user's open ready and draft PRs as author, matched by
+    the bound numeric GitHub id, else (before binding) by a case-insensitive login (`_authors`).
+    Users with no open PR are absent. One `ticket_git_links` query and one users query."""
+    wanted = {u.id for u in users}
+    prs = await _open_prs(db)
+    authors = await _authors(db, [pr.rep for pr in prs])
+    out: dict[int, list[TeamPrRow]] = {}
+    for pr in prs:
+        author = authors[pr.rep.id]
+        if author.user_id in wanted:
+            out.setdefault(author.user_id, []).append(_team_pr_row(pr, author))
+    for rows in out.values():
+        rows.sort(key=_newest_first)
+    return out
+
+
+async def prs_waiting_review(db: AsyncSession, *, today: date) -> list[TeamPrRow]:
+    """Open ready PRs whose review state is `review_required` (a ready PR with no verdict waits,
+    whether or not anyone was requested), oldest ready first, with `waiting_days` = whole
+    TEAM_TZ days from the day it became ready to `today`. Unmapped authors are listed too
+    (`author.user_id` null). One `ticket_git_links` query and one users query."""
+    from .team_query_service import team_date  # local: team_query_service imports this module
+
+    prs = [
+        pr
+        for pr in await _open_prs(db)
+        if not pr.rep.draft and pr.rep.review_state == "review_required"
+    ]
+    authors = await _authors(db, [pr.rep for pr in prs])
+    waiting: list[tuple[float, TeamPrRow]] = []
+    for pr in prs:
+        # A link stored before `ready_at` existed falls back to when the tracker first saw it.
+        ready = min((link.ready_at or link.created_at for link in pr.links), key=_ts)
+        row = _team_pr_row(
+            pr, authors[pr.rep.id], waiting_days=max(0, (today - team_date(ready)).days)
+        )
+        waiting.append((_ts(ready), row))
+    waiting.sort(key=lambda item: (item[0], item[1].repo, item[1].number))
+    return [row for _, row in waiting]
+
+
+def _ts(dt: datetime) -> float:
+    return dt.timestamp()

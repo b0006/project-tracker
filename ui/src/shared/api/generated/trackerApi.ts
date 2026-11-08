@@ -576,6 +576,27 @@ export type MyReportStatus = {
   submitted_at: string | null;
   updated_at: string | null;
 };
+export type GitAuthor = {
+  login: string | null;
+  name: string | null;
+  user_id: number | null;
+};
+export type TeamPr = {
+  author: GitAuthor;
+  ci_state: "none" | "pending" | "success" | "failure";
+  head_ref: string;
+  number: number;
+  repo: string;
+  repo_name: string;
+  requested_on?: string | null;
+  review_state: "none" | "review_required" | "approved" | "changes_requested";
+  state: "open" | "draft";
+  ticket_keys: string[];
+  title: string | null;
+  updated_at: string;
+  url: string | null;
+  waiting_days?: number | null;
+};
 export type TeamTicket = {
   id: number;
   key: string;
@@ -606,9 +627,7 @@ export type MyWorkResponse = {
   cycle: ReportCycleInfo;
   cycle_progress: CycleProgress;
   report: MyReportStatus;
-  reviews?: {
-    [key: string]: any;
-  }[];
+  reviews?: TeamPr[];
   this_week: MyWorkGroup[];
   today: string;
   waiting_on_you: MentionRow[];
@@ -705,9 +724,7 @@ export type TeamPerson = {
   in_review: TeamTicket[];
   last_active_on: string | null;
   name: string;
-  open_prs?: {
-    [key: string]: any;
-  }[];
+  open_prs?: TeamPr[];
   suggested_next: TeamTicket | null;
   username: string;
 };
@@ -728,17 +745,10 @@ export type TeamStatusResponse = {
   cycle: ReportCycleInfo;
   cycle_progress: CycleProgress;
   people: TeamPerson[];
-  prs_waiting_review?: {
-    [key: string]: any;
-  }[];
+  prs_waiting_review?: TeamPr[];
   stuck: StuckTicket[];
   stuck_after_days: number;
   today: string;
-};
-export type GitAuthor = {
-  login: string | null;
-  name: string | null;
-  user_id: number | null;
 };
 export type DevBranch = {
   author: GitAuthor;

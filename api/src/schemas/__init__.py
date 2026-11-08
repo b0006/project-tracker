@@ -26,7 +26,14 @@ from .cycle import (
 )
 from .dashboard import DashboardResponse, DashboardStats
 from .event import EventResponse, MarkReadRequest, NotificationResponse, UnreadCountResponse
-from .github import DevBranch, DevelopmentResponse, DevPullRequest, GitAuthor, PrSummary
+from .github import (
+    DevBranch,
+    DevelopmentResponse,
+    DevPullRequest,
+    GitAuthor,
+    PrSummary,
+    TeamPr,
+)
 from .report import (
     CreateDraftsRequest,
     CreateDraftsResponse,
@@ -132,6 +139,7 @@ __all__ = [
     "StuckTicket",
     "TeamAssignee",
     "TeamPerson",
+    "TeamPr",
     "TeamReportResponse",
     "TeamStatusResponse",
     "TeamTicket",

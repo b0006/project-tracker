@@ -8,7 +8,7 @@ the UI renders them as text and guards links with `safeGithubUrl` (T-04-18).
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel
@@ -84,3 +84,27 @@ class PrSummary(BaseModel):
     state: Literal["open", "draft", "merged", "closed"]
     review: ReviewState
     ci: CiState
+
+
+class TeamPr(BaseModel):
+    """One open PR on the team read model (D-26): a person's open PRs, the team's PRs waiting
+    for a review, and My work's review requests. A PR appears once per list with every ticket it
+    is linked to (`ticket_keys`, driving tickets first, then by key). `state` is `open` (ready)
+    or `draft`. `waiting_days` (whole TEAM_TZ days since the PR became ready) is set only on
+    `prs_waiting_review`; `requested_on` (the TEAM_TZ day the review was requested) only on
+    `reviews`. A PR is a row on work, never a number on a person."""
+
+    repo: str
+    repo_name: str
+    number: int
+    title: str | None
+    url: str | None
+    state: Literal["open", "draft"]
+    review_state: ReviewState
+    ci_state: CiState
+    head_ref: str
+    ticket_keys: list[str]
+    author: GitAuthor
+    waiting_days: int | None = None
+    requested_on: date | None = None
+    updated_at: datetime

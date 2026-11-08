@@ -4,20 +4,24 @@ progress, my work, and the converters from `team_query_service` results.
 REST returns these models and MCP returns their JSON dump (plus its own extra keys), so both
 surfaces carry the same fields and values (DASH-06). No person carries a count, score, percentage
 or ranking (D-14): a person is their tickets, their last active day and whether they are free.
-Stuck is a flag on tickets only (`stuck_days`), never on a person (D-15). `open_prs` and
-`prs_waiting_review` (and My work's `reviews`) stay empty until Phase 4 (GitHub).
+Stuck is a flag on tickets only (`stuck_days`), never on a person (D-15). Phase 4 fills the PR
+slots from stored `ticket_git_links` snapshots (D-26): a person's `open_prs`, the team's
+`prs_waiting_review` and My work's `reviews` are lists of `TeamPr` rows on work; still no
+person carries a PR count, a merged tally, a review time or an order by PR activity.
 """
 
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from pydantic import BaseModel
 
+from .github import TeamPr
 from .report import ReportCycleInfo
 
 if TYPE_CHECKING:
+    from ..services.github_service import TeamPrRow
     from ..services.team_query_service import (
         CycleProgress as CycleProgressRow,
     )
@@ -57,7 +61,7 @@ class TeamPerson(BaseModel):
     last_active_on: date | None  # TEAM_TZ day of the latest own activity; None = no activity yet
     free: bool  # nothing in progress and nothing in review
     suggested_next: TeamTicket | None
-    open_prs: list[dict[str, Any]] = []
+    open_prs: list[TeamPr] = []  # their open ready and draft PRs as author (D-26)
 
 
 class TeamAssignee(BaseModel):
@@ -93,7 +97,7 @@ class TeamStatusResponse(BaseModel):
     people: list[TeamPerson]
     stuck: list[StuckTicket]
     stuck_after_days: int
-    prs_waiting_review: list[dict[str, Any]] = []
+    prs_waiting_review: list[TeamPr] = []  # ready, review_required, oldest ready first
     cycle_progress: CycleProgress
 
 
@@ -148,7 +152,7 @@ class MyWorkResponse(BaseModel):
     cycle: ReportCycleInfo
     this_week: list[MyWorkGroup]
     waiting_on_you: list[MentionRow]
-    reviews: list[dict[str, Any]] = []
+    reviews: list[TeamPr] = []  # open PRs where the caller is a requested reviewer
     report: MyReportStatus
     cycle_progress: CycleProgress
 
@@ -164,6 +168,25 @@ def team_ticket(row: TicketRow) -> TeamTicket:
         status=row.status,
         priority=row.priority,
         stuck_days=row.stuck_days,
+    )
+
+
+def team_pr(row: TeamPrRow) -> TeamPr:
+    return TeamPr(
+        repo=row.repo,
+        repo_name=row.repo_name,
+        number=row.number,
+        title=row.title,
+        url=row.url,
+        state=row.state,
+        review_state=row.review_state,
+        ci_state=row.ci_state,
+        head_ref=row.head_ref,
+        ticket_keys=list(row.ticket_keys),
+        author=row.author,
+        waiting_days=row.waiting_days,
+        requested_on=row.requested_on,
+        updated_at=row.updated_at,
     )
 
 
@@ -183,7 +206,7 @@ def team_person(p: PersonRow) -> TeamPerson:
         last_active_on=p.last_active_on,
         free=p.free,
         suggested_next=team_ticket(p.suggested_next) if p.suggested_next else None,
-        open_prs=list(p.open_prs),
+        open_prs=[team_pr(r) for r in p.open_prs],
     )
 
 
@@ -212,7 +235,7 @@ def team_status_response(ts: TeamStatus) -> TeamStatusResponse:
         people=[team_person(p) for p in ts.people],
         stuck=[stuck_ticket(r) for r in ts.stuck],
         stuck_after_days=ts.stuck_after_days,
-        prs_waiting_review=list(ts.prs_waiting_review),
+        prs_waiting_review=[team_pr(r) for r in ts.prs_waiting_review],
         cycle_progress=cycle_progress(ts.cycle_progress),
     )
 
@@ -245,7 +268,7 @@ def my_work_response(w: MyWork) -> MyWorkResponse:
             for g in w.this_week
         ],
         waiting_on_you=[mention_row(r) for r in w.waiting_on_you],
-        reviews=list(w.reviews),
+        reviews=[team_pr(r) for r in w.reviews],
         report=MyReportStatus(
             status=w.report.status,
             cycle_key=w.report.cycle_key,

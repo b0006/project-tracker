@@ -1494,8 +1494,7 @@
           "reviews": {
             "default": [],
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/TeamPr"
             },
             "title": "Reviews",
             "type": "array"
@@ -2419,8 +2418,7 @@
           "open_prs": {
             "default": [],
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/TeamPr"
             },
             "title": "Open Prs",
             "type": "array"
@@ -2453,6 +2451,131 @@
           "suggested_next"
         ],
         "title": "TeamPerson",
+        "type": "object"
+      },
+      "TeamPr": {
+        "description": "One open PR on the team read model (D-26): a person's open PRs, the team's PRs waiting\nfor a review, and My work's review requests. A PR appears once per list with every ticket it\nis linked to (`ticket_keys`, driving tickets first, then by key). `state` is `open` (ready)\nor `draft`. `waiting_days` (whole TEAM_TZ days since the PR became ready) is set only on\n`prs_waiting_review`; `requested_on` (the TEAM_TZ day the review was requested) only on\n`reviews`. A PR is a row on work, never a number on a person.",
+        "properties": {
+          "author": {
+            "$ref": "#/components/schemas/GitAuthor"
+          },
+          "ci_state": {
+            "enum": [
+              "none",
+              "pending",
+              "success",
+              "failure"
+            ],
+            "title": "Ci State",
+            "type": "string"
+          },
+          "head_ref": {
+            "title": "Head Ref",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "repo": {
+            "title": "Repo",
+            "type": "string"
+          },
+          "repo_name": {
+            "title": "Repo Name",
+            "type": "string"
+          },
+          "requested_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested On"
+          },
+          "review_state": {
+            "enum": [
+              "none",
+              "review_required",
+              "approved",
+              "changes_requested"
+            ],
+            "title": "Review State",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "open",
+              "draft"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "ticket_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Ticket Keys",
+            "type": "array"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "waiting_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waiting Days"
+          }
+        },
+        "required": [
+          "repo",
+          "repo_name",
+          "number",
+          "title",
+          "url",
+          "state",
+          "review_state",
+          "ci_state",
+          "head_ref",
+          "ticket_keys",
+          "author",
+          "updated_at"
+        ],
+        "title": "TeamPr",
         "type": "object"
       },
       "TeamReportResponse": {
@@ -2524,8 +2647,7 @@
           "prs_waiting_review": {
             "default": [],
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/TeamPr"
             },
             "title": "Prs Waiting Review",
             "type": "array"
