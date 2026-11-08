@@ -540,8 +540,9 @@ async def test_ref_characters_never_escape_the_path():
 
 
 def test_the_client_has_no_write_back_methods():
-    """`redeliver` is the one GitHub write here (04-12: re-request a missed delivery); the org
-    invite of 04-16 will be the other. Nothing writes to PRs, issues, statuses or checks."""
+    """The two GitHub writes here: `redeliver` (04-12: re-request a missed delivery) and
+    `invite` (04-16: the org invite a lead explicitly asks for; `get_user` and `is_member` are
+    its reads). Nothing writes to PRs, issues, statuses or checks."""
     public = {name for name in dir(GitHubClient) if not name.startswith("_")}
     assert public == {
         "aclose",
@@ -549,6 +550,9 @@ def test_the_client_has_no_write_back_methods():
         "check_suites",
         "combined_status",
         "get_pull",
+        "get_user",
+        "invite",
+        "is_member",
         "list_deliveries",
         "list_open_pulls",
         "list_reviews",
