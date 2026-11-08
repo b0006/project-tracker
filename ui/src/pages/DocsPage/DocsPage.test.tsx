@@ -145,7 +145,10 @@ const renderAt = (
     const req = input as Request
     // `METHOD /path` handlers win over the plain `/path` ones (writes next to reads).
     const handler = routes[`${req.method} ${path}`] ?? routes[path]
-    return handler ? handler(req) : json(404, { detail: 'Not found', code: 'not_found' })
+    if (handler) return handler(req)
+    // A page's Comments and Linked from tickets answer empty unless a test gives them.
+    if (/^\/docs\/pages\/\d+\/(comments|linked-from)$/.test(path)) return json(200, { items: [] })
+    return json(404, { detail: 'Not found', code: 'not_found' })
   })
   return render(
     <Provider store={store}>

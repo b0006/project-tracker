@@ -34,6 +34,10 @@ The docs rules shared by REST, MCP, the CLI and the worker. Rules:
   on `settings.PUBLIC_UI_URL` only), and resolves at most `DOC_LINK_LIMIT` of them in two queries
   with `visible_clause(actor)`, so a member sees a lead-only target exactly like a missing one.
   Archived pages still resolve (their URL works).
+- comments (D-06, D-07): any active user except the github system user comments on any page they
+  can see (repo or team, archived too); authors edit their own, authors or a lead delete (soft:
+  `deleted_at`). A comment on a page hidden from the actor is 404 like the page. Doc comments
+  never call `log_event` and never write a `Notification` (D-06: no notifications for docs).
 """
 
 from __future__ import annotations
@@ -52,8 +56,9 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from ..core import doc_outline
 from ..core.config import settings
-from ..core.errors import ConflictError, NotFoundError, UnprocessableError
-from ..models import Comment, DocPage, DocPageVersion, DocSection, Ticket, User
+from ..core.errors import ConflictError, ForbiddenError, NotFoundError, UnprocessableError
+from ..models import Comment, DocComment, DocPage, DocPageVersion, DocSection, Ticket, User
+from ..schemas.comment import COMMENT_MAX_CHARS
 from . import search_service
 from .authz import Actor, SystemActor, is_lead, require_lead
 
@@ -1044,3 +1049,56 @@ async def resolve_doc_links(
             )
         )
     return out
+
+
+# ── Comments (D-06, D-07, D-19) ───────────────────────────────────────────────
+
+COMMENT_NOT_FOUND_DETAIL = "Comment not found."
+
+
+@dataclass
+class CommentView:
+    comment: DocComment
+    author: User
+
+    @property
+    def edited(self) -> bool:
+        return self.comment.updated_at > self.comment.created_at
+
+
+def _comment_body(body_md: str) -> str:
+    body = (body_md or "").strip()
+    if not body or len(body) > COMMENT_MAX_CHARS:
+        raise UnprocessableError(
+            "invalid_comment", f"A comment is 1 to {COMMENT_MAX_CHARS:,} characters."
+        )
+    return body
+
+
+async def list_comments(db: AsyncSession, *, actor: Actor, page_id: int) -> list[CommentView]:
+    """A page's comments, oldest first, never the deleted ones. A hidden page is 404 (D-19)."""
+    page = await _visible_page_by_id(db, actor, page_id)
+    rows = await db.execute(
+        select(DocComment, User)
+        .join(User, User.id == DocComment.author_id)
+        .where(DocComment.page_id == page.id, DocComment.deleted_at.is_(None))
+        .order_by(DocComment.created_at, DocComment.id)
+    )
+    return [CommentView(comment=c, author=u) for c, u in rows.tuples()]
+
+
+async def add_comment(db: AsyncSession, *, actor: Actor, page_id: int, body_md: str) -> CommentView:
+    """Any active user comments on a page they can see (D-06). The github system user and the CLI
+    operator never comment (403, D-07); a missing or hidden page is 404 (D-19); a blank or
+    oversized body is 422 `invalid_comment`. No event, no notification. Only flushes."""
+    if isinstance(actor, SystemActor) or actor.is_system:
+        raise ForbiddenError("forbidden", "This account can't comment.")
+    page = await _visible_page_by_id(db, actor, page_id)
+    body = _comment_body(body_md)
+    now = _now()
+    comment = DocComment(
+        page_id=page.id, author_id=actor.id, body_md=body, created_at=now, updated_at=now
+    )
+    db.add(comment)
+    await db.flush()
+    return CommentView(comment=comment, author=actor)

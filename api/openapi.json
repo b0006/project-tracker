@@ -1216,6 +1216,79 @@
         "title": "DocAuthor",
         "type": "object"
       },
+      "DocCommentCreate": {
+        "properties": {
+          "body_md": {
+            "title": "Body Md",
+            "type": "string"
+          }
+        },
+        "required": [
+          "body_md"
+        ],
+        "title": "DocCommentCreate",
+        "type": "object"
+      },
+      "DocCommentListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DocCommentResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "DocCommentListResponse",
+        "type": "object"
+      },
+      "DocCommentResponse": {
+        "properties": {
+          "author": {
+            "$ref": "#/components/schemas/DocAuthor"
+          },
+          "body_md": {
+            "title": "Body Md",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "edited": {
+            "title": "Edited",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "page_id": {
+            "title": "Page Id",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "page_id",
+          "author",
+          "body_md",
+          "created_at",
+          "updated_at",
+          "edited"
+        ],
+        "title": "DocCommentResponse",
+        "type": "object"
+      },
       "DocCreateRequest": {
         "properties": {
           "body_md": {
@@ -5924,6 +5997,110 @@
           }
         ],
         "summary": "Archive Doc Page",
+        "tags": [
+          "docs"
+        ]
+      }
+    },
+    "/docs/pages/{page_id}/comments": {
+      "get": {
+        "description": "A page's comments, oldest first. A page the caller may not see is 404 `not_found`.",
+        "operationId": "list_doc_comments",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "title": "Page Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocCommentListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Doc Comments",
+        "tags": [
+          "docs"
+        ]
+      },
+      "post": {
+        "description": "Comment on a page (repo or team, archived too). It notifies nobody (D-06). A blank body is\n422 `invalid_comment`; a page the caller may not see is 404 `not_found`.",
+        "operationId": "add_doc_comment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "title": "Page Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocCommentCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocCommentResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Add Doc Comment",
         "tags": [
           "docs"
         ]

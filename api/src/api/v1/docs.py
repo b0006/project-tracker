@@ -24,6 +24,9 @@ from ...core.deps import get_current_user
 from ...models import User
 from ...schemas import (
     DocAuthor,
+    DocCommentCreate,
+    DocCommentListResponse,
+    DocCommentResponse,
     DocCreateRequest,
     DocPageResponse,
     DocRef,
@@ -287,3 +290,45 @@ async def get_doc_version(
         change_note=row.change_note,
         source_ref=row.source_ref,
     )
+
+
+# ── Comments: any active user on any page they can see (D-06, D-07, D-19) ─────
+
+
+def _comment(view: docs_service.CommentView) -> DocCommentResponse:
+    c, u = view.comment, view.author
+    return DocCommentResponse(
+        id=c.id,
+        page_id=c.page_id,
+        author=DocAuthor(id=u.id, username=u.username, name=u.name),
+        body_md=c.body_md,
+        created_at=c.created_at,
+        updated_at=c.updated_at,
+        edited=view.edited,
+    )
+
+
+@router.get("/pages/{page_id:int}/comments", response_model=DocCommentListResponse)
+async def list_doc_comments(
+    page_id: int,
+    db: AsyncSession = Depends(get_db),
+    current: User = Depends(get_current_user),
+) -> DocCommentListResponse:
+    """A page's comments, oldest first. A page the caller may not see is 404 `not_found`."""
+    views = await docs_service.list_comments(db, actor=current, page_id=page_id)
+    return DocCommentListResponse(items=[_comment(v) for v in views])
+
+
+@router.post("/pages/{page_id:int}/comments", response_model=DocCommentResponse, status_code=201)
+async def add_doc_comment(
+    page_id: int,
+    data: DocCommentCreate,
+    db: AsyncSession = Depends(get_db),
+    current: User = Depends(get_current_user),
+) -> DocCommentResponse:
+    """Comment on a page (repo or team, archived too). It notifies nobody (D-06). A blank body is
+    422 `invalid_comment`; a page the caller may not see is 404 `not_found`."""
+    view = await docs_service.add_comment(db, actor=current, page_id=page_id, body_md=data.body_md)
+    response = _comment(view)
+    await db.commit()
+    return response

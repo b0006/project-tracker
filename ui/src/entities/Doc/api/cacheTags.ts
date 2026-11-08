@@ -17,7 +17,10 @@ import { trackerApi } from '@/shared/api'
 //   version (05-09), so a save (a Restore is one) refetches the drawer and the version view;
 // - archive and unarchive (05-09) are idempotent and answer the page: the answer goes straight
 //   into the page cache (the archived banner shows at once) and they invalidate the page, the
-//   tree and the team views (an archived page leaves the tree, search and spec progress).
+//   tree and the team views (an archived page leaves the tree, search and spec progress);
+// - a page's comments (`DocComments`, id = the page id, 05-11) load on their own, so the Comments
+//   section refetches alone after an add, edit or delete. A comment write touches nothing else:
+//   doc comments notify nobody and are no page content (D-06).
 trackerApi.enhanceEndpoints({
   endpoints: {
     getDocPage: {
@@ -34,6 +37,12 @@ trackerApi.enhanceEndpoints({
     },
     getDocVersion: {
       providesTags: (_r, _e, { pageId }) => [{ type: 'DocHistory', id: pageId }],
+    },
+    listDocComments: {
+      providesTags: (_r, _e, { pageId }) => [{ type: 'DocComments', id: pageId }],
+    },
+    addDocComment: {
+      invalidatesTags: (result) => (result ? [{ type: 'DocComments', id: result.page_id }] : []),
     },
     createDocPage: {
       invalidatesTags: (result) =>

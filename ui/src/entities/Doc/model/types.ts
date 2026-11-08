@@ -10,4 +10,5 @@ export type {
   DocVersionResponse as DocVersion,
   DocVersionRow,
   DocVersionListResponse as DocVersionList,
+  DocCommentResponse as DocComment,
 } from '@/shared/api'

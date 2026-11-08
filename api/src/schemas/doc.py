@@ -164,3 +164,30 @@ class DocVersionResponse(BaseModel):
     created_at: datetime
     change_note: str | None
     source_ref: str | None
+
+
+# ── Comments (D-06, D-07) ─────────────────────────────────────────────────────
+# The body rules (1..100,000 characters after trimming, 422 `invalid_comment`) live in
+# `docs_service`, like every other docs rule.
+
+
+class DocCommentCreate(BaseModel):
+    body_md: str
+
+
+class DocCommentPatch(BaseModel):
+    body_md: str
+
+
+class DocCommentResponse(BaseModel):
+    id: int
+    page_id: int
+    author: DocAuthor
+    body_md: str
+    created_at: datetime
+    updated_at: datetime
+    edited: bool  # updated after it was written
+
+
+class DocCommentListResponse(BaseModel):
+    items: list[DocCommentResponse]  # oldest first; deleted comments never appear

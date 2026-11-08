@@ -46,6 +46,7 @@ import { isReservedDocPath, isValidDocPath } from '@/shared/lib/docAnchor'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
 import { useDocumentTitle } from '@/shared/lib/hooks'
 import { Markdown } from '@/shared/ui/Markdown'
+import { CommentsSection } from './CommentsSection'
 import { jumpToHeading } from './lib/outline'
 import './DocView.css'
 
@@ -500,6 +501,8 @@ export const DocView = ({ path, version }: Props) => {
         >
           {shown.body_md}
         </Markdown>
+        {/* Comments belong to the page, not a version (U24); archived pages keep them open (U26). */}
+        {!viewingVersion && <CommentsSection pageId={page.id} />}
         {isLead && (
           <DocHistoryDrawer page={page} open={historyOpen} onClose={() => setHistoryOpen(false)} />
         )}

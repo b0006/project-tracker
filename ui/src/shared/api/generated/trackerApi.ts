@@ -125,6 +125,26 @@ const injectedRtkApi = api
         }),
         invalidatesTags: ["docs"],
       }),
+      listDocComments: build.query<
+        ListDocCommentsApiResponse,
+        ListDocCommentsApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/docs/pages/${queryArg.pageId}/comments`,
+        }),
+        providesTags: ["docs"],
+      }),
+      addDocComment: build.mutation<
+        AddDocCommentApiResponse,
+        AddDocCommentApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/docs/pages/${queryArg.pageId}/comments`,
+          method: "POST",
+          body: queryArg.docCommentCreate,
+        }),
+        invalidatesTags: ["docs"],
+      }),
       unarchiveDocPage: build.mutation<
         UnarchiveDocPageApiResponse,
         UnarchiveDocPageApiArg
@@ -463,6 +483,17 @@ export type ArchiveDocPageApiResponse =
   /** status 200 Successful Response */ DocPageResponse;
 export type ArchiveDocPageApiArg = {
   pageId: number;
+};
+export type ListDocCommentsApiResponse =
+  /** status 200 Successful Response */ DocCommentListResponse;
+export type ListDocCommentsApiArg = {
+  pageId: number;
+};
+export type AddDocCommentApiResponse =
+  /** status 201 Successful Response */ DocCommentResponse;
+export type AddDocCommentApiArg = {
+  pageId: number;
+  docCommentCreate: DocCommentCreate;
 };
 export type UnarchiveDocPageApiResponse =
   /** status 200 Successful Response */ DocPageResponse;
@@ -839,6 +870,21 @@ export type DocSaveRequest = {
   superseded_by?: string | null;
   title?: string | null;
   visibility?: string | null;
+};
+export type DocCommentResponse = {
+  author: DocAuthor;
+  body_md: string;
+  created_at: string;
+  edited: boolean;
+  id: number;
+  page_id: number;
+  updated_at: string;
+};
+export type DocCommentListResponse = {
+  items: DocCommentResponse[];
+};
+export type DocCommentCreate = {
+  body_md: string;
 };
 export type DocVersionRow = {
   author: DocAuthor | null;
@@ -1279,6 +1325,9 @@ export const {
   useLazyGetDocPageQuery,
   useSaveDocPageMutation,
   useArchiveDocPageMutation,
+  useListDocCommentsQuery,
+  useLazyListDocCommentsQuery,
+  useAddDocCommentMutation,
   useUnarchiveDocPageMutation,
   useListDocVersionsQuery,
   useLazyListDocVersionsQuery,

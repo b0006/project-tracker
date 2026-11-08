@@ -95,6 +95,8 @@ const renderView = (
     const url = new URL((input as Request).url).pathname.replace(/^\/api\/v1/, '')
     requests.push(url)
     if (url === '/docs/tree') return json(200, { pages: tree })
+    // The page's own sections (Comments, Linked from tickets) answer empty here.
+    if (/^\/docs\/pages\/\d+\/(comments|linked-from)$/.test(url)) return json(200, { items: [] })
     const next = responses[Math.min(calls, responses.length - 1)]
     calls += 1
     return next()
@@ -502,8 +504,8 @@ describe('DocView deep links', () => {
   })
 })
 
-/** A lead or member on one page, answered by `METHOD /path` routes (the tree and spec progress
- * answer empty unless given). */
+/** A lead or member on one page, answered by `METHOD /path` routes (the tree, spec progress, the
+ * comments and the linked-from tickets answer empty unless given). */
 const renderAs = (
   role: 'lead' | 'member',
   path: string,
@@ -533,6 +535,7 @@ const renderAs = (
     if (handler) return handler(req)
     if (url === '/docs/tree') return json(200, { pages: [] })
     if (url === '/specs/progress') return json(200, { items: [] })
+    if (/^\/docs\/pages\/\d+\/(comments|linked-from)$/.test(url)) return json(200, { items: [] })
     return json(404, { detail: 'Not found', code: 'not_found' })
   })
   return render(
@@ -878,5 +881,107 @@ describe('DocView archive (05-09)', () => {
     await screen.findByText('Archive page')
     expect(screen.queryByText(/delete/i)).toBeNull()
     expect(screen.queryByRole('menuitem', { name: /delete/i })).toBeNull()
+  })
+})
+
+const COMMENTS = 'GET /docs/pages/12/comments'
+const COMMENT_PLACEHOLDER =
+  "Write a comment… Markdown works. Comments on docs don't notify anyone."
+
+const commentOf = (over: Record<string, unknown> = {}) => ({
+  id: 5,
+  page_id: 12,
+  author: { id: 4, username: 'max', name: 'Max' },
+  body_md: 'Is the flow current?',
+  created_at: '2026-11-08T13:20:00Z',
+  updated_at: '2026-11-08T13:20:00Z',
+  edited: false,
+  ...over,
+})
+
+describe('DocView comments (05-11)', () => {
+  it('shows Comments after the body with the empty line and the form', async () => {
+    renderAs('member', 'product/login-flow', { [PAGE_GET]: () => json(200, teamPage()) })
+    const title = await screen.findByRole('heading', { level: 5, name: 'Comments' })
+    expect(
+      await screen.findByText(
+        "No comments yet. Ask a question or point out something that's out of date.",
+      ),
+    ).toBeInTheDocument()
+    // After the body in document order.
+    const body = screen.getByText('Sign in.')
+    expect(body.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByPlaceholderText(COMMENT_PLACEHOLDER)).toBeInTheDocument()
+  })
+
+  it('lists comments oldest first as the server sends them', async () => {
+    renderAs('member', 'product/login-flow', {
+      [PAGE_GET]: () => json(200, teamPage()),
+      [COMMENTS]: () =>
+        json(200, {
+          items: [commentOf(), commentOf({ id: 6, body_md: 'Yes, as of today.', author: { id: 1, username: 'lena', name: 'Lena' } })],
+        }),
+    })
+    const first = await screen.findByText('Is the flow current?')
+    const second = screen.getByText('Yes, as of today.')
+    expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('adds a comment, toasts and refetches the list', async () => {
+    let items: unknown[] = []
+    renderAs('member', 'product/login-flow', {
+      [PAGE_GET]: () => json(200, teamPage()),
+      [COMMENTS]: () => json(200, { items }),
+      'POST /docs/pages/12/comments': () => {
+        items = [commentOf({ body_md: 'Typo in step 2.' })]
+        return json(201, items[0])
+      },
+    })
+    const box = await screen.findByPlaceholderText(COMMENT_PLACEHOLDER)
+    fireEvent.change(box, { target: { value: 'Typo in step 2.' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add comment' }))
+    expect(await screen.findByText('Comment added')).toBeInTheDocument()
+    expect(await screen.findByText('Typo in step 2.', { selector: 'p' })).toBeInTheDocument()
+    expect(requests.filter((r) => r === COMMENTS)).toHaveLength(2)
+  })
+
+  it('says it could not load the comments and Reload comments fetches again; the page stays', async () => {
+    let fail = true
+    renderAs('member', 'product/login-flow', {
+      [PAGE_GET]: () => json(200, teamPage()),
+      [COMMENTS]: () =>
+        fail ? json(500, { detail: 'boom', code: 'internal_error' }) : json(200, { items: [commentOf()] }),
+    })
+    expect(await screen.findByText("Couldn't load the comments.")).toBeInTheDocument()
+    expect(screen.getByText('Sign in.')).toBeInTheDocument()
+    fail = false
+    fireEvent.click(screen.getByRole('button', { name: 'Reload comments' }))
+    expect(await screen.findByText('Is the flow current?')).toBeInTheDocument()
+    expect(screen.queryByText("Couldn't load the comments.")).toBeNull()
+  })
+
+  it('keeps comments open on an archived page', async () => {
+    renderAs('member', 'product/login-flow', {
+      [PAGE_GET]: () => json(200, teamPage({ archived: true, archived_at: '2026-11-08T14:00:00Z' })),
+    })
+    expect(await screen.findByText('This page is archived.')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 5, name: 'Comments' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Add comment' })).toBeInTheDocument()
+  })
+
+  it('hides Comments while an old version is shown and never loads them', async () => {
+    renderAs(
+      'lead',
+      'product/login-flow',
+      {
+        [PAGE_GET]: () => json(200, teamPage({ version: 3, revision: 3 })),
+        'GET /docs/pages/12/versions/1': () => json(200, versionOf()),
+      },
+      1,
+    )
+    await screen.findByTestId('doc-version-banner')
+    expect(screen.queryByRole('heading', { level: 5, name: 'Comments' })).toBeNull()
+    expect(screen.queryByPlaceholderText(COMMENT_PLACEHOLDER)).toBeNull()
+    expect(requests).not.toContain(COMMENTS)
   })
 })
