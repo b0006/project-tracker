@@ -148,3 +148,4 @@ Out of scope (anti-Jira, ROADMAP note "not a wiki"): spaces, page permissions be
 
   A source over the 200k cap is split into `…/part-N` sub-pages instead of being truncated.
   - Seed labels for `product/architecture` (the roadmap has no `spec:chat` or `spec:access`): spec:realtime, spec:realtime-proto, spec:messaging, spec:auth, spec:workspaces, spec:channels, spec:threads-reactions, spec:files, spec:notifications, spec:search. All three sources are under 200k characters (the largest is 139 KB), so none needs splitting.
+- 2026-11-08 (orchestrator): D-20 amended (from the lead): seed page `project/gsd` «GSD для команды» (team, Russian) from `guides/GSD для команды.md`; its links to `project/process` must resolve. `project/process` is re-read at seed time because it gained §12 «GSD в команде».
