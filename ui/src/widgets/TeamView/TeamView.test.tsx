@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TeamPr } from '@/entities/GitHub'
 import type { StuckTicket, TeamPerson, TeamTicket } from '@/entities/Team'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
-import { PersonCard, SpecProgressPanel, StuckPanel } from './index'
+import { PersonCard, SpecProgressPanel, StuckPanel, WaitingForReviewPanel } from './index'
 
 const ticket = (id: number, title: string, over: Partial<TeamTicket> = {}): TeamTicket => ({
   id,
@@ -258,6 +258,55 @@ describe('StuckPanel', () => {
         'Nothing is stuck. Every ticket in progress, in review or blocked changed status in the last 4 days.',
       ),
     ).toBeInTheDocument()
+  })
+})
+
+describe('WaitingForReviewPanel (D-26, U11)', () => {
+  it('lists ready PRs in server order with keys, author and the waiting age from the server', () => {
+    renderIn(
+      <WaitingForReviewPanel
+        items={[
+          openPr(40, 'Oldest PR', { waiting_days: 3, author: { login: 'ghost-dev', name: null, user_id: null } }),
+          openPr(41, 'Yesterday PR', { waiting_days: 1 }),
+          openPr(42, 'Fresh PR', { waiting_days: 0 }),
+        ]}
+      />,
+    )
+    expect(screen.getByText('Waiting for review')).toBeInTheDocument()
+    expect(
+      screen.getByText('Ready pull requests that nobody has approved yet. Oldest first.'),
+    ).toBeInTheDocument()
+    const titles = screen
+      .getAllByRole('link')
+      .filter((a) => a.getAttribute('target') === '_blank')
+      .map((a) => a.textContent)
+    expect(titles).toEqual(['Oldest PR', 'Yesterday PR', 'Fresh PR'])
+    expect(screen.getByText('Waiting 3 days')).toBeInTheDocument()
+    expect(screen.getByText('Waiting 1 day')).toBeInTheDocument()
+    expect(screen.getByText('Waiting since today')).toBeInTheDocument()
+    expect(screen.getByText('project-tracker#40')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'UL-40' })).toHaveAttribute('href', '/tickets/UL-40')
+    expect(screen.getByText('@ghost-dev')).toBeInTheDocument()
+  })
+
+  it('says no pull requests are waiting when the list is empty', () => {
+    renderIn(<WaitingForReviewPanel items={[]} />)
+    expect(screen.getByText('No pull requests are waiting for review.')).toBeInTheDocument()
+  })
+
+  it('keeps a markup title as text and a 200-character title on one line', () => {
+    const long = 'B'.repeat(200)
+    const { container } = renderIn(
+      <WaitingForReviewPanel
+        items={[
+          openPr(43, '<img src=x onerror=alert(1)>', { waiting_days: 2 }),
+          openPr(44, long, { waiting_days: 2 }),
+        ]}
+      />,
+    )
+    expect(container.querySelector('img')).toBeNull()
+    expect(screen.getByText('<img src=x onerror=alert(1)>')).toBeInTheDocument()
+    expect(screen.getByText(long)).toHaveStyle({ whiteSpace: 'nowrap', textOverflow: 'ellipsis' })
   })
 })
 

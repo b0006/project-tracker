@@ -226,11 +226,56 @@ describe('TeamPage', () => {
     expect(text.replace(/UL-\d+/g, '').replace(/Nov 3/, '')).not.toMatch(/\d/)
   })
 
-  it('never mentions PRs before Phase 4', async () => {
+  it('shows no PR group on a card without open PRs and the empty Waiting for review card', async () => {
     serve()
     renderPage()
     await screen.findByText('@boris')
-    expect(document.body.textContent).not.toMatch(/\bPRs?\b|pull request/i)
+    expect(screen.queryByText('Open PRs')).not.toBeInTheDocument()
+    expect(screen.getByText('No pull requests are waiting for review.')).toBeInTheDocument()
+  })
+
+  it('lists the waiting PRs under Stuck and never counts PRs per person', async () => {
+    const pr = (number: number, title: string, waiting_days: number | null) => ({
+      repo: 'ulbi-project-group-12/project-tracker',
+      repo_name: 'project-tracker',
+      number,
+      title,
+      url: `https://github.com/ulbi-project-group-12/project-tracker/pull/${number}`,
+      state: 'open',
+      review_state: 'review_required',
+      ci_state: 'none',
+      head_ref: `feat/UL-${number}-x`,
+      ticket_keys: [`UL-${number}`],
+      author: { login: 'boris-dev', name: 'Boris', user_id: 3 },
+      waiting_days,
+      requested_on: null,
+      updated_at: '2026-11-12T10:00:00Z',
+    })
+    serve((path) =>
+      path === '/team/status'
+        ? json(
+            200,
+            teamStatus({
+              people: [
+                person(3, 'Boris', {
+                  current: [ticket(11, 'Login page')],
+                  open_prs: [pr(11, 'Login page PR', null), pr(16, 'Second PR', null)],
+                }),
+              ],
+              prs_waiting_review: [pr(11, 'Login page PR', 4)],
+            }),
+          )
+        : undefined,
+    )
+    renderPage()
+    expect(await screen.findByText('Waiting 4 days')).toBeInTheDocument()
+    const order = ['Stuck', 'Waiting for review', 'Specs'].map((t) => screen.getByText(t))
+    for (let i = 1; i < order.length; i++) {
+      expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    }
+    // The card lists the PRs; nothing next to the person says how many.
+    expect(within(cardOf('boris')).getByText('Open PRs')).toBeInTheDocument()
+    expect(document.body.textContent).not.toMatch(/\b2 (open )?PRs?\b|PRs merged|review time/i)
   })
 
   it('shows "Couldn\'t load the team." with Reload team when the status call fails', async () => {
@@ -315,6 +360,7 @@ describe('TeamPage', () => {
     expect(document.querySelectorAll('.ant-skeleton').length).toBeGreaterThanOrEqual(4)
     expect(screen.getByText('This week')).toBeInTheDocument()
     expect(screen.getByText('Stuck')).toBeInTheDocument()
+    expect(screen.getByText('Waiting for review')).toBeInTheDocument()
     expect(screen.getByText('Specs')).toBeInTheDocument()
   })
 })
