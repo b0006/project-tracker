@@ -6,6 +6,7 @@ denylist behind `/auth/refresh` and `/auth/logout` (WR-02, ADR 0012).
   not reveal whether an account exists. Unknown user and wrong password share one error code.
 - `account_deactivated` is returned only after a correct password, so it leaks nothing to someone
   who does not already know the password.
+- The built-in GitHub account (`is_system`, D-18) never signs in: it is handled as an unknown user.
 - A refresh JWT is single-use: `/auth/refresh` spends it (denylists its `jti`, recording the
   successor's) and issues a new one. The same JWT presented again within `REFRESH_REUSE_GRACE` is
   a race between tabs sharing the cookie and is honoured on the same chain. Later it is theft only
@@ -47,8 +48,11 @@ async def check_credentials(user: User | None, password: str) -> User:
     """The credential check for a user already looked up (or None). Touches no DB.
 
     Argon2id (64 MiB, t=3) runs in a worker thread (WR-09): on the event loop it would stall every
-    request and MCP call for its whole duration."""
-    if user is None:
+    request and MCP call for its whole duration.
+
+    The built-in GitHub account (D-18) is treated exactly like a missing user: the same dummy-hash
+    verify (so timing matches) and the same `invalid_credentials`, whatever the password."""
+    if user is None or user.is_system:
         await asyncio.to_thread(lambda: verify_password(password, _dummy_hash()))
         raise AuthenticationError("invalid_credentials", _INVALID)
     if not await asyncio.to_thread(verify_password, password, user.password_hash):

@@ -8,7 +8,8 @@ Do not rename them. Codes in use:
 - 401: not_authenticated, invalid_token, session_revoked, account_deactivated, invalid_credentials
 - 403: forbidden, password_change_required
 - 409: username_taken, last_lead, cycle_not_active, already_taken, ticket_closed, cycle_read_only,
-  stale_draft (a report saved or submitted with an old `revision`)
+  stale_draft (a report saved or submitted with an old `revision`), system_user (a lead admin
+  action or a CLI recovery command aimed at the built-in GitHub account, D-18)
 - 400: username_invalid, invalid_current_password, password_too_short, password_matches_username,
   password_reused, cannot_deactivate_self, cannot_reset_self, role_invalid
 - 404: not_found

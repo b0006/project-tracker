@@ -57,10 +57,11 @@ def check_session(user: User | None, token_version: int) -> User:
     """Shared session check for access and refresh JWTs (D-16, Pitfall 4).
 
     Order matters: a deactivated user sees `account_deactivated` even though deactivation also
-    bumped their token version."""
+    bumped their token version. The built-in GitHub account (D-18) never holds a session: a JWT
+    for it is refused like a deactivated account's (defence in depth; it cannot log in)."""
     if user is None:
         raise AuthenticationError("invalid_token", _INVALID_TOKEN)
-    if not user.is_active:
+    if not user.is_active or user.is_system:
         raise AuthenticationError("account_deactivated", "This account has been deactivated.")
     if (user.token_version or 0) != token_version:
         raise AuthenticationError("session_revoked", "Your session was revoked. Log in again.")
@@ -88,7 +89,8 @@ async def _resolve_api_token(
     user = await db.get(User, api_token.user_id, populate_existing=fresh)
     if not user:
         raise AuthenticationError("invalid_token", "Invalid or revoked API token.")
-    if not user.is_active:
+    # D-18: the built-in GitHub account never holds an API token; refused like a deactivated one.
+    if not user.is_active or user.is_system:
         raise AuthenticationError("account_deactivated", "This account has been deactivated.")
     return api_token, user
 

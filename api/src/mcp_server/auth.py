@@ -19,7 +19,8 @@ from ..models import ApiToken, User
 
 
 class ApiTokenVerifier(TokenVerifier):
-    """Bearer = the tracker's own `skut_` API token. client_id = the owner's user id."""
+    """Bearer = the tracker's own `skut_` API token. client_id = the owner's user id. A token of a
+    deactivated owner or of the built-in GitHub account (`is_system`, D-18) verifies as nothing."""
 
     async def verify_token(self, token: str) -> AccessToken | None:
         if not token.startswith("skut_"):
@@ -35,7 +36,7 @@ class ApiTokenVerifier(TokenVerifier):
             if not row:
                 return None
             user = await db.get(User, row.user_id)
-            if not user or not user.is_active:
+            if not user or not user.is_active or user.is_system:
                 return None
             if touch_api_token(row, utcnow()):
                 await db.commit()
@@ -45,7 +46,7 @@ class ApiTokenVerifier(TokenVerifier):
                 if row is None or row.revoked_at is not None:
                     return None
                 user = await db.get(User, row.user_id, populate_existing=True)
-                if not user or not user.is_active:
+                if not user or not user.is_active or user.is_system:
                     return None
             return AccessToken(token=token, client_id=str(user.id), scopes=["tracker"])
 
@@ -67,7 +68,8 @@ async def _actor(db) -> User:
     up in this module at call time, so tests patch `src.mcp_server.auth._token_user_id`."""
     uid = _token_user_id()
     user = await db.get(User, uid) if uid is not None else None
-    if user is None or not user.is_active:
+    # D-18: the built-in GitHub account is never an MCP identity (defence in depth).
+    if user is None or not user.is_active or user.is_system:
         raise AuthenticationError(
             "not_authenticated",
             "Not authenticated: use a valid personal API token (Settings → API tokens).",

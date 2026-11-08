@@ -40,9 +40,21 @@ MIN_PASSWORD_LENGTH = 10
 _USERNAME_TAKEN = "Username already taken, regardless of letter case."
 
 # MCP tools read `me` (any case) as "the caller" (`_resolve_usernames`), so an account named `me`
-# could never be assigned or filtered there (WR-04). Reported as `username_taken`: it is taken, by
-# that alias, and the UI copy for the code ("already taken") tells the lead to pick another.
-RESERVED_USERNAMES = frozenset({"me"})
+# could never be assigned or filtered there (WR-04). `github` is the built-in system account's name
+# (D-18). Reported as `username_taken`: it is taken, by that alias or that account, and the UI copy
+# for the code ("already taken") tells the lead to pick another.
+RESERVED_USERNAMES = frozenset({"me", "github"})
+_RESERVED_WHY = {
+    "me": "MCP reads it as 'me'",
+    "github": "it is the built-in GitHub account",
+}
+
+# The built-in GitHub account (D-18), with the values migration 0012 inserts. Found by `is_system`,
+# never by username: `github-system` is used when a human already owns `github`.
+SYSTEM_USERNAME = "github"
+SYSTEM_USERNAME_FALLBACK = "github-system"
+SYSTEM_NAME = "GitHub"
+SYSTEM_PASSWORD_HASH = "!system-account-no-login"  # not an Argon2 hash: verify_password is False
 
 
 def normalize_username(raw: str) -> str:
@@ -59,21 +71,61 @@ def validate_new_username(raw: str) -> str:
     if name.lower() in RESERVED_USERNAMES:  # ASCII-only here, so lower() is the SQLite fold
         raise ConflictError(
             "username_taken",
-            f"'{name}' is reserved: MCP reads it as 'me'. Choose another username.",
+            f"'{name}' is reserved: {_RESERVED_WHY[name.lower()]}. Choose another username.",
         )
     return name
 
 
 async def get_user_by_username_ci(
-    db: AsyncSession, username: str, *, active_only: bool = False
+    db: AsyncSession, username: str, *, active_only: bool = False, exclude_system: bool = True
 ) -> User | None:
     """Case-insensitive lookup. Both sides fold in SQLite (WR-03): its `lower()` folds ASCII only,
     the same rule as `uq_users_username_lower` and 0006's duplicate check. Python's `str.lower()`
-    folds Unicode, so a legacy `Иван` was unreachable and `\u212aate` (Kelvin sign) matched `kate`."""
+    folds Unicode, so a legacy `Иван` was unreachable and `\u212aate` (Kelvin sign) matched `kate`.
+
+    The built-in GitHub account is invisible by default (D-18): login, MCP username resolution and
+    the admin tools never find it. Uniqueness checks and the CLI pass `exclude_system=False`."""
     stmt = select(User).where(func.lower(User.username) == func.lower(normalize_username(username)))
     if active_only:
         stmt = stmt.where(User.is_active.is_(True))
+    if exclude_system:
+        stmt = stmt.where(User.is_system.is_(False))
     return (await db.execute(stmt)).scalar_one_or_none()
+
+
+async def github_system_user(db: AsyncSession) -> User:
+    """The built-in GitHub account (D-18): the actor of GitHub-driven changes. Get-or-create, so
+    every call returns the same row. Production gets the row from migration 0012; test DBs (built
+    with `create_all`, wiped between tests) get it here. Found by `is_system`, never by username.
+    BEGIN IMMEDIATE holds the write lock from the first statement, so two callers cannot both
+    insert. Only flushes."""
+    found = (
+        await db.execute(select(User).where(User.is_system.is_(True)).order_by(User.id).limit(1))
+    ).scalar_one_or_none()
+    if found is not None:
+        return found
+    taken = await get_user_by_username_ci(db, SYSTEM_USERNAME, exclude_system=False)
+    user = User(
+        username=SYSTEM_USERNAME_FALLBACK if taken is not None else SYSTEM_USERNAME,
+        name=SYSTEM_NAME,
+        password_hash=SYSTEM_PASSWORD_HASH,
+        is_active=True,
+        role="member",
+        must_change_password=False,
+        token_version=0,
+        is_system=True,
+    )
+    db.add(user)
+    await db.flush()
+    return user
+
+
+def _refuse_system(user: User) -> None:
+    """Lead admin paths (and the CLI, which goes through them) never touch the built-in GitHub
+    account: no password, no role, no deactivation, no profile edit (D-18). Called right after the
+    lookup, so authorization still comes first."""
+    if user.is_system:
+        raise ConflictError("system_user", "The GitHub account is built in and can't be changed.")
 
 
 async def _verify(plain: str, hashed: str) -> bool:
@@ -106,7 +158,7 @@ async def create_user(
     clean = validate_new_username(username)
     if role not in ROLES:
         raise BadRequestError("role_invalid", "Role must be lead or member.")
-    if await get_user_by_username_ci(db, clean) is not None:
+    if await get_user_by_username_ci(db, clean, exclude_system=False) is not None:
         raise ConflictError("username_taken", _USERNAME_TAKEN)
 
     temp = generate_temp_password()
@@ -197,6 +249,7 @@ async def reset_password(db: AsyncSession, *, actor: Actor, user_id: int) -> tup
     target = await db.get(User, user_id)
     if target is None:
         raise NotFoundError("not_found", "User not found.")
+    _refuse_system(target)
     if isinstance(actor, User) and actor.id == target.id:
         raise BadRequestError("cannot_reset_self", "Change your own password in Settings.")
 
@@ -239,6 +292,7 @@ async def deactivate_user(db: AsyncSession, *, actor: Actor, user_id: int) -> Us
     target = await db.get(User, user_id)
     if target is None:
         raise NotFoundError("not_found", "User not found.")
+    _refuse_system(target)
     if isinstance(actor, User) and actor.id == target.id:
         raise BadRequestError("cannot_deactivate_self", "You can't deactivate your own account.")
     await _ensure_not_last_active_lead(db, target)
@@ -255,6 +309,7 @@ async def reactivate_user(db: AsyncSession, *, actor: Actor, user_id: int) -> Us
     target = await db.get(User, user_id)
     if target is None:
         raise NotFoundError("not_found", "User not found.")
+    _refuse_system(target)
     target.is_active = True
     await db.flush()
     return target
@@ -274,6 +329,7 @@ async def set_role(db: AsyncSession, *, actor: Actor, user_id: int, role: str) -
     target = await db.get(User, user_id)
     if target is None:
         raise NotFoundError("not_found", "User not found.")
+    _refuse_system(target)
     if role not in ROLES:
         raise BadRequestError("role_invalid", "Role must be lead or member.")
     if target.role == "lead" and role != "lead":
@@ -295,6 +351,7 @@ async def update_profile(
     target = await db.get(User, user_id)
     if target is None:
         raise NotFoundError("not_found", "User not found.")
+    _refuse_system(target)
 
     try:
         # WR-13: a savepoint, never db.rollback() (see create_user). Opened BEFORE any change:
@@ -306,7 +363,7 @@ async def update_profile(
                 # Exact compare: an unchanged legacy username is never re-validated.
                 if new_name != target.username:
                     clean = validate_new_username(new_name)
-                    other = await get_user_by_username_ci(db, clean)
+                    other = await get_user_by_username_ci(db, clean, exclude_system=False)
                     if other is not None and other.id != target.id:
                         raise ConflictError("username_taken", _USERNAME_TAKEN)
                     target.username = clean

@@ -47,7 +47,9 @@ async def _create_user(username: str, name: str, role: str) -> tuple[User, str]:
 
 async def _reset_password(username: str) -> tuple[User, str]:
     async with SessionLocal() as db:
-        found = await user_service.get_user_by_username_ci(db, username)
+        # exclude_system=False: the service then refuses the GitHub account with `system_user`
+        # (D-18), which tells the operator why, where `not_found` would mislead.
+        found = await user_service.get_user_by_username_ci(db, username, exclude_system=False)
         if found is None:
             raise NotFoundError("not_found", f"No user named {username.strip()!r}.")
         user, temp = await user_service.reset_password(db, actor=SYSTEM, user_id=found.id)
@@ -87,7 +89,9 @@ def reset_password(
 
 async def _set_role(username: str, role: str) -> User:
     async with SessionLocal() as db:
-        found = await user_service.get_user_by_username_ci(db, username)
+        # exclude_system=False: the service then refuses the GitHub account with `system_user`
+        # (D-18), which tells the operator why, where `not_found` would mislead.
+        found = await user_service.get_user_by_username_ci(db, username, exclude_system=False)
         if found is None:
             raise NotFoundError("not_found", f"No user named {username.strip()!r}.")
         user = await user_service.set_role(db, actor=SYSTEM, user_id=found.id, role=role)
