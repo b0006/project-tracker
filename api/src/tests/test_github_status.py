@@ -2,8 +2,9 @@
 
 `GET /github/status`: the worker heartbeat age (the REST adapter reads the heartbeat file, the
 service never touches the worker), the webhook / token / sweep configuration as booleans only,
-the inbox counts, the newest delivery and the undismissed unmapped count. Lead only, `require_lead`
-first in the service.
+the inbox counts, the newest delivery and the undismissed unmapped count, plus the mail outbox
+(`email`, 05.1 D-13): the backend name and counts only. Lead only, `require_lead` first in the
+service, before any count is read.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from httpx import AsyncClient
 from src.core.config import settings
 from src.core.db import SessionLocal
 from src.core.errors import ForbiddenError
-from src.models import GithubDelivery, GithubUnmappedAccount, ScheduledRun, User
+from src.models import GithubDelivery, GithubUnmappedAccount, OutboundEmail, ScheduledRun, User
 from src.services import github_service
 from src.worker import health
 
@@ -87,6 +88,38 @@ async def _unmapped(login: str, gh_id: int, *, dismissed: bool = False) -> int:
         return row.id
 
 
+# Throwaway outbox content; the tests assert none of it leaves the server (T-05.1-67).
+RESEND_KEY = "re_statusTestKeyNotReal0123456789"
+ADDRESS = "seeded.recipient@example.com"
+SUBJECT = "Your sign-in link (status test)"
+BODY = "status-test body with a secret link"
+
+
+async def _outbound(*, status: str, at: datetime | None = None, to_email: str = ADDRESS) -> int:
+    """One outbox row. `at` is when it was sent (`sent`) or finally failed (`failed`, which
+    stores the failure time in `next_attempt_at`, like `email_service.fail`)."""
+    at = at or datetime.now(UTC)
+    async with SessionLocal() as db:
+        row = OutboundEmail(
+            kind="login_link",
+            to_email=to_email,
+            subject=SUBJECT,
+            body_text=BODY if status == "pending" else None,
+            body_html=f"<p>{BODY}</p>" if status == "pending" else None,
+            status=status,
+            attempts=0 if status == "pending" else 1,
+            last_error="provider_rejected" if status == "failed" else None,
+            idempotency_key=f"status-test-{next(_n)}",
+            created_at=at - timedelta(minutes=1),
+            next_attempt_at=at,
+            sent_at=at if status == "sent" else None,
+            provider_id="console" if status == "sent" else None,
+        )
+        db.add(row)
+        await db.commit()
+        return row.id
+
+
 # ── Authorization ────────────────────────────────────────────────────────────────────────────
 
 
@@ -118,13 +151,16 @@ async def test_nothing_configured_and_no_heartbeat(client: AsyncClient, lead_aut
         "queue": {"pending": 0, "failed": 0},
         "unmapped_count": 0,
         "last_delivery": None,
+        "email": {"backend": "console", "pending": 0, "sent_24h": 0, "failed_24h": 0},
     }
 
 
 @pytest.mark.usefixtures("configured")
 async def test_configured_flags_are_booleans_and_no_secret_leaves(
-    client: AsyncClient, lead_auth, heartbeat_path
+    client: AsyncClient, lead_auth, heartbeat_path, monkeypatch
 ):
+    monkeypatch.setattr(settings, "RESEND_API_KEY", RESEND_KEY)
+    await _outbound(status="pending", to_email=ADDRESS)
     r = await client.get(URL, headers=lead_auth)
     assert r.status_code == 200, r.text
     body = r.json()
@@ -133,8 +169,11 @@ async def test_configured_flags_are_booleans_and_no_secret_leaves(
         True,
         True,
     )
-    for value in (SECRET, TOKEN, HOOK_ID, heartbeat_path, "heartbeat"):
+    for value in (SECRET, TOKEN, HOOK_ID, heartbeat_path, "heartbeat", RESEND_KEY, ADDRESS):
         assert value not in r.text
+    assert body["email"]["pending"] == 1
+    assert "@" not in r.text  # no address of any outbox row, nor EMAIL_FROM
+    assert SUBJECT not in r.text and BODY not in r.text
 
 
 async def test_the_sweep_needs_the_token_and_both_hook_settings(
@@ -213,6 +252,28 @@ async def test_queue_counts_last_delivery_and_unmapped(
     last = body["last_delivery"]
     assert (last["event"], last["action"]) == ("ping", None)  # a ping counts as a delivery
     assert datetime.fromisoformat(last["received_at"]) == NOW
+
+
+# ── Mail outbox (05.1 D-13, gate answer 4, U33) ───────────────────────────────────────────────
+
+
+async def test_the_lead_sees_the_backend_and_the_outbox_counts_of_the_last_24_hours(
+    client: AsyncClient, lead_auth, heartbeat_path
+):
+    now = datetime.now(UTC)
+    await _outbound(status="pending")
+    await _outbound(status="sent", at=now - timedelta(hours=1))
+    await _outbound(status="sent", at=now - timedelta(hours=30))  # older than 24 h
+    await _outbound(status="failed", at=now - timedelta(hours=2))
+
+    r = await client.get(URL, headers=lead_auth)
+    assert r.status_code == 200, r.text
+    assert r.json()["email"] == {
+        "backend": "console",  # the development and test default (D-14)
+        "pending": 1,
+        "sent_24h": 1,
+        "failed_24h": 1,
+    }
 
 
 # ── Scheduled jobs (D-07) ────────────────────────────────────────────────────────────────────

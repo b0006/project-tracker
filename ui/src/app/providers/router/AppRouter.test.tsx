@@ -48,6 +48,7 @@ const githubStatus = {
   queue: { pending: 0, failed: 0 },
   unmapped_count: 0,
   last_delivery: null,
+  email: { backend: 'console', pending: 0, sent_24h: 0, failed_24h: 0 },
 }
 
 const lead = {

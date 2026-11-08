@@ -6,6 +6,7 @@ import {
   ClockCircleOutlined,
   DisconnectOutlined,
   KeyOutlined,
+  MailOutlined,
   ScheduleOutlined,
   UserSwitchOutlined,
   WarningOutlined,
@@ -57,6 +58,34 @@ const workerState = ({ worker }: GithubStatusResponse): WorkerState => {
   if (age <= HEALTHY_MAX_SECONDS && worker.last_tick_ok === false) return 'running with errors'
   if (age <= HEALTHY_MAX_SECONDS) return 'healthy'
   return 'may have stopped'
+}
+
+/**
+ * The mail outbox line (UI-SPEC "the Email line", D-13, U33): the backend first, since `disabled`
+ * and `console` mean nothing reaches an inbox whatever the counts say, then the 24 h counts.
+ */
+const EmailLine = ({ email }: { email: GithubStatusResponse['email'] }) => {
+  const { token } = theme.useToken()
+  if (email.backend === 'disabled') {
+    return (
+      <Line icon={MailOutlined} color={token.colorWarning}>
+        Email: off. Sign-in links are hidden on the login page, and confirmation emails wait until
+        RESEND_API_KEY is set on the server.
+      </Line>
+    )
+  }
+  if (email.backend === 'console') {
+    return (
+      <Line icon={MailOutlined} color={token.colorWarning}>
+        Email: console only. Messages go to the worker log, not to inboxes.
+      </Line>
+    )
+  }
+  return (
+    <Line icon={MailOutlined} color={token.colorSuccess}>
+      {`Email: on. ${email.pending} waiting, ${email.sent_24h} sent in the last 24 h.`}
+    </Line>
+  )
 }
 
 const Lines = ({ status }: { status: GithubStatusResponse }) => {
@@ -153,6 +182,7 @@ const Lines = ({ status }: { status: GithubStatusResponse }) => {
           <Link to={getRouteUsers()}>Map them on Users</Link>
         </Line>
       )}
+      <EmailLine email={status.email} />
     </Flex>
   )
 }
@@ -160,7 +190,8 @@ const Lines = ({ status }: { status: GithubStatusResponse }) => {
 /**
  * The GitHub page's Status card (UI-SPEC "GitHub page", Contract 7, D-07, D-23, D-24): whether
  * the worker is alive and whether the webhook, token and missed-delivery sweep are configured,
- * plus the queue and unmapped accounts. It loads and fails on its own. Lead-only on the server.
+ * plus the queue, unmapped accounts and whether mail is going out (05.1 U33). It loads and fails
+ * on its own. Lead-only on the server.
  */
 export const StatusCard = () => {
   const { data: status, isError, refetch } = useGetGithubStatusQuery(undefined, POLLING)

@@ -47,6 +47,7 @@ const status = (over: Record<string, unknown> = {}) => ({
   queue: { pending: 0, failed: 0 },
   unmapped_count: 0,
   last_delivery: { event: 'pull_request', action: 'opened', received_at: RECEIVED_AT },
+  email: { backend: 'resend', pending: 1, sent_24h: 3, failed_24h: 0 },
   ...over,
 })
 
@@ -168,6 +169,8 @@ const jobRow = (name: string) =>
 
 /** The visible worker line (icon + words). */
 const workerLine = () => screen.getByText(/^Worker:/).parentElement as HTMLElement
+/** The visible Email line (icon + words), 05.1 U33. */
+const emailLine = () => screen.getByText(/^Email:/).parentElement as HTMLElement
 /** The hidden live region that announces the worker state only (ui2 WR-03). */
 const workerLive = () => document.querySelector('[data-visually-hidden][aria-live]') as HTMLElement
 
@@ -420,6 +423,18 @@ describe('GitHubPage: Status card', () => {
     renderPage()
     expect(await screen.findByText('Queue: 0 waiting, 2 failed deliveries')).toBeInTheDocument()
     expect(screen.getByText('1 unmapped GitHub account.')).toBeInTheDocument()
+  })
+
+  // 05.1 D-13, U33: whether mail is going out, from the `email` block of GET /github/status.
+  it('says email is on with the waiting and 24 h sent counts for Resend with no failures', async () => {
+    serve()
+    renderPage()
+    expect(
+      await within(card('Status')).findByText('Email: on. 1 waiting, 3 sent in the last 24 h.'),
+    ).toBeInTheDocument()
+    const icon = emailLine().querySelector('.anticon-mail')
+    expect(icon).not.toBeNull()
+    expect(icon).toHaveAttribute('aria-hidden', 'true')
   })
 
   it('shows a Skeleton in each data card on first load', async () => {

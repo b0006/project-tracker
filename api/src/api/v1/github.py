@@ -30,6 +30,7 @@ from ...models import User
 from ...schemas import (
     DeliveryRow,
     DevelopmentResponse,
+    EmailOutboxStatus,
     GithubStatusResponse,
     JobState,
     MapUnmappedRequest,
@@ -41,7 +42,7 @@ from ...schemas import (
     UnmappedSuggestion,
     UserResponse,
 )
-from ...services import github_service, ticket_service
+from ...services import email_service, github_service, ticket_service
 from ...worker import health, runners, scheduler
 
 router = APIRouter()
@@ -116,12 +117,17 @@ async def get_github_status(
 ) -> GithubStatusResponse:
     """Lead only (D-07). Whether the worker is alive (heartbeat age in whole seconds, null when
     it never ran), whether the webhook secret, the token and the delivery sweep are configured
-    (booleans only, never the values), the inbox counts, the newest delivery and the number of
-    unmapped GitHub accounts."""
+    (booleans only, never the values), the inbox counts, the newest delivery, the number of
+    unmapped GitHub accounts, and the mail outbox (`email`, D-13): the backend the worker sends
+    with, the messages waiting, and those sent and failed in the last 24 hours. Counts only:
+    never the Resend key, an address or a body."""
     # The heartbeat is a small local file; the adapter reads it so the service never touches
     # the worker package.
     beat = health.read_heartbeat(settings.WORKER_HEARTBEAT_PATH)
-    view = await github_service.status(db, actor=me, heartbeat=beat, now=datetime.now(UTC))
+    now = datetime.now(UTC)
+    # `github_service.status` runs `require_lead` first, so a member never reaches the counts.
+    view = await github_service.status(db, actor=me, heartbeat=beat, now=now)
+    counts = await email_service.outbox_counts(db, now=now)
     await db.commit()
     return GithubStatusResponse(
         org=view.org,
@@ -132,6 +138,12 @@ async def get_github_status(
         queue=view.queue,
         unmapped_count=view.unmapped_count,
         last_delivery=view.last_delivery,
+        email=EmailOutboxStatus(
+            backend=counts.backend,
+            pending=counts.pending,
+            sent_24h=counts.sent_24h,
+            failed_24h=counts.failed_24h,
+        ),
     )
 
 

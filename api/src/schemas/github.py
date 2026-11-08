@@ -168,10 +168,22 @@ class LastDelivery(BaseModel):
     action: str | None
 
 
+class EmailOutboxStatus(BaseModel):
+    """The mail outbox as of the response (D-13, D-14): the backend the worker sends with and
+    counts only, never the Resend key, an address, a subject or a body. `pending` is every row
+    still waiting; `sent_24h` and `failed_24h` cover the last 24 hours."""
+
+    backend: Literal["resend", "console", "disabled"]
+    pending: int
+    sent_24h: int
+    failed_24h: int
+
+
 class GithubStatusResponse(BaseModel):
     """`GET /github/status` (lead only). Configuration is booleans only: never the webhook
     secret, the token, the hook id or a file path. `sweep_configured` needs the token, the hook
-    id and the hook scope (D-23). `last_delivery` is the newest inbox row, a ping included."""
+    id and the hook scope (D-23). `last_delivery` is the newest inbox row, a ping included.
+    `email` is the mail outbox (05.1, D-13): the backend name and counts only."""
 
     org: str
     webhook_configured: bool
@@ -181,6 +193,7 @@ class GithubStatusResponse(BaseModel):
     queue: QueueCounts
     unmapped_count: int
     last_delivery: LastDelivery | None
+    email: EmailOutboxStatus
 
 
 # ── Scheduled jobs and recent deliveries (D-07, D-09) ────────────────────────────────────────

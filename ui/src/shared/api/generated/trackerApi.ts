@@ -832,6 +832,12 @@ export type ResyncResponse = {
 export type ResyncRequest = {
   ticket?: string | null;
 };
+export type EmailOutboxStatus = {
+  backend: "resend" | "console" | "disabled";
+  failed_24h: number;
+  pending: number;
+  sent_24h: number;
+};
 export type LastDelivery = {
   action: string | null;
   event: string;
@@ -846,6 +852,7 @@ export type WorkerHealth = {
   last_tick_ok: boolean | null;
 };
 export type GithubStatusResponse = {
+  email: EmailOutboxStatus;
   last_delivery: LastDelivery | null;
   org: string;
   queue: QueueCounts;
