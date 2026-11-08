@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 # Loose rule — any non-blank, no-whitespace identifier. Previously enforced an email shape
 # (`foo@bar`); relaxed per product decision so usernames like "claude" or "qa" are fine too.
@@ -17,8 +18,25 @@ class UserResponse(BaseModel):
     avatar_color: str | None = None
     role: str
     must_change_password: bool
+    # The member's GitHub handle (lead-set) and whether its numeric id is bound yet (D-19): My
+    # work tells a member without a handle why "Reviews requested" is empty. The numeric id
+    # itself is never exposed (T-04-19).
+    github_login: str | None = None
+    github_linked: bool = False
 
     model_config = {"from_attributes": True}
+
+    @model_validator(mode="before")
+    @classmethod
+    def _github_linked(cls, data: Any) -> Any:
+        """Derive `github_linked` from the bound id and drop the id itself."""
+        if isinstance(data, dict):
+            if "github_user_id" not in data:
+                return data
+            out = {k: v for k, v in data.items() if k != "github_user_id"}
+            return {**out, "github_linked": data["github_user_id"] is not None}
+        fields = {name: getattr(data, name) for name in cls.model_fields if hasattr(data, name)}
+        return {**fields, "github_linked": getattr(data, "github_user_id", None) is not None}
 
 
 class LoginRequest(BaseModel):

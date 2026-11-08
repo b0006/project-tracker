@@ -401,6 +401,8 @@ export type SetUserRoleApiArg = {
 };
 export type UserResponse = {
   avatar_color?: string | null;
+  github_linked?: boolean;
+  github_login?: string | null;
   id: number;
   is_active: boolean;
   must_change_password: boolean;

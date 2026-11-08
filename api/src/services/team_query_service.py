@@ -439,7 +439,7 @@ class MyWork:
     waiting_on_you: list[MentionRow]
     report: MyReport
     cycle_progress: CycleProgress
-    reviews: list = field(default_factory=list)  # Phase 4 fills it (review requests)
+    reviews: list[TeamPrRow] = field(default_factory=list)  # requested of the caller (D-26)
 
 
 async def _my_cycle_tickets(db: AsyncSession, actor: User, active: Cycle) -> list[Ticket]:
@@ -499,8 +499,9 @@ async def _waiting_on(db: AsyncSession, actor: User, now: datetime) -> list[Ment
 
 async def my_work(db: AsyncSession, *, actor: User, now: datetime | None = None) -> MyWork:
     """The caller's week: their active-cycle tickets grouped by status (with `stuck_days`), the
-    unread mentions waiting on them, their report status for the week (read only: this never
-    creates a draft) and the week's progress. Only the caller's data: there is no user argument."""
+    unread mentions waiting on them, the open PRs whose review is requested of them (D-26), their
+    report status for the week (read only: this never creates a draft) and the week's progress.
+    Only the caller's data: there is no user argument."""
     now = _now(now)
     active = await cycle_service.ensure_current(db, now)
     tickets = await _my_cycle_tickets(db, actor, active)
@@ -522,4 +523,5 @@ async def my_work(db: AsyncSession, *, actor: User, now: datetime | None = None)
             submitted_at=summary.submitted_at,
         ),
         cycle_progress=await cycle_progress(db, active),
+        reviews=await github_service.review_requests_for(db, actor),
     )

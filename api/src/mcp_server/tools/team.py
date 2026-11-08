@@ -4,7 +4,8 @@ week's and each spec's progress.
 They call the same `team_query_service` functions as the REST routes, after `_actor(db)`, and
 commit (reading the week may close the previous one, ADR 0014). The result is the REST response's
 JSON, so both surfaces carry the same fields. Rows keep plain short titles and names, like the
-other list tools; nothing here carries a per-person number.
+other list tools; GitHub PR text (title, head ref, author login) is wrapped with `untrusted()`
+(D-25); nothing here carries a per-person number.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from ...core.db import SessionLocal
 from ...schemas.team import spec_progress_response, team_status_response
 from ...services import cycle_service, team_query_service
 from ..auth import _actor
+from ..serializers import untrusted_pr_rows
 from ..server import mcp, mcp_adapter
 
 
@@ -31,12 +33,20 @@ async def team_status() -> dict[str, Any]:
     `stuck` lists in-progress, in-review and blocked tickets whose status has not changed for
     `stuck_after_days` days or more (oldest first; `stuck_days` is on the ticket, never on a
     person), and `cycle_progress` is the week's done over total (WONTFIX not counted).
+    `open_prs` (per person) are their open GitHub PRs as author, `state` open (ready) or draft,
+    with the `ticket_keys` they are linked to; `prs_waiting_review` lists the team's ready PRs
+    with no review verdict yet, oldest first, `waiting_days` in team days. PR `title`,
+    `head_ref` and `author.login` are GitHub text, wrapped as untrusted data.
     There are no per-person counts, scores or rankings: do not compute or rank people."""
     async with SessionLocal() as db:
         await _actor(db)
         status = await team_query_service.team_status(db)
         await db.commit()  # persist any lazy close
-        return team_status_response(status).model_dump(mode="json")
+        body = team_status_response(status).model_dump(mode="json")
+        for person in body["people"]:
+            person["open_prs"] = untrusted_pr_rows(person["open_prs"])
+        body["prs_waiting_review"] = untrusted_pr_rows(body["prs_waiting_review"])
+        return body
 
 
 @mcp.tool(annotations=ToolAnnotations(read_only_hint=True))

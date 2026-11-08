@@ -43,7 +43,8 @@ mapped to teammates) and `pr_summaries` (the most advanced driving PR per ticket
 page) read stored snapshots only. The team read model (D-26) takes its PR rows from here too:
 `open_prs_by_user` (each person's open ready and draft PRs as author) and `prs_waiting_review`
 (open ready PRs whose review state is `review_required`, oldest ready first), each one
-`ticket_git_links` query per request, a PR once per list with all its ticket keys.
+`ticket_git_links` query per request, a PR once per list with all its ticket keys; and
+`review_requests_for` (My work: open PRs where the caller's handle is a requested reviewer).
 
 No network code here, ever: anything that talks to api.github.com lives in the worker runners,
 which fetch first and then call this module in short transactions.
@@ -323,8 +324,31 @@ async def _existing_ticket_ids(db: AsyncSession, ids: Iterable[int]) -> set[int]
     return set(rows.scalars())
 
 
-def _reviewers(snap: PrSnapshot) -> list[dict[str, Any]]:
-    return [{"login": r.login, "id": r.github_id} for r in snap.requested_reviewers]
+def reviewer_entries(
+    reviewers: Iterable[ActorRef], previous: Iterable[Any], *, at: datetime
+) -> list[dict[str, Any]]:
+    """The stored `requested_reviewers_json`: `[{login, id, requested_at}]` in the snapshot's
+    order. A reviewer already stored (same numeric id, else same login ignoring case) keeps the
+    `requested_at` first seen; a new one is requested `at` (the snapshot's `updated_at`). Pure."""
+    seen: dict[Any, str] = {}
+    for entry in previous:
+        if not isinstance(entry, dict) or not isinstance(entry.get("requested_at"), str):
+            continue
+        if entry.get("id") is not None:
+            seen.setdefault(("id", entry["id"]), entry["requested_at"])
+        if isinstance(entry.get("login"), str):
+            seen.setdefault(("login", entry["login"].lower()), entry["requested_at"])
+    stamp = _iso(at)
+    return [
+        {
+            "login": r.login,
+            "id": r.github_id,
+            "requested_at": seen.get(("id", r.github_id))
+            or seen.get(("login", r.login.lower()))
+            or stamp,
+        }
+        for r in reviewers
+    ]
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -475,6 +499,7 @@ async def apply_pr_snapshot(
                 TicketGitLink.ci_state,
                 TicketGitLink.checks_json,
                 TicketGitLink.reviews_json,
+                TicketGitLink.requested_reviewers_json,
             )
             .where(
                 TicketGitLink.kind == "pr",
@@ -552,7 +577,11 @@ async def apply_pr_snapshot(
             "head_sha": snap.head_sha,
             "review_state": review_state_for(snap.state, snap.draft, reviews),
             "ci_state": ci_state,
-            "requested_reviewers_json": _reviewers(snap),
+            "requested_reviewers_json": reviewer_entries(
+                snap.requested_reviewers,
+                (base.requested_reviewers_json or []) if base is not None else [],
+                at=snap.updated_at,
+            ),
             "reviews_json": reviews,
             "checks_json": checks,
             "ready_at": ready_at,
@@ -1423,3 +1452,48 @@ async def prs_waiting_review(db: AsyncSession, *, today: date) -> list[TeamPrRow
 
 def _ts(dt: datetime) -> float:
     return dt.timestamp()
+
+
+async def review_requests_for(db: AsyncSession, user: User) -> list[TeamPrRow]:
+    """Open PRs (ready or draft) where `user` is a requested reviewer: an entry of
+    `requested_reviewers_json` with the user's bound numeric id, or (unbound entry or unbound
+    user) the user's `github_login` ignoring case. `requested_on` is the TEAM_TZ day of the
+    entry's `requested_at`, else of the snapshot. Oldest request first. A user without a handle
+    has none. One `ticket_git_links` query and one users query."""
+    from .team_query_service import team_date  # local: team_query_service imports this module
+
+    login = (user.github_login or "").lower()
+    if not login:
+        return []
+    gid = user.github_user_id
+
+    def requested_at(link: TicketGitLink) -> datetime | None:
+        for entry in link.requested_reviewers_json or []:
+            if not isinstance(entry, dict):
+                continue
+            eid, elogin = entry.get("id"), entry.get("login")
+            by_id = gid is not None and eid == gid
+            by_login = (
+                isinstance(elogin, str)
+                and elogin.lower() == login
+                and (gid is None or eid is None or eid == gid)
+            )
+            if by_id or by_login:
+                return _parse_iso(entry.get("requested_at")) or _stamp(link)
+        return None
+
+    asked: list[tuple[_OpenPr, datetime]] = []
+    for pr in await _open_prs(db):
+        when = requested_at(pr.rep)
+        if when is not None:
+            asked.append((pr, when))
+    authors = await _authors(db, [pr.rep for pr, _ in asked])
+    rows = [
+        (
+            _ts(when),
+            _team_pr_row(pr, authors[pr.rep.id], requested_on=team_date(when)),
+        )
+        for pr, when in asked
+    ]
+    rows.sort(key=lambda item: (item[0], item[1].repo, item[1].number))
+    return [row for _, row in rows]

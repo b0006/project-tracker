@@ -3189,6 +3189,22 @@
             ],
             "title": "Avatar Color"
           },
+          "github_linked": {
+            "default": false,
+            "title": "Github Linked",
+            "type": "boolean"
+          },
+          "github_login": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Github Login"
+          },
           "id": {
             "title": "Id",
             "type": "integer"

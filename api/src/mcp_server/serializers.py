@@ -113,6 +113,21 @@ def untrusted(text: str | None) -> str:
     return f"{UNTRUSTED_OPEN}{_neutralise(text or '')}{UNTRUSTED_CLOSE}"
 
 
+def untrusted_pr_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The REST `TeamPr` rows (team status, My work) with their GitHub text wrapped (D-25,
+    T-04-17): `title`, `head_ref` and `author.login` are org-member input. Every other field is
+    the REST value."""
+    return [
+        {
+            **row,
+            "title": untrusted(row.get("title")),
+            "head_ref": untrusted(row.get("head_ref")),
+            "author": {**row["author"], "login": untrusted(row["author"].get("login"))},
+        }
+        for row in rows
+    ]
+
+
 # History payload keys that hold user text, wherever they appear.
 _HISTORY_TEXT_KEYS = ("excerpt", "filename")
 _HISTORY_TEXT_FIELDS = ("title", "body_md")

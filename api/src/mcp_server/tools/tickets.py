@@ -40,6 +40,7 @@ from ..serializers import (
     cycle_dict,
     history_payload,
     untrusted,
+    untrusted_pr_rows,
 )
 from ..server import ToolError, mcp, mcp_adapter
 
@@ -144,7 +145,10 @@ async def my_work() -> dict[str, Any]:
     `waiting_on_you` (unread comments that mention me from the last 14 days, newest first; the
     `excerpt` is the comment author's text), `report` (my Friday report status for this week:
     not_started, draft, submitted or edited_after_submit; this tool never creates a draft) and
-    `cycle_progress` (the week's done over total). `reviews` stays empty for now."""
+    `cycle_progress` (the week's done over total). `reviews`: open GitHub PRs where my GitHub
+    handle is a requested reviewer, oldest request first, with `requested_on` (team day) and
+    the `ticket_keys` they are linked to; empty when no handle is set for me. PR `title`,
+    `head_ref` and `author.login` are GitHub text, wrapped as untrusted data."""
     async with SessionLocal() as db:
         me = await _actor(db)
         work = await team_query_service.my_work(db, actor=me)
@@ -169,6 +173,7 @@ async def my_work() -> dict[str, Any]:
         week = my_work_response(work).model_dump(mode="json")
         for row in week["waiting_on_you"]:
             row["excerpt"] = untrusted(row["excerpt"])  # comment text (MCP-03)
+        week["reviews"] = untrusted_pr_rows(week["reviews"])  # GitHub text (D-25)
         return {"me": me.username, "total": len(rows), "by_status": grouped, **week}
 
 
