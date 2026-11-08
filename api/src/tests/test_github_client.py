@@ -563,6 +563,81 @@ def test_the_client_has_no_write_back_methods():
     }
 
 
+# ── is_member_strict: the registration gate (05.1-16, D-28) ──────────────────────────────
+
+MEMBERS_PATH = "/orgs/ulbi-project-group-12/members/Ivan-Dev"
+
+
+async def test_is_member_strict_is_true_only_on_204():
+    gh, rec = make(lambda request: httpx.Response(204))
+    assert await gh.is_member_strict("ulbi-project-group-12", "Ivan-Dev") is True
+    assert [r.url.path for r in rec.requests] == [MEMBERS_PATH]
+    assert rec.requests[0].headers["authorization"] == f"Bearer {TOKEN}"
+
+
+async def test_is_member_strict_is_false_on_404():
+    gh, _ = make(lambda request: httpx.Response(404, json={"message": "Not Found"}))
+    assert await gh.is_member_strict("ulbi-project-group-12", "Ivan-Dev") is False
+
+
+async def test_is_member_strict_treats_a_302_as_an_outage():
+    """302 is GitHub's answer when the token's owner cannot see the members: unknown, so the
+    gate must not read it as either answer."""
+    location = "https://api.github.com/orgs/ulbi-project-group-12/public_members/Ivan-Dev"
+    gh, rec = make(lambda request: httpx.Response(302, headers={"location": location}))
+    with pytest.raises(GitHubUnavailable) as info:
+        await gh.is_member_strict("ulbi-project-group-12", "Ivan-Dev")
+    assert info.value.status == 302
+    assert len(rec.requests) == 1  # the redirect is never followed
+
+
+@pytest.mark.parametrize(
+    ("status", "headers", "error"),
+    [
+        (401, {}, GitHubTokenRejected),
+        (403, {"x-ratelimit-remaining": "0"}, GitHubRateLimited),
+        (403, {"retry-after": "30"}, GitHubRateLimited),
+        (403, {}, GitHubForbidden),
+        (429, {}, GitHubRateLimited),
+        (500, {}, GitHubUnavailable),
+        (503, {}, GitHubUnavailable),
+        (200, {}, GitHubUnavailable),  # a 2xx other than 204 is not a yes
+        (202, {}, GitHubUnavailable),
+    ],
+)
+async def test_is_member_strict_raises_on_every_other_answer(status, headers, error):
+    gh, _ = make(lambda request: httpx.Response(status, headers=headers))
+    with pytest.raises(error) as info:
+        await gh.is_member_strict("ulbi-project-group-12", "Ivan-Dev")
+    assert info.value.status == status
+    assert TOKEN not in str(info.value)
+
+
+@pytest.mark.parametrize("transport_error", [httpx.ConnectTimeout, httpx.ReadTimeout])
+async def test_is_member_strict_is_unavailable_on_a_transport_error(transport_error):
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise transport_error("boom", request=request)
+
+    gh, _ = make(handler)
+    with pytest.raises(GitHubUnavailable) as info:
+        await gh.is_member_strict("ulbi-project-group-12", "Ivan-Dev")
+    assert info.value.status is None
+
+
+@pytest.mark.parametrize(("org", "login"), [("not/an-org", "Ivan-Dev"), ("ulbi", "-bad-")])
+async def test_is_member_strict_checks_both_handles_before_any_request(org, login):
+    gh, rec = make(lambda request: httpx.Response(204))
+    with pytest.raises(InvalidRepoError):
+        await gh.is_member_strict(org, login)
+    assert rec.requests == []
+
+
+async def test_is_member_still_reads_a_302_as_not_a_member():
+    """The org invite (04-16) keeps the lenient reading, so it still tries the invite."""
+    gh, _ = make(lambda request: httpx.Response(302, headers={"location": "https://x"}))
+    assert await gh.is_member("ulbi-project-group-12", "Ivan-Dev") is False
+
+
 # ── list_open_pulls: discovery for resync all (04-12) ──────────────────────────────────────
 
 
