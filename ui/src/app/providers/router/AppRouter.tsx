@@ -62,6 +62,11 @@ const RoadmapPage = lazyWithRetry(() =>
   import('@/pages/RoadmapPage').then((m) => ({ default: m.RoadmapPage })),
 )
 
+// One phase (05.2-07): its own chunk, loaded on the first visit to a phase.
+const PhasePage = lazyWithRetry(() =>
+  import('@/pages/PhasePage').then((m) => ({ default: m.PhasePage })),
+)
+
 const PageFallback = ({ children }: { children: ReactNode }) => (
   <Suspense fallback={<Skeleton active title paragraph={{ rows: 8 }} />}>{children}</Suspense>
 )
@@ -143,6 +148,14 @@ export const AppRouter = () => (
         element={
           <PageFallback>
             <RoadmapPage />
+          </PageFallback>
+        }
+      />
+      <Route
+        path={RoutePaths.phase}
+        element={
+          <PageFallback>
+            <PhasePage />
           </PageFallback>
         }
       />

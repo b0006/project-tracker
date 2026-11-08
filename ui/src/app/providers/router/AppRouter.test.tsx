@@ -341,3 +341,13 @@ describe('AppRouter: /roadmap route', () => {
     await waitFor(() => expect(requests).toContain('/roadmap'))
   })
 })
+
+describe('AppRouter: /roadmap/:num route', () => {
+  it('loads the lazy Phase page for a member, with no lead gate', async () => {
+    renderRoute('member', '/roadmap/5')
+    // The mock answers every unknown path 404 not_found: the page asked and shows its 404 Result.
+    expect(await screen.findByText('No phase 5')).toBeInTheDocument()
+    expect(screen.queryByText('Leads only')).toBeNull()
+    expect(requests).toContain('/phases/5')
+  })
+})
