@@ -132,10 +132,10 @@ def test_the_writer_rule_sees_the_notice_writer():
     assert not _constructs(tree, {"ActivityEvent"})
 
 
-# The CHECK that lets a notice have no ticket event (model, migration 0014, and through
+# The CHECK that lets a notice have no ticket event (model, migration 0015, and through
 # `create_all` the test DB that conftest builds).
 _EVENTLESS_CHECK = "ck_notifications_event_or_reminder"
-MIGRATION_0014 = SRC.parent / "alembic" / "versions" / "0014_signin.py"
+MIGRATION_0015 = SRC.parent / "alembic" / "versions" / "0015_signin.py"
 
 
 def _model_check_text() -> str:
@@ -161,11 +161,11 @@ def test_eventless_reasons_mirror_the_notifications_check():
     assert reasons == {"report_reminder", "member_joined"}
 
 
-def test_the_model_check_is_the_migration_0014_check():
-    """The model (and so the conftest `create_all` schema) carries migration 0014's CHECK text."""
-    spec = importlib.util.spec_from_file_location("migration_0014", MIGRATION_0014)
+def test_the_model_check_is_the_migration_0015_check():
+    """The model (and so the conftest `create_all` schema) carries migration 0015's CHECK text."""
+    spec = importlib.util.spec_from_file_location("migration_0015", MIGRATION_0015)
     assert spec is not None and spec.loader is not None
     migration = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(migration)
     assert migration._NOTIFICATIONS_CHECK == _EVENTLESS_CHECK
-    assert _model_check_text() == migration._CHECK_0014
+    assert _model_check_text() == migration._CHECK_0015

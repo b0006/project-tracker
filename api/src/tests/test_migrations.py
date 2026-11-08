@@ -18,7 +18,7 @@ from src.core.security import verify_password
 
 API_ROOT = Path(__file__).resolve().parents[2]
 
-HEAD = "0014"
+HEAD = "0015"
 
 ALL_TRIGGERS = {
     "tickets_ai",
@@ -33,15 +33,19 @@ APPEND_ONLY_TRIGGERS = {
     "weekly_report_submissions_no_update",
     "weekly_report_submissions_no_delete",
 }
-# 0013: the docs history is append-only and the doc sections feed doc_sections_fts. A downgrade
-# below 0013 drops these five.
+# 0013: the docs history is append-only and the doc sections feed doc_sections_fts; 0014 adds the
+# three that feed doc_sections_stem_fts. A downgrade below 0013 drops these eight.
 DOCS_TRIGGERS = {
     "doc_page_versions_no_update",
     "doc_page_versions_no_delete",
     "doc_sections_ai",
     "doc_sections_ad",
     "doc_sections_au",
+    "doc_sections_stem_ai",
+    "doc_sections_stem_ad",
+    "doc_sections_stem_au",
 }
+_STEM_TRIGGERS = {"doc_sections_stem_ai", "doc_sections_stem_ad", "doc_sections_stem_au"}
 
 
 def _alembic(db: Path, *args: str) -> subprocess.CompletedProcess:
@@ -867,11 +871,14 @@ def test_0013_upgrade_from_0012_creates_the_docs_schema(db: Path):
     assert _version(db) == "0013"
     assert _names(db, "table") >= DOCS_TABLES | {"doc_sections_fts"}
     assert _names(db, "index") >= DOCS_INDEXES
-    assert _names(db, "trigger") >= ALL_TRIGGERS | APPEND_ONLY_TRIGGERS | DOCS_TRIGGERS
+    assert _names(db, "trigger") >= ALL_TRIGGERS | APPEND_ONLY_TRIGGERS | (
+        DOCS_TRIGGERS - _STEM_TRIGGERS
+    )
     assert _q(db, "SELECT id, username FROM users ORDER BY id") == users
     assert _q(db, "SELECT id, title FROM tickets") == [(1, "Kept")]
     assert "visibility" in _columns(db, "doc_pages")
     assert "visibility" in _columns(db, "doc_page_versions")
+    assert "lead_only" in _columns(db, "doc_comments")  # R2 WR-05
     assert _q(db, "SELECT visibility FROM doc_pages") == []
 
     _exec(db, (_INSERT_PAGE, ("product/login", "Login")), (_INSERT_VERSION, ()))
@@ -930,7 +937,74 @@ def test_0013_downgrade_drops_only_the_docs_schema(db: Path):
     assert _names(db, "trigger") >= ALL_TRIGGERS | APPEND_ONLY_TRIGGERS | DOCS_TRIGGERS
 
 
-# ── 0014: sign-in (D-01 as amended by D-27, D-06, D-13 + A4/A5, D-21) ────────────
+# ── 0014: docs search dual index (05 WR-01, R2 WR-02) ────────────────────────
+
+_FTS_SQL = "SELECT sql FROM sqlite_master WHERE name = 'doc_sections_fts'"
+_STEM_SQL = "SELECT sql FROM sqlite_master WHERE name = 'doc_sections_stem_fts'"
+_PREFIX = "SELECT rowid FROM doc_sections_fts WHERE doc_sections_fts MATCH ?"
+_STEM = "SELECT rowid FROM doc_sections_stem_fts WHERE doc_sections_stem_fts MATCH ?"
+_INSERT_SECTION_2 = (
+    "INSERT INTO doc_sections (page_id, anchor, heading, level, position, text) "
+    "VALUES (1, 'conventions', 'Conventions', 2, 2, 'authentication and migrations')"
+)
+
+
+def test_0014_builds_the_unstemmed_and_the_stemmed_docs_index_and_keeps_every_section(db: Path):
+    _ok(db, "upgrade", "0013")
+    _exec(
+        db,
+        (_INSERT_PAGE, ("product/login", "Login")),
+        (_INSERT_SECTION, ()),
+        (_INSERT_SECTION_2, ()),
+    )
+    # Porter stems: a partly typed word finds nothing under 0013.
+    assert _q(db, _PREFIX, ('"authenticat"*',)) == []
+    tickets_sql = _q(
+        db, "SELECT sql FROM sqlite_master WHERE name IN ('tickets_fts', 'comments_fts')"
+    )
+    triggers = _names(db, "trigger")
+
+    _ok(db, "upgrade", "0014")
+
+    assert _version(db) == "0014"
+    [(sql,)] = _q(db, _FTS_SQL)
+    assert "unicode61 remove_diacritics 2" in sql and "porter" not in sql
+    [(stem_sql,)] = _q(db, _STEM_SQL)
+    assert "porter unicode61 remove_diacritics 2" in stem_sql
+    # The existing sections were refilled from doc_sections, and prefixes now match.
+    assert _q(db, _PREFIX, ('"authenticat"*',)) == [(2,)]
+    assert _q(db, _PREFIX, ('"conventi"*',)) == [(2,)]
+    assert _q(db, _PREFIX, ("flight",)) == [(1,)]
+    # The stem index was refilled too: a longer inflected word finds the stored form.
+    assert _q(db, _STEM, ('"migration"',)) == [(2,)]
+    assert _q(db, _STEM, ('"authenticated"',)) == [(2,)]
+    assert _q(db, _PREFIX, ('"authenticated"*',)) == []
+    # The triggers follow the new table, the stem index has its own three; tickets and comments
+    # FTS are untouched.
+    assert _names(db, "trigger") == triggers | _STEM_TRIGGERS
+    assert _q(
+        db, "SELECT sql FROM sqlite_master WHERE name IN ('tickets_fts', 'comments_fts')"
+    ) == (tickets_sql)
+    _exec(db, ("DELETE FROM doc_sections WHERE id = 1", ()))
+    assert _q(db, _PREFIX, ("flight",)) == []
+    _exec(db, ("UPDATE doc_sections SET text = 'refreshed tokens' WHERE id = 2", ()))
+    assert _q(db, _PREFIX, ('"refresh"*',)) == [(2,)]
+    assert _q(db, _PREFIX, ('"authenticat"*',)) == []
+    assert _q(db, _STEM, ('"refreshing"',)) == [(2,)]
+    assert _q(db, _STEM, ("flight",)) == []
+
+    _ok(db, "downgrade", "0013")
+    [(sql,)] = _q(db, _FTS_SQL)
+    assert "porter unicode61" in sql
+    assert _q(db, _PREFIX, ("refreshed",)) == [(2,)]
+    assert _q(db, _STEM_SQL) == []
+    assert _names(db, "trigger") == triggers
+
+    _ok(db, "upgrade", "head")
+    assert _q(db, _STEM, ('"refreshing"',)) == [(2,)]
+
+
+# ── 0015: sign-in (D-01 as amended by D-27, D-06, D-13 + A4/A5, D-21) ────────────
 
 SIGNIN_TABLES = {"auth_links", "outbound_emails"}
 SIGNIN_INDEXES = {
@@ -956,7 +1030,7 @@ _INSERT_OUTBOUND = (
 _NOTE_COLUMNS = "id, user_id, event_id, reason, link, read_at, created_at"
 
 
-def _seed_0013(db: Path) -> None:
+def _seed_0014(db: Path) -> None:
     _exec(
         db,
         (_INSERT_USER, ("andrew", "Andrew")),
@@ -976,17 +1050,17 @@ def _seed_0013(db: Path) -> None:
     )
 
 
-def test_0014_upgrade_from_0013_keeps_rows_and_adds_the_signin_schema(db: Path):
-    _ok(db, "upgrade", "0013")
-    _seed_0013(db)
+def test_0015_upgrade_from_0014_keeps_rows_and_adds_the_signin_schema(db: Path):
+    _ok(db, "upgrade", "0014")
+    _seed_0014(db)
     users = _q(db, "SELECT id, username, name, password_hash, is_active, is_system FROM users")
     notes = _q(db, f"SELECT {_NOTE_COLUMNS} FROM notifications ORDER BY id")
     triggers = _names(db, "trigger")
     assert triggers >= ALL_TRIGGERS | APPEND_ONLY_TRIGGERS | DOCS_TRIGGERS
 
-    _ok(db, "upgrade", "0014")
+    _ok(db, "upgrade", "0015")
 
-    assert _version(db) == "0014"
+    assert _version(db) == "0015"
     # Every users and notifications row and every trigger survive (the rebuild is notifications
     # only; users gets plain ADD COLUMNs).
     assert (
@@ -1059,9 +1133,9 @@ def test_0014_upgrade_from_0013_keeps_rows_and_adds_the_signin_schema(db: Path):
         )
 
 
-def test_0014_downgrade_restores_0013(db: Path):
-    _ok(db, "upgrade", "0013")
-    _seed_0013(db)
+def test_0015_downgrade_restores_0014(db: Path):
+    _ok(db, "upgrade", "0014")
+    _seed_0014(db)
     _ok(db, "upgrade", "head")
     _exec(
         db,
@@ -1076,9 +1150,9 @@ def test_0014_downgrade_restores_0013(db: Path):
     )
     triggers = _names(db, "trigger")
 
-    _ok(db, "downgrade", "0013")
+    _ok(db, "downgrade", "0014")
 
-    assert _version(db) == "0013"
+    assert _version(db) == "0014"
     # Only the member_joined rows go; the ticket notification and the report reminder stay.
     assert _q(db, "SELECT user_id, event_id, reason, link FROM notifications ORDER BY id") == [
         (2, 1, "assigned", None),

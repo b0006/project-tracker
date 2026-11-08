@@ -2,6 +2,6 @@
 
 from __future__ import annotations
 
-from . import cycles, github, reports, team, tickets, users
+from . import cycles, docs, github, reports, team, tickets, users
 
-__all__ = ["cycles", "github", "reports", "team", "tickets", "users"]
+__all__ = ["cycles", "docs", "github", "reports", "team", "tickets", "users"]

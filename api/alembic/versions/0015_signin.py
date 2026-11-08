@@ -27,12 +27,12 @@ as in 0012: no FTS, no triggers, nothing references it), which needs foreign key
 0012 CHECK. Timestamps are DateTime(timezone=True); the models wrap them in UTCDateTime. No app
 import.
 
-Renumbering (A14): Lane B also claims 0014. If `main` already has a 0014 at merge time, rename
-this file to the next free number, set `down_revision` to main's head and update `HEAD` in
-test_migrations.py (05.1-21 carries the checklist).
+Renumbered (A14): written as 0014 on lane A; `main` took 0014 for the Phase 5 docs search dual
+index first, so at the merge this file became 0015 on top of main's 0014 (05.1-21 merge
+checklist).
 
-Revision ID: 0014
-Revises: 0013
+Revision ID: 0015
+Revises: 0014
 Create Date: 2026-11-08
 
 """
@@ -44,14 +44,14 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0014"
-down_revision: str | None = "0013"
+revision: str = "0015"
+down_revision: str | None = "0014"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 _NOTIFICATIONS_CHECK = "ck_notifications_event_or_reminder"
 _CHECK_0012 = "event_id IS NOT NULL OR reason = 'report_reminder'"
-_CHECK_0014 = "event_id IS NOT NULL OR reason IN ('report_reminder', 'member_joined')"
+_CHECK_0015 = "event_id IS NOT NULL OR reason IN ('report_reminder', 'member_joined')"
 
 
 def _ts(name: str, nullable: bool = False) -> sa.Column:
@@ -137,7 +137,7 @@ def upgrade() -> None:
                 nullable=True,
             )
         )
-        b.create_check_constraint(_NOTIFICATIONS_CHECK, _CHECK_0014)
+        b.create_check_constraint(_NOTIFICATIONS_CHECK, _CHECK_0015)
 
 
 def downgrade() -> None:

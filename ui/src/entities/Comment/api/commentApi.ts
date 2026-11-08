@@ -32,6 +32,8 @@ export const commentApi = rtkApi.injectEndpoints({
       invalidatesTags: (_r, _e, { id, ticketId }) => [
         { type: 'Comment', id },
         { type: 'Comment', id: `TICKET-${ticketId}` },
+        // The ticket's doc_links come from its comments too (D-09), so the Docs card refetches.
+        { type: 'Ticket', id: ticketId },
         'team',
       ],
     }),
@@ -40,6 +42,8 @@ export const commentApi = rtkApi.injectEndpoints({
       invalidatesTags: (_r, _e, { id, ticketId }) => [
         { type: 'Comment', id },
         { type: 'Comment', id: `TICKET-${ticketId}` },
+        // The ticket's doc_links come from its comments too (D-09), so the Docs card refetches.
+        { type: 'Ticket', id: ticketId },
         'team',
       ],
     }),

@@ -1,11 +1,14 @@
-import type { CSSProperties, ReactNode } from 'react'
-import ReactMarkdown, { type Components } from 'react-markdown'
+import { createContext, useContext, useId, useMemo, type CSSProperties, type JSX, type ReactNode } from 'react'
+import ReactMarkdown, { type Components, type ExtraProps, type Options } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeSanitize from 'rehype-sanitize'
 import { Link } from 'react-router-dom'
 import { theme } from 'antd'
-import { getRouteTicket } from '@/shared/const/router'
+import { attachmentPath } from '@/shared/api'
+import { getRouteTicket, RoutePaths } from '@/shared/const/router'
 import { formatTicketKey, parseTicketRef } from '@/shared/lib/tickets/ticketKey'
+import { AttachmentImage, AttachmentLink } from './AttachmentFile'
+import { CLOBBER_PREFIX, FOOTNOTE_LABEL_ID, footnotePrefix } from './footnoteIds'
 import { hastText, rehypeHeadingIds } from './rehypeHeadingIds'
 
 interface Props {
@@ -21,22 +24,63 @@ interface Props {
 
 type Token = ReturnType<typeof theme.useToken>['token']
 
-const HEADING_TAGS = ['h1', 'h2', 'h3', 'h4'] as const
-const EXTERNAL = /^(https?:|mailto:)/i
+type HeadingTag = 'h1' | 'h2' | 'h3' | 'h4'
+const SCHEME = /^[a-z][a-z\d+.-]*:/i
 const HTTP = /^https?:/i
+const MAILTO = /^mailto:/i
 const NEW_TAB = { target: '_blank', rel: 'noopener noreferrer' } as const
 
+// The first path segment of every app route (`docs`, `tickets`, `board`, ...): only these paths are
+// router links, matched case-insensitively as the router matches them (`/Docs/x`, R2 IN-05). Server
+// paths on this origin (`/mcp`, `/healthz`) and anything else stay plain same-tab links, never the
+// catch-all (CR-01); an attachment (`/api/v1/attachments/5`) is fetched with the token (R2 WR-01).
+const APP_SEGMENTS = new Set(
+  Object.values(RoutePaths)
+    .map((route) => route.split('/')[1])
+    .filter(Boolean),
+)
+
+const isAppRoute = (path: string): boolean => {
+  const segment = /^\/([^/?#]*)/.exec(path)?.[1] ?? ''
+  return segment === '' || APP_SEGMENTS.has(segment.toLowerCase())
+}
+
+/** Where a link goes: an app route (router link), another path on this origin (plain link), an
+ * in-page `#anchor`, or off-site (new tab). null: no link at all, only its text. */
+type LinkTarget = { kind: 'route' | 'server' | 'hash' | 'external'; href: string }
+
+/** The path, search and hash of a URL on this origin; null for another origin, or for a path that
+ * starts with `//` or `/\`, which a browser or the router reads as another host (WR-01). */
+const sameOriginPath = (url: URL): string | null => {
+  if (url.origin !== window.location.origin) return null
+  const path = `${url.pathname}${url.search}${url.hash}`
+  return path.startsWith('//') || path.startsWith('/\\') ? null : path
+}
+
+const onThisOrigin = (url: URL): LinkTarget | null => {
+  const path = sameOriginPath(url)
+  if (path === null) return null
+  return { kind: isAppRoute(path) ? 'route' : 'server', href: path }
+}
+
 /**
- * The in-app path for an href, or null. A single leading `/` (never `//` or `/\`, which browsers
- * read as another host) is a path in this app; an absolute http(s) URL counts only when its
- * origin is exactly this window's origin. Everything else leaves the app (D-09, D-17, U29).
+ * The target of a markdown href (D-09, D-17, U29). An absolute http(s) URL on exactly this
+ * window's origin and every relative reference (`/docs/x`, `../guides/x`, `?a=1`), resolved against
+ * the current page as a browser would, become paths on this origin; a protocol-relative `//host`
+ * is refused. Other http(s) URLs and mailto open in a new tab; any other scheme is no link.
  */
-const inAppPath = (href: string): string | null => {
-  if (href.startsWith('/')) return href[1] === '/' || href[1] === '\\' ? null : href
-  if (!HTTP.test(href)) return null
+const linkTarget = (href: string): LinkTarget | null => {
+  if (href.startsWith('#')) return { kind: 'hash', href }
+  if (href.startsWith('//') || href.startsWith('/\\') || href.startsWith('\\')) return null
   try {
-    const url = new URL(href)
-    return url.origin === window.location.origin ? `${url.pathname}${url.search}${url.hash}` : null
+    if (SCHEME.test(href)) {
+      if (MAILTO.test(href)) return { kind: 'external', href }
+      if (!HTTP.test(href)) return null
+      const url = new URL(href)
+      if (url.origin !== window.location.origin) return { kind: 'external', href }
+      return onThisOrigin(url)
+    }
+    return onThisOrigin(new URL(href, window.location.href))
   } catch {
     return null
   }
@@ -50,7 +94,7 @@ const hostOf = (href: string): string => {
   }
 }
 
-const headingStyles = (token: Token): Record<(typeof HEADING_TAGS)[number], CSSProperties> => {
+const headingStyles = (token: Token): Record<HeadingTag, CSSProperties> => {
   const base: CSSProperties = { fontWeight: 600, scrollMarginTop: 80 }
   return {
     h1: { ...base, fontSize: token.fontSizeHeading3, lineHeight: 1.3333, margin: '0 0 16px' },
@@ -67,10 +111,290 @@ const headingStyles = (token: Token): Record<(typeof HEADING_TAGS)[number], CSSP
   }
 }
 
+interface MdContextValue {
+  token: Token
+  docs: boolean
+  ticketRe: RegExp
+  headingStyle: ReturnType<typeof headingStyles>
+  renderHeadingLink?: (anchor: string, text: string) => ReactNode
+  /** This instance's footnotes label id (remark-rehype gives every instance the same one). */
+  footnoteLabelId: string
+}
+
+// What the module-level components below read. Passing it through context (not closures built in
+// render) keeps every component identity stable, so a re-render (a refetch on focus, a new
+// `renderHeadingLink`) updates headings and their Copy link in place instead of remounting them,
+// and focus on a heading or its button survives (WR-03).
+const MdContext = createContext<MdContextValue | null>(null)
+
+// True inside a link: an external image there renders as text, never a link inside a link (WR-04).
+const InLinkContext = createContext(false)
+
+const useMd = (): MdContextValue => {
+  const value = useContext(MdContext)
+  if (!value) throw new Error('Markdown components render only inside <Markdown>')
+  return value
+}
+
+type Props_<T extends keyof JSX.IntrinsicElements> = JSX.IntrinsicElements[T] & ExtraProps
+
+/** The element's own props, without react-markdown's hast `node` (never a DOM attribute). */
+const domProps = <T extends ExtraProps>(props: T): Omit<T, 'node'> => {
+  const copy = { ...props }
+  delete copy.node
+  return copy
+}
+
+const MdImg = ({ src, alt }: Props_<'img'>) => {
+  const inLink = useContext(InLinkContext)
+  const url = typeof src === 'string' ? src : ''
+  const target = url ? linkTarget(url) : null
+  const file = target?.kind === 'server' ? attachmentPath(target.href) : null
+  if (file) return <AttachmentImage path={file} alt={alt} inLink={inLink} />
+  // A relative src (`img.png`) resolves against whatever page shows the markdown, so it never
+  // names a real file (the SPA answers index.html): its alt text instead (R2 IN-05).
+  const rooted = url.startsWith('/') || SCHEME.test(url)
+  if (rooted && target && (target.kind === 'route' || target.kind === 'server')) {
+    return <img src={target.href} alt={alt ?? ''} style={{ maxWidth: '100%', borderRadius: 4 }} />
+  }
+  if (target?.kind === 'external' && HTTP.test(url)) {
+    const label = `Image: ${alt || hostOf(url)}`
+    if (inLink) return <>{label}</>
+    return (
+      <a href={url} {...NEW_TAB}>
+        {label}
+      </a>
+    )
+  }
+  return alt ? <>{alt}</> : null
+}
+
+// The sanitiser prefixes every generated id (and aria-describedby) with CLOBBER_PREFIX; footnote
+// hrefs are generated too, so they get the same prefix to keep pointing at their targets.
+const isFootnoteLink = (props: Record<string, unknown>) =>
+  'data-footnote-ref' in props || 'data-footnote-backref' in props
+
+// Everything else the sanitiser kept (`id`, `className`, `aria-*`, `data-footnote-*`) is passed
+// through, so footnote references and back-references keep their ids and targets (WR-09).
+const MdLink = (props: Props_<'a'>) => {
+  const { footnoteLabelId } = useMd()
+  const { href, children, ...rest } = domProps(props)
+  if (rest['aria-describedby'] === FOOTNOTE_LABEL_ID) rest['aria-describedby'] = footnoteLabelId
+  const footnoteHref =
+    href?.startsWith('#') && isFootnoteLink(rest) ? `#${CLOBBER_PREFIX}${href.slice(1)}` : href
+  const target = footnoteHref ? linkTarget(footnoteHref) : null
+  if (!target) return <>{children}</>
+  const inner = <InLinkContext.Provider value>{children}</InLinkContext.Provider>
+  if (target.kind === 'route') {
+    return (
+      <Link {...rest} to={target.href}>
+        {inner}
+      </Link>
+    )
+  }
+  const file = target.kind === 'server' ? attachmentPath(target.href) : null
+  if (file) {
+    return (
+      <AttachmentLink {...rest} href={file}>
+        {inner}
+      </AttachmentLink>
+    )
+  }
+  return (
+    <a {...rest} href={target.href} {...(target.kind === 'external' && NEW_TAB)}>
+      {inner}
+    </a>
+  )
+}
+
+const MdParagraph = ({ children: inner }: Props_<'p'>) => {
+  const { ticketRe } = useMd()
+  return (
+    <p style={{ margin: '0 0 8px 0', overflowWrap: 'anywhere' }}>
+      {autolinkTickets(inner, ticketRe)}
+    </p>
+  )
+}
+
+const MdListItem = ({ id, className, children: inner }: Props_<'li'>) => {
+  const { ticketRe } = useMd()
+  // `id` is a footnote definition's target; `className` marks task list items.
+  return (
+    <li id={id} className={className} style={{ overflowWrap: 'anywhere' }}>
+      {autolinkTickets(inner, ticketRe)}
+    </li>
+  )
+}
+
+const MdPre = ({ children: inner }: Props_<'pre'>) => {
+  const { token, docs } = useMd()
+  return (
+    <pre
+      style={{
+        overflowX: 'auto',
+        maxWidth: '100%',
+        ...(docs && {
+          fontFamily: token.fontFamilyCode,
+          fontSize: token.fontSizeSM,
+          lineHeight: 1.6667,
+          background: token.colorFillTertiary,
+          border: `1px solid ${token.colorBorderSecondary}`,
+          borderRadius: token.borderRadiusSM,
+          padding: 16,
+          margin: '0 0 8px',
+        }),
+      }}
+    >
+      {inner}
+    </pre>
+  )
+}
+
+const MdTable = ({ children: inner }: Props_<'table'>) => {
+  const { docs } = useMd()
+  return (
+    <div style={{ overflowX: 'auto', maxWidth: '100%', margin: '0 0 8px' }}>
+      <table style={docs ? { borderCollapse: 'collapse' } : undefined}>{inner}</table>
+    </div>
+  )
+}
+
+/** Outside docs mode only the footnotes label needs a change: hidden, as on GitHub. */
+const BaseH2 = (props: Props_<'h2'>) => {
+  const { footnoteLabelId } = useMd()
+  const { style, ...rest } = domProps(props)
+  if (!isScreenReaderOnly(rest.className)) return <h2 {...rest} style={style} />
+  return <h2 {...rest} id={labelId(rest.id, footnoteLabelId)} style={VISUALLY_HIDDEN} />
+}
+
+/** The footnotes label's id, made this instance's own (R2 IN-02). */
+const labelId = (id: string | undefined, own: string) => (id === FOOTNOTE_LABEL_ID ? own : id)
+
+const BASE_COMPONENTS: Components = {
+  img: MdImg,
+  h2: BaseH2,
+  a: MdLink,
+  p: MdParagraph,
+  li: MdListItem,
+  pre: MdPre,
+  table: MdTable,
+}
+
+// remark-gfm's screen-reader-only "Footnotes" label: hidden, as on GitHub, never a docs section.
+const VISUALLY_HIDDEN: CSSProperties = {
+  position: 'absolute',
+  width: 1,
+  height: 1,
+  padding: 0,
+  margin: -1,
+  overflow: 'hidden',
+  clip: 'rect(0, 0, 0, 0)',
+  whiteSpace: 'nowrap',
+  border: 0,
+}
+
+const isScreenReaderOnly = (className: unknown) =>
+  typeof className === 'string' && className.split(/\s+/).includes('sr-only')
+
+/** A docs-mode h1-h4: the server's anchor as its id, focusable for deep links, the link slot. */
+const docHeading = (Tag: HeadingTag) =>
+  function DocHeading({ node, id, className, children: inner }: Props_<typeof Tag>) {
+    const { headingStyle, renderHeadingLink, footnoteLabelId } = useMd()
+    if (isScreenReaderOnly(className)) {
+      return (
+        <Tag id={labelId(id, footnoteLabelId)} className={className} style={VISUALLY_HIDDEN}>
+          {inner}
+        </Tag>
+      )
+    }
+    return (
+      <Tag id={id} className={className} tabIndex={-1} style={headingStyle[Tag]}>
+        {inner}
+        {id ? renderHeadingLink?.(id, node ? hastText(node) : '') : null}
+      </Tag>
+    )
+  }
+
+/** A docs-mode h5/h6: an anchor and focusable (a deep link can land there), no link slot. */
+const minorHeading = (Tag: 'h5' | 'h6') =>
+  function MinorHeading({ id, className, children: inner }: Props_<typeof Tag>) {
+    return (
+      <Tag id={id} className={className} tabIndex={-1} style={{ scrollMarginTop: 80 }}>
+        {inner}
+      </Tag>
+    )
+  }
+
+const cellStyle = (token: Token): CSSProperties => ({
+  border: `1px solid ${token.colorBorderSecondary}`,
+  padding: '4px 8px',
+})
+
+const DocTh = ({ children: inner, style }: Props_<'th'>) => {
+  const { token } = useMd()
+  return (
+    <th
+      style={{ ...style, ...cellStyle(token), background: token.colorFillTertiary, fontWeight: 600 }}
+    >
+      {inner}
+    </th>
+  )
+}
+
+const DocTd = ({ children: inner, style }: Props_<'td'>) => {
+  const { token } = useMd()
+  return <td style={{ ...style, ...cellStyle(token) }}>{inner}</td>
+}
+
+const DocStrong = ({ children: inner }: Props_<'strong'>) => (
+  <strong style={{ fontWeight: 600 }}>{inner}</strong>
+)
+
+const DocBlockquote = ({ children: inner }: Props_<'blockquote'>) => {
+  const { token } = useMd()
+  return (
+    <blockquote
+      style={{
+        margin: '0 0 8px',
+        padding: '0 0 0 12px',
+        borderLeft: `4px solid ${token.colorBorder}`,
+        color: token.colorTextSecondary,
+      }}
+    >
+      {inner}
+    </blockquote>
+  )
+}
+
+const DOCS_COMPONENTS: Components = {
+  ...BASE_COMPONENTS,
+  h1: docHeading('h1'),
+  h2: docHeading('h2'),
+  h3: docHeading('h3'),
+  h4: docHeading('h4'),
+  h5: minorHeading('h5'),
+  h6: minorHeading('h6'),
+  th: DocTh,
+  td: DocTd,
+  strong: DocStrong,
+  blockquote: DocBlockquote,
+}
+
+type PluggableList = NonNullable<Options['rehypePlugins']>
+
+const BASE_REHYPE: PluggableList = [rehypeSanitize]
+const DOCS_REHYPE: PluggableList = [rehypeSanitize, rehypeHeadingIds]
+const REMARK: PluggableList = [remarkGfm]
+// remark-rehype's own prefix is only the instance's footnote prefix: rehype-sanitize adds
+// `user-content-` to every generated id itself, and with both the default `user-content-` came out
+// twice and no footnote link had a target (WR-09).
+
 /**
  * Renders markdown, sanitised by rehype-sanitize (no raw HTML). Autolinks `UL-42`, `ul-42` and
- * (unless `ticketHashRefs` is false) `#42` ticket refs to their detail pages. Links to this app
- * open in the same tab as router links, other http(s) and mailto links in a new tab; external
+ * (unless `ticketHashRefs` is false) `#42` ticket refs to their detail pages. Links to an app route
+ * open in the same tab as router links; attachment links and images load with the access token
+ * (an image opens in a new tab, another file downloads); other paths on this origin (`/api`,
+ * `/mcp`) are plain same-tab links, other http(s) and mailto links open in a new tab; external
  * images render as links because the CSP allows only same-origin images. Wide code blocks and
  * tables scroll inside their own box.
  */
@@ -81,116 +405,38 @@ export const Markdown = ({
   ticketHashRefs = true,
 }: Props) => {
   const { token } = theme.useToken()
-  if (!children) return <span style={{ color: token.colorTextTertiary }}>—</span>
-
   const ticketRe = ticketHashRefs ? TICKET_RE : TICKET_KEY_RE
-  const cellBorder = `1px solid ${token.colorBorderSecondary}`
-
-  const components: Components = {
-    img: ({ src, alt }) => {
-      const url = typeof src === 'string' ? src : ''
-      if (url && inAppPath(url) !== null) {
-        return <img src={url} alt={alt ?? ''} style={{ maxWidth: '100%', borderRadius: 4 }} />
-      }
-      if (url && HTTP.test(url)) {
-        return (
-          <a href={url} {...NEW_TAB}>
-            Image: {alt || hostOf(url)}
-          </a>
-        )
-      }
-      return alt ? <>{alt}</> : null
-    },
-    a: ({ href, children: inner }) => {
-      if (!href) return <>{inner}</>
-      const path = inAppPath(href)
-      if (path !== null) return <Link to={path}>{inner}</Link>
-      if (href.startsWith('#')) return <a href={href}>{inner}</a>
-      if (EXTERNAL.test(href)) {
-        return (
-          <a href={href} {...NEW_TAB}>
-            {inner}
-          </a>
-        )
-      }
-      return <>{inner}</>
-    },
-    p: ({ children: inner }) => (
-      <p style={{ margin: '0 0 8px 0', overflowWrap: 'anywhere' }}>
-        {autolinkTickets(inner, ticketRe)}
-      </p>
-    ),
-    li: ({ children: inner }) => (
-      <li style={{ overflowWrap: 'anywhere' }}>{autolinkTickets(inner, ticketRe)}</li>
-    ),
-    pre: ({ children: inner }) => (
-      <pre
-        style={{
-          overflowX: 'auto',
-          maxWidth: '100%',
-          ...(headingIds && {
-            fontFamily: token.fontFamilyCode,
-            fontSize: token.fontSizeSM,
-            lineHeight: 1.6667,
-            background: token.colorFillTertiary,
-            border: cellBorder,
-            borderRadius: token.borderRadiusSM,
-            padding: 16,
-            margin: '0 0 8px',
-          }),
-        }}
-      >
-        {inner}
-      </pre>
-    ),
-    table: ({ children: inner }) => (
-      <div style={{ overflowX: 'auto', maxWidth: '100%', margin: '0 0 8px' }}>
-        <table style={headingIds ? { borderCollapse: 'collapse' } : undefined}>{inner}</table>
-      </div>
-    ),
-  }
-
-  if (headingIds) {
-    const styles = headingStyles(token)
-    for (const Tag of HEADING_TAGS) {
-      components[Tag] = ({ node, id, children: inner }) => (
-        <Tag id={id} tabIndex={-1} style={styles[Tag]}>
-          {inner}
-          {id !== undefined && renderHeadingLink?.(id, node ? hastText(node) : '')}
-        </Tag>
-      )
-    }
-    const cell: CSSProperties = { border: cellBorder, padding: '4px 8px' }
-    components.th = ({ children: inner, style }) => (
-      <th style={{ ...style, ...cell, background: token.colorFillTertiary, fontWeight: 600 }}>
-        {inner}
-      </th>
-    )
-    components.td = ({ children: inner, style }) => <td style={{ ...style, ...cell }}>{inner}</td>
-    components.strong = ({ children: inner }) => <strong style={{ fontWeight: 600 }}>{inner}</strong>
-    components.blockquote = ({ children: inner }) => (
-      <blockquote
-        style={{
-          margin: '0 0 8px',
-          padding: '0 0 0 12px',
-          borderLeft: `4px solid ${token.colorBorder}`,
-          color: token.colorTextSecondary,
-        }}
-      >
-        {inner}
-      </blockquote>
-    )
-  }
+  const instanceId = useId()
+  const prefix = footnotePrefix(headingIds, instanceId)
+  const remarkRehype = useMemo<Options['remarkRehypeOptions']>(
+    () => ({ clobberPrefix: prefix }),
+    [prefix],
+  )
+  const ctx = useMemo<MdContextValue>(
+    () => ({
+      token,
+      docs: headingIds,
+      ticketRe,
+      headingStyle: headingStyles(token),
+      renderHeadingLink,
+      footnoteLabelId: `${CLOBBER_PREFIX}${prefix}footnote-label`,
+    }),
+    [token, headingIds, ticketRe, renderHeadingLink, prefix],
+  )
+  if (!children) return <span style={{ color: token.colorTextTertiary }}>—</span>
 
   return (
     <div className="markdown-body" style={{ lineHeight: 1.6, overflowWrap: 'anywhere' }}>
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        rehypePlugins={headingIds ? [rehypeSanitize, rehypeHeadingIds] : [rehypeSanitize]}
-        components={components}
-      >
-        {children}
-      </ReactMarkdown>
+      <MdContext.Provider value={ctx}>
+        <ReactMarkdown
+          remarkPlugins={REMARK}
+          remarkRehypeOptions={remarkRehype}
+          rehypePlugins={headingIds ? DOCS_REHYPE : BASE_REHYPE}
+          components={headingIds ? DOCS_COMPONENTS : BASE_COMPONENTS}
+        >
+          {children}
+        </ReactMarkdown>
+      </MdContext.Provider>
     </div>
   )
 }

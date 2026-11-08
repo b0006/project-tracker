@@ -2,6 +2,7 @@ import { rtkApi as api } from "../rtkApi";
 export const addTagTypes = [
   "auth",
   "cycles",
+  "docs",
   "github",
   "team",
   "reports",
@@ -153,6 +154,130 @@ const injectedRtkApi = api
       >({
         query: (queryArg) => ({ url: `/cycles/${queryArg.cycle}/unassigned` }),
         providesTags: ["cycles"],
+      }),
+      deleteDocComment: build.mutation<
+        DeleteDocCommentApiResponse,
+        DeleteDocCommentApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/docs/comments/${queryArg.commentId}`,
+          method: "DELETE",
+        }),
+        invalidatesTags: ["docs"],
+      }),
+      editDocComment: build.mutation<
+        EditDocCommentApiResponse,
+        EditDocCommentApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/docs/comments/${queryArg.commentId}`,
+          method: "PATCH",
+          body: queryArg.docCommentPatch,
+        }),
+        invalidatesTags: ["docs"],
+      }),
+      createDocPage: build.mutation<
+        CreateDocPageApiResponse,
+        CreateDocPageApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/docs/pages`,
+          method: "POST",
+          body: queryArg.docCreateRequest,
+        }),
+        invalidatesTags: ["docs"],
+      }),
+      getDocPage: build.query<GetDocPageApiResponse, GetDocPageApiArg>({
+        query: (queryArg) => ({ url: `/docs/pages/by-path/${queryArg.path}` }),
+        providesTags: ["docs"],
+      }),
+      saveDocPage: build.mutation<SaveDocPageApiResponse, SaveDocPageApiArg>({
+        query: (queryArg) => ({
+          url: `/docs/pages/${queryArg.pageId}`,
+          method: "PUT",
+          body: queryArg.docSaveRequest,
+        }),
+        invalidatesTags: ["docs"],
+      }),
+      archiveDocPage: build.mutation<
+        ArchiveDocPageApiResponse,
+        ArchiveDocPageApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/docs/pages/${queryArg.pageId}/archive`,
+          method: "POST",
+        }),
+        invalidatesTags: ["docs"],
+      }),
+      listDocComments: build.query<
+        ListDocCommentsApiResponse,
+        ListDocCommentsApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/docs/pages/${queryArg.pageId}/comments`,
+        }),
+        providesTags: ["docs"],
+      }),
+      addDocComment: build.mutation<
+        AddDocCommentApiResponse,
+        AddDocCommentApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/docs/pages/${queryArg.pageId}/comments`,
+          method: "POST",
+          body: queryArg.docCommentCreate,
+        }),
+        invalidatesTags: ["docs"],
+      }),
+      listDocBacklinks: build.query<
+        ListDocBacklinksApiResponse,
+        ListDocBacklinksApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/docs/pages/${queryArg.pageId}/linked-from`,
+        }),
+        providesTags: ["docs"],
+      }),
+      unarchiveDocPage: build.mutation<
+        UnarchiveDocPageApiResponse,
+        UnarchiveDocPageApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/docs/pages/${queryArg.pageId}/unarchive`,
+          method: "POST",
+        }),
+        invalidatesTags: ["docs"],
+      }),
+      listDocVersions: build.query<
+        ListDocVersionsApiResponse,
+        ListDocVersionsApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/docs/pages/${queryArg.pageId}/versions`,
+        }),
+        providesTags: ["docs"],
+      }),
+      getDocVersion: build.query<GetDocVersionApiResponse, GetDocVersionApiArg>(
+        {
+          query: (queryArg) => ({
+            url: `/docs/pages/${queryArg.pageId}/versions/${queryArg.version}`,
+          }),
+          providesTags: ["docs"],
+        },
+      ),
+      searchDocs: build.query<SearchDocsApiResponse, SearchDocsApiArg>({
+        query: (queryArg) => ({
+          url: `/docs/search`,
+          params: {
+            q: queryArg.q,
+            limit: queryArg.limit,
+          },
+        }),
+        providesTags: ["docs"],
+      }),
+      listDocTree: build.query<ListDocTreeApiResponse, ListDocTreeApiArg>({
+        query: () => ({ url: `/docs/tree` }),
+        providesTags: ["docs"],
       }),
       listGithubDeliveries: build.query<
         ListGithubDeliveriesApiResponse,
@@ -472,6 +597,78 @@ export type CycleUnassignedApiArg = {
   /** current | next | 2026-W46 */
   cycle: string;
 };
+export type DeleteDocCommentApiResponse = unknown;
+export type DeleteDocCommentApiArg = {
+  commentId: number;
+};
+export type EditDocCommentApiResponse =
+  /** status 200 Successful Response */ DocCommentResponse;
+export type EditDocCommentApiArg = {
+  commentId: number;
+  docCommentPatch: DocCommentPatch;
+};
+export type CreateDocPageApiResponse =
+  /** status 201 Successful Response */ DocPageResponse;
+export type CreateDocPageApiArg = {
+  docCreateRequest: DocCreateRequest;
+};
+export type GetDocPageApiResponse =
+  /** status 200 Successful Response */ DocPageResponse;
+export type GetDocPageApiArg = {
+  path: string;
+};
+export type SaveDocPageApiResponse =
+  /** status 200 Successful Response */ DocSaveResponse;
+export type SaveDocPageApiArg = {
+  pageId: number;
+  docSaveRequest: DocSaveRequest;
+};
+export type ArchiveDocPageApiResponse =
+  /** status 200 Successful Response */ DocPageResponse;
+export type ArchiveDocPageApiArg = {
+  pageId: number;
+};
+export type ListDocCommentsApiResponse =
+  /** status 200 Successful Response */ DocCommentListResponse;
+export type ListDocCommentsApiArg = {
+  pageId: number;
+};
+export type AddDocCommentApiResponse =
+  /** status 201 Successful Response */ DocCommentResponse;
+export type AddDocCommentApiArg = {
+  pageId: number;
+  docCommentCreate: DocCommentCreate;
+};
+export type ListDocBacklinksApiResponse =
+  /** status 200 Successful Response */ DocBacklinksResponse;
+export type ListDocBacklinksApiArg = {
+  pageId: number;
+};
+export type UnarchiveDocPageApiResponse =
+  /** status 200 Successful Response */ DocPageResponse;
+export type UnarchiveDocPageApiArg = {
+  pageId: number;
+};
+export type ListDocVersionsApiResponse =
+  /** status 200 Successful Response */ DocVersionListResponse;
+export type ListDocVersionsApiArg = {
+  pageId: number;
+};
+export type GetDocVersionApiResponse =
+  /** status 200 Successful Response */ DocVersionResponse;
+export type GetDocVersionApiArg = {
+  pageId: number;
+  version: number;
+};
+export type SearchDocsApiResponse =
+  /** status 200 Successful Response */ DocSearchResponse;
+export type SearchDocsApiArg = {
+  q: string;
+  limit?: number;
+};
+export type ListDocTreeApiResponse =
+  /** status 200 Successful Response */ DocTreeResponse;
+export type ListDocTreeApiArg = void;
 export type ListGithubDeliveriesApiResponse =
   /** status 200 Successful Response */ DeliveryRow[];
 export type ListGithubDeliveriesApiArg = {
@@ -707,6 +904,13 @@ export type CycleCounts = {
   tickets: number;
   unassigned: number;
 };
+export type DocLink = {
+  anchor: string | null;
+  exists: boolean;
+  page_title: string | null;
+  path: string;
+  section_heading: string | null;
+};
 export type PrSummary = {
   ci: "none" | "pending" | "success" | "failure";
   count: number;
@@ -723,6 +927,7 @@ export type TicketResponse = {
   closed_at: string | null;
   created_at: string;
   cycle_key?: string | null;
+  doc_links?: DocLink[];
   due_date: string | null;
   id: number;
   key: string;
@@ -800,6 +1005,151 @@ export type PlanRequest = {
 export type UnassignedResponse = {
   cycle: CycleResponse;
   items: TicketResponse[];
+};
+export type DocAuthor = {
+  id: number;
+  name: string;
+  username: string;
+};
+export type DocCommentResponse = {
+  author: DocAuthor;
+  body_md: string;
+  created_at: string;
+  edited: boolean;
+  id: number;
+  page_id: number;
+  updated_at: string;
+};
+export type DocCommentPatch = {
+  body_md: string;
+};
+export type DocSectionRef = {
+  anchor: string;
+  heading: string;
+  level: number;
+};
+export type DocRef = {
+  path: string;
+  title: string;
+};
+export type DocPageResponse = {
+  archived: boolean;
+  archived_at: string | null;
+  author: DocAuthor | null;
+  body_md: string;
+  id: number;
+  kind: string;
+  path: string;
+  revision: number;
+  sections: DocSectionRef[];
+  source: string;
+  spec_labels: string[];
+  status: string | null;
+  superseded_by: DocRef | null;
+  supersedes: DocRef[];
+  title: string;
+  updated_at: string;
+  version: number;
+  visibility: string;
+};
+export type DocCreateRequest = {
+  body_md: string;
+  change_note?: string | null;
+  path: string;
+  spec_labels?: string[];
+  status?: string | null;
+  superseded_by?: string | null;
+  title: string;
+  visibility?: string;
+};
+export type DocSaveResponse = {
+  changed: boolean;
+  page: DocPageResponse;
+};
+export type DocSaveRequest = {
+  body_md?: string | null;
+  change_note?: string | null;
+  revision: number;
+  spec_labels?: string[] | null;
+  status?: string | null;
+  superseded_by?: string | null;
+  title?: string | null;
+  visibility?: string | null;
+};
+export type DocCommentListResponse = {
+  items: DocCommentResponse[];
+};
+export type DocCommentCreate = {
+  body_md: string;
+};
+export type DocBacklink = {
+  id: number;
+  key: string;
+  title: string;
+};
+export type DocBacklinksResponse = {
+  items: DocBacklink[];
+};
+export type DocVersionRow = {
+  author: DocAuthor | null;
+  change_note: string | null;
+  created_at: string;
+  source_ref: string | null;
+  status: string | null;
+  title: string;
+  version: number;
+  visibility: string;
+};
+export type DocVersionListResponse = {
+  current_version: number;
+  page_id: number;
+  path: string;
+  title: string;
+  versions: DocVersionRow[];
+};
+export type DocVersionResponse = {
+  author: DocAuthor | null;
+  body_md: string;
+  change_note: string | null;
+  created_at: string;
+  current_version: number;
+  kind: string;
+  page_id: number;
+  path: string;
+  sections: DocSectionRef[];
+  source: string;
+  source_ref: string | null;
+  spec_labels: string[];
+  status: string | null;
+  superseded_by: DocRef | null;
+  title: string;
+  version: number;
+  visibility: string;
+};
+export type DocSearchHit = {
+  anchor: string;
+  heading: string;
+  page_title: string;
+  path: string;
+  snippet: string;
+  visibility: string;
+};
+export type DocSearchResponse = {
+  hits: DocSearchHit[];
+  q: string;
+};
+export type DocTreeRow = {
+  kind: string;
+  path: string;
+  position: number;
+  source: string;
+  spec_labels: string[];
+  status: string | null;
+  title: string;
+  visibility: string;
+};
+export type DocTreeResponse = {
+  pages: DocTreeRow[];
 };
 export type DeliveryRow = {
   action: string | null;
@@ -1032,8 +1382,15 @@ export type ReportSubmitRequest = {
   problems: string;
   revision: number;
 };
+export type SpecDocRef = {
+  kind: string;
+  path: string;
+  status?: string | null;
+  title: string;
+};
 export type SpecProgressRow = {
   closed: number;
+  docs?: SpecDocRef[];
   label: string;
   total: number;
 };
@@ -1202,6 +1559,27 @@ export const {
   usePlanCycleMutation,
   useCycleUnassignedQuery,
   useLazyCycleUnassignedQuery,
+  useDeleteDocCommentMutation,
+  useEditDocCommentMutation,
+  useCreateDocPageMutation,
+  useGetDocPageQuery,
+  useLazyGetDocPageQuery,
+  useSaveDocPageMutation,
+  useArchiveDocPageMutation,
+  useListDocCommentsQuery,
+  useLazyListDocCommentsQuery,
+  useAddDocCommentMutation,
+  useListDocBacklinksQuery,
+  useLazyListDocBacklinksQuery,
+  useUnarchiveDocPageMutation,
+  useListDocVersionsQuery,
+  useLazyListDocVersionsQuery,
+  useGetDocVersionQuery,
+  useLazyGetDocVersionQuery,
+  useSearchDocsQuery,
+  useLazySearchDocsQuery,
+  useListDocTreeQuery,
+  useLazyListDocTreeQuery,
   useListGithubDeliveriesQuery,
   useLazyListGithubDeliveriesQuery,
   useResyncGithubMutation,

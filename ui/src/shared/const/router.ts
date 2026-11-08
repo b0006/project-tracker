@@ -24,6 +24,8 @@ export const RoutePaths = {
   github: '/github',
   settings: '/settings',
   health: '/health',
+  docs: '/docs',
+  docsPage: '/docs/*',
 } as const
 
 export const getRouteRoot = () => RoutePaths.root
@@ -62,3 +64,20 @@ export const getRouteGitHub = () => RoutePaths.github
 export const getRouteSettings = (section?: 'password') =>
   section ? `${RoutePaths.settings}#${section}` : RoutePaths.settings
 export const getRouteHealth = () => RoutePaths.health
+// The docs landing, or the search results for `q` (encoded, so a query never adds parameters).
+export const getRouteDocs = (q?: string) =>
+  q ? `${RoutePaths.docs}?q=${encodeURIComponent(q)}` : RoutePaths.docs
+// A doc page. Path segments are already `[a-z0-9-]` (the server's PATH_RE), so the path is not
+// encoded; the anchor is (Cyrillic slugs survive any paste target); `?version=` only when given.
+export const getRouteDoc = (path: string, anchor?: string, version?: number) =>
+  `${RoutePaths.docs}/${path}${version !== undefined ? `?version=${version}` : ''}${
+    anchor ? `#${encodeURIComponent(anchor)}` : ''
+  }`
+// The new-page editor (05-08). `_` is outside the path alphabet, so `_new` is never a page path.
+export const getRouteNewDoc = ({ path, spec }: { path?: string; spec?: string } = {}) => {
+  const params = new URLSearchParams()
+  if (path) params.set('path', path)
+  if (spec) params.set('spec', spec)
+  const query = params.toString()
+  return `${RoutePaths.docs}/_new${query ? `?${query}` : ''}`
+}

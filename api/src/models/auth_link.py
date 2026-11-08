@@ -1,4 +1,4 @@
-"""Issued sign-in and verification links (Phase 5.1, D-06, migration 0014).
+"""Issued sign-in and verification links (Phase 5.1, D-06, migration 0015).
 
 One row per link. `purpose` is `login` (the emailed sign-in link and code), `lead_login` (the
 one-time link a lead copies for a teammate) or `verify_email` (the confirmation of an address).
@@ -8,7 +8,7 @@ address the link went to; `created_by` is the lead behind a `lead_login`. A link
 (`used_at`), dies when a newer link of the same purpose supersedes it (`superseded_at`) or after
 too many wrong codes (`attempts`), and expires at `expires_at`.
 
-Every timestamp is `UTCDateTime`. Constraint and index names match migration 0014 exactly, so
+Every timestamp is `UTCDateTime`. Constraint and index names match migration 0015 exactly, so
 `alembic check` stays clean.
 """
 

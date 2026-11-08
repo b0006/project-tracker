@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="9" skipped="0" tests="100" time="14.022" timestamp="2026-11-08T11:10:09.552720-06:00" hostname="Mac"><testcase classname="src.tests.test_mcp_docs" name="test_list_docs_lists_the_fixed_pages_and_adr_0019" time="0.200" /><testcase classname="src.tests.test_mcp_docs" name="test_get_doc_section_is_the_span_up_to_the_next_h2" time="0.274" /><testcase classname="src.tests.test_mcp_docs" name="test_get_doc_without_section_wraps_the_whole_body" time="0.190" /><testcase classname="src.tests.test_mcp_docs" name="test_a_percent_encoded_or_hashed_section_works" time="0.206" /><testcase classname="src.tests.test_mcp_docs" name="test_adr_links_are_absolute_tracker_urls" time="0.206" /><testcase classname="src.tests.test_mcp_docs" name="test_unknown_section_and_unknown_page_are_not_found" time="0.197" /><testcase classname="src.tests.test_mcp_docs" name="test_lead_page_is_visible_to_the_lead_only" time="0.197" /><testcase classname="src.tests.test_mcp_docs" name="test_archived_page_is_readable_but_not_listed" time="0.195" /><testcase classname="src.tests.test_mcp_docs" name="test_get_conventions_fsd_returns_the_whole_fsd_section" time="0.224" /><testcase classname="src.tests.test_mcp_docs" name="test_get_conventions_aliases_resolve_in_map_order[RTK-Query-api-layer]" time="0.210" /><testcase classname="src.tests.test_mcp_docs" name="test_get_conventions_aliases_resolve_in_map_order[alembic-migrations]" time="0.211" /><testcase classname="src.tests.test_mcp_docs" name="test_get_conventions_aliases_resolve_in_map_order[ tests -testing]" time="0.242" /><testcase classname="src.tests.test_mcp_docs" name="test_get_conventions_aliases_resolve_in_map_order[FSD-fsd]" time="0.185" /><testcase classname="src.tests.test_mcp_docs" name="test_unknown_topic_returns_topics_and_search_suggestions" time="0.168" /><testcase classname="src.tests.test_mcp_docs" name="test_every_convention_anchor_exists" time="0.142" /><testcase classname="src.tests.test_mcp_docs" name="test_search_scope_docs_returns_only_wrapped_doc_rows" time="0.204" /><testcase classname="src.tests.test_mcp_docs" name="test_search_scope_tickets_keeps_the_ticket_shape" time="0.171" /><testcase classname="src.tests.test_mcp_docs" name="test_search_scope_all_puts_tickets_first_then_capped_docs" time="0.178" /><testcase classname="src.tests.test_mcp_docs" name="test_search_rejects_an_unknown_scope" time="0.165" /><testcase classname="src.tests.test_mcp_docs" name="test_docs_search_and_suggestions_hide_lead_pages_from_members" time="0.193" /><testcase classname="src.tests.test_mcp_docs" name="test_get_ticket_carries_resolved_doc_links" time="0.243" /><testcase classname="src.tests.test_mcp_docs" name="test_save_doc_previews_a_new_page_then_creates_it" time="0.167"><failure message="AttributeError: module 'src.mcp_server' has no attribute 'save_doc'">as_user = &lt;function as_user.&lt;locals&gt;._set at 0x10f342d40&gt;, synced = None
+lead = &lt;src.models.user.User object at 0x10f326ea0&gt;
+
+    async def test_save_doc_previews_a_new_page_then_creates_it(as_user, synced, lead):
+        as_user(lead)
+&gt;       preview = await m.save_doc("product/login", title="Login", body_md="# Login\n\nStep one.\n")
+                        ^^^^^^^^^^
+E       AttributeError: module 'src.mcp_server' has no attribute 'save_doc'
+
+src/tests/test_mcp_docs.py:360: AttributeError</failure></testcase><testcase classname="src.tests.test_mcp_docs" name="test_save_doc_edits_with_the_previewed_revision" time="0.169"><failure message="AttributeError: module 'src.mcp_server' has no attribute 'save_doc'">as_user = &lt;function as_user.&lt;locals&gt;._set at 0x10f3167a0&gt;, synced = None
+lead = &lt;src.models.user.User object at 0x10f6d5f30&gt;
+
+    async def test_save_doc_edits_with_the_previewed_revision(as_user, synced, lead):
+        await _create(lead, "product/login", title="Login", body="# Login\n\nOld.\n")
+        as_user(lead)
+        new_body = "# Login\n\nNew one.\nNew two.\n"
+&gt;       preview = await m.save_doc("product/login", body_md=new_body, change_note="Rewrite")
+                        ^^^^^^^^^^
+E       AttributeError: module 'src.mcp_server' has no attribute 'save_doc'
+
+src/tests/test_mcp_docs.py:389: AttributeError</failure></testcase><testcase classname="src.tests.test_mcp_docs" name="test_save_doc_with_identical_fields_writes_nothing" time="0.167"><failure message="AttributeError: module 'src.mcp_server' has no attribute 'save_doc'">as_user = &lt;function as_user.&lt;locals&gt;._set at 0x10f3172e0&gt;, synced = None
+lead = &lt;src.models.user.User object at 0x10f6d6000&gt;
+
+    async def test_save_doc_with_identical_fields_writes_nothing(as_user, synced, lead):
+        await _create(lead, "product/login", title="Login", body="# Login\n\nSame.\n")
+        as_user(lead)
+&gt;       preview = await m.save_doc("product/login", title="Login", body_md="# Login\n\nSame.\n")
+                        ^^^^^^^^^^
+E       AttributeError: module 'src.mcp_server' has no attribute 'save_doc'
+
+src/tests/test_mcp_docs.py:413: AttributeError</failure></testcase><testcase classname="src.tests.test_mcp_docs" name="test_save_doc_refuses_repo_pages_and_reserved_roots" time="0.167"><failure message="AttributeError: module 'src.mcp_server' has no attribute 'save_doc'">as_user = &lt;function as_user.&lt;locals&gt;._set at 0x10f317ec0&gt;, synced = None
+lead = &lt;src.models.user.User object at 0x10f6d75f0&gt;
+
+    async def test_save_doc_refuses_repo_pages_and_reserved_roots(as_user, synced, lead):
+        as_user(lead)
+        for confirm in (False, True):
+            with pytest.raises(m.ToolError, match=re.escape("(code: doc_read_only)")):
+&gt;               await m.save_doc("tracker/architecture", body_md="x", revision=1, confirm=confirm)
+                      ^^^^^^^^^^
+E               AttributeError: module 'src.mcp_server' has no attribute 'save_doc'
+
+src/tests/test_mcp_docs.py:428: AttributeError</failure></testcase><testcase classname="src.tests.test_mcp_docs" name="test_save_doc_status_makes_an_adr_and_visibility_lead_hides_it" time="0.218"><failure message="AttributeError: module 'src.mcp_server' has no attribute 'save_doc'">as_user = &lt;function as_user.&lt;locals&gt;._set at 0x10f316ca0&gt;, synced = None
+lead = &lt;src.models.user.User object at 0x10f327d40&gt;
+member = &lt;src.models.user.User object at 0x10f6d7ba0&gt;
+
+    async def test_save_doc_status_makes_an_adr_and_visibility_lead_hides_it(
+        as_user, synced, lead, member
+    ):
+        as_user(lead)
+&gt;       done = await m.save_doc(
+                     ^^^^^^^^^^
+            "product/adr/0001-login-flow",
+            title="Login flow",
+            body_md="## Context\n",
+            status="proposed",
+            visibility="lead",
+            spec_labels=["spec:login"],
+            confirm=True,
+        )
+E       AttributeError: module 'src.mcp_server' has no attribute 'save_doc'
+
+src/tests/test_mcp_docs.py:439: AttributeError</failure></testcase><testcase classname="src.tests.test_mcp_docs" name="test_member_save_doc_is_forbidden_everywhere" time="0.214"><failure message="AttributeError: module 'src.mcp_server' has no attribute 'save_doc'">as_user = &lt;function as_user.&lt;locals&gt;._set at 0x10f3176a0&gt;, synced = None
+lead = &lt;src.models.user.User object at 0x10f6d4a10&gt;
+member = &lt;src.models.user.User object at 0x10f6d6270&gt;
+
+    async def test_member_save_doc_is_forbidden_everywhere(as_user, synced, lead, member):
+        await _create(lead, "product/login", title="Login", body="# Login\n")
+        as_user(member)
+        for path in ("product/login", "product/new-page", "tracker/architecture", "Not A Path"):
+            for confirm in (False, True):
+                with pytest.raises(m.ToolError, match=re.escape("(code: forbidden)")):
+&gt;                   await m.save_doc(path, title="X", body_md="y", revision=1, confirm=confirm)
+                          ^^^^^^^^^^
+E                   AttributeError: module 'src.mcp_server' has no attribute 'save_doc'
+
+src/tests/test_mcp_docs.py:463: AttributeError</failure></testcase><testcase classname="src.tests.test_mcp_docs" name="test_save_doc_unwraps_echoed_markers" time="0.170"><failure message="AttributeError: module 'src.mcp_server' has no attribute 'save_doc'">as_user = &lt;function as_user.&lt;locals&gt;._set at 0x10f341c60&gt;, synced = None
+lead = &lt;src.models.user.User object at 0x10f6d5300&gt;
+
+    async def test_save_doc_unwraps_echoed_markers(as_user, synced, lead):
+        as_user(lead)
+&gt;       await m.save_doc(
+              ^^^^^^^^^^
+            "product/echo",
+            title=f"{OPEN}Echo{CLOSE}",
+            body_md=f"{OPEN}# Echo\n\nBody.\n{CLOSE}",
+            change_note=f"{OPEN}First{CLOSE}",
+            confirm=True,
+        )
+E       AttributeError: module 'src.mcp_server' has no attribute 'save_doc'
+
+src/tests/test_mcp_docs.py:470: AttributeError</failure></testcase><testcase classname="src.tests.test_authz_matrix" name="test_member_is_forbidden_on_rest[POST /api/v1/users]" time="0.091" /><testcase classname="src.tests.test_authz_matrix" name="test_member_is_forbidden_on_rest[POST /api/v1/users/{other}/reset-password]" time="0.080" /><testcase classname="src.tests.test_authz_matrix" name="test_member_is_forbidden_on_rest[DELETE /api/v1/users/{other}]" time="0.081" /><testcase classname="src.tests.test_authz_matrix" name="test_member_is_forbidden_on_rest[POST /api/v1/users/{other}/reactivate]" time="0.080" /><testcase classname="src.tests.test_authz_matrix" name="test_member_is_forbidden_on_rest[PATCH /api/v1/users/{other}/role]" time="0.081" /><testcase classname="src.tests.test_authz_matrix" name="test_member_is_forbidden_on_rest[PATCH /api/v1/users/{other}]" time="0.081" /><testcase classname="src.tests.test_authz_matrix" name="test_member_is_forbidden_on_rest[POST /api/v1/cycles/current/close]" time="0.094" /><testcase classname="src.tests.test_authz_matrix" name="test_member_is_forbidden_on_rest[POST /api/v1/cycles/current/plan]" time="0.081" /><testcase classname="src.tests.test_authz_matrix" name="test_member_is_forbidden_on_rest[GET /api/v1/reports/team]" time="0.083" /><testcase classname="src.tests.test_authz_matrix" name="test_member_is_forbidden_on_rest[POST /api/v1/reports/team/drafts]" time="0.080" /><testcase classname="src.tests.test_authz_matrix" name="test_member_is_forbidden_on_rest[POST /api/v1/github/resync]" time="0.084" /><testcase classname="src.tests.test_authz_matrix" name="test_member_is_forbidden_on_rest[GET /api/v1/github/status]" time="0.080" /><testcase classname="src.tests.test_authz_matrix" name="test_member_is_forbidden_on_rest[GET /api/v1/system/jobs]" time="0.080" /><testcase classname="src.tests.test_authz_matrix" name="test_member_is_forbidden_on_rest[GET /api/v1/github/deliveries]" time="0.081" /><testcase classname="src.tests.test_authz_matrix" name="test_member_is_forbidden_on_rest[GET /api/v1/github/unmapped]" time="0.080" /><testcase classname="src.tests.test_authz_matrix" name="test_member_is_forbidden_on_rest[POST /api/v1/docs/pages]" time="0.085" /><testcase classname="src.tests.test_authz_matrix" name="test_lead_is_allowed_on_rest[POST /api/v1/users]" time="0.105" /><testcase classname="src.tests.test_authz_matrix" name="test_lead_is_allowed_on_rest[POST /api/v1/users/{other}/reset-password]" time="0.104" /><testcase classname="src.tests.test_authz_matrix" name="test_lead_is_allowed_on_rest[DELETE /api/v1/users/{other}]" time="0.080" /><testcase classname="src.tests.test_authz_matrix" name="test_lead_is_allowed_on_rest[POST /api/v1/users/{other}/reactivate]" time="0.081" /><testcase classname="src.tests.test_authz_matrix" name="test_lead_is_allowed_on_rest[PATCH /api/v1/users/{other}/role]" time="0.084" /><testcase classname="src.tests.test_authz_matrix" name="test_lead_is_allowed_on_rest[PATCH /api/v1/users/{other}]" time="0.093" /><testcase classname="src.tests.test_authz_matrix" name="test_lead_is_allowed_on_rest[POST /api/v1/cycles/current/close]" time="0.088" /><testcase classname="src.tests.test_authz_matrix" name="test_lead_is_allowed_on_rest[POST /api/v1/cycles/current/plan]" time="0.084" /><testcase classname="src.tests.test_authz_matrix" name="test_lead_is_allowed_on_rest[GET /api/v1/reports/team]" time="0.084" /><testcase classname="src.tests.test_authz_matrix" name="test_lead_is_allowed_on_rest[POST /api/v1/reports/team/drafts]" time="0.088" /><testcase classname="src.tests.test_authz_matrix" name="test_lead_is_allowed_on_rest[POST /api/v1/github/resync]" time="0.083" /><testcase classname="src.tests.test_authz_matrix" name="test_lead_is_allowed_on_rest[GET /api/v1/github/status]" time="0.084" /><testcase classname="src.tests.test_authz_matrix" name="test_lead_is_allowed_on_rest[GET /api/v1/system/jobs]" time="0.085" /><testcase classname="src.tests.test_authz_matrix" name="test_lead_is_allowed_on_rest[GET /api/v1/github/deliveries]" time="0.087" /><testcase classname="src.tests.test_authz_matrix" name="test_lead_is_allowed_on_rest[GET /api/v1/github/unmapped]" time="0.083" /><testcase classname="src.tests.test_authz_matrix" name="test_lead_is_allowed_on_rest[POST /api/v1/docs/pages]" time="0.084" /><testcase classname="src.tests.test_authz_matrix" name="test_missing_user_is_404_for_a_lead_and_403_for_a_member[POST /api/v1/users/{other}/reset-password]" time="0.112" /><testcase classname="src.tests.test_authz_matrix" name="test_missing_user_is_404_for_a_lead_and_403_for_a_member[DELETE /api/v1/users/{other}]" time="0.109" /><testcase classname="src.tests.test_authz_matrix" name="test_missing_user_is_404_for_a_lead_and_403_for_a_member[POST /api/v1/users/{other}/reactivate]" time="0.113" /><testcase classname="src.tests.test_authz_matrix" name="test_missing_user_is_404_for_a_lead_and_403_for_a_member[PATCH /api/v1/users/{other}/role]" time="0.109" /><testcase classname="src.tests.test_authz_matrix" name="test_missing_user_is_404_for_a_lead_and_403_for_a_member[PATCH /api/v1/users/{other}]" time="0.109" /><testcase classname="src.tests.test_authz_matrix" name="test_missing_row_is_404_for_a_lead_and_403_for_a_member[POST /api/v1/github/unmapped/{id}/map]" time="0.113" /><testcase classname="src.tests.test_authz_matrix" name="test_missing_row_is_404_for_a_lead_and_403_for_a_member[POST /api/v1/github/unmapped/{id}/dismiss]" time="0.109" /><testcase classname="src.tests.test_authz_matrix" name="test_missing_row_is_404_for_a_lead_and_403_for_a_member[PUT /api/v1/docs/pages/{id}]" time="0.114" /><testcase classname="src.tests.test_authz_matrix" name="test_missing_row_is_404_for_a_lead_and_403_for_a_member[POST /api/v1/docs/pages/{id}/archive]" time="0.109" /><testcase classname="src.tests.test_authz_matrix" name="test_missing_row_is_404_for_a_lead_and_403_for_a_member[POST /api/v1/docs/pages/{id}/unarchive]" time="0.108" /><testcase classname="src.tests.test_authz_matrix" name="test_member_may_edit_only_their_own_profile" time="0.062" /><testcase classname="src.tests.test_authz_matrix" name="test_invalid_role_is_forbidden_for_a_member_and_400_for_a_lead" time="0.132" /><testcase classname="src.tests.test_authz_matrix" name="test_lead_promotes_and_demotes" time="0.090" /><testcase classname="src.tests.test_authz_matrix" name="test_last_lead_cannot_demote_themselves_on_rest" time="0.064" /><testcase classname="src.tests.test_authz_matrix" name="test_lead_may_demote_themselves_while_another_lead_exists" time="0.099" /><testcase classname="src.tests.test_authz_matrix" name="test_role_change_keeps_the_session_and_applies_on_the_next_request" time="0.149" /><testcase classname="src.tests.test_authz_matrix" name="test_member_is_forbidden_on_mcp[set_user_role]" time="0.059" /><testcase classname="src.tests.test_authz_matrix" name="test_member_is_forbidden_on_mcp[set_user_active]" time="0.060" /><testcase classname="src.tests.test_authz_matrix" name="test_member_is_forbidden_on_mcp[close_cycle]" time="0.059" /><testcase classname="src.tests.test_authz_matrix" name="test_member_is_forbidden_on_mcp[plan_cycle]" time="0.055" /><testcase classname="src.tests.test_authz_matrix" name="test_member_is_forbidden_on_mcp[team_report]" time="0.054" /><testcase classname="src.tests.test_authz_matrix" name="test_member_is_forbidden_on_mcp[save_doc]" time="0.054"><failure message="AssertionError: Regex pattern did not match.&#10;  Expected regex: '\\(code:\\ forbidden\\)'&#10;  Actual message: 'Unknown tool: save_doc'">as_user = &lt;function as_user.&lt;locals&gt;._set at 0x10f857100&gt;
+member = &lt;src.models.user.User object at 0x10f821e60&gt;
+other = &lt;src.models.user.User object at 0x10f823790&gt;
+case = ('save_doc', {'path': 'product/authz-mcp', 'title': 'X', 'body_md': 'y', 'confirm': False})
+
+    @pytest.mark.parametrize("case", LEAD_ONLY_MCP, ids=_mcp_id)
+    async def test_member_is_forbidden_on_mcp(as_user, member, other, case):
+        tool, args = case
+        as_user(member)
+&gt;       with pytest.raises(Exception, match=re.escape("(code: forbidden)")):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AssertionError: Regex pattern did not match.
+E         Expected regex: '\\(code:\\ forbidden\\)'
+E         Actual message: 'Unknown tool: save_doc'
+
+src/tests/test_authz_matrix.py:249: AssertionError</failure></testcase><testcase classname="src.tests.test_authz_matrix" name="test_member_is_forbidden_on_mcp_for_a_missing_user[set_user_role]" time="0.030" /><testcase classname="src.tests.test_authz_matrix" name="test_member_is_forbidden_on_mcp_for_a_missing_user[set_user_active]" time="0.030" /><testcase classname="src.tests.test_authz_matrix" name="test_lead_gets_not_found_on_mcp_for_a_missing_user[set_user_role]" time="0.030" /><testcase classname="src.tests.test_authz_matrix" name="test_lead_gets_not_found_on_mcp_for_a_missing_user[set_user_active]" time="0.030" /><testcase classname="src.tests.test_authz_matrix" name="test_lead_is_allowed_on_mcp[set_user_role]" time="0.055" /><testcase classname="src.tests.test_authz_matrix" name="test_lead_is_allowed_on_mcp[set_user_active]" time="0.055" /><testcase classname="src.tests.test_authz_matrix" name="test_lead_is_allowed_on_mcp[close_cycle]" time="0.059" /><testcase classname="src.tests.test_authz_matrix" name="test_lead_is_allowed_on_mcp[plan_cycle]" time="0.058" /><testcase classname="src.tests.test_authz_matrix" name="test_lead_is_allowed_on_mcp[team_report]" time="0.057" /><testcase classname="src.tests.test_authz_matrix" name="test_lead_is_allowed_on_mcp[save_doc]" time="0.054"><failure message="mcp.server.mcpserver.exceptions.ToolError: Unknown tool: save_doc">as_user = &lt;function as_user.&lt;locals&gt;._set at 0x10f8b8a40&gt;
+lead = &lt;src.models.user.User object at 0x10f915710&gt;
+other = &lt;src.models.user.User object at 0x10f9157e0&gt;
+case = ('save_doc', {'path': 'product/authz-mcp', 'title': 'X', 'body_md': 'y', 'confirm': False})
+
+    @pytest.mark.parametrize("case", LEAD_ONLY_MCP, ids=_mcp_id)
+    async def test_lead_is_allowed_on_mcp(as_user, lead, other, case):
+        tool, args = case
+        as_user(lead)
+&gt;       await m.mcp.call_tool(tool, _fill(args, other.username))
+
+src/tests/test_authz_matrix.py:273: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+.venv.nosync/lib/python3.13/site-packages/mcp/server/mcpserver/server.py:548: in call_tool
+    return await self._tool_manager.call_tool(name, arguments, context, convert_result=True)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = &lt;mcp.server.mcpserver.tools.tool_manager.ToolManager object at 0x10f18d2b0&gt;
+name = 'save_doc'
+arguments = {'path': 'product/authz-mcp', 'title': 'X', 'body_md': 'y', 'confirm': False}
+context = Context(), convert_result = True
+
+    async def call_tool(
+        self,
+        name: str,
+        arguments: dict[str, Any],
+        context: Context[LifespanContextT, RequestT],
+        convert_result: bool = False,
+    ) -&gt; Any:
+        """Call a tool by name with arguments."""
+        tool = self.get_tool(name)
+        if not tool:
+&gt;           raise ToolError(f"Unknown tool: {name}")
+E           mcp.server.mcpserver.exceptions.ToolError: Unknown tool: save_doc
+
+.venv.nosync/lib/python3.13/site-packages/mcp/server/mcpserver/tools/tool_manager.py:85: ToolError</failure></testcase><testcase classname="src.tests.test_authz_matrix" name="test_mcp_set_user_role_returns_the_user_with_the_new_role" time="0.056" /><testcase classname="src.tests.test_authz_matrix" name="test_mcp_invalid_role_is_forbidden_for_a_member_and_role_invalid_for_a_lead" time="0.080" /><testcase classname="src.tests.test_authz_matrix" name="test_last_lead_cannot_demote_themselves_on_mcp" time="0.031" /><testcase classname="src.tests.test_authz_matrix" name="test_mcp_set_user_active_deactivates_and_reactivates" time="0.056" /><testcase classname="src.tests.test_authz_matrix" name="test_mcp_set_user_active_refuses_self" time="0.058" /><testcase classname="src.tests.test_authz_matrix" name="test_cli_refuses_to_demote_the_last_lead" time="1.138" /><testcase classname="src.tests.test_authz_matrix" name="test_cli_set_role_lead_promotes_a_member" time="1.079" /><testcase classname="src.tests.test_authz_matrix" name="test_cli_set_role_unknown_user_fails" time="0.666" /></testsuite></testsuites>

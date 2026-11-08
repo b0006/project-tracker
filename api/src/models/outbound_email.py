@@ -1,4 +1,4 @@
-"""The mail outbox (Phase 5.1, D-13 as amended by A4/A5, migration 0014).
+"""The mail outbox (Phase 5.1, D-13 as amended by A4/A5, migration 0015).
 
 One row per message the worker has to send. Only `email_service` (which queues) and the worker
 (which sends) write this table. `status` is `pending`, `sent` or `failed`; the worker claims due
@@ -9,7 +9,7 @@ after a DB restore reuses row ids. `expires_at` is the expiry of the link inside
 expired row fails without being sent. The bodies hold a live link and code, so they are nulled
 after a send or a final failure.
 
-Every timestamp is `UTCDateTime`. Constraint and index names match migration 0014 exactly, so
+Every timestamp is `UTCDateTime`. Constraint and index names match migration 0015 exactly, so
 `alembic check` stays clean.
 """
 

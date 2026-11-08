@@ -6,6 +6,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TeamPr } from '@/entities/GitHub'
 import type { StuckTicket, TeamPerson, TeamTicket } from '@/entities/Team'
+import { authReducer, setUser, type User } from '@/entities/User'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { PersonCard, SpecProgressPanel, StuckPanel, WaitingForReviewPanel } from './index'
 
@@ -336,11 +337,24 @@ describe('SpecProgressPanel', () => {
     clearAccessToken()
   })
 
-  const renderPanel = () => {
+  const renderPanel = (role?: 'lead' | 'member') => {
     const store = configureStore({
-      reducer: { [rtkApi.reducerPath]: rtkApi.reducer },
+      reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
       middleware: (gDM) => gDM().concat(rtkApi.middleware),
     })
+    if (role) {
+      store.dispatch(
+        setUser({
+          id: 1,
+          username: 'me',
+          name: 'Me',
+          role,
+          is_active: true,
+          must_change_password: false,
+          avatar_color: null,
+        } as User),
+      )
+    }
     return render(
       <Provider store={store}>
         <MemoryRouter>
@@ -385,9 +399,76 @@ describe('SpecProgressPanel', () => {
     renderPanel()
     expect(
       await screen.findByText(
-        'No spec labels yet. Add a label like spec:login to tickets to follow a spec here.',
+        'No spec labels yet. Add a label like spec:login to tickets or a doc page to follow a spec here.',
       ),
     ).toBeInTheDocument()
+  })
+
+  const loginDoc = { path: 'product/login', title: 'Вход в систему', kind: 'page', status: null }
+
+  it('links a spec to its first architecture page, named by spec and page', async () => {
+    fetchMock.mockResolvedValue(
+      json(200, {
+        items: [
+          {
+            label: 'spec:login',
+            closed: 1,
+            total: 3,
+            docs: [loginDoc, { path: 'product/login-adr', title: 'ADR', kind: 'adr', status: 'accepted' }],
+          },
+        ],
+      }),
+    )
+    renderPanel('member')
+    const link = await screen.findByRole('link', { name: 'Architecture for spec:login: Вход в систему' })
+    expect(link).toHaveTextContent('Architecture →')
+    expect(link).toHaveAttribute('href', '/docs/product/login')
+    expect(link).toHaveAttribute('title', 'Вход в систему')
+    // Only the first page is linked; the row says nothing about missing pages.
+    expect(screen.getAllByText('Architecture →')).toHaveLength(1)
+    expect(screen.queryByText('No architecture page yet')).not.toBeInTheDocument()
+  })
+
+  it('tells a member a spec has no architecture page, without Create one', async () => {
+    fetchMock.mockResolvedValue(json(200, { items: [{ label: 'spec:login', closed: 1, total: 3, docs: [] }] }))
+    renderPanel('member')
+    const none = await screen.findByText('No architecture page yet')
+    expect(none).toHaveClass('ant-typography-secondary')
+    expect(screen.queryByText('Create one')).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Create an architecture page/ })).not.toBeInTheDocument()
+  })
+
+  it("gives a lead Create one, opening the editor prefilled with the spec under product/", async () => {
+    fetchMock.mockResolvedValue(json(200, { items: [{ label: 'spec:login', closed: 1, total: 3, docs: [] }] }))
+    renderPanel('lead')
+    expect(await screen.findByText('No architecture page yet')).toBeInTheDocument()
+    const create = screen.getByRole('link', { name: 'Create an architecture page for spec:login' })
+    expect(create).toHaveTextContent('Create one')
+    expect(create).toHaveAttribute('href', '/docs/_new?path=product%2F&spec=spec%3Alogin')
+    expect(create.querySelector('.anticon-plus')).not.toBeNull()
+  })
+
+  it('reads No tickets yet with an empty bar for a spec only doc pages carry', async () => {
+    fetchMock.mockResolvedValue(
+      json(200, {
+        items: [
+          { label: 'spec:login', closed: 1, total: 3, docs: [] },
+          { label: 'spec:payments', closed: 0, total: 0, docs: [{ ...loginDoc, path: 'product/payments' }] },
+        ],
+      }),
+    )
+    renderPanel('member')
+    expect(await screen.findByText('No tickets yet')).toBeInTheDocument()
+    expect(screen.queryByText('0 / 0 closed')).not.toBeInTheDocument()
+    expect(screen.queryByText('All closed')).not.toBeInTheDocument()
+    const bar = screen.getByLabelText('spec:payments: 0 of 0 closed')
+    expect(bar.querySelector('.ant-progress-bg')?.getAttribute('style') ?? '').toMatch(/width: 0%|^$/)
+    // Rows stay in server order: the 0/0 row is last.
+    expect(screen.getAllByRole('link').map((a) => a.textContent)).toEqual([
+      'spec:login',
+      'spec:payments',
+      'Architecture →',
+    ])
   })
 
   it('fails on its own with Reload specs, which asks again', async () => {

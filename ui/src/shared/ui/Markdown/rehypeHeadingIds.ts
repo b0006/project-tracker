@@ -29,11 +29,20 @@ export const hastText = (node: HastNode): string => {
   return (node.children ?? []).map(hastText).join('')
 }
 
+// remark-gfm's generated footnotes section: its "Footnotes" label is not in the source the server
+// slugs, so it keeps its own id and takes no anchor (WR-09).
+const isFootnotes = (node: HastNode) =>
+  node.type === 'element' && node.tagName === 'section' && node.properties?.dataFootnotes !== undefined
+
 export const rehypeHeadingIds = () => (tree: HastNode) => {
   const slug = createSlugger()
   const walk = (node: HastNode) => {
+    if (isFootnotes(node)) return
     if (node.type === 'element' && node.tagName && HEADING.test(node.tagName)) {
-      node.properties = { ...node.properties, id: slug(hastText(node)) }
+      // Always slugged, so the duplicate counters stay in step with the server's; a heading of only
+      // symbols (`## ✅`) slugs to '' and gets no id (an empty id is invalid, WR-02).
+      const id = slug(hastText(node))
+      if (id) node.properties = { ...node.properties, id }
       return
     }
     node.children?.forEach(walk)

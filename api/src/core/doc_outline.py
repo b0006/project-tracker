@@ -37,7 +37,14 @@ from urllib.parse import quote, unquote
 
 from markdown_it import MarkdownIt
 
-OUTLINE_VERSION = 1
+# 2: sections and spans split lines like markdown-it (`\r\n?|\n`), not `str.splitlines()` (WR-02).
+# 3: a slug is cut to `SLUG_MAX` characters before the duplicate suffix (R2 WR-03).
+OUTLINE_VERSION = 3
+
+# The longest slug, in code points, before a duplicate suffix (`-1`, `-2`, …). An anchor is heading
+# text in slug form, so an unbounded one would carry a whole paragraph of text outside the MCP
+# untrusted markers (R2 WR-03). `ui/src/shared/lib/docAnchor.ts` cuts at the same length.
+SLUG_MAX = 100
 
 # github-slugger's removal set as Unicode general categories (RESEARCH Q2), minus " " and "-".
 _REMOVE = frozenset(
@@ -69,18 +76,32 @@ _FRONT_MATTER = re.compile(r"\A---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)", r
 # C0 controls other than tab and newline: stripped from stored sections so the search snippet
 # delimiters (char(2) / char(3)) can never occur in content (Pitfall 11).
 _C0 = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+# markdown-it's line breaks (its `token.map` counts these lines). `str.splitlines()` also splits on
+# \v, \f, \x1c-\x1e, \x85, U+2028 and U+2029, which would shift every heading after one of them.
+_LINES = re.compile(r"\r\n?|\n")
+
+
+def _lines(body_md: str) -> list[str]:
+    """The source lines the way markdown-it numbers them; a final newline ends the last line."""
+    lines = _LINES.split(body_md)
+    if lines and lines[-1] == "":
+        lines.pop()
+    return lines
 
 
 def slug(text: str) -> str:
-    """GitHub's heading slug: lowercase, punctuation/symbols/controls dropped, spaces to `-`."""
+    """GitHub's heading slug: lowercase, punctuation/symbols/controls dropped, spaces to `-`, then
+    cut to the first `SLUG_MAX` code points (GitHub does not cut; R2 WR-03)."""
     low = text.lower()
     kept = "".join(c for c in low if c in " -" or unicodedata.category(c) not in _REMOVE)
-    return kept.replace(" ", "-")
+    return kept.replace(" ", "-")[:SLUG_MAX]
 
 
 class Slugger:
     """Unique slugs within one document: the second `x` is `x-1`, then `x-2`; the loop keeps a
-    literal `x-1` heading from colliding with a generated one (github-slugger `BananaSlug`)."""
+    literal `x-1` heading from colliding with a generated one (github-slugger `BananaSlug`). The
+    suffix goes after the `SLUG_MAX` cut, so an anchor is at most `SLUG_MAX` + 1 + the digits of
+    the duplicate count."""
 
     def __init__(self) -> None:
         self._seen: dict[str, int] = {}
@@ -159,7 +180,7 @@ def sections(body_md: str, *, title: str) -> list[SectionRow]:
     """The searchable sections: one per h1-h4 heading, its text running to the next heading of any
     level, plus a level-0 row (anchor "", heading = the page title) for the text before the first
     heading, kept when that text is not blank or the page has no h1 (so the title is searchable)."""
-    lines = body_md.splitlines()
+    lines = _lines(body_md)
     heads = outline(body_md)
     out: list[SectionRow] = []
     first_line = heads[0].line if heads else len(lines)
@@ -178,7 +199,7 @@ def sections(body_md: str, *, title: str) -> list[SectionRow]:
 def section_span(body_md: str, anchor: str) -> str | None:
     """The markdown of one section: from its heading line up to the next heading of the same or a
     higher level (so a section includes its subsections). None when no heading has that anchor."""
-    lines = body_md.splitlines()
+    lines = _lines(body_md)
     heads = outline(body_md)
     for i, h in enumerate(heads):
         if h.anchor != anchor:

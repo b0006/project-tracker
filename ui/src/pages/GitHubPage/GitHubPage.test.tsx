@@ -542,6 +542,38 @@ describe('GitHubPage: Scheduled jobs card', () => {
     expect(card('Scheduled jobs').querySelectorAll('[data-job]')).toHaveLength(3)
   })
 
+  it('shows Docs sync after Friday drafts when the server lists docs_sync, with its bundle key', async () => {
+    serve((path) =>
+      path === '/system/jobs'
+        ? json(200, [
+            ...jobs(),
+            {
+              job: 'docs_sync',
+              enabled: true,
+              off_reason: null,
+              last_run: run({ period_key: '3f9a1c0b7d2e' }),
+            },
+          ])
+        : undefined,
+    )
+    renderPage()
+    await screen.findByText('Docs sync')
+    const names = within(card('Scheduled jobs')).getAllByText(
+      /^(Friday drafts|Docs sync|Nightly GitHub resync|Missed delivery sweep)$/,
+    )
+    expect(names.map((r) => r.textContent)).toEqual([
+      'Friday drafts',
+      'Docs sync',
+      'Nightly GitHub resync',
+      'Missed delivery sweep',
+    ])
+    const row = jobRow('Docs sync')
+    expect(within(row).getByText('once per release, when the docs change')).toBeInTheDocument()
+    expect(within(row).getByText('Done')).toBeInTheDocument()
+    expect(within(row).getByText(`3f9a1c0b7d2e · ${formatTimestamp(FINISHED_AT)}`)).toBeInTheDocument()
+    expect(card('Scheduled jobs').querySelectorAll('[data-job]')).toHaveLength(4)
+  })
+
   it('shows a done run with the period and the finished time', async () => {
     serve()
     renderPage()

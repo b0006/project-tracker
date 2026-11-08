@@ -1,0 +1,197 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="13" skipped="0" tests="21" time="4.464" timestamp="2026-11-08T11:03:42.624904-06:00" hostname="Mac"><testcase classname="src.tests.test_mcp_docs" name="test_list_docs_lists_the_fixed_pages_and_adr_0019" time="0.204" /><testcase classname="src.tests.test_mcp_docs" name="test_get_doc_section_is_the_span_up_to_the_next_h2" time="0.303" /><testcase classname="src.tests.test_mcp_docs" name="test_get_doc_without_section_wraps_the_whole_body" time="0.212" /><testcase classname="src.tests.test_mcp_docs" name="test_a_percent_encoded_or_hashed_section_works" time="0.270" /><testcase classname="src.tests.test_mcp_docs" name="test_adr_links_are_absolute_tracker_urls" time="0.184" /><testcase classname="src.tests.test_mcp_docs" name="test_unknown_section_and_unknown_page_are_not_found" time="0.215" /><testcase classname="src.tests.test_mcp_docs" name="test_lead_page_is_visible_to_the_lead_only" time="0.213" /><testcase classname="src.tests.test_mcp_docs" name="test_archived_page_is_readable_but_not_listed" time="0.272" /><testcase classname="src.tests.test_mcp_docs" name="test_get_conventions_fsd_returns_the_whole_fsd_section" time="0.183"><failure message="AttributeError: module 'src.mcp_server' has no attribute 'get_conventions'">as_user = &lt;function as_user.&lt;locals&gt;._set at 0x10b35d580&gt;, synced = None
+member = &lt;src.models.user.User object at 0x10b03db20&gt;
+
+    async def test_get_conventions_fsd_returns_the_whole_fsd_section(as_user, synced, member):
+        as_user(member)
+&gt;       out = await m.get_conventions("fsd")
+                    ^^^^^^^^^^^^^^^^^
+E       AttributeError: module 'src.mcp_server' has no attribute 'get_conventions'
+
+src/tests/test_mcp_docs.py:191: AttributeError</failure></testcase><testcase classname="src.tests.test_mcp_docs" name="test_get_conventions_aliases_resolve_in_map_order[RTK-Query-api-layer]" time="0.179"><failure message="AttributeError: module 'src.mcp_server' has no attribute 'get_conventions'">as_user = &lt;function as_user.&lt;locals&gt;._set at 0x10b1b8360&gt;, synced = None
+member = &lt;src.models.user.User object at 0x10b28fe10&gt;, asked = 'RTK-Query'
+topic = 'api-layer'
+
+    @pytest.mark.parametrize(
+        ("asked", "topic"),
+        [("RTK-Query", "api-layer"), ("alembic", "migrations"), (" tests ", "testing"), ("FSD", "fsd")],
+    )
+    async def test_get_conventions_aliases_resolve_in_map_order(as_user, synced, member, asked, topic):
+        as_user(member)
+&gt;       out = await m.get_conventions(asked)
+                    ^^^^^^^^^^^^^^^^^
+E       AttributeError: module 'src.mcp_server' has no attribute 'get_conventions'
+
+src/tests/test_mcp_docs.py:218: AttributeError</failure></testcase><testcase classname="src.tests.test_mcp_docs" name="test_get_conventions_aliases_resolve_in_map_order[alembic-migrations]" time="0.210"><failure message="AttributeError: module 'src.mcp_server' has no attribute 'get_conventions'">as_user = &lt;function as_user.&lt;locals&gt;._set at 0x10b1b85e0&gt;, synced = None
+member = &lt;src.models.user.User object at 0x10b28eea0&gt;, asked = 'alembic'
+topic = 'migrations'
+
+    @pytest.mark.parametrize(
+        ("asked", "topic"),
+        [("RTK-Query", "api-layer"), ("alembic", "migrations"), (" tests ", "testing"), ("FSD", "fsd")],
+    )
+    async def test_get_conventions_aliases_resolve_in_map_order(as_user, synced, member, asked, topic):
+        as_user(member)
+&gt;       out = await m.get_conventions(asked)
+                    ^^^^^^^^^^^^^^^^^
+E       AttributeError: module 'src.mcp_server' has no attribute 'get_conventions'
+
+src/tests/test_mcp_docs.py:218: AttributeError</failure></testcase><testcase classname="src.tests.test_mcp_docs" name="test_get_conventions_aliases_resolve_in_map_order[ tests -testing]" time="0.210"><failure message="AttributeError: module 'src.mcp_server' has no attribute 'get_conventions'">as_user = &lt;function as_user.&lt;locals&gt;._set at 0x10b1b93a0&gt;, synced = None
+member = &lt;src.models.user.User object at 0x10b28dbf0&gt;, asked = ' tests '
+topic = 'testing'
+
+    @pytest.mark.parametrize(
+        ("asked", "topic"),
+        [("RTK-Query", "api-layer"), ("alembic", "migrations"), (" tests ", "testing"), ("FSD", "fsd")],
+    )
+    async def test_get_conventions_aliases_resolve_in_map_order(as_user, synced, member, asked, topic):
+        as_user(member)
+&gt;       out = await m.get_conventions(asked)
+                    ^^^^^^^^^^^^^^^^^
+E       AttributeError: module 'src.mcp_server' has no attribute 'get_conventions'
+
+src/tests/test_mcp_docs.py:218: AttributeError</failure></testcase><testcase classname="src.tests.test_mcp_docs" name="test_get_conventions_aliases_resolve_in_map_order[FSD-fsd]" time="0.241"><failure message="AttributeError: module 'src.mcp_server' has no attribute 'get_conventions'">as_user = &lt;function as_user.&lt;locals&gt;._set at 0x10b1b8180&gt;, synced = None
+member = &lt;src.models.user.User object at 0x10b28e410&gt;, asked = 'FSD'
+topic = 'fsd'
+
+    @pytest.mark.parametrize(
+        ("asked", "topic"),
+        [("RTK-Query", "api-layer"), ("alembic", "migrations"), (" tests ", "testing"), ("FSD", "fsd")],
+    )
+    async def test_get_conventions_aliases_resolve_in_map_order(as_user, synced, member, asked, topic):
+        as_user(member)
+&gt;       out = await m.get_conventions(asked)
+                    ^^^^^^^^^^^^^^^^^
+E       AttributeError: module 'src.mcp_server' has no attribute 'get_conventions'
+
+src/tests/test_mcp_docs.py:218: AttributeError</failure></testcase><testcase classname="src.tests.test_mcp_docs" name="test_unknown_topic_returns_topics_and_search_suggestions" time="0.185"><failure message="AttributeError: module 'src.mcp_server' has no attribute 'get_conventions'">as_user = &lt;function as_user.&lt;locals&gt;._set at 0x10b1b9440&gt;, synced = None
+member = &lt;src.models.user.User object at 0x10b28f520&gt;
+
+    async def test_unknown_topic_returns_topics_and_search_suggestions(as_user, synced, member):
+        as_user(member)
+&gt;       out = await m.get_conventions("kubernetes")
+                    ^^^^^^^^^^^^^^^^^
+E       AttributeError: module 'src.mcp_server' has no attribute 'get_conventions'
+
+src/tests/test_mcp_docs.py:229: AttributeError</failure></testcase><testcase classname="src.tests.test_mcp_docs" name="test_every_convention_anchor_exists" time="0.156"><failure message="AttributeError: module 'src.services.docs_service' has no attribute 'CONVENTION_TOPICS'">synced = None
+
+    async def test_every_convention_anchor_exists(synced):
+        """D-13: a doc edit that renames or removes a mapped heading fails here, so a topic can never
+        silently return nothing. Tracker ADRs are never part of the map."""
+        from sqlalchemy import select
+    
+        from src.models import DocPage, DocSection
+    
+        async with SessionLocal() as db:
+            rows = await db.execute(
+                select(DocPage.path, DocSection.anchor).join(
+                    DocSection, DocSection.page_id == DocPage.id
+                )
+            )
+            existing = {(r.path, r.anchor) for r in rows}
+&gt;       pairs = [p for sections in docs_service.CONVENTION_TOPICS.values() for p in sections]
+                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: module 'src.services.docs_service' has no attribute 'CONVENTION_TOPICS'
+
+src/tests/test_mcp_docs.py:254: AttributeError</failure></testcase><testcase classname="src.tests.test_mcp_docs" name="test_search_scope_docs_returns_only_wrapped_doc_rows" time="0.171"><failure message="TypeError: search() got an unexpected keyword argument 'scope'">as_user = &lt;function as_user.&lt;locals&gt;._set at 0x10b1ba8e0&gt;, synced = None
+member = &lt;src.models.user.User object at 0x10b28f450&gt;
+
+    async def test_search_scope_docs_returns_only_wrapped_doc_rows(as_user, synced, member):
+        as_user(member)
+        await m.create_ticket(title="Refresh flow is flaky", area="QA")
+&gt;       rows = await m.search("refresh", scope="docs")
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+src/tests/test_mcp_docs.py:267: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+args = ('refresh',), kwargs = {'scope': 'docs'}
+
+    @functools.wraps(fn)
+    async def inner(*args: P.args, **kwargs: P.kwargs) -&gt; R:
+        try:
+&gt;           return await fn(*args, **kwargs)
+                         ^^^^^^^^^^^^^^^^^^^
+E           TypeError: search() got an unexpected keyword argument 'scope'
+
+src/mcp_server/server.py:60: TypeError</failure></testcase><testcase classname="src.tests.test_mcp_docs" name="test_search_scope_tickets_keeps_the_ticket_shape" time="0.172"><failure message="TypeError: search() got an unexpected keyword argument 'scope'">as_user = &lt;function as_user.&lt;locals&gt;._set at 0x10b1bae80&gt;, synced = None
+member = &lt;src.models.user.User object at 0x10b1fd710&gt;
+
+    async def test_search_scope_tickets_keeps_the_ticket_shape(as_user, synced, member):
+        as_user(member)
+        ticket = await m.create_ticket(title="Refresh flow is flaky", area="QA")
+&gt;       rows = await m.search("refresh", scope="tickets")
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+src/tests/test_mcp_docs.py:283: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+args = ('refresh',), kwargs = {'scope': 'tickets'}
+
+    @functools.wraps(fn)
+    async def inner(*args: P.args, **kwargs: P.kwargs) -&gt; R:
+        try:
+&gt;           return await fn(*args, **kwargs)
+                         ^^^^^^^^^^^^^^^^^^^
+E           TypeError: search() got an unexpected keyword argument 'scope'
+
+src/mcp_server/server.py:60: TypeError</failure></testcase><testcase classname="src.tests.test_mcp_docs" name="test_search_scope_all_puts_tickets_first_then_capped_docs" time="0.207"><failure message="KeyError: 'kind'">as_user = &lt;function as_user.&lt;locals&gt;._set at 0x10b1aad40&gt;, synced = None
+member = &lt;src.models.user.User object at 0x10b28d7e0&gt;
+
+    async def test_search_scope_all_puts_tickets_first_then_capped_docs(as_user, synced, member):
+        as_user(member)
+        ticket = await m.create_ticket(title="Refresh flow is flaky", area="QA")
+        rows = await m.search("refresh", limit=4)  # default scope is all
+&gt;       kinds = [r["kind"] for r in rows]
+                 ^^^^^^^^^
+E       KeyError: 'kind'
+
+src/tests/test_mcp_docs.py:293: KeyError</failure></testcase><testcase classname="src.tests.test_mcp_docs" name="test_search_rejects_an_unknown_scope" time="0.166"><failure message="Failed: DID NOT RAISE Exception">as_user = &lt;function as_user.&lt;locals&gt;._set at 0x10b1ba520&gt;, synced = None
+member = &lt;src.models.user.User object at 0x10b1fd8b0&gt;
+
+    async def test_search_rejects_an_unknown_scope(as_user, synced, member):
+        as_user(member)
+&gt;       with pytest.raises(Exception, match="scope"):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE Exception
+
+src/tests/test_mcp_docs.py:303: Failed</failure></testcase><testcase classname="src.tests.test_mcp_docs" name="test_docs_search_and_suggestions_hide_lead_pages_from_members" time="0.189"><failure message="TypeError: search() got an unexpected keyword argument 'scope'">as_user = &lt;function as_user.&lt;locals&gt;._set at 0x10b262480&gt;, lead_page = None
+lead = &lt;src.models.user.User object at 0x10b1fd4a0&gt;
+member = &lt;src.models.user.User object at 0x10b1ffee0&gt;
+
+    async def test_docs_search_and_suggestions_hide_lead_pages_from_members(
+        as_user, lead_page, lead, member
+    ):
+        as_user(member)
+&gt;       assert await m.search("zanzibar", scope="docs") == []
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+src/tests/test_mcp_docs.py:311: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+args = ('zanzibar',), kwargs = {'scope': 'docs'}
+
+    @functools.wraps(fn)
+    async def inner(*args: P.args, **kwargs: P.kwargs) -&gt; R:
+        try:
+&gt;           return await fn(*args, **kwargs)
+                         ^^^^^^^^^^^^^^^^^^^
+E           TypeError: search() got an unexpected keyword argument 'scope'
+
+src/mcp_server/server.py:60: TypeError</failure></testcase><testcase classname="src.tests.test_mcp_docs" name="test_get_ticket_carries_resolved_doc_links" time="0.199"><failure message="KeyError: 'doc_links'">as_user = &lt;function as_user.&lt;locals&gt;._set at 0x10b262200&gt;, lead_page = None
+lead = &lt;src.models.user.User object at 0x10b1fc530&gt;
+member = &lt;src.models.user.User object at 0x10b1fe000&gt;
+
+    async def test_get_ticket_carries_resolved_doc_links(as_user, lead_page, lead, member):
+        as_user(member)
+        ticket = await m.create_ticket(
+            title="Docs linked",
+            area="DOCS",
+            body_md=(
+                f"See {UI}/docs/tracker/architecture#data-model and /docs/{LEAD_PATH}#zanzibar-rollout"
+            ),
+        )
+&gt;       links = (await m.get_ticket(ticket["key"]))["doc_links"]
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       KeyError: 'doc_links'
+
+src/tests/test_mcp_docs.py:328: KeyError</failure></testcase></testsuite></testsuites>

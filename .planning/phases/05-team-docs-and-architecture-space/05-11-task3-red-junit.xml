@@ -1,0 +1,1147 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="56" failures="2" errors="0" time="14.666395708">
+    <testsuite name="src/widgets/DocView/DocView.test.tsx" timestamp="2026-11-08T16:45:03.981Z" hostname="Mac" tests="56" failures="2" errors="0" skipped="0" time="14.666395708">
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView states &gt; shows the page skeleton (a title and 8 rows) while the page loads" time="0.078746792">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView states &gt; says it could not load the page on a 500, and Reload page fetches again" time="0.208926375">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView states &gt; shows No page here for a not_found answer" time="0.061627333">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView states &gt; shows No page here for a invalid_doc_path answer" time="0.070657375">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView title rule &gt; uses the body h1 as the title and synthesizes nothing" time="0.083418542">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView title rule &gt; synthesizes one 24/600 title above a body with no leading h1, with no Copy link" time="0.070326375">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView document.title &gt; names the page and restores the previous title on unmount" time="0.029764375">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView meta row &gt; reads Synced from the repo {timestamp} with the RepoTag on a repo page" time="0.031624">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView meta row &gt; shows the repo tag tooltip on hover" time="0.175879042">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView meta row &gt; reads Updated {timestamp} by {Name} on a team page, with no repo tag" time="0.035126541">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView meta row &gt; shows the Lead only tag on a lead-only page" time="0.027897791">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView meta row &gt; links each spec label to the board filtered by it" time="0.08008575">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView meta row &gt; shows the ADR status tag on an ADR" time="0.028171459">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView supersede links &gt; shows Superseded by {NNNN Title}. linking to the superseding ADR" time="0.077897417">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView supersede links &gt; shows Supersedes {links}. on an ADR that supersedes others" time="0.055476375">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView breadcrumb &gt; reads the group and folder labels with no links" time="0.044378209">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView breadcrumb &gt; labels a team folder by the page at that path" time="0.057063167">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView Copy link &gt; puts a named Copy link button in every h1-h4, after the heading text" time="0.132380875">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView Copy link &gt; shows the Copy link tooltip" time="0.208179625">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView Copy link &gt; copies the absolute, percent-encoded link, sets the hash and says so" time="0.105384833">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView Copy link &gt; says the copy failed when the clipboard refuses, and still sets the hash" time="0.082073458">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView deep links &gt; scrolls to and focuses the heading of a percent-encoded Cyrillic hash" time="0.059680459">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView deep links &gt; ignores a hash with a malformed escape and throws nothing" time="0.062311542">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView deep links &gt; says the section is gone when the hash names no heading, and closes" time="0.088619916">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView deep links &gt; focuses the page title when a page opens without a hash" time="0.0552195">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView edit (lead) &gt; a lead sees Edit on a team page and edits it in place, returning to the saved version" time="0.461823625">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView edit (lead) &gt; Stop editing returns to the page view" time="0.864302083">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView edit (lead) &gt; a lead sees no Edit on a repo page" time="0.311198041">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView edit (lead) &gt; a member sees no Edit on a team page" time="0.187130167">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView 404 Create this page &gt; offers a lead Create this page for a valid team path" time="0.185729291">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView 404 Create this page &gt; offers nothing under a repo root" time="0.134710708">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView 404 Create this page &gt; offers a member nothing" time="0.152174375">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView history (lead) &gt; a lead sees Edit, History and More on a team page, and History opens the drawer" time="0.30365425">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView history (lead) &gt; a lead sees History only on a repo page" time="0.169897">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView history (lead) &gt; a member sees no History" time="0.186373917">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView history (lead) &gt; shows an old version with its banner, its own title, labels and body, and hides Edit" time="0.428595542">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView history (lead) &gt; a missing version shows the 404 with Go to the current version" time="0.136531958">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView history (lead) &gt; ignores a member&apos;s version and shows the current page" time="0.032065">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView history (lead) &gt; a stale restore warns, keeps the banner and refetches the page" time="0.961744083">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView archive (05-09) &gt; a lead sees Edit, History and More on a team page; More holds Archive page" time="0.437294041">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView archive (05-09) &gt; a lead sees no More on a repo page, a member none anywhere" time="0.540550833">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView archive (05-09) &gt; hides More while an old version is shown" time="0.401350708">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView archive (05-09) &gt; archiving from More shows the archived banner on the page" time="1.148250917">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView archive (05-09) &gt; everyone sees the archived banner (not closable); only a lead gets Unarchive page" time="0.673561708">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView archive (05-09) &gt; Unarchive page brings the page back without a confirm" time="0.4997545">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView archive (05-09) &gt; an archived repo page shows the banner with no Unarchive" time="0.362774125">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView archive (05-09) &gt; offers no way to delete a page" time="0.663853833">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView comments (05-11) &gt; shows Comments after the body with the empty line and the form" time="0.114009667">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView comments (05-11) &gt; lists comments oldest first as the server sends them" time="0.068411708">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView comments (05-11) &gt; adds a comment, toasts and refetches the list" time="0.238063625">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView comments (05-11) &gt; says it could not load the comments and Reload comments fetches again; the page stays" time="0.308792584">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView comments (05-11) &gt; keeps comments open on an archived page" time="0.300526917">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView comments (05-11) &gt; hides Comments while an old version is shown and never loads them" time="0.059701959">
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView Linked from tickets (05-11) &gt; lists the linking tickets after the body and before Comments, as key + title links" time="1.007840625">
+            <failure message="Unable to find role=&quot;heading&quot; and name &quot;Linked from tickets&quot;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-stretch ant-flex-vertical&quot;
+          data-testid=&quot;doc-meta&quot;
+          style=&quot;margin-bottom: 16px; min-width: 0px; gap: 8px;&quot;
+        &gt;
+          &lt;nav
+            aria-label=&quot;Breadcrumb&quot;
+            class=&quot;ant-breadcrumb css-dev-only-do-not-override-xogyor css-var-root&quot;
+          &gt;
+            &lt;ol&gt;
+              &lt;li
+                class=&quot;ant-breadcrumb-item&quot;
+              &gt;
+                &lt;span
+                  class=&quot;ant-breadcrumb-link&quot;
+                &gt;
+                  &lt;span
+                    style=&quot;display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom;&quot;
+                    title=&quot;Product architecture&quot;
+                  &gt;
+                    Product architecture
+                  &lt;/span&gt;
+                &lt;/span&gt;
+              &lt;/li&gt;
+            &lt;/ol&gt;
+          &lt;/nav&gt;
+          &lt;div
+            class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-wrap-wrap ant-flex-align-center ant-flex-justify-space-between&quot;
+            style=&quot;min-width: 0px; gap: 8px;&quot;
+          &gt;
+            &lt;div
+              class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-wrap-wrap ant-flex-align-center&quot;
+              style=&quot;min-width: 0px; gap: 4px;&quot;
+            &gt;
+              &lt;span
+                class=&quot;ant-typography ant-typography-secondary css-dev-only-do-not-override-xogyor css-var-root&quot;
+                style=&quot;font-size: 12px; display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom;&quot;
+                title=&quot;Updated 07:20 by Lena&quot;
+              &gt;
+                Updated 07:20 by Lena
+              &lt;/span&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+        &lt;/div&gt;
+        &lt;h1
+          class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+          style=&quot;font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+          tabindex=&quot;-1&quot;
+        &gt;
+          Login flow
+        &lt;/h1&gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;h2
+            id=&quot;steps&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Steps
+            &lt;button
+              aria-label=&quot;Copy link to Steps&quot;
+              class=&quot;ant-btn css-dev-only-do-not-override-xogyor css-var-root ant-btn-text ant-btn-color-default ant-btn-variant-text ant-btn-sm ant-btn-icon-only doc-heading-link&quot;
+              type=&quot;button&quot;
+            &gt;
+              &lt;span
+                class=&quot;ant-btn-icon&quot;
+              &gt;
+                &lt;span
+                  aria-hidden=&quot;true&quot;
+                  aria-label=&quot;link&quot;
+                  class=&quot;anticon anticon-link&quot;
+                  role=&quot;img&quot;
+                &gt;
+                  &lt;svg
+                    aria-hidden=&quot;true&quot;
+                    data-icon=&quot;link&quot;
+                    fill=&quot;currentColor&quot;
+                    focusable=&quot;false&quot;
+                    height=&quot;1em&quot;
+                    viewBox=&quot;64 64 896 896&quot;
+                    width=&quot;1em&quot;
+                  &gt;
+                    &lt;path
+                      d=&quot;M574 665.4a8.03 8.03 0 00-11.3 0L446.5 781.6c-53.8 53.8-144.6 59.5-204 0-59.5-59.5-53.8-150.2 0-204l116.2-116.2c3.1-3.1 3.1-8.2 0-11.3l-39.8-39.8a8.03 8.03 0 00-11.3 0L191.4 526.5c-84.6 84.6-84.6 221.5 0 306s221.5 84.6 306 0l116.2-116.2c3.1-3.1 3.1-8.2 0-11.3L574 665.4zm258.6-474c-84.6-84.6-221.5-84.6-306 0L410.3 307.6a8.03 8.03 0 000 11.3l39.7 39.7c3.1 3.1 8.2 3.1 11.3 0l116.2-116.2c53.8-53.8 144.6-59.5 204 0 59.5 59.5 53.8 150.2 0 204L665.3 562.6a8.03 8.03 0 000 11.3l39.8 39.8c3.1 3.1 8.2 3.1 11.3 0l116.2-116.2c84.5-84.6 84.5-221.5 0-306.1zM610.1 372.3a8.03 8.03 0 00-11.3 0L372.3 598.7a8.03 8.03 0 000 11.3l39.6 39.6c3.1 3.1 8.2 3.1 11.3 0l226.4-226.4c3.1-3.1 3.1-8.2 0-11.3l-39.5-39.6z&quot;
+                    /&gt;
+                  &lt;/svg&gt;
+                &lt;/span&gt;
+              &lt;/span&gt;
+            &lt;/button&gt;
+          &lt;/h2&gt;
+          
+
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            Sign in.
+          &lt;/p&gt;
+        &lt;/div&gt;
+        &lt;section
+          aria-labelledby=&quot;doc-comments-12&quot;
+          style=&quot;margin-top: 16px;&quot;
+        &gt;
+          &lt;h5
+            class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+            id=&quot;doc-comments-12&quot;
+            style=&quot;margin-top: 0px;&quot;
+          &gt;
+            Comments
+          &lt;/h5&gt;
+          &lt;div
+            class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-stretch ant-flex-vertical&quot;
+            style=&quot;gap: 16px;&quot;
+          &gt;
+            &lt;span
+              class=&quot;ant-typography ant-typography-secondary css-dev-only-do-not-override-xogyor css-var-root&quot;
+              style=&quot;font-size: 14px;&quot;
+            &gt;
+              No comments yet. Ask a question or point out something that&apos;s out of date.
+            &lt;/span&gt;
+            &lt;div
+              class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-stretch ant-flex-vertical&quot;
+              style=&quot;gap: 8px;&quot;
+            &gt;
+              &lt;div&gt;
+                &lt;textarea
+                  class=&quot;ant-input css-dev-only-do-not-override-xogyor ant-input-outlined css-var-root ant-input-css-var&quot;
+                  placeholder=&quot;Write a comment… Markdown works. Comments on docs don&apos;t notify anyone.&quot;
+                  rows=&quot;3&quot;
+                /&gt;
+              &lt;/div&gt;
+              &lt;div
+                class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-justify-flex-end&quot;
+              &gt;
+                &lt;button
+                  class=&quot;ant-btn css-dev-only-do-not-override-xogyor css-var-root ant-btn-primary ant-btn-color-primary ant-btn-variant-solid&quot;
+                  disabled=&quot;&quot;
+                  type=&quot;button&quot;
+                &gt;
+                  &lt;span&gt;
+                    Add comment
+                  &lt;/span&gt;
+                &lt;/button&gt;
+              &lt;/div&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+        &lt;/section&gt;
+      &lt;/div&gt;
+      &lt;output
+        data-testid=&quot;location&quot;
+      &gt;
+        /
+      &lt;/output&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-stretch ant-flex-vertical&quot;
+          data-testid=&quot;doc-meta&quot;
+          style=&quot;margin-bottom: 16px; min-width: 0px; gap: 8px;&quot;
+        &gt;
+          &lt;nav
+            aria-label=&quot;Breadcrumb&quot;
+            class=&quot;ant-breadcrumb css-dev-only-do-not-override-xogyor css-var-root&quot;
+          &gt;
+            &lt;ol&gt;
+              &lt;li
+                class=&quot;ant-breadcrumb-item&quot;
+              &gt;
+                &lt;span
+                  class=&quot;ant-breadcrumb-link&quot;
+                &gt;
+                  &lt;span
+                    style=&quot;display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom;&quot;
+                    title=&quot;Product architecture&quot;
+                  &gt;
+                    Product architecture
+                  &lt;/span&gt;
+                &lt;/span&gt;
+              &lt;/li&gt;
+            &lt;/ol&gt;
+          &lt;/nav&gt;
+          &lt;div
+            class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-wrap-wrap ant-flex-align-center ant-flex-justify-space-between&quot;
+            style=&quot;min-width: 0px; gap: 8px;&quot;
+          &gt;
+            &lt;div
+              class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-wrap-wrap ant-flex-align-center&quot;
+              style=&quot;min-width: 0px; gap: 4px;&quot;
+            &gt;
+              &lt;span
+                class=&quot;ant-typography ant-typography-secondary css-dev-only-do-not-override-xogyor css-var-root&quot;
+                style=&quot;font-size: 12px; display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom;&quot;
+                title=&quot;Updated 07:20 by Lena&quot;
+              &gt;
+                Updated 07:20 by Lena
+              &lt;/span&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+        &lt;/div&gt;
+        &lt;h1
+          class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+          style=&quot;font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+          tabindex=&quot;-1&quot;
+        &gt;
+          Login flow
+        &lt;/h1&gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;h2
+            id=&quot;steps&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Steps
+            &lt;button
+              aria-label=&quot;Copy link to Steps&quot;
+              class=&quot;ant-btn css-dev-only-do-not-override-xogyor css-var-root ant-btn-text ant-btn-color-default ant-btn-variant-text ant-btn-sm ant-btn-icon-only doc-heading-link&quot;
+              type=&quot;button&quot;
+            &gt;
+              &lt;span
+                class=&quot;ant-btn-icon&quot;
+              &gt;
+                &lt;span
+                  aria-hidden=&quot;true&quot;
+                  aria-label=&quot;link&quot;
+                  class=&quot;anticon anticon-link&quot;
+                  role=&quot;img&quot;
+                &gt;
+                  &lt;svg
+                    aria-hidden=&quot;true&quot;
+                    data-icon=&quot;link&quot;
+                    fill=&quot;currentColor&quot;
+                    focusable=&quot;false&quot;
+                    height=&quot;1em&quot;
+                    viewBox=&quot;64 64 896 896&quot;
+                    width=&quot;1em&quot;
+                  &gt;
+                    &lt;path
+                      d=&quot;M574 665.4a8.03 8.03 0 00-11.3 0L446.5 781.6c-53.8 53.8-144.6 59.5-204 0-59.5-59.5-53.8-150.2 0-204l116.2-116.2c3.1-3.1 3.1-8.2 0-11.3l-39.8-39.8a8.03 8.03 0 00-11.3 0L191.4 526.5c-84.6 84.6-84.6 221.5 0 306s221.5 84.6 306 0l116.2-116.2c3.1-3.1 3.1-8.2 0-11.3L574 665.4zm258.6-474c-84.6-84.6-221.5-84.6-306 0L410.3 307.6a8.03 8.03 0 000 11.3l39.7 39.7c3.1 3.1 8.2 3.1 11.3 0l116.2-116.2c53.8-53.8 144.6-59.5 204 0 59.5 59.5 53.8 150.2 0 204L665.3 562.6a8.03 8.03 0 000 11.3l39.8 39.8c3.1 3.1 8.2 3.1 11.3 0l116.2-116.2c84.5-84.6 84.5-221.5 0-306.1zM610.1 372.3a8.03 8.03 0 00-11.3 0L372.3 598.7a8.03 8.03 0 000 11.3l39.6 39.6c3.1 3.1 8.2 3.1 11.3 0l226.4-226.4c3.1-3.1 3.1-8.2 0-11.3l-39.5-39.6z&quot;
+                    /&gt;
+                  &lt;/svg&gt;
+                &lt;/span&gt;
+              &lt;/span&gt;
+            &lt;/button&gt;
+          &lt;/h2&gt;
+          
+
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            Sign in.
+          &lt;/p&gt;
+        &lt;/div&gt;
+        &lt;section
+          aria-labelledby=&quot;doc-comments-12&quot;
+          style=&quot;margin-top: 16px;&quot;
+        &gt;
+          &lt;h5
+            class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+            id=&quot;doc-comments-12&quot;
+            style=&quot;margin-top: 0px;&quot;
+          &gt;
+            Comments
+          &lt;/h5&gt;
+          &lt;div
+            class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-stretch ant-flex-vertical&quot;
+            style=&quot;gap: 16px;&quot;
+          &gt;
+            &lt;span
+              class=&quot;ant-typography ant-typography-secondary css-dev-only-do-not-override-xogyor css-var-root&quot;
+              style=&quot;font-size: 14px;&quot;
+            &gt;
+              No comments yet. Ask a question or point out something that&apos;s out of date.
+            &lt;/span&gt;
+            &lt;div
+              class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-stretch ant-flex-vertical&quot;
+              style=&quot;gap: 8px;&quot;
+            &gt;
+              &lt;div&gt;
+                &lt;textarea
+                  class=&quot;ant-input css-dev-only-do-not-override-xogyor ant-input-outlined css-var-root ant-input-css-var&quot;
+                  placeholder=&quot;Write a comment… Markdown works. Comments on docs don&apos;t notify anyone.&quot;
+                  rows=&quot;3&quot;
+                /&gt;
+              &lt;/div&gt;
+              &lt;div
+                class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-justify-flex-end&quot;
+              &gt;
+                &lt;button
+                  class=&quot;ant-btn css-dev-only-do-not-override-xogyor css-var-root ant-btn-primary ant-btn-color-primary ant-btn-variant-solid&quot;
+                  disabled=&quot;&quot;
+                  type=&quot;button&quot;
+                &gt;
+                  &lt;span&gt;
+                    Add comment
+                  &lt;/span&gt;
+                &lt;/button&gt;
+              &lt;/div&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+        &lt;/section&gt;
+      &lt;/div&gt;
+      &lt;output
+        data-testid=&quot;location&quot;
+      &gt;
+        /
+      &lt;/output&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;" type="TestingLibraryElementError">
+TestingLibraryElementError: Unable to find role=&quot;heading&quot; and name &quot;Linked from tickets&quot;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-stretch ant-flex-vertical&quot;
+          data-testid=&quot;doc-meta&quot;
+          style=&quot;margin-bottom: 16px; min-width: 0px; gap: 8px;&quot;
+        &gt;
+          &lt;nav
+            aria-label=&quot;Breadcrumb&quot;
+            class=&quot;ant-breadcrumb css-dev-only-do-not-override-xogyor css-var-root&quot;
+          &gt;
+            &lt;ol&gt;
+              &lt;li
+                class=&quot;ant-breadcrumb-item&quot;
+              &gt;
+                &lt;span
+                  class=&quot;ant-breadcrumb-link&quot;
+                &gt;
+                  &lt;span
+                    style=&quot;display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom;&quot;
+                    title=&quot;Product architecture&quot;
+                  &gt;
+                    Product architecture
+                  &lt;/span&gt;
+                &lt;/span&gt;
+              &lt;/li&gt;
+            &lt;/ol&gt;
+          &lt;/nav&gt;
+          &lt;div
+            class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-wrap-wrap ant-flex-align-center ant-flex-justify-space-between&quot;
+            style=&quot;min-width: 0px; gap: 8px;&quot;
+          &gt;
+            &lt;div
+              class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-wrap-wrap ant-flex-align-center&quot;
+              style=&quot;min-width: 0px; gap: 4px;&quot;
+            &gt;
+              &lt;span
+                class=&quot;ant-typography ant-typography-secondary css-dev-only-do-not-override-xogyor css-var-root&quot;
+                style=&quot;font-size: 12px; display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom;&quot;
+                title=&quot;Updated 07:20 by Lena&quot;
+              &gt;
+                Updated 07:20 by Lena
+              &lt;/span&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+        &lt;/div&gt;
+        &lt;h1
+          class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+          style=&quot;font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+          tabindex=&quot;-1&quot;
+        &gt;
+          Login flow
+        &lt;/h1&gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;h2
+            id=&quot;steps&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Steps
+            &lt;button
+              aria-label=&quot;Copy link to Steps&quot;
+              class=&quot;ant-btn css-dev-only-do-not-override-xogyor css-var-root ant-btn-text ant-btn-color-default ant-btn-variant-text ant-btn-sm ant-btn-icon-only doc-heading-link&quot;
+              type=&quot;button&quot;
+            &gt;
+              &lt;span
+                class=&quot;ant-btn-icon&quot;
+              &gt;
+                &lt;span
+                  aria-hidden=&quot;true&quot;
+                  aria-label=&quot;link&quot;
+                  class=&quot;anticon anticon-link&quot;
+                  role=&quot;img&quot;
+                &gt;
+                  &lt;svg
+                    aria-hidden=&quot;true&quot;
+                    data-icon=&quot;link&quot;
+                    fill=&quot;currentColor&quot;
+                    focusable=&quot;false&quot;
+                    height=&quot;1em&quot;
+                    viewBox=&quot;64 64 896 896&quot;
+                    width=&quot;1em&quot;
+                  &gt;
+                    &lt;path
+                      d=&quot;M574 665.4a8.03 8.03 0 00-11.3 0L446.5 781.6c-53.8 53.8-144.6 59.5-204 0-59.5-59.5-53.8-150.2 0-204l116.2-116.2c3.1-3.1 3.1-8.2 0-11.3l-39.8-39.8a8.03 8.03 0 00-11.3 0L191.4 526.5c-84.6 84.6-84.6 221.5 0 306s221.5 84.6 306 0l116.2-116.2c3.1-3.1 3.1-8.2 0-11.3L574 665.4zm258.6-474c-84.6-84.6-221.5-84.6-306 0L410.3 307.6a8.03 8.03 0 000 11.3l39.7 39.7c3.1 3.1 8.2 3.1 11.3 0l116.2-116.2c53.8-53.8 144.6-59.5 204 0 59.5 59.5 53.8 150.2 0 204L665.3 562.6a8.03 8.03 0 000 11.3l39.8 39.8c3.1 3.1 8.2 3.1 11.3 0l116.2-116.2c84.5-84.6 84.5-221.5 0-306.1zM610.1 372.3a8.03 8.03 0 00-11.3 0L372.3 598.7a8.03 8.03 0 000 11.3l39.6 39.6c3.1 3.1 8.2 3.1 11.3 0l226.4-226.4c3.1-3.1 3.1-8.2 0-11.3l-39.5-39.6z&quot;
+                    /&gt;
+                  &lt;/svg&gt;
+                &lt;/span&gt;
+              &lt;/span&gt;
+            &lt;/button&gt;
+          &lt;/h2&gt;
+          
+
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            Sign in.
+          &lt;/p&gt;
+        &lt;/div&gt;
+        &lt;section
+          aria-labelledby=&quot;doc-comments-12&quot;
+          style=&quot;margin-top: 16px;&quot;
+        &gt;
+          &lt;h5
+            class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+            id=&quot;doc-comments-12&quot;
+            style=&quot;margin-top: 0px;&quot;
+          &gt;
+            Comments
+          &lt;/h5&gt;
+          &lt;div
+            class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-stretch ant-flex-vertical&quot;
+            style=&quot;gap: 16px;&quot;
+          &gt;
+            &lt;span
+              class=&quot;ant-typography ant-typography-secondary css-dev-only-do-not-override-xogyor css-var-root&quot;
+              style=&quot;font-size: 14px;&quot;
+            &gt;
+              No comments yet. Ask a question or point out something that&apos;s out of date.
+            &lt;/span&gt;
+            &lt;div
+              class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-stretch ant-flex-vertical&quot;
+              style=&quot;gap: 8px;&quot;
+            &gt;
+              &lt;div&gt;
+                &lt;textarea
+                  class=&quot;ant-input css-dev-only-do-not-override-xogyor ant-input-outlined css-var-root ant-input-css-var&quot;
+                  placeholder=&quot;Write a comment… Markdown works. Comments on docs don&apos;t notify anyone.&quot;
+                  rows=&quot;3&quot;
+                /&gt;
+              &lt;/div&gt;
+              &lt;div
+                class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-justify-flex-end&quot;
+              &gt;
+                &lt;button
+                  class=&quot;ant-btn css-dev-only-do-not-override-xogyor css-var-root ant-btn-primary ant-btn-color-primary ant-btn-variant-solid&quot;
+                  disabled=&quot;&quot;
+                  type=&quot;button&quot;
+                &gt;
+                  &lt;span&gt;
+                    Add comment
+                  &lt;/span&gt;
+                &lt;/button&gt;
+              &lt;/div&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+        &lt;/section&gt;
+      &lt;/div&gt;
+      &lt;output
+        data-testid=&quot;location&quot;
+      &gt;
+        /
+      &lt;/output&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        style=&quot;max-width: 760px; min-width: 0px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-stretch ant-flex-vertical&quot;
+          data-testid=&quot;doc-meta&quot;
+          style=&quot;margin-bottom: 16px; min-width: 0px; gap: 8px;&quot;
+        &gt;
+          &lt;nav
+            aria-label=&quot;Breadcrumb&quot;
+            class=&quot;ant-breadcrumb css-dev-only-do-not-override-xogyor css-var-root&quot;
+          &gt;
+            &lt;ol&gt;
+              &lt;li
+                class=&quot;ant-breadcrumb-item&quot;
+              &gt;
+                &lt;span
+                  class=&quot;ant-breadcrumb-link&quot;
+                &gt;
+                  &lt;span
+                    style=&quot;display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom;&quot;
+                    title=&quot;Product architecture&quot;
+                  &gt;
+                    Product architecture
+                  &lt;/span&gt;
+                &lt;/span&gt;
+              &lt;/li&gt;
+            &lt;/ol&gt;
+          &lt;/nav&gt;
+          &lt;div
+            class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-wrap-wrap ant-flex-align-center ant-flex-justify-space-between&quot;
+            style=&quot;min-width: 0px; gap: 8px;&quot;
+          &gt;
+            &lt;div
+              class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-wrap-wrap ant-flex-align-center&quot;
+              style=&quot;min-width: 0px; gap: 4px;&quot;
+            &gt;
+              &lt;span
+                class=&quot;ant-typography ant-typography-secondary css-dev-only-do-not-override-xogyor css-var-root&quot;
+                style=&quot;font-size: 12px; display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom;&quot;
+                title=&quot;Updated 07:20 by Lena&quot;
+              &gt;
+                Updated 07:20 by Lena
+              &lt;/span&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+        &lt;/div&gt;
+        &lt;h1
+          class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+          style=&quot;font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+          tabindex=&quot;-1&quot;
+        &gt;
+          Login flow
+        &lt;/h1&gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;h2
+            id=&quot;steps&quot;
+            style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Steps
+            &lt;button
+              aria-label=&quot;Copy link to Steps&quot;
+              class=&quot;ant-btn css-dev-only-do-not-override-xogyor css-var-root ant-btn-text ant-btn-color-default ant-btn-variant-text ant-btn-sm ant-btn-icon-only doc-heading-link&quot;
+              type=&quot;button&quot;
+            &gt;
+              &lt;span
+                class=&quot;ant-btn-icon&quot;
+              &gt;
+                &lt;span
+                  aria-hidden=&quot;true&quot;
+                  aria-label=&quot;link&quot;
+                  class=&quot;anticon anticon-link&quot;
+                  role=&quot;img&quot;
+                &gt;
+                  &lt;svg
+                    aria-hidden=&quot;true&quot;
+                    data-icon=&quot;link&quot;
+                    fill=&quot;currentColor&quot;
+                    focusable=&quot;false&quot;
+                    height=&quot;1em&quot;
+                    viewBox=&quot;64 64 896 896&quot;
+                    width=&quot;1em&quot;
+                  &gt;
+                    &lt;path
+                      d=&quot;M574 665.4a8.03 8.03 0 00-11.3 0L446.5 781.6c-53.8 53.8-144.6 59.5-204 0-59.5-59.5-53.8-150.2 0-204l116.2-116.2c3.1-3.1 3.1-8.2 0-11.3l-39.8-39.8a8.03 8.03 0 00-11.3 0L191.4 526.5c-84.6 84.6-84.6 221.5 0 306s221.5 84.6 306 0l116.2-116.2c3.1-3.1 3.1-8.2 0-11.3L574 665.4zm258.6-474c-84.6-84.6-221.5-84.6-306 0L410.3 307.6a8.03 8.03 0 000 11.3l39.7 39.7c3.1 3.1 8.2 3.1 11.3 0l116.2-116.2c53.8-53.8 144.6-59.5 204 0 59.5 59.5 53.8 150.2 0 204L665.3 562.6a8.03 8.03 0 000 11.3l39.8 39.8c3.1 3.1 8.2 3.1 11.3 0l116.2-116.2c84.5-84.6 84.5-221.5 0-306.1zM610.1 372.3a8.03 8.03 0 00-11.3 0L372.3 598.7a8.03 8.03 0 000 11.3l39.6 39.6c3.1 3.1 8.2 3.1 11.3 0l226.4-226.4c3.1-3.1 3.1-8.2 0-11.3l-39.5-39.6z&quot;
+                    /&gt;
+                  &lt;/svg&gt;
+                &lt;/span&gt;
+              &lt;/span&gt;
+            &lt;/button&gt;
+          &lt;/h2&gt;
+          
+
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            Sign in.
+          &lt;/p&gt;
+        &lt;/div&gt;
+        &lt;section
+          aria-labelledby=&quot;doc-comments-12&quot;
+          style=&quot;margin-top: 16px;&quot;
+        &gt;
+          &lt;h5
+            class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+            id=&quot;doc-comments-12&quot;
+            style=&quot;margin-top: 0px;&quot;
+          &gt;
+            Comments
+          &lt;/h5&gt;
+          &lt;div
+            class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-stretch ant-flex-vertical&quot;
+            style=&quot;gap: 16px;&quot;
+          &gt;
+            &lt;span
+              class=&quot;ant-typography ant-typography-secondary css-dev-only-do-not-override-xogyor css-var-root&quot;
+              style=&quot;font-size: 14px;&quot;
+            &gt;
+              No comments yet. Ask a question or point out something that&apos;s out of date.
+            &lt;/span&gt;
+            &lt;div
+              class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-stretch ant-flex-vertical&quot;
+              style=&quot;gap: 8px;&quot;
+            &gt;
+              &lt;div&gt;
+                &lt;textarea
+                  class=&quot;ant-input css-dev-only-do-not-override-xogyor ant-input-outlined css-var-root ant-input-css-var&quot;
+                  placeholder=&quot;Write a comment… Markdown works. Comments on docs don&apos;t notify anyone.&quot;
+                  rows=&quot;3&quot;
+                /&gt;
+              &lt;/div&gt;
+              &lt;div
+                class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-justify-flex-end&quot;
+              &gt;
+                &lt;button
+                  class=&quot;ant-btn css-dev-only-do-not-override-xogyor css-var-root ant-btn-primary ant-btn-color-primary ant-btn-variant-solid&quot;
+                  disabled=&quot;&quot;
+                  type=&quot;button&quot;
+                &gt;
+                  &lt;span&gt;
+                    Add comment
+                  &lt;/span&gt;
+                &lt;/button&gt;
+              &lt;/div&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+        &lt;/section&gt;
+      &lt;/div&gt;
+      &lt;output
+        data-testid=&quot;location&quot;
+      &gt;
+        /
+      &lt;/output&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+ ❯ waitForWrapper node_modules.nosync/@testing-library/dom/dist/wait-for.js:163:27
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:86:33
+ ❯ src/widgets/DocView/DocView.test.tsx:1008:34
+            </failure>
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView Linked from tickets (05-11) &gt; is absent when no ticket links the page" time="1.123047584">
+            <failure message="expected [ …(3) ] to include &apos;GET /docs/pages/12/linked-from&apos;
+
+Ignored nodes: comments, script, style
+&lt;html&gt;
+  &lt;head&gt;
+    &lt;title&gt;
+      Login flow · Docs · Project Tracker
+    &lt;/title&gt;
+  &lt;/head&gt;
+  &lt;body&gt;
+    &lt;div&gt;
+      &lt;div
+        class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+      &gt;
+        &lt;div
+          style=&quot;max-width: 760px; min-width: 0px;&quot;
+        &gt;
+          &lt;div
+            class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-stretch ant-flex-vertical&quot;
+            data-testid=&quot;doc-meta&quot;
+            style=&quot;margin-bottom: 16px; min-width: 0px; gap: 8px;&quot;
+          &gt;
+            &lt;nav
+              aria-label=&quot;Breadcrumb&quot;
+              class=&quot;ant-breadcrumb css-dev-only-do-not-override-xogyor css-var-root&quot;
+            &gt;
+              &lt;ol&gt;
+                &lt;li
+                  class=&quot;ant-breadcrumb-item&quot;
+                &gt;
+                  &lt;span
+                    class=&quot;ant-breadcrumb-link&quot;
+                  &gt;
+                    &lt;span
+                      style=&quot;display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom;&quot;
+                      title=&quot;Product architecture&quot;
+                    &gt;
+                      Product architecture
+                    &lt;/span&gt;
+                  &lt;/span&gt;
+                &lt;/li&gt;
+              &lt;/ol&gt;
+            &lt;/nav&gt;
+            &lt;div
+              class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-wrap-wrap ant-flex-align-center ant-flex-justify-space-between&quot;
+              style=&quot;min-width: 0px; gap: 8px;&quot;
+            &gt;
+              &lt;div
+                class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-wrap-wrap ant-flex-align-center&quot;
+                style=&quot;min-width: 0px; gap: 4px;&quot;
+              &gt;
+                &lt;span
+                  class=&quot;ant-typography ant-typography-secondary css-dev-only-do-not-override-xogyor css-var-root&quot;
+                  style=&quot;font-size: 12px; display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom;&quot;
+                  title=&quot;Updated 07:20 by Lena&quot;
+                &gt;
+                  Updated 07:20 by Lena
+                &lt;/span&gt;
+              &lt;/div&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+          &lt;h1
+            class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+            style=&quot;font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Login flow
+          &lt;/h1&gt;
+          &lt;div
+            class=&quot;markdown-body&quot;
+            style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+          &gt;
+            &lt;h2
+              id=&quot;steps&quot;
+              style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+              tabindex=&quot;-1&quot;
+            &gt;
+              Steps
+              &lt;button
+                aria-label=&quot;Copy link to Steps&quot;
+                class=&quot;ant-btn css-dev-only-do-not-override-xogyor css-var-root ant-btn-text ant-btn-color-default ant-btn-variant-text ant-btn-sm ant-btn-icon-only doc-heading-link&quot;
+                type=&quot;button&quot;
+              &gt;
+                &lt;span
+                  class=&quot;ant-btn-icon&quot;
+                &gt;
+                  &lt;span
+                    aria-hidden=&quot;true&quot;
+                    aria-label=&quot;link&quot;
+                    class=&quot;anticon anticon-link&quot;
+                    role=&quot;img&quot;
+                  &gt;
+                    &lt;svg
+                      aria-hidden=&quot;true&quot;
+                      data-icon=&quot;link&quot;
+                      fill=&quot;currentColor&quot;
+                      focusable=&quot;false&quot;
+                      height=&quot;1em&quot;
+                      viewBox=&quot;64 64 896 896&quot;
+                      width=&quot;1em&quot;
+                    &gt;
+                      &lt;path
+                        d=&quot;M574 665.4a8.03 8.03 0 00-11.3 0L446.5 781.6c-53.8 53.8-144.6 59.5-204 0-59.5-59.5-53.8-150.2 0-204l116.2-116.2c3.1-3.1 3.1-8.2 0-11.3l-39.8-39.8a8.03 8.03 0 00-11.3 0L191.4 526.5c-84.6 84.6-84.6 221.5 0 306s221.5 84.6 306 0l116.2-116.2c3.1-3.1 3.1-8.2 0-11.3L574 665.4zm258.6-474c-84.6-84.6-221.5-84.6-306 0L410.3 307.6a8.03 8.03 0 000 11.3l39.7 39.7c3.1 3.1 8.2 3.1 11.3 0l116.2-116.2c53.8-53.8 144.6-59.5 204 0 59.5 59.5 53.8 150.2 0 204L665.3 562.6a8.03 8.03 0 000 11.3l39.8 39.8c3.1 3.1 8.2 3.1 11.3 0l116.2-116.2c84.5-84.6 84.5-221.5 0-306.1zM610.1 372.3a8.03 8.03 0 00-11.3 0L372.3 598.7a8.03 8.03 0 000 11.3l39.6 39.6c3.1 3.1 8.2 3.1 11.3 0l226.4-226.4c3.1-3.1 3.1-8.2 0-11.3l-39.5-39.6z&quot;
+                      /&gt;
+                    &lt;/svg&gt;
+                  &lt;/span&gt;
+                &lt;/span&gt;
+              &lt;/button&gt;
+            &lt;/h2&gt;
+            
+
+            &lt;p
+              style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+            &gt;
+              Sign in.
+            &lt;/p&gt;
+          &lt;/div&gt;
+          &lt;section
+            aria-labelledby=&quot;doc-comments-12&quot;
+            style=&quot;margin-top: 16px;&quot;
+          &gt;
+            &lt;h5
+              class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+              id=&quot;doc-comments-12&quot;
+              style=&quot;margin-top: 0px;&quot;
+            &gt;
+              Comments
+            &lt;/h5&gt;
+            &lt;div
+              class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-stretch ant-flex-vertical&quot;
+              style=&quot;gap: 16px;&quot;
+            &gt;
+              &lt;span
+                class=&quot;ant-typography ant-typography-secondary css-dev-only-do-not-override-xogyor css-var-root&quot;
+                style=&quot;font-size: 14px;&quot;
+              &gt;
+                No comments yet. Ask a question or point out something that&apos;s out of date.
+              &lt;/span&gt;
+              &lt;div
+                class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-stretch ant-flex-vertical&quot;
+                style=&quot;gap: 8px;&quot;
+              &gt;
+                &lt;div&gt;
+                  &lt;textarea
+                    class=&quot;ant-input css-dev-only-do-not-override-xogyor ant-input-outlined css-var-root ant-input-css-var&quot;
+                    placeholder=&quot;Write a comment… Markdown works. Comments on docs don&apos;t notify anyone.&quot;
+                    rows=&quot;3&quot;
+                  /&gt;
+                &lt;/div&gt;
+                &lt;div
+                  class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-justify-flex-end&quot;
+                &gt;
+                  &lt;button
+                    class=&quot;ant-btn css-dev-only-do-not-override-xogyor css-var-root ant-btn-primary ant-btn-color-primary ant-btn-variant-solid&quot;
+                    disabled=&quot;&quot;
+                    type=&quot;button&quot;
+                  &gt;
+                    &lt;span&gt;
+                      Add comment
+                    &lt;/span&gt;
+                  &lt;/button&gt;
+                &lt;/div&gt;
+              &lt;/div&gt;
+            &lt;/div&gt;
+          &lt;/section&gt;
+        &lt;/div&gt;
+        &lt;output
+          data-testid=&quot;location&quot;
+        &gt;
+          /
+        &lt;/output&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/body&gt;
+&lt;/html&gt;..." type="AssertionError">
+AssertionError: expected [ …(3) ] to include &apos;GET /docs/pages/12/linked-from&apos;
+
+Ignored nodes: comments, script, style
+&lt;html&gt;
+  &lt;head&gt;
+    &lt;title&gt;
+      Login flow · Docs · Project Tracker
+    &lt;/title&gt;
+  &lt;/head&gt;
+  &lt;body&gt;
+    &lt;div&gt;
+      &lt;div
+        class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+      &gt;
+        &lt;div
+          style=&quot;max-width: 760px; min-width: 0px;&quot;
+        &gt;
+          &lt;div
+            class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-stretch ant-flex-vertical&quot;
+            data-testid=&quot;doc-meta&quot;
+            style=&quot;margin-bottom: 16px; min-width: 0px; gap: 8px;&quot;
+          &gt;
+            &lt;nav
+              aria-label=&quot;Breadcrumb&quot;
+              class=&quot;ant-breadcrumb css-dev-only-do-not-override-xogyor css-var-root&quot;
+            &gt;
+              &lt;ol&gt;
+                &lt;li
+                  class=&quot;ant-breadcrumb-item&quot;
+                &gt;
+                  &lt;span
+                    class=&quot;ant-breadcrumb-link&quot;
+                  &gt;
+                    &lt;span
+                      style=&quot;display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom;&quot;
+                      title=&quot;Product architecture&quot;
+                    &gt;
+                      Product architecture
+                    &lt;/span&gt;
+                  &lt;/span&gt;
+                &lt;/li&gt;
+              &lt;/ol&gt;
+            &lt;/nav&gt;
+            &lt;div
+              class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-wrap-wrap ant-flex-align-center ant-flex-justify-space-between&quot;
+              style=&quot;min-width: 0px; gap: 8px;&quot;
+            &gt;
+              &lt;div
+                class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-wrap-wrap ant-flex-align-center&quot;
+                style=&quot;min-width: 0px; gap: 4px;&quot;
+              &gt;
+                &lt;span
+                  class=&quot;ant-typography ant-typography-secondary css-dev-only-do-not-override-xogyor css-var-root&quot;
+                  style=&quot;font-size: 12px; display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom;&quot;
+                  title=&quot;Updated 07:20 by Lena&quot;
+                &gt;
+                  Updated 07:20 by Lena
+                &lt;/span&gt;
+              &lt;/div&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+          &lt;h1
+            class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+            style=&quot;font-size: 24px; line-height: 1.3333; margin: 0px 0px 16px;&quot;
+            tabindex=&quot;-1&quot;
+          &gt;
+            Login flow
+          &lt;/h1&gt;
+          &lt;div
+            class=&quot;markdown-body&quot;
+            style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+          &gt;
+            &lt;h2
+              id=&quot;steps&quot;
+              style=&quot;font-weight: 600; scroll-margin-top: 80px; font-size: 16px; line-height: 1.5; margin: 32px 0px 8px; padding-bottom: 8px; border-bottom: 1px solid rgb(240, 240, 240);&quot;
+              tabindex=&quot;-1&quot;
+            &gt;
+              Steps
+              &lt;button
+                aria-label=&quot;Copy link to Steps&quot;
+                class=&quot;ant-btn css-dev-only-do-not-override-xogyor css-var-root ant-btn-text ant-btn-color-default ant-btn-variant-text ant-btn-sm ant-btn-icon-only doc-heading-link&quot;
+                type=&quot;button&quot;
+              &gt;
+                &lt;span
+                  class=&quot;ant-btn-icon&quot;
+                &gt;
+                  &lt;span
+                    aria-hidden=&quot;true&quot;
+                    aria-label=&quot;link&quot;
+                    class=&quot;anticon anticon-link&quot;
+                    role=&quot;img&quot;
+                  &gt;
+                    &lt;svg
+                      aria-hidden=&quot;true&quot;
+                      data-icon=&quot;link&quot;
+                      fill=&quot;currentColor&quot;
+                      focusable=&quot;false&quot;
+                      height=&quot;1em&quot;
+                      viewBox=&quot;64 64 896 896&quot;
+                      width=&quot;1em&quot;
+                    &gt;
+                      &lt;path
+                        d=&quot;M574 665.4a8.03 8.03 0 00-11.3 0L446.5 781.6c-53.8 53.8-144.6 59.5-204 0-59.5-59.5-53.8-150.2 0-204l116.2-116.2c3.1-3.1 3.1-8.2 0-11.3l-39.8-39.8a8.03 8.03 0 00-11.3 0L191.4 526.5c-84.6 84.6-84.6 221.5 0 306s221.5 84.6 306 0l116.2-116.2c3.1-3.1 3.1-8.2 0-11.3L574 665.4zm258.6-474c-84.6-84.6-221.5-84.6-306 0L410.3 307.6a8.03 8.03 0 000 11.3l39.7 39.7c3.1 3.1 8.2 3.1 11.3 0l116.2-116.2c53.8-53.8 144.6-59.5 204 0 59.5 59.5 53.8 150.2 0 204L665.3 562.6a8.03 8.03 0 000 11.3l39.8 39.8c3.1 3.1 8.2 3.1 11.3 0l116.2-116.2c84.5-84.6 84.5-221.5 0-306.1zM610.1 372.3a8.03 8.03 0 00-11.3 0L372.3 598.7a8.03 8.03 0 000 11.3l39.6 39.6c3.1 3.1 8.2 3.1 11.3 0l226.4-226.4c3.1-3.1 3.1-8.2 0-11.3l-39.5-39.6z&quot;
+                      /&gt;
+                    &lt;/svg&gt;
+                  &lt;/span&gt;
+                &lt;/span&gt;
+              &lt;/button&gt;
+            &lt;/h2&gt;
+            
+
+            &lt;p
+              style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+            &gt;
+              Sign in.
+            &lt;/p&gt;
+          &lt;/div&gt;
+          &lt;section
+            aria-labelledby=&quot;doc-comments-12&quot;
+            style=&quot;margin-top: 16px;&quot;
+          &gt;
+            &lt;h5
+              class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+              id=&quot;doc-comments-12&quot;
+              style=&quot;margin-top: 0px;&quot;
+            &gt;
+              Comments
+            &lt;/h5&gt;
+            &lt;div
+              class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-stretch ant-flex-vertical&quot;
+              style=&quot;gap: 16px;&quot;
+            &gt;
+              &lt;span
+                class=&quot;ant-typography ant-typography-secondary css-dev-only-do-not-override-xogyor css-var-root&quot;
+                style=&quot;font-size: 14px;&quot;
+              &gt;
+                No comments yet. Ask a question or point out something that&apos;s out of date.
+              &lt;/span&gt;
+              &lt;div
+                class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-stretch ant-flex-vertical&quot;
+                style=&quot;gap: 8px;&quot;
+              &gt;
+                &lt;div&gt;
+                  &lt;textarea
+                    class=&quot;ant-input css-dev-only-do-not-override-xogyor ant-input-outlined css-var-root ant-input-css-var&quot;
+                    placeholder=&quot;Write a comment… Markdown works. Comments on docs don&apos;t notify anyone.&quot;
+                    rows=&quot;3&quot;
+                  /&gt;
+                &lt;/div&gt;
+                &lt;div
+                  class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-justify-flex-end&quot;
+                &gt;
+                  &lt;button
+                    class=&quot;ant-btn css-dev-only-do-not-override-xogyor css-var-root ant-btn-primary ant-btn-color-primary ant-btn-variant-solid&quot;
+                    disabled=&quot;&quot;
+                    type=&quot;button&quot;
+                  &gt;
+                    &lt;span&gt;
+                      Add comment
+                    &lt;/span&gt;
+                  &lt;/button&gt;
+                &lt;/div&gt;
+              &lt;/div&gt;
+            &lt;/div&gt;
+          &lt;/section&gt;
+        &lt;/div&gt;
+        &lt;output
+          data-testid=&quot;location&quot;
+        &gt;
+          /
+        &lt;/output&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/body&gt;
+&lt;/html&gt;...
+ ❯ Proxy.methodWrapper ../../../../../../Mobile%20Documents/com%7Eapple%7ECloudDocs/Developer/ulbitv/project-tracker/ui/node_modules.nosync/chai/index.js:1700:25
+ ❯ src/widgets/DocView/DocView.test.tsx:1032:42
+ ❯ runWithExpensiveErrorDiagnosticsDisabled node_modules.nosync/@testing-library/dom/dist/config.js:47:12
+ ❯ checkCallback node_modules.nosync/@testing-library/dom/dist/wait-for.js:124:77
+ ❯ Timeout.checkRealTimersCallback node_modules.nosync/@testing-library/dom/dist/wait-for.js:118:16
+            </failure>
+        </testcase>
+        <testcase classname="src/widgets/DocView/DocView.test.tsx" name="DocView Linked from tickets (05-11) &gt; is absent while an old version is shown and never loads" time="0.189762084">
+        </testcase>
+    </testsuite>
+</testsuites>

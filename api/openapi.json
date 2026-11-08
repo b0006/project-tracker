@@ -1246,6 +1246,255 @@
         "title": "DocAuthor",
         "type": "object"
       },
+      "DocBacklink": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "title"
+        ],
+        "title": "DocBacklink",
+        "type": "object"
+      },
+      "DocBacklinksResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DocBacklink"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "DocBacklinksResponse",
+        "type": "object"
+      },
+      "DocCommentCreate": {
+        "properties": {
+          "body_md": {
+            "title": "Body Md",
+            "type": "string"
+          }
+        },
+        "required": [
+          "body_md"
+        ],
+        "title": "DocCommentCreate",
+        "type": "object"
+      },
+      "DocCommentListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DocCommentResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "DocCommentListResponse",
+        "type": "object"
+      },
+      "DocCommentPatch": {
+        "properties": {
+          "body_md": {
+            "title": "Body Md",
+            "type": "string"
+          }
+        },
+        "required": [
+          "body_md"
+        ],
+        "title": "DocCommentPatch",
+        "type": "object"
+      },
+      "DocCommentResponse": {
+        "properties": {
+          "author": {
+            "$ref": "#/components/schemas/DocAuthor"
+          },
+          "body_md": {
+            "title": "Body Md",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "edited": {
+            "title": "Edited",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "page_id": {
+            "title": "Page Id",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "page_id",
+          "author",
+          "body_md",
+          "created_at",
+          "updated_at",
+          "edited"
+        ],
+        "title": "DocCommentResponse",
+        "type": "object"
+      },
+      "DocCreateRequest": {
+        "properties": {
+          "body_md": {
+            "title": "Body Md",
+            "type": "string"
+          },
+          "change_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Note"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "spec_labels": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Spec Labels",
+            "type": "array"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "superseded_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Superseded By"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "visibility": {
+            "default": "team",
+            "title": "Visibility",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "title",
+          "body_md"
+        ],
+        "title": "DocCreateRequest",
+        "type": "object"
+      },
+      "DocLink": {
+        "description": "A `/docs/<path>#<anchor>` link found in a ticket's description or comments (D-09).\n`exists` is false for a missing page or section, and for a page hidden from the reader (D-19:\nthen `page_title` and `section_heading` are null, exactly like a missing page).",
+        "properties": {
+          "anchor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anchor"
+          },
+          "exists": {
+            "title": "Exists",
+            "type": "boolean"
+          },
+          "page_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Title"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "section_heading": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Section Heading"
+          }
+        },
+        "required": [
+          "path",
+          "anchor",
+          "page_title",
+          "section_heading",
+          "exists"
+        ],
+        "title": "DocLink",
+        "type": "object"
+      },
       "DocPageResponse": {
         "properties": {
           "archived": {
@@ -1399,6 +1648,176 @@
         "title": "DocRef",
         "type": "object"
       },
+      "DocSaveRequest": {
+        "description": "A save of a team page. Every omitted (null) field keeps its current value; `\"\"` clears\n`status` / `superseded_by`. `revision` is the one the client loaded: a stale one is 409\n`stale_doc`, whose body carries the current `revision`.",
+        "properties": {
+          "body_md": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body Md"
+          },
+          "change_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Note"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "spec_labels": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spec Labels"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "superseded_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Superseded By"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "visibility": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visibility"
+          }
+        },
+        "required": [
+          "revision"
+        ],
+        "title": "DocSaveRequest",
+        "type": "object"
+      },
+      "DocSaveResponse": {
+        "properties": {
+          "changed": {
+            "title": "Changed",
+            "type": "boolean"
+          },
+          "page": {
+            "$ref": "#/components/schemas/DocPageResponse"
+          }
+        },
+        "required": [
+          "changed",
+          "page"
+        ],
+        "title": "DocSaveResponse",
+        "type": "object"
+      },
+      "DocSearchHit": {
+        "properties": {
+          "anchor": {
+            "title": "Anchor",
+            "type": "string"
+          },
+          "heading": {
+            "title": "Heading",
+            "type": "string"
+          },
+          "page_title": {
+            "title": "Page Title",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "snippet": {
+            "title": "Snippet",
+            "type": "string"
+          },
+          "visibility": {
+            "title": "Visibility",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "page_title",
+          "anchor",
+          "heading",
+          "snippet",
+          "visibility"
+        ],
+        "title": "DocSearchHit",
+        "type": "object"
+      },
+      "DocSearchResponse": {
+        "properties": {
+          "hits": {
+            "items": {
+              "$ref": "#/components/schemas/DocSearchHit"
+            },
+            "title": "Hits",
+            "type": "array"
+          },
+          "q": {
+            "title": "Q",
+            "type": "string"
+          }
+        },
+        "required": [
+          "q",
+          "hits"
+        ],
+        "title": "DocSearchResponse",
+        "type": "object"
+      },
       "DocSectionRef": {
         "properties": {
           "anchor": {
@@ -1494,6 +1913,251 @@
           "position"
         ],
         "title": "DocTreeRow",
+        "type": "object"
+      },
+      "DocVersionListResponse": {
+        "properties": {
+          "current_version": {
+            "title": "Current Version",
+            "type": "integer"
+          },
+          "page_id": {
+            "title": "Page Id",
+            "type": "integer"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/DocVersionRow"
+            },
+            "title": "Versions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "page_id",
+          "path",
+          "title",
+          "current_version",
+          "versions"
+        ],
+        "title": "DocVersionListResponse",
+        "type": "object"
+      },
+      "DocVersionResponse": {
+        "properties": {
+          "author": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DocAuthor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "body_md": {
+            "title": "Body Md",
+            "type": "string"
+          },
+          "change_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Note"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "current_version": {
+            "title": "Current Version",
+            "type": "integer"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "page_id": {
+            "title": "Page Id",
+            "type": "integer"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/DocSectionRef"
+            },
+            "title": "Sections",
+            "type": "array"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "source_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Ref"
+          },
+          "spec_labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Spec Labels",
+            "type": "array"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "superseded_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DocRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "visibility": {
+            "title": "Visibility",
+            "type": "string"
+          }
+        },
+        "required": [
+          "page_id",
+          "path",
+          "source",
+          "kind",
+          "version",
+          "current_version",
+          "title",
+          "body_md",
+          "status",
+          "superseded_by",
+          "spec_labels",
+          "visibility",
+          "sections",
+          "author",
+          "created_at",
+          "change_note",
+          "source_ref"
+        ],
+        "title": "DocVersionResponse",
+        "type": "object"
+      },
+      "DocVersionRow": {
+        "properties": {
+          "author": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DocAuthor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "change_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Note"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "source_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Ref"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "visibility": {
+            "title": "Visibility",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "title",
+          "author",
+          "created_at",
+          "change_note",
+          "source_ref",
+          "status",
+          "visibility"
+        ],
+        "title": "DocVersionRow",
         "type": "object"
       },
       "EmailLinkAccepted": {
@@ -3257,6 +3921,41 @@
         "title": "SearchResponse",
         "type": "object"
       },
+      "SpecDocRef": {
+        "description": "A doc page that carries the spec label (D-15); only pages the caller may read.",
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "title",
+          "kind"
+        ],
+        "title": "SpecDocRef",
+        "type": "object"
+      },
       "SpecProgressResponse": {
         "description": "Open specs first (most open first), then label; fully closed specs last.",
         "properties": {
@@ -3279,6 +3978,14 @@
           "closed": {
             "title": "Closed",
             "type": "integer"
+          },
+          "docs": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SpecDocRef"
+            },
+            "title": "Docs",
+            "type": "array"
           },
           "label": {
             "title": "Label",
@@ -3998,6 +4705,14 @@
               }
             ],
             "title": "Cycle Key"
+          },
+          "doc_links": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DocLink"
+            },
+            "title": "Doc Links",
+            "type": "array"
           },
           "due_date": {
             "anyOf": [
@@ -5882,6 +6597,150 @@
         ]
       }
     },
+    "/docs/comments/{comment_id}": {
+      "delete": {
+        "description": "The author or a lead deletes a comment (soft; it never appears again). Anyone else is 403\n`forbidden`; a deleted or hidden comment is 404 `not_found`.",
+        "operationId": "delete_doc_comment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "comment_id",
+            "required": true,
+            "schema": {
+              "title": "Comment Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Doc Comment",
+        "tags": [
+          "docs"
+        ]
+      },
+      "patch": {
+        "description": "The author edits their comment; anyone else (a lead included) is 403 `forbidden`. A deleted\ncomment, or one on a page the caller may not see, is 404 `not_found`.",
+        "operationId": "edit_doc_comment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "comment_id",
+            "required": true,
+            "schema": {
+              "title": "Comment Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocCommentPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocCommentResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Edit Doc Comment",
+        "tags": [
+          "docs"
+        ]
+      }
+    },
+    "/docs/pages": {
+      "post": {
+        "description": "A lead creates a team page (version 1). A member is 403 `forbidden`; a taken path is 409\n`doc_path_taken`; a repo root or a malformed path is 422 `invalid_doc_path`.",
+        "operationId": "create_doc_page",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocPageResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Doc Page",
+        "tags": [
+          "docs"
+        ]
+      }
+    },
     "/docs/pages/by-path/{path}": {
       "get": {
         "operationId": "get_doc_page",
@@ -5924,6 +6783,479 @@
           }
         ],
         "summary": "Get Doc Page",
+        "tags": [
+          "docs"
+        ]
+      }
+    },
+    "/docs/pages/{page_id}": {
+      "put": {
+        "description": "A lead saves a team page with the `revision` they loaded. A content change appends a\nversion; a save that changes nothing answers `changed: false` and writes nothing. A stale\nrevision is 409 `stale_doc` (the body carries the current `revision`), a repo page 409\n`doc_read_only`; a member is 403 for any id.",
+        "operationId": "save_doc_page",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "title": "Page Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocSaveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocSaveResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Save Doc Page",
+        "tags": [
+          "docs"
+        ]
+      }
+    },
+    "/docs/pages/{page_id}/archive": {
+      "post": {
+        "description": "A lead archives a team page (soft and reversible; idempotent). It leaves the tree and\nsearch; its URL still answers with `archived: true`. A repo page is 409 `doc_read_only`.",
+        "operationId": "archive_doc_page",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "title": "Page Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocPageResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Archive Doc Page",
+        "tags": [
+          "docs"
+        ]
+      }
+    },
+    "/docs/pages/{page_id}/comments": {
+      "get": {
+        "description": "A page's comments, oldest first. A page the caller may not see is 404 `not_found`.",
+        "operationId": "list_doc_comments",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "title": "Page Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocCommentListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Doc Comments",
+        "tags": [
+          "docs"
+        ]
+      },
+      "post": {
+        "description": "Comment on a page (repo or team, archived too). It notifies nobody (D-06). A blank body is\n422 `invalid_comment`; a page the caller may not see is 404 `not_found`.",
+        "operationId": "add_doc_comment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "title": "Page Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocCommentCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocCommentResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Add Doc Comment",
+        "tags": [
+          "docs"
+        ]
+      }
+    },
+    "/docs/pages/{page_id}/linked-from": {
+      "get": {
+        "description": "The tickets whose description or comments link to this page (D-09), newest first, at most\n20. A page the caller may not see is 404 `not_found`.",
+        "operationId": "list_doc_backlinks",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "title": "Page Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocBacklinksResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Doc Backlinks",
+        "tags": [
+          "docs"
+        ]
+      }
+    },
+    "/docs/pages/{page_id}/unarchive": {
+      "post": {
+        "description": "A lead brings an archived team page back (idempotent).",
+        "operationId": "unarchive_doc_page",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "title": "Page Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocPageResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Unarchive Doc Page",
+        "tags": [
+          "docs"
+        ]
+      }
+    },
+    "/docs/pages/{page_id}/versions": {
+      "get": {
+        "description": "Every version of a page, newest first. Any active user may read them (gate decision A6);\na page the caller may not see is 404 `not_found`.",
+        "operationId": "list_doc_versions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "title": "Page Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocVersionListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Doc Versions",
+        "tags": [
+          "docs"
+        ]
+      }
+    },
+    "/docs/pages/{page_id}/versions/{version}": {
+      "get": {
+        "description": "One version with its own body and sections; a missing version is 404 `not_found`.",
+        "operationId": "get_doc_version",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "title": "Page Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocVersionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Doc Version",
+        "tags": [
+          "docs"
+        ]
+      }
+    },
+    "/docs/search": {
+      "get": {
+        "description": "Full-text search over doc sections (D-10), only pages the caller may see (D-19), never\narchived ones. Under 2 characters (after trimming) finds nothing.",
+        "operationId": "search_docs",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocSearchResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Search Docs",
         "tags": [
           "docs"
         ]
@@ -6836,7 +8168,7 @@
     },
     "/specs/progress": {
       "get": {
-        "description": "Closed over total for every `spec:*` label across all tickets.",
+        "description": "Closed over total for every `spec:*` label across all tickets, with the doc pages the\ncaller may read that carry the label (`docs`); a label only pages carry is a 0/0 row.",
         "operationId": "spec_progress",
         "responses": {
           "200": {

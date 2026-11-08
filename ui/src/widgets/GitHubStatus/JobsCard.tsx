@@ -109,7 +109,8 @@ const Rows = ({ jobs }: { jobs: JobState[] }) => {
 
 /**
  * The GitHub page's Scheduled jobs card (UI-SPEC "GitHub page", D-07, U25): whether the Friday
- * drafts, the nightly resync and the missed-delivery sweep ran, or why they are off. It loads and
+ * drafts, the docs sync, the nightly resync and the missed-delivery sweep ran, or why they are off
+ * (a job shows only when the server lists it). It loads and
  * fails on its own. State only: nothing here starts, stops or configures a job.
  */
 export const JobsCard = () => {

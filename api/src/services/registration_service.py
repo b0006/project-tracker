@@ -20,7 +20,7 @@ The gate proves org membership, not ownership of the GitHub account (D-31): some
 member's login could register as them first. The compensating controls are the lead's bell
 notice for every registration, the unique `github_user_id` binding (the real member is then
 refused and goes to the lead), deactivation as usual, a small private org and the rate limits.
-ADR 0020 records the accepted risk.
+ADR 0021 records the accepted risk.
 
 Services only flush; the adapter commits. Nothing here logs the password, the email, the
 Telegram handle or the token: the audit line carries the user id and the GitHub id only.

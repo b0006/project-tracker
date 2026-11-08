@@ -5,17 +5,28 @@
  *
  * The slug is github-slugger's: lowercase, drop the Unicode categories below except a space or `-`,
  * then spaces become `-`. Both ports also drop alphabetic symbols such as `Ⓐ` (GitHub keeps
- * them; Python's stdlib has no `Alphabetic` property). Duplicates get `-1`, `-2`, … with a loop so
- * a literal `x-1` heading never collides with a generated one.
+ * them; Python's stdlib has no `Alphabetic` property). The slug is then cut to its first
+ * `SLUG_MAX` code points (GitHub does not cut; the server's `SLUG_MAX`, R2 WR-03). Duplicates get
+ * `-1`, `-2`, … after the cut, with a loop so a literal `x-1` heading never collides with a
+ * generated one.
  */
+
+/** The longest slug in code points before a duplicate suffix (`doc_outline.SLUG_MAX`). */
+export const SLUG_MAX = 100
 
 const REMOVE = /[\p{No}\p{Pd}\p{Ps}\p{Pe}\p{Pi}\p{Pf}\p{Po}\p{S}\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Z}]/gu
 
+/** Code points, not UTF-16 units, so an astral letter is never split (Python slices the same way). */
+const cut = (value: string): string =>
+  value.length <= SLUG_MAX ? value : Array.from(value).slice(0, SLUG_MAX).join('')
+
 export const slugify = (value: string): string =>
-  value
-    .toLowerCase()
-    .replace(REMOVE, (c) => (c === ' ' || c === '-' ? c : ''))
-    .replace(/ /g, '-')
+  cut(
+    value
+      .toLowerCase()
+      .replace(REMOVE, (c) => (c === ' ' || c === '-' ? c : ''))
+      .replace(/ /g, '-'),
+  )
 
 /** A slugger for one document: call it on every heading (h1-h6) in document order. */
 export const createSlugger = (): ((text: string) => string) => {

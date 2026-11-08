@@ -84,6 +84,22 @@ const ERROR_COPY: Record<string, string> = {
   email_already_verified: 'Your email is already confirmed.',
   // The confirmation resend for an account with no email (05.1-08); the UI hides the action then.
   email_missing: 'Add an email in Settings first.',
+  // Docs (Phase 5, UI-SPEC U35). The editor puts the path, label, status and title codes on
+  // their fields; the others are toasts or alerts.
+  doc_read_only: 'This page is maintained in the repo. Change it with a pull request.',
+  stale_doc: 'Someone else saved this page. Reload to see their version.',
+  invalid_doc_path:
+    'Use lowercase letters, numbers and dashes, up to 4 parts separated by /. conventions/, tracker/ and guides/ are kept for the repo docs.',
+  doc_path_taken: 'A page already has this path. Open it, or pick another path.',
+  invalid_doc_status:
+    'ADRs need a status: proposed, accepted or superseded. A superseded ADR needs the ADR that replaces it.',
+  invalid_spec_labels: 'Spec labels look like spec:login, up to 10 per page.',
+  doc_too_long: 'This page is too long. Split it into smaller pages.',
+  invalid_doc_title: 'Give the page a title, under 200 characters.',
+  invalid_doc_visibility: 'Pick who can see the page: everyone or leads only.',
+  invalid_change_note: 'Keep the change note under 200 characters.',
+  // Doc comments (05-11): an empty or over-long body (the server's 1..100,000 after trimming).
+  invalid_comment: 'A comment needs some text, up to 100,000 characters.',
   // The server's generic 422 for a request body or parameter it can't read.
   invalid_input: "Some of the values sent aren't valid. Check them and try again.",
 }

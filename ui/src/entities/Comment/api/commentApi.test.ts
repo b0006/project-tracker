@@ -64,4 +64,33 @@ describe('commentApi cache tags', () => {
     )
     subs.forEach((s) => s.unsubscribe())
   })
+
+  // A stand-in for entities/Ticket's getTicket (same tag), without importing another entity.
+  const ticketProbe = rtkApi.injectEndpoints({
+    endpoints: (b) => ({
+      probeTicket: b.query<unknown, number>({
+        query: (id) => `/tickets/${id}`,
+        providesTags: (_r, _e, id) => [{ type: 'Ticket', id }],
+      }),
+    }),
+  })
+
+  // RESEARCH Q11: the ticket's doc_links come from its comments too, so an edit or a delete
+  // refetches the ticket (as add already did).
+  it.each([
+    ['addComment', () => commentApi.endpoints.addComment.initiate({ ticketId: 9, body_md: 'hi' })],
+    ['editComment', () => commentApi.endpoints.editComment.initiate({ id: 3, ticketId: 9, body_md: 'x' })],
+    ['deleteComment', () => commentApi.endpoints.deleteComment.initiate({ id: 3, ticketId: 9 })],
+  ])('%s refetches the ticket, so its Docs card follows the comment', async (_name, write) => {
+    const store = configureStore({
+      reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
+      middleware: (gDM) => gDM().concat(rtkApi.middleware),
+    })
+    const sub = store.dispatch(ticketProbe.endpoints.probeTicket.initiate(9))
+    await sub
+    gets.length = 0
+    await store.dispatch(write() as never)
+    await vi.waitFor(() => expect(gets).toContain('/tickets/9'))
+    sub.unsubscribe()
+  })
 })

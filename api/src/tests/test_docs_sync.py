@@ -220,6 +220,58 @@ async def test_an_empty_adr_set_next_to_repo_adr_pages_is_refused(bundle: Path):
     assert all(page.archived_at is None for page in (await _pages()).values())
 
 
+async def test_an_unreadable_bundle_file_is_one_recorded_failed_run(bundle: Path):
+    """IN-01: a non-UTF-8 bundle file used to make the due check raise on every tick (no claim,
+    no attempt cap, no `failed` row). It now gets an `unreadable-…` period whose run fails with
+    the reason, once; a fixed file is a new key again."""
+    target = bundle / "docs/ARCHITECTURE.md"
+    good = target.read_bytes()
+    target.write_bytes(b"# Broken \xff\xfe\n")
+    key = docs_service.bundle_key(bundle)
+    assert key.startswith("unreadable-") and len(key) <= 64
+    (outcome,) = await _tick()
+    assert (outcome.status, outcome.period_key) == ("failed", key)
+    async with SessionLocal() as db:
+        error = (
+            await db.execute(select(ScheduledRun.error).where(ScheduledRun.period_key == key))
+        ).scalar_one()
+    assert "cannot be read" in (error or "")
+    assert await _pages() == {}
+    target.write_bytes(good)
+    (outcome,) = await _tick()
+    assert outcome.status == "done" and not outcome.period_key.startswith("unreadable-")
+
+
+async def test_a_bad_adr_status_is_a_bundle_error_with_the_file_name(bundle: Path):
+    """IN-06: `adr_meta`'s ValueError is a `DocsBundleError`, like every broken bundle, so the CLI
+    prints the reason instead of a traceback and the worker records it."""
+    adr = _adr_files(bundle)[0]
+    adr.write_text(adr.read_text(encoding="utf-8").replace("status: accepted", "status: maybe", 1))
+    async with SessionLocal() as db:
+        with pytest.raises(docs_service.DocsBundleError, match=adr.name):
+            await docs_service.sync_repo_docs(db, root=bundle, source_ref="x")
+        await db.rollback()
+
+
+async def test_a_duplicate_adr_number_or_a_dangling_supersede_is_a_bundle_error(bundle: Path):
+    """IN-07: both used to pass the fail-closed sync silently."""
+    first = _adr_files(bundle)[0]
+    twin = first.with_name(first.name[:5] + "another-decision.md")
+    twin.write_text(first.read_text(encoding="utf-8"), encoding="utf-8")
+    async with SessionLocal() as db:
+        with pytest.raises(docs_service.DocsBundleError, match="share the number"):
+            await docs_service.sync_repo_docs(db, root=bundle, source_ref="x")
+        await db.rollback()
+    twin.unlink()
+    text = first.read_text(encoding="utf-8")
+    first.write_text(text.replace("status: accepted", "status: superseded by 0999", 1))
+    async with SessionLocal() as db:
+        with pytest.raises(docs_service.DocsBundleError, match="0999"):
+            await docs_service.sync_repo_docs(db, root=bundle, source_ref="x")
+        await db.rollback()
+    assert await _pages() == {}
+
+
 async def test_a_team_page_is_never_touched_by_the_sync(bundle: Path):
     now = datetime(2026, 11, 1, tzinfo=UTC)
     async with SessionLocal() as db:
@@ -261,7 +313,7 @@ async def test_a_team_page_is_never_touched_by_the_sync(bundle: Path):
 def test_the_outline_version_is_part_of_the_key(bundle: Path, monkeypatch: pytest.MonkeyPatch):
     key = docs_service.bundle_key(bundle)
     assert docs_service.bundle_key(bundle) == key  # memoized, same answer
-    monkeypatch.setattr(doc_outline, "OUTLINE_VERSION", 2)
+    monkeypatch.setattr(doc_outline, "OUTLINE_VERSION", doc_outline.OUTLINE_VERSION + 1)
     assert docs_service.bundle_key(bundle) != key
 
 
@@ -308,6 +360,68 @@ async def test_rebuild_team_sections_rebuilds_from_the_current_version():
             ).scalars()
         )
     assert "one" in anchors and "two" in anchors
+
+
+async def test_the_worker_job_rebuilds_the_team_pages_sections_too(
+    bundle: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """WR-03: an OUTLINE_VERSION bump changes the bundle key, and the run then re-derives the team
+    pages' sections as well (stale anchors would break search links and ticket doc links)."""
+    async with SessionLocal() as db:
+        page = DocPage(
+            path="product/handbook",
+            title="Handbook",
+            source="team",
+            kind="page",
+            visibility="team",
+            spec_labels=[],
+            current_version=1,
+        )
+        db.add(page)
+        await db.flush()
+        db.add(
+            DocPageVersion(
+                page_id=page.id,
+                version=1,
+                title="Handbook",
+                body_md="# Handbook\n\n## One\n\na\n",
+                visibility="team",
+                spec_labels=[],
+            )
+        )
+        # A stale derived row, as an older outline algorithm would have left it.
+        db.add(
+            DocSection(page_id=page.id, anchor="old", heading="Old", level=2, position=0, text="")
+        )
+        await db.commit()
+        page_id = page.id
+
+    (outcome,) = await _tick()
+    assert outcome.status == "done"
+
+    async def _anchors() -> list[str]:
+        async with SessionLocal() as db:
+            rows = await db.execute(
+                select(DocSection.anchor)
+                .where(DocSection.page_id == page_id)
+                .order_by(DocSection.position)
+            )
+            return list(rows.scalars())
+
+    assert await _anchors() == ["handbook", "one"]
+    async with SessionLocal() as db:
+        await db.execute(
+            DocSection.__table__.insert().values(
+                page_id=page_id, anchor="stale", heading="Stale", level=2, position=9, text=""
+            )
+        )
+        await db.commit()
+    # Same key: nothing runs. A new outline version: a new key, and the team page is rebuilt.
+    assert await _tick() == []
+    monkeypatch.setattr(doc_outline, "OUTLINE_VERSION", doc_outline.OUTLINE_VERSION + 1)
+    (outcome,) = await _tick()
+    assert outcome.status == "done"
+    assert await _anchors() == ["handbook", "one"]
 
 
 # ── DOCS_SOURCE_DIR ──────────────────────────────────────────────────────────
@@ -378,3 +492,10 @@ def test_the_cli_syncs_prints_the_counts_and_refuses_a_broken_bundle(tmp_path: P
     assert broken.stderr.startswith("docs-sync: ")
     assert "docs/ARCHITECTURE.md" in broken.stderr
     assert "Traceback" not in broken.stderr
+
+    # IN-06: an unreadable file is the same clean exit 1, not a traceback.
+    (root / "docs/ARCHITECTURE.md").write_bytes(b"# Broken \xff\n")
+    unreadable = _run(tmp_path, root, "-m", "src.cli", "docs-sync")
+    assert unreadable.returncode == 1, unreadable.stdout + unreadable.stderr
+    assert unreadable.stderr.startswith("docs-sync: ") and "cannot be read" in unreadable.stderr
+    assert "Traceback" not in unreadable.stderr

@@ -44,6 +44,12 @@ LEAD_ONLY_REST: list[tuple[str, str, dict | None]] = [
     ("GET", "/api/v1/github/deliveries", None),
     # Unmapped GitHub accounts (D-21): the list here; map and dismiss in LEAD_ONLY_REST_BY_ID.
     ("GET", "/api/v1/github/unmapped", None),
+    # Team docs (D-05, D-07): creating a page is lead-only.
+    (
+        "POST",
+        "/api/v1/docs/pages",
+        {"path": "product/authz-check", "title": "Authz check", "body_md": "x"},
+    ),
 ]
 
 # Lead-only writes on a row id, called with MISSING_ID so nothing can be written: a member gets
@@ -51,6 +57,24 @@ LEAD_ONLY_REST: list[tuple[str, str, dict | None]] = [
 LEAD_ONLY_REST_BY_ID: list[tuple[str, str, dict | None, str]] = [
     ("POST", "/api/v1/github/unmapped/{id}/map", {"user_id": 1}, "unmapped_account_not_found"),
     ("POST", "/api/v1/github/unmapped/{id}/dismiss", None, "unmapped_account_not_found"),
+    # Team docs (D-05, D-07, D-19): save, archive and unarchive a page by id.
+    (
+        "PUT",
+        "/api/v1/docs/pages/{id}",
+        {
+            "title": "x",
+            "body_md": "y",
+            "status": None,
+            "superseded_by": None,
+            "spec_labels": [],
+            "visibility": "team",
+            "change_note": None,
+            "revision": 1,
+        },
+        "not_found",
+    ),
+    ("POST", "/api/v1/docs/pages/{id}/archive", None, "not_found"),
+    ("POST", "/api/v1/docs/pages/{id}/unarchive", None, "not_found"),
 ]
 
 # (tool name, arguments). `{other}` is replaced by the other member's username.
@@ -61,6 +85,8 @@ LEAD_ONLY_MCP: list[tuple[str, dict]] = [
     ("close_cycle", {"cycle": "current", "confirm": False}),
     ("plan_cycle", {"cycle": "current", "add": [], "remove": [], "apply": False}),
     ("team_report", {"cycle": "current"}),
+    # A preview of a new team page (D-11): the lead case succeeds and writes nothing.
+    ("save_doc", {"path": "product/authz-mcp", "title": "X", "body_md": "y", "confirm": False}),
 ]
 
 # The cases that look a user up, for the missing-user precedence tests.

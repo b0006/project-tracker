@@ -180,6 +180,7 @@ app → pages → widgets → features → entities → shared
 
 - A layer imports only from layers **below** it.
 - **No imports between slices on the same layer.** A feature never imports another feature. If two features need the same piece, move it down (entity or shared) or compose them one layer up (widget or page).
+  - The one recorded exception in this tracker: any feature may import `features/MarkdownEditor` (ADR 0020, `docs/adr/0020-features-may-import-markdown-editor.md`).
 - `shared` may import **types only** from `app`, for the typed Redux hooks (`RootState`, `AppDispatch`).
 
 ### 2.7 Cross-entity references: `@x` (rule)

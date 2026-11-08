@@ -72,9 +72,12 @@ _FTS_DDL = [
          VALUES ('delete', old.id, old.body_md);
          INSERT INTO comments_fts(rowid, body_md) VALUES (new.id, new.body_md);
        END""",
-    # Migration 0013: the docs section index, the same external-content shape as tickets_fts.
+    # Migrations 0013 + 0014: the docs section indexes, the same external-content shape as
+    # tickets_fts. doc_sections_fts is unstemmed since 0014 (prefix search on partly typed words,
+    # WR-01); doc_sections_stem_fts (0014, R2 WR-02) stems with porter for whole inflected words.
     "CREATE VIRTUAL TABLE IF NOT EXISTS doc_sections_fts USING fts5("
-    "heading, text, content='doc_sections', content_rowid='id', tokenize='porter unicode61')",
+    "heading, text, content='doc_sections', content_rowid='id', "
+    "tokenize='unicode61 remove_diacritics 2')",
     """CREATE TRIGGER IF NOT EXISTS doc_sections_ai AFTER INSERT ON doc_sections BEGIN
          INSERT INTO doc_sections_fts(rowid, heading, text) VALUES (new.id, new.heading, new.text);
        END""",
@@ -86,6 +89,23 @@ _FTS_DDL = [
          INSERT INTO doc_sections_fts(doc_sections_fts, rowid, heading, text)
          VALUES ('delete', old.id, old.heading, old.text);
          INSERT INTO doc_sections_fts(rowid, heading, text) VALUES (new.id, new.heading, new.text);
+       END""",
+    "CREATE VIRTUAL TABLE IF NOT EXISTS doc_sections_stem_fts USING fts5("
+    "heading, text, content='doc_sections', content_rowid='id', "
+    "tokenize='porter unicode61 remove_diacritics 2')",
+    """CREATE TRIGGER IF NOT EXISTS doc_sections_stem_ai AFTER INSERT ON doc_sections BEGIN
+         INSERT INTO doc_sections_stem_fts(rowid, heading, text)
+         VALUES (new.id, new.heading, new.text);
+       END""",
+    """CREATE TRIGGER IF NOT EXISTS doc_sections_stem_ad AFTER DELETE ON doc_sections BEGIN
+         INSERT INTO doc_sections_stem_fts(doc_sections_stem_fts, rowid, heading, text)
+         VALUES ('delete', old.id, old.heading, old.text);
+       END""",
+    """CREATE TRIGGER IF NOT EXISTS doc_sections_stem_au AFTER UPDATE ON doc_sections BEGIN
+         INSERT INTO doc_sections_stem_fts(doc_sections_stem_fts, rowid, heading, text)
+         VALUES ('delete', old.id, old.heading, old.text);
+         INSERT INTO doc_sections_stem_fts(rowid, heading, text)
+         VALUES (new.id, new.heading, new.text);
        END""",
 ]
 
@@ -171,6 +191,7 @@ async def _truncate(_init_db):
         await conn.execute(sa_text("DELETE FROM tickets_fts"))
         await conn.execute(sa_text("DELETE FROM comments_fts"))
         await conn.execute(sa_text("DELETE FROM doc_sections_fts"))
+        await conn.execute(sa_text("DELETE FROM doc_sections_stem_fts"))
         await conn.execute(sa_text("PRAGMA foreign_keys=ON"))
     yield
 

@@ -1,4 +1,11 @@
-import { useMemo, useRef, useState, type ChangeEvent, type ClipboardEvent } from 'react'
+import {
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type ClipboardEvent,
+  type DragEvent,
+} from 'react'
 import { useSelector } from 'react-redux'
 import { App, Button, ConfigProvider, Flex, Input, Mentions, Space, Typography, theme } from 'antd'
 import type { MentionsRef } from 'antd/es/mentions'
@@ -22,8 +29,15 @@ interface Props {
   placeholder?: string
   /** Offer `@` autocomplete over active teammates (comment editors only, D-22 / U24). */
   mentions?: boolean
+  /**
+   * Offer uploads (the Attach file row, pasted and dropped files). `false` hides the row and
+   * ignores files, with no warning: doc pages take images by URL only (Phase 5, no uploads).
+   */
+  attachments?: boolean
   /** id of a helper line that describes the textarea (`aria-describedby`). */
   describedBy?: string
+  /** The textarea's own id, so a `<label htmlFor>` (Form.Item) names it. */
+  id?: string
 }
 
 /**
@@ -44,7 +58,9 @@ export const MarkdownEditor = ({
   rows = 6,
   placeholder = 'Write in markdown…',
   mentions = false,
+  attachments = true,
   describedBy,
+  id,
 }: Props) => {
   const { message } = App.useApp()
   const { token } = theme.useToken()
@@ -125,12 +141,21 @@ export const MarkdownEditor = ({
   }
 
   const handlePaste = async (ev: ClipboardEvent<HTMLTextAreaElement>) => {
+    // Without attachments a pasted file is left to the browser (a textarea drops it), so text
+    // that came along with it still pastes.
+    if (!attachments) return
     const items = Array.from(ev.clipboardData?.items ?? [])
     const file = items.find((it) => it.kind === 'file')?.getAsFile()
     if (file) {
       ev.preventDefault()
       await uploadFile(file)
     }
+  }
+
+  const handleDrop = (ev: DragEvent<HTMLTextAreaElement>) => {
+    // Without attachments a file dropped on the textarea is ignored (the browser would otherwise
+    // open it in the tab, away from the unsaved text). With attachments the behavior is unchanged.
+    if (!attachments && ev.dataTransfer?.files?.length) ev.preventDefault()
   }
 
   const handleFilePick = async (ev: ChangeEvent<HTMLInputElement>) => {
@@ -154,9 +179,11 @@ export const MarkdownEditor = ({
             value={value}
             onChange={onChange}
             onPaste={handlePaste}
+            onDrop={handleDrop}
             onSearch={(text) => setQuery(text)}
             rows={rows}
             placeholder={placeholder}
+            id={id}
             aria-describedby={describedBy}
             prefix="@"
             split=" "
@@ -177,31 +204,37 @@ export const MarkdownEditor = ({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           onPaste={handlePaste}
+          onDrop={handleDrop}
           rows={rows}
           placeholder={placeholder}
+          id={id}
           aria-describedby={describedBy}
         />
       )}
-      <Space style={{ marginTop: 8 }}>
-        <Button
-          size="small"
-          icon={<PaperClipOutlined />}
-          loading={isLoading}
-          onClick={() => fileInputRef.current?.click()}
-          disabled={ticketId === undefined && commentId === undefined}
-        >
-          Attach file
-        </Button>
-        <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-          <UploadOutlined /> Paste a screenshot to upload inline
-        </Text>
-      </Space>
-      <input
-        ref={fileInputRef}
-        type="file"
-        style={{ display: 'none' }}
-        onChange={handleFilePick}
-      />
+      {attachments && (
+        <>
+          <Space style={{ marginTop: 8 }}>
+            <Button
+              size="small"
+              icon={<PaperClipOutlined />}
+              loading={isLoading}
+              onClick={() => fileInputRef.current?.click()}
+              disabled={ticketId === undefined && commentId === undefined}
+            >
+              Attach file
+            </Button>
+            <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
+              <UploadOutlined /> Paste a screenshot to upload inline
+            </Text>
+          </Space>
+          <input
+            ref={fileInputRef}
+            type="file"
+            style={{ display: 'none' }}
+            onChange={handleFilePick}
+          />
+        </>
+      )}
     </div>
   )
 }

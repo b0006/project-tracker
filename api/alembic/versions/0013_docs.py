@@ -13,7 +13,9 @@
   h1-h4 section (plus a level-0 row for the text before the first heading). The external-content
   FTS5 index doc_sections_fts follows it through doc_sections_ai/_ad/_au, shaped exactly like
   tickets_fts (0002). The `_fts` suffix keeps it and its shadow tables out of `alembic check`.
-- doc_comments: comments on any page, soft-deleted with `deleted_at`.
+- doc_comments: comments on any page, soft-deleted with `deleted_at`. `lead_only` records that
+  the page was lead-only when the comment was written, so the comment stays hidden from members
+  after the page becomes `team` (D-19, review round 2 WR-05; added to this unreleased revision).
 
 No batch mode: new tables only; tickets and comments and their FTS triggers are untouched. The FKs
 have no ON DELETE clause: pages and users are never deleted, and a cascade into
@@ -155,6 +157,7 @@ def upgrade() -> None:
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("deleted_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("lead_only", sa.Boolean(), nullable=False, server_default=sa.false()),
     )
     op.create_index("ix_doc_comments_page_id", "doc_comments", ["page_id"])
 

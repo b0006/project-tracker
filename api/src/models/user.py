@@ -42,7 +42,7 @@ class User(Base, TimestampMixin):
     is_system: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=false()
     )
-    # Contact details (Phase 5.1, migration 0014). `email` is the optional second sign-in
+    # Contact details (Phase 5.1, migration 0015). `email` is the optional second sign-in
     # identifier (D-05), stored trimmed as typed and unique case-insensitively
     # (uq_users_email_lower); `email_verified_at` is set once the owner proved the inbox.
     # `telegram_handle` is stored without the leading `@` (uq_users_telegram_lower).
@@ -53,7 +53,7 @@ class User(Base, TimestampMixin):
     # accounts a lead created.
     self_registered_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
 
-    # Must match migrations 0006, 0012 and 0014 exactly.
+    # Must match migrations 0006, 0012 and 0015 exactly.
     __table_args__ = (
         CheckConstraint("role IN ('lead', 'member')", name="ck_users_role"),
         Index("uq_users_username_lower", text("lower(username)"), unique=True),

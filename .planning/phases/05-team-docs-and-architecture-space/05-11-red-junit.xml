@@ -1,0 +1,1463 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="17" failures="8" errors="0" time="0.64159075">
+    <testsuite name="src/features/DocComments/DocComments.test.tsx" timestamp="2026-11-08T16:36:16.014Z" hostname="Mac" tests="17" failures="8" errors="0" skipped="0" time="0.64159075">
+        <testcase classname="src/features/DocComments/DocComments.test.tsx" name="DocCommentForm &gt; uses a plain 3-row editor with the no-notify placeholder and no Attach file" time="0.087541458">
+        </testcase>
+        <testcase classname="src/features/DocComments/DocComments.test.tsx" name="DocCommentForm &gt; keeps Add comment disabled until the text is more than whitespace" time="0.044714709">
+        </testcase>
+        <testcase classname="src/features/DocComments/DocComments.test.tsx" name="DocCommentForm &gt; posts the body, toasts Comment added and clears the form" time="0.045008459">
+        </testcase>
+        <testcase classname="src/features/DocComments/DocComments.test.tsx" name="DocCommentForm &gt; shows the mapped copy for a known code and keeps the text" time="0.035241875">
+        </testcase>
+        <testcase classname="src/features/DocComments/DocComments.test.tsx" name="DocCommentForm &gt; shows the comment fallback for an unmapped code, never the raw detail" time="0.033789333">
+        </testcase>
+        <testcase classname="src/features/DocComments/DocComments.test.tsx" name="DocCommentItem &gt; shows the author, the time and the body through Markdown" time="0.0262495">
+        </testcase>
+        <testcase classname="src/features/DocComments/DocComments.test.tsx" name="DocCommentItem &gt; marks an edited comment" time="0.006354792">
+        </testcase>
+        <testcase classname="src/features/DocComments/DocComments.test.tsx" name="DocCommentItem &gt; never renders raw HTML from a body or a name" time="0.007531084">
+        </testcase>
+        <testcase classname="src/features/DocComments/DocComments.test.tsx" name="DocCommentItem actions &gt; the author gets Edit and Delete with their tooltips" time="0.050354166">
+            <failure message="Unable to find an accessible element with the role &quot;button&quot; and name &quot;Edit comment by Max&quot;
+
+Here are the accessible roles:
+
+  strong:
+
+  Name &quot;&quot;:
+  &lt;strong /&gt;
+
+  Name &quot;&quot;:
+  &lt;strong /&gt;
+
+  --------------------------------------------------
+  paragraph:
+
+  Name &quot;&quot;:
+  &lt;p
+    style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+  /&gt;
+
+  --------------------------------------------------
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-stretch ant-flex-vertical&quot;
+        data-testid=&quot;doc-comment-5&quot;
+        style=&quot;min-width: 0px; gap: 8px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-wrap-wrap ant-flex-align-center&quot;
+          style=&quot;min-width: 0px; gap: 8px;&quot;
+        &gt;
+          &lt;span
+            class=&quot;ant-avatar ant-avatar-circle css-var-root ant-avatar-css-var css-dev-only-do-not-override-xogyor&quot;
+            style=&quot;width: 24px; height: 24px; font-size: 18px; background-color: rgb(22, 119, 255); color: rgb(255, 255, 255); font-weight: 600;&quot;
+          &gt;
+            &lt;span
+              class=&quot;ant-avatar-string&quot;
+              style=&quot;-webkit-transform: scale(1); transform: scale(1);&quot;
+            &gt;
+              M
+            &lt;/span&gt;
+          &lt;/span&gt;
+          &lt;span
+            class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+          &gt;
+            &lt;strong&gt;
+              Max
+            &lt;/strong&gt;
+          &lt;/span&gt;
+          &lt;span
+            class=&quot;ant-typography ant-typography-secondary css-dev-only-do-not-override-xogyor css-var-root&quot;
+            style=&quot;font-size: 12px;&quot;
+          &gt;
+            07:20
+          &lt;/span&gt;
+        &lt;/div&gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            &lt;span&gt;
+              Is the 
+            &lt;/span&gt;
+            &lt;span&gt;
+              &lt;strong&gt;
+                flow
+              &lt;/strong&gt;
+            &lt;/span&gt;
+            &lt;span&gt;
+               current?
+            &lt;/span&gt;
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;" type="TestingLibraryElementError">
+TestingLibraryElementError: Unable to find an accessible element with the role &quot;button&quot; and name &quot;Edit comment by Max&quot;
+
+Here are the accessible roles:
+
+  strong:
+
+  Name &quot;&quot;:
+  &lt;strong /&gt;
+
+  Name &quot;&quot;:
+  &lt;strong /&gt;
+
+  --------------------------------------------------
+  paragraph:
+
+  Name &quot;&quot;:
+  &lt;p
+    style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+  /&gt;
+
+  --------------------------------------------------
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-stretch ant-flex-vertical&quot;
+        data-testid=&quot;doc-comment-5&quot;
+        style=&quot;min-width: 0px; gap: 8px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-wrap-wrap ant-flex-align-center&quot;
+          style=&quot;min-width: 0px; gap: 8px;&quot;
+        &gt;
+          &lt;span
+            class=&quot;ant-avatar ant-avatar-circle css-var-root ant-avatar-css-var css-dev-only-do-not-override-xogyor&quot;
+            style=&quot;width: 24px; height: 24px; font-size: 18px; background-color: rgb(22, 119, 255); color: rgb(255, 255, 255); font-weight: 600;&quot;
+          &gt;
+            &lt;span
+              class=&quot;ant-avatar-string&quot;
+              style=&quot;-webkit-transform: scale(1); transform: scale(1);&quot;
+            &gt;
+              M
+            &lt;/span&gt;
+          &lt;/span&gt;
+          &lt;span
+            class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+          &gt;
+            &lt;strong&gt;
+              Max
+            &lt;/strong&gt;
+          &lt;/span&gt;
+          &lt;span
+            class=&quot;ant-typography ant-typography-secondary css-dev-only-do-not-override-xogyor css-var-root&quot;
+            style=&quot;font-size: 12px;&quot;
+          &gt;
+            07:20
+          &lt;/span&gt;
+        &lt;/div&gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            &lt;span&gt;
+              Is the 
+            &lt;/span&gt;
+            &lt;span&gt;
+              &lt;strong&gt;
+                flow
+              &lt;/strong&gt;
+            &lt;/span&gt;
+            &lt;span&gt;
+               current?
+            &lt;/span&gt;
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+ ❯ Object.getElementError node_modules.nosync/@testing-library/dom/dist/config.js:37:19
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:76:38
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:52:17
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:95:19
+ ❯ src/features/DocComments/DocComments.test.tsx:197:25
+            </failure>
+        </testcase>
+        <testcase classname="src/features/DocComments/DocComments.test.tsx" name="DocCommentItem actions &gt; another member gets no actions on someone else&apos;s comment" time="0.00714925">
+        </testcase>
+        <testcase classname="src/features/DocComments/DocComments.test.tsx" name="DocCommentItem actions &gt; a lead gets Delete, never Edit, on someone else&apos;s comment" time="0.04431625">
+            <failure message="Unable to find an accessible element with the role &quot;button&quot; and name &quot;Delete comment by Lena&quot;
+
+Here are the accessible roles:
+
+  strong:
+
+  Name &quot;&quot;:
+  &lt;strong /&gt;
+
+  Name &quot;&quot;:
+  &lt;strong /&gt;
+
+  --------------------------------------------------
+  paragraph:
+
+  Name &quot;&quot;:
+  &lt;p
+    style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+  /&gt;
+
+  --------------------------------------------------
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-stretch ant-flex-vertical&quot;
+        data-testid=&quot;doc-comment-5&quot;
+        style=&quot;min-width: 0px; gap: 8px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-wrap-wrap ant-flex-align-center&quot;
+          style=&quot;min-width: 0px; gap: 8px;&quot;
+        &gt;
+          &lt;span
+            class=&quot;ant-avatar ant-avatar-circle css-var-root ant-avatar-css-var css-dev-only-do-not-override-xogyor&quot;
+            style=&quot;width: 24px; height: 24px; font-size: 18px; background-color: rgb(22, 119, 255); color: rgb(255, 255, 255); font-weight: 600;&quot;
+          &gt;
+            &lt;span
+              class=&quot;ant-avatar-string&quot;
+              style=&quot;-webkit-transform: scale(1); transform: scale(1);&quot;
+            &gt;
+              L
+            &lt;/span&gt;
+          &lt;/span&gt;
+          &lt;span
+            class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+          &gt;
+            &lt;strong&gt;
+              Lena
+            &lt;/strong&gt;
+          &lt;/span&gt;
+          &lt;span
+            class=&quot;ant-typography ant-typography-secondary css-dev-only-do-not-override-xogyor css-var-root&quot;
+            style=&quot;font-size: 12px;&quot;
+          &gt;
+            07:20
+          &lt;/span&gt;
+        &lt;/div&gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            &lt;span&gt;
+              Is the 
+            &lt;/span&gt;
+            &lt;span&gt;
+              &lt;strong&gt;
+                flow
+              &lt;/strong&gt;
+            &lt;/span&gt;
+            &lt;span&gt;
+               current?
+            &lt;/span&gt;
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;" type="TestingLibraryElementError">
+TestingLibraryElementError: Unable to find an accessible element with the role &quot;button&quot; and name &quot;Delete comment by Lena&quot;
+
+Here are the accessible roles:
+
+  strong:
+
+  Name &quot;&quot;:
+  &lt;strong /&gt;
+
+  Name &quot;&quot;:
+  &lt;strong /&gt;
+
+  --------------------------------------------------
+  paragraph:
+
+  Name &quot;&quot;:
+  &lt;p
+    style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+  /&gt;
+
+  --------------------------------------------------
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-stretch ant-flex-vertical&quot;
+        data-testid=&quot;doc-comment-5&quot;
+        style=&quot;min-width: 0px; gap: 8px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-wrap-wrap ant-flex-align-center&quot;
+          style=&quot;min-width: 0px; gap: 8px;&quot;
+        &gt;
+          &lt;span
+            class=&quot;ant-avatar ant-avatar-circle css-var-root ant-avatar-css-var css-dev-only-do-not-override-xogyor&quot;
+            style=&quot;width: 24px; height: 24px; font-size: 18px; background-color: rgb(22, 119, 255); color: rgb(255, 255, 255); font-weight: 600;&quot;
+          &gt;
+            &lt;span
+              class=&quot;ant-avatar-string&quot;
+              style=&quot;-webkit-transform: scale(1); transform: scale(1);&quot;
+            &gt;
+              L
+            &lt;/span&gt;
+          &lt;/span&gt;
+          &lt;span
+            class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+          &gt;
+            &lt;strong&gt;
+              Lena
+            &lt;/strong&gt;
+          &lt;/span&gt;
+          &lt;span
+            class=&quot;ant-typography ant-typography-secondary css-dev-only-do-not-override-xogyor css-var-root&quot;
+            style=&quot;font-size: 12px;&quot;
+          &gt;
+            07:20
+          &lt;/span&gt;
+        &lt;/div&gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            &lt;span&gt;
+              Is the 
+            &lt;/span&gt;
+            &lt;span&gt;
+              &lt;strong&gt;
+                flow
+              &lt;/strong&gt;
+            &lt;/span&gt;
+            &lt;span&gt;
+               current?
+            &lt;/span&gt;
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+ ❯ Object.getElementError node_modules.nosync/@testing-library/dom/dist/config.js:37:19
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:76:38
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:52:17
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:95:19
+ ❯ src/features/DocComments/DocComments.test.tsx:212:19
+            </failure>
+        </testcase>
+        <testcase classname="src/features/DocComments/DocComments.test.tsx" name="DocCommentItem actions &gt; edits inline: Save comment sends the new body and closes the editor" time="0.043283542">
+            <failure message="Unable to find an accessible element with the role &quot;button&quot; and name &quot;Edit comment by Max&quot;
+
+Here are the accessible roles:
+
+  strong:
+
+  Name &quot;&quot;:
+  &lt;strong /&gt;
+
+  Name &quot;&quot;:
+  &lt;strong /&gt;
+
+  --------------------------------------------------
+  paragraph:
+
+  Name &quot;&quot;:
+  &lt;p
+    style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+  /&gt;
+
+  --------------------------------------------------
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-stretch ant-flex-vertical&quot;
+        data-testid=&quot;doc-comment-5&quot;
+        style=&quot;min-width: 0px; gap: 8px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-wrap-wrap ant-flex-align-center&quot;
+          style=&quot;min-width: 0px; gap: 8px;&quot;
+        &gt;
+          &lt;span
+            class=&quot;ant-avatar ant-avatar-circle css-var-root ant-avatar-css-var css-dev-only-do-not-override-xogyor&quot;
+            style=&quot;width: 24px; height: 24px; font-size: 18px; background-color: rgb(22, 119, 255); color: rgb(255, 255, 255); font-weight: 600;&quot;
+          &gt;
+            &lt;span
+              class=&quot;ant-avatar-string&quot;
+              style=&quot;-webkit-transform: scale(1); transform: scale(1);&quot;
+            &gt;
+              M
+            &lt;/span&gt;
+          &lt;/span&gt;
+          &lt;span
+            class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+          &gt;
+            &lt;strong&gt;
+              Max
+            &lt;/strong&gt;
+          &lt;/span&gt;
+          &lt;span
+            class=&quot;ant-typography ant-typography-secondary css-dev-only-do-not-override-xogyor css-var-root&quot;
+            style=&quot;font-size: 12px;&quot;
+          &gt;
+            07:20
+          &lt;/span&gt;
+        &lt;/div&gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            &lt;span&gt;
+              Is the 
+            &lt;/span&gt;
+            &lt;span&gt;
+              &lt;strong&gt;
+                flow
+              &lt;/strong&gt;
+            &lt;/span&gt;
+            &lt;span&gt;
+               current?
+            &lt;/span&gt;
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;" type="TestingLibraryElementError">
+TestingLibraryElementError: Unable to find an accessible element with the role &quot;button&quot; and name &quot;Edit comment by Max&quot;
+
+Here are the accessible roles:
+
+  strong:
+
+  Name &quot;&quot;:
+  &lt;strong /&gt;
+
+  Name &quot;&quot;:
+  &lt;strong /&gt;
+
+  --------------------------------------------------
+  paragraph:
+
+  Name &quot;&quot;:
+  &lt;p
+    style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+  /&gt;
+
+  --------------------------------------------------
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-stretch ant-flex-vertical&quot;
+        data-testid=&quot;doc-comment-5&quot;
+        style=&quot;min-width: 0px; gap: 8px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-wrap-wrap ant-flex-align-center&quot;
+          style=&quot;min-width: 0px; gap: 8px;&quot;
+        &gt;
+          &lt;span
+            class=&quot;ant-avatar ant-avatar-circle css-var-root ant-avatar-css-var css-dev-only-do-not-override-xogyor&quot;
+            style=&quot;width: 24px; height: 24px; font-size: 18px; background-color: rgb(22, 119, 255); color: rgb(255, 255, 255); font-weight: 600;&quot;
+          &gt;
+            &lt;span
+              class=&quot;ant-avatar-string&quot;
+              style=&quot;-webkit-transform: scale(1); transform: scale(1);&quot;
+            &gt;
+              M
+            &lt;/span&gt;
+          &lt;/span&gt;
+          &lt;span
+            class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+          &gt;
+            &lt;strong&gt;
+              Max
+            &lt;/strong&gt;
+          &lt;/span&gt;
+          &lt;span
+            class=&quot;ant-typography ant-typography-secondary css-dev-only-do-not-override-xogyor css-var-root&quot;
+            style=&quot;font-size: 12px;&quot;
+          &gt;
+            07:20
+          &lt;/span&gt;
+        &lt;/div&gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            &lt;span&gt;
+              Is the 
+            &lt;/span&gt;
+            &lt;span&gt;
+              &lt;strong&gt;
+                flow
+              &lt;/strong&gt;
+            &lt;/span&gt;
+            &lt;span&gt;
+               current?
+            &lt;/span&gt;
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+ ❯ Object.getElementError node_modules.nosync/@testing-library/dom/dist/config.js:37:19
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:76:38
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:52:17
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:95:19
+ ❯ src/features/DocComments/DocComments.test.tsx:220:28
+            </failure>
+        </testcase>
+        <testcase classname="src/features/DocComments/DocComments.test.tsx" name="DocCommentItem actions &gt; Keep original closes the editor and restores the text, with no request" time="0.042308291">
+            <failure message="Unable to find an accessible element with the role &quot;button&quot; and name &quot;Edit comment by Max&quot;
+
+Here are the accessible roles:
+
+  strong:
+
+  Name &quot;&quot;:
+  &lt;strong /&gt;
+
+  Name &quot;&quot;:
+  &lt;strong /&gt;
+
+  --------------------------------------------------
+  paragraph:
+
+  Name &quot;&quot;:
+  &lt;p
+    style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+  /&gt;
+
+  --------------------------------------------------
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-stretch ant-flex-vertical&quot;
+        data-testid=&quot;doc-comment-5&quot;
+        style=&quot;min-width: 0px; gap: 8px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-wrap-wrap ant-flex-align-center&quot;
+          style=&quot;min-width: 0px; gap: 8px;&quot;
+        &gt;
+          &lt;span
+            class=&quot;ant-avatar ant-avatar-circle css-var-root ant-avatar-css-var css-dev-only-do-not-override-xogyor&quot;
+            style=&quot;width: 24px; height: 24px; font-size: 18px; background-color: rgb(22, 119, 255); color: rgb(255, 255, 255); font-weight: 600;&quot;
+          &gt;
+            &lt;span
+              class=&quot;ant-avatar-string&quot;
+              style=&quot;-webkit-transform: scale(1); transform: scale(1);&quot;
+            &gt;
+              M
+            &lt;/span&gt;
+          &lt;/span&gt;
+          &lt;span
+            class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+          &gt;
+            &lt;strong&gt;
+              Max
+            &lt;/strong&gt;
+          &lt;/span&gt;
+          &lt;span
+            class=&quot;ant-typography ant-typography-secondary css-dev-only-do-not-override-xogyor css-var-root&quot;
+            style=&quot;font-size: 12px;&quot;
+          &gt;
+            07:20
+          &lt;/span&gt;
+        &lt;/div&gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            &lt;span&gt;
+              Is the 
+            &lt;/span&gt;
+            &lt;span&gt;
+              &lt;strong&gt;
+                flow
+              &lt;/strong&gt;
+            &lt;/span&gt;
+            &lt;span&gt;
+               current?
+            &lt;/span&gt;
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;" type="TestingLibraryElementError">
+TestingLibraryElementError: Unable to find an accessible element with the role &quot;button&quot; and name &quot;Edit comment by Max&quot;
+
+Here are the accessible roles:
+
+  strong:
+
+  Name &quot;&quot;:
+  &lt;strong /&gt;
+
+  Name &quot;&quot;:
+  &lt;strong /&gt;
+
+  --------------------------------------------------
+  paragraph:
+
+  Name &quot;&quot;:
+  &lt;p
+    style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+  /&gt;
+
+  --------------------------------------------------
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-stretch ant-flex-vertical&quot;
+        data-testid=&quot;doc-comment-5&quot;
+        style=&quot;min-width: 0px; gap: 8px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-wrap-wrap ant-flex-align-center&quot;
+          style=&quot;min-width: 0px; gap: 8px;&quot;
+        &gt;
+          &lt;span
+            class=&quot;ant-avatar ant-avatar-circle css-var-root ant-avatar-css-var css-dev-only-do-not-override-xogyor&quot;
+            style=&quot;width: 24px; height: 24px; font-size: 18px; background-color: rgb(22, 119, 255); color: rgb(255, 255, 255); font-weight: 600;&quot;
+          &gt;
+            &lt;span
+              class=&quot;ant-avatar-string&quot;
+              style=&quot;-webkit-transform: scale(1); transform: scale(1);&quot;
+            &gt;
+              M
+            &lt;/span&gt;
+          &lt;/span&gt;
+          &lt;span
+            class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+          &gt;
+            &lt;strong&gt;
+              Max
+            &lt;/strong&gt;
+          &lt;/span&gt;
+          &lt;span
+            class=&quot;ant-typography ant-typography-secondary css-dev-only-do-not-override-xogyor css-var-root&quot;
+            style=&quot;font-size: 12px;&quot;
+          &gt;
+            07:20
+          &lt;/span&gt;
+        &lt;/div&gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            &lt;span&gt;
+              Is the 
+            &lt;/span&gt;
+            &lt;span&gt;
+              &lt;strong&gt;
+                flow
+              &lt;/strong&gt;
+            &lt;/span&gt;
+            &lt;span&gt;
+               current?
+            &lt;/span&gt;
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+ ❯ Object.getElementError node_modules.nosync/@testing-library/dom/dist/config.js:37:19
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:76:38
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:52:17
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:95:19
+ ❯ src/features/DocComments/DocComments.test.tsx:240:28
+            </failure>
+        </testcase>
+        <testcase classname="src/features/DocComments/DocComments.test.tsx" name="DocCommentItem actions &gt; a failed save keeps the editor open and shows the comment fallback" time="0.041869917">
+            <failure message="Unable to find an accessible element with the role &quot;button&quot; and name &quot;Edit comment by Max&quot;
+
+Here are the accessible roles:
+
+  strong:
+
+  Name &quot;&quot;:
+  &lt;strong /&gt;
+
+  Name &quot;&quot;:
+  &lt;strong /&gt;
+
+  --------------------------------------------------
+  paragraph:
+
+  Name &quot;&quot;:
+  &lt;p
+    style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+  /&gt;
+
+  --------------------------------------------------
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-stretch ant-flex-vertical&quot;
+        data-testid=&quot;doc-comment-5&quot;
+        style=&quot;min-width: 0px; gap: 8px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-wrap-wrap ant-flex-align-center&quot;
+          style=&quot;min-width: 0px; gap: 8px;&quot;
+        &gt;
+          &lt;span
+            class=&quot;ant-avatar ant-avatar-circle css-var-root ant-avatar-css-var css-dev-only-do-not-override-xogyor&quot;
+            style=&quot;width: 24px; height: 24px; font-size: 18px; background-color: rgb(22, 119, 255); color: rgb(255, 255, 255); font-weight: 600;&quot;
+          &gt;
+            &lt;span
+              class=&quot;ant-avatar-string&quot;
+              style=&quot;-webkit-transform: scale(1); transform: scale(1);&quot;
+            &gt;
+              M
+            &lt;/span&gt;
+          &lt;/span&gt;
+          &lt;span
+            class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+          &gt;
+            &lt;strong&gt;
+              Max
+            &lt;/strong&gt;
+          &lt;/span&gt;
+          &lt;span
+            class=&quot;ant-typography ant-typography-secondary css-dev-only-do-not-override-xogyor css-var-root&quot;
+            style=&quot;font-size: 12px;&quot;
+          &gt;
+            07:20
+          &lt;/span&gt;
+        &lt;/div&gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            &lt;span&gt;
+              Is the 
+            &lt;/span&gt;
+            &lt;span&gt;
+              &lt;strong&gt;
+                flow
+              &lt;/strong&gt;
+            &lt;/span&gt;
+            &lt;span&gt;
+               current?
+            &lt;/span&gt;
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;" type="TestingLibraryElementError">
+TestingLibraryElementError: Unable to find an accessible element with the role &quot;button&quot; and name &quot;Edit comment by Max&quot;
+
+Here are the accessible roles:
+
+  strong:
+
+  Name &quot;&quot;:
+  &lt;strong /&gt;
+
+  Name &quot;&quot;:
+  &lt;strong /&gt;
+
+  --------------------------------------------------
+  paragraph:
+
+  Name &quot;&quot;:
+  &lt;p
+    style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+  /&gt;
+
+  --------------------------------------------------
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-stretch ant-flex-vertical&quot;
+        data-testid=&quot;doc-comment-5&quot;
+        style=&quot;min-width: 0px; gap: 8px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-wrap-wrap ant-flex-align-center&quot;
+          style=&quot;min-width: 0px; gap: 8px;&quot;
+        &gt;
+          &lt;span
+            class=&quot;ant-avatar ant-avatar-circle css-var-root ant-avatar-css-var css-dev-only-do-not-override-xogyor&quot;
+            style=&quot;width: 24px; height: 24px; font-size: 18px; background-color: rgb(22, 119, 255); color: rgb(255, 255, 255); font-weight: 600;&quot;
+          &gt;
+            &lt;span
+              class=&quot;ant-avatar-string&quot;
+              style=&quot;-webkit-transform: scale(1); transform: scale(1);&quot;
+            &gt;
+              M
+            &lt;/span&gt;
+          &lt;/span&gt;
+          &lt;span
+            class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+          &gt;
+            &lt;strong&gt;
+              Max
+            &lt;/strong&gt;
+          &lt;/span&gt;
+          &lt;span
+            class=&quot;ant-typography ant-typography-secondary css-dev-only-do-not-override-xogyor css-var-root&quot;
+            style=&quot;font-size: 12px;&quot;
+          &gt;
+            07:20
+          &lt;/span&gt;
+        &lt;/div&gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            &lt;span&gt;
+              Is the 
+            &lt;/span&gt;
+            &lt;span&gt;
+              &lt;strong&gt;
+                flow
+              &lt;/strong&gt;
+            &lt;/span&gt;
+            &lt;span&gt;
+               current?
+            &lt;/span&gt;
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+ ❯ Object.getElementError node_modules.nosync/@testing-library/dom/dist/config.js:37:19
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:76:38
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:52:17
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:95:19
+ ❯ src/features/DocComments/DocComments.test.tsx:255:28
+            </failure>
+        </testcase>
+        <testcase classname="src/features/DocComments/DocComments.test.tsx" name="DocCommentItem actions &gt; the author deletes after the confirm and gets Comment deleted" time="0.041416042">
+            <failure message="Unable to find an accessible element with the role &quot;button&quot; and name &quot;Delete comment by Max&quot;
+
+Here are the accessible roles:
+
+  strong:
+
+  Name &quot;&quot;:
+  &lt;strong /&gt;
+
+  Name &quot;&quot;:
+  &lt;strong /&gt;
+
+  --------------------------------------------------
+  paragraph:
+
+  Name &quot;&quot;:
+  &lt;p
+    style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+  /&gt;
+
+  --------------------------------------------------
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-stretch ant-flex-vertical&quot;
+        data-testid=&quot;doc-comment-5&quot;
+        style=&quot;min-width: 0px; gap: 8px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-wrap-wrap ant-flex-align-center&quot;
+          style=&quot;min-width: 0px; gap: 8px;&quot;
+        &gt;
+          &lt;span
+            class=&quot;ant-avatar ant-avatar-circle css-var-root ant-avatar-css-var css-dev-only-do-not-override-xogyor&quot;
+            style=&quot;width: 24px; height: 24px; font-size: 18px; background-color: rgb(22, 119, 255); color: rgb(255, 255, 255); font-weight: 600;&quot;
+          &gt;
+            &lt;span
+              class=&quot;ant-avatar-string&quot;
+              style=&quot;-webkit-transform: scale(1); transform: scale(1);&quot;
+            &gt;
+              M
+            &lt;/span&gt;
+          &lt;/span&gt;
+          &lt;span
+            class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+          &gt;
+            &lt;strong&gt;
+              Max
+            &lt;/strong&gt;
+          &lt;/span&gt;
+          &lt;span
+            class=&quot;ant-typography ant-typography-secondary css-dev-only-do-not-override-xogyor css-var-root&quot;
+            style=&quot;font-size: 12px;&quot;
+          &gt;
+            07:20
+          &lt;/span&gt;
+        &lt;/div&gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            &lt;span&gt;
+              Is the 
+            &lt;/span&gt;
+            &lt;span&gt;
+              &lt;strong&gt;
+                flow
+              &lt;/strong&gt;
+            &lt;/span&gt;
+            &lt;span&gt;
+               current?
+            &lt;/span&gt;
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;" type="TestingLibraryElementError">
+TestingLibraryElementError: Unable to find an accessible element with the role &quot;button&quot; and name &quot;Delete comment by Max&quot;
+
+Here are the accessible roles:
+
+  strong:
+
+  Name &quot;&quot;:
+  &lt;strong /&gt;
+
+  Name &quot;&quot;:
+  &lt;strong /&gt;
+
+  --------------------------------------------------
+  paragraph:
+
+  Name &quot;&quot;:
+  &lt;p
+    style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+  /&gt;
+
+  --------------------------------------------------
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-stretch ant-flex-vertical&quot;
+        data-testid=&quot;doc-comment-5&quot;
+        style=&quot;min-width: 0px; gap: 8px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-wrap-wrap ant-flex-align-center&quot;
+          style=&quot;min-width: 0px; gap: 8px;&quot;
+        &gt;
+          &lt;span
+            class=&quot;ant-avatar ant-avatar-circle css-var-root ant-avatar-css-var css-dev-only-do-not-override-xogyor&quot;
+            style=&quot;width: 24px; height: 24px; font-size: 18px; background-color: rgb(22, 119, 255); color: rgb(255, 255, 255); font-weight: 600;&quot;
+          &gt;
+            &lt;span
+              class=&quot;ant-avatar-string&quot;
+              style=&quot;-webkit-transform: scale(1); transform: scale(1);&quot;
+            &gt;
+              M
+            &lt;/span&gt;
+          &lt;/span&gt;
+          &lt;span
+            class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+          &gt;
+            &lt;strong&gt;
+              Max
+            &lt;/strong&gt;
+          &lt;/span&gt;
+          &lt;span
+            class=&quot;ant-typography ant-typography-secondary css-dev-only-do-not-override-xogyor css-var-root&quot;
+            style=&quot;font-size: 12px;&quot;
+          &gt;
+            07:20
+          &lt;/span&gt;
+        &lt;/div&gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            &lt;span&gt;
+              Is the 
+            &lt;/span&gt;
+            &lt;span&gt;
+              &lt;strong&gt;
+                flow
+              &lt;/strong&gt;
+            &lt;/span&gt;
+            &lt;span&gt;
+               current?
+            &lt;/span&gt;
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+ ❯ Object.getElementError node_modules.nosync/@testing-library/dom/dist/config.js:37:19
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:76:38
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:52:17
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:95:19
+ ❯ src/features/DocComments/DocComments.test.tsx:264:28
+            </failure>
+        </testcase>
+        <testcase classname="src/features/DocComments/DocComments.test.tsx" name="DocCommentItem actions &gt; a lead&apos;s confirm names the author, and Keep comment sends nothing" time="0.041400292">
+            <failure message="Unable to find an accessible element with the role &quot;button&quot; and name &quot;Delete comment by Lena&quot;
+
+Here are the accessible roles:
+
+  strong:
+
+  Name &quot;&quot;:
+  &lt;strong /&gt;
+
+  Name &quot;&quot;:
+  &lt;strong /&gt;
+
+  --------------------------------------------------
+  paragraph:
+
+  Name &quot;&quot;:
+  &lt;p
+    style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+  /&gt;
+
+  --------------------------------------------------
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-stretch ant-flex-vertical&quot;
+        data-testid=&quot;doc-comment-5&quot;
+        style=&quot;min-width: 0px; gap: 8px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-wrap-wrap ant-flex-align-center&quot;
+          style=&quot;min-width: 0px; gap: 8px;&quot;
+        &gt;
+          &lt;span
+            class=&quot;ant-avatar ant-avatar-circle css-var-root ant-avatar-css-var css-dev-only-do-not-override-xogyor&quot;
+            style=&quot;width: 24px; height: 24px; font-size: 18px; background-color: rgb(22, 119, 255); color: rgb(255, 255, 255); font-weight: 600;&quot;
+          &gt;
+            &lt;span
+              class=&quot;ant-avatar-string&quot;
+              style=&quot;-webkit-transform: scale(1); transform: scale(1);&quot;
+            &gt;
+              L
+            &lt;/span&gt;
+          &lt;/span&gt;
+          &lt;span
+            class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+          &gt;
+            &lt;strong&gt;
+              Lena
+            &lt;/strong&gt;
+          &lt;/span&gt;
+          &lt;span
+            class=&quot;ant-typography ant-typography-secondary css-dev-only-do-not-override-xogyor css-var-root&quot;
+            style=&quot;font-size: 12px;&quot;
+          &gt;
+            07:20
+          &lt;/span&gt;
+        &lt;/div&gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            &lt;span&gt;
+              Is the 
+            &lt;/span&gt;
+            &lt;span&gt;
+              &lt;strong&gt;
+                flow
+              &lt;/strong&gt;
+            &lt;/span&gt;
+            &lt;span&gt;
+               current?
+            &lt;/span&gt;
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;" type="TestingLibraryElementError">
+TestingLibraryElementError: Unable to find an accessible element with the role &quot;button&quot; and name &quot;Delete comment by Lena&quot;
+
+Here are the accessible roles:
+
+  strong:
+
+  Name &quot;&quot;:
+  &lt;strong /&gt;
+
+  Name &quot;&quot;:
+  &lt;strong /&gt;
+
+  --------------------------------------------------
+  paragraph:
+
+  Name &quot;&quot;:
+  &lt;p
+    style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+  /&gt;
+
+  --------------------------------------------------
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-stretch ant-flex-vertical&quot;
+        data-testid=&quot;doc-comment-5&quot;
+        style=&quot;min-width: 0px; gap: 8px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-wrap-wrap ant-flex-align-center&quot;
+          style=&quot;min-width: 0px; gap: 8px;&quot;
+        &gt;
+          &lt;span
+            class=&quot;ant-avatar ant-avatar-circle css-var-root ant-avatar-css-var css-dev-only-do-not-override-xogyor&quot;
+            style=&quot;width: 24px; height: 24px; font-size: 18px; background-color: rgb(22, 119, 255); color: rgb(255, 255, 255); font-weight: 600;&quot;
+          &gt;
+            &lt;span
+              class=&quot;ant-avatar-string&quot;
+              style=&quot;-webkit-transform: scale(1); transform: scale(1);&quot;
+            &gt;
+              L
+            &lt;/span&gt;
+          &lt;/span&gt;
+          &lt;span
+            class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+          &gt;
+            &lt;strong&gt;
+              Lena
+            &lt;/strong&gt;
+          &lt;/span&gt;
+          &lt;span
+            class=&quot;ant-typography ant-typography-secondary css-dev-only-do-not-override-xogyor css-var-root&quot;
+            style=&quot;font-size: 12px;&quot;
+          &gt;
+            07:20
+          &lt;/span&gt;
+        &lt;/div&gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            &lt;span&gt;
+              Is the 
+            &lt;/span&gt;
+            &lt;span&gt;
+              &lt;strong&gt;
+                flow
+              &lt;/strong&gt;
+            &lt;/span&gt;
+            &lt;span&gt;
+               current?
+            &lt;/span&gt;
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+ ❯ Object.getElementError node_modules.nosync/@testing-library/dom/dist/config.js:37:19
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:76:38
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:52:17
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:95:19
+ ❯ src/features/DocComments/DocComments.test.tsx:281:28
+            </failure>
+        </testcase>
+        <testcase classname="src/features/DocComments/DocComments.test.tsx" name="DocCommentItem actions &gt; a failed delete shows the mapped copy" time="0.041933709">
+            <failure message="Unable to find an accessible element with the role &quot;button&quot; and name &quot;Delete comment by Max&quot;
+
+Here are the accessible roles:
+
+  strong:
+
+  Name &quot;&quot;:
+  &lt;strong /&gt;
+
+  Name &quot;&quot;:
+  &lt;strong /&gt;
+
+  --------------------------------------------------
+  paragraph:
+
+  Name &quot;&quot;:
+  &lt;p
+    style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+  /&gt;
+
+  --------------------------------------------------
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-stretch ant-flex-vertical&quot;
+        data-testid=&quot;doc-comment-5&quot;
+        style=&quot;min-width: 0px; gap: 8px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-wrap-wrap ant-flex-align-center&quot;
+          style=&quot;min-width: 0px; gap: 8px;&quot;
+        &gt;
+          &lt;span
+            class=&quot;ant-avatar ant-avatar-circle css-var-root ant-avatar-css-var css-dev-only-do-not-override-xogyor&quot;
+            style=&quot;width: 24px; height: 24px; font-size: 18px; background-color: rgb(22, 119, 255); color: rgb(255, 255, 255); font-weight: 600;&quot;
+          &gt;
+            &lt;span
+              class=&quot;ant-avatar-string&quot;
+              style=&quot;-webkit-transform: scale(1); transform: scale(1);&quot;
+            &gt;
+              M
+            &lt;/span&gt;
+          &lt;/span&gt;
+          &lt;span
+            class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+          &gt;
+            &lt;strong&gt;
+              Max
+            &lt;/strong&gt;
+          &lt;/span&gt;
+          &lt;span
+            class=&quot;ant-typography ant-typography-secondary css-dev-only-do-not-override-xogyor css-var-root&quot;
+            style=&quot;font-size: 12px;&quot;
+          &gt;
+            07:20
+          &lt;/span&gt;
+        &lt;/div&gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            &lt;span&gt;
+              Is the 
+            &lt;/span&gt;
+            &lt;span&gt;
+              &lt;strong&gt;
+                flow
+              &lt;/strong&gt;
+            &lt;/span&gt;
+            &lt;span&gt;
+               current?
+            &lt;/span&gt;
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;" type="TestingLibraryElementError">
+TestingLibraryElementError: Unable to find an accessible element with the role &quot;button&quot; and name &quot;Delete comment by Max&quot;
+
+Here are the accessible roles:
+
+  strong:
+
+  Name &quot;&quot;:
+  &lt;strong /&gt;
+
+  Name &quot;&quot;:
+  &lt;strong /&gt;
+
+  --------------------------------------------------
+  paragraph:
+
+  Name &quot;&quot;:
+  &lt;p
+    style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+  /&gt;
+
+  --------------------------------------------------
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;css-dev-only-do-not-override-xogyor ant-app css-var-root&quot;
+    &gt;
+      &lt;div
+        class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-stretch ant-flex-vertical&quot;
+        data-testid=&quot;doc-comment-5&quot;
+        style=&quot;min-width: 0px; gap: 8px;&quot;
+      &gt;
+        &lt;div
+          class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-wrap-wrap ant-flex-align-center&quot;
+          style=&quot;min-width: 0px; gap: 8px;&quot;
+        &gt;
+          &lt;span
+            class=&quot;ant-avatar ant-avatar-circle css-var-root ant-avatar-css-var css-dev-only-do-not-override-xogyor&quot;
+            style=&quot;width: 24px; height: 24px; font-size: 18px; background-color: rgb(22, 119, 255); color: rgb(255, 255, 255); font-weight: 600;&quot;
+          &gt;
+            &lt;span
+              class=&quot;ant-avatar-string&quot;
+              style=&quot;-webkit-transform: scale(1); transform: scale(1);&quot;
+            &gt;
+              M
+            &lt;/span&gt;
+          &lt;/span&gt;
+          &lt;span
+            class=&quot;ant-typography css-dev-only-do-not-override-xogyor css-var-root&quot;
+          &gt;
+            &lt;strong&gt;
+              Max
+            &lt;/strong&gt;
+          &lt;/span&gt;
+          &lt;span
+            class=&quot;ant-typography ant-typography-secondary css-dev-only-do-not-override-xogyor css-var-root&quot;
+            style=&quot;font-size: 12px;&quot;
+          &gt;
+            07:20
+          &lt;/span&gt;
+        &lt;/div&gt;
+        &lt;div
+          class=&quot;markdown-body&quot;
+          style=&quot;line-height: 1.6; overflow-wrap: anywhere;&quot;
+        &gt;
+          &lt;p
+            style=&quot;margin: 0px 0px 8px; overflow-wrap: anywhere;&quot;
+          &gt;
+            &lt;span&gt;
+              Is the 
+            &lt;/span&gt;
+            &lt;span&gt;
+              &lt;strong&gt;
+                flow
+              &lt;/strong&gt;
+            &lt;/span&gt;
+            &lt;span&gt;
+               current?
+            &lt;/span&gt;
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+ ❯ Object.getElementError node_modules.nosync/@testing-library/dom/dist/config.js:37:19
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:76:38
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:52:17
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:95:19
+ ❯ src/features/DocComments/DocComments.test.tsx:296:28
+            </failure>
+        </testcase>
+    </testsuite>
+</testsuites>

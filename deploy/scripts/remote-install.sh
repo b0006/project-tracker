@@ -135,6 +135,9 @@ chmod 700 /var/lib/ulbi-tracker "$DATA"
 find "$RDIR" -name '._*' -type f -delete 2>/dev/null || true
 
 # --- build + start -------------------------------------------------------------
+# The api image is built from the release root (`context: ..`); only the shipped allow-list
+# .dockerignore keeps that context to the api sources and the docs bundle (05 review IN-06).
+[ -f "$RDIR/.dockerignore" ] || die "the release has no .dockerignore: the api build context would be the whole release dir; nothing was changed"
 log "compose build (release $REL)"
 RELEASE="$REL" $DC build --pull -q
 
@@ -185,6 +188,27 @@ echo "RELEASE=$REL" >"$ENV_DIR/release.env"
 chmod +x "$RDIR"/deploy/scripts/*.sh
 log "current -> $REL"
 die_current() { die "$* (release $REL is current and has the new schema; deploy/README.md \"Rollback\")"; }
+
+# --- docs sync on every deploy (05 review MCP WR-04, round 2 WR-01) -----------------------
+# The worker's docs_sync job runs once per bundle key, and a key that was ever `done` never runs
+# again. So after a rollback plus the manual docs-sync (deploy/README.md), redeploying a release
+# whose docs were already synced once would leave the older docs in place with nothing reporting
+# it. Instead every deploy syncs this release's bundle here, with this release's image. It runs
+# only after `current` and release.env name this release: the DB already has the new schema, so
+# a failure here must not leave `current` on the previous release (its `migrate` cannot run on
+# the newer head, and the `$DC` recipes would take the api down). It runs before `up`, so on a
+# failure the old containers keep serving (old code reads the same tables) and the next deploy
+# or `$DC up` starts this release. It is idempotent: unchanged pages get no new version; the team
+# pages' sections are rebuilt. A broken bundle refuses the sync before any write.
+log "docs-sync (release $REL)"
+docs_rc=0
+docs_out="$(RELEASE="$REL" $DC run --rm -T --no-deps migrate python -m src.cli docs-sync 2>&1)" || docs_rc=$?
+if [ "$docs_rc" != 0 ]; then
+  printf '%s\n' "$docs_out" | tail -n 30 >&2
+  die_current "docs-sync failed (exit $docs_rc); nothing was replaced yet and the old containers keep serving. Fix the docs bundle and deploy again"
+fi
+printf '%s\n' "$docs_out" | tail -n 5 | sed 's/^/remote: /'
+unset docs_out
 
 log "compose up (replaces api + worker, then ui; migrate re-runs as a no-op)"
 up_rc=0

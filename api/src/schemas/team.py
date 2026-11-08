@@ -101,10 +101,20 @@ class TeamStatusResponse(BaseModel):
     cycle_progress: CycleProgress
 
 
+class SpecDocRef(BaseModel):
+    """A doc page that carries the spec label (D-15); only pages the caller may read."""
+
+    path: str
+    title: str
+    kind: str  # page | adr
+    status: str | None = None  # the ADR status, null for a plain page
+
+
 class SpecProgressRow(BaseModel):
     label: str
     closed: int  # DONE or WONTFIX
-    total: int
+    total: int  # 0 when only doc pages carry the label
+    docs: list[SpecDocRef] = []  # plain pages first, then ADRs, each by path
 
 
 class SpecProgressResponse(BaseModel):
@@ -242,7 +252,18 @@ def team_status_response(ts: TeamStatus) -> TeamStatusResponse:
 
 def spec_progress_response(rows: list[SpecRow]) -> SpecProgressResponse:
     return SpecProgressResponse(
-        items=[SpecProgressRow(label=r.label, closed=r.closed, total=r.total) for r in rows]
+        items=[
+            SpecProgressRow(
+                label=r.label,
+                closed=r.closed,
+                total=r.total,
+                docs=[
+                    SpecDocRef(path=d.path, title=d.title, kind=d.kind, status=d.status)
+                    for d in r.docs
+                ],
+            )
+            for r in rows
+        ]
     )
 
 

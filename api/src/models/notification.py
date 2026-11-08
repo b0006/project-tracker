@@ -12,9 +12,9 @@ class Notification(Base):
     __tablename__ = "notifications"
     # A NULL event is a server notice with no ticket behind it. Two event-less reasons exist: the
     # Friday report reminder (D-06 as amended, migration 0012) and `member_joined`, the leads' bell
-    # notice that someone registered themselves (D-21, migration 0014).
+    # notice that someone registered themselves (D-21, migration 0015).
     # `notification_service.notify_user` refuses any other reason, so app code can never trip
-    # this. Name and text must match migration 0014 exactly.
+    # this. Name and text must match migration 0015 exactly.
     __table_args__ = (
         CheckConstraint(
             "event_id IS NOT NULL OR reason IN ('report_reminder', 'member_joined')",
@@ -36,7 +36,7 @@ class Notification(Base):
     # Where the bell entry leads when there is no event (`/report` for the reminder).
     link: Mapped[str | None] = mapped_column(String(200), nullable=True)
     # The account an event-less notice is about (`member_joined`: who registered). Kept NULL when
-    # that account row is ever deleted (migration 0014).
+    # that account row is ever deleted (migration 0015).
     subject_user_id: Mapped[int | None] = mapped_column(
         ForeignKey("users.id", name="fk_notifications_subject_user_id_users", ondelete="SET NULL"),
         nullable=True,

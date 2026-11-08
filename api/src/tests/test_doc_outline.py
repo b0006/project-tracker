@@ -24,6 +24,8 @@ from src.core.doc_outline import (
     outline,
     read_bundle,
     rewrite_links,
+    section_span,
+    sections,
     strip_front_matter,
 )
 
@@ -103,3 +105,28 @@ def _unresolved(file) -> str | None:
 def test_every_link_in_every_bundled_doc_resolves(file) -> None:
     broken = _unresolved(file)
     assert broken is None, f"{file.relpath}: the link {broken} does not resolve"
+
+
+# ── Line splitting matches markdown-it (WR-02) ───────────────────────────────
+
+_SEPARATORS = ["\u2028", "\u2029", "\x85", "\x0b", "\x0c", "\x1c", "\x1d", "\x1e"]
+
+
+@pytest.mark.parametrize("sep", _SEPARATORS, ids=[f"U+{ord(c):04X}" for c in _SEPARATORS])
+def test_unicode_line_separators_do_not_shift_sections(sep: str) -> None:
+    body = f"# Title\n\nintro{sep}more\n\n## Second\n\nsecond body\n\n## Third\n\nthird body\n"
+    rows = {r.anchor: r for r in sections(body, title="Title")}
+    assert rows["second"].text == "second body"
+    assert rows["third"].text == "third body"
+    assert section_span(body, "second") == "## Second\n\nsecond body"
+    assert section_span(body, "third") == "## Third\n\nthird body"
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n", "\r"], ids=["lf", "crlf", "cr"])
+def test_every_markdown_newline_style_gives_the_same_sections(newline: str) -> None:
+    body = newline.join(["# T", "", "intro", "", "## A", "", "a text", "", "### B", "b", ""])
+    rows = [(r.anchor, r.text) for r in sections(body, title="T")]
+    assert rows == [("t", "intro"), ("a", "a text"), ("b", "b")]
+    assert section_span(body, "a").replace("\r\n", "\n").replace("\r", "\n") == (
+        "## A\n\na text\n\n### B\nb"
+    )

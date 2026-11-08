@@ -1,0 +1,557 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="13" failures="5" errors="0" time="2.217628708">
+    <testsuite name="src/widgets/TicketDocLinks/TicketDocLinks.test.tsx" timestamp="2026-11-08T16:18:52.661Z" hostname="Mac" tests="7" failures="3" errors="0" skipped="0" time="0.199371791">
+        <testcase classname="src/widgets/TicketDocLinks/TicketDocLinks.test.tsx" name="TicketDocLinks (D-09, U28) &gt; renders no card for a ticket without doc links" time="0.006961416">
+        </testcase>
+        <testcase classname="src/widgets/TicketDocLinks/TicketDocLinks.test.tsx" name="TicketDocLinks (D-09, U28) &gt; shows a section link as &quot;page › section&quot; and a page link as its title, in order" time="0.092889583">
+        </testcase>
+        <testcase classname="src/widgets/TicketDocLinks/TicketDocLinks.test.tsx" name="TicketDocLinks (D-09, U28) &gt; encodes a Cyrillic anchor in the href" time="0.022815708">
+        </testcase>
+        <testcase classname="src/widgets/TicketDocLinks/TicketDocLinks.test.tsx" name="TicketDocLinks (D-09, U28) &gt; renders a markup title as text, never as HTML (T-05-46)" time="0.0059225">
+        </testcase>
+        <testcase classname="src/widgets/TicketDocLinks/TicketDocLinks.test.tsx" name="TicketDocLinks (D-09, U28) &gt; a missing section shows the warning icon, the code path and &quot;Missing section&quot;, and stays a link" time="0.034800083">
+            <failure message="Unable to find an accessible element with the role &quot;link&quot; and name `/Missing section/`
+
+Here are the accessible roles:
+
+  link:
+
+  Name &quot;Architecture: Project Tracker ›&quot;:
+  &lt;a
+    data-discover=&quot;true&quot;
+    href=&quot;/docs/tracker/architecture#gone&quot;
+    style=&quot;display: block; min-width: 0px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;&quot;
+    title=&quot;Architecture: Project Tracker › &quot;
+  /&gt;
+
+  --------------------------------------------------
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;ant-card ant-card-bordered ant-card-small css-dev-only-do-not-override-xogyor css-var-root&quot;
+    &gt;
+      &lt;div
+        class=&quot;ant-card-head&quot;
+      &gt;
+        &lt;div
+          class=&quot;ant-card-head-wrapper&quot;
+        &gt;
+          &lt;div
+            class=&quot;ant-card-head-title&quot;
+          &gt;
+            &lt;div
+              class=&quot;ant-space css-dev-only-do-not-override-xogyor ant-space-horizontal ant-space-align-center css-var-root&quot;
+              style=&quot;column-gap: 8px; row-gap: 8px;&quot;
+            &gt;
+              &lt;div
+                class=&quot;ant-space-item&quot;
+              &gt;
+                &lt;span
+                  aria-hidden=&quot;true&quot;
+                  aria-label=&quot;read&quot;
+                  class=&quot;anticon anticon-read&quot;
+                  role=&quot;img&quot;
+                &gt;
+                  &lt;svg
+                    aria-hidden=&quot;true&quot;
+                    data-icon=&quot;read&quot;
+                    fill=&quot;currentColor&quot;
+                    focusable=&quot;false&quot;
+                    height=&quot;1em&quot;
+                    viewBox=&quot;64 64 896 896&quot;
+                    width=&quot;1em&quot;
+                  &gt;
+                    &lt;path
+                      d=&quot;M928 161H699.2c-49.1 0-97.1 14.1-138.4 40.7L512 233l-48.8-31.3A255.2 255.2 0 00324.8 161H96c-17.7 0-32 14.3-32 32v568c0 17.7 14.3 32 32 32h228.8c49.1 0 97.1 14.1 138.4 40.7l44.4 28.6c1.3.8 2.8 1.3 4.3 1.3s3-.4 4.3-1.3l44.4-28.6C602 807.1 650.1 793 699.2 793H928c17.7 0 32-14.3 32-32V193c0-17.7-14.3-32-32-32zM324.8 721H136V233h188.8c35.4 0 69.8 10.1 99.5 29.2l48.8 31.3 6.9 4.5v462c-47.6-25.6-100.8-39-155.2-39zm563.2 0H699.2c-54.4 0-107.6 13.4-155.2 39V298l6.9-4.5 48.8-31.3c29.7-19.1 64.1-29.2 99.5-29.2H888v488zM396.9 361H211.1c-3.9 0-7.1 3.4-7.1 7.5v45c0 4.1 3.2 7.5 7.1 7.5h185.7c3.9 0 7.1-3.4 7.1-7.5v-45c.1-4.1-3.1-7.5-7-7.5zm223.1 7.5v45c0 4.1 3.2 7.5 7.1 7.5h185.7c3.9 0 7.1-3.4 7.1-7.5v-45c0-4.1-3.2-7.5-7.1-7.5H627.1c-3.9 0-7.1 3.4-7.1 7.5zM396.9 501H211.1c-3.9 0-7.1 3.4-7.1 7.5v45c0 4.1 3.2 7.5 7.1 7.5h185.7c3.9 0 7.1-3.4 7.1-7.5v-45c.1-4.1-3.1-7.5-7-7.5zm416 0H627.1c-3.9 0-7.1 3.4-7.1 7.5v45c0 4.1 3.2 7.5 7.1 7.5h185.7c3.9 0 7.1-3.4 7.1-7.5v-45c.1-4.1-3.1-7.5-7-7.5z&quot;
+                    /&gt;
+                  &lt;/svg&gt;
+                &lt;/span&gt;
+              &lt;/div&gt;
+              &lt;div
+                class=&quot;ant-space-item&quot;
+              &gt;
+                Docs
+              &lt;/div&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+      &lt;div
+        class=&quot;ant-card-body&quot;
+      &gt;
+        &lt;div
+          class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-stretch ant-flex-vertical&quot;
+          style=&quot;gap: 8px;&quot;
+        &gt;
+          &lt;a
+            data-discover=&quot;true&quot;
+            href=&quot;/docs/tracker/architecture#gone&quot;
+            style=&quot;display: block; min-width: 0px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;&quot;
+            title=&quot;Architecture: Project Tracker › &quot;
+          &gt;
+            Architecture: Project Tracker › 
+          &lt;/a&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;" type="TestingLibraryElementError">
+TestingLibraryElementError: Unable to find an accessible element with the role &quot;link&quot; and name `/Missing section/`
+
+Here are the accessible roles:
+
+  link:
+
+  Name &quot;Architecture: Project Tracker ›&quot;:
+  &lt;a
+    data-discover=&quot;true&quot;
+    href=&quot;/docs/tracker/architecture#gone&quot;
+    style=&quot;display: block; min-width: 0px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;&quot;
+    title=&quot;Architecture: Project Tracker › &quot;
+  /&gt;
+
+  --------------------------------------------------
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;ant-card ant-card-bordered ant-card-small css-dev-only-do-not-override-xogyor css-var-root&quot;
+    &gt;
+      &lt;div
+        class=&quot;ant-card-head&quot;
+      &gt;
+        &lt;div
+          class=&quot;ant-card-head-wrapper&quot;
+        &gt;
+          &lt;div
+            class=&quot;ant-card-head-title&quot;
+          &gt;
+            &lt;div
+              class=&quot;ant-space css-dev-only-do-not-override-xogyor ant-space-horizontal ant-space-align-center css-var-root&quot;
+              style=&quot;column-gap: 8px; row-gap: 8px;&quot;
+            &gt;
+              &lt;div
+                class=&quot;ant-space-item&quot;
+              &gt;
+                &lt;span
+                  aria-hidden=&quot;true&quot;
+                  aria-label=&quot;read&quot;
+                  class=&quot;anticon anticon-read&quot;
+                  role=&quot;img&quot;
+                &gt;
+                  &lt;svg
+                    aria-hidden=&quot;true&quot;
+                    data-icon=&quot;read&quot;
+                    fill=&quot;currentColor&quot;
+                    focusable=&quot;false&quot;
+                    height=&quot;1em&quot;
+                    viewBox=&quot;64 64 896 896&quot;
+                    width=&quot;1em&quot;
+                  &gt;
+                    &lt;path
+                      d=&quot;M928 161H699.2c-49.1 0-97.1 14.1-138.4 40.7L512 233l-48.8-31.3A255.2 255.2 0 00324.8 161H96c-17.7 0-32 14.3-32 32v568c0 17.7 14.3 32 32 32h228.8c49.1 0 97.1 14.1 138.4 40.7l44.4 28.6c1.3.8 2.8 1.3 4.3 1.3s3-.4 4.3-1.3l44.4-28.6C602 807.1 650.1 793 699.2 793H928c17.7 0 32-14.3 32-32V193c0-17.7-14.3-32-32-32zM324.8 721H136V233h188.8c35.4 0 69.8 10.1 99.5 29.2l48.8 31.3 6.9 4.5v462c-47.6-25.6-100.8-39-155.2-39zm563.2 0H699.2c-54.4 0-107.6 13.4-155.2 39V298l6.9-4.5 48.8-31.3c29.7-19.1 64.1-29.2 99.5-29.2H888v488zM396.9 361H211.1c-3.9 0-7.1 3.4-7.1 7.5v45c0 4.1 3.2 7.5 7.1 7.5h185.7c3.9 0 7.1-3.4 7.1-7.5v-45c.1-4.1-3.1-7.5-7-7.5zm223.1 7.5v45c0 4.1 3.2 7.5 7.1 7.5h185.7c3.9 0 7.1-3.4 7.1-7.5v-45c0-4.1-3.2-7.5-7.1-7.5H627.1c-3.9 0-7.1 3.4-7.1 7.5zM396.9 501H211.1c-3.9 0-7.1 3.4-7.1 7.5v45c0 4.1 3.2 7.5 7.1 7.5h185.7c3.9 0 7.1-3.4 7.1-7.5v-45c.1-4.1-3.1-7.5-7-7.5zm416 0H627.1c-3.9 0-7.1 3.4-7.1 7.5v45c0 4.1 3.2 7.5 7.1 7.5h185.7c3.9 0 7.1-3.4 7.1-7.5v-45c.1-4.1-3.1-7.5-7-7.5z&quot;
+                    /&gt;
+                  &lt;/svg&gt;
+                &lt;/span&gt;
+              &lt;/div&gt;
+              &lt;div
+                class=&quot;ant-space-item&quot;
+              &gt;
+                Docs
+              &lt;/div&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+      &lt;div
+        class=&quot;ant-card-body&quot;
+      &gt;
+        &lt;div
+          class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-stretch ant-flex-vertical&quot;
+          style=&quot;gap: 8px;&quot;
+        &gt;
+          &lt;a
+            data-discover=&quot;true&quot;
+            href=&quot;/docs/tracker/architecture#gone&quot;
+            style=&quot;display: block; min-width: 0px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;&quot;
+            title=&quot;Architecture: Project Tracker › &quot;
+          &gt;
+            Architecture: Project Tracker › 
+          &lt;/a&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+ ❯ Object.getElementError node_modules.nosync/@testing-library/dom/dist/config.js:37:19
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:76:38
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:52:17
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:95:19
+ ❯ src/widgets/TicketDocLinks/TicketDocLinks.test.tsx:84:24
+            </failure>
+        </testcase>
+        <testcase classname="src/widgets/TicketDocLinks/TicketDocLinks.test.tsx" name="TicketDocLinks (D-09, U28) &gt; a missing page (or one hidden from the reader) shows &quot;Missing page&quot; and no #fragment without an anchor" time="0.029755542">
+            <failure message="Unable to find an accessible element with the role &quot;link&quot; and name `/Missing page/`
+
+Here are the accessible roles:
+
+  link:
+
+  Name &quot;&quot;:
+  &lt;a
+    data-discover=&quot;true&quot;
+    href=&quot;/docs/product/nope&quot;
+    style=&quot;display: block; min-width: 0px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;&quot;
+    title=&quot;&quot;
+  /&gt;
+
+  --------------------------------------------------
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;ant-card ant-card-bordered ant-card-small css-dev-only-do-not-override-xogyor css-var-root&quot;
+    &gt;
+      &lt;div
+        class=&quot;ant-card-head&quot;
+      &gt;
+        &lt;div
+          class=&quot;ant-card-head-wrapper&quot;
+        &gt;
+          &lt;div
+            class=&quot;ant-card-head-title&quot;
+          &gt;
+            &lt;div
+              class=&quot;ant-space css-dev-only-do-not-override-xogyor ant-space-horizontal ant-space-align-center css-var-root&quot;
+              style=&quot;column-gap: 8px; row-gap: 8px;&quot;
+            &gt;
+              &lt;div
+                class=&quot;ant-space-item&quot;
+              &gt;
+                &lt;span
+                  aria-hidden=&quot;true&quot;
+                  aria-label=&quot;read&quot;
+                  class=&quot;anticon anticon-read&quot;
+                  role=&quot;img&quot;
+                &gt;
+                  &lt;svg
+                    aria-hidden=&quot;true&quot;
+                    data-icon=&quot;read&quot;
+                    fill=&quot;currentColor&quot;
+                    focusable=&quot;false&quot;
+                    height=&quot;1em&quot;
+                    viewBox=&quot;64 64 896 896&quot;
+                    width=&quot;1em&quot;
+                  &gt;
+                    &lt;path
+                      d=&quot;M928 161H699.2c-49.1 0-97.1 14.1-138.4 40.7L512 233l-48.8-31.3A255.2 255.2 0 00324.8 161H96c-17.7 0-32 14.3-32 32v568c0 17.7 14.3 32 32 32h228.8c49.1 0 97.1 14.1 138.4 40.7l44.4 28.6c1.3.8 2.8 1.3 4.3 1.3s3-.4 4.3-1.3l44.4-28.6C602 807.1 650.1 793 699.2 793H928c17.7 0 32-14.3 32-32V193c0-17.7-14.3-32-32-32zM324.8 721H136V233h188.8c35.4 0 69.8 10.1 99.5 29.2l48.8 31.3 6.9 4.5v462c-47.6-25.6-100.8-39-155.2-39zm563.2 0H699.2c-54.4 0-107.6 13.4-155.2 39V298l6.9-4.5 48.8-31.3c29.7-19.1 64.1-29.2 99.5-29.2H888v488zM396.9 361H211.1c-3.9 0-7.1 3.4-7.1 7.5v45c0 4.1 3.2 7.5 7.1 7.5h185.7c3.9 0 7.1-3.4 7.1-7.5v-45c.1-4.1-3.1-7.5-7-7.5zm223.1 7.5v45c0 4.1 3.2 7.5 7.1 7.5h185.7c3.9 0 7.1-3.4 7.1-7.5v-45c0-4.1-3.2-7.5-7.1-7.5H627.1c-3.9 0-7.1 3.4-7.1 7.5zM396.9 501H211.1c-3.9 0-7.1 3.4-7.1 7.5v45c0 4.1 3.2 7.5 7.1 7.5h185.7c3.9 0 7.1-3.4 7.1-7.5v-45c.1-4.1-3.1-7.5-7-7.5zm416 0H627.1c-3.9 0-7.1 3.4-7.1 7.5v45c0 4.1 3.2 7.5 7.1 7.5h185.7c3.9 0 7.1-3.4 7.1-7.5v-45c.1-4.1-3.1-7.5-7-7.5z&quot;
+                    /&gt;
+                  &lt;/svg&gt;
+                &lt;/span&gt;
+              &lt;/div&gt;
+              &lt;div
+                class=&quot;ant-space-item&quot;
+              &gt;
+                Docs
+              &lt;/div&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+      &lt;div
+        class=&quot;ant-card-body&quot;
+      &gt;
+        &lt;div
+          class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-stretch ant-flex-vertical&quot;
+          style=&quot;gap: 8px;&quot;
+        &gt;
+          &lt;a
+            data-discover=&quot;true&quot;
+            href=&quot;/docs/product/nope&quot;
+            style=&quot;display: block; min-width: 0px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;&quot;
+            title=&quot;&quot;
+          /&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;" type="TestingLibraryElementError">
+TestingLibraryElementError: Unable to find an accessible element with the role &quot;link&quot; and name `/Missing page/`
+
+Here are the accessible roles:
+
+  link:
+
+  Name &quot;&quot;:
+  &lt;a
+    data-discover=&quot;true&quot;
+    href=&quot;/docs/product/nope&quot;
+    style=&quot;display: block; min-width: 0px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;&quot;
+    title=&quot;&quot;
+  /&gt;
+
+  --------------------------------------------------
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;ant-card ant-card-bordered ant-card-small css-dev-only-do-not-override-xogyor css-var-root&quot;
+    &gt;
+      &lt;div
+        class=&quot;ant-card-head&quot;
+      &gt;
+        &lt;div
+          class=&quot;ant-card-head-wrapper&quot;
+        &gt;
+          &lt;div
+            class=&quot;ant-card-head-title&quot;
+          &gt;
+            &lt;div
+              class=&quot;ant-space css-dev-only-do-not-override-xogyor ant-space-horizontal ant-space-align-center css-var-root&quot;
+              style=&quot;column-gap: 8px; row-gap: 8px;&quot;
+            &gt;
+              &lt;div
+                class=&quot;ant-space-item&quot;
+              &gt;
+                &lt;span
+                  aria-hidden=&quot;true&quot;
+                  aria-label=&quot;read&quot;
+                  class=&quot;anticon anticon-read&quot;
+                  role=&quot;img&quot;
+                &gt;
+                  &lt;svg
+                    aria-hidden=&quot;true&quot;
+                    data-icon=&quot;read&quot;
+                    fill=&quot;currentColor&quot;
+                    focusable=&quot;false&quot;
+                    height=&quot;1em&quot;
+                    viewBox=&quot;64 64 896 896&quot;
+                    width=&quot;1em&quot;
+                  &gt;
+                    &lt;path
+                      d=&quot;M928 161H699.2c-49.1 0-97.1 14.1-138.4 40.7L512 233l-48.8-31.3A255.2 255.2 0 00324.8 161H96c-17.7 0-32 14.3-32 32v568c0 17.7 14.3 32 32 32h228.8c49.1 0 97.1 14.1 138.4 40.7l44.4 28.6c1.3.8 2.8 1.3 4.3 1.3s3-.4 4.3-1.3l44.4-28.6C602 807.1 650.1 793 699.2 793H928c17.7 0 32-14.3 32-32V193c0-17.7-14.3-32-32-32zM324.8 721H136V233h188.8c35.4 0 69.8 10.1 99.5 29.2l48.8 31.3 6.9 4.5v462c-47.6-25.6-100.8-39-155.2-39zm563.2 0H699.2c-54.4 0-107.6 13.4-155.2 39V298l6.9-4.5 48.8-31.3c29.7-19.1 64.1-29.2 99.5-29.2H888v488zM396.9 361H211.1c-3.9 0-7.1 3.4-7.1 7.5v45c0 4.1 3.2 7.5 7.1 7.5h185.7c3.9 0 7.1-3.4 7.1-7.5v-45c.1-4.1-3.1-7.5-7-7.5zm223.1 7.5v45c0 4.1 3.2 7.5 7.1 7.5h185.7c3.9 0 7.1-3.4 7.1-7.5v-45c0-4.1-3.2-7.5-7.1-7.5H627.1c-3.9 0-7.1 3.4-7.1 7.5zM396.9 501H211.1c-3.9 0-7.1 3.4-7.1 7.5v45c0 4.1 3.2 7.5 7.1 7.5h185.7c3.9 0 7.1-3.4 7.1-7.5v-45c.1-4.1-3.1-7.5-7-7.5zm416 0H627.1c-3.9 0-7.1 3.4-7.1 7.5v45c0 4.1 3.2 7.5 7.1 7.5h185.7c3.9 0 7.1-3.4 7.1-7.5v-45c.1-4.1-3.1-7.5-7-7.5z&quot;
+                    /&gt;
+                  &lt;/svg&gt;
+                &lt;/span&gt;
+              &lt;/div&gt;
+              &lt;div
+                class=&quot;ant-space-item&quot;
+              &gt;
+                Docs
+              &lt;/div&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+      &lt;div
+        class=&quot;ant-card-body&quot;
+      &gt;
+        &lt;div
+          class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-stretch ant-flex-vertical&quot;
+          style=&quot;gap: 8px;&quot;
+        &gt;
+          &lt;a
+            data-discover=&quot;true&quot;
+            href=&quot;/docs/product/nope&quot;
+            style=&quot;display: block; min-width: 0px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;&quot;
+            title=&quot;&quot;
+          /&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+ ❯ Object.getElementError node_modules.nosync/@testing-library/dom/dist/config.js:37:19
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:76:38
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:52:17
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:95:19
+ ❯ src/widgets/TicketDocLinks/TicketDocLinks.test.tsx:102:24
+            </failure>
+        </testcase>
+        <testcase classname="src/widgets/TicketDocLinks/TicketDocLinks.test.tsx" name="TicketDocLinks (D-09, U28) &gt; a missing link with an anchor to a missing page shows the full path and &quot;Missing page&quot;" time="0.005129709">
+            <failure message="Unable to find an element with the text: /docs/lead/memo#flow. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;ant-card ant-card-bordered ant-card-small css-dev-only-do-not-override-xogyor css-var-root&quot;
+    &gt;
+      &lt;div
+        class=&quot;ant-card-head&quot;
+      &gt;
+        &lt;div
+          class=&quot;ant-card-head-wrapper&quot;
+        &gt;
+          &lt;div
+            class=&quot;ant-card-head-title&quot;
+          &gt;
+            &lt;div
+              class=&quot;ant-space css-dev-only-do-not-override-xogyor ant-space-horizontal ant-space-align-center css-var-root&quot;
+              style=&quot;column-gap: 8px; row-gap: 8px;&quot;
+            &gt;
+              &lt;div
+                class=&quot;ant-space-item&quot;
+              &gt;
+                &lt;span
+                  aria-hidden=&quot;true&quot;
+                  aria-label=&quot;read&quot;
+                  class=&quot;anticon anticon-read&quot;
+                  role=&quot;img&quot;
+                &gt;
+                  &lt;svg
+                    aria-hidden=&quot;true&quot;
+                    data-icon=&quot;read&quot;
+                    fill=&quot;currentColor&quot;
+                    focusable=&quot;false&quot;
+                    height=&quot;1em&quot;
+                    viewBox=&quot;64 64 896 896&quot;
+                    width=&quot;1em&quot;
+                  &gt;
+                    &lt;path
+                      d=&quot;M928 161H699.2c-49.1 0-97.1 14.1-138.4 40.7L512 233l-48.8-31.3A255.2 255.2 0 00324.8 161H96c-17.7 0-32 14.3-32 32v568c0 17.7 14.3 32 32 32h228.8c49.1 0 97.1 14.1 138.4 40.7l44.4 28.6c1.3.8 2.8 1.3 4.3 1.3s3-.4 4.3-1.3l44.4-28.6C602 807.1 650.1 793 699.2 793H928c17.7 0 32-14.3 32-32V193c0-17.7-14.3-32-32-32zM324.8 721H136V233h188.8c35.4 0 69.8 10.1 99.5 29.2l48.8 31.3 6.9 4.5v462c-47.6-25.6-100.8-39-155.2-39zm563.2 0H699.2c-54.4 0-107.6 13.4-155.2 39V298l6.9-4.5 48.8-31.3c29.7-19.1 64.1-29.2 99.5-29.2H888v488zM396.9 361H211.1c-3.9 0-7.1 3.4-7.1 7.5v45c0 4.1 3.2 7.5 7.1 7.5h185.7c3.9 0 7.1-3.4 7.1-7.5v-45c.1-4.1-3.1-7.5-7-7.5zm223.1 7.5v45c0 4.1 3.2 7.5 7.1 7.5h185.7c3.9 0 7.1-3.4 7.1-7.5v-45c0-4.1-3.2-7.5-7.1-7.5H627.1c-3.9 0-7.1 3.4-7.1 7.5zM396.9 501H211.1c-3.9 0-7.1 3.4-7.1 7.5v45c0 4.1 3.2 7.5 7.1 7.5h185.7c3.9 0 7.1-3.4 7.1-7.5v-45c.1-4.1-3.1-7.5-7-7.5zm416 0H627.1c-3.9 0-7.1 3.4-7.1 7.5v45c0 4.1 3.2 7.5 7.1 7.5h185.7c3.9 0 7.1-3.4 7.1-7.5v-45c.1-4.1-3.1-7.5-7-7.5z&quot;
+                    /&gt;
+                  &lt;/svg&gt;
+                &lt;/span&gt;
+              &lt;/div&gt;
+              &lt;div
+                class=&quot;ant-space-item&quot;
+              &gt;
+                Docs
+              &lt;/div&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+      &lt;div
+        class=&quot;ant-card-body&quot;
+      &gt;
+        &lt;div
+          class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-stretch ant-flex-vertical&quot;
+          style=&quot;gap: 8px;&quot;
+        &gt;
+          &lt;a
+            data-discover=&quot;true&quot;
+            href=&quot;/docs/lead/memo#flow&quot;
+            style=&quot;display: block; min-width: 0px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;&quot;
+            title=&quot; › &quot;
+          &gt;
+             › 
+          &lt;/a&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;" type="TestingLibraryElementError">
+TestingLibraryElementError: Unable to find an element with the text: /docs/lead/memo#flow. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+Ignored nodes: comments, script, style
+&lt;body&gt;
+  &lt;div&gt;
+    &lt;div
+      class=&quot;ant-card ant-card-bordered ant-card-small css-dev-only-do-not-override-xogyor css-var-root&quot;
+    &gt;
+      &lt;div
+        class=&quot;ant-card-head&quot;
+      &gt;
+        &lt;div
+          class=&quot;ant-card-head-wrapper&quot;
+        &gt;
+          &lt;div
+            class=&quot;ant-card-head-title&quot;
+          &gt;
+            &lt;div
+              class=&quot;ant-space css-dev-only-do-not-override-xogyor ant-space-horizontal ant-space-align-center css-var-root&quot;
+              style=&quot;column-gap: 8px; row-gap: 8px;&quot;
+            &gt;
+              &lt;div
+                class=&quot;ant-space-item&quot;
+              &gt;
+                &lt;span
+                  aria-hidden=&quot;true&quot;
+                  aria-label=&quot;read&quot;
+                  class=&quot;anticon anticon-read&quot;
+                  role=&quot;img&quot;
+                &gt;
+                  &lt;svg
+                    aria-hidden=&quot;true&quot;
+                    data-icon=&quot;read&quot;
+                    fill=&quot;currentColor&quot;
+                    focusable=&quot;false&quot;
+                    height=&quot;1em&quot;
+                    viewBox=&quot;64 64 896 896&quot;
+                    width=&quot;1em&quot;
+                  &gt;
+                    &lt;path
+                      d=&quot;M928 161H699.2c-49.1 0-97.1 14.1-138.4 40.7L512 233l-48.8-31.3A255.2 255.2 0 00324.8 161H96c-17.7 0-32 14.3-32 32v568c0 17.7 14.3 32 32 32h228.8c49.1 0 97.1 14.1 138.4 40.7l44.4 28.6c1.3.8 2.8 1.3 4.3 1.3s3-.4 4.3-1.3l44.4-28.6C602 807.1 650.1 793 699.2 793H928c17.7 0 32-14.3 32-32V193c0-17.7-14.3-32-32-32zM324.8 721H136V233h188.8c35.4 0 69.8 10.1 99.5 29.2l48.8 31.3 6.9 4.5v462c-47.6-25.6-100.8-39-155.2-39zm563.2 0H699.2c-54.4 0-107.6 13.4-155.2 39V298l6.9-4.5 48.8-31.3c29.7-19.1 64.1-29.2 99.5-29.2H888v488zM396.9 361H211.1c-3.9 0-7.1 3.4-7.1 7.5v45c0 4.1 3.2 7.5 7.1 7.5h185.7c3.9 0 7.1-3.4 7.1-7.5v-45c.1-4.1-3.1-7.5-7-7.5zm223.1 7.5v45c0 4.1 3.2 7.5 7.1 7.5h185.7c3.9 0 7.1-3.4 7.1-7.5v-45c0-4.1-3.2-7.5-7.1-7.5H627.1c-3.9 0-7.1 3.4-7.1 7.5zM396.9 501H211.1c-3.9 0-7.1 3.4-7.1 7.5v45c0 4.1 3.2 7.5 7.1 7.5h185.7c3.9 0 7.1-3.4 7.1-7.5v-45c.1-4.1-3.1-7.5-7-7.5zm416 0H627.1c-3.9 0-7.1 3.4-7.1 7.5v45c0 4.1 3.2 7.5 7.1 7.5h185.7c3.9 0 7.1-3.4 7.1-7.5v-45c.1-4.1-3.1-7.5-7-7.5z&quot;
+                    /&gt;
+                  &lt;/svg&gt;
+                &lt;/span&gt;
+              &lt;/div&gt;
+              &lt;div
+                class=&quot;ant-space-item&quot;
+              &gt;
+                Docs
+              &lt;/div&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+      &lt;div
+        class=&quot;ant-card-body&quot;
+      &gt;
+        &lt;div
+          class=&quot;ant-flex css-dev-only-do-not-override-xogyor css-var-root ant-flex-align-stretch ant-flex-vertical&quot;
+          style=&quot;gap: 8px;&quot;
+        &gt;
+          &lt;a
+            data-discover=&quot;true&quot;
+            href=&quot;/docs/lead/memo#flow&quot;
+            style=&quot;display: block; min-width: 0px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;&quot;
+            title=&quot; › &quot;
+          &gt;
+             › 
+          &lt;/a&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+ ❯ Object.getElementError node_modules.nosync/@testing-library/dom/dist/config.js:37:19
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:76:38
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:52:17
+ ❯ node_modules.nosync/@testing-library/dom/dist/query-helpers.js:95:19
+ ❯ src/widgets/TicketDocLinks/TicketDocLinks.test.tsx:114:19
+            </failure>
+        </testcase>
+    </testsuite>
+    <testsuite name="src/entities/Comment/api/commentApi.test.ts" timestamp="2026-11-08T16:18:52.664Z" hostname="Mac" tests="6" failures="2" errors="0" skipped="0" time="2.018256917">
+        <testcase classname="src/entities/Comment/api/commentApi.test.ts" name="commentApi cache tags &gt; addComment refetches the team views" time="0.008625833">
+        </testcase>
+        <testcase classname="src/entities/Comment/api/commentApi.test.ts" name="commentApi cache tags &gt; editComment refetches the team views" time="0.001529459">
+        </testcase>
+        <testcase classname="src/entities/Comment/api/commentApi.test.ts" name="commentApi cache tags &gt; deleteComment refetches the team views" time="0.001099667">
+        </testcase>
+        <testcase classname="src/entities/Comment/api/commentApi.test.ts" name="commentApi cache tags &gt; addComment refetches the ticket, so its Docs card follows the comment" time="0.000984958">
+        </testcase>
+        <testcase classname="src/entities/Comment/api/commentApi.test.ts" name="commentApi cache tags &gt; editComment refetches the ticket, so its Docs card follows the comment" time="1.003359625">
+            <failure message="expected [ &apos;/comments/3&apos; ] to include &apos;/tickets/9&apos;" type="AssertionError">
+AssertionError: expected [ &apos;/comments/3&apos; ] to include &apos;/tickets/9&apos;
+ ❯ Proxy.methodWrapper ../../../../../../Mobile%20Documents/com%7Eapple%7ECloudDocs/Developer/ulbitv/project-tracker/ui/node_modules.nosync/chai/index.js:1700:25
+ ❯ src/entities/Comment/api/commentApi.test.ts:93:41
+            </failure>
+        </testcase>
+        <testcase classname="src/entities/Comment/api/commentApi.test.ts" name="commentApi cache tags &gt; deleteComment refetches the ticket, so its Docs card follows the comment" time="1.002052709">
+            <failure message="expected [] to include &apos;/tickets/9&apos;" type="AssertionError">
+AssertionError: expected [] to include &apos;/tickets/9&apos;
+ ❯ Proxy.methodWrapper ../../../../../../Mobile%20Documents/com%7Eapple%7ECloudDocs/Developer/ulbitv/project-tracker/ui/node_modules.nosync/chai/index.js:1700:25
+ ❯ src/entities/Comment/api/commentApi.test.ts:93:41
+            </failure>
+        </testcase>
+    </testsuite>
+</testsuites>

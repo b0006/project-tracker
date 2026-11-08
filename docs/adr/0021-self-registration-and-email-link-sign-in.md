@@ -1,5 +1,5 @@
 ---
-id: 0020
+id: 0021
 title: Self-registration at /group12 and email-link sign-in
 status: accepted
 date: 2026-11-08
@@ -42,7 +42,7 @@ Option 4 (D-23 as amended by D-27..D-32, D-31, A13). It reverses Phase 1's no-se
 ## Consequences
 **Easier:**
 - A teammate in the org joins alone, and nobody needs the lead to recover a password.
-- Sessions, `token_version`, the refresh denylist and `skut_` tokens are unchanged (D-24); MCP stays at 25 tools.
+- Sessions, `token_version`, the refresh denylist and `skut_` tokens are unchanged (D-24); MCP stays at 29 tools.
 
 **Harder:**
 - Two more public surfaces (registration and the email-link routes), each rate-limited and listed in CLAUDE.md "Public routes" and the route matrices.

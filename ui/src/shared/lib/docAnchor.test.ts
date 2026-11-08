@@ -6,6 +6,7 @@ import { Markdown } from '@/shared/ui/Markdown'
 import cases from './docAnchor.cases.json'
 import {
   DOC_PATH_RE,
+  SLUG_MAX,
   createSlugger,
   isReservedDocPath,
   isValidDocPath,
@@ -31,6 +32,22 @@ describe('slugify', () => {
     ['Ⓐ circled', '-circled'],
   ])('%j → %j', (text, slug) => {
     expect(slugify(text)).toBe(slug)
+  })
+})
+
+describe('slug length cap (R2 WR-03)', () => {
+  it('cuts at SLUG_MAX code points, never inside an astral letter', () => {
+    expect(SLUG_MAX).toBe(100)
+    expect(slugify('word '.repeat(40))).toBe('word-'.repeat(20))
+    const astral = slugify(`${'\u{1D400}'.repeat(150)}`)
+    expect(Array.from(astral)).toHaveLength(SLUG_MAX)
+    expect(astral).toBe('\u{1D400}'.repeat(SLUG_MAX))
+  })
+
+  it('adds the duplicate suffix after the cut', () => {
+    const slug = createSlugger()
+    const long = 'x'.repeat(150)
+    expect([long, long].map(slug)).toEqual(['x'.repeat(100), `${'x'.repeat(100)}-1`])
   })
 })
 

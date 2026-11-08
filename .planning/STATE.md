@@ -2,18 +2,18 @@
 gsd_state_version: "1.0"
 current_phase: "5.1"
 current_phase_name: Sign-in and Registration
-status: executing
-stopped_at: Phase 5.1 UI-SPEC approved
-last_updated: "2026-11-08T16:10:32.546Z"
+status: verifying
+stopped_at: Phase 5.1 executed and verified on lane-a, merging origin/main (Phase 5) and deploying
+last_updated: "2026-11-08T18:00:00.000Z"
 last_activity: 2026-11-08
-last_activity_desc: Phase 5.1 execution started
-state_head: f0b2d5988d628b82ce98e22a00949183325b40f8
+last_activity_desc: Phase 5.1 executed and verified on lane-a (verification 157/166, threats_open 0); origin/main (Phase 5) merged in, migration renumbered 0015 and ADR 0021; deploy next
+state_head: 3c300b5bf0eb2dbeeb07a407540a008e651b43af
 progress:
   total_phases: 10
-  completed_phases: 4
+  completed_phases: 5
   total_plans: 82
-  completed_plans: 50
-  percent: 40
+  completed_plans: 82
+  percent: 50
 ---
 
 # Project State
@@ -23,16 +23,29 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 
 **Core value:** The board must reflect reality with near-zero effort, so the lead can run the team and produce the Friday report «Что сделано / Что планируем / Сложности» without chasing anyone or clicking through Jira-style ceremony.
-**Current focus:** Phase 5.1 — Sign-in and Registration
+**Current focus:** Phase 5.1 — Sign-in and Registration (Lane A: executed and verified on `lane-a/5.1-signin`, merging/deploying). Lane B: Phase 5.2 (Roadmap) in progress on its own branch.
 
 ## Current Position
 
-Phase: 5.1 (Sign-in and Registration) — EXECUTING
-Plan: 1 of 21
-Status: Executing Phase 5.1
-Last activity: 2026-11-08 — Phase 5.1 execution started
+Phase: 5.1 (Sign-in and Registration) — executed and verified on lane-a, merging/deploying
+Plan: 21 of 21
+Status: Phase 5.1 executed and verified; origin/main (Phase 5) merged into `lane-a/5.1-signin`; deploy and post-deploy UAT next (the orchestrator marks 5.1 complete after the deploy)
+Last activity: 2026-11-08 — Phase 5.1 executed and verified on lane-a:
+- 21 plans in 10 waves; code review rounds 1–3 fixed
+- security: 74/74 threats closed, threats_open 0
+- verification human_needed 157/166 automated; UAT items left for the post-deploy check
+- merged with main: migration `0014_signin` → `0015_signin` (on main's `0014_docs_search_dual_index`), ADR 0020 → ADR 0021 (main keeps ADR 0019 and 0020), MCP stays at 29 tools
 
-Progress: [████░░░░░░] 40% (3/6 phases; Phase 3: 7/7 plans, verified 15/15, UAT 13/13, deployed)
+Phase 5 (complete, on main):
+- 14 plans; 3 code-review rounds (2/2 critical, 34/35 warnings fixed, 1 Medium UX deferred)
+- security: 64/64 threats closed, threats_open 0
+- verified 133/139 automated + UAT 14/14
+- deployed release 20261108-133559-24c5743 (alembic 0014, MCP 29 tools)
+- D-20 seed pages created in production (8 pages, temporary token revoked)
+
+Lane B: Phase 5.2 (Roadmap) in progress on its own branch.
+
+Progress: [█████░░░░░] 50% (5/10 phases incl. inserted 5.1–5.4 complete; Phase 5: 14/14 plans, UAT 14/14, deployed; Phase 5.1: 21/21 plans executed and verified, not yet deployed)
 
 ## Execution Lanes (after Phase 5)
 
@@ -310,5 +323,5 @@ Items acknowledged and deferred at milestone close, most recent first:
 ## Session Continuity
 
 Last session: 2026-11-08T14:48:16.615Z
-Stopped at: Phase 5.1 UI-SPEC approved
-Resume file: .planning/phases/05.1-sign-in-and-registration-inserted/05.1-UI-SPEC.md
+Stopped at: Phase 5.1 executed and verified on lane-a, merging origin/main (Phase 5) and deploying
+Resume file: .planning/phases/05.1-sign-in-and-registration-inserted/05.1-21-SUMMARY.md

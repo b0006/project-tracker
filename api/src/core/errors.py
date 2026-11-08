@@ -10,7 +10,10 @@ Do not rename them. Codes in use:
 - 403: forbidden, password_change_required
 - 409: username_taken, last_lead, cycle_not_active, already_taken, ticket_closed, cycle_read_only,
   stale_draft (a report saved or submitted with an old `revision`), system_user (a lead admin
-  action or a CLI recovery command aimed at the built-in GitHub account, D-18)
+  action or a CLI recovery command aimed at the built-in GitHub account, D-18), doc_path_taken
+  (a team doc created on a path any page already holds), doc_read_only (a write to a repo doc
+  page), stale_doc (a doc saved with an old `revision`; the REST body adds `revision`, the
+  current one)
 - 400: username_invalid, invalid_current_password, password_too_short, password_matches_username,
   password_reused, cannot_deactivate_self, cannot_reset_self, role_invalid, invalid_delivery (a
   signed GitHub webhook without valid X-GitHub-Delivery / X-GitHub-Event headers or without a
@@ -34,7 +37,12 @@ Do not rename them. Codes in use:
   do not exist; the REST body adds `keys`, the list in first-appearance order), problems_required
   (a report submitted with an empty «Сложности»), report_too_long (a report section over 4000
   characters, all three over 10000, or a field over the schema cap), invalid_doc_path (a docs
-  path that is not 1-4 lowercase `[a-z0-9-]` segments joined by `/`)
+  path that is not 1-4 lowercase `[a-z0-9-]` segments joined by `/`, or a team page under a
+  repo root), invalid_doc_title, doc_too_long (a doc body over 200,000 characters),
+  invalid_doc_status (D-14 ADR status / superseded_by rules), invalid_spec_labels,
+  invalid_doc_visibility, invalid_change_note, revision_required (an MCP `save_doc` edit
+  confirmed without the page `revision` from its preview), invalid_comment (a doc comment body
+  that is empty or over 100,000 characters after trimming)
 
 `extra` (ADR 0015) carries additive fields for one error, such as `keys`. The REST handler merges
 it into the body without ever overriding `detail` or `code`; MCP shows only `detail`, so anything

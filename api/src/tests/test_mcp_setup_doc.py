@@ -32,6 +32,9 @@ AUTO_APPROVE_OK = {
     "team_status",
     "spec_progress",
     "ticket_dev_status",  # read-only (D-29)
+    "list_docs",  # read-only (D-11)
+    "get_doc",
+    "get_conventions",
 }
 
 _ARRAY_RE = re.compile(r'"(?:autoApprove|alwaysAllow)"\s*:\s*(\[[^\]]*\])')

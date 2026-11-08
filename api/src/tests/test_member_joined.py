@@ -102,7 +102,7 @@ async def test_ticket_and_reminder_rows_carry_no_subject_user(
 async def test_the_new_members_row_going_away_leaves_the_notice_with_no_subject(
     client: AsyncClient, lead, lead_auth, mk_user
 ):
-    """The subject FK is ON DELETE SET NULL (migration 0014): the lead keeps the notice, and the
+    """The subject FK is ON DELETE SET NULL (migration 0015): the lead keeps the notice, and the
     bell serves it with `subject_user` null rather than dropping or failing it."""
     newcomer = await mk_user("masha", "Masha")
     async with SessionLocal() as db:
@@ -132,7 +132,7 @@ async def test_notify_user_with_a_subject_still_refuses_other_reasons(lead, reas
 
 
 async def test_the_test_db_check_lets_member_joined_through_and_nothing_else(lead):
-    """The conftest schema (create_all from the model) holds the 0014 CHECK: an event-less
+    """The conftest schema (create_all from the model) holds the 0015 CHECK: an event-less
     `member_joined` row flushes, an event-less `watching` row is refused."""
     async with SessionLocal() as db:
         ddl = (

@@ -208,3 +208,66 @@ describe('MarkdownEditor mentions', () => {
     expect(paths.some((p) => p.endsWith('/users'))).toBe(false)
   })
 })
+
+const renderPlain = (attachments?: boolean) => {
+  const store = configureStore({
+    reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
+    middleware: (gDM) => gDM().concat(rtkApi.middleware),
+  })
+  store.dispatch(setUser(ME as unknown as User))
+  const Plain = () => {
+    const [value, setValue] = useState('see ')
+    return (
+      <>
+        <MarkdownEditor value={value} onChange={setValue} attachments={attachments} />
+        <output data-testid="value">{value}</output>
+      </>
+    )
+  }
+  render(
+    <Provider store={store}>
+      <App>
+        <Plain />
+      </App>
+    </Provider>,
+  )
+  return screen.getByRole('textbox') as HTMLTextAreaElement
+}
+
+describe('MarkdownEditor attachments', () => {
+  it('shows the Attach file row by default', () => {
+    renderPlain()
+    expect(screen.getByRole('button', { name: /Attach file/ })).toBeInTheDocument()
+    expect(screen.getByText(/Paste a screenshot to upload inline/)).toBeInTheDocument()
+  })
+
+  it('a pasted file without a ticket still warns by default (ticket editors unchanged)', async () => {
+    const textarea = renderPlain()
+    const file = new File(['x'], 'shot.png', { type: 'image/png' })
+    fireEvent.paste(textarea, {
+      clipboardData: { items: [{ kind: 'file', getAsFile: () => file }] },
+    })
+    expect(
+      await screen.findByText('Save the ticket/comment first, then paste attachments.'),
+    ).toBeInTheDocument()
+  })
+
+  it('attachments={false} hides the row and ignores pasted and dropped files', async () => {
+    const textarea = renderPlain(false)
+    expect(screen.queryByRole('button', { name: /Attach file/ })).toBeNull()
+    expect(screen.queryByText(/Paste a screenshot to upload inline/)).toBeNull()
+    expect(document.querySelector('input[type="file"]')).toBeNull()
+    const file = new File(['x'], 'shot.png', { type: 'image/png' })
+    fireEvent.paste(textarea, {
+      clipboardData: { items: [{ kind: 'file', getAsFile: () => file }] },
+    })
+    const drop = new Event('drop', { bubbles: true, cancelable: true })
+    Object.defineProperty(drop, 'dataTransfer', { value: { files: [file] } })
+    textarea.dispatchEvent(drop)
+    expect(drop.defaultPrevented).toBe(true)
+    await act(async () => {})
+    expect(screen.queryByText(/Save the ticket\/comment first/)).toBeNull()
+    expect(uploads).toHaveLength(0)
+    expect(screen.getByTestId('value').textContent).toBe('see ')
+  })
+})

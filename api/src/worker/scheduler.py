@@ -27,7 +27,8 @@ Jobs: `friday_drafts` (period = cycle key), `prune` (period = `TEAM_TZ` date),
 `GITHUB_HOOK_ID` and `GITHUB_HOOK_SCOPE`) and `docs_sync` (period = the docs bundle key,
 `docs_service.bundle_key`: a hash of the bundled repo docs plus `OUTLINE_VERSION`, so it runs once
 per release that changes the docs; a code-only outline change bumps `OUTLINE_VERSION`. A broken
-bundle fails the run before any write and archives nothing).
+bundle fails the run before any write and archives nothing). The run also rebuilds the team
+pages' sections from their current versions, so an outline change reaches them too).
 
 Catch-up: `friday_drafts` is due for the active cycle from its Friday 15:00 `TEAM_TZ` and for
 the previous week's cycle (an existing row, never created), so a worker that was down on Friday
@@ -202,6 +203,10 @@ async def _docs_bundle_key(_db: AsyncSession, now: datetime) -> list[str]:
 async def _run_docs_sync(db: AsyncSession, *, period_key: str, now: datetime) -> None:
     # Flushes only: the claim and the synced pages commit together (or roll back together).
     await docs_service.sync_repo_docs(db, root=docs_source_dir(), source_ref=period_key)
+    # WR-03: the key also changes with OUTLINE_VERSION, and then the team pages' sections (their
+    # anchors and search text) must be re-derived too, not only the repo pages'. A few team pages
+    # per run, once per bundle key, so it is always done.
+    await docs_service.rebuild_team_sections(db)
 
 
 JOBS: dict[str, Job] = {

@@ -2,7 +2,7 @@
 
 Each ADR records a deviation from `docs/pattern-library/` (or another decision worth keeping), in the pattern library §11 template: front matter `id`, `title`, `status`, `date`, `deciders`, then Context, Options considered, Decision, Consequences, Follow-ups. One page at most, title under 10 words.
 
-New deviations take the **next number** (`0019-…`). Never reuse or renumber. To replace a decision, add a new ADR and set the old one's status to `superseded by NNNN`. The architecture overview is [`../ARCHITECTURE.md`](../ARCHITECTURE.md).
+New deviations take the **next number** (`0021-…`). Never reuse or renumber. To replace a decision, add a new ADR and set the old one's status to `superseded by NNNN`. The architecture overview is [`../ARCHITECTURE.md`](../ARCHITECTURE.md).
 
 | # | Title | Status | Link |
 |---|---|---|---|
@@ -24,4 +24,6 @@ New deviations take the **next number** (`0019-…`). Never reuse or renumber. T
 | 0016 | Worker container and one-shot migrate | accepted (supersedes 0006) | [0016](0016-worker-container-and-migrate-one-shot.md) |
 | 0017 | GitHub status by snapshot and recompute | accepted | [0017](0017-github-status-snapshot-recompute.md) |
 | 0018 | A github system user marked is_system | accepted | [0018](0018-github-system-user.md) |
-| 0020 | Self-registration at /group12 and email-link sign-in | accepted | [0020](0020-self-registration-and-email-link-sign-in.md) |
+| 0019 | MCP tool budget raised to 30 | accepted | [0019](0019-mcp-tool-budget-30.md) |
+| 0020 | Features may import the MarkdownEditor feature | accepted | [0020](0020-features-may-import-markdown-editor.md) |
+| 0021 | Self-registration at /group12 and email-link sign-in | accepted | [0021](0021-self-registration-and-email-link-sign-in.md) |

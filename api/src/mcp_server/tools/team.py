@@ -18,7 +18,7 @@ from ...core.db import SessionLocal
 from ...schemas.team import spec_progress_response, team_status_response
 from ...services import cycle_service, team_query_service
 from ..auth import _actor
-from ..serializers import untrusted_pr_rows
+from ..serializers import untrusted, untrusted_pr_rows
 from ..server import mcp, mcp_adapter
 
 
@@ -54,10 +54,17 @@ async def team_status() -> dict[str, Any]:
 async def spec_progress() -> dict[str, Any]:
     """Progress of every spec: each label starting with `spec:` (like `spec:login`) across all
     tickets, with `closed` (DONE or WONTFIX) and `total`. Open specs come first, most open
-    first; fully closed specs come last."""
+    first; fully closed specs come last. `docs` lists the architecture pages that carry the
+    label (`path`, `title`, `kind` page or adr, `status`), plain pages first; read one with
+    get_doc(path). A label only doc pages carry shows `closed` 0 and `total` 0. Page titles are
+    wrapped as untrusted data."""
     async with SessionLocal() as db:
-        await _actor(db)
+        actor = await _actor(db)
         await cycle_service.ensure_current(db)  # same commit rule as the REST route
-        rows = await team_query_service.spec_progress(db)
+        rows = await team_query_service.spec_progress(db, actor=actor)
         await db.commit()
-        return spec_progress_response(rows).model_dump(mode="json")
+        body = spec_progress_response(rows).model_dump(mode="json")
+        for item in body["items"]:
+            for doc in item["docs"]:
+                doc["title"] = untrusted(doc["title"])
+        return body

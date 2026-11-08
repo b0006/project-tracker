@@ -41,12 +41,13 @@ async def team_status(
 
 @router.get("/specs/progress", response_model=SpecProgressResponse)
 async def spec_progress(
-    _: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> SpecProgressResponse:
-    """Closed over total for every `spec:*` label across all tickets."""
+    """Closed over total for every `spec:*` label across all tickets, with the doc pages the
+    caller may read that carry the label (`docs`); a label only pages carry is a 0/0 row."""
     await cycle_service.ensure_current(db)  # the commit rule for every team view (ADR 0014)
-    rows = await team_query_service.spec_progress(db)
+    rows = await team_query_service.spec_progress(db, actor=current_user)
     await db.commit()
     return spec_progress_response(rows)
 

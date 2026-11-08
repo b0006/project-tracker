@@ -1,0 +1,194 @@
+import type { CSSProperties } from 'react'
+import { Alert, Button, Drawer, Flex, Grid, Skeleton, Tag, Typography, theme } from 'antd'
+import { GithubOutlined } from '@ant-design/icons'
+import { useNavigate } from 'react-router-dom'
+import {
+  LeadOnlyTag,
+  useListDocVersionsQuery,
+  type DocPage,
+  type DocVersionRow,
+} from '@/entities/Doc'
+import { getRouteDoc } from '@/shared/const/router'
+import { formatTimestamp } from '@/shared/lib/formatTimestamp'
+import { UserAvatar } from '@/shared/ui/UserAvatar'
+
+const { Text } = Typography
+
+/** The History drawer's width from `sm` (UI-SPEC "Layout dimensions"); full width below. */
+const DRAWER_WIDTH = 400
+/** A repo sync's ref as the short form (`a1b2c3d`), like git prints it. */
+const SHORT_REF = 7
+
+interface RowProps {
+  row: DocVersionRow
+  isCurrent: boolean
+  onView: (version: number) => void
+}
+
+/**
+ * One version (UI-SPEC "History drawer"): **Version {n}** with `Current` on the latest; the
+ * author (avatar and name, or Repo and the short ref for a sync) and the time; the note, or
+ * `No note` / `Synced from the repo`; `Lead only` when that version was lead-only (D-19). Every
+ * name, note and ref is React text (T-05-41).
+ */
+const VersionRow = ({ row, isCurrent, onView }: RowProps) => {
+  const { token } = theme.useToken()
+  const small: CSSProperties = { fontSize: token.fontSizeSM }
+  const fromRepo = row.author === null
+  return (
+    <Flex
+      vertical
+      gap={4}
+      data-testid="doc-version-row"
+      style={{ padding: '12px 0', borderBottom: `1px solid ${token.colorBorderSecondary}` }}
+    >
+      <Flex gap={8} align="center" justify="space-between">
+        <Flex gap={8} align="center" wrap style={{ minWidth: 0 }}>
+          <Text strong>{`Version ${row.version}`}</Text>
+          {isCurrent && <Tag style={{ marginInlineEnd: 0 }}>Current</Tag>}
+          {row.visibility === 'lead' && <LeadOnlyTag />}
+        </Flex>
+        {!isCurrent && (
+          <Button
+            type="link"
+            size="small"
+            aria-label={`View version ${row.version}`}
+            onClick={() => onView(row.version)}
+          >
+            View
+          </Button>
+        )}
+      </Flex>
+      <Flex gap={8} align="center" wrap style={small}>
+        {row.author ? (
+          <Flex gap={4} align="center">
+            <UserAvatar name={row.author.name} size={16} />
+            <Text type="secondary" style={small}>
+              {row.author.name}
+            </Text>
+          </Flex>
+        ) : (
+          <Flex gap={4} align="center">
+            <GithubOutlined aria-hidden style={{ color: token.colorTextSecondary }} />
+            <Text type="secondary" style={small}>
+              Repo
+            </Text>
+            {row.source_ref && (
+              <Text code style={small}>
+                {row.source_ref.slice(0, SHORT_REF)}
+              </Text>
+            )}
+          </Flex>
+        )}
+        <Text type="secondary" style={small}>
+          {formatTimestamp(row.created_at)}
+        </Text>
+      </Flex>
+      {fromRepo ? (
+        <Text type="secondary" style={small}>
+          Synced from the repo
+        </Text>
+      ) : row.change_note ? (
+        <Text>{row.change_note}</Text>
+      ) : (
+        <Text type="secondary" style={small}>
+          No note
+        </Text>
+      )}
+    </Flex>
+  )
+}
+
+/** The drawer body: loaded only while the drawer is open, fresh on every opening. */
+const HistoryBody = ({ page, onClose }: { page: DocPage; onClose: () => void }) => {
+  const { token } = theme.useToken()
+  const navigate = useNavigate()
+  const { currentData, isError, refetch } = useListDocVersionsQuery(
+    { pageId: page.id },
+    { refetchOnMountOrArgChange: true },
+  )
+
+  if (!currentData && isError) {
+    return (
+      <Alert
+        type="error"
+        showIcon
+        title="Couldn't load the history."
+        action={
+          <Button size="small" onClick={() => void refetch()}>
+            Reload history
+          </Button>
+        }
+      />
+    )
+  }
+  if (!currentData) {
+    return <Skeleton active paragraph={{ rows: 4 }} />
+  }
+
+  // Newest first, whatever order the list arrives in. Every version, no paging (planner
+  // assumption: revisit with "Show older versions" past 100).
+  const rows = [...currentData.versions].sort((a, b) => b.version - a.version)
+  const view = (version: number) => {
+    onClose()
+    navigate(getRouteDoc(currentData.path, undefined, version))
+  }
+  return (
+    <div>
+      {rows.map((row) => (
+        <VersionRow
+          key={row.version}
+          row={row}
+          isCurrent={row.version === currentData.current_version}
+          onView={view}
+        />
+      ))}
+      {rows.length === 1 && (
+        <Text
+          type="secondary"
+          style={{ fontSize: token.fontSizeSM, display: 'block', marginTop: 12 }}
+        >
+          This is the first version.
+        </Text>
+      )}
+    </div>
+  )
+}
+
+interface Props {
+  page: DocPage
+  open: boolean
+  onClose: () => void
+}
+
+/**
+ * A page's history (DOCS-02, D-05, UI-SPEC "History drawer", lead only): a right drawer, 400px
+ * from `sm` and full width below, listing every version newest first. **View** opens an old
+ * version at `/docs/<path>?version={n}` and closes the drawer.
+ */
+export const DocHistoryDrawer = ({ page, open, onClose }: Props) => {
+  const { token } = theme.useToken()
+  const screens = Grid.useBreakpoint()
+  return (
+    <Drawer
+      placement="right"
+      size={screens.sm === false ? '100%' : DRAWER_WIDTH}
+      open={open}
+      onClose={onClose}
+      title={
+        <Flex vertical style={{ minWidth: 0 }}>
+          <span>History</span>
+          <Text
+            type="secondary"
+            ellipsis
+            style={{ fontSize: token.fontSizeSM, fontWeight: 'normal' }}
+          >
+            {page.title}
+          </Text>
+        </Flex>
+      }
+    >
+      {open && <HistoryBody page={page} onClose={onClose} />}
+    </Drawer>
+  )
+}

@@ -1,5 +1,6 @@
 export type {
   Ticket,
+  TicketDocLink,
   TicketArea,
   TicketStatus,
   TicketPriority,

@@ -26,17 +26,17 @@
     {
       "number": "5",
       "name": "Team Docs and Architecture Space",
-      "status": "in_progress"
+      "status": "complete"
     },
     {
       "number": "5.1",
       "name": "Sign-in and Registration",
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "number": "5.2",
       "name": "Roadmap",
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "number": "5.3",
@@ -57,7 +57,7 @@
   "next": {
     "command": "/gsd-progress --next",
     "label": "Advance to the next step",
-    "reason": "Phase 6 of 10 · 40% · executing"
+    "reason": "Phase 5.1 of 10 · 50% · verifying (merging/deploying); Lane B 5.2 in progress on its own branch"
   },
-  "updated_at": "2026-11-08T16:10:32.562Z"
+  "updated_at": "2026-11-08T18:00:00.000Z"
 }

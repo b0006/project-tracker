@@ -27,8 +27,9 @@ from sqlalchemy.orm import selectinload
 from ..core.config import settings
 from ..core.cycle_calendar import first_last_day
 from ..core.ticket_keys import format_ticket_key
-from ..models import ActivityEvent, Cycle, Notification, Ticket, TicketAssignee, User
-from . import cycle_service, github_service, report_service
+from ..models import ActivityEvent, Cycle, DocPage, Notification, Ticket, TicketAssignee, User
+from . import cycle_service, docs_service, github_service, report_service
+from .authz import Actor
 from .github_service import TeamPrRow
 
 PRIORITY_ORDER = ["URGENT", "HIGH", "MEDIUM", "LOW"]
@@ -130,10 +131,21 @@ class CycleProgress:
 
 
 @dataclass
+class SpecDoc:
+    """A non-archived doc page the caller may read that carries the spec label (D-15)."""
+
+    path: str
+    title: str
+    kind: str  # page | adr
+    status: str | None  # the ADR status, None for a plain page
+
+
+@dataclass
 class SpecRow:
     label: str
     closed: int  # DONE or WONTFIX
     total: int
+    docs: list[SpecDoc] = field(default_factory=list)  # plain pages first, then ADRs, by path
 
     @property
     def open(self) -> int:
@@ -295,14 +307,20 @@ async def cycle_progress(db: AsyncSession, active: Cycle) -> CycleProgress:
     )
 
 
-async def spec_progress(db: AsyncSession) -> list[SpecRow]:
+async def spec_progress(db: AsyncSession, *, actor: Actor) -> list[SpecRow]:
     """Every label with the literal lowercase prefix `spec:` across all tickets (any cycle),
-    closed (DONE or WONTFIX) over total. Labels are grouped by their exact stored string, and a
-    ticket counts once per distinct label. Legacy rows whose labels are not a JSON array, and
-    non-text items, are skipped (`json_type` / `je.type` guards, like `GET /labels`). `substr`,
-    not LIKE: SQLite's LIKE is case-insensitive, the board's label filter is exact.
+    closed (DONE or WONTFIX) over total, plus the doc pages that carry it (D-15). Labels are
+    grouped by their exact stored string, and a ticket counts once per distinct label. Legacy
+    rows whose labels are not a JSON array, and non-text items, are skipped (`json_type` /
+    `je.type` guards, like `GET /labels`). `substr`, not LIKE: SQLite's LIKE is
+    case-insensitive, the board's label filter is exact.
 
-    Order: open specs first, most open first, then label; fully closed specs last."""
+    `docs` per label: the non-archived pages the caller may read (`docs_service.visible_clause`,
+    D-19), plain pages first, then ADRs, each by path. A label only pages carry becomes a 0/0
+    row, so a member never gets a row for a label only lead-only pages carry. The result is
+    per caller; REST and MCP return the same data for the same caller.
+
+    Order: open specs first, most open first, then label; fully closed and 0/0 specs last."""
     je = func.json_each(Ticket.labels).table_valued("value", "type").alias("je")
     pairs = (
         select(Ticket.id.label("tid"), Ticket.status.label("status"), je.c.value.label("label"))
@@ -319,8 +337,28 @@ async def spec_progress(db: AsyncSession) -> list[SpecRow]:
     rows = (
         await db.execute(select(pairs.c.label, func.count(), closed).group_by(pairs.c.label))
     ).all()
-    specs = [SpecRow(label=label, closed=int(c or 0), total=int(n)) for label, n, c in rows]
-    return sorted(specs, key=lambda r: (r.open == 0, -r.open, r.label))
+    specs = {label: SpecRow(label=label, closed=int(c or 0), total=int(n)) for label, n, c in rows}
+
+    dje = func.json_each(DocPage.spec_labels).table_valued("value", "type").alias("dje")
+    doc_rows = (
+        await db.execute(
+            select(dje.c.value, DocPage.path, DocPage.title, DocPage.kind, DocPage.status)
+            .select_from(DocPage)
+            .join(dje, dje.c.type == "text")
+            .where(
+                func.json_type(DocPage.spec_labels) == "array",
+                func.substr(dje.c.value, 1, 5) == "spec:",
+                DocPage.archived_at.is_(None),
+                docs_service.visible_clause(actor),
+            )
+            .distinct()
+            .order_by(dje.c.value, case((DocPage.kind == "adr", 1), else_=0), DocPage.path)
+        )
+    ).all()
+    for label, path, title, kind, status in doc_rows:
+        row = specs.setdefault(label, SpecRow(label=label, closed=0, total=0))
+        row.docs.append(SpecDoc(path=path, title=title, kind=kind, status=status))
+    return sorted(specs.values(), key=lambda r: (r.open == 0, -r.open, r.label))
 
 
 # ── Team status (D-14, DASH-01, DASH-05) ─────────────────────────────────────

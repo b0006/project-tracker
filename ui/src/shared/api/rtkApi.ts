@@ -151,7 +151,9 @@ export const rtkApi = createApi({
   // 'auth', 'users' and 'cycles' are the generated client's tags (codegen adds them too);
   // declared here so the base query can invalidate 'auth' and hand-written endpoints can
   // invalidate 'cycles'. 'github' is the generated GitHub tag; the five after it are the
-  // per-surface GitHub tags that `entities/GitHub` provides through enhanceEndpoints.
+  // per-surface GitHub tags that `entities/GitHub` provides through enhanceEndpoints. 'docs' is
+  // the generated docs tag; 'Doc' (one page, id = its path), 'DocTree', 'DocHistory' and
+  // 'DocComments' are the per-surface tags `entities/Doc` provides.
   tagTypes: [
     'User',
     'Ticket',
@@ -172,6 +174,11 @@ export const rtkApi = createApi({
     'GitHubJobs',
     'GitHubDeliveries',
     'GitHubUnmapped',
+    'docs',
+    'Doc',
+    'DocTree',
+    'DocHistory',
+    'DocComments',
   ],
   endpoints: () => ({}),
 })

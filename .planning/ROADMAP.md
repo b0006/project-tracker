@@ -47,7 +47,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 2: Weekly Cycles and Ticket Keys** - `UL-n` keys everywhere, Mon–Fri ISO-week cycles with planning, take-a-ticket, auto-add and carry-over, and the MCP tool conventions (completed 2026-11-07)
 - [x] **Phase 3: Friday Report and Team Dashboard** - Deterministic Russian Friday draft → edit → submit → team copy, plus the team and personal dashboard with stuck work, cycle and spec progress, and @mentions (completed 2026-11-07)
 - [x] **Phase 4: GitHub Automation and Background Worker** - One worker container, a scheduled Friday draft, a verified org webhook that drives ticket status from `UL-n`, a Development panel, and GitHub facts in the dashboard and report (completed 2026-11-08)
-- [ ] **Phase 5: Team Docs and Architecture Space** - A Docs section with the pattern library, architecture and ADRs, lead-edited versioned pages, `get_conventions` over MCP, and product architecture linked to `spec:*` labels
+- [x] **Phase 5: Team Docs and Architecture Space** - A Docs section with the pattern library, architecture and ADRs, lead-edited versioned pages, `get_conventions` over MCP, and product architecture linked to `spec:*` labels (completed 2026-11-08)
 - [ ] **Phase 5.1: Sign-in and Registration** (INSERTED) - Username/email + password sign-in with an email-link alternative that also replaces forgot-password (Resend), and self-registration at the fixed link `/group12`, gated by GitHub org membership, with email confirmation (active at once, the leads notified)
 - [ ] **Phase 5.2: Roadmap** (INSERTED) - Phases with dependencies and a 999.x backlog, tickets assigned to phases, a lead-edited Roadmap page, MCP roadmap tools, and an importer for the Slack-analog roadmap
 - [ ] **Phase 5.3: ТЗ Coverage** (INSERTED) - ТЗ items with stable IDs imported from the spec, statuses with suggestions from linked tickets, ticket ↔ ТЗ links and a coverage page
@@ -374,7 +374,7 @@ Plans:
   3. A member's AI client can list, get and search docs over MCP. `get_conventions` with a topic such as `fsd`, `api-layer`, `migrations` or `testing` returns the matching pattern-library rules.
   4. The lead keeps product architecture pages and ADRs, each with a proposed, accepted or superseded status, linked to `spec:*` labels. Opening a spec's progress on the dashboard leads to its architecture section.
 
-**Plans:** 3/14 plans executed in 13 waves (each plan has at most 15 files and starts with a tracer task; numbered in execution order, sequential on main; wave 2 holds two independent plans)
+**Plans:** 14/14 plans executed in 13 waves (each plan has at most 15 files and starts with a tracer task; numbered in execution order, sequential on main; wave 2 holds two independent plans)
 
 Plans:
 **Wave 1**
@@ -385,37 +385,37 @@ Plans:
 - [x] 05-03-PLAN.md — The TS slugger port with a fixture shared with pytest, Markdown docs mode, in-app `/docs` links, and the bundle link check
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 05-04-PLAN.md — The lazy DocsPage and DocView (UI tracer), the docs codegen and route helpers
+- [x] 05-04-PLAN.md — The lazy DocsPage and DocView (UI tracer), the docs codegen and route helpers
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 05-05-PLAN.md — The Docs sidebar item, the grouped page tree, page meta, ADR status tags and supersede links
+- [x] 05-05-PLAN.md — The Docs sidebar item, the grouped page tree, page meta, ADR status tags and supersede links
 
 **Wave 5** *(blocked on Wave 4 completion)*
-- [ ] 05-06-PLAN.md — Docs search (FTS5, prefix terms, visibility), the outline, Copy link and deep-link scrolling
+- [x] 05-06-PLAN.md — Docs search (FTS5, prefix terms, visibility), the outline, Copy link and deep-link scrolling
 
 **Wave 6** *(blocked on Wave 5 completion)*
-- [ ] 05-07-PLAN.md — Lead writes over REST: create, save with revision and `stale_doc`, versions, restore, archive, validation, and the authz matrix
+- [x] 05-07-PLAN.md — Lead writes over REST: create, save with revision and `stale_doc`, versions, restore, archive, validation, and the authz matrix
 
 **Wave 7** *(blocked on Wave 6 completion)*
-- [ ] 05-08-PLAN.md — The editor UI (New page / Edit, ADR fields, spec labels, Visible to) and its error copy
+- [x] 05-08-PLAN.md — The editor UI (New page / Edit, ADR fields, spec labels, Visible to) and its error copy
 
 **Wave 8** *(blocked on Wave 7 completion)*
-- [ ] 05-09-PLAN.md — The History drawer, old-version view, Restore, and Archive / Unarchive in the UI
+- [x] 05-09-PLAN.md — The History drawer, old-version view, Restore, and Archive / Unarchive in the UI
 
 **Wave 9** *(blocked on Wave 8 completion)*
-- [ ] 05-10-PLAN.md — Ticket `doc_links` and the ticket page Docs card
+- [x] 05-10-PLAN.md — Ticket `doc_links` and the ticket page Docs card
 
 **Wave 10** *(blocked on Wave 9 completion)*
-- [ ] 05-11-PLAN.md — Doc comments (backend + UI) and "Linked from tickets"
+- [x] 05-11-PLAN.md — Doc comments (backend + UI) and "Linked from tickets"
 
 **Wave 11** *(blocked on Wave 10 completion)*
-- [ ] 05-12-PLAN.md — MCP `list_docs`, `get_doc`, `get_conventions`, `save_doc`, the `search` scope, ADR 0019 (cap 30) and `_docs/MCP-SETUP.md`
+- [x] 05-12-PLAN.md — MCP `list_docs`, `get_doc`, `get_conventions`, `save_doc`, the `search` scope, ADR 0019 (cap 30) and `_docs/MCP-SETUP.md`
 
 **Wave 12** *(blocked on Wave 11 completion)*
-- [ ] 05-13-PLAN.md — Spec progress `docs`, the Team page "Architecture →" link, and the lead-only page leak sweep
+- [x] 05-13-PLAN.md — Spec progress `docs`, the Team page "Architecture →" link, and the lead-only page leak sweep
 
 **Wave 13** *(blocked on Wave 12 completion)*
-- [ ] 05-14-PLAN.md — ARCHITECTURE.md, CLAUDE.md (MCP 29/30, next migration 0014), CHANGELOG and the Docs sync job row
+- [x] 05-14-PLAN.md — ARCHITECTURE.md, CLAUDE.md (MCP 29/30, next migration 0014), CHANGELOG and the Docs sync job row
 
 **UI hint**: yes
 **Research flag**: no.
@@ -444,7 +444,7 @@ Plans:
 
 Plans:
 **Wave 1**
-- [x] 05.1-01-PLAN.md — Migration 0014 (whole schema), email + password sign-in
+- [x] 05.1-01-PLAN.md — Migration 0014 (whole schema; renumbered 0015 at the merge with Phase 5), email + password sign-in
 - [x] 05.1-02-PLAN.md — `dns.sh` record mode (`--zone`, TXT/MX/CNAME), `remote-install` RESEND_API_KEY warning
 
 **Wave 2** *(blocked on Wave 1 completion)*
@@ -482,7 +482,7 @@ Plans:
 - [x] 05.1-20-PLAN.md — Email outbox line on `/github` status
 
 **Wave 10** *(blocked on Wave 9 completion)*
-- [x] 05.1-21-PLAN.md — ADR 0020 and docs
+- [x] 05.1-21-PLAN.md — ADR 0020 and docs (renumbered ADR 0021 at the merge with Phase 5)
 **UI hint**: yes
 **Notes**:
 
@@ -591,7 +591,7 @@ Phases 1 → 5 executed in order. After Phase 5, two lanes: Lane A 5.1 → 6 (it
 | 2. Weekly Cycles and Ticket Keys | 7/7 | Complete    | 2026-11-07 |
 | 3. Friday Report and Team Dashboard | 7/7 | Complete    | 2026-11-07 |
 | 4. GitHub Automation and Background Worker | 24/24 | Complete    | 2026-11-08 |
-| 5. Team Docs and Architecture Space | 3/14 | In Progress | - |
+| 5. Team Docs and Architecture Space | 14/14 | Complete    | 2026-11-08 |
 | 5.1. Sign-in and Registration | 21/21 | In Progress | - |
 | 5.2. Roadmap | 0/TBD | Not started | - |
 | 5.3. ТЗ Coverage | 0/TBD | Not started | - |
