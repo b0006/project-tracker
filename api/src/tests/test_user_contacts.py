@@ -174,6 +174,29 @@ async def test_duplicates_are_taken_in_any_case_on_create_and_patch(
     assert r.status_code == 200, r.text
 
 
+async def test_an_email_equal_to_a_legacy_username_is_taken(
+    client: AsyncClient, lead_auth, member, member_auth, mk_user, login
+):
+    # WR-07: login looks an identifier with `@` up by email first, so this email would shadow
+    # the legacy user's password sign-in.
+    legacy = await mk_user("ivan@old.example", "Ivan")
+    r = await _patch(client, lead_auth, member.id, email="IVAN@old.example")
+    assert (r.status_code, r.json()["code"]) == (409, "email_taken")
+    r = await _patch(client, member_auth, member.id, email="ivan@OLD.example", current_password=_PW)
+    assert (r.status_code, r.json()["code"]) == (409, "email_taken")
+    r = await client.post(
+        "/api/v1/users",
+        json={"username": "newbie3", "name": "N", "email": "Ivan@Old.Example"},
+        headers=lead_auth,
+    )
+    assert (r.status_code, r.json()["code"]) == (409, "email_taken")
+    assert (await _db_user(member.id)).email is None
+    # The legacy user may still take their own username as their email.
+    r = await _patch(client, lead_auth, legacy.id, email="ivan@old.example")
+    assert r.status_code == 200, r.text
+    await login(client, "ivan@old.example")
+
+
 async def test_the_system_users_contacts_count_as_taken(client: AsyncClient, lead_auth, member):
     async with SessionLocal() as db:
         system = await user_service.github_system_user(db)

@@ -21,7 +21,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from email_validator import EmailNotValidError, validate_email
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -583,8 +583,17 @@ def clean_telegram(raw: str | None) -> str | None:
 
 async def _check_email_free(db: AsyncSession, email: str, *, user_id: int | None) -> None:
     """409 `email_taken` when another account (the system one included) holds `email` in any
-    case. Both sides fold in SQLite, the same rule as `uq_users_email_lower`."""
-    stmt = select(User.id).where(func.lower(User.email) == func.lower(email))
+    case. Both sides fold in SQLite, the same rule as `uq_users_email_lower`.
+
+    Also when `email` equals another account's username in any case (WR-07): legacy usernames
+    were email-shaped, and login looks an identifier with `@` up by email first, so such an email
+    would shadow that user's password sign-in."""
+    stmt = select(User.id).where(
+        or_(
+            func.lower(User.email) == func.lower(email),
+            func.lower(User.username) == func.lower(email),
+        )
+    )
     if user_id is not None:
         stmt = stmt.where(User.id != user_id)
     if (await db.execute(stmt.limit(1))).first() is not None:
