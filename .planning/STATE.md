@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 4
 current_phase_name: GitHub Automation and Background Worker
 status: executing
-stopped_at: Completed 04-02-PLAN.md
-last_updated: "2026-11-08T02:35:49.602Z"
+stopped_at: Completed 04-03-PLAN.md
+last_updated: "2026-11-08T02:51:11.670Z"
 last_activity: 2026-11-07
 last_activity_desc: Phase 4 execution started
-state_head: 37d47e7ae5b4bbfbc973606adb4ed16594c36c1e
+state_head: ba89ae32d8982b60eb6cfc395cc4e62a81f5a820
 progress:
   total_phases: 6
   completed_phases: 3
   total_plans: 47
-  completed_plans: 25
+  completed_plans: 26
   percent: 50
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 ## Current Position
 
 Phase: 4 (GitHub Automation and Background Worker) — EXECUTING
-Plan: 3 of 24
+Plan: 4 of 24
 Status: Ready to execute
 Last activity: 2026-11-07 — Phase 4 execution started
 
@@ -85,6 +85,7 @@ Progress: [█████░░░░░] 50% (3/6 phases; Phase 3: 7/7 plans, 
 | Phase 03 P07 | 16 min | 3 tasks | 26 files |
 | Phase 04 P01 | 10 min | 2 tasks | 15 files |
 | Phase 04 P02 | 6min | 2 tasks | 13 files |
+| Phase 04 P03 | 11min | 3 tasks | 13 files |
 
 ## Accumulated Context
 
@@ -182,6 +183,9 @@ Recent decisions affecting current work:
 - [Phase 04]: github system user refused by login (invalid_credentials, dummy hash), JWT/API token/MCP (account_deactivated / None / not_authenticated), lead admin and CLI (409 system_user)
 - [Phase 04]: get_user_by_username_ci hides is_system by default; uniqueness checks and the CLI pass exclude_system=False
 - [Phase 04]: GET /users/{id} raises NotFoundError (404 code not_found) for unknown ids and the system user
+- [Phase 04]: 04-03: friday_periods passes the previous week's cycle to the claim every tick (done skips, failed<3 retries, absent catches up) and checks Friday 15:00 for both cycles (early close)
+- [Phase 04]: 04-03: worker jobs return string period keys and reload rows in the claim session; network-kind jobs are skipped by run_due until 04-12
+- [Phase 04]: 04-03: compose x-api-base anchor shared by migrate/api/worker; migrate and worker use pull_policy never; .env.example lists worker keys commented out
 
 ### Pending Todos
 
@@ -204,6 +208,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-08T02:35:49.218Z
-Stopped at: Completed 04-02-PLAN.md
+Last session: 2026-11-08T02:51:11.302Z
+Stopped at: Completed 04-03-PLAN.md
 Resume file: None

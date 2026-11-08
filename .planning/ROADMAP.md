@@ -254,7 +254,7 @@ Plans:
   4. Friday drafts appear on their own at 15:00 MSK, and each member gets a bell reminder. Drafts list merged PRs and PRs stuck in review or failing CI.
   5. One background worker container runs the scheduled jobs and the GitHub queue, and migrations run once before the api and worker start. A load test with concurrent UI, MCP, webhook and worker writes shows no "database is locked" errors.
 
-**Plans:** 2/24 plans executed in 17 waves (re-sliced after plan-check iteration 1 so every plan stays under 15 files and every task under 10; numbered in execution order, sequential on main with one executor; waves 2, 6, 10, 11, 12, 14 and 15 hold two independent plans each)
+**Plans:** 3/24 plans executed in 17 waves (re-sliced after plan-check iteration 1 so every plan stays under 15 files and every task under 10; numbered in execution order, sequential on main with one executor; waves 2, 6, 10, 11, 12, 14 and 15 hold two independent plans each)
 
 Plans:
 **Wave 1**
@@ -262,7 +262,7 @@ Plans:
 
 **Wave 2** *(blocked on Wave 1 completion)*
 - [x] 04-02-PLAN.md — `github` system user: refused by login, JWT, API token, MCP, lead admin routes and the CLI; excluded from every roster and picker
-- [ ] 04-03-PLAN.md — Worker: `scheduled_runs` scheduler, Friday 15:00 MSK drafts + reminder, prune, loop/heartbeat/SIGTERM, compose `migrate` one-shot + single `worker`
+- [x] 04-03-PLAN.md — Worker: `scheduled_runs` scheduler, Friday 15:00 MSK drafts + reminder, prune, loop/heartbeat/SIGTERM, compose `migrate` one-shot + single `worker`
 
 **Wave 3** *(blocked on Wave 2 completion)*
 - [ ] 04-04-PLAN.md — Webhook receiver: HMAC over raw bytes, fail-closed, 5 MB cap, dedupe, 202, ignored events, secret guard
@@ -402,6 +402,6 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 | 1. Secure Team Onboarding | 9/9 | Complete    | 2026-11-07 |
 | 2. Weekly Cycles and Ticket Keys | 7/7 | Complete    | 2026-11-07 |
 | 3. Friday Report and Team Dashboard | 7/7 | Complete    | 2026-11-07 |
-| 4. GitHub Automation and Background Worker | 2/24 | In Progress | - |
+| 4. GitHub Automation and Background Worker | 3/24 | In Progress | - |
 | 5. Team Docs and Architecture Space | 0/TBD | Not started | - |
 | 6. Telegram Notifications | 0/TBD | Not started | - |
