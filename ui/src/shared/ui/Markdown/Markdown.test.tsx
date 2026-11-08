@@ -58,6 +58,11 @@ describe('Markdown link rule (every mode)', () => {
     expect(screen.getByText('a')).toBeInTheDocument()
   })
 
+  it('never treats an external URL with an in-app looking path as in-app', () => {
+    renderMd('[a](https://evil.example/docs/tracker/architecture)')
+    expect(screen.getByRole('link', { name: 'a' })).toHaveAttribute('target', '_blank')
+  })
+
   it('renders an absolute link on this origin as a router link to its path, search and hash', () => {
     renderMd(`[a](${window.location.origin}/docs/guides/mcp-setup?x=1#ключи-задач)`)
     const link = screen.getByRole('link', { name: 'a' })

@@ -2,7 +2,7 @@
 
 **Audience:** the new Ulbi TV team (2 backend devs, Junior + Middle; ~6 frontend devs) and its team lead.
 **Status:** opinionated draft (Nov 2026). Final once the tech spec lands next week, then re-check §1 and the ADR list.
-**Source:** a read-only survey of the team lead's own projects. Stack table per project: [`../research_notes/backend_stack_inventory.md`](../research_notes/backend_stack_inventory.md).
+**Source:** a read-only survey of the team lead's own projects. Stack table per project: `../research_notes/backend_stack_inventory.md`.
 All paths below are relative to `~/Library/Mobile Documents/com~apple~CloudDocs/Developer/`.
 
 > **Rule of thumb for this team: copy the boring parts that worked.** royalCRM / apple-tree give the app skeleton. kopkocrm gives the hardened prod compose, backups and monitoring. royalCRM gives the Contabo deploy. Affini gives the CI/CD and migration-safety rules. Leave Affini's *scale of process* behind (see §12).
