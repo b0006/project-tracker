@@ -30,7 +30,10 @@ const clearFragment = (): void => {
  * `#password`). Call it once, first thing in `main.tsx`.
  */
 export const captureFragmentToken = (): void => {
-  if (!FRAGMENT_PAGES.has(window.location.pathname)) return
+  // IN-R2-01: React Router also renders `/signin/link/` and `/verify-email/`, so the early
+  // capture must cover the trailing-slash variants too.
+  const path = window.location.pathname.replace(/\/+$/, '') || '/'
+  if (!FRAGMENT_PAGES.has(path)) return
   const token = readFragment()
   if (token === null) return
   captured = token

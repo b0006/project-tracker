@@ -42,6 +42,17 @@ describe('useFragmentToken', () => {
     expect(renderHook(() => useFragmentToken()).result.current).toBe('v-cap')
   })
 
+  it('captureFragmentToken treats a trailing slash on the link paths the same', () => {
+    openAt('/signin/link/#slash-tok')
+    captureFragmentToken()
+    expect(window.location.href).not.toContain('slash-tok')
+    expect(renderHook(() => useFragmentToken()).result.current).toBe('slash-tok')
+    openAt('/verify-email/#v-slash')
+    captureFragmentToken()
+    expect(window.location.hash).toBe('')
+    expect(renderHook(() => useFragmentToken()).result.current).toBe('v-slash')
+  })
+
   it('captureFragmentToken leaves other pages alone', () => {
     openAt('/settings#password')
     captureFragmentToken()
