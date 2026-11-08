@@ -310,6 +310,68 @@ async def test_rebuild_team_sections_rebuilds_from_the_current_version():
     assert "one" in anchors and "two" in anchors
 
 
+async def test_the_worker_job_rebuilds_the_team_pages_sections_too(
+    bundle: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """WR-03: an OUTLINE_VERSION bump changes the bundle key, and the run then re-derives the team
+    pages' sections as well (stale anchors would break search links and ticket doc links)."""
+    async with SessionLocal() as db:
+        page = DocPage(
+            path="product/handbook",
+            title="Handbook",
+            source="team",
+            kind="page",
+            visibility="team",
+            spec_labels=[],
+            current_version=1,
+        )
+        db.add(page)
+        await db.flush()
+        db.add(
+            DocPageVersion(
+                page_id=page.id,
+                version=1,
+                title="Handbook",
+                body_md="# Handbook\n\n## One\n\na\n",
+                visibility="team",
+                spec_labels=[],
+            )
+        )
+        # A stale derived row, as an older outline algorithm would have left it.
+        db.add(
+            DocSection(page_id=page.id, anchor="old", heading="Old", level=2, position=0, text="")
+        )
+        await db.commit()
+        page_id = page.id
+
+    (outcome,) = await _tick()
+    assert outcome.status == "done"
+
+    async def _anchors() -> list[str]:
+        async with SessionLocal() as db:
+            rows = await db.execute(
+                select(DocSection.anchor)
+                .where(DocSection.page_id == page_id)
+                .order_by(DocSection.position)
+            )
+            return list(rows.scalars())
+
+    assert await _anchors() == ["handbook", "one"]
+    async with SessionLocal() as db:
+        await db.execute(
+            DocSection.__table__.insert().values(
+                page_id=page_id, anchor="stale", heading="Stale", level=2, position=9, text=""
+            )
+        )
+        await db.commit()
+    # Same key: nothing runs. A new outline version: a new key, and the team page is rebuilt.
+    assert await _tick() == []
+    monkeypatch.setattr(doc_outline, "OUTLINE_VERSION", doc_outline.OUTLINE_VERSION + 1)
+    (outcome,) = await _tick()
+    assert outcome.status == "done"
+    assert await _anchors() == ["handbook", "one"]
+
+
 # ── DOCS_SOURCE_DIR ──────────────────────────────────────────────────────────
 
 
