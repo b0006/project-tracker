@@ -8,6 +8,7 @@ them. Every refused request must leave `github_deliveries` empty.
 from __future__ import annotations
 
 import asyncio
+import copy
 import hmac
 import itertools
 import json
@@ -526,3 +527,156 @@ async def test_a_crash_mid_unit_leaves_the_row_pending_and_the_next_tick_applies
     assert await _status(a) == "IN_PROGRESS"
     assert len(await _status_events(a)) == 1
     assert len(await _links(a)) == 1
+
+
+# ── 04-05 Task 2: staleness, the one backward move end to end, poison deliveries ─────────
+
+
+def _variant(fixture: dict, **pr_fields) -> dict:
+    out = copy.deepcopy(fixture)
+    pr = out["payload"]["pull_request"]
+    for key, value in pr_fields.items():
+        pr[key] = value
+    return out
+
+
+async def _deliver(client: AsyncClient, fixture: dict, guid: str) -> None:
+    raw, headers = signed(fixture, guid=guid)
+    r = await client.post(URL, content=raw, headers=headers)
+    assert r.status_code == 202 and r.json() == {"status": "queued"}, r.text
+    await _tick()
+
+
+GUIDS = [f"00000000-0000-4000-8000-00000000000{i}" for i in range(10)]
+
+
+@pytest.mark.usefixtures("webhook_secret", "heartbeat")
+async def test_an_older_snapshot_changes_no_field_and_an_equal_one_applies(
+    client: AsyncClient, alice: User
+):
+    a = await _ticket(alice)
+    draft = load_fixture(DRAFT_PR, keys={1: a})  # updated_at 2026-11-08T00:19:22Z
+    await _deliver(client, draft, GUIDS[0])
+    [link] = await _links(a)
+    assert link.draft is True and link.ready_at is None
+    stored_at = link.gh_updated_at
+    assert await _status(a) == "IN_PROGRESS"
+
+    # One second older, now ready: ignored field-wise, the ticket stays put.
+    await _deliver(
+        client,
+        _variant(draft, draft=False, title=f"UL-{a} renamed", updated_at="2026-11-08T00:19:21Z"),
+        GUIDS[1],
+    )
+    [link] = await _links(a)
+    assert link.draft is True and link.title == f"UL-{a} First change"
+    assert link.gh_updated_at == stored_at
+    assert await _status(a) == "IN_PROGRESS"
+    assert [r.status for r in await _rows()] == ["done", "done"]
+
+    # The same second: applied (GitHub timestamps have 1 s granularity).
+    await _deliver(
+        client, _variant(draft, draft=False, updated_at="2026-11-08T00:19:22Z"), GUIDS[2]
+    )
+    [link] = await _links(a)
+    assert link.draft is False and link.ready_at is not None
+    assert await _status(a) == "IN_REVIEW"
+
+
+@pytest.mark.usefixtures("webhook_secret", "heartbeat")
+async def test_only_the_closing_delivery_moves_a_ticket_back_and_a_person_wins_after(
+    client: AsyncClient, alice: User
+):
+    a = await _ticket(alice)
+    ready = _variant(load_fixture(DRAFT_PR, keys={1: a}), draft=False)
+    await _deliver(client, ready, GUIDS[0])
+    assert await _status(a) == "IN_REVIEW"
+
+    closed = _variant(ready, state="closed", updated_at="2026-11-08T00:30:00Z")
+    await _deliver(client, closed, GUIDS[1])
+    assert await _status(a) == "IN_PROGRESS"  # the one backward move, in the closing unit
+
+    # A person puts it back to review; a later delivery of the same closed PR never fights them.
+    async with SessionLocal() as db:
+        ticket = await db.get(Ticket, a)
+        await ticket_service.update_ticket(
+            db, actor=await db.get(User, alice.id), ticket=ticket, patch={"status": "IN_REVIEW"}
+        )
+        await db.commit()
+    await _deliver(client, _variant(closed, updated_at="2026-11-08T00:31:00Z"), GUIDS[2])
+    assert await _status(a) == "IN_REVIEW"
+
+    # BLOCKED is never touched, even by a reopened ready PR.
+    async with SessionLocal() as db:
+        ticket = await db.get(Ticket, a)
+        await ticket_service.update_ticket(
+            db, actor=await db.get(User, alice.id), ticket=ticket, patch={"status": "BLOCKED"}
+        )
+        await db.commit()
+    await _deliver(client, _variant(ready, updated_at="2026-11-08T00:40:00Z"), GUIDS[3])
+    assert await _status(a) == "BLOCKED"
+
+
+@pytest.mark.usefixtures("webhook_secret", "heartbeat")
+async def test_a_pr_naming_no_existing_ticket_changes_nothing(client: AsyncClient, alice: User):
+    a = await _ticket(alice)
+    fixture = load_fixture(DRAFT_PR, keys={1: a + 1000, 6: a + 1001, 7: a + 1002})
+    await _deliver(client, fixture, GUIDS[0])
+    nothing = _variant(
+        load_fixture(DRAFT_PR),
+        title="No key here",
+        body="just words",
+        head={**load_fixture(DRAFT_PR)["payload"]["pull_request"]["head"], "ref": "chore/no-key"},
+    )
+    await _deliver(client, nothing, GUIDS[1])
+    assert [r.status for r in await _rows()] == ["done", "done"]
+    async with SessionLocal() as db:
+        assert (await db.execute(select(func.count()).select_from(TicketGitLink))).scalar_one() == 0
+    assert await _status(a) == "TODO"
+
+
+POISON_TEXT = "poison-secret-body-text"
+
+
+@pytest.mark.usefixtures("webhook_secret", "heartbeat")
+async def test_a_poison_delivery_ends_failed_after_5_attempts_and_never_blocks_the_queue(
+    client: AsyncClient, alice: User, caplog
+):
+    a = await _ticket(alice)
+    poison = {
+        "action": "opened",
+        "pull_request": {"number": POISON_TEXT, "title": f"{POISON_TEXT}\nsecond line"},
+        "repository": {"full_name": "ulbi-project-group-12/x", "owner": {"login": "o", "id": 1}},
+    }
+    async with SessionLocal() as db:
+        await github_service.enqueue(
+            db,
+            {
+                "delivery_id": GUIDS[9],
+                "event": "pull_request",
+                "action": "opened",
+                "repo_full_name": "ulbi-project-group-12/x",
+                "payload_json": json.dumps(poison),
+                "status": "pending",
+            },
+        )
+        await db.commit()
+    raw, headers = signed(load_fixture(DRAFT_PR, keys={1: a}), guid=GUIDS[0])
+    assert (await client.post(URL, content=raw, headers=headers)).json() == {"status": "queued"}
+
+    with caplog.at_level(logging.INFO, logger="tracker.worker"):
+        await _tick()
+    bad, good = await _rows()
+    assert (bad.status, bad.attempts) == ("pending", 1)
+    assert good.status == "done"  # processed on the same tick, behind the poison row
+    assert await _status(a) == "IN_PROGRESS"
+
+    for _ in range(6):
+        await _tick()
+    bad, _good = await _rows()
+    assert bad.status == "failed" and bad.attempts == 5
+    assert bad.error and len(bad.error) <= 500
+    assert "\n" not in bad.error and POISON_TEXT not in bad.error
+    assert "ValidationError" in bad.error and "pull_request.number" in bad.error
+    assert POISON_TEXT not in caplog.text
+    assert len(await _status_events(a)) == 1
