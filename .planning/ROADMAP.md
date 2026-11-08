@@ -370,11 +370,11 @@ Plans:
   3. A member's AI client can list, get and search docs over MCP. `get_conventions` with a topic such as `fsd`, `api-layer`, `migrations` or `testing` returns the matching pattern-library rules.
   4. The lead keeps product architecture pages and ADRs, each with a proposed, accepted or superseded status, linked to `spec:*` labels. Opening a spec's progress on the dashboard leads to its architecture section.
 
-**Plans:** 14 plans in 13 waves (each plan has at most 15 files and starts with a tracer task; numbered in execution order, sequential on main; wave 2 holds two independent plans)
+**Plans:** 1/14 plans executed in 13 waves (each plan has at most 15 files and starts with a tracer task; numbered in execution order, sequential on main; wave 2 holds two independent plans)
 
 Plans:
 **Wave 1**
-- [ ] 05-01-PLAN.md — Migration 0013 (docs tables, FTS, append-only versions, visibility), the outline module, the repo sync service, and the REST tree and page read
+- [x] 05-01-PLAN.md — Migration 0013 (docs tables, FTS, append-only versions, visibility), the outline module, the repo sync service, and the REST tree and page read
 
 **Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 05-02-PLAN.md — The worker job `docs_sync`, the `docs-sync` CLI and `DOCS_SOURCE_DIR`, plus the repo-root image build with `.dockerignore` and the deploy.sh bundle
@@ -462,5 +462,5 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 | 2. Weekly Cycles and Ticket Keys | 7/7 | Complete    | 2026-11-07 |
 | 3. Friday Report and Team Dashboard | 7/7 | Complete    | 2026-11-07 |
 | 4. GitHub Automation and Background Worker | 24/24 | Complete    | 2026-11-08 |
-| 5. Team Docs and Architecture Space | 0/TBD | Not started | - |
+| 5. Team Docs and Architecture Space | 1/14 | In Progress | - |
 | 6. Telegram Notifications | 0/TBD | Not started | - |
