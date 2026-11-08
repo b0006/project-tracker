@@ -120,6 +120,34 @@ const injectedRtkApi = api
         query: () => ({ url: `/github/status` }),
         providesTags: ["github"],
       }),
+      listUnmappedAccounts: build.query<
+        ListUnmappedAccountsApiResponse,
+        ListUnmappedAccountsApiArg
+      >({
+        query: () => ({ url: `/github/unmapped` }),
+        providesTags: ["github"],
+      }),
+      dismissUnmappedAccount: build.mutation<
+        DismissUnmappedAccountApiResponse,
+        DismissUnmappedAccountApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/github/unmapped/${queryArg.accountId}/dismiss`,
+          method: "POST",
+        }),
+        invalidatesTags: ["github"],
+      }),
+      mapUnmappedAccount: build.mutation<
+        MapUnmappedAccountApiResponse,
+        MapUnmappedAccountApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/github/unmapped/${queryArg.accountId}/map`,
+          method: "POST",
+          body: queryArg.mapUnmappedRequest,
+        }),
+        invalidatesTags: ["github"],
+      }),
       getMyWork: build.query<GetMyWorkApiResponse, GetMyWorkApiArg>({
         query: () => ({ url: `/me/work` }),
         providesTags: ["team"],
@@ -353,6 +381,19 @@ export type ResyncGithubApiArg = {
 export type GetGithubStatusApiResponse =
   /** status 200 Successful Response */ GithubStatusResponse;
 export type GetGithubStatusApiArg = void;
+export type ListUnmappedAccountsApiResponse =
+  /** status 200 Successful Response */ UnmappedAccountRow[];
+export type ListUnmappedAccountsApiArg = void;
+export type DismissUnmappedAccountApiResponse = unknown;
+export type DismissUnmappedAccountApiArg = {
+  accountId: number;
+};
+export type MapUnmappedAccountApiResponse =
+  /** status 200 Successful Response */ UserResponse;
+export type MapUnmappedAccountApiArg = {
+  accountId: number;
+  mapUnmappedRequest: MapUnmappedRequest;
+};
 export type GetMyWorkApiResponse =
   /** status 200 Successful Response */ MyWorkResponse;
 export type GetMyWorkApiArg = void;
@@ -666,6 +707,22 @@ export type GithubStatusResponse = {
   webhook_configured: boolean;
   worker: WorkerHealth;
 };
+export type UnmappedSuggestion = {
+  github_login: string | null;
+  name: string;
+  user_id: number;
+  username: string;
+};
+export type UnmappedAccountRow = {
+  id: number;
+  last_seen: string;
+  login: string;
+  sample_ref: string | null;
+  suggestions: UnmappedSuggestion[];
+};
+export type MapUnmappedRequest = {
+  user_id: number;
+};
 export type ReportCycleInfo = {
   first_day: string;
   key: string;
@@ -974,6 +1031,10 @@ export const {
   useResyncGithubMutation,
   useGetGithubStatusQuery,
   useLazyGetGithubStatusQuery,
+  useListUnmappedAccountsQuery,
+  useLazyListUnmappedAccountsQuery,
+  useDismissUnmappedAccountMutation,
+  useMapUnmappedAccountMutation,
   useGetMyWorkQuery,
   useLazyGetMyWorkQuery,
   useGetMyReportQuery,

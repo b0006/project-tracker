@@ -56,6 +56,7 @@ which fetch first and then call this module in short transactions.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
@@ -68,7 +69,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core import github_keys
 from ..core.config import settings
-from ..core.errors import BadRequestError
+from ..core.errors import BadRequestError, ConflictError, NotFoundError
 from ..core.ticket_keys import format_ticket_key
 from ..models import (
     GithubDelivery,
@@ -2334,3 +2335,183 @@ async def recent_deliveries(db: AsyncSession, *, actor: Actor, limit: int) -> li
         )
         for r in rows
     ]
+
+
+# ── Unmapped accounts prompt (D-21) ──────────────────────────────────────────────────────────
+
+
+class UnmappedAccountNotFoundError(NotFoundError):
+    code = "unmapped_account_not_found"
+    detail = "That account was already mapped or dismissed."
+
+
+_TOKEN_SPLIT = re.compile(r"[-_.\s]+")
+_MIN_TOKEN = 2  # single letters (`max-b`) match nothing
+_MIN_PARTIAL = 3  # prefix / substring tier
+_MIN_COMMON_PREFIX = 4  # `petrov` and `petra` share `petr`
+_MIN_FUZZY = 4  # Levenshtein tier, so `bob` / `rob` is not a match
+_MAX_DISTANCE = 2
+
+
+def levenshtein(a: str, b: str) -> int:
+    """Edit distance (insert, delete, substitute; each costs 1). Small DP over two rows."""
+    if len(a) < len(b):
+        a, b = b, a
+    previous = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        current = [i]
+        for j, cb in enumerate(b, 1):
+            current.append(min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (ca != cb)))
+        previous = current
+    return previous[-1]
+
+
+def _tokens(*values: str | None) -> set[str]:
+    out: set[str] = set()
+    for value in values:
+        if not value:
+            continue
+        low = value.lower().strip()
+        out.add(low)
+        out.update(t for t in _TOKEN_SPLIT.split(low) if len(t) >= _MIN_TOKEN)
+    return {t for t in out if len(t) >= _MIN_TOKEN}
+
+
+def _common_prefix(a: str, b: str) -> int:
+    n = 0
+    for x, y in zip(a, b, strict=False):
+        if x != y:
+            break
+        n += 1
+    return n
+
+
+def _tier(login_tokens: set[str], user: User) -> int | None:
+    """0 exact, 1 prefix / substring, 2 Levenshtein ≤ 2, None no match."""
+    user_tokens = _tokens(user.username, user.name)
+    if login_tokens & user_tokens:
+        return 0
+    pairs = [(a, b) for a in login_tokens for b in user_tokens]
+    if any(
+        (min(len(a), len(b)) >= _MIN_PARTIAL and (a in b or b in a))
+        or _common_prefix(a, b) >= _MIN_COMMON_PREFIX
+        for a, b in pairs
+    ):
+        return 1
+    if any(
+        min(len(a), len(b)) >= _MIN_FUZZY and levenshtein(a, b) <= _MAX_DISTANCE for a, b in pairs
+    ):
+        return 2
+    return None
+
+
+def suggest_users(login: str, users: Iterable[User], *, limit: int = 3) -> list[User]:
+    """Up to `limit` likely teammates behind a GitHub login (D-21). Pure.
+
+    The login, the usernames and the names are lower-cased and split on `-`, `_`, `.` and
+    spaces. Tiers: an exact token match (the whole login or username, or a name token), then a
+    prefix or substring either way (or a shared prefix of 4+ letters), then a Levenshtein
+    distance of at most 2. Inactive and system users are never suggested. Ties by name, then id.
+    """
+    login_tokens = _tokens(login)
+    ranked: list[tuple[int, str, int, User]] = []
+    for user in users:
+        if user.is_system or not user.is_active:
+            continue
+        tier = _tier(login_tokens, user)
+        if tier is not None:
+            ranked.append((tier, (user.name or "").casefold(), user.id, user))
+    ranked.sort(key=lambda r: r[:3])
+    return [r[3] for r in ranked[:limit]]
+
+
+@dataclass(frozen=True)
+class UnmappedAccountView:
+    id: int
+    login: str
+    last_seen: datetime
+    sample_ref: str | None
+    suggestions: list[User]
+
+
+async def list_unmapped(db: AsyncSession, *, actor: Actor) -> list[UnmappedAccountView]:
+    """Undismissed unmapped accounts, newest `last_seen` first, each with up to 3 suggested
+    active teammates. Lead only, checked first. Two queries."""
+    require_lead(actor)
+    rows = (
+        await db.execute(
+            select(GithubUnmappedAccount)
+            .where(GithubUnmappedAccount.dismissed_at.is_(None))
+            .order_by(GithubUnmappedAccount.last_seen.desc(), GithubUnmappedAccount.id.desc())
+        )
+    ).scalars()
+    rows = list(rows)
+    if not rows:
+        return []
+    users = list(
+        (
+            await db.execute(
+                select(User).where(User.is_active.is_(True), User.is_system.is_(False))
+            )
+        ).scalars()
+    )
+    return [
+        UnmappedAccountView(
+            id=row.id,
+            login=row.login,
+            last_seen=row.last_seen,
+            sample_ref=row.sample_ref,
+            suggestions=suggest_users(row.login, users),
+        )
+        for row in rows
+    ]
+
+
+async def _open_unmapped(db: AsyncSession, account_id: int) -> GithubUnmappedAccount:
+    row = await db.get(GithubUnmappedAccount, account_id)
+    if row is None or row.dismissed_at is not None:
+        raise UnmappedAccountNotFoundError()
+    return row
+
+
+async def map_unmapped(db: AsyncSession, *, actor: Actor, account_id: int, user_id: int) -> User:
+    """Map an unmapped account to a teammate (D-21): the teammate's `github_login` becomes the
+    account's login (`user_service.set_github_login`'s rules: never the system user, 409
+    `github_login_taken` when someone else holds it), the account's numeric id is bound, and the
+    row is deleted. Past events are never rewritten: earlier moves stay credited to the GitHub
+    account, and the next delivery resolves to the teammate by id. Lead only, checked before
+    any lookup; a missing, mapped or dismissed row is 404 `unmapped_account_not_found`, a
+    missing user 404 `not_found`. Only flushes."""
+    require_lead(actor)
+    row = await _open_unmapped(db, account_id)
+    target = await db.get(User, user_id)
+    if target is None:
+        raise NotFoundError()
+    gh_id, login = row.github_user_id, row.login
+    if not target.is_system:
+        holder = (
+            await db.execute(
+                select(User.id).where(User.github_user_id == gh_id, User.id != target.id).limit(1)
+            )
+        ).first()
+        if holder is not None:
+            raise ConflictError(
+                "github_login_taken", "Another account already has this GitHub handle."
+            )
+    # The row goes first, so `set_github_login`'s own unmapped binding cannot pick it up.
+    await db.delete(row)
+    await db.flush()
+    await user_service.set_github_login(db, actor=actor, target=target, raw=login)
+    target.github_user_id = gh_id
+    await db.flush()
+    return target
+
+
+async def dismiss_unmapped(db: AsyncSession, *, actor: Actor, account_id: int) -> None:
+    """Hide an unmapped account from the prompt (D-21). Later deliveries still refresh its
+    `last_seen` and keep crediting the GitHub account; it is never listed again. Lead only,
+    checked first; a missing, mapped or dismissed row is 404 `unmapped_account_not_found`."""
+    require_lead(actor)
+    row = await _open_unmapped(db, account_id)
+    row.dismissed_at = datetime.now(UTC)
+    await db.flush()

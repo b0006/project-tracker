@@ -1613,6 +1613,20 @@
         "title": "LoginResponse",
         "type": "object"
       },
+      "MapUnmappedRequest": {
+        "description": "`POST /github/unmapped/{account_id}/map`: the teammate the account belongs to.",
+        "properties": {
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user_id"
+        ],
+        "title": "MapUnmappedRequest",
+        "type": "object"
+      },
       "MarkReadRequest": {
         "properties": {
           "ids": {
@@ -3570,6 +3584,87 @@
         "title": "UnassignedResponse",
         "type": "object"
       },
+      "UnmappedAccountRow": {
+        "description": "An undismissed GitHub account that moved tickets credited to the built-in GitHub\naccount. `login` and `sample_ref` are GitHub input, rendered as text. `suggestions` (at most\n3) are in server order: exact match, then prefix or substring, then a near spelling.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "last_seen": {
+            "format": "date-time",
+            "title": "Last Seen",
+            "type": "string"
+          },
+          "login": {
+            "title": "Login",
+            "type": "string"
+          },
+          "sample_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample Ref"
+          },
+          "suggestions": {
+            "items": {
+              "$ref": "#/components/schemas/UnmappedSuggestion"
+            },
+            "title": "Suggestions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "login",
+          "last_seen",
+          "sample_ref",
+          "suggestions"
+        ],
+        "title": "UnmappedAccountRow",
+        "type": "object"
+      },
+      "UnmappedSuggestion": {
+        "description": "A likely teammate behind an unmapped login (active, never the built-in account).\n`github_login` is their current handle, if any: mapping replaces it.",
+        "properties": {
+          "github_login": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Github Login"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "name",
+          "username",
+          "github_login"
+        ],
+        "title": "UnmappedSuggestion",
+        "type": "object"
+      },
       "UnreadCountResponse": {
         "properties": {
           "count": {
@@ -4938,6 +5033,136 @@
           }
         ],
         "summary": "Get Github Status",
+        "tags": [
+          "github"
+        ]
+      }
+    },
+    "/github/unmapped": {
+      "get": {
+        "description": "Lead only (D-21). GitHub accounts that moved tickets but map to no teammate (their work\nis credited to the built-in GitHub account), newest activity first, each with up to 3\nlikely teammates. Dismissed accounts are not listed.",
+        "operationId": "list_unmapped_accounts",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/UnmappedAccountRow"
+                  },
+                  "title": "Response List Unmapped Accounts",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Unmapped Accounts",
+        "tags": [
+          "github"
+        ]
+      }
+    },
+    "/github/unmapped/{account_id}/dismiss": {
+      "post": {
+        "description": "Lead only (D-21). Hide the account from the prompt. Its activity keeps moving tickets,\ncredited to GitHub. 404 `unmapped_account_not_found` (missing, mapped or dismissed).",
+        "operationId": "dismiss_unmapped_account",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Dismiss Unmapped Account",
+        "tags": [
+          "github"
+        ]
+      }
+    },
+    "/github/unmapped/{account_id}/map": {
+      "post": {
+        "description": "Lead only (D-21). Give the teammate this GitHub handle (replacing any other) and bind the\naccount's id, so its next activity is credited to them; the row leaves the list. Past\nactivity stays credited to GitHub. 404 `unmapped_account_not_found` (missing, mapped or\ndismissed), 409 `github_login_taken`, 409 `system_user`.",
+        "operationId": "map_unmapped_account",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MapUnmappedRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Map Unmapped Account",
         "tags": [
           "github"
         ]

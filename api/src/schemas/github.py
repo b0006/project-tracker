@@ -221,3 +221,34 @@ class DeliveryRow(BaseModel):
     received_at: datetime
     processed_at: datetime | None
     error: str | None
+
+
+# ── Unmapped GitHub accounts (D-21) ──────────────────────────────────────────────────────────
+
+
+class UnmappedSuggestion(BaseModel):
+    """A likely teammate behind an unmapped login (active, never the built-in account).
+    `github_login` is their current handle, if any: mapping replaces it."""
+
+    user_id: int
+    name: str
+    username: str
+    github_login: str | None
+
+
+class UnmappedAccountRow(BaseModel):
+    """An undismissed GitHub account that moved tickets credited to the built-in GitHub
+    account. `login` and `sample_ref` are GitHub input, rendered as text. `suggestions` (at most
+    3) are in server order: exact match, then prefix or substring, then a near spelling."""
+
+    id: int
+    login: str
+    last_seen: datetime
+    sample_ref: str | None
+    suggestions: list[UnmappedSuggestion]
+
+
+class MapUnmappedRequest(BaseModel):
+    """`POST /github/unmapped/{account_id}/map`: the teammate the account belongs to."""
+
+    user_id: int

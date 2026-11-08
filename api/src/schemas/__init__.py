@@ -36,6 +36,7 @@ from .github import (
     JobRun,
     JobState,
     LastDelivery,
+    MapUnmappedRequest,
     PrSummary,
     QueueCounts,
     ResyncHeld,
@@ -43,6 +44,8 @@ from .github import (
     ResyncRequest,
     ResyncResponse,
     TeamPr,
+    UnmappedAccountRow,
+    UnmappedSuggestion,
     WorkerHealth,
 )
 from .report import (
@@ -132,6 +135,7 @@ __all__ = [
     "LastDelivery",
     "LoginRequest",
     "LoginResponse",
+    "MapUnmappedRequest",
     "MarkReadRequest",
     "MentionActor",
     "MentionRow",
@@ -176,6 +180,8 @@ __all__ = [
     "TicketRef",
     "TicketResponse",
     "UnassignedResponse",
+    "UnmappedAccountRow",
+    "UnmappedSuggestion",
     "UnreadCountResponse",
     "UserCreateRequest",
     "UserLite",

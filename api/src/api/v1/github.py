@@ -1,5 +1,7 @@
-"""/api/v1 GitHub read and lead routes (D-25; the status, deliveries, jobs, resync and unmapped
-routes join this router in later plans).
+"""/api/v1 GitHub read and lead routes (D-07, D-09, D-21, D-22, D-25): a ticket's Development
+data, and the lead-only status, scheduled jobs, recent deliveries, resync and unmapped accounts.
+The status handler reads the worker heartbeat file and the jobs handler passes the scheduler
+registry in, so `github_service` never imports `src/worker/`.
 
 Thin adapters: `github_service` owns every rule and every authorization check (MCP calls the
 same functions), and these handlers own the transaction. The read routes use the stored
@@ -17,7 +19,7 @@ from __future__ import annotations
 from contextlib import AbstractAsyncContextManager
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, Path, Query
+from fastapi import APIRouter, Depends, Path, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...core.config import settings
@@ -30,10 +32,14 @@ from ...schemas import (
     DevelopmentResponse,
     GithubStatusResponse,
     JobState,
+    MapUnmappedRequest,
     ResyncHeld,
     ResyncMove,
     ResyncRequest,
     ResyncResponse,
+    UnmappedAccountRow,
+    UnmappedSuggestion,
+    UserResponse,
 )
 from ...services import github_service, ticket_service
 from ...worker import health, runners, scheduler
@@ -153,3 +159,64 @@ async def list_github_deliveries(
     rows = await github_service.recent_deliveries(db, actor=me, limit=limit)
     await db.commit()
     return rows
+
+
+@router.get("/github/unmapped", response_model=list[UnmappedAccountRow])
+async def list_unmapped_accounts(
+    me: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[UnmappedAccountRow]:
+    """Lead only (D-21). GitHub accounts that moved tickets but map to no teammate (their work
+    is credited to the built-in GitHub account), newest activity first, each with up to 3
+    likely teammates. Dismissed accounts are not listed."""
+    views = await github_service.list_unmapped(db, actor=me)
+    await db.commit()
+    return [
+        UnmappedAccountRow(
+            id=v.id,
+            login=v.login,
+            last_seen=v.last_seen,
+            sample_ref=v.sample_ref,
+            suggestions=[
+                UnmappedSuggestion(
+                    user_id=u.id, name=u.name, username=u.username, github_login=u.github_login
+                )
+                for u in v.suggestions
+            ],
+        )
+        for v in views
+    ]
+
+
+@router.post("/github/unmapped/{account_id}/map", response_model=UserResponse)
+async def map_unmapped_account(
+    account_id: int,
+    data: MapUnmappedRequest,
+    me: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> UserResponse:
+    """Lead only (D-21). Give the teammate this GitHub handle (replacing any other) and bind the
+    account's id, so its next activity is credited to them; the row leaves the list. Past
+    activity stays credited to GitHub. 404 `unmapped_account_not_found` (missing, mapped or
+    dismissed), 409 `github_login_taken`, 409 `system_user`."""
+    user = await github_service.map_unmapped(
+        db, actor=me, account_id=account_id, user_id=data.user_id
+    )
+    await db.commit()
+    await db.refresh(user)
+    out = UserResponse.model_validate(user)
+    await db.commit()  # the refresh opened a BEGIN IMMEDIATE transaction
+    return out
+
+
+@router.post("/github/unmapped/{account_id}/dismiss", status_code=204)
+async def dismiss_unmapped_account(
+    account_id: int,
+    me: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """Lead only (D-21). Hide the account from the prompt. Its activity keeps moving tickets,
+    credited to GitHub. 404 `unmapped_account_not_found` (missing, mapped or dismissed)."""
+    await github_service.dismiss_unmapped(db, actor=me, account_id=account_id)
+    await db.commit()
+    return Response(status_code=204)
