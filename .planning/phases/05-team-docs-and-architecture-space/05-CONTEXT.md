@@ -118,3 +118,4 @@ Out of scope (anti-Jira, ROADMAP note "not a wiki"): spaces, page permissions be
 - 2026-11-08 (orchestrator): Context written in YOLO mode; tool budget decision → ADR 0019 (cap 30, 29 used).
 </content>
 </invoke>
+- 2026-11-08 (orchestrator): UI-SPEC approved after 1 revision (checker: bare "Cancel" labels → specific labels). Researcher picks U1..U36 live in 05-UI-SPEC.md "Researcher picks"; notable: three columns only at xl+, history lead-only, heading ids set after rehype-sanitize via shared/lib/docAnchor.ts (shared fixture with the server slugger), /docs/_new?path=&spec= for new pages, no in-app route blocking (BrowserRouter), external images shown as links (CSP unchanged).
