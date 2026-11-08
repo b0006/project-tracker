@@ -37,7 +37,8 @@ from urllib.parse import quote, unquote
 
 from markdown_it import MarkdownIt
 
-OUTLINE_VERSION = 1
+# 2: sections and spans split lines like markdown-it (`\r\n?|\n`), not `str.splitlines()` (WR-02).
+OUTLINE_VERSION = 2
 
 # github-slugger's removal set as Unicode general categories (RESEARCH Q2), minus " " and "-".
 _REMOVE = frozenset(
@@ -69,6 +70,17 @@ _FRONT_MATTER = re.compile(r"\A---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)", r
 # C0 controls other than tab and newline: stripped from stored sections so the search snippet
 # delimiters (char(2) / char(3)) can never occur in content (Pitfall 11).
 _C0 = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+# markdown-it's line breaks (its `token.map` counts these lines). `str.splitlines()` also splits on
+# \v, \f, \x1c-\x1e, \x85, U+2028 and U+2029, which would shift every heading after one of them.
+_LINES = re.compile(r"\r\n?|\n")
+
+
+def _lines(body_md: str) -> list[str]:
+    """The source lines the way markdown-it numbers them; a final newline ends the last line."""
+    lines = _LINES.split(body_md)
+    if lines and lines[-1] == "":
+        lines.pop()
+    return lines
 
 
 def slug(text: str) -> str:
@@ -159,7 +171,7 @@ def sections(body_md: str, *, title: str) -> list[SectionRow]:
     """The searchable sections: one per h1-h4 heading, its text running to the next heading of any
     level, plus a level-0 row (anchor "", heading = the page title) for the text before the first
     heading, kept when that text is not blank or the page has no h1 (so the title is searchable)."""
-    lines = body_md.splitlines()
+    lines = _lines(body_md)
     heads = outline(body_md)
     out: list[SectionRow] = []
     first_line = heads[0].line if heads else len(lines)
@@ -178,7 +190,7 @@ def sections(body_md: str, *, title: str) -> list[SectionRow]:
 def section_span(body_md: str, anchor: str) -> str | None:
     """The markdown of one section: from its heading line up to the next heading of the same or a
     higher level (so a section includes its subsections). None when no heading has that anchor."""
-    lines = body_md.splitlines()
+    lines = _lines(body_md)
     heads = outline(body_md)
     for i, h in enumerate(heads):
         if h.anchor != anchor:

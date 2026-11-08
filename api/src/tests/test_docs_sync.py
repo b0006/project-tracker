@@ -261,7 +261,7 @@ async def test_a_team_page_is_never_touched_by_the_sync(bundle: Path):
 def test_the_outline_version_is_part_of_the_key(bundle: Path, monkeypatch: pytest.MonkeyPatch):
     key = docs_service.bundle_key(bundle)
     assert docs_service.bundle_key(bundle) == key  # memoized, same answer
-    monkeypatch.setattr(doc_outline, "OUTLINE_VERSION", 2)
+    monkeypatch.setattr(doc_outline, "OUTLINE_VERSION", doc_outline.OUTLINE_VERSION + 1)
     assert docs_service.bundle_key(bundle) != key
 
 
