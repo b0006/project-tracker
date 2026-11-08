@@ -40,7 +40,11 @@ services:
 
   api:
     <<: *api-base
-    build: ../api
+    # Built from the repo root (05-02, D-02): the image carries the repo docs bundle, so the
+    # context is the whole release dir, filtered by the allow-list in the root .dockerignore.
+    build:
+      context: ..
+      dockerfile: api/Dockerfile
     depends_on:
       migrate:
         condition: service_completed_successfully

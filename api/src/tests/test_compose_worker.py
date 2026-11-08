@@ -53,7 +53,7 @@ def test_api_no_longer_migrates_and_runs_one_uvicorn_worker():
     assert command[:2] == ["uvicorn", "src.main:app"]
     assert command[command.index("--workers") + 1] == "1"
     assert "alembic" not in _command(api)
-    assert api["build"] == "../api"
+    assert api["build"] == {"context": "..", "dockerfile": "api/Dockerfile"}
     assert api["healthcheck"]["test"][:2] == ["CMD", "curl"]
 
 

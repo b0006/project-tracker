@@ -1,3 +1,6 @@
+# Build context: the repo root (deploy/compose.yml `context: ..`, docker-compose.yml `context: .`,
+# both with `dockerfile: api/Dockerfile`), filtered by the allow-list in the root .dockerignore,
+# so the image can carry the repo docs bundle (05-02, D-02).
 FROM python:3.12-slim
 
 WORKDIR /app
@@ -14,15 +17,23 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # installed; the app runs from /app (src/ is importable from the working directory).
 # uv 0.13.5 is older than the D-39 14-day minimum age.
 COPY --from=ghcr.io/astral-sh/uv:0.13.5 /uv /usr/local/bin/uv
-COPY pyproject.toml uv.lock ./
+COPY api/pyproject.toml api/uv.lock ./
 RUN uv export --locked --extra dev --no-emit-project --format requirements-txt -o /tmp/requirements.txt && \
     pip install --no-cache-dir -r /tmp/requirements.txt && \
     rm /tmp/requirements.txt
 
 # App code
-COPY alembic.ini .
-COPY alembic ./alembic
-COPY src ./src
+COPY api/alembic.ini .
+COPY api/alembic ./alembic
+COPY api/src ./src
+
+# The repo docs bundle (05-02, D-02), with its repo-relative layout: the worker runs this same
+# image and its `docs_sync` job syncs these files into the Docs section once per bundle hash.
+COPY docs/ARCHITECTURE.md /app/repo-docs/docs/ARCHITECTURE.md
+COPY docs/pattern-library /app/repo-docs/docs/pattern-library
+COPY docs/adr /app/repo-docs/docs/adr
+COPY _docs/MCP-SETUP.md /app/repo-docs/_docs/MCP-SETUP.md
+ENV DOCS_SOURCE_DIR=/app/repo-docs
 
 # Data dir (sqlite + attachments). Docker volume will be mounted here.
 RUN mkdir -p /data/attachments

@@ -1,6 +1,9 @@
 services:
   api:
-    build: ./api
+    # The repo root, like deploy/compose.yml: the image carries the docs bundle (05-02).
+    build:
+      context: .
+      dockerfile: api/Dockerfile
     image: skutickr-api:latest
     container_name: skutickr-api
     ports:

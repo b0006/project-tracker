@@ -5,8 +5,10 @@
 #   deploy/scripts/deploy.sh [--host root@164.90.135.230] [--public-host ulbi.soadap.com] [--dry-run]
 #
 # Runs on the Mac. What it does, in order:
-#   1. Ships api/ ui/ deploy/ as one tarball over ssh into /opt/ulbi-tracker/releases/<stamp>
-#      (never node_modules, .venv, .env, databases, test artefacts).
+#   1. Ships api/ ui/ deploy/ plus the bundled docs (docs/, _docs/MCP-SETUP.md) and the root
+#      .dockerignore as one tarball over ssh into /opt/ulbi-tracker/releases/<stamp> (never
+#      node_modules, .venv, .env, databases, test artefacts). The api image is built from that
+#      release root and carries the docs; the worker's docs_sync job syncs them.
 #   2. On the box (remote-install.sh):
 #      - First deploy only: writes /etc/ulbi-tracker/ulbi-tracker.env (root 0600). JWT_SECRET is
 #        generated ON THE BOX and never leaves it. An existing env file is never touched.
@@ -33,7 +35,7 @@ while [ "$#" -gt 0 ]; do
     --host) HOST="$2"; shift 2 ;;
     --public-host) PUBLIC_HOST="$2"; shift 2 ;;
     --dry-run) DRY_RUN=1; shift ;;
-    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
     *) echo "deploy: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -54,7 +56,7 @@ fi
 
 log "release $REL -> $HOST, public host https://$PUBLIC_HOST"
 if [ "$DRY_RUN" -eq 1 ]; then
-  echo "  [dry-run] tar api ui deploy | ssh $HOST tar -x -C /opt/ulbi-tracker/releases/$REL"
+  echo "  [dry-run] tar api ui deploy docs _docs/MCP-SETUP.md .dockerignore | ssh $HOST tar -x -C /opt/ulbi-tracker/releases/$REL"
   echo "  [dry-run] ssh $HOST bash /opt/ulbi-tracker/releases/$REL/deploy/scripts/remote-install.sh $REL $PUBLIC_HOST"
   echo "  [dry-run] if no users exist: create lead '$ADMIN_USER', temporary password into $ACCESS_FILE"
   exit 0
@@ -64,7 +66,7 @@ ssh -o BatchMode=yes -o ConnectTimeout=10 "$HOST" 'command -v docker >/dev/null 
   || die "cannot reach $HOST over ssh (key-only), or docker / the shared edge container is missing there"
 
 # --- 1. ship the release -----------------------------------------------------
-log "shipping api/ ui/ deploy/ to /opt/ulbi-tracker/releases/$REL"
+log "shipping api/ ui/ deploy/ docs/ _docs/MCP-SETUP.md .dockerignore to /opt/ulbi-tracker/releases/$REL"
 # COPYFILE_DISABLE + --no-mac-metadata/--no-xattrs: no AppleDouble `._*` files on the box
 # (alembic loads every *.py in versions/, so a `._0001_x.py` would take the API down).
 # The symlinked .venv/node_modules and their *.nosync targets are excluded.
@@ -74,7 +76,7 @@ COPYFILE_DISABLE=1 tar -C "$REPO" --no-mac-metadata --no-xattrs --no-fflags -czf
   --exclude='ui/node_modules' --exclude='ui/node_modules.nosync' --exclude='ui/dist' \
   --exclude='__pycache__' --exclude='*.pyc' --exclude='.DS_Store' --exclude='*.db' --exclude='*.db-*' \
   --exclude='* 2.*' --exclude='._*' \
-  api ui deploy \
+  api ui deploy docs _docs/MCP-SETUP.md .dockerignore \
   | ssh "$HOST" "mkdir -p /opt/ulbi-tracker/releases/$REL && tar -xzf - -C /opt/ulbi-tracker/releases/$REL"
 
 # --- 2. install on the box ---------------------------------------------------

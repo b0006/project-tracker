@@ -1,0 +1,21 @@
+# Build context of the api image (api/Dockerfile, built from the repo root; 05-02, D-02).
+# An allow-list: everything is excluded, then only the api sources and the docs bundle are let
+# back in. Never admit .env files, _secrets, .git, .planning, ui/ or the .venv symlink: whatever
+# enters the context is sent to the Docker daemon and may land in an image layer.
+# The ui image keeps its own context (../ui) and is not affected by this file.
+*
+!api/pyproject.toml
+!api/uv.lock
+!api/alembic.ini
+!api/alembic
+!api/src
+!docs/ARCHITECTURE.md
+!docs/pattern-library
+!docs/adr
+!_docs/MCP-SETUP.md
+**/__pycache__
+**/*.pyc
+**/._*
+**/.DS_Store
+**/.env
+**/.env.*
