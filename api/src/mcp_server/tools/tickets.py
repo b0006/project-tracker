@@ -268,8 +268,10 @@ async def get_ticket(ticket: TicketRefInput, include_comments: bool = True) -> d
     """One ticket in full: description, people, dates, branch name and (by default) its comments.
     The title, description and comment bodies come wrapped in <untrusted-data> markers.
     `doc_links` are the doc pages its description and comments link to (`/docs/<path>#<anchor>`),
-    each with `exists` (false: no such page or section, or one you may not see) and, when it
-    exists, the page title and section heading (wrapped) and the `url`; read one with get_doc.
+    each with `exists` (false: no such page or section, or one you may not see), the `anchor` as
+    written in the link (wrapped: people typed it), the page title and section heading (wrapped)
+    when it exists, and the `url` (with the anchor only when that section exists); read one with
+    get_doc(path, section=anchor), which takes the wrapped anchor as it is.
 
     - ticket: a key like UL-42 (a bare 42 also works)
     """
@@ -284,13 +286,15 @@ async def get_ticket(ticket: TicketRefInput, include_comments: bool = True) -> d
         out["doc_links"] = [
             {
                 "path": link.path,
-                "anchor": link.anchor,
+                # Member-written text (any fragment after `/docs/<path>#`, percent-decoded):
+                # wrapped, and the url carries it only when it names a real section (WR-01).
+                "anchor": untrusted(link.anchor) if link.anchor is not None else None,
                 "page_title": untrusted(link.page_title) if link.page_title is not None else None,
                 "section_heading": (
                     untrusted(link.section_heading) if link.section_heading is not None else None
                 ),
                 "exists": link.exists,
-                "url": doc_url(link.path, link.anchor),
+                "url": doc_url(link.path, link.anchor if link.exists else None),
             }
             for link in links
         ]
@@ -326,9 +330,10 @@ async def search(
     usual ticket rows (best match first; a query that is a ticket key like UL-42 or a number
     returns that ticket first); `doc` rows are doc sections `{path, page_title, anchor, heading,
     url, snippet}` (an empty anchor is the top of the page; matches in the snippet are in
-    **bold**, and the snippet comes wrapped in <untrusted-data> markers). With `all`, ticket rows
-    come first (up to `limit`), then up to max(5, limit // 2) doc rows; with `docs`, up to
-    `limit` doc rows. Read a doc row with get_doc(path, section=anchor)."""
+    **bold**; the page title, heading and snippet come wrapped in <untrusted-data> markers). With
+    `all`, ticket rows come first (up to `limit`), then up to max(5, limit // 2) doc rows on top,
+    so `limit` caps the ticket rows only; with `docs`, up to `limit` doc rows. Read a doc row with
+    get_doc(path, section=anchor); an empty anchor reads the whole page."""
     async with SessionLocal() as db:
         me = await _actor(db)
         await cycle_service.ensure_current(db)
@@ -363,9 +368,9 @@ async def search(
                 {
                     "kind": "doc",
                     "path": h.path,
-                    "page_title": h.page_title,
+                    "page_title": untrusted(h.page_title),
                     "anchor": h.anchor,
-                    "heading": h.heading,
+                    "heading": untrusted(h.heading),
                     "url": doc_url(h.path, h.anchor or None),
                     "snippet": untrusted(snippet_text(h.snippet)),
                 }

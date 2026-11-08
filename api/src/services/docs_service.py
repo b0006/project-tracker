@@ -1338,6 +1338,9 @@ async def get_conventions(
 # ── Ticket doc links (D-09, D-19) ─────────────────────────────────────────────
 
 DOC_LINK_LIMIT = 20
+# The longest anchor kept from a link (`doc_sections.anchor` is 300 characters): a longer fragment
+# can never name a section, and the cut keeps member-written junk short (05 review MCP WR-01).
+DOC_LINK_ANCHOR_MAX = 300
 # Characters that end an anchor: whitespace, the closers of markdown links / autolinks /
 # brackets, quotes and a backtick.
 _ANCHOR_CHARS = r"[^\s)>\]\"'`]"
@@ -1376,8 +1379,9 @@ class ResolvedDocLink:
 
 def extract_doc_links(texts: list[str], *, limit: int = DOC_LINK_LIMIT) -> list[DocLinkRef]:
     """Doc links in `texts`, in first-appearance order, deduplicated by (path, anchor), at most
-    `limit`. The anchor is percent-decoded (the UI copies Cyrillic anchors encoded); an empty
-    fragment is no anchor."""
+    `limit`. The anchor is percent-decoded (the UI copies Cyrillic anchors encoded) and cut to
+    `DOC_LINK_ANCHOR_MAX` characters; an empty fragment is no anchor. The anchor is member-written
+    text: MCP wraps it with `untrusted()`."""
     pattern = _doc_link_re(settings.PUBLIC_UI_URL)
     seen: set[tuple[str, str | None]] = set()
     out: list[DocLinkRef] = []
@@ -1386,7 +1390,7 @@ def extract_doc_links(texts: list[str], *, limit: int = DOC_LINK_LIMIT) -> list[
             continue
         for m in pattern.finditer(text):
             raw = m.group("anchor")
-            anchor = unquote(raw).rstrip(_ANCHOR_TRAILING) if raw else ""
+            anchor = unquote(raw).rstrip(_ANCHOR_TRAILING)[:DOC_LINK_ANCHOR_MAX] if raw else ""
             key = (m.group("path"), anchor or None)
             if key in seen:
                 continue
