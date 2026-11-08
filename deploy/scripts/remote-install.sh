@@ -99,6 +99,32 @@ elif [ "$gh_len" -lt 32 ]; then
 fi
 unset gh_len
 # --- end github secret check --------------------------------------------------------
+
+# --- resend key check (Phase 5.1, D-16): warn, never fail, never print
+# Without RESEND_API_KEY the api runs with email off (EMAIL_BACKEND disabled): password sign-in
+# works, the outbox keeps the mail until a key is set. So a missing key only warns. The value is
+# read into one variable the way the secret check above reads its value (last line wins, CR and
+# surrounding quotes stripped, an unquoted " #" comment dropped), tested for emptiness and dropped.
+# It is never logged, and nothing is written to the env file: the orchestrator pipes the key in.
+rs_value="$(sed -n 's/^RESEND_API_KEY=//p' "$ENV_FILE" | tail -n 1)"
+rs_value="${rs_value%$'\r'}"
+rs_value="${rs_value#"${rs_value%%[![:space:]]*}"}"
+rs_quote="${rs_value:0:1}"
+if [ "$rs_quote" = '"' ] || [ "$rs_quote" = "'" ]; then
+  rs_value="${rs_value:1}"
+  rs_value="${rs_value%%"$rs_quote"*}"
+else
+  rs_value="${rs_value%% #*}"
+  rs_value="${rs_value%"${rs_value##*[![:space:]]}"}"
+fi
+rs_set=0
+[ -z "$rs_value" ] || rs_set=1
+unset rs_value rs_quote
+if [ "$rs_set" -eq 0 ]; then
+  log "WARNING: RESEND_API_KEY is not set in $ENV_FILE: email sign-in links and confirmation emails stay off until it is (deploy/README.md \"Email\")."
+fi
+unset rs_set
+# --- end resend key check -------------------------------------------------------------
 [ "$(stat -c '%a %U' "$ENV_FILE")" = "600 root" ] || die "$ENV_FILE must be root 0600"
 mkdir -p "$DATA/attachments" "$DATA/backups" "$BASE/releases"
 chmod 700 /var/lib/ulbi-tracker "$DATA"

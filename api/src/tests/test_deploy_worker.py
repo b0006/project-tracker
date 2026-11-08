@@ -388,7 +388,7 @@ def test_a_missing_or_empty_resend_key_warns_once_and_the_deploy_goes_on(tmp_pat
     assert len(warnings) == 1 and "RESEND_API_KEY" in warnings[0], out
     assert out[-1] == "CHECK-PASSED"
     assert "re_old_value" not in r.stdout + r.stderr
-    assert env_file.read_text(encoding="utf-8") == env  # never written
+    assert env_file.read_bytes() == env.encode()  # never written
 
 
 @needs_tools
@@ -408,7 +408,7 @@ def test_a_present_resend_key_logs_nothing_and_is_never_printed(tmp_path: Path, 
     assert r.returncode == 0, r.stderr
     assert r.stdout == "CHECK-PASSED\n" and r.stderr == ""
     assert "re_test_value_123" not in r.stdout + r.stderr
-    assert env_file.read_text(encoding="utf-8") == env
+    assert env_file.read_bytes() == env.encode()
 
 
 def test_the_resend_check_runs_after_the_secret_check_and_before_the_build():
