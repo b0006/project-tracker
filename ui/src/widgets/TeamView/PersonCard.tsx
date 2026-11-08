@@ -2,9 +2,9 @@ import type { CSSProperties, ReactNode } from 'react'
 import { Card, Flex, Tag, Typography, theme } from 'antd'
 import { CiTag, PrRow, PrStateTag, ReviewTag } from '@/entities/GitHub'
 import { StuckTag, type TeamPerson, type TeamTicket } from '@/entities/Team'
+import { TicketKeyLinks } from '@/entities/Ticket'
 import { formatTeamDay } from '@/shared/lib/formatTeamDay'
 import { UserAvatar } from '@/shared/ui/UserAvatar'
-import { PrTicketKeys } from './PrTicketKeys'
 import { TeamTicketRow } from './TeamTicketRow'
 
 const { Text } = Typography
@@ -118,7 +118,7 @@ export const PersonCard = ({ person, today, isMe, renderTake }: Props) => {
                   pr={pr}
                   first={i === 0}
                   leading={<PrStateTag state={pr.state} compact />}
-                  keySlot={<PrTicketKeys keys={pr.ticket_keys} />}
+                  keySlot={<TicketKeyLinks keys={pr.ticket_keys} />}
                   trailing={
                     <>
                       {pr.review_state === 'changes_requested' && (

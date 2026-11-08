@@ -1,7 +1,7 @@
 import { Card, Empty, Flex, Typography, theme } from 'antd'
 import { PrRow, type TeamPr } from '@/entities/GitHub'
+import { TicketKeyLinks } from '@/entities/Ticket'
 import { plural } from '@/shared/lib/plural'
-import { PrTicketKeys } from './PrTicketKeys'
 
 const { Text } = Typography
 
@@ -46,7 +46,7 @@ export const WaitingForReviewPanel = ({ items }: Props) => {
                   key={`${pr.repo}#${pr.number}`}
                   pr={pr}
                   first={i === 0}
-                  keySlot={<PrTicketKeys keys={pr.ticket_keys} />}
+                  keySlot={<TicketKeyLinks keys={pr.ticket_keys} />}
                   trailing={
                     age && (
                       <Text type="secondary" style={{ ...small, marginInlineStart: 'auto' }}>

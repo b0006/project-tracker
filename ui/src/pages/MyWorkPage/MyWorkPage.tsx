@@ -1,10 +1,17 @@
 import { Button, Card, Col, Flex, Grid, Row, Skeleton, Typography } from 'antd'
 import { PlusOutlined } from '@ant-design/icons'
+import { useSelector } from 'react-redux'
 import { useNavigate } from 'react-router-dom'
 import { formatCycleRange } from '@/entities/Cycle'
 import { useGetDashboardQuery } from '@/entities/Dashboard'
 import { CycleProgressCard, useGetMyWorkQuery, type MyWork } from '@/entities/Team'
-import { MyCycleTicketsPanel, ReportStatusCard, WaitingOnYouPanel } from '@/widgets/MyWork'
+import { selectUser } from '@/entities/User'
+import {
+  MyCycleTicketsPanel,
+  ReportStatusCard,
+  ReviewsRequestedPanel,
+  WaitingOnYouPanel,
+} from '@/widgets/MyWork'
 import { RecentActivityPanel } from '@/widgets/RecentActivityPanel'
 import { getRouteBacklog } from '@/shared/const/router'
 
@@ -35,18 +42,19 @@ const TitleRow = ({ work }: { work?: MyWork }) => {
 }
 
 /**
- * Home (`/`, D-18, D-24, UI-SPEC "My work (/)"): my tickets in this week's cycle, the mentions waiting on me, my report status,
+ * Home (`/`, D-18, D-24, D-26, UI-SPEC "My work (/)"): my tickets in this week's cycle, the mentions waiting on me, the reviews requested from me, my report status,
  * and the week's progress, from one `/me/work` call; "Updates on tickets I watch" still comes from
  * `/dashboard` (Interaction Contract 4). No statistic tiles and no per-person numbers (DASH-02).
  *
  * Layout (Interaction Contract 7, U28): from `lg` This week on the left (16) and My report →
- * Waiting on you → Cycle progress on the right (8); below `lg` one column with My report first, in DOM order too,
+ * Waiting on you → Reviews requested → Cycle progress on the right (8); below `lg` one column with My report first, in DOM order too,
  * because on Friday that is the thing to do. CSS `order` alone cannot give both a stacked right
  * column and that DOM order, so the breakpoint picks the arrangement. `lg === false` decides, so
  * the first render never flashes the stacked layout on a desktop.
  */
 export const MyWorkPage = () => {
   const screens = Grid.useBreakpoint()
+  const me = useSelector(selectUser)
   const stacked = screens.lg === false
   // `currentData` keeps the cards on screen during a refetch (after a mark-read, on focus). Coming
   // back to Home always asks again: opening /report creates the draft and its autosaves change
@@ -63,9 +71,17 @@ export const MyWorkPage = () => {
   const thisWeek = <MyCycleTicketsPanel groups={work?.this_week} isError={isError} onReload={reload} />
   const report = <ReportStatusCard report={work?.report} isError={isError} onReload={reload} />
   // When /me/work fails, the tickets and report cards carry the error and the reload buttons;
-  // the two cards with no copy of their own step aside instead of loading forever.
+  // the cards with no copy of their own step aside instead of loading forever.
   const failed = isError && !work
   const waiting = failed ? null : <WaitingOnYouPanel items={work?.waiting_on_you} today={work?.today} />
+  // `reviews` is optional on the wire: a loaded response without it is an empty list, not a skeleton.
+  const reviews = failed ? null : (
+    <ReviewsRequestedPanel
+      items={work ? (work.reviews ?? []) : undefined}
+      hasHandle={!!me?.github_login}
+      today={work?.today}
+    />
+  )
   const progress = failed ? null : (
     <CycleProgressCard progress={work?.cycle_progress} title="Cycle progress" />
   )
@@ -91,6 +107,7 @@ export const MyWorkPage = () => {
           {report}
           {thisWeek}
           {waiting}
+          {reviews}
           {progress}
         </Flex>
       ) : (
@@ -102,6 +119,7 @@ export const MyWorkPage = () => {
             <Flex vertical gap={16}>
               {report}
               {waiting}
+              {reviews}
               {progress}
             </Flex>
           </Col>

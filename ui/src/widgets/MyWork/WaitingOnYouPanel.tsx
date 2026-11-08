@@ -23,8 +23,8 @@ const actorName = (m: MentionRow) => m.actor?.name || m.actor?.username || 'Some
  * "Waiting on you" on My work (D-18, MENT-01, UI-SPEC U26): one row per unread @mention of the
  * last 14 days, in the server's order (newest first). Marking it read, from the check button or by
  * opening the ticket, invalidates the my-work tag, so the row leaves after the refetch; no toast.
- * Excerpts, names and titles are people-written: React text only, never HTML. The Phase 4
- * `reviews` slot is not rendered here at all until it has data.
+ * Excerpts, names and titles are people-written: React text only, never HTML. Review requests
+ * have their own card under this one (`ReviewsRequestedPanel`).
  */
 export const WaitingOnYouPanel = ({ items, today }: Props) => {
   const { token } = theme.useToken()
