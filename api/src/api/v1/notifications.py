@@ -1,4 +1,8 @@
-"""/api/v1/notifications — inbox + mark-read + unread-count."""
+"""/api/v1/notifications — inbox + mark-read + unread-count.
+
+Ticket notifications carry their event; a notice without one (`report_reminder`, D-06) carries
+`event: null` and its `link`.
+"""
 
 from __future__ import annotations
 
@@ -40,7 +44,7 @@ async def list_notifications(
         stmt = stmt.where(Notification.read_at.is_not(None))
 
     rows = (await db.execute(stmt)).scalars().all()
-    ids = [n.event_id for n in rows]
+    ids = [n.event_id for n in rows if n.event_id is not None]
     events_by_id: dict[int, ActivityEvent] = {}
     if ids:
         ev_rows = (
@@ -52,8 +56,10 @@ async def list_notifications(
 
     out: list[NotificationResponse] = []
     for n in rows:
-        ev = events_by_id.get(n.event_id)
-        if ev is None:
+        # A row with no event (the report reminder, D-06) is served with its link. A row whose
+        # event is gone is skipped, as before (the FK cascade normally removes it first).
+        ev = events_by_id.get(n.event_id) if n.event_id is not None else None
+        if n.event_id is not None and ev is None:
             continue
         out.append(
             NotificationResponse(
@@ -63,7 +69,8 @@ async def list_notifications(
                 reason=n.reason,
                 read_at=n.read_at,
                 created_at=n.created_at,
-                event=EventResponse.model_validate(ev),
+                event=EventResponse.model_validate(ev) if ev is not None else None,
+                link=n.link,
             )
         )
     return out

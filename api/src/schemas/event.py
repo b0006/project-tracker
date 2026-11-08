@@ -28,12 +28,16 @@ class EventResponse(BaseModel):
 class NotificationResponse(BaseModel):
     id: int
     user_id: int
-    event_id: int
-    # Why this user got it (D-21): mention | review_requested | assigned | watching.
+    # NULL for a notice with no ticket event behind it (`report_reminder`, D-06); such a row
+    # carries `link` instead of `event`.
+    event_id: int | None
+    # Why this user got it (D-21): mention | review_requested | assigned | watching |
+    # report_reminder.
     reason: str = "watching"
     read_at: datetime | None
     created_at: datetime
-    event: EventResponse
+    event: EventResponse | None = None
+    link: str | None = None
 
     model_config = {"from_attributes": True}
 

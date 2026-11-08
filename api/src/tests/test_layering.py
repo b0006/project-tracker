@@ -76,6 +76,9 @@ def test_mcp_never_imports_the_rest_layer(path: Path):
 # Every non-test module of the app, for the event/notification writer rule below.
 APP_FILES = sorted(p for p in SRC.rglob("*.py") if "tests" not in p.relative_to(SRC).parts)
 WRITER = SRC / "services" / "event_logger.py"
+# The one other Notification writer: event-less bell notices such as the report reminder (D-06).
+# It may build Notification rows only, never ActivityEvent rows.
+NOTICE_WRITER = SRC / "services" / "notification_service.py"
 
 
 def _constructs(tree: ast.AST, names: set[str]) -> list[int]:
@@ -100,15 +103,25 @@ def _constructs(tree: ast.AST, names: set[str]) -> list[int]:
 def test_only_log_event_writes_events_and_notifications(path: Path):
     """CLAUDE.md invariant and MENT-01 (03-VERIFICATION item 5): `ActivityEvent` and
     `Notification` rows are built only in `services/event_logger.py`, so mentions, reasons and
-    fan-out can never be bypassed by a hand-written row."""
+    fan-out can never be bypassed by a hand-written row. The one exception is
+    `services/notification_service.py`, which may build event-less `Notification` rows (the
+    report reminder, D-06) but never `ActivityEvent` rows."""
     if path == WRITER:
         return
     tree = ast.parse(path.read_text(encoding="utf-8"))
-    bad = _constructs(tree, {"ActivityEvent", "Notification"})
-    assert not bad, f"{_rel(path)} builds ActivityEvent/Notification rows at lines {bad}"
+    names = {"ActivityEvent"} if path == NOTICE_WRITER else {"ActivityEvent", "Notification"}
+    bad = _constructs(tree, names)
+    assert not bad, f"{_rel(path)} builds {'/'.join(sorted(names))} rows at lines {bad}"
 
 
 def test_the_writer_rule_sees_the_writer():
     tree = ast.parse(WRITER.read_text(encoding="utf-8"))
     assert _constructs(tree, {"Notification"}), "event_logger no longer builds Notification rows"
     assert _constructs(tree, {"ActivityEvent"})
+
+
+def test_the_writer_rule_sees_the_notice_writer():
+    assert NOTICE_WRITER in APP_FILES
+    tree = ast.parse(NOTICE_WRITER.read_text(encoding="utf-8"))
+    assert _constructs(tree, {"Notification"}), "notification_service no longer builds rows"
+    assert not _constructs(tree, {"ActivityEvent"})

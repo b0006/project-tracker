@@ -16,7 +16,7 @@ import pytest
 
 API_ROOT = Path(__file__).resolve().parents[2]
 
-HEAD = "0011"
+HEAD = "0012"
 
 ALL_TRIGGERS = {
     "tickets_ai",
@@ -550,7 +550,7 @@ def test_0011_downgrade_drops_only_the_report_schema(db: Path):
     _ok(db, "upgrade", "head")
     _exec(db, (_INSERT_USER, ("andrew", "Andrew")), (_INSERT_TICKET, ("Kept",)))
 
-    _ok(db, "downgrade", "-1")
+    _ok(db, "downgrade", "0010")
 
     assert _version(db) == "0010"
     assert not {"weekly_reports", "weekly_report_submissions"} & _names(db, "table")
@@ -562,6 +562,117 @@ def test_0011_downgrade_drops_only_the_report_schema(db: Path):
     _ok(db, "upgrade", "head")
     assert _version(db) == HEAD
     assert _names(db, "trigger") >= ALL_TRIGGERS | APPEND_ONLY_TRIGGERS
+
+
+# ── 0012: github and worker (D-31); notifications rebuilt for event-less reminders (D-06) ──
+
+NOTIFICATION_INDEXES = {
+    "ix_notifications_user_id",
+    "ix_notifications_event_id",
+    "ix_notifications_created_at",
+}
+_INSERT_NOTE = (
+    "INSERT INTO notifications (user_id, event_id, reason, created_at) "
+    "VALUES (?, ?, ?, datetime('now'))"
+)
+
+
+def _seed_0011(db: Path) -> None:
+    _exec(
+        db,
+        (_INSERT_USER, ("andrew", "Andrew")),
+        (_INSERT_USER, ("zed", "Zed")),
+        (_INSERT_TICKET, ("Kept",)),
+        (
+            "INSERT INTO activity_events (ticket_id, actor_id, kind, payload_json, created_at) "
+            "VALUES (1, 1, 'CREATE', '{}', datetime('now'))",
+            (),
+        ),
+        (_INSERT_NOTE, (1, 1, "assigned")),
+        (_INSERT_NOTE, (2, 1, "mention")),
+        ("UPDATE notifications SET read_at = datetime('now') WHERE user_id = 2", ()),
+    )
+
+
+def _event_id_notnull(db: Path) -> int:
+    return next(r[3] for r in _q(db, "PRAGMA table_info(notifications)") if r[1] == "event_id")
+
+
+def test_0012_upgrade_from_0011_state_keeps_rows_and_triggers(db: Path):
+    _ok(db, "upgrade", "0011")
+    _seed_0011(db)
+    before = _q(db, "SELECT id, user_id, event_id, reason, read_at, created_at FROM notifications")
+    triggers = _names(db, "trigger")
+    assert triggers >= ALL_TRIGGERS | APPEND_ONLY_TRIGGERS
+    assert _event_id_notnull(db) == 1
+
+    _ok(db, "upgrade", "0012")
+
+    assert _version(db) == "0012"
+    # The rebuild keeps every row, the indexes, the FK cascades and every trigger.
+    assert (
+        _q(db, "SELECT id, user_id, event_id, reason, read_at, created_at FROM notifications")
+        == before
+    )
+    assert _q(db, "SELECT link FROM notifications") == [(None,), (None,)]
+    assert _event_id_notnull(db) == 0
+    assert "link" in _columns(db, "notifications")
+    assert _names(db, "index") >= NOTIFICATION_INDEXES
+    assert _names(db, "trigger") == triggers
+    assert _names(db, "trigger") >= ALL_TRIGGERS | APPEND_ONLY_TRIGGERS
+    fks = {(r[2], r[6]) for r in _q(db, "PRAGMA foreign_key_list(notifications)")}
+    assert fks == {("users", "CASCADE"), ("activity_events", "CASCADE")}
+    assert _q(db, "SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH 'Kept'") == [(1,)]
+
+    # A NULL event is allowed only for the report reminder.
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        _exec(db, (_INSERT_NOTE, (1, None, "watching")))
+    _exec(
+        db,
+        (
+            "INSERT INTO notifications (user_id, event_id, reason, link, created_at) "
+            "VALUES (1, NULL, 'report_reminder', '/report', datetime('now'))",
+            (),
+        ),
+    )
+    assert _q(db, "SELECT reason, link FROM notifications WHERE event_id IS NULL") == [
+        ("report_reminder", "/report")
+    ]
+
+
+def test_0012_downgrade_restores_notifications(db: Path):
+    _ok(db, "upgrade", "0011")
+    _seed_0011(db)
+    _ok(db, "upgrade", "head")
+    _exec(
+        db,
+        (
+            "INSERT INTO notifications (user_id, event_id, reason, link, created_at) "
+            "VALUES (1, NULL, 'report_reminder', '/report', datetime('now'))",
+            (),
+        ),
+    )
+    triggers = _names(db, "trigger")
+
+    _ok(db, "downgrade", "0011")
+
+    assert _version(db) == "0011"
+    assert _event_id_notnull(db) == 1
+    assert "link" not in _columns(db, "notifications")
+    # The reminder rows are gone; the ticket notifications and the tickets are kept.
+    assert _q(db, "SELECT id, user_id, event_id, reason FROM notifications ORDER BY id") == [
+        (1, 1, 1, "assigned"),
+        (2, 2, 1, "mention"),
+    ]
+    assert _q(db, "SELECT id, title FROM tickets") == [(1, "Kept")]
+    assert _names(db, "index") >= NOTIFICATION_INDEXES
+    assert _names(db, "trigger") == triggers
+    with pytest.raises(sqlite3.IntegrityError, match="NOT NULL"):
+        _exec(db, (_INSERT_NOTE, (1, None, "report_reminder")))
+
+    _ok(db, "upgrade", "head")
+    assert _version(db) == HEAD
+    assert _event_id_notnull(db) == 0
 
 
 def test_check_and_single_head(db: Path):

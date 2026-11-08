@@ -1257,15 +1257,40 @@
             "type": "string"
           },
           "event": {
-            "$ref": "#/components/schemas/EventResponse"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EventResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "event_id": {
-            "title": "Event Id",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Id"
           },
           "id": {
             "title": "Id",
             "type": "integer"
+          },
+          "link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link"
           },
           "read_at": {
             "anyOf": [
@@ -1294,8 +1319,7 @@
           "user_id",
           "event_id",
           "read_at",
-          "created_at",
-          "event"
+          "created_at"
         ],
         "title": "NotificationResponse",
         "type": "object"
