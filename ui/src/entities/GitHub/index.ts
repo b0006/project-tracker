@@ -14,7 +14,12 @@ export type {
 } from './model/types'
 // GitHub endpoints are generated from the OpenAPI schema (tag `github`); the rest of the UI
 // reaches them only through this barrel. Run `npm run codegen` after changing a GitHub route.
-export { useGetTicketDevelopmentQuery, useResyncGithubMutation } from '@/shared/api'
+export {
+  useGetTicketDevelopmentQuery,
+  useResyncGithubMutation,
+  useGetGithubStatusQuery,
+} from '@/shared/api'
+export type { GithubStatusResponse } from '@/shared/api'
 export { PrStateTag, ReviewTag, CiTag, LinkedOnlyTag, RevertTag } from './ui/GitHubTags'
 export { PrBadge } from './ui/PrBadge'
 export { PrRow } from './ui/PrRow'

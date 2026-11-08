@@ -1,0 +1,158 @@
+import type { ComponentType, CSSProperties, ReactNode } from 'react'
+import { Alert, Button, Card, Flex, Skeleton, Typography, theme } from 'antd'
+import {
+  ApiOutlined,
+  CheckCircleOutlined,
+  ClockCircleOutlined,
+  DisconnectOutlined,
+  KeyOutlined,
+  ScheduleOutlined,
+  UserSwitchOutlined,
+  WarningOutlined,
+} from '@ant-design/icons'
+import { Link } from 'react-router-dom'
+import { useGetGithubStatusQuery, type GithubStatusResponse } from '@/entities/GitHub'
+import { getRouteUsers } from '@/shared/const/router'
+import { formatAge } from '@/shared/lib/formatAge'
+import { formatTimestamp } from '@/shared/lib/formatTimestamp'
+import { plural } from '@/shared/lib/plural'
+
+const { Text } = Typography
+
+/** The worker is healthy up to this age, the same bound as the compose healthcheck (D-02, U24). */
+const HEALTHY_MAX_SECONDS = 60
+
+// The only polling the GitHub work adds (U24): while this card is mounted, i.e. on the lead-only
+// /github page, and only while the tab has focus. The age shown is the server's number at each
+// response; the browser never adds its own clock.
+const POLLING = { pollingInterval: 15000, skipPollingIfUnfocused: true } as const
+
+interface LineProps {
+  icon: ComponentType<{ 'aria-hidden'?: boolean; style?: CSSProperties }>
+  color: string
+  children: ReactNode
+}
+
+/** One status row: a colored icon (decoration only, `aria-hidden`) and the words that carry it. */
+const Line = ({ icon: Icon, color, children }: LineProps) => (
+  <Flex align="baseline" gap={8}>
+    <Icon aria-hidden style={{ color }} />
+    <Text>{children}</Text>
+  </Flex>
+)
+
+const Lines = ({ status }: { status: GithubStatusResponse }) => {
+  const { token } = theme.useToken()
+  const age = status.worker.age_seconds
+  const { pending, failed } = status.queue
+
+  let worker: ReactNode
+  if (age === null) {
+    worker = (
+      <Line icon={DisconnectOutlined} color={token.colorError}>
+        Worker: not running. Scheduled drafts and GitHub updates are paused.
+      </Line>
+    )
+  } else if (age <= HEALTHY_MAX_SECONDS) {
+    worker = (
+      <Line icon={CheckCircleOutlined} color={token.colorSuccess}>
+        Worker: last seen {formatAge(age)}
+      </Line>
+    )
+  } else {
+    worker = (
+      <Line icon={WarningOutlined} color={token.colorWarning}>
+        Worker: last seen {formatAge(age)}. It may have stopped; scheduled drafts and GitHub
+        updates wait until it's back.
+      </Line>
+    )
+  }
+
+  let webhook: ReactNode
+  if (!status.webhook_configured) {
+    webhook = (
+      <Line icon={DisconnectOutlined} color={token.colorError}>
+        Webhook: off. GitHub deliveries are refused until GITHUB_WEBHOOK_SECRET is set on the
+        server.
+      </Line>
+    )
+  } else if (status.last_delivery) {
+    webhook = (
+      <Line icon={ApiOutlined} color={token.colorSuccess}>
+        Webhook: on. Last delivery {formatTimestamp(status.last_delivery.received_at)} (
+        {status.last_delivery.event}).
+      </Line>
+    )
+  } else {
+    webhook = (
+      <Line icon={ApiOutlined} color={token.colorTextSecondary}>
+        Webhook: on. No deliveries yet. Send a ping from the hook's settings on GitHub.
+      </Line>
+    )
+  }
+
+  return (
+    <Flex vertical gap={8}>
+      {/* Only the worker line is live, so a healthy / stale / not running change is announced once. */}
+      <div aria-live="polite">{worker}</div>
+      {webhook}
+      <Line
+        icon={KeyOutlined}
+        color={status.token_configured ? token.colorSuccess : token.colorTextSecondary}
+      >
+        {status.token_configured
+          ? 'GitHub token: set. Resync fetches fresh data from GitHub, and org invites are on.'
+          : 'GitHub token: not set. Resync recomputes from the data the tracker already has, and org invites are off.'}
+      </Line>
+      <Line
+        icon={ScheduleOutlined}
+        color={status.sweep_configured ? token.colorSuccess : token.colorTextSecondary}
+      >
+        {status.sweep_configured
+          ? 'Missed deliveries: recovered every 30 minutes.'
+          : 'Missed deliveries are recovered only by resync.'}
+      </Line>
+      <Line
+        icon={ClockCircleOutlined}
+        color={failed > 0 ? token.colorError : token.colorTextSecondary}
+      >
+        {pending === 0 && failed === 0
+          ? 'Queue: empty.'
+          : `Queue: ${pending} waiting, ${plural(failed, 'failed delivery', 'failed deliveries')}`}
+      </Line>
+      {status.unmapped_count > 0 && (
+        <Line icon={UserSwitchOutlined} color={token.colorTextSecondary}>
+          {plural(status.unmapped_count, 'unmapped GitHub account')}.{' '}
+          <Link to={getRouteUsers()}>Map them on Users</Link>
+        </Line>
+      )}
+    </Flex>
+  )
+}
+
+/**
+ * The GitHub page's Status card (UI-SPEC "GitHub page", Contract 7, D-07, D-23, D-24): whether
+ * the worker is alive and whether the webhook, token and missed-delivery sweep are configured,
+ * plus the queue and unmapped accounts. It loads and fails on its own. Lead-only on the server.
+ */
+export const StatusCard = () => {
+  const { data: status, isError, refetch } = useGetGithubStatusQuery(undefined, POLLING)
+
+  let body: ReactNode
+  if (isError) {
+    body = (
+      <Alert
+        type="error"
+        showIcon
+        title="Couldn't load the GitHub status."
+        action={<Button onClick={() => void refetch()}>Reload GitHub status</Button>}
+      />
+    )
+  } else if (!status) {
+    body = <Skeleton active paragraph={{ rows: 2 }} />
+  } else {
+    body = <Lines status={status} />
+  }
+
+  return <Card title="Status">{body}</Card>
+}
