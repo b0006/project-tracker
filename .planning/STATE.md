@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 4
 current_phase_name: GitHub Automation and Background Worker
 status: executing
-stopped_at: Completed 04-19-PLAN.md
-last_updated: "2026-11-08T06:36:04.398Z"
+stopped_at: Completed 04-20-PLAN.md
+last_updated: "2026-11-08T07:02:44.079Z"
 last_activity: 2026-11-07
 last_activity_desc: Phase 4 execution started
-state_head: 93f3620a6afc499aa1ded94573fc1f3d6cabf532
+state_head: d9432f27a53220405821a9983395cf9974c7ca7d
 progress:
   total_phases: 6
   completed_phases: 3
   total_plans: 47
-  completed_plans: 42
+  completed_plans: 43
   percent: 50
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 ## Current Position
 
 Phase: 4 (GitHub Automation and Background Worker) — EXECUTING
-Plan: 20 of 24
+Plan: 21 of 24
 Status: Ready to execute
 Last activity: 2026-11-07 — Phase 4 execution started
 
@@ -102,6 +102,7 @@ Progress: [█████░░░░░] 50% (3/6 phases; Phase 3: 7/7 plans, 
 | Phase 04 P17 | 14min | 3 tasks | 18 files |
 | Phase 04 P18 | 12min | 3 tasks | 10 files |
 | Phase 04 P19 | 6min | 2 tasks | 13 files |
+| Phase 04 P20 | 25min | 2 tasks | 11 files |
 
 ## Accumulated Context
 
@@ -255,6 +256,9 @@ Recent decisions affecting current work:
 - [Phase 04]: 04-18: lead-only writes on a row id go in LEAD_ONLY_REST_BY_ID (member 403 before lookup, lead 404 with the row code)
 - [Phase 04]: 04-19: the GitHub Status card shows its error Alert whenever the latest status poll failed, even with cached data, so a frozen 'last seen 4 s ago' never stays on screen
 - [Phase 04]: 04-19: formatAge reads a negative age as '0 s ago' and NaN/Infinity as 'a while ago'; units round down, 60 s is '1 min ago' and still healthy
+- [Phase 04]: 04-20: the load test paces writers (0.1 s per commit) and readers (0.2 s per request); unpaced (~290 commits/s) SQLite's unfair busy handler starved a waiter past busy_timeout with no transaction over 0.25 s
+- [Phase 04]: 04-20: Compose v5 recreates (stops) api, worker and ui before migrate runs: each deploy is a short outage and a failed migration leaves the tracker down until rollback (RESEARCH A5 does not hold); remote-install catches the up error and dies with the migrate logs
+- [Phase 04]: 04-20: GITHUB_WEBHOOK_SECRET / GITHUB_ORG are append-only on the box (an existing line, even empty, is never touched); the runbook pipes the secret from the box into gh api -F 'secret=@-'
 
 ### Pending Todos
 
@@ -277,6 +281,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-08T06:36:03.903Z
-Stopped at: Completed 04-19-PLAN.md
+Last session: 2026-11-08T07:02:44.031Z
+Stopped at: Completed 04-20-PLAN.md
 Resume file: None
