@@ -602,6 +602,28 @@ describe('GitHubPage: Resync card', () => {
     expect(alert.closest('.ant-alert')).toHaveClass('ant-alert-warning')
   })
 
+  // ui2 WR-01: a time-boxed run is not a full success.
+  it('warns when the run stopped before checking every ticket', async () => {
+    serveResync({ incomplete: true })
+    renderPage()
+    await resyncAll()
+    const alert = await screen.findByText(
+      'Checked 3 tickets: 1 moved, 2 already up to date. It stopped before checking every ticket; the nightly resync finishes the rest, or run it again.',
+    )
+    expect(alert.closest('.ant-alert')).toHaveClass('ant-alert-warning')
+  })
+
+  it('warns, not "no links yet", when the run stopped before checking any ticket', async () => {
+    serveResync({ incomplete: true, tickets_checked: 0, tickets_moved: 0 })
+    renderPage()
+    await resyncAll()
+    const alert = await screen.findByText(
+      'It stopped before checking every ticket; the nightly resync finishes the rest, or run it again.',
+    )
+    expect(alert.closest('.ant-alert')).toHaveClass('ant-alert-warning')
+    expect(screen.queryByText('No open tickets have GitHub links yet.')).toBeNull()
+  })
+
   it('says it recomputed from stored data without a token, with one ticket', async () => {
     serveResync({ mode: 'recompute_only', tickets_checked: 1, tickets_moved: 0 })
     renderPage()

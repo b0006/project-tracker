@@ -12,14 +12,26 @@ interface Outcome {
   text: string
 }
 
-/** The team run's result in plain words, counts of tickets only (UI-SPEC "Result", U31). */
+const INCOMPLETE =
+  'It stopped before checking every ticket; the nightly resync finishes the rest, or run it again.'
+
+/**
+ * The team run's result in plain words, counts of tickets only (UI-SPEC "Result", U31). A run the
+ * server time-boxed (`incomplete`: the budget behind the proxy ran out) is a warning that says so,
+ * never a plain success (ui2 WR-01), even when it checked nothing before it stopped.
+ */
 const outcome = (r: ResyncResponse): Outcome => {
-  if (r.tickets_checked === 0) return { type: 'info', text: 'No open tickets have GitHub links yet.' }
+  if (r.tickets_checked === 0) {
+    return r.incomplete
+      ? { type: 'warning', text: INCOMPLETE }
+      : { type: 'info', text: 'No open tickets have GitHub links yet.' }
+  }
   const upToDate = Math.max(0, r.tickets_checked - r.tickets_moved - r.tickets_failed)
   let text = `Checked ${plural(r.tickets_checked, 'ticket')}: ${r.tickets_moved} moved, ${upToDate} already up to date.`
   if (r.tickets_failed > 0) text = `${text} ${r.tickets_failed} couldn't be fetched; try again later.`
+  if (r.incomplete) text = `${text} ${INCOMPLETE}`
   if (r.mode === 'recompute_only') text = `Recomputed from stored data. ${text}`
-  return { type: r.tickets_failed > 0 ? 'warning' : 'success', text }
+  return { type: r.tickets_failed > 0 || r.incomplete ? 'warning' : 'success', text }
 }
 
 /**
