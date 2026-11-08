@@ -7,9 +7,13 @@ phase on every row, and the phase lists the ticket and counts it in its progress
 
 from __future__ import annotations
 
+import re
+
+import pytest
 from httpx import AsyncClient
 from sqlalchemy import func, select
 
+from src import mcp_server as m
 from src.core.db import SessionLocal
 from src.models import ActivityEvent, Notification, Ticket
 
@@ -278,3 +282,107 @@ async def test_done_tickets_never_change_the_phase_status(
     assert body["status"] == "IN_PROGRESS"
     assert body["progress"]["done"] == 2 and body["progress"]["total"] == 2
     assert body["closed_at"] is None
+
+
+# ── Task 3: MCP ──────────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def as_user(monkeypatch):
+    def _set(user):
+        monkeypatch.setattr("src.mcp_server.auth._token_user_id", lambda: user.id)
+
+    return _set
+
+
+async def _phase_events(ticket_id: int) -> list[dict]:
+    async with SessionLocal() as db:
+        rows = (
+            await db.execute(
+                select(ActivityEvent.payload_json)
+                .where(ActivityEvent.ticket_id == ticket_id, ActivityEvent.kind == "PHASE_CHANGE")
+                .order_by(ActivityEvent.id)
+            )
+        ).scalars()
+        return list(rows)
+
+
+async def test_mcp_update_ticket_sets_and_clears_the_phase(
+    client: AsyncClient, lead_auth, member, as_user
+):
+    await _phase(client, lead_auth, **PHASE_52)
+    as_user(member)
+    t = await m.create_ticket(title="MCP phase probe", area="BACKEND")
+    assert t["phase"] is None
+
+    out = await m.update_ticket(t["key"], phase="5.2")
+    assert out["phase"] == "5.2"
+    assert await _phase_events(t["id"]) == [{"from": None, "to": "5.2"}]
+
+    out = await m.update_ticket(t["key"], phase=" 5.2 ")
+    assert out["phase"] == "5.2"
+    assert len(await _phase_events(t["id"])) == 1  # the same phase writes nothing
+
+    out = await m.update_ticket(t["key"], phase="none")
+    assert out["phase"] is None
+    assert await _phase_events(t["id"]) == [
+        {"from": None, "to": "5.2"},
+        {"from": "5.2", "to": None},
+    ]
+
+
+@pytest.mark.parametrize(
+    ("value", "code"),
+    [("7.7", "unknown_phases"), (5.2, "invalid_phase_num"), ("5.02", "invalid_phase_num")],
+)
+async def test_mcp_update_ticket_refuses_a_bad_phase(
+    client: AsyncClient, lead_auth, member, as_user, value, code
+):
+    await _phase(client, lead_auth, **PHASE_52)
+    as_user(member)
+    t = await m.create_ticket(title="MCP phase probe", area="BACKEND")
+    with pytest.raises(m.ToolError, match=re.escape(f"(code: {code})")):
+        await m.update_ticket(t["key"], phase=value, title="Not renamed")
+    got = await m.get_ticket(t["key"])
+    assert got["phase"] is None
+    assert "Not renamed" not in got["title"]
+    assert await _phase_events(t["id"]) == []
+
+
+async def test_mcp_create_ticket_in_a_phase(client: AsyncClient, lead_auth, member, as_user):
+    await _phase(client, lead_auth, **PHASE_52)
+    as_user(member)
+    t = await m.create_ticket(title="Born in 5.2", area="BACKEND", phase="5.2")
+    assert t["phase"] == "5.2"
+    loose = await m.create_ticket(title="Born loose", area="BACKEND")
+    assert loose["phase"] is None
+    r = await client.get(f"{BASE}/phases/5.2", headers=lead_auth)
+    assert [x["key"] for x in r.json()["tickets"]] == [t["key"]]
+
+    with pytest.raises(m.ToolError, match=re.escape("(code: unknown_phases)")):
+        await m.create_ticket(title="Nowhere", area="BACKEND", phase="7.7")
+    with pytest.raises(m.ToolError, match=re.escape("(code: invalid_phase_num)")):
+        await m.create_ticket(title="Nowhere", area="BACKEND", phase=5.2)
+    async with SessionLocal() as db:
+        assert (await db.execute(select(func.count()).select_from(Ticket))).scalar_one() == 2
+
+
+async def test_mcp_ticket_rows_carry_the_phase_and_search_rows_do_not(
+    client: AsyncClient, lead_auth, member, as_user
+):
+    await _phase(client, lead_auth, **PHASE_52)
+    as_user(member)
+    inside = await m.create_ticket(title="Zebra inside", area="BACKEND", phase="5.2")
+    loose = await m.create_ticket(title="Zebra loose", area="BACKEND")
+    expected = {inside["key"]: "5.2", loose["key"]: None}
+
+    listed = await m.list_tickets()
+    assert {row["key"]: row["phase"] for row in listed["items"]} == expected
+    board = await m.board()
+    assert {row["key"]: row["phase"] for row in board["columns"]["TODO"]} == expected
+    assert (await m.get_ticket(inside["key"]))["phase"] == "5.2"
+    assert (await m.get_ticket(loose["key"]))["phase"] is None
+
+    hits = [row for row in await m.search("Zebra", scope="tickets") if row["kind"] == "ticket"]
+    assert {row["key"] for row in hits} == set(expected)
+    assert all("phase" not in row for row in hits)
