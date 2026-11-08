@@ -161,6 +161,30 @@
         "title": "AttachmentResponse",
         "type": "object"
       },
+      "AuthOptionsResponse": {
+        "description": "What the login and registration pages may offer. Advisory: every route still enforces\nits own rules (registration fails closed even when `registration` is true).",
+        "properties": {
+          "email_login": {
+            "title": "Email Login",
+            "type": "boolean"
+          },
+          "password_login": {
+            "default": true,
+            "title": "Password Login",
+            "type": "boolean"
+          },
+          "registration": {
+            "title": "Registration",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "email_login",
+          "registration"
+        ],
+        "title": "AuthOptionsResponse",
+        "type": "object"
+      },
       "Body_upload_attachment": {
         "properties": {
           "comment_id": {
@@ -1464,6 +1488,50 @@
           "position"
         ],
         "title": "DocTreeRow",
+        "type": "object"
+      },
+      "EmailLinkAccepted": {
+        "description": "The one answer to every email-link request, whether or not an account uses the address.",
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "title": "EmailLinkAccepted",
+        "type": "object"
+      },
+      "EmailLinkConsumeRequest": {
+        "properties": {
+          "token": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "EmailLinkConsumeRequest",
+        "type": "object"
+      },
+      "EmailLinkRequest": {
+        "properties": {
+          "email": {
+            "maxLength": 320,
+            "minLength": 1,
+            "title": "Email",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "title": "EmailLinkRequest",
         "type": "object"
       },
       "EventResponse": {
@@ -4730,6 +4798,90 @@
         ]
       }
     },
+    "/auth/email-link": {
+      "post": {
+        "description": "Public (D-07): email a 15-minute sign-in link and a 6-digit code to the address's account.\nThe answer is always this 202 with the same body, so it never tells whether the address has an\naccount; the mail is only queued, so the timing does not tell either.",
+        "operationId": "request_email_link",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailLinkAccepted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Request Email Link",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/email-link/consume": {
+      "post": {
+        "description": "Public (D-09): spend a sign-in link (the link page's button) and sign in. Every refusal is\n400 `invalid_link`.",
+        "operationId": "consume_email_link",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailLinkConsumeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Consume Email Link",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/auth/login": {
       "post": {
         "operationId": "login",
@@ -4816,6 +4968,28 @@
           }
         ],
         "summary": "Me",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/options": {
+      "get": {
+        "description": "Public (D-15, D-29): whether the login page offers the email link and whether `/group12`\nshows the registration form. Advisory only; every route enforces its own rules.",
+        "operationId": "get_auth_options",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthOptionsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Auth Options",
         "tags": [
           "auth"
         ]

@@ -24,6 +24,28 @@ const injectedRtkApi = api
         }),
         invalidatesTags: ["auth"],
       }),
+      requestEmailLink: build.mutation<
+        RequestEmailLinkApiResponse,
+        RequestEmailLinkApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/auth/email-link`,
+          method: "POST",
+          body: queryArg.emailLinkRequest,
+        }),
+        invalidatesTags: ["auth"],
+      }),
+      consumeEmailLink: build.mutation<
+        ConsumeEmailLinkApiResponse,
+        ConsumeEmailLinkApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/auth/email-link/consume`,
+          method: "POST",
+          body: queryArg.emailLinkConsumeRequest,
+        }),
+        invalidatesTags: ["auth"],
+      }),
       login: build.mutation<LoginApiResponse, LoginApiArg>({
         query: (queryArg) => ({
           url: `/auth/login`,
@@ -38,6 +60,13 @@ const injectedRtkApi = api
       }),
       me: build.query<MeApiResponse, MeApiArg>({
         query: () => ({ url: `/auth/me` }),
+        providesTags: ["auth"],
+      }),
+      getAuthOptions: build.query<
+        GetAuthOptionsApiResponse,
+        GetAuthOptionsApiArg
+      >({
+        query: () => ({ url: `/auth/options` }),
         providesTags: ["auth"],
       }),
       refresh: build.mutation<RefreshApiResponse, RefreshApiArg>({
@@ -314,6 +343,16 @@ export type ChangePasswordApiResponse =
 export type ChangePasswordApiArg = {
   changePasswordRequest: ChangePasswordRequest;
 };
+export type RequestEmailLinkApiResponse =
+  /** status 202 Successful Response */ EmailLinkAccepted;
+export type RequestEmailLinkApiArg = {
+  emailLinkRequest: EmailLinkRequest;
+};
+export type ConsumeEmailLinkApiResponse =
+  /** status 200 Successful Response */ LoginResponse;
+export type ConsumeEmailLinkApiArg = {
+  emailLinkConsumeRequest: EmailLinkConsumeRequest;
+};
 export type LoginApiResponse =
   /** status 200 Successful Response */ LoginResponse;
 export type LoginApiArg = {
@@ -325,6 +364,9 @@ export type LogoutApiResponse = /** status 200 Successful Response */ {
 export type LogoutApiArg = void;
 export type MeApiResponse = /** status 200 Successful Response */ UserResponse;
 export type MeApiArg = void;
+export type GetAuthOptionsApiResponse =
+  /** status 200 Successful Response */ AuthOptionsResponse;
+export type GetAuthOptionsApiArg = void;
 export type RefreshApiResponse =
   /** status 200 Successful Response */ RefreshResponse;
 export type RefreshApiArg = {
@@ -529,9 +571,23 @@ export type ChangePasswordRequest = {
   current_password: string;
   new_password: string;
 };
+export type EmailLinkAccepted = {
+  message: string;
+};
+export type EmailLinkRequest = {
+  email: string;
+};
+export type EmailLinkConsumeRequest = {
+  token: string;
+};
 export type LoginRequest = {
   password: string;
   username: string;
+};
+export type AuthOptionsResponse = {
+  email_login: boolean;
+  password_login?: boolean;
+  registration: boolean;
 };
 export type RefreshResponse = {
   access_token: string;
@@ -1024,10 +1080,14 @@ export type RoleChangeRequest = {
 };
 export const {
   useChangePasswordMutation,
+  useRequestEmailLinkMutation,
+  useConsumeEmailLinkMutation,
   useLoginMutation,
   useLogoutMutation,
   useMeQuery,
   useLazyMeQuery,
+  useGetAuthOptionsQuery,
+  useLazyGetAuthOptionsQuery,
   useRefreshMutation,
   useListCyclesQuery,
   useLazyListCyclesQuery,

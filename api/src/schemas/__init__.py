@@ -72,6 +72,13 @@ from .report import (
     TicketRef,
 )
 from .search import SearchHit, SearchResponse
+from .signin import (
+    AuthOptionsResponse,
+    EmailLinkAccepted,
+    EmailLinkCodeRequest,
+    EmailLinkConsumeRequest,
+    EmailLinkRequest,
+)
 from .team import (
     CycleProgress,
     MentionActor,
@@ -110,6 +117,7 @@ __all__ = [
     "ApiTokenCreateResponse",
     "ApiTokenListItem",
     "AttachmentResponse",
+    "AuthOptionsResponse",
     "BulkPatchItem",
     "BulkPatchRequest",
     "ChangePasswordRequest",
@@ -139,6 +147,10 @@ __all__ = [
     "DocSectionRef",
     "DocTreeResponse",
     "DocTreeRow",
+    "EmailLinkAccepted",
+    "EmailLinkCodeRequest",
+    "EmailLinkConsumeRequest",
+    "EmailLinkRequest",
     "EventResponse",
     "GitAuthor",
     "GithubHint",

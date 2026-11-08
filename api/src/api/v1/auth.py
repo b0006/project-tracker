@@ -9,12 +9,19 @@ Redis-free, impersonation-free.
 `me` and `change_password` use `get_current_user_allow_pending`, so a user who still has to set
 their own password can reach them (D-14). `login`, `refresh` and `logout` take no user dependency.
 
+Public email-link sign-in (Phase 5.1, AUTH-PL-02, D-24): `GET /options` (what the login page may
+offer), `POST /email-link` (always the same 202, whether or not an account uses the address),
+`POST /email-link/consume` (the link page's button). They need no session. A link sign-in issues
+the same token pair as a password login; only its access JWT carries `amr: "link"` and
+`auth_time` (D-10). Each has a per-client limit, checked first, and a global one.
+
 Refresh JWTs are single-use and logout denylists the presented one (WR-02, ADR 0012).
 """
 
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 
 import jwt
 from fastapi import APIRouter, Cookie, Depends, Request, Response
@@ -33,14 +40,18 @@ from ...core.security import (
 )
 from ...models import User
 from ...schemas import (
+    AuthOptionsResponse,
     ChangePasswordRequest,
+    EmailLinkAccepted,
+    EmailLinkConsumeRequest,
+    EmailLinkRequest,
     LoginRequest,
     LoginResponse,
     RefreshResponse,
     UserResponse,
 )
 from ...schemas.auth import self_view
-from ...services import auth_service, user_service
+from ...services import auth_service, signin_service, user_service
 
 router = APIRouter()
 limiter = Limiter(key_func=get_remote_address)
@@ -72,6 +83,38 @@ def _login_global_key() -> str:
     return "login-global"
 
 
+def _email_link_global_key() -> str:
+    return "email-link-global"
+
+
+def _link_spend_global_key() -> str:
+    return "link-spend-global"
+
+
+# The one answer to every email-link request (D-07): byte for byte the same whether or not an
+# account uses the address, a cap was reached or mail is disabled.
+EMAIL_LINK_ACCEPTED = EmailLinkAccepted(
+    message="If an account uses this address, we sent a sign-in link. It works for 15 minutes."
+)
+
+
+def _issue_session(
+    response: Response,
+    user: User,
+    *,
+    amr: str | None = None,
+    auth_time: datetime | None = None,
+) -> LoginResponse:
+    """The access JWT, the refresh cookie and the caller's own record: what every sign-in
+    returns. `amr`/`auth_time` go on the access JWT only (D-10)."""
+    access, _, access_ttl = create_access_token(
+        user.id, user.username, user.name, user.token_version, amr=amr, auth_time=auth_time
+    )
+    refresh, _, _ = create_refresh_token(user.id, user.username, user.name, user.token_version)
+    _set_refresh_cookie(response, refresh)
+    return LoginResponse(access_token=access, expires_in=access_ttl, user=self_view(user))
+
+
 @router.post("/login", response_model=LoginResponse)
 @limiter.limit(settings.LOGIN_RATE_LIMIT)
 # WR-09: all clients together, so many addresses cannot keep Argon2 (64 MiB each) busy. Read per
@@ -97,18 +140,52 @@ async def login(
     await db.commit()
     # Raises invalid_credentials / account_deactivated.
     user = await auth_service.check_credentials(user, data.password)
+    return _issue_session(response, user)
 
-    access, _, access_ttl = create_access_token(
-        user.id, user.username, user.name, user.token_version
-    )
-    refresh, _, _ = create_refresh_token(user.id, user.username, user.name, user.token_version)
-    _set_refresh_cookie(response, refresh)
 
-    return LoginResponse(
-        access_token=access,
-        expires_in=access_ttl,
-        user=self_view(user),
+@router.get("/options", response_model=AuthOptionsResponse)
+async def get_auth_options() -> AuthOptionsResponse:
+    """Public (D-15, D-29): whether the login page offers the email link and whether `/group12`
+    shows the registration form. Advisory only; every route enforces its own rules."""
+    return AuthOptionsResponse(
+        email_login=settings.email_backend != "disabled",
+        password_login=True,
+        registration=bool(settings.GITHUB_TOKEN.strip() and settings.GITHUB_ORG.strip()),
     )
+
+
+@router.post("/email-link", status_code=202, response_model=EmailLinkAccepted)
+@limiter.limit(lambda: settings.EMAIL_LINK_GLOBAL_RATE_LIMIT, key_func=_email_link_global_key)
+# Per client, closest to the function so slowapi checks it before the global bucket (D-12).
+@limiter.limit(lambda: settings.EMAIL_LINK_RATE_LIMIT)
+async def request_email_link(
+    request: Request,
+    data: EmailLinkRequest,
+    db: AsyncSession = Depends(get_db),
+) -> EmailLinkAccepted:
+    """Public (D-07): email a 15-minute sign-in link and a 6-digit code to the address's account.
+    The answer is always this 202 with the same body, so it never tells whether the address has an
+    account; the mail is only queued, so the timing does not tell either."""
+    await signin_service.request_email_link(db, email=data.email, now=auth_service.utcnow())
+    await db.commit()
+    return EMAIL_LINK_ACCEPTED
+
+
+@router.post("/email-link/consume", response_model=LoginResponse)
+@limiter.limit(lambda: settings.LINK_SPEND_GLOBAL_RATE_LIMIT, key_func=_link_spend_global_key)
+@limiter.limit(lambda: settings.LINK_SPEND_RATE_LIMIT)
+async def consume_email_link(
+    request: Request,
+    response: Response,
+    data: EmailLinkConsumeRequest,
+    db: AsyncSession = Depends(get_db),
+) -> LoginResponse:
+    """Public (D-09): spend a sign-in link (the link page's button) and sign in. Every refusal is
+    400 `invalid_link`."""
+    now = auth_service.utcnow()
+    user = await signin_service.consume_link(db, token=data.token, now=now)
+    await db.commit()
+    return _issue_session(response, user, amr="link", auth_time=now)
 
 
 @router.post("/refresh", response_model=RefreshResponse)

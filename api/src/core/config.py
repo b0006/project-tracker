@@ -70,6 +70,28 @@ class Settings(BaseSettings):
     # The same sink, all clients together (WR-07): a handful of addresses cannot rotate the real
     # API logs away through it.
     CSP_REPORT_GLOBAL_RATE_LIMIT: str = "300/hour"
+    # Email-link sign-in (Phase 5.1, D-12). Every slowapi limit is read per request, so tests can
+    # lower it; the per-client one is checked before the global one, so one client cannot drain
+    # the global bucket for everyone.
+    # POST /auth/email-link per client address.
+    EMAIL_LINK_RATE_LIMIT: str = "5/15minutes"
+    # The same route for all clients together: a flood guard far above real use.
+    EMAIL_LINK_GLOBAL_RATE_LIMIT: str = "300/hour"
+    # Links one address may be sent, counted from `auth_links` (restart-safe). Above either cap
+    # the request still answers the same 202 and sends nothing.
+    EMAIL_LINK_PER_ADDRESS_15M: int = 3
+    EMAIL_LINK_PER_ADDRESS_DAY: int = 10
+    # Mail of every kind queued in the outbox per hour and per 24 h: keeps Resend's free tier
+    # (100 a day) safe. Above it the request answers the same 202, queues nothing, and the api
+    # logs a WARNING.
+    EMAIL_GLOBAL_HOURLY_CAP: int = 50
+    EMAIL_GLOBAL_DAILY_CAP: int = 90
+    # POST /auth/email-link/consume and /auth/email-link/code, per client address and for all
+    # clients together.
+    LINK_SPEND_RATE_LIMIT: str = "10/15minutes"
+    LINK_SPEND_GLOBAL_RATE_LIMIT: str = "120/hour"
+    # Wrong codes after which an emailed link is dead (D-09).
+    LINK_CODE_MAX_ATTEMPTS: int = 5
 
     # --- MCP (Model Context Protocol) endpoint at /mcp ---
     # Public URL of the API (issuer / resource URL the MCP auth metadata advertises).

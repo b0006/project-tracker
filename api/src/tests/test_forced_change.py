@@ -30,6 +30,9 @@ ALLOWED_FOR_PENDING = {
     ("POST", "/api/v1/auth/change-password"),
     ("POST", "/api/v1/csp-report"),  # public: browsers send CSP reports without credentials
     ("POST", "/api/v1/github/webhook"),  # public: GitHub signs every delivery with an HMAC
+    ("GET", "/api/v1/auth/options"),  # public: the login page reads it with no session yet
+    ("POST", "/api/v1/auth/email-link"),  # public: asking for a sign-in link needs no session
+    ("POST", "/api/v1/auth/email-link/consume"),  # public: spending the link opens the session
 }
 
 

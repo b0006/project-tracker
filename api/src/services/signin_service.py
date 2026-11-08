@@ -1,0 +1,161 @@
+"""Email-link sign-in (AUTH-PL-02, D-06..D-09, A2), shared by the REST adapters.
+
+A request for a link answers the same way whether or not the address has an account: this
+module returns None either way and the adapter sends one constant 202 body. Mail is only queued
+in the outbox (D-13), never sent here, so the answer's timing does not depend on the account
+either (Pitfall 12).
+
+Spending a link (the link page's button, or the emailed 6-digit code) fails with one error,
+`invalid_link`, for every reason: unknown, used, superseded or expired token, wrong code, unknown
+address, deactivated account or the system user. Nothing reveals whether an account exists.
+
+Functions here only flush; the adapter owns the transaction. A wrong code has to keep its
+`attempts + 1` even though the answer is an error, so it raises `InvalidLinkAfterWriteError`,
+which the adapter commits before re-raising (the `RefreshRefusedAfterWriteError` pattern).
+
+No token, code, URL or address is ever logged: log lines carry ids only.
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timedelta
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..core.config import settings
+from ..core.errors import BadRequestError
+from ..core.security import hash_secret
+from ..models import AuthLink, OutboundEmail, User
+from . import auth_link_service, email_service, user_service
+
+log = logging.getLogger("tracker.signin")
+
+LOGIN_LINK_TTL = timedelta(minutes=15)
+INVALID_LINK = "This sign-in link or code is invalid or has expired. Ask for a new one."
+# Purposes a link page's token may sign in with. `verify_email` is unknown here: a 48-hour
+# confirmation link must never open a session.
+_SIGN_IN_PURPOSES = ("login", "lead_login")
+
+
+class InvalidLinkError(BadRequestError):
+    code = "invalid_link"
+    detail = INVALID_LINK
+
+
+class InvalidLinkAfterWriteError(InvalidLinkError):
+    """A refusal that has already flushed a write (a wrong code's `attempts + 1`). The adapter
+    must COMMIT before re-raising, or the write is rolled back and the attempt cap never bites."""
+
+
+async def _count(db: AsyncSession, stmt) -> int:
+    return (await db.execute(stmt)).scalar_one()
+
+
+async def _address_capped(db: AsyncSession, *, user: User, now: datetime) -> bool:
+    """Per-address caps (D-12), counted from `auth_links` so they survive a restart."""
+    base = (
+        select(func.count())
+        .select_from(AuthLink)
+        .where(
+            AuthLink.user_id == user.id,
+            AuthLink.purpose == "login",
+            func.lower(AuthLink.email) == func.lower(user.email),
+        )
+    )
+    recent = await _count(db, base.where(AuthLink.created_at > now - timedelta(minutes=15)))
+    if recent >= settings.EMAIL_LINK_PER_ADDRESS_15M:
+        return True
+    daily = await _count(db, base.where(AuthLink.created_at > now - timedelta(hours=24)))
+    return daily >= settings.EMAIL_LINK_PER_ADDRESS_DAY
+
+
+async def _global_capped(db: AsyncSession, *, now: datetime) -> bool:
+    """The global send caps (D-12) over every queued message, so the provider's free tier holds."""
+    base = select(func.count()).select_from(OutboundEmail)
+    hourly = await _count(db, base.where(OutboundEmail.created_at > now - timedelta(hours=1)))
+    if hourly >= settings.EMAIL_GLOBAL_HOURLY_CAP:
+        return True
+    daily = await _count(db, base.where(OutboundEmail.created_at > now - timedelta(hours=24)))
+    return daily >= settings.EMAIL_GLOBAL_DAILY_CAP
+
+
+async def request_email_link(db: AsyncSession, *, email: str, now: datetime) -> None:
+    """Issue a 15-minute `login` link with a code and queue its mail, when the address belongs
+    to an active, non-system user and no cap is reached (D-07). Otherwise do nothing. Returns
+    nothing either way, so the adapter cannot leak which case it was. Only flushes."""
+    if settings.email_backend == "disabled":
+        return
+    user = await user_service.get_user_by_email_ci(db, email)
+    if user is None or not user.is_active or user.is_system or not user.email:
+        return
+    if await _address_capped(db, user=user, now=now):
+        return
+    if await _global_capped(db, now=now):
+        log.warning("email-link global cap reached; nothing queued")
+        return
+    issued = await auth_link_service.create_link(
+        db,
+        user=user,
+        purpose="login",
+        ttl=LOGIN_LINK_TTL,
+        email=user.email,
+        created_by_id=None,
+        with_code=True,
+        now=now,
+    )
+    subject, text, body_html = email_service.login_link_message(
+        auth_link_service.link_url("/signin/link", issued.token), issued.code or ""
+    )
+    await email_service.queue(
+        db,
+        kind="login_link",
+        to_email=user.email,
+        subject=subject,
+        body_text=text,
+        body_html=body_html,
+        expires_at=issued.row.expires_at,
+        now=now,
+    )
+    log.info("login link issued user=%s link=%s", user.id, issued.row.id)
+
+
+async def _finish_sign_in(db: AsyncSession, *, link: AuthLink, now: datetime) -> User:
+    """After a successful claim: the account must still be able to sign in, and a `login` link
+    sent to the user's current address proves that inbox (A2). A `lead_login` link never went
+    to an inbox, so it never verifies."""
+    user = await db.get(User, link.user_id)
+    if user is None or not user.is_active or user.is_system:
+        raise InvalidLinkError()
+    if (
+        link.purpose == "login"
+        and user.email_verified_at is None
+        and link.email is not None
+        and user.email is not None
+        and link.email.strip().lower() == user.email.strip().lower()
+    ):
+        user.email_verified_at = now
+        await db.flush()
+    log.info("signed in by link user=%s link=%s purpose=%s", user.id, link.id, link.purpose)
+    return user
+
+
+async def consume_link(db: AsyncSession, *, token: str, now: datetime) -> User:
+    """Spend a `login` or `lead_login` link by its token (the link page's button, D-09) and
+    return the user to sign in. Every refusal is `invalid_link`. Only flushes."""
+    link = (
+        await db.execute(
+            select(AuthLink).where(
+                AuthLink.token_hash == hash_secret(token),
+                AuthLink.purpose.in_(_SIGN_IN_PURPOSES),
+            )
+        )
+    ).scalar_one_or_none()
+    if link is None:
+        raise InvalidLinkError()
+    if not await auth_link_service.claim(
+        db, link_id=link.id, now=now, max_attempts=settings.LINK_CODE_MAX_ATTEMPTS
+    ):
+        raise InvalidLinkError()
+    return await _finish_sign_in(db, link=link, now=now)
