@@ -283,3 +283,219 @@ describe('PhaseEditor: create (tracer)', () => {
     expect(screen.getByLabelText('Number')).toHaveValue('1')
   })
 })
+
+const criterion = (i: number) => screen.getByLabelText(`Criterion ${i}`) as HTMLTextAreaElement
+const criteriaValues = () =>
+  Array.from(document.querySelectorAll<HTMLTextAreaElement>('textarea[data-part="text"]')).map(
+    (t) => t.value,
+  )
+
+const addCriteria = async (...texts: string[]) => {
+  for (const text of texts) {
+    fireEvent.click(screen.getByRole('button', { name: /Add criterion/ }))
+    const rows = await screen.findAllByLabelText(/^Criterion \d+$/)
+    fireEvent.change(rows[rows.length - 1], { target: { value: text } })
+  }
+}
+
+const fillRequired = async () => {
+  type('Theme', 'Файлы')
+  type('Scope', 'загрузка')
+  await pickOption('Area', 'FULLSTACK')
+}
+
+describe('PhaseEditor: rules and comfortable fields', () => {
+  it('shows the shared rule copy on the fields and sends nothing', async () => {
+    renderCreate({ write: { status: 201, body: detail({ num: '16' }) } })
+    const dialog = await openCreate()
+    type('Number', '05')
+    type('Theme', 'A — B')
+    type('Scope', 'x')
+    type('Schedule (optional)', 's'.repeat(101))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create phase' }))
+    expect(
+      await screen.findByText(
+        'Use digits separated by dots, like 5, 5.2 or 999.4, with no leading zeros.',
+      ),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText('Put the dash between the theme and the scope, not inside the theme.'),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Keep the schedule under 100 characters.')).toBeInTheDocument()
+    expect(writes).toEqual([])
+  })
+
+  it('keeps the goal under 4,000 characters', async () => {
+    renderCreate()
+    const dialog = await openCreate()
+    await fillRequired()
+    type('Goal', 'g'.repeat(4001))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create phase' }))
+    expect(await screen.findByText('Keep the goal under 4,000 characters.')).toBeInTheDocument()
+    expect(writes).toEqual([])
+  })
+
+  it('typing messaging in Spec labels adds spec:messaging', async () => {
+    renderCreate({
+      labels: ['spec:login', 'size:M'],
+      write: { status: 201, body: detail({ num: '16' }) },
+    })
+    const dialog = await openCreate()
+    await fillRequired()
+    const input = screen.getByLabelText('Spec labels (optional)')
+    fireEvent.mouseDown(input)
+    fireEvent.change(input, { target: { value: 'messaging' } })
+    fireEvent.keyDown(input, { key: 'Enter', code: 'Enter', keyCode: 13 })
+    await waitFor(() =>
+      expect(
+        dialog.querySelector('.ant-select-selection-item[title="spec:messaging"]'),
+      ).not.toBeNull(),
+    )
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create phase' }))
+    await waitFor(() => expect(writes).toHaveLength(1))
+    expect(writes[0].body).toMatchObject({ spec_labels: ['spec:messaging'] })
+  })
+
+  it('offers only the existing spec:* labels', async () => {
+    renderCreate({ labels: ['spec:login', 'size:M', 'bug'] })
+    await openCreate()
+    fireEvent.mouseDown(screen.getByLabelText('Spec labels (optional)'))
+    await waitFor(() =>
+      expect(
+        Array.from(document.querySelectorAll('.ant-select-item-option')).map((o) =>
+          o.getAttribute('title'),
+        ),
+      ).toEqual(['spec:login']),
+    )
+  })
+
+  it('refuses a spec label that breaks the rule', async () => {
+    renderCreate()
+    const dialog = await openCreate()
+    await fillRequired()
+    const input = screen.getByLabelText('Spec labels (optional)')
+    fireEvent.mouseDown(input)
+    fireEvent.change(input, { target: { value: 'spec:Bad' } })
+    fireEvent.keyDown(input, { key: 'Enter', code: 'Enter', keyCode: 13 })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create phase' }))
+    expect(
+      await screen.findByText(
+        'Spec labels use lowercase letters, numbers and dashes after spec:, like spec:login.',
+      ),
+    ).toBeInTheDocument()
+    expect(writes).toEqual([])
+  })
+
+  it('lists Depends on numbered first then backlog, in number order, with the status word', async () => {
+    const list = [
+      row('999.10'),
+      row('5.10', { status: 'IN_PROGRESS' }),
+      row('999.2'),
+      row('5.9', { status: 'DONE' }),
+      row('3'),
+    ]
+    renderCreate({ list }, list)
+    await openCreate()
+    fireEvent.mouseDown(screen.getByLabelText('Depends on (optional)'))
+    await waitFor(() => {
+      const options = Array.from(document.querySelectorAll('.ant-select-item-option'))
+      expect(options.map((o) => o.getAttribute('title'))).toEqual([
+        '3 · Theme 3',
+        '5.9 · Theme 5.9',
+        '5.10 · Theme 5.10',
+        '999.2 · Backlog item 999.2',
+        '999.10 · Backlog item 999.10',
+      ])
+      expect(options[1].textContent).toContain('Done')
+      expect(options[2].textContent).toContain('In progress')
+    })
+  })
+
+  it('sends the picked dependencies', async () => {
+    renderCreate({ write: { status: 201, body: detail({ num: '16' }) } })
+    const dialog = await openCreate()
+    await fillRequired()
+    await pickOption('Depends on (optional)', '15 · Theme 15')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create phase' }))
+    await waitFor(() => expect(writes).toHaveLength(1))
+    expect(writes[0].body).toMatchObject({ depends_on: ['15'] })
+  })
+
+  it('previews the goal through the sanitised Markdown, and says when there is nothing', async () => {
+    renderCreate()
+    const dialog = await openCreate()
+    const goalField = within(dialog).getByLabelText('Goal').closest('.ant-form-item') as HTMLElement
+    fireEvent.click(within(goalField).getByText('Preview'))
+    expect(await within(goalField).findByText('Nothing to preview yet.')).toBeInTheDocument()
+    fireEvent.click(within(goalField).getByText('Write'))
+    type('Goal', 'Members **chat**. <img src=x onerror=alert(1)>')
+    fireEvent.click(within(goalField).getByText('Preview'))
+    expect(await within(goalField).findByText('chat', { selector: 'strong' })).toBeInTheDocument()
+    expect(goalField.querySelector('img')).toBeNull()
+  })
+
+  it('moves criteria with focus on the moved row and disables the ends', async () => {
+    renderCreate()
+    await openCreate()
+    await addCriteria('a', 'b', 'c', 'd')
+    expect(screen.getByRole('button', { name: 'Move criterion 1 up' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Move criterion 4 down' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Move criterion 2 down' })).toBeEnabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Move criterion 2 down' }))
+    await waitFor(() => expect(criteriaValues()).toEqual(['a', 'c', 'b', 'd']))
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole('button', { name: 'Move criterion 3 down' }),
+      ),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Move criterion 3 up' }))
+    await waitFor(() => expect(criteriaValues()).toEqual(['a', 'b', 'c', 'd']))
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole('button', { name: 'Move criterion 2 up' }),
+      ),
+    )
+  })
+
+  it('after a remove focuses the next row, or Add criterion after the last', async () => {
+    renderCreate()
+    await openCreate()
+    await addCriteria('a', 'b', 'c')
+    fireEvent.click(screen.getByRole('button', { name: 'Remove criterion 2' }))
+    await waitFor(() => expect(criteriaValues()).toEqual(['a', 'c']))
+    await waitFor(() => expect(document.activeElement).toBe(criterion(2)))
+    fireEvent.click(screen.getByRole('button', { name: 'Remove criterion 2' }))
+    await waitFor(() => expect(criteriaValues()).toEqual(['a']))
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: /Add criterion/ })),
+    )
+  })
+
+  it('focuses a new row and stops at 20 with the helper line', async () => {
+    renderCreate()
+    await openCreate()
+    fireEvent.click(screen.getByRole('button', { name: /Add criterion/ }))
+    await waitFor(() => expect(document.activeElement).toBe(criterion(1)))
+    for (let i = 2; i <= 20; i += 1) {
+      fireEvent.click(screen.getByRole('button', { name: /Add criterion/ }))
+    }
+    await waitFor(() => expect(screen.getAllByLabelText(/^Criterion \d+$/)).toHaveLength(20))
+    expect(screen.getByRole('button', { name: /Add criterion/ })).toBeDisabled()
+    expect(screen.getByText('A phase can have up to 20 success criteria.')).toBeInTheDocument()
+  })
+
+  it('refuses a criterion over 500 characters and drops blank rows from the body', async () => {
+    renderCreate({ write: { status: 201, body: detail({ num: '16' }) } })
+    const dialog = await openCreate()
+    await fillRequired()
+    await addCriteria('z'.repeat(501))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create phase' }))
+    expect(await screen.findByText('Keep each criterion under 500 characters.')).toBeInTheDocument()
+    expect(writes).toEqual([])
+    fireEvent.change(criterion(1), { target: { value: 'A member uploads a file' } })
+    await addCriteria('   ')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create phase' }))
+    await waitFor(() => expect(writes).toHaveLength(1))
+    expect(writes[0].body).toMatchObject({ success_criteria: ['A member uploads a file'] })
+  })
+})
