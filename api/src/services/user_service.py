@@ -67,6 +67,9 @@ _EMAIL_TAKEN = "Another account already uses this email."
 _TELEGRAM_INVALID = "Telegram usernames use 5–32 letters, numbers or underscores."  # noqa: RUF001
 _TELEGRAM_TAKEN = "Another account already uses this Telegram username."
 
+# Every link purpose: a deactivation cancels all of a user's unused links (CR-01).
+_LINK_PURPOSES = ("login", "lead_login", "verify_email")
+
 # MCP tools read `me` (any case) as "the caller" (`_resolve_usernames`), so an account named `me`
 # could never be assigned or filtered there (WR-04). `github` is the built-in system account's name
 # (D-18). Reported as `username_taken`: it is taken, by that alias or that account, and the UI copy
@@ -340,7 +343,9 @@ async def reset_password(db: AsyncSession, *, actor: Actor, user_id: int) -> tup
 
     The lead never chooses or sees a permanent password (SEC-01): the server generates a temporary
     one that the teammate must replace at the next sign-in. Every session dies at once:
-    `token_version` is bumped (access and refresh JWTs) and every live API token is revoked."""
+    `token_version` is bumped (access and refresh JWTs) and every live API token is revoked. The
+    user's unused `login` and `lead_login` links are cancelled too (CR-01): a link session skips
+    the current password on change-password, so a leaked link would otherwise undo the reset."""
     require_lead(actor)
     target = await db.get(User, user_id)
     if target is None:
@@ -350,13 +355,17 @@ async def reset_password(db: AsyncSession, *, actor: Actor, user_id: int) -> tup
         raise BadRequestError("cannot_reset_self", "Change your own password in Settings.")
 
     temp = generate_temp_password()
+    now = datetime.now(UTC)
     target.password_hash = await _hash(temp)
     target.must_change_password = True
     target.token_version = (target.token_version or 0) + 1
     await db.execute(
         update(ApiToken)
         .where(ApiToken.user_id == target.id, ApiToken.revoked_at.is_(None))
-        .values(revoked_at=datetime.now(UTC))
+        .values(revoked_at=now)
+    )
+    await auth_link_service.cancel_links(
+        db, user_id=target.id, purposes=("login", "lead_login"), now=now
     )
     await db.flush()
     return target, temp
@@ -383,7 +392,8 @@ async def _ensure_not_last_active_lead(db: AsyncSession, target: User) -> None:
 
 async def deactivate_user(db: AsyncSession, *, actor: Actor, user_id: int) -> User:
     """Lead-only. Blocks sign-in, JWTs (token_version bump) and API tokens (is_active), and keeps
-    every row the user ever touched."""
+    every row the user ever touched. Cancels the user's unused `login`, `lead_login` and
+    `verify_email` links (CR-01), so a reactivation never revives a link issued before it."""
     require_lead(actor)
     target = await db.get(User, user_id)
     if target is None:
@@ -394,6 +404,9 @@ async def deactivate_user(db: AsyncSession, *, actor: Actor, user_id: int) -> Us
     await _ensure_not_last_active_lead(db, target)
     target.is_active = False
     target.token_version = (target.token_version or 0) + 1
+    await auth_link_service.cancel_links(
+        db, user_id=target.id, purposes=_LINK_PURPOSES, now=datetime.now(UTC)
+    )
     await db.flush()
     return target
 

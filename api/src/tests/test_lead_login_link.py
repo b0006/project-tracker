@@ -229,6 +229,49 @@ async def test_the_link_is_dead_at_24_01(client: AsyncClient, lead: User, member
         _assert_invalid_link(await client.post(CONSUME, json={"token": token}))
 
 
+# ── a lead's lockdown kills pending links (CR-01) ──────────────────────────────
+
+
+async def test_a_lead_reset_kills_a_pending_lead_link_and_an_emailed_login_link(
+    client: AsyncClient, lead_auth: dict, member: User, monkeypatch: pytest.MonkeyPatch
+):
+    """A link session skips the current password on change-password, so a link that survived
+    the reset would hand the account back to whoever holds it."""
+    monkeypatch.setattr(settings, "EMAIL_LINK_RATE_LIMIT", "100000/minute")
+    monkeypatch.setattr(settings, "EMAIL_LINK_GLOBAL_RATE_LIMIT", "100000/minute")
+    await _set(member.id, email="member@example.com")
+    lead_token = _token((await client.post(_url(member.id), headers=lead_auth)).json()["url"])
+    r = await client.post("/api/v1/auth/email-link", json={"email": "member@example.com"})
+    assert r.status_code == 202, r.text
+    assert {link.purpose for link in await _links(member.id)} == {"lead_login", "login"}
+
+    r = await client.post(f"/api/v1/users/{member.id}/reset-password", headers=lead_auth)
+    assert r.status_code == 200, r.text
+
+    assert all(link.superseded_at is not None for link in await _links(member.id))
+    client.cookies.clear()
+    _assert_invalid_link(await client.post(CONSUME, json={"token": lead_token}))
+
+
+async def test_deactivate_then_reactivate_never_revives_a_pending_lead_link(
+    client: AsyncClient, lead_auth: dict, member: User
+):
+    token = _token((await client.post(_url(member.id), headers=lead_auth)).json()["url"])
+    r = await client.delete(f"/api/v1/users/{member.id}", headers=lead_auth)
+    assert r.status_code == 204, r.text
+    r = await client.post(f"/api/v1/users/{member.id}/reactivate", headers=lead_auth)
+    assert r.status_code == 200, r.text
+
+    client.cookies.clear()
+    _assert_invalid_link(await client.post(CONSUME, json={"token": token}))
+    # A link the lead copies after the reactivation works as usual.
+    fresh = _token((await client.post(_url(member.id), headers=lead_auth)).json()["url"])
+    client.cookies.clear()
+    r = await client.post(CONSUME, json={"token": fresh})
+    client.cookies.clear()
+    assert r.status_code == 200, r.text
+
+
 # ── the must-change teammate (D-10) ────────────────────────────────────────────
 
 
