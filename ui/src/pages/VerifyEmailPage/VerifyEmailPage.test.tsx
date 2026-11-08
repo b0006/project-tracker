@@ -1,5 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
@@ -106,5 +106,148 @@ describe('/verify-email', () => {
     fireEvent.click(home)
     expect(await screen.findByText('HOME PAGE')).toBeInTheDocument()
     expect(screen.getByLabelText('location')).toHaveTextContent(/^\/$/)
+  })
+  const expectGoHomeOnly = () => {
+    expect(screen.queryByRole('button', { name: /Confirm email/ })).toBeNull()
+    const home = screen.getByRole('button', { name: 'Go to the tracker' })
+    expect(home).toHaveClass('ant-btn-primary', 'ant-btn-lg', 'ant-btn-block')
+    return home
+  }
+
+  const expectIncomplete = () => {
+    expect(screen.getByRole('alert')).toHaveTextContent('This confirmation link is incomplete.')
+    expect(screen.getByText('Open it from the email again.')).toBeInTheDocument()
+    return expectGoHomeOnly()
+  }
+
+  it('without a fragment the page says the link is incomplete and Go to the tracker goes to /', async () => {
+    openAt('/verify-email')
+    renderPage()
+    const home = await screen.findByRole('button', { name: 'Go to the tracker' })
+    expectIncomplete()
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    fireEvent.click(home)
+    expect(await screen.findByText('HOME PAGE')).toBeInTheDocument()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('an empty fragment is an incomplete link too', async () => {
+    openAt('/verify-email#')
+    renderPage()
+    await screen.findByRole('button', { name: 'Go to the tracker' })
+    expectIncomplete()
+  })
+
+  it('the clear replaces the history entry, so a reload shows the incomplete state', async () => {
+    openAt(`/verify-email#${VERIFY_TOKEN}`)
+    const entries = window.history.length
+    const { view } = renderPage()
+    await screen.findByRole('button', { name: 'Confirm email' })
+    expect(window.location.href).not.toContain(VERIFY_TOKEN)
+    expect(window.history.length).toBe(entries)
+
+    // A reload: the same URL, now without the fragment.
+    view.unmount()
+    renderPage()
+    await screen.findByRole('button', { name: 'Go to the tracker' })
+    expectIncomplete()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('Confirm email is the focused control, so Enter completes the step', async () => {
+    openAt(`/verify-email#${VERIFY_TOKEN}`)
+    renderPage()
+    const button = await screen.findByRole('button', { name: 'Confirm email' })
+    await waitFor(() => expect(button).toHaveFocus())
+  })
+
+  it('an invalid link shows the page-specific line pointing at Settings, not the shared sign-in line (U12)', async () => {
+    handlers['/auth/verify-email'] = () =>
+      json(400, { detail: 'Invalid or expired link.', code: 'invalid_link' })
+    openAt(`/verify-email#${VERIFY_TOKEN}`)
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm email' }))
+
+    expect(
+      await screen.findByText('This confirmation link is invalid or has expired.'),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Sign in and send a new one from Settings.')).toBeInTheDocument()
+    expect(screen.queryByText(/sign-in link or code/)).toBeNull()
+    const home = expectGoHomeOnly()
+
+    fireEvent.click(home)
+    expect(await screen.findByText('HOME PAGE')).toBeInTheDocument()
+    expect(bodies['/auth/verify-email']).toHaveLength(1)
+  })
+
+  it('a rate limit shows the shared line and keeps Confirm email for a retry', async () => {
+    handlers['/auth/verify-email'] = () =>
+      json(429, { detail: 'Too many requests.', code: 'rate_limited' })
+    openAt(`/verify-email#${VERIFY_TOKEN}`)
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm email' }))
+
+    expect(
+      await screen.findByText('Too many attempts. Wait a few minutes and try again.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Go to the tracker' })).toBeNull()
+
+    handlers['/auth/verify-email'] = () => json(200, { email_verified: true })
+    fireEvent.click(await screen.findByRole('button', { name: /Confirm email/ }))
+    expect(await screen.findByText('Email confirmed')).toBeInTheDocument()
+    expect(bodies['/auth/verify-email']).toEqual([{ token: VERIFY_TOKEN }, { token: VERIFY_TOKEN }])
+  })
+
+  it('a network failure shows the network line and keeps Confirm email', async () => {
+    handlers['/auth/verify-email'] = () => {
+      throw new TypeError('Failed to fetch')
+    }
+    openAt(`/verify-email#${VERIFY_TOKEN}`)
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm email' }))
+
+    expect(
+      await screen.findByText("Couldn't reach the server. Check your connection and try again."),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Confirm email/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Go to the tracker' })).toBeNull()
+  })
+
+  it('the button is loading during the request and two quick presses send one request', async () => {
+    let release: (r: Response) => void = () => {}
+    handlers['/auth/verify-email'] = () =>
+      new Promise<Response>((resolve) => {
+        release = resolve
+      })
+    openAt(`/verify-email#${VERIFY_TOKEN}`)
+    renderPage()
+    const button = await screen.findByRole('button', { name: 'Confirm email' })
+    fireEvent.click(button)
+    fireEvent.click(button)
+
+    await waitFor(() => expect(button).toHaveClass('ant-btn-loading'))
+    fireEvent.click(button)
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+
+    release(json(200, { email_verified: true }))
+    expect(await screen.findByText('Email confirmed')).toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('after confirming, the token is in no store, cache or storage', async () => {
+    openAt(`/verify-email#${VERIFY_TOKEN}`)
+    const { store } = renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm email' }))
+    await screen.findByText('Email confirmed')
+
+    const dump = JSON.stringify({
+      state: store.getState(),
+      local: { ...localStorage },
+      session: { ...sessionStorage },
+    })
+    expect(dump).not.toContain(VERIFY_TOKEN)
+    expect(store.getState().api.mutations).toEqual({})
+    expect(window.location.href).not.toContain(VERIFY_TOKEN)
   })
 })

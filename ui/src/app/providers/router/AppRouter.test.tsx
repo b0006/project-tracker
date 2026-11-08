@@ -193,3 +193,61 @@ describe('AppRouter: /signin/link route', () => {
     expect(requests).not.toContain('/auth/refresh')
   })
 })
+
+describe('AppRouter: /verify-email route', () => {
+  // A fresh tab opened from the confirmation mail: no session in memory.
+  const openConfirm = (url: string) => {
+    clearAccessToken()
+    window.history.replaceState(null, '', url)
+    const store = configureStore({
+      reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
+      middleware: (gDM) => gDM().concat(rtkApi.middleware),
+    })
+    fetchMock.mockImplementation(async (input: unknown) => {
+      const path = new URL((input as Request).url).pathname.replace(/^\/api\/v1/, '')
+      requests.push(path)
+      if (path === '/auth/verify-email') return json(200, { email_verified: true })
+      return json(404, { detail: 'nope', code: 'not_found' })
+    })
+    render(
+      <Provider store={store}>
+        <MemoryRouter initialEntries={['/verify-email']}>
+          <App>
+            <AppRouter />
+            <Where />
+          </App>
+        </MemoryRouter>
+      </Provider>,
+    )
+    return store
+  }
+
+  afterEach(() => window.history.replaceState(null, '', '/'))
+
+  it('is public: no shell, no session boot and no request on open, and the fragment is cleared', async () => {
+    openConfirm('/verify-email#vtok')
+    expect(await screen.findByRole('button', { name: 'Confirm email' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 3, name: 'Confirm your email' })).toBeInTheDocument()
+    expect(window.location.hash).toBe('')
+    expect(screen.getByLabelText('location')).toHaveTextContent(/^\/verify-email$/)
+    expect(shell.renders).toBe(0)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('confirming stays outside the shell and signs nobody in', async () => {
+    const store = openConfirm('/verify-email#vtok')
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm email' }))
+    expect(await screen.findByText('Email confirmed')).toBeInTheDocument()
+    expect(requests).toEqual(['/auth/verify-email'])
+    expect(store.getState().auth.user).toBeNull()
+    expect(shell.renders).toBe(0)
+  })
+
+  it('a reload after the clear shows the incomplete state, still outside the shell', async () => {
+    openConfirm('/verify-email')
+    expect(await screen.findByText('This confirmation link is incomplete.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Go to the tracker' })).toBeInTheDocument()
+    expect(shell.renders).toBe(0)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+})
