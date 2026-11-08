@@ -8,6 +8,7 @@ import {
   useMarkReadMutation,
   type ActivityEvent,
   type Notification,
+  type NotificationSubjectUser,
 } from '@/entities/Notification'
 import { formatTicketKey } from '@/entities/Ticket'
 import { getRouteReport, getRouteTicket, getRouteUsers } from '@/shared/const/router'
@@ -38,6 +39,14 @@ const reportLinkOf = (n: Notification) =>
 const USERS_LINK = /^\/users\?user=\d+$/
 const usersLinkOf = (n: Notification) =>
   typeof n.link === 'string' && USERS_LINK.test(n.link) ? n.link : getRouteUsers()
+
+// D-32, verbatim. A member with no GitHub login drops ", GitHub @…" so the row never shows "@null"
+// (Interaction Contract 10). The values are people-written: they only ever reach React text.
+const SUBJECT_GONE_TEXT = 'A new member registered themselves'
+const joinedTextOf = (s: NotificationSubjectUser) =>
+  s.github_login
+    ? `(@${s.username}, GitHub @${s.github_login}) registered themselves`
+    : `(@${s.username}) registered themselves`
 
 const targetOf = (n: Notification) => {
   if (n.event) return getRouteTicket(keyOf(n.event))
@@ -121,10 +130,14 @@ export const NotificationsPanel = ({ open, onClose }: Props) => {
                   // logins are people-written: React text only.
                   <span>
                     <Tag icon={<UserAddOutlined />}>New member</Tag>
-                    <Text strong>{n.subject_user?.name}</Text>{' '}
-                    <Text>
-                      {`(@${n.subject_user?.username}, GitHub @${n.subject_user?.github_login}) registered themselves`}
-                    </Text>
+                    {n.subject_user ? (
+                      <>
+                        <Text strong>{n.subject_user.name}</Text>{' '}
+                        <Text>{joinedTextOf(n.subject_user)}</Text>
+                      </>
+                    ) : (
+                      <Text>{SUBJECT_GONE_TEXT}</Text>
+                    )}
                   </span>
                 ) : (
                   // The event-less `report_reminder` row (D-06): no ticket, so a neutral Report tag
