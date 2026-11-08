@@ -923,6 +923,75 @@ async def test_a_crashed_nightly_run_is_reclaimed_after_thirty_minutes(lead: Use
     assert await _night_runs() == [("2026-11-11", "done", 2, None)]
 
 
+async def test_sigterm_interrupts_the_nightly_reconcile_and_the_next_worker_retries(
+    lead: User, bob: User, night_gh
+):
+    """WR-06: SIGTERM while GitHub is slow cancels the fetch at once (well inside Docker's 30 s
+    grace period), writes no ticket, and leaves a `failed` row the next worker retries after
+    RETRY_AFTER instead of a `running` row it would wait 30 minutes for."""
+    from src.worker import scheduler
+
+    from .test_reports import _travel
+
+    fake, gh = night_gh
+    await _mapped_bob(bob)
+    a = await _ticket(lead)
+    await _bobs_ready_pr(a, 7, ref=f"feat/UL-{a}-w", draft=True, head_sha=SHA)
+    fake.pulls[7] = rest_pull(7, f"feat/UL-{a}-w")
+    before = await _status(a)
+    stop = asyncio.Event()
+
+    async def hang(path: str) -> None:
+        if path.endswith("/pulls/7"):
+            stop.set()  # SIGTERM arrives while this request is in flight
+            await asyncio.sleep(3600)
+
+    fake.before = hang
+    with _travel(NIGHT_DUE):
+        outcomes = await asyncio.wait_for(
+            scheduler.run_due(SessionLocal, now=NIGHT_DUE, client=gh, stop=stop), timeout=5
+        )
+    (outcome,) = [o for o in outcomes if o.job == "github_reconcile"]
+    assert outcome.status == "failed"
+    assert outcome.error is not None and outcome.error.startswith("Interrupted")
+    assert await _night_runs() == [("2026-11-11", "failed", 1, outcome.error)]
+    assert await _status(a) == before
+
+    fake.before = None
+    (again,) = await _night(NIGHT_DUE + timedelta(minutes=2), gh)
+    assert again.status == "done"
+    assert await _night_runs() == [("2026-11-11", "done", 2, None)]
+    assert await _status(a) == "IN_REVIEW"
+
+
+async def test_stop_between_ticket_writes_keeps_the_written_ones(lead: User, bob: User, night_gh):
+    """WR-06: `stop` is checked before each per-ticket write; tickets already committed stay."""
+    from src.services import github_service
+    from src.worker import runners
+
+    fake, gh = night_gh
+    await _mapped_bob(bob)
+    a = await _ticket(lead)
+    b = await _ticket(lead)
+    await _bobs_ready_pr(a, 7, ref=f"feat/UL-{a}-w", draft=True, head_sha=SHA)
+    await _bobs_ready_pr(b, 8, ref=f"feat/UL-{b}-w", draft=True, head_sha=SHA)
+    fake.pulls[7] = rest_pull(7, f"feat/UL-{a}-w")
+    fake.pulls[8] = rest_pull(8, f"feat/UL-{b}-w")
+    stop = asyncio.Event()
+    real = github_service.apply_reconciled
+
+    async def then_sigterm(db, **kwargs):
+        outcome = await real(db, **kwargs)
+        stop.set()
+        return outcome
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(github_service, "apply_reconciled", then_sigterm)
+        with pytest.raises(runners.Interrupted):
+            await runners.reconcile(SessionLocal, actor=lead, ticket_ref=None, client=gh, stop=stop)
+    assert sorted([await _status(a), await _status(b)]).count("IN_REVIEW") == 1
+
+
 async def test_a_failed_nightly_run_records_the_code_never_the_token(lead: User, night_gh):
     fake, gh = night_gh
     a = await _ticket(lead)

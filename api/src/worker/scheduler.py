@@ -51,7 +51,7 @@ from ..core.cycle_calendar import first_last_day, parse_cycle_key, prev_week
 from ..models import Cycle, ScheduledRun
 from ..services import cycle_service
 from . import jobs
-from .errors import describe_error
+from .errors import Interrupted, describe_error
 
 log = logging.getLogger("tracker.worker")
 
@@ -84,7 +84,8 @@ def _always(_client: Any) -> bool:
 class Job:
     """A registered job. `periods(db, now)` returns the period keys that are due at `now`.
     A DB job's `run(db, *, period_key, now)` does the work and only flushes; a network job's
-    `run(session_factory, *, client, period_key, now)` opens its own short sessions.
+    `run(session_factory, *, client, period_key, now, stop)` opens its own short sessions and
+    raises `Interrupted` soon after `stop` (the worker's shutdown event) is set (WR-06).
     `enabled(client)` says whether the job may run at all (a token, the hook settings); `needs`
     names that prerequisite for the lead's jobs view (`GET /system/jobs`)."""
 
@@ -169,15 +170,25 @@ def _has_hook(client: Any) -> bool:
 
 
 async def _run_reconcile(
-    session_factory: SessionFactory, *, client: Any, period_key: str, now: datetime
+    session_factory: SessionFactory,
+    *,
+    client: Any,
+    period_key: str,
+    now: datetime,
+    stop: asyncio.Event | None = None,
 ) -> None:
-    await jobs.github_reconcile(session_factory, client=client, now=now)
+    await jobs.github_reconcile(session_factory, client=client, now=now, stop=stop)
 
 
 async def _run_sweep(
-    session_factory: SessionFactory, *, client: Any, period_key: str, now: datetime
+    session_factory: SessionFactory,
+    *,
+    client: Any,
+    period_key: str,
+    now: datetime,
+    stop: asyncio.Event | None = None,
 ) -> None:
-    await jobs.github_delivery_sweep(session_factory, client=client, now=now)
+    await jobs.github_delivery_sweep(session_factory, client=client, now=now, stop=stop)
 
 
 JOBS: dict[str, Job] = {
@@ -409,6 +420,7 @@ async def _run_network_job(
     *,
     client: Any,
     keepalive: Callable[[], None] | None,
+    stop: asyncio.Event,
 ) -> RunOutcome | None:
     async with session_factory() as db:
         if not await _claim_network(db, job.name, period_key, now):
@@ -417,12 +429,17 @@ async def _run_network_job(
         await db.commit()  # the claim is visible before GitHub is called
     try:
         await _keeping_alive(
-            job.run(session_factory, client=client, period_key=period_key, now=now), keepalive
+            job.run(session_factory, client=client, period_key=period_key, now=now, stop=stop),
+            keepalive,
         )
     except Exception as exc:
         # GitHub errors carry a code and a status only, never a token, header or body.
         error = describe_error(exc)
-        log.exception("job %s failed for %s", job.name, period_key)
+        if isinstance(exc, Interrupted):
+            # SIGTERM: `failed`, so the next worker retries after RETRY_AFTER (one attempt used).
+            log.info("job %s interrupted for %s: the worker is stopping", job.name, period_key)
+        else:
+            log.exception("job %s failed for %s", job.name, period_key)
         await _finish_network(session_factory, job.name, period_key, _finished_at(now), error=error)
         return RunOutcome(job=job.name, period_key=period_key, status="failed", error=error)
     await _finish_network(session_factory, job.name, period_key, _finished_at(now), error=None)
@@ -439,7 +456,7 @@ async def run_due(
     keepalive: Callable[[], None] | None = None,
 ) -> list[RunOutcome]:
     """Run every due (job, period) once. One fresh session per unit; `stop` is checked between
-    units. `client` is the loop's GitHub client (None without a token: the network jobs are not
+    units and handed to the network jobs, which stop mid-run on it (WR-06). `client` is the loop's GitHub client (None without a token: the network jobs are not
     due). A job whose due rule raises is logged and skipped; the error is re-raised after the
     other jobs had their turn, so the tick reports `last_tick_ok: false`."""
     now = now.astimezone(UTC)
@@ -463,7 +480,7 @@ async def run_due(
                 break
             if job.kind == "network":
                 outcome = await _run_network_job(
-                    session_factory, job, key, now, client=client, keepalive=keepalive
+                    session_factory, job, key, now, client=client, keepalive=keepalive, stop=stop
                 )
             else:
                 outcome = await _run_db_job(session_factory, job, key, now)

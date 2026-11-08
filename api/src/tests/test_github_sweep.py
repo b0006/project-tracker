@@ -374,3 +374,64 @@ async def test_the_worker_opens_one_github_client_and_hands_it_to_the_loop(monke
     first, second = seen
     assert isinstance(first, GitHubClient)
     assert second is None
+
+
+async def test_sigterm_mid_sweep_stops_redelivering_and_records_an_interrupted_run(
+    lead, hook_settings
+):
+    """WR-06: the sweep stops at the first redelivery after `stop` is set (no SIGKILL after the
+    30 s grace period, no `running` row left for 30 minutes); the run is `failed` so the next
+    worker retries it after RETRY_AFTER."""
+    fake = FakeHook(f"/repos/{REPO}/hooks/{HOOK}")
+    for n in range(5):
+        fake.add(f"g-{n}", NOW - timedelta(hours=1, minutes=n), 500)
+    stop = asyncio.Event()
+    real = fake.__call__
+
+    async def sigterm_on_first_post(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            stop.set()  # SIGTERM arrives while GitHub answers the first redelivery
+            await asyncio.sleep(3600)
+        return real(request)
+
+    gh = GitHubClient(TOKEN, transport=httpx.MockTransport(sigterm_on_first_post))
+    try:
+        with _travel(NOW):
+            outcomes = await asyncio.wait_for(
+                scheduler.run_due(SessionLocal, now=NOW, client=gh, stop=stop), timeout=5
+            )
+    finally:
+        await gh.aclose()
+    (outcome,) = [o for o in outcomes if o.job == "github_delivery_sweep"]
+    assert outcome.status == "failed"
+    assert outcome.error is not None and outcome.error.startswith("Interrupted")
+    assert fake.posts == []  # the in-flight request was cancelled, no other one was sent
+    async with SessionLocal() as db:
+        run = (
+            await db.execute(
+                select(ScheduledRun).where(ScheduledRun.job == "github_delivery_sweep")
+            )
+        ).scalar_one()
+    assert (run.status, run.attempts, run.finished_at) == ("failed", 1, NOW)
+
+
+async def test_a_sweep_with_stop_already_set_sends_nothing(lead):
+    fake = FakeHook(f"/repos/{REPO}/hooks/{HOOK}")
+    fake.add("g-1", NOW - timedelta(hours=1), 500)
+    stop = asyncio.Event()
+    stop.set()
+    gh = _client(fake)
+    try:
+        with pytest.raises(runners.Interrupted):
+            await runners.sweep_deliveries(
+                SessionLocal,
+                client=gh,
+                scope=f"repo:{REPO}",
+                hook_id=HOOK,
+                org=ORG,
+                now=NOW,
+                stop=stop,
+            )
+    finally:
+        await gh.aclose()
+    assert (fake.pages, fake.posts) == ([], [])

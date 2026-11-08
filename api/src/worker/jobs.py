@@ -10,6 +10,7 @@ sessions around the GitHub calls, never one across them (Pitfall 8).
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import datetime, timedelta
 
@@ -80,7 +81,11 @@ async def prune(db: AsyncSession, *, now: datetime) -> None:
 
 
 async def github_reconcile(
-    session_factory: SessionFactory, *, client: GitHubClient, now: datetime
+    session_factory: SessionFactory,
+    *,
+    client: GitHubClient,
+    now: datetime,
+    stop: asyncio.Event | None = None,
 ) -> None:
     """Nightly, after 03:00 `TEAM_TZ`, with a token (D-22): the lead's "Resync all" as `SYSTEM`,
     with a 600 s budget (nobody waits behind a proxy). Failed tickets are logged and left for
@@ -92,6 +97,7 @@ async def github_reconcile(
         client=client,
         now=now,
         budget_seconds=runners.OFFLINE_BUDGET_SECONDS,
+        stop=stop,
     )
     log.info(
         "nightly reconcile: checked %s, moved %s, failed %s%s",
@@ -103,7 +109,11 @@ async def github_reconcile(
 
 
 async def github_delivery_sweep(
-    session_factory: SessionFactory, *, client: GitHubClient, now: datetime
+    session_factory: SessionFactory,
+    *,
+    client: GitHubClient,
+    now: datetime,
+    stop: asyncio.Event | None = None,
 ) -> None:
     """Every UTC half-hour with a token, `GITHUB_HOOK_ID` and `GITHUB_HOOK_SCOPE` (D-23)."""
     await runners.sweep_deliveries(
@@ -113,4 +123,5 @@ async def github_delivery_sweep(
         hook_id=settings.GITHUB_HOOK_ID,
         org=settings.GITHUB_ORG,
         now=now,
+        stop=stop,
     )

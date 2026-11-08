@@ -20,6 +20,12 @@ whose `opened` delivery was lost gets linked by key. A ticket is not started whe
 likely end past the budget (40 s behind the proxy, 600 s for the CLI and the nightly job), and
 the result then says `incomplete`.
 
+Shutdown (WR-06): the worker passes its `stop` event to `reconcile` and `sweep_deliveries`. Once it
+is set, in-flight GitHub requests are cancelled, no further ticket is written and no further
+redelivery is requested, and the runner raises `Interrupted`, so SIGTERM ends a 10-minute nightly
+run within Docker's 30 s grace period. Every ticket already written stays committed. REST and the
+CLI pass no event.
+
 Errors: a one-ticket resync raises the first GitHub error before anything is written, so it
 changes nothing (the REST adapter maps it to a 502 code). Resync all counts a ticket whose fetch
 failed (`tickets_failed`) and goes on, except a rejected token (401), which aborts the whole run
@@ -32,10 +38,10 @@ import asyncio
 import logging
 import time
 from collections import deque
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
-from typing import Literal
+from typing import Any, Literal
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -65,6 +71,7 @@ from ..services.github_service import (
     ScopeTicket,
     TicketOutcome,
 )
+from .errors import Interrupted
 
 log = logging.getLogger("tracker.worker")
 
@@ -75,6 +82,34 @@ SessionFactory = async_sessionmaker[AsyncSession]
 Clock = Callable[[], float]
 # The budget of the runs nobody waits on behind a proxy: the CLI and the nightly job.
 OFFLINE_BUDGET_SECONDS = 600.0
+
+
+def _check_stop(stop: asyncio.Event | None) -> None:
+    if stop is not None and stop.is_set():
+        raise Interrupted()
+
+
+async def _until_stopped[T](work: Coroutine[Any, Any, T], stop: asyncio.Event | None) -> T:
+    """Await `work` (network only, no session open), or cancel it and raise `Interrupted` as soon
+    as `stop` is set, so one slow GitHub request cannot outlast the shutdown grace period."""
+    if stop is None:
+        return await work
+    if stop.is_set():
+        work.close()
+        raise Interrupted()
+    task = asyncio.ensure_future(work)
+    waiter = asyncio.ensure_future(stop.wait())
+    try:
+        await asyncio.wait({task, waiter}, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        waiter.cancel()
+        if not task.done():
+            task.cancel()
+            # Whatever the cancelled work raises on its way out is moot: the run is interrupted.
+            await asyncio.gather(task, return_exceptions=True)
+    if task.cancelled():
+        raise Interrupted()
+    return task.result()
 
 
 @dataclass
@@ -312,10 +347,13 @@ async def _apply_each(
     *,
     deadline: float | None,
     clock: Clock,
+    stop: asyncio.Event | None = None,
 ) -> None:
     """Run each unit in its own fresh session and commit it (one short transaction per ticket).
-    A one-ticket scope raises; otherwise a failed unit is rolled back, counted and skipped."""
+    A one-ticket scope raises; otherwise a failed unit is rolled back, counted and skipped.
+    `stop` is checked before each unit: the units already committed stay."""
     for ticket, unit in units:
+        _check_stop(stop)
         if deadline is not None and clock() > deadline:
             result.incomplete = True
             break
@@ -339,9 +377,11 @@ async def _apply_discovered(
     snaps: list[PrSnapshot],
     *,
     now: datetime,
+    stop: asyncio.Event | None = None,
 ) -> None:
     """Each discovered PR in its own short transaction; a failure is counted and skipped."""
     for snap in snaps:
+        _check_stop(stop)
         async with session_factory() as db:
             try:
                 outcomes = await github_service.apply_discovered(db, snap=snap, now=now)
@@ -365,6 +405,7 @@ async def reconcile(
     budget_seconds: float = 40.0,
     concurrency: int = 4,
     clock: Clock = time.monotonic,
+    stop: asyncio.Event | None = None,
 ) -> ReconcileResult:
     """Resync one ticket (`ticket_ref`) or every open ticket with links (`None`).
 
@@ -374,7 +415,8 @@ async def reconcile(
     every known repo for resync all, and then applied. Either way each ticket (and each
     discovered PR) is written in a fresh session and committed on its own. No new ticket is
     started once it would end past `budget_seconds` (`incomplete`). `clock` is
-    `time.monotonic`; tests pass a fake one.
+    `time.monotonic`; tests pass a fake one. When `stop` (the worker's shutdown event) is set,
+    the fetches are cancelled, no further unit is written and `Interrupted` is raised.
     """
     at = now or datetime.now(UTC)
     scope = await _read_scope(session_factory, actor=actor, ticket_ref=ticket_ref)
@@ -390,15 +432,22 @@ async def reconcile(
             )
             for t in scope.tickets
         ]
-        await _apply_each(session_factory, scope, result, units, deadline=deadline, clock=clock)
+        await _apply_each(
+            session_factory, scope, result, units, deadline=deadline, clock=clock, stop=stop
+        )
         return result
 
     result = ReconcileResult(mode="fetched")
     fetcher = _Fetcher(client, concurrency)
     try:
-        discovered = [] if scope.single else await _discover(fetcher, client, scope)
-        fetched = await _fetch_scope(
-            fetcher, scope, result, deadline=deadline, concurrency=concurrency, clock=clock
+        discovered = (
+            [] if scope.single else await _until_stopped(_discover(fetcher, client, scope), stop)
+        )
+        fetched = await _until_stopped(
+            _fetch_scope(
+                fetcher, scope, result, deadline=deadline, concurrency=concurrency, clock=clock
+            ),
+            stop,
         )
     finally:
         fetcher.discard()
@@ -411,9 +460,10 @@ async def reconcile(
         )
         for t, f in fetched
     ]
-    # Every fetch is done: the writes are short and all run, even past the budget.
-    await _apply_each(session_factory, scope, result, units, deadline=None, clock=clock)
-    await _apply_discovered(session_factory, result, discovered, now=at)
+    # Every fetch is done: the writes are short and all run, even past the budget (not past a
+    # shutdown: `stop` is checked before each one).
+    await _apply_each(session_factory, scope, result, units, deadline=None, clock=clock, stop=stop)
+    await _apply_discovered(session_factory, result, discovered, now=at, stop=stop)
     return result
 
 
@@ -462,6 +512,7 @@ async def sweep_deliveries(
     hook_id: str,
     org: str | None,
     now: datetime,
+    stop: asyncio.Event | None = None,
 ) -> SweepResult:
     """Ask GitHub to redeliver what it failed to deliver to us (D-23).
 
@@ -471,8 +522,12 @@ async def sweep_deliveries(
     `SWEEP_MAX_REDELIVERIES` guids, oldest first (they leave GitHub's window first), are
     redelivered through their newest attempt id. A rejected token, a missing permission or a
     rate limit ends the run (raised); a refused single redelivery is counted and the rest go on.
+    `stop` (the worker's shutdown event) cancels the listing and ends the redeliveries early with
+    `Interrupted`.
     """
-    attempts = await client.list_deliveries(scope, hook_id, since=now - SWEEP_WINDOW, org=org)
+    attempts = await _until_stopped(
+        client.list_deliveries(scope, hook_id, since=now - SWEEP_WINDOW, org=org), stop
+    )
     result = SweepResult(listed=len(attempts))
     by_guid: dict[str, list[HookDelivery]] = {}
     for attempt in attempts:
@@ -495,7 +550,7 @@ async def sweep_deliveries(
     result.eligible = len(eligible)
     for newest in eligible[:SWEEP_MAX_REDELIVERIES]:
         try:
-            await client.redeliver(scope, hook_id, newest.id, org=org)
+            await _until_stopped(client.redeliver(scope, hook_id, newest.id, org=org), stop)
         except (GitHubTokenRejected, GitHubForbidden, GitHubRateLimited):
             raise
         except GitHubError as exc:

@@ -31,3 +31,12 @@ def describe_error(exc: BaseException) -> str:
     text = f"{type(exc).__name__}: {detail}" if detail else type(exc).__name__
     text = "".join(c if c.isprintable() else " " for c in text)
     return " ".join(text.split())[:ERROR_MAX_CHARS]
+
+
+class Interrupted(Exception):  # noqa: N818 (reads as the run's outcome in `scheduled_runs.error`)
+    """A network job stopped early because the worker is shutting down (SIGTERM, WR-06). The
+    scheduler records the run `failed` with this message, so the next worker retries it after
+    `RETRY_AFTER` instead of waiting `STALE_RUNNING` for a `running` row a SIGKILL left behind."""
+
+    def __init__(self) -> None:
+        super().__init__("the worker stopped before the run finished")
