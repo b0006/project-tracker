@@ -147,6 +147,25 @@ printf '%s\n' "$mig_out" | tail -n 20 | sed 's/^/remote: migrate: /'
 unset mig_out
 log "migrate exited 0"
 
+# --- docs sync on every deploy (05 review MCP WR-04) ----------------------------------
+# The worker's docs_sync job runs once per bundle key, and a key that was ever `done` never runs
+# again. So after a rollback plus the manual docs-sync (deploy/README.md), redeploying a release
+# whose docs were already synced once would leave the older docs in place with nothing reporting
+# it. Instead every deploy syncs this release's bundle here, with this release's image, right
+# after its migration and while the current release keeps serving (old code reads the same
+# tables). It is idempotent: unchanged pages get no new version; the team pages' sections are
+# rebuilt. A broken bundle refuses the sync before any write and stops the deploy here, with
+# nothing replaced.
+log "docs-sync (release $REL)"
+docs_rc=0
+docs_out="$(RELEASE="$REL" $DC run --rm -T --no-deps migrate python -m src.cli docs-sync 2>&1)" || docs_rc=$?
+if [ "$docs_rc" != 0 ]; then
+  printf '%s\n' "$docs_out" | tail -n 30 >&2
+  die "docs-sync failed (exit $docs_rc); nothing was replaced and the current release keeps serving (the migration above did apply). Fix the docs bundle and deploy again"
+fi
+printf '%s\n' "$docs_out" | tail -n 5 | sed 's/^/remote: /'
+unset docs_out
+
 # --- record the release (WR-02 surface) -----------------------------------------------
 # From here on the database has this release's schema, so `current` and release.env name this
 # release even if a later check fails: the day-to-day `$DC` recipes (deploy/README.md) then never
