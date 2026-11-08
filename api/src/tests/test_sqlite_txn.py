@@ -46,6 +46,11 @@ async def test_concurrent_read_then_write_increments_serialize(tmp_path):
             await eng.dispose()
 
 
+def test_sqlite_supports_returning():
+    """The scheduler's claim and the inbox use `INSERT … RETURNING` (SQLite 3.35+, RESEARCH A9)."""
+    assert sqlite3.sqlite_version_info >= (3, 35), sqlite3.sqlite_version
+
+
 async def test_pragmas_applied_on_connect(tmp_path):
     eng = make_engine(f"sqlite+aiosqlite:///{tmp_path / 'pragmas.db'}")
     try:

@@ -55,3 +55,7 @@ known-third-party = ["alembic"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["src/tests"]
+# The PLAT-05 load test (src/tests/load, ~30 s) is left out of the default run; `pytest -m load`
+# selects it (the last -m on the command line wins over addopts). CI runs it as its own step.
+markers = ["load: concurrency load test (run with -m load)"]
+addopts = "-m 'not load'"

@@ -52,6 +52,11 @@ jobs:
       - name: Tests
         run: uv run pytest -q
 
+      # PLAT-05: ~30 s of concurrent writers, a webhook burst and the real worker process on a
+      # file DB, plus two negative controls. Deselected from the default run by addopts.
+      - name: Load test
+        run: uv run pytest -m load -q src/tests/load
+
   ui:
     runs-on: ubuntu-latest
     defaults:
