@@ -11,6 +11,8 @@ new transaction as `failed` with `attempts + 1` and a truncated error. A `failed
 re-claimed no sooner than `RETRY_AFTER` later and only while `attempts < MAX_ATTEMPTS`, so a
 broken job runs at most three times per period.
 
+Jobs: `friday_drafts` (period = cycle key) and `prune` (period = `TEAM_TZ` date).
+
 Catch-up: `friday_drafts` is due for the active cycle from its Friday 15:00 `TEAM_TZ` and for
 the previous week's cycle (an existing row, never created), so a worker that was down on Friday
 runs the job once on Monday. Older weeks are never caught up.
@@ -97,10 +99,20 @@ async def _run_friday(db: AsyncSession, *, period_key: str, now: datetime) -> No
     await jobs.friday_drafts(db, cycle=cycle, now=now)
 
 
+async def _today_key(_db: AsyncSession, now: datetime) -> list[str]:
+    """One period per `TEAM_TZ` day (`2026-11-13`), due at any time of that day."""
+    return [now.astimezone(cycle_service._tz()).date().isoformat()]
+
+
+async def _run_prune(db: AsyncSession, *, period_key: str, now: datetime) -> None:
+    await jobs.prune(db, now=now)
+
+
 JOBS: dict[str, Job] = {
     "friday_drafts": Job(
         name="friday_drafts", kind="db", run=_run_friday, periods=_friday_period_keys
     ),
+    "prune": Job(name="prune", kind="db", run=_run_prune, periods=_today_key),
 }
 
 

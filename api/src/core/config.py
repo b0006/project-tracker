@@ -82,6 +82,13 @@ class Settings(BaseSettings):
     # A deploy setting, never UI surface.
     STUCK_AFTER_DAYS: int = Field(3, ge=1, le=60)
 
+    # --- Background worker (`python -m src.worker`, D-02) ---
+    # Seconds between ticks: short enough that the week closes and the inbox drains promptly,
+    # long enough to stay idle on a 9-person team. The load test uses 0.2.
+    WORKER_TICK_SECONDS: float = Field(5.0, gt=0, le=60)
+    # Written after every tick; the compose healthcheck calls the worker unhealthy past 60 s.
+    WORKER_HEARTBEAT_PATH: str = "/data/worker.heartbeat"
+
     @model_validator(mode="after")
     def _production_guard(self) -> Self:
         # Never include the secret (or its length) in the message.

@@ -30,8 +30,10 @@ MONDAY_W47 = datetime(2026, 11, 16, 7, tzinfo=UTC)  # 10:00 MSK
 
 
 async def _run(now: datetime) -> list[scheduler.RunOutcome]:
+    """The Friday job's outcomes (the daily `prune` job runs beside it and is tested elsewhere)."""
     with _travel(now):
-        return await scheduler.run_due(SessionLocal, now=now, stop=asyncio.Event())
+        outcomes = await scheduler.run_due(SessionLocal, now=now, stop=asyncio.Event())
+    return [o for o in outcomes if o.job == "friday_drafts"]
 
 
 async def _reminders() -> list[Notification]:
@@ -52,7 +54,11 @@ async def _drafts() -> dict[int, WeeklyReport]:
 
 async def _runs() -> list[ScheduledRun]:
     async with SessionLocal() as db:
-        rows = await db.execute(select(ScheduledRun).order_by(ScheduledRun.id))
+        rows = await db.execute(
+            select(ScheduledRun)
+            .where(ScheduledRun.job == "friday_drafts")
+            .order_by(ScheduledRun.id)
+        )
         return list(rows.scalars().all())
 
 

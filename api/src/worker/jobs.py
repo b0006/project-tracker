@@ -1,18 +1,24 @@
-"""The scheduled jobs' bodies (D-05, D-06). Each runs inside the scheduler's claim transaction and
-only flushes; `scheduler.run_due` commits the claim and the work together, or rolls both back.
+"""The scheduled jobs' bodies (D-05, D-06, D-09). Each runs inside the scheduler's claim
+transaction and only flushes; `scheduler.run_due` commits the claim and the work together, or
+rolls both back.
 """
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..models import Cycle, WeeklyReportSubmission
+from ..models import Cycle, GithubDelivery, ScheduledRun, WeeklyReportSubmission
 from ..services import notification_service, report_service
 from ..services.authz import SYSTEM
 from ..services.notification_service import REPORT_REMINDER
+
+# Processed deliveries are only diagnostics after a month; scheduled runs only history after half
+# a year (the Friday job never looks further back than last week).
+DELIVERY_RETENTION = timedelta(days=30)
+RUN_RETENTION = timedelta(days=180)
 
 
 def reminder_link(cycle: Cycle) -> str:
@@ -45,3 +51,17 @@ async def friday_drafts(db: AsyncSession, *, cycle: Cycle, now: datetime) -> Non
         await notification_service.notify_user(
             db, user_id=user.id, reason=REPORT_REMINDER, link=link
         )
+
+
+async def prune(db: AsyncSession, *, now: datetime) -> None:
+    """Once per `TEAM_TZ` day (D-09): delete `done` and `ignored` deliveries received more than
+    30 days ago and scheduled runs started more than 180 days ago. `pending` and `failed`
+    deliveries are kept whatever their age: they still need work or a look."""
+    await db.execute(
+        delete(GithubDelivery).where(
+            GithubDelivery.status.in_(("done", "ignored")),
+            GithubDelivery.received_at < now - DELIVERY_RETENTION,
+        )
+    )
+    await db.execute(delete(ScheduledRun).where(ScheduledRun.started_at < now - RUN_RETENTION))
+    await db.flush()

@@ -1,0 +1,101 @@
+"""The worker loop (D-02, D-03): one asyncio loop, one tick every `WORKER_TICK_SECONDS`.
+
+A tick runs its steps in order, each in try/except so a failure is logged and never stops the
+loop: (1) `cycle_service.ensure_current` in its own short transaction, so a due week closes even
+when nobody opens the app; (2) the due scheduled jobs (`scheduler.run_due`). Then it writes the
+heartbeat, outside any session. Every unit of work opens a fresh session; no session or ORM
+object outlives its unit (RESEARCH Pitfall 7: `expire_on_commit=False` would keep stale rows).
+
+SIGTERM / SIGINT set `stop`: the current unit finishes, the remaining steps are skipped, and the
+process exits 0. Nothing here runs inside the FastAPI lifespan (D-01).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import signal
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
+
+from ..core.config import settings
+from ..core.db import SessionLocal, engine
+from ..services import cycle_service
+from . import health, scheduler
+from .scheduler import SessionFactory
+
+log = logging.getLogger("tracker.worker")
+
+
+@dataclass
+class TickResult:
+    ok: bool
+
+
+async def _ensure_cycle(session_factory: SessionFactory, now: datetime) -> None:
+    async with session_factory() as db:
+        await cycle_service.ensure_current(db, now)
+        await db.commit()
+
+
+async def tick(
+    *,
+    now: datetime,
+    session_factory: SessionFactory,
+    client: Any = None,
+    stop: asyncio.Event,
+) -> TickResult:
+    ok = True
+    steps: list[tuple[str, Callable[[], Awaitable[object]]]] = [
+        ("cycle", lambda: _ensure_cycle(session_factory, now)),
+        (
+            "jobs",
+            lambda: scheduler.run_due(session_factory, now=now, client=client, stop=stop),
+        ),
+    ]
+    for name, step in steps:
+        if stop.is_set():
+            break
+        try:
+            await step()
+        except Exception:
+            ok = False
+            log.exception("worker step %s failed", name)
+    try:
+        health.write_heartbeat(settings.WORKER_HEARTBEAT_PATH, ok=ok)
+    except OSError:
+        ok = False
+        log.exception("could not write the heartbeat")
+    return TickResult(ok=ok)
+
+
+async def run_forever(
+    stop: asyncio.Event,
+    *,
+    session_factory: SessionFactory = SessionLocal,
+    client: Any = None,
+) -> None:
+    while not stop.is_set():
+        await tick(now=datetime.now(UTC), session_factory=session_factory, client=client, stop=stop)
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(stop.wait(), timeout=settings.WORKER_TICK_SECONDS)
+
+
+async def main() -> None:
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
+    )
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    stop = asyncio.Event()
+    running = asyncio.get_running_loop()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        running.add_signal_handler(sig, stop.set)
+    log.info("worker started, tick every %s s", settings.WORKER_TICK_SECONDS)
+    try:
+        await run_forever(stop)
+    finally:
+        await engine.dispose()
+    log.info("worker stopped")
