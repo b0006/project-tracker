@@ -7,7 +7,7 @@ repo docs) and team pages (`source = 'team'`, lead-edited). `visibility` is 'tea
 0013 (and `tests/conftest.py`) install BEFORE UPDATE / BEFORE DELETE triggers that abort any
 change, so history can never be rewritten or removed, whatever the code does. `doc_sections` is
 derived data, rebuilt by the service on every save or sync and indexed by the `doc_sections_fts`
-FTS5 table (never edited by hand). Only `services/docs_service.py` writes these tables.
+(unstemmed) and `doc_sections_stem_fts` (porter) FTS5 tables (never edited by hand). Only `services/docs_service.py` writes these tables.
 
 Every timestamp is `UTCDateTime`. The constraint and index names match migration 0013 exactly,
 so `alembic check` stays clean. No relationships and no `ondelete`: pages and users are never

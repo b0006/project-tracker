@@ -24,10 +24,12 @@ The docs rules shared by REST, MCP, the CLI and the worker. Rules:
 - `bundle_key(root)` is the worker's `docs_sync` period: a hash of the bundle files plus
   `OUTLINE_VERSION`, memoized per process on the files' (size, mtime) so the 5 s tick does not
   rehash them;
-- search (D-10) runs FTS5 over `doc_sections_fts` with the ticket search's `fts_escape`, plus a
-  prefix `*` on every term of 3+ characters (gate decision A4: Russian inflections match). The
-  MATCH, `archived_at IS NULL` and `visible_clause(actor)` sit in one query, so a hidden or
-  archived section never reaches ranking or snippets. Snippets mark matches with U+0002/U+0003,
+- search (D-10) runs FTS5 over two indexes with the ticket search's `fts_escape`: the unstemmed
+  `doc_sections_fts` with a prefix `*` on every term of 3+ characters (gate decision A4: Russian
+  inflections and partly typed words match) and the porter `doc_sections_stem_fts` with whole
+  words (English inflections, R2 WR-02); a term matches in either. The MATCHes,
+  `archived_at IS NULL` and `visible_clause(actor)` sit in one query, so a hidden or archived
+  section never reaches ranking or snippets. Snippets mark matches with U+0002/U+0003,
   which section text never contains (C0 controls are stripped when sections are built).
 - ticket doc links (D-09) are resolved on read, never stored: `resolve_doc_links` scans the
   description, then the comments oldest first, for `/docs/<path>#<anchor>` (relative, or absolute
@@ -56,7 +58,18 @@ from functools import lru_cache
 from pathlib import Path
 from urllib.parse import unquote
 
-from sqlalchemy import column, delete, func, literal_column, or_, select, table, true
+from sqlalchemy import (
+    case,
+    column,
+    delete,
+    func,
+    literal_column,
+    or_,
+    select,
+    table,
+    true,
+    union,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -1146,10 +1159,16 @@ _PREFIX_MIN_CHARS = 3
 SNIPPET_START = "\x02"
 SNIPPET_END = "\x03"
 
-# The FTS5 table is not an ORM model (alembic ignores it); a lightweight Core table for the join,
-# and its bare name for MATCH and the auxiliary functions, which take the table itself.
+# The FTS5 tables are not ORM models (alembic ignores them); lightweight Core tables for the
+# joins, and their bare names for MATCH and the auxiliary functions, which take the table itself.
+# Two derived indexes over the same doc_sections content (migration 0014, R2 WR-02):
+# `doc_sections_fts` is unstemmed (the prefix query: partly typed words, Russian inflections) and
+# `doc_sections_stem_fts` stems with porter (the whole-word query: `conventions` finds
+# "convention", `deployed` finds "deploys").
 _SECTIONS_FTS = table("doc_sections_fts", column("rowid"))
 _FTS = literal_column("doc_sections_fts")
+_STEM_FTS = table("doc_sections_stem_fts", column("rowid"))
+_STEM = literal_column("doc_sections_stem_fts")
 
 
 @dataclass
@@ -1162,28 +1181,84 @@ class DocHit:
     visibility: str
 
 
-def _match_expression(q: str) -> str:
-    """`fts_escape` (every term quoted, quotes removed inside) plus a trailing `*` on each term of
-    3+ characters. Terms without a letter or digit tokenize to nothing, so they are dropped; the
-    result is always a valid FTS5 expression or ""."""
-    terms = []
+@dataclass(frozen=True)
+class _MatchTerms:
+    prefix: list[str]  # for doc_sections_fts: `"term"*` (3+ characters) or `"term"`
+    whole: list[str]  # for doc_sections_stem_fts: `"term"` (porter stems both sides)
+
+
+def _match_terms(q: str) -> _MatchTerms:
+    """`fts_escape` (every term quoted, quotes removed inside); the prefix form adds a trailing
+    `*` to each term of 3+ characters. Terms without a letter or digit tokenize to nothing, so
+    they are dropped; every entry is a valid FTS5 expression."""
+    prefix, whole = [], []
     for quoted in search_service.fts_escape(q).split(" "):
         inner = quoted[1:-1]
         if not any(ch.isalnum() for ch in inner):
             continue
-        terms.append(f"{quoted}*" if len(inner) >= _PREFIX_MIN_CHARS else quoted)
-    return " ".join(terms)
+        prefix.append(f"{quoted}*" if len(inner) >= _PREFIX_MIN_CHARS else quoted)
+        whole.append(quoted)
+    return _MatchTerms(prefix=prefix, whole=whole)
 
 
 async def search_docs(db: AsyncSession, *, actor: Actor, q: str, limit: int) -> list[DocHit]:
-    """Up to `limit` section hits, best first (bm25, heading weight 5, text 1), from pages the
-    actor may see and that are not archived. A query under 2 characters finds nothing."""
+    """Up to `limit` section hits, best first, from pages the actor may see and that are not
+    archived. A query under 2 characters finds nothing.
+
+    Every term must match the section in either index: its prefix in `doc_sections_fts` or the
+    whole word, stemmed, in `doc_sections_stem_fts` (R2 WR-02), so `conventi`, `conventions` and
+    `отчёт` all find what they should. A section is one row however it matched. The rank is the
+    better of the two indexes' bm25 scores (heading weight 5, text 1) over the terms ORed, and the
+    snippet comes from the index that gave it. The MATCHes, `archived_at IS NULL` and
+    `visible_clause(actor)` sit in one query, so a hidden or archived section never reaches
+    ranking or snippets."""
     q = q.strip()
     if len(q) < SEARCH_MIN_CHARS:
         return []
-    match = _match_expression(q)
-    if not match:
+    terms = _match_terms(q)
+    if not terms.prefix:
         return []
+    # Ranks and snippets, one CTE per index (an auxiliary function needs its own MATCH query).
+    # MATERIALIZED keeps SQLite from flattening them into the outer query, where bm25() and
+    # snippet() would lose their full-text context.
+    pre = (
+        select(
+            _SECTIONS_FTS.c.rowid.label("id"),
+            func.bm25(_FTS, 5.0, 1.0).label("rank"),
+            func.snippet(_FTS, -1, func.char(2), func.char(3), "…", 12).label("snippet"),
+        )
+        .where(_FTS.op("MATCH")(" OR ".join(terms.prefix)))
+        .cte("docs_prefix_hits")
+        .prefix_with("MATERIALIZED")
+    )
+    stem = (
+        select(
+            _STEM_FTS.c.rowid.label("id"),
+            func.bm25(_STEM, 5.0, 1.0).label("rank"),
+            func.snippet(_STEM, -1, func.char(2), func.char(3), "…", 12).label("snippet"),
+        )
+        .where(_STEM.op("MATCH")(" OR ".join(terms.whole)))
+        .cte("docs_stem_hits")
+        .prefix_with("MATERIALIZED")
+    )
+    # bm25 is negative (lower is better); a missing index scores 0, worse than any match.
+    pre_rank = func.coalesce(pre.c.rank, 0.0)
+    stem_rank = func.coalesce(stem.c.rank, 0.0)
+    rank = func.min(pre_rank, stem_rank)
+    snippet = case(
+        (pre_rank <= stem_rank, func.coalesce(pre.c.snippet, stem.c.snippet)),
+        else_=func.coalesce(stem.c.snippet, pre.c.snippet),
+    )
+    # Every term, in either index (AND across terms, OR across the two indexes).
+    per_term = [
+        DocSection.id.in_(
+            union(
+                select(_SECTIONS_FTS.c.rowid).where(_FTS.op("MATCH")(p)),
+                select(_STEM_FTS.c.rowid).where(_STEM.op("MATCH")(w)),
+            )
+        )
+        for p, w in zip(terms.prefix, terms.whole, strict=True)
+    ]
     rows = await db.execute(
         select(
             DocPage.path,
@@ -1191,17 +1266,19 @@ async def search_docs(db: AsyncSession, *, actor: Actor, q: str, limit: int) -> 
             DocSection.anchor,
             DocSection.heading,
             DocPage.visibility,
-            func.snippet(_FTS, -1, func.char(2), func.char(3), "…", 12).label("snippet"),
+            snippet.label("snippet"),
         )
-        .select_from(_SECTIONS_FTS)
-        .join(DocSection, DocSection.id == _SECTIONS_FTS.c.rowid)
+        .select_from(DocSection)
         .join(DocPage, DocPage.id == DocSection.page_id)
+        .outerjoin(pre, pre.c.id == DocSection.id)
+        .outerjoin(stem, stem.c.id == DocSection.id)
         .where(
-            _FTS.op("MATCH")(match),
+            *per_term,
+            or_(pre.c.id.is_not(None), stem.c.id.is_not(None)),
             DocPage.archived_at.is_(None),
             visible_clause(actor),
         )
-        .order_by(func.bm25(_FTS, 5.0, 1.0), DocPage.path, DocSection.position)
+        .order_by(rank, DocPage.path, DocSection.position)
         .limit(limit)
     )
     return [

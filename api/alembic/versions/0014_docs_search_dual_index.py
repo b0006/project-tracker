@@ -1,19 +1,28 @@
-"""docs search unstemmed: rebuild doc_sections_fts with `unicode61 remove_diacritics 2` (05 WR-01)
+"""docs search dual index: unstemmed doc_sections_fts plus porter doc_sections_stem_fts (R2 WR-02)
 
 0013 created doc_sections_fts with `tokenize='porter unicode61'`. Porter stores English stems
 ("conventions" -> `convent`, "migration" -> `migrat`), and docs search puts a prefix `*` on every
 term of 3+ characters (gate decision A4), so a partly typed word such as `conventi`, `migrati` or
-`authenticat` matched nothing: the prefix is compared against the stems. Without porter the
-index keeps whole lowercased words and the prefix `*` covers inflections in English and Russian
-alike. `remove_diacritics 2` folds Latin accents (`café` finds `cafe`); it does not fold ё/е
-(a known gap in docs/ARCHITECTURE.md).
+`authenticat` matched nothing: the prefix is compared against the stems. Dropping porter alone
+fixed that but broke the opposite case (round 2 WR-02): a full inflected word longer than the
+stored form (`conventions` for "convention", `deployed` for "deploys") no longer matched.
 
-Only the derived docs index changes: the external-content FTS5 table is dropped with its three
-triggers, re-created with the new tokenizer and refilled from doc_sections with FTS5 `rebuild`
-(doc_sections is the content table, so no data is lost and nothing else is read). tickets_fts
-and comments_fts are untouched, and there is no batch mode anywhere. The previous release's code
-works on this schema (same table, same columns; _docs/MIGRATIONS.md). Mirrored in
-`tests/conftest.py`. The downgrade restores the 0013 tokenizer the same way. No app import.
+So the docs keep two derived indexes over the same content, and `docs_service.search_docs`
+accepts a term when either one matches it:
+- `doc_sections_fts`, `tokenize='unicode61 remove_diacritics 2'`: whole lowercased words, for the
+  prefix query (partly typed words, Russian inflections). `remove_diacritics 2` folds Latin
+  accents (`café` finds `cafe`); it does not fold ё/е (a known gap in docs/ARCHITECTURE.md);
+- `doc_sections_stem_fts`, `tokenize='porter unicode61 remove_diacritics 2'`: English stems, for
+  the whole-word query (plural, past tense, -ing forms).
+
+Both are external-content FTS5 tables on doc_sections with their own three triggers
+(`doc_sections_a{i,d,u}` and `doc_sections_stem_a{i,d,u}`), refilled from doc_sections with FTS5
+`rebuild` (doc_sections is the content table, so no data is lost and nothing else is read). The
+`_fts` suffix keeps both and their shadow tables out of `alembic check`. tickets_fts and
+comments_fts are untouched, and there is no batch mode anywhere. The previous release (0012)
+has no docs at all, so it never reads these tables (_docs/MIGRATIONS.md). Mirrored in
+`tests/conftest.py`. The downgrade drops the stem index and restores the 0013 tokenizer. No app
+import.
 
 Revision ID: 0014
 Revises: 0013
@@ -32,49 +41,59 @@ down_revision: str | None = "0013"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-_TRIGGERS = ("doc_sections_au", "doc_sections_ad", "doc_sections_ai")
+UNSTEMMED = "unicode61 remove_diacritics 2"
+STEMMED = "porter unicode61 remove_diacritics 2"
 
 
-def _recreate(tokenize: str) -> None:
-    for trigger in _TRIGGERS:
-        op.execute(f"DROP TRIGGER IF EXISTS {trigger}")
-    op.execute("DROP TABLE IF EXISTS doc_sections_fts")
+def _create_index(table: str, trigger_prefix: str, tokenize: str) -> None:
+    """An external-content FTS5 index on doc_sections, its three sync triggers, then a refill."""
+    for suffix in ("au", "ad", "ai"):
+        op.execute(f"DROP TRIGGER IF EXISTS {trigger_prefix}_{suffix}")
+    op.execute(f"DROP TABLE IF EXISTS {table}")
     op.execute(
-        "CREATE VIRTUAL TABLE doc_sections_fts USING fts5("
+        f"CREATE VIRTUAL TABLE {table} USING fts5("
         "heading, text, content='doc_sections', content_rowid='id', "
         f"tokenize='{tokenize}')"
     )
     op.execute(
-        """
-        CREATE TRIGGER doc_sections_ai AFTER INSERT ON doc_sections BEGIN
-          INSERT INTO doc_sections_fts(rowid, heading, text) VALUES (new.id, new.heading, new.text);
+        f"""
+        CREATE TRIGGER {trigger_prefix}_ai AFTER INSERT ON doc_sections BEGIN
+          INSERT INTO {table}(rowid, heading, text) VALUES (new.id, new.heading, new.text);
         END
         """
     )
     op.execute(
-        """
-        CREATE TRIGGER doc_sections_ad AFTER DELETE ON doc_sections BEGIN
-          INSERT INTO doc_sections_fts(doc_sections_fts, rowid, heading, text)
+        f"""
+        CREATE TRIGGER {trigger_prefix}_ad AFTER DELETE ON doc_sections BEGIN
+          INSERT INTO {table}({table}, rowid, heading, text)
           VALUES ('delete', old.id, old.heading, old.text);
         END
         """
     )
     op.execute(
-        """
-        CREATE TRIGGER doc_sections_au AFTER UPDATE ON doc_sections BEGIN
-          INSERT INTO doc_sections_fts(doc_sections_fts, rowid, heading, text)
+        f"""
+        CREATE TRIGGER {trigger_prefix}_au AFTER UPDATE ON doc_sections BEGIN
+          INSERT INTO {table}({table}, rowid, heading, text)
           VALUES ('delete', old.id, old.heading, old.text);
-          INSERT INTO doc_sections_fts(rowid, heading, text) VALUES (new.id, new.heading, new.text);
+          INSERT INTO {table}(rowid, heading, text) VALUES (new.id, new.heading, new.text);
         END
         """
     )
     # Refill the index from the content table (every existing section, no app code).
-    op.execute("INSERT INTO doc_sections_fts(doc_sections_fts) VALUES ('rebuild')")
+    op.execute(f"INSERT INTO {table}({table}) VALUES ('rebuild')")
+
+
+def _drop_index(table: str, trigger_prefix: str) -> None:
+    for suffix in ("au", "ad", "ai"):
+        op.execute(f"DROP TRIGGER IF EXISTS {trigger_prefix}_{suffix}")
+    op.execute(f"DROP TABLE IF EXISTS {table}")
 
 
 def upgrade() -> None:
-    _recreate("unicode61 remove_diacritics 2")
+    _create_index("doc_sections_fts", "doc_sections", UNSTEMMED)
+    _create_index("doc_sections_stem_fts", "doc_sections_stem", STEMMED)
 
 
 def downgrade() -> None:
-    _recreate("porter unicode61")
+    _drop_index("doc_sections_stem_fts", "doc_sections_stem")
+    _create_index("doc_sections_fts", "doc_sections", "porter unicode61")

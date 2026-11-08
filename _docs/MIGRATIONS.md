@@ -31,7 +31,7 @@ Fourteen migrations exist today (`0001`..`0014`); the next one is `0015_<slug>.p
 | `0011_reports_and_mentions` | `weekly_reports`, `weekly_report_submissions` (append-only triggers), `notifications.reason`. |
 | `0012_github_and_worker` | The whole Phase 4 schema: `scheduled_runs`, `github_deliveries`, `ticket_git_links`, `github_unmapped_accounts`, the `users` GitHub columns and `is_system`, the `github` system user, and a batch-mode rebuild of `notifications` (nullable `event_id`, `link`, CHECK `ck_notifications_event_or_reminder`). |
 | `0013_docs` | The Docs schema: `doc_pages` (visibility CHECK), `doc_page_versions` (append-only triggers), `doc_sections` + the external-content FTS5 index `doc_sections_fts` and its triggers, `doc_comments`. New tables only. |
-| `0014_docs_search_unstemmed` | Rebuilds `doc_sections_fts` with `tokenize='unicode61 remove_diacritics 2'` (no porter, so prefix search matches partly typed words) and refills it from `doc_sections`; the triggers are re-created. `tickets_fts` / `comments_fts` untouched. |
+| `0014_docs_search_dual_index` | Rebuilds `doc_sections_fts` with `tokenize='unicode61 remove_diacritics 2'` (no porter, so prefix search matches partly typed words) and adds a second external-content index `doc_sections_stem_fts` with `tokenize='porter unicode61 remove_diacritics 2'` (whole inflected words) and its own triggers (`doc_sections_stem_ai`/`_ad`/`_au`); both are refilled from `doc_sections`. The downgrade drops the stem index and restores porter on `doc_sections_fts`. `tickets_fts` / `comments_fts` untouched. |
 
 ### Where Alembic tracks state
 

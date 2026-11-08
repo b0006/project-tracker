@@ -33,15 +33,19 @@ APPEND_ONLY_TRIGGERS = {
     "weekly_report_submissions_no_update",
     "weekly_report_submissions_no_delete",
 }
-# 0013: the docs history is append-only and the doc sections feed doc_sections_fts. A downgrade
-# below 0013 drops these five.
+# 0013: the docs history is append-only and the doc sections feed doc_sections_fts; 0014 adds the
+# three that feed doc_sections_stem_fts. A downgrade below 0013 drops these eight.
 DOCS_TRIGGERS = {
     "doc_page_versions_no_update",
     "doc_page_versions_no_delete",
     "doc_sections_ai",
     "doc_sections_ad",
     "doc_sections_au",
+    "doc_sections_stem_ai",
+    "doc_sections_stem_ad",
+    "doc_sections_stem_au",
 }
+_STEM_TRIGGERS = {"doc_sections_stem_ai", "doc_sections_stem_ad", "doc_sections_stem_au"}
 
 
 def _alembic(db: Path, *args: str) -> subprocess.CompletedProcess:
@@ -867,7 +871,9 @@ def test_0013_upgrade_from_0012_creates_the_docs_schema(db: Path):
     assert _version(db) == "0013"
     assert _names(db, "table") >= DOCS_TABLES | {"doc_sections_fts"}
     assert _names(db, "index") >= DOCS_INDEXES
-    assert _names(db, "trigger") >= ALL_TRIGGERS | APPEND_ONLY_TRIGGERS | DOCS_TRIGGERS
+    assert _names(db, "trigger") >= ALL_TRIGGERS | APPEND_ONLY_TRIGGERS | (
+        DOCS_TRIGGERS - _STEM_TRIGGERS
+    )
     assert _q(db, "SELECT id, username FROM users ORDER BY id") == users
     assert _q(db, "SELECT id, title FROM tickets") == [(1, "Kept")]
     assert "visibility" in _columns(db, "doc_pages")
@@ -930,17 +936,19 @@ def test_0013_downgrade_drops_only_the_docs_schema(db: Path):
     assert _names(db, "trigger") >= ALL_TRIGGERS | APPEND_ONLY_TRIGGERS | DOCS_TRIGGERS
 
 
-# ── 0014: docs search without porter (05 WR-01) ──────────────────────────────
+# ── 0014: docs search dual index (05 WR-01, R2 WR-02) ────────────────────────
 
 _FTS_SQL = "SELECT sql FROM sqlite_master WHERE name = 'doc_sections_fts'"
+_STEM_SQL = "SELECT sql FROM sqlite_master WHERE name = 'doc_sections_stem_fts'"
 _PREFIX = "SELECT rowid FROM doc_sections_fts WHERE doc_sections_fts MATCH ?"
+_STEM = "SELECT rowid FROM doc_sections_stem_fts WHERE doc_sections_stem_fts MATCH ?"
 _INSERT_SECTION_2 = (
     "INSERT INTO doc_sections (page_id, anchor, heading, level, position, text) "
     "VALUES (1, 'conventions', 'Conventions', 2, 2, 'authentication and migrations')"
 )
 
 
-def test_0014_rebuilds_the_docs_index_without_porter_and_keeps_every_section(db: Path):
+def test_0014_builds_the_unstemmed_and_the_stemmed_docs_index_and_keeps_every_section(db: Path):
     _ok(db, "upgrade", "0013")
     _exec(
         db,
@@ -960,12 +968,19 @@ def test_0014_rebuilds_the_docs_index_without_porter_and_keeps_every_section(db:
     assert _version(db) == "0014"
     [(sql,)] = _q(db, _FTS_SQL)
     assert "unicode61 remove_diacritics 2" in sql and "porter" not in sql
+    [(stem_sql,)] = _q(db, _STEM_SQL)
+    assert "porter unicode61 remove_diacritics 2" in stem_sql
     # The existing sections were refilled from doc_sections, and prefixes now match.
     assert _q(db, _PREFIX, ('"authenticat"*',)) == [(2,)]
     assert _q(db, _PREFIX, ('"conventi"*',)) == [(2,)]
     assert _q(db, _PREFIX, ("flight",)) == [(1,)]
-    # The triggers follow the new table; tickets and comments FTS are untouched.
-    assert _names(db, "trigger") == triggers
+    # The stem index was refilled too: a longer inflected word finds the stored form.
+    assert _q(db, _STEM, ('"migration"',)) == [(2,)]
+    assert _q(db, _STEM, ('"authenticated"',)) == [(2,)]
+    assert _q(db, _PREFIX, ('"authenticated"*',)) == []
+    # The triggers follow the new table, the stem index has its own three; tickets and comments
+    # FTS are untouched.
+    assert _names(db, "trigger") == triggers | _STEM_TRIGGERS
     assert _q(
         db, "SELECT sql FROM sqlite_master WHERE name IN ('tickets_fts', 'comments_fts')"
     ) == (tickets_sql)
@@ -974,12 +989,18 @@ def test_0014_rebuilds_the_docs_index_without_porter_and_keeps_every_section(db:
     _exec(db, ("UPDATE doc_sections SET text = 'refreshed tokens' WHERE id = 2", ()))
     assert _q(db, _PREFIX, ('"refresh"*',)) == [(2,)]
     assert _q(db, _PREFIX, ('"authenticat"*',)) == []
+    assert _q(db, _STEM, ('"refreshing"',)) == [(2,)]
+    assert _q(db, _STEM, ("flight",)) == []
 
     _ok(db, "downgrade", "0013")
     [(sql,)] = _q(db, _FTS_SQL)
     assert "porter unicode61" in sql
     assert _q(db, _PREFIX, ("refreshed",)) == [(2,)]
+    assert _q(db, _STEM_SQL) == []
     assert _names(db, "trigger") == triggers
+
+    _ok(db, "upgrade", "head")
+    assert _q(db, _STEM, ('"refreshing"',)) == [(2,)]
 
 
 def test_check_and_single_head(db: Path):

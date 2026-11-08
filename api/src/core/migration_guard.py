@@ -16,7 +16,8 @@ from __future__ import annotations
 
 from alembic.operations import ops
 
-# Every table with FTS5 sync triggers (0013 added `doc_sections` → `doc_sections_fts`).
+# Every table with FTS5 sync triggers (0013 added `doc_sections` → `doc_sections_fts`; 0014 gave
+# it a second index, `doc_sections_stem_fts`).
 FTS_TABLES = frozenset({"tickets", "comments", "doc_sections"})
 
 _PLAIN_OK = (ops.AddColumnOp, ops.DropColumnOp, ops.CreateIndexOp, ops.DropIndexOp)

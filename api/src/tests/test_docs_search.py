@@ -1,7 +1,9 @@
 """Docs search over REST after a repo sync (Phase 5, 05-06: D-10, D-19, gate decision A4, DOCS-01).
 
-FTS5 over `doc_sections_fts` (heading weight 5, text 1), the ticket search's `fts_escape` plus a
-prefix `*` on every term of 3+ characters, so Russian inflections match. Hidden (lead-only) and
+FTS5 over two indexes (heading weight 5, text 1) with the ticket search's `fts_escape`: the
+unstemmed `doc_sections_fts` with a prefix `*` on every term of 3+ characters, so Russian
+inflections and partly typed words match, and the porter `doc_sections_stem_fts` with whole
+words, so English inflections match (R2 WR-02). Hidden (lead-only) and
 archived pages never reach the results. Snippets mark matches with U+0002 / U+0003.
 """
 
@@ -90,8 +92,8 @@ async def test_russian_inflection_matches_by_prefix(client: AsyncClient, synced,
 async def test_a_partly_typed_english_word_matches_by_prefix(
     client: AsyncClient, synced, member_auth, q: str
 ):
-    """WR-01 (migration 0014): no porter stemming, so the prefix is compared against whole words
-    and a word typed halfway still finds its sections."""
+    """WR-01 (migration 0014): the prefix index is unstemmed, so the prefix is compared against
+    whole words and a word typed halfway still finds its sections."""
     hits = await _search(client, member_auth, q)
     assert hits, q
     marked = [m.lower() for h in hits for m in _marked(h["snippet"])]
@@ -213,3 +215,76 @@ async def test_a_top_of_page_hit_keeps_an_empty_anchor(client: AsyncClient, sync
     await _insert_lead_page("Quuxfrobnicate before any heading.\n\n## Later\n\nOther text.\n")
     hits = await _search(client, lead_auth, "quuxfrobnicate")
     assert [(h["path"], h["anchor"]) for h in hits] == [("lead/search-memo", "")]
+
+
+async def _insert_team_page(path: str, body_md: str) -> None:
+    now = datetime.now(UTC)
+    async with SessionLocal() as db:
+        page = DocPage(
+            path=path,
+            title="Inflections",
+            source="team",
+            visibility="team",
+            spec_labels=[],
+            current_version=1,
+            created_at=now,
+            updated_at=now,
+        )
+        db.add(page)
+        await db.flush()
+        db.add(
+            DocPageVersion(
+                page_id=page.id,
+                version=1,
+                title=page.title,
+                body_md=body_md,
+                visibility="team",
+                spec_labels=[],
+                created_at=now,
+            )
+        )
+        await db.flush()
+        await docs_service.rebuild_team_sections(db)
+        await db.commit()
+
+
+_INFLECTIONS = (
+    "# Inflections\n\n"
+    "## Qwzx naming\n\nThe qwzx naming convention.\n\n"
+    "## Qwzx shipping\n\nThe qwzx deploys and migrations.\n\n"
+    "## Qwzx отчёты\n\nqwzx отчёта пишем в пятницу.\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("q", "heading", "marked"),
+    [
+        # R2 WR-02: a full word longer than the stored form, through the porter index.
+        ("qwzx conventions", "Qwzx naming", "convention"),
+        ("qwzx deployed", "Qwzx shipping", "deploys"),
+        ("qwzx deploying", "Qwzx shipping", "deploys"),
+        ("qwzx migration", "Qwzx shipping", "migrations"),
+        # The prefix index still serves partly typed words, in English and Russian.
+        ("qwzx migrati", "Qwzx shipping", "migrations"),
+        ("qwzx conventi", "Qwzx naming", "convention"),
+        ("qwzx отчёт", "Qwzx отчёты", "отчёты"),
+    ],
+)
+async def test_inflected_and_partly_typed_words_both_match(
+    client: AsyncClient, _truncate, member_auth, q: str, heading: str, marked: str
+):
+    await _insert_team_page("product/inflections", _INFLECTIONS)
+    hits = await _search(client, member_auth, q)
+    assert [h["heading"] for h in hits] == [heading], (q, hits)
+    assert marked in [m.lower() for m in _marked(hits[0]["snippet"])], (q, hits[0]["snippet"])
+
+
+async def test_a_section_found_by_both_indexes_is_one_hit(
+    client: AsyncClient, _truncate, member_auth
+):
+    await _insert_team_page("product/inflections", _INFLECTIONS)
+    # "deploys" matches as a prefix and as a stem: still one row.
+    hits = await _search(client, member_auth, "deploys")
+    assert [(h["path"], h["heading"]) for h in hits] == [("product/inflections", "Qwzx shipping")]
+    # Every term must match (in either index): "qwzx" plus a word no section has finds nothing.
+    assert await _search(client, member_auth, "qwzx zebrafish") == []
