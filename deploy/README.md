@@ -294,7 +294,7 @@ $DC run --rm --no-deps -T migrate python -c "import src.core.config" && $DC up -
 - The lead's `/github` Status card shows the Telegram line: "Telegram: on. N linked, team chat connected / not connected. …" (counts only). "Telegram: off …" means the token is missing; "N messages failed in the last 24 h" means look at the worker log.
 - Settings → Telegram shows **Connect Telegram** (a minute after the first start the worker has cached the bot name; before that Connect answers "Telegram isn't ready yet").
 
-**Link the lead's own Telegram first.** Settings → Telegram → **Connect Telegram** → **Open Telegram** → **Start** in the bot chat. The card turns to "Connected as @…" within a few seconds, and the bot replies "Connected to Ulbi Tracker as …". The link works once, for 30 minutes. Then send yourself one test message:
+**Link the lead's own Telegram first.** Settings → Telegram → **Connect Telegram** → **Open Telegram** → **Start** in the bot chat. The card turns to "Connected as @…" within a few seconds, and the bot replies "Connected to Ulbi Tracker as …". The link works once, for 30 minutes; after that the card offers **Get a new link**. Then send yourself one test message:
 
 ```bash
 unset DC; export RELEASE="$(sed -n 's/^RELEASE=//p' /etc/ulbi-tracker/release.env)"
@@ -327,16 +327,21 @@ Send it **as yourself, not as an anonymous admin**: an anonymous admin's message
 | `not_lead` | The token's issuer is no longer an active lead. | A current lead connects the chat. |
 | `sender_mismatch` | Sent from a Telegram account other than the one linked to the lead who pressed **Connect team chat**. | Send it from the linked account, or link this one in Settings first. |
 
-No line at all means the command never reached the bot: it was posted in a channel, addressed to another bot, or sent while the worker was down for more than a day (Telegram keeps updates for 24 hours). Press **Connect team chat** again for a new token. A group that Telegram upgrades to a supergroup keeps its binding. If the bot is removed from the chat, or the chat refuses a message, the Team chat line turns to "broken" until you bind again. **Disconnect** on the Team chat line unbinds.
+No line at all means the command never reached the bot: it was posted in a channel, addressed to another bot, or sent while the worker was down for more than a day (Telegram keeps updates for 24 hours). Press **Connect team chat** again for a new token. A group that Telegram upgrades to a supergroup keeps its binding. If the bot is removed from the chat, or the chat refuses a message (403, or "chat not found"), the Team chat line turns to "broken" until you bind again, and **Post** answers "Connect the team chat again first." (`team_chat_broken`). **Disconnect** on the Team chat line unbinds. Binding again (even the same chat) or disconnecting cancels the report messages still waiting (`chat_changed`), so a post never lands in a chat it was not confirmed for.
 
-**Posting:** **Post to team chat** on `/report/team` (or the MCP tool `post_team_report`, which previews unless `confirm=true`) shows the exact messages, and **Post** sends them, 3 s apart. The same text twice for a week is refused; only the lead ever posts.
+**Posting:** **Post to team chat** on `/report/team` (or the MCP tool `post_team_report`, which previews unless `confirm=true` and then needs the preview's `text_sha256`) shows the exact messages, and **Post** sends them, 3 s apart, one post at a time. If a teammate submitted after the preview, Post is refused with "The report changed since the preview. Review it again." (`report_changed`) and the preview refreshes. The same text twice for a week to the same chat is refused; only the lead ever posts. After a failed post, posting again resends only the messages that surely did not arrive; one that may already be in the chat (a timeout after it was sent) is named in the modal and never sent twice, so check the chat. Messages still waiting after 24 hours (Telegram off or down) are dropped (`expired`); post again if it still matters.
 
 **What an operator sees when something is wrong:**
 
 - `telegram: getUpdates conflict (another poller or a webhook)` (a WARNING at most hourly): a **second poller** uses the token, such as a laptop on the production token or a second worker. Stop it. A webhook someone set is cleared by the worker on start and after every 409.
 - `telegram: getMe refused the bot token (http_401)` and `telegram: bot token rejected (http_401); DMs wait 5 minutes`: the token was revoked or mistyped. Messages are held (bodies kept, no attempt spent) until a good token is installed.
 - `telegram: throttled (http_429); the outbox waits N s`: Telegram's rate limit; the outbox resumes on its own.
-- `telegram: DM to user N refused (http_403): the user is unlinked`: that person blocked the bot; they connect again from Settings.
+- `telegram: DM to user N refused (http_403): the user is unlinked` (or `(chat_not_found)`): that person blocked the bot or their chat is gone; they connect again from Settings.
+- `telegram: N team report parts failed: <code>` (INFO): waiting report messages were cancelled because the team chat was rebound or disconnected (`chat_changed`), the bot was removed (`bot_removed`) or the chat refused a part (`http_403`, `chat_not_found`). Post again once the chat is bound.
+- `telegram: team report part K/N not sent: <code> (<outcome>)`: one report message failed. `unknown_outcome` means it may be in the chat (it is never resent); `too_many_migrations` means Telegram kept moving the group (bind it again).
+- `telegram: step deadline reached; messages wait for the next tick` (INFO): the Telegram step used its time budget; the rest goes out on the next tick (5 s later). Seen on every tick means a slow Telegram or too large `TELEGRAM_SENDS_PER_TICK`.
+- `telegram: update <id> skipped: <Class>` or `telegram: notice <id> not fanned out: <Class>` (WARNING): one Telegram update or one bell notice could not be applied and was skipped (a bug); the others went on. The bell notice itself is unchanged.
+- `telegram: sendMessage raised <Class>` (WARNING): the send crashed in the client; the message counts as `ambiguous` and is retried once.
 - `telegram: team-chat bind refused: <reason> (<chat type>)` (INFO): a team-chat bind was refused; the table under "Bind the team chat" says why and what to do.
 - `telegram <poll|fanout|send> failed: <ExceptionClass>`: a Telegram step failed and was skipped; the rest of the worker carried on.
 
