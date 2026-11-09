@@ -84,6 +84,18 @@ class ExceptionPut(BaseModel):
     duration_min: int | None = None
 
 
+class RsvpPut(BaseModel):
+    """`PUT /meetings/{id}/occurrences/{date}/rsvp`: your own answer for one occurrence,
+    `going`, `maybe` or `cant`, with an optional `reason` (at most 300 characters; blank = none).
+    Anything else is 422 `invalid_rsvp`; any other key, a user field included, is 422
+    `invalid_input` (you only ever answer for yourself)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    response: str | None = Field(None, max_length=50, description="going | maybe | cant")
+    reason: str | None = Field(None, max_length=1000)
+
+
 class MeetingPerson(BaseModel):
     id: int
     username: str

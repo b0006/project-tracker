@@ -6554,6 +6554,39 @@
         "title": "RsvpCounts",
         "type": "object"
       },
+      "RsvpPut": {
+        "additionalProperties": false,
+        "description": "`PUT /meetings/{id}/occurrences/{date}/rsvp`: your own answer for one occurrence,\n`going`, `maybe` or `cant`, with an optional `reason` (at most 300 characters; blank = none).\nAnything else is 422 `invalid_rsvp`; any other key, a user field included, is 422\n`invalid_input` (you only ever answer for yourself).",
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "response": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "going | maybe | cant",
+            "title": "Response"
+          }
+        },
+        "title": "RsvpPut",
+        "type": "object"
+      },
       "SearchHit": {
         "properties": {
           "created_at": {
@@ -12825,6 +12858,128 @@
           }
         ],
         "summary": "Put Meeting Exception",
+        "tags": [
+          "meetings"
+        ]
+      }
+    },
+    "/meetings/{meeting_id}/occurrences/{occurrence_date}/rsvp": {
+      "delete": {
+        "description": "Clear your own answer for one occurrence (the same rules as answering). Answers the\noccurrence.",
+        "operationId": "delete_meeting_rsvp",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "meeting_id",
+            "required": true,
+            "schema": {
+              "title": "Meeting Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "occurrence_date",
+            "required": true,
+            "schema": {
+              "title": "Occurrence Date",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingOccurrenceDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Meeting Rsvp",
+        "tags": [
+          "meetings"
+        ]
+      },
+      "put": {
+        "description": "Answer one occurrence for yourself (any attendee): `going`, `maybe` or `cant`, with an\noptional reason. Allowed until the occurrence ends. Answers the occurrence with `my_rsvp`\nand the counts. 404 `not_found` (a meeting you may not see); 409 `not_an_attendee`,\n`meeting_cancelled`, `occurrence_past`; 422 `unknown_occurrence`, `invalid_rsvp`.",
+        "operationId": "put_meeting_rsvp",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "meeting_id",
+            "required": true,
+            "schema": {
+              "title": "Meeting Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "occurrence_date",
+            "required": true,
+            "schema": {
+              "title": "Occurrence Date",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RsvpPut"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingOccurrenceDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Meeting Rsvp",
         "tags": [
           "meetings"
         ]

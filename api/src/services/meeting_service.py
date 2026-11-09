@@ -1404,3 +1404,165 @@ async def cancel_meeting(
     )
     await db.flush()
     return await series_view(db, actor=actor, meeting=meeting, now=now)
+
+
+# ── RSVP (D-18, A6) ──────────────────────────────────────────────────────────
+#
+# The caller answers for themselves only (the row's `user_id` is always the actor's id; the body
+# names nobody). Order of checks (RESEARCH Pattern 3): visibility (404, like an unknown id) → a
+# cancelled series (409 `meeting_cancelled`) → an attendee (409 `not_an_attendee`, a lead who
+# sees the meeting but is not invited) → the occurrence (422 `unknown_occurrence`: a malformed
+# date, a date the series does not have, or a skipped one) → not over (409 `occurrence_past`
+# once `end <= now`; an occurrence in progress may still be answered) → the body (422
+# `invalid_rsvp`) → upsert plus, when the answer changed, one `rsvp` change row in the same flush.
+# A reason-only edit or the same answer again writes no change row. Counts only: no per-person
+# attendance history, statistics or streaks.
+
+RSVP_RESPONSES = RESPONSES
+REASON_MAX = 300
+
+
+def _invalid_rsvp(detail: str) -> UnprocessableError:
+    return UnprocessableError("invalid_rsvp", detail)
+
+
+async def _is_attendee(db: AsyncSession, meeting: Meeting, actor: Actor) -> bool:
+    """Whether the actor is in the meeting's audience now (D-33): every active non-system user
+    for `team`, the listed people for `selected`. The CLI is never an attendee."""
+    if isinstance(actor, SystemActor) or not actor.is_active or actor.is_system:
+        return False
+    if meeting.audience == "team":
+        return True
+    listed = await db.execute(
+        select(MeetingAttendee.user_id).where(
+            MeetingAttendee.meeting_id == meeting.id, MeetingAttendee.user_id == actor.id
+        )
+    )
+    return listed.scalar_one_or_none() is not None
+
+
+async def _answerable(
+    db: AsyncSession, actor: Actor, meeting_id: int, date_raw: str, at: datetime
+) -> tuple[Meeting, date, int]:
+    """The meeting, the occurrence key and the actor's id of an RSVP write, in the Pattern 3
+    order (module section comment)."""
+    meeting = await _visible_meeting(db, actor, meeting_id)
+    _not_cancelled(meeting)
+    if not await _is_attendee(db, meeting, actor):
+        raise ConflictError("not_an_attendee", "You are not invited to this meeting.")
+    assert not isinstance(actor, SystemActor)  # _is_attendee refused it
+    day = _occurrence_date(date_raw)
+    if day is None:
+        raise _unknown_occurrence()
+    exceptions = (await _exceptions(db, [meeting.id]))[meeting.id]
+    occ = recurrence.occurrence_on(rule_of(meeting), exceptions, day)
+    if occ is None or occ.status == "skipped":
+        raise _unknown_occurrence()
+    if occ.end <= at:
+        raise ConflictError(
+            "occurrence_past", "This occurrence is over, so it can no longer be answered."
+        )
+    return meeting, day, actor.id
+
+
+async def _rsvp_row(
+    db: AsyncSession, meeting_id: int, day: date, user_id: int
+) -> MeetingRsvp | None:
+    return (
+        await db.execute(
+            select(MeetingRsvp).where(
+                MeetingRsvp.meeting_id == meeting_id,
+                MeetingRsvp.occurrence_date == day,
+                MeetingRsvp.user_id == user_id,
+            )
+        )
+    ).scalar_one_or_none()
+
+
+def _reason(raw: object) -> str | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, str):
+        raise _invalid_rsvp("The reason must be text.")
+    text = raw.strip()
+    if not text:
+        return None
+    if len(text) > REASON_MAX:
+        raise _invalid_rsvp(f"Keep the reason under {REASON_MAX + 1} characters.")
+    return text
+
+
+async def set_rsvp(
+    db: AsyncSession,
+    *,
+    actor: Actor,
+    meeting_id: int,
+    date_raw: str,
+    response: object,
+    reason: object = None,
+    now: datetime | None = None,
+) -> OccurrenceDetailView:
+    """The actor's own answer (`going` | `maybe` | `cant`, with an optional reason of at most
+    300 characters, trimmed, blank = none) for one occurrence keyed by its original date
+    (D-18). Answers the occurrence with `my_rsvp` and the counts."""
+    at = _at(now)
+    meeting, day, me = await _answerable(db, actor, meeting_id, date_raw, at)
+    if not isinstance(response, str) or response not in RSVP_RESPONSES:
+        raise _invalid_rsvp("Answer going, maybe or cant.")
+    text = _reason(reason)
+    row = await _rsvp_row(db, meeting.id, day, me)
+    old = row.response if row is not None else None
+    if row is None:
+        db.add(
+            MeetingRsvp(
+                meeting_id=meeting.id,
+                occurrence_date=day,
+                user_id=me,
+                response=response,
+                reason=text,
+                updated_at=at,
+            )
+        )
+    elif row.response != response or row.reason != text:
+        row.response, row.reason, row.updated_at = response, text, at
+    if old != response:
+        _record(
+            db,
+            meeting=meeting,
+            actor_id=me,
+            kind="rsvp",
+            day=day,
+            payload={"user_id": me, "from": old, "to": response},
+            at=at,
+        )
+    await db.flush()
+    return await get_occurrence(db, actor=actor, meeting_id=meeting.id, date_raw=day.isoformat())
+
+
+async def clear_rsvp(
+    db: AsyncSession,
+    *,
+    actor: Actor,
+    meeting_id: int,
+    date_raw: str,
+    now: datetime | None = None,
+) -> OccurrenceDetailView:
+    """Clear the actor's own answer for one occurrence (the same checks as `set_rsvp`, without
+    a body). One `rsvp` change row `{from: <old>, to: null}` only when there was an answer."""
+    at = _at(now)
+    meeting, day, me = await _answerable(db, actor, meeting_id, date_raw, at)
+    row = await _rsvp_row(db, meeting.id, day, me)
+    if row is not None:
+        old = row.response
+        await db.delete(row)
+        _record(
+            db,
+            meeting=meeting,
+            actor_id=me,
+            kind="rsvp",
+            day=day,
+            payload={"user_id": me, "from": old, "to": None},
+            at=at,
+        )
+        await db.flush()
+    return await get_occurrence(db, actor=actor, meeting_id=meeting.id, date_raw=day.isoformat())

@@ -5,7 +5,8 @@ use). Only a lead creates, edits, cancels, skips, moves or restores (07-07): the
 `require_lead` before it looks the meeting up or reads the body, so a member's invalid body, or
 a missing meeting, is still 403 `forbidden`. Every signed-in user reads the meetings
 they may see (D-09): a meeting they may not see answers 404 `not_found`, like one that does not
-exist. Handlers commit; the service only flushes.
+exist. Any attendee answers an occurrence for themselves (RSVP, 07-08, D-18). Handlers commit;
+the service only flushes.
 
 The handler names drive the generated hook names (`useCreateMeetingMutation`,
 `useListMeetingsQuery`, …). The service module is imported whole so a handler name never
@@ -28,6 +29,7 @@ from ...schemas.meeting import (
     MeetingOccurrenceDetail,
     MeetingPatch,
     MeetingSeries,
+    RsvpPut,
     edit_result_out,
     occurrence_detail_out,
     occurrence_out,
@@ -182,6 +184,52 @@ async def delete_meeting_exception(
     """Undo a skip or a move (lead only; also on a cancelled meeting). Answers the restored
     occurrence. 404 `not_found` when there is nothing to undo; 409 `occurrence_past`."""
     view = await meeting_service.clear_exception(
+        db, actor=current_user, meeting_id=meeting_id, date_raw=occurrence_date
+    )
+    await db.commit()
+    return occurrence_detail_out(view)
+
+
+@router.put(
+    "/meetings/{meeting_id}/occurrences/{occurrence_date}/rsvp",
+    response_model=MeetingOccurrenceDetail,
+)
+async def put_meeting_rsvp(
+    meeting_id: int,
+    occurrence_date: str,
+    body: RsvpPut,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> MeetingOccurrenceDetail:
+    """Answer one occurrence for yourself (any attendee): `going`, `maybe` or `cant`, with an
+    optional reason. Allowed until the occurrence ends. Answers the occurrence with `my_rsvp`
+    and the counts. 404 `not_found` (a meeting you may not see); 409 `not_an_attendee`,
+    `meeting_cancelled`, `occurrence_past`; 422 `unknown_occurrence`, `invalid_rsvp`."""
+    view = await meeting_service.set_rsvp(
+        db,
+        actor=current_user,
+        meeting_id=meeting_id,
+        date_raw=occurrence_date,
+        response=body.response,
+        reason=body.reason,
+    )
+    await db.commit()
+    return occurrence_detail_out(view)
+
+
+@router.delete(
+    "/meetings/{meeting_id}/occurrences/{occurrence_date}/rsvp",
+    response_model=MeetingOccurrenceDetail,
+)
+async def delete_meeting_rsvp(
+    meeting_id: int,
+    occurrence_date: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> MeetingOccurrenceDetail:
+    """Clear your own answer for one occurrence (the same rules as answering). Answers the
+    occurrence."""
+    view = await meeting_service.clear_rsvp(
         db, actor=current_user, meeting_id=meeting_id, date_raw=occurrence_date
     )
     await db.commit()

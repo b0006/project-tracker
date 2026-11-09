@@ -457,6 +457,27 @@ const injectedRtkApi = api
         }),
         invalidatesTags: ["meetings"],
       }),
+      deleteMeetingRsvp: build.mutation<
+        DeleteMeetingRsvpApiResponse,
+        DeleteMeetingRsvpApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/meetings/${queryArg.meetingId}/occurrences/${queryArg.occurrenceDate}/rsvp`,
+          method: "DELETE",
+        }),
+        invalidatesTags: ["meetings"],
+      }),
+      putMeetingRsvp: build.mutation<
+        PutMeetingRsvpApiResponse,
+        PutMeetingRsvpApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/meetings/${queryArg.meetingId}/occurrences/${queryArg.occurrenceDate}/rsvp`,
+          method: "PUT",
+          body: queryArg.rsvpPut,
+        }),
+        invalidatesTags: ["meetings"],
+      }),
       listTimezones: build.query<ListTimezonesApiResponse, ListTimezonesApiArg>(
         {
           query: () => ({ url: `/meta/timezones` }),
@@ -1073,6 +1094,19 @@ export type PutMeetingExceptionApiArg = {
   meetingId: number;
   occurrenceDate: string;
   exceptionPut: ExceptionPut;
+};
+export type DeleteMeetingRsvpApiResponse =
+  /** status 200 Successful Response */ MeetingOccurrenceDetail;
+export type DeleteMeetingRsvpApiArg = {
+  meetingId: number;
+  occurrenceDate: string;
+};
+export type PutMeetingRsvpApiResponse =
+  /** status 200 Successful Response */ MeetingOccurrenceDetail;
+export type PutMeetingRsvpApiArg = {
+  meetingId: number;
+  occurrenceDate: string;
+  rsvpPut: RsvpPut;
 };
 export type ListTimezonesApiResponse =
   /** status 200 Successful Response */ TimezoneListResponse;
@@ -2042,6 +2076,11 @@ export type ExceptionPut = {
   /** YYYY-MM-DDTHH:MM in `tz` */
   start_local?: string | null;
 };
+export type RsvpPut = {
+  reason?: string | null;
+  /** going | maybe | cant */
+  response?: string | null;
+};
 export type TimezoneOption = {
   name: string;
   utc_offset_minutes: number;
@@ -2812,6 +2851,8 @@ export const {
   useLazyGetMeetingOccurrenceQuery,
   useDeleteMeetingExceptionMutation,
   usePutMeetingExceptionMutation,
+  useDeleteMeetingRsvpMutation,
+  usePutMeetingRsvpMutation,
   useListTimezonesQuery,
   useLazyListTimezonesQuery,
   useListPhasesQuery,
