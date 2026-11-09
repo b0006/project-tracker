@@ -32,5 +32,6 @@ export {
   teamToday,
   teamZoneLabel,
 } from './lib/teamTime'
+export { MINUTE_MS, useMinuteClock } from './lib/useMinuteClock'
 export { DailyPostBody } from './ui/DailyPostBody'
 export { DailyStatusLine } from './ui/DailyStatusLine'

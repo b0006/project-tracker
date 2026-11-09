@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { Alert, App, Button, Card, Flex, Grid, Input, Skeleton, Typography, theme } from 'antd'
 import type { TextAreaRef } from 'antd/es/input/TextArea'
 import {
@@ -8,6 +8,7 @@ import {
   isAfterDueOnWeekday,
   teamToday,
   useGetMyDailyQuery,
+  useMinuteClock,
   usePutMyDailyMutation,
   type DailyPost,
   type MyDailyResponse,
@@ -169,9 +170,6 @@ interface FieldsProps {
   reload: () => Promise<MyDailyResponse>
 }
 
-/** How often the form checks the team clock (the due line, and a day that turned). */
-const TICK_MS = 60_000
-
 /**
  * The fields, initialised from `GET /daily/me` and re-initialised from each save's answer. A later
  * refetch re-initialises a clean form silently; it never touches typed text. When it brings a new
@@ -196,20 +194,11 @@ const DailyFields = ({ daily, reload: reloadDaily }: FieldsProps) => {
   // The same, for render: a refetch that lands mid-save may already carry the save's own revision.
   const [submitting, setSubmitting] = useState(false)
   const fieldRefs = useRef<Partial<Record<Field, TextAreaRef | null>>>({})
-  const [now, setNow] = useState(() => Date.now())
-  // The latest reload for the timer, which must not restart on every render.
-  const reloadRef = useRef(reloadDaily)
-  useEffect(() => {
-    reloadRef.current = reloadDaily
+  // The team clock, once a minute (the due line, and a day that turned).
+  const now = useMinuteClock(true, () => {
+    // Team midnight passed: reload, and the new day lands through the branch below (U20).
+    if (teamToday(daily.tz) !== daily.day) void reloadDaily().catch(() => undefined)
   })
-  useEffect(() => {
-    const id = setInterval(() => {
-      setNow(Date.now())
-      // Team midnight passed: refetch, and the new day lands through the branch below (U20).
-      if (teamToday(daily.tz) !== daily.day) void reloadRef.current().catch(() => undefined)
-    }, TICK_MS)
-    return () => clearInterval(id)
-  }, [daily.day, daily.tz])
   // Dirty against what the server holds: the loaded or last saved post (empty with none).
   const dirty = !sameValues(values, valuesOf(post))
 

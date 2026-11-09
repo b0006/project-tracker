@@ -98,8 +98,11 @@ export const formatDayShort = (day: string, today?: string): string => {
     : label
 }
 
-/** True when `now` is at or past the server's `dueAt` (false for an unparseable one). */
-export const isPastDue = (dueAt: string, now: Date = new Date()): boolean => {
+/**
+ * True when `now` is at or past the server's `dueAt` (false for an unparseable one). `now` is the
+ * caller's clock (`useMinuteClock`), never read here, so a line using it turns on the clock's tick.
+ */
+export const isPastDue = (dueAt: string, now: Date): boolean => {
   const due = new Date(dueAt).getTime()
   return !Number.isNaN(due) && now.getTime() >= due
 }

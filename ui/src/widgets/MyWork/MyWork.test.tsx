@@ -1,5 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -359,6 +359,39 @@ describe('YourDailyCard (D-13, U27, U28)', () => {
     expect(screen.getByText(/You haven't posted today's daily\./)).toBeInTheDocument()
     expect(screen.queryByText('Due 13:00.')).not.toBeInTheDocument()
     expect(screen.queryByText(/late/i)).not.toBeInTheDocument()
+  })
+
+  it('turns the due line on its own clock at the due time, with no refetch', async () => {
+    // Only Date is faked; the card's one-minute interval is caught so the test steps it.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-11-11T09:59:30Z'))
+    let tick: (() => void) | undefined
+    const real = globalThis.setInterval
+    const spy = vi.spyOn(globalThis, 'setInterval').mockImplementation(((
+      fn: () => void,
+      ms?: number,
+      ...rest: unknown[]
+    ) => {
+      if (ms !== 60_000) return real(fn, ms, ...rest)
+      tick = fn
+      return 0
+    }) as unknown as typeof setInterval)
+    try {
+      renderDailyCard(myDaily({ day: '2026-11-11', due_at: '2026-11-11T10:00:00Z' }))
+      expect(await screen.findByText('Due 13:00.')).toBeInTheDocument()
+      const before = requests.filter((r) => r.path === '/daily/me').length
+      vi.setSystemTime(new Date('2026-11-11T10:00:30Z'))
+      act(() => {
+        tick?.()
+      })
+      expect(await screen.findByText('Not posted yet · due 13:00')).toHaveClass(
+        'ant-typography-warning',
+      )
+      expect(requests.filter((r) => r.path === '/daily/me')).toHaveLength(before)
+    } finally {
+      spy.mockRestore()
+      vi.useRealTimers()
+    }
   })
 
   it('keeps Not posted yet · due 13:00 secondary at the weekend, even past the due time', async () => {

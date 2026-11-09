@@ -7,6 +7,7 @@ import {
   isAfterDueOnWeekday,
   isPastDue,
   useGetMyDailyQuery,
+  useMinuteClock,
 } from '@/entities/Daily'
 import { getRouteDaily } from '@/shared/const/router'
 
@@ -31,6 +32,8 @@ export const YourDailyCard = () => {
     refetchOnMountOrArgChange: true,
     refetchOnFocus: true,
   })
+  // The form's clock: the due line turns at the due time on a page left open (no refetch).
+  const now = useMinuteClock()
 
   let body
   if (!data) {
@@ -52,8 +55,9 @@ export const YourDailyCard = () => {
     const due = formatTeamTime(data.due_at, data.tz)
     // The form's rule (UI-SPEC "Not posted"): "Due 13:00." before the due time, then "Not posted
     // yet · due 13:00", in warning text only on a weekday, secondary otherwise; never "late".
-    const pastDue = isPastDue(data.due_at)
-    const warn = isAfterDueOnWeekday(data.day, data.due_at)
+    const at = new Date(now)
+    const pastDue = isPastDue(data.due_at, at)
+    const warn = isAfterDueOnWeekday(data.day, data.due_at, at)
     body = (
       <Flex vertical gap={8} align="flex-start">
         <Text>
