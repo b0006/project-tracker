@@ -40,6 +40,7 @@ from .tools.tickets import (
     update_ticket,
     whoami,
 )
+from .tools.tz import tz_coverage
 from .tools.users import set_user_active, set_user_role
 
 __all__ = [
@@ -81,6 +82,7 @@ __all__ = [
     "ticket_dev_status",
     "ticket_history",
     "tools",
+    "tz_coverage",
     "update_ticket",
     "whoami",
 ]
