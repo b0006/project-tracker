@@ -837,7 +837,7 @@ describe('TzPage: Items states', () => {
   it("while the next filter loads after an empty answer, shows the skeleton, not the old 'No items match'", async () => {
     renderPage(overview(), { items: [[], 'pending'], url: '/tz?status=DROPPED' })
     expect(await screen.findByText('No items match these filters.')).toBeInTheDocument()
-    expect(document.getElementById('tz-items-heading')).toHaveTextContent(/^Items0$/)
+    expect(document.getElementById('tz-items-heading')).toHaveTextContent(/^Items 0$/)
     const empty = screen.getByText('No items match these filters.').closest('.ant-empty') as HTMLElement
     fireEvent.click(within(empty).getByRole('button', { name: 'Clear filters' }))
     await waitFor(() => expect(itemsRequests()).toHaveLength(2))
@@ -947,6 +947,8 @@ describe('TzPage: jumps into Items', () => {
     expect(scroll.mock.contexts).toContain(anchor())
     expect(anchor().style.scrollMarginTop).toBe('80px')
     expect(document.getElementById('tz-items-heading')).toHaveFocus()
+    expect(document.getElementById('tz-items-heading')).toHaveAttribute('role', 'heading')
+    expect(document.getElementById('tz-items-heading')).toHaveAttribute('aria-level', '2')
     await waitFor(() =>
       expect(itemsRequests()).toEqual(['/tz/items?scope=required&section=CHAT&status=DONE']),
     )

@@ -142,7 +142,9 @@ describe('TzCoverage: Sections card', () => {
       'ZZ',
     ])
     const card = screen.getByRole('list', { name: 'Sections' }).closest('.ant-card') as HTMLElement
-    expect(card.querySelector('.ant-card-head')).toHaveTextContent('Sections4')
+    expect(card.querySelector('.ant-card-head')).toHaveTextContent('Sections 4')
+    // Card titles are headings, one level above the Items group headings (UI-SPEC §8).
+    expect(within(card).getByRole('heading', { level: 2, name: 'Sections 4' })).toBeInTheDocument()
   })
 
   it("shows a section's done %, its bar and its counts, keeping zero parts", () => {
@@ -211,7 +213,8 @@ describe('TzCoverage: Uncovered card', () => {
   it('lists the uncovered items with code link, status, Optional and the clamped text', () => {
     renderCoverage()
     const card = uncoveredList().closest('.ant-card') as HTMLElement
-    expect(card.querySelector('.ant-card-head')).toHaveTextContent('Uncovered2')
+    expect(card.querySelector('.ant-card-head')).toHaveTextContent('Uncovered 2')
+    expect(within(card).getByRole('heading', { level: 2, name: 'Uncovered 2' })).toBeInTheDocument()
     expect(
       within(card).getByText(
         'Items in scope with no ticket, in spec order. Link a ticket to one from the ticket page.',
@@ -239,7 +242,7 @@ describe('TzCoverage: Uncovered card', () => {
     expect(within(rows[9]).getByRole('link', { name: 'TZ-CHAT-10' })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'TZ-CHAT-11' })).toBeNull()
     const card = uncoveredList().closest('.ant-card') as HTMLElement
-    expect(card.querySelector('.ant-card-head')).toHaveTextContent('Uncovered12')
+    expect(card.querySelector('.ant-card-head')).toHaveTextContent('Uncovered 12')
   })
 
   it('says so when every item in scope has a ticket', () => {

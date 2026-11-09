@@ -414,9 +414,14 @@ export const ItemsCard = ({
   }
 
   const title = (
-    <div id="tz-items-heading" ref={headingRef} tabIndex={-1} style={{ outline: 'none' }}>
-      {count === undefined ? 'Items' : <CountTitle title="Items" count={count} unit="item" />}
-    </div>
+    <CountTitle
+      id="tz-items-heading"
+      ref={headingRef}
+      tabIndex={-1}
+      title="Items"
+      count={count}
+      unit="item"
+    />
   )
   return (
     <Card title={title} styles={cardBody}>

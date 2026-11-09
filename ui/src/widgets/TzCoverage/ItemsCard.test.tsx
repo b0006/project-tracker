@@ -131,8 +131,13 @@ describe('ItemsCard: rows', () => {
     await list()
     expect(requests).toEqual(['/tz/items?scope=required'])
     const head = document.querySelector('.ant-card-head') as HTMLElement
-    expect(head).toHaveTextContent('Items3')
+    expect(head).toHaveTextContent('Items 3')
     expect(within(head).getByTitle('3 items')).toBeInTheDocument()
+    // The jump target is the card's level-2 heading (UI-SPEC §8).
+    expect(within(head).getByRole('heading', { level: 2, name: 'Items 3' })).toHaveAttribute(
+      'id',
+      'tz-items-heading',
+    )
   })
 
   it('renders the rows in the server order with a group heading before each section', async () => {
