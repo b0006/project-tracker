@@ -4,10 +4,17 @@ import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { DailyDayResponse, DailyPost, DailyUser } from '@/entities/Daily'
+import type {
+  DailyDayResponse,
+  DailyHistoryResponse,
+  DailyPost,
+  DailyUser,
+  MyDailyResponse,
+} from '@/entities/Daily'
 import { authReducer, setUser, type User } from '@/entities/User'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { DailyDayView } from './DailyDayView'
+import { DailyHistory } from './DailyHistory'
 import { DayNavigator } from './DayNavigator'
 
 class NoopResizeObserver {
@@ -156,9 +163,7 @@ describe('DailyDayView: the team day', () => {
       '/daily?user=6',
     )
     // Not posted comes after the posts.
-    expect(
-      list.compareDocumentPosition(notPosted) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy()
+    expect(list.compareDocumentPosition(notPosted) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('links a resolved UL-1 to its ticket and leaves the unresolved UL-9 and PR #23 as text', async () => {
@@ -432,5 +437,209 @@ describe('DayNavigator', () => {
     fireEvent.change(input, { target: { value: '' } })
     fireEvent.change(input, { target: { value: '2026-11-11' } })
     expect(onChange).not.toHaveBeenCalled()
+  })
+})
+
+// --- History (05.4-12) -------------------------------------------------------------------------
+
+const myDaily: MyDailyResponse = {
+  day: '2026-11-10',
+  tz: 'Europe/Moscow',
+  due_at: '2026-11-10T10:00:00Z',
+  revision: null,
+  post: null,
+}
+
+const history = (over: Partial<DailyHistoryResponse> = {}): DailyHistoryResponse => ({
+  user: OLYA,
+  from_day: '2026-10-28',
+  to_day: '2026-11-10',
+  older: true,
+  posts: [
+    post(OLYA, { id: 1, day: '2026-11-10', progress: 'Ревью UL-41' }),
+    post(OLYA, {
+      id: 2,
+      day: '2026-11-06',
+      progress: 'Старое',
+      posted_at: '2026-11-06T08:15:00Z',
+      updated_at: '2026-11-06T08:15:00Z',
+    }),
+  ],
+  ...over,
+})
+
+// The window before the first one: Oct 14..27, the first post ever on Oct 20.
+const olderWindow = history({
+  from_day: '2026-10-14',
+  to_day: '2026-10-27',
+  older: false,
+  posts: [post(OLYA, { id: 3, day: '2026-10-20', progress: 'Самый первый' })],
+})
+
+/** `GET /daily/history` answers `answer(before)` (`before` null for the newest window). */
+const renderHistory = (answer: (before: string | null) => Answer, user = '5') => {
+  const store = configureStore({
+    reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
+    middleware: (gDM) => gDM().concat(rtkApi.middleware),
+  })
+  store.dispatch(setUser(me))
+  fetchMock.mockImplementation(async (input: unknown) => {
+    const req = input as Request
+    const url = new URL(req.url)
+    const path = url.pathname.replace(/^\/api\/v1/, '')
+    requests.push(`${path}${url.search}`)
+    if (path === '/daily/me') return json(200, myDaily)
+    if (path === '/daily/history') {
+      const next = answer(url.searchParams.get('before'))
+      return json(next.status, next.body)
+    }
+    return json(404, { detail: 'nope', code: 'not_found' })
+  })
+  return render(
+    <Provider store={store}>
+      <MemoryRouter initialEntries={[`/daily?user=${user}`]}>
+        <App>
+          <Routes>
+            <Route path="/daily" element={<DailyHistory user={user} />} />
+          </Routes>
+        </App>
+      </MemoryRouter>
+    </Provider>,
+  )
+}
+
+const ok = (body: DailyHistoryResponse): Answer => ({ status: 200, body })
+const historyRequests = () => requests.filter((r) => r.startsWith('/daily/history'))
+
+describe('DailyHistory', () => {
+  it('shows post cards newest first, weekday gaps as quiet rows and no weekend gaps', async () => {
+    renderHistory(() => ok(history()))
+    expect(await screen.findByText('Tue, Nov 10 · posted 10:42')).toBeInTheDocument()
+    expect(screen.getByText('Fri, Nov 6 · posted 11:15')).toBeInTheDocument()
+    expect(screen.getByText('Ревью UL-41')).toBeInTheDocument()
+    expect(screen.getByText('Mon, Nov 9 — no daily')).toBeInTheDocument()
+    expect(screen.getByText('Thu, Nov 5 — no daily')).toBeInTheDocument()
+    expect(screen.getByText('Wed, Oct 28 — no daily')).toBeInTheDocument()
+    expect(
+      screen.queryByText(/Sat, Nov 7|Sun, Nov 8|Sat, Oct 31|Sun, Nov 1/),
+    ).not.toBeInTheDocument()
+    // Newest first: the Nov 10 card, then the Nov 9 gap, then the Nov 6 card.
+    const order = [
+      'Tue, Nov 10 · posted 10:42',
+      'Mon, Nov 9 — no daily',
+      'Fri, Nov 6 · posted 11:15',
+    ]
+    const nodes = order.map((t) => screen.getByText(t))
+    for (let i = 1; i < nodes.length; i++) {
+      expect(
+        nodes[i - 1].compareDocumentPosition(nodes[i]) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+    }
+    // No counts, streaks or "missed" words.
+    expect(screen.queryByText(/missed|streak|late/i)).not.toBeInTheDocument()
+    expect(historyRequests()).toEqual(['/daily/history?user=5&limit=14'])
+  })
+
+  it('leaves out a gap row for today, which is not missed yet', async () => {
+    renderHistory(() => ok(history({ posts: [history().posts[1]] })))
+    expect(await screen.findByText('Mon, Nov 9 — no daily')).toBeInTheDocument()
+    expect(screen.queryByText('Tue, Nov 10 — no daily')).not.toBeInTheDocument()
+  })
+
+  it('Show older dailies asks for before = the oldest loaded day and appends; then No older dailies.', async () => {
+    renderHistory((before) => ok(before === '2026-10-28' ? olderWindow : history()))
+    fireEvent.click(await screen.findByRole('button', { name: 'Show older dailies' }))
+    expect(await screen.findByText('Tue, Oct 20 · posted 10:42')).toBeInTheDocument()
+    expect(historyRequests()).toEqual([
+      '/daily/history?user=5&limit=14',
+      '/daily/history?user=5&before=2026-10-28&limit=14',
+    ])
+    // The first window stays; the older one is appended after it.
+    expect(screen.getByText('Tue, Nov 10 · posted 10:42')).toBeInTheDocument()
+    expect(screen.getByText('Tue, Oct 27 — no daily')).toBeInTheDocument()
+    expect(screen.getByText('Wed, Oct 21 — no daily')).toBeInTheDocument()
+    // Nothing before the first post ever: those days were not missed dailies.
+    expect(screen.queryByText('Mon, Oct 19 — no daily')).not.toBeInTheDocument()
+    expect(screen.getByText('No older dailies.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Show older dailies' })).not.toBeInTheDocument()
+  })
+
+  it('says No older dailies. with no button when the first window is the whole history', async () => {
+    renderHistory(() => ok(history({ older: false })))
+    expect(await screen.findByText('No older dailies.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Show older dailies' })).not.toBeInTheDocument()
+    // Before the first post (Nov 6) there are no gap rows.
+    expect(screen.queryByText('Thu, Nov 5 — no daily')).not.toBeInTheDocument()
+  })
+
+  it("says {name} hasn't posted a daily yet. for a person with no dailies", async () => {
+    renderHistory(() => ok(history({ posts: [], older: false })))
+    expect(await screen.findByText("Olya hasn't posted a daily yet.")).toBeInTheDocument()
+    expect(screen.queryByText(/— no daily/)).not.toBeInTheDocument()
+    expect(screen.queryByText('No older dailies.')).not.toBeInTheDocument()
+  })
+
+  it("shows the 404 Result for a server 404: We couldn't find that person. + Back to today", async () => {
+    renderHistory(() => ({ status: 404, body: { detail: 'User not found', code: 'not_found' } }))
+    expect(await screen.findByText("We couldn't find that person.")).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Back to today' })).toHaveClass('ant-btn-primary')
+  })
+
+  it("says Couldn't load this history. and Reload history loads it", async () => {
+    let fail = true
+    renderHistory(() =>
+      fail ? { status: 500, body: { detail: 'boom', code: 'internal_error' } } : ok(history()),
+    )
+    expect(await screen.findByText("Couldn't load this history.")).toBeInTheDocument()
+    fail = false
+    fireEvent.click(screen.getByRole('button', { name: 'Reload history' }))
+    expect(await screen.findByText('Tue, Nov 10 · posted 10:42')).toBeInTheDocument()
+  })
+
+  it("shows Couldn't load this history. for an older window that fails, the newer posts stay", async () => {
+    renderHistory((before) =>
+      before ? { status: 500, body: { detail: 'boom', code: 'internal_error' } } : ok(history()),
+    )
+    fireEvent.click(await screen.findByRole('button', { name: 'Show older dailies' }))
+    expect(await screen.findByText("Couldn't load this history.")).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Reload history' })).toBeInTheDocument()
+    expect(screen.getByText('Tue, Nov 10 · posted 10:42')).toBeInTheDocument()
+  })
+
+  it('shows a skeleton while the history loads', () => {
+    fetchMock.mockImplementation(() => new Promise(() => {}))
+    const store = configureStore({
+      reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
+      middleware: (gDM) => gDM().concat(rtkApi.middleware),
+    })
+    render(
+      <Provider store={store}>
+        <MemoryRouter>
+          <DailyHistory user="5" />
+        </MemoryRouter>
+      </Provider>,
+    )
+    expect(screen.getByTestId('daily-history-loading')).toBeInTheDocument()
+  })
+
+  it('shows your own posts read-only: no form, no edit control', async () => {
+    renderHistory(
+      () => ok(history({ user: MAX, posts: [post(MAX, { id: 9, progress: 'Моё' })] })),
+      'me',
+    )
+    expect(await screen.findByText('Моё')).toBeInTheDocument()
+    expect(screen.queryAllByRole('textbox')).toHaveLength(0)
+    expect(
+      screen.queryByRole('button', { name: /edit|save|post daily|delete/i }),
+    ).not.toBeInTheDocument()
+    expect(historyRequests()[0]).toBe('/daily/history?user=me&limit=14')
+  })
+
+  it('renders untrusted markup in a history post as text', async () => {
+    renderHistory(() =>
+      ok(history({ posts: [post(OLYA, { id: 4, progress: '<img src=x onerror=alert(1)>' })] })),
+    )
+    expect(await screen.findByText('Tue, Nov 10 · posted 10:42')).toBeInTheDocument()
+    expect(document.querySelector('img')).toBeNull()
   })
 })

@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Flex, Typography, theme } from 'antd'
+import { useSelector } from 'react-redux'
+import { Flex, Grid, Select, Typography, theme } from 'antd'
 import {
   formatDayShort,
   formatTeamTime,
@@ -9,35 +10,54 @@ import {
   useGetDailyDayQuery,
   useGetMyDailyQuery,
 } from '@/entities/Daily'
+import { selectUser } from '@/entities/User'
 import { PostDailyForm } from '@/features/PostDaily'
-import { DailyDayView, DayNavigator } from '@/widgets/DailyFeed'
+import {
+  DailyDayView,
+  DailyHistory,
+  DailyHistoryHeading,
+  DayNavigator,
+  HistoryNotFound,
+} from '@/widgets/DailyFeed'
 import { APP_NAME } from '@/shared/const/app'
 import { getRouteDaily } from '@/shared/const/router'
 import { useDocumentTitle } from '@/shared/lib/hooks'
 
 const { Title, Text } = Typography
 
+// A user id or `me` (U21 for people): anything else never reaches the server.
+const USER_RE = /^(\d+|me)$/
+
 /**
  * The async daily (D-13; UI-SPEC "Daily page (/daily)", Interaction Contracts 1 and 6): today's
  * form, then the day navigator and the team's posts for the day with who has not posted
- * (05.4-11). `?day=` shows a past day, read-only, with no form (D-10). The person history
- * arrives in 05.4-12.
+ * (05.4-11). `?day=` shows a past day, read-only, with no form (D-10). `?user=` switches to that
+ * person's history (05.4-12, D-12): no form, no navigator, no edit control; it wins over `?day=`.
+ * The Person history Select (the day view's people) sits in the header row on both views.
  *
  * `?day=` must be a strict `YYYY-MM-DD`, a real date, up to the server's today (from `/daily/me`,
  * else the last `/daily` answer; never the browser's date). A malformed or future value is
  * replaced by today (`replace`) before any request for it (U21); the server re-checks
- * (`invalid_day`).
+ * (`invalid_day`). `?user=` must be all digits or `me`; anything else is the 404 Result with no
+ * request (T-05.4-58); the server re-checks and answers 404 for unknown and system people.
  */
 export const DailyPage = () => {
   useDocumentTitle(`Daily · ${APP_NAME}`)
   const { token } = theme.useToken()
   const navigate = useNavigate()
   const [params] = useSearchParams()
+  const screens = Grid.useBreakpoint()
+  const me = useSelector(selectUser)
   // The same `GET /daily/me` the form reads (one request): the team day, due time and zone.
   const { data, isError: meFailed } = useGetMyDailyQuery()
   const zone = teamZoneLabel(data?.tz)
 
-  const asked = params.get('day')
+  // `?user=`: the history view. Checked before any request (T-05.4-58).
+  const person = params.get('user')
+  const history = person !== null
+  const personOk = person !== null && USER_RE.test(person)
+  // The history view ignores `?day=` (no day view, no navigator there).
+  const asked = history ? null : params.get('day')
   const today = data?.day
   const bad = asked !== null && (!isDay(asked) || (today !== undefined && asked > today))
   // A well-formed day waits for today before its request, unless `/daily/me` failed (then the
@@ -46,9 +66,16 @@ export const DailyPage = () => {
   const day = asked ?? undefined
   // The day view's own answer (same cache entry, no second request), for today when
   // `/daily/me` did not load.
-  const { viewToday } = useGetDailyDayQuery(
+  // The same entry also lists the people for the Person history Select (active, non-system).
+  const { viewToday, people } = useGetDailyDayQuery(
     { day },
-    { skip: bad || waiting, selectFromResult: (r) => ({ viewToday: r.currentData?.today }) },
+    {
+      skip: bad || waiting,
+      selectFromResult: (r) => ({
+        viewToday: r.currentData?.today,
+        people: r.currentData?.people,
+      }),
+    },
   )
   const knownToday = today ?? viewToday
   const onToday = asked === null || asked === knownToday
@@ -60,26 +87,64 @@ export const DailyPage = () => {
   // A push, so Back returns to the day before; today drops `?day=`.
   const goToDay = (next: string) =>
     navigate(getRouteDaily(next === knownToday ? {} : { day: next }))
+  // A push too, so Back returns to the day or the person before.
+  const goToPerson = (id: number) => navigate(getRouteDaily({ user: id }))
+  const selected =
+    person === 'me' ? me?.id : personOk && person !== null ? Number(person) : undefined
+  const options = (people ?? []).map((p) => ({
+    value: p.user.id,
+    label: p.user.name,
+  }))
+  const personSelect = (
+    <Select
+      aria-label="Person history"
+      placeholder="Show a person's history"
+      showSearch
+      optionFilterProp="label"
+      options={options}
+      value={options.some((o) => o.value === selected) ? selected : undefined}
+      onChange={(id: number) => goToPerson(id)}
+      style={{ width: screens.md ? 240 : '100%' }}
+    />
+  )
+
+  if (history) {
+    return (
+      <Flex vertical gap={24}>
+        <Flex justify="space-between" align="flex-start" gap={16} wrap>
+          <div style={{ minWidth: 0, flex: '1 1 auto' }}>
+            <DailyHistoryHeading user={person} skip={!personOk} />
+          </div>
+          {personSelect}
+        </Flex>
+        {personOk ? <DailyHistory key={person} user={person} /> : <HistoryNotFound />}
+      </Flex>
+    )
+  }
+
   return (
     <Flex vertical gap={24}>
-      <div style={{ minWidth: 0 }}>
-        <Flex align="baseline" gap={8} wrap>
-          <Title level={3} style={{ margin: 0 }}>
-            Daily
-          </Title>
-          {data && (
-            // Every daily time in TEAM_TZ, the zone named once here (U12).
-            <Text type="secondary">
-              {formatDayShort(data.day)} · due {formatTeamTime(data.due_at, data.tz)}
-              {zone ? ` ${zone} time` : ''}
-            </Text>
-          )}
-        </Flex>
-        <Text type="secondary" style={{ display: 'block', fontSize: token.fontSizeSM }}>
-          Progress, blockers and help, written once a day instead of a meeting. Mention tickets as
-          UL-41.
-        </Text>
-      </div>
+      <Flex justify="space-between" align="flex-start" gap={16} wrap>
+        <div style={{ minWidth: 0, flex: '1 1 auto' }}>
+          <Flex align="baseline" gap={8} wrap>
+            <Title level={3} style={{ margin: 0 }}>
+              Daily
+            </Title>
+            {data && (
+              // Every daily time in TEAM_TZ, the zone named once here (U12).
+              <Text type="secondary">
+                {formatDayShort(data.day)} · due {formatTeamTime(data.due_at, data.tz)}
+                {zone ? ` ${zone} time` : ''}
+              </Text>
+            )}
+          </Flex>
+          <Text type="secondary" style={{ display: 'block', fontSize: token.fontSizeSM }}>
+            Progress, blockers and help, written once a day instead of a meeting. Mention tickets as
+            UL-41.
+          </Text>
+        </div>
+        {personSelect}
+      </Flex>
       {onToday && <PostDailyForm />}
       {knownToday && (
         <DayNavigator

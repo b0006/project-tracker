@@ -2,15 +2,14 @@ import { configureStore } from '@reduxjs/toolkit'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
-import {
-  MemoryRouter,
-  Route,
-  Routes,
-  useLocation,
-  useNavigationType,
-} from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { DailyDayResponse, DailyPost, MyDailyResponse } from '@/entities/Daily'
+import type {
+  DailyDayResponse,
+  DailyHistoryResponse,
+  DailyPost,
+  MyDailyResponse,
+} from '@/entities/Daily'
 import { authReducer, setUser, type User } from '@/entities/User'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { DailyPage } from './DailyPage'
@@ -109,12 +108,14 @@ const LocationProbe = () => {
 const location = () => screen.getByTestId('location').textContent
 
 // `GET /daily/me` answers `loaded`; `PUT /daily/me` answers `saved`; `GET /daily` answers `day`
-// (a function of the `day` query value, `null` when absent).
+// (a function of the `day` query value, `null` when absent); `GET /daily/history` answers
+// `history` (a function of the `user` query value), 404 `not_found` when absent.
 const renderPage = (
   loaded: MyDailyResponse,
   saved: DailyPost = post(),
   day: DailyDayResponse | ((asked: string | null) => DailyDayResponse) = dayView(),
   entry = '/daily',
+  history?: (user: string | null) => DailyHistoryResponse,
 ) => {
   const store = configureStore({
     reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
@@ -132,6 +133,9 @@ const renderPage = (
     if (path === '/daily/me' && req.method === 'PUT') return json(200, saved)
     if (path === '/daily' && req.method === 'GET') {
       return json(200, typeof day === 'function' ? day(url.searchParams.get('day')) : day)
+    }
+    if (path === '/daily/history' && req.method === 'GET' && history) {
+      return json(200, history(url.searchParams.get('user')))
     }
     return json(404, { detail: 'nope', code: 'not_found' })
   })
@@ -175,7 +179,10 @@ describe('DailyPage', () => {
       'placeholder',
       'Блокер: …',
     )
-    expect(screen.getByRole('textbox', { name: 'Help' })).toHaveAttribute('placeholder', 'Помощь: …')
+    expect(screen.getByRole('textbox', { name: 'Help' })).toHaveAttribute(
+      'placeholder',
+      'Помощь: …',
+    )
     expect(screen.getAllByText('0 / 2,000')).toHaveLength(3)
     expect(requests.map((r) => r.path)).toContain('/daily/me')
   })
@@ -314,5 +321,103 @@ describe('DailyPage: days', () => {
     expect(await screen.findByRole('textbox', { name: 'Progress' })).toBeInTheDocument()
     expect(await screen.findByRole('heading', { level: 5, name: 'Today' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Next day/ })).toBeDisabled()
+  })
+})
+
+const OLYA = { id: 5, username: 'olya', name: 'Olya', avatar_color: null }
+const MAX = { id: 4, username: 'max', name: 'Max', avatar_color: null }
+
+const olyaHistory = (user: string | null): DailyHistoryResponse => ({
+  user: user === 'me' ? MAX : OLYA,
+  from_day: '2026-10-27',
+  to_day: '2026-11-09',
+  older: false,
+  posts: [
+    post({
+      id: 30,
+      user: user === 'me' ? MAX : OLYA,
+      day: '2026-11-06',
+      progress: user === 'me' ? 'Моя пятница' : 'Пятница Оли',
+      posted_at: '2026-11-06T07:42:00Z',
+    }),
+  ],
+})
+
+const historyRequests = () => requests.filter((r) => r.path === '/daily/history')
+
+describe('DailyPage: person history', () => {
+  it('?user=5 shows the breadcrumb, the title and the history, with no form and no navigator', async () => {
+    renderPage(myDaily(null), post(), dayView(), '/daily?user=5', olyaHistory)
+    expect(
+      await screen.findByRole('heading', { level: 3, name: "Olya's dailies" }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Daily' })).toHaveAttribute('href', '/daily')
+    expect(screen.getByText('Fri, Nov 6 · posted 10:42')).toBeInTheDocument()
+    expect(screen.getByText('Пятница Оли')).toBeInTheDocument()
+    expect(screen.queryByRole('textbox', { name: 'Progress' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Previous day/ })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Day')).not.toBeInTheDocument()
+    expect(historyRequests().map((r) => r.search)).toEqual(['?user=5&limit=14'])
+  })
+
+  it('?user=me shows your own history, read-only', async () => {
+    renderPage(myDaily(null), post(), dayView(), '/daily?user=me', olyaHistory)
+    expect(
+      await screen.findByRole('heading', { level: 3, name: "Max's dailies" }),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Моя пятница')).toBeInTheDocument()
+    expect(screen.queryAllByRole('textbox')).toHaveLength(0)
+    expect(historyRequests().map((r) => r.search)).toEqual(['?user=me&limit=14'])
+  })
+
+  it.each(['abc', '', '5x', '-1'])(
+    "?user=%s shows We couldn't find that person. without asking the server",
+    async (bad) => {
+      renderPage(myDaily(null), post(), dayView(), `/daily?user=${bad}`, olyaHistory)
+      expect(await screen.findByText("We couldn't find that person.")).toBeInTheDocument()
+      expect(screen.queryByRole('textbox', { name: 'Progress' })).not.toBeInTheDocument()
+      await waitFor(() => expect(requests.some((r) => r.path === '/daily/me')).toBe(true))
+      expect(historyRequests()).toHaveLength(0)
+      fireEvent.click(screen.getByRole('button', { name: 'Back to today' }))
+      expect(location()).toBe('PUSH ')
+      expect(await screen.findByRole('textbox', { name: 'Progress' })).toBeInTheDocument()
+    },
+  )
+
+  it("shows the same Result for the server's 404", async () => {
+    renderPage(myDaily(null), post(), dayView(), '/daily?user=999')
+    expect(await screen.findByText("We couldn't find that person.")).toBeInTheDocument()
+    expect(historyRequests().map((r) => r.search)).toEqual(['?user=999&limit=14'])
+  })
+
+  it('the Person history Select lists the day view people and pushes ?user=<id>', async () => {
+    renderPage(myDaily(null), post(), dayView(), '/daily', olyaHistory)
+    const select = await screen.findByLabelText('Person history')
+    expect(screen.getByText("Show a person's history")).toBeInTheDocument()
+    await screen.findByRole('heading', { level: 5, name: 'Today' })
+    fireEvent.mouseDown(select)
+    const option = await waitFor(() => {
+      const el = Array.from(document.querySelectorAll('.ant-select-item-option')).find(
+        (o) => o.textContent === 'Olya',
+      )
+      expect(el).toBeDefined()
+      return el as HTMLElement
+    })
+    expect(
+      Array.from(document.querySelectorAll('.ant-select-item-option')).map((o) => o.textContent),
+    ).toEqual(['Olya', 'Max'])
+    fireEvent.click(option)
+    expect(location()).toBe('PUSH ?user=5')
+    expect(
+      await screen.findByRole('heading', { level: 3, name: "Olya's dailies" }),
+    ).toBeInTheDocument()
+  })
+
+  it('a post name link on the day view opens that history', async () => {
+    renderPage(myDaily(null), post(), dayView(), '/daily', olyaHistory)
+    const link = await screen.findByRole('link', { name: 'Olya' })
+    fireEvent.click(link)
+    expect(location()).toBe('PUSH ?user=5')
+    expect(await screen.findByText('Пятница Оли')).toBeInTheDocument()
   })
 })
