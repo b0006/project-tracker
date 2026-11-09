@@ -23,6 +23,7 @@ from httpx import AsyncClient
 from sqlalchemy import select, text
 
 from src.core.db import SessionLocal
+from src.core.tz_codes import code_key
 from src.models import ActivityEvent, Ticket, TicketImport, TicketTzLink, TzItem, TzLinkImport
 from src.services import roadmap_service
 
@@ -470,14 +471,14 @@ async def test_a_ticket_near_the_30_link_cap_gets_what_fits(client: AsyncClient,
     assert recorded == set(added)  # the left-out ones can be added once there is room
 
 
-async def _second_import_row(ticket_id: int, refs: list[str]) -> int:
-    """A second `ticket_imports` row on a ticket that already has one (nothing makes
+async def _second_import_row(ticket_id: int, refs: list[str], n: int = 2) -> int:
+    """A second (or `n`-th) `ticket_imports` row on a ticket that already has one (nothing makes
     `ticket_imports.ticket_id` unique); returns its id."""
     async with SessionLocal() as db:
         row = TicketImport(
             ticket_id=ticket_id,
             source=roadmap_service.IMPORT_SOURCE,
-            source_key=f"second-row-{ticket_id}",
+            source_key=f"row-{n}-{ticket_id}",
             tz_refs=refs,
         )
         db.add(row)
@@ -561,9 +562,41 @@ async def test_a_link_removed_after_one_row_recorded_it_is_not_put_back_by_anoth
     await _second_import_row(ticket_id, [removed])
 
     report = await _tz_ok(client, lead_auth, doc, apply=True)
+    # One skip per ticket and code, but each row's pair is counted (R2 IN-03): every (import row,
+    # code) pair is counted once, under add, already or skipped_removed.
     assert report["link_skips"] == [{"ticket_key": key, "code": removed}]
-    assert report["links"]["add"] == 0 and report["links"]["skipped_removed"] == 1
+    pairs = len(_expected_pairs(doc)) + 1  # the second row's one pair
+    assert report["links"] == {"add": 0, "already": pairs - 2, "skipped_removed": 2}
+    assert sum(report["links"].values()) == pairs
     assert await _links_of(ticket_id) == set(kept)
+
+
+async def test_two_rows_on_one_ticket_give_each_warning_once(client: AsyncClient, lead_auth):
+    """R2 IN-03: rows on one ticket that name the same unknown code and the same malformed ref,
+    or that both run out of room, give one warning line each, not one per row."""
+    doc = _tz_doc()
+    await _tz_ok(client, lead_auth, doc, apply=True)
+    await _import_roadmap(client, lead_auth)
+    _, ticket_id, _, refs = next(r for r in await _imported_tickets() if len(r[3]) == 10)
+    key = f"UL-{ticket_id}"
+    extra = [i["id"] for i in doc["tz_requirements"] if i["id"] not in refs][:25]
+    for n in (2, 3):
+        await _second_import_row(ticket_id, ["TZ-ZZ-99", "nope", *extra], n)
+
+    report = await _tz_ok(client, lead_auth, doc)
+    mine = [w for w in report["warnings"] if w.startswith(f"{key}:")]
+    assert mine == [
+        f"{key}: a ТЗ ref that is not a ТЗ code; skipped.",
+        f"{key}: no ТЗ item has the code TZ-ZZ-99; not linked.",
+        f"{key}: would go over 30 ТЗ links; "
+        f"{', '.join(sorted(extra[20:], key=code_key))} not linked.",
+    ]
+    # The second extra row adds nothing: the first one's 20 adds are already counted for it.
+    pairs = len(_expected_pairs(doc)) + 2 * len(extra)
+    links = report["links"]
+    assert links["add"] == len(_expected_pairs(doc)) + 20
+    assert links["already"] == 20 and links["skipped_removed"] == 0
+    assert sum(links.values()) == pairs - 2 * 5  # the 5 left out on each row are not counted
 
 
 def _one(**fields) -> dict:

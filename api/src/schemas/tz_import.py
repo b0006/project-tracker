@@ -90,7 +90,8 @@ class TzImportLinkCounts(BaseModel):
     add: int
     # Linked already: by an earlier import, or by hand for a ref the file also has.
     already: int
-    # Linked by an earlier import and removed since: never put back (D-04).
+    # Linked by an earlier import and removed since: never put back (D-04). Like `add` and
+    # `already`, counted per (import row, code); `link_skips` names each ticket and code once.
     skipped_removed: int
 
 

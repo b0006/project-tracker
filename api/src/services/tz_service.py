@@ -598,46 +598,38 @@ async def import_tz(
     # Per ticket, not per `ticket_imports` row: nothing makes `ticket_imports.ticket_id` unique,
     # so two rows may name one ticket. Their adds merge into one list (one `update_ticket`, one
     # `TZ_CHANGE`), an earlier row's adds count as linked and against the room of a later one,
-    # and a link removed after any row recorded it is never put back by another row.
+    # and a link removed after any row recorded it is never put back by another row. Every
+    # (import row, known code) pair counts once, under `add`, `already` or `skipped_removed`,
+    # unless the 30-link cap leaves it out (a warning names it); `link_skips` and the warnings
+    # name each ticket and code once, however many rows name it (R2 IN-03).
     ticket_of = {import_id: ticket_id for import_id, ticket_id, _ in imports}
     recorded_on_ticket = {
         (ticket_of[import_id], code) for import_id, code in recorded if import_id in ticket_of
     }
-    add = already = 0
-    link_skips: list[TzImportLinkSkip] = []
+    add = already = skipped_removed = 0
     skipped_pairs: set[tuple[int, str]] = set()
-    warnings: list[str] = []
     to_link: dict[int, list[str]] = {}  # ticket id → codes to add, in the file's order
     to_record: list[tuple[int, str]] = []  # (ticket_imports.id, code)
+    # Per ticket, for the warnings: the distinct malformed refs, unknown and left-out codes.
+    malformed: dict[int, set[str]] = {}
+    unknown: dict[int, set[str]] = {}
+    left_out: dict[int, set[str]] = {}
     for import_id, ticket_id, refs in imports:
-        key = format_ticket_key(ticket_id)
         pending = to_link.setdefault(ticket_id, [])
         linked = set(current.get(ticket_id, [])) | set(pending)
         codes: list[str] = []
-        malformed = 0
-        unknown: list[str] = []
         for ref in refs if isinstance(refs, list) else [refs]:
             try:
                 code = normalise_code(ref)
             except UnprocessableError:
-                malformed += 1
+                malformed.setdefault(ticket_id, set()).add(repr(ref))
                 continue
             if code not in known_codes:
-                if code not in unknown:
-                    unknown.append(code)
+                unknown.setdefault(ticket_id, set()).add(code)
                 continue
             if code not in codes:
                 codes.append(code)
-        if malformed:
-            what = "a ТЗ ref that is not" if malformed == 1 else f"{malformed} ТЗ refs that are not"
-            warnings.append(f"{key}: {what} a ТЗ code; skipped.")
-        if unknown:
-            warnings.append(
-                f"{key}: no ТЗ item has the code {', '.join(sorted(unknown, key=code_key))}; "
-                "not linked."
-            )
         adds: list[str] = []
-        skipped: list[str] = []
         for code in codes:
             has_row = (import_id, code) in recorded
             if code in linked:
@@ -645,26 +637,38 @@ async def import_tz(
                 if not has_row:
                     to_record.append((import_id, code))
             elif (ticket_id, code) in recorded_on_ticket:
-                if (ticket_id, code) not in skipped_pairs:
-                    skipped_pairs.add((ticket_id, code))
-                    skipped.append(code)
+                skipped_removed += 1
+                skipped_pairs.add((ticket_id, code))
             else:
                 adds.append(code)
         room = max(0, MAX_TZ_REFS - len(linked))
         if len(adds) > room:
-            left_out = adds[room:]
+            left_out.setdefault(ticket_id, set()).update(adds[room:])
             adds = adds[:room]
-            warnings.append(
-                f"{key}: would go over {MAX_TZ_REFS} ТЗ links; "
-                f"{', '.join(sorted(left_out, key=code_key))} not linked."
-            )
-        link_skips.extend(
-            TzImportLinkSkip(ticket_key=key, code=c) for c in sorted(skipped, key=code_key)
-        )
         if adds:
             add += len(adds)
             pending.extend(adds)
             to_record.extend((import_id, c) for c in adds)
+    warnings: list[str] = []
+    for ticket_id in to_link:  # every ticket, in ticket order
+        key = format_ticket_key(ticket_id)
+        if n := len(malformed.get(ticket_id, ())):
+            what = "a ТЗ ref that is not" if n == 1 else f"{n} ТЗ refs that are not"
+            warnings.append(f"{key}: {what} a ТЗ code; skipped.")
+        if codes_ := unknown.get(ticket_id):
+            warnings.append(
+                f"{key}: no ТЗ item has the code {', '.join(sorted(codes_, key=code_key))}; "
+                "not linked."
+            )
+        if rest := left_out.get(ticket_id):
+            warnings.append(
+                f"{key}: would go over {MAX_TZ_REFS} ТЗ links; "
+                f"{', '.join(sorted(rest, key=code_key))} not linked."
+            )
+    link_skips = [
+        TzImportLinkSkip(ticket_key=format_ticket_key(ticket_id), code=code)
+        for ticket_id, code in sorted(skipped_pairs, key=lambda p: (p[0], code_key(p[1])))
+    ]
     to_link = {ticket_id: adds for ticket_id, adds in to_link.items() if adds}
 
     if apply:
@@ -714,7 +718,7 @@ async def import_tz(
             differs=sum(1 for r in item_rows if r.action == "differs"),
         ),
         item_rows=item_rows,
-        links=TzImportLinkCounts(add=add, already=already, skipped_removed=len(link_skips)),
+        links=TzImportLinkCounts(add=add, already=already, skipped_removed=skipped_removed),
         link_skips=link_skips,
         tickets_touched=len(to_link),
         warnings=warnings,
