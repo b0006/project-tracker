@@ -37,6 +37,9 @@ const ticket = (id: number, title: string, over: Record<string, unknown> = {}) =
   ...over,
 })
 
+// The person's `wip` (05.4-05): under the team limit unless a test says otherwise.
+const NOT_OVER = { count: 0, limit: 1, over: false }
+
 const person = (id: number, name: string, over: Record<string, unknown> = {}) => ({
   id,
   username: name.toLowerCase(),
@@ -49,7 +52,15 @@ const person = (id: number, name: string, over: Record<string, unknown> = {}) =>
   free: false,
   suggested_next: null,
   open_prs: [],
+  wip: NOT_OVER,
   ...over,
+})
+
+// The team status `wip` (05.4-05): the env limits, the review queue below its limit.
+const LIMITS = { person: 1, blocked_extra: 1, person_with_blocked: 2, review: 5 }
+const teamWip = (review: Partial<{ count: number; full: boolean; over: boolean }> = {}) => ({
+  limits: LIMITS,
+  review: { count: 3, limit: 5, full: false, over: false, ...review },
 })
 
 // Not alphabetical by load: Zoe runs the most, Anna nothing. The UI must keep this order.
@@ -76,6 +87,7 @@ const teamStatus = (over: Record<string, unknown> = {}) => ({
   stuck_after_days: 3,
   prs_waiting_review: [],
   cycle_progress: { ...W46, done: 12, total: 30 },
+  wip: teamWip(),
   ...over,
 })
 
@@ -427,5 +439,61 @@ describe('TeamPage: refetch on focus', () => {
 
     store.dispatch(rtkApi.internalActions.onOnline())
     await waitFor(() => expect(teamGets()).toBe(3))
+  })
+})
+
+describe('TeamPage: review queue banner (D-07, UI-SPEC §4)', () => {
+  it('sits between the title row and the WIP limits line when the queue is full', async () => {
+    serve((path) =>
+      path === '/team/status'
+        ? json(200, teamStatus({ wip: teamWip({ count: 5, full: true }) }))
+        : undefined,
+    )
+    renderPage()
+    const banner = await screen.findByText('Review queue is full (5/5). Review first.')
+    const alert = banner.closest('.ant-alert') as HTMLElement
+    expect(alert).toHaveClass('ant-alert-warning')
+    expect(within(alert).getByRole('link', { name: 'Open review queue' })).toHaveAttribute(
+      'href',
+      '/active?status=IN_REVIEW',
+    )
+    const line = await screen.findByText(
+      'WIP limits: 1 per person (+1 when blocked) · review queue 5',
+    )
+    const title = screen.getByRole('heading', { name: 'Team' })
+    expect(title.compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(alert.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('says over its limit past it', async () => {
+    serve((path) =>
+      path === '/team/status'
+        ? json(200, teamStatus({ wip: teamWip({ count: 7, full: true, over: true }) }))
+        : undefined,
+    )
+    renderPage()
+    expect(
+      await screen.findByText('Review queue is over its limit (7/5). Review first.'),
+    ).toBeInTheDocument()
+  })
+
+  it('shows no banner while the queue is below its limit', async () => {
+    serve()
+    renderPage()
+    await screen.findByText('@boris')
+    expect(screen.queryByText(/Review queue is/)).not.toBeInTheDocument()
+  })
+
+  it('keeps Take enabled on my card while the queue is over (soft, D-07)', async () => {
+    serve((path) =>
+      path === '/team/status'
+        ? json(200, { ...freeStatus(), wip: teamWip({ count: 6, full: true, over: true }) })
+        : undefined,
+    )
+    renderPage()
+    await screen.findByText('Review queue is over its limit (6/5). Review first.')
+    expect(
+      within(cardOf('me')).getByRole('button', { name: 'Take UL-31: Fix the login page' }),
+    ).toBeEnabled()
   })
 })

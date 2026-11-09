@@ -513,3 +513,59 @@ describe('MyWorkPage: WIP banners (D-07, UI-SPEC §9, U8, U9)', () => {
     expect(screen.queryByText(/Review queue/)).not.toBeInTheDocument()
   })
 })
+
+describe('MyWorkPage: own over-limit banner (D-07, UI-SPEC §9)', () => {
+  const serveWip = (w: ReturnType<typeof wip>) =>
+    serve((path) => (path === '/me/work' ? json(200, myWork({ wip: w })) : undefined))
+  const OWN = 'You have 2 tickets in progress (limit 1). Finish one before taking another.'
+
+  it('tells me I am over my own limit, with no action, when the queue is fine', async () => {
+    serveWip(wip({ count: 2, limit: 1, over: true }))
+    renderPage()
+    const banner = await screen.findByText(OWN)
+    const alert = banner.closest('.ant-alert') as HTMLElement
+    expect(alert).toHaveClass('ant-alert-warning')
+    expect(within(alert).queryByRole('link')).not.toBeInTheDocument()
+    expect(within(alert).queryByRole('button')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Review queue/)).not.toBeInTheDocument()
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+  })
+
+  it('puts the review banner first, then my own banner', async () => {
+    serveWip(wip({ count: 3, limit: 2, over: true }, { count: 6, full: true, over: true }))
+    renderPage()
+    const own = await screen.findByText(
+      'You have 3 tickets in progress (limit 2). Finish one before taking another.',
+    )
+    const review = screen.getByText('Review queue is over its limit (6/5). Review first.')
+    expect(review.compareDocumentPosition(own) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // Both sit above This week.
+    const week = card('This week')
+    expect(own.compareDocumentPosition(week) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('says "1 ticket" in the singular', async () => {
+    serveWip(wip({ count: 1, limit: 0, over: true }))
+    renderPage()
+    expect(
+      await screen.findByText(
+        'You have 1 ticket in progress (limit 0). Finish one before taking another.',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('shows no banner when nobody is over and the queue is fine', async () => {
+    serveWip(wip())
+    renderPage()
+    await screen.findByText('Login page')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Finish one before taking another/)).not.toBeInTheDocument()
+  })
+
+  it('keeps New ticket enabled while I am over (soft, D-07)', async () => {
+    serveWip(wip({ count: 2, limit: 1, over: true }, { count: 6, full: true, over: true }))
+    renderPage()
+    await screen.findByText(OWN)
+    expect(screen.getByRole('button', { name: /New ticket/ })).toBeEnabled()
+  })
+})
