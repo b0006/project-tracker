@@ -1,10 +1,14 @@
 """The bot token never reaches a log (Phase 6, D-13; threat T-06-24).
 
 The token sits in every Bot API request path. Logs are captured at DEBUG over a link flow
-(`POST /telegram/link`, a `/start` tick) and a DM flow (an assignment, a tick, then a 500 and a
-read timeout), and no record's message, arguments or traceback may carry `FAKE_TOKEN` or its
-secret part. `TokenRedactingFilter`, which the worker installs on its root handlers, is the
-backstop: it rewrites any `bot<digits>:<secret>` to `bot[redacted]`.
+(`POST /telegram/link`, a `/start` tick), a DM flow (an assignment, a tick, then a 500 and a
+read timeout) and a team-post flow, and no record's message, arguments or traceback may carry
+`FAKE_TOKEN` or its secret part. Each flow runs twice: with the client's WARNING pin on httpx and
+httpcore, and with the pin undone after the client is built (deploy WR-10), so httpx's own
+request lines are really logged and must come out redacted. `TokenRedactingFilter`, which the
+worker installs on its root handlers and the client on the httpx and httpcore loggers, is the
+backstop: it formats each message first and rewrites any `bot<digits>:<secret>` (or a bare
+token) to `bot[redacted]`.
 
 Every Telegram client runs on the fake Bot API (`httpx.MockTransport`); no test reaches the
 network.
@@ -21,12 +25,13 @@ import pytest
 
 from src.core.config import settings
 from src.core.db import SessionLocal
-from src.integrations.telegram_client import TokenRedactingFilter
+from src.integrations import telegram_client
+from src.integrations.telegram_client import HTTP_LOGGERS, TokenRedactingFilter
 from src.models import User
 from src.services import telegram_service
 from src.worker import loop
 
-from .telegram_helpers import FAKE_TOKEN, FakeBotApi, err, private_text
+from .telegram_helpers import FAKE_TOKEN, FakeBotApi, err, private_text, tg_client
 from .test_reports import _travel
 from .test_telegram_outbox import (  # noqa: F401  (_fresh_process_state is an autouse fixture)
     NOW,
@@ -57,13 +62,41 @@ def _assert_no_token(caplog: pytest.LogCaptureFixture) -> None:
             assert SECRET_PART not in text, record.name
 
 
-@pytest.fixture
-def debug_logs(caplog: pytest.LogCaptureFixture) -> pytest.LogCaptureFixture:
+@pytest.fixture(params=["pinned", "unpinned"])
+def debug_logs(
+    request: pytest.FixtureRequest,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> pytest.LogCaptureFixture:
+    """DEBUG capture. `unpinned` (deploy WR-10) undoes the client's WARNING pin on httpx and
+    httpcore right after every client is built, as a later logging config or a debug switch
+    would, so httpx's own `HTTP Request: POST https://…/bot<token>/…` records are really created
+    and reach the capture handler, which carries no redaction filter of its own: only the filter
+    the client installs on the httpx and httpcore loggers stands between them and the log."""
     # The two chatty libraries stay at INFO (their DEBUG output is noise, not a token path).
     for name in ("markdown_it", "aiosqlite"):
         logging.getLogger(name).setLevel(logging.INFO)
     caplog.set_level(logging.DEBUG)
+    if request.param == "unpinned":
+        original = telegram_client._pin_loggers
+
+        def _pin_then_unpin() -> None:
+            original()
+            for name in HTTP_LOGGERS:
+                logging.getLogger(name).setLevel(logging.DEBUG)
+
+        monkeypatch.setattr(telegram_client, "_pin_loggers", _pin_then_unpin)
+    caplog.unpinned = request.param == "unpinned"  # type: ignore[attr-defined]
     return caplog
+
+
+def _assert_httpx_logged_redacted(caplog: pytest.LogCaptureFixture) -> None:
+    """In the unpinned run httpx really logged its request lines, each one redacted."""
+    if not caplog.unpinned:  # type: ignore[attr-defined]
+        return
+    lines = [r.getMessage() for r in caplog.records if r.name == "httpx"]
+    assert any(line.startswith("HTTP Request: POST") for line in lines), lines
+    assert all("bot[redacted]" in line for line in lines if "api.telegram.org" in line)
 
 
 async def test_the_link_and_dm_flows_never_log_the_token(
@@ -109,9 +142,11 @@ async def test_the_link_and_dm_flows_never_log_the_token(
 
     assert len(api.sent_to(CHAT)) == 4  # the /start reply, then ok, 500, read timeout
     assert [r.last_error for r in await dm_rows()] == [None, "read"]
-    assert logging.getLogger("httpx").getEffectiveLevel() == logging.WARNING
-    assert logging.getLogger("httpcore").getEffectiveLevel() == logging.WARNING
+    if not debug_logs.unpinned:  # type: ignore[attr-defined]
+        assert logging.getLogger("httpx").getEffectiveLevel() == logging.WARNING
+        assert logging.getLogger("httpcore").getEffectiveLevel() == logging.WARNING
     _assert_no_token(debug_logs)
+    _assert_httpx_logged_redacted(debug_logs)
 
 
 async def test_the_team_post_flow_never_logs_the_token(
@@ -143,6 +178,7 @@ async def test_the_team_post_flow_never_logs_the_token(
     assert len(api.sent_to(TEAM_CHAT)) == 2
     assert [r.status for r in await team_rows()] == ["sent"]
     _assert_no_token(debug_logs)
+    _assert_httpx_logged_redacted(debug_logs)
 
 
 def _record(msg: str, *args, exc_info=None) -> logging.LogRecord:
@@ -178,10 +214,50 @@ def test_the_filter_redacts_a_traceback_and_leaves_other_records_alone():
     plain = _record("telegram: DM to user %s sent (%s rows)", 7, 2)
     assert f.filter(plain) is True
     assert plain.getMessage() == "telegram: DM to user 7 sent (2 rows)"
-    assert plain.args == (7, 2)
     robot = _record("robots: bot without a token, bot1 and bot:x")
     f.filter(robot)
     assert robot.getMessage() == "robots: bot without a token, bot1 and bot:x"
+
+
+def test_the_filter_formats_first_so_any_argument_type_is_redacted():
+    """core WR-01: an `httpx.URL`, a request or an exception as an argument becomes text only
+    when the message is formatted, so the filter formats first; a bare token is redacted too."""
+    f = TokenRedactingFilter()
+    url = httpx.URL(f"https://api.telegram.org/bot{FAKE_TOKEN}/getMe")
+    cases = [
+        _record("url %s", url),
+        _record("request %r", httpx.Request("POST", url)),
+        _record("exc %s", httpx.ConnectError(f"cannot reach {url}")),
+        _record("%s", FAKE_TOKEN),
+        _record("mapping %(u)s and %(n)d", {"u": url, "n": 3}),
+    ]
+    for record in cases:
+        assert f.filter(record) is True
+        text = record.getMessage()
+        assert SECRET_PART not in text, text
+        assert "redacted]" in text, text
+    assert cases[0].getMessage() == "url https://api.telegram.org/bot[redacted]/getMe"
+    assert cases[3].getMessage() == "[redacted]"
+    assert cases[4].getMessage() == "mapping https://api.telegram.org/bot[redacted]/getMe and 3"
+    # A format string that does not match its arguments is kept (redacted), never raised.
+    broken = _record("%s and %s", FAKE_TOKEN)
+    assert f.filter(broken) is True
+    assert SECRET_PART not in broken.getMessage()
+    # Times and ids are not tokens.
+    calm = _record("at 12:34, user 123456:7 and id 99999:short")
+    f.filter(calm)
+    assert calm.getMessage() == "at 12:34, user 123456:7 and id 99999:short"
+
+
+def test_the_client_puts_the_filter_on_the_httpx_and_httpcore_loggers():
+    tg_client(FakeBotApi())  # building a client pins and filters the loggers
+    for name in HTTP_LOGGERS:
+        logger = logging.getLogger(name)
+        assert sum(isinstance(f, TokenRedactingFilter) for f in logger.filters) == 1, name
+    tg_client(FakeBotApi())  # idempotent
+    for name in HTTP_LOGGERS:
+        logger = logging.getLogger(name)
+        assert sum(isinstance(f, TokenRedactingFilter) for f in logger.filters) == 1, name
 
 
 def test_the_worker_installs_the_filter_on_its_root_handlers(caplog: pytest.LogCaptureFixture):

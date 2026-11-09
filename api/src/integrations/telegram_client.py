@@ -29,9 +29,10 @@ idempotency key and the message may have been delivered; any other `TransportErr
 
 Use `TelegramClient.maybe(settings)`: it yields `None` without `TELEGRAM_BOT_TOKEN`.
 
-`TokenRedactingFilter` is the backstop of D-13: the worker installs it on its root log handlers,
-so a message, an argument or a formatted traceback that ever carries `bot<digits>:<secret>` is
-written as `bot[redacted]`.
+`TokenRedactingFilter` is the backstop of D-13: the worker installs it on its root log handlers
+and the client on the httpx and httpcore loggers, so a message (formatted with its arguments
+first, whatever their type) or a traceback that ever carries `bot<digits>:<secret>` or a bare
+`<digits>:<secret>` token is written redacted.
 """
 
 from __future__ import annotations
@@ -80,29 +81,49 @@ class TgResult:
 
 
 # `bot<id>:<secret>` as it appears in a Bot API URL (the id is digits, the secret letters,
-# digits, `_` and `-`).
-_TOKEN_RE = re.compile(r"bot[0-9]+:[A-Za-z0-9_-]+")
+# digits, `_` and `-`), or the bare token `<id>:<secret>` (at least 5 digits and a secret of at
+# least 30 characters, the shape @BotFather hands out; core WR-01).
+_TOKEN_RE = re.compile(r"bot[0-9]+:[A-Za-z0-9_-]+|(?<![A-Za-z0-9_])[0-9]{5,}:[A-Za-z0-9_-]{30,}")
 _REDACTED = "bot[redacted]"
+_REDACTED_BARE = "[redacted]"
+# The loggers httpx and httpcore write to (httpcore logs on these children, not on `httpcore`).
+HTTP_LOGGERS = (
+    "httpx",
+    "httpcore",
+    "httpcore.connection",
+    "httpcore.http11",
+    "httpcore.http2",
+    "httpcore.proxy",
+    "httpcore.socks",
+)
 
 
 def redact(text: str) -> str:
-    """`text` with every bot-token pattern replaced by `bot[redacted]`."""
-    return _TOKEN_RE.sub(_REDACTED, text)
+    """`text` with every bot-token pattern replaced by `bot[redacted]` (or `[redacted]` for a
+    bare token)."""
+    return _TOKEN_RE.sub(
+        lambda m: _REDACTED if m.group().startswith("bot") else _REDACTED_BARE, text
+    )
 
 
 class TokenRedactingFilter(logging.Filter):
-    """A handler filter that rewrites any bot-token pattern in a record's message, its string
-    arguments and its traceback text to `bot[redacted]` (D-13). It never drops a record."""
+    """A filter that rewrites any bot-token pattern in a record to `bot[redacted]` (D-13). It
+    formats the whole message first (`record.getMessage()`, so an `httpx.URL`, a request or an
+    exception passed as an argument is turned into text here, not later by the handler), redacts
+    it and stores it as the message with no arguments; the traceback and the stack text are
+    redacted too. It never drops a record. The worker installs it on its root handlers and on
+    the httpx and httpcore loggers themselves, so their records are redacted even if someone
+    raises those loggers to DEBUG and adds a handler of their own (core WR-01)."""
 
     def filter(self, record: logging.LogRecord) -> bool:
-        if isinstance(record.msg, str):
-            record.msg = redact(record.msg)
-        if isinstance(record.args, tuple):
-            record.args = tuple(redact(a) if isinstance(a, str) else a for a in record.args)
-        elif isinstance(record.args, dict):
-            record.args = {
-                k: redact(v) if isinstance(v, str) else v for k, v in record.args.items()
-            }
+        try:
+            message = record.getMessage()
+        except Exception:  # a broken format string: keep what there is, redacted
+            message = str(record.msg)
+            if record.args:
+                message = f"{message} {record.args!r}"
+        record.msg = redact(message)
+        record.args = None
         if record.exc_info and not record.exc_text:
             # Format the traceback now, so the handler writes the redacted text.
             record.exc_text = logging.Formatter().formatException(record.exc_info)
@@ -113,10 +134,20 @@ class TokenRedactingFilter(logging.Filter):
         return True
 
 
+def install_redaction(logger: logging.Logger | logging.Handler) -> None:
+    """Add one `TokenRedactingFilter` to `logger` (a logger or a handler); idempotent."""
+    if not any(isinstance(f, TokenRedactingFilter) for f in logger.filters):
+        logger.addFilter(TokenRedactingFilter())
+
+
 def _pin_loggers() -> None:
-    # httpx logs every request URL at INFO, and the URL carries the token.
+    # httpx logs every request URL at INFO, and the URL carries the token. The level pin keeps
+    # those records from being created; the filter on each logger redacts them if a later
+    # config raises the level again.
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
+    for name in HTTP_LOGGERS:
+        install_redaction(logging.getLogger(name))
 
 
 def classify(response: httpx.Response) -> TgResult:
