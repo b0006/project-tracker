@@ -467,11 +467,12 @@ describe('PostDailyForm: the day rolls over while the form is open', () => {
     act(() => {
       store.dispatch(rtkApi.internalActions.onFocus())
     })
-    expect(
-      await screen.findByText(
-        "A new day started. Posting now saves this text as today's daily (Thu, Nov 12).",
-      ),
-    ).toBeInTheDocument()
+    const started = await screen.findByText('A new day started.')
+    // The bold first sentence is the Alert title, the rest its description.
+    expect(started.closest('[role="alert"]')).toHaveTextContent(
+      "A new day started.Posting now saves this text as today's daily (Thu, Nov 12).",
+    )
+    expect(started.closest('.ant-alert-info')).not.toBeNull()
     expect(field('Progress')).toHaveValue('Моё')
     fireEvent.click(screen.getByRole('button', { name: 'Post daily' }))
     expect(await screen.findByText('Daily posted.')).toBeInTheDocument()

@@ -130,6 +130,14 @@ const ERROR_COPY: Record<string, string> = {
   stale_settings: 'Someone changed the limits. Reload to see the latest.',
   invalid_wip_limit: 'WIP limits are whole numbers within the allowed range.',
   invalid_wip_override: "That person can't get a personal limit. Pick an active teammate.",
+  // Async daily (Phase 5.4, UI-SPEC "Error code → copy map additions"). `extra.field` picks the
+  // field `daily_too_long` shows under; `unknown_ticket_keys` keeps the report's line above and
+  // the daily form shows its own local line (U33).
+  stale_daily:
+    'Your daily changed somewhere else, for example in another tab or your AI client. Reload it to see the latest version.',
+  daily_empty: 'Write at least one of Progress, Blocker or Help.',
+  daily_too_long: 'Each section of a daily can have up to 2,000 characters.',
+  invalid_day: 'Pick a day up to today, like 2026-11-10.',
 }
 
 // Field name in a 422 `loc` → the domain code the service would have returned for it.

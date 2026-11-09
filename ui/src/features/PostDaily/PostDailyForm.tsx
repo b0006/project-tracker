@@ -1,6 +1,8 @@
-import { useId, useState } from 'react'
-import { App, Button, Card, Flex, Input, Skeleton, Typography, theme } from 'antd'
+import { useId, useRef, useState } from 'react'
+import { Alert, App, Button, Card, Flex, Grid, Input, Skeleton, Typography, theme } from 'antd'
+import type { TextAreaRef } from 'antd/es/input/TextArea'
 import {
+  formatDayShort,
   formatTeamTime,
   isAfterDueOnWeekday,
   useGetMyDailyQuery,
@@ -8,12 +10,12 @@ import {
   type DailyPost,
   type MyDailyResponse,
 } from '@/entities/Daily'
-import { errorMessage, getErrorCode } from '@/shared/api'
+import { errorMessage, getErrorCode, getErrorExtra, getErrorKeys } from '@/shared/api'
 
 const { Title, Text } = Typography
 
 // The server's per-section cap (05.4-08 `daily_service.MAX_SECTION`); past it the counter turns
-// red and the request is still sent, so the server's `daily_too_long` answers (05.4-10).
+// red and the request is still sent, so the server's `daily_too_long` answers.
 const SECTION_MAX = 2000
 
 type Field = 'progress' | 'blocker' | 'help'
@@ -59,6 +61,25 @@ const valuesOf = (post: DailyPost | null): Values => ({
 const sameValues = (a: Values, b: Values) =>
   a.progress === b.progress && a.blocker === b.blocker && a.help === b.help
 
+const isField = (v: unknown): v is Field => v === 'progress' || v === 'blocker' || v === 'help'
+
+// The same `UL-n` tokens the server checks (case-insensitive), compared upper-cased: the report
+// editor's rule, kept here because a feature never imports another feature (FSD).
+const KEY_RE = /UL-\d+/gi
+const holdsAnyKey = (text: string, keys: Set<string>) =>
+  (text.match(KEY_RE) ?? []).some((k) => keys.has(k.toUpperCase()))
+
+// The local line for `unknown_ticket_keys` (U33): the shared copy says "your report".
+const UNKNOWN_KEYS_LINE =
+  "Some ticket keys in your daily don't exist. Fix or remove them, then post again."
+
+/** A save answer the form shows in place, the text kept (UI-SPEC "Daily page" error rows). */
+type Problem =
+  | { code: 'daily_empty' }
+  | { code: 'daily_too_long'; field: Field | null }
+  | { code: 'unknown_ticket_keys'; keys: string[] }
+  | { code: 'stale_daily' }
+
 /**
  * The line over the fields (D-11, UI-SPEC "Saved state" / "Not posted"), every time in team time:
  * "Posted 10:42 · editable until midnight" (+ " · edited 11:05"), or, with no post, "Due 13:00."
@@ -95,19 +116,75 @@ const StatusLine = ({ daily, post }: { daily: MyDailyResponse; post: DailyPost |
   )
 }
 
-/** The fields, initialised once from what `GET /daily/me` returned. */
-const DailyFields = ({ initial }: { initial: MyDailyResponse }) => {
+interface FieldsProps {
+  /** The latest `GET /daily/me` answer (refetched on focus and after every save). */
+  daily: MyDailyResponse
+  /** Refetches `GET /daily/me` (Reload daily). */
+  refetch: () => Promise<MyDailyResponse>
+}
+
+/**
+ * The fields, initialised from `GET /daily/me` and re-initialised from each save's answer. A later
+ * refetch re-initialises a clean form silently; it never touches typed text. When it brings a new
+ * team day while the form is dirty, the text stays, the loaded revision is dropped and an info
+ * Alert says where the text goes (U20): the server decides the day, the form never sends one.
+ */
+const DailyFields = ({ daily, refetch }: FieldsProps) => {
   const { message } = App.useApp()
   const { token } = theme.useToken()
+  const screens = Grid.useBreakpoint()
   const baseId = useId()
-  const [post, setPost] = useState<DailyPost | null>(initial.post)
-  const [values, setValues] = useState<Values>(() => valuesOf(initial.post))
+  const [seen, setSeen] = useState(daily)
+  const [post, setPost] = useState<DailyPost | null>(daily.post)
+  const [values, setValues] = useState<Values>(() => valuesOf(daily.post))
+  const [problem, setProblem] = useState<Problem | null>(null)
+  const [rolledOver, setRolledOver] = useState<string | null>(null)
+  const [reloading, setReloading] = useState(false)
   const [putMyDaily, { isLoading: saving }] = usePutMyDailyMutation()
+  const inFlight = useRef(false)
+  const fieldRefs = useRef<Partial<Record<Field, TextAreaRef | null>>>({})
   // Dirty against what the server holds: the loaded or last saved post (empty with none).
   const dirty = !sameValues(values, valuesOf(post))
 
-  const save = async () => {
-    if (saving) return
+  const adopt = (next: MyDailyResponse) => {
+    setPost(next.post)
+    setValues(valuesOf(next.post))
+    setRolledOver(null)
+    setProblem(null)
+  }
+
+  // A refetch answered (React's "adjust state when a prop changes" pattern, no effect).
+  if (daily !== seen) {
+    setSeen(daily)
+    if (!dirty && !saving) {
+      adopt(daily)
+    } else if (daily.day !== seen.day) {
+      // A new day under typed text: keep it, forget yesterday's post and its revision.
+      setPost(null)
+      setRolledOver(daily.day)
+    }
+  }
+
+  const focusField = (field: Field) => fieldRefs.current[field]?.focus()
+
+  const keySet =
+    problem?.code === 'unknown_ticket_keys'
+      ? new Set(problem.keys.map((k) => k.toUpperCase()))
+      : null
+  const inError = (field: Field) =>
+    (problem?.code === 'daily_too_long' && problem.field === field) ||
+    (keySet !== null && holdsAnyKey(values[field], keySet))
+
+  const submit = async () => {
+    // One request at a time; Save daily with nothing changed does nothing (the button is off).
+    if (inFlight.current || (post !== null && !dirty)) return
+    setProblem(null)
+    if (SECTIONS.every((s) => values[s.field].trim() === '')) {
+      setProblem({ code: 'daily_empty' })
+      focusField('progress')
+      return
+    }
+    inFlight.current = true
     const wasPosted = post !== null
     try {
       // The three texts and, once a post exists, its revision. Never a day or a user: the server
@@ -117,19 +194,77 @@ const DailyFields = ({ initial }: { initial: MyDailyResponse }) => {
       }).unwrap()
       setPost(saved)
       setValues(valuesOf(saved))
+      setRolledOver(null)
+      // Focus stays where it was (the button, after a click).
       message.success(wasPosted ? 'Daily saved.' : 'Daily posted.')
     } catch (e) {
-      // Every save error gets its own state in 05.4-10; until then the shared copy, text kept.
-      message.error(errorMessage(getErrorCode(e)))
+      const code = getErrorCode(e)
+      if (code === 'daily_empty') {
+        setProblem({ code })
+        focusField('progress')
+      } else if (code === 'daily_too_long') {
+        const field = getErrorExtra(e).field
+        const target = isField(field) ? field : null
+        setProblem({ code, field: target })
+        focusField(target ?? 'progress')
+      } else if (code === 'unknown_ticket_keys') {
+        const keys = getErrorKeys(e)
+        setProblem({ code, keys })
+        const upper = new Set(keys.map((k) => k.toUpperCase()))
+        const first = SECTIONS.find((s) => holdsAnyKey(values[s.field], upper))
+        if (first) focusField(first.field)
+      } else if (code === 'stale_daily') {
+        setProblem({ code })
+      } else {
+        // revision_required, network and the rest: the shared line as a toast, the text kept.
+        message.error(errorMessage(code))
+      }
+    } finally {
+      inFlight.current = false
     }
   }
 
+  const copyText = async () => {
+    const text = SECTIONS.map((s) => `${s.title}: ${values[s.field]}`).join('\n')
+    try {
+      await navigator.clipboard.writeText(text)
+      message.success('Copied your text.')
+    } catch {
+      message.error("Couldn't copy. Select the text and copy it by hand.")
+    }
+  }
+
+  // Reload daily: the latest version replaces the fields, and its revision is the one sent next.
+  const reload = async () => {
+    setReloading(true)
+    try {
+      const fresh = await refetch()
+      setSeen(fresh)
+      adopt(fresh)
+    } catch (e) {
+      message.error(errorMessage(getErrorCode(e)))
+    } finally {
+      setReloading(false)
+    }
+  }
+
+  // `daily_too_long` shows under the field `extra.field` names; without a known field, and for
+  // `daily_empty`, the line sits above the button.
+  const lineField = problem?.code === 'daily_too_long' ? problem.field : null
+  const formLine =
+    problem?.code === 'daily_empty' || (problem?.code === 'daily_too_long' && lineField === null)
+      ? errorMessage(problem.code)
+      : null
+
   return (
     <Flex vertical gap={16}>
-      <StatusLine daily={initial} post={post} />
+      <StatusLine daily={daily} post={post} />
       {SECTIONS.map((s) => {
         const headingId = `${baseId}-${s.field}-title`
         const helperId = `${baseId}-${s.field}-helper`
+        const errorId = `${baseId}-${s.field}-error`
+        const showLine = lineField === s.field
+        const invalid = inError(s.field)
         return (
           <Flex vertical gap={4} key={s.field}>
             <Title level={5} id={headingId} style={{ margin: 0 }}>
@@ -139,8 +274,14 @@ const DailyFields = ({ initial }: { initial: MyDailyResponse }) => {
               {s.helper}
             </Text>
             <Input.TextArea
+              ref={(el) => {
+                fieldRefs.current[s.field] = el
+              }}
               aria-labelledby={headingId}
-              aria-describedby={helperId}
+              aria-describedby={showLine ? `${helperId} ${errorId}` : helperId}
+              aria-invalid={invalid || undefined}
+              status={invalid ? 'error' : undefined}
+              readOnly={saving}
               value={values[s.field]}
               placeholder={s.placeholder}
               autoSize={{ minRows: 2, maxRows: 10 }}
@@ -149,23 +290,95 @@ const DailyFields = ({ initial }: { initial: MyDailyResponse }) => {
                 max: SECTION_MAX,
               }}
               onChange={(e) => setValues((v) => ({ ...v, [s.field]: e.target.value }))}
+              onKeyDown={(e) => {
+                // Ctrl+Enter, or Cmd+Enter on a Mac, posts from any field; a plain Enter is a line.
+                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                  e.preventDefault()
+                  void submit()
+                }
+              }}
             />
+            {showLine && (
+              <Text
+                type="danger"
+                role="alert"
+                id={errorId}
+                style={{ fontSize: token.fontSizeSM }}
+              >
+                {errorMessage('daily_too_long')}
+              </Text>
+            )}
           </Flex>
         )
       })}
+      {rolledOver !== null && (
+        <Alert
+          type="info"
+          showIcon
+          title="A new day started."
+          description={`Posting now saves this text as today's daily (${formatDayShort(
+            rolledOver,
+          )}).`}
+        />
+      )}
+      {problem?.code === 'stale_daily' && (
+        <Alert
+          type="warning"
+          showIcon
+          title={errorMessage('stale_daily')}
+          action={
+            <Flex gap={8} wrap>
+              <Button size="small" onClick={() => void copyText()}>
+                Copy my text
+              </Button>
+              <Button size="small" loading={reloading} onClick={() => void reload()}>
+                Reload daily
+              </Button>
+            </Flex>
+          }
+        />
+      )}
+      {problem?.code === 'unknown_ticket_keys' && (
+        <Alert
+          type="error"
+          showIcon
+          title={UNKNOWN_KEYS_LINE}
+          description={
+            problem.keys.length > 0 ? (
+              <Flex gap={8} wrap>
+                {problem.keys.map((k) => (
+                  <Text code key={k}>
+                    {k}
+                  </Text>
+                ))}
+              </Flex>
+            ) : undefined
+          }
+        />
+      )}
+      {formLine && (
+        <Text type="danger" role="alert">
+          {formLine}
+        </Text>
+      )}
       <Flex align="center" gap={16} wrap>
         {/* Save daily only once something changed (U18); Post daily stays enabled. */}
         <Button
           type="primary"
           loading={saving}
           disabled={post !== null && !dirty}
-          onClick={() => void save()}
+          onClick={() => void submit()}
         >
           {post ? 'Save daily' : 'Post daily'}
         </Button>
         {dirty && (
           <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
             Unsaved changes
+          </Text>
+        )}
+        {screens.md && (
+          <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
+            Ctrl+Enter to post (⌘+Enter on a Mac)
           </Text>
         )}
       </Flex>
@@ -175,19 +388,30 @@ const DailyFields = ({ initial }: { initial: MyDailyResponse }) => {
 
 /**
  * Today's daily for the signed-in user (D-10, D-13; UI-SPEC "Daily page", Interaction Contract 7):
- * Progress, Blocker and Help, saved only by the button (no autosave), with the due, saved and
- * edited lines in team time.
+ * Progress, Blocker and Help, saved only by the button or Ctrl/Cmd+Enter (no autosave), with the
+ * due, saved and edited lines in team time, and every save problem shown in place, text kept.
  */
 export const PostDailyForm = () => {
-  const { data, isLoading } = useGetMyDailyQuery()
+  // Refetched on focus, so a form left open overnight learns the new day (U20).
+  const { data, isError, refetch } = useGetMyDailyQuery(undefined, {
+    refetchOnFocus: true,
+    refetchOnReconnect: true,
+  })
   return (
     <Card title="Your daily" style={{ maxWidth: 880 }}>
       {/* No form without the loaded post, so a save can never overwrite text it did not show. */}
       {data ? (
-        <DailyFields initial={data} />
-      ) : isLoading ? (
+        <DailyFields daily={data} refetch={() => refetch().unwrap()} />
+      ) : isError ? (
+        <Alert
+          type="error"
+          showIcon
+          title="Couldn't load your daily."
+          action={<Button onClick={() => void refetch()}>Reload your daily</Button>}
+        />
+      ) : (
         <Skeleton active title={false} paragraph={{ rows: 4 }} />
-      ) : null}
+      )}
     </Card>
   )
 }
