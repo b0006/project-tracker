@@ -1,0 +1,455 @@
+import { configureStore } from '@reduxjs/toolkit'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { App } from 'antd'
+import { Provider } from 'react-redux'
+import { MemoryRouter } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ImportReport } from '@/entities/Phase'
+import { authReducer, setUser, type User } from '@/entities/User'
+import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
+import { ImportRoadmapButton } from './index'
+
+class NoopResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+globalThis.ResizeObserver ??= NoopResizeObserver as unknown as typeof ResizeObserver
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+
+const freshToken = () => {
+  const b64 = (o: object) => btoa(JSON.stringify(o)).replace(/=+$/, '')
+  return `${b64({ alg: 'none' })}.${b64({ exp: Math.floor(Date.now() / 1000) + 3600 })}.sig`
+}
+
+const counts = (create = 0, unchanged = 0, differs = 0) => ({ create, unchanged, differs })
+
+// The real file's first preview (05.2-04): 15 phases, 13 backlog items, 23 dependencies and 118
+// tickets, 44 of them TODO.
+const report = (over: Partial<ImportReport> = {}): ImportReport => ({
+  applied: false,
+  phases: counts(15),
+  backlog: counts(13),
+  links_add: 23,
+  tickets: { create: 118, create_todo: 44, create_backlog: 74, exists: 0, deleted_skipped: 0 },
+  phase_rows: [],
+  ticket_rows: [],
+  warnings: [],
+  created_keys: null,
+  ...over,
+})
+
+const APPLIED = report({ applied: true, created_keys: { first: 'UL-1', last: 'UL-118' } })
+
+const NOTHING_NEW = report({
+  phases: counts(0, 15),
+  backlog: counts(0, 13),
+  links_add: 0,
+  tickets: { create: 0, create_todo: 0, create_backlog: 0, exists: 118, deleted_skipped: 0 },
+})
+
+const DOCUMENT = { phases: [{ num: '1', title: 'Основа — вход' }], backlog: [] }
+
+// A File whose `text()` and `size` are under the test's control (jsdom's Blob may lack text()).
+const fileOf = (name: string, content: string, size?: number) => {
+  const file = new File([content], name, { type: 'application/json' })
+  Object.defineProperty(file, 'text', { value: () => Promise.resolve(content) })
+  if (size !== undefined) Object.defineProperty(file, 'size', { value: size })
+  return file
+}
+
+type Reply = { status: number; body: unknown } | 'pending'
+
+const fetchMock = vi.fn()
+const posts: { document: unknown; apply: boolean }[] = []
+let pendingResolve: ((r: Response) => void) | null = null
+
+beforeEach(() => {
+  fetchMock.mockReset()
+  posts.length = 0
+  pendingResolve = null
+  vi.stubGlobal('fetch', fetchMock)
+  setAccessToken(freshToken())
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  clearAccessToken()
+})
+
+// `replies` answer POST /roadmap/import in turn; the last one repeats.
+const renderImport = (replies: Reply[] = [{ status: 200, body: report() }]) => {
+  const queue = [...replies]
+  const store = configureStore({
+    reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
+    middleware: (gDM) => gDM().concat(rtkApi.middleware),
+  })
+  store.dispatch(
+    setUser({
+      id: 1,
+      username: 'lena',
+      name: 'Lena',
+      role: 'lead',
+      is_active: true,
+      must_change_password: false,
+      avatar_color: null,
+    } as User),
+  )
+  fetchMock.mockImplementation(async (input: unknown) => {
+    const req = input as Request
+    const path = new URL(req.url).pathname.replace(/^\/api\/v1/, '')
+    if (path === '/roadmap/import' && req.method === 'POST') {
+      posts.push(await req.clone().json())
+      const reply = queue.length > 1 ? queue.shift()! : queue[0]
+      if (reply === 'pending') {
+        return new Promise<Response>((resolve) => {
+          pendingResolve = resolve
+        })
+      }
+      return json(reply.status, reply.body)
+    }
+    return json(404, { detail: 'nope', code: 'not_found' })
+  })
+  return render(
+    <Provider store={store}>
+      <MemoryRouter>
+        <App>
+          <ImportRoadmapButton />
+        </App>
+      </MemoryRouter>
+    </Provider>,
+  )
+}
+
+const openModal = async () => {
+  fireEvent.click(screen.getByRole('button', { name: /Import roadmap/ }))
+  return screen.findByRole('dialog')
+}
+
+const pick = (dialog: HTMLElement, file: File) => {
+  const input = dialog.querySelector('input[type="file"]') as HTMLInputElement
+  fireEvent.change(input, { target: { files: [file] } })
+}
+
+const pickValid = async (dialog: HTMLElement, name = 'slack-analog-roadmap.json') => {
+  pick(dialog, fileOf(name, JSON.stringify(DOCUMENT)))
+  await within(dialog).findByText('Preview')
+}
+
+// A summary line by its full text (the numbers are separate bold elements inside it).
+const line = (text: string) =>
+  screen.queryByText((_, el) => el?.getAttribute('data-part') === 'summary-line' && el.textContent === text)
+
+describe('ImportRoadmap: the file pick', () => {
+  it('opens the Modal with the step-1 copy and the Dragger', async () => {
+    renderImport()
+    const dialog = await openModal()
+    expect(within(dialog).getByText('Import roadmap')).toBeInTheDocument()
+    expect(
+      within(dialog).getByText(
+        'Load phases, backlog items and tickets from a roadmap file, like slack-analog-roadmap.json. Nothing changes until you apply. Phases and tickets that already exist are never overwritten.',
+      ),
+    ).toBeInTheDocument()
+    expect(within(dialog).getByText('Choose a roadmap file')).toBeInTheDocument()
+    expect(
+      within(dialog).getByText('Click or drop a .json file here, up to 2 MB.'),
+    ).toBeInTheDocument()
+    const input = dialog.querySelector('input[type="file"]') as HTMLInputElement
+    expect(input.accept).toBe('.json,application/json')
+    expect(input.multiple).toBe(false)
+    expect(within(dialog).getByRole('button', { name: 'Cancel import' })).toBeInTheDocument()
+    expect(posts).toHaveLength(0)
+  })
+
+  it('previews a picked file at once and shows Checking while it waits', async () => {
+    renderImport(['pending'])
+    const dialog = await openModal()
+    pick(dialog, fileOf('slack-analog-roadmap.json', JSON.stringify(DOCUMENT)))
+    expect(await within(dialog).findByText('Checking slack-analog-roadmap.json…')).toBeInTheDocument()
+    expect(dialog.querySelectorAll('.ant-skeleton-paragraph > li')).toHaveLength(4)
+    await waitFor(() => expect(posts).toEqual([{ document: DOCUMENT, apply: false }]))
+    // Nothing from the file reaches the upload list: it is read in the browser only.
+    expect(dialog.querySelector('.ant-upload-list-item')).toBeNull()
+  })
+})
+
+describe('ImportRoadmap: the preview', () => {
+  it('shows the counts that are above zero, the rule line and the filename', async () => {
+    renderImport()
+    const dialog = await openModal()
+    await pickValid(dialog)
+    expect(within(dialog).getByText('slack-analog-roadmap.json')).toBeInTheDocument()
+    expect(line('Phases: 15 to create')).not.toBeNull()
+    expect(line('Backlog items: 13 to create')).not.toBeNull()
+    expect(line('Dependencies: 23 to add')).not.toBeNull()
+    expect(line('Tickets: 118 to create (44 as TODO, 74 as BACKLOG)')).not.toBeNull()
+    expect(within(dialog).queryByText(/unchanged|already imported|deleted in the tracker/)).toBeNull()
+    expect(
+      within(dialog).getByText(
+        'Existing phases and tickets stay as they are. New tickets in phases 1–5 start as TODO, the rest as BACKLOG. Nobody is assigned, and no ticket joins a cycle.',
+      ),
+    ).toBeInTheDocument()
+    // The numbers are bold.
+    expect(within(dialog).getByText('118').closest('strong')).not.toBeNull()
+    expect(within(dialog).getByRole('button', { name: 'Apply import' })).toBeEnabled()
+    expect(within(dialog).getByRole('button', { name: 'Choose another file' })).toBeEnabled()
+    expect(within(dialog).queryByRole('alert')).toBeNull()
+  })
+
+  it('shows every part of a mixed second run', async () => {
+    renderImport([
+      {
+        status: 200,
+        body: report({
+          phases: counts(1, 13, 1),
+          backlog: counts(0, 13),
+          links_add: 0,
+          tickets: { create: 2, create_todo: 2, create_backlog: 0, exists: 115, deleted_skipped: 1 },
+        }),
+      },
+    ])
+    const dialog = await openModal()
+    await pickValid(dialog)
+    expect(line('Phases: 1 to create · 13 unchanged · 1 differs (kept as it is)')).not.toBeNull()
+    expect(line('Backlog items: 13 unchanged')).not.toBeNull()
+    expect(line('Dependencies: nothing new')).not.toBeNull()
+    expect(
+      line('Tickets: 2 to create (2 as TODO) · 115 already imported · 1 deleted in the tracker, skipped'),
+    ).not.toBeNull()
+  })
+
+  it('lists the first 20 warnings and counts the rest', async () => {
+    const warnings = Array.from({ length: 25 }, (_, i) => `Warning number ${i + 1}`)
+    renderImport([{ status: 200, body: report({ warnings }) }])
+    const dialog = await openModal()
+    await pickValid(dialog)
+    const alert = dialog.querySelector('.ant-alert-warning') as HTMLElement
+    expect(alert).not.toBeNull()
+    expect(within(alert).getByText('25 warnings')).toBeInTheDocument()
+    expect(within(alert).getByText('Warning number 20')).toBeInTheDocument()
+    expect(within(alert).queryByText('Warning number 21')).toBeNull()
+    expect(within(alert).getByText('…and 5 more.')).toBeInTheDocument()
+    expect(within(alert).getByText("Warnings don't stop the import.")).toBeInTheDocument()
+  })
+
+  it('shows no warning Alert when there are none', async () => {
+    renderImport()
+    const dialog = await openModal()
+    await pickValid(dialog)
+    expect(dialog.querySelector('.ant-alert-warning')).toBeNull()
+  })
+
+  it('details the phases that differ and the tickets deleted in the tracker', async () => {
+    renderImport([
+      {
+        status: 200,
+        body: report({
+          phases: counts(14, 0, 1),
+          tickets: { create: 117, create_todo: 43, create_backlog: 74, exists: 0, deleted_skipped: 1 },
+          phase_rows: [
+            { num: '1', title: 'Основа — вход', is_backlog: false, action: 'unchanged', fields: [] },
+            {
+              num: '4',
+              title: 'Профиль — аватар, статус',
+              is_backlog: false,
+              action: 'differs',
+              fields: ['goal', 'success_criteria'],
+            },
+          ],
+          ticket_rows: [
+            { phase: '2', title: 'Сделать вход', action: 'exists', status: null, key: 'UL-3' },
+            {
+              phase: '5',
+              title: 'Отправка сообщений',
+              action: 'deleted_skipped',
+              status: null,
+              key: null,
+            },
+          ],
+        }),
+      },
+    ])
+    const dialog = await openModal()
+    await pickValid(dialog)
+    fireEvent.click(within(dialog).getByText('Phases that differ (1)'))
+    expect(await within(dialog).findByText('4 · Профиль — аватар, статус')).toBeInTheDocument()
+    expect(within(dialog).getByText('Differs in: goal, success criteria')).toBeInTheDocument()
+    expect(within(dialog).queryByText('1 · Основа — вход')).toBeNull()
+    fireEvent.click(within(dialog).getByText('Tickets deleted in the tracker (1)'))
+    expect(await within(dialog).findByText('5 · Отправка сообщений')).toBeInTheDocument()
+    expect(within(dialog).queryByText('2 · Сделать вход')).toBeNull()
+  })
+
+  it('shows no details panels when nothing differs or was deleted', async () => {
+    renderImport()
+    const dialog = await openModal()
+    await pickValid(dialog)
+    expect(within(dialog).queryByText(/Phases that differ/)).toBeNull()
+    expect(within(dialog).queryByText(/Tickets deleted in the tracker/)).toBeNull()
+  })
+
+  it('says when nothing is new and disables Apply import', async () => {
+    renderImport([{ status: 200, body: NOTHING_NEW }])
+    const dialog = await openModal()
+    await pickValid(dialog)
+    expect(
+      within(dialog).getByText(
+        'Everything in this file is already in the tracker. Applying would change nothing.',
+      ),
+    ).toBeInTheDocument()
+    expect(dialog.querySelector('.ant-alert-info')).not.toBeNull()
+    expect(within(dialog).getByRole('button', { name: 'Apply import' })).toBeDisabled()
+    expect(line('Phases: 15 unchanged')).not.toBeNull()
+    expect(line('Tickets: 118 already imported')).not.toBeNull()
+  })
+})
+
+describe('ImportRoadmap: apply and the result', () => {
+  it('applies the same document and shows the created counts and the key range', async () => {
+    renderImport([
+      { status: 200, body: report() },
+      { status: 200, body: APPLIED },
+    ])
+    const dialog = await openModal()
+    await pickValid(dialog)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply import' }))
+    expect(await within(dialog).findByText('Roadmap imported')).toBeInTheDocument()
+    expect(posts).toEqual([
+      { document: DOCUMENT, apply: false },
+      { document: DOCUMENT, apply: true },
+    ])
+    expect(
+      within(dialog).getByText(
+        'Created 15 phases, 13 backlog items, 23 dependencies and 118 tickets.',
+      ),
+    ).toBeInTheDocument()
+    const first = within(dialog).getByRole('link', { name: 'UL-1' })
+    const last = within(dialog).getByRole('link', { name: 'UL-118' })
+    expect(first).toHaveAttribute('href', '/tickets/UL-1')
+    expect(last).toHaveAttribute('href', '/tickets/UL-118')
+    expect(first.closest('div')?.textContent).toBe('Tickets UL-1 to UL-118.')
+    expect(within(dialog).queryByText(/Skipped/)).toBeNull()
+    expect(within(dialog).queryByRole('button', { name: 'Apply import' })).toBeNull()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Back to roadmap' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('uses singular words and names the skipped tickets', async () => {
+    renderImport([
+      { status: 200, body: report() },
+      {
+        status: 200,
+        body: report({
+          applied: true,
+          phases: counts(1),
+          backlog: counts(1),
+          links_add: 1,
+          tickets: { create: 1, create_todo: 1, create_backlog: 0, exists: 0, deleted_skipped: 2 },
+          created_keys: { first: 'UL-7', last: 'UL-7' },
+        }),
+      },
+    ])
+    const dialog = await openModal()
+    await pickValid(dialog)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply import' }))
+    expect(
+      await within(dialog).findByText(
+        'Created 1 phase, 1 backlog item, 1 dependency and 1 ticket.',
+      ),
+    ).toBeInTheDocument()
+    expect(within(dialog).getByText('Skipped 2 tickets deleted in the tracker.')).toBeInTheDocument()
+  })
+
+  it('says No new tickets when the apply created none', async () => {
+    renderImport([
+      { status: 200, body: report() },
+      {
+        status: 200,
+        body: report({
+          applied: true,
+          phases: counts(1),
+          backlog: counts(0),
+          links_add: 0,
+          tickets: { create: 0, create_todo: 0, create_backlog: 0, exists: 0, deleted_skipped: 0 },
+          created_keys: null,
+        }),
+      },
+    ])
+    const dialog = await openModal()
+    await pickValid(dialog)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply import' }))
+    expect(await within(dialog).findByText('No new tickets.')).toBeInTheDocument()
+    expect(within(dialog).queryByRole('link')).toBeNull()
+  })
+
+  it('closes the Modal when a created ticket key is followed', async () => {
+    renderImport([
+      { status: 200, body: report() },
+      { status: 200, body: APPLIED },
+    ])
+    const dialog = await openModal()
+    await pickValid(dialog)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply import' }))
+    fireEvent.click(await within(dialog).findByRole('link', { name: 'UL-118' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('locks the Modal while applying', async () => {
+    renderImport([{ status: 200, body: report() }, 'pending'])
+    const dialog = await openModal()
+    await pickValid(dialog)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply import' }))
+    await waitFor(() => expect(posts).toHaveLength(2))
+    expect(within(dialog).getByRole('button', { name: /Apply import/ })).toHaveClass(
+      'ant-btn-loading',
+    )
+    expect(within(dialog).getByRole('button', { name: 'Choose another file' })).toBeDisabled()
+    expect(within(dialog).getByRole('button', { name: 'Cancel import' })).toBeDisabled()
+    expect(document.querySelector('.ant-modal-close')).toBeNull()
+    fireEvent.keyDown(dialog, { key: 'Escape', code: 'Escape', keyCode: 27 })
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    pendingResolve?.(json(200, APPLIED))
+    expect(await within(dialog).findByText('Roadmap imported')).toBeInTheDocument()
+  })
+})
+
+describe('ImportRoadmap: starting over', () => {
+  it('Choose another file returns to the picker with the preview cleared', async () => {
+    renderImport()
+    const dialog = await openModal()
+    await pickValid(dialog)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Choose another file' }))
+    expect(await within(dialog).findByText('Choose a roadmap file')).toBeInTheDocument()
+    expect(within(dialog).queryByText('Preview')).toBeNull()
+    expect(line('Phases: 15 to create')).toBeNull()
+    expect(within(dialog).queryByRole('button', { name: 'Apply import' })).toBeNull()
+  })
+
+  it('closing at the preview discards it', async () => {
+    renderImport()
+    const dialog = await openModal()
+    await pickValid(dialog)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel import' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    const again = await openModal()
+    expect(within(again).getByText('Choose a roadmap file')).toBeInTheDocument()
+    expect(within(again).queryByText('Preview')).toBeNull()
+    expect(posts).toHaveLength(1)
+  })
+
+  it('ignores a preview that answers after the lead chose another file', async () => {
+    renderImport(['pending'])
+    const dialog = await openModal()
+    pick(dialog, fileOf('slack-analog-roadmap.json', JSON.stringify(DOCUMENT)))
+    await waitFor(() => expect(posts).toHaveLength(1))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel import' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    pendingResolve?.(json(200, report()))
+    const again = await openModal()
+    await new Promise((r) => setTimeout(r, 20))
+    expect(within(again).getByText('Choose a roadmap file')).toBeInTheDocument()
+    expect(within(again).queryByText('Preview')).toBeNull()
+  })
+})

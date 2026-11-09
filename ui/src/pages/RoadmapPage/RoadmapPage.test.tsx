@@ -325,3 +325,44 @@ describe('RoadmapOverview: empty slot', () => {
     expect(screen.queryByRole('button')).toBeNull()
   })
 })
+
+describe('RoadmapPage: Import roadmap (lead, D-15)', () => {
+  it('shows Import roadmap in the header after New phase, not primary, and opens the Modal', async () => {
+    renderPage(roadmap(), 'lead')
+    await screen.findByRole('list', { name: 'Open phases' })
+    const imports = screen.getAllByRole('button', { name: /Import roadmap/ })
+    expect(imports).toHaveLength(1)
+    expect(imports[0]).not.toHaveClass('ant-btn-primary')
+    const header = imports[0].parentElement as HTMLElement
+    const names = within(header)
+      .getAllByRole('button')
+      .map((b) => b.textContent)
+    expect(names).toEqual(['New phase', 'Import roadmap'])
+    fireEvent.click(imports[0])
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('Choose a roadmap file')).toBeInTheDocument()
+  })
+
+  it('makes Import roadmap the primary action of an empty roadmap, New phase beside it', async () => {
+    renderPage(EMPTY, 'lead')
+    expect(await screen.findByText('No roadmap yet')).toBeInTheDocument()
+    const imports = screen.getAllByRole('button', { name: /Import roadmap/ })
+    expect(imports).toHaveLength(2)
+    const empty = screen.getByText('No roadmap yet').closest('.ant-empty') as HTMLElement
+    const inEmpty = within(empty).getByRole('button', { name: /Import roadmap/ })
+    expect(inEmpty).toHaveClass('ant-btn-primary')
+    expect(within(empty).getByRole('button', { name: /New phase/ })).not.toHaveClass(
+      'ant-btn-primary',
+    )
+    expect(within(empty).getAllByRole('button').map((b) => b.textContent)).toEqual([
+      'Import roadmap',
+      'New phase',
+    ])
+  })
+
+  it('shows a member no Import roadmap, in the header or the empty state', async () => {
+    renderPage(EMPTY, 'member')
+    expect(await screen.findByText('No roadmap yet')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Import roadmap/ })).toBeNull()
+  })
+})
