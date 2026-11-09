@@ -37,6 +37,7 @@ CHAT = 777
 ME = "/api/v1/telegram/me"
 LINK = "/api/v1/telegram/link"
 NOTIFY = "/api/v1/telegram/notify"
+EN_DASH = chr(0x2013)  # the quiet-hours label joins the hours with an en dash
 
 
 @pytest.fixture(autouse=True)
@@ -156,3 +157,146 @@ async def test_tracer_link_then_start_then_me_shows_linked(
         user = await db.get(User, member.id)
         assert user.telegram_chat_id == CHAT
 
+
+# ── unlink, the DM switch, the hints (D-01, D-24, A19) ───────────────────────
+
+
+async def _bind(user: User, *, chat: int = CHAT, username: str | None = "ivan_tg") -> None:
+    """Bind `user` to `chat` as the worker would after a valid `/start`."""
+    async with SessionLocal() as db:
+        u = await db.get(User, user.id)
+        u.telegram_chat_id = chat
+        u.telegram_username = username
+        u.telegram_linked_at = NOW
+        u.telegram_notify = True
+        await db.commit()
+
+
+async def _set_handle(user: User, handle: str | None) -> None:
+    async with SessionLocal() as db:
+        u = await db.get(User, user.id)
+        u.telegram_handle = handle
+        await db.commit()
+
+
+async def test_delete_link_unlinks_and_keeps_the_handle(client, member, login, telegram_on):
+    await _bind(member)
+    await _set_handle(member, "ivan_p")
+    with _travel(NOW):
+        auth = await login(client, member.username)
+        first = await client.delete(LINK, headers=auth)
+        assert first.status_code == 204, first.text
+        async with SessionLocal() as db:
+            user = await db.get(User, member.id)
+            assert user.telegram_chat_id is None
+            assert user.telegram_username is None
+            assert user.telegram_linked_at is None
+            assert user.telegram_handle == "ivan_p"
+        # Idempotent: unlinking again is 204 too.
+        second = await client.delete(LINK, headers=auth)
+        assert second.status_code == 204, second.text
+        me = (await client.get(ME, headers=auth)).json()
+    assert me["linked"] is False
+    assert me["telegram_handle"] == "ivan_p"
+
+
+async def test_notify_switch_turns_dms_off_and_on(client, member, login, telegram_on):
+    await _bind(member)
+    with _travel(NOW):
+        auth = await login(client, member.username)
+        off = await client.put(NOTIFY, json={"enabled": False}, headers=auth)
+        assert off.status_code == 200, off.text
+        assert off.json()["notify"] is False
+        assert off.json()["linked"] is True
+        async with SessionLocal() as db:
+            assert (await db.get(User, member.id)).telegram_notify is False
+        on = await client.put(NOTIFY, json={"enabled": True}, headers=auth)
+        assert on.status_code == 200, on.text
+        assert on.json()["notify"] is True
+        bad = await client.put(NOTIFY, json={}, headers=auth)
+        assert bad.status_code == 422, bad.text
+
+
+@pytest.mark.parametrize(
+    ("handle", "tg_username", "linked", "expected"),
+    [
+        ("Ivan_P", "ivan_q", True, True),
+        ("ivan_p", "IVAN_P", True, False),
+        ("Ivan_P", "ivan_q", False, False),
+        (None, "ivan_q", True, False),
+        ("ivan_p", None, True, False),
+    ],
+)
+async def test_handle_mismatch_is_a_hint_only(
+    client, member, login, telegram_on, handle, tg_username, linked, expected
+):
+    await _set_handle(member, handle)
+    if linked:
+        await _bind(member, username=tg_username)
+    with _travel(NOW):
+        auth = await login(client, member.username)
+        me = (await client.get(ME, headers=auth)).json()
+    assert me["handle_mismatch"] is expected
+    # Nothing is rewritten: the handle and the Telegram username stay as they were.
+    assert me["telegram_handle"] == handle
+    async with SessionLocal() as db:
+        user = await db.get(User, member.id)
+        assert user.telegram_handle == handle
+
+
+async def test_quiet_hours_come_from_the_settings(client, member, login, telegram_on, monkeypatch):
+    with _travel(NOW):
+        auth = await login(client, member.username)
+        default = (await client.get(ME, headers=auth)).json()["quiet_hours"]
+        monkeypatch.setattr(settings, "TEAM_TZ", "America/New_York")
+        monkeypatch.setattr(settings, "TELEGRAM_QUIET_HOURS", "7-9")
+        other = (await client.get(ME, headers=auth)).json()["quiet_hours"]
+        monkeypatch.setattr(settings, "TELEGRAM_QUIET_HOURS", "")
+        off = (await client.get(ME, headers=auth)).json()["quiet_hours"]
+    assert default == {
+        "start": "22:00",
+        "end": "09:00",
+        "tz": "Europe/Moscow",
+        "label": f"22:00{EN_DASH}09:00 Moscow time",
+    }
+    assert other == {
+        "start": "07:00",
+        "end": "09:00",
+        "tz": "America/New_York",
+        "label": f"07:00{EN_DASH}09:00 New York time",
+    }
+    assert off is None
+
+
+# ── deactivation (A21) ───────────────────────────────────────────────────────
+
+
+async def test_deactivation_supersedes_both_kinds_of_token(
+    client, lead, member, login, telegram_on
+):
+    async with SessionLocal() as db:
+        u = await db.get(User, member.id)
+        user_link = await telegram_service.issue_link_token(
+            db, user=u, purpose="user_link", now=NOW
+        )
+        await telegram_service.issue_link_token(db, user=u, purpose="team_chat", now=NOW)
+        await db.commit()
+    with _travel(NOW):
+        lead_auth = await login(client, lead.username)
+        off = await client.delete(f"/api/v1/users/{member.id}", headers=lead_auth)
+        assert off.status_code in (200, 204), off.text
+        back = await client.post(f"/api/v1/users/{member.id}/reactivate", headers=lead_auth)
+        assert back.status_code == 200, back.text
+
+    rows = await _link_rows(member.id)
+    assert {r.purpose for r in rows} == {"user_link", "team_chat"}
+    assert all(r.superseded_at == NOW for r in rows)
+
+    # After the reactivation the old token binds nothing.
+    api = FakeBotApi()
+    api.updates = [private_text(1, CHAT, "/start " + user_link.token)]
+    assert (await _tick(api, now=NOW + timedelta(minutes=1))).ok is True
+    async with SessionLocal() as db:
+        assert (await db.get(User, member.id)).telegram_chat_id is None
+    (reply,) = api.sent_to(CHAT)
+    assert reply["text"].startswith("This link has expired.")

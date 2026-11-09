@@ -25,7 +25,7 @@ from src.services import telegram_service
 from src.worker import loop
 from src.worker import telegram as tg_worker
 
-from .telegram_helpers import FAKE_TOKEN, FakeBotApi, err, private_text, tg_client
+from .telegram_helpers import FAKE_TOKEN, FakeBotApi, err, private_kicked, private_text, tg_client
 from .test_reports import _travel
 
 NOW = datetime(2026, 11, 11, 9, tzinfo=UTC)  # a Wednesday: no Friday job in the tick
@@ -195,7 +195,125 @@ async def test_unknown_text_and_unparsable_updates_still_move_the_offset(member,
     assert (await _tick(api)).ok is True
     st = await _state()
     assert st is not None and st.update_offset == 43
+    # Only the free text gets an answer (the help reply); the broken updates get none.
+    assert [b["text"] for b in api.bodies("sendMessage")] == [HELP]
+
+
+# ── /stop, blocking the bot, help (D-15, A14) ────────────────────────────────
+
+HELP = (
+    "This bot sends Ulbi Tracker notifications. To connect, open Settings → Telegram in the "
+    "tracker and press Connect Telegram. Send /stop to disconnect."
+)
+STOPPED = "Disconnected. You can connect again from Settings."
+
+
+def _private_member_again(update_id: int, chat_id: int) -> dict:
+    """The user of the private chat `chat_id` unblocked the bot."""
+    update = private_kicked(update_id, chat_id)
+    update["my_chat_member"]["old_chat_member"]["status"] = "kicked"
+    update["my_chat_member"]["new_chat_member"] = {
+        "status": "member",
+        "user": update["my_chat_member"]["new_chat_member"]["user"],
+    }
+    return update
+
+
+async def _bound(user_id: int) -> User:
+    async with SessionLocal() as db:
+        return await db.get(User, user_id)
+
+
+@pytest.mark.parametrize("command", ["/stop", "/stop@ulbi_test_bot", "  /stop  "])
+async def test_stop_unlinks_the_chat_and_replies(member, heartbeat, command):
+    await _spend(await _token_for(member), chat=CHAT)
+    async with SessionLocal() as db:
+        u = await db.get(User, member.id)
+        u.telegram_handle = "ivan_p"
+        u.telegram_notify = False
+        await db.commit()
+    api = FakeBotApi()
+    api.updates = [private_text(5, CHAT, command)]
+
+    assert (await _tick(api)).ok is True
+
+    user = await _bound(member.id)
+    assert user.telegram_chat_id is None
+    assert user.telegram_username is None
+    assert user.telegram_linked_at is None
+    assert user.telegram_handle == "ivan_p"  # the profile handle is kept
+    assert user.telegram_notify is False  # and so is the DM switch
+    assert [b["text"] for b in api.sent_to(CHAT)] == [STOPPED]
+
+
+async def test_stop_from_an_unbound_chat_only_replies(member, heartbeat):
+    await _spend(await _token_for(member), chat=CHAT)
+    api = FakeBotApi()
+    api.updates = [private_text(5, 4242, "/stop")]
+
+    assert (await _tick(api)).ok is True
+
+    assert (await _bound(member.id)).telegram_chat_id == CHAT
+    assert [b["text"] for b in api.sent_to(4242)] == [STOPPED]
+
+
+async def test_blocking_the_bot_unlinks_without_a_reply(member, heartbeat):
+    await _spend(await _token_for(member), chat=CHAT)
+    api = FakeBotApi()
+    api.updates = [private_kicked(5, CHAT)]
+
+    assert (await _tick(api)).ok is True
+
+    assert (await _bound(member.id)).telegram_chat_id is None
     assert api.bodies("sendMessage") == []
+
+    # Unblocking does not relink: only a new /start token does.
+    api.updates = [_private_member_again(6, CHAT)]
+    assert (await _tick(api, now=NOW.replace(second=5))).ok is True
+    assert (await _bound(member.id)).telegram_chat_id is None
+    assert api.bodies("sendMessage") == []
+    st = await _state()
+    assert st is not None and st.update_offset == 7
+
+
+@pytest.mark.parametrize(
+    "text", ["/help", "/start", "/help@ulbi_test_bot", "<b>hi</b> & <a href='x'>/stop now</a>"]
+)
+async def test_help_reply_never_echoes_the_input(member, heartbeat, text):
+    api = FakeBotApi()
+    api.updates = [private_text(5, CHAT, text)]
+
+    assert (await _tick(api)).ok is True
+
+    (reply,) = api.sent_to(CHAT)
+    assert reply["text"] == HELP
+    assert "parse_mode" not in reply
+    if text not in ("/help", "/start", "/help@ulbi_test_bot"):
+        assert text not in reply["text"]
+        assert "<b>" not in reply["text"] and "href" not in reply["text"]
+    assert (await _bound(member.id)).telegram_chat_id is None
+
+
+async def test_one_reply_per_chat_per_batch(heartbeat):
+    api = FakeBotApi()
+    api.updates = [private_text(i, CHAT, f"spam {i}") for i in (5, 6, 7)]
+
+    assert (await _tick(api)).ok is True
+
+    assert len(api.sent_to(CHAT)) == 1
+    st = await _state()
+    assert st is not None and st.update_offset == 8
+
+
+async def test_at_most_five_replies_per_tick(heartbeat):
+    api = FakeBotApi()
+    api.updates = [private_text(10 + i, 1000 + i, "hello") for i in range(8)]
+
+    assert (await _tick(api)).ok is True
+
+    assert len(api.bodies("sendMessage")) == tg_worker.MAX_REPLIES_PER_TICK == 5
+    st = await _state()
+    assert st is not None and st.update_offset == 18
 
 
 # ── isolation (TG-04, D-13, D-26, D-27) ──────────────────────────────────────
