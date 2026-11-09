@@ -18,6 +18,7 @@ from .tools.cycles import (
     plan_cycle,
     take_ticket,
 )
+from .tools.daily import post_daily, team_daily
 from .tools.docs import get_conventions, get_doc, list_docs, save_doc
 from .tools.github import link_pr, ticket_dev_status
 from .tools.reports import draft_weekly_report, submit_weekly_report, team_report
@@ -62,6 +63,7 @@ __all__ = [
     "mcp_adapter",
     "my_work",
     "plan_cycle",
+    "post_daily",
     "roadmap",
     "save_doc",
     "search",
@@ -70,6 +72,7 @@ __all__ = [
     "spec_progress",
     "submit_weekly_report",
     "take_ticket",
+    "team_daily",
     "team_report",
     "team_status",
     "ticket_dev_status",

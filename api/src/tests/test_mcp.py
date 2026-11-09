@@ -301,6 +301,8 @@ GITHUB_TOOLS = {"ticket_dev_status", "link_pr"}
 DOC_TOOLS = {"list_docs", "get_doc", "get_conventions", "save_doc"}
 # Phase 5.2 (D-13, D-14): the read-only roadmap tools; phases are written in the web app only.
 ROADMAP_TOOLS = {"roadmap", "list_phases", "get_phase"}
+# Phase 5.4 (D-17): the async daily, posted with a preview first and read for the team's day.
+DAILY_TOOLS = {"post_daily", "team_daily"}
 ALL_TOOLS = (
     TICKET_TOOLS
     | CYCLE_TOOLS
@@ -310,6 +312,7 @@ ALL_TOOLS = (
     | GITHUB_TOOLS
     | DOC_TOOLS
     | ROADMAP_TOOLS
+    | DAILY_TOOLS
 )
 TOOLS_TAKING_A_TICKET = {
     "get_ticket",
@@ -327,8 +330,8 @@ async def test_tool_names_are_exactly_the_locked_set_and_never_handle_passwords(
     through an AI provider). D-24 capped the flat tools at 25 (reached by Phase 4, D-29); ADR 0019
     (docs/adr/0019-mcp-tool-budget-30.md, D-12) raised the cap to 30 for the docs tools and leaves
     one slot for Phase 6. ADR 0022 (docs/adr/0022-mcp-tool-budget-36.md, 5.2 D-14) raised the cap
-    to 36 and allocated the slots per phase. A new tool means updating this set and that budget on
-    purpose."""
+    to 36 and allocated the slots per phase; ADR 0023 (docs/adr/0023-soft-wip-limits-async-daily.md)
+    fills Phase 5.4's two slots. A new tool means updating this set and that budget on purpose."""
     names = {t.name for t in await m.mcp.list_tools()}
     assert names == ALL_TOOLS
     assert len(names) <= 36
