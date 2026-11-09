@@ -78,6 +78,8 @@ BACKOFF = (
     timedelta(minutes=30),
 )
 MAX_ATTEMPTS = 5
+# A 429 that names no wait (the client already defaults `retry_after` to this).
+THROTTLE_WAIT_SECONDS = 5
 # The due rows of one chat claimed at most at once (one digest shows 10 and counts the rest).
 CLAIM_MAX_ROWS = 200
 # How the built-in GitHub account reads in a DM.
@@ -282,6 +284,9 @@ class SendResult(Protocol):
     @property
     def error(self) -> str: ...
 
+    @property
+    def retry_after(self) -> int | None: ...
+
 
 def _due_dm(now: datetime):
     return (
@@ -358,11 +363,51 @@ async def claim_next_dm(db: AsyncSession, *, now: datetime) -> DmClaim | None:
         )
 
 
+async def recover_expired_leases(db: AsyncSession, *, now: datetime) -> int:
+    """`dm` rows still `sending` after their lease belong to a worker that died mid-send (A8):
+    they go back to `pending` with the attempt counted (a rare duplicate DM is accepted, A7), or
+    are `failed` once they had `MAX_ATTEMPTS`, so a crash loop never resends forever. Returns
+    how many rows came back or failed. Only flushes."""
+    rows = (
+        (
+            await db.execute(
+                select(OutboundTelegram).where(
+                    (OutboundTelegram.kind == "dm")
+                    & (OutboundTelegram.status == "sending")
+                    & (OutboundTelegram.lease_until <= now)
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for row in rows:
+        row.lease_until = None
+        row.last_error = "lease_expired"
+        if row.attempts >= MAX_ATTEMPTS:
+            row.status = "failed"
+            row.body_html = None
+        else:
+            row.status = "pending"
+    await db.flush()
+    return len(rows)
+
+
 async def record_dm(db: AsyncSession, claim: DmClaim, result: SendResult, *, now: datetime) -> None:
-    """Record the outcome of one digest for every row it carried. `ok` is `sent`; `permanent` is
-    `failed`; anything else goes back to `pending` after `BACKOFF`, or is `failed` once it had
-    `MAX_ATTEMPTS`. Bodies are nulled at every final outcome; no row is ever lost. Only
-    flushes."""
+    """Record the outcome of one digest for every row it carried (D-12, A7, A13, A25):
+
+    - `ok`: `sent`;
+    - `throttled` (429): the attempt is returned and the rows wait `retry_after`;
+    - `hold` (401/404, the token was refused): the attempt is returned and the body kept; the
+      sender holds the whole outbox in memory;
+    - `forbidden` (403, the user blocked the bot): `skipped`, and the user is unlinked (chat id
+      cleared, the profile handle kept), with no bell notice;
+    - `permanent` (another 400) and `migrated` (a private chat cannot be upgraded): `failed`;
+    - `retry`, `ambiguous`, `conflict` and anything else: back to `pending` after `BACKOFF`, or
+      `failed` once a row had `MAX_ATTEMPTS`.
+
+    Only rows still `sending` are touched, bodies are nulled at every final outcome, and no row
+    is ever lost. Only flushes."""
     rows = (
         (
             await db.execute(
@@ -374,20 +419,40 @@ async def record_dm(db: AsyncSession, claim: DmClaim, result: SendResult, *, now
         .scalars()
         .all()
     )
-    error = (result.error or result.outcome)[:_ERROR_MAX]
+    outcome = result.outcome
+    error = (result.error or outcome)[:_ERROR_MAX]
     for row in rows:
         row.lease_until = None
-        if result.outcome == "ok":
+        if outcome == "ok":
             row.status = "sent"
             row.sent_at = now
             row.body_html = None
             row.last_error = None
-        elif result.outcome == "permanent" or row.attempts >= MAX_ATTEMPTS:
+        elif outcome in ("throttled", "hold"):
+            # Telegram's state, not this message's: the attempt does not count.
+            row.status = "pending"
+            row.attempts = max(row.attempts - 1, 0)
+            row.last_error = error
+            if outcome == "throttled":
+                wait = result.retry_after or THROTTLE_WAIT_SECONDS
+                row.not_before = now + timedelta(seconds=max(wait, 1))
+        elif outcome == "forbidden":
+            row.status = "skipped"
+            row.body_html = None
+            row.last_error = error
+        elif outcome in ("permanent", "migrated") or row.attempts >= MAX_ATTEMPTS:
             row.status = "failed"
             row.body_html = None
             row.last_error = error
         else:
+            # retry, conflict, and ambiguous (the request may have arrived: a rare duplicate DM
+            # is accepted, A7), and any outcome this code does not know.
             row.status = "pending"
             row.not_before = now + BACKOFF[min(row.attempts, len(BACKOFF)) - 1]
             row.last_error = error
+    if outcome == "forbidden":
+        user = await db.get(User, claim.user_id)
+        # Only the chat this digest went to: a user who re-linked meanwhile keeps the new one.
+        if user is not None and user.telegram_chat_id == claim.chat_id:
+            await telegram_service.unlink_user(db, user_id=user.id, now=now, reason="blocked")
     await db.flush()
