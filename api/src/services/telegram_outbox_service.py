@@ -92,6 +92,12 @@ GITHUB_ACTOR_NAME = "GitHub"
 _ERROR_MAX = 64
 # Team report parts go out in order, at least this far apart (D-10: a group takes 20 a minute).
 TEAM_PART_GAP = timedelta(seconds=3)
+# `last_error` of a team part (A7, A8): the parts after a failed one, and a part that may or may
+# not have arrived (a read timeout after the send, or a worker that died mid-send).
+PREVIOUS_PART_FAILED = "previous_part_failed"
+UNKNOWN_OUTCOME = "unknown_outcome"
+# `telegram_state.team_last_error` when Telegram refused a part with 403 (the binding is broken).
+TEAM_FORBIDDEN = "http_403"
 
 
 def wants_dm(note: Notification, event: ActivityEvent | None) -> bool:
@@ -293,6 +299,9 @@ class SendResult(Protocol):
     @property
     def retry_after(self) -> int | None: ...
 
+    @property
+    def migrate_to(self) -> int | None: ...
+
 
 def _due_dm(now: datetime):
     return (
@@ -370,24 +379,29 @@ async def claim_next_dm(db: AsyncSession, *, now: datetime) -> DmClaim | None:
 
 
 async def recover_expired_leases(db: AsyncSession, *, now: datetime) -> int:
-    """`dm` rows still `sending` after their lease belong to a worker that died mid-send (A8):
-    they go back to `pending` with the attempt counted (a rare duplicate DM is accepted, A7), or
-    are `failed` once they had `MAX_ATTEMPTS`, so a crash loop never resends forever. Returns
-    how many rows came back or failed. Only flushes."""
+    """Rows still `sending` after their lease belong to a worker that died mid-send (A8). A `dm`
+    row goes back to `pending` with the attempt counted (a rare duplicate DM is accepted, A7), or
+    is `failed` once it had `MAX_ATTEMPTS`, so a crash loop never resends forever. A
+    `team_report` part may have reached the chat, so it is `failed` `unknown_outcome` with the
+    rest of its posting `previous_part_failed`: never resent on its own, the lead decides
+    (A15). Returns how many rows were recovered. Only flushes."""
     rows = (
         (
             await db.execute(
-                select(OutboundTelegram).where(
-                    (OutboundTelegram.kind == "dm")
-                    & (OutboundTelegram.status == "sending")
-                    & (OutboundTelegram.lease_until <= now)
+                select(OutboundTelegram)
+                .where(
+                    (OutboundTelegram.status == "sending") & (OutboundTelegram.lease_until <= now)
                 )
+                .order_by(OutboundTelegram.id)
             )
         )
         .scalars()
         .all()
     )
     for row in rows:
+        if row.kind == "team_report":
+            await _fail_part(db, row, UNKNOWN_OUTCOME)
+            continue
         row.lease_until = None
         row.last_error = "lease_expired"
         if row.attempts >= MAX_ATTEMPTS:
@@ -548,8 +562,12 @@ async def post_team_report(
     `telegram_format.split_report` from its `header` and `blocks` (A9). The preview writes
     nothing and says, in `posted`, when this exact text was already posted for the cycle. The
     confirm queues one `team_report` row per part (`dedupe_key` `post_key:K`, due now: quiet
-    hours never apply, D-11). Posting nothing but the lead's confirm ever queues (D-23). Only
-    flushes."""
+    hours never apply, D-11). Nothing but the lead's confirm ever queues a post (D-23).
+
+    The same text again for the cycle is 409 `already_posted` (extras `posted_at`, `posted_by`)
+    while no part of it failed; once a part failed, the confirm puts the failed parts back
+    (freshly rendered, attempts 0, due now) and the sent ones are not sent again (A15). Posting
+    does not need the lead's own Telegram link (A23). Only flushes."""
     require_lead(actor)
     now = now or datetime.now(UTC)
     if not telegram_service.telegram_enabled():
@@ -583,6 +601,40 @@ async def post_team_report(
     if not confirm:
         return view
     poster = actor.id if isinstance(actor, User) else None
+    if existing and posted is not None:
+        when = posted.posted_at.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
+        raise ConflictError(
+            "already_posted",
+            f"This exact report is already in the team chat (posted {when} by "
+            f"{posted.posted_by or 'a former lead'}).",
+            extra={"posted_at": posted.posted_at.isoformat(), "posted_by": posted.posted_by},
+        )
+    if existing:
+        # A part of this posting failed (A15): put the failed parts back, freshly rendered; the
+        # parts that were sent are not sent again.
+        requeued = 0
+        for old in existing:
+            if old.status != "failed" or old.part is None or old.part > len(rendered):
+                continue
+            old.status = "pending"
+            old.body_html = rendered[old.part - 1].html
+            old.attempts = 0
+            old.not_before = now
+            old.lease_until = None
+            old.last_error = None
+            old.posted_by = poster
+            requeued += 1
+        await db.flush()
+        return TeamPostView(
+            applied=True,
+            cycle_key=view.cycle_key,
+            chat_title=view.chat_title,
+            submitted=view.submitted,
+            expected=view.expected,
+            parts=view.parts,
+            posted=await _posted_info(db, await _posting_rows(db, post_key)),
+            queued=requeued,
+        )
     for k, part in enumerate(rendered, 1):
         await db.execute(
             sqlite_insert(OutboundTelegram)
@@ -704,27 +756,91 @@ async def claim_next_team_part(db: AsyncSession, *, now: datetime) -> TeamPartCl
     return None
 
 
+async def _fail_rest(db: AsyncSession, *, post_key: str, after_part: int) -> None:
+    """The parts after a failed one can never go in order: `failed` `previous_part_failed`, the
+    body nulled (A7, A8, A15: the lead may post again, which re-queues them)."""
+    await db.execute(
+        update(OutboundTelegram)
+        .where(
+            (OutboundTelegram.kind == "team_report")
+            & (OutboundTelegram.post_key == post_key)
+            & (OutboundTelegram.part > after_part)
+            & OutboundTelegram.status.in_(("pending", "sending"))
+        )
+        .values(
+            status="failed",
+            body_html=None,
+            lease_until=None,
+            last_error=PREVIOUS_PART_FAILED,
+        )
+    )
+
+
+async def _fail_part(db: AsyncSession, row: OutboundTelegram, error: str) -> None:
+    row.status = "failed"
+    row.body_html = None
+    row.lease_until = None
+    row.last_error = error[:_ERROR_MAX]
+    if row.post_key is not None and row.part is not None:
+        await _fail_rest(db, post_key=row.post_key, after_part=row.part)
+
+
 async def record_team_part(
     db: AsyncSession, claim: TeamPartClaim, result: SendResult, *, now: datetime
 ) -> None:
-    """Record the outcome of one team report part. `ok`: `sent`, the body nulled. Anything else
-    backs off like a DM and is `failed` at `MAX_ATTEMPTS`. Only a row still `sending` is
-    touched. Only flushes."""
+    """Record the outcome of one team report part (D-12 team side, A7, A8, A13):
+
+    - `ok`: `sent`, the body nulled;
+    - `forbidden` (403, the bot was removed or lost access): `failed`, the rest of the posting
+      `failed` `previous_part_failed`, and the binding marked broken (`team_last_error`
+      `http_403`), when the state still names the chat the part went to;
+    - `migrated` (the group became a supergroup): the binding moves to the new chat id (same
+      condition), the attempt is returned and the part is due at once;
+    - `ambiguous` (a read timeout after the request went out; `sendMessage` has no idempotency
+      key): `failed` `unknown_outcome` with the rest, never resent on its own: the lead decides;
+    - `throttled` (429) and `hold` (401/404): the attempt is returned and the body kept (the
+      sender holds the whole outbox in memory); a 429 also waits `retry_after`;
+    - `permanent` (another 400): `failed` with the rest;
+    - `retry`, `conflict` and anything else: `BACKOFF`, and `failed` with the rest at
+      `MAX_ATTEMPTS`.
+
+    Only a row still `sending` is touched. Only flushes."""
     row = await db.get(OutboundTelegram, claim.row_id)
     if row is None or row.status != "sending":
         return
     outcome = result.outcome
     error = (result.error or outcome)[:_ERROR_MAX]
     row.lease_until = None
+    state_row = await telegram_service.state(db)
+    same_chat = state_row.team_chat_id == claim.chat_id
+    migrate_to = getattr(result, "migrate_to", None)
     if outcome == "ok":
         row.status = "sent"
         row.sent_at = now
         row.body_html = None
         row.last_error = None
-    elif row.attempts >= MAX_ATTEMPTS:
-        row.status = "failed"
-        row.body_html = None
+    elif outcome == "migrated" and type(migrate_to) is int:
+        if same_chat:
+            state_row.team_chat_id = migrate_to
+        row.status = "pending"
+        row.attempts = max(row.attempts - 1, 0)
+        row.not_before = now
         row.last_error = error
+    elif outcome in ("throttled", "hold"):
+        row.status = "pending"
+        row.attempts = max(row.attempts - 1, 0)
+        row.last_error = error
+        if outcome == "throttled":
+            wait = result.retry_after or THROTTLE_WAIT_SECONDS
+            row.not_before = now + timedelta(seconds=max(wait, 1))
+    elif outcome == "forbidden":
+        await _fail_part(db, row, error)
+        if same_chat:
+            state_row.team_last_error = TEAM_FORBIDDEN
+    elif outcome == "ambiguous":
+        await _fail_part(db, row, UNKNOWN_OUTCOME)
+    elif outcome in ("permanent", "migrated") or row.attempts >= MAX_ATTEMPTS:
+        await _fail_part(db, row, error)
     else:
         row.status = "pending"
         row.not_before = now + BACKOFF[min(row.attempts, len(BACKOFF)) - 1]

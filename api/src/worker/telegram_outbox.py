@@ -15,8 +15,8 @@ transactions (CLAUDE.md "no network call inside a transaction"):
    as a whole (a cut is a `retry`);
 3. session 2 records the outcome (`record_dm`) and commits.
 
-Before any claim, `recover_expired_leases` puts the rows of a worker that died mid-send back to
-`pending` (A8). The outcomes (D-12, A7, A13, A25):
+Before any claim, `recover_expired_leases` puts the DM rows of a worker that died mid-send back to
+`pending`, and fails such a team part as `unknown_outcome` (A8). The outcomes (D-12, A7, A13, A25):
 
 - `ok`, `permanent` (another 400; also `migrated`, which a private chat cannot be) and
   `forbidden` (403: the rows are `skipped` and the user unlinked, logged with the user id and
@@ -160,7 +160,7 @@ async def send_step(
         recovered = await telegram_outbox_service.recover_expired_leases(db, now=now)
         await db.commit()
     if recovered:
-        log.info("telegram: %s DM rows back from an expired lease", recovered)
+        log.info("telegram: %s rows recovered from an expired lease", recovered)
     if _hold_until is not None and now < _hold_until:
         return 0  # a 429 or a rejected token holds the whole outbox
     sent = 0
