@@ -35,33 +35,38 @@ TICKET_STARTED = frozenset({"IN_PROGRESS", "IN_REVIEW", "BLOCKED", "DONE"})
 
 _CODE_DETAIL = "ТЗ codes look like TZ-CHAT-03."
 _SECTION_DETAIL = "Section codes look like CHAT."
+# The only surrounding characters a code or section may carry: ASCII spaces, tabs and line breaks.
+# `str.strip()` with no argument would also drop U+00A0, U+3000, U+2000-U+200A, U+0085 and the
+# separators U+001C-U+001F, so the ASCII check runs on the raw value and only these are stripped.
+_ASCII_SPACE = " \t\n\r\f\v"
 
 
 def normalise_code(raw: object) -> str:
-    """The one ТЗ code parser: a `str`, ASCII only, stripped and upper-cased, at most 32
-    characters, matching `TZ_CODE_RE` in full; else 422 `invalid_tz_code`. Only `str` is
-    accepted (not numbers, booleans, lists or None)."""
+    """The one ТЗ code parser: a `str`, ASCII only (the surrounding spaces included), stripped of
+    ASCII spaces, tabs and line breaks and upper-cased, at most 32 characters, matching
+    `TZ_CODE_RE` in full; else 422 `invalid_tz_code`. Only `str` is accepted (not numbers,
+    booleans, lists or None)."""
     if not isinstance(raw, str):
         raise UnprocessableError("invalid_tz_code", _CODE_DETAIL)
-    s = raw.strip()
-    # ASCII before upper(): 'tz-ﬁle-01'.upper() is 'TZ-FILE-01'.
-    if not s.isascii():
+    # ASCII before strip() and upper(): 'tz-ﬁle-01'.upper() is 'TZ-FILE-01', and a no-break or
+    # ideographic space around a code is refused, not stripped.
+    if not raw.isascii():
         raise UnprocessableError("invalid_tz_code", _CODE_DETAIL)
-    s = s.upper()
+    s = raw.strip(_ASCII_SPACE).upper()
     if len(s) > MAX_CODE_LEN or not TZ_CODE_RE.fullmatch(s):
         raise UnprocessableError("invalid_tz_code", _CODE_DETAIL)
     return s
 
 
 def normalise_section(raw: object) -> str:
-    """A section code such as `CHAT`: a `str`, ASCII letters only, stripped and upper-cased, at
-    most 32 characters; else 422 `invalid_input`."""
+    """A section code such as `CHAT`: a `str`, ASCII only (the surrounding spaces included),
+    letters only once stripped of ASCII spaces, tabs and line breaks and upper-cased, at most 32
+    characters; else 422 `invalid_input`."""
     if not isinstance(raw, str):
         raise UnprocessableError("invalid_input", _SECTION_DETAIL)
-    s = raw.strip()
-    if not s.isascii():
+    if not raw.isascii():
         raise UnprocessableError("invalid_input", _SECTION_DETAIL)
-    s = s.upper()
+    s = raw.strip(_ASCII_SPACE).upper()
     if len(s) > MAX_SECTION_LEN or not SECTION_RE.fullmatch(s):
         raise UnprocessableError("invalid_input", _SECTION_DETAIL)
     return s

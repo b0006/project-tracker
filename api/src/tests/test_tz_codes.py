@@ -31,6 +31,7 @@ CODE_33 = "TZ-" + "A" * 27 + "-99"
     [
         ("TZ-CHAT-03", "TZ-CHAT-03"),
         (" tz-chat-03 ", "TZ-CHAT-03"),
+        ("\t TZ-CHAT-03\r\n", "TZ-CHAT-03"),
         ("Tz-Fe-09", "TZ-FE-09"),
         ("TZ-BE-100", "TZ-BE-100"),
         (CODE_32, CODE_32),
@@ -59,6 +60,11 @@ def test_normalise_code_accepts_any_case_and_surrounding_spaces(raw, expected):
         "tz-chaſ-01",  # noqa: RUF001 (long s upper-cases to S)
         "tz-bıg-01",  # noqa: RUF001 (dotless i upper-cases to I)
         "TZ-CHAT-٠٣",  # Arabic-Indic digits
+        "\u00a0TZ-WS-07",  # IN-02: a no-break space is not stripped
+        "\u3000TZ-WS-07",  # an ideographic space
+        "TZ-WS-07\u2009",  # a thin space
+        "TZ-WS-07\u0085",  # NEL
+        "\x1fTZ-WS-07",  # an ASCII unit separator is not a space here
         CODE_33,
     ],
 )
@@ -121,7 +127,18 @@ def test_normalise_section_upper_cases_ascii_letters(raw, expected):
 
 @pytest.mark.parametrize(
     "raw",
-    ["", "ch at", "ЧАТ", "C1", 5, None, "chıt", "A" * 33],  # noqa: RUF001 (a dotless i)
+    [
+        "",
+        "ch at",
+        "ЧАТ",
+        "C1",
+        5,
+        None,
+        "chıt",  # noqa: RUF001 (a dotless i)
+        "A" * 33,
+        "\u00a0CHAT",  # IN-02: a no-break space is not stripped
+        "CHAT\u3000",
+    ],
 )
 def test_normalise_section_refuses_anything_else(raw):
     with pytest.raises(UnprocessableError) as exc:
