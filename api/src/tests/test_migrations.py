@@ -1393,13 +1393,16 @@ def _assert_notifications_autoincrement_kept(db: Path, before: tuple[bool, int |
 
 
 def _make_notifications_autoincrement(db: Path) -> None:
-    """Rebuild `notifications` as AUTOINCREMENT, as Phase 6 (the Telegram watermark) leaves it
-    before the D-27 rebase: the same DDL with `id … PRIMARY KEY AUTOINCREMENT`, rows and indexes
-    copied. Plain sqlite3, foreign keys off (the default)."""
+    """Rebuild `notifications` as AUTOINCREMENT, the shape Phase 6 (the Telegram watermark)
+    leaves it in: the same DDL with `id … PRIMARY KEY AUTOINCREMENT`, rows and indexes copied.
+    Plain sqlite3, foreign keys off (the default). A no-op when the table is already
+    AUTOINCREMENT (after the D-27 rebase, FLOW_PREV is Phase 6's revision), so the flow tests
+    need no change at the rebase."""
     ((sql,),) = _q(
         db, "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'notifications'"
     )
-    assert "AUTOINCREMENT" not in sql.upper()
+    if "AUTOINCREMENT" in sql.upper():
+        return
     indexes = [
         r[0]
         for r in _q(
@@ -1429,6 +1432,29 @@ def _make_notifications_autoincrement(db: Path) -> None:
     finally:
         con.close()
     assert _autoincrement(db, "notifications")[0]
+
+
+def test_make_notifications_autoincrement_is_a_no_op_on_an_autoincrement_table(db: Path):
+    """R3 WR-01: after the D-27 rebase FLOW_PREV already has an AUTOINCREMENT table; the helper
+    then leaves it (rows, DDL and mark) as it is, so the flow tests run unchanged."""
+    _ok(db, "upgrade", FLOW_PREV)
+    _make_notifications_autoincrement(db)
+    _exec(db, (_INSERT_USER, ("andrew", "Andrew")))
+    _exec(db, (_INSERT_EVENTLESS, (1, "report_reminder", "/report", None)))
+    _exec(db, (_INSERT_EVENTLESS, (1, "report_reminder", "/report", None)))
+    _exec(db, ("DELETE FROM notifications WHERE id = 2", ()))
+    ddl = _q(db, "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'notifications'")
+    before = (_autoincrement(db, "notifications"), ddl)
+
+    _make_notifications_autoincrement(db)
+
+    after = (
+        _autoincrement(db, "notifications"),
+        _q(db, "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'notifications'"),
+    )
+    assert after == before
+    assert before[0] == (True, 2)
+    assert _q(db, "SELECT id FROM notifications") == [(1,)]
 
 
 def _next_notification_id(db: Path) -> int:
