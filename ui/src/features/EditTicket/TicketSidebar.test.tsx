@@ -1,5 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter } from 'react-router-dom'
@@ -110,6 +110,7 @@ const renderSidebar = ({
   phaseReplies,
   patch = { status: 200, body: TICKET },
   role = 'member',
+  users = [],
 }: {
   ticket?: Ticket
   phases?: PhasesReply
@@ -117,6 +118,7 @@ const renderSidebar = ({
   phaseReplies?: PhasesReply[]
   patch?: PatchReply
   role?: 'lead' | 'member'
+  users?: { id: number; name: string; username: string; role: string; is_active: boolean }[]
 } = {}) => {
   const queue: PhasesReply[] = phaseReplies ? [...phaseReplies] : [phases]
   const store = configureStore({
@@ -150,7 +152,7 @@ const renderSidebar = ({
       return json(patch.status, patch.body)
     }
     if (path === '/tickets/42/watchers') return json(200, [])
-    if (path === '/users') return json(200, [])
+    if (path === '/users') return json(200, users)
     return json(404, { detail: 'nope', code: 'not_found' })
   })
   return render(
@@ -325,5 +327,84 @@ describe('TicketSidebar: Phase field (D-05, U25)', () => {
     await openPhases()
     expect(optionTexts()).toEqual(['None', `7 · ${evil}`, `999.3 · ${evil}`])
     expect(document.querySelector('img')).toBeNull()
+  })
+})
+
+describe('TicketSidebar: the WIP warning toast (D-06, D-07, UI-SPEC §3, U6, U7)', () => {
+  // The member signed in by renderSidebar is Max (id 4).
+  const BOB = { id: 5, name: 'Bob', username: 'bob', role: 'member', is_active: true }
+  const ACTOR = 'WIP warning: you now have 2 tickets in progress (limit 1). Finish or move one before starting another.'
+  const answer = (over: Partial<Ticket>, wip_warnings: unknown[]) => ({
+    status: 200,
+    body: { ...TICKET, ...over, wip_warnings },
+  })
+  const fieldSelect = (label: string) =>
+    within(screen.getByText(label).parentElement as HTMLElement).getByRole('combobox')
+  const pick = async (label: string, title: string) => {
+    fireEvent.mouseDown(fieldSelect(label))
+    const option = await waitFor(() => {
+      const found = [...document.querySelectorAll('.ant-select-item-option')].find(
+        (o) => o.getAttribute('title') === title,
+      )
+      if (!found) throw new Error(`no option ${title}`)
+      return found as HTMLElement
+    })
+    fireEvent.click(option)
+  }
+  const toastLines = async (firstLine: string) => {
+    const toast = (await screen.findByText(firstLine)).closest('.ant-message-notice') as HTMLElement
+    expect(toast).toHaveClass('ant-message-notice-warning')
+    expect(document.querySelectorAll('.ant-message-notice')).toHaveLength(1)
+    return [...toast.querySelectorAll('.ant-flex > span')].map((l) => l.textContent)
+  }
+
+  it('a status change over my limit: one warning toast, the saved line first, then mine', async () => {
+    renderSidebar({
+      patch: answer({ status: 'IN_PROGRESS', assignees: [4] }, [
+        { kind: 'person', user_id: 4, name: 'Max', count: 2, limit: 1 },
+      ]),
+    })
+    await pick('Status', 'IN_PROGRESS')
+    expect(await toastLines('UL-42 → IN_PROGRESS. Saved.')).toEqual(['UL-42 → IN_PROGRESS. Saved.', ACTOR])
+    expect(patches).toEqual([{ status: 'IN_PROGRESS' }])
+    expect(fieldSelect('Status')).toBeEnabled()
+  })
+
+  it('adding Bob over his limit names him in the third person', async () => {
+    renderSidebar({
+      users: [BOB],
+      ticket: { ...TICKET, status: 'IN_PROGRESS' },
+      patch: answer({ status: 'IN_PROGRESS', assignees: [5] }, [
+        { kind: 'person', user_id: 5, name: 'Robert', count: 2, limit: 1 },
+      ]),
+    })
+    await pick('Assignees', 'Bob')
+    expect(await toastLines('UL-42: assignees saved.')).toEqual([
+      'UL-42: assignees saved.',
+      'WIP warning: Bob now has 2 tickets in progress (limit 1).',
+    ])
+    expect(patches).toEqual([{ assignees: [5] }])
+  })
+
+  it('moving into IN_REVIEW over the review limit reads the review line', async () => {
+    renderSidebar({
+      patch: answer({ status: 'IN_REVIEW' }, [
+        { kind: 'review', user_id: null, name: null, count: 6, limit: 5 },
+      ]),
+    })
+    await pick('Status', 'IN_REVIEW')
+    expect(await toastLines('UL-42 → IN_REVIEW. Saved.')).toEqual([
+      'UL-42 → IN_REVIEW. Saved.',
+      'WIP warning: review queue is over its limit (6/5). Review first.',
+    ])
+  })
+
+  it('no warnings: the save stays silent, as before', async () => {
+    renderSidebar({ patch: answer({ status: 'IN_PROGRESS' }, []) })
+    await pick('Status', 'IN_PROGRESS')
+    await waitFor(() => expect(patches).toEqual([{ status: 'IN_PROGRESS' }]))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(document.querySelector('.ant-message-notice')).toBeNull()
+    expect(screen.queryByText(/WIP warning/)).toBeNull()
   })
 })
