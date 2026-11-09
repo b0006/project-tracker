@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { DailyPost, MyDailyResponse } from '@/entities/Daily'
+import { MINUTE_MS, type DailyPost, type MyDailyResponse } from '@/entities/Daily'
 import { authReducer, setUser, type User } from '@/entities/User'
 import { clearAccessToken, rtkApi, setAccessToken, trackerApi } from '@/shared/api'
 import { PostDailyForm } from './PostDailyForm'
@@ -735,7 +735,7 @@ describe('PostDailyForm: the team clock, without window focus (U20)', () => {
       ms?: number,
       ...rest: unknown[]
     ) => {
-      if (ms !== 60_000) return real(fn, ms, ...rest)
+      if (ms !== MINUTE_MS) return real(fn, ms, ...rest)
       tick = fn
       return 0
     }) as unknown as typeof setInterval)

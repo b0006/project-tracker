@@ -4,7 +4,7 @@ import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { DailyPost, MyDailyResponse } from '@/entities/Daily'
+import { MINUTE_MS, type DailyPost, type MyDailyResponse } from '@/entities/Daily'
 import type { TeamPr } from '@/entities/GitHub'
 import type { MentionRow, TeamTicket } from '@/entities/Team'
 import { authReducer } from '@/entities/User'
@@ -372,7 +372,7 @@ describe('YourDailyCard (D-13, U27, U28)', () => {
       ms?: number,
       ...rest: unknown[]
     ) => {
-      if (ms !== 60_000) return real(fn, ms, ...rest)
+      if (ms !== MINUTE_MS) return real(fn, ms, ...rest)
       tick = fn
       return 0
     }) as unknown as typeof setInterval)
