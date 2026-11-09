@@ -56,7 +56,9 @@ async def put_my_daily(
 ) -> DailyPost:
     """Post or edit today's daily. The first save of the day creates it (revision 1) and sends
     no revision; a revision with no post today was loaded before the team day turned and is 409
-    `stale_daily` (body `revision: null`). An edit needs the revision you loaded."""
+    `stale_daily` (body `revision: null`). An edit needs the revision you loaded. A section
+    left out or null keeps today's text and `""` clears it; any other key is 422
+    `invalid_input`."""
     post = await daily_service.save_my_post(
         db,
         actor=current_user,

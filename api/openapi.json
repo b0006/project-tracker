@@ -1124,25 +1124,44 @@
         "type": "object"
       },
       "DailyPut": {
-        "description": "`PUT /daily/me`: today's three sections (a PUT replaces the post; an absent section is\nempty) and the revision the form loaded (needed to edit, ignored when today has no post).",
+        "additionalProperties": false,
+        "description": "`PUT /daily/me`: today's sections and the revision the form loaded (needed to edit; with\nno post today, send none). Like MCP `post_daily`, a section left out or null keeps today's\ntext (empty on the first save) and `\"\"` clears it, so a partial body never wipes the other\nsections. Any other key is 422 `invalid_input`, so a misspelled section is never silently\nstored as nothing. No role check precedes this, so refusing extras here is safe.",
         "properties": {
           "blocker": {
-            "default": "",
-            "maxLength": 50000,
-            "title": "Blocker",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 50000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blocker"
           },
           "help": {
-            "default": "",
-            "maxLength": 50000,
-            "title": "Help",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 50000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Help"
           },
           "progress": {
-            "default": "",
-            "maxLength": 50000,
-            "title": "Progress",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 50000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Progress"
           },
           "revision": {
             "anyOf": [
@@ -9088,7 +9107,7 @@
         ]
       },
       "put": {
-        "description": "Post or edit today's daily. The first save of the day creates it (revision 1) and sends\nno revision; a revision with no post today was loaded before the team day turned and is 409\n`stale_daily` (body `revision: null`). An edit needs the revision you loaded.",
+        "description": "Post or edit today's daily. The first save of the day creates it (revision 1) and sends\nno revision; a revision with no post today was loaded before the team day turned and is 409\n`stale_daily` (body `revision: null`). An edit needs the revision you loaded. A section\nleft out or null keeps today's text and `\"\"` clears it; any other key is 422\n`invalid_input`.",
         "operationId": "put_my_daily",
         "requestBody": {
           "content": {

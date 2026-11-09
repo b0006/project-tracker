@@ -12,7 +12,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import TYPE_CHECKING
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 if TYPE_CHECKING:
     from ..services.daily_service import (
@@ -101,12 +101,17 @@ class DailyHistoryResponse(BaseModel):
 
 
 class DailyPut(BaseModel):
-    """`PUT /daily/me`: today's three sections (a PUT replaces the post; an absent section is
-    empty) and the revision the form loaded (needed to edit, ignored when today has no post)."""
+    """`PUT /daily/me`: today's sections and the revision the form loaded (needed to edit; with
+    no post today, send none). Like MCP `post_daily`, a section left out or null keeps today's
+    text (empty on the first save) and `""` clears it, so a partial body never wipes the other
+    sections. Any other key is 422 `invalid_input`, so a misspelled section is never silently
+    stored as nothing. No role check precedes this, so refusing extras here is safe."""
 
-    progress: str = Field("", max_length=_FIELD_MAX)
-    blocker: str = Field("", max_length=_FIELD_MAX)
-    help: str = Field("", max_length=_FIELD_MAX)
+    model_config = ConfigDict(extra="forbid")
+
+    progress: str | None = Field(None, max_length=_FIELD_MAX)
+    blocker: str | None = Field(None, max_length=_FIELD_MAX)
+    help: str | None = Field(None, max_length=_FIELD_MAX)
     revision: int | None = None
 
 

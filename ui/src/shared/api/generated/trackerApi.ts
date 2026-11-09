@@ -1252,9 +1252,9 @@ export type MyDailyResponse = {
   tz: string;
 };
 export type DailyPut = {
-  blocker?: string;
-  help?: string;
-  progress?: string;
+  blocker?: string | null;
+  help?: string | null;
+  progress?: string | null;
   revision?: number | null;
 };
 export type DocAuthor = {

@@ -196,6 +196,39 @@ async def test_an_edit_needs_the_loaded_revision(client, alice, login):
         assert [p[2] for p in await _posts()] == ["Edited"]
 
 
+async def test_a_left_out_or_null_section_keeps_todays_text_and_empty_clears_it(
+    client, alice, login
+):
+    """REST matches MCP `post_daily` (review WR-03): a partial PUT changes only what it sends."""
+    with _travel(TUESDAY_1042):
+        auth = await login(client, alice.username)
+        r = await _put(client, auth, progress="UL-less progress", help="Need a reviewer")
+        assert r.status_code == 200, r.text
+        r = await _put(client, auth, blocker="жду API", revision=1)
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert (body["progress"], body["blocker"], body["help"]) == (
+            "UL-less progress",
+            "жду API",
+            "Need a reviewer",
+        )
+        r = await _put(client, auth, progress=None, help="", revision=2)
+        assert r.status_code == 200, r.text
+        assert await _posts() == [(alice.id, TUESDAY, "UL-less progress", "жду API", "", 3)]
+
+
+@pytest.mark.parametrize("typo", ["Progress", "progres", "blockers", "day", "user_id"])
+async def test_an_unknown_key_is_invalid_input_and_writes_nothing(client, alice, login, typo):
+    with _travel(TUESDAY_1042):
+        auth = await login(client, alice.username)
+        r = await _put(client, auth, progress="Started")
+        assert r.status_code == 200, r.text
+        r = await _put(client, auth, blocker="x", revision=1, **{typo: "lost text"})
+        assert r.status_code == 422, r.text
+        assert r.json()["code"] == "invalid_input"
+        assert await _posts() == [(alice.id, TUESDAY, "Started", "", "", 1)]
+
+
 async def test_two_first_saves_the_second_needs_the_revision(client, alice, login):
     with _travel(TUESDAY_1042):
         auth = await login(client, alice.username)
@@ -226,7 +259,9 @@ async def test_ticket_links_are_rewritten_on_every_save(client, alice, login):
             ("UL-2", "help"),
         ]
 
-        r = await _put(client, auth, progress="UL-1 review", blocker="UL-1 waits", revision=1)
+        r = await _put(
+            client, auth, progress="UL-1 review", blocker="UL-1 waits", help="", revision=1
+        )
         assert r.status_code == 200, r.text
         assert await _links() == [(post["id"], one, "blocker"), (post["id"], one, "progress")]
 
@@ -323,7 +358,11 @@ async def test_a_lead_posts_and_edits_their_own_daily(client, lead, alice, login
         alice_auth = await login(client, alice.username)
         await _put(client, alice_auth, progress="Alice's own")
         auth = await login(client, lead.username)
+        # There is no user in the body: a `user_id` is an unknown key, refused, nothing written.
         r = await _put(client, auth, help="Need a reviewer", user_id=alice.id)
+        assert r.status_code == 422, r.text
+        assert r.json()["code"] == "invalid_input"
+        r = await _put(client, auth, help="Need a reviewer")
         assert r.status_code == 200, r.text
         assert r.json()["user"]["id"] == lead.id
         r = await _put(client, auth, help="Found one", revision=1)
