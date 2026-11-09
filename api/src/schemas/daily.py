@@ -15,7 +15,14 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel, Field
 
 if TYPE_CHECKING:
-    from ..services.daily_service import DailyUserView, MyDailyView, PostView
+    from ..services.daily_service import (
+        DailyUserView,
+        DayPersonView,
+        DayView,
+        HistoryView,
+        MyDailyView,
+        PostView,
+    )
 
 # A hard schema cap far above the service limit (2000 per section), so an oversized body is
 # refused before it reaches the service; up to it, the service answers 422 `daily_too_long`.
@@ -60,6 +67,37 @@ class MyDailyResponse(BaseModel):
     due_at: datetime  # today's DAILY_DUE_TIME (TEAM_TZ) as a UTC instant
     revision: int | None
     post: DailyPost | None
+
+
+class DailyDayPerson(BaseModel):
+    user: DailyUser
+    post: DailyPost | None  # null: not posted that day
+
+
+class DailyDayResponse(BaseModel):
+    """`GET /daily?day=`: every active person (members and leads, roster order) with their post
+    of `day` or null. `posted` / `expected` is the one count, team-level; there is none per
+    person. `today` is the team's today, so the UI never does time-zone math."""
+
+    day: date
+    today: date
+    tz: str
+    due_at: datetime  # that day's DAILY_DUE_TIME (TEAM_TZ) as a UTC instant
+    posted: int
+    expected: int
+    people: list[DailyDayPerson]
+
+
+class DailyHistoryResponse(BaseModel):
+    """`GET /daily/history`: the posts of the days `from_day`..`to_day` (both included), newest
+    day first. `user` is null for the team's history. `older` says whether a post exists before
+    `from_day`; the next page passes `before = from_day`. No totals."""
+
+    user: DailyUser | None
+    from_day: date
+    to_day: date
+    older: bool
+    posts: list[DailyPost]
 
 
 class DailyPut(BaseModel):
@@ -107,4 +145,33 @@ def my_daily_response(view: MyDailyView) -> MyDailyResponse:
         due_at=view.due_at,
         revision=view.revision,
         post=daily_post(view.post) if view.post is not None else None,
+    )
+
+
+def daily_day_response(view: DayView) -> DailyDayResponse:
+    return DailyDayResponse(
+        day=view.day,
+        today=view.today,
+        tz=view.tz,
+        due_at=view.due_at,
+        posted=view.posted,
+        expected=view.expected,
+        people=[_day_person(p) for p in view.people],
+    )
+
+
+def _day_person(person: DayPersonView) -> DailyDayPerson:
+    return DailyDayPerson(
+        user=daily_user(person.user),
+        post=daily_post(person.post) if person.post is not None else None,
+    )
+
+
+def daily_history_response(view: HistoryView) -> DailyHistoryResponse:
+    return DailyHistoryResponse(
+        user=daily_user(view.user) if view.user is not None else None,
+        from_day=view.from_day,
+        to_day=view.to_day,
+        older=view.older,
+        posts=[daily_post(p) for p in view.posts],
     )

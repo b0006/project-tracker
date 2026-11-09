@@ -13,9 +13,10 @@ import it without a cycle (RESEARCH Pitfall 7).
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import delete, select
@@ -23,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core import report_format
 from ..core.config import settings
-from ..core.errors import ConflictError, ForbiddenError, UnprocessableError
+from ..core.errors import ConflictError, ForbiddenError, NotFoundError, UnprocessableError
 from ..core.ticket_keys import _MAX_ID, format_ticket_key
 from ..models import DailyPost, DailyPostTicket, Ticket, User
 
@@ -33,6 +34,10 @@ HISTORY_DEFAULT_DAYS = 14
 HISTORY_MAX_DAYS = 31
 
 _SECTION_ORDER = {name: i for i, name in enumerate(SECTIONS)}
+# A day in a query string: strictly `YYYY-MM-DD`, ASCII digits (then `date.fromisoformat`).
+_DAY_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+# A user id in a query string: ASCII digits, as many as any id can have.
+_ID_RE = re.compile(r"[0-9]{1,9}")
 
 
 def _tz() -> ZoneInfo:
@@ -348,3 +353,154 @@ async def save_my_post(
     )
     await db.flush()
     return (await _post_views(db, [row]))[0]
+
+
+# ── The team's day and a person's history (D-12) ────────────────────────────
+
+
+@dataclass(frozen=True)
+class DayPersonView:
+    user: DailyUserView
+    post: PostView | None
+
+
+@dataclass(frozen=True)
+class DayView:
+    day: date
+    today: date
+    tz: str
+    due_at: datetime
+    posted: int  # people in `people` with a post: the one team-level count (no per-person one)
+    expected: int  # every active non-system user, members and leads
+    people: tuple[DayPersonView, ...]
+
+
+@dataclass(frozen=True)
+class HistoryView:
+    user: DailyUserView | None  # None: the whole team's posts
+    from_day: date
+    to_day: date
+    older: bool  # a post exists before `from_day`
+    posts: tuple[PostView, ...]
+
+
+def _roster_order(u: User) -> tuple[str, str]:
+    """Name order, the team views' roster order (copied, not imported: no service imports)."""
+    return (u.name.casefold(), u.username.casefold())
+
+
+async def _active_users(db: AsyncSession) -> list[User]:
+    """The roster: active people, never the built-in GitHub account (filtered by `is_system`)."""
+    rows = (
+        await db.execute(select(User).where(User.is_active.is_(True), User.is_system.is_(False)))
+    ).scalars()
+    return sorted(rows, key=_roster_order)
+
+
+def _parse_day(value: str) -> date:
+    """A strict `YYYY-MM-DD` (ASCII digits) that is a real date, else 422 `invalid_day`."""
+    if _DAY_RE.fullmatch(value):
+        try:
+            return date.fromisoformat(value)
+        except ValueError:
+            pass
+    raise _invalid_day()
+
+
+def _invalid_day() -> UnprocessableError:
+    return UnprocessableError("invalid_day", "Pick a day up to today, like 2026-11-10.")
+
+
+async def day_view(db: AsyncSession, *, day: str | None, now: datetime | None = None) -> DayView:
+    """Every active non-system user in roster order with their post of `day` (default and
+    `today`: the team's today) or None, so who has not posted is visible (D-12). A day after
+    today or a malformed one is 422 `invalid_day`."""
+    today = team_day(now)
+    wanted = today if day is None or day == "today" else _parse_day(day)
+    if wanted > today:
+        raise _invalid_day()
+    people = await _active_users(db)
+    rows = (
+        (
+            await db.execute(
+                select(DailyPost).where(
+                    DailyPost.day == wanted, DailyPost.user_id.in_([u.id for u in people])
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    posts = {p.user.id: p for p in await _post_views(db, rows)}
+    return DayView(
+        day=wanted,
+        today=today,
+        tz=settings.TEAM_TZ,
+        due_at=due_at(wanted),
+        posted=sum(1 for u in people if u.id in posts),
+        expected=len(people),
+        people=tuple(DayPersonView(user=_user_view(u), post=posts.get(u.id)) for u in people),
+    )
+
+
+async def _history_user(db: AsyncSession, user: str, actor: User) -> User:
+    """`me` or the all-digits id of an existing non-system user (a deactivated one too), else
+    404 `not_found`."""
+    if user == "me":
+        return actor
+    if not _ID_RE.fullmatch(user):
+        raise NotFoundError()
+    found = await db.get(User, int(user))
+    if found is None or found.is_system:
+        raise NotFoundError()
+    return found
+
+
+async def history(
+    db: AsyncSession,
+    *,
+    user: str | None,
+    before: str | None,
+    limit: int = HISTORY_DEFAULT_DAYS,
+    actor: User,
+    now: datetime | None = None,
+) -> HistoryView:
+    """A person's posts (or, without `user`, the team's) in the window `[before - limit days,
+    before)`, newest day first and roster order within a day, plus whether older posts exist
+    (D-12). `before` defaults to tomorrow (the window ends today); a later or malformed one is 422
+    `invalid_day`; `limit` is 1..`HISTORY_MAX_DAYS` days."""
+    if type(limit) is not int or not 1 <= limit <= HISTORY_MAX_DAYS:
+        raise UnprocessableError(
+            "invalid_input", f"limit is a whole number of days from 1 to {HISTORY_MAX_DAYS}."
+        )
+    tomorrow = team_day(now) + timedelta(days=1)
+    end = tomorrow if before is None else _parse_day(before)
+    if end > tomorrow:
+        raise _invalid_day()
+    start = end - timedelta(days=limit)
+    who = await _history_user(db, user, actor) if user is not None else None
+
+    scope = [DailyPost.user_id == who.id] if who is not None else []
+    rows = (
+        (
+            await db.execute(
+                select(DailyPost).where(DailyPost.day >= start, DailyPost.day < end, *scope)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    older = (
+        await db.execute(select(DailyPost.id).where(DailyPost.day < start, *scope).limit(1))
+    ).first() is not None
+    views = await _post_views(db, rows)
+    views.sort(
+        key=lambda p: (-p.day.toordinal(), p.user.name.casefold(), p.user.username.casefold())
+    )
+    return HistoryView(
+        user=_user_view(who) if who is not None else None,
+        from_day=start,
+        to_day=end - timedelta(days=1),
+        older=older,
+        posts=tuple(views),
+    )

@@ -851,6 +851,296 @@
         "title": "CycleResponse",
         "type": "object"
       },
+      "DailyDayPerson": {
+        "properties": {
+          "post": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DailyPost"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "user": {
+            "$ref": "#/components/schemas/DailyUser"
+          }
+        },
+        "required": [
+          "user",
+          "post"
+        ],
+        "title": "DailyDayPerson",
+        "type": "object"
+      },
+      "DailyDayResponse": {
+        "description": "`GET /daily?day=`: every active person (members and leads, roster order) with their post\nof `day` or null. `posted` / `expected` is the one count, team-level; there is none per\nperson. `today` is the team's today, so the UI never does time-zone math.",
+        "properties": {
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "due_at": {
+            "format": "date-time",
+            "title": "Due At",
+            "type": "string"
+          },
+          "expected": {
+            "title": "Expected",
+            "type": "integer"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/DailyDayPerson"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "posted": {
+            "title": "Posted",
+            "type": "integer"
+          },
+          "today": {
+            "format": "date",
+            "title": "Today",
+            "type": "string"
+          },
+          "tz": {
+            "title": "Tz",
+            "type": "string"
+          }
+        },
+        "required": [
+          "day",
+          "today",
+          "tz",
+          "due_at",
+          "posted",
+          "expected",
+          "people"
+        ],
+        "title": "DailyDayResponse",
+        "type": "object"
+      },
+      "DailyHistoryResponse": {
+        "description": "`GET /daily/history`: the posts of the days `from_day`..`to_day` (both included), newest\nday first. `user` is null for the team's history. `older` says whether a post exists before\n`from_day`; the next page passes `before = from_day`. No totals.",
+        "properties": {
+          "from_day": {
+            "format": "date",
+            "title": "From Day",
+            "type": "string"
+          },
+          "older": {
+            "title": "Older",
+            "type": "boolean"
+          },
+          "posts": {
+            "items": {
+              "$ref": "#/components/schemas/DailyPost"
+            },
+            "title": "Posts",
+            "type": "array"
+          },
+          "to_day": {
+            "format": "date",
+            "title": "To Day",
+            "type": "string"
+          },
+          "user": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DailyUser"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "user",
+          "from_day",
+          "to_day",
+          "older",
+          "posts"
+        ],
+        "title": "DailyHistoryResponse",
+        "type": "object"
+      },
+      "DailyPost": {
+        "properties": {
+          "blocker": {
+            "title": "Blocker",
+            "type": "string"
+          },
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "help": {
+            "title": "Help",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "on_time": {
+            "title": "On Time",
+            "type": "boolean"
+          },
+          "posted_at": {
+            "format": "date-time",
+            "title": "Posted At",
+            "type": "string"
+          },
+          "progress": {
+            "title": "Progress",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "tickets": {
+            "items": {
+              "$ref": "#/components/schemas/DailyPostTicket"
+            },
+            "title": "Tickets",
+            "type": "array"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "user": {
+            "$ref": "#/components/schemas/DailyUser"
+          }
+        },
+        "required": [
+          "id",
+          "user",
+          "day",
+          "progress",
+          "blocker",
+          "help",
+          "revision",
+          "posted_at",
+          "updated_at",
+          "on_time",
+          "tickets"
+        ],
+        "title": "DailyPost",
+        "type": "object"
+      },
+      "DailyPostTicket": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "section": {
+            "title": "Section",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "title",
+          "status",
+          "section"
+        ],
+        "title": "DailyPostTicket",
+        "type": "object"
+      },
+      "DailyPut": {
+        "description": "`PUT /daily/me`: today's three sections (a PUT replaces the post; an absent section is\nempty) and the revision the form loaded (needed to edit, ignored when today has no post).",
+        "properties": {
+          "blocker": {
+            "default": "",
+            "maxLength": 50000,
+            "title": "Blocker",
+            "type": "string"
+          },
+          "help": {
+            "default": "",
+            "maxLength": 50000,
+            "title": "Help",
+            "type": "string"
+          },
+          "progress": {
+            "default": "",
+            "maxLength": 50000,
+            "title": "Progress",
+            "type": "string"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          }
+        },
+        "title": "DailyPut",
+        "type": "object"
+      },
+      "DailyUser": {
+        "properties": {
+          "avatar_color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Color"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "username",
+          "name",
+          "avatar_color"
+        ],
+        "title": "DailyUser",
+        "type": "object"
+      },
       "DashboardResponse": {
         "properties": {
           "my_open_tickets": {
@@ -3197,6 +3487,55 @@
           "has_draft"
         ],
         "title": "MissingMember",
+        "type": "object"
+      },
+      "MyDailyResponse": {
+        "description": "`GET /daily/me`: today's own post or null, with the day, the team zone, when it is due\nand the revision the form sends back (null while there is no post).",
+        "properties": {
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "due_at": {
+            "format": "date-time",
+            "title": "Due At",
+            "type": "string"
+          },
+          "post": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DailyPost"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
+          "tz": {
+            "title": "Tz",
+            "type": "string"
+          }
+        },
+        "required": [
+          "day",
+          "tz",
+          "due_at",
+          "revision",
+          "post"
+        ],
+        "title": "MyDailyResponse",
         "type": "object"
       },
       "MyReportStatus": {
@@ -8386,6 +8725,222 @@
         "summary": "Cycle Unassigned",
         "tags": [
           "cycles"
+        ]
+      }
+    },
+    "/daily": {
+      "get": {
+        "description": "Every active person in roster order with their post of the day or null, and how many of\nthem posted. A day after today, or not a YYYY-MM-DD date, is 422 `invalid_day`.",
+        "operationId": "get_daily_day",
+        "parameters": [
+          {
+            "description": "YYYY-MM-DD or `today` (the default)",
+            "in": "query",
+            "name": "day",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "YYYY-MM-DD or `today` (the default)",
+              "title": "Day"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DailyDayResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Daily Day",
+        "tags": [
+          "daily"
+        ]
+      }
+    },
+    "/daily/history": {
+      "get": {
+        "description": "The posts of the `limit` days before `before` (default: tomorrow, so through today),\nnewest day first, and whether older ones exist. An unknown user or the system account is\n404 `not_found`.",
+        "operationId": "get_daily_history",
+        "parameters": [
+          {
+            "description": "A user id or `me`; leave out for the team",
+            "in": "query",
+            "name": "user",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A user id or `me`; leave out for the team",
+              "title": "User"
+            }
+          },
+          {
+            "description": "YYYY-MM-DD; the window ends the day before",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "YYYY-MM-DD; the window ends the day before",
+              "title": "Before"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 14,
+              "maximum": 31,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DailyHistoryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Daily History",
+        "tags": [
+          "daily"
+        ]
+      }
+    },
+    "/daily/me": {
+      "get": {
+        "description": "Today's own post (or null) with the team day, the team zone and the revision to send\nback when editing.",
+        "operationId": "get_my_daily",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyDailyResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get My Daily",
+        "tags": [
+          "daily"
+        ]
+      },
+      "put": {
+        "description": "Post or edit today's daily. The first save of the day creates it (revision 1, whatever\nrevision is sent); an edit needs the revision you loaded.",
+        "operationId": "put_my_daily",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DailyPut"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DailyPost"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put My Daily",
+        "tags": [
+          "daily"
         ]
       }
     },

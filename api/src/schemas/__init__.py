@@ -24,7 +24,16 @@ from .cycle import (
     PlanResponse,
     UnassignedResponse,
 )
-from .daily import DailyPost, DailyPostTicket, DailyPut, DailyUser, MyDailyResponse
+from .daily import (
+    DailyDayPerson,
+    DailyDayResponse,
+    DailyHistoryResponse,
+    DailyPost,
+    DailyPostTicket,
+    DailyPut,
+    DailyUser,
+    MyDailyResponse,
+)
 from .dashboard import DashboardResponse, DashboardStats
 from .doc import (
     DocAuthor,
@@ -208,6 +217,9 @@ __all__ = [
     "CycleListResponse",
     "CycleProgress",
     "CycleResponse",
+    "DailyDayPerson",
+    "DailyDayResponse",
+    "DailyHistoryResponse",
     "DailyPost",
     "DailyPostTicket",
     "DailyPut",
