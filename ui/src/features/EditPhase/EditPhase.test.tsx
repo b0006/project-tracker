@@ -321,6 +321,26 @@ describe('PhaseStatusSelect', () => {
     expect(phaseGets()).toHaveLength(2)
   })
 
+  it('asks again before Done after a quick reopen of a done phase', async () => {
+    // DONE with 2 open tickets → To do succeeds, the refetch never answers, then Done again.
+    const open2 = { done: 1, total: 3, open_tickets: 2, by_status: {} }
+    renderHarness(
+      [phase({ status: 'DONE', progress: open2 }), 'pending'],
+      [{ status: 200, body: phase({ status: 'TODO', revision: 8, progress: open2 }) }],
+    )
+    await pickStatus('To do')
+    expect(await screen.findByText('Phase 5 is now To do.')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Phase status' })).toBeEnabled())
+    await pickStatus('Done')
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getAllByText('Mark phase 5 done with 2 open tickets?').length).toBeGreaterThan(0)
+    expect(writes).toHaveLength(1)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Keep phase open' }))
+    await flush()
+    expect(writes).toHaveLength(1)
+    expect(shownStatus()).toBe('To do')
+  })
+
   it('shows loading while the request runs', async () => {
     renderHarness(phase(), 'pending')
     await pickStatus('In progress')

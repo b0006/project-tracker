@@ -52,7 +52,8 @@ export const PhaseStatusSelect = ({ phase }: Props) => {
   }
 
   const onChange = (status: string) => {
-    if (needsMarkDoneConfirm(phase, status)) {
+    // The confirm reads the status the Select shows, not an older one (05.2 ui R2 WR-02).
+    if (needsMarkDoneConfirm({ ...phase, status: value }, status)) {
       modal.confirm({
         ...markDoneConfirm(num, phase.progress.open_tickets),
         onOk: () => {
