@@ -12,6 +12,7 @@ import {
   ReportStatusCard,
   ReviewsRequestedPanel,
   WaitingOnYouPanel,
+  YourDailyCard,
 } from '@/widgets/MyWork'
 import { RecentActivityPanel } from '@/widgets/RecentActivityPanel'
 import { getRouteBacklog } from '@/shared/const/router'
@@ -49,7 +50,7 @@ const TitleRow = ({ work }: { work?: MyWork }) => {
  * `/dashboard` (Interaction Contract 4). No statistic tiles and no per-person numbers (DASH-02).
  *
  * Layout (Interaction Contract 7, U28): from `lg` This week on the left (16) and My report →
- * Waiting on you → Reviews requested → Cycle progress on the right (8); below `lg` one column with My report first, in DOM order too,
+ * Your daily (05.4-12, U27) → Waiting on you → Reviews requested → Cycle progress on the right (8); below `lg` one column with My report (then Your daily) first, in DOM order too,
  * because on Friday that is the thing to do. CSS `order` alone cannot give both a stacked right
  * column and that DOM order, so the breakpoint picks the arrangement. `lg === false` decides, so
  * the first render never flashes the stacked layout on a desktop.
@@ -72,6 +73,9 @@ export const MyWorkPage = () => {
 
   const thisWeek = <MyCycleTicketsPanel groups={work?.this_week} isError={isError} onReload={reload} />
   const report = <ReportStatusCard report={work?.report} isError={isError} onReload={reload} />
+  // Right after My report in both layouts (U27); its own `/daily/me` load and error, so a failed
+  // daily never hides the rest of My work.
+  const daily = <YourDailyCard />
   // When /me/work fails, the tickets and report cards carry the error and the reload buttons;
   // the cards with no copy of their own step aside instead of loading forever.
   const failed = isError && !work
@@ -122,6 +126,7 @@ export const MyWorkPage = () => {
       {stacked ? (
         <Flex vertical gap={16}>
           {report}
+          {daily}
           {thisWeek}
           {waiting}
           {reviews}
@@ -135,6 +140,7 @@ export const MyWorkPage = () => {
           <Col xs={24} lg={8}>
             <Flex vertical gap={16}>
               {report}
+              {daily}
               {waiting}
               {reviews}
               {progress}

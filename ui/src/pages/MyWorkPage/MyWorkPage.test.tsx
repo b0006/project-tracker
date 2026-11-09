@@ -91,6 +91,16 @@ const serve = (handler: Handler = () => undefined) => {
     if (res) return res
     if (path === '/me/work') return json(200, myWork())
     if (path === '/dashboard') return json(200, dashboard)
+    // Your daily (05.4-12): not posted yet, due later today.
+    if (path === '/daily/me') {
+      return json(200, {
+        day: '2026-11-09',
+        tz: 'Europe/Moscow',
+        due_at: '2999-11-09T10:00:00Z',
+        revision: null,
+        post: null,
+      })
+    }
     if (path === '/reports/9/submit') {
       return json(200, { applied: submitApplied, report: null, rendered_text: '', submission: null })
     }
