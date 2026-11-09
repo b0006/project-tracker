@@ -670,6 +670,35 @@ describe('ImportTz: bad files', () => {
     expect(within(dialog).queryByRole('button', { name: 'Apply import' })).toBeNull()
   })
 
+  // The server refuses a file without the ТЗ list, or with an empty one, as invalid_tz_file with
+  // one problem at `tz_requirements` (api-surface WR-02): the dialog lists it, never a preview.
+  it.each([
+    ['an empty object', {}, 'Field required'],
+    [
+      'no tz_requirements (another JSON file)',
+      { name: 'tracker-ui', version: '1.0.0' },
+      'Field required',
+    ],
+    ['a roadmap file without the ТЗ', { phases: [], backlog: [] }, 'Field required'],
+    [
+      'an empty tz_requirements',
+      { tz_requirements: [] },
+      'List should have at least 1 item after validation, not 0',
+    ],
+  ])('lists the one problem of %s', async (_name, document, message) => {
+    renderImport([invalidFile([{ path: 'tz_requirements', message }])])
+    const dialog = await openModal()
+    pick(dialog, fileOf('package.json', JSON.stringify(document)))
+    expect(await within(dialog).findByText("This file doesn't match the ТЗ format.")).toBeInTheDocument()
+    expect(posts).toEqual([{ document, apply: false }])
+    const box = within(dialog).getByRole('region', { name: 'Problems in the file' })
+    expect(within(box).getByText('tz_requirements').closest('code')).not.toBeNull()
+    expect(within(box).getByText(message)).toBeInTheDocument()
+    expect(within(dialog).queryByText('Preview')).toBeNull()
+    expect(within(dialog).queryByRole('button', { name: 'Apply import' })).toBeNull()
+    expect(within(dialog).getByRole('button', { name: 'Choose another file' })).toBeEnabled()
+  })
+
   it('shows no first-50 line for a few problems', async () => {
     renderImport([invalidFile(problems(3))])
     const dialog = await openModal()
