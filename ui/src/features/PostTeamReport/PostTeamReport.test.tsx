@@ -246,6 +246,25 @@ describe('PostTeamReportButton: the preview', () => {
     expect(modal.getByRole('button', { name: 'Post report' })).toBeDisabled()
   })
 
+  it.each([
+    [[2], "Message 2 may already be in the chat from an earlier try, so it isn't sent again."],
+    [[1, 3], "Messages 1 and 3 may already be in the chat from an earlier try, so they aren't sent again."],
+    [[1, 2, 4], "Messages 1, 2 and 4 may already be in the chat from an earlier try, so they aren't sent again."],
+  ])('parts with an unknown outcome %j are named as not sent again', async (unknown, copy) => {
+    onPost = (body) => (body?.confirm ? undefined : json(200, preview({ unknown_parts: unknown })))
+    renderButton()
+    fireEvent.click(postButton())
+    const modal = within(await dialog())
+    expect(modal.getByText(copy)).toBeInTheDocument()
+  })
+
+  it('no unknown parts, no note', async () => {
+    renderButton()
+    fireEvent.click(postButton())
+    const modal = within(await dialog())
+    expect(modal.queryByText(/may already be in the chat/)).toBeNull()
+  })
+
   it('6 of 8 submitted: says who is left out', async () => {
     onPost = (body) => (body?.confirm ? undefined : json(200, preview({ submitted: 6, expected: 8 })))
     renderButton()

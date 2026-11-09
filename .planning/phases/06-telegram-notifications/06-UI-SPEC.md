@@ -270,6 +270,7 @@ Card title: **Telegram**.
 | Preview loading | The button is `loading` (the `SubmitReportModal` pattern) |
 | Modal title | **Post the {cycle_key} report to {chat_title}?** |
 | Intro (14px secondary) | This is exactly what the chat gets, in {plural(n,'message')}. |
+| Unknown-outcome parts (14px secondary, only when the preview's `unknown_parts` is not empty; review round 1, outbox WR-08) | Message {k} may already be in the chat from an earlier try, so it isn't sent again. / Messages {k1, k2 and k3} may already be in the chat from an earlier try, so they aren't sent again. |
 | Missing members (14px, only when `submitted < expected`) | {submitted} of {expected} submitted. Posting now leaves the others out. |
 | Part label (12px secondary, above each part; only when there are 2+ parts) | Message {i} of {n} · {count} characters |
 | Part body | `ChannelText` with the part's plain text, exactly as the preview returned it |

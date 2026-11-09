@@ -36,6 +36,21 @@ const postedDescription = ({ posted_at, posted_by }: PostedBy): string => {
   return at || by ? `Posted${at}${by}. Nothing has changed since.` : 'Nothing has changed since.'
 }
 
+/** "2", "2 and 3", "1, 2 and 4". */
+const listParts = (parts: readonly number[]): string =>
+  parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`
+
+/**
+ * Parts of an earlier posting of this text whose outcome is unknown (the send may have arrived):
+ * the server never sends them again (outbox WR-08), so the modal says so.
+ */
+const unknownPartsNote = (parts: readonly number[]): string | null => {
+  if (parts.length === 0) return null
+  return parts.length === 1
+    ? `Message ${parts[0]} may already be in the chat from an earlier try, so it isn't sent again.`
+    : `Messages ${listParts(parts)} may already be in the chat from an earlier try, so they aren't sent again.`
+}
+
 /** The codes after which the Team chat line may be out of date, so the page refetches it. */
 const TEAM_CHAT_CODES: ReadonlySet<string> = new Set([
   'team_chat_not_bound',
@@ -93,6 +108,7 @@ export const PostTeamReportModal = ({
   const n = parts.length
   const posted: PostedBy | null = conflict ?? preview.posted ?? null
   const title = chatName(preview.chat_title)
+  const unknownNote = unknownPartsNote(preview.unknown_parts ?? [])
 
   // `confirmLoading` keeps OK loading until the confirm lands (a plain Modal ignores what onOk
   // returns); the ref above stops a second press before that renders.
@@ -166,6 +182,7 @@ export const PostTeamReportModal = ({
             ? errorMessage('nothing_to_post')
             : `This is exactly what the chat gets, in ${plural(n, 'message')}.`}
         </Text>
+        {unknownNote && <Text type="secondary">{unknownNote}</Text>}
         {preview.submitted < preview.expected && (
           <Text>
             {preview.submitted} of {preview.expected} submitted. Posting now leaves the others out.
