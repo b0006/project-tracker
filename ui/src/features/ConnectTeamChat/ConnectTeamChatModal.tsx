@@ -152,6 +152,11 @@ export const ConnectTeamChatModal = ({ open, mode, boundBefore, openedAt, onClos
 
   const close = () => {
     session.current += 1
+    // A token still on the wire is dropped unseen, so its issuing state must not outlive the close:
+    // rc-dialog skips afterClose when the modal reopens inside the close motion, and the reopened
+    // modal would sit on the skeleton (review round 1 IN-01).
+    started.current = null
+    setFlow((f) => (f.phase === 'issuing' ? { phase: 'idle' } : f))
     onClose()
   }
 

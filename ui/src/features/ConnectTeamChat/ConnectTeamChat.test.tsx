@@ -149,7 +149,7 @@ const Host = () => {
   return <TeamChatLine teamChat={teamChat} />
 }
 
-const renderLine = () => {
+const renderLine = ({ motion = false }: { motion?: boolean } = {}) => {
   const store = configureStore({
     reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
     middleware: (gDM) => gDM().concat(rtkApi.middleware),
@@ -160,7 +160,7 @@ const renderLine = () => {
   const tree = (line = true) => (
     <Provider store={store}>
       <MemoryRouter initialEntries={['/report/team']}>
-        <ConfigProvider theme={{ token: { motion: false } }}>
+        <ConfigProvider theme={{ token: { motion } }}>
           <App>
             <Routes>
               <Route path="/report/team" element={line ? <Host /> : null} />
@@ -557,6 +557,25 @@ describe('ConnectTeamChat: the modal', () => {
     const again = await openModal()
     expect(await within(again).findByText('Connect your own Telegram first.')).toBeInTheDocument()
     expect(tokenPosts()).toHaveLength(1)
+  })
+
+  it('closed while the token is on the wire and reopened inside the close motion, it asks again', async () => {
+    // Motion on: jsdom never ends it, so afterClose never runs, as on a reopen inside the motion.
+    const answers: ((r: Response) => void)[] = []
+    handler = (method, path) =>
+      method === 'POST' && path === '/telegram/team-chat/token'
+        ? new Promise<Response>((resolve) => answers.push(resolve))
+        : undefined
+    renderLine({ motion: true })
+    const modal = await openModal()
+    await waitFor(() => expect(tokenPosts()).toHaveLength(1))
+    fireEvent.click(footerClose(modal))
+    fireEvent.click(await screen.findByRole('button', { name: 'Connect team chat' }))
+    await waitFor(() => expect(tokenPosts()).toHaveLength(2))
+    const token = () => json(200, { startgroup_url: STARTGROUP_URL, command: COMMAND, expires_at: EXPIRES_AT })
+    answers[0](token())
+    answers[1](token())
+    expect(await addBot()).toHaveAttribute('href', STARTGROUP_URL)
   })
 
   it('reopening issues a fresh token', async () => {
