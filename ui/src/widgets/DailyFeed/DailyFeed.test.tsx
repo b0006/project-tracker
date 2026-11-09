@@ -287,6 +287,15 @@ describe('DailyDayView: empty, past and error states', () => {
     expect(screen.queryByText('No dailies yet today')).not.toBeInTheDocument()
   })
 
+  it('gives a day in another year its year, in the heading and in the empty line alike', async () => {
+    const lastYear = { day: '2025-11-03', today: '2026-11-12' }
+    renderView(dayResponse({ ...lastYear, posted: 0, people: [{ user: IVAN, post: null }] }), {
+      day: lastYear.day,
+    })
+    expect(await screen.findByText('No dailies on Mon, Nov 3, 2025.')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 5, name: 'Mon, Nov 3, 2025' })).toBeInTheDocument()
+  })
+
   it('shows a past day read-only: your own post is a card with nothing to edit', async () => {
     renderView(dayResponse(PAST), { day: PAST.day })
     const mine = await screen.findByRole('article', { name: 'Max' })
@@ -551,6 +560,28 @@ const ok = (body: DailyHistoryResponse): Answer => ({ status: 200, body })
 const historyRequests = () => requests.filter((r) => r.startsWith('/daily/history'))
 
 describe('DailyHistory', () => {
+  it('gives rows from a past year their year', async () => {
+    // myDaily says today is 2026-11-10; this window sits in last year's November.
+    renderHistory(() =>
+      ok(
+        history({
+          from_day: '2025-11-03',
+          to_day: '2025-11-05',
+          posts: [
+            post(OLYA, {
+              id: 9,
+              day: '2025-11-05',
+              posted_at: '2025-11-05T07:42:00Z',
+              updated_at: '2025-11-05T07:42:00Z',
+            }),
+          ],
+        }),
+      ),
+    )
+    expect(await screen.findByText('Wed, Nov 5, 2025 · posted 10:42')).toBeInTheDocument()
+    expect(screen.getByText('Tue, Nov 4, 2025 — no daily')).toBeInTheDocument()
+  })
+
   it('shows post cards newest first, weekday gaps as quiet rows and no weekend gaps', async () => {
     renderHistory(() => ok(history()))
     expect(await screen.findByText('Tue, Nov 10 · posted 10:42')).toBeInTheDocument()

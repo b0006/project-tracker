@@ -83,10 +83,19 @@ export const shiftDay = (day: string, days: number): string => {
   return new Date(date.getTime() + days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
 }
 
-/** A server day as `Wed, Nov 11`; a malformed day comes back unchanged. */
-export const formatDayShort = (day: string): string => {
+/**
+ * A server day as `Wed, Nov 11`, plus `, 2025` when `today` (the server's team day) is given and
+ * its year differs, as `formatTeamDay` does without the relative words. A malformed day comes back
+ * unchanged.
+ */
+export const formatDayShort = (day: string, today?: string): string => {
   const date = parseTeamDay(day)
-  return date ? WEEKDAY_MONTH_DAY.format(date) : day
+  if (!date) return day
+  const label = WEEKDAY_MONTH_DAY.format(date)
+  const now = today === undefined ? null : parseTeamDay(today)
+  return now && now.getUTCFullYear() !== date.getUTCFullYear()
+    ? `${label}, ${date.getUTCFullYear()}`
+    : label
 }
 
 /** True when `now` is at or past the server's `dueAt` (false for an unparseable one). */

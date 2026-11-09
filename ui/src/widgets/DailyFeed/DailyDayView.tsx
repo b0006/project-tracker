@@ -183,7 +183,7 @@ export const DailyDayView = ({ day, skip = false }: Props) => {
           </Text>
         </Flex>
       ) : (
-        <Text strong>No dailies on {formatDayShort(data.day)}.</Text>
+        <Text strong>No dailies on {formatDayShort(data.day, data.today)}.</Text>
       )}
       {missing.length > 0 ? (
         <Card size="small" title={onToday ? 'Not posted yet' : 'No post that day'}>

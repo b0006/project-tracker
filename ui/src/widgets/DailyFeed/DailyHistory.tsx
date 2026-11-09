@@ -111,12 +111,12 @@ export const DailyHistoryHeading = ({ user, skip = false }: { user: string; skip
   )
 }
 
-const PostRow = ({ post, tz }: { post: DailyPost; tz?: string }) => (
+const PostRow = ({ post, tz, today }: { post: DailyPost; tz?: string; today?: string }) => (
   <Card
     size="small"
     title={
       <span style={WRAP}>
-        {formatDayShort(post.day)} · posted {formatTeamTime(post.posted_at, tz)}
+        {formatDayShort(post.day, today)} · posted {formatTeamTime(post.posted_at, tz)}
       </span>
     }
     styles={{ header: { whiteSpace: 'normal' } }}
@@ -130,23 +130,25 @@ interface WindowProps {
   first: boolean
   last: boolean
   tz?: string
+  /** The team's today: a day in another year gets its year (`Mon, Dec 29, 2025`). */
+  today?: string
   onOlder: (before: string) => void
 }
 
 /** One loaded window: its rows, then (on the last one) Show older dailies or the end line. */
-const HistoryWindow = ({ data, first, last, tz, onOlder }: WindowProps) => {
+const HistoryWindow = ({ data, first, last, tz, today, onOlder }: WindowProps) => {
   const { token } = theme.useToken()
   return (
     <>
       {windowRows(data, first).map((row) =>
         row.kind === 'post' ? (
           <div key={row.post.id} style={{ minWidth: 0 }}>
-            <PostRow post={row.post} tz={tz} />
+            <PostRow post={row.post} tz={tz} today={today} />
           </div>
         ) : (
           <div key={row.day} style={{ minWidth: 0 }}>
             <Text type="secondary" style={{ fontSize: token.fontSizeSM, ...WRAP }}>
-              {formatDayShort(row.day)} — no daily
+              {formatDayShort(row.day, today)} — no daily
             </Text>
           </div>
         ),
@@ -214,6 +216,8 @@ export const DailyHistory = ({ user }: { user: string }) => {
     },
   )
   const tz = mine?.tz
+  // The first window ends on the team's today; `/daily/me` says so too.
+  const today = mine?.day ?? currentData?.to_day
 
   if (!currentData) {
     if (!isError) return <Loading />
@@ -241,7 +245,14 @@ export const DailyHistory = ({ user }: { user: string }) => {
     setBefores((list) => (list.includes(before) ? list : [...list, before]))
   return (
     <Flex vertical gap={16} style={{ minWidth: 0 }}>
-      <HistoryWindow data={currentData} first last={befores.length === 0} tz={tz} onOlder={older} />
+      <HistoryWindow
+        data={currentData}
+        first
+        last={befores.length === 0}
+        tz={tz}
+        today={today}
+        onOlder={older}
+      />
       {befores.map((before, i) => (
         <OlderWindow
           key={before}
@@ -249,6 +260,7 @@ export const DailyHistory = ({ user }: { user: string }) => {
           before={before}
           last={i === befores.length - 1}
           tz={tz}
+          today={today}
           onOlder={older}
         />
       ))}

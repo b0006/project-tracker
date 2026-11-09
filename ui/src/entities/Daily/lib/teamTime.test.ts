@@ -68,6 +68,12 @@ describe('formatDayShort', () => {
     expect(formatDayShort('2026-11-11')).toBe('Wed, Nov 11')
   })
 
+  it("adds the year only when today's year differs", () => {
+    expect(formatDayShort('2025-12-29', '2026-01-05')).toBe('Mon, Dec 29, 2025')
+    expect(formatDayShort('2026-01-02', '2026-01-05')).toBe('Fri, Jan 2')
+    expect(formatDayShort('2025-12-29', 'junk')).toBe('Mon, Dec 29')
+  })
+
   it('returns a malformed day unchanged', () => {
     expect(formatDayShort('2026-02-30')).toBe('2026-02-30')
     expect(formatDayShort('soon')).toBe('soon')
