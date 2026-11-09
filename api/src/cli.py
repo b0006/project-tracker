@@ -1,5 +1,5 @@
 """Admin CLI: `python -m src.cli create-user | reset-password | login-link | set-role |
-create-api-token | revoke-api-token | github-reconcile | docs-sync | import-roadmap |
+create-api-token | revoke-api-token | github-reconcile | docs-sync | import-roadmap | import-tz |
 telegram-test | seed`.
 
 The operator (shell access on the box) acts as `SYSTEM`, which passes the lead checks in
@@ -39,12 +39,21 @@ real outbox (`telegram_outbox_service.queue_test_dm`) and the worker sends it; i
 (no REST route, no MCP tool) and prints neither a chat id nor the token. The quiet hours and the
 one-a-minute interval apply, and the output says so: inside the quiet hours it names them (their
 label, e.g. "22:00-09:00 Moscow time") and the time the message goes out (deploy WR-09).
+
+`import-tz --file <F|-> --as <lead> [--apply]` runs the ТЗ importer (Phase 5.3, D-12) on the
+same roadmap file: it creates the missing ТЗ items and links the imported tickets to their
+`tz_refs`, create-only, crediting the links to the `--as` user (an active lead, never the system
+user) and notifying nobody. `--file -` reads the file from stdin (at most 2 MB), which is how
+production runs it, inside the api container with no API token (`compose exec -T api python -m
+src.cli import-tz --file - --as <lead> < slack-analog-roadmap.json`, `deploy/README.md`). It
+previews unless `--apply` is given.
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
+import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -71,6 +80,7 @@ from .services import (
     signin_service,
     telegram_outbox_service,
     telegram_service,
+    tz_service,
     user_service,
 )
 from .services.authz import SYSTEM, is_lead
@@ -401,8 +411,14 @@ def _read_roadmap_file(path: Path) -> tuple[object, int]:
         raw = path.read_bytes()
     except OSError:
         raise NotFoundError("not_found", f"Can't read the file {str(path)!r}.") from None
+    return _json_of(raw, "invalid_roadmap_file"), len(raw)
+
+
+def _json_of(raw: bytes, code: str) -> object:
+    """The JSON document in `raw`: text that is not UTF-8 JSON, or JSON nested too deep for the
+    parser, is 422 `code` with the parser's message only, never the file's text."""
     try:
-        return json.loads(raw.decode("utf-8")), len(raw)
+        return json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as e:
         if isinstance(e, json.JSONDecodeError):
             reason = e.msg
@@ -410,9 +426,18 @@ def _read_roadmap_file(path: Path) -> tuple[object, int]:
             reason = "nested too deep"
         else:
             reason = "not UTF-8"
-        raise UnprocessableError(
-            "invalid_roadmap_file", f"The file is not JSON ({reason})."
-        ) from None
+        raise UnprocessableError(code, f"The file is not JSON ({reason}).") from None
+
+
+def _import_failure(e: AppError, file_code: str) -> typer.Exit:
+    """The error line, then for a malformed file its first problems (at most 10)."""
+    failure = _fail(e)
+    problems = (e.extra.get("errors") or []) if e.code == file_code else []
+    for problem in problems[:_IMPORT_PROBLEMS_SHOWN]:
+        typer.echo(f"  {problem['path']}: {problem['message']}", err=True)
+    if len(problems) > _IMPORT_PROBLEMS_SHOWN:
+        typer.echo(f"  … and {len(problems) - _IMPORT_PROBLEMS_SHOWN} more", err=True)
+    return failure
 
 
 async def _import_roadmap(
@@ -480,14 +505,90 @@ def import_roadmap(
     try:
         report, username = asyncio.run(_import_roadmap(file, as_username, apply))
     except AppError as e:
-        failure = _fail(e)
-        problems = (e.extra.get("errors") or []) if e.code == "invalid_roadmap_file" else []
-        for problem in problems[:_IMPORT_PROBLEMS_SHOWN]:
-            typer.echo(f"  {problem['path']}: {problem['message']}", err=True)
-        if len(problems) > _IMPORT_PROBLEMS_SHOWN:
-            typer.echo(f"  … and {len(problems) - _IMPORT_PROBLEMS_SHOWN} more", err=True)
-        raise failure from None
+        raise _import_failure(e, "invalid_roadmap_file") from None
     for line in _import_lines(report, username):
+        typer.echo(line)
+
+
+def _read_tz_file(path: Path) -> tuple[object, int]:
+    """The document and its size in bytes. `-` reads stdin, at most 2 MB plus one byte, so a
+    larger stream is `payload_too_large` without being held whole; a file is checked by its size
+    on disk before it is read (as `_read_roadmap_file`, whose wording it shares). Text that is not
+    JSON is `invalid_tz_file` (the parser's message only, never the file's text)."""
+    cap = roadmap_service.MAX_DOCUMENT_BYTES
+    if str(path) == "-":
+        raw = sys.stdin.buffer.read(cap + 1)
+        if len(raw) > cap:
+            raise PayloadTooLargeError(
+                "payload_too_large",
+                "The input on stdin is over 2 MB (2,097,152 bytes). Send the file as compact JSON.",
+            )
+    else:
+        try:
+            if path.stat().st_size > cap:
+                raise PayloadTooLargeError(
+                    "payload_too_large",
+                    "The file on disk is over 2 MB (2,097,152 bytes). The CLI counts the file as "
+                    "it is, whitespace included: save it as compact JSON to bring it under the cap.",
+                )
+            raw = path.read_bytes()
+        except OSError:
+            raise NotFoundError("not_found", f"Can't read the file {str(path)!r}.") from None
+    return _json_of(raw, "invalid_tz_file"), len(raw)
+
+
+async def _import_tz(
+    path: Path, username: str, apply: bool
+) -> tuple[tz_service.TzImportReport, str]:
+    document, size = _read_tz_file(path)
+    async with SessionLocal() as db:
+        # exclude_system=False: the GitHub account is then refused with `system_user`, which says
+        # why, where `not_found` would mislead (as import-roadmap does).
+        user = await user_service.get_user_by_username_ci(db, username, exclude_system=False)
+        if user is None:
+            raise NotFoundError("not_found", f"No user named {username.strip()!r}.")
+        if user.is_system:
+            raise ConflictError("system_user", "The built-in GitHub account can't import.")
+        if not is_lead(user):
+            raise ForbiddenError("forbidden", f"{user.username} is not an active lead.")
+        report = await tz_service.import_tz(
+            db, actor=SYSTEM, document=document, apply=apply, lead=user, document_bytes=size
+        )
+        if apply:
+            await db.commit()
+        return report, user.username
+
+
+def _import_tz_lines(report: tz_service.TzImportReport, username: str) -> list[str]:
+    items, links = report.items, report.links
+    lines = [
+        f"import-tz ({'applied' if report.applied else 'preview'}, lead {username}):",
+        f"  items: {items.create} to create, {items.unchanged} unchanged, {items.differs} differ",
+        f"  links: {links.add} to add, {links.already} already linked, "
+        f"{links.skipped_removed} removed since (skipped)",
+        f"  tickets: {report.tickets_touched} get links",
+        f"  warnings: {len(report.warnings)}",
+        *(f"    {w}" for w in report.warnings),
+    ]
+    if not report.applied:
+        lines.append("Preview only: nothing was written. Run again with --apply to import.")
+    return lines
+
+
+@app.command("import-tz")
+def import_tz(
+    file: Path = typer.Option(..., "--file", "-f", help="the roadmap JSON file, or - for stdin"),
+    as_username: str = typer.Option(..., "--as", help="the active lead the links are credited to"),
+    apply: bool = typer.Option(False, "--apply", help="import and commit (default: preview)"),
+) -> None:
+    """Preview (default) or import the ТЗ items of the roadmap file as a lead, and link the
+    imported tickets to them. Production runs it inside the api container with the file on stdin
+    (--file -), so no API token is needed."""
+    try:
+        report, username = asyncio.run(_import_tz(file, as_username, apply))
+    except AppError as e:
+        raise _import_failure(e, "invalid_tz_file") from None
+    for line in _import_tz_lines(report, username):
         typer.echo(line)
 
 
