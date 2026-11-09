@@ -23,6 +23,7 @@ export {
   formatTeamTime,
   isAfterDueOnWeekday,
   isDay,
+  isPastDue,
   MIN_DAY,
   shiftDay,
   teamToday,

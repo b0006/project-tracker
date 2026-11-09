@@ -95,6 +95,12 @@ export const formatDayShort = (day: string): string => {
   return date ? WEEKDAY_MONTH_DAY.format(date) : day
 }
 
+/** True when `now` is at or past the server's `dueAt` (false for an unparseable one). */
+export const isPastDue = (dueAt: string, now: Date = new Date()): boolean => {
+  const due = new Date(dueAt).getTime()
+  return !Number.isNaN(due) && now.getTime() >= due
+}
+
 /**
  * True when `now` is at or past `dueAt` and `day` (the server's team day) is Monday to Friday:
  * the only case the "not posted" line turns warning (D-11). Never a "late" label; at the weekend

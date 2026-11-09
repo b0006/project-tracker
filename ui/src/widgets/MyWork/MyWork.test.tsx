@@ -351,15 +351,21 @@ describe('YourDailyCard (D-13, U27, U28)', () => {
     expect(await screen.findByText('Due 13:00.')).toBeInTheDocument()
   })
 
-  it('turns the due part warning after the due time on a weekday', async () => {
+  it('says Not posted yet · due 13:00 in warning text after the due time on a weekday', async () => {
     renderDailyCard(myDaily({ day: '2026-11-09', due_at: '2026-11-09T10:00:00Z' }))
-    expect(await screen.findByText('Due 13:00.')).toHaveClass('ant-typography-warning')
+    expect(await screen.findByText('Not posted yet · due 13:00')).toHaveClass(
+      'ant-typography-warning',
+    )
+    expect(screen.getByText(/You haven't posted today's daily\./)).toBeInTheDocument()
+    expect(screen.queryByText('Due 13:00.')).not.toBeInTheDocument()
     expect(screen.queryByText(/late/i)).not.toBeInTheDocument()
   })
 
-  it('keeps the due part quiet at the weekend, even past the due time', async () => {
+  it('keeps Not posted yet · due 13:00 secondary at the weekend, even past the due time', async () => {
     renderDailyCard(myDaily({ day: '2026-11-08', due_at: '2026-11-08T10:00:00Z' }))
-    expect(await screen.findByText('Due 13:00.')).not.toHaveClass('ant-typography-warning')
+    const line = await screen.findByText('Not posted yet · due 13:00')
+    expect(line).toHaveClass('ant-typography-secondary')
+    expect(line).not.toHaveClass('ant-typography-warning')
   })
 
   it('posted: Posted 10:42 with the check icon, the sections and Edit on the Daily page', async () => {
