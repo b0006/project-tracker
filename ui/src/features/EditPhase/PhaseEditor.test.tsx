@@ -844,19 +844,22 @@ describe('PhaseEditor: edit', () => {
     ).toBeInTheDocument()
   })
 
-  it('toasts the invalid_phase line when the field is not one the form has', async () => {
-    renderEdit(detail(), {
-      write: { status: 422, body: { detail: 'x', code: 'invalid_phase', field: 'tz_refs' } },
-    })
-    const dialog = await openEdit()
-    type('Goal', 'New goal')
-    save(dialog)
-    expect(
-      await screen.findByText(
-        "One of the phase's fields is too long or not allowed. Check it and save again.",
-      ),
-    ).toBeInTheDocument()
-  })
+  it.each(['tz_refs', 'toString', 'constructor'])(
+    'toasts the invalid_phase line when the field is %s, not one the form has',
+    async (field) => {
+      renderEdit(detail(), {
+        write: { status: 422, body: { detail: 'x', code: 'invalid_phase', field } },
+      })
+      const dialog = await openEdit()
+      type('Goal', 'New goal')
+      save(dialog)
+      expect(
+        await screen.findByText(
+          "One of the phase's fields is too long or not allowed. Check it and save again.",
+        ),
+      ).toBeInTheDocument()
+    },
+  )
 
   it('shows a phase_cycle path on Depends on as text', async () => {
     renderEdit(detail(), {

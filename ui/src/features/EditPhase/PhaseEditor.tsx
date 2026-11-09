@@ -296,7 +296,12 @@ const EditorDrawer = ({ mode, phase, phases: seed = [], open, onClose }: Props) 
         setError('spec_labels', errorMessage(code))
         return
       case 'invalid_phase': {
-        const target = typeof extra.field === 'string' ? INVALID_FIELD[extra.field] : undefined
+        // `field` is untrusted: an own key only, so `toString` or `constructor` never reads the
+        // prototype (05.2 ui R2 IN-01).
+        const target =
+          typeof extra.field === 'string' && Object.hasOwn(INVALID_FIELD, extra.field)
+            ? INVALID_FIELD[extra.field]
+            : undefined
         // Status is hidden for a 999.x number, so its error stays a toast there.
         if (target && !(target.name === 'status' && isBacklogNum(num))) {
           setError(target.name, target.text ?? errorMessage(code))
