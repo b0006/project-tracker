@@ -1,11 +1,11 @@
-import { Flex, Segmented, theme, Typography } from 'antd'
+import { Alert, Button, Flex, Segmented, theme, Typography } from 'antd'
 import { useSelector } from 'react-redux'
 import { useSearchParams } from 'react-router-dom'
 import { useGetTzOverviewQuery } from '@/entities/TzItem'
 import { selectIsLead } from '@/entities/User'
 import { APP_NAME } from '@/shared/const/app'
 import { useDocumentTitle } from '@/shared/lib/hooks'
-import { TzCoverage } from '@/widgets/TzCoverage'
+import { TzCoverage, TzCoverageSkeleton } from '@/widgets/TzCoverage'
 
 const { Title, Text } = Typography
 
@@ -17,8 +17,10 @@ const SCOPE_OPTIONS: { label: string; value: Scope }[] = [
 ]
 
 /**
- * `/tz` (D-13): the ТЗ coverage for every signed-in user. Members read it; the lead's controls
- * arrive with later plans and hide by role (absent, not disabled).
+ * `/tz` (D-13): the ТЗ coverage for every signed-in user. It always says what is going on:
+ * loading, failed with a way to retry, no ТЗ yet, or the coverage (with a warning when a refresh
+ * failed). Members read it; the lead's controls arrive with later plans and hide by role
+ * (absent, not disabled).
  */
 export const TzPage = () => {
   const { token } = theme.useToken()
@@ -30,10 +32,14 @@ export const TzPage = () => {
   const scope: Scope = searchParams.get('scope') === 'all' ? 'all' : 'required'
   // Ticket statuses, and the suggestions with them, change over MCP all day: refetch on focus,
   // reconnect and every visit (UI-SPEC U28).
-  const { data } = useGetTzOverviewQuery(
+  // `currentData`: the answer for this scope only, so a switch never shows the other scope's
+  // numbers under the new choice (the skeleton shows until the answer lands). A failed refetch
+  // of the same scope keeps it.
+  const { currentData: data, isError, refetch } = useGetTzOverviewQuery(
     { scope },
     { refetchOnFocus: true, refetchOnReconnect: true, refetchOnMountOrArgChange: true },
   )
+  const reload = <Button onClick={() => void refetch()}>Reload coverage</Button>
 
   // The scope lives in the URL (absent = required); the other params stay as they are.
   const setScope = (next: Scope) =>
@@ -43,6 +49,25 @@ export const TzPage = () => {
       else params.delete('scope')
       return params
     })
+
+  let body
+  if (isError && !data) {
+    // One query feeds the tiles, Sections and Uncovered, so one Alert replaces all three.
+    body = (
+      <Alert
+        type="error"
+        showIcon
+        title="Couldn't load the ТЗ coverage."
+        description="Check your connection and try again."
+        action={reload}
+      />
+    )
+  } else if (!data) {
+    body = <TzCoverageSkeleton />
+  } else {
+    // The empty state ("No ТЗ yet") is the widget's, for an overview with no sections.
+    body = <TzCoverage data={data} isLead={isLead} />
+  }
 
   return (
     <Flex vertical gap={16}>
@@ -71,7 +96,18 @@ export const TzPage = () => {
           ) : null}
         </Flex>
       </Flex>
-      {data ? <TzCoverage data={data} isLead={isLead} /> : null}
+      {isError && data ? (
+        // A failed background refetch: keep the last good coverage, but say it may be out of
+        // date. It goes once a fetch succeeds (isError clears).
+        <Alert
+          type="warning"
+          showIcon
+          title="Couldn't refresh the ТЗ."
+          description="What you see may be out of date. Check your connection and try again."
+          action={reload}
+        />
+      ) : null}
+      {body}
     </Flex>
   )
 }

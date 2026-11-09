@@ -1,15 +1,20 @@
-import { Card, Col, Flex, Row, Statistic, theme, Typography } from 'antd'
+import type { ReactNode } from 'react'
+import { Card, Col, Empty, Flex, Row, Skeleton, Statistic, theme, Typography } from 'antd'
 import type { TzCounts, TzOverview } from '@/entities/TzItem'
 import { plural } from '@/shared/lib/plural'
 import { SectionsCard } from './SectionsCard'
 import { UncoveredCard } from './UncoveredCard'
+import { isTzEmpty } from './isTzEmpty'
+import { useCardBody } from './useCardBody'
 
-const { Text } = Typography
+const { Text, Title } = Typography
 
 interface Props {
   data: TzOverview
-  /** The widget reads no role itself; the page passes it (UI-SPEC FSD Placement). */
+  /** Picks the empty-state body; the widget reads no role itself (the page passes it). */
   isLead: boolean
+  /** The lead's empty-state action (05.3-08 Import ТЗ). Members never get it. */
+  emptyActions?: ReactNode
 }
 
 interface Tile {
@@ -53,27 +58,91 @@ const TileCard = ({ tile, counts }: { tile: Tile; counts: TzCounts }) => {
   )
 }
 
+/** No ТЗ items at all (UI-SPEC Core elements "Empty state"): what happens next, by role. */
+const EmptyTz = ({ isLead, actions }: { isLead: boolean; actions?: ReactNode }) => (
+  <Card>
+    <Empty
+      image={Empty.PRESENTED_IMAGE_SIMPLE}
+      description={
+        <Flex vertical gap={4} align="center">
+          <Title level={5} style={{ margin: 0 }}>
+            No ТЗ yet
+          </Title>
+          <Text type="secondary">
+            {isLead
+              ? 'Import the ТЗ items from the roadmap file. Tickets created by the roadmap import get linked to them.'
+              : 'Your lead imports the ТЗ here. Check back later.'}
+          </Text>
+        </Flex>
+      }
+    >
+      {/* Members never get actions, even if some are passed (absent, not disabled). */}
+      {isLead && actions ? (
+        <Flex gap={8} justify="center" wrap>
+          {actions}
+        </Flex>
+      ) : null}
+    </Empty>
+  </Card>
+)
+
+/**
+ * The coverage while GET /tz loads (UI-SPEC loading "ТЗ page first load"): four small tile cards
+ * with a one-row Skeleton, then Sections (8 rows) and Uncovered (4 rows) in their final layout.
+ */
+export const TzCoverageSkeleton = () => {
+  const cardBody = useCardBody()
+  return (
+    <Flex vertical gap={24}>
+      <Row gutter={[16, 16]}>
+        {TILES.map((tile) => (
+          <Col key={tile.title} xs={12} md={6}>
+            <Card size="small">
+              <Skeleton active title={false} paragraph={{ rows: 1 }} />
+            </Card>
+          </Col>
+        ))}
+      </Row>
+      <Row gutter={[24, 16]}>
+        <Col xs={24} xl={16}>
+          <Card title="Sections" styles={cardBody}>
+            <Skeleton active paragraph={{ rows: 8 }} />
+          </Card>
+        </Col>
+        <Col xs={24} xl={8}>
+          <Card title="Uncovered" styles={cardBody}>
+            <Skeleton active paragraph={{ rows: 4 }} />
+          </Card>
+        </Col>
+      </Row>
+    </Flex>
+  )
+}
+
 /**
  * The ТЗ coverage (D-07, D-13, UI-SPEC Contract 2): four tiles from the server's overall counts
  * (4 in a row from md, 2 × 2 below it), then Sections beside Uncovered from xl (16 / 8), one
- * column below xl.
+ * column below xl. With no ТЗ items (the overview's sections empty) the empty state instead.
  */
-export const TzCoverage = ({ data }: Props) => (
-  <Flex vertical gap={24}>
-    <Row gutter={[16, 16]}>
-      {TILES.map((tile) => (
-        <Col key={tile.title} xs={12} md={6}>
-          <TileCard tile={tile} counts={data.overall} />
+export const TzCoverage = ({ data, isLead, emptyActions }: Props) => {
+  if (isTzEmpty(data)) return <EmptyTz isLead={isLead} actions={emptyActions} />
+  return (
+    <Flex vertical gap={24}>
+      <Row gutter={[16, 16]}>
+        {TILES.map((tile) => (
+          <Col key={tile.title} xs={12} md={6}>
+            <TileCard tile={tile} counts={data.overall} />
+          </Col>
+        ))}
+      </Row>
+      <Row gutter={[24, 16]}>
+        <Col xs={24} xl={16}>
+          <SectionsCard sections={data.sections} />
         </Col>
-      ))}
-    </Row>
-    <Row gutter={[24, 16]}>
-      <Col xs={24} xl={16}>
-        <SectionsCard sections={data.sections} />
-      </Col>
-      <Col xs={24} xl={8}>
-        <UncoveredCard rows={data.uncovered} />
-      </Col>
-    </Row>
-  </Flex>
-)
+        <Col xs={24} xl={8}>
+          <UncoveredCard rows={data.uncovered} />
+        </Col>
+      </Row>
+    </Flex>
+  )
+}
