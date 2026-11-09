@@ -15,10 +15,40 @@ import type { TzItemRow } from '../model/types'
 //   A failed PATCH still refetches: `not_found` or `forbidden` mean the server moved on, and the
 //   refetch shows it. A successful one also writes its answer (the row) into the cached item
 //   views right away.
+//   A list or item read that was already in flight when such an answer arrived may have been
+//   read before that change, so when it lands the answer goes back into it (the same newer-wins
+//   rule as the ticket's, R2 IN-02); a read started after the answer arrived stays as it is.
 // - the import (`importTz`) invalidates only when it applied: a preview writes nothing, and a
 //   failed apply wrote nothing (the import is one transaction). An applied import creates items
 //   and links on many tickets, so the overview, every item list, every ticket (its ТЗ card and
 //   Activity) and the ticket lists refetch.
+
+/**
+ * One order for "an item read started" and "a status answer arrived": the answer is stamped in
+ * `transformResponse`, before its `fulfilled` action can start any refetch, a read when it starts.
+ */
+let clock = 0
+const arrivedAt = new WeakMap<TzItemRow, number>()
+
+/** The last status answer per code, per store (keyed by the store's dispatch). */
+const answersByStore = new WeakMap<object, Map<string, { row: TzItemRow; at: number }>>()
+
+const answersOf = (store: object) => {
+  let answers = answersByStore.get(store)
+  if (!answers) {
+    answers = new Map()
+    answersByStore.set(store, answers)
+  }
+  return answers
+}
+
+/** The answers that arrived after a read started (that read may predate them), by code. */
+const answersAfter = (store: object, startedAt: number): Map<string, TzItemRow> => {
+  const newer = new Map<string, TzItemRow>()
+  for (const [code, { row, at }] of answersOf(store)) if (at > startedAt) newer.set(code, row)
+  return newer
+}
+
 trackerApi.enhanceEndpoints({
   endpoints: {
     getTzOverview: {
@@ -26,9 +56,40 @@ trackerApi.enhanceEndpoints({
     },
     listTzItems: {
       providesTags: ['TzItems'],
+      async onQueryStarted(args, { dispatch, queryFulfilled }) {
+        clock += 1
+        const startedAt = clock
+        try {
+          await queryFulfilled
+        } catch {
+          return
+        }
+        const newer = answersAfter(dispatch, startedAt)
+        if (newer.size === 0) return
+        dispatch(
+          trackerApi.util.updateQueryData('listTzItems', args, (draft) => {
+            draft.items.forEach((it, i) => {
+              const row = newer.get(it.code)
+              if (row) draft.items[i] = row
+            })
+          }),
+        )
+      },
     },
     getTzItem: {
       providesTags: ['TzItems'],
+      async onQueryStarted(args, { dispatch, queryFulfilled }) {
+        clock += 1
+        const startedAt = clock
+        let read: TzItemRow
+        try {
+          read = (await queryFulfilled).data
+        } catch {
+          return
+        }
+        const row = answersAfter(dispatch, startedAt).get(read.code)
+        if (row) dispatch(trackerApi.util.updateQueryData('getTzItem', args, () => row))
+      },
     },
     updateTzItem: {
       // Only the tickets that link the item (the answer lists them); every ticket after a failure.
@@ -43,6 +104,11 @@ trackerApi.enhanceEndpoints({
       // the item at once, so the row shows the new status (and, after Accept suggestion, no
       // longer differs) without waiting for the refetch, which then brings whatever the server
       // holds by then, also a status someone else set meanwhile (ui-features IN-01, IN-02).
+      transformResponse: (row: TzItemRow) => {
+        clock += 1
+        arrivedAt.set(row, clock)
+        return row
+      },
       async onQueryStarted({ code }, { dispatch, getState, queryFulfilled }) {
         let row: TzItemRow
         try {
@@ -50,6 +116,7 @@ trackerApi.enhanceEndpoints({
         } catch {
           return
         }
+        answersOf(dispatch).set(row.code, { row, at: arrivedAt.get(row) ?? clock })
         dispatch(trackerApi.util.updateQueryData('getTzItem', { code }, () => row))
         for (const args of trackerApi.util.selectCachedArgsForQuery(getState(), 'listTzItems')) {
           dispatch(

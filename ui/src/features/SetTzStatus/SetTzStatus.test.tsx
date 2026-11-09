@@ -228,6 +228,56 @@ describe("TzStatusSelect: the server's status after the PATCH (IN-01)", () => {
   })
 })
 
+describe('TzStatusSelect: a read already in flight when the answer arrived (R2 IN-02)', () => {
+  it('keeps the newer answer when a refetch read before that change lands after it', async () => {
+    renderHarness(itemRow())
+    await statusSelect()
+    // From here every read of the item answers what the server held when it arrived, once it is
+    // released, as on a slow link.
+    let server = itemRow()
+    const held: (() => void)[] = []
+    fetchMock.mockImplementation(async (input: unknown) => {
+      const req = input as Request
+      const path = new URL(req.url).pathname.replace(/^\/api\/v1/, '')
+      if (path.startsWith('/tickets/')) return json(200, { id: Number(path.split('/')[2]) })
+      if (req.method === 'PATCH') {
+        const body = (await req.clone().json()) as { status: TzItemRow['status'] }
+        writes.push({ method: 'PATCH', path, body })
+        server = { ...server, status: body.status }
+        return json(200, server)
+      }
+      gets.push(path)
+      const answer = server
+      await new Promise<void>((r) => held.push(r))
+      return json(200, answer)
+    })
+    try {
+      await pickStatus('In progress')
+      // The first change's refetch reads IN_PROGRESS and is held.
+      await waitFor(() => expect(held).toHaveLength(1))
+      await waitFor(() => expect(selectRoot()).not.toHaveClass('ant-select-disabled'))
+      await pickStatus('Done')
+      await waitFor(() => expect(writes).toHaveLength(2))
+      await waitFor(() =>
+        expect(screen.getByRole('status', { name: 'server status' })).toHaveTextContent('DONE'),
+      )
+      // That refetch lands with IN_PROGRESS, read before Done; the second change's own refetch
+      // (delayed until then) is held, so only the older read could change the row now.
+      await act(async () => {
+        held[0]()
+      })
+      await waitFor(() => expect(held).toHaveLength(2))
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 50))
+      })
+      expect(screen.getByRole('status', { name: 'server status' })).toHaveTextContent('DONE')
+      expect(shownStatus()).toBe('Done')
+    } finally {
+      held.forEach((r) => r())
+    }
+  })
+})
+
 describe('TzStatusSelect: what a change refetches (ui-core IN-01)', () => {
   it("refetches the item's tickets only", async () => {
     const linked = { tickets: [{ id: 7, key: 'UL-7', title: 'Chat', status: 'TODO' }] }
