@@ -6377,6 +6377,353 @@
         "title": "TicketResponse",
         "type": "object"
       },
+      "TzCounts": {
+        "description": "Coverage of a set of items in scope (D-07). `total` leaves DROPPED items out; `by_status`\ncounts all four; `linked` counts non-dropped items with a linked ticket that is not WONTFIX;\n`done_pct` and `linked_pct` are floor(100 * DONE / total) and floor(100 * linked / total),\n0 when total is 0.",
+        "properties": {
+          "by_status": {
+            "$ref": "#/components/schemas/TzStatusCounts"
+          },
+          "done_pct": {
+            "title": "Done Pct",
+            "type": "integer"
+          },
+          "dropped": {
+            "title": "Dropped",
+            "type": "integer"
+          },
+          "linked": {
+            "title": "Linked",
+            "type": "integer"
+          },
+          "linked_pct": {
+            "title": "Linked Pct",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "by_status",
+          "dropped",
+          "linked",
+          "done_pct",
+          "linked_pct"
+        ],
+        "title": "TzCounts",
+        "type": "object"
+      },
+      "TzItemList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TzItemRow"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "TzItemList",
+        "type": "object"
+      },
+      "TzItemPatch": {
+        "description": "A lead sets one item's status: NOT_STARTED, IN_PROGRESS, DONE or DROPPED.",
+        "properties": {
+          "status": {
+            "enum": [
+              "NOT_STARTED",
+              "IN_PROGRESS",
+              "DONE",
+              "DROPPED"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "TzItemPatch",
+        "type": "object"
+      },
+      "TzItemRow": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "optional": {
+            "title": "Optional",
+            "type": "boolean"
+          },
+          "required": {
+            "title": "Required",
+            "type": "boolean"
+          },
+          "section": {
+            "title": "Section",
+            "type": "string"
+          },
+          "section_title": {
+            "title": "Section Title",
+            "type": "string"
+          },
+          "spec_line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spec Line"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "status_set_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Set At"
+          },
+          "suggested_status": {
+            "title": "Suggested Status",
+            "type": "string"
+          },
+          "suggestion_differs": {
+            "title": "Suggestion Differs",
+            "type": "boolean"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "tickets": {
+            "items": {
+              "$ref": "#/components/schemas/TzTicketRef"
+            },
+            "title": "Tickets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "code",
+          "section",
+          "section_title",
+          "text",
+          "optional",
+          "required",
+          "spec_line",
+          "status",
+          "suggested_status",
+          "suggestion_differs",
+          "status_set_at",
+          "tickets"
+        ],
+        "title": "TzItemRow",
+        "type": "object"
+      },
+      "TzOverview": {
+        "properties": {
+          "differs_count": {
+            "title": "Differs Count",
+            "type": "integer"
+          },
+          "overall": {
+            "$ref": "#/components/schemas/TzCounts"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/TzSectionRow"
+            },
+            "title": "Sections",
+            "type": "array"
+          },
+          "uncovered": {
+            "items": {
+              "$ref": "#/components/schemas/TzUncoveredRow"
+            },
+            "title": "Uncovered",
+            "type": "array"
+          }
+        },
+        "required": [
+          "scope",
+          "overall",
+          "sections",
+          "uncovered",
+          "differs_count"
+        ],
+        "title": "TzOverview",
+        "type": "object"
+      },
+      "TzSectionRow": {
+        "description": "One section with its counts in scope; `item_count` and `optional_count` cover every item\nof the section whatever the scope.",
+        "properties": {
+          "by_status": {
+            "$ref": "#/components/schemas/TzStatusCounts"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "done_pct": {
+            "title": "Done Pct",
+            "type": "integer"
+          },
+          "dropped": {
+            "title": "Dropped",
+            "type": "integer"
+          },
+          "item_count": {
+            "title": "Item Count",
+            "type": "integer"
+          },
+          "linked": {
+            "title": "Linked",
+            "type": "integer"
+          },
+          "linked_pct": {
+            "title": "Linked Pct",
+            "type": "integer"
+          },
+          "optional_count": {
+            "title": "Optional Count",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "by_status",
+          "dropped",
+          "linked",
+          "done_pct",
+          "linked_pct",
+          "code",
+          "title",
+          "item_count",
+          "optional_count"
+        ],
+        "title": "TzSectionRow",
+        "type": "object"
+      },
+      "TzStatusCounts": {
+        "properties": {
+          "DONE": {
+            "title": "Done",
+            "type": "integer"
+          },
+          "DROPPED": {
+            "title": "Dropped",
+            "type": "integer"
+          },
+          "IN_PROGRESS": {
+            "title": "In Progress",
+            "type": "integer"
+          },
+          "NOT_STARTED": {
+            "title": "Not Started",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "NOT_STARTED",
+          "IN_PROGRESS",
+          "DONE",
+          "DROPPED"
+        ],
+        "title": "TzStatusCounts",
+        "type": "object"
+      },
+      "TzTicketRef": {
+        "description": "A ticket linked to the item.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "title",
+          "status"
+        ],
+        "title": "TzTicketRef",
+        "type": "object"
+      },
+      "TzUncoveredRow": {
+        "description": "A non-dropped item in scope with no linked ticket that is not WONTFIX.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "optional": {
+            "title": "Optional",
+            "type": "boolean"
+          },
+          "section": {
+            "title": "Section",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "section",
+          "text",
+          "optional",
+          "status"
+        ],
+        "title": "TzUncoveredRow",
+        "type": "object"
+      },
       "UnassignedResponse": {
         "description": "D-21: open tickets of the cycle that nobody owns yet; anyone may take one.",
         "properties": {
@@ -11406,6 +11753,295 @@
         "summary": "List Watchers",
         "tags": [
           "tickets"
+        ]
+      }
+    },
+    "/tz": {
+      "get": {
+        "description": "Coverage overall and per section, the uncovered items and how many items' status differs\nfrom the suggestion. `scope=required` (the default) leaves optional items out.",
+        "operationId": "get_tz_overview",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "default": "required",
+              "enum": [
+                "required",
+                "all"
+              ],
+              "title": "Scope",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TzOverview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Tz Overview",
+        "tags": [
+          "tz"
+        ]
+      }
+    },
+    "/tz/items": {
+      "get": {
+        "description": "Every matching item in spec order, unpaged, with its status, the suggestion and its linked\ntickets. A malformed section is 422 `invalid_input`; an unknown one matches nothing.",
+        "operationId": "list_tz_items",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "default": "required",
+              "enum": [
+                "required",
+                "all"
+              ],
+              "title": "Scope",
+              "type": "string"
+            }
+          },
+          {
+            "description": "A section code like CHAT, any case",
+            "in": "query",
+            "name": "section",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A section code like CHAT, any case",
+              "title": "Section"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "NOT_STARTED",
+                    "IN_PROGRESS",
+                    "DONE",
+                    "DROPPED"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "uncovered",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Uncovered",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "differs",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Differs",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Matches the code or the text, any case",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Matches the code or the text, any case",
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TzItemList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Tz Items",
+        "tags": [
+          "tz"
+        ]
+      }
+    },
+    "/tz/items/{code}": {
+      "get": {
+        "description": "One item. A malformed code is 422 `invalid_tz_code`, an unknown one 404 `not_found`.",
+        "operationId": "get_tz_item",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TzItemRow"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Tz Item",
+        "tags": [
+          "tz"
+        ]
+      },
+      "patch": {
+        "description": "A lead sets one item's status. A member is 403 `forbidden` before the code is parsed or\nlooked up; then a malformed code is 422 `invalid_tz_code`, an unknown one 404 `not_found`, a\nstatus outside NOT_STARTED, IN_PROGRESS, DONE and DROPPED 422 `invalid_input`. Sending the\nstatus the item already has changes nothing.",
+        "operationId": "update_tz_item",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TzItemPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TzItemRow"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Tz Item",
+        "tags": [
+          "tz"
         ]
       }
     },

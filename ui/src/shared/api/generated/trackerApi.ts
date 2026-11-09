@@ -8,6 +8,7 @@ export const addTagTypes = [
   "roadmap",
   "reports",
   "telegram",
+  "tz",
   "users",
 ] as const;
 const injectedRtkApi = api
@@ -546,6 +547,45 @@ const injectedRtkApi = api
         }),
         invalidatesTags: ["cycles"],
       }),
+      getTzOverview: build.query<GetTzOverviewApiResponse, GetTzOverviewApiArg>(
+        {
+          query: (queryArg) => ({
+            url: `/tz`,
+            params: {
+              scope: queryArg.scope,
+            },
+          }),
+          providesTags: ["tz"],
+        },
+      ),
+      listTzItems: build.query<ListTzItemsApiResponse, ListTzItemsApiArg>({
+        query: (queryArg) => ({
+          url: `/tz/items`,
+          params: {
+            scope: queryArg.scope,
+            section: queryArg.section,
+            status: queryArg.status,
+            uncovered: queryArg.uncovered,
+            differs: queryArg.differs,
+            q: queryArg.q,
+          },
+        }),
+        providesTags: ["tz"],
+      }),
+      getTzItem: build.query<GetTzItemApiResponse, GetTzItemApiArg>({
+        query: (queryArg) => ({ url: `/tz/items/${queryArg.code}` }),
+        providesTags: ["tz"],
+      }),
+      updateTzItem: build.mutation<UpdateTzItemApiResponse, UpdateTzItemApiArg>(
+        {
+          query: (queryArg) => ({
+            url: `/tz/items/${queryArg.code}`,
+            method: "PATCH",
+            body: queryArg.tzItemPatch,
+          }),
+          invalidatesTags: ["tz"],
+        },
+      ),
       listUsers: build.query<ListUsersApiResponse, ListUsersApiArg>({
         query: () => ({ url: `/users` }),
         providesTags: ["users"],
@@ -934,6 +974,34 @@ export type TakeTicketApiResponse =
 export type TakeTicketApiArg = {
   /** Ticket key like UL-42, or the bare number */
   ticketRef: string;
+};
+export type GetTzOverviewApiResponse =
+  /** status 200 Successful Response */ TzOverview;
+export type GetTzOverviewApiArg = {
+  scope?: "required" | "all";
+};
+export type ListTzItemsApiResponse =
+  /** status 200 Successful Response */ TzItemList;
+export type ListTzItemsApiArg = {
+  scope?: "required" | "all";
+  /** A section code like CHAT, any case */
+  section?: string | null;
+  status?: ("NOT_STARTED" | "IN_PROGRESS" | "DONE" | "DROPPED") | null;
+  uncovered?: boolean;
+  differs?: boolean;
+  /** Matches the code or the text, any case */
+  q?: string | null;
+};
+export type GetTzItemApiResponse =
+  /** status 200 Successful Response */ TzItemRow;
+export type GetTzItemApiArg = {
+  code: string;
+};
+export type UpdateTzItemApiResponse =
+  /** status 200 Successful Response */ TzItemRow;
+export type UpdateTzItemApiArg = {
+  code: string;
+  tzItemPatch: TzItemPatch;
 };
 export type ListUsersApiResponse =
   /** status 200 Successful Response */ UserResponse[];
@@ -1908,6 +1976,72 @@ export type DevelopmentResponse = {
   pull_requests: DevPullRequest[];
   ticket_key: string;
 };
+export type TzStatusCounts = {
+  DONE: number;
+  DROPPED: number;
+  IN_PROGRESS: number;
+  NOT_STARTED: number;
+};
+export type TzCounts = {
+  by_status: TzStatusCounts;
+  done_pct: number;
+  dropped: number;
+  linked: number;
+  linked_pct: number;
+  total: number;
+};
+export type TzSectionRow = {
+  by_status: TzStatusCounts;
+  code: string;
+  done_pct: number;
+  dropped: number;
+  item_count: number;
+  linked: number;
+  linked_pct: number;
+  optional_count: number;
+  title: string;
+  total: number;
+};
+export type TzUncoveredRow = {
+  code: string;
+  optional: boolean;
+  section: string;
+  status: string;
+  text: string;
+};
+export type TzOverview = {
+  differs_count: number;
+  overall: TzCounts;
+  scope: string;
+  sections: TzSectionRow[];
+  uncovered: TzUncoveredRow[];
+};
+export type TzTicketRef = {
+  id: number;
+  key: string;
+  status: string;
+  title: string;
+};
+export type TzItemRow = {
+  code: string;
+  optional: boolean;
+  required: boolean;
+  section: string;
+  section_title: string;
+  spec_line: number | null;
+  status: string;
+  status_set_at: string | null;
+  suggested_status: string;
+  suggestion_differs: boolean;
+  text: string;
+  tickets: TzTicketRef[];
+};
+export type TzItemList = {
+  items: TzItemRow[];
+};
+export type TzItemPatch = {
+  status: "NOT_STARTED" | "IN_PROGRESS" | "DONE" | "DROPPED";
+};
 export type InviteResult = {
   reason?: string | null;
   status: "invited" | "already_member" | "failed";
@@ -2054,6 +2188,13 @@ export const {
   useGetTicketDevelopmentQuery,
   useLazyGetTicketDevelopmentQuery,
   useTakeTicketMutation,
+  useGetTzOverviewQuery,
+  useLazyGetTzOverviewQuery,
+  useListTzItemsQuery,
+  useLazyListTzItemsQuery,
+  useGetTzItemQuery,
+  useLazyGetTzItemQuery,
+  useUpdateTzItemMutation,
   useListUsersQuery,
   useLazyListUsersQuery,
   useCreateUserMutation,

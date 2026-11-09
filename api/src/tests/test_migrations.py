@@ -18,11 +18,13 @@ from src.core.security import verify_password
 
 API_ROOT = Path(__file__).resolve().parents[2]
 
+# The ТЗ migration (Phase 5.3) and the revision before it; the ТЗ tests below use these two.
 HEAD = "0017"
-# The roadmap migration (Phase 5.2) and the revision before it; the roadmap tests below use only
-# these two, so the Telegram migration (0017) on top changes nothing for them.
-ROADMAP_HEAD = "0016"
-PREV_HEAD = "0015"
+PREV_HEAD = "0016"
+# The roadmap migration (Phase 5.2) and the revision before it, pinned so the roadmap tests do not
+# move when HEAD does.
+ROADMAP_REV = "0016"
+ROADMAP_PREV = "0015"
 
 ALL_TRIGGERS = {
     "tickets_ai",
@@ -1215,14 +1217,14 @@ _INSERT_PHASE_IMPORT = (
 
 
 def test_roadmap_migration_upgrade_keeps_tickets_and_triggers(db: Path):
-    _ok(db, "upgrade", PREV_HEAD)
+    _ok(db, "upgrade", ROADMAP_PREV)
     _exec(db, (_INSERT_USER, ("andrew", "Andrew")), (_INSERT_TICKET, ("Kept ticket",)))
     before = _q(db, "SELECT id, title, body_md, area, status, reporter_id FROM tickets")
     triggers = _names(db, "trigger")
 
-    _ok(db, "upgrade", ROADMAP_HEAD)
+    _ok(db, "upgrade", ROADMAP_REV)
 
-    assert _version(db) == ROADMAP_HEAD
+    assert _version(db) == ROADMAP_REV
     assert _q(db, "SELECT id, title, body_md, area, status, reporter_id FROM tickets") == before
     assert _q(db, "SELECT phase_id FROM tickets") == [(None,)]
     assert _names(db, "trigger") == triggers
@@ -1269,7 +1271,7 @@ def test_roadmap_migration_upgrade_keeps_tickets_and_triggers(db: Path):
 
 
 def test_roadmap_migration_downgrade_drops_only_the_roadmap_schema(db: Path):
-    _ok(db, "upgrade", ROADMAP_HEAD)
+    _ok(db, "upgrade", ROADMAP_REV)
     _exec(
         db,
         (_INSERT_USER, ("andrew", "Andrew")),
@@ -1279,9 +1281,9 @@ def test_roadmap_migration_downgrade_drops_only_the_roadmap_schema(db: Path):
     )
     triggers = _names(db, "trigger")
 
-    _ok(db, "downgrade", PREV_HEAD)
+    _ok(db, "downgrade", ROADMAP_PREV)
 
-    assert _version(db) == PREV_HEAD
+    assert _version(db) == ROADMAP_PREV
     assert not ROADMAP_TABLES & _names(db, "table")
     assert not ROADMAP_INDEXES & _names(db, "index")
     assert "phase_id" not in _columns(db, "tickets")
@@ -1289,8 +1291,8 @@ def test_roadmap_migration_downgrade_drops_only_the_roadmap_schema(db: Path):
     assert _q(db, "SELECT id, title FROM tickets") == [(1, "Kept ticket")]
     assert _q(db, "SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH 'Kept'") == [(1,)]
 
-    _ok(db, "upgrade", ROADMAP_HEAD)
-    assert _version(db) == ROADMAP_HEAD
+    _ok(db, "upgrade", ROADMAP_REV)
+    assert _version(db) == ROADMAP_REV
     assert "phase_id" in _columns(db, "tickets")
 
 

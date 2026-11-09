@@ -18,6 +18,7 @@ from .scheduled_run import ScheduledRun
 from .telegram import OutboundTelegram, TelegramLinkToken, TelegramState
 from .ticket import Ticket, TicketAssignee
 from .ticket_key_watermark import TicketKeyWatermark
+from .tz import TicketTzLink, TzItem, TzLinkImport
 from .user import User
 from .watcher import Watcher
 
@@ -51,6 +52,9 @@ __all__ = [
     "TicketGitLink",
     "TicketImport",
     "TicketKeyWatermark",
+    "TicketTzLink",
+    "TzItem",
+    "TzLinkImport",
     "User",
     "Watcher",
     "WeeklyReport",

@@ -49,6 +49,9 @@ extend-exclude = ["alembic/versions"]
 select = ["E", "F", "W", "I", "N", "UP", "B", "SIM", "RUF"]
 # E501: the formatter owns line length. B008: FastAPI's Depends()/Query() defaults are idiomatic.
 ignore = ["E501", "B008"]
+# The Cyrillic "ТЗ" (the product spec, Phase 5.3) is a word of two confusable letters only, so
+# RUF001-003 would flag every docstring, comment and message that names it. Only these two.
+allowed-confusables = ["Т", "З"]
 
 [tool.ruff.lint.isort]
 # The local alembic/ migrations dir would otherwise make ruff treat the alembic package as first-party.

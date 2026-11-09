@@ -20,6 +20,7 @@ from . import (
     team,
     telegram,
     tickets,
+    tz,
     users,
 )
 
@@ -50,6 +51,8 @@ router.include_router(telegram.router, prefix="/telegram", tags=["telegram"])
 # No prefix: the paths carry /roadmap and /phases (Phase 5.2); dotted numbers such as /phases/5.2
 # route because {num} is a str segment.
 router.include_router(roadmap.router, tags=["roadmap"])
+# No prefix: the paths carry /tz and /tz/items (Phase 5.3, ТЗ coverage).
+router.include_router(tz.router, tags=["tz"])
 router.include_router(health.router, tags=["health"])
 router.include_router(csp_report.router, tags=["csp"])
 # Public, HMAC-verified GitHub receiver (D-08); hidden from the schema like csp-report.
