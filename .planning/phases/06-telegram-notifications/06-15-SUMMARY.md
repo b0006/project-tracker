@@ -172,7 +172,7 @@ Whoever merges second (this lane):
 **Review round 1 additions (on top of the lists above):**
 - `_docs/MIGRATIONS.md`: the Naming line now says "(next: `0017`" as well as the count line: both become `0018`; the 0016 row's "Amended in place during the Phase 6 code review" sentence moves to the 0017 row unchanged.
 - The Telegram ADR's title changed to "Telegram notifications from the bell over long polling" (IN-04): use it in main's index row for 0023, after main's 0022 row. The index's "next number" sentence now says "one above the last row" and needs no edit.
-- New "ADR 0022" mentions of the Telegram ADR (all become ADR 0023): `.env.example` (the token comment's follow-up), `deploy/README.md` (the intro link, the channel branch link "ADR 0022 follow-ups", the A11 probe "ADR 0022 follow-ups" and "record it in ADR 0022", and the WR-06 key row), `docs/ARCHITECTURE.md` (security bullet's "ADR 0022 follow-up").
+- New "ADR 0022" mentions of the Telegram ADR (all become ADR 0023): `.env.example` (the token comment's follow-up), `deploy/README.md` (four: the Telegram intro link, the A11 probe's "ADR 0022 follow-ups" and "record it in ADR 0022", the channel branch link), `docs/ARCHITECTURE.md` (security bullet's "ADR 0022 follow-up").
 - Test docstrings in `api/src/tests/test_deploy_worker.py` name no migration or ADR number.
 
 **Then rerun:** `alembic upgrade head && alembic check && alembic heads` (one head) on a temp DB, `pytest src/tests/test_migrations.py src/tests/test_doc_outline.py -q`, the full api suite, `npm --prefix ui test -- --run src/shared/lib/docAnchor`.
