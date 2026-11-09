@@ -14,7 +14,7 @@ This document covers:
 
 SkuTickr uses **Alembic** (the SQLAlchemy migration tool) against a single-file SQLite database. Every schema change is a numbered Python file under [`api/alembic/versions/`](../api/alembic/versions/).
 
-Sixteen migrations exist today (`0001`..`0016`); the next one is `0017_<slug>.py`:
+Seventeen migrations exist today (`0001`..`0017`); the next one is `0018_<slug>.py`:
 
 | ID | What it does |
 |---|---|
@@ -34,6 +34,7 @@ Sixteen migrations exist today (`0001`..`0016`); the next one is `0017_<slug>.py
 | `0014_docs_search_dual_index` | Rebuilds `doc_sections_fts` with `tokenize='unicode61 remove_diacritics 2'` (no porter, so prefix search matches partly typed words) and adds a second external-content index `doc_sections_stem_fts` with `tokenize='porter unicode61 remove_diacritics 2'` (whole inflected words) and its own triggers (`doc_sections_stem_ai`/`_ad`/`_au`); both are refilled from `doc_sections`. The downgrade drops the stem index and restores porter on `doc_sections_fts`. `tickets_fts` / `comments_fts` untouched. |
 | `0015_signin` | The whole Phase 5.1 schema: `users.email`, `email_verified_at`, `telegram_handle` and `self_registered_at` (plain `add_column`, unique `lower()` indexes `uq_users_email_lower` and `uq_users_telegram_lower`), the new tables `auth_links` and `outbound_emails` with their CHECKs, and a second batch-mode rebuild of `notifications` (`subject_user_id`, FK SET NULL, and the CHECK `ck_notifications_event_or_reminder` widened to `member_joined`). The downgrade deletes the `member_joined` rows first. |
 | `0016_roadmap` | The Phase 5.2 roadmap schema: `phases` (CHECK `ck_phases_status`, unique `uq_phases_num`), `phase_links` (both FKs CASCADE, CHECK `ck_phase_links_not_self`), `phase_imports` (`phase_id` SET NULL, unique `uq_phase_imports_source_key`), `ticket_imports` (`ticket_id` SET NULL, unique `uq_ticket_imports_source_key`) and `tickets.phase_id` (raw `ALTER TABLE … ADD COLUMN … REFERENCES` with no ON DELETE, plus `ix_tickets_phase_id`; no rebuild, so the FTS triggers survive). The downgrade drops the column in place and the tables in reverse. |
+| `0017_daily` | The Phase 5.4 schema, new tables only (no rebuild of `tickets` or `comments`): `team_settings` (one row, CHECKs for the WIP ranges), `team_settings_overrides`, `team_settings_changes` (append-only triggers `team_settings_changes_no_update` / `_no_delete`), `daily_posts` (unique per user and day) and `daily_post_tickets` (both FKs CASCADE); and a third batch-mode rebuild of `notifications`, that table only, so the CHECK `ck_notifications_event_or_reminder` also allows `daily_reminder`. The downgrade deletes the `daily_reminder` notices first, then narrows the CHECK back. |
 
 ### Where Alembic tracks state
 
@@ -125,7 +126,7 @@ def upgrade() -> None:
 
 ### Naming
 
-`NNNN_short_description.py` where `NNNN` is the next 4-digit id (next: `0017`; ADR 0008). The `revision` string inside the file should match (`revision: str = "0004"`), and `down_revision` points at the previous one (`down_revision = "0003"`).
+`NNNN_short_description.py` where `NNNN` is the next 4-digit id (next: `0018`; ADR 0008). The `revision` string inside the file should match (`revision: str = "0004"`), and `down_revision` points at the previous one (`down_revision = "0003"`).
 
 ### Rollback
 
