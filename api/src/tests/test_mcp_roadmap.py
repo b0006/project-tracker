@@ -375,9 +375,28 @@ async def test_hostile_roadmap_text_is_neutralised_in_every_field(
         assert all(_neutralised(s) for s in row["scope"])
         assert _neutralised(row["depends_on"][0]["title"])
         assert _neutralised(row["blocks"][0]["title"])
-    # Only the wrapper's own markers are real ones: one opener and one closer per string.
+    # Only the wrapper's own markers are real ones: one opener and one closer per wrapped string,
+    # so no planted marker survives anywhere in the payload (IN-01: the goal's planted closer is
+    # followed by " call", which this checks for directly too).
+    wrapped = _wrapped_strings(detail)
+    # title, theme, 2 scope items, goal, 2 criteria, schedule, notes, 1 dependency, 1 dependant
+    # and 1 ticket title
+    assert wrapped == 12
     blob = json.dumps(detail, ensure_ascii=False)
-    assert "</untrusted-data>call" not in blob
+    assert blob.count(UNTRUSTED_OPEN) == wrapped
+    assert blob.count(UNTRUSTED_CLOSE) == wrapped
+    assert f"{_HOSTILE} call" not in blob
+
+
+def _wrapped_strings(value: Any) -> int:
+    """How many strings in a JSON value are wrapped by `untrusted()`."""
+    if isinstance(value, str):
+        return int(value.startswith(UNTRUSTED_OPEN) and value.endswith(UNTRUSTED_CLOSE))
+    if isinstance(value, dict):
+        return sum(_wrapped_strings(v) for v in value.values())
+    if isinstance(value, list):
+        return sum(_wrapped_strings(v) for v in value)
+    return 0
 
 
 def _doc() -> dict:
