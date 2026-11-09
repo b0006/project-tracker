@@ -158,3 +158,43 @@ Backend fixes landed on `lane-a/6-telegram` (worktree `~/worktrees/ulbi-tracker-
 - Alembic on a temp DB (scratchpad): `upgrade head` 0001→0016, `alembic check` "No new upgrade operations detected", `heads` = `0016 (head)` (one head).
 - Load test `pytest -m load -q src/tests/load`: 3 passed (28 s).
 - `npm --prefix ui run build` (tsc -b + vite) passed against the regenerated client, with Fixer B's in-flight `PostTeamReport` edits present in the tree.
+
+## Fixer B notes
+
+UI lane (`ui/src/**` except the generated client). One commit per finding; every fix has tests. Final: `npm --prefix ui test -- --run` 109 files / **1757 passed** (baseline 1728, +29), `npm --prefix ui run lint` clean, `npm --prefix ui run build` passed (against Fixer A's 792d5b8 client).
+
+### Findings
+
+| Finding | Status | Commit |
+|---|---|---|
+| ui HI-01 quiet_hours null → no quiet-hours sentence | fixed (the two tests that locked the fallback now assert it is gone) | 6964335 |
+| ui HI-02 (UI part) already posted / Posted line name the earlier post's chat | fixed (`posted.chat_title`, 409 `chat_title` extra; "the team chat" fallback) | 4cfa520 |
+| ui WR-01 "between X and Y … until the quiet hours end" | fixed (built from `start`/`end`/`tz`; daytime window tested) | 8926a9b |
+| ui WR-02 confirm names `preview.cycle_key` | fixed (modal lost its `cycleKey` prop) | 19cdf20 |
+| ui WR-03 confirm sends the preview's `text_sha256` | fixed | 46fff2d |
+| 409 `team_chat_broken` / `report_changed` handling + copy | fixed (broken: close, toast, refetch the line; changed: modal stays open, warning toast, fresh preview of the same week) | a3496ec |
+| ui WR-04 expired one-time links | fixed in Settings and the team-chat modal (`shared/lib/linkExpiry.ts`: server `expires_at` if plausible, else 30 min from receipt; timer + click check; expired state with **Get a new link**) | 8e871e8 |
+| ui WR-05 DevTools `SECRET_KEYS` += `url`, `startgroup_url`, `command` | fixed | 0db6937 |
+| ui IN-01 reopen inside the close motion stuck on the skeleton | fixed (motion-on test reproduces it) | 45c1be5 |
+| ui IN-02 stale "connected" live regions | fixed (team-chat modal gets a `chatConnected` prop from the line) | 3500124 |
+| ui IN-03 Users `linked` tag staleness | fine as is (disposition) | — |
+| ui IN-04 modal trusts a cached `me` | fixed (`refetchOnMountOrArgChange` + only a `me` fetched since the opening counts; the line passes `openedAt`) | 2edb842 |
+| ui IN-05 Cloudflare beacon / CSP reports | not code (Fixer C records the lead's Cloudflare step) | — |
+| ui IN-06 barrels | fixed (only `TeamChatLine`, `TeamChatQuery`, `PostTeamReportButton`) | 8bfaea5 |
+| ui IN-07 onOk comment, `n === 0` | fixed (empty preview shows the `nothing_to_post` copy, OK "Post report" disabled) | 5d2223c |
+| outbox WR-08 (UI side, optional) `unknown_parts` | added: one secondary line in the post modal | 1db7b32 |
+
+### Copy changes vs 06-UI-SPEC (the spec was amended in the same commits)
+
+- Settings not-linked body: "Messages that arrive between {start} and {end} {zone} time wait until the quiet hours end." (was "between {label} wait until morning", with a 22:00/09:00 fallback). Linked helper: "Quiet from {start} to {end} {zone} time." Both sentences are left out when `quiet_hours` is null; no literal fallback any more.
+- New Settings state **The link expired.** / "Links work for 30 minutes. Get a new one, then press **Start** in Telegram." / **Get a new link** · **Cancel**; live region "The link expired".
+- New team-chat modal state: "The link and the command have expired. Get a new pair to connect the chat." / **Get a new link**; live region "The link expired".
+- Already-posted Alert and Posted line: `{posted.chat_title}` (the earlier post's chat), "the team chat" when the server sends none.
+- Post modal: an empty preview shows "Nobody has submitted a report for this week yet, so there's nothing to post." with a disabled **Post report**; new note "Message {k} may already be in the chat from an earlier try, so it isn't sent again." (plural: "Messages 1, 2 and 4 … they aren't sent again.").
+- Error map additions: `team_chat_broken` "The bot can't post to the team chat anymore. Connect the team chat again first."; `report_changed` "The report changed since the preview. Review it again." (disposition copy, shown as a warning toast); `text_sha256_required` "Preview the report first, then post it."
+
+### For Fixer C (docs)
+
+- The UI now always sends `text_sha256` with the post confirm and re-fetches the preview on `report_changed`.
+- Settings and the team-chat modal drop a one-time link after its 30 minutes and offer **Get a new link**.
+- Development Redux DevTools also redact `url`, `startgroup_url` and `command`.
