@@ -1,8 +1,23 @@
-import { useRef, useState } from 'react'
-import { App, Button, Card, Flex, InputNumber, Typography, theme } from 'antd'
+import { useRef, useState, type ReactNode } from 'react'
+import {
+  Alert,
+  App,
+  Button,
+  Card,
+  Collapse,
+  Flex,
+  Grid,
+  InputNumber,
+  Select,
+  Skeleton,
+  Typography,
+  theme,
+} from 'antd'
+import { MinusCircleOutlined, PlusOutlined, UndoOutlined } from '@ant-design/icons'
 import { useSelector } from 'react-redux'
 import { selectIsLead } from '@/entities/User'
 import {
+  OVERRIDE_RANGE,
   WIP_LIMIT_FIELDS,
   WIP_LIMIT_RANGES,
   useGetTeamSettingsQuery,
@@ -12,7 +27,9 @@ import {
   type TeamSettingsPatch,
   type WipLimitField,
 } from '@/entities/Wip'
-import { errorMessage, getErrorCode } from '@/shared/api'
+import { errorMessage, getErrorCode, getErrorExtra } from '@/shared/api'
+import { UserAvatar } from '@/shared/ui/UserAvatar'
+import { VisuallyHidden } from '@/shared/ui/VisuallyHidden'
 
 const { Text } = Typography
 
@@ -22,117 +39,525 @@ const LABEL: Record<WipLimitField, string> = {
   review_limit: 'Review queue',
 }
 
-/** One team field as the lead stages it. */
+type Range = { readonly min: number; readonly max: number }
+
+const rangeLine = ({ min, max }: Range) => `From ${min} to ${max}.`
+const emptyLine = ({ min, max }: Range) => `Enter a number from ${min} to ${max}.`
+const outOfRangeLine = ({ min, max }: Range) => `Use a whole number from ${min} to ${max}.`
+
+/** One team field as the lead stages it: a value, or a reset to the env default. */
 interface FieldState {
   value: number | null
+  reset: boolean
 }
 
 type FormState = Record<WipLimitField, FieldState>
 
+/** One staged personal limit; `value` is null while its field is empty. */
+interface StagedOverride {
+  user_id: number
+  name: string
+  value: number | null
+}
+
+type Person = { id: number; name: string; avatar_color?: string | null }
+
 const initForm = (s: TeamSettings): FormState => ({
-  person_limit: { value: s.wip.person_limit },
-  blocked_extra: { value: s.wip.blocked_extra },
-  review_limit: { value: s.wip.review_limit },
+  person_limit: { value: s.wip.person_limit, reset: false },
+  blocked_extra: { value: s.wip.blocked_extra, reset: false },
+  review_limit: { value: s.wip.review_limit, reset: false },
 })
 
-/** The team fields that differ from the loaded answer, as the PATCH sends them. */
-const changedWip = (base: TeamSettings, form: FormState): NonNullable<TeamSettingsPatch['wip']> => {
-  const out: NonNullable<TeamSettingsPatch['wip']> = {}
+const initOverrides = (s: TeamSettings): StagedOverride[] =>
+  s.overrides.map((o) => ({ user_id: o.user_id, name: o.name, value: o.person_limit }))
+
+type WipPatch = NonNullable<TeamSettingsPatch['wip']>
+type OverridePatch = NonNullable<TeamSettingsPatch['overrides']>
+
+/** The team fields that differ from the loaded answer, as the PATCH sends them (null = reset). */
+const changedWip = (base: TeamSettings, form: FormState): WipPatch => {
+  const out: WipPatch = {}
   for (const f of WIP_LIMIT_FIELDS) {
-    if (form[f].value !== base.wip[f]) out[f] = form[f].value
+    if (form[f].reset) {
+      if (base.overridden[f]) out[f] = null
+    } else if (form[f].value !== base.wip[f]) {
+      out[f] = form[f].value
+    }
   }
   return out
 }
 
+/** Only the changed overrides: new or changed rows, then removed ones as `person_limit: null`. */
+const changedOverrides = (base: TeamSettings, staged: StagedOverride[]): OverridePatch => {
+  const loaded = new Map(base.overrides.map((o) => [o.user_id, o.person_limit]))
+  const out: OverridePatch = []
+  for (const o of staged) {
+    if (loaded.get(o.user_id) !== o.value) out.push({ user_id: o.user_id, person_limit: o.value })
+  }
+  const kept = new Set(staged.map((o) => o.user_id))
+  for (const o of base.overrides) {
+    if (!kept.has(o.user_id)) out.push({ user_id: o.user_id, person_limit: null })
+  }
+  return out
+}
+
+/** A copy of `errors` without `key` (an error clears once its field or row changes). */
+const without = <K extends string | number>(errors: Partial<Record<K, string>>, key: K) => {
+  const next = { ...errors }
+  delete next[key]
+  return next
+}
+
+const prefill = (s: TeamSettings) => Math.min(s.wip.person_limit + 1, OVERRIDE_RANGE.max)
+
 interface Props {
   /** The Team status roster (active, non-system people) in roster order. */
-  people: { id: number; name: string; avatar_color?: string | null }[]
+  people: Person[]
 }
 
 /**
  * The WIP limits control on the Team page (D-01d, UI-SPEC §5): a lead edits the three team limits
- * and saves them with the revision they were loaded at; a member reads them as one line. The
- * server re-checks everything (`require_lead`, ranges, the revision).
+ * and the personal overrides, staged until **Save limits**, which sends the revision they were
+ * loaded at; a member reads them as one line. The server re-checks everything (`require_lead`,
+ * the ranges, the revision); the copy here comes from `getErrorCode.ts` and the client's own
+ * ranges, never from the server's detail.
  */
 export const WipLimitsControl = ({ people }: Props) => {
   const isLead = useSelector(selectIsLead)
-  const { data } = useGetTeamSettingsQuery()
+  const { data, isError, refetch } = useGetTeamSettingsQuery()
 
-  if (!data) return null
+  if (isError && !data) {
+    return (
+      <Alert
+        type="error"
+        showIcon
+        title="Couldn't load the WIP limits."
+        action={<Button onClick={() => void refetch()}>Reload limits</Button>}
+      />
+    )
+  }
+  if (!data) {
+    const skeleton = <Skeleton active title={false} paragraph={{ rows: 1 }} />
+    return isLead ? (
+      <Card size="small" title="WIP limits">
+        {skeleton}
+      </Card>
+    ) : (
+      skeleton
+    )
+  }
   if (!isLead) return <Text type="secondary">{wipLimitsSentence(data.wip)}</Text>
-  return <LeadCard settings={data} people={people} />
+  return <LeadCard settings={data} people={people} reload={refetch} />
 }
 
-const LeadCard = ({ settings }: { settings: TeamSettings; people: Props['people'] }) => {
+interface LeadCardProps {
+  settings: TeamSettings
+  people: Person[]
+  reload: () => PromiseLike<{ data?: TeamSettings }>
+}
+
+const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
   const { message } = App.useApp()
   const { token } = theme.useToken()
+  const screens = Grid.useBreakpoint()
+  const phone = !screens.md
   const [patch, { isLoading: saving }] = usePatchTeamSettingsMutation()
+
   // The answer the form was initialised from: its revision goes with the next Save.
   const [base, setBase] = useState<TeamSettings>(settings)
   const [form, setForm] = useState<FormState>(() => initForm(settings))
+  const [staged, setStaged] = useState<StagedOverride[]>(() => initOverrides(settings))
+  const [addUser, setAddUser] = useState<number | undefined>(undefined)
+  const [addValue, setAddValue] = useState<number | null>(() => prefill(settings))
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<WipLimitField, string>>>({})
+  const [rowErrors, setRowErrors] = useState<Partial<Record<number, string>>>({})
+  const [stale, setStale] = useState(false)
+  const [panelOpen, setPanelOpen] = useState(false)
+  const [expanded, setExpanded] = useState(false)
+  const [focused, setFocused] = useState<WipLimitField | null>(null)
   const busy = useRef(false)
 
   const adopt = (s: TeamSettings) => {
     setBase(s)
     setForm(initForm(s))
+    setStaged(initOverrides(s))
+    setAddUser(undefined)
+    setAddValue(prefill(s))
+    setFieldErrors({})
+    setRowErrors({})
   }
 
   const wip = changedWip(base, form)
-  const dirty = Object.keys(wip).length > 0
+  const overrides = changedOverrides(base, staged)
+  const wipChanged = Object.keys(wip).length > 0
+  const dirty = wipChanged || overrides.length > 0
 
   // A newer answer (a refetch after another write) replaces the form only while nothing is staged,
   // so a refetch never drops typed values. An older cached answer never replaces a saved one.
   if (settings !== base && !dirty && settings.revision >= base.revision) adopt(settings)
 
-  const setValue = (f: WipLimitField, value: number | null) =>
-    setForm((prev) => ({ ...prev, [f]: { value } }))
+  const setField = (f: WipLimitField, value: number | null) => {
+    setForm((prev) => ({ ...prev, [f]: { value, reset: false } }))
+    setFieldErrors((prev) => without(prev, f))
+  }
+
+  const resetField = (f: WipLimitField) => {
+    setForm((prev) => ({ ...prev, [f]: { value: base.defaults[f], reset: true } }))
+    setFieldErrors((prev) => without(prev, f))
+  }
+
+  const setOverride = (userId: number, value: number | null) => {
+    setStaged((prev) => prev.map((o) => (o.user_id === userId ? { ...o, value } : o)))
+    setRowErrors((prev) => without(prev, userId))
+  }
+
+  const removeOverride = (userId: number) => {
+    setStaged((prev) => prev.filter((o) => o.user_id !== userId))
+    setRowErrors((prev) => without(prev, userId))
+  }
+
+  const addOverride = () => {
+    const person = people.find((p) => p.id === addUser)
+    if (!person || addValue === null) return
+    setStaged((prev) => [...prev, { user_id: person.id, name: person.name, value: addValue }])
+    setAddUser(undefined)
+    setAddValue(prefill(base))
+  }
+
+  const discard = () => {
+    setForm(initForm(base))
+    setStaged(initOverrides(base))
+    setAddUser(undefined)
+    setAddValue(prefill(base))
+    setFieldErrors({})
+    setRowErrors({})
+  }
+
+  const reloadLimits = async () => {
+    const r = await reload()
+    if (r.data) {
+      adopt(r.data)
+      setStale(false)
+    }
+  }
+
+  /** Client checks: an empty field shows its range line and nothing is sent. */
+  const checkEmpty = (): boolean => {
+    const fe: Partial<Record<WipLimitField, string>> = {}
+    for (const f of WIP_LIMIT_FIELDS) {
+      if (!form[f].reset && form[f].value === null) fe[f] = emptyLine(WIP_LIMIT_RANGES[f])
+    }
+    const re: Record<number, string> = {}
+    for (const o of staged) if (o.value === null) re[o.user_id] = emptyLine(OVERRIDE_RANGE)
+    setFieldErrors(fe)
+    setRowErrors(re)
+    if (Object.keys(re).length > 0) setPanelOpen(true)
+    return Object.keys(fe).length === 0 && Object.keys(re).length === 0
+  }
+
+  /** Server codes land on their field or row (UI-SPEC §5 Errors); the rest are toasts. */
+  const showServerError = (error: unknown) => {
+    const code = getErrorCode(error)
+    const extra = getErrorExtra(error)
+    const userId = typeof extra.user_id === 'number' ? extra.user_id : undefined
+    const rowShown = userId !== undefined && staged.some((o) => o.user_id === userId)
+    switch (code) {
+      case 'stale_settings':
+        setStale(true)
+        return
+      case 'invalid_wip_limit': {
+        // `field` is untrusted: an own key only, so `toString` never reads the prototype.
+        const field = typeof extra.field === 'string' ? extra.field : undefined
+        if (field !== undefined && Object.hasOwn(WIP_LIMIT_RANGES, field)) {
+          const f = field as WipLimitField
+          setFieldErrors({ [f]: outOfRangeLine(WIP_LIMIT_RANGES[f]) })
+          return
+        }
+        if (field === 'override' && rowShown) {
+          setRowErrors({ [userId]: outOfRangeLine(OVERRIDE_RANGE) })
+          setPanelOpen(true)
+          return
+        }
+        break
+      }
+      case 'invalid_wip_override':
+        if (rowShown) {
+          setRowErrors({ [userId]: errorMessage(code) })
+          setPanelOpen(true)
+          return
+        }
+        break
+    }
+    message.error(errorMessage(code))
+  }
 
   const save = async () => {
-    if (busy.current || !dirty) return
+    if (busy.current || saving || !dirty) return
+    if (!checkEmpty()) return
     busy.current = true
+    const body: TeamSettingsPatch = { revision: base.revision }
+    if (wipChanged) body.wip = wip
+    if (overrides.length > 0) body.overrides = overrides
     try {
-      const res = await patch({ teamSettingsPatch: { revision: base.revision, wip } }).unwrap()
+      const res = await patch({ teamSettingsPatch: body }).unwrap()
       adopt(res)
+      setStale(false)
+      setExpanded(false)
       message.success('WIP limits saved.')
     } catch (e) {
-      message.error(errorMessage(getErrorCode(e)))
+      showServerError(e)
     } finally {
       busy.current = false
     }
   }
 
+  const sentence = <Text type="secondary">{wipLimitsSentence(settings.wip)}</Text>
+
+  // Below md the card starts as the members' line plus Edit limits (UI-SPEC U41).
+  if (phone && !expanded) {
+    return (
+      <Flex wrap gap={8} align="center">
+        {sentence}
+        <Button onClick={() => setExpanded(true)}>Edit limits</Button>
+      </Flex>
+    )
+  }
+
+  const small = { fontSize: token.fontSizeSM }
+  const linkSize = phone ? 'middle' : 'small'
+
+  const helper = (f: WipLimitField): ReactNode => {
+    if (form[f].reset) return 'Default — saves on Save limits.'
+    if (base.overridden[f]) {
+      return (
+        <>
+          Default {base.defaults[f]} ·{' '}
+          <Button
+            type="link"
+            size={linkSize}
+            icon={<UndoOutlined aria-hidden />}
+            onClick={() => resetField(f)}
+            disabled={saving}
+            style={{ padding: 0, height: 'auto' }}
+          >
+            Reset to default
+          </Button>
+        </>
+      )
+    }
+    return form[f].value === base.defaults[f] ? 'Default' : `Default ${base.defaults[f]}`
+  }
+
+  const fields = WIP_LIMIT_FIELDS.map((f) => {
+    const id = `wip-limit-${f}`
+    const error = fieldErrors[f]
+    const range = rangeLine(WIP_LIMIT_RANGES[f])
+    return (
+      <Flex key={f} vertical gap={4} style={phone ? { width: '100%' } : undefined}>
+        <label htmlFor={id} style={small}>
+          {LABEL[f]}
+        </label>
+        <InputNumber
+          id={id}
+          precision={0}
+          min={WIP_LIMIT_RANGES[f].min}
+          max={WIP_LIMIT_RANGES[f].max}
+          prefix={f === 'blocked_extra' ? '+' : undefined}
+          value={form[f].value}
+          onChange={(v) => setField(f, typeof v === 'number' ? v : null)}
+          onFocus={() => setFocused(f)}
+          onBlur={() => setFocused((cur) => (cur === f ? null : cur))}
+          readOnly={saving}
+          status={error ? 'error' : undefined}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={`${id}-range${error ? ` ${id}-error` : ''}`}
+          // A staged reset shows the env default greyed until the Save.
+          styles={form[f].reset ? { input: { color: token.colorTextTertiary } } : undefined}
+          style={{ width: phone ? '100%' : 80 }}
+        />
+        <Text type="secondary" style={small} data-testid={`wip-helper-${f}`}>
+          {helper(f)}
+        </Text>
+        <span id={`${id}-range`}>
+          {focused === f ? (
+            <Text type="secondary" style={small}>
+              {range}
+            </Text>
+          ) : (
+            <VisuallyHidden>{range}</VisuallyHidden>
+          )}
+        </span>
+        {error && (
+          <Text type="danger" style={small} role="alert" id={`${id}-error`}>
+            {error}
+          </Text>
+        )}
+      </Flex>
+    )
+  })
+
+  const saveRow = (
+    <Flex
+      gap={8}
+      align="center"
+      wrap
+      vertical={phone}
+      style={phone ? { width: '100%' } : { alignSelf: 'center' }}
+    >
+      {dirty && (
+        <Text type="secondary" style={small}>
+          Unsaved changes ·{' '}
+          <Button
+            type="link"
+            size={linkSize}
+            onClick={discard}
+            disabled={saving}
+            style={{ padding: 0, height: 'auto' }}
+          >
+            Discard changes
+          </Button>
+        </Text>
+      )}
+      <Button
+        type="primary"
+        disabled={!dirty}
+        loading={saving}
+        block={phone}
+        onClick={() => void save()}
+      >
+        Save limits
+      </Button>
+    </Flex>
+  )
+
+  const stagedIds = new Set(staged.map((o) => o.user_id))
+  const options = people
+    .filter((p) => !stagedIds.has(p.id))
+    .map((p) => ({ value: p.id, label: p.name }))
+  const colorOf = (id: number) => people.find((p) => p.id === id)?.avatar_color ?? null
+  const summary =
+    staged.length === 0 ? 'None' : staged.map((o) => `${o.name} ${o.value ?? '–'}`).join(', ')
+  const controlWidth = (w: number) => ({ width: phone ? '100%' : w })
+
+  const overridesBody = (
+    <Flex vertical gap={8}>
+      <Text type="secondary" style={small}>
+        A personal limit replaces the per-person limit for that teammate. The extra when blocked
+        still adds on top.
+      </Text>
+      {staged.length === 0 ? (
+        <Text type="secondary">No personal limits. Everyone uses the team limit.</Text>
+      ) : (
+        staged.map((o) => {
+          const error = rowErrors[o.user_id]
+          const id = `wip-override-${o.user_id}`
+          return (
+            <Flex key={o.user_id} vertical gap={4} data-override-row="">
+              <Flex gap={8} align="center" wrap>
+                <UserAvatar name={o.name} size="small" color={colorOf(o.user_id)} />
+                <Text style={{ overflowWrap: 'anywhere', minWidth: 0 }}>{o.name}</Text>
+                <InputNumber
+                  id={id}
+                  aria-label={`${o.name}'s limit`}
+                  precision={0}
+                  min={OVERRIDE_RANGE.min}
+                  max={OVERRIDE_RANGE.max}
+                  value={o.value}
+                  onChange={(v) => setOverride(o.user_id, typeof v === 'number' ? v : null)}
+                  readOnly={saving}
+                  status={error ? 'error' : undefined}
+                  aria-invalid={error ? true : undefined}
+                  aria-describedby={error ? `${id}-error` : undefined}
+                  style={{ width: 80 }}
+                />
+                <Button
+                  icon={<MinusCircleOutlined aria-hidden />}
+                  aria-label={`Remove ${o.name}'s limit`}
+                  onClick={() => removeOverride(o.user_id)}
+                  disabled={saving}
+                >
+                  Remove limit
+                </Button>
+              </Flex>
+              {error && (
+                <Text type="danger" style={small} role="alert" id={`${id}-error`}>
+                  {error}
+                </Text>
+              )}
+            </Flex>
+          )
+        })
+      )}
+      <Flex gap={8} align="center" wrap>
+        <Select
+          aria-label="Teammate"
+          placeholder="Pick a teammate"
+          showSearch
+          optionFilterProp="label"
+          options={options}
+          value={addUser}
+          onChange={(v: number) => setAddUser(v)}
+          disabled={saving}
+          style={controlWidth(200)}
+        />
+        <InputNumber
+          aria-label="New personal limit"
+          precision={0}
+          min={OVERRIDE_RANGE.min}
+          max={OVERRIDE_RANGE.max}
+          value={addValue}
+          onChange={(v) => setAddValue(typeof v === 'number' ? v : null)}
+          readOnly={saving}
+          style={controlWidth(80)}
+        />
+        <Button
+          icon={<PlusOutlined aria-hidden />}
+          onClick={addOverride}
+          disabled={saving || addUser === undefined || addValue === null}
+        >
+          Add override
+        </Button>
+      </Flex>
+    </Flex>
+  )
+
   return (
     <Card size="small" title="WIP limits">
       <Flex vertical gap={16}>
-        <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
+        {stale && (
+          <Alert
+            type="warning"
+            showIcon
+            title="Someone changed the limits. Reload to see the latest."
+            action={<Button onClick={() => void reloadLimits()}>Reload limits</Button>}
+          />
+        )}
+        <Text type="secondary" style={small}>
           Soft limits: people get a warning, nothing is blocked.
         </Text>
-        <Flex wrap gap={16} align="flex-end">
-          {WIP_LIMIT_FIELDS.map((f) => {
-            const id = `wip-limit-${f}`
-            return (
-              <Flex key={f} vertical gap={4}>
-                <label htmlFor={id} style={{ fontSize: token.fontSizeSM }}>
-                  {LABEL[f]}
-                </label>
-                <InputNumber
-                  id={id}
-                  precision={0}
-                  min={WIP_LIMIT_RANGES[f].min}
-                  max={WIP_LIMIT_RANGES[f].max}
-                  prefix={f === 'blocked_extra' ? '+' : undefined}
-                  value={form[f].value}
-                  onChange={(v) => setValue(f, typeof v === 'number' ? v : null)}
-                  readOnly={saving}
-                  style={{ width: 80 }}
-                />
-              </Flex>
-            )
-          })}
-          <Button type="primary" disabled={!dirty} loading={saving} onClick={() => void save()}>
-            Save limits
-          </Button>
+        <Flex wrap gap={16} align="flex-start" vertical={phone}>
+          {fields}
+          {saveRow}
         </Flex>
+        <Collapse
+          ghost
+          activeKey={panelOpen ? ['overrides'] : []}
+          onChange={(keys) => setPanelOpen(keys.includes('overrides'))}
+          items={[
+            {
+              key: 'overrides',
+              label: (
+                <Flex gap={8} wrap>
+                  <span>Per-person limits</span>
+                  <Text type="secondary" style={{ overflowWrap: 'anywhere' }}>
+                    {summary}
+                  </Text>
+                </Flex>
+              ),
+              children: overridesBody,
+            },
+          ]}
+        />
       </Flex>
     </Card>
   )

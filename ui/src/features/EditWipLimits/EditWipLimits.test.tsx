@@ -117,7 +117,9 @@ const reviewOverridden = (over: Record<string, unknown> = {}) =>
 const type = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } })
 
-const saveButton = () => screen.getByRole('button', { name: 'Save limits' })
+// After a save the button's loading icon stays in jsdom (its leave motion never ends), so its name
+// can read "loadingSave limits"; the regex finds it either way.
+const saveButton = () => screen.getByRole('button', { name: /Save limits$/ })
 
 const pickOption = async (label: string, option: string) => {
   fireEvent.mouseDown(screen.getByLabelText(label))
@@ -191,7 +193,8 @@ describe('WipLimitsControl', () => {
         : undefined,
     )
     renderControl('lead')
-    expect(await screen.findByText('WIP limits')).toBeInTheDocument()
+    await screen.findByLabelText('Review queue')
+    expect(screen.getByText('WIP limits')).toBeInTheDocument()
     expect(
       screen.getByText('Soft limits: people get a warning, nothing is blocked.'),
     ).toBeInTheDocument()
@@ -228,7 +231,7 @@ describe('WipLimitsControl', () => {
       return json(200, current)
     })
     renderControl('lead')
-    await screen.findByText('WIP limits')
+    await screen.findByLabelText('Per person')
     const helpers = () => screen.getAllByTestId(/^wip-helper-/).map((h) => h.textContent)
     expect(helpers()).toEqual(['Default', 'Default', 'Default 5 · Reset to default'])
 
@@ -246,27 +249,27 @@ describe('WipLimitsControl', () => {
   it('drops a staged reset when the lead types a value, and Discard changes restores the loaded state', async () => {
     serve(undefined, reviewOverridden({ overrides: OVERRIDES }))
     renderControl('lead')
-    await screen.findByText('WIP limits')
+    await screen.findByLabelText('Per person')
     fireEvent.click(screen.getByRole('button', { name: 'Reset to default' }))
     type('Review queue', '9')
     expect(screen.queryByText('Default — saves on Save limits.')).not.toBeInTheDocument()
     type('Per person', '2')
     openOverrides()
     fireEvent.click(await screen.findByRole('button', { name: "Remove Olya's limit" }))
-    expect(screen.getByText('Unsaved changes')).toBeInTheDocument()
+    expect(screen.getByText(/^Unsaved changes/)).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }))
     expect(screen.getByLabelText('Review queue')).toHaveValue('7')
     expect(screen.getByLabelText('Per person')).toHaveValue('1')
     expect(screen.getByLabelText("Olya's limit")).toHaveValue('2')
-    expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument()
+    expect(screen.queryByText(/^Unsaved changes/)).not.toBeInTheDocument()
     expect(saveButton()).toBeDisabled()
   })
 
   it('refuses an empty field on the client with its range and sends nothing', async () => {
     serve()
     renderControl('lead')
-    await screen.findByText('WIP limits')
+    await screen.findByLabelText('Per person')
     type('Per person', '')
     fireEvent.click(saveButton())
     expect(await screen.findByText('Enter a number from 1 to 5.')).toBeInTheDocument()
@@ -284,7 +287,7 @@ describe('WipLimitsControl', () => {
       return json(200, current)
     })
     renderControl('lead')
-    await screen.findByText('WIP limits')
+    await screen.findByLabelText('Per person')
     type('Review queue', '8')
     current = settings({ wip: { ...DEFAULTS, review_limit: 6 }, revision: 2 })
     fireEvent.click(saveButton())
@@ -315,7 +318,7 @@ describe('WipLimitsControl', () => {
         : undefined,
     )
     renderControl('lead')
-    await screen.findByText('WIP limits')
+    await screen.findByLabelText('Per person')
     type('Review queue', '12')
     fireEvent.click(saveButton())
     expect(await screen.findByText('Use a whole number from 1 to 20.')).toBeInTheDocument()
@@ -419,7 +422,7 @@ describe('WipLimitsControl', () => {
         : undefined,
     )
     renderControl('lead')
-    await screen.findByText('WIP limits')
+    await screen.findByLabelText('Per person')
     type('Review queue', '6')
     fireEvent.click(saveButton())
     expect(await screen.findByText('Only a lead can do that.')).toBeInTheDocument()
@@ -435,7 +438,7 @@ describe('WipLimitsControl', () => {
         : undefined,
     )
     renderControl('lead')
-    await screen.findByText('WIP limits')
+    await screen.findByLabelText('Per person')
     type('Review queue', '6')
     fireEvent.click(saveButton())
     await waitFor(() => expect(saveButton()).toHaveClass('ant-btn-loading'))

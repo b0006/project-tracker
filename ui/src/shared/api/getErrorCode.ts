@@ -124,6 +124,12 @@ const ERROR_COPY: Record<string, string> = {
   payload_too_large: 'This file is too large to upload.',
   // The server's generic 422 for a request body or parameter it can't read.
   invalid_input: "Some of the values sent aren't valid. Check them and try again.",
+  // Runtime WIP limits (Phase 5.4, UI-SPEC "Error code → copy map additions"). `extra.field` and
+  // `extra.user_id` only pick where a line shows (the field, the override row); the field shows
+  // its range from the client's constants, never the server's `min` / `max` as text.
+  stale_settings: 'Someone changed the limits. Reload to see the latest.',
+  invalid_wip_limit: 'WIP limits are whole numbers within the allowed range.',
+  invalid_wip_override: "That person can't get a personal limit. Pick an active teammate.",
 }
 
 // Field name in a 422 `loc` → the domain code the service would have returned for it.
