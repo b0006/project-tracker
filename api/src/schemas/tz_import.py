@@ -5,7 +5,8 @@ other top-level key (`phases`, `backlog`, the roadmap importer's) is ignored, ea
 unknown keys (format drift is an error, not silent data loss), every field is strictly typed (a
 `spec_line` of `3.0` or `"3"` is refused, as is an `optional` of `1`) and every list and string
 has a cap. A text's length counts code points, so 2000 Cyrillic characters (4000 bytes in UTF-8)
-fit. A missing `tz_requirements` reads as `[]`, so `{}` is a valid empty file; `null` is refused.
+fit. `tz_requirements` is required and must hold at least one item, so `{}`, `null`, `[]` or
+any other file without the ТЗ list is refused, never imported as an empty ТЗ.
 
 It is not the request body: `TzImportRequest.document` is loose on purpose (as
 `RoadmapImportRequest`'s, WR-API-01), and `tz_service.import_tz` validates it against `TzFile`
@@ -50,7 +51,9 @@ class TzFile(BaseModel):
     # Top level only: `phases`, `backlog` (the roadmap importer's) and any other key are dropped.
     model_config = ConfigDict(extra="ignore")
 
-    tz_requirements: Annotated[list[TzFileItem], Field(max_length=MAX_TZ_FILE_ITEMS)] = []
+    # Required and never empty: a file with no ТЗ list (`{}`, a `package.json`, a renamed key) is
+    # the wrong file, so it is 422 `invalid_tz_file`, never a successful empty import.
+    tz_requirements: Annotated[list[TzFileItem], Field(min_length=1, max_length=MAX_TZ_FILE_ITEMS)]
 
 
 class TzImportRequest(BaseModel):

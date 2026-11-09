@@ -688,23 +688,23 @@ async def test_text_length_counts_code_points(client: AsyncClient, lead_auth):
 
 
 @pytest.mark.parametrize(
-    "document",
-    [{}, {"tz_requirements": []}, {"phases": [], "backlog": [], "tz_requirements": []}],
-    ids=["no-key", "empty-list", "other-keys"],
+    ("document", "message"),
+    [
+        ({}, "Field required"),
+        ({"name": "tracker-ui", "version": "1.0.0"}, "Field required"),  # a package.json
+        ({"phases": [], "backlog": []}, "Field required"),  # a roadmap file without the ТЗ
+        ({"tz_requirements": []}, "List should have at least 1 item after validation, not 0"),
+    ],
+    ids=["no-key", "another-file", "roadmap-only", "empty-list"],
 )
-async def test_an_empty_file_is_an_empty_preview(client: AsyncClient, lead_auth, document):
-    before = await _counts()
-    report = await _tz_ok(client, lead_auth, document, apply=True)
-    assert report == {
-        "applied": True,
-        "items": {"create": 0, "unchanged": 0, "differs": 0},
-        "item_rows": [],
-        "links": {"add": 0, "already": 0, "skipped_removed": 0},
-        "link_skips": [],
-        "tickets_touched": 0,
-        "warnings": [],
-    }
-    assert await _counts() == before
+async def test_a_file_without_the_tz_list_is_invalid(
+    client: AsyncClient, lead_auth, document, message
+):
+    """WR-02 (api-surface): the wrong file is refused, never imported as an empty ТЗ (which would
+    still run the link phase and commit)."""
+    await _import_roadmap(client, lead_auth)
+    errors = await _invalid(client, lead_auth, document)
+    assert errors == [{"path": "tz_requirements", "message": message}]
 
 
 async def test_other_top_level_keys_are_ignored(client: AsyncClient, lead_auth):
@@ -741,7 +741,7 @@ async def test_the_size_cap_is_two_megabytes(lead):
 
 def _doc_of_size(size: int) -> dict:
     """A document whose compact JSON (the service's measure) is exactly `size` bytes."""
-    doc = {"tz_requirements": [], "pad": ""}
+    doc = {**_items(_one()), "pad": ""}
     base = len(json.dumps(doc, ensure_ascii=False, separators=(",", ":")).encode())
     doc["pad"] = "x" * (size - base)
     return doc
@@ -749,7 +749,7 @@ def _doc_of_size(size: int) -> dict:
 
 async def test_the_rest_cap_counts_the_document_not_the_request(client: AsyncClient, lead_auth):
     report = await _tz_ok(client, lead_auth, _doc_of_size(2_097_152))
-    assert report["items"]["create"] == 0
+    assert report["items"]["create"] == 1
     r = await _import_tz(client, lead_auth, _doc_of_size(2_097_153))
     assert r.status_code == 413, r.text
     assert r.json()["code"] == "payload_too_large"
@@ -866,24 +866,25 @@ async def test_the_crediting_lead_must_be_an_active_non_system_lead(lead, member
     from src.services import tz_service
     from src.services.authz import SYSTEM
 
+    one = _items(_one())
     async with SessionLocal() as db:
         with pytest.raises(ForbiddenError):
-            await tz_service.import_tz(db, actor=member, document={})
+            await tz_service.import_tz(db, actor=member, document=one)
         with pytest.raises(ForbiddenError):  # SYSTEM with no lead to credit
-            await tz_service.import_tz(db, actor=SYSTEM, document={})
+            await tz_service.import_tz(db, actor=SYSTEM, document=one)
         with pytest.raises(ForbiddenError):
-            await tz_service.import_tz(db, actor=SYSTEM, document={}, lead=member)
+            await tz_service.import_tz(db, actor=SYSTEM, document=one, lead=member)
         boss = await db.get(type(lead), lead.id)
         boss.is_system = True
         with pytest.raises(ForbiddenError):
-            await tz_service.import_tz(db, actor=SYSTEM, document={}, lead=boss)
+            await tz_service.import_tz(db, actor=SYSTEM, document=one, lead=boss)
         boss.is_system = False
         boss.is_active = False
         with pytest.raises(ForbiddenError):
-            await tz_service.import_tz(db, actor=SYSTEM, document={}, lead=boss)
+            await tz_service.import_tz(db, actor=SYSTEM, document=one, lead=boss)
         boss.is_active = True
-        report = await tz_service.import_tz(db, actor=SYSTEM, document={}, lead=boss)
-        assert report.items.create == 0
+        report = await tz_service.import_tz(db, actor=SYSTEM, document=one, lead=boss)
+        assert report.items.create == 1
 
 
 async def test_nobody_is_told_assigned_or_moved_even_with_watchers(

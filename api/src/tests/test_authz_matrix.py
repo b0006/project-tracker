@@ -58,8 +58,15 @@ LEAD_ONLY_REST: list[tuple[str, str, dict | None]] = [
     ("POST", "/api/v1/phases", {"num": "1", "title": "Тема — a, b", "area": "BACKEND"}),
     # The roadmap import (D-15): the lead case previews an empty roadmap and writes nothing.
     ("POST", "/api/v1/roadmap/import", {"document": {"phases": [], "backlog": []}, "apply": False}),
-    # The ТЗ import (D-11, D-16): the lead case is a valid empty preview and writes nothing.
-    ("POST", "/api/v1/tz/import", {"document": {}, "apply": False}),
+    # The ТЗ import (D-11, D-16): the lead case is a valid one-item preview and writes nothing.
+    (
+        "POST",
+        "/api/v1/tz/import",
+        {
+            "document": {"tz_requirements": [{"id": "TZ-ZZ-01", "section": "ZZ", "text": "x"}]},
+            "apply": False,
+        },
+    ),
 ]
 
 # Lead-only writes on a row id, called with MISSING_ID so nothing can be written: a member gets
