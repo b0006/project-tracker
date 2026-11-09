@@ -115,7 +115,9 @@ const ERROR_COPY: Record<string, string> = {
   stale_phase: 'Someone else changed this phase. Reload it to see their version.',
   invalid_roadmap_file:
     "This file doesn't match the roadmap format. Fix the problems listed and try again.",
-  payload_too_large: 'This file is larger than 2 MB. Pick the roadmap .json file.',
+  // The shared PayloadTooLargeError, not a roadmap code: the 2 MB roadmap line lives in
+  // features/ImportRoadmap, which branches on this code itself.
+  payload_too_large: 'This file is too large to upload.',
   // The server's generic 422 for a request body or parameter it can't read.
   invalid_input: "Some of the values sent aren't valid. Check them and try again.",
 }

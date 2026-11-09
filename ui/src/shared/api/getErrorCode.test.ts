@@ -85,7 +85,7 @@ const COPY: Record<string, string> = {
   stale_phase: 'Someone else changed this phase. Reload it to see their version.',
   invalid_roadmap_file:
     "This file doesn't match the roadmap format. Fix the problems listed and try again.",
-  payload_too_large: 'This file is larger than 2 MB. Pick the roadmap .json file.',
+  payload_too_large: 'This file is too large to upload.',
 }
 
 describe('getErrorCode', () => {
