@@ -278,7 +278,11 @@ unset DC; export RELEASE="$(sed -n 's/^RELEASE=//p' /etc/ulbi-tracker/release.en
 $DC exec api python -m src.cli telegram-test --username <your username>
 ```
 
-It queues one fixed DM through the real outbox (no bell notice). It refuses an unknown name (`not_found`), the GitHub account (`system_user`), a deactivated account (`account_deactivated`), an account that has not linked Telegram (`telegram_not_linked`) or has messages off (`telegram_dms_off`), and exits 1 while Telegram is off. It follows the normal DM rules, so between 22:00 and 09:00 Moscow time, or within a minute of your last DM, it waits: run it in the daytime.
+It queues one fixed DM through the real outbox (no bell notice). It refuses an unknown name (`not_found`), the GitHub account (`system_user`), a deactivated account (`account_deactivated`), an account that has not linked Telegram (`telegram_not_linked`) or has messages off (`telegram_dms_off`), and exits 1 while Telegram is off. It follows the normal DM rules (the quiet hours and at most one DM a minute), and the CLI says when it goes out:
+
+- `Queued a Telegram test message for <u>. The worker sends it within a few seconds.`: due now.
+- `… Quiet hours are on (22:00–09:00 Moscow time): the message waits until they end and goes out at 09:00.`: it is night in Moscow; nothing is wrong with the token or the link. Run it in the daytime if you need it now.
+- `… At most one message a minute: it goes out at HH:MM.`: you had a DM in the last minute.
 
 **Bind the team chat** (lead, once). Your own Telegram must be linked first (above); the bot checks that the bind comes from it.
 
