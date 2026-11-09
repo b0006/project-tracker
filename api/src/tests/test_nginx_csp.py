@@ -14,7 +14,7 @@ from pathlib import Path
 NGINX_CONF = Path(__file__).resolve().parents[3] / "ui" / "nginx.conf"
 
 EXPECTED_CSP = (
-    "default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; "
+    "default-src 'self'; script-src 'self'; "
     "style-src 'self' 'unsafe-inline'; "
     "img-src 'self' blob:; font-src 'self'; connect-src 'self'; object-src 'none'; "
     "base-uri 'self'; frame-ancestors 'none'; form-action 'self'; "
@@ -86,6 +86,15 @@ def test_value_is_the_research_final_policy():
     for _, _, value in _csp_headers():
         assert value == EXPECTED_CSP
         assert "'unsafe-eval'" not in value
+
+
+def test_cloudflare_beacon_is_not_allowed():
+    # 5.1 UAT #6: the RUM beacon reports PerformanceNavigationTiming.name, which keeps the
+    # URL fragment (/signin/link#<token>), so no third-party script host may load.
+    for _, _, value in _csp_headers():
+        assert "cloudflareinsights" not in value
+        script_src = next(d for d in value.split(";") if d.strip().startswith("script-src"))
+        assert script_src.split() == ["script-src", "'self'"]
 
 
 def test_absent_from_server_level_api_and_mcp():
