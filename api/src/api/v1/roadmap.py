@@ -142,7 +142,7 @@ async def delete_phase(
 # The import body is read by hand (WR-04), so a member is refused before anything is read and a
 # large body is refused before it is held in memory or parsed; the reader, its request cap and
 # its 413 wording are shared with the ТЗ import (`import_body.py`).
-_TOO_LARGE = import_body.too_large_detail("roadmap file cap")
+_TOO_LARGE = import_body.request_too_large_detail("roadmap file cap")
 
 
 async def _read_import_body(request: Request) -> bytes:

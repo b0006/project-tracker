@@ -5,9 +5,10 @@ before anything is read and a large body is refused before it is held in memory 
 `Content-Length` first, then a running count while streaming. Both imports share this module,
 so they refuse the same way: one request cap (`MAX_IMPORT_REQUEST_BYTES`, the 2 MB file cap
 plus `ENVELOPE_BYTES` for `{"document": …, "apply": …}`) and one 413 wording
-(`too_large_detail`); each passes only its error code and file wording. The handler calls
-`require_lead` and ends the sign-in read transaction before it calls `read_capped_body`; the
-service then measures the document itself against the 2 MB cap, so only the file counts there.
+(`request_too_large_detail`); each passes only its error code and file wording. The handler
+calls `require_lead` and ends the sign-in read transaction before it calls `read_capped_body`;
+the service then measures the document itself against the 2 MB cap, so only the file counts
+there.
 """
 
 from __future__ import annotations
@@ -30,7 +31,7 @@ ENVELOPE_BYTES = 4096
 MAX_IMPORT_REQUEST_BYTES = roadmap_service.MAX_DOCUMENT_BYTES + ENVELOPE_BYTES
 
 
-def too_large_detail(file_cap: str) -> str:
+def request_too_large_detail(file_cap: str) -> str:
     """The 413 for a request over `MAX_IMPORT_REQUEST_BYTES`. It measures the request as sent
     (pretty-printed or not), so it says so; `file_cap` names the cap, e.g. "roadmap file cap"."""
     cap = roadmap_service.MAX_DOCUMENT_BYTES

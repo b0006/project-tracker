@@ -126,7 +126,7 @@ async def update_tz_item(
 
 # The ТЗ is part of the roadmap file, so the import takes the same file under the same caps
 # (`import_body.MAX_IMPORT_REQUEST_BYTES`: the 2 MB document plus the envelope).
-_TOO_LARGE = import_body.too_large_detail("file cap")
+_TOO_LARGE = import_body.request_too_large_detail("file cap")
 
 
 @router.post(
