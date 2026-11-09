@@ -65,7 +65,7 @@ From the lead's machine, in the folder that holds the file (the repo copy is `ap
 ssh root@164.90.135.230 'export RELEASE="$(sed -n "s/^RELEASE=//p" /etc/ulbi-tracker/release.env)"; docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file /etc/ulbi-tracker/ulbi-tracker.env exec -T api python -m src.cli import-tz --file - --as <lead>' < slack-analog-roadmap.json
 ```
 
-Don't forget the `< slack-analog-roadmap.json` at the end: without it the command waits for input. After 2 seconds without any it says so on stderr ("Reading the ТЗ file from stdin ..."); press Ctrl-C and run it again with the redirect.
+Don't forget the `< slack-analog-roadmap.json` at the end: without it the command waits for input. After 2 seconds without any it says so on stderr ("Reading the ТЗ file from stdin ... If you forgot the redirect, press Ctrl-C and run it again with it."); press Ctrl-C and run it again with the redirect. Don't press Ctrl-D: it ends the empty input, and the import fails with `invalid_tz_file`.
 
 Run it three times, in this order:
 

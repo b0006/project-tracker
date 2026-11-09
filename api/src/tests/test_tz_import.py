@@ -1107,6 +1107,8 @@ def test_cli_stdin_from_a_terminal_prints_a_hint_first(monkeypatch, capsys, tty:
     assert captured.out == ""
     if tty:
         assert "redirect it in" in captured.err and "< slack-analog-roadmap.json" in captured.err
+        # R3 IN-03: the same advice as deploy/README.md; Ctrl-D would end an empty input.
+        assert "press Ctrl-C and run it again" in captured.err and "Ctrl-D" not in captured.err
     else:
         assert captured.err == ""
 
@@ -1160,6 +1162,8 @@ def test_cli_stdin_pipe_that_stays_silent_prints_the_hint(monkeypatch, capsys, d
     assert captured.out == ""
     if delay:
         assert "redirect it in" in captured.err and "< slack-analog-roadmap.json" in captured.err
+        # R3 IN-03: the same advice as deploy/README.md; Ctrl-D would end an empty input.
+        assert "press Ctrl-C and run it again" in captured.err and "Ctrl-D" not in captured.err
     else:
         assert captured.err == ""
     stdin.buffer.close()

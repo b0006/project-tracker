@@ -514,10 +514,12 @@ def import_roadmap(
         typer.echo(line)
 
 
+# Ctrl-C, not Ctrl-D: under `exec -T` over ssh, Ctrl-D ends an empty input, and the import then
+# fails with `invalid_tz_file` (deploy/README.md "ТЗ import" says the same).
 _STDIN_HINT = (
     "Reading the ТЗ file from stdin (--file -): redirect it in, e.g. "
-    "`... import-tz --file - --as <lead> < slack-analog-roadmap.json`, or end the input with "
-    "Ctrl-D."
+    "`... import-tz --file - --as <lead> < slack-analog-roadmap.json`. "
+    "If you forgot the redirect, press Ctrl-C and run it again with it."
 )
 
 # How long a stdin that is not a terminal may stay silent before the hint is printed.
