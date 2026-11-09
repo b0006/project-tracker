@@ -1,7 +1,8 @@
 ---
 phase: "7"
 slug: "meeting-calendar-and-time-zones"
-status: draft
+status: approved
+reviewed_at: "2026-11-09"
 shadcn_initialized: false
 preset: none
 created: "2026-11-09"
@@ -454,7 +455,7 @@ Lead action copy:
 | Not active: button (primary, `CalendarOutlined`) | **Subscribe** |
 | Active: status line | `CheckCircleOutlined` (success) Subscribed since {formatTimestamp(created_at)} · last fetched {formatTimestamp(last_fetched_at)} (or · not fetched yet) |
 | Active: helper (12px secondary) | The link is shown only once. Lost it? Get a new one; the old one stops working. |
-| Active: buttons | **Regenerate link** (default) · **Revoke** (`danger`) |
+| Active: buttons | **Regenerate link** (default) · **Revoke link** (`danger`) |
 | Regenerate Popconfirm | Title: **Get a new calendar link?** Description: The old link stops working. Calendars using it stop updating until you add the new one. OK: **Regenerate link** · Cancel: **Keep this link** |
 | Revoke Popconfirm | Title: **Turn off your calendar link?** Description: Calendars using it stop updating. Meetings already there may stay until you remove the calendar. OK (`danger`): **Revoke link** · Cancel: **Keep it** |
 | Revoked: toast | Calendar link turned off. |
@@ -618,7 +619,7 @@ Each D-35 code that reaches the UI gets exactly one static line. The forms map f
 - The card: `<Card id="meetings" title="Meetings" style={{ scrollMarginTop: HEADER_HEIGHT + token.margin }}>`, after Telegram. `/settings#meetings` scrolls it into view once per visit.
 - **Switches** read `GET /meetings/prefs` (or `me.meeting_prefs`, D-23) and each saves on toggle with `PUT /meetings/prefs` (only that key), `loading` while in flight, never optimistic. Switch 3 is `disabled` while switch 2 is off (its saved value is kept).
 - **Subscribe / Regenerate** → `POST /calendar/feed` (button `loading`) → the reveal modal opens with `{url, webcal_url}` in the owner's state. **I've copied the link** closes it; `afterClose` drops both URLs; `CalendarFeed` refetches. Regenerate goes through its Popconfirm first.
-- **Revoke** → Popconfirm → `DELETE /calendar/feed` → refetch → toast.
+- **Revoke link** → Popconfirm → `DELETE /calendar/feed` → refetch → toast.
 - The reveal's two quick buttons are anchors (`target="_blank"`, `rel="noopener noreferrer"`), present only while the modal is open, and gone from the DOM with `destroyOnHidden`.
 
 ### 10. Users page time zone (`features/UserAdminActions` `TimeZoneModal`)
@@ -695,6 +696,8 @@ At 320px: content width 320 − 2×16 = 288px; a row box's inner width 288 − 2
 Applicable state considerations resolved: 44 covered, 8 backstop, 0 unresolved. Categories detected across 10 surfaces: empty, loading, error, populated, partial, overflow, zero-one-many and long-text.
 
 Copy for the empty and error states lives in the Copywriting Contract above; this table only references it.
+
+Probe re-run by the orchestrator after approval (2026-11-09, 10 surfaces: time display, zone picker, Week, Agenda, occurrence Drawer, RSVP, lead form, My work card, Settings Meetings card, bell): 67 applicable items, 0 unclassified, over the same 8 categories as this table. Any element × category pair not listed as a row below is `{ statement: "the state renders per the Copywriting Contract and the AntD default for that component", verification: backstop }` (verifier / UAT).
 
 | Category | Element(s) | Status | Resolution / Reason |
 |----------|------------|--------|---------------------|
