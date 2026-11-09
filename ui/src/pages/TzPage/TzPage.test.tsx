@@ -1,6 +1,6 @@
 import { configureStore } from '@reduxjs/toolkit'
 import { setupListeners } from '@reduxjs/toolkit/query'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
@@ -151,7 +151,8 @@ const mockFetch = (
       const code = path.replace('/tz/items/', '')
       return json(reply.status, reply.body ?? { ...item[code], ...body })
     }
-    requests.push(`${path}${url.search}`)
+    // Decoded, so a Cyrillic q reads as typed (`/tz/items?scope=required&q=канал`).
+    requests.push(decodeURIComponent(`${path}${url.search}`))
     if (path === '/tz') {
       const reply = nextOverview()
       if (reply === 'pending') return new Promise<Response>(() => {})
@@ -490,5 +491,311 @@ describe('TzPage: untrusted text', () => {
     await screen.findByText('Covered')
     expect(screen.getAllByText(markup)).toHaveLength(2)
     expect(document.querySelector('img')).toBeNull()
+  })
+})
+
+/** The current URL's query, from the location probe. */
+const urlParams = () =>
+  new URLSearchParams(
+    (screen.getByRole('status', { name: 'location' }).textContent ?? '').replace(/^[^?]*/, ''),
+  )
+
+const ROWS: TzItemRow[] = [
+  itemRow({ code: 'TZ-CHAT-01', text: 'Каналы: создание и список' }),
+  itemRow({ code: 'TZ-CHAT-03' }),
+]
+
+describe('TzPage: Items filters in the URL', () => {
+  const search = () => screen.getByRole('textbox', { name: 'Search ТЗ items' })
+
+  it('sends q 300 ms after the last keystroke, once, and puts it in the URL', async () => {
+    renderPage(overview(), { items: [ROWS] })
+    await itemLi('TZ-CHAT-01')
+    expect(search()).toHaveAttribute('placeholder', 'Search code or text')
+    vi.useFakeTimers()
+    try {
+      for (const value of ['к', 'ка', 'кан', 'кана', 'канал']) {
+        fireEvent.change(search(), { target: { value } })
+        act(() => {
+          vi.advanceTimersByTime(100)
+        })
+      }
+      act(() => {
+        vi.advanceTimersByTime(199)
+      })
+      expect(urlParams().get('q')).toBeNull()
+      act(() => {
+        vi.advanceTimersByTime(1)
+      })
+      expect(urlParams().get('q')).toBe('канал')
+    } finally {
+      vi.useRealTimers()
+    }
+    await waitFor(() =>
+      expect(itemsRequests()).toEqual(['/tz/items?scope=required', '/tz/items?scope=required&q=канал']),
+    )
+    expect(search()).toHaveValue('канал')
+  })
+
+  it('reads q from the URL, and ignores one over 200 characters', async () => {
+    renderPage(overview(), { items: [ROWS], url: '/tz?q=канал' })
+    await itemLi('TZ-CHAT-01')
+    expect(itemsRequests()).toEqual(['/tz/items?scope=required&q=канал'])
+    expect(search()).toHaveValue('канал')
+  })
+
+  it('ignores a 201-character q', async () => {
+    renderPage(overview(), { items: [ROWS], url: `/tz?q=${'a'.repeat(201)}` })
+    await itemLi('TZ-CHAT-01')
+    expect(itemsRequests()).toEqual(['/tz/items?scope=required'])
+    expect(search()).toHaveValue('')
+  })
+
+  it('Section, Status and the two checkboxes go to the URL and the request at once', async () => {
+    renderPage(overview(), { items: [ROWS] })
+    await itemLi('TZ-CHAT-01')
+    const section = screen.getByRole('combobox', { name: 'Section' })
+    expect(section.closest('.ant-select')).toHaveTextContent('All sections')
+    await pickOption(section, 'CHAT · Каналы и сообщения')
+    expect(urlParams().get('section')).toBe('CHAT')
+    await waitFor(() => expect(itemsRequests()).toContain('/tz/items?scope=required&section=CHAT'))
+
+    const status = screen.getByRole('combobox', { name: 'Status' })
+    await pickOption(status, 'Done')
+    expect(urlParams().get('status')).toBe('DONE')
+    await waitFor(() =>
+      expect(itemsRequests()).toContain('/tz/items?scope=required&section=CHAT&status=DONE'),
+    )
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Uncovered only' }))
+    expect(urlParams().get('uncovered')).toBe('1')
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Suggestion differs' }))
+    expect(urlParams().get('differs')).toBe('1')
+    await waitFor(() =>
+      expect(itemsRequests()).toContain(
+        '/tz/items?scope=required&section=CHAT&status=DONE&uncovered=true&differs=true',
+      ),
+    )
+  })
+
+  it('offers the four statuses and the sections in the overview order', async () => {
+    renderPage(overview({ sections: [section(), section({ code: 'VOICE', title: 'Голосовые комнаты' })] }), {
+      items: [ROWS],
+    })
+    await itemLi('TZ-CHAT-01')
+    const status = screen.getByRole('combobox', { name: 'Status' })
+    expect(status.closest('.ant-select')).toHaveTextContent('Any status')
+    fireEvent.mouseDown(status)
+    await waitFor(() =>
+      expect(
+        Array.from(document.querySelectorAll('.ant-select-item-option')).map((o) => o.textContent),
+      ).toEqual(['Not started', 'In progress', 'Done', 'Dropped']),
+    )
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Section' }))
+    await waitFor(() =>
+      expect(
+        Array.from(document.querySelectorAll('.ant-select-item-option')).map((o) => o.textContent),
+      ).toEqual(
+        expect.arrayContaining(['CHAT · Каналы и сообщения', 'VOICE · Голосовые комнаты']),
+      ),
+    )
+  })
+
+  it('shows Clear filters only with a filter set; it clears them, keeps scope and focuses search', async () => {
+    renderPage(overview({ scope: 'all' }), {
+      items: [ROWS],
+      url: '/tz?scope=all&section=CHAT&status=DONE&uncovered=1&differs=1&q=x',
+    })
+    await itemLi('TZ-CHAT-01')
+    expect(itemsRequests()).toEqual([
+      '/tz/items?scope=all&section=CHAT&status=DONE&uncovered=true&differs=true&q=x',
+    ])
+    expect(screen.getByRole('checkbox', { name: 'Uncovered only' })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'Suggestion differs' })).toBeChecked()
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+    expect(urlParams().toString()).toBe('scope=all')
+    expect(search()).toHaveValue('')
+    expect(search()).toHaveFocus()
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull()
+    await waitFor(() => expect(itemsRequests()).toContain('/tz/items?scope=all'))
+  })
+
+  it('has no Clear filters with no filter set (scope is not a filter)', async () => {
+    renderPage(overview({ scope: 'all' }), { items: [ROWS], url: '/tz?scope=all' })
+    await itemLi('TZ-CHAT-01')
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull()
+  })
+
+  it('reads ?section=chat as CHAT', async () => {
+    renderPage(overview(), { items: [ROWS], url: '/tz?section=chat' })
+    await itemLi('TZ-CHAT-01')
+    expect(itemsRequests()).toEqual(['/tz/items?scope=required&section=CHAT'])
+    expect(screen.getByRole('combobox', { name: 'Section' }).closest('.ant-select')).toHaveTextContent(
+      'CHAT · Каналы и сообщения',
+    )
+  })
+
+  it.each(['/tz?section=ЧАТ', '/tz?status=VERIFYING', '/tz?uncovered=yes', '/tz?differs=true'])(
+    'ignores %s',
+    async (url) => {
+      renderPage(overview(), { items: [ROWS], url })
+      await itemLi('TZ-CHAT-01')
+      expect(itemsRequests()).toEqual(['/tz/items?scope=required'])
+      expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull()
+    },
+  )
+})
+
+describe('TzPage: Items states', () => {
+  it('says No items match these filters. with Clear filters when nothing matches', async () => {
+    renderPage(overview(), { items: [[], ROWS], url: '/tz?status=DROPPED' })
+    expect(await screen.findByText('No items match these filters.')).toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: 'ТЗ items' })).toBeNull()
+    const empty = screen.getByText('No items match these filters.').closest('.ant-empty') as HTMLElement
+    fireEvent.click(within(empty).getByRole('button', { name: 'Clear filters' }))
+    expect(urlParams().get('status')).toBeNull()
+    await itemLi('TZ-CHAT-01')
+  })
+
+  it('keeps the shown rows dimmed and busy while the next answer loads', async () => {
+    renderPage(overview(), { items: [ROWS, 'pending'] })
+    const ul = await screen.findByRole('list', { name: 'ТЗ items' })
+    await itemLi('TZ-CHAT-01')
+    expect(ul).not.toHaveAttribute('aria-busy', 'true')
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Uncovered only' }))
+    await waitFor(() => expect(itemsRequests()).toHaveLength(2))
+    const busy = screen.getByRole('list', { name: 'ТЗ items' })
+    await waitFor(() => expect(busy).toHaveAttribute('aria-busy', 'true'))
+    expect(busy.style.opacity).toBe('0.6')
+    expect(within(busy).getByText('TZ-CHAT-01', { selector: 'code' })).toBeInTheDocument()
+  })
+
+  it('shows Couldn\'t load the ТЗ items. in the card, and Reload items fetches again', async () => {
+    renderPage(overview(), { items: [500, ROWS] })
+    expect(await screen.findByText("Couldn't load the ТЗ items.")).toBeInTheDocument()
+    const alert = screen.getByText("Couldn't load the ТЗ items.").closest('.ant-alert') as HTMLElement
+    expect(alert).toHaveClass('ant-alert-error')
+    expect(within(alert).getByText('Check your connection and try again.')).toBeInTheDocument()
+    // The tiles and Sections stay: only the Items card failed.
+    expect(tile('Covered')).toBeInTheDocument()
+    fireEvent.click(within(alert).getByRole('button', { name: 'Reload items' }))
+    await itemLi('TZ-CHAT-01')
+    expect(screen.queryByText("Couldn't load the ТЗ items.")).toBeNull()
+  })
+})
+
+describe('TzPage: ?item= single view', () => {
+  it('?item=tz-chat-03 asks for that item only, says so, and focuses the row once', async () => {
+    renderPage(overview(), {
+      items: [ROWS],
+      item: { 'TZ-CHAT-03': itemRow() },
+      url: '/tz?item=tz-chat-03&section=CHAT&status=DONE',
+    })
+    expect(await screen.findByText('Showing TZ-CHAT-03 only.')).toBeInTheDocument()
+    const row = await itemLi('TZ-CHAT-03')
+    expect(requests.filter((r) => r.startsWith('/tz/items'))).toEqual(['/tz/items/TZ-CHAT-03'])
+    expect(screen.queryByText('TZ-CHAT-01', { selector: 'code' })).toBeNull()
+    // The filters are replaced by the Alert.
+    expect(screen.queryByRole('textbox', { name: 'Search ТЗ items' })).toBeNull()
+    const focusTarget = row.closest('[tabindex="-1"]') as HTMLElement
+    await waitFor(() => expect(focusTarget).toHaveFocus())
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show all items' }))
+    expect(urlParams().get('item')).toBeNull()
+    expect(urlParams().get('section')).toBe('CHAT')
+    expect(urlParams().get('status')).toBe('DONE')
+    await waitFor(() =>
+      expect(itemsRequests()).toEqual(['/tz/items?scope=required&section=CHAT&status=DONE']),
+    )
+    await itemLi('TZ-CHAT-01')
+    expect(screen.queryByText('Showing TZ-CHAT-03 only.')).toBeNull()
+  })
+
+  it('an unknown code answered 404 says there is no such item', async () => {
+    renderPage(overview(), { items: [ROWS], url: '/tz?item=TZ-ZZ-99' })
+    expect(await screen.findByText("There's no ТЗ item TZ-ZZ-99.")).toBeInTheDocument()
+    const alert = screen.getByText("There's no ТЗ item TZ-ZZ-99.").closest('.ant-alert') as HTMLElement
+    expect(alert).toHaveClass('ant-alert-warning')
+    expect(requests.filter((r) => r.startsWith('/tz/items'))).toEqual(['/tz/items/TZ-ZZ-99'])
+    fireEvent.click(within(alert).getByRole('button', { name: 'Show all items' }))
+    await itemLi('TZ-CHAT-01')
+  })
+
+  it('a malformed code shows the raw text and sends no request', async () => {
+    renderPage(overview(), { items: [ROWS], url: '/tz?item=../x' })
+    expect(await screen.findByText("There's no ТЗ item ../x.")).toBeInTheDocument()
+    await waitFor(() => expect(overviewRequests()).toHaveLength(1))
+    await act(async () => {})
+    expect(requests.filter((r) => r.startsWith('/tz/items'))).toEqual([])
+  })
+
+  it('renders markup in the raw ?item= value as text', async () => {
+    const markup = '<img src=x onerror=alert(1)>'
+    renderPage(overview(), { items: [ROWS], url: `/tz?item=${encodeURIComponent(markup)}` })
+    expect(await screen.findByText(`There's no ТЗ item ${markup}.`)).toBeInTheDocument()
+    expect(document.querySelector('img')).toBeNull()
+  })
+})
+
+describe('TzPage: jumps into Items', () => {
+  let scroll: ReturnType<typeof vi.fn>
+
+  beforeEach(() => {
+    scroll = vi.fn()
+    Element.prototype.scrollIntoView = scroll as unknown as Element['scrollIntoView']
+  })
+
+  afterEach(() => {
+    Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
+  })
+
+  const anchor = () => document.getElementById('tz-items') as HTMLElement
+
+  it('a section title filters Items to it, drops item, scrolls there and focuses the heading', async () => {
+    renderPage(overview(), {
+      items: [ROWS],
+      item: { 'TZ-CHAT-03': itemRow() },
+      url: '/tz?item=TZ-CHAT-03&status=DONE',
+    })
+    await screen.findByText('Showing TZ-CHAT-03 only.')
+    const sections = screen.getByRole('list', { name: 'Sections' })
+    const title = within(sections).getByRole('button', {
+      name: 'Show items in CHAT: Каналы и сообщения',
+    })
+    fireEvent.click(title)
+    expect(urlParams().get('section')).toBe('CHAT')
+    expect(urlParams().get('item')).toBeNull()
+    expect(urlParams().get('status')).toBe('DONE')
+    expect(scroll).toHaveBeenCalledWith({ block: 'start' })
+    expect(scroll.mock.contexts).toContain(anchor())
+    expect(anchor().style.scrollMarginTop).toBe('80px')
+    expect(document.getElementById('tz-items-heading')).toHaveFocus()
+    await waitFor(() =>
+      expect(itemsRequests()).toEqual(['/tz/items?scope=required&section=CHAT&status=DONE']),
+    )
+  })
+
+  const uncovered = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      code: `TZ-CHAT-${String(i + 1).padStart(2, '0')}`,
+      section: 'CHAT',
+      text: `Пункт ${i + 1}`,
+      optional: false,
+      status: 'NOT_STARTED',
+    }))
+
+  it('with 12 uncovered, Show all 12 uncovered items sets uncovered=1 and scrolls to Items', async () => {
+    renderPage(overview({ uncovered: uncovered(12) }), { items: [ROWS] })
+    const link = await screen.findByRole('button', { name: 'Show all 12 uncovered items' })
+    fireEvent.click(link)
+    expect(urlParams().get('uncovered')).toBe('1')
+    expect(scroll.mock.contexts).toContain(anchor())
+    await waitFor(() => expect(itemsRequests()).toContain('/tz/items?scope=required&uncovered=true'))
+  })
+
+  it('with 10 uncovered there is no Show all link', async () => {
+    renderPage(overview({ uncovered: uncovered(10) }), { items: [ROWS] })
+    await itemLi('TZ-CHAT-01')
+    expect(screen.queryByRole('button', { name: /^Show all \d+ uncovered items$/ })).toBeNull()
   })
 })
