@@ -15,6 +15,7 @@ from .report import WeeklyReport, WeeklyReportSubmission
 from .revoked_refresh_token import RevokedRefreshToken
 from .roadmap import Phase, PhaseImport, PhaseLink, TicketImport
 from .scheduled_run import ScheduledRun
+from .team_settings import TeamSettings, TeamSettingsChange, TeamSettingsOverride
 from .ticket import Ticket, TicketAssignee
 from .ticket_key_watermark import TicketKeyWatermark
 from .user import User
@@ -42,6 +43,9 @@ __all__ = [
     "PhaseLink",
     "RevokedRefreshToken",
     "ScheduledRun",
+    "TeamSettings",
+    "TeamSettingsChange",
+    "TeamSettingsOverride",
     "Ticket",
     "TicketAssignee",
     "TicketGitLink",

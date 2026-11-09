@@ -168,7 +168,19 @@ from .user import (
     UserPatchRequest,
     UserPatchResponse,
 )
-from .wip import PersonWipOut, ReviewWipOut, WipLimits, WipResponse
+from .wip import (
+    PersonWipOut,
+    ReviewWipOut,
+    TeamSettingsChangeOut,
+    TeamSettingsOverridden,
+    TeamSettingsOverrideOut,
+    TeamSettingsPatch,
+    TeamSettingsResponse,
+    TeamSettingsWip,
+    UserRef,
+    WipLimits,
+    WipResponse,
+)
 
 __all__ = [
     "ApiTokenCreateRequest",
@@ -299,6 +311,12 @@ __all__ = [
     "TeamPerson",
     "TeamPr",
     "TeamReportResponse",
+    "TeamSettingsChangeOut",
+    "TeamSettingsOverridden",
+    "TeamSettingsOverrideOut",
+    "TeamSettingsPatch",
+    "TeamSettingsResponse",
+    "TeamSettingsWip",
     "TeamStatusResponse",
     "TeamTicket",
     "TemporaryPasswordResponse",
@@ -315,6 +333,7 @@ __all__ = [
     "UserLite",
     "UserPatchRequest",
     "UserPatchResponse",
+    "UserRef",
     "UserResponse",
     "VerifyEmailRequest",
     "VerifyEmailResponse",

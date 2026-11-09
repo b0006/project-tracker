@@ -1,17 +1,27 @@
-"""WIP read shapes (D-05): the effective limits, the team's review queue and each person's WIP.
+"""WIP shapes (D-05, D-01a..D-01c): the effective limits, the team's review queue and each
+person's WIP, and the lead's runtime settings (`/team/settings`).
 
 The limits are always the effective values the server computed, so the UI never hard-codes a
 number. `people` lists every active non-system person (0 included); the board names only the
 ones that are `over` (D-05). Soft limits: nothing here ever blocks a write.
+
+The settings PATCH body is loose on purpose (the roadmap's `PhaseNumInput` precedent): every
+field takes any JSON value, so a member is refused with 403 before any 422, and
+`team_settings_service` checks each value with `type(v) is int` (no `StrictInt` here: it would
+answer 422 before the role check, and a plain `int` would turn `true` into 1).
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from datetime import datetime
+from typing import TYPE_CHECKING, Annotated, Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, WithJsonSchema
+
+from ..core.wip import BLOCKED_EXTRA_RANGE, PERSON_LIMIT_RANGE, REVIEW_LIMIT_RANGE
 
 if TYPE_CHECKING:
+    from ..services.team_settings_service import SettingsView, UserRefView, WipValuesView
     from ..services.wip_service import WipSnapshot
 
 
@@ -62,5 +72,149 @@ def wip_response(snapshot: WipSnapshot) -> WipResponse:
         people=[
             PersonWipOut(user_id=p.user_id, count=p.count, limit=p.limit, over=p.over)
             for p in snapshot.people
+        ],
+    )
+
+
+# ── The lead's runtime settings: GET / PATCH /team/settings (D-01a..D-01c) ──
+
+
+class TeamSettingsWip(BaseModel):
+    person_limit: int
+    blocked_extra: int
+    review_limit: int
+
+
+class TeamSettingsOverridden(BaseModel):
+    """True where the lead stored a team value; False where the env default applies."""
+
+    person_limit: bool
+    blocked_extra: bool
+    review_limit: bool
+
+
+class UserRef(BaseModel):
+    id: int
+    name: str
+
+
+class TeamSettingsOverrideOut(BaseModel):
+    """A person's own WIP limit (D-01c); active non-system users only."""
+
+    user_id: int
+    name: str
+    person_limit: int
+    updated_at: datetime
+    updated_by: UserRef | None
+
+
+class TeamSettingsChangeOut(BaseModel):
+    """One history row (D-01b). `field` is `wip_person_limit`, `wip_blocked_extra`,
+    `wip_review_limit` or `override:<user_id>`; a null value is the env default, or no override."""
+
+    id: int
+    field: str
+    old_value: int | None
+    new_value: int | None
+    changed_by: UserRef
+    changed_at: datetime
+    subject_user: UserRef | None  # the person of an `override:<user_id>` row
+
+
+class TeamSettingsResponse(BaseModel):
+    wip: TeamSettingsWip  # effective values
+    defaults: TeamSettingsWip  # the env defaults
+    overridden: TeamSettingsOverridden
+    overrides: list[TeamSettingsOverrideOut]
+    revision: int
+    updated_at: datetime | None
+    updated_by: UserRef | None
+    history: list[TeamSettingsChangeOut]  # newest first, at most 20
+
+
+def _nullable_int(lo: int, hi: int) -> dict:
+    return {"anyOf": [{"type": "integer", "minimum": lo, "maximum": hi}, {"type": "null"}]}
+
+
+_WIP_PATCH_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "person_limit": _nullable_int(*PERSON_LIMIT_RANGE),
+        "blocked_extra": _nullable_int(*BLOCKED_EXTRA_RANGE),
+        "review_limit": _nullable_int(*REVIEW_LIMIT_RANGE),
+    },
+    "additionalProperties": False,
+}
+_OVERRIDES_PATCH_SCHEMA = {
+    "type": "array",
+    "items": {
+        "type": "object",
+        "properties": {
+            "user_id": {"type": "integer"},
+            "person_limit": _nullable_int(*PERSON_LIMIT_RANGE),
+        },
+        "required": ["user_id", "person_limit"],
+        "additionalProperties": False,
+    },
+}
+
+
+class TeamSettingsPatch(BaseModel):
+    """Send the `revision` you loaded. In `wip`, a field set to null goes back to the env
+    default and an absent one stays as it is; in `overrides`, `person_limit` null removes that
+    person's override. Loose like `PhaseNumInput`: a member gets 403 before any 422, and
+    `team_settings_service` checks `type(v) is int` (so `true`, `1.0` and `"2"` are refused)."""
+
+    revision: Annotated[Any, WithJsonSchema({"type": "integer"})] = None
+    wip: Annotated[Any, WithJsonSchema(_WIP_PATCH_SCHEMA)] = None
+    overrides: Annotated[Any, WithJsonSchema(_OVERRIDES_PATCH_SCHEMA)] = None
+
+
+def _wip_values(values: WipValuesView) -> TeamSettingsWip:
+    return TeamSettingsWip(
+        person_limit=values.person_limit,
+        blocked_extra=values.blocked_extra,
+        review_limit=values.review_limit,
+    )
+
+
+def _user_ref(ref: UserRefView | None) -> UserRef | None:
+    return UserRef(id=ref.id, name=ref.name) if ref is not None else None
+
+
+def team_settings_response(view: SettingsView) -> TeamSettingsResponse:
+    """`GET` / `PATCH /team/settings` from a `team_settings_service.SettingsView`."""
+    return TeamSettingsResponse(
+        wip=_wip_values(view.wip),
+        defaults=_wip_values(view.defaults),
+        overridden=TeamSettingsOverridden(
+            person_limit=view.overridden.person_limit,
+            blocked_extra=view.overridden.blocked_extra,
+            review_limit=view.overridden.review_limit,
+        ),
+        overrides=[
+            TeamSettingsOverrideOut(
+                user_id=o.user_id,
+                name=o.name,
+                person_limit=o.person_limit,
+                updated_at=o.updated_at,
+                updated_by=_user_ref(o.updated_by),
+            )
+            for o in view.overrides
+        ],
+        revision=view.revision,
+        updated_at=view.updated_at,
+        updated_by=_user_ref(view.updated_by),
+        history=[
+            TeamSettingsChangeOut(
+                id=c.id,
+                field=c.field,
+                old_value=c.old_value,
+                new_value=c.new_value,
+                changed_by=UserRef(id=c.changed_by.id, name=c.changed_by.name),
+                changed_at=c.changed_at,
+                subject_user=_user_ref(c.subject_user),
+            )
+            for c in view.history
         ],
     )

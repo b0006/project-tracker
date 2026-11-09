@@ -188,6 +188,10 @@ async def _truncate(_init_db):
             "revoked_refresh_tokens",
             "auth_links",  # Phase 5.1: sign-in links and the mail outbox, before users
             "outbound_emails",
+            # Phase 5.4: the lead's WIP settings, history and overrides, before users (FKs).
+            "team_settings_changes",
+            "team_settings_overrides",
+            "team_settings",
             "users",
         ):
             await conn.execute(sa_text(f"DELETE FROM {table}"))

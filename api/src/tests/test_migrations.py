@@ -6,6 +6,7 @@ migrations actually produce (e.g. the tickets FTS triggers that 0003 silently dr
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import sqlite3
 import subprocess
@@ -18,9 +19,25 @@ from src.core.security import verify_password
 
 API_ROOT = Path(__file__).resolve().parents[2]
 
-HEAD = "0016"
-# The revision before the roadmap migration (Phase 5.2); the roadmap tests below use only these two.
-PREV_HEAD = "0015"
+
+def _flow_migration():
+    """The Phase 5.4 migration, found by its `*_daily.py` slug, so the D-27 renumber touches
+    only that file."""
+    (path,) = sorted((API_ROOT / "alembic" / "versions").glob("*_daily.py"))
+    spec = importlib.util.spec_from_file_location("flow_migration", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_FLOW = _flow_migration()
+HEAD = _FLOW.revision
+# The revision before the flow migration (Phase 5.4); the flow tests below use only these two.
+FLOW_PREV = _FLOW.down_revision
+# The roadmap migration (Phase 5.2) and the revision before it; the roadmap tests use only these.
+ROADMAP_REV = "0016"
+ROADMAP_PREV = "0015"
 
 ALL_TRIGGERS = {
     "tickets_ai",
@@ -48,6 +65,8 @@ DOCS_TRIGGERS = {
     "doc_sections_stem_au",
 }
 _STEM_TRIGGERS = {"doc_sections_stem_ai", "doc_sections_stem_ad", "doc_sections_stem_au"}
+# The flow migration (5.4): the settings history is append-only. A downgrade below it drops these.
+FLOW_TRIGGERS = {"team_settings_changes_no_update", "team_settings_changes_no_delete"}
 
 
 def _alembic(db: Path, *args: str) -> subprocess.CompletedProcess:
@@ -435,7 +454,7 @@ def test_0009_downgrade_drops_only_the_cycle_schema(db: Path):
     assert not {"cycles", "cycle_tickets"} & _names(db, "table")
     assert "cycle_id" not in _columns(db, "tickets")
     assert "ix_tickets_cycle_id" not in _names(db, "index")
-    assert _names(db, "trigger") == triggers - APPEND_ONLY_TRIGGERS - DOCS_TRIGGERS
+    assert _names(db, "trigger") == triggers - APPEND_ONLY_TRIGGERS - DOCS_TRIGGERS - FLOW_TRIGGERS
     assert _q(db, "SELECT username FROM users ORDER BY username") == [("andrew",), ("github",)]
 
     _ok(db, "upgrade", "head")
@@ -507,7 +526,7 @@ def test_0010_downgrade_drops_only_the_watermark(db: Path):
 
     assert _version(db) == "0009"
     assert "ticket_key_watermark" not in _names(db, "table")
-    assert _names(db, "trigger") == triggers - APPEND_ONLY_TRIGGERS - DOCS_TRIGGERS
+    assert _names(db, "trigger") == triggers - APPEND_ONLY_TRIGGERS - DOCS_TRIGGERS - FLOW_TRIGGERS
     assert _q(db, "SELECT id, title FROM tickets") == [(1, "Kept")]
 
     _ok(db, "upgrade", "head")
@@ -822,7 +841,7 @@ def test_0012_downgrade_restores_notifications(db: Path):
     ]
     assert _q(db, "SELECT id, title FROM tickets") == [(1, "Kept")]
     assert _names(db, "index") >= NOTIFICATION_INDEXES
-    assert _names(db, "trigger") == triggers - DOCS_TRIGGERS
+    assert _names(db, "trigger") == triggers - DOCS_TRIGGERS - FLOW_TRIGGERS
     with pytest.raises(sqlite3.IntegrityError, match="NOT NULL"):
         _exec(db, (_INSERT_NOTE, (1, None, "report_reminder")))
     # The Phase 4 tables, indexes and users columns are gone; the system user row stays (events
@@ -930,7 +949,7 @@ def test_0013_downgrade_drops_only_the_docs_schema(db: Path):
     assert not [t for t in _names(db, "table") if t.startswith("doc_")]
     assert not DOCS_INDEXES & _names(db, "index")
     assert not DOCS_TRIGGERS & _names(db, "trigger")
-    assert _names(db, "trigger") == triggers - DOCS_TRIGGERS
+    assert _names(db, "trigger") == triggers - DOCS_TRIGGERS - FLOW_TRIGGERS
     assert _names(db, "trigger") >= ALL_TRIGGERS | APPEND_ONLY_TRIGGERS
     assert _q(db, "SELECT id, title FROM tickets") == [(1, "Kept")]
 
@@ -1170,7 +1189,7 @@ def test_0015_downgrade_restores_0014(db: Path):
         ("zed",),
     ]
     assert _q(db, "SELECT id, title FROM tickets") == [(1, "Kept")]
-    assert _names(db, "trigger") == triggers
+    assert _names(db, "trigger") == triggers - FLOW_TRIGGERS
     # The 0012 CHECK is back: an event-less member_joined is refused again.
     with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
         _exec(
@@ -1213,14 +1232,14 @@ _INSERT_PHASE_IMPORT = (
 
 
 def test_roadmap_migration_upgrade_keeps_tickets_and_triggers(db: Path):
-    _ok(db, "upgrade", PREV_HEAD)
+    _ok(db, "upgrade", ROADMAP_PREV)
     _exec(db, (_INSERT_USER, ("andrew", "Andrew")), (_INSERT_TICKET, ("Kept ticket",)))
     before = _q(db, "SELECT id, title, body_md, area, status, reporter_id FROM tickets")
     triggers = _names(db, "trigger")
 
-    _ok(db, "upgrade", HEAD)
+    _ok(db, "upgrade", ROADMAP_REV)
 
-    assert _version(db) == HEAD
+    assert _version(db) == ROADMAP_REV
     assert _q(db, "SELECT id, title, body_md, area, status, reporter_id FROM tickets") == before
     assert _q(db, "SELECT phase_id FROM tickets") == [(None,)]
     assert _names(db, "trigger") == triggers
@@ -1267,7 +1286,7 @@ def test_roadmap_migration_upgrade_keeps_tickets_and_triggers(db: Path):
 
 
 def test_roadmap_migration_downgrade_drops_only_the_roadmap_schema(db: Path):
-    _ok(db, "upgrade", HEAD)
+    _ok(db, "upgrade", ROADMAP_REV)
     _exec(
         db,
         (_INSERT_USER, ("andrew", "Andrew")),
@@ -1277,9 +1296,9 @@ def test_roadmap_migration_downgrade_drops_only_the_roadmap_schema(db: Path):
     )
     triggers = _names(db, "trigger")
 
-    _ok(db, "downgrade", PREV_HEAD)
+    _ok(db, "downgrade", ROADMAP_PREV)
 
-    assert _version(db) == PREV_HEAD
+    assert _version(db) == ROADMAP_PREV
     assert not ROADMAP_TABLES & _names(db, "table")
     assert not ROADMAP_INDEXES & _names(db, "index")
     assert "phase_id" not in _columns(db, "tickets")
@@ -1287,8 +1306,8 @@ def test_roadmap_migration_downgrade_drops_only_the_roadmap_schema(db: Path):
     assert _q(db, "SELECT id, title FROM tickets") == [(1, "Kept ticket")]
     assert _q(db, "SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH 'Kept'") == [(1,)]
 
-    _ok(db, "upgrade", HEAD)
-    assert _version(db) == HEAD
+    _ok(db, "upgrade", ROADMAP_REV)
+    assert _version(db) == ROADMAP_REV
     assert "phase_id" in _columns(db, "tickets")
 
 
