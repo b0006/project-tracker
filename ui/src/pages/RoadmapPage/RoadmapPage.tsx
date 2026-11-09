@@ -5,6 +5,7 @@ import { useSelector } from 'react-redux'
 import { useGetRoadmapQuery } from '@/entities/Phase'
 import { selectIsLead } from '@/entities/User'
 import { PhaseEditor } from '@/features/EditPhase'
+import { ImportRoadmapButton } from '@/features/ImportRoadmap'
 import { APP_NAME } from '@/shared/const/app'
 import { useDocumentTitle } from '@/shared/lib/hooks'
 import { RoadmapOverview, RoadmapOverviewSkeleton } from '@/widgets/RoadmapOverview'
@@ -13,9 +14,9 @@ const { Title, Text } = Typography
 
 /**
  * `/roadmap` (D-11): the overview for every signed-in user. It always says what is going on:
- * loading, failed with a way to retry, empty, or the open phases. A lead gets New phase in the
- * header and in the empty state (D-12, U33); members never see it (U26). Import roadmap joins
- * both places with 05.2-09.
+ * loading, failed with a way to retry, empty, or the open phases. A lead gets New phase and
+ * Import roadmap in the header and in the empty state, where Import roadmap is the primary action
+ * (D-12, D-15, U33); members never see either (absent, not disabled; U26).
  */
 export const RoadmapPage = () => {
   const isLead = useSelector(selectIsLead)
@@ -51,7 +52,18 @@ export const RoadmapPage = () => {
     body = <RoadmapOverviewSkeleton />
   } else {
     body = (
-      <RoadmapOverview data={data} isLead={isLead} emptyActions={isLead ? newPhase : undefined} />
+      <RoadmapOverview
+        data={data}
+        isLead={isLead}
+        emptyActions={
+          isLead ? (
+            <>
+              <ImportRoadmapButton primary />
+              {newPhase}
+            </>
+          ) : undefined
+        }
+      />
     )
   }
 
@@ -67,7 +79,12 @@ export const RoadmapPage = () => {
             and tickets.
           </Text>
         </div>
-        {isLead && <Flex gap={8} wrap>{newPhase}</Flex>}
+        {isLead && (
+          <Flex gap={8} wrap>
+            {newPhase}
+            <ImportRoadmapButton />
+          </Flex>
+        )}
       </Flex>
       {body}
       {isLead && (

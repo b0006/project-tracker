@@ -128,6 +128,15 @@ const openModal = async () => {
   return screen.findByRole('dialog')
 }
 
+// A closed AntD Modal stays in the DOM while its leave motion runs (it never ends in jsdom).
+const modalClosed = () => {
+  const dialog = screen.queryByRole('dialog')
+  if (dialog === null) return true
+  const modal = dialog.closest('.ant-modal')
+  const wrap = dialog.closest('.ant-modal-wrap') as HTMLElement | null
+  return modal?.classList.contains('ant-zoom-leave') === true || wrap?.style.display === 'none'
+}
+
 const pick = (dialog: HTMLElement, file: File) => {
   const input = dialog.querySelector('input[type="file"]') as HTMLInputElement
   fireEvent.change(input, { target: { files: [file] } })
@@ -333,7 +342,7 @@ describe('ImportRoadmap: apply and the result', () => {
     expect(within(dialog).queryByText(/Skipped/)).toBeNull()
     expect(within(dialog).queryByRole('button', { name: 'Apply import' })).toBeNull()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Back to roadmap' }))
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(modalClosed()).toBe(true))
   })
 
   it('uses singular words and names the skipped tickets', async () => {
@@ -393,7 +402,7 @@ describe('ImportRoadmap: apply and the result', () => {
     await pickValid(dialog)
     fireEvent.click(within(dialog).getByRole('button', { name: 'Apply import' }))
     fireEvent.click(await within(dialog).findByRole('link', { name: 'UL-118' }))
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(modalClosed()).toBe(true))
   })
 
   it('locks the Modal while applying', async () => {
@@ -409,7 +418,8 @@ describe('ImportRoadmap: apply and the result', () => {
     expect(within(dialog).getByRole('button', { name: 'Cancel import' })).toBeDisabled()
     expect(document.querySelector('.ant-modal-close')).toBeNull()
     fireEvent.keyDown(dialog, { key: 'Escape', code: 'Escape', keyCode: 27 })
-    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    await new Promise((r) => setTimeout(r, 20))
+    expect(modalClosed()).toBe(false)
     pendingResolve?.(json(200, APPLIED))
     expect(await within(dialog).findByText('Roadmap imported')).toBeInTheDocument()
   })
@@ -432,7 +442,7 @@ describe('ImportRoadmap: starting over', () => {
     const dialog = await openModal()
     await pickValid(dialog)
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel import' }))
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(modalClosed()).toBe(true))
     const again = await openModal()
     expect(within(again).getByText('Choose a roadmap file')).toBeInTheDocument()
     expect(within(again).queryByText('Preview')).toBeNull()
@@ -445,7 +455,7 @@ describe('ImportRoadmap: starting over', () => {
     pick(dialog, fileOf('slack-analog-roadmap.json', JSON.stringify(DOCUMENT)))
     await waitFor(() => expect(posts).toHaveLength(1))
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel import' }))
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(modalClosed()).toBe(true))
     pendingResolve?.(json(200, report()))
     const again = await openModal()
     await new Promise((r) => setTimeout(r, 20))
