@@ -54,17 +54,19 @@ The api image runs three ways (`deploy/compose.yml`):
 - **`api`** is uvicorn with one process. It no longer migrates on start.
 - **`worker`** (`python -m src.worker`) is the background loop: it drains the GitHub delivery inbox, closes due weeks and carries tickets over, writes the Friday drafts at 15:00 Moscow time with a bell reminder, sends queued mail (see "Email"), polls the Telegram bot and sends Telegram messages (see "Telegram"; the only Telegram poller), prunes old inbox rows, links, mail and Telegram rows and, with `GITHUB_TOKEN`, runs the nightly reconcile and the 30-minute delivery sweep. There is **exactly one worker**: the scheduler and the inbox assume a single consumer, so never `--scale worker=2`.
 
-The `$DC` commands in this section and the next assume these two lines (the image tag is the current release):
+**The box shell.** Every `$DC` recipe in this file runs in a root shell on the box (`ssh root@164.90.135.230`) that first ran these two lines. They export `RELEASE`, the image tag of the current release, from `release.env`, and they define `$DC` only on the line that checked it:
 
 ```bash
-DC="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file /etc/ulbi-tracker/ulbi-tracker.env"
-export RELEASE="$(sed -n 's/^RELEASE=//p' /etc/ulbi-tracker/release.env)"
+unset DC; export RELEASE="$(sed -n 's/^RELEASE=//p' /etc/ulbi-tracker/release.env)"
+: "${RELEASE:?release.env names no release, stop}"; DC="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file /etc/ulbi-tracker/ulbi-tracker.env"
 $DC ps                                   # api and worker "healthy", migrate "Exited (0)"
 $DC logs --tail 100 worker               # one line per job run; failures with their error
 $DC exec worker python -m src.worker.health && echo alive   # exit 0 = heartbeat under 60 s old
 $DC restart worker                       # finishes its current unit of work, exits 0, starts again
 $DC up -d --force-recreate api && $DC restart ui   # new env for the api: always restart the ui too
 ```
+
+- **`RELEASE` first, always.** Compose names the images `ulbi-tracker-api:${RELEASE:-latest}`. Without `RELEASE`, a `$DC up` or `$DC run` starts `ulbi-tracker-api:latest`, an older image the deploy keeps, whose `migrate` cannot find the current revision: migrate, api and worker stay down and every `/api` request is 502 (this happened once, on the 5.1 deploy, for about 3 minutes). The two lines above guard against it. When `release.env` is missing or names no release, `${RELEASE:?}` stops the second line, `$DC` stays unset, and a later `$DC up …` fails as `up: command not found` instead of starting the old image. The pipe recipes below (tokens and keys) check `RELEASE` the same way before they touch the env file. `deploy/compose.yml` itself keeps the `:-latest` fallback, because `backup.sh` (the nightly cron) and the deploy's own `$DC logs` and `$DC exec` calls run without `RELEASE`; `test_deploy_worker.py` checks that every README recipe that runs `up` or `run` sets it first.
 
 - **Recreated the api? Restart the ui.** nginx in the ui container resolves `api` once, when it starts (`proxy_pass http://api:8100`, no resolver). A recreated api container can come back with another address on the project network, and nginx keeps sending `/api` and `/mcp` to the old one: every request is 502 until the ui restarts (reproduced locally with Compose v5.6.1). So every recipe here that recreates `api` ends with `$DC restart ui`. A full deploy needs nothing extra: it replaces the ui after the api every time.
 
@@ -77,7 +79,7 @@ $DC up -d --force-recreate api && $DC restart ui   # new env for the api: always
 
 GitHub moves tickets by sending webhook deliveries to `https://ulbi.soadap.com/api/v1/github/webhook`. The receiver trusts only the HMAC signature made with `GITHUB_WEBHOOK_SECRET`. Without that key it answers every request 503 (off); with it, an unsigned or wrongly signed request is 401. Every deploy refuses an empty or shorter-than-32 value in the env file before it changes anything, and checks the result through nginx: an unsigned POST must answer 401 (a 503 stops the deploy as "GITHUB_WEBHOOK_SECRET missing"). Turning the receiver off on the box is therefore not a deployable state; to stop deliveries, disable the hook on GitHub instead.
 
-**The secret** is `GITHUB_WEBHOOK_SECRET` in `/etc/ulbi-tracker/ulbi-tracker.env`. The first deploy after Phase 4 generates it on the box (`openssl rand -hex 32`) and logs only "added GITHUB_WEBHOOK_SECRET". No deploy ever changes it once it is there, because a new value would silently break the hook. Never print it, paste it into chat or commit it. To rotate it on purpose, edit the env file, run `$DC up -d --force-recreate api && $DC restart ui` and set the new value on the hook the same way as below.
+**The secret** is `GITHUB_WEBHOOK_SECRET` in `/etc/ulbi-tracker/ulbi-tracker.env`. The first deploy after Phase 4 generates it on the box (`openssl rand -hex 32`) and logs only "added GITHUB_WEBHOOK_SECRET". No deploy ever changes it once it is there, because a new value would silently break the hook. Never print it, paste it into chat or commit it. To rotate it on purpose, edit the env file, run `$DC up -d --force-recreate api && $DC restart ui` in the box shell (see "Worker and migrations") and set the new value on the hook the same way as below.
 
 **Live check done (2026-11-08).** The whole path was verified in production with a repo hook on the private sandbox `ulbi-project-group-12/tracker-webhook-sandbox` and two temporary tickets (push, draft, ready, multi-PR, merge, close, revert, BLOCKED, failing CI, redelivery, forged signature, unmapped → mapped). Afterwards the tickets were deleted (so real tickets start at UL-3), the sandbox hook and branches were deleted and the sandbox repo was **archived**. Since 2026-11-08 the **org hook** below is live (id `708979257`, ping 202). If you ever reuse a sandbox repo, delete its old `UL-*` branches first: a delivery from them moves the real tickets with those keys.
 
@@ -114,7 +116,7 @@ print(r.status_code, r.json().get("id"))
 EOF
 ```
 
-Then set `GITHUB_HOOK_ID=<the printed id>` in the env file and run `$DC up -d --no-build --force-recreate api worker && $DC restart ui`. Check the ping (it must show `ping 202`):
+Then set `GITHUB_HOOK_ID=<the printed id>` in the env file and run `$DC up -d --no-build --force-recreate api worker && $DC restart ui` in the box shell. Check the ping (it must show `ping 202`):
 
 ```bash
 ssh root@164.90.135.230 'docker exec -i ulbi-tracker-api-1 python -' <<'EOF'
@@ -130,7 +132,7 @@ Without a server token, the `gh` route works for the webhook alone. It needs `gh
 
 If a repo hook also exists, delete it so each event does not arrive twice (a duplicate delivery is harmless, it is just noise). The server env has `GITHUB_HOOK_SCOPE=org` and `GITHUB_HOOK_ID=708979257` for the delivery sweep.
 
-**Optional `GITHUB_TOKEN`.** The core (webhook → ticket status) needs only the secret. A token lets **Resync** (one ticket or all) refetch PRs and branches from GitHub (without one it only recomputes from what the webhooks stored), and turns on the nightly reconcile, the delivery sweep and the org invite when a lead records a teammate's GitHub handle. Use a **fine-grained personal access token** with resource owner = the org `ulbi-project-group-12`, and add it to the env file by hand as `GITHUB_TOKEN=` (then `$DC up -d --force-recreate api worker && $DC restart ui`). Permissions:
+**Optional `GITHUB_TOKEN`.** The core (webhook → ticket status) needs only the secret. A token lets **Resync** (one ticket or all) refetch PRs and branches from GitHub (without one it only recomputes from what the webhooks stored), and turns on the nightly reconcile, the delivery sweep and the org invite when a lead records a teammate's GitHub handle. Use a **fine-grained personal access token** with resource owner = the org `ulbi-project-group-12`, and add it to the env file by hand as `GITHUB_TOKEN=` (then `$DC up -d --force-recreate api worker && $DC restart ui` in the box shell). Permissions:
 
 | Permission | Access | For |
 |---|---|---|
@@ -145,7 +147,7 @@ Check suites may not be readable with a fine-grained token (GitHub does not list
 **Installed 2026-11-08.** To install or rotate the token without it ever being shown, copy it, then run this on the Mac. It refuses anything that is not a `github_pat_` token and replaces the old line:
 
 ```bash
-pbpaste | tr -d '[:space:]' | ssh root@164.90.135.230 'set -e; f=/etc/ulbi-tracker/ulbi-tracker.env; t=$(cat); case "$t" in github_pat_*) ;; *) echo "Clipboard is not a fine-grained token"; exit 1;; esac; sed -i "/^GITHUB_TOKEN=/d" "$f"; printf "GITHUB_TOKEN=%s\n" "$t" >> "$f"; DC="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file $f"; $DC up -d --no-build --force-recreate api worker && $DC restart ui && echo "Token installed, services restarted"'
+pbpaste | tr -d '[:space:]' | ssh root@164.90.135.230 'set -e; export RELEASE=$(sed -n "s/^RELEASE=//p" /etc/ulbi-tracker/release.env); : "${RELEASE:?release.env names no release; nothing was changed}"; f=/etc/ulbi-tracker/ulbi-tracker.env; t=$(cat); case "$t" in github_pat_*) ;; *) echo "Clipboard is not a fine-grained token"; exit 1;; esac; sed -i "/^GITHUB_TOKEN=/d" "$f"; printf "GITHUB_TOKEN=%s\n" "$t" >> "$f"; DC="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file $f"; $DC up -d --no-build --force-recreate api worker && $DC restart ui && echo "Token installed, services restarted"'
 ```
 
 When the token expires, the sweep, the nightly reconcile and invites stop (the `/github` page shows the job errors); the webhook itself keeps working.
@@ -177,12 +179,14 @@ curl -s -X POST https://api.resend.com/api-keys \
     -H 'Content-Type: application/json' \
     -d "{\"name\":\"ulbi-tracker-box\",\"permission\":\"sending_access\",\"domain_id\":\"$DOMAIN_ID\"}" \
   | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"], end="")' \
-  | ssh root@164.90.135.230 'set -e; f=/etc/ulbi-tracker/ulbi-tracker.env; t=$(cat); case "$t" in re_*) ;; *) echo "Not a Resend key"; exit 1;; esac; sed -i "/^RESEND_API_KEY=/d" "$f"; printf "RESEND_API_KEY=%s\n" "$t" >> "$f"; export RELEASE=$(sed -n "s/^RELEASE=//p" /etc/ulbi-tracker/release.env); DC="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file $f"; $DC up -d --no-build --force-recreate api worker && $DC restart ui && echo "Key installed, services restarted"'
+  | ssh root@164.90.135.230 'set -e; export RELEASE=$(sed -n "s/^RELEASE=//p" /etc/ulbi-tracker/release.env); : "${RELEASE:?release.env names no release; nothing was changed}"; f=/etc/ulbi-tracker/ulbi-tracker.env; t=$(cat); case "$t" in re_*) ;; *) echo "Not a Resend key"; exit 1;; esac; sed -i "/^RESEND_API_KEY=/d" "$f"; printf "RESEND_API_KEY=%s\n" "$t" >> "$f"; DC="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file $f"; $DC up -d --no-build --force-recreate api worker && $DC restart ui && echo "Key installed, services restarted"'
 ```
 
-If minting is not possible, pipe the file key the same way (`tr -d '[:space:]' < ~/.ulbi/resend-api-key | ssh …`, the same remote command) and note it here. After any change to these keys, the api (options, the outbox counts) and the worker (the sender) need the new env, and the ui must follow a recreated api (see "Worker and migrations"). **`RELEASE` must be exported first** (`export RELEASE="$(sed -n 's/^RELEASE=//p' /etc/ulbi-tracker/release.env)"`): without it compose falls back to `ulbi-tracker-api:latest`, an older image whose `migrate` cannot find the current revision, so the api and the worker stay down (this happened once, on the 5.1 deploy, for about 3 minutes):
+If minting is not possible, pipe the file key the same way (`tr -d '[:space:]' < ~/.ulbi/resend-api-key | ssh …`, the same remote command) and note it here. After any change to these keys, the api (options, the outbox counts) and the worker (the sender) need the new env, and the ui must follow a recreated api (see "Worker and migrations"). Run it in the box shell, whose two lines export and check `RELEASE` first (see "`RELEASE` first, always"):
 
 ```bash
+unset DC; export RELEASE="$(sed -n 's/^RELEASE=//p' /etc/ulbi-tracker/release.env)"
+: "${RELEASE:?release.env names no release, stop}"; DC="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file /etc/ulbi-tracker/ulbi-tracker.env"
 $DC up -d --no-build --force-recreate api worker && $DC restart ui
 ```
 
@@ -237,12 +241,14 @@ help - What this bot does
 
 ```bash
 tr -d '[:space:]' < ~/.ulbi/telegram-key \
-  | ssh root@164.90.135.230 'set -e; f=/etc/ulbi-tracker/ulbi-tracker.env; t=$(cat); case "$t" in [0-9]*:?*) ;; *) echo "Not a bot token"; exit 1;; esac; sed -i "/^TELEGRAM_BOT_TOKEN=/d" "$f"; printf "TELEGRAM_BOT_TOKEN=%s\n" "$t" >> "$f"; export RELEASE=$(sed -n "s/^RELEASE=//p" /etc/ulbi-tracker/release.env); DC="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file $f"; $DC up -d --no-build --force-recreate api worker && $DC restart ui && echo "Token installed, services restarted"'
+  | ssh root@164.90.135.230 'set -e; export RELEASE=$(sed -n "s/^RELEASE=//p" /etc/ulbi-tracker/release.env); : "${RELEASE:?release.env names no release; nothing was changed}"; f=/etc/ulbi-tracker/ulbi-tracker.env; t=$(cat); case "$t" in [0-9]*:?*) ;; *) echo "Not a bot token"; exit 1;; esac; sed -i "/^TELEGRAM_BOT_TOKEN=/d" "$f"; printf "TELEGRAM_BOT_TOKEN=%s\n" "$t" >> "$f"; DC="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file $f"; $DC up -d --no-build --force-recreate api worker && $DC restart ui && echo "Token installed, services restarted"'
 ```
 
-After any later change to the Telegram keys, recreate the same two services (with `RELEASE` exported first, as for the mail keys):
+After any later change to the Telegram keys, recreate the same two services in the box shell:
 
 ```bash
+unset DC; export RELEASE="$(sed -n 's/^RELEASE=//p' /etc/ulbi-tracker/release.env)"
+: "${RELEASE:?release.env names no release, stop}"; DC="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file /etc/ulbi-tracker/ulbi-tracker.env"
 $DC up -d --no-build --force-recreate api worker && $DC restart ui
 ```
 
@@ -256,6 +262,8 @@ $DC up -d --no-build --force-recreate api worker && $DC restart ui
 **Link the lead's own Telegram first.** Settings → Telegram → **Connect Telegram** → **Open Telegram** → **Start** in the bot chat. The card turns to "Connected as @…" within a few seconds, and the bot replies "Connected to Ulbi Tracker as …". The link works once, for 30 minutes. Then send yourself one test message:
 
 ```bash
+unset DC; export RELEASE="$(sed -n 's/^RELEASE=//p' /etc/ulbi-tracker/release.env)"
+: "${RELEASE:?release.env names no release, stop}"; DC="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file /etc/ulbi-tracker/ulbi-tracker.env"
 $DC exec api python -m src.cli telegram-test --username <your username>
 ```
 
@@ -280,7 +288,11 @@ Send it **as yourself, not as an anonymous admin**: an anonymous admin's message
 
 **Turn it off or rotate the token.**
 
-- **Off:** delete the line on the box (`sed -i "/^TELEGRAM_BOT_TOKEN=/d" /etc/ulbi-tracker/ulbi-tracker.env`) and recreate (`$DC up -d --no-build --force-recreate api worker && $DC restart ui`). Bindings are kept, new bell notices are not queued for Telegram, and turning it on again sends nothing old.
+- **Off:** from the Mac, in one self-contained command that checks `RELEASE` before it touches the env file:
+  ```bash
+  ssh root@164.90.135.230 'set -e; export RELEASE=$(sed -n "s/^RELEASE=//p" /etc/ulbi-tracker/release.env); : "${RELEASE:?release.env names no release; nothing was changed}"; f=/etc/ulbi-tracker/ulbi-tracker.env; sed -i "/^TELEGRAM_BOT_TOKEN=/d" "$f"; DC="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file $f"; $DC up -d --no-build --force-recreate api worker && $DC restart ui && echo "Telegram off, services restarted"'
+  ```
+  Bindings are kept, new bell notices are not queued for Telegram, and turning it on again sends nothing old.
 - **Rotate:** BotFather `/revoke` for @ulbi12_bot gives a new token and kills the old one at once. Put the new one in `~/.ulbi/telegram-key` (mode 600) and run the pipe recipe above. Links, the team chat and queued messages survive; messages wait (401 hold) until the new token is in.
 
 **Russia:** Telegram works for the team (the lead checked). The bot's traffic goes from the droplet to Telegram, not through Cloudflare, so the throttling in "Russia" below does not apply to it; `t.me` links open in the Telegram app. If Telegram fails for someone, the bell still has every notice.
@@ -290,9 +302,9 @@ Send it **as yourself, not as an anonymous admin**: an anonymous admin's message
 - **Previous release** (`<older>` is a directory under `/opt/ulbi-tracker/releases`):
   ```bash
   OLD=<older>
-  docker stop ulbi-tracker-worker-1   # first: the newer worker must not keep running its code on the old release
+  : "${OLD:?set OLD to an older release}" && docker stop ulbi-tracker-worker-1   # first: the newer worker must not keep running its code on the old release
   cd "/opt/ulbi-tracker/releases/$OLD" \
-    && RELEASE="$OLD" docker compose -p ulbi-tracker -f deploy/compose.yml \
+    && RELEASE="${OLD:?set OLD to an older release}" docker compose -p ulbi-tracker -f deploy/compose.yml \
          --env-file /etc/ulbi-tracker/ulbi-tracker.env up -d --build --remove-orphans \
     && ln -sfn "/opt/ulbi-tracker/releases/$OLD" /opt/ulbi-tracker/current \
     && echo "RELEASE=$OLD" >/etc/ulbi-tracker/release.env

@@ -21,6 +21,10 @@
   the Resend check: a missing or empty `TELEGRAM_BOT_TOKEN` logs one warning and the deploy goes
   on (TG-04: Telegram is never a dependency); a present token logs nothing, and its value never
   reaches the output (T-06-13).
+- The runbook recipes (deploy review HI-01, WR-01): every `deploy/README.md` block that runs
+  compose `up` or `run` exports RELEASE and refuses an empty one first, `$DC` is defined only on
+  the line that checked it, and the pipe recipes run for real (a stub `docker`, a temp env file)
+  to show that a missing release changes nothing and a present one recreates with that tag.
 """
 
 from __future__ import annotations
@@ -534,3 +538,212 @@ def test_the_telegram_check_runs_after_the_resend_check_and_before_the_build():
             assert "tg_value" not in line, line
     assert "unset tg_value tg_quote" in block and "unset tg_set" in block
     assert ">>" not in block and "die " not in block
+
+
+# ── Runbook recipes set RELEASE first (deploy HI-01, WR-01) ──────────────────────────────────
+# Compose names the images `ulbi-tracker-api:${RELEASE:-latest}`, so an `up` or `run` without
+# RELEASE starts the old `:latest` image (the 5.1 outage). compose.yml keeps the fallback
+# (backup.sh and the deploy's own `$DC logs`/`exec` run without RELEASE), so the guard lives in
+# every README recipe: each fenced block that runs compose `up` or `run` exports RELEASE and
+# refuses an empty one before it, `$DC` is only ever defined on the line that checked RELEASE,
+# and the pipe recipes check it before they touch the env file.
+
+_COMPOSE_UP_RUN = re.compile(r"(?:\$DC|docker compose\b[^\n;&|]*?)\s+(?:up|run)\b")
+_PIPE_REMOTE = re.compile(r"ssh root@164\.90\.135\.230 '([^']*)'")
+BOX_RELEASE = "/etc/ulbi-tracker/release.env"
+BOX_ENV = "/etc/ulbi-tracker/ulbi-tracker.env"
+
+
+def _readme_blocks() -> list[str]:
+    """Every fenced code block of the runbook, continuation lines joined."""
+    text = README.read_text(encoding="utf-8")
+    blocks = re.findall(r"^\s*```[a-z]*\n(.*?)^\s*```", text, re.S | re.M)
+    return [re.sub(r"\\\n\s*", " ", b) for b in blocks]
+
+
+def _release_set_before(head: str) -> bool:
+    exported = "export RELEASE=" in head and "${RELEASE:?" in head
+    prefixed = re.search(r'RELEASE="\$\{\w+:\?[^}]*\}"\s+$', head) is not None
+    return exported or prefixed
+
+
+def test_every_readme_recipe_that_runs_compose_up_or_run_sets_release_first():
+    calls = 0
+    for block in _readme_blocks():
+        for m in _COMPOSE_UP_RUN.finditer(block):
+            calls += 1
+            assert _release_set_before(block[: m.start()]), (
+                f"this README recipe runs compose without exporting and checking RELEASE "
+                f"first:\n{block}"
+            )
+    # The worker block, both pipe recipes' follow-ups, three pipe recipes, "Off", the rollback.
+    assert calls >= 8, calls
+
+
+def test_the_github_token_recipe_exports_release_before_it_recreates():
+    """HI-01: the GitHub token pipe recipe was the one recipe left without RELEASE."""
+    [block] = [b for b in _readme_blocks() if "GITHUB_TOKEN=%s" in b]
+    [remote] = _PIPE_REMOTE.findall(block)
+    assert remote.index("${RELEASE:?") < remote.index("sed -i") < remote.index("$DC up")
+
+
+def test_dc_is_only_defined_on_the_line_that_checked_release():
+    """A `$DC` defined without the check would let a bare `$DC up` start `:latest` again."""
+    text = README.read_text(encoding="utf-8")
+    lines = [line for line in text.splitlines() if re.search(r"\bDC=\"docker compose", line)]
+    assert len(lines) >= 6, lines
+    for line in lines:
+        check = line.find("${RELEASE:?")
+        assert -1 < check < line.index('DC="docker compose'), line
+
+
+def _box_shell_lines() -> list[str]:
+    [block] = [b for b in _readme_blocks() if b.startswith("unset DC;") and "$DC ps" in b]
+    return block.splitlines()[:2]
+
+
+@needs_tools
+@pytest.mark.parametrize("release", ["", "RELEASE=\n", "OTHER=1\n"], ids=["empty", "blank", "none"])
+@pytest.mark.parametrize("interactive", [False, True], ids=["script", "pasted"])
+def test_the_box_shell_leaves_dc_unset_without_a_release(
+    tmp_path: Path, release: str, interactive: bool
+):
+    """WR-01: with release.env missing a release, the second line stops and `$DC` stays unset,
+    so a later `$DC up` is `up: command not found`, never the `:latest` image. Pasted into an
+    interactive shell the next lines still run, which is why `DC=` sits on the checked line."""
+    rel = tmp_path / "release.env"
+    rel.write_text(release, encoding="utf-8")
+    lines = [line.replace(BOX_RELEASE, str(rel)) for line in _box_shell_lines()]
+    script = "DC=stale\n" + "\n".join(lines) + '\necho "DC=[${DC-}]"\n'
+    if interactive:
+        r = subprocess.run(
+            ["bash", "--norc", "--noprofile", "-i"],
+            input=script,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert "DC=[]" in r.stdout + r.stderr, r
+    else:
+        r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30)
+        assert r.returncode != 0 and "DC=[" not in r.stdout, r
+    assert "release.env names no release" in r.stderr
+
+
+@needs_tools
+def test_the_box_shell_defines_dc_with_a_release(tmp_path: Path):
+    rel = tmp_path / "release.env"
+    rel.write_text("RELEASE=20261109-120000-abc1234\n", encoding="utf-8")
+    lines = [line.replace(BOX_RELEASE, str(rel)) for line in _box_shell_lines()]
+    script = "\n".join(lines) + '\necho "$RELEASE|$DC"\n'
+    r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr
+    release, dc = r.stdout.strip().split("|")
+    assert release == "20261109-120000-abc1234"
+    assert dc.startswith("docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/")
+
+
+def _shims(tmp_path: Path) -> tuple[Path, Path]:
+    """A `docker` that records its arguments and RELEASE, and on BSD a `sed` that takes GNU
+    `sed -i EXPR FILE` (the box has GNU sed; the recipes are what is under test)."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "docker.log"
+    docker = bin_dir / "docker"
+    docker.write_text(
+        f'#!/bin/sh\nprintf "RELEASE=%s %s\\n" "${{RELEASE-}}" "$*" >> "{log}"\n',
+        encoding="utf-8",
+    )
+    docker.chmod(0o755)
+    gnu = subprocess.run(["sed", "--version"], capture_output=True, text=True).returncode == 0
+    if not gnu:
+        sed = bin_dir / "sed"
+        real = shutil.which("sed")
+        sed.write_text(
+            f'#!/bin/sh\nif [ "$1" = "-i" ]; then shift; exec {real} -i "" "$@"; fi\n'
+            f'exec {real} "$@"\n',
+            encoding="utf-8",
+        )
+        sed.chmod(0o755)
+    return bin_dir, log
+
+
+_PIPE_INPUTS = {
+    "GITHUB_TOKEN": "github_pat_test_only_value",
+    "RESEND_API_KEY": "re_test_only_value",
+    "TELEGRAM_BOT_TOKEN": FAKE_TG_TOKEN,
+}
+
+
+def _pipe_recipes() -> list[tuple[str, str, str | None]]:
+    """(key, remote command, stdin) for every recipe that edits the box env file."""
+    out = []
+    for block in _readme_blocks():
+        for remote in _PIPE_REMOTE.findall(block):
+            m = re.search(r'sed -i "/\^(\w+)=/d"', remote)
+            if m is None:
+                continue
+            key = m.group(1)
+            stdin = _PIPE_INPUTS[key] if "t=$(cat)" in remote else None
+            out.append((key, remote, stdin))
+    return out
+
+
+def _run_pipe(tmp_path: Path, remote: str, stdin: str | None, *, release: str, env: str):
+    bin_dir, log = _shims(tmp_path)
+    env_file, rel = tmp_path / "ulbi-tracker.env", tmp_path / "release.env"
+    env_file.write_text(env, encoding="utf-8")
+    rel.write_text(release, encoding="utf-8")
+    cmd = remote.replace(BOX_ENV, str(env_file)).replace(BOX_RELEASE, str(rel))
+    r = subprocess.run(
+        ["bash", "-c", cmd],
+        input=stdin or "",
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env={"PATH": f"{bin_dir}:/usr/bin:/bin"},
+    )
+    calls = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+    return r, env_file, calls
+
+
+def test_the_runbook_has_the_four_pipe_recipes():
+    keys = sorted(k for k, _, _ in _pipe_recipes())
+    assert keys == ["GITHUB_TOKEN", "RESEND_API_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_BOT_TOKEN"]
+
+
+@needs_tools
+@pytest.mark.parametrize(
+    "case", _pipe_recipes(), ids=lambda c: f"{c[0]}-{'pipe' if c[2] else 'off'}"
+)
+def test_a_pipe_recipe_without_a_release_changes_nothing(tmp_path: Path, case):
+    """WR-01: RELEASE is checked before the env file is touched, so a missing release changes
+    neither the env file nor any container."""
+    _key, remote, stdin = case
+    env = f"JWT_SECRET=x\nTELEGRAM_BOT_TOKEN={FAKE_TG_TOKEN}\n"
+    r, env_file, calls = _run_pipe(tmp_path, remote, stdin, release="OTHER=1\n", env=env)
+    assert r.returncode != 0 and "release.env names no release" in r.stderr, r
+    assert env_file.read_text(encoding="utf-8") == env
+    assert calls == []
+    assert (stdin or "test-only") not in r.stdout + r.stderr
+
+
+@needs_tools
+@pytest.mark.parametrize(
+    "case", _pipe_recipes(), ids=lambda c: f"{c[0]}-{'pipe' if c[2] else 'off'}"
+)
+def test_a_pipe_recipe_replaces_the_line_and_recreates_with_the_release(tmp_path: Path, case):
+    key, remote, stdin = case
+    env = f"JWT_SECRET=x\n{key}=old_value\nGITHUB_ORG=o\n"
+    r, env_file, calls = _run_pipe(
+        tmp_path, remote, stdin, release="RELEASE=20261109-120000-abc1234\n", env=env
+    )
+    assert r.returncode == 0, r.stderr
+    lines = env_file.read_text(encoding="utf-8").splitlines()
+    assert f"{key}=old_value" not in lines
+    assert lines[:2] == ["JWT_SECRET=x", "GITHUB_ORG=o"]
+    assert lines[2:] == ([f"{key}={stdin}"] if stdin else [])
+    assert any("up -d --no-build --force-recreate api worker" in c for c in calls), calls
+    assert any(c.endswith("restart ui") for c in calls), calls
+    assert all(c.startswith("RELEASE=20261109-120000-abc1234 ") for c in calls), calls
+    assert (stdin or "old_value") not in r.stdout + r.stderr
