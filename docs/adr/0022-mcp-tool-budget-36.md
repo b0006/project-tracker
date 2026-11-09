@@ -1,5 +1,5 @@
 ---
-id: 0021
+id: 0022
 title: MCP tool budget raised to 36 and allocated per phase
 status: accepted
 date: 2026-11-08

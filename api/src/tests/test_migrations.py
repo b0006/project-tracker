@@ -18,9 +18,9 @@ from src.core.security import verify_password
 
 API_ROOT = Path(__file__).resolve().parents[2]
 
-HEAD = "0015"
+HEAD = "0016"
 # The revision before the roadmap migration (Phase 5.2); the roadmap tests below use only these two.
-PREV_HEAD = "0014"
+PREV_HEAD = "0015"
 
 ALL_TRIGGERS = {
     "tickets_ai",
