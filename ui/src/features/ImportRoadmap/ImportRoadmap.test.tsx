@@ -19,9 +19,14 @@ globalThis.ResizeObserver ??= NoopResizeObserver as unknown as typeof ResizeObse
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
-/** Lets every pending request, state update and confirm render land before a "nothing" check. */
+/**
+ * Lets every pending request, state update and confirm render land before a "nothing" check.
+ * Five `act` passes settle React and the RTK Query → fetch mock promise chain (microtasks only);
+ * the last pass waits one timer turn too, for work AntD or rc-motion schedules with `setTimeout`.
+ */
 const flush = async () => {
   for (let i = 0; i < 5; i += 1) await act(async () => {})
+  await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)))
 }
 
 const freshToken = () => {
