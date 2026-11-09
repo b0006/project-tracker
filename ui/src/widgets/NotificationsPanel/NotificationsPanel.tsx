@@ -1,5 +1,5 @@
 import { Button, Drawer, Empty, Flex, Spin, Tag, Typography, theme } from 'antd'
-import { CheckOutlined, FileTextOutlined, UserAddOutlined } from '@ant-design/icons'
+import { CarryOutOutlined, CheckOutlined, FileTextOutlined, UserAddOutlined } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
 import {
   describeEvent,
@@ -11,7 +11,7 @@ import {
   type NotificationSubjectUser,
 } from '@/entities/Notification'
 import { formatTicketKey } from '@/entities/Ticket'
-import { getRouteReport, getRouteTicket, getRouteUsers } from '@/shared/const/router'
+import { getRouteDaily, getRouteReport, getRouteTicket, getRouteUsers } from '@/shared/const/router'
 import { useUsersById } from '@/shared/lib/tickets/useUsersById'
 
 const { Text } = Typography
@@ -25,6 +25,8 @@ const keyOf = (event: ActivityEvent) => event.ticket_key || formatTicketKey(even
 
 // D-06 (UI-SPEC U27), verbatim.
 const REMINDER_TEXT = 'Your weekly report draft is ready — review and submit it.'
+// D-16 (UI-SPEC U32), verbatim: the due time is an env value the notice carries no payload for.
+const DAILY_REMINDER_TEXT = "Post your daily — it's past the due time."
 
 // An event-less notice opens the server's in-app link only when it is exactly the report, with an
 // optional cycle key (`/report`, `/report?cycle=current|previous|2026-W46`). Anything else, such as
@@ -48,16 +50,25 @@ const joinedTextOf = (s: NotificationSubjectUser) =>
     ? `(@${s.username}, GitHub @${s.github_login}) registered themselves`
     : `(@${s.username}) registered themselves`
 
+// A `daily_reminder` opens today's Daily page: the server link is used only when it is exactly
+// `/daily`, anything else (another path, an absolute URL) still opens `/daily` (T-05.4-46).
+const dailyLinkOf = (n: Notification) => (n.link === getRouteDaily() ? n.link : getRouteDaily())
+
 const targetOf = (n: Notification) => {
   if (n.event) return getRouteTicket(keyOf(n.event))
-  return n.reason === 'member_joined' ? usersLinkOf(n) : reportLinkOf(n)
+  if (n.reason === 'member_joined') return usersLinkOf(n)
+  if (n.reason === 'daily_reminder') return dailyLinkOf(n)
+  return reportLinkOf(n)
 }
 
 // A row renders when it has a ticket event, or is one of the event-less notices: the
-// `report_reminder` (D-06) or the leads' `member_joined` (D-21). An event-less notice of a reason
-// this build doesn't know is skipped rather than mislabelled.
+// `report_reminder` (D-06), the leads' `member_joined` (D-21) or the `daily_reminder` (D-16). An
+// event-less notice of a reason this build doesn't know is skipped rather than mislabelled.
 const isShown = (n: Notification) =>
-  n.event != null || n.reason === 'report_reminder' || n.reason === 'member_joined'
+  n.event != null ||
+  n.reason === 'report_reminder' ||
+  n.reason === 'member_joined' ||
+  n.reason === 'daily_reminder'
 
 export const NotificationsPanel = ({ open, onClose }: Props) => {
   const navigate = useNavigate()
@@ -139,6 +150,12 @@ export const NotificationsPanel = ({ open, onClose }: Props) => {
                     ) : (
                       <Text>{SUBJECT_GONE_TEXT}</Text>
                     )}
+                  </span>
+                ) : n.reason === 'daily_reminder' ? (
+                  // The 13:00 daily reminder (D-16, U32): a Daily tag, and the click opens /daily.
+                  <span>
+                    <Tag icon={<CarryOutOutlined />}>Daily</Tag>
+                    <Text>{DAILY_REMINDER_TEXT}</Text>
                   </span>
                 ) : (
                   // The event-less `report_reminder` row (D-06): no ticket, so a neutral Report tag

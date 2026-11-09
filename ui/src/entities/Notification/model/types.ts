@@ -20,9 +20,16 @@ export interface ActivityEvent {
 
 // Why this user got the notification (D-21): mention > review_requested > assigned > watching.
 // `report_reminder` (D-06) is the Friday notice with no ticket event behind it; `member_joined`
-// (D-21, D-32) is the leads' notice that someone registered themselves.
+// (D-21, D-32) is the leads' notice that someone registered themselves; `daily_reminder` (D-16)
+// is the 13:00 weekday nudge to a member who has not posted today's daily.
 export type NotificationReason =
-  | 'mention' | 'review_requested' | 'assigned' | 'watching' | 'report_reminder' | 'member_joined'
+  | 'mention'
+  | 'review_requested'
+  | 'assigned'
+  | 'watching'
+  | 'report_reminder'
+  | 'member_joined'
+  | 'daily_reminder'
 
 // The account an event-less notice is about (`member_joined`: who registered).
 export interface NotificationSubjectUser {

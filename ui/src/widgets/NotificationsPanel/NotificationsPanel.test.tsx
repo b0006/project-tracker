@@ -332,3 +332,76 @@ describe('NotificationsPanel: the leads\' new-member notice (D-21, D-32, U34)', 
     expect(document.querySelector('img')).toBeNull()
   })
 })
+
+describe('NotificationsPanel: the 13:00 daily reminder (D-16, U32)', () => {
+  const DAILY_TEXT = "Post your daily — it's past the due time."
+  const daily = (id: number, link: string | null) => ({
+    id,
+    user_id: 2,
+    event_id: null,
+    reason: 'daily_reminder',
+    read_at: null,
+    created_at: '2026-11-10T10:01:00Z',
+    event: null,
+    link,
+  })
+
+  it('renders the Daily tag and the U32 sentence; a click marks it read and opens /daily', async () => {
+    NOTIFICATIONS = [daily(40, '/daily'), ...BASE_NOTIFICATIONS]
+    renderPanel()
+    const sentence = await screen.findByText(DAILY_TEXT)
+    expect(screen.getByText('Daily').closest('.ant-tag')).not.toBeNull()
+    expect(screen.getByRole('img', { name: 'carry-out' })).toBeInTheDocument()
+    // The ticket row is unchanged next to it.
+    expect(screen.getByText('added it to 2026-W46')).toBeInTheDocument()
+
+    fireEvent.click(sentence)
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/daily'))
+    expect(READ_BODIES).toEqual([{ ids: [40] }])
+  })
+
+  it.each([['/evil'], ['https://x'], ['/daily?day=2026-11-09'], ['/daily/../users'], [null]])(
+    'a link %s other than exactly /daily still opens /daily',
+    async (link) => {
+      NOTIFICATIONS = [daily(41, link)]
+      renderPanel()
+      fireEvent.click(await screen.findByText(DAILY_TEXT))
+      await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/daily'))
+    },
+  )
+
+  it('keeps the report reminder and the new-member rows unchanged beside it', async () => {
+    NOTIFICATIONS = [
+      daily(42, '/daily'),
+      {
+        id: 43,
+        user_id: 2,
+        event_id: null,
+        reason: 'report_reminder',
+        read_at: null,
+        created_at: '2026-11-13T13:00:00Z',
+        event: null,
+        link: '/report',
+      },
+      {
+        id: 44,
+        user_id: 2,
+        event_id: null,
+        reason: 'member_joined',
+        read_at: null,
+        created_at: '2026-11-13T13:00:00Z',
+        event: null,
+        link: '/users?user=7',
+        subject_user: { id: 7, username: 'ivan', name: 'Ivan Petrov', github_login: null },
+      },
+    ]
+    renderPanel()
+    expect(await screen.findByText(DAILY_TEXT)).toBeInTheDocument()
+    expect(
+      screen.getByText('Your weekly report draft is ready — review and submit it.'),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Report').closest('.ant-tag')).not.toBeNull()
+    expect(screen.getByText('(@ivan) registered themselves')).toBeInTheDocument()
+    expect(screen.getByText('New member').closest('.ant-tag')).not.toBeNull()
+  })
+})
