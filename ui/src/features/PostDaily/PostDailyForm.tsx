@@ -5,7 +5,6 @@ import {
   formatDayShort,
   formatTeamTime,
   isAfterDueOnWeekday,
-  shiftDay,
   teamToday,
   useGetMyDailyQuery,
   usePutMyDailyMutation,
@@ -82,7 +81,15 @@ const holdsAnyKey = (text: string, ids: Set<number>) =>
 const UNKNOWN_KEYS_LINE =
   "Some ticket keys in your daily don't exist. Fix or remove them, then post again."
 
-/** `stale_daily` with `revision: null`: the save carried a revision, and today has no post yet. */
+// The stale Alert after a day turn onto a day that already has a post (UI-SPEC U20).
+const NEW_DAY_POSTED_TITLE = "A new day started, and today's daily was already posted elsewhere."
+const NEW_DAY_POSTED_LINE = "Copy your text, then reload to edit today's daily."
+
+/**
+ * `stale_daily` with `revision: null`: the save carried a revision, and today has no post to edit.
+ * The server's message says whether a new team day started; the form never reads it and picks its
+ * own copy from what it knows (the day it loaded against the team clock, then the reload's day).
+ */
 const isNewDay = (error: unknown) => {
   const extra = getErrorExtra(error)
   return Object.hasOwn(extra, 'revision') && extra.revision === null
@@ -93,7 +100,9 @@ type Problem =
   | { code: 'daily_empty' }
   | { code: 'daily_too_long'; field: Field | null }
   | { code: 'unknown_ticket_keys'; keys: string[] }
-  | { code: 'stale_daily' }
+  // `newDay`: the team day turned and the new day already has a post (written elsewhere), so
+  // the Alert says a new day started instead of the info Alert's promise that cannot hold.
+  | { code: 'stale_daily'; newDay?: boolean }
 
 /**
  * The line over the fields (D-11, UI-SPEC "Saved state" / "Not posted"), every time in team time:
@@ -201,12 +210,18 @@ const DailyFields = ({ daily, refetch }: FieldsProps) => {
     if (!dirty && !saving) {
       adopt(daily)
     } else if (daily.day !== seen.day) {
-      // A new day under typed text: keep it, forget yesterday's post and its revision. If today
-      // already has a post (from another tab or the AI client), saving would need its revision:
-      // say so now, with Copy my text and Reload daily, instead of failing on the save.
+      // A new day under typed text: keep it, forget yesterday's post and its revision.
       setPost(null)
-      setRolledOver(daily.day)
-      if (daily.post) setProblem({ code: 'stale_daily' })
+      if (daily.post) {
+        // Today already has a post (from another tab or the AI client): posting would fail, so
+        // only the stale Alert shows (Copy my text, Reload daily), never "Posting now saves".
+        setRolledOver(null)
+        setProblem({ code: 'stale_daily', newDay: true })
+      } else {
+        setRolledOver(daily.day)
+        // An earlier stale Alert (a revision-null answer before this reload) no longer holds.
+        setProblem((p) => (p?.code === 'stale_daily' ? null : p))
+      }
     } else if ((daily.post?.revision ?? null) !== (post?.revision ?? null)) {
       // Same day, but the server moved on under typed text (a post appeared or changed
       // elsewhere). Compared with the form's own post, so the refetch after our own save
@@ -225,6 +240,8 @@ const DailyFields = ({ daily, refetch }: FieldsProps) => {
   const submit = async () => {
     // One request at a time; Save daily with nothing changed does nothing (the button is off).
     if (inFlight.current || (post !== null && !dirty)) return
+    // A stale Alert the save answers with again keeps its copy (a new day already posted).
+    const stale = problem?.code === 'stale_daily' ? problem : { code: 'stale_daily' as const }
     setProblem(null)
     if (SECTIONS.every((s) => values[s.field].trim() === '')) {
       setProblem({ code: 'daily_empty' })
@@ -272,16 +289,27 @@ const DailyFields = ({ daily, refetch }: FieldsProps) => {
         const first = SECTIONS.find((s) => holdsAnyKey(values[s.field], ids))
         if (first) focusField(first.field)
       } else if (code === 'stale_daily' && isNewDay(e)) {
-        // The server's day turned before the form noticed: the revision was yesterday's. Keep
-        // the text, drop that post, say a new day started, and load the new day.
-        const next = teamToday(daily.tz)
+        // No post today to edit: keep the text and drop the loaded post. A team clock past the
+        // loaded day means a new day: say so at once. Otherwise the reload decides: a new day
+        // lands through the rollover branch above (with the stale Alert if it already has a
+        // post); the same day gets the stale Alert, with Reload daily.
         setPost(null)
-        setRolledOver(next > daily.day ? next : shiftDay(daily.day, 1))
-        void refetch().catch(() => undefined)
+        const next = teamToday(daily.tz)
+        if (next > daily.day) {
+          setRolledOver(next)
+          void refetch().catch(() => undefined)
+        } else {
+          try {
+            const fresh = await refetch()
+            if (fresh.day === daily.day) setProblem(stale)
+          } catch {
+            setProblem(stale)
+          }
+        }
       } else if (code === 'stale_daily' || code === 'revision_required') {
         // `revision_required`: the form sent no revision but today already has a post, written
         // somewhere else meanwhile. The same Alert as a stale revision, so the text is not lost.
-        setProblem({ code: 'stale_daily' })
+        setProblem(stale)
       } else {
         // Network and the rest: the shared line as a toast, the text kept.
         message.error(errorMessage(code))
@@ -378,7 +406,8 @@ const DailyFields = ({ daily, refetch }: FieldsProps) => {
           </Flex>
         )
       })}
-      {rolledOver !== null && (
+      {/* One Alert at a time: the stale one wins, it carries the way out. */}
+      {rolledOver !== null && problem?.code !== 'stale_daily' && (
         <Alert
           type="info"
           showIcon
@@ -392,7 +421,8 @@ const DailyFields = ({ daily, refetch }: FieldsProps) => {
         <Alert
           type="warning"
           showIcon
-          title={errorMessage('stale_daily')}
+          title={problem.newDay ? NEW_DAY_POSTED_TITLE : errorMessage('stale_daily')}
+          description={problem.newDay ? NEW_DAY_POSTED_LINE : undefined}
           action={
             <Flex gap={8} wrap>
               <Button size="small" onClick={() => void copyText()}>

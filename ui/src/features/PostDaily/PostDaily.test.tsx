@@ -558,6 +558,42 @@ describe('PostDailyForm: the day rolls over while the form is open', () => {
     expect(screen.getByRole('button', { name: 'Post daily' })).toBeEnabled()
     expect(screen.queryByText(/A new day started/)).not.toBeInTheDocument()
   })
+
+  it('shows only the stale Alert when the new day already has a post, never a promise to post', async () => {
+    const posted = post({ day: '2026-11-12', progress: 'Из MCP', revision: 1 })
+    const { store } = renderForm(
+      [myDaily(post()), myDaily(posted, { day: '2026-11-12', due_at: '2026-11-12T10:00:00Z' })],
+      [error(422, 'revision_required')],
+    )
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Progress' }), {
+      target: { value: 'Моё' },
+    })
+    vi.setSystemTime(new Date('2026-11-11T21:30:00Z'))
+    act(() => {
+      store.dispatch(rtkApi.internalActions.onFocus())
+    })
+    const title = "A new day started, and today's daily was already posted elsewhere."
+    const alert = (await screen.findByText(title)).closest('[role="alert"]') as HTMLElement
+    expect(alert.closest('.ant-alert-warning')).not.toBeNull()
+    expect(within(alert).getByRole('button', { name: 'Copy my text' })).toBeInTheDocument()
+    expect(within(alert).getByRole('button', { name: 'Reload daily' })).toBeInTheDocument()
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    expect(screen.queryByText('A new day started.')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Posting now saves/)).not.toBeInTheDocument()
+    expect(field('Progress')).toHaveValue('Моё')
+
+    // Posting anyway is refused (revision_required): the same Alert stays, the text with it.
+    fireEvent.click(screen.getByRole('button', { name: 'Post daily' }))
+    await waitFor(() => expect(puts()).toHaveLength(1))
+    expect(await screen.findByText(title)).toBeInTheDocument()
+    expect(screen.queryByText(/Posting now saves/)).not.toBeInTheDocument()
+    expect(field('Progress')).toHaveValue('Моё')
+
+    // Reload daily loads today's post; its revision goes with the next save.
+    fireEvent.click(screen.getByRole('button', { name: 'Reload daily' }))
+    await waitFor(() => expect(field('Progress')).toHaveValue('Из MCP'))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
 })
 
 describe('PostDailyForm: the team clock, without window focus (U20)', () => {
@@ -657,5 +693,44 @@ describe('PostDailyForm: the team clock, without window focus (U20)', () => {
     fireEvent.click(screen.getByRole('button', { name: /Post daily$/ }))
     await waitFor(() => expect(puts()).toHaveLength(2))
     expect(puts()[1].body).not.toHaveProperty('revision')
+  })
+
+  it('says a new day started at once on revision null when the team clock is past the loaded day', async () => {
+    // The clock turned between the pre-save check's reload and the answer.
+    let release: (() => void) | undefined
+    renderForm(
+      [myDaily(post()), nextDay],
+      [
+        () =>
+          new Promise<Response>((resolve) => {
+            release = () => resolve(json(409, { detail: 'x', code: 'stale_daily', revision: null }))
+          }),
+      ],
+    )
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Help' }), {
+      target: { value: 'Нужен ревьюер' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save daily' }))
+    await waitFor(() => expect(release).toBeDefined())
+    vi.setSystemTime(afterMidnight)
+    release?.()
+    const started = await screen.findByText('A new day started.')
+    expect(started.closest('[role="alert"]')).toHaveTextContent('(Thu, Nov 12)')
+    expect(screen.queryByText(/changed somewhere else/)).not.toBeInTheDocument()
+    expect(field('Help')).toHaveValue('Нужен ревьюер')
+  })
+
+  it('shows the stale Alert on revision null when the reload answers the same day', async () => {
+    // Same team day on both clocks, and the loaded post is gone: no new day to announce.
+    renderForm([myDaily(post()), myDaily(null)], [error(409, 'stale_daily', { revision: null })])
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Help' }), {
+      target: { value: 'Нужен ревьюер' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save daily' }))
+    expect(await screen.findByText(/changed somewhere else/)).toBeInTheDocument()
+    expect(gets()).toHaveLength(2)
+    expect(screen.queryByText(/A new day started/)).not.toBeInTheDocument()
+    expect(field('Help')).toHaveValue('Нужен ревьюер')
+    expect(screen.getByRole('button', { name: /Post daily$/ })).toBeEnabled()
   })
 })
