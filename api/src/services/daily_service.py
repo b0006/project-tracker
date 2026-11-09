@@ -38,6 +38,11 @@ HINT_LIMIT = 200
 _SECTION_ORDER = {name: i for i, name in enumerate(SECTIONS)}
 # A day in a query string: strictly `YYYY-MM-DD`, ASCII digits (then `date.fromisoformat`).
 _DAY_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+# The days a query may name. No daily can predate the tracker, and the bounds keep every date
+# sum (`before - limit days`, `due_at`'s zone shift) far from `date.min` / `date.max`, so an
+# extreme day is 422 `invalid_day`, never an OverflowError (a 500).
+MIN_DAY = date(2000, 1, 1)
+MAX_DAY = date(9999, 12, 1)
 # A user id in a query string: ASCII digits, as many as any id can have.
 _ID_RE = re.compile(r"[0-9]{1,9}")
 
@@ -539,12 +544,16 @@ async def _active_users(db: AsyncSession) -> list[User]:
 
 
 def _parse_day(value: str) -> date:
-    """A strict `YYYY-MM-DD` (ASCII digits) that is a real date, else 422 `invalid_day`."""
+    """A strict `YYYY-MM-DD` (ASCII digits) that is a real date from `MIN_DAY` to `MAX_DAY`,
+    else 422 `invalid_day`."""
     if _DAY_RE.fullmatch(value):
         try:
-            return date.fromisoformat(value)
+            parsed = date.fromisoformat(value)
         except ValueError:
             pass
+        else:
+            if MIN_DAY <= parsed <= MAX_DAY:
+                return parsed
     raise _invalid_day()
 
 

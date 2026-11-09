@@ -175,7 +175,7 @@ async def test_team_daily_reads_a_past_day_and_refuses_a_future_or_malformed_one
         assert past["day"] == "2026-11-10" and past["today"] == "2026-11-11"
         assert past["posted"] == 1
         assert _wrapped(past["people"][0]["progress"]) == "Tuesday"
-        for bad in ("2026-11-12", "x", "2026-02-30", "\uff12026-11-10"):
+        for bad in ("2026-11-12", "x", "2026-02-30", "\uff12026-11-10", "0001-01-01"):
             with pytest.raises(m.ToolError, match=r"\(code: invalid_day\)"):
                 await m.team_daily(day=bad)
 

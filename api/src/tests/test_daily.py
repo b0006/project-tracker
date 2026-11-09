@@ -492,7 +492,20 @@ async def test_a_past_day_shows_that_days_posts(client, alice, bob, login):
 
 
 @pytest.mark.parametrize(
-    "day", ["2026-11-11", "2027-01-01", "2026-13-01", "20261110", "x", "2026-11-1", " 2026-11-10"]
+    "day",
+    [
+        "2026-11-11",
+        "2027-01-01",
+        "2026-13-01",
+        "20261110",
+        "x",
+        "2026-11-1",
+        " 2026-11-10",
+        # Real dates outside 2000-01-01..9999-12-01: 422, never an OverflowError (a 500).
+        "0001-01-01",
+        "1999-12-31",
+        "9999-12-31",
+    ],
 )
 async def test_a_future_or_malformed_day_is_invalid(client, alice, login, day):
     with _travel(TUESDAY_1042):
@@ -586,7 +599,7 @@ async def test_history_refuses_bad_paging_and_unknown_people(client, alice, caro
             r = await client.get("/api/v1/daily/history", params={"user": user}, headers=auth)
             assert r.status_code == 404, r.text
             assert r.json()["code"] == "not_found"
-        for before in ("2026-13-01", "yesterday", "2026-11-12"):
+        for before in ("2026-13-01", "yesterday", "2026-11-12", "0001-01-05", "1999-12-31"):
             r = await client.get("/api/v1/daily/history", params={"before": before}, headers=auth)
             assert r.status_code == 422, r.text
             assert r.json()["code"] == "invalid_day"
