@@ -15,6 +15,7 @@ from sqlalchemy import select
 from src import mcp_server as m
 from src.core.db import SessionLocal
 from src.models import WeeklyReport
+from src.services import daily_service
 
 from .test_reports import NO, _body, _open
 from .test_team_status import DEFAULT_LIMITS, FRIDAY, _rest, _ticket, _travel, _wip_fixture
@@ -277,3 +278,47 @@ async def test_my_work_carries_my_wip_and_the_review_queue(client, alice, bob, l
 async def test_my_work_takes_no_user_argument():
     tools = {t.name: t for t in await m.mcp.list_tools()}
     assert (tools["my_work"].input_schema or {}).get("properties", {}) == {}
+
+
+# ── Daily blockers (FLOW-05; D-14) ───────────────────────────────────────────
+
+
+async def test_my_work_flags_the_tickets_named_in_a_recent_blocker(
+    client, alice, bob, login, as_user
+):
+    with _travel(datetime(2026, 11, 9, 9, tzinfo=UTC)):  # Monday
+        old = await _ticket(alice, "old wip", status="IN_PROGRESS", assignees=(alice,))
+    with _travel(FRIDAY):
+        todo = await _ticket(alice, "todo", assignees=(alice,), in_cycle=True)
+        fresh = await _ticket(alice, "fresh wip", status="IN_PROGRESS", assignees=(alice,))
+    async with SessionLocal() as db:  # bob names my TODO in his Blocker today
+        await daily_service.save_my_post(
+            db,
+            actor=bob,
+            progress=None,
+            blocker=f"UL-{todo} needs a decision",
+            help_=None,
+            revision=None,
+            now=FRIDAY,
+        )
+        await db.commit()
+
+    with _travel(FRIDAY):
+        work = await _work(client, await login(client, alice.username))
+        as_user(alice)
+        mcp = await m.my_work()
+
+    rows = {t["id"]: t for g in work["this_week"] for t in g["tickets"]}
+    flag = {"user_id": bob.id, "user_name": "Bob", "day": "2026-11-13"}
+    assert (rows[todo]["stuck_days"], rows[todo]["reasons"], rows[todo]["daily_blocker"]) == (
+        None,  # stuck_days stays the age value or null: old clients keep rendering it right
+        ["daily_blocker"],
+        flag,
+    )
+    assert (rows[old]["stuck_days"], rows[old]["reasons"], rows[old]["daily_blocker"]) == (
+        4,
+        ["age"],
+        None,
+    )
+    assert (rows[fresh]["reasons"], rows[fresh]["daily_blocker"]) == ([], None)
+    assert mcp["this_week"] == work["this_week"]  # MCP carries the same flags

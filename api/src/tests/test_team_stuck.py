@@ -10,11 +10,12 @@ from __future__ import annotations
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
+from sqlalchemy import func, select
 
 from src import mcp_server as m
 from src.core.config import Settings, settings
 from src.core.db import SessionLocal
-from src.models import Ticket
+from src.models import ActivityEvent, Notification, Ticket
 from src.schemas.team import stuck_ticket
 from src.services import daily_service, team_query_service, ticket_service
 
@@ -29,10 +30,12 @@ def as_user(monkeypatch):
     return _set
 
 
+SUNDAY = datetime(2026, 11, 8, 9, tzinfo=UTC)
 MONDAY = datetime(2026, 11, 9, 9, tzinfo=UTC)
 TUESDAY = datetime(2026, 11, 10, 9, tzinfo=UTC)
 TUESDAY_2330_MSK = datetime(2026, 11, 10, 20, 30, tzinfo=UTC)
 WEDNESDAY = datetime(2026, 11, 11, 9, tzinfo=UTC)
+THURSDAY = datetime(2026, 11, 12, 9, tzinfo=UTC)
 
 
 async def _move(actor, ticket_id: int, status: str, at: datetime) -> None:
@@ -132,13 +135,19 @@ async def test_stuck_list_is_team_wide_and_has_no_person_level_flags(client, ali
 # ── Daily blockers feed the stuck list (FLOW-05; D-14) ───────────────────────
 
 
-async def _blocker(user, at: datetime, text: str, *, section: str = "blocker") -> None:
-    """`user` saves their daily of `at`'s team day with `text` in one section."""
-    texts = {"progress": None, "blocker": None, "help_": None}
-    texts[section if section != "help" else "help_"] = text
+async def _daily(
+    user, at: datetime, *, progress: str | None = None, blocker: str | None = None, help_=None
+) -> None:
+    """`user` saves a new daily for `at`'s team day (their first save that day)."""
     async with SessionLocal() as db:
-        await daily_service.save_my_post(db, actor=user, revision=None, now=at, **texts)
+        await daily_service.save_my_post(
+            db, actor=user, progress=progress, blocker=blocker, help_=help_, revision=None, now=at
+        )
         await db.commit()
+
+
+async def _blocker(user, at: datetime, text: str) -> None:
+    await _daily(user, at, blocker=text)
 
 
 async def test_tracer_a_blocker_in_todays_daily_flags_the_ticket(alice):
@@ -158,6 +167,198 @@ async def test_tracer_a_blocker_in_todays_daily_flags_the_ticket(alice):
     assert row.daily_blocker.day == date(2026, 11, 13)
     rest = stuck_ticket(row).model_dump(mode="json")
     assert rest["daily_blocker"] == {"user_id": alice.id, "user_name": "Alice", "day": "2026-11-13"}
+
+
+async def test_the_blocker_window_is_today_and_yesterday_by_default(alice, monkeypatch):
+    mon = await _created(alice, "named monday", MONDAY - timedelta(hours=1))
+    tue = await _created(alice, "named tuesday", MONDAY - timedelta(hours=1))
+    wed = await _created(alice, "named wednesday", MONDAY - timedelta(hours=1))
+    await _blocker(alice, MONDAY, f"UL-{mon}")
+    await _blocker(alice, TUESDAY, f"UL-{tue}")
+    await _blocker(alice, WEDNESDAY, f"UL-{wed}")
+
+    with _travel(WEDNESDAY + timedelta(hours=1)):
+        status = await _status()
+    assert [r.id for r in status.stuck] == [tue, wed]  # Monday's is two team days ago
+    assert [r.daily_blocker.day for r in status.stuck] == [date(2026, 11, 10), date(2026, 11, 11)]
+
+    monkeypatch.setattr(settings, "DAILY_BLOCKER_WINDOW_DAYS", 1)
+    with _travel(WEDNESDAY + timedelta(hours=1)):
+        status = await _status()
+    assert [r.id for r in status.stuck] == [wed]
+
+
+def test_the_blocker_window_defaults_to_two_days(monkeypatch):
+    monkeypatch.delenv("DAILY_BLOCKER_WINDOW_DAYS", raising=False)
+    assert Settings().DAILY_BLOCKER_WINDOW_DAYS == 2
+    monkeypatch.setenv("DAILY_BLOCKER_WINDOW_DAYS", "14")
+    assert Settings().DAILY_BLOCKER_WINDOW_DAYS == 14
+
+
+@pytest.mark.parametrize("value", ["0", "15", "soon"])
+def test_the_blocker_window_is_bounded(monkeypatch, value):
+    monkeypatch.setenv("DAILY_BLOCKER_WINDOW_DAYS", value)
+    with pytest.raises(ValueError):
+        Settings()
+
+
+async def test_only_open_tickets_are_flagged_whatever_their_status(alice):
+    ids = {
+        s: await _created(alice, s.lower(), MONDAY, status=s)
+        for s in ("DONE", "WONTFIX", "TODO", "BACKLOG", "IDEA")
+    }
+    await _blocker(alice, FRIDAY, " ".join(f"UL-{i}" for i in ids.values()))
+
+    with _travel(FRIDAY):
+        status = await _status()
+
+    # Blocker-only rows (A7): any open status, by mention time, then id; never DONE / WONTFIX.
+    assert [(r.id, r.status) for r in status.stuck] == [
+        (ids["TODO"], "TODO"),
+        (ids["BACKLOG"], "BACKLOG"),
+        (ids["IDEA"], "IDEA"),
+    ]
+    assert all(r.reasons == ["daily_blocker"] for r in status.stuck)
+    assert all(r.stuck_days == 4 for r in status.stuck)  # the real age, from Monday's creation
+
+
+async def test_progress_and_help_mentions_do_not_flag(alice):
+    a = await _created(alice, "in progress", MONDAY, status="IN_PROGRESS", assignees=(alice,))
+    b = await _created(alice, "needs help", MONDAY, assignees=(alice,))
+    await _move(alice, a, "IN_REVIEW", FRIDAY - timedelta(hours=2))
+    await _daily(alice, FRIDAY, progress=f"UL-{a} almost there", help_=f"UL-{b} who knows SSO?")
+
+    with _travel(FRIDAY):
+        status = await _status()
+
+    assert status.stuck == []
+    card = next(p for p in status.people if p.user.id == alice.id)
+    assert [(t.id, t.reasons, t.daily_blocker) for t in card.in_review] == [(a, [], None)]
+
+
+async def test_the_newest_mention_names_who_flagged_it(alice, bob):
+    t1 = await _created(alice, "named twice", MONDAY)
+    t2 = await _created(alice, "named twice today", MONDAY)
+    await _blocker(alice, TUESDAY, f"UL-{t1}")
+    await _blocker(bob, WEDNESDAY - timedelta(hours=2), f"UL-{t1} UL-{t2}")
+    await _blocker(alice, WEDNESDAY, f"UL-{t2}")  # the same day, saved later
+
+    with _travel(WEDNESDAY + timedelta(hours=1)):
+        status = await _status()
+
+    rows = {r.id: r for r in status.stuck}
+    assert rows[t1].daily_blocker is not None and rows[t2].daily_blocker is not None
+    assert (rows[t1].daily_blocker.user_name, rows[t1].daily_blocker.day) == (
+        "Bob",
+        date(2026, 11, 11),
+    )
+    assert rows[t2].daily_blocker.user_id == alice.id  # the later save wins the tie on the day
+
+
+async def test_an_age_stuck_ticket_named_in_a_daily_keeps_its_row_and_gains_the_reason(alice):
+    t = await _created(alice, "old wip", SUNDAY, status="IN_PROGRESS", assignees=(alice,))
+    await _blocker(alice, FRIDAY, f"UL-{t} still waiting")
+
+    with _travel(FRIDAY):
+        status = await _status()
+
+    assert len(status.stuck) == 1  # one row, never twice
+    row = status.stuck[0]
+    assert (row.id, row.stuck_days, row.reasons) == (t, 5, ["age", "daily_blocker"])
+    assert row.last_status_change_on == date(2026, 11, 8)
+    assert row.daily_blocker is not None and row.daily_blocker.user_name == "Alice"
+    card = next(p for p in status.people if p.user.id == alice.id)
+    assert [(c.id, c.stuck_days, c.reasons) for c in card.current] == [
+        (t, 5, ["age", "daily_blocker"])
+    ]
+
+
+async def test_age_rows_come_first_then_blocker_rows_by_mention_time(alice, bob):
+    newer_age = await _created(alice, "age 4", MONDAY, status="IN_PROGRESS", assignees=(alice,))
+    older_age = await _created(bob, "age 5", SUNDAY, status="BLOCKED", assignees=(bob,))
+    named_late = await _created(alice, "named late", MONDAY)
+    named_early = await _created(alice, "named early", MONDAY)
+    await _blocker(bob, FRIDAY - timedelta(hours=3), f"UL-{named_early}")
+    await _blocker(alice, FRIDAY - timedelta(hours=1), f"UL-{named_late} UL-{newer_age}")
+
+    with _travel(FRIDAY):
+        status = await _status()
+
+    assert [(r.id, r.reasons) for r in status.stuck] == [
+        (older_age, ["age"]),  # the age part exactly as before: oldest change first
+        (newer_age, ["age", "daily_blocker"]),
+        (named_early, ["daily_blocker"]),  # then by mention time, oldest first (not by id)
+        (named_late, ["daily_blocker"]),
+    ]
+    assert [r.stuck_days for r in status.stuck] == [5, 4, 4, 4]
+
+
+async def _db_state() -> tuple[int, int, list[tuple[int, str, datetime]]]:
+    async with SessionLocal() as db:
+        events = (await db.execute(select(func.count()).select_from(ActivityEvent))).scalar_one()
+        notes = (await db.execute(select(func.count()).select_from(Notification))).scalar_one()
+        tickets = (
+            await db.execute(
+                select(Ticket.id, Ticket.status, Ticket.updated_at).order_by(Ticket.id)
+            )
+        ).all()
+    return events, notes, [tuple(t) for t in tickets]
+
+
+async def test_naming_a_blocker_writes_nothing_to_tickets(alice, bob):
+    wip = await _created(alice, "wip", WEDNESDAY, status="IN_PROGRESS", assignees=(bob,))
+    todo = await _created(alice, "todo", WEDNESDAY, assignees=(bob,))
+    with _travel(FRIDAY):
+        await _status()  # the week's cycle exists before the baseline
+    before = await _db_state()
+
+    await _blocker(alice, FRIDAY, f"UL-{wip} and UL-{todo} wait on @bob")
+    with _travel(FRIDAY):
+        status = await _status()
+        async with SessionLocal() as db:
+            await team_query_service.my_work(db, actor=bob)
+            await db.commit()
+
+    assert {r.id for r in status.stuck} == {wip, todo}
+    assert await _db_state() == before  # no event, no notification, no status (never BLOCKED)
+
+
+async def test_a_person_card_row_named_today_keeps_stuck_days_null(alice):
+    t = await _created(alice, "moved yesterday", MONDAY, assignees=(alice,))
+    await _move(alice, t, "IN_PROGRESS", THURSDAY)
+    await _blocker(alice, FRIDAY, f"UL-{t}")
+
+    with _travel(FRIDAY):
+        status = await _status()
+
+    card = next(p for p in status.people if p.user.id == alice.id)
+    row = card.current[0]
+    assert (row.id, row.stuck_days, row.reasons) == (t, None, ["daily_blocker"])
+    assert row.daily_blocker is not None and row.daily_blocker.day == date(2026, 11, 13)
+    assert [(r.id, r.stuck_days) for r in status.stuck] == [(t, 1)]  # the real age
+
+
+async def test_mcp_team_status_carries_the_daily_blocker_like_rest(
+    client, alice, bob, login, as_user
+):
+    t = await _created(alice, "fresh wip", THURSDAY, status="IN_PROGRESS", assignees=(alice,))
+    await _blocker(bob, FRIDAY - timedelta(hours=1), f"UL-{t} needs the staging DB")
+    with _travel(FRIDAY):
+        rest = await _rest(client, login, alice, "/team/status")
+        as_user(alice)
+        mcp = await m.team_status()
+    assert mcp == rest
+    flag = {"user_id": bob.id, "user_name": "Bob", "day": "2026-11-13"}
+    assert [(r["id"], r["reasons"], r["daily_blocker"]) for r in mcp["stuck"]] == [
+        (t, ["daily_blocker"], flag)
+    ]
+    assert mcp["stuck"][0]["stuck_days"] == 1
+    current = mcp["people"][0]["current"][0]
+    assert (current["stuck_days"], current["reasons"], current["daily_blocker"]) == (
+        None,
+        ["daily_blocker"],
+        flag,
+    )
 
 
 # ── Cycle progress (D-16, edge row 17) ───────────────────────────────────────
