@@ -49,9 +49,9 @@ export const skipsRemovedLinks = (r: TzImportReport) =>
   r.links.skipped_removed > 0 || r.link_skips.length > 0
 
 // The file's field names → the words the lead reads (UI-SPEC "Details"); an unknown one as sent.
+// The server compares only these three (a section is part of the code, so it never differs).
 const FIELD_WORD: Record<string, string> = {
   text: 'text',
-  section: 'section',
   optional: 'optional',
   spec_line: 'spec line',
 }
