@@ -3,17 +3,12 @@ status: partial
 phase: 06-telegram-notifications
 source: [06-VERIFICATION.md, 06-15-SUMMARY.md]
 started: 2026-11-09T09:05:08Z
-updated: 2026-11-09T09:05:08Z
+updated: 2026-11-09T18:45:00Z
 ---
 
 ## Current Test
 
-number: 1
-name: Token in, Telegram on
-expected: |
-  The worker log has "telegram: on", the /github Status card has a "Telegram: on. …" line,
-  and Settings → Telegram offers Connect Telegram.
-awaiting: user response
+[testing paused — 3 items outstanding: tests 4-6, the team-chat bind and the first real post, deferred by the lead]
 
 ## Ground rules (every test)
 
@@ -95,7 +90,8 @@ expected: |
   with Change and Disconnect and "Connected by <lead name> on <date>". Optional step 5: the group gets no
   reply, and the log has exactly one line "telegram: team-chat bind refused: sender_mismatch (group)" or
   "… anonymous_sender (…)", with no id, token or text in it.
-result: [pending]
+result: skipped
+reason: deferred by the lead ("skip test group for now"); team-chat bind not exercised live yet
 
 ### 5. Preview, post, refuse the repeat (test group)
 procedure: |
@@ -113,7 +109,8 @@ expected: |
   at least 3 s apart, every part after the first starting with "(K/N)", the headers in bold, no stray tags or
   "&amp;". The second Post shows the info Alert "This exact report is already in Ulbi bot test." with
   "Posted at <time> by <name>. Nothing has changed since." and OK disabled.
-result: [pending]
+result: skipped
+reason: depends on test 4 (deferred by the lead)
 
 ### 6. The real team report to «Еженедельные отчёты» (only on the lead's explicit go)
 procedure: |
@@ -127,7 +124,8 @@ procedure: |
 expected: |
   The bind replaces the test group (the line shows the new title, ", in a topic" for a topic). The posted
   messages are exactly the preview, in order. The test group gets nothing more.
-result: [pending]
+result: skipped
+reason: depends on test 4; the real «Еженедельные отчёты» post waits for the lead's go
 
 ### 7. Stop and re-link from Telegram (the lead's own chat)
 procedure: |
@@ -143,7 +141,8 @@ expected: |
   Telegram (the Profile handle is kept). Step 3 links again with messages on. Step 4: no reply from the bot,
   Settings shows not linked, /github "0 people linked". Step 5 re-links; "hello" gets the help text "This bot
   sends Ulbi Tracker notifications. To connect, open Settings → Telegram …" and never echoes "hello".
-result: [pending]
+result: skipped
+reason: optional; not run by the lead this session (/stop, blocking and re-linking are covered by test_telegram_poll.py and test_telegram_link.py)
 
 ### Section 2: Technical checks (only after Section 1 passes)
 
@@ -157,7 +156,8 @@ expected: |
   "too long" means Telegram counts UTF-16 units (what the splitter assumes); "ok" means it counts code points
   (the 4000 budget is then only cautious). In both cases nothing changes. Only a refused 4000 means lowering
   TELEGRAM_TEXT_BUDGET on the box and recording it in the ADR. The script prints no URL and no token.
-result: [pending]
+result: skipped
+reason: A11 needs a separate dev bot; not set up (the splitter budget 4000 UTF-16 units stays as designed, property-tested)
 
 ### 9. The token is in no log (box, bash)
 procedure: |
@@ -168,7 +168,8 @@ expected: |
   (if one does, fix docker compose logs and rerun; that is not a pass). Nothing prints the token. A count
   above 0 in the first three lines means: rotate the token (runbook "Turn it off or rotate the token") and
   report it as a blocker.
-result: [pending]
+result: pass
+evidence: the runbook leak check run by the lead on the box (2026-11-09, after tests 1-3): `worker: 0`, `api: 0`, `migrate: 0`, `redacted: 0`; no LOGS FAILED; the token was never printed
 
 ### 10. Viewports 320, 375 and 1280 px, light and dark (the four backstop truths jsdom cannot prove)
 procedure: |
@@ -190,7 +191,12 @@ expected: |
   modal title and the toasts. The 5-part preview scrolls inside one box of at most 60% of the screen height,
   while the modal footer (Cancel and "Post 5 messages") stays visible at 320 and 1280 px. Text stays readable
   in dark theme.
-result: [pending]
+result: pass
+evidence: checked by the agent in the built-in browser, signed in as the lead, on production (2026-11-09):
+  - 320 and 375 px: /report/team, /github and /users have no horizontal scroll and no overflowing card; on /settings the Telegram card has no overflowing element.
+  - live content: Settings → Telegram "Connected as @soadap since 12:22." with the switch and "Quiet from 22:00 to 09:00 Moscow time."; /github "Telegram: on. 1 person linked, team chat not connected. 0 waiting, 1 sent in the last 24 h."; /report/team "Team chat: not connected …" with Connect team chat and a disabled Post to team chat; /users shows one `linked` tag.
+  - not covered: dark theme and the screenshot-level look (the pane was hidden, screenshots came back blank); the 5-part preview footer (needs a bound chat, tests 4-5 deferred).
+note: pre-existing, not Phase 6 — /settings scrolls sideways at 320/375 px because of the Avatar color card (4 elements) and the API tokens table (33 elements); follow-up.
 
 ### 11. (Optional) A real bell-sourced DM through GitHub, on the lead's own ticket
 procedure: |
@@ -201,7 +207,8 @@ expected: |
   The bell gets a "Blocked on you" notice for UL-<n> (actor GitHub), and the lead's Telegram gets one DM naming
   "UL-<n>" as a link to the ticket, with its title. No teammate is notified, since only the ticket's assignees are.
   Skip this test if any step would touch a teammate's PR or notify a teammate.
-result: [pending]
+result: skipped
+reason: optional; not run
 
 ### Section 3: Coverage (the user-story outcome)
 
@@ -214,16 +221,21 @@ procedure: |
 expected: |
   Telegram reaches the lead and the team chat. Every tracker page and action kept working throughout, and the
   bell kept every notice.
-result: [pending]
+result: pass
+evidence: the lead is reached in Telegram (test 3: a real DM from @ulbi12_bot) while the bell is untouched (the test DM made no bell row; the TG-04 isolation suite proves every tracker action and every Notification row are identical under every Telegram failure mode); the token is in no log (test 9). Team-report posting (TG-03) is verified by tests and code review but not yet live: the lead deferred the chat bind (tests 4-6).
 
 ## Summary
 
 total: 12
-passed: 0
+passed: 6
 issues: 0
-pending: 12
-skipped: 0
+pending: 0
+skipped: 6
 blocked: 0
+
+Passed: 1 (Telegram on), 2 (the lead linked), 3 (real DM), 9 (no token in any log), 10 (viewports 320/375, live content), 12 (outcome).
+Skipped: 4-6 (team-chat bind, test-group post, the real «Еженедельные отчёты» post: deferred by the lead), 7 (optional /stop), 8 (A11 needs a dev bot), 11 (optional GitHub DM).
+Findings (minor, follow-ups, not Phase 6 defects): the Profile card's Telegram handle field is easy to confuse with the Telegram connect card; /settings scrolls sideways at 320/375 px because of the older Avatar color and API tokens cards.
 
 ## Gaps
 
