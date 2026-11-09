@@ -3290,6 +3290,35 @@
         "title": "QueueCounts",
         "type": "object"
       },
+      "QuietHours": {
+        "description": "The DM quiet window in `TEAM_TZ` (A19): `start`/`end` as `HH:MM`, the zone name, and a\ndisplay `label` such as \"22:00–09:00 Moscow time\" (an en dash), which the Settings copy\ninterpolates.",
+        "properties": {
+          "end": {
+            "title": "End",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          },
+          "tz": {
+            "title": "Tz",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "tz",
+          "label"
+        ],
+        "title": "QuietHours",
+        "type": "object"
+      },
       "RefreshResponse": {
         "properties": {
           "access_token": {
@@ -4437,6 +4466,115 @@
           "stuck_days"
         ],
         "title": "TeamTicket",
+        "type": "object"
+      },
+      "TelegramLinkResponse": {
+        "description": "`https://t.me/<bot>?start=<token>`: single use, 30 minutes (D-02).",
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "expires_at"
+        ],
+        "title": "TelegramLinkResponse",
+        "type": "object"
+      },
+      "TelegramMeResponse": {
+        "description": "`enabled` is false when the server has no bot token (D-26). `bot_username` is the name the\nworker cached from `getMe` (null until then). `handle_mismatch` is a neutral hint: the bound\nTelegram username differs from the profile `telegram_handle` (D-01). `quiet_hours` is null\nwhen quiet hours are off.",
+        "properties": {
+          "bot_username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bot Username"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "handle_mismatch": {
+            "title": "Handle Mismatch",
+            "type": "boolean"
+          },
+          "linked": {
+            "title": "Linked",
+            "type": "boolean"
+          },
+          "linked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Linked At"
+          },
+          "notify": {
+            "title": "Notify",
+            "type": "boolean"
+          },
+          "quiet_hours": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuietHours"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "telegram_handle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Telegram Handle"
+          },
+          "telegram_username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Telegram Username"
+          }
+        },
+        "required": [
+          "enabled",
+          "bot_username",
+          "linked",
+          "telegram_username",
+          "linked_at",
+          "notify",
+          "handle_mismatch",
+          "telegram_handle",
+          "quiet_hours"
+        ],
+        "title": "TelegramMeResponse",
         "type": "object"
       },
       "TemporaryPasswordResponse": {
@@ -8248,6 +8386,60 @@
         "summary": "Team Status",
         "tags": [
           "team"
+        ]
+      }
+    },
+    "/telegram/link": {
+      "post": {
+        "description": "A one-time `https://t.me/<bot>?start=<token>` link, valid 30 minutes; issuing again\nsupersedes the older unused one. 503 `telegram_unavailable` when Telegram is off or not\nready; 429 `rate_limited` after 10 links in an hour.",
+        "operationId": "create_telegram_link",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramLinkResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Telegram Link",
+        "tags": [
+          "telegram"
+        ]
+      }
+    },
+    "/telegram/me": {
+      "get": {
+        "description": "The caller's own Telegram state: whether Telegram is on, the bot's name, whether the\ncaller is linked (and as whom, since when), the DM switch, the handle-mismatch hint and the\nquiet hours. Never a chat id.",
+        "operationId": "get_telegram_me",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramMeResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Telegram Me",
+        "tags": [
+          "telegram"
         ]
       }
     },

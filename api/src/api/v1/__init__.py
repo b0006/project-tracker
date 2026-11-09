@@ -17,6 +17,7 @@ from . import (
     reports,
     search,
     team,
+    telegram,
     tickets,
     users,
 )
@@ -43,6 +44,8 @@ router.include_router(github.router, tags=["github"])
 # /docs/tree and /docs/pages/by-path/{path:path} (Phase 5). Later sub-resources use
 # /docs/pages/{page_id:int}/…, so the by-path splat never swallows them (RESEARCH Pitfall 4).
 router.include_router(docs.router, prefix="/docs", tags=["docs"])
+# The caller's own Telegram link (Phase 6, D-24): /telegram/me, /telegram/link, /telegram/notify.
+router.include_router(telegram.router, prefix="/telegram", tags=["telegram"])
 router.include_router(health.router, tags=["health"])
 router.include_router(csp_report.router, tags=["csp"])
 # Public, HMAC-verified GitHub receiver (D-08); hidden from the schema like csp-report.

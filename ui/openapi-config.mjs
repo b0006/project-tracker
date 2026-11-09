@@ -12,8 +12,8 @@ const config = {
   exportName: 'trackerApi',
   hooks: { queries: true, lazyQueries: true, mutations: true },
   tag: true,
-  // Only the auth, users, cycles, reports, team, github and docs tags. Other endpoints are still
-  // hand-written per entity (D-33), and generating them would collide with those names. The
+  // Only the auth, users, cycles, reports, team, github, docs and telegram tags. Other endpoints
+  // are still hand-written per entity (D-33), and generating them would collide with those names. The
   // api-tokens router has its own tag. Cycle handler names (getCycle, listCycles, cycleHistory, closeCycle) and report
   // handler names (getMyReport, saveReport, regenerateReport, submitReport) are distinct from
   // every hand-written endpoint, and so are the team handler names (teamStatus, getMyWork,
@@ -24,10 +24,12 @@ const config = {
   // handler names (listDocTree, getDocPage, and later searchDocs, createDocPage, saveDocPage,
   // listDocVersions, getDocVersion, archiveDocPage, unarchiveDocPage, listDocComments,
   // addDocComment, editDocComment, deleteDocComment, listDocBacklinks) never collide with the
-  // hand-written endpoints either; 'docs' joins addTagTypes the same way.
+  // hand-written endpoints either; 'docs' joins addTagTypes the same way. The telegram handler
+  // names (getTelegramMe, createTelegramLink, deleteTelegramLink, setTelegramNotify, and later
+  // the team-chat ones) never collide with a hand-written endpoint; 'telegram' joins addTagTypes.
   filterEndpoints: (_name, def) =>
     (def.operation.tags ?? []).some((t) =>
-      ['auth', 'users', 'cycles', 'reports', 'team', 'github', 'docs'].includes(t),
+      ['auth', 'users', 'cycles', 'reports', 'team', 'github', 'docs', 'telegram'].includes(t),
     ),
 }
 

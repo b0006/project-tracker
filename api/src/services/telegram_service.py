@@ -10,6 +10,10 @@ the REST handler owns the transaction.
 - `issue_link_token`: a one-time `/start` (`user_link`) or team-chat (`team_chat`) token. The raw
   token is returned once to the caller and never stored or logged; the table keeps its sha256
   (`hash_secret`). Issuing supersedes the user's unused tokens of that purpose (D-02).
+- `me`, `create_user_link`, `quiet_hours_view` (REST, D-24, A19): the caller's own view and the
+  one-time `t.me` deep link, built from the bot username the worker cached; the API never calls
+  Telegram (D-16). 503 `telegram_unavailable` without a token or a cached name, 429
+  `rate_limited` above `LINK_TOKENS_PER_HOUR` (counted in the DB).
 - `record_bot_identity`, `poll_offset`: the worker's cached `getMe` answer and the `getUpdates`
   offset.
 - `apply_updates`: one `getUpdates` batch, applied in the caller's one transaction together with
@@ -37,6 +41,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.config import settings
+from ..core.errors import RateLimitedError, ServiceUnavailableError
 from ..core.security import hash_secret
 from ..models import Notification, TelegramLinkToken, TelegramState, User
 
@@ -44,6 +49,8 @@ log = logging.getLogger("tracker.telegram")
 
 # A link token lives 30 minutes and works once (D-02).
 LINK_TTL = timedelta(minutes=30)
+# `user_link` tokens one user may be issued per rolling hour, counted in the DB (D-24, T-06-07).
+LINK_TOKENS_PER_HOUR = 10
 
 CONNECTED_TEXT = (
     "Connected to Ulbi Tracker as {name}. You'll get a message when work needs you. "
@@ -133,6 +140,120 @@ async def issue_link_token(
     )
     await db.flush()
     return IssuedTelegramToken(token=token, expires_at=expires_at)
+
+
+# ── the user's own link (REST, D-24) ─────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class QuietHoursView:
+    start: str
+    end: str
+    tz: str
+    label: str
+
+
+@dataclass(frozen=True)
+class TelegramMeView:
+    """The caller's own Telegram state. Never the chat id (D-25)."""
+
+    enabled: bool
+    bot_username: str | None
+    linked: bool
+    telegram_username: str | None
+    linked_at: datetime | None
+    notify: bool
+    handle_mismatch: bool
+    telegram_handle: str | None
+    quiet_hours: QuietHoursView | None
+
+
+_QUIET_RE = re.compile(r"([0-9]{1,2})-([0-9]{1,2})")
+_EN_DASH = "\u2013"
+
+
+def quiet_hours_view() -> QuietHoursView | None:
+    """`TELEGRAM_QUIET_HOURS` (`22-09`) in `TEAM_TZ` as display values (A19); `None` when quiet
+    hours are off. The label joins the hours with an en dash and names the zone by its last
+    segment: "22:00\u201309:00 Moscow time"."""
+    raw = settings.TELEGRAM_QUIET_HOURS.strip()
+    match = _QUIET_RE.fullmatch(raw)
+    if match is None:  # empty (off); the settings validator refuses any other shape
+        return None
+    start = f"{int(match.group(1)):02d}:00"
+    end = f"{int(match.group(2)):02d}:00"
+    tz = settings.TEAM_TZ
+    place = tz.rsplit("/", 1)[-1].replace("_", " ")
+    label = f"{start}{_EN_DASH}{end} {place} time"
+    return QuietHoursView(start=start, end=end, tz=tz, label=label)
+
+
+def _handle_mismatch(user: User) -> bool:
+    """D-01: a neutral hint only. True when the user is linked, both the Telegram username and the
+    profile handle are set, and they differ ignoring case."""
+    if user.telegram_chat_id is None:
+        return False
+    if not user.telegram_username or not user.telegram_handle:
+        return False
+    return user.telegram_username.casefold() != user.telegram_handle.casefold()
+
+
+async def me(db: AsyncSession, *, actor: User) -> TelegramMeView:
+    """The caller's own view (D-24). Only flushes (the state row may be created)."""
+    row = await state(db)
+    return TelegramMeView(
+        enabled=telegram_enabled(),
+        bot_username=row.bot_username,
+        linked=actor.telegram_chat_id is not None,
+        telegram_username=actor.telegram_username,
+        linked_at=actor.telegram_linked_at,
+        notify=bool(actor.telegram_notify),
+        handle_mismatch=_handle_mismatch(actor),
+        telegram_handle=actor.telegram_handle,
+        quiet_hours=quiet_hours_view(),
+    )
+
+
+async def _tokens_since(db: AsyncSession, *, user_id: int, purpose: str, since: datetime) -> int:
+    return (
+        await db.execute(
+            select(func.count())
+            .select_from(TelegramLinkToken)
+            .where(
+                TelegramLinkToken.user_id == user_id,
+                TelegramLinkToken.purpose == purpose,
+                TelegramLinkToken.created_at > since,
+            )
+        )
+    ).scalar_one()
+
+
+async def create_user_link(db: AsyncSession, *, actor: User, now: datetime) -> tuple[str, datetime]:
+    """A one-time `https://t.me/<bot>?start=<token>` deep link for the caller (D-02, D-16).
+
+    The API never calls Telegram: the link is built from the bot username the worker cached.
+    503 `telegram_unavailable` without a bot token or before the worker cached the username;
+    429 `rate_limited` once the caller was issued `LINK_TOKENS_PER_HOUR` links in the last hour
+    (counted in the DB, so a restart resets nothing). The URL holds the raw token: the caller
+    returns it once and never logs it. Only flushes."""
+    if not telegram_enabled():
+        raise ServiceUnavailableError(
+            "telegram_unavailable", "Telegram isn't set up on this server yet."
+        )
+    row = await state(db)
+    if not row.bot_username:
+        raise ServiceUnavailableError(
+            "telegram_unavailable", "Telegram isn't ready yet. Try again in a minute."
+        )
+    issued_last_hour = await _tokens_since(
+        db, user_id=actor.id, purpose="user_link", since=now - timedelta(hours=1)
+    )
+    if issued_last_hour >= LINK_TOKENS_PER_HOUR:
+        raise RateLimitedError(
+            "rate_limited", "Too many Telegram links in an hour. Wait a while and try again."
+        )
+    issued = await issue_link_token(db, user=actor, purpose="user_link", now=now)
+    return f"https://t.me/{row.bot_username}?start={issued.token}", issued.expires_at
 
 
 # ── worker state ─────────────────────────────────────────────────────────────

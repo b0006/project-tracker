@@ -6,6 +6,7 @@ export const addTagTypes = [
   "github",
   "team",
   "reports",
+  "telegram",
   "users",
 ] as const;
 const injectedRtkApi = api
@@ -415,6 +416,19 @@ const injectedRtkApi = api
         query: () => ({ url: `/team/status` }),
         providesTags: ["team"],
       }),
+      createTelegramLink: build.mutation<
+        CreateTelegramLinkApiResponse,
+        CreateTelegramLinkApiArg
+      >({
+        query: () => ({ url: `/telegram/link`, method: "POST" }),
+        invalidatesTags: ["telegram"],
+      }),
+      getTelegramMe: build.query<GetTelegramMeApiResponse, GetTelegramMeApiArg>(
+        {
+          query: () => ({ url: `/telegram/me` }),
+          providesTags: ["telegram"],
+        },
+      ),
       getTicketDevelopment: build.query<
         GetTicketDevelopmentApiResponse,
         GetTicketDevelopmentApiArg
@@ -742,6 +756,12 @@ export type ListSystemJobsApiArg = void;
 export type TeamStatusApiResponse =
   /** status 200 Successful Response */ TeamStatusResponse;
 export type TeamStatusApiArg = void;
+export type CreateTelegramLinkApiResponse =
+  /** status 200 Successful Response */ TelegramLinkResponse;
+export type CreateTelegramLinkApiArg = void;
+export type GetTelegramMeApiResponse =
+  /** status 200 Successful Response */ TelegramMeResponse;
+export type GetTelegramMeApiArg = void;
 export type GetTicketDevelopmentApiResponse =
   /** status 200 Successful Response */ DevelopmentResponse;
 export type GetTicketDevelopmentApiArg = {
@@ -1446,6 +1466,27 @@ export type TeamStatusResponse = {
   stuck_after_days: number;
   today: string;
 };
+export type TelegramLinkResponse = {
+  expires_at: string;
+  url: string;
+};
+export type QuietHours = {
+  end: string;
+  label: string;
+  start: string;
+  tz: string;
+};
+export type TelegramMeResponse = {
+  bot_username: string | null;
+  enabled: boolean;
+  handle_mismatch: boolean;
+  linked: boolean;
+  linked_at: string | null;
+  notify: boolean;
+  quiet_hours: QuietHours | null;
+  telegram_handle: string | null;
+  telegram_username: string | null;
+};
 export type DevBranch = {
   author: GitAuthor;
   drives: boolean;
@@ -1605,6 +1646,9 @@ export const {
   useLazyListSystemJobsQuery,
   useTeamStatusQuery,
   useLazyTeamStatusQuery,
+  useCreateTelegramLinkMutation,
+  useGetTelegramMeQuery,
+  useLazyGetTelegramMeQuery,
   useGetTicketDevelopmentQuery,
   useLazyGetTicketDevelopmentQuery,
   useTakeTicketMutation,
