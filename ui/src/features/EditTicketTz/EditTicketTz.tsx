@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from 'react'
+import { useMemo, useRef, type ReactNode } from 'react'
 import { App, Button, Card, Flex, Grid, Select, Space, Typography, theme } from 'antd'
 import { CloseOutlined, FileDoneOutlined } from '@ant-design/icons'
 import { Link } from 'react-router-dom'
@@ -120,11 +120,20 @@ export const EditTicketTz = ({ ticket }: Props) => {
   const options = useMemo(() => buildTzOptions(allItems ?? [], new Set(refs)), [allItems, refs])
   const atCap = refs.length >= MAX_TZ_REFS
 
+  // `saving` disables the controls only after React re-renders, so a second pick can land in the
+  // gap (a click on the closing dropdown) and would PATCH a list built before the first answer,
+  // unlinking the first pick (UAT 7). This ref is set before the request starts and ignores any
+  // change until the answer is in the cache.
+  const inFlight = useRef(false)
   const send = async (tzRefs: string[]) => {
+    if (inFlight.current) return
+    inFlight.current = true
     try {
       await patch({ id: ticket.id, patch: { tz_refs: tzRefs } }).unwrap()
     } catch (e) {
       message.error(patchErrorContent(e))
+    } finally {
+      inFlight.current = false
     }
   }
   const link = (code: string) => {
@@ -187,9 +196,11 @@ export const EditTicketTz = ({ ticket }: Props) => {
                 notFoundContent="No ТЗ item matches."
                 loading={optionsLoading || saving}
                 disabled={optionsLoading || optionsError || saving || atCap}
-                // Wider than the ~300px column, never wider than the screen (UI-SPEC 320px).
+                // Wider than the ~300px column, never wider than the screen (UI-SPEC 320px). The
+                // picker starts ~37px in on a phone (page + card padding), so 100vw - 48px keeps a
+                // left-aligned popup on screen; 32px let AntD shift it 5px past the left edge (UAT 6).
                 popupMatchSelectWidth={false}
-                styles={{ popup: { root: { maxWidth: 'min(480px, calc(100vw - 32px))' } } }}
+                styles={{ popup: { root: { maxWidth: 'min(480px, calc(100vw - 48px))' } } }}
                 style={{ width: '100%' }}
                 optionRender={(o) => (
                   <span

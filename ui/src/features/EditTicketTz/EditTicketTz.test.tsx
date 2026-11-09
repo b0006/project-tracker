@@ -566,6 +566,23 @@ describe('EditTicketTz: unlink, the cap, every state and every failure (D-10, D-
     expect(screen.getByRole('button', { name: 'Unlink TZ-FE-01' })).toBeDisabled()
   })
 
+  it('a second change landing before the controls re-render as disabled sends nothing (UAT 7)', async () => {
+    server = withLinks(['TZ-CHAT-03', 'TZ-FE-01'])
+    patchAnswer = () => new Promise<Response>(() => {})
+    renderCard()
+    const first = await screen.findByRole('button', { name: 'Unlink TZ-CHAT-03' })
+    const second = screen.getByRole('button', { name: 'Unlink TZ-FE-01' })
+    // Both clicks in one batch: React has not re-rendered `saving` yet, as with a click on the
+    // closing dropdown. The second list would be built without the first change.
+    act(() => {
+      first.click()
+      second.click()
+    })
+    await waitFor(() => expect(patches).toHaveLength(1))
+    await new Promise((r) => setTimeout(r, 0))
+    expect(patches).toEqual([{ tz_refs: ['TZ-FE-01'] }])
+  })
+
   it('unknown_tz_items toasts its line and the codes, then the ticket refetches', async () => {
     patchAnswer = () =>
       json(422, { detail: 'x', code: 'unknown_tz_items', codes: ['TZ-ZZ-01'] })
