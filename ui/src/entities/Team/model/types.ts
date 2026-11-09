@@ -9,6 +9,7 @@ export type {
   TeamTicket,
   TeamAssignee,
   StuckTicket,
+  DailyBlockerRef,
   CycleProgress,
   SpecProgressRow,
   MyWorkResponse as MyWork,

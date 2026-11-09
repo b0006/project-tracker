@@ -150,7 +150,11 @@ export const TeamPage = () => {
     // Waiting for review sits with Stuck: both flag work, never people (U11).
     stuckPart = (
       <>
-        <StuckPanel items={status.stuck} stuckAfterDays={status.stuck_after_days} />
+        <StuckPanel
+          items={status.stuck}
+          stuckAfterDays={status.stuck_after_days}
+          today={status.today}
+        />
         <WaitingForReviewPanel items={status.prs_waiting_review ?? []} />
       </>
     )

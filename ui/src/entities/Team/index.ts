@@ -8,6 +8,7 @@ export type {
   TeamTicket,
   TeamAssignee,
   StuckTicket,
+  DailyBlockerRef,
   CycleProgress,
   SpecProgressRow,
   MyWork,
@@ -18,6 +19,8 @@ export type {
 // them only through this barrel. Run `npm run codegen` after changing a team route.
 export { useTeamStatusQuery, useSpecProgressQuery, useGetMyWorkQuery } from '@/shared/api'
 export { StuckTag } from './ui/StuckTag'
+export { DailyBlockerTag } from './ui/DailyBlockerTag'
+export { showsAgeReason, blockerDayLabel } from './lib/stuckReasons'
 export { CycleProgressCard } from './ui/CycleProgressCard'
 // Moved to shared/lib (it has no Team knowledge); re-exported for the Team page panels.
 export { progressFill } from '@/shared/lib/progressFill'

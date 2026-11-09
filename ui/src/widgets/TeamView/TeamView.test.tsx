@@ -429,7 +429,7 @@ describe('StuckPanel', () => {
     expect(screen.getByText('Stuck')).toBeInTheDocument()
     expect(
       screen.getByText(
-        'Tickets in progress, in review or blocked with no status change for 3 days or more. Oldest first.',
+        'Tickets in progress, in review or blocked with no status change for 3 days or more, and open tickets named as a blocker in a daily since yesterday. Oldest first.',
       ),
     ).toBeInTheDocument()
     const links = screen.getAllByRole('link').map((a) => a.textContent)
@@ -445,9 +445,55 @@ describe('StuckPanel', () => {
     renderIn(<StuckPanel items={[]} stuckAfterDays={4} />)
     expect(
       screen.getByText(
-        'Nothing is stuck. Every ticket in progress, in review or blocked changed status in the last 4 days.',
+        'Nothing is stuck. Every ticket in progress, in review or blocked changed status in the last 4 days, and no daily since yesterday names an open ticket as a blocker.',
       ),
     ).toBeInTheDocument()
+  })
+
+  it('shows a ticket named as a blocker in a daily with who named it, without an age line (D-14)', () => {
+    renderIn(
+      <StuckPanel
+        items={[
+          stuck(30, 'Payments API', {
+            stuck_days: 1,
+            status: 'TODO',
+            reasons: ['daily_blocker'],
+            daily_blocker: { user_id: 5, user_name: 'Olya', day: '2026-11-12' },
+          }),
+        ]}
+        stuckAfterDays={3}
+        today="2026-11-12"
+      />,
+    )
+    const row = screen.getByRole('link', { name: 'Payments API' }).closest('div') as HTMLElement
+    expect(within(row).getByText("Blocker in Olya's daily · today")).toBeInTheDocument()
+    expect(within(row).queryByText(/No status change/)).not.toBeInTheDocument()
+    expect(within(row).getByRole('img', { name: "Named as a blocker in Olya's daily today" }))
+      .toHaveTextContent('Daily blocker')
+  })
+
+  it('keeps the age line and adds the blocker line when a row has both reasons', () => {
+    renderIn(
+      <StuckPanel
+        items={[
+          stuck(31, 'Old migration', {
+            stuck_days: 6,
+            reasons: ['age', 'daily_blocker'],
+            daily_blocker: { user_id: 5, user_name: 'Olya', day: '2026-11-11' },
+          }),
+          stuck(32, 'Search API', { stuck_days: 4, reasons: ['age'], daily_blocker: null }),
+        ]}
+        stuckAfterDays={3}
+        today="2026-11-12"
+      />,
+    )
+    const both = screen.getByRole('link', { name: 'Old migration' }).closest('div') as HTMLElement
+    expect(within(both).getByText('No status change for 6 days')).toBeInTheDocument()
+    expect(within(both).getByText("Blocker in Olya's daily · yesterday")).toBeInTheDocument()
+    const age = screen.getByRole('link', { name: 'Search API' }).closest('div') as HTMLElement
+    expect(within(age).getByText('No status change for 4 days')).toBeInTheDocument()
+    expect(within(age).queryByText(/Blocker in/)).not.toBeInTheDocument()
+    expect(within(age).queryByText('Daily blocker')).not.toBeInTheDocument()
   })
 })
 
