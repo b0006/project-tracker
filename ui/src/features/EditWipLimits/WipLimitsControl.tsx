@@ -206,8 +206,9 @@ const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
   const wip = changedWip(base, form)
   const wipChanged = Object.keys(wip).length > 0
   // A pending Add-override selection (a teammate picked or a number typed, not yet added) is
-  // staged too: a refetch must not wipe it, and Discard changes clears it.
-  const pendingAdd = addUser !== undefined || addValue !== prefill(base)
+  // staged too: a refetch must not wipe it, and Discard changes or the row's Clear link clears it.
+  // A row with no teammate and an empty number is cleared, whatever the prefill was.
+  const pendingAdd = addUser !== undefined || (addValue !== null && addValue !== prefill(base))
   // A complete Add row (a teammate and a number in range) is saved with the rest, as if Add
   // override had been clicked; an incomplete one blocks Save until it is added or cleared, so
   // nothing the form shows as staged is silently dropped.
@@ -572,6 +573,11 @@ const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
         >
           Add override
         </Button>
+        {pendingAdd && (
+          <Button type="link" size={linkSize} onClick={clearAdd} disabled={saving}>
+            Clear
+          </Button>
+        )}
       </Flex>
     </Flex>
   )

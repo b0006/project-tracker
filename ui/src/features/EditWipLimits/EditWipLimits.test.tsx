@@ -539,7 +539,7 @@ describe('WipLimitsControl', () => {
     expect(saveButton()).toBeEnabled()
   })
 
-  it('blocks Save limits while a number is typed in the Add row with no teammate', async () => {
+  it('blocks Save limits while a number is typed in the Add row with no teammate; Clear gets out', async () => {
     serve()
     renderControl('lead')
     await screen.findByLabelText('Per person')
@@ -548,6 +548,32 @@ describe('WipLimitsControl', () => {
     type('New personal limit', '4')
     expect(screen.getByText('Add or clear the new override first.')).toBeInTheDocument()
     expect(saveButton()).toBeDisabled()
+
+    // The row's own Clear link (R3 WR-01): the row goes back to the prefill, Save comes back.
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
+    expect(screen.queryByText('Add or clear the new override first.')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Clear' })).not.toBeInTheDocument()
+    expect(screen.getByLabelText('New personal limit')).toHaveValue('2')
+    expect(saveButton()).toBeEnabled()
+    fireEvent.click(saveButton())
+    await waitFor(() => expect(patches()).toHaveLength(1))
+    expect(patches()[0].body).not.toHaveProperty('overrides')
+  })
+
+  it('counts an Add row with no teammate and an empty number as cleared', async () => {
+    serve()
+    renderControl('lead')
+    await screen.findByLabelText('Per person')
+    type('Review queue', '6')
+    openOverrides()
+    type('New personal limit', '4')
+    expect(saveButton()).toBeDisabled()
+    type('New personal limit', '')
+    expect(screen.queryByText('Add or clear the new override first.')).not.toBeInTheDocument()
+    expect(saveButton()).toBeEnabled()
+    fireEvent.click(saveButton())
+    await waitFor(() => expect(patches()).toHaveLength(1))
+    expect(patches()[0].body).not.toHaveProperty('overrides')
   })
 
   it('never lets an older cached answer replace the one a save returned', async () => {
