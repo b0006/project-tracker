@@ -10,4 +10,8 @@ export type {
   TzItemList,
   TzTicketRef,
   TzItemPatch,
+  TzImportReport,
+  TzImportItemRow,
+  TzImportLinkSkip,
+  TzImportRequest,
 } from '@/shared/api'

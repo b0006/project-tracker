@@ -12,6 +12,10 @@ import { trackerApi } from '@/shared/api'
 //   tickets that link the item: their ТЗ card shows the item's status, so the ticket tags go too.
 //   A failed PATCH still refetches: `not_found` or `forbidden` mean the server moved on, and the
 //   refetch shows it.
+// - the import (`importTz`) invalidates only when it applied: a preview writes nothing, and a
+//   failed apply wrote nothing (the import is one transaction). An applied import creates items
+//   and links on many tickets, so the overview, every item list, every ticket (its ТЗ card and
+//   Activity) and the ticket lists refetch.
 trackerApi.enhanceEndpoints({
   endpoints: {
     getTzOverview: {
@@ -25,6 +29,12 @@ trackerApi.enhanceEndpoints({
     },
     updateTzItem: {
       invalidatesTags: ['TzOverview', 'TzItems', 'Ticket'],
+    },
+    importTz: {
+      invalidatesTags: (result, _e, { tzImportRequest }) =>
+        result && tzImportRequest.apply === true
+          ? ['TzOverview', 'TzItems', 'Ticket', { type: 'TicketList', id: 'LIST' }]
+          : [],
     },
   },
 })

@@ -9,6 +9,7 @@ import {
   type TzStatus,
 } from '@/entities/TzItem'
 import { selectIsLead } from '@/entities/User'
+import { ImportTzButton } from '@/features/ImportTz'
 import { APP_NAME } from '@/shared/const/app'
 import { useDocumentTitle } from '@/shared/lib/hooks'
 import {
@@ -77,8 +78,8 @@ const writeFilter = <K extends keyof TzFilters>(
 /**
  * `/tz` (D-13): the ТЗ coverage for every signed-in user. It always says what is going on:
  * loading, failed with a way to retry, no ТЗ yet, or the coverage (with a warning when a refresh
- * failed). Members read it; the lead's controls arrive with later plans and hide by role
- * (absent, not disabled).
+ * failed). Members read it; the lead's controls (Import ТЗ in the header and in the empty page,
+ * the status Selects) hide by role (absent, not disabled).
  */
 export const TzPage = () => {
   const { token } = theme.useToken()
@@ -155,7 +156,14 @@ export const TzPage = () => {
     body = <TzCoverageSkeleton />
   } else {
     // The empty state ("No ТЗ yet") is the widget's, and with it the items request is skipped.
-    body = <TzCoverage data={data} isLead={isLead} items={items} />
+    body = (
+      <TzCoverage
+        data={data}
+        isLead={isLead}
+        emptyActions={isLead ? <ImportTzButton primary /> : undefined}
+        items={items}
+      />
+    )
   }
 
   return (
@@ -170,19 +178,23 @@ export const TzPage = () => {
             has picked up yet.
           </Text>
         </div>
-        <Flex vertical gap={4}>
-          {/* AntD draws the selected segment on colorBgElevated, never colorPrimary (UI-SPEC). */}
-          <Segmented<Scope>
-            aria-label="Scope"
-            options={SCOPE_OPTIONS}
-            value={scope}
-            onChange={setScope}
-          />
-          {scope === 'required' ? (
-            <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-              Optional items (VOICE) are left out.
-            </Text>
-          ) : null}
+        <Flex gap={8} align="flex-start" wrap>
+          <Flex vertical gap={4}>
+            {/* AntD draws the selected segment on colorBgElevated, never colorPrimary (UI-SPEC). */}
+            <Segmented<Scope>
+              aria-label="Scope"
+              options={SCOPE_OPTIONS}
+              value={scope}
+              onChange={setScope}
+            />
+            {scope === 'required' ? (
+              <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
+                Optional items (VOICE) are left out.
+              </Text>
+            ) : null}
+          </Flex>
+          {/* The lead's import, after the scope switch (D-12); members never see it. */}
+          {isLead && <ImportTzButton />}
         </Flex>
       </Flex>
       {isError && data ? (

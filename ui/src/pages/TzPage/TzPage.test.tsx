@@ -132,20 +132,40 @@ interface MockOptions {
   item?: Record<string, TzItemRow>
   /** Answers PATCH /tz/items/{code} in turn (the last repeats); a 200 answers the patched row. */
   write?: WriteReply[]
+  /** Answers POST /tz/import in turn (the last repeats). */
+  imports?: { status: number; body: unknown }[]
 }
+
+/** Every POST /tz/import body. */
+const importPosts: unknown[] = []
+
+beforeEach(() => {
+  importPosts.length = 0
+})
 
 /** `replies` answer GET /tz in turn; the last one repeats. */
 const mockFetch = (
   replies: Reply | Reply[],
-  { items = [[]], item = {}, write = [{ status: 200 }] }: MockOptions = {},
+  {
+    items = [[]],
+    item = {},
+    write = [{ status: 200 }],
+    imports = [{ status: 404, body: { detail: 'nope', code: 'not_found' } }],
+  }: MockOptions = {},
 ) => {
   const nextOverview = inTurn(Array.isArray(replies) ? replies : [replies])
   const nextItems = inTurn(items)
   const nextWrite = inTurn(write)
+  const nextImport = inTurn(imports)
   fetchMock.mockImplementation(async (input: unknown) => {
     const req = input as Request
     const url = new URL(req.url)
     const path = url.pathname.replace(/^\/api\/v1/, '')
+    if (path === '/tz/import' && req.method === 'POST') {
+      importPosts.push(await req.clone().json())
+      const reply = nextImport()
+      return json(reply.status, reply.body)
+    }
     if (req.method !== 'GET') {
       const text = await req.clone().text()
       const body = text ? JSON.parse(text) : null
@@ -867,5 +887,125 @@ describe('TzPage: the lead hint and the member view', () => {
     await itemLi('TZ-CHAT-03')
     expect(screen.getByText(markup)).toBeInTheDocument()
     expect(document.querySelector('img')).toBeNull()
+  })
+})
+
+// The real file's first preview after the roadmap import (05.3-05), and its apply.
+const tzImportReport = (applied: boolean) => ({
+  applied,
+  items: { create: 191, unchanged: 0, differs: 0 },
+  item_rows: [],
+  links: { add: 283, already: 0, skipped_removed: 0 },
+  link_skips: [],
+  tickets_touched: 110,
+  warnings: [],
+})
+
+const TZ_DOCUMENT = { tz_requirements: [] }
+
+/** A picked roadmap file whose `text()` jsdom can read. */
+const roadmapFile = () => {
+  const content = JSON.stringify(TZ_DOCUMENT)
+  const file = new File([content], 'slack-analog-roadmap.json', { type: 'application/json' })
+  Object.defineProperty(file, 'text', { value: () => Promise.resolve(content) })
+  return file
+}
+
+/** The open Import ТЗ dialog, after a file was picked and previewed. */
+const previewImport = async (button: HTMLElement) => {
+  fireEvent.click(button)
+  const dialog = await screen.findByRole('dialog')
+  const input = dialog.querySelector('input[type="file"]') as HTMLInputElement
+  fireEvent.change(input, { target: { files: [roadmapFile()] } })
+  await within(dialog).findByText('Preview')
+  return dialog
+}
+
+describe('TzPage: tracer, the lead imports the ТЗ', () => {
+  it('lead: Import ТЗ after the Segmented → preview → Apply import → the page refetches', async () => {
+    renderPage([EMPTY, overview()], {
+      role: 'lead',
+      imports: [
+        { status: 200, body: tzImportReport(false) },
+        { status: 200, body: tzImportReport(true) },
+      ],
+    })
+    expect(await screen.findByText('No ТЗ yet')).toBeInTheDocument()
+    const header = screen
+      .getByRole('heading', { level: 3, name: 'ТЗ coverage' })
+      .closest('.ant-flex') as HTMLElement
+    const headerButton = within(header).getByRole('button', { name: /Import ТЗ/ })
+    expect(headerButton).not.toHaveClass('ant-btn-primary')
+    // After the scope switch in the header's reading order.
+    const scope = within(header).getByRole('radiogroup', { name: 'Scope' })
+    expect(
+      scope.compareDocumentPosition(headerButton) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+
+    const dialog = await previewImport(headerButton)
+    expect(importPosts).toEqual([{ document: TZ_DOCUMENT, apply: false }])
+    const summary = [...dialog.querySelectorAll('[data-part="summary-line"]')].map(
+      (el) => el.textContent,
+    )
+    expect(summary).toEqual(['Items: 191 to create', 'Links: 283 to add', 'Tickets: 110 get links'])
+    const before = overviewRequests().length
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply import' }))
+    expect(await within(dialog).findByText('ТЗ imported')).toBeInTheDocument()
+    expect(importPosts).toEqual([
+      { document: TZ_DOCUMENT, apply: false },
+      { document: TZ_DOCUMENT, apply: true },
+    ])
+    expect(
+      within(dialog).getByText('Created 191 items and 283 links on 110 tickets.'),
+    ).toBeInTheDocument()
+    await waitFor(() => expect(overviewRequests().length).toBeGreaterThan(before))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Back to ТЗ' }))
+    // The page shows the coverage at once, without a reload.
+    expect(await screen.findByText('Covered')).toBeInTheDocument()
+    expect(screen.queryByText('No ТЗ yet')).toBeNull()
+  })
+
+  it('lead: the picked file and its document stay out of browser storage and the URL', async () => {
+    localStorage.clear()
+    sessionStorage.clear()
+    renderPage(overview(), {
+      role: 'lead',
+      imports: [{ status: 200, body: tzImportReport(false) }],
+    })
+    await screen.findByText('Covered')
+    await previewImport(screen.getByRole('button', { name: /Import ТЗ/ }))
+    expect(localStorage.length).toBe(0)
+    expect(sessionStorage.length).toBe(0)
+    expect(screen.getByRole('status', { name: 'location' })).toHaveTextContent(/^\/tz$/)
+  })
+
+  it('lead: the empty page offers Import ТЗ as its primary action', async () => {
+    renderPage(EMPTY, { role: 'lead' })
+    expect(await screen.findByText('No ТЗ yet')).toBeInTheDocument()
+    const empty = screen.getByText('No ТЗ yet').closest('.ant-empty') as HTMLElement
+    const action = within(empty).getByRole('button', { name: /Import ТЗ/ })
+    expect(action).toHaveClass('ant-btn-primary')
+    fireEvent.click(action)
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    expect(screen.getByText('Choose a roadmap file')).toBeInTheDocument()
+  })
+
+  it('lead: the populated page has Import ТЗ in the header and no primary button', async () => {
+    renderPage(overview(), { role: 'lead' })
+    await screen.findByText('Covered')
+    expect(screen.getAllByRole('button', { name: /Import ТЗ/ })).toHaveLength(1)
+    expect(document.querySelector('.ant-btn-primary')).toBeNull()
+  })
+
+  it.each([
+    ['the populated page', overview()],
+    ['the empty page', EMPTY],
+  ])('member: no Import ТЗ anywhere on %s', async (_name, reply) => {
+    renderPage(reply)
+    await screen.findByRole('heading', { level: 3, name: 'ТЗ coverage' })
+    await waitFor(() => expect(overviewRequests()).toHaveLength(1))
+    await screen.findByText(reply === EMPTY ? 'No ТЗ yet' : 'Covered')
+    expect(screen.queryByRole('button', { name: /Import ТЗ/ })).toBeNull()
+    expect(screen.queryByText('Import ТЗ')).toBeNull()
   })
 })
