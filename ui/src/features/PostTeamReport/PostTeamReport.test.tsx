@@ -577,6 +577,31 @@ describe('PostTeamReportButton: the confirm', () => {
     expect(stale).not.toBeInTheDocument()
   })
 
+  it('Cancel while the refresh after 409 report_changed is on the wire keeps the modal closed', async () => {
+    let refresh: (r: Response) => void = () => {}
+    let previews = 0
+    onPost = (body) => {
+      if (body?.confirm) return json(409, { detail: 'The report changed.', code: 'report_changed' })
+      previews += 1
+      if (previews === 1) return undefined
+      return new Promise<Response>((resolve) => (refresh = resolve))
+    }
+    renderButton()
+    fireEvent.click(postButton())
+    await dialog()
+    fireEvent.click(okButton('Post 2 messages'))
+    await expectToast('The report changed since the preview. Review it again.')
+    await waitFor(() => expect(posts().filter((r) => !r.body?.confirm)).toHaveLength(2))
+
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }))
+    refresh(json(200, preview({ text_sha256: 'b'.repeat(64) })))
+    // Review round 3 IN-01: the late preview must not reopen a modal the lead closed.
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await new Promise((r) => setTimeout(r, 50))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(confirms()).toHaveLength(1)
+  })
+
   // AntD 6 ignores Esc, the mask and Cancel while `confirmLoading` is set, so the confirm's own
   // end decides (Contract 4: "the confirm's own end applies").
   it('Esc while the confirm is on the wire changes nothing; the post lands, closes and is reported', async () => {

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { App, Button, Tooltip } from 'antd'
 import { SendOutlined } from '@ant-design/icons'
 import { usePostTeamReportTelegramMutation, type TeamTelegramPost } from '@/entities/Report'
@@ -54,6 +54,12 @@ export const PostTeamReportButton = ({
   const inFlight = useRef(false)
   const [loading, setLoading] = useState(false)
   const [open, setOpen] = useState(false)
+  // Read inside `start` after the await: a refresh that lands after the lead pressed Cancel must
+  // not reopen the modal (review round 3 IN-01).
+  const openRef = useRef(false)
+  useEffect(() => {
+    openRef.current = open
+  }, [open])
   // Kept after closing so the modal keeps its content while it animates out. `round` gives each
   // preview a fresh modal, so nothing from the last one carries over.
   const [preview, setPreview] = useState<{ round: number; data: TeamTelegramPost } | null>(null)
@@ -63,12 +69,13 @@ export const PostTeamReportButton = ({
 
   // `cycle` is the page's week for a new preview; a refresh after 409 `report_changed` names the
   // week the open modal shows, so the lead keeps reviewing the same week (WR-02, WR-03).
-  const start = async (cycle: string = cycleKey) => {
+  const start = async (cycle: string = cycleKey, refresh = false) => {
     if (inFlight.current) return
     inFlight.current = true
     setLoading(true)
     try {
       const data = await previewReport({ teamTelegramPostRequest: { cycle } }).unwrap()
+      if (refresh && !openRef.current) return
       setPreview((p) => ({ round: (p?.round ?? 0) + 1, data }))
       setOpen(true)
       // After a reload the server still knows this exact text went out (T15), and to which chat:
@@ -125,7 +132,7 @@ export const PostTeamReportButton = ({
           onClose={() => setOpen(false)}
           onPosted={onPosted}
           onTeamChatChanged={onTeamChatChanged}
-          onReportChanged={() => void start(preview.data.cycle_key)}
+          onReportChanged={() => void start(preview.data.cycle_key, true)}
         />
       )}
     </>
