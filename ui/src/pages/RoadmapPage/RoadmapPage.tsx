@@ -5,7 +5,7 @@ import { useSelector } from 'react-redux'
 import { useGetRoadmapQuery } from '@/entities/Phase'
 import { selectIsLead } from '@/entities/User'
 import { PhaseEditor } from '@/features/EditPhase'
-import { ImportRoadmapButton } from '@/features/ImportRoadmap'
+import { ImportRoadmapButton, ImportRoadmapModal } from '@/features/ImportRoadmap'
 import { APP_NAME } from '@/shared/const/app'
 import { useDocumentTitle } from '@/shared/lib/hooks'
 import { RoadmapOverview, RoadmapOverviewSkeleton } from '@/widgets/RoadmapOverview'
@@ -16,7 +16,9 @@ const { Title, Text } = Typography
  * `/roadmap` (D-11): the overview for every signed-in user. It always says what is going on:
  * loading, failed with a way to retry, empty, or the open phases. A lead gets New phase and
  * Import roadmap in the header and in the empty state, where Import roadmap is the primary action
- * (D-12, D-15, U33); members never see either (absent, not disabled; U26).
+ * (D-12, D-15, U33); members never see either (absent, not disabled; U26). The page owns the one
+ * Import roadmap dialog and both buttons only open it: the empty state's button unmounts once the
+ * first import fills the roadmap, and the dialog must stay open on its result.
  */
 export const RoadmapPage = () => {
   const isLead = useSelector(selectIsLead)
@@ -28,6 +30,7 @@ export const RoadmapPage = () => {
     refetchOnMountOrArgChange: true,
   })
   const [creating, setCreating] = useState(false)
+  const [importing, setImporting] = useState(false)
   // The editor's default number and its Depends on options until the full list arrives.
   const known = data ? [...data.open, ...data.recently_closed, ...data.backlog] : []
   const newPhase = (
@@ -58,7 +61,7 @@ export const RoadmapPage = () => {
         emptyActions={
           isLead ? (
             <>
-              <ImportRoadmapButton primary />
+              <ImportRoadmapButton primary onOpen={() => setImporting(true)} />
               {newPhase}
             </>
           ) : undefined
@@ -82,7 +85,7 @@ export const RoadmapPage = () => {
         {isLead && (
           <Flex gap={8} wrap>
             {newPhase}
-            <ImportRoadmapButton />
+            <ImportRoadmapButton onOpen={() => setImporting(true)} />
           </Flex>
         )}
       </Flex>
@@ -95,6 +98,7 @@ export const RoadmapPage = () => {
           onClose={() => setCreating(false)}
         />
       )}
+      {isLead && <ImportRoadmapModal open={importing} onClose={() => setImporting(false)} />}
     </Flex>
   )
 }
