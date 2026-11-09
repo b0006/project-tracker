@@ -347,14 +347,60 @@ describe('PostDailyForm: save problems keep the text', () => {
     expect((puts()[1].body as Record<string, unknown>).revision).toBe(5)
   })
 
-  it('shows the existing toast for a 422 revision_required', async () => {
-    renderForm([myDaily(post())], [error(422, 'revision_required')])
+  const STALE =
+    'Your daily changed somewhere else, for example in another tab or your AI client. Reload it to see the latest version.'
+
+  it('treats a 422 revision_required like stale_daily: the Alert, the text kept, no toast', async () => {
+    renderForm([myDaily(null)], [error(422, 'revision_required')])
     fireEvent.change(await screen.findByRole('textbox', { name: 'Help' }), {
       target: { value: 'Нужен ревьюер' },
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Save daily' }))
-    expect(await screen.findByText('Reload the page and save again.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Post daily' }))
+    expect(await screen.findByText(STALE)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Copy my text' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Reload daily' })).toBeInTheDocument()
+    expect(screen.queryByText('Reload the page and save again.')).not.toBeInTheDocument()
     expect(field('Help')).toHaveValue('Нужен ревьюер')
+  })
+
+  it('shows the stale Alert as soon as a refetch brings a post that appeared while you typed', async () => {
+    const { store } = renderForm(
+      [myDaily(null), myDaily(post({ progress: 'Из MCP', revision: 1 }))],
+      [error(422, 'revision_required')],
+    )
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Progress' }), {
+      target: { value: 'Моё' },
+    })
+    act(() => {
+      store.dispatch(rtkApi.internalActions.onFocus())
+    })
+    expect(await screen.findByText(STALE)).toBeInTheDocument()
+    expect(field('Progress')).toHaveValue('Моё')
+    // Posting anyway (no revision: the form never loaded that post) answers revision_required,
+    // and the same Alert stays, the text with it.
+    fireEvent.click(screen.getByRole('button', { name: 'Post daily' }))
+    await waitFor(() => expect(puts()).toHaveLength(1))
+    expect(puts()[0].body).not.toHaveProperty('revision')
+    expect(await screen.findByText(STALE)).toBeInTheDocument()
+    expect(field('Progress')).toHaveValue('Моё')
+    expect(screen.queryByText('Reload the page and save again.')).not.toBeInTheDocument()
+  })
+
+  it('shows no stale Alert when the refetch after its own save lands under new typing', async () => {
+    renderForm(
+      [myDaily(post()), myDaily(post({ help: 'b', revision: 4 }))],
+      [post({ help: 'b', revision: 4 })],
+    )
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Help' }), {
+      target: { value: 'b' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save daily' }))
+    expect(await screen.findByText('Daily saved.')).toBeInTheDocument()
+    fireEvent.change(field('Help'), { target: { value: 'bc' } })
+    await waitFor(() => expect(gets().length).toBeGreaterThanOrEqual(2))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(screen.queryByText(STALE)).not.toBeInTheDocument()
+    expect(field('Help')).toHaveValue('bc')
   })
 })
 

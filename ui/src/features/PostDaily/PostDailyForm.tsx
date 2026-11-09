@@ -159,9 +159,17 @@ const DailyFields = ({ daily, refetch }: FieldsProps) => {
     if (!dirty && !saving) {
       adopt(daily)
     } else if (daily.day !== seen.day) {
-      // A new day under typed text: keep it, forget yesterday's post and its revision.
+      // A new day under typed text: keep it, forget yesterday's post and its revision. If today
+      // already has a post (from another tab or the AI client), saving would need its revision:
+      // say so now, with Copy my text and Reload daily, instead of failing on the save.
       setPost(null)
       setRolledOver(daily.day)
+      if (daily.post) setProblem({ code: 'stale_daily' })
+    } else if ((daily.post?.revision ?? null) !== (post?.revision ?? null)) {
+      // Same day, but the server moved on under typed text (a post appeared or changed
+      // elsewhere). Compared with the form's own post, so the refetch after our own save
+      // (same revision) never trips it. The text stays; the stale Alert offers the way out.
+      setProblem({ code: 'stale_daily' })
     }
   }
 
@@ -213,10 +221,12 @@ const DailyFields = ({ daily, refetch }: FieldsProps) => {
         const upper = new Set(keys.map((k) => k.toUpperCase()))
         const first = SECTIONS.find((s) => holdsAnyKey(values[s.field], upper))
         if (first) focusField(first.field)
-      } else if (code === 'stale_daily') {
-        setProblem({ code })
+      } else if (code === 'stale_daily' || code === 'revision_required') {
+        // `revision_required`: the form sent no revision but today already has a post, written
+        // somewhere else meanwhile. The same Alert as a stale revision, so the text is not lost.
+        setProblem({ code: 'stale_daily' })
       } else {
-        // revision_required, network and the rest: the shared line as a toast, the text kept.
+        // Network and the rest: the shared line as a toast, the text kept.
         message.error(errorMessage(code))
       }
     } finally {
