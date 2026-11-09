@@ -13,6 +13,7 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 
+import httpx
 import pytest
 from sqlalchemy import select
 
@@ -24,7 +25,7 @@ from src.services import telegram_service
 from src.worker import loop
 from src.worker import telegram as tg_worker
 
-from .telegram_helpers import FakeBotApi, private_text, tg_client
+from .telegram_helpers import FAKE_TOKEN, FakeBotApi, err, private_text, tg_client
 from .test_reports import _travel
 
 NOW = datetime(2026, 11, 11, 9, tzinfo=UTC)  # a Wednesday: no Friday job in the tick
@@ -195,3 +196,97 @@ async def test_unknown_text_and_unparsable_updates_still_move_the_offset(member,
     st = await _state()
     assert st is not None and st.update_offset == 43
     assert api.bodies("sendMessage") == []
+
+
+# ── isolation (TG-04, D-13, D-26, D-27) ──────────────────────────────────────
+
+
+async def test_tick_without_a_client_makes_no_request(member, heartbeat, monkeypatch):
+    attempts: list[str] = []
+
+    async def no_network(self, request, *args, **kwargs):
+        attempts.append(request.method)
+        raise AssertionError("no HTTP request expected without a Telegram client")
+
+    monkeypatch.setattr(httpx.AsyncClient, "send", no_network)
+
+    result = await _tick(None)
+
+    assert result.ok is True
+    assert attempts == []
+    assert json.loads(heartbeat.read_text(encoding="utf-8"))["last_tick_ok"] is True
+    async with SessionLocal() as db:
+        user = await db.get(User, member.id)
+        assert user.telegram_chat_id is None
+
+
+@pytest.mark.parametrize("failure", ["fail_all", "raise_all", "step_raises"])
+async def test_a_failing_bot_api_never_fails_the_tick(
+    member, heartbeat, monkeypatch, caplog: pytest.LogCaptureFixture, failure
+):
+    token = await _token_for(member)
+    api = FakeBotApi()
+    api.updates = [private_text(1, CHAT, "/start " + token)]
+    if failure == "step_raises":
+
+        async def boom(*args, **kwargs):
+            # An exception whose text holds the token must never reach the log.
+            raise RuntimeError(f"https://api.telegram.org/bot{FAKE_TOKEN}/getUpdates")
+
+        monkeypatch.setattr(telegram_service, "apply_updates", boom)
+    else:
+        setattr(api, failure, True)
+
+    # Everything at DEBUG, but the docs job's markdown parser and the DB driver (noise only).
+    caplog.set_level("INFO", logger="markdown_it")
+    caplog.set_level("INFO", logger="aiosqlite")
+    with caplog.at_level("DEBUG"):
+        result = await _tick(api)
+
+    assert result.ok is True
+    assert json.loads(heartbeat.read_text(encoding="utf-8"))["last_tick_ok"] is True
+    assert "getUpdates" in api.methods()
+    async with SessionLocal() as db:
+        user = await db.get(User, member.id)
+        assert user.telegram_chat_id is None
+    failed = [r.getMessage() for r in caplog.records if "telegram poll failed" in r.getMessage()]
+    if failure == "step_raises":
+        assert failed == ["telegram poll failed: RuntimeError"]
+    else:
+        # The Bot API answered (500) or never answered (connect): a code, not an exception.
+        assert failed == []
+    assert all(r.exc_info is None for r in caplog.records)
+    assert "Traceback" not in caplog.text
+    assert FAKE_TOKEN not in caplog.text
+    assert FAKE_TOKEN.split(":", 1)[1] not in caplog.text
+
+
+async def test_a_rejected_token_clears_the_bot_username(heartbeat):
+    async with SessionLocal() as db:
+        await telegram_service.record_bot_identity(
+            db, username="old_bot", can_read_all=False, now=NOW
+        )
+        await db.commit()
+    api = FakeBotApi()
+    api.answers["getMe"].append(err(401, "Unauthorized"))
+    api.answers["getUpdates"].append(err(401, "Unauthorized"))
+
+    later = NOW.replace(minute=1)
+    result = await _tick(api, now=later)
+
+    assert result.ok is True
+    st = await _state()
+    assert st is not None
+    assert st.bot_username is None
+    assert st.bot_checked_at == later
+    assert json.loads(heartbeat.read_text(encoding="utf-8"))["last_tick_ok"] is True
+
+
+async def test_client_repr_never_shows_the_token():
+    client = tg_client(FakeBotApi())
+    try:
+        for shown in (repr(client), str(client), f"{client}", f"{client!r}"):
+            assert shown == "TelegramClient()"
+            assert FAKE_TOKEN not in shown
+    finally:
+        await client.aclose()
