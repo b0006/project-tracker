@@ -350,7 +350,8 @@ describe('AppRouter: /group12 route', () => {
     expect(screen.getByRole('heading', { level: 3, name: /^Join / })).toBeInTheDocument()
     expect(screen.getByLabelText('location')).toHaveTextContent(/^\/group12$/)
     expect(shell.renders).toBe(0)
-    expect(requests).toEqual(['/auth/options'])
+    // The options, then the public zone list for the Time zone field (07-02, 07-04); no session.
+    expect(requests).toEqual(['/auth/options', '/meta/timezones'])
     expect(requests).not.toContain('/auth/refresh')
     expect(store.getState().auth.user).toBeNull()
   })
