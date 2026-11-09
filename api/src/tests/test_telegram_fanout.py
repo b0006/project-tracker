@@ -66,6 +66,14 @@ MEMBER_GH = ("member-gh", 9150)
 
 
 @pytest.fixture(autouse=True)
+def _no_daily_reminder(monkeypatch) -> None:
+    """A late tick here runs the worker's whole loop on a weekday after 13:00 Moscow time, so the
+    Phase 5.4 `daily_reminder` job would add a bell notice after the fan-out and move the top id
+    past the watermark these tests compare. That job has its own tests (test_daily_reminder)."""
+    monkeypatch.setattr(settings, "DAILY_REMINDER_ENABLED", False)
+
+
+@pytest.fixture(autouse=True)
 async def _state(_truncate) -> None:
     """The `telegram_state` row exists before any notice, as migration 0017 seeds it."""
     await seed_state()
