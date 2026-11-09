@@ -158,6 +158,9 @@ class Settings(BaseSettings):
     # accepted and never labelled late; `on_time` is derived from the first save. A deploy
     # setting, never UI surface.
     DAILY_DUE_TIME: str = "13:00"
+    # Team days a ticket named in a daily's Blocker field stays flagged on the team views
+    # (D-14): today plus the previous team days, so 2 = today and yesterday. Computed on read.
+    DAILY_BLOCKER_WINDOW_DAYS: int = Field(2, ge=1, le=14)
 
     # --- Background worker (`python -m src.worker`, D-02) ---
     # Seconds between ticks: short enough that the week closes and the inbox drains promptly,

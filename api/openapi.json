@@ -851,6 +851,31 @@
         "title": "CycleResponse",
         "type": "object"
       },
+      "DailyBlockerRef": {
+        "description": "The newest daily that names the ticket in its Blocker field (D-14): who, and which\nTEAM_TZ day. Advisory and computed on read; it expires after `DAILY_BLOCKER_WINDOW_DAYS`.",
+        "properties": {
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          },
+          "user_name": {
+            "title": "User Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "user_name",
+          "day"
+        ],
+        "title": "DailyBlockerRef",
+        "type": "object"
+      },
       "DailyDayPerson": {
         "properties": {
           "post": {
@@ -5556,7 +5581,7 @@
         "type": "object"
       },
       "StuckTicket": {
-        "description": "A ticket with no status change for `stuck_days` (>= `stuck_after_days`) team days.",
+        "description": "A stuck ticket. `reasons` says why: `age` (no status change for `stuck_days` >=\n`stuck_after_days` team days) and/or `daily_blocker` (named in a recent daily's Blocker\nfield, D-14). A `daily_blocker`-only row's `stuck_days` is its real age, maybe below the\nthreshold: switch on `reasons`, not on `stuck_days`.",
         "properties": {
           "assignees": {
             "items": {
@@ -5564,6 +5589,16 @@
             },
             "title": "Assignees",
             "type": "array"
+          },
+          "daily_blocker": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DailyBlockerRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "id": {
             "title": "Id",
@@ -5577,6 +5612,14 @@
             "format": "date",
             "title": "Last Status Change On",
             "type": "string"
+          },
+          "reasons": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
           },
           "status": {
             "title": "Status",
@@ -6297,8 +6340,18 @@
         "type": "object"
       },
       "TeamTicket": {
-        "description": "A ticket row on a person card. `stuck_days` is set only when the ticket is stuck.",
+        "description": "A ticket row on a person card or in My work. `stuck_days` is set only when the ticket is\nstuck by age. `reasons` says why it is flagged: `age` and/or `daily_blocker` (named in a\nrecent daily's Blocker field, then `daily_blocker` names who and when; D-14).",
         "properties": {
+          "daily_blocker": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DailyBlockerRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "title": "Id",
             "type": "integer"
@@ -6310,6 +6363,14 @@
           "priority": {
             "title": "Priority",
             "type": "string"
+          },
+          "reasons": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
           },
           "status": {
             "title": "Status",

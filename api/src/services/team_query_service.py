@@ -87,6 +87,9 @@ def _roster_order(u: User) -> tuple[str, str]:
 
 # ── Result shapes ────────────────────────────────────────────────────────────
 
+# `{ticket_id: newest Blocker mention}` from `daily_service.blocker_mentions` (D-14).
+Blockers = dict[int, daily_service.BlockerMention]
+
 
 @dataclass
 class TicketRow:
@@ -95,7 +98,10 @@ class TicketRow:
     title: str
     status: str
     priority: str
-    stuck_days: int | None = None
+    stuck_days: int | None = None  # the age, only when stuck by age (D-15); else None
+    # Why the ticket is flagged: "age" (stuck_days set) and/or "daily_blocker" (D-14).
+    reasons: list[str] = field(default_factory=list)
+    daily_blocker: daily_service.BlockerMention | None = None  # the newest Blocker mention
 
 
 @dataclass
@@ -152,6 +158,10 @@ class StuckRow:
     assignees: list[User]
     last_status_change_on: date
     last_status_change_at: datetime  # ordering only (oldest first)
+    # "age" (stuck_days >= STUCK_AFTER_DAYS) and/or "daily_blocker" (named in a recent daily's
+    # Blocker field, D-14). A blocker-only row's stuck_days is its real age, possibly below it.
+    reasons: list[str] = field(default_factory=list)
+    daily_blocker: daily_service.BlockerMention | None = None  # the newest Blocker mention
 
 
 @dataclass
@@ -198,14 +208,30 @@ class TeamStatus:
     prs_waiting_review: list[TeamPrRow] = field(default_factory=list)  # D-26
 
 
-def _row(t: Ticket, stuck: dict[int, int] | None = None) -> TicketRow:
+def _reasons(ticket_id: int, stuck: dict[int, int], blockers: Blockers) -> list[str]:
+    """Why a ticket is flagged, in a fixed order: the age rule first, then the daily blocker."""
+    out = ["age"] if ticket_id in stuck else []
+    if ticket_id in blockers:
+        out.append("daily_blocker")
+    return out
+
+
+def _row(
+    t: Ticket, stuck: dict[int, int] | None = None, blockers: Blockers | None = None
+) -> TicketRow:
+    """A ticket row. `stuck_days` stays the age rule's value or None, so an old client keeps
+    rendering it right; a daily blocker only adds to `reasons` and `daily_blocker` (D-14)."""
+    stuck = stuck or {}
+    blockers = blockers or {}
     return TicketRow(
         id=t.id,
         key=format_ticket_key(t.id),
         title=t.title,
         status=t.status,
         priority=t.priority,
-        stuck_days=(stuck or {}).get(t.id),
+        stuck_days=stuck.get(t.id),
+        reasons=_reasons(t.id, stuck, blockers),
+        daily_blocker=blockers.get(t.id),
     )
 
 
@@ -319,6 +345,87 @@ async def _stuck_days(
     return _stuck_from(await _last_moves(db, working), working, team_date(_now(now)))
 
 
+async def _blockers(db: AsyncSession, today: date) -> Blockers:
+    """The open tickets named in a Blocker field within `DAILY_BLOCKER_WINDOW_DAYS` (D-14): one
+    query per view. Computed on read: nothing is written to the tickets."""
+    return await daily_service.blocker_mentions(
+        db, today=today, window_days=settings.DAILY_BLOCKER_WINDOW_DAYS
+    )
+
+
+async def _tickets_with_assignees(db: AsyncSession, ids: set[int]) -> list[Ticket]:
+    """The named tickets with their assignees (two statements; none when `ids` is empty)."""
+    if not ids:
+        return []
+    return list(
+        (
+            await db.execute(
+                select(Ticket).options(selectinload(Ticket.assignees)).where(Ticket.id.in_(ids))
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+
+def _stuck_row(
+    t: Ticket,
+    *,
+    days: int,
+    moved: datetime,
+    stuck: dict[int, int],
+    blockers: Blockers,
+) -> StuckRow:
+    return StuckRow(
+        id=t.id,
+        key=format_ticket_key(t.id),
+        title=t.title,
+        status=t.status,
+        stuck_days=days,
+        assignees=sorted(t.assignees or [], key=_roster_order),
+        last_status_change_on=team_date(moved),
+        last_status_change_at=moved,
+        reasons=_reasons(t.id, stuck, blockers),
+        daily_blocker=blockers.get(t.id),
+    )
+
+
+def _stuck_list(
+    tickets: list[Ticket],
+    last_moves: dict[int, datetime],
+    stuck: dict[int, int],
+    blockers: Blockers,
+    today: date,
+) -> list[StuckRow]:
+    """The team's stuck list (D-14, D-15): the age-stuck rows exactly as before (oldest status
+    change first, then id), then the blocker-only rows (named in a recent daily, not stuck by
+    age, any open status) by mention time, oldest first, then id. A blocker-only row's
+    `stuck_days` is its real age in team days."""
+    by_id = {t.id: t for t in tickets}
+    aged = sorted(
+        (
+            _stuck_row(t, days=stuck[t.id], moved=last_moves[t.id], stuck=stuck, blockers=blockers)
+            for t in tickets
+            if t.id in stuck
+        ),
+        key=lambda r: (r.last_status_change_at, r.id),
+    )
+    named = sorted(
+        (tid for tid in blockers if tid not in stuck and tid in by_id),
+        key=lambda tid: (blockers[tid].at, tid),
+    )
+    return aged + [
+        _stuck_row(
+            by_id[tid],
+            days=(today - team_date(last_moves[tid])).days,
+            moved=last_moves[tid],
+            stuck=stuck,
+            blockers=blockers,
+        )
+        for tid in named
+    ]
+
+
 # ── Cycle and spec progress (D-16, D-17, DASH-04) ────────────────────────────
 
 
@@ -409,7 +516,8 @@ async def team_status(db: AsyncSession, *, now: datetime | None = None) -> TeamS
     """Who runs what this week: every active user (members and leads) in name order, with their
     in-progress, in-review and blocked tickets, the day they were last active, and, for a free
     person (nothing in progress or in review), a suggested unassigned ticket of the week. Also the
-    team-wide stuck list (oldest status change first, then id), the week's progress, each
+    team-wide stuck list (by age: oldest status change first, then id; then the tickets named
+    in a recent daily's Blocker field, oldest mention first, D-14), the week's progress, each
     person's open PRs and the ready PRs waiting for a review (D-26; one query each), and today's
     daily: who posted and when, plus the team's posted of expected (D-12; one query)."""
     now = _now(now)
@@ -419,7 +527,12 @@ async def team_status(db: AsyncSession, *, now: datetime | None = None) -> TeamS
     last_active = await _last_active(db, [u.id for u in users])
     candidates = await _candidates(db, active)
     today = team_date(now)
-    last_moves = await _last_moves(db, working)
+    blockers = await _blockers(db, today)  # one query (D-14)
+    # Named tickets outside the working set (any open status) need their own load; one
+    # `_last_moves` serves both, and `_stuck_from` still sees only the working tickets.
+    working_ids = {t.id for t in working}
+    named = await _tickets_with_assignees(db, set(blockers) - working_ids)
+    last_moves = await _last_moves(db, working + named)
     stuck = _stuck_from(last_moves, working, today)
     open_prs = await github_service.open_prs_by_user(db, users)
     wip = await wip_service.snapshot(db, roster=users)  # one snapshot for the whole view
@@ -432,7 +545,7 @@ async def team_status(db: AsyncSession, *, now: datetime | None = None) -> TeamS
     for t in working:  # already in card order
         for assignee in t.assignees or []:
             if assignee.id in by_user:
-                by_user[assignee.id][t.status].append(_row(t, stuck))
+                by_user[assignee.id][t.status].append(_row(t, stuck, blockers))
 
     people: list[PersonRow] = []
     free_seen = 0
@@ -442,7 +555,7 @@ async def team_status(db: AsyncSession, *, now: datetime | None = None) -> TeamS
         suggested = None
         if free and candidates:
             # Distinct while enough candidates exist, then repeating from the top (edge row 19).
-            suggested = _row(candidates[free_seen % len(candidates)])
+            suggested = _row(candidates[free_seen % len(candidates)], stuck, blockers)
         if free:
             free_seen += 1
         people.append(
@@ -459,23 +572,7 @@ async def team_status(db: AsyncSession, *, now: datetime | None = None) -> TeamS
                 open_prs=open_prs.get(u.id, []),
             )
         )
-    stuck_rows = sorted(
-        (
-            StuckRow(
-                id=t.id,
-                key=format_ticket_key(t.id),
-                title=t.title,
-                status=t.status,
-                stuck_days=stuck[t.id],
-                assignees=sorted(t.assignees or [], key=_roster_order),
-                last_status_change_on=team_date(last_moves[t.id]),
-                last_status_change_at=last_moves[t.id],
-            )
-            for t in working
-            if t.id in stuck
-        ),
-        key=lambda r: (r.last_status_change_at, r.id),
-    )
+    stuck_rows = _stuck_list(working + named, last_moves, stuck, blockers, today)
     return TeamStatus(
         today=today,
         cycle=_cycle_ref(active),
@@ -592,7 +689,8 @@ async def _waiting_on(db: AsyncSession, actor: User, now: datetime) -> list[Ment
 
 
 async def my_work(db: AsyncSession, *, actor: User, now: datetime | None = None) -> MyWork:
-    """The caller's week: their active-cycle tickets grouped by status (with `stuck_days`), the
+    """The caller's week: their active-cycle tickets grouped by status (with `stuck_days`, and
+    `reasons` / `daily_blocker` for the ones named in a recent daily's Blocker field, D-14), the
     unread mentions waiting on them, the open PRs whose review is requested of them (D-26), their
     report status for the week (read only: this never creates a draft) and the week's progress.
     Only the caller's data: there is no user argument."""
@@ -600,8 +698,9 @@ async def my_work(db: AsyncSession, *, actor: User, now: datetime | None = None)
     active = await cycle_service.ensure_current(db, now)
     tickets = await _my_cycle_tickets(db, actor, active)
     stuck = await _stuck_days(db, tickets, now)
+    blockers = await _blockers(db, team_date(now))  # one query (D-14)
     groups = [
-        MyWorkGroup(status=s, tickets=[_row(t, stuck) for t in tickets if t.status == s])
+        MyWorkGroup(status=s, tickets=[_row(t, stuck, blockers) for t in tickets if t.status == s])
         for s in MY_WORK_GROUPS
     ]
     summary = await report_service.report_summary(db, user=actor, cycle=active)

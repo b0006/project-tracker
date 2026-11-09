@@ -445,6 +445,7 @@ async def test_nine_people_cost_a_handful_of_queries(mk_user):
     assert len(status.people) == 9
     selects = [s for s in statements if s.lstrip().upper().startswith("SELECT")]
     # 12 before Phase 5.4, plus the WIP snapshot's 4 (limits, overrides, counts, review queue;
-    # it reuses the roster) and today's daily posts (1, D-12): constant in the number of
-    # people, never one per person.
-    assert len(selects) <= 17, selects
+    # it reuses the roster), today's daily posts (1, D-12) and the recent daily blockers (1,
+    # D-14; the named tickets outside the working set cost 2 more only when there are some):
+    # constant in the number of people, never one per person.
+    assert len(selects) <= 18, selects

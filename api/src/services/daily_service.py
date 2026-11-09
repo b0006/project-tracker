@@ -406,6 +406,64 @@ async def status_for_day(db: AsyncSession, *, day: date) -> dict[int, PostStatus
     }
 
 
+# ── Blockers named in dailies (D-14: they feed the team views' stuck flags) ──
+
+# A ticket in one of these statuses is never flagged, whoever names it.
+CLOSED_STATUSES = ("DONE", "WONTFIX")
+
+
+@dataclass(frozen=True)
+class BlockerMention:
+    """The newest daily that names a ticket in its Blocker field (D-14). The flag is computed on
+    read from `daily_post_tickets`: naming a ticket writes nothing to the ticket."""
+
+    user_id: int
+    user_name: str
+    day: date  # the post's TEAM_TZ day
+    at: datetime  # the post's last save (`updated_at`): the mention time, for ordering
+
+
+async def blocker_mentions(
+    db: AsyncSession, *, today: date, window_days: int
+) -> dict[int, BlockerMention]:
+    """`{ticket_id: BlockerMention}` for every open ticket (not DONE / WONTFIX) a daily posted
+    in the last `window_days` team days (`today` included) names in its Blocker field, by a
+    non-system author. Progress and Help mentions never count. When several posts name the same
+    ticket, the newest wins: the latest day, then the latest save, then the latest post id. One
+    query over the `(ticket_id, section)`-indexed link table."""
+    since = today - timedelta(days=window_days - 1)
+    rows = (
+        await db.execute(
+            select(
+                DailyPostTicket.ticket_id,
+                DailyPost.id,
+                DailyPost.user_id,
+                User.name,
+                DailyPost.day,
+                DailyPost.updated_at,
+            )
+            .join(DailyPost, DailyPost.id == DailyPostTicket.post_id)
+            .join(Ticket, Ticket.id == DailyPostTicket.ticket_id)
+            .join(User, User.id == DailyPost.user_id)
+            .where(
+                DailyPostTicket.section == "blocker",
+                DailyPost.day >= since,
+                DailyPost.day <= today,
+                Ticket.status.not_in(CLOSED_STATUSES),
+                User.is_system.is_(False),
+            )
+        )
+    ).all()
+    newest: dict[int, tuple[tuple[date, datetime, int], BlockerMention]] = {}
+    for ticket_id, post_id, user_id, user_name, day, updated_at in rows:
+        rank = (day, updated_at, post_id)
+        seen = newest.get(ticket_id)
+        if seen is None or rank > seen[0]:
+            mention = BlockerMention(user_id=user_id, user_name=user_name, day=day, at=updated_at)
+            newest[ticket_id] = (rank, mention)
+    return {ticket_id: mention for ticket_id, (_, mention) in newest.items()}
+
+
 def _roster_order(u: User) -> tuple[str, str]:
     """Name order, the team views' roster order (copied, not imported: no service imports)."""
     return (u.name.casefold(), u.username.casefold())

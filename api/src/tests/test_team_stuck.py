@@ -7,7 +7,7 @@ change (or the creation, when there is none) STUCK_AFTER_DAYS or more Moscow cal
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
@@ -15,7 +15,8 @@ from src import mcp_server as m
 from src.core.config import Settings, settings
 from src.core.db import SessionLocal
 from src.models import Ticket
-from src.services import team_query_service, ticket_service
+from src.schemas.team import stuck_ticket
+from src.services import daily_service, team_query_service, ticket_service
 
 from .test_team_status import FRIDAY, _rest, _status, _ticket, _travel
 
@@ -119,11 +120,44 @@ async def test_stuck_list_is_team_wide_and_has_no_person_level_flags(client, ali
             "assignees": [{"username": "alice", "name": "Alice"}],
             "stuck_days": 4,
             "last_status_change_on": "2026-11-09",
+            "reasons": ["age"],
+            "daily_blocker": None,
         }
     ]
     person = body["people"][0]
     assert person["current"][0]["stuck_days"] == 4
     assert not any(k in person for k in ("stuck", "stuck_days", "idle", "inactive"))
+
+
+# ── Daily blockers feed the stuck list (FLOW-05; D-14) ───────────────────────
+
+
+async def _blocker(user, at: datetime, text: str, *, section: str = "blocker") -> None:
+    """`user` saves their daily of `at`'s team day with `text` in one section."""
+    texts = {"progress": None, "blocker": None, "help_": None}
+    texts[section if section != "help" else "help_"] = text
+    async with SessionLocal() as db:
+        await daily_service.save_my_post(db, actor=user, revision=None, now=at, **texts)
+        await db.commit()
+
+
+async def test_tracer_a_blocker_in_todays_daily_flags_the_ticket(alice):
+    t = await _created(alice, "fresh wip", MONDAY, assignees=(alice,))
+    await _move(alice, t, "IN_PROGRESS", FRIDAY - timedelta(hours=1))
+    await _blocker(alice, FRIDAY, f"UL-{t} waits on the API keys")
+
+    with _travel(FRIDAY):
+        status = await _status()
+
+    assert [r.id for r in status.stuck] == [t]
+    row = status.stuck[0]
+    assert row.reasons == ["daily_blocker"]
+    assert row.stuck_days == 0  # its real age: the status moved an hour ago
+    assert row.daily_blocker is not None
+    assert (row.daily_blocker.user_id, row.daily_blocker.user_name) == (alice.id, alice.name)
+    assert row.daily_blocker.day == date(2026, 11, 13)
+    rest = stuck_ticket(row).model_dump(mode="json")
+    assert rest["daily_blocker"] == {"user_id": alice.id, "user_name": "Alice", "day": "2026-11-13"}
 
 
 # ── Cycle progress (D-16, edge row 17) ───────────────────────────────────────

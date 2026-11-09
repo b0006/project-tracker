@@ -1518,10 +1518,17 @@ export type TeamPr = {
   url: string | null;
   waiting_days?: number | null;
 };
+export type DailyBlockerRef = {
+  day: string;
+  user_id: number;
+  user_name: string;
+};
 export type TeamTicket = {
+  daily_blocker?: DailyBlockerRef | null;
   id: number;
   key: string;
   priority: string;
+  reasons?: string[];
   status: string;
   stuck_days: number | null;
   title: string;
@@ -1931,9 +1938,11 @@ export type TeamAssignee = {
 };
 export type StuckTicket = {
   assignees: TeamAssignee[];
+  daily_blocker?: DailyBlockerRef | null;
   id: number;
   key: string;
   last_status_change_on: string;
+  reasons?: string[];
   status: string;
   stuck_days: number;
   title: string;

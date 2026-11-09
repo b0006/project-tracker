@@ -6,7 +6,8 @@ surfaces carry the same fields and values (DASH-06). No person carries a count, 
 or ranking (D-14): a person is their tickets, their last active day and whether they are free.
 The one exception is their WIP against their limit, nested under `wip` (Phase 5.4 D-05).
 Today's daily is a flag and a time per person (`daily`), the one count team level (D-12).
-Stuck is a flag on tickets only (`stuck_days`), never on a person (D-15). Phase 4 fills the PR
+Stuck is a flag on tickets only (`stuck_days`, `reasons`, `daily_blocker`), never on a person
+(D-15, D-14). Phase 4 fills the PR
 slots from stored `ticket_git_links` snapshots (D-26): a person's `open_prs`, the team's
 `prs_waiting_review` and My work's `reviews` are lists of `TeamPr` rows on work; still no
 person carries a PR count, a merged tally, a review time or an order by PR activity.
@@ -24,6 +25,7 @@ from .report import ReportCycleInfo
 from .wip import MyWip, PersonWipState, TeamWip, my_wip, person_wip_state, team_wip
 
 if TYPE_CHECKING:
+    from ..services.daily_service import BlockerMention
     from ..services.github_service import TeamPrRow
     from ..services.team_query_service import (
         CycleProgress as CycleProgressRow,
@@ -44,8 +46,19 @@ if TYPE_CHECKING:
     )
 
 
+class DailyBlockerRef(BaseModel):
+    """The newest daily that names the ticket in its Blocker field (D-14): who, and which
+    TEAM_TZ day. Advisory and computed on read; it expires after `DAILY_BLOCKER_WINDOW_DAYS`."""
+
+    user_id: int
+    user_name: str
+    day: date
+
+
 class TeamTicket(BaseModel):
-    """A ticket row on a person card. `stuck_days` is set only when the ticket is stuck."""
+    """A ticket row on a person card or in My work. `stuck_days` is set only when the ticket is
+    stuck by age. `reasons` says why it is flagged: `age` and/or `daily_blocker` (named in a
+    recent daily's Blocker field, then `daily_blocker` names who and when; D-14)."""
 
     key: str
     id: int
@@ -53,6 +66,8 @@ class TeamTicket(BaseModel):
     status: str
     priority: str
     stuck_days: int | None
+    reasons: list[str] = []
+    daily_blocker: DailyBlockerRef | None = None
 
 
 class PersonDaily(BaseModel):
@@ -97,7 +112,10 @@ class TeamAssignee(BaseModel):
 
 
 class StuckTicket(BaseModel):
-    """A ticket with no status change for `stuck_days` (>= `stuck_after_days`) team days."""
+    """A stuck ticket. `reasons` says why: `age` (no status change for `stuck_days` >=
+    `stuck_after_days` team days) and/or `daily_blocker` (named in a recent daily's Blocker
+    field, D-14). A `daily_blocker`-only row's `stuck_days` is its real age, maybe below the
+    threshold: switch on `reasons`, not on `stuck_days`."""
 
     key: str
     id: int
@@ -106,6 +124,8 @@ class StuckTicket(BaseModel):
     assignees: list[TeamAssignee]
     stuck_days: int
     last_status_change_on: date  # TEAM_TZ day of the latest status change (or the creation)
+    reasons: list[str] = []
+    daily_blocker: DailyBlockerRef | None = None
 
 
 class CycleProgress(BaseModel):
@@ -200,6 +220,12 @@ class MyWorkResponse(BaseModel):
 # ── Converters (the service returns dataclasses; REST and MCP share these) ───
 
 
+def daily_blocker_ref(m: BlockerMention | None) -> DailyBlockerRef | None:
+    if m is None:
+        return None
+    return DailyBlockerRef(user_id=m.user_id, user_name=m.user_name, day=m.day)
+
+
 def team_ticket(row: TicketRow) -> TeamTicket:
     return TeamTicket(
         key=row.key,
@@ -208,6 +234,8 @@ def team_ticket(row: TicketRow) -> TeamTicket:
         status=row.status,
         priority=row.priority,
         stuck_days=row.stuck_days,
+        reasons=list(row.reasons),
+        daily_blocker=daily_blocker_ref(row.daily_blocker),
     )
 
 
@@ -269,6 +297,8 @@ def stuck_ticket(row: StuckRow) -> StuckTicket:
         assignees=[TeamAssignee(username=u.username, name=u.name) for u in row.assignees],
         stuck_days=row.stuck_days,
         last_status_change_on=row.last_status_change_on,
+        reasons=list(row.reasons),
+        daily_blocker=daily_blocker_ref(row.daily_blocker),
     )
 
 
