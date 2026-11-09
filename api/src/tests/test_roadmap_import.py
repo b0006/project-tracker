@@ -844,7 +844,7 @@ async def test_the_size_is_measured_when_the_caller_gives_none(lead):
 
     user = await _lead_user(lead.id)
     async with SessionLocal() as db:
-        with pytest.raises(PayloadTooLargeError):
+        with pytest.raises(PayloadTooLargeError, match="as compact JSON"):
             await roadmap_service.import_roadmap(
                 db, actor=user, document={"phases": [], "pad": "x" * 2_100_000}
             )
@@ -881,6 +881,7 @@ async def test_an_oversize_body_is_413_before_it_is_parsed(client: AsyncClient, 
     )
     assert r.status_code == 413, r.text
     assert r.json()["code"] == "payload_too_large"
+    assert r.json()["detail"].startswith("The request is over 2,101,248 bytes")  # IN-02, R2
 
     # No Content-Length (chunked): the running count stops the read.
     async def chunks():
@@ -1149,3 +1150,5 @@ def test_cli_refuses_an_oversize_or_too_deep_file_without_a_traceback(tmp_path: 
         assert r.returncode == 1, r.stdout + r.stderr
         assert f"(code: {code})" in r.stderr
         assert "Traceback" not in r.stderr
+    r = _import_cli(db, "--file", str(big), "--as", "boss")
+    assert "The file on disk is over 2 MB" in r.stderr  # IN-02, R2: it says what it measured

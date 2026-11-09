@@ -9520,7 +9520,7 @@
     },
     "/roadmap/import": {
       "post": {
-        "description": "A lead loads the roadmap file (RMAP-05): `apply: false` previews and writes nothing,\n`apply: true` creates the missing phases, links and tickets in one transaction and answers\nthe same report with the created key range. Create-only and idempotent: what the tracker\nalready has is never changed. A member is 403 `forbidden` before the body is read; a body\nover 2 MB is 413 `payload_too_large` before it is parsed; a body that is not JSON, or a\ndocument that does not match the format, is 422 `invalid_roadmap_file` (body adds `errors`:\n[{path, message}], at most 50).",
+        "description": "A lead loads the roadmap file (RMAP-05): `apply: false` previews and writes nothing,\n`apply: true` creates the missing phases, links and tickets in one transaction and answers\nthe same report with the created key range. Create-only and idempotent: what the tracker\nalready has is never changed. A member is 403 `forbidden` before the body is read; a request\nover 2 MB plus 4 KB for the envelope is 413 `payload_too_large` before it is parsed, as is a\ndocument over 2 MB measured as compact JSON; a body that is not JSON, or a\ndocument that does not match the format, is 422 `invalid_roadmap_file` (body adds `errors`:\n[{path, message}], at most 50).",
         "operationId": "import_roadmap",
         "requestBody": {
           "content": {

@@ -318,13 +318,17 @@ _IMPORT_PROBLEMS_SHOWN = 10
 
 def _read_roadmap_file(path: Path) -> tuple[object, int]:
     """The document and its size in bytes. A missing or unreadable file is `not_found`; a file
-    over the 2 MB cap is `payload_too_large` before it is read; text that is not JSON, or JSON
+    over the 2 MB cap is `payload_too_large` before it is read. The CLI measures the file on disk
+    as it is (IN-02, round 2), so a pretty-printed file counts its whitespace, unlike REST, where
+    the document is measured as compact JSON; text that is not JSON, or JSON
     nested too deep for the parser, is `invalid_roadmap_file` (the parser's message only, never
     the file's text)."""
     try:
         if path.stat().st_size > roadmap_service.MAX_DOCUMENT_BYTES:
             raise PayloadTooLargeError(
-                "payload_too_large", "The roadmap file is over 2 MB (2,097,152 bytes)."
+                "payload_too_large",
+                "The file on disk is over 2 MB (2,097,152 bytes). The CLI counts the file as it "
+                "is, whitespace included: save it as compact JSON to bring it under the cap.",
             )
         raw = path.read_bytes()
     except OSError:

@@ -149,7 +149,12 @@ async def delete_phase(
 MAX_IMPORT_REQUEST_BYTES = roadmap_service.MAX_DOCUMENT_BYTES + 4096
 # The real file nests 5 levels deep; anything far deeper is refused before any recursive walk.
 MAX_IMPORT_JSON_DEPTH = 32
-_TOO_LARGE = "The roadmap file is over 2 MB (2,097,152 bytes)."
+# IN-02 (round 2): this cap measures the request as sent (pretty-printed or not), so it says so;
+# the service's own message is about the document.
+_TOO_LARGE = (
+    f"The request is over {MAX_IMPORT_REQUEST_BYTES:,} bytes: the 2 MB roadmap file cap "
+    "(2,097,152 bytes) plus 4 KB for the request envelope. Send the file as compact JSON."
+)
 
 
 def _not_json(message: str) -> UnprocessableError:
@@ -236,8 +241,9 @@ async def import_roadmap(
     """A lead loads the roadmap file (RMAP-05): `apply: false` previews and writes nothing,
     `apply: true` creates the missing phases, links and tickets in one transaction and answers
     the same report with the created key range. Create-only and idempotent: what the tracker
-    already has is never changed. A member is 403 `forbidden` before the body is read; a body
-    over 2 MB is 413 `payload_too_large` before it is parsed; a body that is not JSON, or a
+    already has is never changed. A member is 403 `forbidden` before the body is read; a request
+    over 2 MB plus 4 KB for the envelope is 413 `payload_too_large` before it is parsed, as is a
+    document over 2 MB measured as compact JSON; a body that is not JSON, or a
     document that does not match the format, is 422 `invalid_roadmap_file` (body adds `errors`:
     [{path, message}], at most 50)."""
     require_lead(current_user)  # before any size or format work (the service checks again)

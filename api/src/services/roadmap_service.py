@@ -1035,12 +1035,14 @@ async def import_roadmap(
     require_lead(actor)
     reporter = _reporter_of(actor, reporter)
     size = document_bytes
+    measured = "The roadmap file"  # the caller measured it (the CLI: the file on disk)
     if size is None:
         dumped = json.dumps(document, ensure_ascii=False, separators=(",", ":"), default=str)
         size = len(dumped.encode())
+        measured = "The roadmap document, as compact JSON,"
     if size > MAX_DOCUMENT_BYTES:
         raise PayloadTooLargeError(
-            "payload_too_large", "The roadmap file is over 2 MB (2,097,152 bytes)."
+            "payload_too_large", f"{measured} is over 2 MB (2,097,152 bytes)."
         )
     try:
         parsed = RoadmapFile.model_validate(document)
