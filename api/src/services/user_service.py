@@ -36,7 +36,7 @@ from ..core.errors import (
 from ..core.github_keys import normalize_github_login
 from ..core.security import generate_temp_password, hash_password, verify_password
 from ..models import ApiToken, GithubUnmappedAccount, User
-from . import auth_link_service
+from . import auth_link_service, telegram_service
 from .authz import Actor, require_lead
 
 # New and changed usernames only (D-19). Legacy names that do not match are kept as long as they
@@ -394,7 +394,8 @@ async def _ensure_not_last_active_lead(db: AsyncSession, target: User) -> None:
 async def deactivate_user(db: AsyncSession, *, actor: Actor, user_id: int) -> User:
     """Lead-only. Blocks sign-in, JWTs (token_version bump) and API tokens (is_active), and keeps
     every row the user ever touched. Cancels the user's unused `login`, `lead_login` and
-    `verify_email` links (CR-01), so a reactivation never revives a link issued before it."""
+    `verify_email` links (CR-01) and supersedes their unused Telegram tokens (A21), so a
+    reactivation never revives a link issued before it."""
     require_lead(actor)
     target = await db.get(User, user_id)
     if target is None:
@@ -405,9 +406,11 @@ async def deactivate_user(db: AsyncSession, *, actor: Actor, user_id: int) -> Us
     await _ensure_not_last_active_lead(db, target)
     target.is_active = False
     target.token_version = (target.token_version or 0) + 1
-    await auth_link_service.cancel_links(
-        db, user_id=target.id, purposes=_LINK_PURPOSES, now=datetime.now(UTC)
-    )
+    now = datetime.now(UTC)
+    await auth_link_service.cancel_links(db, user_id=target.id, purposes=_LINK_PURPOSES, now=now)
+    # A21: the unused Telegram link and team-chat tokens die too. The binding itself is kept;
+    # the fan-out and the sender skip inactive users.
+    await telegram_service.supersede_tokens(db, user_id=target.id, now=now)
     await db.flush()
     return target
 

@@ -4577,6 +4577,19 @@
         "title": "TelegramMeResponse",
         "type": "object"
       },
+      "TelegramNotifyRequest": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "TelegramNotifyRequest",
+        "type": "object"
+      },
       "TemporaryPasswordResponse": {
         "description": "The only response that ever carries a temporary password. Shown once. `invite` is set\nonly when the create asked for one (`send_invite`).",
         "properties": {
@@ -8390,6 +8403,24 @@
       }
     },
     "/telegram/link": {
+      "delete": {
+        "description": "Disconnect the caller's Telegram (idempotent). The profile Telegram handle is kept.",
+        "operationId": "delete_telegram_link",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Telegram Link",
+        "tags": [
+          "telegram"
+        ]
+      },
       "post": {
         "description": "A one-time `https://t.me/<bot>?start=<token>` link, valid 30 minutes; issuing again\nsupersedes the older unused one. 503 `telegram_unavailable` when Telegram is off or not\nready; 429 `rate_limited` after 10 links in an hour.",
         "operationId": "create_telegram_link",
@@ -8438,6 +8469,53 @@
           }
         ],
         "summary": "Get Telegram Me",
+        "tags": [
+          "telegram"
+        ]
+      }
+    },
+    "/telegram/notify": {
+      "put": {
+        "description": "Turn the caller's Telegram DMs on or off; the bell is unchanged either way. Returns the\nnew view.",
+        "operationId": "set_telegram_notify",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TelegramNotifyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramMeResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Set Telegram Notify",
         "tags": [
           "telegram"
         ]

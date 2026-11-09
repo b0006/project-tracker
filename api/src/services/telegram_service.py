@@ -14,12 +14,17 @@ the REST handler owns the transaction.
   one-time `t.me` deep link, built from the bot username the worker cached; the API never calls
   Telegram (D-16). 503 `telegram_unavailable` without a token or a cached name, 429
   `rate_limited` above `LINK_TOKENS_PER_HOUR` (counted in the DB).
+- `unlink_user`, `set_notify`, `supersede_tokens`: Disconnect (from Settings, `/stop`, a blocked
+  bot, later the sender's 403), the DM switch, and deactivation's token cleanup (A21).
 - `record_bot_identity`, `poll_offset`: the worker's cached `getMe` answer and the `getUpdates`
   offset.
 - `apply_updates`: one `getUpdates` batch, applied in the caller's one transaction together with
   the new offset (D-14, Pitfall 9: a crash before the commit refetches the same batch, and the
-  single-use tokens make every bind idempotent). It returns the replies the worker sends after
-  the commit. Replies are plain text (no `parse_mode`), so a display name needs no escaping.
+  single-use tokens make every bind idempotent). Private chats: `/start TOKEN` binds, `/stop`
+  unlinks, `my_chat_member` `kicked` (the user blocked the bot) unlinks with no reply, and a bare
+  `/start`, `/help` or any other text gets one fixed help reply that never echoes the input. It
+  returns the replies the worker sends after the commit, at most one per chat per batch. Replies
+  are plain text (no `parse_mode`), so a display name needs no escaping.
 
 Only the bind checks decide; every failed check gets the same "expired" reply, so the bot is no
 oracle on which check failed (D-15). Update text is never logged or echoed.
@@ -44,6 +49,7 @@ from ..core.config import settings
 from ..core.errors import RateLimitedError, ServiceUnavailableError
 from ..core.security import hash_secret
 from ..models import Notification, TelegramLinkToken, TelegramState, User
+from ..models.telegram import TELEGRAM_LINK_PURPOSES
 
 log = logging.getLogger("tracker.telegram")
 
@@ -59,10 +65,17 @@ CONNECTED_TEXT = (
 EXPIRED_TEXT = (
     "This link has expired. Open Settings → Telegram in the tracker and press Connect again."
 )
+STOPPED_TEXT = "Disconnected. You can connect again from Settings."
+HELP_TEXT = (
+    "This bot sends Ulbi Tracker notifications. To connect, open Settings → Telegram in the "
+    "tracker and press Connect Telegram. Send /stop to disconnect."
+)
 
 # `/start`, an optional `@bot` suffix and an optional deep-link payload (A-Z a-z 0-9 _ -, up to
 # 64 characters, Bot API deep links).
 _START_RE = re.compile(r"^/start(?:@(\w+))?(?:\s+([A-Za-z0-9_-]{1,64}))?\s*$")
+# `/stop` with an optional `@bot` suffix and nothing after it.
+_STOP_RE = re.compile(r"^/stop(?:@(\w+))?\s*$")
 
 
 def telegram_enabled() -> bool:
@@ -256,6 +269,36 @@ async def create_user_link(db: AsyncSession, *, actor: User, now: datetime) -> t
     return f"https://t.me/{row.bot_username}?start={issued.token}", issued.expires_at
 
 
+async def unlink_user(db: AsyncSession, *, user_id: int, now: datetime, reason: str) -> bool:
+    """Clear the user's Telegram binding (chat id, Telegram username, linked-at). The profile
+    `telegram_handle` and the DM switch `telegram_notify` are kept. `reason` is a short code
+    (`settings`, `stop`, `blocked`, and later the sender's `forbidden`); the log carries the user
+    id and the code only. True when a binding was cleared; idempotent. Only flushes."""
+    user = await db.get(User, user_id)
+    if user is None or user.telegram_chat_id is None:
+        return False
+    user.telegram_chat_id = None
+    user.telegram_username = None
+    user.telegram_linked_at = None
+    await db.flush()
+    log.info("telegram: user %s unlinked: %s", user.id, reason)
+    return True
+
+
+async def set_notify(db: AsyncSession, *, actor: User, enabled: bool) -> None:
+    """The caller's DM switch (D-24). Only flushes."""
+    actor.telegram_notify = enabled
+    await db.flush()
+
+
+async def supersede_tokens(db: AsyncSession, *, user_id: int, now: datetime) -> None:
+    """Supersede every unused Telegram token of `user_id`, both purposes (A21): deactivation
+    calls it, so a reactivation never revives a token issued before it. Only flushes."""
+    for purpose in TELEGRAM_LINK_PURPOSES:
+        await _supersede(db, user_id=user_id, purpose=purpose, now=now)
+    await db.flush()
+
+
 # ── worker state ─────────────────────────────────────────────────────────────
 
 
@@ -392,15 +435,33 @@ async def _on_private_start(
 ) -> Reply | None:
     token = match.group(2)
     if token is None:
-        return None  # the help reply for a bare /start arrives with the other commands
+        return Reply(msg.chat.id, HELP_TEXT)  # a bare /start: how to connect
     return await _bind_user_chat(db, msg=msg, sender=sender, token=token, now=now)
+
+
+async def _unlink_chat(db: AsyncSession, *, chat_id: int, now: datetime, reason: str) -> None:
+    """Unlink whichever user is bound to the private chat `chat_id`, if any."""
+    user_id = (
+        await db.execute(select(User.id).where(User.telegram_chat_id == chat_id))
+    ).scalar_one_or_none()
+    if user_id is not None:
+        await unlink_user(db, user_id=user_id, now=now, reason=reason)
+
+
+async def _on_private_stop(
+    db: AsyncSession, *, msg: TgMessage, sender: TgUser, match: re.Match[str], now: datetime
+) -> Reply | None:
+    """`/stop` (D-15): unlink this chat's user, if one is bound, and confirm either way."""
+    await _unlink_chat(db, chat_id=msg.chat.id, now=now, reason="stop")
+    return Reply(msg.chat.id, STOPPED_TEXT)
 
 
 PrivateHandler = Callable[..., Awaitable["Reply | None"]]
 
-# One handler per private command: the next commands slot in here.
+# One handler per private command. Anything else, `/help` included, gets the help reply.
 _PRIVATE_COMMANDS: tuple[tuple[re.Pattern[str], PrivateHandler], ...] = (
     (_START_RE, _on_private_start),
+    (_STOP_RE, _on_private_stop),
 )
 
 
@@ -412,12 +473,27 @@ async def _on_message(db: AsyncSession, msg: TgMessage, *, now: datetime) -> Rep
         match = pattern.match(text)
         if match is not None:
             return await handler(db, msg=msg, sender=msg.from_, match=match, now=now)
+    # `/help`, any other command or free text: the fixed help text, never an echo of the input
+    # (plain text, no parse mode, so the input could not inject markup anyway).
+    return Reply(msg.chat.id, HELP_TEXT)
+
+
+async def _on_my_chat_member(
+    db: AsyncSession, member: TgChatMemberUpdated, *, now: datetime
+) -> Reply | None:
+    """The bot's own membership changed. In a private chat `kicked` means the user blocked the
+    bot (D-15): unlink, no reply (it could not be delivered). `member` (unblocked) relinks
+    nothing: only a new `/start` token binds."""
+    if member.chat.type == "private" and member.new_chat_member.status == "kicked":
+        await _unlink_chat(db, chat_id=member.chat.id, now=now, reason="blocked")
     return None
 
 
 async def _apply_one(db: AsyncSession, update_: TgUpdate, *, now: datetime) -> Reply | None:
     if update_.message is not None:
         return await _on_message(db, update_.message, now=now)
+    if update_.my_chat_member is not None:
+        return await _on_my_chat_member(db, update_.my_chat_member, now=now)
     return None
 
 

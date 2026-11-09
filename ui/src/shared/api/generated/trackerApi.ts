@@ -416,6 +416,13 @@ const injectedRtkApi = api
         query: () => ({ url: `/team/status` }),
         providesTags: ["team"],
       }),
+      deleteTelegramLink: build.mutation<
+        DeleteTelegramLinkApiResponse,
+        DeleteTelegramLinkApiArg
+      >({
+        query: () => ({ url: `/telegram/link`, method: "DELETE" }),
+        invalidatesTags: ["telegram"],
+      }),
       createTelegramLink: build.mutation<
         CreateTelegramLinkApiResponse,
         CreateTelegramLinkApiArg
@@ -429,6 +436,17 @@ const injectedRtkApi = api
           providesTags: ["telegram"],
         },
       ),
+      setTelegramNotify: build.mutation<
+        SetTelegramNotifyApiResponse,
+        SetTelegramNotifyApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/telegram/notify`,
+          method: "PUT",
+          body: queryArg.telegramNotifyRequest,
+        }),
+        invalidatesTags: ["telegram"],
+      }),
       getTicketDevelopment: build.query<
         GetTicketDevelopmentApiResponse,
         GetTicketDevelopmentApiArg
@@ -756,12 +774,19 @@ export type ListSystemJobsApiArg = void;
 export type TeamStatusApiResponse =
   /** status 200 Successful Response */ TeamStatusResponse;
 export type TeamStatusApiArg = void;
+export type DeleteTelegramLinkApiResponse = unknown;
+export type DeleteTelegramLinkApiArg = void;
 export type CreateTelegramLinkApiResponse =
   /** status 200 Successful Response */ TelegramLinkResponse;
 export type CreateTelegramLinkApiArg = void;
 export type GetTelegramMeApiResponse =
   /** status 200 Successful Response */ TelegramMeResponse;
 export type GetTelegramMeApiArg = void;
+export type SetTelegramNotifyApiResponse =
+  /** status 200 Successful Response */ TelegramMeResponse;
+export type SetTelegramNotifyApiArg = {
+  telegramNotifyRequest: TelegramNotifyRequest;
+};
 export type GetTicketDevelopmentApiResponse =
   /** status 200 Successful Response */ DevelopmentResponse;
 export type GetTicketDevelopmentApiArg = {
@@ -1487,6 +1512,9 @@ export type TelegramMeResponse = {
   telegram_handle: string | null;
   telegram_username: string | null;
 };
+export type TelegramNotifyRequest = {
+  enabled: boolean;
+};
 export type DevBranch = {
   author: GitAuthor;
   drives: boolean;
@@ -1646,9 +1674,11 @@ export const {
   useLazyListSystemJobsQuery,
   useTeamStatusQuery,
   useLazyTeamStatusQuery,
+  useDeleteTelegramLinkMutation,
   useCreateTelegramLinkMutation,
   useGetTelegramMeQuery,
   useLazyGetTelegramMeQuery,
+  useSetTelegramNotifyMutation,
   useGetTicketDevelopmentQuery,
   useLazyGetTicketDevelopmentQuery,
   useTakeTicketMutation,

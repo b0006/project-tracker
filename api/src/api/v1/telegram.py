@@ -16,13 +16,18 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...core.db import get_db
 from ...core.deps import get_current_user
 from ...models import User
-from ...schemas.telegram import QuietHours, TelegramLinkResponse, TelegramMeResponse
+from ...schemas.telegram import (
+    QuietHours,
+    TelegramLinkResponse,
+    TelegramMeResponse,
+    TelegramNotifyRequest,
+)
 from ...services import telegram_service
 
 router = APIRouter()
@@ -69,3 +74,28 @@ async def create_telegram_link(
     url, expires_at = await telegram_service.create_user_link(db, actor=me, now=datetime.now(UTC))
     await db.commit()
     return TelegramLinkResponse(url=url, expires_at=expires_at)
+
+
+@router.delete("/link", status_code=204)
+async def delete_telegram_link(
+    me: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """Disconnect the caller's Telegram (idempotent). The profile Telegram handle is kept."""
+    await telegram_service.unlink_user(db, user_id=me.id, now=datetime.now(UTC), reason="settings")
+    await db.commit()
+    return Response(status_code=204)
+
+
+@router.put("/notify", response_model=TelegramMeResponse)
+async def set_telegram_notify(
+    data: TelegramNotifyRequest,
+    me: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> TelegramMeResponse:
+    """Turn the caller's Telegram DMs on or off; the bell is unchanged either way. Returns the
+    new view."""
+    await telegram_service.set_notify(db, actor=me, enabled=data.enabled)
+    view = await telegram_service.me(db, actor=me)
+    await db.commit()
+    return me_to_response(view)
