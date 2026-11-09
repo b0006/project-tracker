@@ -204,6 +204,18 @@ describe('NotificationsPanel: GitHub reason tags (Phase 6 D-07, T18, T19)', () =
     await waitFor(() => expect(screen.getByText('GitHub')).toBeInTheDocument())
   })
 
+  it('a review_requested row shows a neutral "Review requested" tag and "PR #12: review requested"', async () => {
+    NOTIFICATIONS = [note(32, 'review_requested', gitLink(32, 43, { change: 'review_requested', pr: 12 }))]
+    renderPanel()
+    expect(await screen.findByText('PR #12: review requested')).toBeInTheDocument()
+    const key = screen.getByText('UL-43').closest('.ant-tag')
+    const reason = screen.getByText('Review requested').closest('.ant-tag')
+    expect(reason).not.toBeNull()
+    expect(reason?.querySelector('.anticon-eye')).not.toBeNull()
+    expect(key?.nextElementSibling).toBe(reason)
+    expect(screen.queryByText('Blocked on you')).not.toBeInTheDocument()
+  })
+
   it('the click target of a tagged row stays the ticket', async () => {
     NOTIFICATIONS = [note(31, 'blocked_on_you', gitLink(31, 42, { change: 'review_changed', pr: 12, review: 'changes_requested' }))]
     renderPanel()

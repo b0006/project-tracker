@@ -132,6 +132,9 @@ describe('describeEvent: GitHub (D-17, U28)', () => {
     [{ change: 'ci_changed', kind: 'pr', pr: 12, ci: 'success' }, 'PR #12: CI passed'],
     [{ change: 'ci_changed', kind: 'pr', pr: 12, ci: 'pending' }, 'PR #12: CI running'],
     [{ change: 'linked_manually', kind: 'pr', pr: 12 }, 'linked PR #12 by hand'],
+    // Phase 6 D-07: a PR review request to the mapped reviewer.
+    [{ change: 'review_requested', kind: 'pr', pr: 12 }, 'PR #12: review requested'],
+    [{ change: 'review_requested', kind: 'pr' }, 'GitHub update'],
     [{ change: 'something_new', kind: 'pr', pr: 12 }, 'GitHub update'],
     [{ change: 'ci_changed', kind: 'pr', pr: 12, ci: 'weird' }, 'GitHub update'],
     [{ change: 'linked', kind: 'pr' }, 'GitHub update'],
