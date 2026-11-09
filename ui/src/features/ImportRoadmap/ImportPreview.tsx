@@ -40,11 +40,43 @@ const SummaryLine = ({ label, parts }: { label: string; parts: (ReactNode | null
   )
 }
 
+type LinkSkip = NonNullable<ImportReport['links_skipped']>[number]
+type PhaseRow = ImportReport['phase_rows'][number]
+
 const phaseParts = (c: ImportReport['phases']) => [
   c.create > 0 ? part(c.create, 'to create') : null,
   c.unchanged > 0 ? part(c.unchanged, 'unchanged') : null,
   c.differs > 0 ? part(c.differs, 'differs (kept as it is)') : null,
+  (c.deleted_skipped ?? 0) > 0 ? part(c.deleted_skipped ?? 0, 'deleted in the tracker, skipped') : null,
+  (c.num_taken ?? 0) > 0 ? part(c.num_taken ?? 0, 'number taken, skipped') : null,
 ]
+
+const linkParts = (r: ImportReport) => {
+  const skipped = r.links_skipped?.length ?? 0
+  return [
+    r.links_add > 0 ? part(r.links_add, 'to add') : null,
+    skipped > 0 ? part(skipped, 'not added') : null,
+  ]
+}
+
+// Why the import skips a phase or leaves out an edge (the report's reason codes).
+const SKIPPED_PHASE_REASON: Partial<Record<PhaseRow['action'], string>> = {
+  deleted_skipped: "Deleted in the tracker, so it isn't created again.",
+  num_taken: 'Another imported phase has this number now.',
+}
+const LINK_SKIP_REASON: Record<LinkSkip['reason'], string> = {
+  existing_phase: 'One of them is already in the tracker, so its dependencies stay as they are.',
+  skipped_phase: 'One of them is skipped by this import.',
+}
+
+/** `{num} · {title}`, with the tracker's number when the lead renumbered the phase. */
+const phaseLine = (r: PhaseRow) =>
+  r.tracker_num && r.tracker_num !== r.num
+    ? `${r.num} (now ${r.tracker_num}) · ${r.title}`
+    : `${r.num} · ${r.title}`
+
+/** `{phase} depends on {depends_on}`: the file's phase numbers. */
+const edgeLine = (e: { phase: string; depends_on: string }) => `${e.phase} depends on ${e.depends_on}`
 
 const ticketParts = (t: ImportReport['tickets']) => {
   const split = [
@@ -59,6 +91,7 @@ const ticketParts = (t: ImportReport['tickets']) => {
     ) : null,
     t.exists > 0 ? part(t.exists, 'already imported') : null,
     t.deleted_skipped > 0 ? part(t.deleted_skipped, 'deleted in the tracker, skipped') : null,
+    (t.phase_skipped ?? 0) > 0 ? part(t.phase_skipped ?? 0, 'in a skipped phase, skipped') : null,
   ]
 }
 
@@ -84,11 +117,33 @@ const Warnings = ({ warnings }: { warnings: string[] }) => {
   )
 }
 
-/** The phases that differ and the tickets deleted in the tracker; a panel only when non-empty. */
-const Details = ({ report }: { report: ImportReport }) => {
+/** A row with an optional 12px secondary line under it. */
+const DetailRow = ({ text, note }: { text: string; note?: string }) => {
   const { token } = theme.useToken()
+  return (
+    <div style={{ overflowWrap: 'anywhere' }}>
+      <div>{text}</div>
+      {note && (
+        <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
+          {note}
+        </Text>
+      )}
+    </div>
+  )
+}
+
+/**
+ * The rows behind the summary, a panel only when non-empty: the phases that differ (with the
+ * tracker's number for a renumbered one), the skipped phases, the dependencies to add and the
+ * ones left out with why, and the tickets that are skipped.
+ */
+const Details = ({ report }: { report: ImportReport }) => {
   const differ = report.phase_rows.filter((r) => r.action === 'differs')
+  const skippedPhases = report.phase_rows.filter((r) => SKIPPED_PHASE_REASON[r.action])
+  const links = report.link_rows ?? []
+  const linksSkipped = report.links_skipped ?? []
   const deleted = report.ticket_rows.filter((r) => r.action === 'deleted_skipped')
+  const phaseSkipped = report.ticket_rows.filter((r) => r.action === 'phase_skipped')
   const items = []
   if (differ.length > 0) {
     items.push({
@@ -97,14 +152,50 @@ const Details = ({ report }: { report: ImportReport }) => {
       children: (
         <Flex vertical gap={8}>
           {differ.map((r) => (
-            <div key={r.num} style={{ overflowWrap: 'anywhere' }}>
-              <div>
-                {r.num} · {r.title}
-              </div>
-              <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-                Differs in: {r.fields.map(fieldWord).join(', ')}
-              </Text>
-            </div>
+            <DetailRow
+              key={r.num}
+              text={phaseLine(r)}
+              note={`Differs in: ${r.fields.map(fieldWord).join(', ')}`}
+            />
+          ))}
+        </Flex>
+      ),
+    })
+  }
+  if (skippedPhases.length > 0) {
+    items.push({
+      key: 'skipped-phases',
+      label: `Phases skipped (${skippedPhases.length})`,
+      children: (
+        <Flex vertical gap={8}>
+          {skippedPhases.map((r) => (
+            <DetailRow key={r.num} text={phaseLine(r)} note={SKIPPED_PHASE_REASON[r.action]} />
+          ))}
+        </Flex>
+      ),
+    })
+  }
+  if (links.length > 0) {
+    items.push({
+      key: 'links',
+      label: `Dependencies to add (${links.length})`,
+      children: (
+        <Flex vertical gap={4}>
+          {links.map((e, i) => (
+            <DetailRow key={i} text={edgeLine(e)} />
+          ))}
+        </Flex>
+      ),
+    })
+  }
+  if (linksSkipped.length > 0) {
+    items.push({
+      key: 'links-skipped',
+      label: `Dependencies not added (${linksSkipped.length})`,
+      children: (
+        <Flex vertical gap={8}>
+          {linksSkipped.map((e, i) => (
+            <DetailRow key={i} text={edgeLine(e)} note={LINK_SKIP_REASON[e.reason]} />
           ))}
         </Flex>
       ),
@@ -117,9 +208,20 @@ const Details = ({ report }: { report: ImportReport }) => {
       children: (
         <Flex vertical gap={4}>
           {deleted.map((r, i) => (
-            <div key={i} style={{ overflowWrap: 'anywhere' }}>
-              {r.phase} · {r.title}
-            </div>
+            <DetailRow key={i} text={`${r.phase} · ${r.title}`} />
+          ))}
+        </Flex>
+      ),
+    })
+  }
+  if (phaseSkipped.length > 0) {
+    items.push({
+      key: 'phase-skipped',
+      label: `Tickets in skipped phases (${phaseSkipped.length})`,
+      children: (
+        <Flex vertical gap={4}>
+          {phaseSkipped.map((r, i) => (
+            <DetailRow key={i} text={`${r.phase} · ${r.title}`} />
           ))}
         </Flex>
       ),
@@ -152,14 +254,12 @@ export const ImportPreview = ({ report, filename }: PreviewProps) => {
       <Flex vertical gap={4}>
         <SummaryLine label="Phases" parts={phaseParts(report.phases)} />
         <SummaryLine label="Backlog items" parts={phaseParts(report.backlog)} />
-        <SummaryLine
-          label="Dependencies"
-          parts={[report.links_add > 0 ? part(report.links_add, 'to add') : null]}
-        />
+        <SummaryLine label="Dependencies" parts={linkParts(report)} />
         <SummaryLine label="Tickets" parts={ticketParts(report.tickets)} />
         <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
           Existing phases and tickets stay as they are. New tickets in phases 1–5 start as TODO,
-          the rest as BACKLOG. Nobody is assigned, and no ticket joins a cycle.
+          the rest as BACKLOG. Nobody is assigned, and no ticket joins a cycle. Dependencies are
+          added only between phases this import creates.
         </Text>
       </Flex>
       {isNothingNew(report) && (
@@ -191,6 +291,10 @@ interface ResultProps {
 /** Step 3: what the apply created, with the first and last new ticket keys from the server. */
 export const ImportResult = ({ report, onNavigate }: ResultProps) => {
   const { phases, backlog, links_add: links, tickets, created_keys: keys } = report
+  const phasesDeleted = (phases.deleted_skipped ?? 0) + (backlog.deleted_skipped ?? 0)
+  const phasesTaken = (phases.num_taken ?? 0) + (backlog.num_taken ?? 0)
+  const ticketsInSkipped = tickets.phase_skipped ?? 0
+  const linksLeftOut = report.links_skipped?.length ?? 0
   return (
     <Result
       status="success"
@@ -211,6 +315,23 @@ export const ImportResult = ({ report, onNavigate }: ResultProps) => {
           )}
           {tickets.deleted_skipped > 0 && (
             <div>Skipped {plural(tickets.deleted_skipped, 'ticket')} deleted in the tracker.</div>
+          )}
+          {phasesDeleted > 0 && (
+            <div>Skipped {plural(phasesDeleted, 'phase')} deleted in the tracker.</div>
+          )}
+          {phasesTaken > 0 && (
+            <div>
+              Skipped {plural(phasesTaken, 'phase')} whose number another imported phase has now.
+            </div>
+          )}
+          {ticketsInSkipped > 0 && (
+            <div>Skipped {plural(ticketsInSkipped, 'ticket')} in skipped phases.</div>
+          )}
+          {linksLeftOut > 0 && (
+            <div>
+              Left out {plural(linksLeftOut, 'dependency', 'dependencies')} on phases that were
+              already in the tracker or skipped.
+            </div>
           )}
         </Flex>
       }

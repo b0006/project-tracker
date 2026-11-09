@@ -50,6 +50,44 @@ const NOTHING_NEW = report({
   tickets: { create: 0, create_todo: 0, create_backlog: 0, exists: 118, deleted_skipped: 0 },
 })
 
+// The re-import report after the lead's edits (05.2 api-engine WR-01): a renumbered phase, a
+// deleted one and a number given to another phase; their edges and tickets are left out.
+const REIMPORT = report({
+  phases: { create: 1, unchanged: 11, differs: 1, deleted_skipped: 1, num_taken: 1 },
+  backlog: counts(0, 13),
+  links_add: 1,
+  link_rows: [{ phase: '16', depends_on: '15' }],
+  links_skipped: [
+    { phase: '6', depends_on: '3', reason: 'existing_phase' },
+    { phase: '9', depends_on: '7', reason: 'skipped_phase' },
+  ],
+  tickets: {
+    create: 3,
+    create_todo: 0,
+    create_backlog: 3,
+    exists: 110,
+    deleted_skipped: 0,
+    phase_skipped: 2,
+  },
+  phase_rows: [
+    {
+      num: '3',
+      title: 'Профиль — аватар',
+      is_backlog: false,
+      action: 'differs',
+      fields: ['num'],
+      tracker_num: '3.1',
+    },
+    { num: '7', title: 'Файлы — загрузка', is_backlog: false, action: 'deleted_skipped', fields: [] },
+    { num: '8', title: 'Поиск — индекс', is_backlog: false, action: 'num_taken', fields: [] },
+    { num: '16', title: 'Новое — что-то', is_backlog: false, action: 'create', fields: [] },
+  ],
+  ticket_rows: [
+    { phase: '7', title: 'Загрузить файл', action: 'phase_skipped', status: null, key: null },
+    { phase: '8', title: 'Найти сообщение', action: 'phase_skipped', status: null, key: null },
+  ],
+})
+
 const DOCUMENT = { phases: [{ num: '1', title: 'Основа — вход' }], backlog: [] }
 
 // A File whose `text()` and `size` are under the test's control (jsdom's Blob may lack text()).
@@ -201,7 +239,7 @@ describe('ImportRoadmap: the preview', () => {
     expect(within(dialog).queryByText(/unchanged|already imported|deleted in the tracker/)).toBeNull()
     expect(
       within(dialog).getByText(
-        'Existing phases and tickets stay as they are. New tickets in phases 1–5 start as TODO, the rest as BACKLOG. Nobody is assigned, and no ticket joins a cycle.',
+        'Existing phases and tickets stay as they are. New tickets in phases 1–5 start as TODO, the rest as BACKLOG. Nobody is assigned, and no ticket joins a cycle. Dependencies are added only between phases this import creates.',
       ),
     ).toBeInTheDocument()
     // The numbers are bold.
@@ -295,6 +333,65 @@ describe('ImportRoadmap: the preview', () => {
     expect(within(dialog).queryByText('2 · Сделать вход')).toBeNull()
   })
 
+  it('counts the skipped phases, tickets and dependencies of a re-import', async () => {
+    renderImport([{ status: 200, body: REIMPORT }])
+    const dialog = await openModal()
+    await pickValid(dialog)
+    expect(
+      line(
+        'Phases: 1 to create · 11 unchanged · 1 differs (kept as it is) · 1 deleted in the tracker, skipped · 1 number taken, skipped',
+      ),
+    ).not.toBeNull()
+    expect(line('Dependencies: 1 to add · 2 not added')).not.toBeNull()
+    expect(
+      line('Tickets: 3 to create (3 as BACKLOG) · 110 already imported · 2 in a skipped phase, skipped'),
+    ).not.toBeNull()
+  })
+
+  it('details the renumbered phase, the skipped phases and the edges it adds or leaves out', async () => {
+    renderImport([{ status: 200, body: REIMPORT }])
+    const dialog = await openModal()
+    await pickValid(dialog)
+    fireEvent.click(within(dialog).getByText('Phases that differ (1)'))
+    expect(await within(dialog).findByText('3 (now 3.1) · Профиль — аватар')).toBeInTheDocument()
+    expect(within(dialog).getByText('Differs in: number')).toBeInTheDocument()
+
+    fireEvent.click(within(dialog).getByText('Phases skipped (2)'))
+    expect(await within(dialog).findByText('7 · Файлы — загрузка')).toBeInTheDocument()
+    expect(
+      within(dialog).getByText("Deleted in the tracker, so it isn't created again."),
+    ).toBeInTheDocument()
+    expect(within(dialog).getByText('8 · Поиск — индекс')).toBeInTheDocument()
+    expect(within(dialog).getByText('Another imported phase has this number now.')).toBeInTheDocument()
+    expect(within(dialog).queryByText('16 · Новое — что-то')).toBeNull()
+
+    fireEvent.click(within(dialog).getByText('Dependencies to add (1)'))
+    expect(await within(dialog).findByText('16 depends on 15')).toBeInTheDocument()
+
+    fireEvent.click(within(dialog).getByText('Dependencies not added (2)'))
+    expect(await within(dialog).findByText('6 depends on 3')).toBeInTheDocument()
+    expect(
+      within(dialog).getByText(
+        'One of them is already in the tracker, so its dependencies stay as they are.',
+      ),
+    ).toBeInTheDocument()
+    expect(within(dialog).getByText('9 depends on 7')).toBeInTheDocument()
+    expect(within(dialog).getByText('One of them is skipped by this import.')).toBeInTheDocument()
+
+    fireEvent.click(within(dialog).getByText('Tickets in skipped phases (2)'))
+    expect(await within(dialog).findByText('7 · Загрузить файл')).toBeInTheDocument()
+    expect(within(dialog).getByText('8 · Найти сообщение')).toBeInTheDocument()
+  })
+
+  it('reads a report without the new fields as nothing skipped', async () => {
+    // An older server omits the defaulted fields (all optional in the generated types).
+    renderImport()
+    const dialog = await openModal()
+    await pickValid(dialog)
+    expect(line('Dependencies: 23 to add')).not.toBeNull()
+    expect(within(dialog).queryByText(/skipped|not added/)).toBeNull()
+  })
+
   it('shows no details panels when nothing differs or was deleted', async () => {
     renderImport()
     const dialog = await openModal()
@@ -373,6 +470,33 @@ describe('ImportRoadmap: apply and the result', () => {
       ),
     ).toBeInTheDocument()
     expect(within(dialog).getByText('Skipped 2 tickets deleted in the tracker.')).toBeInTheDocument()
+  })
+
+  it('names what a re-import skipped and left out', async () => {
+    renderImport([
+      { status: 200, body: REIMPORT },
+      {
+        status: 200,
+        body: { ...REIMPORT, applied: true, created_keys: { first: 'UL-120', last: 'UL-122' } },
+      },
+    ])
+    const dialog = await openModal()
+    await pickValid(dialog)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply import' }))
+    expect(await within(dialog).findByText('Roadmap imported')).toBeInTheDocument()
+    expect(
+      within(dialog).getByText('Created 1 phase, 0 backlog items, 1 dependency and 3 tickets.'),
+    ).toBeInTheDocument()
+    expect(within(dialog).getByText('Skipped 1 phase deleted in the tracker.')).toBeInTheDocument()
+    expect(
+      within(dialog).getByText('Skipped 1 phase whose number another imported phase has now.'),
+    ).toBeInTheDocument()
+    expect(within(dialog).getByText('Skipped 2 tickets in skipped phases.')).toBeInTheDocument()
+    expect(
+      within(dialog).getByText(
+        'Left out 2 dependencies on phases that were already in the tracker or skipped.',
+      ),
+    ).toBeInTheDocument()
   })
 
   it('says No new tickets when the apply created none', async () => {
