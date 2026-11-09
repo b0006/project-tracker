@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { configureStore } from '@reduxjs/toolkit'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { theme } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -37,6 +38,7 @@ const person = (over: Partial<TeamPerson> = {}): TeamPerson => ({
   suggested_next: null,
   open_prs: [],
   wip: { count: 0, limit: 1, over: false },
+  daily: { posted: false, posted_at: null, on_time: null },
   ...over,
 })
 
@@ -221,6 +223,120 @@ describe('PersonCard: WIP tags (D-07, D-01c, UI-SPEC U10)', () => {
     )
     expect(screen.getByRole('img', { name: OVER })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Take UL-31' })).toBeEnabled()
+  })
+})
+
+describe('PersonCard: the daily line (D-11, D-13, UI-SPEC U11)', () => {
+  const token = theme.getDesignToken()
+  // Thursday Nov 12 (a weekday) and Saturday Nov 14, both due 13:00 Moscow = 10:00 UTC.
+  const THURSDAY = { day: '2026-11-12', tz: 'Europe/Moscow', due_at: '2026-11-12T10:00:00Z' }
+  const SATURDAY = { day: '2026-11-14', tz: 'Europe/Moscow', due_at: '2026-11-14T10:00:00Z' }
+  const POSTED = { posted: true, posted_at: '2026-11-12T07:42:00Z', on_time: true }
+
+  const at = (iso: string) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(iso))
+  }
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  /** The daily line (DailyStatusLine's root). */
+  const dailyLine = () => {
+    const line = document.querySelector<HTMLElement>('[data-daily-line]')
+    if (!line) throw new Error('no daily line')
+    return line
+  }
+
+  it('says posted 10:42 in team time with a green check, the time linking to the post', () => {
+    at('2026-11-12T08:00:00Z')
+    renderIn(
+      <PersonCard person={person({ daily: POSTED })} today={TODAY} isMe={false} teamDaily={THURSDAY} />,
+    )
+    const line = dailyLine()
+    expect(line).toHaveTextContent('Daily · posted 10:42')
+    const link = within(line).getByRole('link', { name: 'posted 10:42' })
+    expect(link).toHaveAttribute('href', '/daily#daily-2')
+    const check = line.querySelector('.anticon-check-circle') as HTMLElement
+    expect(check).not.toBeNull()
+    expect(check).toHaveStyle({ color: token.colorSuccess })
+    expect(line).toHaveStyle({ fontSize: `${token.fontSizeSM}px` })
+  })
+
+  it('shows the time in the team zone, not the browser zone', () => {
+    at('2026-11-12T08:00:00Z')
+    renderIn(
+      <PersonCard
+        person={person({ daily: { posted: true, posted_at: '2026-11-12T07:42:00Z', on_time: true } })}
+        today={TODAY}
+        isMe={false}
+        teamDaily={{ ...THURSDAY, tz: 'America/New_York' }}
+      />,
+    )
+    expect(dailyLine()).toHaveTextContent('Daily · posted 02:42')
+  })
+
+  it('says not posted yet in secondary text before the due time', () => {
+    at('2026-11-12T09:59:00Z')
+    renderIn(<PersonCard person={person()} today={TODAY} isMe={false} teamDaily={THURSDAY} />)
+    const line = dailyLine()
+    expect(line).toHaveTextContent(/^Daily · not posted yet$/)
+    expect(line).toHaveStyle({ color: token.colorTextSecondary })
+    expect(within(line).queryByRole('link')).not.toBeInTheDocument()
+  })
+
+  it('turns warning after the due time on a weekday, and never says late', () => {
+    at('2026-11-12T10:00:00Z')
+    renderIn(<PersonCard person={person()} today={TODAY} isMe={false} teamDaily={THURSDAY} />)
+    const line = dailyLine()
+    expect(line).toHaveTextContent(/^Daily · not posted yet$/)
+    expect(line).toHaveStyle({ color: token.colorWarningText })
+    expect(screen.queryByText(/late/i)).not.toBeInTheDocument()
+  })
+
+  it('stays secondary at the weekend, even after the due time', () => {
+    at('2026-11-14T15:00:00Z')
+    renderIn(<PersonCard person={person()} today="2026-11-14" isMe={false} teamDaily={SATURDAY} />)
+    const line = dailyLine()
+    expect(line).toHaveTextContent(/^Daily · not posted yet$/)
+    expect(line).toHaveStyle({ color: token.colorTextSecondary })
+  })
+
+  it('a post after the due time is just posted, never late', () => {
+    at('2026-11-12T12:00:00Z')
+    renderIn(
+      <PersonCard
+        person={person({ daily: { posted: true, posted_at: '2026-11-12T11:05:00Z', on_time: false } })}
+        today={TODAY}
+        isMe={false}
+        teamDaily={THURSDAY}
+      />,
+    )
+    expect(dailyLine()).toHaveTextContent(/^Daily · posted 14:05$/)
+    expect(screen.queryByText(/late/i)).not.toBeInTheDocument()
+  })
+
+  it('sits last in the header block, after the last active line, and wraps', () => {
+    at('2026-11-12T08:00:00Z')
+    renderIn(
+      <PersonCard
+        person={person({ current: [ticket(11, 'Login page')] })}
+        today={TODAY}
+        isMe={false}
+        teamDaily={THURSDAY}
+      />,
+    )
+    const line = dailyLine()
+    const active = screen.getByText('Active today')
+    const group = screen.getByText('In progress')
+    expect(active.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(line.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(line).not.toHaveStyle({ whiteSpace: 'nowrap' })
+  })
+
+  it('shows no daily line without the team daily block (a server before 5.4)', () => {
+    renderIn(<PersonCard person={person()} today={TODAY} isMe={false} />)
+    expect(screen.queryByText(/Daily · /)).not.toBeInTheDocument()
   })
 })
 

@@ -240,6 +240,29 @@ describe('TeamPage', () => {
     expect(screen.queryByText(/Daily: /)).not.toBeInTheDocument()
   })
 
+  it("puts each person's daily line on their card, from the team daily block", async () => {
+    serve((path) => {
+      if (path !== '/team/status') return undefined
+      const base = teamStatus()
+      return json(200, {
+        ...base,
+        // Thursday 10:42 Moscow; the due time is far ahead so nothing turns warning.
+        daily: { ...base.daily, due_at: '2999-01-01T10:00:00Z' },
+        people: base.people.map((p) =>
+          p.id === 3
+            ? { ...p, daily: { posted: true, posted_at: '2026-11-12T07:42:00Z', on_time: true } }
+            : p,
+        ),
+      })
+    })
+    renderPage()
+    await screen.findByText('@boris')
+    const boris = within(cardOf('boris')).getByRole('link', { name: 'posted 10:42' })
+    expect(boris).toHaveAttribute('href', '/daily#daily-3')
+    expect(within(cardOf('me')).getByText(/not posted yet/)).toBeInTheDocument()
+    expect(screen.getAllByText(/not posted yet/)).toHaveLength(3)
+  })
+
   it('refetches the team after a daily save, so the count and the cards update', async () => {
     let posted = 1
     serve((path, method) => {
