@@ -260,6 +260,41 @@ describe('PostTeamReportButton: the preview', () => {
     expect(modal.getByText(copy)).toBeInTheDocument()
   })
 
+  it('posted with only parts of unknown outcome missing: the Alert says "may already be in"', async () => {
+    onPost = (body) =>
+      body?.confirm
+        ? undefined
+        : json(200, preview({ posted: { posted_at: POSTED_AT, posted_by: 'lead', chat_title: TITLE }, unknown_parts: [2] }))
+    renderButton()
+    fireEvent.click(postButton())
+    const modal = within(await dialog())
+    expect(modal.getByText(`This exact report may already be in ${TITLE}.`)).toBeInTheDocument()
+    expect(modal.getByText(/To post it in full again, connect the team chat again first\./)).toBeInTheDocument()
+    expect(modal.getByText("Message 2 may already be in the chat from an earlier try, so it isn't sent again.")).toBeInTheDocument()
+    expect(modal.getByRole('button', { name: 'Post 2 messages' })).toBeDisabled()
+  })
+
+  it('a 409 already_posted with unknown_parts says "may already be in" and names the parts', async () => {
+    onPost = (body) =>
+      body?.confirm
+        ? json(409, {
+            detail: 'x',
+            code: 'already_posted',
+            posted_at: POSTED_AT,
+            posted_by: 'lead',
+            chat_title: TITLE,
+            unknown_parts: [1],
+          })
+        : undefined
+    renderButton()
+    fireEvent.click(postButton())
+    await dialog()
+    fireEvent.click(okButton('Post 2 messages'))
+    const modal = within(screen.getByRole('dialog'))
+    expect(await modal.findByText(`This exact report may already be in ${TITLE}.`)).toBeInTheDocument()
+    expect(modal.getByText("Message 1 may already be in the chat from an earlier try, so it isn't sent again.")).toBeInTheDocument()
+  })
+
   it('no unknown parts, no note', async () => {
     renderButton()
     fireEvent.click(postButton())

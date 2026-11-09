@@ -16,17 +16,21 @@ interface PostedBy {
   posted_at: string | null
   posted_by: string | null
   chat_title?: string | null
+  /** The 409's parts of unknown outcome: the only ones missing, if any (review round 2 IN-06). */
+  unknown_parts?: number[]
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null
 
-/** The `posted_at` / `posted_by` / `chat_title` extras of a 409 `already_posted` body (06-11). */
+/** The `posted_at` / `posted_by` / `chat_title` / `unknown_parts` extras of a 409 `already_posted` body. */
 const postedFromError = (error: unknown): PostedBy => {
   const data = isRecord(error) && isRecord(error.data) ? error.data : {}
+  const unknown = Array.isArray(data.unknown_parts) ? data.unknown_parts : []
   return {
     posted_at: typeof data.posted_at === 'string' ? data.posted_at : null,
     posted_by: typeof data.posted_by === 'string' ? data.posted_by : null,
     chat_title: typeof data.chat_title === 'string' ? data.chat_title : null,
+    unknown_parts: unknown.filter((k): k is number => typeof k === 'number'),
   }
 }
 
@@ -115,7 +119,12 @@ export const PostTeamReportModal = ({
   const n = parts.length
   const posted: PostedBy | null = conflict ?? preview.posted ?? null
   const title = chatName(preview.chat_title)
-  const unknownNote = unknownPartsNote(preview.unknown_parts ?? [])
+  // A 409 already_posted names the parts of unknown outcome as of the confirm; else the preview's.
+  const unknown = conflict?.unknown_parts ?? preview.unknown_parts ?? []
+  const unknownNote = unknownPartsNote(unknown)
+  // Posted, but parts of unknown outcome are what is missing: the report may not be complete in
+  // the chat, so the Alert does not state it as fact (review round 2 IN-06, as the server's 409).
+  const unsure = posted !== null && unknown.length > 0
 
   // `confirmLoading` keeps OK loading until the confirm lands (a plain Modal ignores what onOk
   // returns); the ref above stops a second press before that renders.
@@ -206,10 +215,15 @@ export const PostTeamReportModal = ({
             showIcon
             title={
               <span style={{ overflowWrap: 'anywhere' }}>
-                This exact report is already in {chatName(posted.chat_title)}.
+                {unsure ? 'This exact report may already be in' : 'This exact report is already in'}{' '}
+                {chatName(posted.chat_title)}.
               </span>
             }
-            description={postedDescription(posted)}
+            description={
+              unsure
+                ? `${postedDescription(posted)} To post it in full again, connect the team chat again first.`
+                : postedDescription(posted)
+            }
           />
         )}
         {/* One scroll for every part (T13): no nested scrolls, the footer stays in view. */}
