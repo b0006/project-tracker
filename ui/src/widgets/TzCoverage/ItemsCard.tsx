@@ -23,6 +23,7 @@ import {
   type TzSectionRow,
   type TzStatus,
 } from '@/entities/TzItem'
+import { plural } from '@/shared/lib/plural'
 import { CountTitle } from './CountTitle'
 import { ItemRow } from './ItemRow'
 import { useCardBody } from './useCardBody'
@@ -64,6 +65,10 @@ export interface TzItemsNav {
 export interface ItemsCardProps extends TzItemsNav {
   /** The Section filter's options, in the overview's order. */
   sections: TzSectionRow[]
+  /** The overview's count of items whose tickets suggest another status (the lead's hint). */
+  differsCount?: number
+  /** The hint's Review them: turn Suggestion differs on and jump to the list. */
+  onReviewDiffers?: () => void
 }
 
 /** The search box's cap, the server's `q` limit. */
@@ -287,6 +292,8 @@ export const ItemsCard = ({
   onFiltersChange,
   onClearFilters,
   onShowAllItems,
+  differsCount = 0,
+  onReviewDiffers,
   headingRef,
 }: ItemsCardProps & { headingRef?: Ref<HTMLDivElement> }) => {
   const cardBody = useCardBody()
@@ -363,6 +370,23 @@ export const ItemsCard = ({
           onSearchText={onSearchText}
           searchRef={searchRef}
         />
+        {isLead && differsCount > 0 && onReviewDiffers ? (
+          // The lead's hint (U15): members never get it (absent, not disabled).
+          <Alert
+            type="info"
+            showIcon
+            title={
+              differsCount === 1
+                ? `${plural(differsCount, 'status', 'statuses')} differs from what the tickets suggest.`
+                : `${plural(differsCount, 'status', 'statuses')} differ from what the tickets suggest.`
+            }
+            action={
+              <Button type="link" size="small" onClick={onReviewDiffers}>
+                Review them
+              </Button>
+            }
+          />
+        ) : null}
         {list}
       </Flex>
     )

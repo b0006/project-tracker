@@ -180,7 +180,13 @@ export const TzCoverage = ({ data, isLead, emptyActions, items }: Props) => {
           ref={itemsRef}
           style={{ scrollMarginTop: HEADER_HEIGHT + token.margin }}
         >
-          <ItemsCard {...items} sections={data.sections} headingRef={itemsHeadingRef} />
+          <ItemsCard
+            {...items}
+            sections={data.sections}
+            differsCount={data.differs_count}
+            onReviewDiffers={() => jumpToItems({ differs: true })}
+            headingRef={itemsHeadingRef}
+          />
         </div>
       ) : null}
     </Flex>
