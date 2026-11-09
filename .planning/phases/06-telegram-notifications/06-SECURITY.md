@@ -107,7 +107,7 @@ threats_closed: 44
 
 *Accepted risks do not resurface in future audit runs.*
 
-**Open operational step (not a code threat):** Cloudflare's edge still injects the Web Analytics beacon, which the CSP now blocks (`script-src 'self'`), so each page load sends a CSP report. The lead should turn off Web Analytics for `ulbi.soadap.com` in Cloudflare (deploy IN-08 / ui IN-05).
+**Closed operational step (deploy IN-08 / ui IN-05, 2026-11-09):** Cloudflare's edge injected the Web Analytics beacon, which the CSP blocks. The zone's lite Web Analytics ruleset allows one rule only (the catch-all), so ulbi cannot be excluded there without turning analytics off zone-wide; instead the SPA shell sends `Cache-Control: no-store, no-transform`, which stops the injection for ulbi alone (effective with the next deploy; check in `deploy/README.md`).
 
 ---
 

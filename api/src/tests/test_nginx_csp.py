@@ -113,3 +113,13 @@ def test_existing_security_headers_are_kept():
         assert headers["X-Content-Type-Options"] == "nosniff"
         assert headers["X-Frame-Options"] == "DENY"
         assert headers["Referrer-Policy"] == "no-referrer"
+
+
+def test_spa_shell_is_never_transformed_by_the_edge():
+    # Cloudflare injects nothing (no Web Analytics beacon, which would report the URL fragment of
+    # /signin/link#<token>) into a response with `Cache-Control: no-transform` (5.1 UAT #6).
+    by_block: dict[tuple[str, ...], dict[str, str]] = {}
+    for path, name, value in _add_headers():
+        by_block.setdefault(path, {})[name] = value
+    directives = {d.strip() for d in by_block[("server", "location /")]["Cache-Control"].split(",")}
+    assert directives == {"no-store", "no-transform"}
