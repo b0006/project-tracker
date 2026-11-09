@@ -747,6 +747,114 @@ async def test_the_size_is_measured_when_the_caller_gives_none(lead):
             )
 
 
+# ── WR-04 / IN-04: the REST body is capped and parsed by the handler ─────────
+
+
+def _doc_of_size(size: int) -> dict:
+    """A document whose compact JSON (the service's measure) is exactly `size` bytes."""
+    doc = {"phases": [], "pad": ""}
+    base = len(json.dumps(doc, ensure_ascii=False, separators=(",", ":")).encode())
+    doc["pad"] = "x" * (size - base)
+    return doc
+
+
+async def test_the_cap_counts_the_document_not_the_request(client: AsyncClient, lead_auth):
+    """IN-04: a document of exactly 2 MB passes even with the envelope and httpx's spacing."""
+    report = await _ok(client, lead_auth, _doc_of_size(2_097_152))
+    assert report["tickets"]["create"] == 0
+    r = await _import(client, lead_auth, _doc_of_size(2_097_153))
+    assert r.status_code == 413, r.text
+    assert r.json()["code"] == "payload_too_large"
+
+
+async def test_an_oversize_body_is_413_before_it_is_parsed(client: AsyncClient, lead_auth):
+    from src.api.v1 import roadmap as route
+
+    big = b'{"document": {"phases": [], "pad": "' + b"x" * 3_000_000 + b'"}}'
+    r = await client.post(
+        f"{BASE}/roadmap/import",
+        content=big,
+        headers={**lead_auth, "Content-Type": "application/json"},
+    )
+    assert r.status_code == 413, r.text
+    assert r.json()["code"] == "payload_too_large"
+
+    # No Content-Length (chunked): the running count stops the read.
+    async def chunks():
+        for _ in range(40):
+            yield b"x" * 100_000
+
+    r = await client.post(
+        f"{BASE}/roadmap/import",
+        content=chunks(),
+        headers={**lead_auth, "Content-Type": "application/json"},
+    )
+    assert r.status_code == 413, r.text
+    assert route.MAX_IMPORT_REQUEST_BYTES < 2_097_152 + 8192
+
+
+async def test_a_member_is_403_before_the_body_is_read(client: AsyncClient, member_auth):
+    big = b"x" * 3_000_000  # oversize and not JSON: neither is looked at
+    r = await client.post(
+        f"{BASE}/roadmap/import",
+        content=big,
+        headers={**member_auth, "Content-Type": "application/json"},
+    )
+    assert r.status_code == 403, r.text
+    assert r.json()["code"] == "forbidden"
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        (b"{not json", "The request body is not JSON."),
+        (b"\xff\xfe", "The request body is not JSON."),
+        (b"[" * 100_000 + b"]" * 100_000, "The request body is not JSON."),
+        (
+            b'{"document": {"phases": [], "x": ' + b"[" * 40 + b"]" * 40 + b"}}",
+            "The JSON nests deeper than 32 levels.",
+        ),
+    ],
+    ids=["malformed", "not-utf8", "recursion", "too-deep"],
+)
+async def test_a_body_that_is_not_json_is_invalid_roadmap_file(
+    client: AsyncClient, lead_auth, body: bytes, message: str
+):
+    before = await _table_counts()
+    r = await client.post(
+        f"{BASE}/roadmap/import",
+        content=body,
+        headers={**lead_auth, "Content-Type": "application/json"},
+    )
+    assert r.status_code == 422, r.text
+    assert r.json()["code"] == "invalid_roadmap_file"
+    assert r.json()["errors"] == [{"path": "document", "message": message}]
+    assert await _table_counts() == before
+
+
+@pytest.mark.parametrize("body", [{}, {"document": {}, "apply": [1]}])
+async def test_a_body_without_document_or_with_a_bad_apply_is_invalid_input(
+    client: AsyncClient, lead_auth, body: dict
+):
+    r = await client.post(f"{BASE}/roadmap/import", json=body, headers=lead_auth)
+    assert r.status_code == 422, r.text
+    assert r.json()["code"] == "invalid_input"
+    assert r.json()["errors"][0]["loc"][0] == "body"
+
+
+def test_the_openapi_contract_still_types_the_import_body():
+    from src.main import app
+
+    schema = app.openapi()
+    body = schema["paths"]["/api/v1/roadmap/import"]["post"]["requestBody"]
+    assert body["required"] is True
+    ref = body["content"]["application/json"]["schema"]["$ref"]
+    assert ref == "#/components/schemas/RoadmapImportRequest"
+    component = schema["components"]["schemas"]["RoadmapImportRequest"]
+    assert component["required"] == ["document"]
+    assert set(component["properties"]) == {"document", "apply"}
+
+
 async def test_blocks_that_disagree_with_depends_on_are_a_warning(client: AsyncClient, lead_auth):
     doc = _doc()
     phase_6 = doc["phases"][5]

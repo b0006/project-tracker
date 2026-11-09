@@ -6,7 +6,7 @@ drift is an error, not silent data loss), numbers are strings only (gate log d: 
 arrive as the float 5.1) and every list and string has a cap. It is not the request body:
 `RoadmapImportRequest.document` is loose on purpose (WR-API-01), and `roadmap_service.import_roadmap`
 validates it against `RoadmapFile` after `require_lead`, so a member gets 403 even for a malformed
-or oversize document.
+or oversize document (the REST handler checks the role before it reads the body at all).
 
 `ImportReport` is the same for the preview and the apply (as `plan_cycle`'s answer is), so the
 preview is exactly what applies.
@@ -84,9 +84,11 @@ class RoadmapFile(BaseModel):
 class RoadmapImportRequest(BaseModel):
     """D-15: the same body previews (`apply: false`, writes nothing) and applies.
 
-    WR-API-01: `document` takes any JSON value here. The strict `RoadmapFile` validation (422
-    `invalid_roadmap_file`) and the 2 MB cap (413 `payload_too_large`) run in the service after
-    `require_lead`, so a member gets 403 first, whatever the document."""
+    WR-API-01: `document` takes any JSON value here. The REST handler reads the body itself after
+    `require_lead`, refuses a body over 2 MB (plus a small envelope) before parsing it (413
+    `payload_too_large`) and a body that is not JSON (422 `invalid_roadmap_file`); the strict
+    `RoadmapFile` validation (422 `invalid_roadmap_file`) and the 2 MB cap on the document itself
+    run in the service, so a member gets 403 first, whatever the body."""
 
     document: Annotated[Any, WithJsonSchema({"type": "object"})]
     apply: bool = False

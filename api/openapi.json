@@ -4817,7 +4817,7 @@
         "type": "object"
       },
       "RoadmapImportRequest": {
-        "description": "D-15: the same body previews (`apply: false`, writes nothing) and applies.\n\nWR-API-01: `document` takes any JSON value here. The strict `RoadmapFile` validation (422\n`invalid_roadmap_file`) and the 2 MB cap (413 `payload_too_large`) run in the service after\n`require_lead`, so a member gets 403 first, whatever the document.",
+        "description": "D-15: the same body previews (`apply: false`, writes nothing) and applies.\n\nWR-API-01: `document` takes any JSON value here. The REST handler reads the body itself after\n`require_lead`, refuses a body over 2 MB (plus a small envelope) before parsing it (413\n`payload_too_large`) and a body that is not JSON (422 `invalid_roadmap_file`); the strict\n`RoadmapFile` validation (422 `invalid_roadmap_file`) and the 2 MB cap on the document itself\nrun in the service, so a member gets 403 first, whatever the body.",
         "properties": {
           "apply": {
             "default": false,
@@ -9505,7 +9505,7 @@
     },
     "/roadmap/import": {
       "post": {
-        "description": "A lead loads the roadmap file (RMAP-05): `apply: false` previews and writes nothing,\n`apply: true` creates the missing phases, links and tickets in one transaction and answers\nthe same report with the created key range. Create-only and idempotent: what the tracker\nalready has is never changed. A member is 403 `forbidden` before any check; a body over 2 MB\nis 413 `payload_too_large`; a document that does not match the format is 422\n`invalid_roadmap_file` (body adds `errors`: [{path, message}], at most 50).",
+        "description": "A lead loads the roadmap file (RMAP-05): `apply: false` previews and writes nothing,\n`apply: true` creates the missing phases, links and tickets in one transaction and answers\nthe same report with the created key range. Create-only and idempotent: what the tracker\nalready has is never changed. A member is 403 `forbidden` before the body is read; a body\nover 2 MB is 413 `payload_too_large` before it is parsed; a body that is not JSON, or a\ndocument that does not match the format, is 422 `invalid_roadmap_file` (body adds `errors`:\n[{path, message}], at most 50).",
         "operationId": "import_roadmap",
         "requestBody": {
           "content": {
