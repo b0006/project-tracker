@@ -41,8 +41,14 @@ export const TicketPage = () => {
   const skip = id === null
   const ticketId = id ?? 0
   // currentData, not data: data keeps the previous ticket while the next one loads, which would
-  // rewrite the URL to the wrong key.
-  const { currentData: data, isFetching, error } = useGetTicketQuery(ticketId, { skip })
+  // rewrite the URL to the wrong key. Refetched on focus and reconnect: most of the team edits
+  // tickets over MCP, and whole-list fields (ТЗ links, assignees) are sent from this copy, so a
+  // tab left open must not send back a list a teammate has changed since (ui-features WR-01).
+  const { currentData: data, isFetching, error } = useGetTicketQuery(ticketId, {
+    skip,
+    refetchOnFocus: true,
+    refetchOnReconnect: true,
+  })
   const { data: events = [] } = useListEventsQuery(ticketId, { skip })
   const { data: attachments = [], refetch: refetchAttachments } = useListTicketAttachmentsQuery(
     ticketId, { skip },
