@@ -898,6 +898,7 @@ export type UserResponse = {
   role: string;
   self_registered_at?: string | null;
   telegram_handle?: string | null;
+  telegram_linked?: boolean;
   username: string;
 };
 export type LoginResponse = {
@@ -1672,6 +1673,7 @@ export type UserPatchResponse = {
   role: string;
   self_registered_at?: string | null;
   telegram_handle?: string | null;
+  telegram_linked?: boolean;
   username: string;
 };
 export type UserPatchRequest = {

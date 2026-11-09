@@ -5613,6 +5613,11 @@
             ],
             "title": "Telegram Handle"
           },
+          "telegram_linked": {
+            "default": false,
+            "title": "Telegram Linked",
+            "type": "boolean"
+          },
           "username": {
             "title": "Username",
             "type": "string"
@@ -5722,6 +5727,11 @@
               }
             ],
             "title": "Telegram Handle"
+          },
+          "telegram_linked": {
+            "default": false,
+            "title": "Telegram Linked",
+            "type": "boolean"
           },
           "username": {
             "title": "Username",

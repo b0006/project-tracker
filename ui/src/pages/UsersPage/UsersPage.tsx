@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, App, Button, Flex, Grid, Space, Table, Tag, Tooltip, Typography, theme } from 'antd'
-import { CopyOutlined, PlusOutlined } from '@ant-design/icons'
+import { CopyOutlined, PlusOutlined, SendOutlined } from '@ant-design/icons'
 import type { TableColumnsType } from 'antd'
 import { useSelector } from 'react-redux'
 import { useSearchParams } from 'react-router-dom'
@@ -25,6 +25,7 @@ const { Title, Text, Link } = Typography
 const NOT_SEEN_YET =
   "GitHub hasn't sent any activity from this handle yet. The account is matched by GitHub's numeric id the first time it shows up, so check the spelling if this stays."
 const UNCONFIRMED_TIP = 'Not confirmed yet. Signing in with an email link sent to it confirms it.'
+const LINKED_TIP = "Gets Telegram messages from the tracker's bot."
 const SYSTEM_FOOTNOTE =
   "Work from GitHub accounts that aren't mapped to anyone is credited to the built-in GitHub account. It can't log in and isn't listed here."
 const ONBOARDING_HINT =
@@ -154,24 +155,63 @@ export const UsersPage = () => {
     },
     {
       // U25: a t.me link only for a handle passing the client rule (T-05.1-54); otherwise text.
+      // Phase 6 T21: a user the bot can reach (`telegram_linked`, never the chat id) gets the
+      // neutral `linked` tag after the handle, or alone without one. The handle keeps its
+      // ellipsis; the tag never ellipsizes and wraps to the next line in the 190 px column.
       key: 'telegram',
       title: 'Telegram',
-      width: 150,
+      width: 190,
       ellipsis: { showTitle: true },
       render: (_, u) => {
-        if (!u.telegram_handle) return <Text type="secondary">—</Text>
+        const tag = u.telegram_linked ? (
+          <Tooltip title={LINKED_TIP}>
+            <Tag icon={<SendOutlined />} style={{ marginInlineEnd: 0, flexShrink: 0 }}>
+              linked
+            </Tag>
+          </Tooltip>
+        ) : null
+        if (!u.telegram_handle) return tag ?? <Text type="secondary">—</Text>
         const handle = `@${u.telegram_handle}`
-        return isValidTelegram(u.telegram_handle) ? (
-          <Link
-            href={`https://t.me/${u.telegram_handle}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            title={handle}
+        const linkable = isValidTelegram(u.telegram_handle)
+        if (!tag) {
+          return linkable ? (
+            <Link
+              href={`https://t.me/${u.telegram_handle}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={handle}
+            >
+              {handle}
+            </Link>
+          ) : (
+            <Text title={handle}>{handle}</Text>
+          )
+        }
+        return (
+          <Space
+            size={token.marginXXS}
+            wrap
+            style={{ maxWidth: '100%' }}
+            styles={{ item: { maxWidth: '100%', minWidth: 0 } }}
           >
-            {handle}
-          </Link>
-        ) : (
-          <Text title={handle}>{handle}</Text>
+            {linkable ? (
+              <Link
+                href={`https://t.me/${u.telegram_handle}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={handle}
+                ellipsis
+                style={{ maxWidth: '100%' }}
+              >
+                {handle}
+              </Link>
+            ) : (
+              <Text title={handle} ellipsis style={{ maxWidth: '100%' }}>
+                {handle}
+              </Text>
+            )}
+            {tag}
+          </Space>
         )
       },
     },
@@ -298,7 +338,7 @@ export const UsersPage = () => {
               dataSource={users}
               columns={columns}
               pagination={false}
-              scroll={{ x: 1300 }}
+              scroll={{ x: 1340 }}
               // U27: the row the bell's "New member" notice points at keeps the accent tint while
               // ?user= is in the URL.
               onRow={(u) =>
