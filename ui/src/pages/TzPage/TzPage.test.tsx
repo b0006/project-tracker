@@ -1,8 +1,8 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { authReducer, setUser, type User } from '@/entities/User'
 import type { TzOverview, TzSectionRow } from '@/entities/TzItem'
@@ -115,6 +115,11 @@ const mockFetch = (replies: Reply | Reply[]) => {
   })
 }
 
+const Where = () => {
+  const { pathname, search } = useLocation()
+  return <output aria-label="location">{`${pathname}${search}`}</output>
+}
+
 const renderPage = (
   replies: Reply | Reply[] = overview(),
   { role = 'member', url = '/tz', sidebar = false }: {
@@ -133,6 +138,7 @@ const renderPage = (
             <Route path="/tz" element={<TzPage />} />
             <Route path="*" element={<p>elsewhere</p>} />
           </Routes>
+          <Where />
         </App>
       </MemoryRouter>
     </Provider>,
@@ -171,5 +177,69 @@ describe('TzPage: tracer', () => {
     const intro =
       "The organizer's spec, item by item: what is built, what has tickets and what nobody has picked up yet."
     expect(screen.getByText(intro)).toBeInTheDocument()
+  })
+})
+
+describe('TzPage: scope', () => {
+  const scope = () => screen.getByRole('radiogroup', { name: 'Scope' })
+  const hint = 'Optional items (VOICE) are left out.'
+
+  it('defaults to Required, says VOICE is left out and asks for the required scope', async () => {
+    renderPage()
+    await screen.findByText('Covered')
+    expect(within(scope()).getByRole('radio', { name: 'Required' })).toBeChecked()
+    expect(screen.getByText(hint)).toBeInTheDocument()
+    expect(requests).toContain('/tz?scope=required')
+  })
+
+  it('switches to All items: puts scope=all in the URL, refetches with it and drops the hint', async () => {
+    renderPage([overview(), overview({ scope: 'all' })])
+    await screen.findByText('Covered')
+    fireEvent.click(within(scope()).getByRole('radio', { name: 'All items' }))
+    await waitFor(() => expect(requests).toContain('/tz?scope=all'))
+    expect(screen.getByRole('status', { name: 'location' })).toHaveTextContent('/tz?scope=all')
+    expect(within(scope()).getByRole('radio', { name: 'All items' })).toBeChecked()
+    expect(screen.queryByText(hint)).toBeNull()
+
+    fireEvent.click(within(scope()).getByRole('radio', { name: 'Required' }))
+    expect(screen.getByRole('status', { name: 'location' })).toHaveTextContent(/^\/tz$/)
+    expect(screen.getByText(hint)).toBeInTheDocument()
+  })
+
+  it('reads ?scope=all from the URL', async () => {
+    renderPage(overview({ scope: 'all' }), { url: '/tz?scope=all' })
+    await screen.findByText('Covered')
+    expect(within(scope()).getByRole('radio', { name: 'All items' })).toBeChecked()
+    expect(requests).toContain('/tz?scope=all')
+    expect(requests).not.toContain('/tz?scope=required')
+  })
+
+  it.each(['/tz?scope=bogus', '/tz?scope=ALL', '/tz?scope='])('treats %s as Required', async (url) => {
+    renderPage(overview(), { url })
+    await screen.findByText('Covered')
+    expect(within(scope()).getByRole('radio', { name: 'Required' })).toBeChecked()
+    expect(screen.getByText(hint)).toBeInTheDocument()
+    expect(requests).toEqual(['/tz?scope=required'])
+  })
+})
+
+describe('TzPage: the server owns every percentage', () => {
+  it('shows done_pct 42 where 85 of 199 would round to 43', async () => {
+    renderPage(
+      overview({
+        overall: {
+          total: 199,
+          by_status: { NOT_STARTED: 100, IN_PROGRESS: 14, DONE: 85, DROPPED: 0 },
+          dropped: 0,
+          linked: 120,
+          done_pct: 42,
+          linked_pct: 60,
+        },
+      }),
+    )
+    await screen.findByText('Covered')
+    expect(tile('Covered')).toHaveTextContent('Covered42%')
+    expect(tile('Covered')).toHaveTextContent('85 of 199 items done')
+    expect(tile('Covered')).not.toHaveTextContent('43')
   })
 })
