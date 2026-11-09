@@ -90,7 +90,10 @@ const Harness = ({ code }: { code: string }) => {
  * `rows` answer GET /tz/items/{code} in turn (the last repeats); `write` answers the PATCH, in
  * turn when it is a list (the last repeats). A 200 PATCH answers the next row.
  */
-const renderHarness = (rows: TzItemRow | TzItemRow[], write: Reply | Reply[] = { status: 200 }) => {
+const renderHarness = (
+  rows: TzItemRow | (TzItemRow | 'pending')[],
+  write: Reply | Reply[] = { status: 200 },
+) => {
   const queue = Array.isArray(rows) ? [...rows] : [rows]
   const writeQueue = Array.isArray(write) ? [...write] : [write]
   const store = configureStore({
@@ -104,6 +107,7 @@ const renderHarness = (rows: TzItemRow | TzItemRow[], write: Reply | Reply[] = {
     if (req.method === 'GET') {
       gets.push(path)
       const reply = queue.length > 1 ? queue.shift()! : queue[0]
+      if (reply === 'pending') return new Promise<Response>(() => {})
       return json(200, reply)
     }
     const text = await req.clone().text()
@@ -112,7 +116,7 @@ const renderHarness = (rows: TzItemRow | TzItemRow[], write: Reply | Reply[] = {
     if (reply === 'pending') return new Promise<Response>(() => {})
     return json(reply.status, reply.body ?? queue[0])
   })
-  const first = Array.isArray(rows) ? rows[0] : rows
+  const first = (Array.isArray(rows) ? rows[0] : rows) as TzItemRow
   return render(
     <Provider store={store}>
       <App>
@@ -187,6 +191,32 @@ describe('TzStatusSelect', () => {
   })
 })
 
+describe("TzStatusSelect: the server's status after the PATCH (IN-01)", () => {
+  it('shows the PATCH answer at once, before the refetch lands', async () => {
+    const sent = itemRow({ status: 'DONE', status_set_at: '2026-11-09T10:00:00Z' })
+    renderHarness([itemRow(), 'pending'], { status: 200, body: sent })
+    await pickStatus('Done')
+    expect(await screen.findByText('TZ-CHAT-03 is now Done.')).toBeInTheDocument()
+    await waitFor(() => expect(gets).toHaveLength(2))
+    expect(screen.getByRole('status', { name: 'server status' })).toHaveTextContent('DONE')
+    expect(shownStatus()).toBe('Done')
+    expect(selectRoot()).not.toHaveClass('ant-select-disabled')
+  })
+
+  it('shows the old status again when someone set it back before the refetch read it', async () => {
+    const sent = itemRow({ status: 'DONE', status_set_at: '2026-11-09T10:00:00Z' })
+    const reverted = itemRow({ status: 'NOT_STARTED', status_set_at: '2026-11-09T10:00:05Z' })
+    renderHarness([itemRow(), reverted], { status: 200, body: sent })
+    await pickStatus('Done')
+    expect(await screen.findByText('TZ-CHAT-03 is now Done.')).toBeInTheDocument()
+    await waitFor(() => expect(gets).toHaveLength(2))
+    await waitFor(() =>
+      expect(screen.getByRole('status', { name: 'server status' })).toHaveTextContent('NOT_STARTED'),
+    )
+    expect(shownStatus()).toBe('Not started')
+  })
+})
+
 describe('TzStatusSelect: a failed change', () => {
   it.each([
     [403, 'forbidden', 'Only a lead can do that.'],
@@ -229,6 +259,17 @@ describe('AcceptSuggestionButton', () => {
     // The refetched row no longer differs: the button goes.
     await waitFor(() => expect(screen.queryByRole('button', { name: /Accept suggestion/ })).toBeNull())
     expect(shownStatus()).toBe('In progress')
+  })
+
+  it('shows the accepted status in the Select and drops the button before the refetch lands (IN-02)', async () => {
+    const accepted = differing({ status: 'IN_PROGRESS', suggestion_differs: false })
+    renderHarness([differing(), 'pending'], { status: 200, body: accepted })
+    fireEvent.click(await accept())
+    expect(await screen.findByText('TZ-CHAT-03 is now In progress.')).toBeInTheDocument()
+    await waitFor(() => expect(gets).toHaveLength(2))
+    expect(shownStatus()).toBe('In progress')
+    expect(screen.queryByRole('button', { name: /Accept suggestion/ })).toBeNull()
+    expect(selectRoot()).not.toHaveClass('ant-select-disabled')
   })
 
   it('shows loading and disables the Select while the PATCH runs', async () => {

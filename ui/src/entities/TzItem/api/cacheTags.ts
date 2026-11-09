@@ -1,4 +1,5 @@
 import { trackerApi } from '@/shared/api'
+import type { TzItemRow } from '../model/types'
 
 // The generated ТЗ endpoints all use their OpenAPI tag ('tz'). Every ТЗ query's tags are
 // overridden here, so nothing provides 'tz' and no write invalidates it; a new ТЗ query must get
@@ -11,7 +12,8 @@ import { trackerApi } from '@/shared/api'
 // - a status change (`updateTzItem`) changes the overview's counts, every item list, and the
 //   tickets that link the item: their ТЗ card shows the item's status, so the ticket tags go too.
 //   A failed PATCH still refetches: `not_found` or `forbidden` mean the server moved on, and the
-//   refetch shows it.
+//   refetch shows it. A successful one also writes its answer (the row) into the cached item
+//   views right away.
 // - the import (`importTz`) invalidates only when it applied: a preview writes nothing, and a
 //   failed apply wrote nothing (the import is one transaction). An applied import creates items
 //   and links on many tickets, so the overview, every item list, every ticket (its ТЗ card and
@@ -29,6 +31,27 @@ trackerApi.enhanceEndpoints({
     },
     updateTzItem: {
       invalidatesTags: ['TzOverview', 'TzItems', 'Ticket'],
+      // The answer is the item's row as the server has it now: it goes into every cached view of
+      // the item at once, so the row shows the new status (and, after Accept suggestion, no
+      // longer differs) without waiting for the refetch, which then brings whatever the server
+      // holds by then, also a status someone else set meanwhile (ui-features IN-01, IN-02).
+      async onQueryStarted({ code }, { dispatch, getState, queryFulfilled }) {
+        let row: TzItemRow
+        try {
+          row = (await queryFulfilled).data
+        } catch {
+          return
+        }
+        dispatch(trackerApi.util.updateQueryData('getTzItem', { code }, () => row))
+        for (const args of trackerApi.util.selectCachedArgsForQuery(getState(), 'listTzItems')) {
+          dispatch(
+            trackerApi.util.updateQueryData('listTzItems', args, (draft) => {
+              const i = draft.items.findIndex((it) => it.code === row.code)
+              if (i >= 0) draft.items[i] = row
+            }),
+          )
+        }
+      },
     },
     importTz: {
       invalidatesTags: (result, _e, { tzImportRequest }) =>
