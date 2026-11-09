@@ -439,3 +439,386 @@ describe('ImportTz: starting over', () => {
     expect(within(again).queryByText('Preview')).toBeNull()
   })
 })
+
+// A second preview of an applied file (D-11): every item unchanged, every link already there.
+const SECOND_RUN = report({
+  items: { create: 0, unchanged: 191, differs: 0 },
+  links: { add: 0, already: 283, skipped_removed: 0 },
+  tickets_touched: 0,
+})
+
+describe('ImportTz: re-runs and removed links', () => {
+  it('says nothing new on a second run and disables Apply import', async () => {
+    renderImport([{ status: 200, body: SECOND_RUN }])
+    const dialog = await openModal()
+    await pickValid(dialog)
+    expect(
+      within(dialog).getByText(
+        'Everything in this file is already in the tracker. Applying would change nothing.',
+      ),
+    ).toBeInTheDocument()
+    expect(dialog.querySelector('.ant-alert-info')).not.toBeNull()
+    expect(within(dialog).getByRole('button', { name: 'Apply import' })).toBeDisabled()
+    expect(line('Items: 191 unchanged')).not.toBeNull()
+    expect(line('Links: 283 already there')).not.toBeNull()
+    expect(line('Tickets: nothing new')).not.toBeNull()
+  })
+
+  it('names the removed links in the nothing-new line when some were skipped', async () => {
+    renderImport([
+      {
+        status: 200,
+        body: {
+          ...SECOND_RUN,
+          links: { add: 0, already: 282, skipped_removed: 1 },
+          link_skips: [{ ticket_key: 'UL-12', code: 'TZ-CHAT-03' }],
+        },
+      },
+    ])
+    const dialog = await openModal()
+    await pickValid(dialog)
+    expect(
+      within(dialog).getByText(
+        'Applying this file would change nothing: everything in it is already in the tracker or was removed there.',
+      ),
+    ).toBeInTheDocument()
+    expect(within(dialog).queryByText(/^Everything in this file/)).toBeNull()
+    expect(within(dialog).getByRole('button', { name: 'Apply import' })).toBeDisabled()
+  })
+
+  it('shows no nothing-new line when something would be created', async () => {
+    renderImport()
+    const dialog = await openModal()
+    await pickValid(dialog)
+    expect(dialog.querySelector('.ant-alert-info')).toBeNull()
+  })
+
+  it('details the items that differ and the links skipped as removed', async () => {
+    renderImport([
+      {
+        status: 200,
+        body: report({
+          items: { create: 190, unchanged: 0, differs: 1 },
+          item_rows: [
+            { code: 'TZ-CHAT-01', action: 'create', fields: [] },
+            { code: 'TZ-CHAT-02', action: 'differs', fields: ['text', 'spec_line', 'weight'] },
+          ],
+          links: { add: 282, already: 0, skipped_removed: 1 },
+          link_skips: [{ ticket_key: 'UL-12', code: 'TZ-CHAT-03' }],
+        }),
+      },
+    ])
+    const dialog = await openModal()
+    await pickValid(dialog)
+    expect(
+      line('Links: 282 to add · 1 removed in the tracker, skipped'),
+    ).not.toBeNull()
+    fireEvent.click(within(dialog).getByText('Items that differ (1)'))
+    const code = await within(dialog).findByText('TZ-CHAT-02')
+    expect(code.closest('code')).not.toBeNull()
+    // The file's field names as words; an unknown one as sent.
+    expect(within(dialog).getByText('Differs in: text, spec line, weight')).toBeInTheDocument()
+    expect(within(dialog).getByText("The tracker's version stays.")).toBeInTheDocument()
+    expect(within(dialog).queryByText('TZ-CHAT-01')).toBeNull()
+    fireEvent.click(within(dialog).getByText('Links skipped (1)'))
+    expect(await within(dialog).findByText('UL-12 · TZ-CHAT-03')).toBeInTheDocument()
+    expect(
+      within(dialog).getByText("Removed in the tracker, so it isn't added again."),
+    ).toBeInTheDocument()
+  })
+
+  it('shows no details panels when nothing differs and no link was skipped', async () => {
+    renderImport()
+    const dialog = await openModal()
+    await pickValid(dialog)
+    expect(within(dialog).queryByText(/Items that differ/)).toBeNull()
+    expect(within(dialog).queryByText(/Links skipped/)).toBeNull()
+  })
+})
+
+describe('ImportTz: warnings', () => {
+  it('lists the first 20 warnings and counts the rest', async () => {
+    const warnings = Array.from({ length: 25 }, (_, i) => `UL-${i + 1}: no ТЗ item has the code TZ-X-${i}; not linked.`)
+    renderImport([{ status: 200, body: report({ warnings }) }])
+    const dialog = await openModal()
+    await pickValid(dialog)
+    const alert = dialog.querySelector('.ant-alert-warning') as HTMLElement
+    expect(alert).not.toBeNull()
+    expect(within(alert).getByText('25 warnings')).toBeInTheDocument()
+    expect(within(alert).getByText(warnings[19])).toBeInTheDocument()
+    expect(within(alert).queryByText(warnings[20])).toBeNull()
+    expect(within(alert).getByText('…and 5 more.')).toBeInTheDocument()
+    expect(within(alert).getByText("Warnings don't stop the import.")).toBeInTheDocument()
+    // Warnings don't stop the import.
+    expect(within(dialog).getByRole('button', { name: 'Apply import' })).toBeEnabled()
+  })
+
+  it('says 1 warning for one and shows no Alert for none', async () => {
+    renderImport([{ status: 200, body: report({ warnings: ['UL-4: a ТЗ ref that is not a ТЗ code; skipped.'] }) }])
+    const dialog = await openModal()
+    await pickValid(dialog)
+    const alert = dialog.querySelector('.ant-alert-warning') as HTMLElement
+    expect(within(alert).getByText('1 warning')).toBeInTheDocument()
+    expect(within(alert).queryByText(/more\.$/)).toBeNull()
+  })
+})
+
+describe('ImportTz: the result', () => {
+  it('names what was kept, skipped and warned about', async () => {
+    renderImport([
+      { status: 200, body: report() },
+      {
+        status: 200,
+        body: report({
+          applied: true,
+          items: { create: 189, unchanged: 0, differs: 2 },
+          links: { add: 280, already: 0, skipped_removed: 1 },
+          warnings: ['a', 'b', 'c'],
+        }),
+      },
+    ])
+    const dialog = await openModal()
+    await pickValid(dialog)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply import' }))
+    expect(await within(dialog).findByText('ТЗ imported')).toBeInTheDocument()
+    expect(
+      within(dialog).getByText('Created 189 items and 280 links on 110 tickets.'),
+    ).toBeInTheDocument()
+    expect(within(dialog).getByText('Kept 2 items that differ from the file.')).toBeInTheDocument()
+    expect(within(dialog).getByText('Skipped 1 link removed in the tracker.')).toBeInTheDocument()
+    expect(
+      within(dialog).getByText("3 warnings about codes the ТЗ doesn't have."),
+    ).toBeInTheDocument()
+  })
+
+  it('shows none of the extra lines when their counts are zero', async () => {
+    renderImport([
+      { status: 200, body: report() },
+      { status: 200, body: APPLIED },
+    ])
+    const dialog = await openModal()
+    await pickValid(dialog)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply import' }))
+    expect(await within(dialog).findByText('ТЗ imported')).toBeInTheDocument()
+    expect(within(dialog).queryByText(/^Kept|^Skipped|about codes|Nothing new/)).toBeNull()
+  })
+
+  it('says Nothing new was added when the apply created no item and no link', async () => {
+    renderImport([
+      { status: 200, body: report({ links: { add: 1, already: 0, skipped_removed: 0 } }) },
+      {
+        status: 200,
+        body: report({
+          applied: true,
+          items: { create: 0, unchanged: 191, differs: 0 },
+          links: { add: 0, already: 283, skipped_removed: 0 },
+          tickets_touched: 0,
+        }),
+      },
+    ])
+    const dialog = await openModal()
+    await pickValid(dialog)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply import' }))
+    expect(await within(dialog).findByText('Nothing new was added.')).toBeInTheDocument()
+    expect(within(dialog).queryByText(/^Created/)).toBeNull()
+  })
+})
+
+const problems = (n: number) =>
+  Array.from({ length: n }, (_, i) => ({
+    path: `tz_requirements[${i}].id`,
+    message: `Use a ТЗ code like TZ-CHAT-03 (${i})`,
+  }))
+
+const invalidFile = (errors: unknown) => ({
+  status: 422,
+  body: { detail: 'The ТЗ file has problems.', code: 'invalid_tz_file', errors },
+})
+
+describe('ImportTz: bad files', () => {
+  it('lists the problems of a file that does not match the format, first 50', async () => {
+    renderImport([invalidFile(problems(50))])
+    const dialog = await openModal()
+    pick(dialog, fileOf('slack-analog-roadmap.json', JSON.stringify(DOCUMENT)))
+    expect(await within(dialog).findByText("This file doesn't match the ТЗ format.")).toBeInTheDocument()
+    expect(
+      within(dialog).getByText('Fix these problems in the file and choose it again.'),
+    ).toBeInTheDocument()
+    const box = within(dialog).getByRole('region', { name: 'Problems in the file' })
+    expect(box).toHaveAttribute('tabindex', '0')
+    expect(box.style.maxHeight).toBe('240px')
+    expect(box.style.overflow).toBe('auto')
+    const path = within(box).getByText('tz_requirements[3].id')
+    expect(path.closest('code')).not.toBeNull()
+    expect(within(box).getByText('Use a ТЗ code like TZ-CHAT-03 (3)')).toBeInTheDocument()
+    expect(within(box).getAllByText(/^tz_requirements\[\d+\]\.id$/)).toHaveLength(50)
+    expect(within(dialog).getByText('Showing the first 50 problems.')).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Choose another file' })).toBeEnabled()
+    expect(within(dialog).getByRole('button', { name: 'Cancel import' })).toBeEnabled()
+    expect(within(dialog).queryByRole('button', { name: 'Apply import' })).toBeNull()
+  })
+
+  it('shows no first-50 line for a few problems', async () => {
+    renderImport([invalidFile(problems(3))])
+    const dialog = await openModal()
+    pick(dialog, fileOf('slack-analog-roadmap.json', JSON.stringify(DOCUMENT)))
+    const box = await within(dialog).findByRole('region', { name: 'Problems in the file' })
+    expect(within(box).getAllByText(/^tz_requirements\[\d+\]\.id$/)).toHaveLength(3)
+    expect(within(dialog).queryByText('Showing the first 50 problems.')).toBeNull()
+  })
+
+  it('drops malformed problem entries instead of rendering them', async () => {
+    renderImport([
+      invalidFile([
+        { path: 'tz_requirements[0].text', message: 'Text is empty.' },
+        { path: 7, message: 'not a string path' },
+        'just a string',
+        null,
+        { path: 'tz_requirements[1].section' },
+      ]),
+    ])
+    const dialog = await openModal()
+    pick(dialog, fileOf('slack-analog-roadmap.json', JSON.stringify(DOCUMENT)))
+    const box = await within(dialog).findByRole('region', { name: 'Problems in the file' })
+    expect(within(box).getByText('tz_requirements[0].text')).toBeInTheDocument()
+    expect(within(box).queryByText('not a string path')).toBeNull()
+    expect(within(box).queryByText('just a string')).toBeNull()
+    expect(within(box).queryByText('tz_requirements[1].section')).toBeNull()
+  })
+
+  it('Choose another file leaves the problems for the picker', async () => {
+    renderImport([invalidFile(problems(3))])
+    const dialog = await openModal()
+    pick(dialog, fileOf('slack-analog-roadmap.json', JSON.stringify(DOCUMENT)))
+    await within(dialog).findByRole('region', { name: 'Problems in the file' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Choose another file' }))
+    expect(await within(dialog).findByText('Choose a roadmap file')).toBeInTheDocument()
+    expect(within(dialog).queryByRole('region', { name: 'Problems in the file' })).toBeNull()
+  })
+
+  it('shows the 2 MB line when the server answers 413', async () => {
+    renderImport([
+      { status: 413, body: { detail: 'The ТЗ file is over the 2 MB file cap.', code: 'payload_too_large' } },
+    ])
+    const dialog = await openModal()
+    pick(dialog, fileOf('slack-analog-roadmap.json', JSON.stringify(DOCUMENT)))
+    expect(
+      await within(dialog).findByText('This file is larger than 2 MB. Pick the roadmap .json file.'),
+    ).toBeInTheDocument()
+    expect(posts).toHaveLength(1)
+  })
+
+  it('says the check failed when the preview fails for another reason', async () => {
+    renderImport([{ status: 500, body: { detail: 'boom', code: 'internal_error' } }])
+    const dialog = await openModal()
+    pick(dialog, fileOf('slack-analog-roadmap.json', JSON.stringify(DOCUMENT)))
+    expect(await within(dialog).findByText("Couldn't check the file.")).toBeInTheDocument()
+    expect(within(dialog).getByText('Check your connection and try again.')).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Choose another file' })).toBeEnabled()
+  })
+})
+
+describe('ImportTz: a failed apply', () => {
+  it('keeps the preview, says nothing was changed, invalidates nothing and lets the lead retry', async () => {
+    renderImport([
+      { status: 200, body: report() },
+      { status: 500, body: { detail: 'boom', code: 'internal_error' } },
+      { status: 200, body: APPLIED },
+    ])
+    await waitFor(() => expect(overviewGets).toBe(1))
+    const dialog = await openModal()
+    await pickValid(dialog)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply import' }))
+    expect(await within(dialog).findByText("Couldn't apply the import.")).toBeInTheDocument()
+    expect(
+      within(dialog).getByText('Nothing was changed. Check your connection and try again.'),
+    ).toBeInTheDocument()
+    expect(line('Items: 191 to create')).not.toBeNull()
+    // A failed apply wrote nothing, so the page is not refetched.
+    await flush()
+    expect(overviewGets).toBe(1)
+    // The loading icon's leave motion never ends in jsdom, so it stays in the button's name.
+    const again = within(dialog).getByRole('button', { name: /Apply import/ })
+    expect(again).not.toHaveClass('ant-btn-loading')
+    expect(again).toBeEnabled()
+    fireEvent.click(again)
+    expect(await within(dialog).findByText('ТЗ imported')).toBeInTheDocument()
+    expect(posts.map((p) => p.apply)).toEqual([false, true, true])
+  })
+
+  it.each([
+    [403, 'forbidden', 'Nothing was changed. Only a lead can do that.'],
+    [
+      413,
+      'payload_too_large',
+      'Nothing was changed. This file is larger than 2 MB. Pick the roadmap .json file.',
+    ],
+  ])('says why when the apply is refused with %s %s', async (status, code, text) => {
+    renderImport([{ status: 200, body: report() }, { status, body: { detail: 'x', code } }])
+    const dialog = await openModal()
+    await pickValid(dialog)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply import' }))
+    expect(await within(dialog).findByText("Couldn't apply the import.")).toBeInTheDocument()
+    expect(within(dialog).getByText(text)).toBeInTheDocument()
+    expect(within(dialog).queryByText(/Check your connection/)).toBeNull()
+    expect(within(dialog).getByRole('button', { name: /Apply import/ })).toBeEnabled()
+  })
+
+  it('lists the problems when the apply finds the file invalid', async () => {
+    renderImport([{ status: 200, body: report() }, invalidFile(problems(2))])
+    const dialog = await openModal()
+    await pickValid(dialog)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply import' }))
+    expect(await within(dialog).findByText("This file doesn't match the ТЗ format.")).toBeInTheDocument()
+    expect(within(dialog).getByRole('region', { name: 'Problems in the file' })).toBeInTheDocument()
+    expect(within(dialog).queryByText("Couldn't apply the import.")).toBeNull()
+  })
+})
+
+describe('ImportTz: untrusted text (T-05.3-31)', () => {
+  it('renders a warning with markup as literal text', async () => {
+    const evil = '<script>alert(1)</script>'
+    renderImport([{ status: 200, body: report({ warnings: [evil] }) }])
+    const dialog = await openModal()
+    await pickValid(dialog)
+    expect(within(dialog).getByText(evil)).toBeInTheDocument()
+    expect(document.querySelector('script')).toBeNull()
+  })
+
+  it('renders an error message and path with markup as literal text', async () => {
+    const img = '<img src=x onerror=alert(1)>'
+    const script = '<script>alert(1)</script>'
+    renderImport([invalidFile([{ path: script, message: img }])])
+    const dialog = await openModal()
+    pick(dialog, fileOf('slack-analog-roadmap.json', JSON.stringify(DOCUMENT)))
+    const box = await within(dialog).findByRole('region', { name: 'Problems in the file' })
+    expect(within(box).getByText(img)).toBeInTheDocument()
+    expect(within(box).getByText(script)).toBeInTheDocument()
+    expect(dialog.querySelector('img')).toBeNull()
+    expect(document.querySelector('script')).toBeNull()
+  })
+
+  it('renders a differing code, a skipped link and a filename with markup as literal text', async () => {
+    const evil = '<img src=x onerror=alert(1)>'
+    renderImport([
+      {
+        status: 200,
+        body: report({
+          items: { create: 190, unchanged: 0, differs: 1 },
+          item_rows: [{ code: evil, action: 'differs', fields: [evil] }],
+          links: { add: 282, already: 0, skipped_removed: 1 },
+          link_skips: [{ ticket_key: evil, code: 'TZ-CHAT-03' }],
+        }),
+      },
+    ])
+    const dialog = await openModal()
+    await pickValid(dialog, `${evil}.json`)
+    expect(within(dialog).getByText(`${evil}.json`)).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByText('Items that differ (1)'))
+    expect(await within(dialog).findByText(evil)).toBeInTheDocument()
+    expect(within(dialog).getByText(`Differs in: ${evil}`)).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByText('Links skipped (1)'))
+    expect(await within(dialog).findByText(`${evil} · TZ-CHAT-03`)).toBeInTheDocument()
+    expect(dialog.querySelector('img')).toBeNull()
+  })
+})
