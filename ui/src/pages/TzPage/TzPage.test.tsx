@@ -27,7 +27,7 @@ const json = (status: number, body: unknown) =>
 
 const freshToken = () => {
   const b64 = (o: object) => btoa(JSON.stringify(o)).replace(/=+$/, '')
-  return `${b64({ alg: 'none' })}.${b64({ exp: Math.floor(Date.now() / 1000) + 3600 })}.sig`
+  return `${b64({ alg: 'none' })}.${b64({ exp: Math.trunc(Date.now() / 1000) + 3600 })}.sig`
 }
 
 const section = (over: Partial<TzSectionRow> = {}): TzSectionRow => ({

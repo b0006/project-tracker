@@ -1,6 +1,8 @@
 import { Card, Col, Flex, Row, Statistic, theme, Typography } from 'antd'
 import type { TzCounts, TzOverview } from '@/entities/TzItem'
 import { plural } from '@/shared/lib/plural'
+import { SectionsCard } from './SectionsCard'
+import { UncoveredCard } from './UncoveredCard'
 
 const { Text } = Typography
 
@@ -52,8 +54,9 @@ const TileCard = ({ tile, counts }: { tile: Tile; counts: TzCounts }) => {
 }
 
 /**
- * The ТЗ coverage (D-07, D-13): four tiles from the server's overall counts, 4 in a row from md
- * and 2 × 2 below it (UI-SPEC Contract 2).
+ * The ТЗ coverage (D-07, D-13, UI-SPEC Contract 2): four tiles from the server's overall counts
+ * (4 in a row from md, 2 × 2 below it), then Sections beside Uncovered from xl (16 / 8), one
+ * column below xl.
  */
 export const TzCoverage = ({ data }: Props) => (
   <Flex vertical gap={24}>
@@ -63,6 +66,14 @@ export const TzCoverage = ({ data }: Props) => (
           <TileCard tile={tile} counts={data.overall} />
         </Col>
       ))}
+    </Row>
+    <Row gutter={[24, 16]}>
+      <Col xs={24} xl={16}>
+        <SectionsCard sections={data.sections} />
+      </Col>
+      <Col xs={24} xl={8}>
+        <UncoveredCard rows={data.uncovered} />
+      </Col>
     </Row>
   </Flex>
 )
