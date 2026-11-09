@@ -1,10 +1,10 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { useGetTicketQuery } from '@/entities/Ticket'
+import { useGetTicketQuery, usePatchTicketMutation } from '@/entities/Ticket'
 import type { TzItemRow } from '@/entities/TzItem'
 import { authReducer, setUser, type User } from '@/entities/User'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
@@ -86,10 +86,19 @@ const withLinks = (codes: string[]) => ({
   }),
 })
 
-// The page's wiring: the card gets the cached ticket, which the PATCH answer replaces.
+// The page's wiring: the card gets the cached ticket, which the PATCH answer replaces. Rename
+// stands in for the ticket sidebar, which PATCHes the same ticket through its own mutation.
 const Host = () => {
   const { currentData } = useGetTicketQuery(42)
-  return currentData ? <EditTicketTz ticket={currentData} /> : null
+  const [patch] = usePatchTicketMutation()
+  return currentData ? (
+    <>
+      <button type="button" onClick={() => void patch({ id: 42, patch: { title: 'Renamed' } })}>
+        Rename
+      </button>
+      <EditTicketTz ticket={currentData} />
+    </>
+  ) : null
 }
 
 const renderCard = () => {
@@ -149,29 +158,44 @@ describe('EditTicketTz: linking (D-10, D-14, U17-U20, Contract 6)', () => {
   let server: ReturnType<typeof withLinks>
   let patches: unknown[]
   let ticketGets: number
-  // When set, GET /tickets/42 waits on it: the refetch after a PATCH is still in flight.
-  let holdGet: Promise<void> | null
+  // While true, every GET /tickets/42 and every title PATCH waits until its release is called;
+  // each answers what the server held when the request arrived, as a slow link would.
+  let holdGets: boolean
+  let holdRenames: boolean
+  let getReleases: (() => void)[]
+  let renameReleases: (() => void)[]
+
+  const held = (releases: (() => void)[]) =>
+    new Promise<void>((r) => {
+      releases.push(r)
+    })
 
   beforeEach(() => {
     server = withLinks([])
     patches = []
     ticketGets = 0
-    holdGet = null
+    holdGets = false
+    holdRenames = false
+    getReleases = []
+    renameReleases = []
     fetchMock.mockReset()
     fetchMock.mockImplementation(async (input: unknown) => {
       const req = input as Request
       const url = new URL(urlOf(input))
       const path = url.pathname.replace(/^\/api\/v1/, '')
       if (req.method === 'PATCH' && path === '/tickets/42') {
-        const body = (await req.json()) as { tz_refs: string[] }
+        const body = (await req.json()) as { tz_refs?: string[]; title?: string }
         patches.push(body)
-        server = withLinks(body.tz_refs)
-        return json(200, server)
+        if (body.tz_refs) server = { ...withLinks(body.tz_refs), title: server.title }
+        if (body.title) server = { ...server, title: body.title }
+        const answer = server
+        if (body.title && holdRenames) await held(renameReleases)
+        return json(200, answer)
       }
       if (path === '/tickets/42') {
         ticketGets += 1
         const answer = server
-        if (holdGet) await holdGet
+        if (holdGets) await held(getReleases)
         return json(200, answer)
       }
       if (path === '/tz/items') return json(200, { items: ITEMS })
@@ -182,9 +206,16 @@ describe('EditTicketTz: linking (D-10, D-14, U17-U20, Contract 6)', () => {
   })
 
   afterEach(() => {
+    getReleases.forEach((r) => r())
+    renameReleases.forEach((r) => r())
     vi.unstubAllGlobals()
     clearAccessToken()
   })
+
+  const linked = () =>
+    within(screen.getByRole('list', { name: 'Linked ТЗ items' }))
+      .getAllByRole('link')
+      .map((a) => a.textContent)
 
   it('shows the ТЗ card with no count and the no-links line on a ticket with no links', async () => {
     renderCard()
@@ -234,25 +265,70 @@ describe('EditTicketTz: linking (D-10, D-14, U17-U20, Contract 6)', () => {
     expect(document.querySelector('.ant-message-notice')).toBeNull()
   })
 
-  it('a quick second pick, before the ticket refetch lands, sends both codes (T-05.3-30)', async () => {
+  it('a quick second pick, then a stale ticket refetch landing, then a third pick keeps all three (T-05.3-30)', async () => {
     renderCard()
     await screen.findByText('No ТЗ items linked yet.')
-    let release: () => void = () => {}
-    holdGet = new Promise<void>((r) => {
-      release = r
-    })
+    holdGets = true
     const getsBefore = ticketGets
     await pick('TZ-CHAT-03')
     await waitFor(() => expect(patches).toHaveLength(1))
-    // The row comes from the PATCH answer written into the cache, not from the held refetch.
+    // GET1 (the PATCH's refetch) is in flight; it read the server while it held only TZ-CHAT-03.
+    await waitFor(() => expect(ticketGets).toBe(getsBefore + 1))
     await screen.findByRole('link', { name: 'TZ-CHAT-03' })
-    await waitFor(() => expect(ticketGets).toBeGreaterThan(getsBefore))
     await pick('TZ-FE-01')
     await waitFor(() => expect(patches).toHaveLength(2))
     expect(patches[1]).toEqual({ tz_refs: ['TZ-CHAT-03', 'TZ-FE-01'] })
-    release()
-    holdGet = null
-    expect(await screen.findByRole('link', { name: 'TZ-FE-01' })).toBeInTheDocument()
+    await screen.findByRole('link', { name: 'TZ-FE-01' })
+
+    // GET1 lands with the list from before the second PATCH. The answer of that PATCH stays,
+    // and the delayed invalidation starts GET2 (held too).
+    getReleases[0]()
+    await waitFor(() => expect(ticketGets).toBe(getsBefore + 2))
+    await act(async () => {})
+    expect(linked()).toEqual(['TZ-CHAT-03', 'TZ-FE-01'])
+
+    // A third edit in that window builds on the second answer, not on GET1's stale list.
+    await pick('TZ-CHAT-04')
+    await waitFor(() => expect(patches).toHaveLength(3))
+    expect(patches[2]).toEqual({ tz_refs: ['TZ-CHAT-03', 'TZ-FE-01', 'TZ-CHAT-04'] })
+
+    // GET2 (read before the third PATCH) lands too, then the server's ticket: settled on all three.
+    holdGets = false
+    getReleases.forEach((r) => r())
+    await waitFor(() => expect(ticketGets).toBe(getsBefore + 3))
+    await waitFor(() => expect(linked()).toEqual(['TZ-CHAT-03', 'TZ-FE-01', 'TZ-CHAT-04']))
+    await act(async () => {})
+    expect(linked()).toEqual(['TZ-CHAT-03', 'TZ-FE-01', 'TZ-CHAT-04'])
+    expect(server.tz_refs).toEqual(['TZ-CHAT-03', 'TZ-FE-01', 'TZ-CHAT-04'])
+  })
+
+  it('an older sidebar PATCH answering after the ТЗ PATCH does not take the new link away', async () => {
+    renderCard()
+    await screen.findByText('No ТЗ items linked yet.')
+    holdRenames = true
+    // The sidebar's PATCH reaches the server first (no links yet); its answer is slow.
+    fireEvent.click(screen.getByRole('button', { name: 'Rename' }))
+    await waitFor(() => expect(renameReleases).toHaveLength(1))
+    await pick('TZ-CHAT-03')
+    await waitFor(() => expect(patches).toHaveLength(2))
+    await screen.findByRole('link', { name: 'TZ-CHAT-03' })
+
+    // Its answer lands last, carrying the list from before the link; the refetch it lets go is
+    // held, so only that answer could change the card now.
+    holdGets = true
+    const gets = ticketGets
+    renameReleases[0]()
+    await waitFor(() => expect(ticketGets).toBe(gets + 1))
+    await act(async () => {})
+    expect(linked()).toEqual(['TZ-CHAT-03'])
+    await pick('TZ-FE-01')
+    await waitFor(() => expect(patches).toHaveLength(3))
+    expect(patches[2]).toEqual({ tz_refs: ['TZ-CHAT-03', 'TZ-FE-01'] })
+    holdGets = false
+    getReleases.forEach((r) => r())
+    await waitFor(() => expect(ticketGets).toBe(gets + 2))
+    await waitFor(() => expect(linked()).toEqual(['TZ-CHAT-03', 'TZ-FE-01']))
+    expect(server.title).toBe('Renamed')
   })
 
   it('leaves the linked items out of the picker', async () => {
