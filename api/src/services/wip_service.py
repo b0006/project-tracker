@@ -26,6 +26,7 @@ from ..core.wip import (
     REVIEW_STATUS,
     WIP_STATUSES,
     Limits,
+    PersonWip,
     ReviewWip,
     person_state,
     review_state,
@@ -120,15 +121,16 @@ async def _roster(db: AsyncSession) -> list[User]:
     return sorted(rows, key=lambda u: (u.name.casefold(), u.username.casefold()))
 
 
-async def snapshot(db: AsyncSession) -> WipSnapshot:
+async def snapshot(db: AsyncSession, *, roster: list[User] | None = None) -> WipSnapshot:
     """The review queue against its limit and every active person's WIP against theirs (their
     personal limit where the lead set one). A person with no tickets is 0 against their limit,
-    never over."""
+    never over. A caller that already loaded the roster (active, non-system, in roster order,
+    as `team_query_service.team_status` does) passes it to save the statement."""
     limits = await effective_limits(db)
     personal = await person_limits(db)
     counts = await _person_counts(db)
     people: list[PersonWipRow] = []
-    for user in await _roster(db):
+    for user in roster if roster is not None else await _roster(db):
         in_progress, blocked = counts.get(user.id, (0, 0))
         # A personal limit replaces the team's per-person limit; the BLOCKED extra still adds.
         state = person_state(
@@ -142,6 +144,39 @@ async def snapshot(db: AsyncSession) -> WipSnapshot:
         )
     review = review_state(await _review_count(db), limits.review)
     return WipSnapshot(limits=limits, review=review, people=people)
+
+
+# ── The team views' WIP blocks (D-05): team status and My work ──
+
+
+@dataclass(frozen=True)
+class TeamWipView:
+    limits: Limits
+    review: ReviewWip
+
+
+@dataclass(frozen=True)
+class MyWipView:
+    limits: Limits
+    me: PersonWip
+    review: ReviewWip
+
+
+def person_wip(snap: WipSnapshot, user_id: int) -> PersonWip:
+    """One person's WIP from a snapshot. Someone missing from it (deactivated, or the built-in
+    account) reads 0 against the team limit, never over."""
+    for p in snap.people:
+        if p.user_id == user_id:
+            return PersonWip(count=p.count, limit=p.limit, over=p.over)
+    return PersonWip(count=0, limit=snap.limits.person, over=False)
+
+
+def team_wip(snap: WipSnapshot) -> TeamWipView:
+    return TeamWipView(limits=snap.limits, review=snap.review)
+
+
+def my_wip(snap: WipSnapshot, user_id: int) -> MyWipView:
+    return MyWipView(limits=snap.limits, me=person_wip(snap, user_id), review=snap.review)
 
 
 # ── Write-time warnings (D-06): after a take, a move or an assignment ──

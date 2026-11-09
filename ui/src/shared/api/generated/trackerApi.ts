@@ -1426,6 +1426,28 @@ export type MentionRow = {
   ticket_key: string;
   title: string;
 };
+export type WipLimits = {
+  blocked_extra: number;
+  person: number;
+  person_with_blocked: number;
+  review: number;
+};
+export type PersonWipState = {
+  count: number;
+  limit: number;
+  over: boolean;
+};
+export type ReviewWipOut = {
+  count: number;
+  full: boolean;
+  limit: number;
+  over: boolean;
+};
+export type MyWip = {
+  limits: WipLimits;
+  me: PersonWipState;
+  review: ReviewWipOut;
+};
 export type MyWorkResponse = {
   cycle: ReportCycleInfo;
   cycle_progress: CycleProgress;
@@ -1434,6 +1456,7 @@ export type MyWorkResponse = {
   this_week: MyWorkGroup[];
   today: string;
   waiting_on_you: MentionRow[];
+  wip: MyWip;
 };
 export type PhaseLinkRef = {
   num: string;
@@ -1769,6 +1792,7 @@ export type TeamPerson = {
   open_prs?: TeamPr[];
   suggested_next: TeamTicket | null;
   username: string;
+  wip: PersonWipState;
 };
 export type TeamAssignee = {
   name: string;
@@ -1783,6 +1807,10 @@ export type StuckTicket = {
   stuck_days: number;
   title: string;
 };
+export type TeamWip = {
+  limits: WipLimits;
+  review: ReviewWipOut;
+};
 export type TeamStatusResponse = {
   cycle: ReportCycleInfo;
   cycle_progress: CycleProgress;
@@ -1791,6 +1819,7 @@ export type TeamStatusResponse = {
   stuck: StuckTicket[];
   stuck_after_days: number;
   today: string;
+  wip: TeamWip;
 };
 export type DevBranch = {
   author: GitAuthor;
@@ -1912,23 +1941,11 @@ export type LoginLinkResponse = {
 export type RoleChangeRequest = {
   role: "lead" | "member";
 };
-export type WipLimits = {
-  blocked_extra: number;
-  person: number;
-  person_with_blocked: number;
-  review: number;
-};
 export type PersonWipOut = {
   count: number;
   limit: number;
   over: boolean;
   user_id: number;
-};
-export type ReviewWipOut = {
-  count: number;
-  full: boolean;
-  limit: number;
-  over: boolean;
 };
 export type WipResponse = {
   limits: WipLimits;

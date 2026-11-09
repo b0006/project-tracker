@@ -4,6 +4,7 @@ progress, my work, and the converters from `team_query_service` results.
 REST returns these models and MCP returns their JSON dump (plus its own extra keys), so both
 surfaces carry the same fields and values (DASH-06). No person carries a count, score, percentage
 or ranking (D-14): a person is their tickets, their last active day and whether they are free.
+The one exception is their WIP against their limit, nested under `wip` (Phase 5.4 D-05).
 Stuck is a flag on tickets only (`stuck_days`), never on a person (D-15). Phase 4 fills the PR
 slots from stored `ticket_git_links` snapshots (D-26): a person's `open_prs`, the team's
 `prs_waiting_review` and My work's `reviews` are lists of `TeamPr` rows on work; still no
@@ -19,6 +20,7 @@ from pydantic import BaseModel
 
 from .github import TeamPr
 from .report import ReportCycleInfo
+from .wip import MyWip, PersonWipState, TeamWip, my_wip, person_wip_state, team_wip
 
 if TYPE_CHECKING:
     from ..services.github_service import TeamPrRow
@@ -62,6 +64,7 @@ class TeamPerson(BaseModel):
     free: bool  # nothing in progress and nothing in review
     suggested_next: TeamTicket | None
     open_prs: list[TeamPr] = []  # their open ready and draft PRs as author (D-26)
+    wip: PersonWipState  # the one per-person number, nested: IN_PROGRESS + BLOCKED (D-05)
 
 
 class TeamAssignee(BaseModel):
@@ -99,6 +102,7 @@ class TeamStatusResponse(BaseModel):
     stuck_after_days: int
     prs_waiting_review: list[TeamPr] = []  # ready, review_required, oldest ready first
     cycle_progress: CycleProgress
+    wip: TeamWip  # the effective limits and the team's review queue (D-05)
 
 
 class SpecDocRef(BaseModel):
@@ -165,6 +169,7 @@ class MyWorkResponse(BaseModel):
     reviews: list[TeamPr] = []  # open PRs where the caller is a requested reviewer
     report: MyReportStatus
     cycle_progress: CycleProgress
+    wip: MyWip  # the effective limits, my WIP and the team's review queue (D-05)
 
 
 # ── Converters (the service returns dataclasses; REST and MCP share these) ───
@@ -217,6 +222,7 @@ def team_person(p: PersonRow) -> TeamPerson:
         free=p.free,
         suggested_next=team_ticket(p.suggested_next) if p.suggested_next else None,
         open_prs=[team_pr(r) for r in p.open_prs],
+        wip=person_wip_state(p.wip),
     )
 
 
@@ -247,6 +253,7 @@ def team_status_response(ts: TeamStatus) -> TeamStatusResponse:
         stuck_after_days=ts.stuck_after_days,
         prs_waiting_review=[team_pr(r) for r in ts.prs_waiting_review],
         cycle_progress=cycle_progress(ts.cycle_progress),
+        wip=team_wip(ts.wip),
     )
 
 
@@ -297,4 +304,5 @@ def my_work_response(w: MyWork) -> MyWorkResponse:
             submitted_at=w.report.submitted_at,
         ),
         cycle_progress=cycle_progress(w.cycle_progress),
+        wip=my_wip(w.wip),
     )

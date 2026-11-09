@@ -27,8 +27,9 @@ from sqlalchemy.orm import selectinload
 from ..core.config import settings
 from ..core.cycle_calendar import first_last_day
 from ..core.ticket_keys import format_ticket_key
+from ..core.wip import PersonWip
 from ..models import ActivityEvent, Cycle, DocPage, Notification, Ticket, TicketAssignee, User
-from . import cycle_service, docs_service, github_service, report_service
+from . import cycle_service, docs_service, github_service, report_service, wip_service
 from .authz import Actor
 from .github_service import TeamPrRow
 
@@ -106,6 +107,7 @@ class PersonRow:
     last_active_on: date | None
     free: bool
     suggested_next: TicketRow | None
+    wip: PersonWip  # their WIP against their limit, the one per-person number (D-05)
     open_prs: list[TeamPrRow] = field(default_factory=list)  # as author (D-26)
 
 
@@ -160,6 +162,7 @@ class TeamStatus:
     stuck: list[StuckRow]
     stuck_after_days: int
     cycle_progress: CycleProgress
+    wip: wip_service.TeamWipView  # the effective limits and the review queue (D-05)
     prs_waiting_review: list[TeamPrRow] = field(default_factory=list)  # D-26
 
 
@@ -380,6 +383,7 @@ async def team_status(db: AsyncSession, *, now: datetime | None = None) -> TeamS
     last_moves = await _last_moves(db, working)
     stuck = _stuck_from(last_moves, working, today)
     open_prs = await github_service.open_prs_by_user(db, users)
+    wip = await wip_service.snapshot(db, roster=users)  # one snapshot for the whole view
 
     by_user: dict[int, dict[str, list[TicketRow]]] = {
         u.id: {s: [] for s in ACTIVE_STATUSES} for u in users
@@ -409,6 +413,7 @@ async def team_status(db: AsyncSession, *, now: datetime | None = None) -> TeamS
                 last_active_on=last_active.get(u.id),
                 free=free,
                 suggested_next=suggested,
+                wip=wip_service.person_wip(wip, u.id),
                 open_prs=open_prs.get(u.id, []),
             )
         )
@@ -436,6 +441,7 @@ async def team_status(db: AsyncSession, *, now: datetime | None = None) -> TeamS
         stuck=stuck_rows,
         stuck_after_days=settings.STUCK_AFTER_DAYS,
         cycle_progress=await cycle_progress(db, active),
+        wip=wip_service.team_wip(wip),
         prs_waiting_review=await github_service.prs_waiting_review(db, today=today),
     )
 
@@ -477,6 +483,7 @@ class MyWork:
     waiting_on_you: list[MentionRow]
     report: MyReport
     cycle_progress: CycleProgress
+    wip: wip_service.MyWipView  # the effective limits, my WIP and the review queue (D-05)
     reviews: list[TeamPrRow] = field(default_factory=list)  # requested of the caller (D-26)
 
 
@@ -561,5 +568,6 @@ async def my_work(db: AsyncSession, *, actor: User, now: datetime | None = None)
             submitted_at=summary.submitted_at,
         ),
         cycle_progress=await cycle_progress(db, active),
+        wip=wip_service.my_wip(await wip_service.snapshot(db), actor.id),
         reviews=await github_service.review_requests_for(db, actor),
     )

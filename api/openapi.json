@@ -3243,6 +3243,26 @@
         "title": "MyReportStatus",
         "type": "object"
       },
+      "MyWip": {
+        "properties": {
+          "limits": {
+            "$ref": "#/components/schemas/WipLimits"
+          },
+          "me": {
+            "$ref": "#/components/schemas/PersonWipState"
+          },
+          "review": {
+            "$ref": "#/components/schemas/ReviewWipOut"
+          }
+        },
+        "required": [
+          "limits",
+          "me",
+          "review"
+        ],
+        "title": "MyWip",
+        "type": "object"
+      },
       "MyWorkGroup": {
         "properties": {
           "status": {
@@ -3302,6 +3322,9 @@
             },
             "title": "Waiting On You",
             "type": "array"
+          },
+          "wip": {
+            "$ref": "#/components/schemas/MyWip"
           }
         },
         "required": [
@@ -3310,7 +3333,8 @@
           "this_week",
           "waiting_on_you",
           "report",
-          "cycle_progress"
+          "cycle_progress",
+          "wip"
         ],
         "title": "MyWorkResponse",
         "type": "object"
@@ -3462,6 +3486,30 @@
           "over"
         ],
         "title": "PersonWipOut",
+        "type": "object"
+      },
+      "PersonWipState": {
+        "description": "A person's WIP on the team view and My work: the only per-person number there, nested\nunder `wip` (D-05).",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "over": {
+            "title": "Over",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "count",
+          "limit",
+          "over"
+        ],
+        "title": "PersonWipState",
         "type": "object"
       },
       "PhaseCreate": {
@@ -5274,6 +5322,9 @@
           "username": {
             "title": "Username",
             "type": "string"
+          },
+          "wip": {
+            "$ref": "#/components/schemas/PersonWipState"
           }
         },
         "required": [
@@ -5286,7 +5337,8 @@
           "blocked",
           "last_active_on",
           "free",
-          "suggested_next"
+          "suggested_next",
+          "wip"
         ],
         "title": "TeamPerson",
         "type": "object"
@@ -5805,6 +5857,9 @@
             "format": "date",
             "title": "Today",
             "type": "string"
+          },
+          "wip": {
+            "$ref": "#/components/schemas/TeamWip"
           }
         },
         "required": [
@@ -5813,7 +5868,8 @@
           "people",
           "stuck",
           "stuck_after_days",
-          "cycle_progress"
+          "cycle_progress",
+          "wip"
         ],
         "title": "TeamStatusResponse",
         "type": "object"
@@ -5862,6 +5918,22 @@
           "stuck_days"
         ],
         "title": "TeamTicket",
+        "type": "object"
+      },
+      "TeamWip": {
+        "properties": {
+          "limits": {
+            "$ref": "#/components/schemas/WipLimits"
+          },
+          "review": {
+            "$ref": "#/components/schemas/ReviewWipOut"
+          }
+        },
+        "required": [
+          "limits",
+          "review"
+        ],
+        "title": "TeamWip",
         "type": "object"
       },
       "TemporaryPasswordResponse": {

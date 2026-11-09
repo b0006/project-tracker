@@ -373,4 +373,6 @@ async def test_nine_people_cost_a_handful_of_queries(mk_user):
             event.remove(engine.sync_engine, "before_cursor_execute", _count)
     assert len(status.people) == 9
     selects = [s for s in statements if s.lstrip().upper().startswith("SELECT")]
-    assert len(selects) <= 12, selects
+    # 12 before Phase 5.4, plus the WIP snapshot's 4 (limits, overrides, counts, review queue;
+    # it reuses the roster): constant in the number of people, never one per person.
+    assert len(selects) <= 16, selects

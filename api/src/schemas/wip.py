@@ -23,8 +23,9 @@ from ..core.wip import BLOCKED_EXTRA_RANGE, PERSON_LIMIT_RANGE, REVIEW_LIMIT_RAN
 from .ticket import TicketResponse
 
 if TYPE_CHECKING:
+    from ..core.wip import Limits, PersonWip, ReviewWip
     from ..services.team_settings_service import SettingsView, UserRefView, WipValuesView
-    from ..services.wip_service import WipSnapshot, WipWarningView
+    from ..services.wip_service import MyWipView, TeamWipView, WipSnapshot, WipWarningView
 
 
 class WipLimits(BaseModel):
@@ -54,27 +55,66 @@ class WipResponse(BaseModel):
     people: list[PersonWipOut]
 
 
+def wip_limits(limits: Limits) -> WipLimits:
+    return WipLimits(
+        person=limits.person,
+        blocked_extra=limits.blocked_extra,
+        person_with_blocked=limits.person_with_blocked,
+        review=limits.review,
+    )
+
+
+def review_wip(review: ReviewWip) -> ReviewWipOut:
+    return ReviewWipOut(count=review.count, limit=review.limit, full=review.full, over=review.over)
+
+
 def wip_response(snapshot: WipSnapshot) -> WipResponse:
     """`GET /wip` from a `wip_service.snapshot`: the effective limits, never hard-coded in the
     UI, the review queue and every person's WIP in roster order."""
-    limits = snapshot.limits
     return WipResponse(
-        limits=WipLimits(
-            person=limits.person,
-            blocked_extra=limits.blocked_extra,
-            person_with_blocked=limits.person_with_blocked,
-            review=limits.review,
-        ),
-        review=ReviewWipOut(
-            count=snapshot.review.count,
-            limit=snapshot.review.limit,
-            full=snapshot.review.full,
-            over=snapshot.review.over,
-        ),
+        limits=wip_limits(snapshot.limits),
+        review=review_wip(snapshot.review),
         people=[
             PersonWipOut(user_id=p.user_id, count=p.count, limit=p.limit, over=p.over)
             for p in snapshot.people
         ],
+    )
+
+
+# ── The team views' WIP blocks (D-05): team status and My work ──
+
+
+class PersonWipState(BaseModel):
+    """A person's WIP on the team view and My work: the only per-person number there, nested
+    under `wip` (D-05)."""
+
+    count: int  # assigned IN_PROGRESS + BLOCKED tickets
+    limit: int  # their limit, plus the blocked extra while one of them is BLOCKED
+    over: bool  # count > limit
+
+
+class TeamWip(BaseModel):
+    limits: WipLimits
+    review: ReviewWipOut
+
+
+class MyWip(BaseModel):
+    limits: WipLimits
+    me: PersonWipState
+    review: ReviewWipOut
+
+
+def person_wip_state(p: PersonWip) -> PersonWipState:
+    return PersonWipState(count=p.count, limit=p.limit, over=p.over)
+
+
+def team_wip(view: TeamWipView) -> TeamWip:
+    return TeamWip(limits=wip_limits(view.limits), review=review_wip(view.review))
+
+
+def my_wip(view: MyWipView) -> MyWip:
+    return MyWip(
+        limits=wip_limits(view.limits), me=person_wip_state(view.me), review=review_wip(view.review)
     )
 
 
