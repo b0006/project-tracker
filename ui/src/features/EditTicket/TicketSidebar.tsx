@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { App, Button, Card, Select, Space, Tag, Typography, theme } from 'antd'
 import { EyeOutlined } from '@ant-design/icons'
 import { useSelector } from 'react-redux'
@@ -75,6 +75,37 @@ const phaseOptions = (phases: readonly PhaseRow[], current: Ticket['phase']): Ph
   ]
 }
 
+/**
+ * A whole-list field (Assignees, Labels) while its own PATCHes run: the Select shows the list the
+ * last pick sent, so a quick second pick builds on the first instead of on the cached ticket from
+ * before it, and no pick is lost (R2 WR-03). Once the last of them settles, the cached ticket
+ * (that PATCH's answer, or after a failure the refetched server's ticket) shows again.
+ */
+const useListEdit = <T,>(
+  ticketId: number,
+  confirmed: T[],
+  send: (next: T[]) => Promise<unknown>,
+) => {
+  const [pending, setPending] = useState<{ ticketId: number; value: T[]; inFlight: number } | null>(
+    null,
+  )
+  const change = (next: T[]) => {
+    setPending((p) => ({
+      ticketId,
+      value: next,
+      inFlight: p?.ticketId === ticketId ? p.inFlight + 1 : 1,
+    }))
+    void send(next).finally(() =>
+      setPending((p) => {
+        if (p === null || p.ticketId !== ticketId) return p
+        return p.inFlight > 1 ? { ...p, inFlight: p.inFlight - 1 } : null
+      }),
+    )
+  }
+  const value = pending?.ticketId === ticketId ? pending.value : confirmed
+  return [value, change] as const
+}
+
 interface Props {
   ticket: Ticket
   /**
@@ -124,6 +155,13 @@ export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
       message.error(copy === GENERIC_ERROR ? 'Update failed' : copy)
     }
   }
+
+  const [assignees, setAssignees] = useListEdit(ticket.id, ticket.assignees, (v) =>
+    updatePatch({ assignees: v }),
+  )
+  const [labels, setLabels] = useListEdit(ticket.id, ticket.labels, (v) =>
+    updatePatch({ labels: v }),
+  )
 
   const toggleWatch = async () => {
     try {
@@ -186,15 +224,16 @@ export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
         <div>
           <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>Assignees</Text>
           <Select<number[]>
+            aria-label="Assignees"
             mode="multiple"
-            value={ticket.assignees}
+            value={assignees}
             allowClear
             showSearch
             optionFilterProp="label"
             style={{ width: '100%' }}
             placeholder="Unassigned"
             options={users.map((u) => ({ label: u.name, value: u.id }))}
-            onChange={(v) => updatePatch({ assignees: v })}
+            onChange={setAssignees}
           />
         </div>
         {cycleSlot && (
@@ -262,10 +301,11 @@ export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
         <div>
           <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>Labels</Text>
           <Select
+            aria-label="Labels"
             mode="tags"
-            value={ticket.labels}
+            value={labels}
             style={{ width: '100%' }}
-            onChange={(v) => updatePatch({ labels: v })}
+            onChange={setLabels}
             tokenSeparators={[',', ' ']}
           />
         </div>

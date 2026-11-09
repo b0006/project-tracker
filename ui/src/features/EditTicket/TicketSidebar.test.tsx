@@ -1,11 +1,11 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PhaseRow } from '@/entities/Phase'
-import type { Ticket } from '@/entities/Ticket'
+import { useGetTicketQuery, type Ticket } from '@/entities/Ticket'
 import { authReducer, setUser, type User } from '@/entities/User'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { TicketSidebar } from './TicketSidebar'
@@ -325,5 +325,139 @@ describe('TicketSidebar: Phase field (D-05, U25)', () => {
     await openPhases()
     expect(optionTexts()).toEqual(['None', `7 · ${evil}`, `999.3 · ${evil}`])
     expect(document.querySelector('img')).toBeNull()
+  })
+})
+
+// The page's wiring: the sidebar gets the cached ticket, which each PATCH answer replaces.
+const CachedSidebar = () => {
+  const { currentData } = useGetTicketQuery(42)
+  return currentData ? <TicketSidebar ticket={currentData} /> : null
+}
+
+describe('TicketSidebar: Assignees and Labels keep a quick second pick (R2 WR-03)', () => {
+  let server: Ticket
+  let releases: (() => void)[]
+  let holdPatches: boolean
+
+  const renderCached = () => {
+    const store = configureStore({
+      reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
+      middleware: (gDM) => gDM().concat(rtkApi.middleware),
+    })
+    store.dispatch(
+      setUser({
+        id: 4,
+        username: 'member',
+        name: 'Max',
+        role: 'member',
+        is_active: true,
+        must_change_password: false,
+        avatar_color: null,
+      } as User),
+    )
+    fetchMock.mockImplementation(async (input: unknown) => {
+      const req = input as Request
+      const path = new URL(req.url).pathname.replace(/^\/api\/v1/, '')
+      if (path === '/tickets/42' && req.method === 'PATCH') {
+        const body = (await req.clone().json()) as Partial<Ticket>
+        patches.push(body)
+        server = { ...server, ...body }
+        const answer = server
+        // Each answer waits for its release, as on a slow link.
+        if (holdPatches) await new Promise<void>((r) => releases.push(r))
+        return json(200, answer)
+      }
+      if (path === '/tickets/42') return json(200, server)
+      if (path === '/phases') return json(200, { phases: PHASES })
+      if (path === '/tickets/42/watchers') return json(200, [])
+      if (path === '/users') {
+        return json(200, [
+          { id: 7, username: 'alice', name: 'Alice', role: 'member', is_active: true },
+          { id: 8, username: 'bob', name: 'Bob', role: 'member', is_active: true },
+        ])
+      }
+      return json(404, { detail: 'nope', code: 'not_found' })
+    })
+    return render(
+      <Provider store={store}>
+        <MemoryRouter>
+          <App>
+            <CachedSidebar />
+          </App>
+        </MemoryRouter>
+      </Provider>,
+    )
+  }
+
+  beforeEach(() => {
+    server = { ...TICKET, assignees: [], labels: [] }
+    releases = []
+    holdPatches = true
+  })
+
+  afterEach(() => {
+    releases.forEach((r) => r())
+  })
+
+  const shown = (name: string) =>
+    Array.from(
+      screen
+        .getByRole('combobox', { name })
+        .closest('.ant-select')
+        ?.querySelectorAll('.ant-select-selection-item-content') ?? [],
+    ).map((el) => el.textContent)
+
+  it('a second assignee picked while the first PATCH runs is sent with the first', async () => {
+    renderCached()
+    const assignees = await screen.findByRole('combobox', { name: 'Assignees' })
+    fireEvent.mouseDown(assignees)
+    const option = async (name: string) => {
+      let found: Element | undefined
+      await waitFor(() => {
+        found = Array.from(document.querySelectorAll('.ant-select-item-option')).find(
+          (o) => o.textContent === name,
+        )
+        expect(found).toBeDefined()
+      })
+      return found as HTMLElement
+    }
+    fireEvent.click(await option('Alice'))
+    await waitFor(() => expect(patches).toEqual([{ assignees: [7] }]))
+    expect(shown('Assignees')).toEqual(['Alice'])
+    // The first answer has not come back; the dropdown is still open.
+    fireEvent.click(await option('Bob'))
+    await waitFor(() => expect(patches).toHaveLength(2))
+    expect(patches[1]).toEqual({ assignees: [7, 8] })
+    expect(shown('Assignees')).toEqual(['Alice', 'Bob'])
+
+    // The answers land (the first one last: it is older and is not written), then the refetch.
+    holdPatches = false
+    await act(async () => {
+      releases[1]()
+    })
+    await act(async () => {
+      releases[0]()
+    })
+    await waitFor(() => expect(shown('Assignees')).toEqual(['Alice', 'Bob']))
+    await act(async () => {})
+    expect(shown('Assignees')).toEqual(['Alice', 'Bob'])
+    expect(server.assignees).toEqual([7, 8])
+  })
+
+  it('a second label typed while the first PATCH runs is sent with the first', async () => {
+    renderCached()
+    const labels = await screen.findByRole('combobox', { name: 'Labels' })
+    fireEvent.change(labels, { target: { value: 'bug,' } })
+    await waitFor(() => expect(patches).toEqual([{ labels: ['bug'] }]))
+    expect(shown('Labels')).toEqual(['bug'])
+    fireEvent.change(labels, { target: { value: 'ui,' } })
+    await waitFor(() => expect(patches).toHaveLength(2))
+    expect(patches[1]).toEqual({ labels: ['bug', 'ui'] })
+    expect(shown('Labels')).toEqual(['bug', 'ui'])
+    holdPatches = false
+    releases.forEach((r) => r())
+    await waitFor(() => expect(server.labels).toEqual(['bug', 'ui']))
+    await act(async () => {})
+    expect(shown('Labels')).toEqual(['bug', 'ui'])
   })
 })
