@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { Flex, Tag, theme, Tooltip, Typography } from 'antd'
 import { BulbOutlined } from '@ant-design/icons'
 import { Link } from 'react-router-dom'
@@ -47,9 +47,10 @@ interface Props {
  * narrow); line 2 the Russian text, never clamped; line 3, only when the server says the
  * tickets suggest another status, that status (and the lead's Accept suggestion); line 4 the
  * linked tickets in key order. The Select and Accept share one pending state: while either sends,
- * the Select is disabled.
+ * the Select is disabled. Memoised on its props: RTK Query keeps an unchanged row's identity across
+ * a refetch, so only the rows that changed render again (ui-core WR-03).
  */
-export const ItemRow = ({ item, isLead, first }: Props) => {
+export const ItemRow = memo(function ItemRow({ item, isLead, first }: Props) {
   const { token } = theme.useToken()
   const [pending, setPending] = useState(false)
   const tickets = [...item.tickets].sort((a, b) => a.id - b.id)
@@ -108,4 +109,4 @@ export const ItemRow = ({ item, isLead, first }: Props) => {
       </Flex>
     </li>
   )
-}
+})

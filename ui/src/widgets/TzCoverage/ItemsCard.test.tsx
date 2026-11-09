@@ -1,6 +1,6 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { render, screen, waitFor, within, configure } from '@testing-library/react'
-import { App } from 'antd'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { App, theme } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -17,10 +17,6 @@ class NoopResizeObserver {
   disconnect() {}
 }
 globalThis.ResizeObserver ??= NoopResizeObserver as unknown as typeof ResizeObserver
-
-// The page loads the overview, then the items, then renders AntD controls: under a full parallel
-// run that can take longer than Testing Library's 1 s default.
-configure({ asyncUtilTimeout: 4000 })
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -340,5 +336,22 @@ describe('ItemsCard: untrusted text', () => {
     fetchMock.mockImplementation(async () => json(200, row))
     expect(await screen.findByText(markup)).toBeInTheDocument()
     expect(document.querySelector('img')).toBeNull()
+  })
+})
+
+describe('ItemsCard: typing in search (WR-03)', () => {
+  it('re-renders the search box, not the rows, and hands every keystroke to the page', async () => {
+    const onSearchChange = vi.fn()
+    renderCard([ROWS], { onSearchChange })
+    await list()
+    // Every row (and every ticket key in it) reads the theme tokens when it renders.
+    const tokenReads = vi.spyOn(theme, 'useToken')
+    const box = screen.getByRole('textbox', { name: 'Search ТЗ items' })
+    for (const value of ['к', 'ка', 'кан']) fireEvent.change(box, { target: { value } })
+    expect(box).toHaveValue('кан')
+    expect(onSearchChange.mock.calls).toEqual([['к'], ['ка'], ['кан']])
+    expect(tokenReads).not.toHaveBeenCalled()
+    // The Clear filters link shows for the typed text alone.
+    expect(screen.getByRole('button', { name: 'Clear filters' })).toBeInTheDocument()
   })
 })

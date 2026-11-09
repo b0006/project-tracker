@@ -23,9 +23,10 @@ class NoopResizeObserver {
 }
 globalThis.ResizeObserver ??= NoopResizeObserver as unknown as typeof ResizeObserver
 
-// The page loads the overview, then the items, then renders AntD controls: under a full parallel
-// run that can take longer than Testing Library's 1 s default.
-configure({ asyncUtilTimeout: 4000 })
+// The page loads the overview, then the items, then renders AntD controls: under the full parallel
+// run (8 workers) that still takes longer than Testing Library's 1 s default (15 tests timed out
+// at 1 s after the row memoising of ui-core WR-03), so this file waits up to 2 s (was 4 s).
+configure({ asyncUtilTimeout: 2000 })
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })

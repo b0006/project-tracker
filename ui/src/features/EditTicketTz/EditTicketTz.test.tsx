@@ -1,5 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter } from 'react-router-dom'
@@ -9,9 +9,6 @@ import type { TzItemRow } from '@/entities/TzItem'
 import { authReducer, setUser, type User } from '@/entities/User'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { EditTicketTz } from './EditTicketTz'
-
-// The full suite runs many AntD files in parallel; a Select's popup can take a while to mount.
-configure({ asyncUtilTimeout: 4000 })
 
 // AntD's Select measures itself; jsdom has no ResizeObserver.
 class NoopResizeObserver {

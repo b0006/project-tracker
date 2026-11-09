@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type Ref } from 'react'
+import { Fragment, memo, useEffect, useRef, useState, type Ref } from 'react'
 import {
   Alert,
   Button,
@@ -112,9 +112,11 @@ const GroupHeading = ({ item, first }: { item: TzItemRow; first: boolean }) => (
 
 /**
  * The rows in the server's order (section order, then number), a heading before each section.
- * `busy`: the rows of the previous filters, dimmed until the next answer lands.
+ * `busy`: the rows of the previous filters, dimmed until the next answer lands. Memoised: a URL
+ * change or a refetch re-renders the card, not up to 191 rows (RTK Query keeps the list's identity
+ * across an unchanged refetch, and each unchanged row's, through structural sharing).
  */
-const ItemList = ({
+const ItemList = memo(function ItemList({
   items,
   isLead,
   busy = false,
@@ -122,24 +124,26 @@ const ItemList = ({
   items: TzItemRow[]
   isLead: boolean
   busy?: boolean
-}) => (
-  <ul
-    role="list"
-    aria-label="ТЗ items"
-    aria-busy={busy || undefined}
-    style={{ listStyle: 'none', margin: 0, padding: 0, opacity: busy ? 0.6 : undefined }}
-  >
-    {items.map((item, i) => {
-      const newSection = i === 0 || items[i - 1].section !== item.section
-      return (
-        <Fragment key={item.code}>
-          {newSection && <GroupHeading item={item} first={i === 0} />}
-          <ItemRow item={item} isLead={isLead} first={newSection} />
-        </Fragment>
-      )
-    })}
-  </ul>
-)
+}) {
+  return (
+    <ul
+      role="list"
+      aria-label="ТЗ items"
+      aria-busy={busy || undefined}
+      style={{ listStyle: 'none', margin: 0, padding: 0, opacity: busy ? 0.6 : undefined }}
+    >
+      {items.map((item, i) => {
+        const newSection = i === 0 || items[i - 1].section !== item.section
+        return (
+          <Fragment key={item.code}>
+            {newSection && <GroupHeading item={item} first={i === 0} />}
+            <ItemRow item={item} isLead={isLead} first={newSection} />
+          </Fragment>
+        )
+      })}
+    </ul>
+  )
+})
 
 const LoadError = ({ onReload }: { onReload: () => void }) => (
   <Alert
@@ -213,29 +217,46 @@ const SingleItem = ({
 
 interface FilterBarProps {
   filters: TzFilters
+  navKey?: string
   sections: TzSectionRow[]
+  onSearchChange: TzItemsNav['onSearchChange']
   onFiltersChange: TzItemsNav['onFiltersChange']
   onClear: () => void
-  searchText: string
-  onSearchText: (text: string) => void
   searchRef: Ref<InputRef>
 }
 
 /**
  * The filter bar (UI-SPEC U9, U10): search, Section, Status, the two checkboxes and Clear filters,
- * full width one per line below md. Filtering is the server's (D-08).
+ * full width one per line below md. Filtering is the server's (D-08). The search text lives here,
+ * so a keystroke re-renders the bar only, never the list (ui-core WR-03); it reaches the URL (and
+ * the request) 300 ms after the last keystroke, through the page's debounce. On every navigation,
+ * and whenever the URL's q changes, the box shows the URL's q.
  */
 const FilterBar = ({
   filters,
+  navKey,
   sections,
+  onSearchChange,
   onFiltersChange,
   onClear,
-  searchText,
-  onSearchText,
   searchRef,
 }: FilterBarProps) => {
   const screens = Grid.useBreakpoint()
   const wide = (px: number) => (screens.md ? px : '100%')
+  const [searchText, setSearchText] = useState(filters.q)
+  const [synced, setSynced] = useState({ q: filters.q, navKey })
+  if (filters.q !== synced.q || navKey !== synced.navKey) {
+    setSynced({ q: filters.q, navKey })
+    setSearchText(filters.q)
+  }
+  const onSearchText = (text: string) => {
+    setSearchText(text)
+    onSearchChange(text)
+  }
+  const clear = () => {
+    setSearchText('')
+    onClear()
+  }
   return (
     <Flex wrap gap={8} align="center">
       <Input
@@ -283,7 +304,7 @@ const FilterBar = ({
         </Checkbox>
       </Flex>
       {hasFilters(filters) || searchText !== '' ? (
-        <Button type="link" onClick={onClear}>
+        <Button type="link" onClick={clear}>
           Clear filters
         </Button>
       ) : null}
@@ -315,22 +336,8 @@ export const ItemsCard = ({
   const cardBody = useCardBody()
   const searchRef = useRef<InputRef>(null)
 
-  // The search box's text reaches the URL (and the request) 300 ms after the last keystroke (the
-  // page's debounce). On every navigation, and when the URL's q changes, the box shows the URL's q.
-  const [searchText, setSearchText] = useState(filters.q)
-  const [synced, setSynced] = useState({ q: filters.q, navKey })
-  if (filters.q !== synced.q || navKey !== synced.navKey) {
-    setSynced({ q: filters.q, navKey })
-    setSearchText(filters.q)
-  }
-  const onSearchText = (text: string) => {
-    setSearchText(text)
-    onSearchChange(text)
-  }
-
   // Clear filters (the bar's link and the empty state's button) puts the cursor back in search.
   const clear = () => {
-    setSearchText('')
     onClearFilters()
     searchRef.current?.focus()
   }
@@ -377,11 +384,11 @@ export const ItemsCard = ({
       <Flex vertical gap={16}>
         <FilterBar
           filters={filters}
+          navKey={navKey}
           sections={sections}
+          onSearchChange={onSearchChange}
           onFiltersChange={onFiltersChange}
           onClear={clear}
-          searchText={searchText}
-          onSearchText={onSearchText}
           searchRef={searchRef}
         />
         {isLead && differsCount > 0 && onReviewDiffers ? (
