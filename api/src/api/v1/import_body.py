@@ -60,8 +60,9 @@ def _not_json(code: str, detail: str, message: str) -> UnprocessableError:
 
 def parse_import_envelope[M: BaseModel](raw: bytes, model: type[M], *, code: str, detail: str) -> M:
     """The request body as `model`: not JSON, or nested too deep, is 422 `code` with `detail` and
-    one error at `document`; a body the envelope model refuses (no `document`, a non-boolean
-    `apply`) is 422 `invalid_input`, as FastAPI would answer."""
+    one error at `document`; a body the envelope model refuses (no `document`, an `apply` that is
+    not a JSON boolean: both envelopes type it `StrictBool`, so `"yes"` or `1` never applies) is
+    422 `invalid_input`, as FastAPI would answer."""
     try:
         body = json.loads(raw)
     except (ValueError, RecursionError):  # bad JSON, bad UTF-8, or nesting the parser refuses

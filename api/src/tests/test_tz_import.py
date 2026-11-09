@@ -808,6 +808,22 @@ async def test_a_body_without_document_or_with_a_bad_apply_is_invalid_input(
     assert r.json()["code"] == "invalid_input"
 
 
+@pytest.mark.parametrize("apply", ["yes", "true", "on", "1", 1])
+async def test_an_apply_that_is_not_a_json_boolean_is_refused_and_writes_nothing(
+    client: AsyncClient, lead_auth, apply
+):
+    """WR-01 (api-surface): the one flag that turns a preview into a write is strict, so a lax
+    `"yes"` or `1` is 422 `invalid_input`, never an apply of the real file."""
+    await _import_roadmap(client, lead_auth)
+    before = await _counts()
+    r = await client.post(
+        f"{BASE}/tz/import", json={"document": _tz_doc(), "apply": apply}, headers=lead_auth
+    )
+    assert r.status_code == 422, r.text
+    assert r.json()["code"] == "invalid_input"
+    assert await _counts() == before
+
+
 @pytest.mark.parametrize(
     "body",
     [b"{not json", b'{"document": {"tz_requirements": [{"id": 1}]}}', b"x" * 3_000_000],

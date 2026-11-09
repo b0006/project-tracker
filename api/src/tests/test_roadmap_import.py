@@ -1001,6 +1001,21 @@ async def test_a_body_without_document_or_with_a_bad_apply_is_invalid_input(
     assert r.json()["errors"][0]["loc"][0] == "body"
 
 
+@pytest.mark.parametrize("apply", ["yes", "true", "on", "1", 1])
+async def test_an_apply_that_is_not_a_json_boolean_is_refused_and_writes_nothing(
+    client: AsyncClient, lead_auth, apply
+):
+    """WR-01 (5.3 api-surface): `apply` is strict, so a lax `"yes"` or `1` is 422
+    `invalid_input`, never an apply of the real file."""
+    before = await _table_counts()
+    r = await client.post(
+        f"{BASE}/roadmap/import", json={"document": _doc(), "apply": apply}, headers=lead_auth
+    )
+    assert r.status_code == 422, r.text
+    assert r.json()["code"] == "invalid_input"
+    assert await _table_counts() == before
+
+
 def test_the_openapi_contract_still_types_the_import_body():
     from src.main import app
 

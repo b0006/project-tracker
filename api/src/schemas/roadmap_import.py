@@ -91,7 +91,9 @@ class RoadmapImportRequest(BaseModel):
     run in the service, so a member gets 403 first, whatever the body."""
 
     document: Annotated[Any, WithJsonSchema({"type": "object"})]
-    apply: bool = False
+    # Strict: the one flag that turns a preview into a write takes only a JSON boolean, so
+    # `"yes"`, `1` or `"true"` is 422 `invalid_input`, never an apply.
+    apply: StrictBool = False
 
 
 class ImportPhaseCounts(BaseModel):
