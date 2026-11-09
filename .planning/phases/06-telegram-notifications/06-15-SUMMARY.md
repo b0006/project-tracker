@@ -253,7 +253,7 @@ docs/adr/0022-telegram-notifications.md:23, 47
 ## Hand-offs
 - **Orchestrator (merge time):** the renumbering checklist above; STATE.md, ROADMAP.md and REQUIREMENTS.md were not touched (lane rule), so TG-01..TG-04 and the 06-15 progress row need the manual merge-time edit.
 - **Follow-ups recorded in ADR 0022:** A20 httpx `<1` cap (needs a `pyproject`/lock change), channel posting, the A11 probe, failing queued parts on a team-chat unbind.
-- **UI-SPEC owner (from 06-06):** with `TELEGRAM_QUIET_HOURS` empty, `quiet_hours` is null and the Settings card still shows the 22:00–09:00 fallback copy. Not changed here.
+- **UI-SPEC owner (from 06-06):** resolved in review round 1 (ui HI-01): with `quiet_hours` null (quiet hours off) the Settings card shows no quiet-hours sentence.
 
 ---
 *Phase: 06-telegram-notifications*
