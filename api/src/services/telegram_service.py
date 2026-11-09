@@ -634,12 +634,27 @@ async def _bind_team_chat(
     return Reply(msg.chat.id, TEAM_BOUND_TEXT, thread_id=row.team_thread_id)
 
 
+async def _migrate_team_chat(db: AsyncSession, *, old_id: int, new_id: int) -> None:
+    """The group became a supergroup (`migrate_to_chat_id`, a service message the bot gets
+    whatever the privacy mode, Pitfall 15): the old id is dead, so the binding follows the new
+    one. A migration of any other chat changes nothing. Only flushes."""
+    row = await state(db)
+    if row.team_chat_id is None or row.team_chat_id != old_id:
+        return
+    row.team_chat_id = new_id
+    await db.flush()
+    log.info("telegram: team chat moved to its supergroup")
+
+
 async def _on_group_message(
     db: AsyncSession, msg: TgMessage, *, bot_username: str | None, now: datetime
 ) -> Reply | None:
     """A message in a group or supergroup. Only a bind command addressed to this bot (or to no
     bot) is acted on; any other text is dropped unread: never stored, logged or answered
     (D-18)."""
+    if msg.migrate_to_chat_id is not None:
+        await _migrate_team_chat(db, old_id=msg.chat.id, new_id=msg.migrate_to_chat_id)
+        return None
     if msg.from_ is None or msg.text is None:
         return None
     match = _GROUP_BIND_RE.match(msg.text.strip())
@@ -674,9 +689,18 @@ async def _on_my_chat_member(
 ) -> Reply | None:
     """The bot's own membership changed. In a private chat `kicked` means the user blocked the
     bot (D-15): unlink, no reply (it could not be delivered). `member` (unblocked) relinks
-    nothing: only a new `/start` token binds."""
+    nothing: only a new `/start` token binds. In the bound team chat `left` or `kicked` marks the
+    binding broken (`bot_removed`); being added back fixes nothing until the lead binds again."""
     if member.chat.type == "private" and member.new_chat_member.status == "kicked":
         await _unlink_chat(db, chat_id=member.chat.id, now=now, reason="blocked")
+    elif member.chat.type in _GROUP_TYPES and member.new_chat_member.status in ("left", "kicked"):
+        # The bot left or was removed from the team chat (D-19): keep the binding and mark it
+        # broken, so the lead sees why posting stopped; a new bind clears the marker.
+        row = await state(db)
+        if row.team_chat_id is not None and row.team_chat_id == member.chat.id:
+            row.team_last_error = BOT_REMOVED
+            await db.flush()
+            log.info("telegram: the bot was removed from the team chat")
     return None
 
 
