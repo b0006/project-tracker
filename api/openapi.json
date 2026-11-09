@@ -9110,7 +9110,7 @@
         ]
       },
       "put": {
-        "description": "Post or edit today's daily. The first save of the day creates it (revision 1) and sends\nno revision; a revision with no post today is 409 `stale_daily` (body `revision: null`), and\nits message says a new team day started only when your latest earlier post has that\nrevision (it was loaded before midnight). An edit needs the revision you loaded. A section\nleft out or null keeps today's text and `\"\"` clears it; any other key is 422\n`invalid_input`.",
+        "description": "Post or edit today's daily. The first save of the day sends no revision and creates it,\nat one above your highest revision on any earlier day (1 for your first post ever), so a\nrevision from an earlier day never matches today's post; a revision with no post today is\n409 `stale_daily` (body `revision: null`). An edit needs the revision you loaded. A section\nleft out or null keeps today's text and `\"\"` clears it; any other key is 422\n`invalid_input`.",
         "operationId": "put_my_daily",
         "requestBody": {
           "content": {
