@@ -116,6 +116,16 @@ def untrusted(text: str | None) -> str:
     return f"{UNTRUSTED_OPEN}{_neutralise(text or '')}{UNTRUSTED_CLOSE}"
 
 
+def unwrap_untrusted(text: str) -> str:
+    """Drop one outer `<untrusted-data>…</untrusted-data>` pair, so a section the model echoes
+    back from a preview (a report draft, a doc, a daily) saves cleanly. Text not wrapped like
+    that is kept exactly as sent."""
+    stripped = text.strip()
+    if stripped.startswith(UNTRUSTED_OPEN) and stripped.endswith(UNTRUSTED_CLOSE):
+        return stripped[len(UNTRUSTED_OPEN) : len(stripped) - len(UNTRUSTED_CLOSE)]
+    return text
+
+
 def untrusted_pr_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The REST `TeamPr` rows (team status, My work) with their GitHub text wrapped (D-25,
     T-04-17): `title`, `head_ref` and `author.login` are org-member input. Every other field is

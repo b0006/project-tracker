@@ -20,9 +20,8 @@ from mcp.types import ToolAnnotations
 from ...core.db import SessionLocal
 from ...services import daily_service
 from ..auth import _actor
-from ..serializers import _UI_URL, untrusted
+from ..serializers import _UI_URL, untrusted, unwrap_untrusted
 from ..server import mcp, mcp_adapter
-from .reports import _unwrap
 
 _DAILY_URL = f"{_UI_URL}/daily"
 
@@ -30,7 +29,7 @@ _DAILY_URL = f"{_UI_URL}/daily"
 def _plain(text: str | None) -> str | None:
     """A section as the model sent it, without one outer pair of untrusted-data markers (an
     echoed preview section saves cleanly); None keeps today's text."""
-    return _unwrap(text) if text is not None else None
+    return unwrap_untrusted(text) if text is not None else None
 
 
 def _sections(post: daily_service.PostView) -> dict[str, str]:

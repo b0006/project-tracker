@@ -69,7 +69,7 @@ async def friday_drafts(db: AsyncSession, *, cycle: Cycle, now: datetime) -> Non
         .all()
     )
     link = reminder_link(cycle)
-    for user in await report_service._active_users(db, "member"):
+    for user in await report_service.active_roster(db, "member"):
         # Belt and braces: the roster already leaves the system user out (D-18).
         if user.is_system or user.id in submitted:
             continue
@@ -85,7 +85,7 @@ async def daily_reminder(db: AsyncSession, *, day: date, now: datetime) -> None:
     posted = set(
         (await db.execute(select(DailyPost.user_id).where(DailyPost.day == day))).scalars().all()
     )
-    for user in await report_service._active_users(db, "member"):
+    for user in await report_service.active_roster(db, "member"):
         # Belt and braces: the roster already leaves the system user out (D-18).
         if user.is_system or user.id in posted:
             continue

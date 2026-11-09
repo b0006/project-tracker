@@ -19,7 +19,7 @@ from ...core.db import SessionLocal
 from ...core.ticket_keys import format_ticket_key
 from ...services import report_service
 from ..auth import _actor
-from ..serializers import UNTRUSTED_CLOSE, UNTRUSTED_OPEN, untrusted
+from ..serializers import untrusted, unwrap_untrusted
 from ..server import ToolError, mcp, mcp_adapter
 
 _RULES = [
@@ -32,15 +32,6 @@ _RULES = [
     "Pass the sections back as plain text, without the untrusted-data markers.",
 ]
 _NEXT_STEP = "Show this block to the member. Call again with confirm=true only after they agree."
-
-
-def _unwrap(text: str) -> str:
-    """Drop one outer `<untrusted-data>…</untrusted-data>` pair, so an echoed draft section
-    submits cleanly. Text not wrapped like that is kept exactly as sent."""
-    stripped = text.strip()
-    if stripped.startswith(UNTRUSTED_OPEN) and stripped.endswith(UNTRUSTED_CLOSE):
-        return stripped[len(UNTRUSTED_OPEN) : len(stripped) - len(UNTRUSTED_CLOSE)]
-    return text
 
 
 def _cycle(view: report_service.ReportView | report_service.TeamReport) -> dict[str, Any]:
@@ -137,9 +128,9 @@ async def submit_weekly_report(
             db,
             actor=me,
             report_id=draft_id,
-            done=_unwrap(done),
-            planned=_unwrap(planned),
-            problems=_unwrap(problems),
+            done=unwrap_untrusted(done),
+            planned=unwrap_untrusted(planned),
+            problems=unwrap_untrusted(problems),
             revision=revision,
             confirm=confirm,
         )

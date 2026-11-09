@@ -27,9 +27,8 @@ from ...core.errors import ConflictError, NotFoundError
 from ...models import DocPage
 from ...services import docs_service
 from ..auth import _actor
-from ..serializers import _UI_URL, doc_url, untrusted
+from ..serializers import _UI_URL, doc_url, untrusted, unwrap_untrusted
 from ..server import mcp, mcp_adapter
-from .reports import _unwrap
 
 
 def _author(view: docs_service.PageView) -> str:
@@ -121,7 +120,11 @@ async def get_doc(path: str, section: str | None = None) -> dict[str, Any]:
                 for h in view.sections
             ],
         }
-        anchor = unquote(_unwrap(section).strip()).removeprefix("#") if section is not None else ""
+        anchor = (
+            unquote(unwrap_untrusted(section).strip()).removeprefix("#")
+            if section is not None
+            else ""
+        )
         if not anchor:
             # No section, or an empty anchor: a top-of-page search hit or suggestion (WR-03).
             out["body"] = untrusted(view.body_md)
@@ -190,7 +193,7 @@ async def get_conventions(topic: str) -> dict[str, Any]:
 
 
 def _plain(text: str | None) -> str | None:
-    return _unwrap(text) if text is not None else None
+    return unwrap_untrusted(text) if text is not None else None
 
 
 # Destructive: an edit replaces the page's current text (the history keeps the old version).

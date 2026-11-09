@@ -680,8 +680,8 @@ def _roster_order(user: User) -> tuple[str, int]:
     return (user.name.casefold(), user.id)
 
 
-async def _active_users(db: AsyncSession, role: str) -> list[User]:
-    """The report roster for `role`. The built-in GitHub account (role `member`) is never in it
+async def active_roster(db: AsyncSession, role: str) -> list[User]:
+    """The report roster for `role` (also the daily reminder's, `worker.jobs.daily_reminder`). The built-in GitHub account (role `member`) is never in it
     (D-18): it is not expected, not missing, never drafted and never reminded."""
     rows = (
         (
@@ -709,8 +709,8 @@ async def team_report(
     require_lead(actor)
     now = _at(now)
     cycle, week = await cycle_service.resolve_report_cycle(db, cycle_ref, now)
-    roster = await _active_users(db, "member")
-    leads = await _active_users(db, "lead")
+    roster = await active_roster(db, "member")
+    leads = await active_roster(db, "lead")
 
     latest: dict[int, WeeklyReportSubmission] = {}
     for sub in (
@@ -767,7 +767,7 @@ async def create_missing_drafts(
         .all()
     )
     created = 0
-    for user in await _active_users(db, "member"):
+    for user in await active_roster(db, "member"):
         if user.id in with_draft:
             continue
         await _create_row(db, user=user, cycle=cycle, now=now)
