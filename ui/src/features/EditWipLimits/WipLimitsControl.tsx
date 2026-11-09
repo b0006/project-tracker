@@ -20,6 +20,7 @@ import {
   OVERRIDE_RANGE,
   WIP_LIMIT_FIELDS,
   WIP_LIMIT_RANGES,
+  WipHistoryPopover,
   useGetTeamSettingsQuery,
   usePatchTeamSettingsMutation,
   wipLimitsSentence,
@@ -146,7 +147,14 @@ export const WipLimitsControl = ({ people }: Props) => {
       skeleton
     )
   }
-  if (!isLead) return <Text type="secondary">{wipLimitsSentence(data.wip)}</Text>
+  if (!isLead) {
+    return (
+      <Flex wrap gap={8} align="center">
+        <Text type="secondary">{wipLimitsSentence(data.wip)}</Text>
+        <WipHistoryPopover history={data.history} />
+      </Flex>
+    )
+  }
   return <LeadCard settings={data} people={people} reload={refetch} />
 }
 
@@ -318,6 +326,7 @@ const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
     return (
       <Flex wrap gap={8} align="center">
         {sentence}
+        <WipHistoryPopover history={settings.history} />
         <Button onClick={() => setExpanded(true)}>Edit limits</Button>
       </Flex>
     )
@@ -522,7 +531,11 @@ const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
   )
 
   return (
-    <Card size="small" title="WIP limits">
+    <Card
+      size="small"
+      title="WIP limits"
+      extra={<WipHistoryPopover history={settings.history} />}
+    >
       <Flex vertical gap={16}>
         {stale && (
           <Alert

@@ -8,6 +8,14 @@ import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
 import { WipHistoryPopover, wipLimitsSentence, type TeamSettingsChange } from '.'
 
+// AntD measures some components; jsdom has no ResizeObserver.
+class NoopResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+globalThis.ResizeObserver ??= NoopResizeObserver as unknown as typeof ResizeObserver
+
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
