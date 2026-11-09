@@ -1,16 +1,35 @@
 import { useRef, useState } from 'react'
 import { Alert, App, Flex, Modal, Typography, theme } from 'antd'
-import {
-  usePostTeamReportTelegramMutation,
-  type TeamTelegramPost,
-  type TeamTelegramPostedInfo,
-} from '@/entities/Report'
+import { usePostTeamReportTelegramMutation, type TeamTelegramPost } from '@/entities/Report'
 import { errorMessage, getErrorCode } from '@/shared/api'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
 import { plural } from '@/shared/lib/plural'
 import { ChannelText } from '@/shared/ui/ChannelText'
 
 const { Text } = Typography
+
+/** Who posted this exact text and when; either may be missing from a malformed 409 body. */
+interface PostedBy {
+  posted_at: string | null
+  posted_by: string | null
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null
+
+/** The `posted_at` / `posted_by` extras of a 409 `already_posted` body (06-11). */
+const postedFromError = (error: unknown): PostedBy => {
+  const data = isRecord(error) && isRecord(error.data) ? error.data : {}
+  return {
+    posted_at: typeof data.posted_at === 'string' ? data.posted_at : null,
+    posted_by: typeof data.posted_by === 'string' ? data.posted_by : null,
+  }
+}
+
+const postedDescription = ({ posted_at, posted_by }: PostedBy): string => {
+  const at = posted_at ? ` at ${formatTimestamp(posted_at)}` : ''
+  const by = posted_by ? ` by ${posted_by}` : ''
+  return at || by ? `Posted${at}${by}. Nothing has changed since.` : 'Nothing has changed since.'
+}
 
 /** The codes after which the Team chat line may be out of date, so the page refetches it. */
 const TEAM_CHAT_CODES: ReadonlySet<string> = new Set(['team_chat_not_bound', 'telegram_unavailable'])
@@ -50,10 +69,12 @@ export const PostTeamReportModal = ({
   // The ref stops a double press before `confirmLoading` renders (the SubmitReportModal pattern).
   const inFlight = useRef(false)
   const [confirming, setConfirming] = useState(false)
+  // A confirm answered 409 already_posted: the modal stays open with the Alert (Contract 4).
+  const [conflict, setConflict] = useState<PostedBy | null>(null)
 
   const parts = preview.parts ?? []
   const n = parts.length
-  const posted: TeamTelegramPostedInfo | null = preview.posted ?? null
+  const posted: PostedBy | null = conflict ?? preview.posted ?? null
   const title = chatName(preview.chat_title)
 
   // Returned to onOk, so the OK button stays loading until the confirm lands.
@@ -75,6 +96,12 @@ export const PostTeamReportModal = ({
       onPosted(chatTitle, result.posted?.posted_at ?? new Date().toISOString())
     } catch (e: unknown) {
       const code = getErrorCode(e)
+      if (code === 'already_posted') {
+        const info = postedFromError(e)
+        setConflict(info)
+        if (info.posted_at) onPosted(preview.chat_title, info.posted_at)
+        return
+      }
       onClose()
       message.error(errorMessage(code))
       if (code !== undefined && TEAM_CHAT_CODES.has(code)) onTeamChatChanged()
@@ -98,7 +125,8 @@ export const PostTeamReportModal = ({
       okButtonProps={{ disabled: posted !== null || n === 0 }}
       confirmLoading={confirming}
       onOk={confirm}
-      // Esc or the mask while the confirm is on the wire only close it; the confirm's end applies.
+      // AntD 6 ignores Esc, the mask and Cancel while confirmLoading is set: the confirm's own end
+      // closes the modal (or keeps it open on already_posted).
       onCancel={onClose}
     >
       <Flex vertical gap={16}>
@@ -119,11 +147,7 @@ export const PostTeamReportModal = ({
                 This exact report is already in {title}.
               </span>
             }
-            description={
-              posted.posted_by
-                ? `Posted at ${formatTimestamp(posted.posted_at)} by ${posted.posted_by}. Nothing has changed since.`
-                : `Posted at ${formatTimestamp(posted.posted_at)}. Nothing has changed since.`
-            }
+            description={postedDescription(posted)}
           />
         )}
         {/* One scroll for every part (T13): no nested scrolls, the footer stays in view. */}

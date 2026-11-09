@@ -83,23 +83,33 @@ export const PostTeamReportButton = ({
     }
   }
 
+  const wrapperStyle = { display: block ? 'block' : 'inline-block' }
+  const button = (
+    <Button
+      type={primary ? 'primary' : 'default'}
+      block={block}
+      icon={<SendOutlined />}
+      loading={loading}
+      disabled={reason !== undefined}
+      onClick={() => void start()}
+    >
+      Post to team chat
+    </Button>
+  )
+
   return (
     <>
-      {/* A disabled button gets no pointer events, so the tooltip hangs on a wrapper. */}
-      <Tooltip title={reason}>
-        <span style={{ display: block ? 'block' : 'inline-block' }}>
-          <Button
-            type={primary ? 'primary' : 'default'}
-            block={block}
-            icon={<SendOutlined />}
-            loading={loading}
-            disabled={reason !== undefined}
-            onClick={() => void start()}
-          >
-            Post to team chat
-          </Button>
-        </span>
-      </Tooltip>
+      {reason ? (
+        // A disabled button gets no pointer events and no focus, so the reason hangs on a wrapper
+        // that the keyboard can reach too (T23; Post only, Copy keeps its plain wrapper).
+        <Tooltip title={reason} trigger={['hover', 'focus']}>
+          <span tabIndex={0} style={wrapperStyle}>
+            {button}
+          </span>
+        </Tooltip>
+      ) : (
+        <span style={wrapperStyle}>{button}</span>
+      )}
       {preview && (
         <PostTeamReportModal
           key={preview.round}
