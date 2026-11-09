@@ -54,6 +54,8 @@ LEAD_ONLY_REST: list[tuple[str, str, dict | None]] = [
     ("POST", "/api/v1/phases", {"num": "1", "title": "Тема — a, b", "area": "BACKEND"}),
     # The roadmap import (D-15): the lead case previews an empty roadmap and writes nothing.
     ("POST", "/api/v1/roadmap/import", {"document": {"phases": [], "backlog": []}, "apply": False}),
+    # The lead's runtime WIP limits (5.4 D-18): the lead case is a no-op PATCH (nothing written).
+    ("PATCH", "/api/v1/team/settings", {"revision": 1}),
 ]
 
 # Lead-only writes on a row id, called with MISSING_ID so nothing can be written: a member gets
@@ -356,3 +358,15 @@ def test_cli_set_role_unknown_user_fails(cli_db: Path):
     r = _cli(cli_db, "set-role", "--username", "ghost", "--role", "lead")
     assert r.returncode == 1
     assert "(code: not_found)" in r.stderr
+
+
+async def test_member_gets_403_on_team_settings_even_with_a_bad_body(
+    client: AsyncClient, member_auth
+):
+    """`require_lead` runs before any check of the body (5.4 D-18): no revision and a bool where
+    an int goes is still `forbidden`, never a 422."""
+    r = await client.patch(
+        "/api/v1/team/settings", json={"wip": {"person_limit": True}}, headers=member_auth
+    )
+    assert r.status_code == 403, r.text
+    assert r.json()["code"] == "forbidden"
