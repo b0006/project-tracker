@@ -24,6 +24,15 @@ def test_draft_line_and_one_line_title():
     assert rf.one_line_title("x" * 120) == "x" * 120
 
 
+def test_one_line_title_takes_an_optional_limit():
+    text = "Строка один\n\n" + "ж" * 300
+    hint = rf.one_line_title(text, limit=200)
+    assert len(hint) == 200
+    assert hint.startswith("Строка один ж") and hint.endswith("…")
+    assert rf.one_line_title("x" * 200, limit=200) == "x" * 200
+    assert len(rf.one_line_title(text)) == rf.TITLE_LIMIT  # the default is unchanged
+
+
 def test_member_block_is_plain_text_with_dashes_for_empty_sections():
     block = rf.render_member_block(
         "Иван Петров", "ivan", "- UL-12 Название  \r\n- UL-13 Ещё\r\n\r\n", "  \n", f"\n{NO}\n"
