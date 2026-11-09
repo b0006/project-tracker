@@ -1,5 +1,5 @@
 """Admin CLI: `python -m src.cli create-user | reset-password | login-link | set-role |
-create-api-token | revoke-api-token | github-reconcile | docs-sync | seed`.
+create-api-token | revoke-api-token | github-reconcile | docs-sync | telegram-test | seed`.
 
 The operator (shell access on the box) acts as `SYSTEM`, which passes the lead checks in
 `user_service`. Passwords are never taken on the command line, where they would land in shell
@@ -26,6 +26,11 @@ also sees in Settings → API tokens.
 rollback to older docs, Pitfall 6). It also rebuilds the derived sections of the team pages,
 commits and prints the counts. A broken bundle (a missing fixed file, or no ADR left while repo
 ADR pages exist) changes nothing and exits 1 with the reason.
+
+`telegram-test` queues one fixed test DM for an account that linked its own Telegram (A31), so
+the operator can prove a live DM end to end without messaging anyone else. It goes through the
+real outbox (`telegram_outbox_service.queue_test_dm`) and the worker sends it; it is CLI only
+(no REST route, no MCP tool) and prints neither a chat id nor the token.
 """
 
 from __future__ import annotations
@@ -42,7 +47,13 @@ from .core.errors import AppError, ConflictError, NotFoundError
 from .core.security import generate_api_token, hash_password
 from .integrations.github_client import GitHubClient, GitHubError
 from .models import ApiToken, Ticket, User
-from .services import docs_service, signin_service, user_service
+from .services import (
+    docs_service,
+    signin_service,
+    telegram_outbox_service,
+    telegram_service,
+    user_service,
+)
 from .services.authz import SYSTEM
 from .services.ticket_service import create_ticket
 from .worker import runners
@@ -139,6 +150,37 @@ def login_link(
         raise _fail(e) from None
     typer.echo(
         f"One-time sign-in link for {user.username} (works once, for 24 hours; shown once): {url}"
+    )
+
+
+async def _telegram_test(username: str) -> User:
+    async with SessionLocal() as db:
+        # exclude_system=False: the service then refuses the GitHub account with `system_user`,
+        # which tells the operator why, where `not_found` would mislead.
+        found = await user_service.get_user_by_username_ci(db, username, exclude_system=False)
+        if found is None:
+            raise NotFoundError("not_found", f"No user named {username.strip()!r}.")
+        await telegram_outbox_service.queue_test_dm(db, user=found, now=datetime.now(UTC))
+        await db.commit()
+        return found
+
+
+@app.command("telegram-test")
+def telegram_test(
+    username: str = typer.Option(..., "--username", "-u"),
+) -> None:
+    """Queue one Telegram test message for a teammate who linked their Telegram (any letter
+    case). The worker sends it; nothing else is written (no bell notice)."""
+    if not telegram_service.telegram_enabled():
+        typer.echo("error: Telegram is off: set TELEGRAM_BOT_TOKEN first", err=True)
+        raise typer.Exit(1)
+    try:
+        user = asyncio.run(_telegram_test(username))
+    except AppError as e:
+        raise _fail(e) from None
+    typer.echo(
+        f"Queued a Telegram test message for {user.username}. "
+        "The worker sends it within a few seconds."
     )
 
 

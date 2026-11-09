@@ -390,13 +390,14 @@ async def test_telegram_test_dm_reaches_the_chat_on_the_next_worker_tick(
     from src.worker import telegram as tg_worker
     from src.worker import telegram_outbox as tg_outbox
 
-    from .telegram_helpers import FakeBotApi
+    from .telegram_helpers import FAKE_TOKEN, FakeBotApi
     from .test_telegram_outbox import MEMBER_CHAT, NOW, link, seed_state, tick
 
     monkeypatch.setattr(tg_worker, "_webhook_cleared", False)
     monkeypatch.setattr(tg_worker, "_getme_at", None)
     monkeypatch.setattr(tg_outbox, "_hold_until", None)
     monkeypatch.setattr(settings, "WORKER_HEARTBEAT_PATH", str(tmp_path / "worker.heartbeat"))
+    monkeypatch.setattr(settings, "TELEGRAM_BOT_TOKEN", FAKE_TOKEN)
     await seed_state()
     await link(member, MEMBER_CHAT)
     async with SessionLocal() as db:

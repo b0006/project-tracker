@@ -45,6 +45,7 @@ Services only flush: the worker commits.
 from __future__ import annotations
 
 import hashlib
+import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, time, timedelta
 from typing import Protocol
@@ -476,6 +477,58 @@ async def record_dm(db: AsyncSession, claim: DmClaim, result: SendResult, *, now
         if user is not None and user.telegram_chat_id == claim.chat_id:
             await telegram_service.unlink_user(db, user_id=user.id, now=now, reason="blocked")
     await db.flush()
+
+
+# ── the operator's test DM (A31) ─────────────────────────────────────────────
+
+# Fixed text with no tracker data, so a test can never leak anything (T-06-36).
+TEST_DM_TEXT = "Test message from Ulbi Tracker. Telegram notifications work."
+
+
+async def queue_test_dm(db: AsyncSession, *, user: User, now: datetime) -> OutboundTelegram:
+    """Queue one test DM for `user` through the real outbox (A31, `python -m src.cli
+    telegram-test`; there is no REST or MCP surface). The row is an ordinary `dm` row with no
+    notification (`dedupe_key` `t:<random hex>`, so every run is a new message) and no bell
+    notice; the sender claims it like any DM, so the interval and the quiet hours still apply.
+
+    Refused, with nothing queued: 503 `telegram_unavailable` without a bot token, 409
+    `system_user` for the built-in GitHub account, 409 `account_deactivated`, 409
+    `telegram_not_linked` for an account that never linked its Telegram and 409
+    `telegram_dms_off` when the user turned Telegram notifications off (the sender would skip
+    the row). Only flushes."""
+    if not telegram_service.telegram_enabled():
+        raise ServiceUnavailableError(
+            "telegram_unavailable", "Telegram isn't set up on this server yet."
+        )
+    if user.is_system:
+        raise ConflictError("system_user", "The GitHub account is built in and gets no messages.")
+    if not user.is_active:
+        raise ConflictError(
+            "account_deactivated", "This account is deactivated. Reactivate it first."
+        )
+    if user.telegram_chat_id is None:
+        raise ConflictError(
+            "telegram_not_linked",
+            f"{user.username} hasn't connected Telegram yet (Settings → Notifications).",
+        )
+    if not user.telegram_notify:
+        raise ConflictError(
+            "telegram_dms_off", f"{user.username} turned Telegram notifications off."
+        )
+    row = OutboundTelegram(
+        kind="dm",
+        user_id=user.id,
+        notification_id=None,
+        dedupe_key=f"t:{uuid.uuid4().hex}",
+        body_html=telegram_format.esc(TEST_DM_TEXT),
+        status="pending",
+        attempts=0,
+        not_before=now,
+        created_at=now,
+    )
+    db.add(row)
+    await db.flush()
+    return row
 
 
 # ── the team report (D-10, D-11, D-20, D-21, D-23; A7, A8, A9, A15, A23) ──────
