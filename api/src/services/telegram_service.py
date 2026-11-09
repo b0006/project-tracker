@@ -14,8 +14,10 @@ the REST handler owns the transaction.
   one-time `t.me` deep link, built from the bot username the worker cached; the API never calls
   Telegram (D-16). 503 `telegram_unavailable` without a token or a cached name, 429
   `rate_limited` above `LINK_TOKENS_PER_HOUR` (counted in the DB).
-- `unlink_user`, `set_notify`, `supersede_tokens`: Disconnect (from Settings, `/stop`, a blocked
-  bot, later the sender's 403), the DM switch, and deactivation's token cleanup (A21).
+- `unlink_user`, `disconnect`, `set_notify`, `supersede_tokens`: unlinking (`/stop`, a blocked
+  bot, the sender's 403, a lead's password reset), Settings' Disconnect (which also supersedes
+  the unused Connect link), the DM switch, and the token cleanup of a deactivation and a reset
+  (A21, core HI-01).
 - `record_bot_identity`, `poll_offset`: the worker's cached `getMe` answer and the `getUpdates`
   offset.
 - `apply_updates`: one `getUpdates` batch, applied in the caller's one transaction together with
@@ -293,9 +295,10 @@ async def create_user_link(db: AsyncSession, *, actor: User, now: datetime) -> t
 
 async def unlink_user(db: AsyncSession, *, user_id: int, now: datetime, reason: str) -> bool:
     """Clear the user's Telegram binding (chat id, Telegram username, linked-at). The profile
-    `telegram_handle` and the DM switch `telegram_notify` are kept. `reason` is a short code
-    (`settings`, `stop`, `blocked`, and later the sender's `forbidden`); the log carries the user
-    id and the code only. True when a binding was cleared; idempotent. Only flushes."""
+    `telegram_handle` is kept. `telegram_notify` is left as it is here, but a later bind turns
+    DMs back on (D-15: connecting means "send me messages"). `reason` is a short code
+    (`settings`, `stop`, `blocked`, `reset`, `chat_not_found`); the log carries the user id and
+    the code only. True when a binding was cleared; idempotent. Only flushes."""
     user = await db.get(User, user_id)
     if user is None or user.telegram_chat_id is None:
         return False
@@ -305,6 +308,14 @@ async def unlink_user(db: AsyncSession, *, user_id: int, now: datetime, reason: 
     await db.flush()
     log.info("telegram: user %s unlinked: %s", user.id, reason)
     return True
+
+
+async def disconnect(db: AsyncSession, *, user_id: int, now: datetime) -> bool:
+    """Settings → Telegram → Disconnect (`DELETE /telegram/link`): unlink the chat and supersede
+    the user's unused `user_link` tokens, so a Connect link that was never opened binds nothing
+    afterwards (core IN-04). True when a binding was cleared; idempotent. Only flushes."""
+    await _supersede(db, user_id=user_id, purpose="user_link", now=now)
+    return await unlink_user(db, user_id=user_id, now=now, reason="settings")
 
 
 async def set_notify(db: AsyncSession, *, actor: User, enabled: bool) -> None:
@@ -604,6 +615,7 @@ async def _bind_user_chat(
     user.telegram_chat_id = chat_id
     user.telegram_username = sender.username[:32] if sender.username else None
     user.telegram_linked_at = now
+    # D-15: connecting means "send me messages", so a new bind turns DMs on again (core IN-02).
     user.telegram_notify = True
     link.used_at = now
     await _supersede(db, user_id=user.id, purpose="user_link", now=now, keep_id=link.id)

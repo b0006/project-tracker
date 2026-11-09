@@ -346,7 +346,11 @@ async def reset_password(db: AsyncSession, *, actor: Actor, user_id: int) -> tup
     one that the teammate must replace at the next sign-in. Every session dies at once:
     `token_version` is bumped (access and refresh JWTs) and every live API token is revoked. The
     user's unused `login` and `lead_login` links are cancelled too (CR-01): a link session skips
-    the current password on change-password, so a leaked link would otherwise undo the reset."""
+    the current password on change-password, so a leaked link would otherwise undo the reset.
+    The Telegram binding goes too (core HI-01): the user's unused Telegram tokens of both
+    purposes are superseded and the bound chat is unlinked (`reason` `reset`), so whoever held
+    the account keeps no DM channel, no pending bind and, for a lead, no lead-grade Telegram
+    identity that could bind the team chat. The user connects Telegram again from Settings."""
     require_lead(actor)
     target = await db.get(User, user_id)
     if target is None:
@@ -368,6 +372,9 @@ async def reset_password(db: AsyncSession, *, actor: Actor, user_id: int) -> tup
     await auth_link_service.cancel_links(
         db, user_id=target.id, purposes=("login", "lead_login"), now=now
     )
+    # A reset evicts whoever had the account: no Telegram channel or pending bind survives it.
+    await telegram_service.supersede_tokens(db, user_id=target.id, now=now)
+    await telegram_service.unlink_user(db, user_id=target.id, now=now, reason="reset")
     await db.flush()
     return target, temp
 

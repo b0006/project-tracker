@@ -25,11 +25,12 @@ from src.core.config import settings
 from src.core.db import SessionLocal
 from src.core.security import hash_secret
 from src.models import TelegramLinkToken, User
-from src.services import telegram_service
+from src.services import telegram_service, user_service
+from src.services.authz import SYSTEM
 from src.worker import loop
 from src.worker import telegram as tg_worker
 
-from .telegram_helpers import FAKE_TOKEN, FakeBotApi, private_text, tg_client
+from .telegram_helpers import FAKE_TOKEN, FakeBotApi, group_text, private_text, tg_client
 from .test_reports import _travel
 
 NOW = datetime(2026, 11, 11, 9, tzinfo=UTC)  # a Wednesday: no Friday job in the tick
@@ -357,3 +358,78 @@ async def test_the_eleventh_link_in_an_hour_is_rate_limited(client, member, logi
         again = await client.post(LINK, headers=auth)
     assert again.status_code == 200, again.text
     assert len(await _link_rows(member.id)) == telegram_service.LINK_TOKENS_PER_HOUR + 1
+
+
+# ── a lead's password reset and Disconnect end every Telegram path (core HI-01, IN-04) ──
+
+
+async def _issue(user: User, purpose: str) -> str:
+    async with SessionLocal() as db:
+        u = await db.get(User, user.id)
+        issued = await telegram_service.issue_link_token(db, user=u, purpose=purpose, now=NOW)
+        await db.commit()
+    return issued.token
+
+
+@pytest.mark.parametrize("target_role", ["member", "lead"])
+async def test_a_lead_reset_unlinks_telegram_and_kills_the_unused_tokens(
+    client, lead, mk_user, login, telegram_on, target_role
+):
+    target = await mk_user("target", "Target", role=target_role)
+    await _bind(target)
+    user_link = await _issue(target, "user_link")
+    team_token = await _issue(target, "team_chat") if target_role == "lead" else None
+    with _travel(NOW):
+        lead_auth = await login(client, lead.username)
+        r = await client.post(f"/api/v1/users/{target.id}/reset-password", headers=lead_auth)
+        assert r.status_code == 200, r.text
+
+    async with SessionLocal() as db:
+        u = await db.get(User, target.id)
+        assert u.telegram_chat_id is None
+        assert u.telegram_username is None
+    rows = await _link_rows(target.id)
+    assert rows and all(r.superseded_at is not None for r in rows)
+
+    # The pre-reset Connect link binds nothing, and the old chat can no longer bind the team chat
+    # as this lead (a team-chat token issued before the reset is dead, and the chat is unlinked).
+    api = FakeBotApi()
+    api.updates = [private_text(1, CHAT, "/start " + user_link)]
+    if team_token is not None:
+        api.updates.append(group_text(2, -100500, CHAT, f"/bindchat {team_token}"))
+    assert (await _tick(api, now=NOW + timedelta(minutes=1))).ok is True
+    async with SessionLocal() as db:
+        assert (await db.get(User, target.id)).telegram_chat_id is None
+        state = await telegram_service.state(db)
+        assert state.team_chat_id is None
+    (reply,) = api.sent_to(CHAT)
+    assert reply["text"].startswith("This link has expired.")
+
+
+async def test_a_lead_reset_from_the_cli_unlinks_telegram_too(member, telegram_on):
+    await _bind(member)
+    token = await _issue(member, "user_link")
+    async with SessionLocal() as db:
+        await user_service.reset_password(db, actor=SYSTEM, user_id=member.id)
+        await db.commit()
+    async with SessionLocal() as db:
+        assert (await db.get(User, member.id)).telegram_chat_id is None
+    (row,) = [r for r in await _link_rows(member.id) if r.token_hash == hash_secret(token)]
+    assert row.superseded_at is not None
+
+
+async def test_disconnect_also_kills_an_unused_connect_link(client, member, login, telegram_on):
+    with _travel(NOW):
+        auth = await login(client, member.username)
+        token = _token_of((await client.post(LINK, headers=auth)).json()["url"])
+        assert (await client.delete(LINK, headers=auth)).status_code == 204
+    (row,) = await _link_rows(member.id)
+    assert row.superseded_at is not None
+
+    api = FakeBotApi()
+    api.updates = [private_text(1, CHAT, "/start " + token)]
+    assert (await _tick(api, now=NOW + timedelta(minutes=1))).ok is True
+    async with SessionLocal() as db:
+        assert (await db.get(User, member.id)).telegram_chat_id is None
+    (reply,) = api.sent_to(CHAT)
+    assert reply["text"].startswith("This link has expired.")

@@ -88,8 +88,9 @@ async def delete_telegram_link(
     me: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> Response:
-    """Disconnect the caller's Telegram (idempotent). The profile Telegram handle is kept."""
-    await telegram_service.unlink_user(db, user_id=me.id, now=datetime.now(UTC), reason="settings")
+    """Disconnect the caller's Telegram (idempotent). An unused Connect link dies too; the
+    profile Telegram handle is kept."""
+    await telegram_service.disconnect(db, user_id=me.id, now=datetime.now(UTC))
     await db.commit()
     return Response(status_code=204)
 
