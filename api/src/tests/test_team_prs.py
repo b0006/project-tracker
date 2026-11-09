@@ -57,6 +57,7 @@ PERSON_KEYS = {
     "free",
     "suggested_next",
     "open_prs",
+    "wip",  # Phase 5.4 D-05: WIP against the limit, nested; never a PR number
 }
 
 
@@ -248,6 +249,7 @@ async def test_people_stay_in_name_order_and_gain_no_pr_numbers(client, login, a
         "stuck_after_days",
         "prs_waiting_review",
         "cycle_progress",
+        "wip",
     }
 
 
