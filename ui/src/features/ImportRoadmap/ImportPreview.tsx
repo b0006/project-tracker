@@ -278,9 +278,9 @@ export const ImportPreview = ({ report, filename }: PreviewProps) => {
         <SummaryLine label="Dependencies" parts={linkParts(report)} />
         <SummaryLine label="Tickets" parts={ticketParts(report.tickets)} />
         <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-          Existing phases and tickets stay as they are. New tickets in phases 1–5 start as TODO,
-          the rest as BACKLOG. Nobody is assigned, and no ticket joins a cycle. A dependency is added
-          only when this import creates at least one of its phases.
+          Existing phases keep their fields, and existing tickets stay as they are. New tickets in
+          phases 1–5 start as TODO, the rest as BACKLOG. Nobody is assigned, and no ticket joins a
+          cycle. A dependency is added only when this import creates at least one of its phases.
         </Text>
       </Flex>
       {isNothingNew(report) && (

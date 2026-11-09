@@ -1016,12 +1016,14 @@ def _reporter_of(actor: Actor, reporter: User | None) -> User:
 # gate log, review WR-01): the lead's edits win. A phase matches by its `phase_imports` row
 # first, so one the lead renumbered is found under its new number (`differs`, with `num`) and
 # one the lead deleted is `deleted_skipped`, never recreated; a file phase with no row matches
-# by number. An existing phase is never changed (`differs` is informational). An edge is added
-# only when this import creates at least one of its phases, so an edge the lead removed is never
-# put back (`links_skipped`); an edge that would close a loop through the stored edges is left
-# out (`would_loop`) instead of refusing the file, and no edge is ever removed. A ticket the
-# import made before is `exists`, or `deleted_skipped` when the lead deleted it, and is never
-# recreated; tickets match by (`IMPORT_SOURCE`, `source_key`). A preview writes nothing at all.
+# by number. An existing phase's fields are never changed (`differs` is informational); an
+# existing phase can gain a dependency on a phase this import creates, which bumps its
+# `revision`. An edge is added only when this import creates at least one of its phases, so an
+# edge the lead removed is never put back (`links_skipped`); an edge that would close a loop
+# through the stored edges is left out (`would_loop`) instead of refusing the file, and no edge
+# is ever removed. A ticket the import made before is `exists`, or `deleted_skipped` when the
+# lead deleted it, and is never recreated; tickets match by (`IMPORT_SOURCE`, `source_key`). A
+# preview writes nothing at all.
 async def import_roadmap(
     db: AsyncSession,
     *,

@@ -250,7 +250,7 @@ describe('ImportRoadmap: the preview', () => {
     expect(within(dialog).queryByText(/unchanged|already imported|deleted in the tracker/)).toBeNull()
     expect(
       within(dialog).getByText(
-        'Existing phases and tickets stay as they are. New tickets in phases 1–5 start as TODO, the rest as BACKLOG. Nobody is assigned, and no ticket joins a cycle. A dependency is added only when this import creates at least one of its phases.',
+        'Existing phases keep their fields, and existing tickets stay as they are. New tickets in phases 1–5 start as TODO, the rest as BACKLOG. Nobody is assigned, and no ticket joins a cycle. A dependency is added only when this import creates at least one of its phases.',
       ),
     ).toBeInTheDocument()
     // The numbers are bold.

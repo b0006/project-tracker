@@ -240,10 +240,11 @@ async def import_roadmap(
 ) -> ImportReport:
     """A lead loads the roadmap file (RMAP-05): `apply: false` previews and writes nothing,
     `apply: true` creates the missing phases, links and tickets in one transaction and answers
-    the same report with the created key range. Create-only and idempotent: what the tracker
-    already has is never changed. A member is 403 `forbidden` before the body is read; a request
-    over 2 MB plus 4 KB for the envelope is 413 `payload_too_large` before it is parsed, as is a
-    document over 2 MB measured as compact JSON; a body that is not JSON, or a
+    the same report with the created key range. Create-only and idempotent: an existing phase's
+    fields are never changed; an existing phase can gain a dependency on a phase this import
+    creates, which bumps its `revision`. A member is 403 `forbidden` before the body is read; a
+    request over 2 MB plus 4 KB for the envelope is 413 `payload_too_large` before it is parsed,
+    as is a document over 2 MB measured as compact JSON; a body that is not JSON, or a
     document that does not match the format, is 422 `invalid_roadmap_file` (body adds `errors`:
     [{path, message}], at most 50)."""
     require_lead(current_user)  # before any size or format work (the service checks again)
