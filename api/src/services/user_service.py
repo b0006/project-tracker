@@ -375,6 +375,9 @@ async def reset_password(db: AsyncSession, *, actor: Actor, user_id: int) -> tup
     # A reset evicts whoever had the account: no Telegram channel or pending bind survives it.
     await telegram_service.supersede_tokens(db, user_id=target.id, now=now)
     await telegram_service.unlink_user(db, user_id=target.id, now=now, reason="reset")
+    # A team chat this account bound stays bound (R2-IN-08, a decision): it is the team's chat,
+    # not the account's; every lead sees its title on the Team chat line, and a post needs a
+    # confirm that names it, so a chat an intruder bound is seen and disconnected, not posted to.
     await db.flush()
     return target, temp
 
