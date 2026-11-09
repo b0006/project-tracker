@@ -149,6 +149,23 @@ async def test_a_members_status_write_is_forbidden_before_the_body_is_checked(
     assert item.status == "NOT_STARTED" and item.status_set_by is None
 
 
+async def test_a_status_body_that_is_not_json_is_422_for_anyone(
+    client: AsyncClient, member_auth, lead_auth
+):
+    """R2 IN-02: FastAPI parses the JSON before any dependency runs, so bytes that are not JSON
+    are 422 `invalid_input` for a member too (as on every route); any JSON body is 403 first."""
+    await _seed_items([{"code": "TZ-CHAT-03", "spec_line": 44}])
+    for auth in (member_auth, lead_auth):
+        r = await client.patch(
+            f"{BASE}/tz/items/TZ-CHAT-03",
+            content=b'{"status": ',
+            headers={**auth, "Content-Type": "application/json"},
+        )
+        assert (r.status_code, r.json()["code"]) == (422, "invalid_input"), r.text
+    item = await _item("TZ-CHAT-03")
+    assert item.status == "NOT_STARTED" and item.status_set_by is None
+
+
 async def test_a_leads_status_write_checks_code_then_existence_then_status(
     client: AsyncClient, lead_auth
 ):

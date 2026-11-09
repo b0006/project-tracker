@@ -12272,7 +12272,7 @@
         ]
       },
       "patch": {
-        "description": "A lead sets one item's status. A member is 403 `forbidden` before the body is checked and\nbefore the code is parsed or looked up; then a malformed code is 422 `invalid_tz_code`, an\nunknown one 404 `not_found`, a status outside NOT_STARTED, IN_PROGRESS, DONE and DROPPED 422\n`invalid_input`. Sending the status the item already has changes nothing.",
+        "description": "A lead sets one item's status. A member is 403 `forbidden` for any JSON body, before the\nbody is validated and before the code is parsed or looked up (a body that is not JSON at all\nis 422 `invalid_input` before authentication, as on every route); then a malformed code is\n422 `invalid_tz_code`, an unknown one 404 `not_found`, a status outside NOT_STARTED,\nIN_PROGRESS, DONE and DROPPED 422 `invalid_input`. Sending the status the item already has\nchanges nothing.",
         "operationId": "update_tz_item",
         "parameters": [
           {

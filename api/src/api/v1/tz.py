@@ -97,8 +97,10 @@ async def get_tz_item(
 
 async def _lead_before_the_body(current_user: User = Depends(get_current_user)) -> None:
     """IN-01: FastAPI runs a route's dependencies before it validates the body, so a member's
-    `{}` or `[]` is 403 `forbidden`, never 422 for the body's shape (ADR 0010). The service runs
-    `require_lead` again first, so MCP and the CLI need no such step."""
+    `{}` or `[]` is 403 `forbidden`, never 422 for the body's shape (ADR 0010). It parses the JSON
+    earlier, though: bytes that are not JSON at all are 422 `invalid_input` for anyone, before
+    authentication, as on every FastAPI route (R2 IN-02). The service runs `require_lead` again
+    first, so MCP and the CLI need no such step."""
     require_lead(current_user)
 
 
@@ -111,10 +113,12 @@ async def update_tz_item(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> TzItemRow:
-    """A lead sets one item's status. A member is 403 `forbidden` before the body is checked and
-    before the code is parsed or looked up; then a malformed code is 422 `invalid_tz_code`, an
-    unknown one 404 `not_found`, a status outside NOT_STARTED, IN_PROGRESS, DONE and DROPPED 422
-    `invalid_input`. Sending the status the item already has changes nothing."""
+    """A lead sets one item's status. A member is 403 `forbidden` for any JSON body, before the
+    body is validated and before the code is parsed or looked up (a body that is not JSON at all
+    is 422 `invalid_input` before authentication, as on every route); then a malformed code is
+    422 `invalid_tz_code`, an unknown one 404 `not_found`, a status outside NOT_STARTED,
+    IN_PROGRESS, DONE and DROPPED 422 `invalid_input`. Sending the status the item already has
+    changes nothing."""
     view = await tz_service.set_status(db, actor=current_user, code=code, status=data.status)
     await db.commit()
     return tz_item_row(view)

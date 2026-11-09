@@ -6,7 +6,8 @@ surfaces carry the same fields and values. The status body is loose on purpose: 
 any JSON value, so a member is refused with 403 before any value check, and the service answers
 422 `invalid_input` for a status that is not one of the four (ADR 0010). A body with no `status`
 at all is refused for a member too: the route checks the role in a dependency, which FastAPI
-runs before it validates the body.
+runs before it validates the body (but after it parses the JSON: bytes that are not JSON are
+422 for anyone, as on every route).
 
 Coverage measures the spec, never the people: no shape here carries per-person counts.
 """
