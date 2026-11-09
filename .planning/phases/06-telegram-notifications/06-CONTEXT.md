@@ -165,3 +165,4 @@ Telegram becomes an **optional add-on channel**. The in-app bell stays the guara
 - 2026-11-08: CONTEXT written YOLO by the Lane A orchestrator.
 </content>
 </invoke>
+- 2026-11-08: UI-SPEC approved (78361df + gate edit; checker 7/7, FLAGs only). Gate accepted the researcher picks T1..T26 and resolved the 4 open items: (1) the team-report preview carries optional `posted {posted_at, posted_by}`; (2) `GET /telegram/team-chat` `bound_by` is a display name; (3) `GET /telegram/me` adds `quiet_hours` (display string from `TELEGRAM_QUIET_HOURS` + `TEAM_TZ`); (4) t.me reachable. User rows gain `telegram_linked: bool` (owner/lead/team: boolean only). Connect is two clicks (Connect issues, Open Telegram is a real anchor: popup blockers). `review_requested` also gets a bell tag. New FSD slices entities/Telegram, features/ConnectTelegram, ConnectTeamChat, PostTeamReport.

@@ -1,7 +1,8 @@
 ---
 phase: "6"
 slug: "telegram-notifications"
-status: draft
+status: approved
+reviewed_at: "2026-11-08"
 shadcn_initialized: false
 preset: none
 created: "2026-11-08"
@@ -183,7 +184,7 @@ Voice (inherited): plain, short sentences in second person, with no exclamation 
 - Counts go through `plural()`, and character counts use `toLocaleString('en-US')` (`3,912`).
 - "Telegram messages" is the user-facing word for DMs. "DM" never appears in the UI.
 - "Team chat" is the noun for the bound group. The Telegram chat title is people-written text, shown as `Text strong` and never quoted or interpolated into HTML.
-- Quiet hours are written as "22:00–09:00 Moscow time" (D-11 default, T24).
+- Quiet hours are rendered from `quiet_hours` in `GET /telegram/me` (e.g. "22:00–09:00 Moscow time"); the literal is only the fallback when the field is absent (D-11 default, T24 as resolved at the gate).
 
 ### Core elements
 
@@ -191,7 +192,7 @@ Voice (inherited): plain, short sentences in second person, with no exclamation 
 |---------|------|
 | Primary CTA (phase) | Everyone: **Connect Telegram** (Settings). Lead: **Post to team chat** (Team report) |
 | Empty state heading | (Settings, not linked) The card's lead line: **Get Telegram messages when work needs you.** |
-| Empty state body | You'll get a message when you're assigned, mentioned or asked for a review, when a PR on your ticket has changes requested or failing CI, and for the Friday report reminder. Messages that arrive between 22:00 and 09:00 Moscow time wait until morning. The bell keeps everything either way. Action: **Connect Telegram** |
+| Empty state body | You'll get a message when you're assigned, mentioned or asked for a review, when a PR on your ticket has changes requested or failing CI, and for the Friday report reminder. Messages that arrive between {quiet_hours} wait until morning (fallback: 22:00 and 09:00 Moscow time). The bell keeps everything either way. Action: **Connect Telegram** |
 | Error state (each surface) | Alert error with a surface-specific title (below), body: Check your connection and try again. Action: a specific retry button. Never a bare "Error" |
 | Destructive confirmation | **Disconnect** (Telegram, Settings): Popconfirm, see the Settings table. **Disconnect** (team chat, Team report): Popconfirm, see the Team chat table. Posting the report is not destructive but cannot be unsent, so it is always behind the preview Modal |
 
@@ -212,7 +213,7 @@ Card title: **Telegram**.
 | Connected (detected while waiting) | Toast: Telegram connected. The polite live region says "Telegram connected" |
 | Linked: status line | `CheckCircleOutlined` (success) Connected as **@{telegram_username}** since {formatTimestamp(linked_at)}. Without a Telegram username: Connected since {date}. |
 | Linked: switch row | Switch (`aria-labelledby` → the label) + label **Send me Telegram messages** |
-| Linked: helper under the switch (12px secondary) | On: For assignments, mentions, review requests, blocked PRs and the Friday reminder. Quiet from 22:00 to 09:00 Moscow time. Off: Telegram messages are off. You still get everything in the bell. |
+| Linked: helper under the switch (12px secondary) | On: For assignments, mentions, review requests, blocked PRs and the Friday reminder. Quiet {quiet_hours} (fallback: from 22:00 to 09:00 Moscow time). Off: Telegram messages are off. You still get everything in the bell. |
 | Switch toggled: toast | Telegram messages on / Telegram messages off |
 | Switch failed | The switch returns to its saved value. Toast: `errorMessage(code)` (fallback: Couldn't save. Check your connection and try again.) |
 | Handle mismatch hint (12px secondary, `InfoCircleOutlined`; only when `handle_mismatch`) | Your profile says @{profile_handle}, but Telegram says @{telegram_username}. If your username changed, update it in Profile above. |
@@ -446,7 +447,7 @@ At 320px: the content width inside a default card is 320 − 2×16 (page) − 2�
 
 ## UI Considerations
 
-Applicable state considerations resolved: 30 covered, 6 backstop, 4 unresolved. Categories were detected across 7 surfaces: empty, loading, error, populated, partial, overflow, zero-one-many and long-text.
+Applicable state considerations resolved: 34 covered, 6 backstop, 0 unresolved (4 resolved at the gate). Categories were detected across 7 surfaces: empty, loading, error, populated, partial, overflow, zero-one-many and long-text.
 
 Copy for the empty and error states lives in the Copywriting Contract above. This table only references it.
 
@@ -488,10 +489,10 @@ Copy for the empty and error states lives in the Copywriting Contract above. Thi
 | populated | One-time values kept out of storage | 🧪 backstop | After Connect, Cancel, success and modal close, no deep-link URL or `/bindchat` token is in Redux, the RTK cache, `localStorage` or `sessionStorage`. Verify with a store/storage snapshot test per flow |
 | populated | Polling stops | 🧪 backstop | Polling ends on success, after 120 s, on Cancel, on modal close and on unmount. Verify with fake timers (no request after 120 s, none after unmount) |
 | overflow | The Telegram card and the Team report buttons at 320px | 🧪 backstop | Block buttons stack; no side scroll. Verify visually at 320px and 375px |
-| partial | The posted state after a reload | ⚠ unresolved — planner must treat as assumption | D-24 returns no last-post info outside the 409. Assumption: the preview response (no `confirm`) adds an optional `posted: {posted_at, posted_by}` when the identical text was already posted. The modal then shows the already-posted Alert before any confirm, and the page shows the Posted line from it after a reload. Without it, the Posted line lasts only for the visit and the 409 path covers duplicates (T15) |
-| partial | `bound_by` as a name | ⚠ unresolved — planner must treat as assumption | Assumption: `GET /telegram/team-chat` returns `bound_by` as `{id, name}` (or a name), not only an id. Otherwise the UI resolves the id through the existing `useUsersById` |
-| partial | Quiet hours in the copy | ⚠ unresolved — planner must treat as assumption | Assumption: `TELEGRAM_QUIET_HOURS` stays at its default `22-09` and `TEAM_TZ` at Europe/Moscow, so the copy hard-codes "22:00–09:00 Moscow time". If either may change, the planner adds `quiet_hours` to `GET /telegram/me` and the copy interpolates it (T24) |
-| partial | `t.me` reachability | ⚠ unresolved — planner must treat as assumption | Assumption: `https://t.me/…` links open for the team (the lead confirmed Telegram works; the Russia note). They are plain anchors, with no preview and no script |
+| partial | The posted state after a reload | resolved (gate): the preview response carries optional `posted: {posted_at, posted_by}` (name) when the identical text was already posted for that cycle; the modal shows the already-posted Alert and the page shows the Posted line from it | D-24 returns no last-post info outside the 409. Assumption: the preview response (no `confirm`) adds an optional `posted: {posted_at, posted_by}` when the identical text was already posted. The modal then shows the already-posted Alert before any confirm, and the page shows the Posted line from it after a reload. Without it, the Posted line lasts only for the visit and the 409 path covers duplicates (T15) |
+| partial | `bound_by` as a name | resolved (gate): `GET /telegram/team-chat` returns `bound_by` as a display name string | Assumption: `GET /telegram/team-chat` returns `bound_by` as `{id, name}` (or a name), not only an id. Otherwise the UI resolves the id through the existing `useUsersById` |
+| partial | Quiet hours in the copy | resolved (gate): `GET /telegram/me` returns `quiet_hours` (a display string such as "22:00–09:00 Moscow time", built from `TELEGRAM_QUIET_HOURS` and `TEAM_TZ`); the copy interpolates it | Assumption: `TELEGRAM_QUIET_HOURS` stays at its default `22-09` and `TEAM_TZ` at Europe/Moscow, so the copy hard-codes "22:00–09:00 Moscow time". If either may change, the planner adds `quiet_hours` to `GET /telegram/me` and the copy interpolates it (T24) |
+| partial | `t.me` reachability | resolved (gate): accepted — the lead confirmed Telegram works for the team; plain anchors | Assumption: `https://t.me/…` links open for the team (the lead confirmed Telegram works; the Russia note). They are plain anchors, with no preview and no script |
 
 ---
 
