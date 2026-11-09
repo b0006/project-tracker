@@ -57,6 +57,10 @@ log = logging.getLogger("tracker.telegram")
 LINK_TTL = timedelta(minutes=30)
 # `user_link` tokens one user may be issued per rolling hour, counted in the DB (D-24, T-06-07).
 LINK_TOKENS_PER_HOUR = 10
+# After this long with no update the `getUpdates` offset is omitted (A6, Pitfall 7): Telegram may
+# restart update ids at a random, lower value after a week of silence, and a stored offset above
+# it would confirm (drop) the next updates unseen. Every earlier update was already confirmed.
+IDLE_OFFSET_RESET = timedelta(days=6)
 
 CONNECTED_TEXT = (
     "Connected to Ulbi Tracker as {name}. You'll get a message when work needs you. "
@@ -317,8 +321,11 @@ async def record_bot_identity(
 
 
 async def poll_offset(db: AsyncSession, *, now: datetime) -> int | None:
-    """The offset of the next `getUpdates` call; `None` before the first update."""
+    """The offset of the next `getUpdates` call; `None` before the first update and once the last
+    update is older than `IDLE_OFFSET_RESET` (A6)."""
     row = await state(db)
+    if row.last_update_at is not None and now - row.last_update_at > IDLE_OFFSET_RESET:
+        return None
     return row.update_offset
 
 

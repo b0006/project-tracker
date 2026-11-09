@@ -46,7 +46,7 @@ def _fresh_process_state(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
     the heartbeat in a temp dir."""
     monkeypatch.setattr(tg_worker, "_webhook_cleared", False)
     monkeypatch.setattr(tg_worker, "_getme_at", None)
-    monkeypatch.setattr(tg_worker, "_conflict_warned_at", None, raising=False)
+    monkeypatch.setattr(tg_worker, "_conflict_warned_at", None)
     monkeypatch.setattr(settings, "WORKER_HEARTBEAT_PATH", str(tmp_path / "worker.heartbeat"))
 
 

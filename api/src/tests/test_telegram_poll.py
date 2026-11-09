@@ -45,7 +45,7 @@ def _fresh_process_state(monkeypatch: pytest.MonkeyPatch) -> None:
     """Each test is a fresh worker process: the webhook not cleared yet, getMe not run yet."""
     monkeypatch.setattr(tg_worker, "_webhook_cleared", False)
     monkeypatch.setattr(tg_worker, "_getme_at", None)
-    monkeypatch.setattr(tg_worker, "_conflict_warned_at", None, raising=False)
+    monkeypatch.setattr(tg_worker, "_conflict_warned_at", None)
 
 
 async def _token_for(user: User, *, now: datetime = NOW) -> str:

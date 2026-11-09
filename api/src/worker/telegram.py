@@ -9,21 +9,22 @@ A failing sub-step never fails the tick and never makes the worker unhealthy (D-
 
 The poll sub-step (long polling, never a webhook, D-14):
 
-1. `deleteWebhook` (`drop_pending_updates: false`) until it answers ok once per process, so a
-   stale webhook can never block `getUpdates`;
+1. `deleteWebhook` (`drop_pending_updates: false`) until it answers ok once per process, and
+   again after a 409 conflict, so a stale webhook can never block `getUpdates`;
 2. `getMe` at start and then every `BOT_REFRESH`, recorded through
    `telegram_service.record_bot_identity` in its own session (a rejected token, `hold`, clears
    the cached username, D-16);
-3. the stored offset is read in a session that is closed again;
+3. the stored offset is read in a session that is closed again (none after six idle days, A6);
 4. with no session open, one `getUpdates` (`timeout` `POLL_TIMEOUT`, A5) for messages and
-   `my_chat_member` updates;
+   `my_chat_member` updates; a 409 `conflict` (another poller or a webhook) changes nothing,
+   is logged as a WARNING at most hourly and makes the next tick clear the webhook again;
 5. one session applies the batch and stores the new offset (`telegram_service.apply_updates`)
    and commits: the bindings and the offset are one transaction (Pitfall 9);
 6. after the commit, at most `MAX_REPLIES_PER_TICK` replies go out with `sendMessage`, best
    effort (their outcome is ignored), checking `stop` between them.
 
-Process state (whether the webhook was cleared, when `getMe` last ran) lives in this module and
-is reset by a restart. `_clock` is the seam the tests pin.
+Process state (whether the webhook was cleared, when `getMe` last ran, when a conflict last
+warned) lives in this module and is reset by a restart. `_clock` is the seam the tests pin.
 """
 
 from __future__ import annotations
@@ -52,6 +53,10 @@ MAX_REPLIES_PER_TICK = 5
 # The updates the bot asks for.
 ALLOWED_UPDATES = ["message", "my_chat_member"]
 
+# A 409 from getUpdates (another poller, or a webhook) is logged as a WARNING at most this often,
+# at INFO in between, so a second poller does not write a WARNING every tick (Pitfall 6).
+CONFLICT_WARNING_EVERY = timedelta(hours=1)
+
 # Bot usernames are 5-32 characters of letters, digits and `_`; anything else is not cached.
 _BOT_USERNAME_RE = re.compile(r"^[A-Za-z0-9_]{5,32}$")
 
@@ -61,6 +66,7 @@ _clock = time.monotonic
 # Process state, reset by a restart.
 _webhook_cleared = False
 _getme_at: float | None = None
+_conflict_warned_at: datetime | None = None
 
 
 async def _sub_step(name: str, run: Callable[[], Awaitable[None]], *, deadline: float) -> None:
@@ -74,6 +80,16 @@ async def _sub_step(name: str, run: Callable[[], Awaitable[None]], *, deadline: 
     except Exception as exc:
         # The class name only: the text or a traceback could name the request, and the token.
         log.warning("telegram %s failed: %s", name, type(exc).__name__)
+
+
+def _log_conflict(now: datetime) -> None:
+    global _conflict_warned_at
+    if _conflict_warned_at is None or now - _conflict_warned_at >= CONFLICT_WARNING_EVERY:
+        _conflict_warned_at = now
+        level = logging.WARNING
+    else:
+        level = logging.INFO
+    log.log(level, "telegram: getUpdates conflict (another poller or a webhook)")
 
 
 def _getme_due() -> bool:
@@ -122,6 +138,12 @@ async def _poll(
         payload["offset"] = offset
     # [no txn] the long poll
     got = await client.call("getUpdates", payload, read_timeout=POLL_TIMEOUT + 10)
+    if got.outcome == "conflict":
+        # Another poller or a webhook took the updates (F7, F26): bind nothing, keep the offset,
+        # and clear the webhook again before the next poll (Pitfall 6).
+        _log_conflict(now)
+        _webhook_cleared = False
+        return
     if got.outcome != "ok" or not isinstance(got.result, list) or not got.result:
         return
     async with session_factory() as db:  # [one txn] every binding and the new offset
