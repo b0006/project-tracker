@@ -54,7 +54,7 @@ const zoneNamePart = (
  * search for `-5` matches.
  */
 export const zoneOffsetLabel = (tz: string | null | undefined, at: Date | number = new Date()): string => {
-  const raw = zoneNamePart(tz, at, 'shortOffset').replace(/−/g, '-')
+  const raw = zoneNamePart(tz, at, 'shortOffset').replace(/\u2212/g, '-')
   const offset = raw.replace(/^(GMT|UTC)/, '')
   return `UTC${offset === '' ? '+0' : offset}`
 }
