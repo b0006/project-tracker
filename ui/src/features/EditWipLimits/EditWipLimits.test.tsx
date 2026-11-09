@@ -560,6 +560,24 @@ describe('WipLimitsControl', () => {
     expect(patches()[0].body).not.toHaveProperty('overrides')
   })
 
+  it('keeps the Per-person panel open while an incomplete Add row blocks Save (R3 IN-03)', async () => {
+    serve()
+    renderControl('lead')
+    await screen.findByLabelText('Per person')
+    openOverrides()
+    type('New personal limit', '4')
+    const header = screen.getByRole('button', { name: /Per-person limits/ })
+    expect(header).toHaveAttribute('aria-expanded', 'true')
+    // Collapsing it while the row blocks Save leaves it open, the hint's row on screen.
+    fireEvent.click(screen.getByText('Per-person limits'))
+    expect(header).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByText('Add or clear the new override first.')).toBeInTheDocument()
+    // Once cleared, the panel collapses as asked before.
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
+    fireEvent.click(screen.getByText('Per-person limits'))
+    expect(header).toHaveAttribute('aria-expanded', 'false')
+  })
+
   it('counts an Add row with no teammate and an empty number as cleared', async () => {
     serve()
     renderControl('lead')

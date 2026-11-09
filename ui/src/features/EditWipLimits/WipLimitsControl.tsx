@@ -476,6 +476,8 @@ const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
       >
         Save limits
       </Button>
+      {/* Visible text, not only the disabled button's description (a disabled button is not
+          in the Tab order). */}
       {addBlocks && (
         <Text type="secondary" style={small} id="wip-add-pending">
           Add or clear the new override first.
@@ -606,8 +608,10 @@ const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
         </Flex>
         <Collapse
           ghost
+          // An incomplete Add row blocks Save, so its panel does not collapse while it does: the
+          // hint next to Save limits always points at a row on screen (R3 IN-03).
           activeKey={panelOpen ? ['overrides'] : []}
-          onChange={(keys) => setPanelOpen(keys.includes('overrides'))}
+          onChange={(keys) => setPanelOpen(keys.includes('overrides') || addBlocks)}
           items={[
             {
               key: 'overrides',
