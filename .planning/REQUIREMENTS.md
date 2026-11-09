@@ -119,10 +119,10 @@ Cross-cutting rule for every requirement:
 
 ### Telegram
 
-- [ ] **TG-01**: A user can link Telegram with a one-time `/start` deep link from Settings, and can unlink or stop at any time.
-- [ ] **TG-02**: A linked user gets a Telegram DM when they are assigned, requested for review or @mentioned.
-- [ ] **TG-03**: A lead can post the team Friday report to the team Telegram chat with one click. Long reports are split cleanly.
-- [ ] **TG-04**: A Telegram failure never breaks a tracker action. The in-app bell always receives every notification.
+- [x] **TG-01**: A user can link Telegram with a one-time `/start` deep link from Settings, and can unlink or stop at any time.
+- [x] **TG-02**: A linked user gets a Telegram DM when they are assigned, requested for review or @mentioned.
+- [x] **TG-03**: A lead can post the team Friday report to the team Telegram chat with one click. Long reports are split cleanly.
+- [x] **TG-04**: A Telegram failure never breaks a tracker action. The in-app bell always receives every notification.
 
 ### Sign-in and Registration (Phase 5.1)
 
@@ -274,10 +274,10 @@ Which phases cover which requirements. Updated during roadmap creation.
 | GH-04 | Phase 4 | Complete |
 | GH-05 | Phase 4 | Complete |
 | GH-06 | Phase 4 | Complete |
-| TG-01 | Phase 6 | Pending |
-| TG-02 | Phase 6 | Pending |
-| TG-03 | Phase 6 | Pending |
-| TG-04 | Phase 6 | Pending |
+| TG-01 | Phase 6 | Complete |
+| TG-02 | Phase 6 | Complete |
+| TG-03 | Phase 6 | Complete |
+| TG-04 | Phase 6 | Complete |
 | MCP-01 | Phase 2 | Complete |
 | MCP-02 | Phase 2 | Complete |
 | MCP-03 | Phase 2 | Complete |

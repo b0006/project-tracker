@@ -3,17 +3,17 @@ gsd_state_version: "1.0"
 current_phase: "5.4"
 current_phase_name: WIP Limits and Async Daily
 status: executing
-stopped_at: All lanes on main — Phases 6, 5.3 and 5.4 (migrations 0017 telegram, 0018 tz_coverage, 0019 daily; ADR 0023, ADR 0024; MCP 36/36); one combined deploy, then live UAT (06, 05.3, 05.4) and the production ТЗ import
+stopped_at: Phase 6 complete (live UAT 6 pass / 6 skipped on release 20261109-121517-4eefeb88; team-chat bind deferred by the lead); 5.3 and 5.4 live UAT and the production ТЗ import next
 last_updated: "2026-11-09T06:30:00.000Z"
 last_activity: 2026-11-09
-last_activity_desc: Phase 5.4 merged into main (6443ee7d, CI green); combined deploy of 6 + 5.3 + 5.4 PENDING THE LEAD (session classifier refused the production deploy) — run deploy/scripts/deploy.sh, then the Telegram token step (deploy/README.md Telegram)
+last_activity_desc: Phase 6 complete — Telegram live on the combined release 20261109-121517-4eefeb88: the lead linked, a real DM arrived, no token in any log
 state_head: 3c300b5bf0eb2dbeeb07a407540a008e651b43af
 progress:
   total_phases: 10
-  completed_phases: 7
+  completed_phases: 8
   total_plans: 127
   completed_plans: 127
-  percent: 70
+  percent: 80
 ---
 
 # Project State
@@ -23,15 +23,12 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 
 **Core value:** The board must reflect reality with near-zero effort, so the lead can run the team and produce the Friday report «Что сделано / Что планируем / Сложности» without chasing anyone or clicking through Jira-style ceremony.
-**Current focus:** Phases 6 (Telegram Notifications, Lane A), 5.3 (ТЗ Coverage, Lane B) and 5.4 (WIP Limits and Async Daily, Lane C) are all on main; one combined deploy ships them, then each phase's live UAT and the production ТЗ import. Phase 5.2 (Roadmap) is complete and live.
+**Current focus:** The combined release 20261109-121517-4eefeb88 is live with Phases 6, 5.3 and 5.4. Phase 6 (Telegram Notifications) is complete (live UAT done; the team-chat bind is the lead's when they choose). Next: 5.3 and 5.4 live UAT and the production ТЗ import. Phase 5.2 (Roadmap) is complete and live.
 
 ## Current Position
 
 Phase: 5.4 (WIP Limits and Async Daily) — on main (Lane C, merged last); combined deploy of 6 + 5.3 + 5.4 next, then live UAT
-Phase: 6 (Telegram Notifications) — on main; deploy + live UAT in the combined release (Lane A)
-Plan: 15/15 executed
-Status: Merged, awaiting the combined deploy
-Last activity: 2026-11-09 — Phase 6 merged after Phase 5.2
+Phase: 6 (Telegram Notifications) — complete 2026-11-09 (Lane A)
 Merged: Phase 5.3 (ТЗ Coverage, Lane B) after Phase 6, then Phase 5.4 (WIP Limits and Async Daily, Lane C) last (merge of `lane-c/5.4-flow`: migration 0019_daily, ADR 0024, MCP 36/36; 19/19 plans, review R1–R4, security 60/60, verification human_needed → 05.4-UAT.md after the deploy).
 
 Phase 5.3 (on main 2026-11-09 after Phase 6; deploy deferred to the combined release; live UAT in 05.3-UAT.md after that):
@@ -40,7 +37,10 @@ Phase 5.3 (on main 2026-11-09 after Phase 6; deploy deferred to the combined rel
 - tests on main after the merge: api 3954 (+3 load), ui 2273
 - **After the combined deploy (lead or main session):** production ТЗ import via the CLI in the api container (`deploy/README.md` "ТЗ import", `RELEASE` exported): preview → `--apply` (expect 191 items, 283 links, 110 tickets) → preview again (all unchanged); then live UAT
 
-Phase 6 (on main 2026-11-09; deploy deferred: the lead merges 6, 5.3 and 5.4, then deploys once; live UAT in 06-UAT.md after that):
+Phase 6 (complete 2026-11-09; live on the combined release 20261109-121517-4eefeb88, Telegram token installed by the main session with the lead's approval):
+- live UAT (06-UAT.md): 6 pass / 6 skipped / 0 issues — `telegram: on`; the lead linked @soadap from Settings; a real `telegram-test` DM arrived; the runbook leak check printed worker/api/migrate/redacted all 0; 320/375 px fine on the Phase 6 surfaces; /github "Telegram: on. 1 person linked"
+- **Lead-pending (when they choose):** bind the team chat on /report/team (a test group first; «Еженедельные отчёты» must be a group/supergroup, not a channel, and the `/bindchat@ulbi12_bot <token>` is sent as themselves) and the first real post (tests 4-6). Minor follow-ups: the Profile card's Telegram handle field reads like the connect card (link it to #telegram); /settings scrolls sideways at 320/375 px (Avatar color, API tokens cards; pre-existing)
+- Cloudflare Web Analytics never reaches ulbi: the SPA shell sends `Cache-Control: no-store, no-transform` (1f5b5924; the zone's lite RUM ruleset cannot exclude one host); verified live (beacon count 0)
 - 15 plans / 8 waves on `lane-a/6-telegram`; merged with main after 5.2: migration `0016_telegram` → `0017_telegram` (users Telegram columns, `telegram_link_tokens`, `telegram_state`, `outbound_telegram`, `notifications` rebuilt with AUTOINCREMENT), ADR 0022 → ADR 0023 (Telegram notifications from the bell over long polling), MCP 33 of 36 (+ `post_team_report`)
 - code review: R1 0C/7H/26W → R2 0C/0H/6W → R3 0C/0H/0W/6I, all H/W fixed; security 44/44 closed, threats_open 0 (10 accepted risks); verification human_needed 127/131 (4 visual + live items in 06-UAT.md)
 - also: CSP `script-src 'self'` only (Cloudflare RUM beacon blocked, 5.1 UAT #6)
