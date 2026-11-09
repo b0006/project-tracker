@@ -1,10 +1,11 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { authReducer, setUser, type User } from '@/entities/User'
+import { useGetTicketQuery } from '@/entities/Ticket'
 import { useGetTzItemQuery, type TzItemRow } from '@/entities/TzItem'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { AcceptSuggestionButton, TzStatusSelect } from './index'
@@ -56,11 +57,14 @@ type Reply = { status: number; body?: unknown } | 'pending'
 
 const fetchMock = vi.fn()
 let gets: string[] = []
+/** GET /tickets/{id} of the two open ticket pages, apart from the item's own reads. */
+let ticketGets: string[] = []
 let writes: Write[] = []
 
 beforeEach(() => {
   fetchMock.mockReset()
   gets = []
+  ticketGets = []
   writes = []
   vi.stubGlobal('fetch', fetchMock)
   setAccessToken(freshToken())
@@ -75,6 +79,9 @@ afterEach(() => {
 // state is shared through the parent, as on an item row.
 const Harness = ({ code }: { code: string }) => {
   const { currentData: item } = useGetTzItemQuery({ code })
+  // Two open ticket pages: UL-7 links the item, UL-8 does not.
+  useGetTicketQuery(7)
+  useGetTicketQuery(8)
   const [pending, setPending] = useState(false)
   if (!item) return null
   return (
@@ -104,6 +111,10 @@ const renderHarness = (
   fetchMock.mockImplementation(async (input: unknown) => {
     const req = input as Request
     const path = new URL(req.url).pathname.replace(/^\/api\/v1/, '')
+    if (req.method === 'GET' && path.startsWith('/tickets/')) {
+      ticketGets.push(path)
+      return json(200, { id: Number(path.split('/')[2]) })
+    }
     if (req.method === 'GET') {
       gets.push(path)
       const reply = queue.length > 1 ? queue.shift()! : queue[0]
@@ -214,6 +225,24 @@ describe("TzStatusSelect: the server's status after the PATCH (IN-01)", () => {
       expect(screen.getByRole('status', { name: 'server status' })).toHaveTextContent('NOT_STARTED'),
     )
     expect(shownStatus()).toBe('Not started')
+  })
+})
+
+describe('TzStatusSelect: what a change refetches (ui-core IN-01)', () => {
+  it("refetches the item's tickets only", async () => {
+    const linked = { tickets: [{ id: 7, key: 'UL-7', title: 'Chat', status: 'TODO' }] }
+    renderHarness([itemRow(linked), itemRow({ ...linked, status: 'DONE' })])
+    await statusSelect()
+    await waitFor(() =>
+      expect(ticketGets).toEqual(expect.arrayContaining(['/tickets/7', '/tickets/8'])),
+    )
+    const before = ticketGets.length
+    await pickStatus('Done')
+    expect(await screen.findByText('TZ-CHAT-03 is now Done.')).toBeInTheDocument()
+    await waitFor(() => expect(gets).toEqual(['/tz/items/TZ-CHAT-03', '/tz/items/TZ-CHAT-03']))
+    await waitFor(() => expect(ticketGets.slice(before)).toEqual(['/tickets/7']))
+    await act(async () => {})
+    expect(ticketGets.slice(before)).toEqual(['/tickets/7'])
   })
 })
 

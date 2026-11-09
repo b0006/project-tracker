@@ -10,7 +10,8 @@ import type { TzItemRow } from '../model/types'
 //   ticket card's picker; one tag for all of them, since a status change can move an item in or
 //   out of any filtered list;
 // - a status change (`updateTzItem`) changes the overview's counts, every item list, and the
-//   tickets that link the item: their ТЗ card shows the item's status, so the ticket tags go too.
+//   tickets that link the item: their ТЗ card shows the item's status, so those tickets' tags go
+//   too (the answer names them; other tickets, their activity and watchers stay cached).
 //   A failed PATCH still refetches: `not_found` or `forbidden` mean the server moved on, and the
 //   refetch shows it. A successful one also writes its answer (the row) into the cached item
 //   views right away.
@@ -30,7 +31,14 @@ trackerApi.enhanceEndpoints({
       providesTags: ['TzItems'],
     },
     updateTzItem: {
-      invalidatesTags: ['TzOverview', 'TzItems', 'Ticket'],
+      // Only the tickets that link the item (the answer lists them); every ticket after a failure.
+      invalidatesTags: (result) => [
+        'TzOverview',
+        'TzItems',
+        ...(result
+          ? result.tickets.map((t) => ({ type: 'Ticket' as const, id: t.id }))
+          : ['Ticket' as const]),
+      ],
       // The answer is the item's row as the server has it now: it goes into every cached view of
       // the item at once, so the row shows the new status (and, after Accept suggestion, no
       // longer differs) without waiting for the refetch, which then brings whatever the server
