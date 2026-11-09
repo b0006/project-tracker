@@ -86,13 +86,15 @@ async def team_rows() -> list[OutboundTelegram]:
 async def post(
     client: AsyncClient, auth: dict, *, confirm: bool = False, at: datetime = NOW, **body
 ):
-    """POST the team report. A confirm without an explicit `text_sha256` first previews (at the
-    same time) and sends that preview's fingerprint back, as the UI does (outbox WR-05)."""
+    """POST the team report. A confirm without an explicit `text_sha256` or `binding_gen` first
+    previews (at the same time) and sends that preview's fingerprint and binding generation
+    back, as the UI does (outbox WR-05, review round 2 WR-01)."""
     with _travel(at):
-        if confirm and "text_sha256" not in body:
+        if confirm and ("text_sha256" not in body or "binding_gen" not in body):
             preview = await client.post(URL, json={"cycle": "current"}, headers=auth)
             if preview.status_code == 200:
-                body["text_sha256"] = preview.json()["text_sha256"]
+                body.setdefault("text_sha256", preview.json()["text_sha256"])
+                body.setdefault("binding_gen", preview.json()["binding_gen"])
         return await client.post(
             URL, json={"cycle": "current", "confirm": confirm, **body}, headers=auth
         )
@@ -643,6 +645,68 @@ async def test_a_confirm_needs_the_previews_fingerprint_and_refuses_a_changed_re
     r = await post(client, auth, confirm=True, text_sha256=fresh)
     assert r.status_code == 200, r.text
     assert r.json()["queued"] == 1
+
+
+async def test_a_confirm_needs_the_previews_binding_and_refuses_a_chat_bound_since(
+    client, alice, lead, login
+):
+    """review round 2 WR-01: the preview shows chat A; another chat is bound before the
+    confirm. The confirm with the preview's `text_sha256` and `binding_gen` is 409
+    `team_chat_changed`, nothing is queued and nothing reaches either chat; a confirm without
+    `binding_gen` is 422 `binding_gen_required`."""
+    await seed_state()
+    await bind_team(title="Team A", bound_by=lead.id)
+    with _travel(NOW):
+        await _submit(client, await login(client, alice.username))
+        auth = await login(client, lead.username)
+    preview = (await post(client, auth)).json()
+    assert preview["chat_title"] == "Team A"
+    assert preview["binding_gen"] == (await _state()).team_binding_gen
+
+    r = await post(client, auth, confirm=True, text_sha256=preview["text_sha256"], binding_gen=None)
+    assert (r.status_code, r.json()["code"]) == (422, "binding_gen_required")
+
+    await bind_team(OTHER_CHAT, title="Wide course group", bound_by=lead.id)
+    r = await post(
+        client,
+        auth,
+        confirm=True,
+        text_sha256=preview["text_sha256"],
+        binding_gen=preview["binding_gen"],
+    )
+    assert (r.status_code, r.json()["code"]) == (409, "team_chat_changed")
+    assert r.json()["binding_gen"] == preview["binding_gen"] + 1
+    assert "Wide course group" not in r.json()["detail"]
+    assert await team_rows() == []
+    api = FakeBotApi()
+    await tick(api, now=NOW + timedelta(seconds=5))
+    assert api.sent_to(TEAM_CHAT) == [] and api.sent_to(OTHER_CHAT) == []
+
+    # The same chat bound again (a new topic, say) is a new binding too.
+    fresh = (await post(client, auth)).json()
+    assert fresh["chat_title"] == "Wide course group"
+    await bind_team(OTHER_CHAT, title="Wide course group", bound_by=lead.id)
+    r = await post(
+        client,
+        auth,
+        confirm=True,
+        text_sha256=fresh["text_sha256"],
+        binding_gen=fresh["binding_gen"],
+    )
+    assert (r.status_code, r.json()["code"]) == (409, "team_chat_changed")
+
+    again = (await post(client, auth)).json()
+    r = await post(
+        client,
+        auth,
+        confirm=True,
+        text_sha256=again["text_sha256"],
+        binding_gen=again["binding_gen"],
+    )
+    assert r.status_code == 200, r.text
+    assert (r.json()["queued"], r.json()["binding_gen"]) == (1, again["binding_gen"])
+    await tick(api, now=NOW + timedelta(seconds=10))
+    assert len(api.sent_to(OTHER_CHAT)) == 1 and api.sent_to(TEAM_CHAT) == []
 
 
 async def test_two_postings_never_interleave_in_the_chat(three_parts, client, carol, login):

@@ -41,9 +41,10 @@ user at that moment and never stored on a row. The record turns the outcome into
 `failed` or a retry with `BACKOFF`; bodies are nulled at every final outcome.
 
 The team report (`post_team_report`, `claim_next_team_part`, `record_team_part`): the lead's
-confirm, carrying the preview's `text_sha256`, queues one row per part under the posting key
-`r:<binding gen>:<cycle>:<sha256>`, each recording the binding generation and the chat title it
-is for. A part is sent only to that binding: an unbind, a rebind or a broken chat fails the
+confirm, carrying the preview's `text_sha256` and `binding_gen` (so neither the text nor the
+chat changes between the preview and the confirm), queues one row per part under the posting
+key `r:<binding gen>:<cycle>:<sha256>`, each recording the binding generation and the chat
+title it is for. A part is sent only to that binding: an unbind, a rebind or a broken chat fails the
 waiting parts at once (`telegram_service.fail_pending_team_parts`), and the claim fails any
 part of another generation `chat_changed`. One posting goes out at a time, in part order. A
 team part keeps its body until it is sent, so a re-post re-sends exactly the stored split of
@@ -641,9 +642,10 @@ class PostedInfo:
 @dataclass(frozen=True)
 class TeamPostView:
     """The preview (`applied` false: nothing written) or the confirm (`queued` parts). Never a
-    chat or topic id (D-25). `text_sha256` fingerprints the previewed text: the confirm must send
-    it back (outbox WR-05). `unknown_parts` lists the parts of this posting that may or may not
-    have arrived (`unknown_outcome`): they are never sent again (outbox WR-08)."""
+    chat or topic id (D-25). `text_sha256` fingerprints the previewed text and `binding_gen` the
+    previewed team chat binding: the confirm must send both back (outbox WR-05, review round 2
+    WR-01). `unknown_parts` lists the parts of this posting that may or may not have arrived
+    (`unknown_outcome`): they are never sent again (outbox WR-08)."""
 
     applied: bool
     cycle_key: str
@@ -651,6 +653,7 @@ class TeamPostView:
     submitted: int
     expected: int
     text_sha256: str
+    binding_gen: int
     parts: list[TeamPartPreview] = field(default_factory=list)
     posted: PostedInfo | None = None
     queued: int = 0
@@ -722,6 +725,7 @@ async def post_team_report(
     cycle_ref: str = "current",
     confirm: bool = False,
     text_sha256: str | None = None,
+    binding_gen: int | None = None,
     now: datetime | None = None,
 ) -> TeamPostView:
     """Preview or post the team report to the bound team chat (D-20, D-21, D-23). Lead only,
@@ -730,13 +734,18 @@ async def post_team_report(
 
     The text is exactly `report_service.team_report`'s `team_text`, split by
     `telegram_format.split_report` from its `header` and `blocks` (A9). The preview writes
-    nothing; it carries `text_sha256` (the text's fingerprint) and, in `posted`, when this exact
-    text was already posted for the cycle to the current binding, by whom and to which chat.
+    nothing; it carries `text_sha256` (the text's fingerprint), `binding_gen` (the generation of
+    the team chat binding it shows, `chat_title`) and, in `posted`, when this exact text was
+    already posted for the cycle to the current binding, by whom and to which chat.
 
-    The confirm needs that `text_sha256` (422 `text_sha256_required` without it) and refuses,
-    with nothing written: 409 `team_chat_broken` while the binding is broken (the bot was
-    removed, or Telegram refused the chat); 409 `report_changed` (extra `text_sha256`, the
-    current one) when the report changed since the preview (outbox WR-05). It then queues one
+    The confirm needs that `text_sha256` and that `binding_gen` (422 `text_sha256_required`,
+    then 422 `binding_gen_required`, without them) and refuses, with nothing written: 409
+    `team_chat_broken` while the binding is broken (the bot was removed, or Telegram refused the
+    chat); 409 `team_chat_changed` (extra `binding_gen`, the current one) when the team chat was
+    bound again or disconnected and bound since the preview, so the report never goes to a chat
+    the lead did not see in the preview (review round 2 WR-01); 409 `report_changed` (extra
+    `text_sha256`, the current one) when the report changed since the preview (outbox WR-05).
+    It then queues one
     `team_report` row per part (`dedupe_key` `post_key:K`, due now: quiet hours never apply,
     D-11), each recording the binding generation and the chat title it is for (outbox HI-02).
     Nothing but the lead's confirm ever queues a post (D-23).
@@ -778,6 +787,7 @@ async def post_team_report(
         submitted=team.submitted,
         expected=team.expected,
         text_sha256=fingerprint,
+        binding_gen=gen,
         parts=[TeamPartPreview(text=p.plain, chars=u16(p.plain)) for p in rendered],
         posted=posted,
         unknown_parts=_unknown_parts(existing),
@@ -789,10 +799,21 @@ async def post_team_report(
             "text_sha256_required",
             "Preview first, then confirm with the preview's text_sha256.",
         )
+    if binding_gen is None:
+        raise UnprocessableError(
+            "binding_gen_required",
+            "Preview first, then confirm with the preview's binding_gen and text_sha256.",
+        )
     if row.team_last_error is not None:
         raise ConflictError(
             "team_chat_broken",
             "The bot can't post to the team chat any more. Connect the team chat again.",
+        )
+    if binding_gen != gen:
+        raise ConflictError(
+            "team_chat_changed",
+            "The team chat changed since the preview. Review it again.",
+            extra={"binding_gen": gen},
         )
     if text_sha256 != fingerprint:
         raise ConflictError(
@@ -867,6 +888,7 @@ async def post_team_report(
         submitted=view.submitted,
         expected=view.expected,
         text_sha256=fingerprint,
+        binding_gen=gen,
         parts=view.parts,
         posted=await _posted_info(db, rows),
         queued=queued,

@@ -122,12 +122,15 @@ class CreateDraftsResponse(BaseModel):
 
 class TeamTelegramPostRequest(BaseModel):
     """Post the team report to the team Telegram chat (D-20): a preview unless `confirm`. A
-    confirm sends back the preview's `text_sha256` and `cycle_key` (as `cycle`): 422
-    `text_sha256_required` without it, 409 `report_changed` when the report changed since."""
+    confirm sends back the preview's `text_sha256`, `binding_gen` and `cycle_key` (as `cycle`):
+    422 `text_sha256_required` or `binding_gen_required` without them, 409 `team_chat_changed`
+    when the team chat was bound again since, 409 `report_changed` when the report changed
+    since."""
 
     cycle: str = Field("current", max_length=16)  # current | previous | 2026-W45
     confirm: bool = False
     text_sha256: str | None = Field(None, max_length=64)
+    binding_gen: int | None = Field(None, ge=0)
 
 
 class TelegramPartPreview(BaseModel):
@@ -148,7 +151,9 @@ class PostedInfo(BaseModel):
 
 class TeamTelegramPostResponse(BaseModel):
     """The preview (`applied` false, nothing written) or the confirm (`queued` messages).
-    `text_sha256` fingerprints the previewed text; the confirm must send it back. `posted` is set
+    `text_sha256` fingerprints the previewed text and `binding_gen` the previewed team chat
+    binding (it changes whenever the team chat is bound again); the confirm must send both back.
+    `posted` is set
     when this exact text is already posted for the week to the current binding (then a confirm
     is 409 `already_posted`). `unknown_parts` lists the parts (1-based) that may or may not have
     arrived: they are never sent again. Never a chat or topic id (D-25)."""
@@ -157,6 +162,7 @@ class TeamTelegramPostResponse(BaseModel):
     cycle_key: str
     chat_title: str | None
     text_sha256: str
+    binding_gen: int
     parts: list[TelegramPartPreview] = []
     submitted: int
     expected: int

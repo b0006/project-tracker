@@ -338,17 +338,29 @@ async def test_post_team_report_previews_then_posts_only_with_confirm(
     assert await team_rows() == []  # the preview writes nothing
 
     assert len(preview["text_sha256"]) == 64
+    assert isinstance(preview["binding_gen"], int)
     assert preview["unknown_parts"] == []
-    # A confirm without the preview's fingerprint is refused (outbox WR-05), nothing written.
+    gen = preview["binding_gen"]
+    # A confirm without the preview's fingerprint or binding is refused (outbox WR-05, review
+    # round 2 WR-01), nothing written.
     with _travel(FRIDAY_W46), pytest.raises(m.ToolError, match=r"\(code: text_sha256_required\)"):
-        await m.post_team_report(confirm=True)
+        await m.post_team_report(confirm=True, binding_gen=gen)
+    with _travel(FRIDAY_W46), pytest.raises(m.ToolError, match=r"\(code: binding_gen_required\)"):
+        await m.post_team_report(confirm=True, text_sha256=preview["text_sha256"])
     with _travel(FRIDAY_W46), pytest.raises(m.ToolError, match=r"\(code: report_changed\)"):
-        await m.post_team_report(confirm=True, text_sha256="0" * 64)
+        await m.post_team_report(confirm=True, text_sha256="0" * 64, binding_gen=gen)
+    with _travel(FRIDAY_W46), pytest.raises(m.ToolError, match=r"\(code: team_chat_changed\)"):
+        await m.post_team_report(
+            confirm=True, text_sha256=preview["text_sha256"], binding_gen=gen - 1
+        )
     assert await team_rows() == []
 
     with _travel(FRIDAY_W46):
         done = await m.post_team_report(
-            cycle=preview["cycle"], confirm=True, text_sha256=preview["text_sha256"]
+            cycle=preview["cycle"],
+            confirm=True,
+            text_sha256=preview["text_sha256"],
+            binding_gen=gen,
         )
     assert done["applied"] is True
     assert done["queued"] == len(preview["parts"])
@@ -361,7 +373,7 @@ async def test_post_team_report_previews_then_posts_only_with_confirm(
 
     assert done["posted"]["chat"] == preview["chat"]
     with _travel(FRIDAY_W46), pytest.raises(m.ToolError) as caught:
-        await m.post_team_report(confirm=True, text_sha256=preview["text_sha256"])
+        await m.post_team_report(confirm=True, text_sha256=preview["text_sha256"], binding_gen=gen)
     assert "(code: already_posted)" in str(caught.value)
     assert lead.name in str(caught.value) and "UTC" in str(caught.value)
     assert len(await team_rows()) == len(rows)  # never a silent duplicate
@@ -369,6 +381,42 @@ async def test_post_team_report_previews_then_posts_only_with_confirm(
     with _travel(FRIDAY_W46):
         again = await m.post_team_report()
     assert again["posted"]["posted_by"] == lead.name  # the preview says it is already there
+
+
+async def test_post_team_report_refuses_a_chat_bound_after_the_preview(
+    as_user, alice, lead, monkeypatch
+):
+    """review round 2 WR-01: the agent showed the lead chat A; another chat is bound before the
+    lead says yes. The confirm is `team_chat_changed`, nothing queued; a fresh preview names
+    the new chat (wrapped) and its binding_gen posts."""
+    monkeypatch.setattr(settings, "TELEGRAM_BOT_TOKEN", FAKE_TOKEN)
+    await bind_team(title="Team A", bound_by=lead.id)
+    with _travel(FRIDAY_W46):
+        await _submit_as(as_user, alice)
+        as_user(lead)
+        preview = await m.post_team_report()
+    await bind_team(-1009999999999, title="Wide course group", bound_by=lead.id)
+    with _travel(FRIDAY_W46), pytest.raises(m.ToolError) as caught:
+        await m.post_team_report(
+            cycle=preview["cycle"],
+            confirm=True,
+            text_sha256=preview["text_sha256"],
+            binding_gen=preview["binding_gen"],
+        )
+    assert "(code: team_chat_changed)" in str(caught.value)
+    assert "Wide course group" not in str(caught.value)
+    assert await team_rows() == []
+    with _travel(FRIDAY_W46):
+        fresh = await m.post_team_report()
+        assert fresh["chat"] == f"{OPEN}Wide course group{CLOSE}"
+        assert fresh["binding_gen"] == preview["binding_gen"] + 1
+        done = await m.post_team_report(
+            cycle=fresh["cycle"],
+            confirm=True,
+            text_sha256=fresh["text_sha256"],
+            binding_gen=fresh["binding_gen"],
+        )
+    assert done["applied"] is True and done["queued"] >= 1
 
 
 async def test_post_team_report_is_forbidden_for_a_member(as_user, alice, monkeypatch):
