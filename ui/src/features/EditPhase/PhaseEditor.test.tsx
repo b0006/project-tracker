@@ -18,6 +18,11 @@ import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { CriteriaListEditor } from './CriteriaListEditor'
 import { PhaseEditor } from './index'
 
+// The AntD Drawer and Modal tests here take 1-3 s each on their own, close to vitest's 5 s
+// default once the whole suite runs in parallel on a small runner (05.2 ui R2 WR-04). This
+// file only; it resets for the next file.
+vi.setConfig({ testTimeout: 15_000 })
+
 // AntD's Select and Drawer measure themselves; jsdom has no ResizeObserver.
 class NoopResizeObserver {
   observe() {}
