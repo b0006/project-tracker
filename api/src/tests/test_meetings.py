@@ -419,7 +419,11 @@ async def test_a_meeting_outside_your_audience_does_not_exist_for_you(
 
     for auth in (alice_auth, bob_auth, lead_auth):
         assert (await _get(client, auth, f"/meetings/{team['id']}")).status_code == 200
-        for path in ("/meetings/999999", "/meetings/999999/occurrences/2026-11-12"):
+        for path in (
+            "/meetings/999999",
+            "/meetings/999999/occurrences/2026-11-12",
+            "/meetings/99999999999999999999",
+        ):
             r = await _get(client, auth, path)
             assert r.status_code == 404, r.text
             assert r.json()["code"] == "not_found"

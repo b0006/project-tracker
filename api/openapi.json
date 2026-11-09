@@ -3752,6 +3752,207 @@
         "title": "MeetingOccurrence",
         "type": "object"
       },
+      "MeetingOccurrenceDetail": {
+        "description": "`GET /meetings/{id}/occurrences/{date}`: the occurrence with the agenda, the organizer and\nevery attendee with their answer (who is coming is visible to everyone who sees the\nmeeting, D-18).",
+        "properties": {
+          "agenda_md": {
+            "title": "Agenda Md",
+            "type": "string"
+          },
+          "attendees": {
+            "items": {
+              "$ref": "#/components/schemas/OccurrenceAttendee"
+            },
+            "title": "Attendees",
+            "type": "array"
+          },
+          "audience": {
+            "title": "Audience",
+            "type": "string"
+          },
+          "call_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Call Url"
+          },
+          "cancelled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelled At"
+          },
+          "cancelled_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MeetingPerson"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "doc_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doc Path"
+          },
+          "duration_min": {
+            "title": "Duration Min",
+            "type": "integer"
+          },
+          "end": {
+            "format": "date-time",
+            "title": "End",
+            "type": "string"
+          },
+          "is_attendee": {
+            "title": "Is Attendee",
+            "type": "boolean"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "meeting_id": {
+            "title": "Meeting Id",
+            "type": "integer"
+          },
+          "moved_from": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Moved From"
+          },
+          "my_rsvp": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "My Rsvp"
+          },
+          "notes_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes Path"
+          },
+          "occurrence_date": {
+            "format": "date",
+            "title": "Occurrence Date",
+            "type": "string"
+          },
+          "organizer": {
+            "$ref": "#/components/schemas/MeetingPerson"
+          },
+          "recurrence": {
+            "title": "Recurrence",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "rsvp_counts": {
+            "$ref": "#/components/schemas/RsvpCounts"
+          },
+          "start": {
+            "format": "date-time",
+            "title": "Start",
+            "type": "string"
+          },
+          "start_local": {
+            "title": "Start Local",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "tz": {
+            "title": "Tz",
+            "type": "string"
+          },
+          "until_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Until Date"
+          }
+        },
+        "required": [
+          "meeting_id",
+          "occurrence_date",
+          "start",
+          "end",
+          "start_local",
+          "tz",
+          "title",
+          "kind",
+          "recurrence",
+          "duration_min",
+          "call_url",
+          "status",
+          "moved_from",
+          "my_rsvp",
+          "rsvp_counts",
+          "notes_path",
+          "doc_path",
+          "is_attendee",
+          "agenda_md",
+          "organizer",
+          "audience",
+          "until_date",
+          "revision",
+          "cancelled_at",
+          "cancelled_by",
+          "attendees"
+        ],
+        "title": "MeetingOccurrenceDetail",
+        "type": "object"
+      },
       "MeetingPerson": {
         "properties": {
           "avatar_color": {
@@ -4363,6 +4564,42 @@
           "github_login"
         ],
         "title": "NotificationSubjectUser",
+        "type": "object"
+      },
+      "OccurrenceAttendee": {
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "response": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Response"
+          },
+          "user": {
+            "$ref": "#/components/schemas/MeetingPerson"
+          }
+        },
+        "required": [
+          "user",
+          "response",
+          "reason"
+        ],
+        "title": "OccurrenceAttendee",
         "type": "object"
       },
       "PersonDaily": {
@@ -12009,6 +12246,111 @@
           }
         ],
         "summary": "Create Meeting",
+        "tags": [
+          "meetings"
+        ]
+      }
+    },
+    "/meetings/{meeting_id}": {
+      "get": {
+        "description": "One series with its people, `revision` and the next 10 occurrences. A meeting you may\nnot see is 404 `not_found`, like one that does not exist.",
+        "operationId": "get_meeting",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "meeting_id",
+            "required": true,
+            "schema": {
+              "title": "Meeting Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingSeries"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Meeting",
+        "tags": [
+          "meetings"
+        ]
+      }
+    },
+    "/meetings/{meeting_id}/occurrences/{occurrence_date}": {
+      "get": {
+        "description": "One occurrence by its original local date (`YYYY-MM-DD`, stable across a move) with the\nagenda, the organizer and every attendee's answer. A meeting you may not see, or a date the\nseries does not have, is 404 `not_found`.",
+        "operationId": "get_meeting_occurrence",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "meeting_id",
+            "required": true,
+            "schema": {
+              "title": "Meeting Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "occurrence_date",
+            "required": true,
+            "schema": {
+              "title": "Occurrence Date",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingOccurrenceDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Meeting Occurrence",
         "tags": [
           "meetings"
         ]

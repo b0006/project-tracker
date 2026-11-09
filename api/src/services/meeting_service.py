@@ -37,7 +37,7 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from ..core import recurrence, timezones
 from ..core.config import settings
-from ..core.errors import UnprocessableError
+from ..core.errors import NotFoundError, UnprocessableError
 from ..models import (
     DocPage,
     Meeting,
@@ -570,7 +570,7 @@ class _Context:
     listed: dict[int, list[int]]  # meeting id -> listed user ids (selected meetings)
     rsvps: dict[tuple[int, date], dict[int, MeetingRsvp]]
     notes: dict[tuple[int, date], str]
-    visible_paths: set[str] | None  # None: every path is visible
+    visible_paths: set[str]  # the Docs paths the actor can open
 
 
 async def _roster(db: AsyncSession) -> dict[int, User]:
@@ -621,7 +621,28 @@ async def _context(
                 )
             ).scalars():
                 notes[(n.meeting_id, n.occurrence_date)] = n.doc_path
-    return _Context(roster=roster, listed=listed, rsvps=rsvps, notes=notes, visible_paths=None)
+    paths = {m.doc_path for m in meetings if m.doc_path} | set(notes.values())
+    return _Context(
+        roster=roster,
+        listed=listed,
+        rsvps=rsvps,
+        notes=notes,
+        visible_paths=await _visible_paths(db, actor, paths),
+    )
+
+
+async def _visible_paths(db: AsyncSession, actor: Actor, paths: set[str]) -> set[str]:
+    """The Docs paths among `paths` the actor can open (A20): one batched lookup through
+    `docs_service.visible_clause`, so a lead-only page's path (a 1:1's notes carry the
+    attendee's name) never reaches a member."""
+    if not paths:
+        return set()
+    from . import docs_service  # here, not at the top: no service imports (module docstring)
+
+    rows = await db.execute(
+        select(DocPage.path).where(DocPage.path.in_(paths), docs_service.visible_clause(actor))
+    )
+    return set(rows.scalars())
 
 
 def _attendee_ids(meeting: Meeting, ctx: _Context) -> list[int]:
@@ -633,11 +654,7 @@ def _attendee_ids(meeting: Meeting, ctx: _Context) -> list[int]:
 
 
 def _shown_path(path: str | None, ctx: _Context) -> str | None:
-    if path is None:
-        return None
-    if ctx.visible_paths is None or path in ctx.visible_paths:
-        return path
-    return None
+    return path if path is not None and path in ctx.visible_paths else None
 
 
 def _occurrence_view(
@@ -794,3 +811,83 @@ async def _people(db: AsyncSession, ids: Iterable[int | None]) -> dict[int, Pers
         return {}
     rows = (await db.execute(select(User).where(User.id.in_(wanted)))).scalars()
     return {u.id: _person(u) for u in rows}
+
+
+# The ids and dates a path may name; anything else is simply not a meeting (404).
+_MAX_ID = 2**63 - 1
+
+
+async def _visible_meeting(db: AsyncSession, actor: Actor, meeting_id: int) -> Meeting:
+    """The meeting when the actor may see it; a hidden and an unknown id answer the same 404
+    `not_found` (D-09)."""
+    if not 1 <= meeting_id <= _MAX_ID:
+        raise NotFoundError()
+    meeting = (
+        await db.execute(select(Meeting).where(Meeting.id == meeting_id, visible_clause(actor)))
+    ).scalar_one_or_none()
+    if meeting is None:
+        raise NotFoundError()
+    return meeting
+
+
+async def get_series(
+    db: AsyncSession, *, actor: Actor, meeting_id: int, now: datetime | None = None
+) -> SeriesView:
+    """One series the actor may see (404 `not_found` otherwise)."""
+    meeting = await _visible_meeting(db, actor, meeting_id)
+    return await series_view(db, actor=actor, meeting=meeting, now=now)
+
+
+def _occurrence_date(raw: str) -> date | None:
+    if not _DATE_RE.fullmatch(raw):
+        return None
+    try:
+        parsed = date.fromisoformat(raw)
+    except ValueError:
+        return None
+    return parsed if MIN_DATE <= parsed <= MAX_DATE else None
+
+
+async def get_occurrence(
+    db: AsyncSession,
+    *,
+    actor: Actor,
+    meeting_id: int,
+    date_raw: str,
+    now: datetime | None = None,
+) -> OccurrenceDetailView:
+    """One occurrence, keyed by its original local date, with the agenda, the organizer and
+    every attendee's answer. A hidden or unknown meeting, a malformed date, a date the series
+    does not have and (for members) a skipped occurrence are all 404 `not_found`."""
+    meeting = await _visible_meeting(db, actor, meeting_id)
+    day = _occurrence_date(date_raw)
+    if day is None:
+        raise NotFoundError()
+    exceptions = (await _exceptions(db, [meeting.id]))[meeting.id]
+    occ = recurrence.occurrence_on(rule_of(meeting), exceptions, day)
+    if occ is None or (occ.status == "skipped" and not _sees_all(actor)):
+        raise NotFoundError()
+    ctx = await _context(db, actor, [meeting], [day])
+    people = await _people(db, [meeting.organizer_id, meeting.cancelled_by])
+    answers = ctx.rsvps.get((meeting.id, day), {})
+    attendees = []
+    for user in sorted((ctx.roster[uid] for uid in _attendee_ids(meeting, ctx)), key=_roster_order):
+        answer = answers.get(user.id)
+        attendees.append(
+            AttendeeView(
+                user=_person(user),
+                response=answer.response if answer is not None else None,
+                reason=answer.reason if answer is not None else None,
+            )
+        )
+    return OccurrenceDetailView(
+        occurrence=_occurrence_view(meeting, occ, actor, ctx),
+        agenda_md=meeting.agenda_md,
+        organizer=people[meeting.organizer_id],
+        audience=meeting.audience,
+        until_date=meeting.until_date,
+        revision=meeting.revision,
+        cancelled_at=meeting.cancelled_at,
+        cancelled_by=people.get(meeting.cancelled_by) if meeting.cancelled_by else None,
+        attendees=tuple(attendees),
+    )

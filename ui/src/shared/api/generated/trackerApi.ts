@@ -402,6 +402,19 @@ const injectedRtkApi = api
         }),
         invalidatesTags: ["meetings"],
       }),
+      getMeeting: build.query<GetMeetingApiResponse, GetMeetingApiArg>({
+        query: (queryArg) => ({ url: `/meetings/${queryArg.meetingId}` }),
+        providesTags: ["meetings"],
+      }),
+      getMeetingOccurrence: build.query<
+        GetMeetingOccurrenceApiResponse,
+        GetMeetingOccurrenceApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/meetings/${queryArg.meetingId}/occurrences/${queryArg.occurrenceDate}`,
+        }),
+        providesTags: ["meetings"],
+      }),
       listTimezones: build.query<ListTimezonesApiResponse, ListTimezonesApiArg>(
         {
           query: () => ({ url: `/meta/timezones` }),
@@ -983,6 +996,17 @@ export type CreateMeetingApiResponse =
   /** status 201 Successful Response */ MeetingSeries;
 export type CreateMeetingApiArg = {
   meetingCreate: MeetingCreate;
+};
+export type GetMeetingApiResponse =
+  /** status 200 Successful Response */ MeetingSeries;
+export type GetMeetingApiArg = {
+  meetingId: number;
+};
+export type GetMeetingOccurrenceApiResponse =
+  /** status 200 Successful Response */ MeetingOccurrenceDetail;
+export type GetMeetingOccurrenceApiArg = {
+  meetingId: number;
+  occurrenceDate: string;
 };
 export type ListTimezonesApiResponse =
   /** status 200 Successful Response */ TimezoneListResponse;
@@ -1887,6 +1911,39 @@ export type MeetingCreate = {
   /** YYYY-MM-DD, inclusive */
   until_date?: string | null;
 };
+export type OccurrenceAttendee = {
+  reason: string | null;
+  response: string | null;
+  user: MeetingPerson;
+};
+export type MeetingOccurrenceDetail = {
+  agenda_md: string;
+  attendees: OccurrenceAttendee[];
+  audience: string;
+  call_url: string | null;
+  cancelled_at: string | null;
+  cancelled_by: MeetingPerson | null;
+  doc_path: string | null;
+  duration_min: number;
+  end: string;
+  is_attendee: boolean;
+  kind: string;
+  meeting_id: number;
+  moved_from: string | null;
+  my_rsvp: string | null;
+  notes_path: string | null;
+  occurrence_date: string;
+  organizer: MeetingPerson;
+  recurrence: string;
+  revision: number;
+  rsvp_counts: RsvpCounts;
+  start: string;
+  start_local: string;
+  status: string;
+  title: string;
+  tz: string;
+  until_date: string | null;
+};
 export type TimezoneOption = {
   name: string;
   utc_offset_minutes: number;
@@ -2649,6 +2706,10 @@ export const {
   useListMeetingsQuery,
   useLazyListMeetingsQuery,
   useCreateMeetingMutation,
+  useGetMeetingQuery,
+  useLazyGetMeetingQuery,
+  useGetMeetingOccurrenceQuery,
+  useLazyGetMeetingOccurrenceQuery,
   useListTimezonesQuery,
   useLazyListTimezonesQuery,
   useListPhasesQuery,

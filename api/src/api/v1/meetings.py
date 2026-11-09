@@ -22,7 +22,9 @@ from ...models import User
 from ...schemas.meeting import (
     MeetingCreate,
     MeetingOccurrence,
+    MeetingOccurrenceDetail,
     MeetingSeries,
+    occurrence_detail_out,
     occurrence_out,
     series_out,
 )
@@ -65,3 +67,34 @@ async def list_meetings(
         db, actor=current_user, from_raw=from_, to_raw=to
     )
     return [occurrence_out(v) for v in views]
+
+
+@router.get("/meetings/{meeting_id}", response_model=MeetingSeries)
+async def get_meeting(
+    meeting_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> MeetingSeries:
+    """One series with its people, `revision` and the next 10 occurrences. A meeting you may
+    not see is 404 `not_found`, like one that does not exist."""
+    view = await meeting_service.get_series(db, actor=current_user, meeting_id=meeting_id)
+    return series_out(view)
+
+
+@router.get(
+    "/meetings/{meeting_id}/occurrences/{occurrence_date}",
+    response_model=MeetingOccurrenceDetail,
+)
+async def get_meeting_occurrence(
+    meeting_id: int,
+    occurrence_date: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> MeetingOccurrenceDetail:
+    """One occurrence by its original local date (`YYYY-MM-DD`, stable across a move) with the
+    agenda, the organizer and every attendee's answer. A meeting you may not see, or a date the
+    series does not have, is 404 `not_found`."""
+    view = await meeting_service.get_occurrence(
+        db, actor=current_user, meeting_id=meeting_id, date_raw=occurrence_date
+    )
+    return occurrence_detail_out(view)
