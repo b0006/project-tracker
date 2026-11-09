@@ -4568,8 +4568,20 @@
         "type": "object"
       },
       "TeamTelegramPostRequest": {
-        "description": "Post the team report to the team Telegram chat (D-20): a preview unless `confirm`. A\nconfirm sends back the preview's `text_sha256` and `cycle_key` (as `cycle`): 422\n`text_sha256_required` without it, 409 `report_changed` when the report changed since.",
+        "description": "Post the team report to the team Telegram chat (D-20): a preview unless `confirm`. A\nconfirm sends back the preview's `text_sha256`, `binding_gen` and `cycle_key` (as `cycle`):\n422 `text_sha256_required` or `binding_gen_required` without them, 409 `team_chat_changed`\nwhen the team chat was bound again since, 409 `report_changed` when the report changed\nsince.",
         "properties": {
+          "binding_gen": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Binding Gen"
+          },
           "confirm": {
             "default": false,
             "title": "Confirm",
@@ -4598,11 +4610,15 @@
         "type": "object"
       },
       "TeamTelegramPostResponse": {
-        "description": "The preview (`applied` false, nothing written) or the confirm (`queued` messages).\n`text_sha256` fingerprints the previewed text; the confirm must send it back. `posted` is set\nwhen this exact text is already posted for the week to the current binding (then a confirm\nis 409 `already_posted`). `unknown_parts` lists the parts (1-based) that may or may not have\narrived: they are never sent again. Never a chat or topic id (D-25).",
+        "description": "The preview (`applied` false, nothing written) or the confirm (`queued` messages).\n`text_sha256` fingerprints the previewed text and `binding_gen` the previewed team chat\nbinding (it changes whenever the team chat is bound again); the confirm must send both back.\n`posted` is set\nwhen this exact text is already posted for the week to the current binding (then a confirm\nis 409 `already_posted`). `unknown_parts` lists the parts (1-based) that may or may not have\narrived: they are never sent again. Never a chat or topic id (D-25).",
         "properties": {
           "applied": {
             "title": "Applied",
             "type": "boolean"
+          },
+          "binding_gen": {
+            "title": "Binding Gen",
+            "type": "integer"
           },
           "chat_title": {
             "anyOf": [
@@ -4668,6 +4684,7 @@
           "cycle_key",
           "chat_title",
           "text_sha256",
+          "binding_gen",
           "submitted",
           "expected"
         ],
@@ -8404,7 +8421,7 @@
     },
     "/reports/team/telegram": {
       "post": {
-        "description": "Lead only: preview the team report as the exact messages the team chat will get\n(`confirm=false`, nothing written), or queue them (`confirm=true` with the preview's\n`text_sha256` and its `cycle_key` as `cycle`); the worker posts them in order. The same text\nagain for the week to the same chat is 409 `already_posted` (with `posted_at`, `posted_by`\nand `chat_title`); 409 `report_changed` (with the current `text_sha256`) when the report\nchanged since the preview, 409 `team_chat_broken` while the bot can't post to the chat,\n409 `team_chat_not_bound`, 422 `text_sha256_required`, 422 `nothing_to_post`, 503\n`telegram_unavailable`.",
+        "description": "Lead only: preview the team report as the exact messages the team chat will get\n(`confirm=false`, nothing written), or queue them (`confirm=true` with the preview's\n`text_sha256`, its `binding_gen` and its `cycle_key` as `cycle`); the worker posts them in\norder. The same text again for the week to the same chat is 409 `already_posted` (with\n`posted_at`, `posted_by` and `chat_title`); 409 `team_chat_changed` (with the current\n`binding_gen`) when the team chat was bound again since the preview, 409 `report_changed`\n(with the current `text_sha256`) when the report changed since the preview, 409\n`team_chat_broken` while the bot can't post to the chat, 409 `team_chat_not_bound`, 422\n`text_sha256_required`, 422 `binding_gen_required`, 422 `nothing_to_post`, 503\n`telegram_unavailable`.",
         "operationId": "post_team_report_telegram",
         "requestBody": {
           "content": {

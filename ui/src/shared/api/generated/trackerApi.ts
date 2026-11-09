@@ -1466,6 +1466,7 @@ export type PostedInfo = {
 };
 export type TeamTelegramPostResponse = {
   applied: boolean;
+  binding_gen: number;
   chat_title: string | null;
   cycle_key: string;
   expected: number;
@@ -1477,6 +1478,7 @@ export type TeamTelegramPostResponse = {
   unknown_parts?: number[];
 };
 export type TeamTelegramPostRequest = {
+  binding_gen?: number | null;
   confirm?: boolean;
   cycle?: string;
   text_sha256?: string | null;
