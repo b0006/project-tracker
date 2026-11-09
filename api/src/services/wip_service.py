@@ -227,26 +227,27 @@ async def warnings_after(
     tools, never by `ticket_service`, so GitHub and worker moves never warn. It only reads: a
     warning never refuses or rolls back the change it describes.
 
-    Person candidates: on a take, the actor (taking is starting, RESEARCH A1); on a move into
-    IN_PROGRESS or BLOCKED, every current assignee; when assignees are added to an IN_PROGRESS
-    or BLOCKED ticket, the added ones. Only the active non-system candidates who are now over
-    their effective limit warn. Order: the actor first, then roster order, then the review
-    warning (a move into IN_REVIEW that put the queue over its limit, count > limit).
+    Person candidates: on a take, the actor (taking is starting, RESEARCH A1: an actor who is
+    over after a take is warned even when the taken ticket stays TODO); otherwise every
+    current assignee of an IN_PROGRESS or BLOCKED ticket whose load this write made heavier:
+    their count went up (a move into IN_PROGRESS / BLOCKED, or being added to such a ticket) or
+    their limit went down (BLOCKED → IN_PROGRESS losing the blocked extra). A move that keeps
+    or lightens the load (IN_PROGRESS → BLOCKED, a title edit) never re-warns someone who was
+    already over. Only the active non-system candidates who are now over their effective limit
+    warn. Order: the actor first, then roster order, then the review warning (a move into
+    IN_REVIEW, the one write that raises the queue, that put it over its limit, count > limit).
     """
     current = await ticket_state(db, ticket_id)
     if current is None:
         return []
     status, assignee_ids = current
-    moved = status != before_status
 
     candidates: set[int] = set()
     if take:
         candidates.add(actor.id)
     if status in WIP_STATUSES:
-        # A move into IN_PROGRESS / BLOCKED (BLOCKED → IN_PROGRESS included: losing the blocked
-        # extra can put someone over) concerns every assignee; otherwise only the added ones.
-        candidates |= assignee_ids if moved else assignee_ids - before_assignee_ids
-    review_move = moved and status == REVIEW_STATUS
+        candidates |= assignee_ids  # filtered below to the ones whose load got heavier
+    review_move = before_status != REVIEW_STATUS and status == REVIEW_STATUS
 
     warnings: list[WipWarningView] = []
     limits = await effective_limits(db) if candidates or review_move else None
@@ -271,22 +272,42 @@ async def warnings_after(
         )
         for user in ordered:
             in_progress, blocked = counts.get(user.id, (0, 0))
+            person_limit = personal.get(user.id, limits.person)
             state = person_state(
-                in_progress,
-                blocked,
-                person_limit=personal.get(user.id, limits.person),
-                blocked_extra=limits.blocked_extra,
+                in_progress, blocked, person_limit=person_limit, blocked_extra=limits.blocked_extra
             )
-            if state.over:
-                warnings.append(
-                    WipWarningView(
-                        kind="person",
-                        user_id=user.id,
-                        name=user.name,
-                        count=state.count,
-                        limit=state.limit,
-                    )
+            if not state.over:
+                continue
+            if not (take and user.id == actor.id):
+                # Their state before this write: the same counts with this ticket's share moved
+                # back from (status, now assigned) to (before_status, assigned before).
+                ip_before = (
+                    in_progress
+                    - (status == "IN_PROGRESS" and user.id in assignee_ids)
+                    + (before_status == "IN_PROGRESS" and user.id in before_assignee_ids)
                 )
+                bl_before = (
+                    blocked
+                    - (status == "BLOCKED" and user.id in assignee_ids)
+                    + (before_status == "BLOCKED" and user.id in before_assignee_ids)
+                )
+                before = person_state(
+                    ip_before,
+                    bl_before,
+                    person_limit=person_limit,
+                    blocked_extra=limits.blocked_extra,
+                )
+                if state.count <= before.count and state.limit >= before.limit:
+                    continue  # no heavier than before this write: no new warning
+            warnings.append(
+                WipWarningView(
+                    kind="person",
+                    user_id=user.id,
+                    name=user.name,
+                    count=state.count,
+                    limit=state.limit,
+                )
+            )
     if review_move and limits is not None:
         review = review_state(await _review_count(db), limits.review)
         if review.over:

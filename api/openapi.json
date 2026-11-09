@@ -12638,7 +12638,7 @@
     },
     "/wip": {
       "get": {
-        "description": "The board's WIP read: the effective limits, the team's review queue against its limit\n(`full` at it, `over` past it) and every active person's WIP against theirs. Cheap: two\ngrouped counts and the roster. Read-only and no `ensure_current`, so no commit is needed\n(no lazy close).",
+        "description": "The board's WIP read: the effective limits, the team's review queue against its limit\n(`full` at it, `over` past it) and every active person's WIP against theirs. Cheap: five\nsmall statements (the stored limits, the personal limits, one grouped WIP count, the roster\nand the review count). Read-only and no `ensure_current`, so no commit is needed (no lazy\nclose).",
         "operationId": "get_wip",
         "responses": {
           "200": {

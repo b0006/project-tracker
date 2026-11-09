@@ -189,6 +189,38 @@ async def test_leaving_blocked_for_in_progress_loses_the_extra_and_warns(client,
     assert body["wip_warnings"] == [_person(alice, 2, 1)]
 
 
+async def test_blocking_a_ticket_never_re_warns_someone_already_over(client, alice, alice_auth):
+    """IN_PROGRESS → BLOCKED keeps the count and can only add the blocked extra: it lightens the
+    load, so a person who is still over is not told again (5.4 review IN-05)."""
+    for i in range(2):
+        await _ticket(alice, f"Doing {i}", status="IN_PROGRESS", assignees=(alice,))
+    t = await _ticket(alice, "Third", status="IN_PROGRESS", assignees=(alice,))
+    body = await _patch(client, alice_auth, t, {"status": "BLOCKED"})
+    assert body["wip_warnings"] == []  # 3 against 2 is still over, but no heavier than 3/1
+    assert await _committed(t) == ("BLOCKED", [alice.id])
+
+
+async def test_leaving_blocked_while_another_stays_blocked_does_not_re_warn(
+    client, alice, alice_auth
+):
+    """BLOCKED → IN_PROGRESS warns only when it costs the blocked extra; with another ticket
+    still BLOCKED the limit stays, the count stays, and nothing is said."""
+    await _ticket(alice, "Doing", status="IN_PROGRESS", assignees=(alice,))
+    await _ticket(alice, "Stuck 1", status="BLOCKED", assignees=(alice,))
+    t = await _ticket(alice, "Stuck 2", status="BLOCKED", assignees=(alice,))
+    body = await _patch(client, alice_auth, t, {"status": "IN_PROGRESS"})
+    assert body["wip_warnings"] == []  # 3/2 before and after
+
+
+async def test_dropping_a_co_assignee_does_not_warn_the_one_who_stays(
+    client, alice, bob, alice_auth
+):
+    await _ticket(alice, "Alice's", status="IN_PROGRESS", assignees=(alice,))
+    pair = await _ticket(alice, "Pair", status="IN_PROGRESS", assignees=(alice, bob))
+    body = await _patch(client, alice_auth, pair, {"assignees": [alice.id]})
+    assert body["wip_warnings"] == []  # alice is 2/1 but no heavier; bob got lighter
+
+
 async def test_a_two_assignee_move_warns_both_in_roster_order_actor_first(
     client, alice, bob, carol_auth, bob_auth
 ):

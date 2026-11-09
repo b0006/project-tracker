@@ -83,9 +83,10 @@ async def get_wip(
     db: AsyncSession = Depends(get_db),
 ) -> WipResponse:
     """The board's WIP read: the effective limits, the team's review queue against its limit
-    (`full` at it, `over` past it) and every active person's WIP against theirs. Cheap: two
-    grouped counts and the roster. Read-only and no `ensure_current`, so no commit is needed
-    (no lazy close)."""
+    (`full` at it, `over` past it) and every active person's WIP against theirs. Cheap: five
+    small statements (the stored limits, the personal limits, one grouped WIP count, the roster
+    and the review count). Read-only and no `ensure_current`, so no commit is needed (no lazy
+    close)."""
     return wip_response(await wip_service.snapshot(db))
 
 
