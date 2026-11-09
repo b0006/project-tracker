@@ -291,11 +291,31 @@ _SQL_WRITE = re.compile(
 )
 
 
+_TZ_LINK = ("TicketTzLink", "ticket_tz_links")
+_WRITE_WORDS = ("insert", "update", "delete")
+
+
+def _mentions_tz_link(node: ast.AST) -> bool:
+    text = ast.unparse(node)
+    return any(word in text for word in _TZ_LINK)
+
+
 def _tz_link_writes(tree: ast.AST) -> list[int]:
-    """Line numbers that write `ticket_tz_links`: a `TicketTzLink(...)` row, an `insert`,
-    `update` or `delete` statement on `TicketTzLink` (or its table), or a SQL string that names
-    the table after INSERT INTO, REPLACE INTO, DELETE FROM or UPDATE."""
+    """Line numbers that write `ticket_tz_links`:
+    - a `TicketTzLink(...)` row;
+    - a call whose name has insert, update or delete in it (`insert`, an aliased
+      `sqlite_insert`, `bulk_insert_mappings`, ...) with `TicketTzLink` or its table in an
+      argument or in the receiver (`TicketTzLink.__table__.delete()`);
+    - in a module that names `TicketTzLink` at all, a session's `delete(obj)` (`await
+      db.delete(link)`), since the object's type is not visible here (R2 IN-04);
+    - a SQL string that names the table after INSERT INTO, REPLACE INTO, DELETE FROM or UPDATE.
+    """
     lines = _constructs(tree, {"TicketTzLink"})
+    names_the_model = any(
+        (isinstance(node, ast.Name) and node.id == "TicketTzLink")
+        or (isinstance(node, ast.alias) and node.name == "TicketTzLink")
+        for node in ast.walk(tree)
+    )
     for node in ast.walk(tree):
         if isinstance(node, ast.Call):
             f = node.func
@@ -306,17 +326,68 @@ def _tz_link_writes(tree: ast.AST) -> list[int]:
                 if isinstance(f, ast.Attribute)
                 else None
             )
-            if name in {"insert", "update", "delete"} and node.args:
-                target = ast.unparse(node.args[0])
-                if "TicketTzLink" in target or "ticket_tz_links" in target:
-                    lines.append(node.lineno)
+            if name is None or not any(word in name.lower() for word in _WRITE_WORDS):
+                continue
+            receiver = f.value if isinstance(f, ast.Attribute) else None
+            on_the_model = any(
+                _mentions_tz_link(a) for a in [*node.args, *(k.value for k in node.keywords)]
+            ) or (receiver is not None and _mentions_tz_link(receiver))
+            session_delete = (
+                names_the_model
+                and name == "delete"
+                and receiver is not None
+                and len(node.args) == 1
+                and not node.keywords
+            )
+            if on_the_model or session_delete:
+                lines.append(node.lineno)
         elif (
             isinstance(node, ast.Constant)
             and isinstance(node.value, str)
             and _SQL_WRITE.search(node.value)
         ):
             lines.append(node.lineno)
-    return sorted(lines)
+    return sorted(set(lines))
+
+
+_TZ_LINK_WRITE_FORMS = {
+    "row": "db.add(TicketTzLink(ticket_id=1, tz_item_id=2))",
+    "insert": "await db.execute(insert(TicketTzLink).values(ticket_id=1))",
+    "aliased-insert": (
+        "from sqlalchemy.dialects.sqlite import insert as sqlite_insert\n"
+        "await db.execute(sqlite_insert(TicketTzLink).values(ticket_id=1))"
+    ),
+    "update": "await db.execute(sa.update(TicketTzLink).values(tz_item_id=3))",
+    "delete": "await db.execute(delete(TicketTzLink).where(TicketTzLink.ticket_id == 1))",
+    "table-insert": "await db.execute(TicketTzLink.__table__.insert().values(ticket_id=1))",
+    "table-delete": "await db.execute(TicketTzLink.__table__.delete())",
+    "bulk": "db.bulk_insert_mappings(TicketTzLink, [{'ticket_id': 1}])",
+    "session-delete": (
+        "from ..models import TicketTzLink\n"
+        "link = await db.get(TicketTzLink, (1, 2))\n"
+        "await db.delete(link)"
+    ),
+    "sql": "await db.execute(text('DELETE FROM ticket_tz_links WHERE ticket_id = 1'))",
+}
+
+
+@pytest.mark.parametrize("source", _TZ_LINK_WRITE_FORMS.values(), ids=_TZ_LINK_WRITE_FORMS)
+def test_the_tz_link_rule_catches_every_write_form(source: str):
+    """R2 IN-04: each form of a `ticket_tz_links` write the codebase uses elsewhere is caught."""
+    assert _tz_link_writes(ast.parse(source)), source
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "await db.execute(select(TicketTzLink.tz_item_id).where(TicketTzLink.ticket_id == 1))",
+        "await db.delete(ticket)",  # a module that never names TicketTzLink
+        "await ticket_service.update_ticket(db, actor=a, ticket=t, patch={'tz_refs': refs})",
+    ],
+    ids=["read", "other-delete", "through-ticket-service"],
+)
+def test_the_tz_link_rule_lets_reads_and_other_writes_pass(source: str):
+    assert not _tz_link_writes(ast.parse(source)), source
 
 
 @pytest.mark.parametrize("path", APP_FILES, ids=_rel)
