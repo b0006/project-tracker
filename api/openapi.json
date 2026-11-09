@@ -5467,6 +5467,306 @@
         "title": "TeamReportResponse",
         "type": "object"
       },
+      "TeamSettingsChangeOut": {
+        "description": "One history row (D-01b). `field` is `wip_person_limit`, `wip_blocked_extra`,\n`wip_review_limit` or `override:<user_id>`; a null value is the env default, or no override.",
+        "properties": {
+          "changed_at": {
+            "format": "date-time",
+            "title": "Changed At",
+            "type": "string"
+          },
+          "changed_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "new_value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Value"
+          },
+          "old_value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Old Value"
+          },
+          "subject_user": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "field",
+          "old_value",
+          "new_value",
+          "changed_by",
+          "changed_at",
+          "subject_user"
+        ],
+        "title": "TeamSettingsChangeOut",
+        "type": "object"
+      },
+      "TeamSettingsOverridden": {
+        "description": "True where the lead stored a team value; False where the env default applies.",
+        "properties": {
+          "blocked_extra": {
+            "title": "Blocked Extra",
+            "type": "boolean"
+          },
+          "person_limit": {
+            "title": "Person Limit",
+            "type": "boolean"
+          },
+          "review_limit": {
+            "title": "Review Limit",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "person_limit",
+          "blocked_extra",
+          "review_limit"
+        ],
+        "title": "TeamSettingsOverridden",
+        "type": "object"
+      },
+      "TeamSettingsOverrideOut": {
+        "description": "A person's own WIP limit (D-01c); active non-system users only.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "person_limit": {
+            "title": "Person Limit",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user_id",
+          "name",
+          "person_limit",
+          "updated_at",
+          "updated_by"
+        ],
+        "title": "TeamSettingsOverrideOut",
+        "type": "object"
+      },
+      "TeamSettingsPatch": {
+        "description": "Send the `revision` you loaded. In `wip`, a field set to null goes back to the env\ndefault and an absent one stays as it is; in `overrides`, `person_limit` null removes that\nperson's override. Loose like `PhaseNumInput`: a member gets 403 before any 422, and\n`team_settings_service` checks `type(v) is int` (so `true`, `1.0` and `\"2\"` are refused).",
+        "properties": {
+          "overrides": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "person_limit": {
+                  "anyOf": [
+                    {
+                      "maximum": 5.0,
+                      "minimum": 1.0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "user_id": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "user_id",
+                "person_limit"
+              ],
+              "type": "object"
+            },
+            "title": "Overrides",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "wip": {
+            "additionalProperties": false,
+            "properties": {
+              "blocked_extra": {
+                "anyOf": [
+                  {
+                    "maximum": 3.0,
+                    "minimum": 0.0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "person_limit": {
+                "anyOf": [
+                  {
+                    "maximum": 5.0,
+                    "minimum": 1.0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "review_limit": {
+                "anyOf": [
+                  {
+                    "maximum": 20.0,
+                    "minimum": 1.0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "title": "Wip",
+            "type": "object"
+          }
+        },
+        "title": "TeamSettingsPatch",
+        "type": "object"
+      },
+      "TeamSettingsResponse": {
+        "properties": {
+          "defaults": {
+            "$ref": "#/components/schemas/TeamSettingsWip"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/TeamSettingsChangeOut"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "overridden": {
+            "$ref": "#/components/schemas/TeamSettingsOverridden"
+          },
+          "overrides": {
+            "items": {
+              "$ref": "#/components/schemas/TeamSettingsOverrideOut"
+            },
+            "title": "Overrides",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "wip": {
+            "$ref": "#/components/schemas/TeamSettingsWip"
+          }
+        },
+        "required": [
+          "wip",
+          "defaults",
+          "overridden",
+          "overrides",
+          "revision",
+          "updated_at",
+          "updated_by",
+          "history"
+        ],
+        "title": "TeamSettingsResponse",
+        "type": "object"
+      },
+      "TeamSettingsWip": {
+        "properties": {
+          "blocked_extra": {
+            "title": "Blocked Extra",
+            "type": "integer"
+          },
+          "person_limit": {
+            "title": "Person Limit",
+            "type": "integer"
+          },
+          "review_limit": {
+            "title": "Review Limit",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "person_limit",
+          "blocked_extra",
+          "review_limit"
+        ],
+        "title": "TeamSettingsWip",
+        "type": "object"
+      },
       "TeamStatusResponse": {
         "properties": {
           "cycle": {
@@ -6359,6 +6659,24 @@
           "must_change_password"
         ],
         "title": "UserPatchResponse",
+        "type": "object"
+      },
+      "UserRef": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "UserRef",
         "type": "object"
       },
       "UserResponse": {
@@ -9789,6 +10107,78 @@
         "summary": "List System Jobs",
         "tags": [
           "github"
+        ]
+      }
+    },
+    "/team/settings": {
+      "get": {
+        "description": "The WIP limits in effect, the env defaults, which ones a lead set (`overridden`), the\npersonal limits of active teammates and the last 20 changes, newest first. Everyone reads\nit; read-only, so no commit.",
+        "operationId": "get_team_settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamSettingsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Team Settings",
+        "tags": [
+          "team"
+        ]
+      },
+      "patch": {
+        "description": "A lead changes the WIP limits with the `revision` they loaded: only the fields sent change,\nnull goes back to the env default (`wip`) or removes a personal limit (`overrides`). A member\nis 403 `forbidden` before any check of the body; no `revision` is 422 `revision_required`, an\nold one 409 `stale_settings` (body adds the current `revision`); a bad value is 422\n`invalid_wip_limit` (body adds `field`, `min`, `max`), a bad person 422\n`invalid_wip_override` (body adds `user_id`). A patch that changes nothing keeps the\nrevision; every change is kept in `history`.",
+        "operationId": "patch_team_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeamSettingsPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamSettingsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Patch Team Settings",
+        "tags": [
+          "team"
         ]
       }
     },

@@ -109,13 +109,15 @@ _FTS_DDL = [
        END""",
 ]
 
-# Migration 0011's and 0013's append-only triggers (ADR 0005 follow-up: a trigger added by a
-# migration is mirrored here). `_truncate` drops them around its DELETEs and re-creates them.
+# Migration 0011's, 0013's and the flow migration's (5.4) append-only triggers (ADR 0005
+# follow-up: a trigger added by a migration is mirrored here). `_truncate` drops them around its DELETEs and re-creates them.
 _APPEND_ONLY_TRIGGERS = (
     "weekly_report_submissions_no_update",
     "weekly_report_submissions_no_delete",
     "doc_page_versions_no_update",
     "doc_page_versions_no_delete",
+    "team_settings_changes_no_update",
+    "team_settings_changes_no_delete",
 )
 _APPEND_ONLY_DDL = [
     "CREATE TRIGGER IF NOT EXISTS weekly_report_submissions_no_update "
@@ -130,6 +132,12 @@ _APPEND_ONLY_DDL = [
     "CREATE TRIGGER IF NOT EXISTS doc_page_versions_no_delete "
     "BEFORE DELETE ON doc_page_versions "
     "BEGIN SELECT RAISE(ABORT, 'doc_page_versions is append-only'); END;",
+    "CREATE TRIGGER IF NOT EXISTS team_settings_changes_no_update "
+    "BEFORE UPDATE ON team_settings_changes "
+    "BEGIN SELECT RAISE(ABORT, 'team_settings_changes is append-only'); END;",
+    "CREATE TRIGGER IF NOT EXISTS team_settings_changes_no_delete "
+    "BEFORE DELETE ON team_settings_changes "
+    "BEGIN SELECT RAISE(ABORT, 'team_settings_changes is append-only'); END;",
 ]
 
 

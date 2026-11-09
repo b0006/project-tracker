@@ -465,6 +465,24 @@ const injectedRtkApi = api
         query: () => ({ url: `/system/jobs` }),
         providesTags: ["github"],
       }),
+      getTeamSettings: build.query<
+        GetTeamSettingsApiResponse,
+        GetTeamSettingsApiArg
+      >({
+        query: () => ({ url: `/team/settings` }),
+        providesTags: ["team"],
+      }),
+      patchTeamSettings: build.mutation<
+        PatchTeamSettingsApiResponse,
+        PatchTeamSettingsApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/team/settings`,
+          method: "PATCH",
+          body: queryArg.teamSettingsPatch,
+        }),
+        invalidatesTags: ["team"],
+      }),
       teamStatus: build.query<TeamStatusApiResponse, TeamStatusApiArg>({
         query: () => ({ url: `/team/status` }),
         providesTags: ["team"],
@@ -837,6 +855,14 @@ export type SpecProgressApiArg = void;
 export type ListSystemJobsApiResponse =
   /** status 200 Successful Response */ JobState[];
 export type ListSystemJobsApiArg = void;
+export type GetTeamSettingsApiResponse =
+  /** status 200 Successful Response */ TeamSettingsResponse;
+export type GetTeamSettingsApiArg = void;
+export type PatchTeamSettingsApiResponse =
+  /** status 200 Successful Response */ TeamSettingsResponse;
+export type PatchTeamSettingsApiArg = {
+  teamSettingsPatch: TeamSettingsPatch;
+};
 export type TeamStatusApiResponse =
   /** status 200 Successful Response */ TeamStatusResponse;
 export type TeamStatusApiArg = void;
@@ -1679,6 +1705,58 @@ export type JobState = {
   last_run: JobRun | null;
   off_reason: ("needs_token" | "needs_token_and_hook") | null;
 };
+export type TeamSettingsWip = {
+  blocked_extra: number;
+  person_limit: number;
+  review_limit: number;
+};
+export type UserRef = {
+  id: number;
+  name: string;
+};
+export type TeamSettingsChangeOut = {
+  changed_at: string;
+  changed_by: UserRef;
+  field: string;
+  id: number;
+  new_value: number | null;
+  old_value: number | null;
+  subject_user: UserRef | null;
+};
+export type TeamSettingsOverridden = {
+  blocked_extra: boolean;
+  person_limit: boolean;
+  review_limit: boolean;
+};
+export type TeamSettingsOverrideOut = {
+  name: string;
+  person_limit: number;
+  updated_at: string;
+  updated_by: UserRef | null;
+  user_id: number;
+};
+export type TeamSettingsResponse = {
+  defaults: TeamSettingsWip;
+  history: TeamSettingsChangeOut[];
+  overridden: TeamSettingsOverridden;
+  overrides: TeamSettingsOverrideOut[];
+  revision: number;
+  updated_at: string | null;
+  updated_by: UserRef | null;
+  wip: TeamSettingsWip;
+};
+export type TeamSettingsPatch = {
+  overrides?: {
+    person_limit: number | null;
+    user_id: number;
+  }[];
+  revision?: number;
+  wip?: {
+    blocked_extra?: number | null;
+    person_limit?: number | null;
+    review_limit?: number | null;
+  };
+};
 export type TeamPerson = {
   avatar_color: string | null;
   blocked: TeamTicket[];
@@ -1904,6 +1982,9 @@ export const {
   useLazySpecProgressQuery,
   useListSystemJobsQuery,
   useLazyListSystemJobsQuery,
+  useGetTeamSettingsQuery,
+  useLazyGetTeamSettingsQuery,
+  usePatchTeamSettingsMutation,
   useTeamStatusQuery,
   useLazyTeamStatusQuery,
   useGetTicketDevelopmentQuery,
