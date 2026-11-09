@@ -868,3 +868,17 @@ async def test_a_dm_is_retried_after_one_ambiguous_answer_only(client, lead, mem
     assert (row.status, row.last_error, row.body_html) == ("failed", "unknown_outcome", None)
     await tick(api, now=row.not_before + timedelta(hours=1))
     assert len(api.sent_to(MEMBER_CHAT)) == 2
+
+
+async def test_turning_telegram_back_on_sends_no_old_dm(client, lead, member, login):
+    """deploy WR-03: rows that waited while Telegram was off (no client: only the fan-out ran)
+    fail `expired` once they have been due longer than TELEGRAM_DM_MAX_AGE."""
+    await seed_state()
+    await link(member, MEMBER_CHAT)
+    await _queue(client, await _signed_in(client, login, lead), [member])
+    await tick(None, now=NOW + timedelta(hours=1))  # Telegram off: nothing is sent
+    api = FakeBotApi()
+    await tick(api, now=NOW + settings.TELEGRAM_DM_MAX_AGE + timedelta(minutes=1))
+    assert api.sent_to(MEMBER_CHAT) == []
+    (row,) = await dm_rows()
+    assert (row.status, row.last_error, row.body_html) == ("failed", "expired", None)

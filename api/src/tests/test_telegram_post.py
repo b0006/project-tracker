@@ -691,3 +691,24 @@ async def test_repeated_supergroup_moves_are_bounded(three_parts, client):
         (2, "failed", "previous_part_failed"),
         (3, "failed", "previous_part_failed"),
     ]
+
+
+async def test_turning_telegram_back_on_posts_no_old_report(three_parts, client, lead, login):
+    """deploy WR-03: parts that waited more than 24 h (Telegram off or down) are never posted."""
+    await post(client, three_parts, confirm=True)
+    api = FakeBotApi()
+    await tick(api, now=T0 + telegram_outbox_service.TEAM_PART_MAX_AGE + timedelta(minutes=1))
+    assert api.sent_to(TEAM_CHAT) == []
+    assert await _statuses() == [
+        (1, "failed", "expired"),
+        (2, "failed", "previous_part_failed"),
+        (3, "failed", "previous_part_failed"),
+    ]
+    later = T0 + timedelta(hours=25)
+    with _travel(later):  # a fresh session: the morning's access token has expired
+        auth = await login(client, lead.username)
+    preview = (await post(client, auth, at=later)).json()
+    assert preview["posted"] is None  # the lead may post it again, due now
+    assert (await post(client, auth, confirm=True, at=later)).json()["queued"] == 3
+    await tick(api, now=later)
+    assert len(api.sent_to(TEAM_CHAT)) == 1

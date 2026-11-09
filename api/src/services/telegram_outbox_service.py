@@ -14,8 +14,11 @@ becomes a DM when:
   `ASSIGNEE_CHANGE` with them in `to - from`; every other event tags all assignees `assigned`,
   and those stay bell-only, Pitfall 1);
 - its user is active, not the system user, linked (`telegram_chat_id`) and has DMs on;
-- it is younger than `TELEGRAM_DM_MAX_AGE` (checked here only, against the notice's time, so an
-  outage never floods anyone and a row held for the night still goes, Pitfall 18).
+- it is younger than `TELEGRAM_DM_MAX_AGE` (against the notice's time, so an outage never floods
+  anyone and a row held for the night still goes, Pitfall 18). The claim checks the age again:
+  a row that has been due for longer than `TELEGRAM_DM_MAX_AGE` (Telegram was off or down) fails
+  `expired`, and so does a team part due for more than `TEAM_PART_MAX_AGE` (24 h), so turning
+  Telegram back on sends nothing old (deploy WR-03).
 
 A new row is due at `dm_not_before`: now, or the user's last sent DM plus
 `TELEGRAM_DM_MIN_INTERVAL_SECONDS` (D-10), moved to the end of the quiet hours
@@ -107,6 +110,11 @@ GITHUB_ACTOR_NAME = "GitHub"
 _ERROR_MAX = 64
 # Team report parts go out in order, at least this far apart (D-10: a group takes 20 a minute).
 TEAM_PART_GAP = timedelta(seconds=3)
+# A team part still waiting this long after it became due is never sent (deploy WR-03): turning
+# Telegram back on, or a long outage, must not post an old report. DMs use TELEGRAM_DM_MAX_AGE.
+TEAM_PART_MAX_AGE = timedelta(hours=24)
+# `last_error` of a row that waited too long to be sent.
+EXPIRED = "expired"
 # `last_error` of a team part (A7, A8): the parts after a failed one, and a part that may or may
 # not have arrived (a read timeout after the send, or a worker that died mid-send).
 PREVIOUS_PART_FAILED = "previous_part_failed"
@@ -369,10 +377,23 @@ async def _skip_pending(db: AsyncSession, user_id: int | None, *, error: str) ->
     )
 
 
+async def _expire_dms(db: AsyncSession, *, now: datetime) -> None:
+    """Due `dm` rows that became due more than `TELEGRAM_DM_MAX_AGE` ago fail `expired`, body
+    nulled (deploy WR-03): after Telegram was off or down for hours, nothing old is sent. A row
+    held for the night is due at the window's end, so the hold itself never expires it."""
+    await db.execute(
+        update(OutboundTelegram)
+        .where(_due_dm(now) & (OutboundTelegram.not_before < now - settings.TELEGRAM_DM_MAX_AGE))
+        .values(status="failed", body_html=None, lease_until=None, last_error=EXPIRED)
+    )
+
+
 async def claim_next_dm(db: AsyncSession, *, now: datetime) -> DmClaim | None:
     """Claim the due `dm` rows of the user with the oldest due row: `sending`, a lease, one more
-    attempt. A user who may no longer get DMs has their pending rows `skipped` (Pitfall 19) and
-    the search goes on. None when nothing is due. Only flushes."""
+    attempt. Rows that have been due longer than `TELEGRAM_DM_MAX_AGE` fail `expired` first
+    (deploy WR-03). A user who may no longer get DMs has their pending rows `skipped` (Pitfall
+    19) and the search goes on. None when nothing is due. Only flushes."""
+    await _expire_dms(db, now=now)
     while True:
         first = (
             await db.execute(
@@ -924,6 +945,30 @@ async def _fail_other_generations(db: AsyncSession, *, gen: int) -> None:
             await _fail_part(db, row, telegram_service.CHAT_CHANGED)
 
 
+async def _expire_team_parts(db: AsyncSession, *, now: datetime) -> None:
+    """Pending parts due for more than `TEAM_PART_MAX_AGE` fail `expired`, with the rest of their
+    posting (deploy WR-03): an old report is never posted when Telegram comes back. The lead may
+    post it again, which makes it due now."""
+    stale = (
+        (
+            await db.execute(
+                select(OutboundTelegram)
+                .where(
+                    (OutboundTelegram.kind == "team_report")
+                    & (OutboundTelegram.status == "pending")
+                    & (OutboundTelegram.not_before < now - TEAM_PART_MAX_AGE)
+                )
+                .order_by(OutboundTelegram.part)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for row in stale:
+        if row.status == "pending":
+            await _fail_part(db, row, EXPIRED)
+
+
 async def claim_next_team_part(db: AsyncSession, *, now: datetime) -> TeamPartClaim | None:
     """Claim the next team report part (D-10, D-11). One posting at a time (outbox WR-02): the
     oldest posting with a part still `pending` or `sending` is the only one served, so two
@@ -939,6 +984,7 @@ async def claim_next_team_part(db: AsyncSession, *, now: datetime) -> TeamPartCl
         return None
     gen = state_row.team_binding_gen or 0
     await _fail_other_generations(db, gen=gen)
+    await _expire_team_parts(db, now=now)
     last = await _last_team_sent(db)
     if last is not None and now - last < TEAM_PART_GAP:
         await db.flush()
