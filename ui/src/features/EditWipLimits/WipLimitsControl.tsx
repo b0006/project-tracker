@@ -111,6 +111,9 @@ const without = <K extends string | number>(errors: Partial<Record<K, string>>, 
 
 const prefill = (s: TeamSettings) => Math.min(s.wip.person_limit + 1, OVERRIDE_RANGE.max)
 
+const inOverrideRange = (v: number | null): v is number =>
+  v !== null && Number.isInteger(v) && v >= OVERRIDE_RANGE.min && v <= OVERRIDE_RANGE.max
+
 interface Props {
   /** The Team status roster (active, non-system people) in roster order. */
   people: Person[]
@@ -201,14 +204,24 @@ const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
   }
 
   const wip = changedWip(base, form)
-  const overrides = changedOverrides(base, staged)
   const wipChanged = Object.keys(wip).length > 0
   // A pending Add-override selection (a teammate picked or a number typed, not yet added) is
   // staged too: a refetch must not wipe it, and Discard changes clears it.
   const pendingAdd = addUser !== undefined || addValue !== prefill(base)
+  // A complete Add row (a teammate and a number in range) is saved with the rest, as if Add
+  // override had been clicked; an incomplete one blocks Save until it is added or cleared, so
+  // nothing the form shows as staged is silently dropped.
+  const addPerson = people.find((p) => p.id === addUser)
+  const pendingRow: StagedOverride | null =
+    addPerson && inOverrideRange(addValue) && !staged.some((o) => o.user_id === addPerson.id)
+      ? { user_id: addPerson.id, name: addPerson.name, value: addValue }
+      : null
+  const addBlocks = pendingAdd && pendingRow === null
+  const toSave = pendingRow ? [...staged, pendingRow] : staged
+  const overrides = changedOverrides(base, toSave)
   const dirty = wipChanged || overrides.length > 0 || pendingAdd
-  // What Save would send; a pending Add row alone sends nothing.
-  const sendable = wipChanged || overrides.length > 0
+  // What Save would send; never while an incomplete Add row is pending.
+  const sendable = !addBlocks && (wipChanged || overrides.length > 0)
 
   // Only a newer revision replaces the form, and only while nothing is staged: a same-revision
   // refetch (any ticket write invalidates 'team') carries the same values, a refetch never drops
@@ -235,12 +248,16 @@ const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
     setRowErrors((prev) => without(prev, userId))
   }
 
+  const clearAdd = () => {
+    setAddUser(undefined)
+    setAddValue(prefill(base))
+  }
+
   const addOverride = () => {
     const person = people.find((p) => p.id === addUser)
     if (!person || addValue === null) return
     setStaged((prev) => [...prev, { user_id: person.id, name: person.name, value: addValue }])
-    setAddUser(undefined)
-    setAddValue(prefill(base))
+    clearAdd()
   }
 
   const discard = () => {
@@ -264,7 +281,7 @@ const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
   }
 
   /** Client checks: an empty field shows its range line and nothing is sent. */
-  const checkEmpty = (): boolean => {
+  const checkEmpty = (staged: StagedOverride[]): boolean => {
     const fe: Partial<Record<WipLimitField, string>> = {}
     for (const f of WIP_LIMIT_FIELDS) {
       if (!form[f].reset && form[f].value === null) fe[f] = emptyLine(WIP_LIMIT_RANGES[f])
@@ -278,7 +295,7 @@ const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
   }
 
   /** Server codes land on their field or row (UI-SPEC §5 Errors); the rest are toasts. */
-  const showServerError = (error: unknown) => {
+  const showServerError = (error: unknown, staged: StagedOverride[]) => {
     const code = getErrorCode(error)
     const extra = getErrorExtra(error)
     const userId = typeof extra.user_id === 'number' ? extra.user_id : undefined
@@ -315,8 +332,13 @@ const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
 
   const save = async () => {
     if (busy.current || saving || !sendable) return
-    if (!checkEmpty()) return
+    if (!checkEmpty(toSave)) return
     busy.current = true
+    // The complete Add row joins the staged list now, so a refusal lands on its row.
+    if (pendingRow) {
+      setStaged(toSave)
+      clearAdd()
+    }
     const body: TeamSettingsPatch = { revision: base.revision }
     if (wipChanged) body.wip = wip
     if (overrides.length > 0) body.overrides = overrides
@@ -326,7 +348,7 @@ const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
       setExpanded(false)
       message.success('WIP limits saved.')
     } catch (e) {
-      showServerError(e)
+      showServerError(e, toSave)
     } finally {
       busy.current = false
     }
@@ -449,9 +471,15 @@ const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
         loading={saving}
         block={phone}
         onClick={() => void save()}
+        aria-describedby={addBlocks ? 'wip-add-pending' : undefined}
       >
         Save limits
       </Button>
+      {addBlocks && (
+        <Text type="secondary" style={small} id="wip-add-pending">
+          Add or clear the new override first.
+        </Text>
+      )}
     </Flex>
   )
 
@@ -521,7 +549,9 @@ const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
           optionFilterProp="label"
           options={options}
           value={addUser}
-          onChange={(v: number) => setAddUser(v)}
+          allowClear
+          // Clearing the teammate clears the whole Add row (its number goes back to the prefill).
+          onChange={(v: number | undefined) => (v === undefined ? clearAdd() : setAddUser(v))}
           disabled={saving}
           style={controlWidth(200)}
         />

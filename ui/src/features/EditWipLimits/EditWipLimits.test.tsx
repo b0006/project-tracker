@@ -444,12 +444,110 @@ describe('WipLimitsControl', () => {
     const select = screen.getByLabelText('Teammate').closest('.ant-select') as HTMLElement
     expect(within(select).getByText('Andrew')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Add override' })).toBeEnabled()
-    // Staged, but nothing to send yet: Discard changes clears it, Save limits stays off.
+    // Staged and complete, so Save limits would save it; Discard changes clears it.
     expect(screen.getByText(/^Unsaved changes/)).toBeInTheDocument()
-    expect(saveButton()).toBeDisabled()
+    expect(saveButton()).toBeEnabled()
     fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }))
     expect(screen.getByLabelText('New personal limit')).toHaveValue('2')
     expect(screen.getByRole('button', { name: 'Add override' })).toBeDisabled()
+    expect(saveButton()).toBeDisabled()
+  })
+
+  it('saves a complete pending Add row with the rest, as if Add override had been clicked', async () => {
+    serve(
+      (path, method) =>
+        path === '/team/settings' && method === 'PATCH'
+          ? json(200, settings({ wip: { ...DEFAULTS, person_limit: 3 }, revision: 2 }))
+          : undefined,
+    )
+    renderControl('lead')
+    await screen.findByLabelText('Per person')
+    type('Per person', '3')
+    openOverrides()
+    await pickOption('Teammate', 'Andrew')
+    type('New personal limit', '4')
+    expect(screen.queryByText('Add or clear the new override first.')).not.toBeInTheDocument()
+    fireEvent.click(saveButton())
+
+    expect(await screen.findByText('WIP limits saved.')).toBeInTheDocument()
+    expect(patches()).toHaveLength(1)
+    expect(patches()[0].body).toEqual({
+      revision: 1,
+      wip: { person_limit: 3 },
+      overrides: [{ user_id: 1, person_limit: 4 }],
+    })
+  })
+
+  it('saves a complete Add row when it is the only change', async () => {
+    serve(
+      (path, method) =>
+        path === '/team/settings' && method === 'PATCH'
+          ? json(200, settings({ revision: 2 }))
+          : undefined,
+    )
+    renderControl('lead')
+    await screen.findByText('Per-person limits')
+    openOverrides()
+    await pickOption('Teammate', 'Olya')
+    expect(saveButton()).toBeEnabled()
+    fireEvent.click(saveButton())
+    expect(await screen.findByText('WIP limits saved.')).toBeInTheDocument()
+    expect(patches()[0].body).toEqual({
+      revision: 1,
+      overrides: [{ user_id: 2, person_limit: 2 }],
+    })
+  })
+
+  it('puts a refused pending Add row on its own row', async () => {
+    serve(
+      (path, method) =>
+        path === '/team/settings' && method === 'PATCH'
+          ? json(422, { detail: 'no', code: 'invalid_wip_override', user_id: 3 })
+          : undefined,
+    )
+    renderControl('lead')
+    await screen.findByText('Per-person limits')
+    openOverrides()
+    await pickOption('Teammate', 'Ivan')
+    fireEvent.click(saveButton())
+    const line = "That person can't get a personal limit. Pick an active teammate."
+    const row = (await screen.findByText(line)).closest('[data-override-row]') as HTMLElement
+    expect(within(row).getByLabelText("Ivan's limit")).toHaveValue('2')
+  })
+
+  it('blocks Save limits with a hint while the Add row is incomplete, until it is cleared', async () => {
+    serve()
+    renderControl('lead')
+    await screen.findByLabelText('Per person')
+    type('Review queue', '6')
+    openOverrides()
+    await pickOption('Teammate', 'Andrew')
+    type('New personal limit', '')
+
+    const hint = 'Add or clear the new override first.'
+    expect(screen.getByText(hint)).toBeInTheDocument()
+    expect(saveButton()).toBeDisabled()
+    expect(saveButton()).toHaveAttribute('aria-describedby', 'wip-add-pending')
+    fireEvent.click(saveButton())
+    expect(patches()).toHaveLength(0)
+
+    // Clearing the teammate clears the whole row: the number goes back to the prefill.
+    const select = screen.getByLabelText('Teammate').closest('.ant-select') as HTMLElement
+    fireEvent.mouseDown(select.querySelector('.ant-select-clear') as HTMLElement)
+    await waitFor(() => expect(screen.queryByText(hint)).not.toBeInTheDocument())
+    expect(screen.getByLabelText('New personal limit')).toHaveValue('2')
+    expect(saveButton()).toBeEnabled()
+  })
+
+  it('blocks Save limits while a number is typed in the Add row with no teammate', async () => {
+    serve()
+    renderControl('lead')
+    await screen.findByLabelText('Per person')
+    type('Review queue', '6')
+    openOverrides()
+    type('New personal limit', '4')
+    expect(screen.getByText('Add or clear the new override first.')).toBeInTheDocument()
+    expect(saveButton()).toBeDisabled()
   })
 
   it('never lets an older cached answer replace the one a save returned', async () => {
