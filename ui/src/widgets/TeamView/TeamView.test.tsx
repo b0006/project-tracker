@@ -36,6 +36,7 @@ const person = (over: Partial<TeamPerson> = {}): TeamPerson => ({
   free: false,
   suggested_next: null,
   open_prs: [],
+  wip: { count: 0, limit: 1, over: false },
   ...over,
 })
 
@@ -153,6 +154,74 @@ const openPr = (number: number, title: string, over: Partial<TeamPr> = {}): Team
   requested_on: null,
   updated_at: '2026-11-12T10:00:00Z',
   ...over,
+})
+
+describe('PersonCard: WIP tags (D-07, D-01c, UI-SPEC U10)', () => {
+  const OVER = 'Over WIP: 2 tickets in progress or blocked; the limit is 1. Taking more still works.'
+  const LIMIT = 'A lead set a personal WIP limit of 2 (team limit 1).'
+
+  it('marks a person over WIP with the red tag in the name row, after You and Free', () => {
+    renderIn(
+      <PersonCard
+        person={person({ free: true, wip: { count: 2, limit: 1, over: true } })}
+        today={TODAY}
+        isMe
+        personalLimit={{ limit: 2, teamLimit: 1 }}
+      />,
+    )
+    const over = screen.getByRole('img', { name: OVER })
+    expect(over).toHaveTextContent('Over WIP · 2/1')
+    const limit = screen.getByRole('img', { name: LIMIT })
+    const row = over.parentElement as HTMLElement
+    // One wrapping row with the name: name, You, Free, Over WIP, limit N.
+    expect(row).toHaveClass('ant-flex-wrap-wrap')
+    expect(Array.from(row.children).map((c) => c.textContent)).toEqual([
+      'Anna',
+      'You',
+      'Free',
+      'Over WIP · 2/1',
+      'limit 2',
+    ])
+    expect(limit.parentElement).toBe(row)
+  })
+
+  it('shows no Over WIP tag and no count for a person within the limit', () => {
+    renderIn(
+      <PersonCard
+        person={person({ current: [ticket(11, 'Login page')], wip: { count: 1, limit: 1, over: false } })}
+        today={TODAY}
+        isMe={false}
+      />,
+    )
+    expect(screen.queryByText(/Over WIP/)).not.toBeInTheDocument()
+    expect(screen.queryByText('1/1')).not.toBeInTheDocument()
+    expect(screen.queryByText(/^limit /)).not.toBeInTheDocument()
+  })
+
+  it('shows the limit marker only when the page passes a personal limit', () => {
+    renderIn(
+      <PersonCard person={person()} today={TODAY} isMe={false} personalLimit={{ limit: 2, teamLimit: 1 }} />,
+    )
+    expect(screen.getByRole('img', { name: LIMIT })).toHaveTextContent('limit 2')
+    expect(screen.queryByText(/Over WIP/)).not.toBeInTheDocument()
+  })
+
+  it('keeps Take enabled on my card while I am over (soft, D-07)', () => {
+    renderIn(
+      <PersonCard
+        person={person({
+          free: true,
+          suggested_next: ticket(31, 'Fix the login page'),
+          wip: { count: 2, limit: 1, over: true },
+        })}
+        today={TODAY}
+        isMe
+        renderTake={(t) => <button type="button">{`Take ${t.key}`}</button>}
+      />,
+    )
+    expect(screen.getByRole('img', { name: OVER })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Take UL-31' })).toBeEnabled()
+  })
 })
 
 describe('PersonCard: Open PRs (D-26, U10)', () => {

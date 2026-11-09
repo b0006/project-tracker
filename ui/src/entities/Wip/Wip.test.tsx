@@ -8,6 +8,8 @@ import { authReducer } from '@/entities/User'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
 import {
+  LimitOverrideTag,
+  OverWipTag,
   ReviewQueueAlert,
   WipHistoryPopover,
   wipLimitsSentence,
@@ -211,5 +213,54 @@ describe('ReviewQueueAlert (D-07, UI-SPEC U8, U9)', () => {
       'href',
       '/active?status=IN_REVIEW',
     )
+  })
+})
+
+describe('OverWipTag (D-07, UI-SPEC U10)', () => {
+  const MEANING = '2 tickets in progress or blocked; the limit is 1. Taking more still works.'
+
+  it('reads "Over WIP · 2/1" in red outlined with a warning icon, its meaning as the label', () => {
+    render(<OverWipTag count={2} limit={1} />)
+    const tag = screen.getByRole('img', { name: `Over WIP: ${MEANING}` })
+    expect(tag).toHaveTextContent('Over WIP · 2/1')
+    expect(tag).toHaveClass('ant-tag-error')
+    expect(tag).toHaveClass('ant-tag-outlined')
+    const icon = tag.querySelector('.anticon-warning')
+    expect(icon).not.toBeNull()
+    expect(icon).toHaveAttribute('aria-hidden', 'true')
+  })
+
+  it('explains it in a tooltip: taking more still works', async () => {
+    render(<OverWipTag count={2} limit={1} />)
+    fireEvent.mouseEnter(screen.getByRole('img', { name: /^Over WIP/ }))
+    expect(await screen.findByText(MEANING)).toBeInTheDocument()
+  })
+
+  it('uses the singular for one ticket', () => {
+    render(<OverWipTag count={1} limit={0} />)
+    expect(
+      screen.getByRole('img', {
+        name: 'Over WIP: 1 ticket in progress or blocked; the limit is 0. Taking more still works.',
+      }),
+    ).toHaveTextContent('Over WIP · 1/0')
+  })
+})
+
+describe('LimitOverrideTag (D-01c, UI-SPEC U10)', () => {
+  const MEANING = 'A lead set a personal WIP limit of 2 (team limit 1).'
+
+  it('reads "limit 2" as a neutral outlined tag with no icon, its meaning as the label', () => {
+    render(<LimitOverrideTag limit={2} teamLimit={1} />)
+    const tag = screen.getByRole('img', { name: MEANING })
+    expect(tag).toHaveTextContent(/^limit 2$/)
+    expect(tag).toHaveClass('ant-tag-outlined')
+    expect(tag.className).not.toMatch(/ant-tag-(error|red|volcano|warning)/)
+    expect(tag.querySelector('.anticon')).toBeNull()
+  })
+
+  it('explains who set it in a tooltip', async () => {
+    render(<LimitOverrideTag limit={2} teamLimit={1} />)
+    fireEvent.mouseEnter(screen.getByRole('img', { name: MEANING }))
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(MEANING)
   })
 })

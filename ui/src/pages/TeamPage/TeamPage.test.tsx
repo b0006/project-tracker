@@ -497,3 +497,67 @@ describe('TeamPage: review queue banner (D-07, UI-SPEC §4)', () => {
     ).toBeEnabled()
   })
 })
+
+describe('TeamPage: Over WIP and limit N on the person cards (D-07, D-01c)', () => {
+  const overStatus = () =>
+    teamStatus({
+      people: [
+        person(3, 'Boris', { current: [ticket(11, 'Login page')], wip: { count: 1, limit: 1, over: false } }),
+        person(7, 'Zoe', {
+          current: [ticket(13, 'Board filters'), ticket(14, 'Avatars')],
+          wip: { count: 3, limit: 2, over: true },
+        }),
+        person(2, 'Anna', { free: true }),
+      ],
+    })
+  const zoeOverride = () => ({
+    ...teamSettings(),
+    overrides: [
+      {
+        user_id: 7,
+        name: 'Zoe',
+        person_limit: 2,
+        updated_at: '2026-11-08T11:02:00Z',
+        updated_by: { id: 1, name: 'Andrew' },
+      },
+    ],
+  })
+
+  it("marks who is over WIP and who has a personal limit, from team status and the settings", async () => {
+    serve((path) => {
+      if (path === '/team/status') return json(200, overStatus())
+      if (path === '/team/settings') return json(200, zoeOverride())
+      return undefined
+    })
+    renderPage()
+    await screen.findByText('@zoe')
+    const zoe = cardOf('zoe')
+    expect(within(zoe).getByText('Over WIP · 3/2')).toBeInTheDocument()
+    expect(
+      await within(zoe).findByRole('img', {
+        name: 'A lead set a personal WIP limit of 2 (team limit 1).',
+      }),
+    ).toHaveTextContent('limit 2')
+    for (const name of ['boris', 'anna']) {
+      expect(within(cardOf(name)).queryByText(/Over WIP/)).not.toBeInTheDocument()
+      expect(within(cardOf(name)).queryByText(/^limit /)).not.toBeInTheDocument()
+    }
+    // One settings request for the control and the markers (RTK dedupes the cache entry).
+    expect(requests.filter((r) => r.path === '/team/settings')).toHaveLength(1)
+  })
+
+  it('renders the cards without any limit marker when the settings fail', async () => {
+    serve((path) => {
+      if (path === '/team/status') return json(200, overStatus())
+      if (path === '/team/settings') return json(500, { detail: 'boom', code: 'internal' })
+      return undefined
+    })
+    renderPage()
+    await screen.findByText('@zoe')
+    expect(within(cardOf('zoe')).getByText('Over WIP · 3/2')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(requests.some((r) => r.path === '/team/settings')).toBe(true),
+    )
+    expect(screen.queryByText(/^limit \d/)).not.toBeInTheDocument()
+  })
+})
