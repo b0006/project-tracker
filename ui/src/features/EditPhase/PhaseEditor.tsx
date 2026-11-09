@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Alert,
   App,
@@ -42,6 +42,7 @@ import {
   formValuesOf,
   loopMessage,
   nextBacklogNum,
+  nextWholeNum,
   normaliseSpecLabel,
   numError,
   toCreateBody,
@@ -112,6 +113,10 @@ const EditorDrawer = ({ mode, phase, phases: seed = [], open, onClose }: Props) 
   const [initial] = useState(() =>
     editing && phase ? formValuesOf(phase) : createDefaults(seed),
   )
+  // The default number the form holds now. The seed can miss phases (the overview leaves out
+  // Done phases older than the last 8, and it is empty before GET /roadmap answers), so the
+  // default is recomputed from the full list once it arrives, until the lead picks a number.
+  const defaultNum = useRef(initial.num)
   const [backlog, setBacklog] = useState(() => isBacklogNum(initial.num))
   const [notice, setNotice] = useState<Notice>(null)
   const [stale, setStale] = useState(false)
@@ -122,6 +127,14 @@ const EditorDrawer = ({ mode, phase, phases: seed = [], open, onClose }: Props) 
   const themeValue = Form.useWatch('theme', form) ?? ''
   const scope = Form.useWatch('scope', form) ?? ''
   const numValue = Form.useWatch('num', form) ?? initial.num
+
+  useEffect(() => {
+    if (editing || !list) return
+    if (form.isFieldTouched('num') || form.getFieldValue('num') !== defaultNum.current) return
+    const num = nextWholeNum(list.phases)
+    defaultNum.current = num
+    form.setFieldsValue({ num })
+  }, [editing, list, form])
 
   const small = { fontSize: token.fontSizeSM }
   const readValues = (): PhaseFormValues => ({ ...initial, ...form.getFieldsValue(true) })
@@ -166,7 +179,8 @@ const EditorDrawer = ({ mode, phase, phases: seed = [], open, onClose }: Props) 
   const isDirty = () => {
     const values = readValues()
     if (editing && base) return Object.keys(changedFields(base, values)).length > 0
-    return Object.keys(bodyDiff(toCreateBody(initial), toCreateBody(values))).length > 0
+    const start = { ...initial, num: defaultNum.current }
+    return Object.keys(bodyDiff(toCreateBody(start), toCreateBody(values))).length > 0
   }
 
   /**

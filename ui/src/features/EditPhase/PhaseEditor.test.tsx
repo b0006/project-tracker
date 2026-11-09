@@ -144,6 +144,8 @@ interface Setup {
   labels?: string[]
   /** Answers to POST/PATCH in turn (the last repeats). */
   write?: Reply | Reply[]
+  /** GET /phases answers only once this settles. */
+  listGate?: Promise<unknown>
 }
 
 const makeStore = () => {
@@ -157,7 +159,7 @@ const makeStore = () => {
 
 /** `phaseReplies` answer GET /phases/{num} per number, in turn (the last repeats). */
 const mockApi = (
-  { list = [...ROWS, ...BACKLOG], labels = [], write }: Setup = {},
+  { list = [...ROWS, ...BACKLOG], labels = [], write, listGate }: Setup = {},
   phaseReplies: Record<string, PhaseDetail[]> = {},
 ) => {
   const writeQueue = Array.isArray(write) ? [...write] : write ? [write] : []
@@ -170,7 +172,10 @@ const mockApi = (
     const path = url.pathname.replace(/^\/api\/v1/, '')
     if (req.method === 'GET') {
       gets.push(`${path}${url.search}`)
-      if (path === '/phases') return json(200, { phases: list })
+      if (path === '/phases') {
+        await listGate
+        return json(200, { phases: list })
+      }
       if (path === '/labels') return json(200, labels)
       const queue = path.startsWith('/phases/')
         ? phaseQueues[decodeURIComponent(path.slice('/phases/'.length))]
@@ -322,6 +327,37 @@ describe('PhaseEditor: create (tracer)', () => {
     expect(screen.queryByText('Discard your changes?')).toBeNull()
     expect(document.querySelector('.ant-drawer-open')).not.toBeNull()
     expect(writes).toHaveLength(1)
+  })
+
+  it('takes the default number from the full list when the seed misses phases', async () => {
+    // Opened before GET /roadmap answered: the seed is empty, the full list has 1-15.
+    renderCreate({}, [])
+    const dialog = await openCreate()
+    await waitFor(() => expect(screen.getByLabelText('Number')).toHaveValue('16'))
+    // The recomputed default is not a change: closing asks nothing.
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Discard draft' }))
+    await waitFor(() => expect(document.querySelector('.ant-drawer-open')).toBeNull())
+    expect(screen.queryByText('Discard your changes?')).toBeNull()
+  })
+
+  it('keeps a number the lead typed when the full list arrives', async () => {
+    let release = () => {}
+    const listGate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    renderCreate({ listGate }, [row('3')])
+    const dialog = await openCreate()
+    expect(screen.getByLabelText('Number')).toHaveValue('4')
+    type('Number', '7')
+    await waitFor(() => expect(gets).toContain('/phases?view=all'))
+    release()
+    // The Park button names the full list's next 999.x once it has landed.
+    expect(
+      await within(dialog).findByRole('button', { name: 'Park it in the backlog instead (999.14)' }),
+    ).toBeInTheDocument()
+    await flush()
+    expect(screen.getByLabelText('Number')).toHaveValue('7')
+    expect(within(dialog).getByText('New phase')).toBeInTheDocument()
   })
 
   it('defaults to 1 on an empty roadmap', async () => {
