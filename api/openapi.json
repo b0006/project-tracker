@@ -9088,7 +9088,7 @@
         ]
       },
       "put": {
-        "description": "Post or edit today's daily. The first save of the day creates it (revision 1, whatever\nrevision is sent); an edit needs the revision you loaded.",
+        "description": "Post or edit today's daily. The first save of the day creates it (revision 1) and sends\nno revision; a revision with no post today was loaded before the team day turned and is 409\n`stale_daily` (body `revision: null`). An edit needs the revision you loaded.",
         "operationId": "put_my_daily",
         "requestBody": {
           "content": {

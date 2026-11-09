@@ -143,6 +143,23 @@ async def test_editing_today_needs_the_revision_and_keeps_untouched_sections(as_
         )
 
 
+async def test_a_confirm_with_yesterdays_revision_is_stale_after_midnight(as_user, alice):
+    """Previewed on Tuesday at 23:59 Moscow, confirmed at 00:01 on Wednesday: Tuesday's revision
+    names no post of Wednesday, so the confirm is `stale_daily`, not a copy of Tuesday's text."""
+    with _travel(datetime(2026, 11, 10, 20, 58, tzinfo=UTC)):  # 23:58 Moscow, Tuesday
+        as_user(alice)
+        await m.post_daily(progress="Tuesday", confirm=True)
+        preview = await m.post_daily(blocker="жду API")
+        assert preview["revision"] == 1
+    with (
+        _travel(datetime(2026, 11, 10, 21, 1, tzinfo=UTC)),  # 00:01 Moscow, Wednesday
+        pytest.raises(m.ToolError, match=r"\(code: stale_daily\)"),
+    ):
+        await m.post_daily(blocker="жду API", revision=1, confirm=True)
+    [row] = await _posts()
+    assert (row.day, row.progress_md, row.blocker_md) == (TUESDAY, "Tuesday", "")
+
+
 async def test_post_daily_is_the_token_owners_own_and_saves_an_echoed_section_plainly(
     as_user, alice, bob
 ):

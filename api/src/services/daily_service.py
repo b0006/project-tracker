@@ -270,6 +270,14 @@ def _check_revision(row: DailyPost, revision: int | None) -> None:
         )
 
 
+def _new_day_conflict() -> ConflictError:
+    return ConflictError(
+        "stale_daily",
+        "A new team day has started: the daily you loaded was yesterday's. Reload it.",
+        extra={"revision": None},
+    )
+
+
 async def save_my_post(
     db: AsyncSession,
     *,
@@ -285,8 +293,9 @@ async def save_my_post(
     flush. A section passed as None keeps today's current text ("" when there is no post).
 
     Order: the content checks (`validate_post`), then the revision: with no post today the save
-    creates it (revision 1) whatever revision is sent; editing needs the loaded revision (422
-    `revision_required`, 409 `stale_daily` with the current `revision`). `apply=False` runs the
+    creates it (revision 1) when no revision is sent, and a sent one is 409 `stale_daily` with
+    `revision: null` (it was loaded before the team day turned); editing needs the loaded
+    revision (422 `revision_required`, 409 `stale_daily` with the current `revision`). `apply=False` runs the
     content checks only, writes nothing and returns the would-be post with today's current
     revision (None while there is no post), so a caller can preview and then confirm with it."""
     if actor.is_system:  # belt and braces: the system user never signs in
@@ -332,6 +341,11 @@ async def save_my_post(
         )
 
     if row is None:
+        if revision is not None:
+            # A revision the client loaded can only name an existing post, so with no post today
+            # it is yesterday's: the team day turned since the load (D-10). Refuse it rather than
+            # copy yesterday's text into a new post for today.
+            raise _new_day_conflict()
         row = DailyPost(
             user_id=actor.id,
             day=day,

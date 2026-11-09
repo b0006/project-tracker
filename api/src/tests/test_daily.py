@@ -238,7 +238,13 @@ async def test_the_day_turns_at_team_midnight(client, alice, login):
         assert tuesday["day"] == TUESDAY.isoformat()
 
     with _travel(_at_utc(21, 0)):  # 00:00 Moscow, Wednesday
+        # Tuesday's revision is stale on Wednesday: no copy of Tuesday's text into a new post.
         r = await _put(client, auth, progress="Early Wednesday", revision=tuesday["revision"])
+        assert r.status_code == 409, r.text
+        assert r.json()["code"] == "stale_daily"
+        assert r.json()["revision"] is None
+        # Reloaded: no revision for a new day, so it creates Wednesday's post.
+        r = await _put(client, auth, progress="Early Wednesday")
         assert r.status_code == 200, r.text
         wednesday = r.json()
         assert wednesday["day"] == "2026-11-11"
@@ -250,6 +256,20 @@ async def test_the_day_turns_at_team_midnight(client, alice, login):
         (alice.id, TUESDAY, "Late Tuesday", "", "", 1),
         (alice.id, date(2026, 11, 11), "Early Wednesday", "", "", 1),
     ]
+
+
+async def test_a_revision_with_no_post_today_is_stale_and_saves_nothing(client, alice, login):
+    with _travel(TUESDAY_1042):
+        auth = await login(client, alice.username)
+        r = await _put(client, auth, progress="First of the day", revision=1)
+        assert r.status_code == 409, r.text
+        body = r.json()
+        assert body["code"] == "stale_daily"
+        assert body["revision"] is None
+        assert await _posts() == []
+        r = await _put(client, auth, progress="First of the day")
+        assert r.status_code == 200, r.text
+        assert r.json()["revision"] == 1
 
 
 async def test_on_time_is_the_first_save_before_the_due_time(client, alice, bob, login):

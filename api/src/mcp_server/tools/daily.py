@@ -63,9 +63,9 @@ async def post_daily(
       is `post_daily(blocker="…")`; "" clears a section. Ticket keys like UL-42 in the text
       link the post to those tickets (every key must exist); a ticket named in Blocker shows
       as stuck in the team views
-    - revision: not needed for the first post of the day; editing today's post needs the
+    - revision: leave it out for the first post of the day; editing today's post needs the
       revision from the preview. A stale one (`stale_daily`) means the post changed elsewhere,
-      so preview again
+      or the team day turned since the preview (then `revision` is null), so preview again
     The result has `applied`, `day`, `revision`, `posted_at` (the first save), `on_time`
     (posted before the team's due time), the three sections and `tickets` (key, title, status,
     section) wrapped as untrusted data, and the Daily page `url`. There is no delete."""

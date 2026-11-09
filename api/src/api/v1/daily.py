@@ -54,8 +54,9 @@ async def put_my_daily(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> DailyPost:
-    """Post or edit today's daily. The first save of the day creates it (revision 1, whatever
-    revision is sent); an edit needs the revision you loaded."""
+    """Post or edit today's daily. The first save of the day creates it (revision 1) and sends
+    no revision; a revision with no post today was loaded before the team day turned and is 409
+    `stale_daily` (body `revision: null`). An edit needs the revision you loaded."""
     post = await daily_service.save_my_post(
         db,
         actor=current_user,
