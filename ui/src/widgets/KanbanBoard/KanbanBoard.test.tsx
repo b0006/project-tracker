@@ -1,6 +1,6 @@
 import { configureStore } from '@reduxjs/toolkit'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { App } from 'antd'
+import { App, theme } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -52,7 +52,11 @@ const ticket = (id: number, over: Partial<Ticket> = {}): Ticket =>
     ...over,
   }) as Ticket
 
-const USERS: unknown[] = []
+// Olya and Ivan are on the roster; id 9 is not (an unknown name reads "a teammate").
+const USERS = [
+  { id: 7, name: 'Olya', username: 'olya', role: 'member', is_active: true },
+  { id: 8, name: 'Ivan', username: 'ivan', role: 'member', is_active: true },
+]
 
 const W46 = {
   cycle: {
@@ -86,7 +90,7 @@ const wipBody = (
 
 const fetchMock = vi.fn()
 
-// The `/wip` answer for the next render; null answers 500.
+// The `/wip` answer for the next render; null answers 500, 'pending' never answers.
 let wipResponse: unknown = wipBody({ count: 0, limit: 5 })
 
 const serve = (patchResponse?: (body: Record<string, unknown>) => Response) => {
@@ -98,6 +102,7 @@ const serve = (patchResponse?: (body: Record<string, unknown>) => Response) => {
     }
     if (path === '/users') return json(200, USERS)
     if (path === '/wip') {
+      if (wipResponse === 'pending') return new Promise<Response>(() => {})
       return wipResponse === null
         ? json(500, { detail: 'boom', code: 'internal_error' })
         : json(200, wipResponse)
@@ -293,5 +298,130 @@ describe('KanbanBoard: the WIP column counters (D-05, UI-SPEC §2)', () => {
     serve()
     renderBoard([1, 2, 3].map((id) => ticket(id, { status: 'IN_REVIEW' })))
     expect(await within(headerOf('IN_REVIEW')).findByText('3 / 5')).toBeInTheDocument()
+  })
+})
+
+describe('KanbanBoard: full, over and over WIP (D-03, D-05, UI-SPEC U3-U5, §12)', () => {
+  const token = theme.getDesignToken()
+  const reviewCounter = (name: string) => within(headerOf('IN_REVIEW')).findByRole('img', { name })
+  const warningIcon = (status: string) => headerOf(status).querySelector('.anticon-warning')
+
+  it('below the limit: 3 / 5 in secondary text, "Review queue: 3 of 5." on hover, no icon', async () => {
+    wipResponse = wipBody({ count: 3, limit: 5 })
+    serve()
+    renderBoard([1, 2, 3].map((id) => ticket(id, { status: 'IN_REVIEW' })))
+    const counter = await reviewCounter('In review: 3 of 5.')
+    expect(within(counter).getByText('3 / 5')).toHaveStyle({ color: token.colorTextSecondary })
+    expect(warningIcon('IN_REVIEW')).toBeNull()
+    fireEvent.mouseEnter(counter)
+    expect(await screen.findByText('Review queue: 3 of 5.')).toBeInTheDocument()
+  })
+
+  it('exactly full: 5 / 5 in warning text with the full tooltip and no icon', async () => {
+    wipResponse = wipBody({ count: 5, limit: 5 })
+    serve()
+    renderBoard([1, 2, 3, 4, 5].map((id) => ticket(id, { status: 'IN_REVIEW' })))
+    const counter = await reviewCounter('In review: 5 of 5, full.')
+    expect(within(counter).getByText('5 / 5')).toHaveStyle({ color: token.colorWarningText })
+    expect(warningIcon('IN_REVIEW')).toBeNull()
+    fireEvent.mouseEnter(counter)
+    expect(
+      await screen.findByText('Review queue is full (5/5). Review before starting new work.'),
+    ).toBeInTheDocument()
+  })
+
+  it('over: 6 / 5 in the error colour with an aria-hidden warning icon and the over tooltip', async () => {
+    wipResponse = wipBody({ count: 6, limit: 5 })
+    serve()
+    renderBoard([1, 2, 3, 4, 5, 6].map((id) => ticket(id, { status: 'IN_REVIEW' })))
+    const counter = await reviewCounter('In review: 6 of 5, over the limit.')
+    expect(within(counter).getByText('6 / 5')).toHaveStyle({ color: token.colorError })
+    expect(warningIcon('IN_REVIEW')).toHaveAttribute('aria-hidden', 'true')
+    fireEvent.mouseEnter(counter)
+    expect(
+      await screen.findByText('Review queue is over its limit (6/5). Review first.'),
+    ).toBeInTheDocument()
+  })
+
+  it('the tooltip opens on keyboard focus of the counter too', async () => {
+    wipResponse = wipBody({ count: 6, limit: 5 })
+    serve()
+    renderBoard([ticket(1, { status: 'IN_REVIEW' })])
+    const counter = await reviewCounter(/^In review: 6 of 5, over the limit\./)
+    expect(counter).toHaveAttribute('tabindex', '0')
+    fireEvent.focus(counter)
+    expect(
+      await screen.findByText('Review queue is over its limit (6/5). Review first.'),
+    ).toBeInTheDocument()
+  })
+
+  it('a filtered board that shows fewer review cards says the count is team-wide', async () => {
+    wipResponse = wipBody({ count: 6, limit: 5 })
+    serve()
+    renderBoard([1, 2].map((id) => ticket(id, { status: 'IN_REVIEW' })))
+    const counter = await reviewCounter(
+      'In review: 6 of 5, over the limit. Team-wide count. This board shows 2 with your filters.',
+    )
+    fireEvent.mouseEnter(counter)
+    expect(
+      await screen.findByText('Team-wide count. This board shows 2 with your filters.'),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Review queue is over its limit (6/5). Review first.')).toBeInTheDocument()
+  })
+
+  it('In progress keeps the visible count and names only the people over WIP, in roster order', async () => {
+    wipResponse = wipBody({ count: 0, limit: 5 }, [
+      { user_id: 7, count: 2, limit: 1 },
+      { user_id: 8, count: 1, limit: 1 },
+      { user_id: 9, count: 3, limit: 2 },
+    ])
+    serve()
+    renderBoard([1, 2, 3, 4].map((id) => ticket(id, { status: 'IN_PROGRESS' })))
+    const counter = await within(headerOf('IN_PROGRESS')).findByRole('img', {
+      name: 'In progress: 4 tickets. Over WIP: Olya 2/1, a teammate 3/2.',
+    })
+    expect(within(counter).getByText('4')).toHaveStyle({ color: token.colorError })
+    expect(counter).toHaveAttribute('tabindex', '0')
+    expect(warningIcon('IN_PROGRESS')).toHaveAttribute('aria-hidden', 'true')
+    fireEvent.mouseEnter(counter)
+    expect(await screen.findByText('Over WIP: Olya 2/1, a teammate 3/2.')).toBeInTheDocument()
+    expect(screen.queryByText(/Ivan/)).not.toBeInTheDocument()
+  })
+
+  it('nobody over WIP: the In progress count is plain, with no icon, tooltip or tab stop', async () => {
+    wipResponse = wipBody({ count: 0, limit: 5 }, [{ user_id: 8, count: 1, limit: 1 }])
+    serve()
+    renderBoard([1, 2].map((id) => ticket(id, { status: 'IN_PROGRESS' })))
+    await settle()
+    const header = headerOf('IN_PROGRESS')
+    expect(within(header).getByText('2')).toBeInTheDocument()
+    expect(within(header).queryByRole('img')).toBeNull()
+    expect(header.querySelector('[tabindex]')).toBeNull()
+    expect(warningIcon('IN_PROGRESS')).toBeNull()
+  })
+
+  it('GET /wip failing leaves the plain visible counts and no error text', async () => {
+    wipResponse = null
+    serve()
+    renderBoard([1, 2].map((id) => ticket(id, { status: 'IN_REVIEW' })))
+    await settle()
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some(([r]) => (r as Request).url.endsWith('/wip'))).toBe(true),
+    )
+    await settle()
+    const header = headerOf('IN_REVIEW')
+    expect(within(header).getByText('2')).toBeInTheDocument()
+    expect(within(header).queryByText(/\//)).toBeNull()
+    expect(screen.queryByText(/went wrong|error/i)).toBeNull()
+  })
+
+  it('GET /wip still loading shows the plain visible counts', async () => {
+    wipResponse = 'pending'
+    serve()
+    renderBoard([1, 2].map((id) => ticket(id, { status: 'IN_REVIEW' })))
+    await settle()
+    const header = headerOf('IN_REVIEW')
+    expect(within(header).getByText('2')).toBeInTheDocument()
+    expect(within(header).queryByRole('img')).toBeNull()
   })
 })
