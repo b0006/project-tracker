@@ -100,11 +100,19 @@ const Harness = ({ num }: { num: string }) => {
 
 const Where = () => <output aria-label="location">{useLocation().pathname}</output>
 
+type PhaseReply = PhaseDetail | 'pending'
+
 /**
- * `phases` answer GET /phases/{num} in turn (the last repeats); `write` answers PATCH and DELETE.
+ * `phases` answer GET /phases/{num} in turn (the last repeats; 'pending' never answers); `write`
+ * answers PATCH and DELETE, in turn when it is a list (the last repeats).
  */
-const renderHarness = (phases: PhaseDetail | PhaseDetail[], write: WriteReply = { status: 200 }) => {
-  const queue = Array.isArray(phases) ? [...phases] : [phases]
+const renderHarness = (
+  phases: PhaseDetail | [PhaseDetail, ...PhaseReply[]],
+  write: WriteReply | WriteReply[] = { status: 200 },
+) => {
+  const queue: PhaseReply[] = Array.isArray(phases) ? [...phases] : [phases]
+  const first = Array.isArray(phases) ? phases[0] : phases
+  const writeQueue = Array.isArray(write) ? [...write] : [write]
   const store = configureStore({
     reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
     middleware: (gDM) => gDM().concat(rtkApi.middleware),
@@ -117,17 +125,20 @@ const renderHarness = (phases: PhaseDetail | PhaseDetail[], write: WriteReply = 
       gets.push(path)
       if (path.startsWith('/phases/')) {
         const reply = queue.length > 1 ? queue.shift()! : queue[0]
+        if (reply === 'pending') return new Promise<Response>(() => {})
         return json(200, reply)
       }
       return json(404, { detail: 'nope', code: 'not_found' })
     }
     const text = await req.clone().text()
     writes.push({ method: req.method, path, body: text ? JSON.parse(text) : null })
-    if (write === 'pending') return new Promise<Response>(() => {})
-    if (write.status === 204) return new Response(null, { status: 204 })
-    return json(write.status, write.body ?? queue[0])
+    const reply = writeQueue.length > 1 ? writeQueue.shift()! : writeQueue[0]
+    if (reply === 'pending') return new Promise<Response>(() => {})
+    if (reply.status === 204) return new Response(null, { status: 204 })
+    const next = queue[0]
+    return json(reply.status, reply.body ?? (next === 'pending' ? first : next))
   })
-  const num = (Array.isArray(phases) ? phases[0] : phases).num
+  const num = first.num
   return render(
     <Provider store={store}>
       <MemoryRouter initialEntries={[`/roadmap/${num}`]}>
@@ -262,6 +273,28 @@ describe('PhaseStatusSelect', () => {
     renderHarness(phase(), { status: 403, body: { detail: 'x', code: 'forbidden' } })
     await pickStatus('In progress')
     expect(await screen.findByText('Only a lead can do that.')).toBeInTheDocument()
+    await waitFor(() => expect(shownStatus()).toBe('To do'))
+  })
+
+  it('a quick second change sends the revision the first one returned', async () => {
+    // The refetch after the first PATCH never answers: the lead changes again in that window.
+    renderHarness(
+      [phase(), 'pending'],
+      [
+        { status: 200, body: phase({ status: 'IN_PROGRESS', revision: 8 }) },
+        { status: 200, body: phase({ status: 'TODO', revision: 9 }) },
+      ],
+    )
+    await pickStatus('In progress')
+    expect(await screen.findByText('Phase 5 is now In progress.')).toBeInTheDocument()
+    await waitFor(() => expect(shownStatus()).toBe('In progress'))
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Phase status' })).toBeEnabled())
+    await pickStatus('To do')
+    expect(await screen.findByText('Phase 5 is now To do.')).toBeInTheDocument()
+    expect(writes).toEqual([
+      { method: 'PATCH', path: '/phases/5', body: { status: 'IN_PROGRESS', revision: 7 } },
+      { method: 'PATCH', path: '/phases/5', body: { status: 'TODO', revision: 8 } },
+    ])
     await waitFor(() => expect(shownStatus()).toBe('To do'))
   })
 
