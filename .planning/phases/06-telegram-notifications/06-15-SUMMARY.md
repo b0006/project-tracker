@@ -141,7 +141,17 @@ None.
 
 ## Merge-time renumbering checklist
 
-Lane B may land a migration 0016 and an ADR after 0021 first. If it does, whoever merges second:
+**Status after code review round 1 (2026-11-09, deploy review WR-08): Lane B has landed.** `origin/main` (cd4455f) already carries Phase 5.2: migration `0016_roadmap.py`, ADR `docs/adr/0022-mcp-tool-budget-36.md` ("MCP tool budget raised to 36 and allocated per phase"), and MCP **32 tools under a cap of 36** (`main:CLAUDE.md:35`, `main:api/src/tests/test_mcp.py:334` asserts `<= 36`). So at the merge this lane becomes:
+
+- **migration 0017** (`0017_telegram.py`, `down_revision = "0016"`, main's `0016_roadmap`; the next free one is then `0018_<slug>.py`), so below N = 0017 and H = 0016;
+- **ADR 0023** (`docs/adr/0023-telegram-notifications.md`), so below M = 0023;
+- **MCP 33 tools under the cap of 36** (main's ADR 0022): Phase 6 uses the slot ADR 0022 reserved for it.
+
+Nothing was renumbered on this branch (merge-time step only). The line numbers below are from the original 06-15 writing and moved during review round 1: re-run the `git grep` commands at merge time and work from their output, not from the numbers.
+
+**Lane B's references are legitimate and must stay as they are.** On main, "ADR 0022" and `0022-mcp-tool-budget-36` mean the MCP budget ADR: `CLAUDE.md:35` (the MCP line), `api/src/tests/test_mcp.py:329`, `api/src/tests/test_mcp_setup_doc.py:84-86` (it reads `docs/adr/0022-mcp-tool-budget-36.md`), `docs/adr/README.md:30` (main's index row), `docs/ARCHITECTURE.md:16` (MCP row) and `:356` (Deviations), `ui/src/shared/lib/docAnchor.cases.json:393`; and "0016" in main's roadmap migration, its tests and docs means `0016_roadmap`. A mechanical search-and-replace of "0022" or "0016" would rewrite them to point at the Telegram ADR or migration: never do that. Change only the Telegram lane's references.
+
+Whoever merges second (this lane):
 
 **Migration 0016 → the next free number N (main's head = H):**
 1. `git mv api/alembic/versions/0016_telegram.py api/alembic/versions/<N>_telegram.py`; set `revision = "<N>"`, `down_revision = "<H>"`, the docstring's `Revision ID: <N>` / `Revises: <H>`, and drop or update the "Renumbering:" paragraph (lines 37-39).
@@ -155,13 +165,19 @@ Lane B may land a migration 0016 and an ADR after 0021 first. If it does, whoeve
 2. `docs/adr/README.md` line 30 (number, link text and file name).
 3. `ui/src/shared/lib/docAnchor.cases.json` line 384 (the case `name`).
 4. Every link and mention: `CHANGELOG.md:14`, `deploy/README.md:213`, `docs/ARCHITECTURE.md:381` (links) and "ADR 0022" in `CLAUDE.md:36`, `CLAUDE.md:44`, `_docs/MIGRATIONS.md:36`, `docs/ARCHITECTURE.md:37, 52, 115, 338, 355, 381`.
-5. Afterwards `git grep -n "0022-telegram" -- ':!.planning'` and `git grep -n "ADR 0022" -- ':!.planning'` must print nothing.
+5. Afterwards `git grep -n "0022-telegram" -- ':!.planning'` must print nothing. Do **not** require `git grep -n "ADR 0022"` to print nothing: on main it finds Lane B's budget-ADR references (listed above). Instead run `git grep -n "ADR 0022" -- ':!.planning'` and check that every hit is one of Lane B's lines and is about the MCP budget; every Telegram mention must now read "ADR 0023". A quick filter for leftovers: `git grep -n -e "ADR 0022" -- ':!.planning' ':!api/src/tests/test_mcp.py' ':!api/src/tests/test_mcp_setup_doc.py' | grep -v -i -e "budget" -e "cap of 36" -e "tool"` should print nothing (read what it does print before changing anything).
 
-**MCP count:** if Lane B raised the cap and added tools, set `test_mcp.py`'s count (and cap) to the merged total, update "Всего N инструментов" in `_docs/MCP-SETUP.md`, the "30 tools" in `CLAUDE.md:36`, `docs/ARCHITECTURE.md` MCP row ("30 MCP tools in total, at the cap of 30"), the CHANGELOG heading, and ADR 0022's "29 → 30 inside ADR 0019's cap" wording.
+**MCP count (rewrite the sentences, do not only change the numbers):** main has 32 tools under the cap of 36 (its ADR 0022 raised ADR 0019's 30). After the merge it is **33 under 36**. Set `test_mcp.py`'s count to 33 (keep main's cap 36 and its ADR 0022 docstring). Rewrite against main's wording: `CLAUDE.md`'s MCP line ("33 tools with a cap of 36 (ADR 0022 raised ADR 0019's 30 …); Phase 6 used its reserved slot"), `docs/ARCHITECTURE.md` MCP row, the CHANGELOG Phase 6 heading and its MCP bullet ("MCP goes from 32 to 33, inside ADR 0022's cap of 36"), and the Telegram ADR (now 0023): its Context ("MCP had 29 tools under the cap of 30 (ADR 0019)") and Decision ("MCP goes from 29 to 30 tools, inside ADR 0019's cap") must name 32 → 33 under ADR 0022's cap of 36. `_docs/MCP-SETUP.md`: "Всего 33 инструмента", and the per-category sentence must absorb 5.2's three roadmap tools as main lists them (count main's categories, then add `post_team_report` to the report group). Then run **main's** `api/src/tests/test_mcp_setup_doc.py` (it checks the tools' `read_only_hint` annotations against main's ADR 0022) against the merged tree: `post_team_report` is a write tool (never auto-approved, not read-only) and now takes `text_sha256`; it has never been run against that test.
+
+**Review round 1 additions (on top of the lists above):**
+- `_docs/MIGRATIONS.md`: the Naming line now says "(next: `0017`" as well as the count line: both become `0018`; the 0016 row's "Amended in place during the Phase 6 code review" sentence moves to the 0017 row unchanged.
+- The Telegram ADR's title changed to "Telegram notifications from the bell over long polling" (IN-04): use it in main's index row for 0023, after main's 0022 row. The index's "next number" sentence now says "one above the last row" and needs no edit.
+- New "ADR 0022" mentions of the Telegram ADR (all become ADR 0023): `.env.example` (the token comment's follow-up), `deploy/README.md` (the intro link, the channel branch link "ADR 0022 follow-ups", the A11 probe "ADR 0022 follow-ups" and "record it in ADR 0022", and the WR-06 key row), `docs/ARCHITECTURE.md` (security bullet's "ADR 0022 follow-up").
+- Test docstrings in `api/src/tests/test_deploy_worker.py` name no migration or ADR number.
 
 **Then rerun:** `alembic upgrade head && alembic check && alembic heads` (one head) on a temp DB, `pytest src/tests/test_migrations.py src/tests/test_doc_outline.py -q`, the full api suite, `npm --prefix ui test -- --run src/shared/lib/docAnchor`.
 
-**`git grep` output at the time of writing (outside `.planning/`):**
+**`git grep` output at the time of the original writing (outside `.planning/`; stale line numbers, see above). After review round 1 the same commands print, for the Telegram lane only: `0022-telegram` in `CHANGELOG.md`, `deploy/README.md` (2), `docs/ARCHITECTURE.md`, `docs/adr/README.md`, `docAnchor.cases.json`; "ADR 0022" additionally in `.env.example` and `deploy/README.md` (4); "30 tools"-style counts in `CHANGELOG.md`, `CLAUDE.md`, `_docs/MCP-SETUP.md`, `api/src/tests/test_mcp.py`, `docs/ARCHITECTURE.md` (2) and the Telegram ADR (2; `docs/adr/0019-mcp-tool-budget-30.md` is history, leave it):**
 ```
 $ git grep -n "0022-telegram"
 CHANGELOG.md:14
@@ -222,10 +238,10 @@ docs/adr/0022-telegram-notifications.md:23, 47
 1. **Token in:** pipe `~/.ulbi/telegram-key` with the `deploy/README.md` "Telegram" recipe (never print it); the worker log shows `telegram: on`; the `/github` Status card shows "Telegram: on. …".
 2. **Link the lead's own Telegram with the dev bot first** (local run, dev token in `api/.env`), then with the prod bot on the box: Settings → Telegram → Connect Telegram → Open Telegram → Start; the card shows "Connected as @…" and the bot replies "Connected to Ulbi Tracker as …".
 3. **One DM:** `$DC exec api python -m src.cli telegram-test --username <the lead's username>` in the daytime (outside 22:00–09:00 Moscow); the test message arrives in the lead's Telegram. No bell notice is created.
-4. **Bind «Еженедельные отчёты»:** `/report/team` → Connect team chat → the startgroup link or `/bindchat@ulbi12_bot <token>` sent as the lead (not anonymous). Record whether the chat is a group, a supergroup or a forum topic (A26); a channel is refused (record that too).
+4. **Bind «Еженедельные отчёты»:** first check its type on the chat's info page (members = a group, subscribers = a channel; `deploy/README.md` "Bind the team chat"). A channel never binds: bind its linked discussion group or a separate group instead. Then `/report/team` → Connect team chat → the startgroup link or `/bindchat@ulbi12_bot <token>` sent as the lead (not anonymous). Record whether the chat is a group, a supergroup, a forum topic or a channel (A26). A failed bind logs `telegram: team-chat bind refused: <reason> (<chat type>)` in the worker log.
 5. **Preview, then post only with the lead's explicit go-ahead:** Post to team chat shows the exact parts; press Post only when the lead says so; the Posted line appears; a second Post of the same text is refused (`already_posted`).
-6. **A11 probe:** on the dev bot, post one part of about 4000 Cyrillic characters and record whether Telegram accepts it (UTF-16 reading) or refuses it (then lower `TELEGRAM_TEXT_BUDGET`).
-7. **Log grep:** `$DC logs worker 2>&1 | grep -c "api.telegram.org/bot"` returns `0`.
+6. **A11 probe:** on the dev bot, with the procedure in `deploy/README.md` "Telegram" ("The A11 probe"): 4000 and 4097 Cyrillic characters and 2049 emoji; record the three answers. Only a refused 4000 lowers `TELEGRAM_TEXT_BUDGET`.
+7. **Token in no log:** the `deploy/README.md` "The token is in no log" recipe (counts the token's secret part in the worker, api and migrate logs from a mktemp file, never printing it): every count `0`, and `redacted: 0`.
 8. **Scope:** create no teammate accounts and send no DMs to teammates; live DMs go only to the lead's own Telegram.
 9. **Visual checks left by 06-06, 06-10, 06-13, 06-14** (320/375 px layouts of the Settings card, the Team chat line and modal, the Post buttons and modal, the `/users` `linked` tag, the `/github` Telegram line, dark theme): see those SUMMARYs' hand-offs.
 
