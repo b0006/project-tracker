@@ -6,9 +6,10 @@ number. `people` lists every active non-system person (0 included); the board na
 ones that are `over` (D-05). Soft limits: nothing here ever blocks a write.
 
 The settings PATCH body is loose on purpose (the roadmap's `PhaseNumInput` precedent): every
-field takes any JSON value, so a member is refused with 403 before any 422, and
-`team_settings_service` checks each value with `type(v) is int` (no strict int type here: it
-would answer 422 before the role check, and a plain `int` would turn `true` into 1).
+field takes any JSON value and a non-object body is wrapped into an object, so a member is
+refused with 403 before any 422, and `team_settings_service` checks each value with
+`type(v) is int` (no strict int type here: it would answer 422 before the role check, and a
+plain `int` would turn `true` into 1).
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from collections.abc import Iterable
 from datetime import datetime
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema
+from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema, model_validator
 
 from ..core.wip import BLOCKED_EXTRA_RANGE, PERSON_LIMIT_RANGE, REVIEW_LIMIT_RANGE
 from .ticket import TicketResponse
@@ -231,6 +232,10 @@ _OVERRIDES_PATCH_SCHEMA = {
 }
 
 
+# The key a non-object PATCH body is wrapped under; never a real field, so the service refuses it.
+NOT_AN_OBJECT_KEY = "<not an object>"
+
+
 def _closed_object(schema: dict[str, Any]) -> None:
     """The model keeps unknown keys (`extra="allow"`) only so the service can refuse them after
     the role check; the published contract is a closed object."""
@@ -246,6 +251,13 @@ class TeamSettingsPatch(BaseModel):
     and refuses the unknown keys this model lets through."""
 
     model_config = ConfigDict(extra="allow", json_schema_extra=_closed_object)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _any_json_body(cls, data: Any) -> Any:
+        """A body that is not an object (`[1]`, `"x"`, `null`) becomes one unknown key, so it
+        reaches the service and a member still gets 403 before the lead's 422 (D-18)."""
+        return data if isinstance(data, dict) else {NOT_AN_OBJECT_KEY: True}
 
     revision: Annotated[Any, WithJsonSchema({"type": "integer"})] = None
     wip: Annotated[Any, WithJsonSchema(_WIP_PATCH_SCHEMA)] = None

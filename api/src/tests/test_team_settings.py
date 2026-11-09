@@ -230,6 +230,15 @@ async def test_a_body_of_the_wrong_shape_is_invalid_input(client, lead_auth, bod
     assert await _history_count() == 0
 
 
+@pytest.mark.parametrize("raw", ["[1]", '"x"', "5", "null"])
+async def test_a_body_that_is_not_an_object_is_invalid_input_for_a_lead(client, lead_auth, raw):
+    r = await client.patch(
+        SETTINGS, content=raw, headers={**lead_auth, "Content-Type": "application/json"}
+    )
+    _refused(r, 422, "invalid_input")
+    assert await _history_count() == 0
+
+
 async def test_an_unknown_top_level_key_is_refused_and_saves_nothing(client, lead_auth):
     _refused(
         await _patch(client, lead_auth, {"revision": 1, "wipp": {"review_limit": 9}}),

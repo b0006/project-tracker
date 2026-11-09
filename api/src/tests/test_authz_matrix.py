@@ -370,3 +370,12 @@ async def test_member_gets_403_on_team_settings_even_with_a_bad_body(
     )
     assert r.status_code == 403, r.text
     assert r.json()["code"] == "forbidden"
+    # Not even a JSON object (5.4 review IN-01): still forbidden, never a 422.
+    for raw in ("[1]", '"x"', "5", "null", "true"):
+        r = await client.patch(
+            "/api/v1/team/settings",
+            content=raw,
+            headers={**member_auth, "Content-Type": "application/json"},
+        )
+        assert r.status_code == 403, (raw, r.text)
+        assert r.json()["code"] == "forbidden"
