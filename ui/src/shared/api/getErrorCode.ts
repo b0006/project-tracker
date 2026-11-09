@@ -117,6 +117,12 @@ const ERROR_COPY: Record<string, string> = {
   // A confirm without the preview's `text_sha256` (an old client, or a script that skipped the
   // preview).
   text_sha256_required: 'Preview the report first, then post it.',
+  // The team chat was connected again (maybe to another chat) since the preview: the confirm's
+  // `binding_gen` is not the current one (review round 2 WR-01).
+  team_chat_changed: 'The team chat changed since the preview. Review it again.',
+  // A confirm without the preview's `binding_gen` (an old client, or a script that skipped the
+  // preview).
+  binding_gen_required: 'Preview the report first, then post it.',
   // The server's generic 422 for a request body or parameter it can't read.
   invalid_input: "Some of the values sent aren't valid. Check them and try again.",
 }

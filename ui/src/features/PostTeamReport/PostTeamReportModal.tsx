@@ -63,7 +63,8 @@ interface Props {
   /**
    * The server's preview. The confirm names its `cycle_key`, never the page's live week: the
    * page's team report refetches on focus, so its week may move on while the modal is open
-   * (review round 1 WR-02), and its `text_sha256`, so only the reviewed text is posted (WR-03).
+   * (review round 1 WR-02), its `text_sha256`, so only the reviewed text is posted (WR-03), and
+   * its `binding_gen`, so it goes only to the chat the modal names (review round 2 WR-01).
    * Its split parts are exactly what the chat gets (D-20, D-21).
    */
   preview: TeamTelegramPost
@@ -73,8 +74,10 @@ interface Props {
   /** The team chat status may have changed (the chat was unbound or broke, Telegram went away). */
   onTeamChatChanged: () => void
   /**
-   * 409 `report_changed`: the text the server would post is not the text previewed (someone
-   * submitted meanwhile). The opener fetches a new preview into this modal (review round 1 WR-03).
+   * 409 `report_changed` (the text the server would post is not the text previewed: someone
+   * submitted meanwhile) or 409 `team_chat_changed` (the team chat was connected again since the
+   * preview, maybe to another chat). The opener fetches a new preview into this modal (review
+   * round 1 WR-03, round 2 WR-01).
    */
   onReportChanged: () => void
 }
@@ -103,9 +106,9 @@ export const PostTeamReportModal = ({
   const [confirming, setConfirming] = useState(false)
   // A confirm answered 409 already_posted: the modal stays open with the Alert (Contract 4).
   const [conflict, setConflict] = useState<PostedBy | null>(null)
-  // A confirm answered 409 report_changed and the new preview is on its way: this preview's
-  // fingerprint is known stale, so OK stays off until the re-keyed modal replaces this one
-  // (review round 2 IN-04). A failed refresh closes the modal instead.
+  // A confirm answered 409 report_changed or team_chat_changed and the new preview is on its
+  // way: this preview's fingerprint is known stale, so OK stays off until the re-keyed modal
+  // replaces this one (review round 2 IN-04). A failed refresh closes the modal instead.
   const [refreshing, setRefreshing] = useState(false)
 
   const parts = preview.parts ?? []
@@ -122,11 +125,13 @@ export const PostTeamReportModal = ({
     setConfirming(true)
     try {
       const result = await postReport({
-        // The preview's fingerprint: the server posts only the text the lead reviewed, and answers
-        // 409 report_changed when the report moved on (review round 1 WR-03).
+        // The preview's fingerprints: the server posts only the text the lead reviewed, to the
+        // binding the modal names, and answers 409 report_changed when the report moved on
+        // (review round 1 WR-03) or team_chat_changed when the chat was bound again (round 2 WR-01).
         teamTelegramPostRequest: {
           cycle: preview.cycle_key,
           text_sha256: preview.text_sha256,
+          binding_gen: preview.binding_gen,
           confirm: true,
         },
       }).unwrap()
@@ -146,11 +151,13 @@ export const PostTeamReportModal = ({
         if (info.posted_at) onPosted(info.chat_title ?? null, info.posted_at)
         return
       }
-      if (code === 'report_changed') {
-        // The modal stays open: the new preview replaces this one, and the lead reviews again.
+      if (code === 'report_changed' || code === 'team_chat_changed') {
+        // The modal stays open: the new preview (its text, its chat title) replaces this one, and
+        // the lead reviews again. A new chat also means the page's Team chat line is out of date.
         message.warning(errorMessage(code))
         setRefreshing(true)
         onReportChanged()
+        if (code === 'team_chat_changed') onTeamChatChanged()
         return
       }
       onClose()

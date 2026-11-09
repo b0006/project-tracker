@@ -281,7 +281,8 @@ Card title: **Telegram**.
 | `team_chat_not_bound` on confirm | The modal closes. Toast: Connect the team chat first. The team-chat status refetches |
 | `nothing_to_post` | The modal closes. Toast: Nobody has submitted a report for this week yet, so there's nothing to post. |
 | `team_chat_broken` on confirm (review round 1 HI-02) | The modal closes. Toast: The bot can't post to the team chat anymore. Connect the team chat again first. The team-chat status refetches (the line shows the broken Alert) |
-| `report_changed` on confirm (review round 1 WR-03) | The modal stays open. Toast (warning): The report changed since the preview. Review it again. The preview of the same week is fetched again and replaces the parts; OK posts only after a new press |
+| `report_changed` on confirm (review round 1 WR-03) | The modal stays open. Toast (warning): The report changed since the preview. Review it again. The preview of the same week is fetched again and replaces the parts; OK stays disabled until it has (review round 2 IN-04) and posts only after a new press |
+| `team_chat_changed` on confirm (review round 2 WR-01: the team chat was connected again since the preview, maybe to another chat) | As `report_changed`: the modal stays open. Toast (warning): The team chat changed since the preview. Review it again. The preview of the same week is fetched again, so the title names the chat the post would now go to; the team-chat status refetches; OK stays disabled until the new preview is in and posts only after a new press |
 | `telegram_unavailable` | The modal closes. Toast: Telegram isn't available on this server right now. Try again later. |
 | Network error on the preview | Toast: Couldn't load the preview. Check your connection and try again. The modal does not open |
 
@@ -323,6 +324,8 @@ Each code that reaches the UI gets exactly one static line here. The per-surface
 | `team_chat_broken` | The bot can't post to the team chat anymore. Connect the team chat again first. |
 | `report_changed` | The report changed since the preview. Review it again. |
 | `text_sha256_required` | Preview the report first, then post it. (The UI always sends the preview's `text_sha256` with the confirm; review round 1 WR-03.) |
+| `team_chat_changed` | The team chat changed since the preview. Review it again. |
+| `binding_gen_required` | Preview the report first, then post it. (The UI always sends the preview's `binding_gen` with the confirm, next to `text_sha256`; review round 2 WR-01.) |
 | `rate_limited` | Unchanged (Too many attempts. Wait a few minutes and try again.) |
 
 ---
