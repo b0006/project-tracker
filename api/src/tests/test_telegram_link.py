@@ -46,6 +46,7 @@ def _fresh_process_state(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
     the heartbeat in a temp dir."""
     monkeypatch.setattr(tg_worker, "_webhook_cleared", False)
     monkeypatch.setattr(tg_worker, "_getme_at", None)
+    monkeypatch.setattr(tg_worker, "_conflict_warned_at", None, raising=False)
     monkeypatch.setattr(settings, "WORKER_HEARTBEAT_PATH", str(tmp_path / "worker.heartbeat"))
 
 
@@ -300,3 +301,59 @@ async def test_deactivation_supersedes_both_kinds_of_token(
         assert (await db.get(User, member.id)).telegram_chat_id is None
     (reply,) = api.sent_to(CHAT)
     assert reply["text"].startswith("This link has expired.")
+
+
+# ── 503 and the hourly cap at their edges (D-16, D-24..D-26, T-06-07) ────────
+
+
+async def test_without_a_bot_token_telegram_is_off(client, member, login, monkeypatch):
+    monkeypatch.setattr(settings, "TELEGRAM_BOT_TOKEN", "")
+    await _seed_bot_username()  # a name cached earlier changes nothing
+    with _travel(NOW):
+        auth = await login(client, member.username)
+        me = await client.get(ME, headers=auth)
+        r = await client.post(LINK, headers=auth)
+    assert me.status_code == 200, me.text
+    assert me.json()["enabled"] is False
+    assert r.status_code == 503, r.text
+    assert r.json()["code"] == "telegram_unavailable"
+    assert await _link_rows(member.id) == []
+
+
+async def test_a_token_without_a_cached_bot_name_is_unavailable(client, member, login, monkeypatch):
+    monkeypatch.setattr(settings, "TELEGRAM_BOT_TOKEN", FAKE_TOKEN)
+    await _seed_bot_username(None)
+    with _travel(NOW):
+        auth = await login(client, member.username)
+        me = (await client.get(ME, headers=auth)).json()
+        r = await client.post(LINK, headers=auth)
+    assert me["enabled"] is True
+    assert me["bot_username"] is None
+    assert r.status_code == 503, r.text
+    assert r.json()["code"] == "telegram_unavailable"
+    assert await _link_rows(member.id) == []
+
+
+async def test_the_eleventh_link_in_an_hour_is_rate_limited(client, member, login, telegram_on):
+    with _travel(NOW):
+        auth = await login(client, member.username)
+        for _ in range(telegram_service.LINK_TOKENS_PER_HOUR):
+            ok = await client.post(LINK, headers=auth)
+            assert ok.status_code == 200, ok.text
+        capped = await client.post(LINK, headers=auth)
+    assert capped.status_code == 429, capped.text
+    assert capped.json()["code"] == "rate_limited"
+    rows = await _link_rows(member.id)
+    assert len(rows) == telegram_service.LINK_TOKENS_PER_HOUR  # the refusal stored nothing
+    # Each link superseded the one before: only the newest is live.
+    assert [r.superseded_at is None for r in rows] == [False] * 9 + [True]
+
+    # A second before the hour is up the old links still count; once they are an hour old they
+    # no longer do (the window is the last hour, exclusive).
+    with _travel(NOW + timedelta(minutes=59, seconds=59)):
+        still = await client.post(LINK, headers=auth)
+    assert still.status_code == 429, still.text
+    with _travel(NOW + timedelta(hours=1)):
+        again = await client.post(LINK, headers=auth)
+    assert again.status_code == 200, again.text
+    assert len(await _link_rows(member.id)) == telegram_service.LINK_TOKENS_PER_HOUR + 1

@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import asyncio
 import json
-from datetime import UTC, datetime
+import logging
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -44,6 +45,7 @@ def _fresh_process_state(monkeypatch: pytest.MonkeyPatch) -> None:
     """Each test is a fresh worker process: the webhook not cleared yet, getMe not run yet."""
     monkeypatch.setattr(tg_worker, "_webhook_cleared", False)
     monkeypatch.setattr(tg_worker, "_getme_at", None)
+    monkeypatch.setattr(tg_worker, "_conflict_warned_at", None, raising=False)
 
 
 async def _token_for(user: User, *, now: datetime = NOW) -> str:
@@ -408,3 +410,168 @@ async def test_client_repr_never_shows_the_token():
             assert FAKE_TOKEN not in shown
     finally:
         await client.aclose()
+
+
+# ── conflicts, silence and a revoked token (Pitfalls 6-7, A6, D-16) ──────────
+
+CONFLICT = "telegram: getUpdates conflict (another poller or a webhook)"
+
+
+def _conflict() -> httpx.Response:
+    return err(409, "Conflict: terminated by other getUpdates request")
+
+
+def _warnings(caplog: pytest.LogCaptureFixture, text: str) -> list[logging.LogRecord]:
+    return [r for r in caplog.records if r.levelno == logging.WARNING and text in r.getMessage()]
+
+
+async def test_a_conflict_changes_nothing_and_clears_the_webhook_again(
+    member, heartbeat, caplog: pytest.LogCaptureFixture
+):
+    api = FakeBotApi()
+    api.updates = [private_text(1, CHAT, "hello")]
+    assert (await _tick(api)).ok is True  # offset 2, the webhook cleared
+    token = await _token_for(member)
+    api.updates = [private_text(2, CHAT, "/start " + token)]
+
+    caplog.set_level("INFO", logger="markdown_it")
+    caplog.set_level("INFO", logger="aiosqlite")
+    with caplog.at_level("INFO"):
+        api.answers["getUpdates"].append(_conflict())
+        before = len(api.calls)
+        assert (await _tick(api, now=NOW.replace(second=5))).ok is True
+        second = [m for m, _ in api.calls[before:]]
+
+        api.answers["getUpdates"].append(_conflict())
+        before = len(api.calls)
+        assert (await _tick(api, now=NOW.replace(second=10))).ok is True
+        third = [m for m, _ in api.calls[before:]]
+
+    # The 409 bound nothing and kept the offset.
+    assert (await _bound(member.id)).telegram_chat_id is None
+    st = await _state()
+    assert st is not None and st.update_offset == 2
+    # The webhook was cleared in the first tick; each tick after a 409 clears it again first.
+    assert second == ["getUpdates"]
+    assert third == ["deleteWebhook", "getUpdates"]
+    # One WARNING for the two conflicts within the hour, never with the token.
+    assert len(_warnings(caplog, CONFLICT)) == 1
+    assert FAKE_TOKEN not in caplog.text
+
+    # The next good tick clears the webhook again, then the /start binds.
+    before = len(api.calls)
+    assert (await _tick(api, now=NOW.replace(second=15))).ok is True
+    assert [m for m, _ in api.calls[before:]][:2] == ["deleteWebhook", "getUpdates"]
+    assert (await _bound(member.id)).telegram_chat_id == CHAT
+
+    # An hour after the first WARNING, the next conflict warns again.
+    caplog.clear()
+    api.answers["getUpdates"].append(_conflict())
+    with caplog.at_level("INFO"):
+        assert (await _tick(api, now=NOW.replace(hour=10, second=6))).ok is True
+    assert len(_warnings(caplog, CONFLICT)) == 1
+
+
+@pytest.mark.parametrize(("idle", "sent"), [(timedelta(days=7), None), (timedelta(days=1), 50)])
+async def test_offset_is_dropped_after_six_idle_days(heartbeat, idle, sent):
+    async with SessionLocal() as db:
+        row = await telegram_service.state(db)
+        row.update_offset = 50
+        row.last_update_at = NOW - idle
+        await db.commit()
+    api = FakeBotApi()
+
+    assert (await _tick(api)).ok is True
+
+    (poll,) = api.bodies("getUpdates")
+    assert poll.get("offset") == sent
+    if sent is None:
+        assert "offset" not in poll
+    st = await _state()
+    assert st is not None and st.update_offset == 50  # no update came: nothing stored
+
+
+async def test_offset_after_a_week_takes_the_new_ids(member, heartbeat):
+    """After the idle reset, Telegram may restart update ids below the stored offset (F9): the
+    new low id is processed and becomes the offset."""
+    async with SessionLocal() as db:
+        row = await telegram_service.state(db)
+        row.update_offset = 900
+        row.last_update_at = NOW - timedelta(days=8)
+        await db.commit()
+    token = await _token_for(member)
+    api = FakeBotApi()
+    api.updates = [private_text(12, CHAT, "/start " + token)]
+
+    assert (await _tick(api)).ok is True
+
+    assert (await _bound(member.id)).telegram_chat_id == CHAT
+    st = await _state()
+    assert st is not None and st.update_offset == 13
+    assert st.last_update_at == NOW
+
+
+async def test_offset_moves_past_an_unknown_update_type(member, heartbeat):
+    api = FakeBotApi()
+    api.updates = [
+        {
+            "update_id": 41,
+            "edited_message": {
+                "message_id": 1,
+                "date": 1_793_000_000,
+                "chat": {"id": CHAT, "type": "private"},
+                "text": "/stop",
+            },
+        }
+    ]
+
+    assert (await _tick(api)).ok is True
+
+    st = await _state()
+    assert st is not None and st.update_offset == 42
+    assert api.bodies("sendMessage") == []
+    async with SessionLocal() as db:
+        bound = (await db.execute(select(User).where(User.telegram_chat_id.is_not(None)))).all()
+        assert bound == []
+
+
+async def test_getme_401_clears_the_name_until_a_later_refresh(
+    client, member, login, heartbeat, monkeypatch
+):
+    monkeypatch.setattr(settings, "TELEGRAM_BOT_TOKEN", FAKE_TOKEN)
+    clock = [1_000.0]
+    monkeypatch.setattr(tg_worker, "_clock", lambda: clock[0])
+    async with SessionLocal() as db:
+        await telegram_service.record_bot_identity(
+            db, username="ulbi_test_bot", can_read_all=False, now=NOW
+        )
+        await db.commit()
+    api = FakeBotApi()
+    api.answers["getMe"].append(err(401, "Unauthorized"))
+
+    assert (await _tick(api)).ok is True
+    st = await _state()
+    assert st is not None and st.bot_username is None
+    with _travel(NOW):
+        auth = await login(client, member.username)
+        refused = await client.post("/api/v1/telegram/link", headers=auth)
+    assert refused.status_code == 503, refused.text
+    assert refused.json()["code"] == "telegram_unavailable"
+
+    # Within BOT_REFRESH no second getMe is sent.
+    clock[0] += tg_worker.BOT_REFRESH.total_seconds() - 1
+    assert (await _tick(api, now=NOW.replace(second=5))).ok is True
+    assert api.methods().count("getMe") == 1
+
+    # After BOT_REFRESH an ok getMe restores the name, and links work again.
+    clock[0] += 1
+    later = NOW.replace(second=10)
+    assert (await _tick(api, now=later)).ok is True
+    assert api.methods().count("getMe") == 2
+    st = await _state()
+    assert st is not None and st.bot_username == "ulbi_test_bot"
+    assert st.bot_checked_at == later
+    with _travel(later):
+        r = await client.post("/api/v1/telegram/link", headers=auth)
+    assert r.status_code == 200, r.text
+    assert r.json()["url"].startswith("https://t.me/ulbi_test_bot?start=")
