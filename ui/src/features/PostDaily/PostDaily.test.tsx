@@ -262,6 +262,9 @@ describe('PostDailyForm: save problems keep the text', () => {
     expect(puts()).toHaveLength(1)
     await waitFor(() => expect(field('Progress')).toHaveFocus())
     expect(field('Blocker')).toHaveValue('x')
+    // A refused save changed nothing: no refetch of the daily (nor of team or reports).
+    await new Promise((r) => setTimeout(r, 50))
+    expect(gets()).toHaveLength(1)
   })
 
   it('sends an over-long section, then shows daily_too_long under that field', async () => {

@@ -8,7 +8,9 @@ import { trackerApi } from '@/shared/api'
 // - posting or saving a daily invalidates `Daily`, and `team` and `reports` too: the Team page's
 //   daily line, the stuck feed (a blocker names tickets) and the report's daily hints read the
 //   posts. Those reads arrive in 05.4-13, 05.4-14 and 05.4-16 on the existing `team` and `reports`
-//   tags. A failed save still refetches: `stale_daily` means the server moved on.
+//   tags. Only a successful save does: a refused one (`daily_empty`, `unknown_ticket_keys`,
+//   `daily_too_long`, `stale_daily`) changed nothing, and the form reloads by itself where it
+//   needs to (Reload daily, a new day).
 trackerApi.enhanceEndpoints({
   endpoints: {
     getMyDaily: {
@@ -21,7 +23,7 @@ trackerApi.enhanceEndpoints({
       providesTags: ['Daily'],
     },
     putMyDaily: {
-      invalidatesTags: ['Daily', 'team', 'reports'],
+      invalidatesTags: (result) => (result ? ['Daily', 'team', 'reports'] : []),
     },
   },
 })
