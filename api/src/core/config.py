@@ -197,8 +197,10 @@ class Settings(BaseSettings):
     EMAIL_LOGIN_LINK_RESERVE: int = Field(20, ge=0, le=10000)
     # Wall time one outbox drain may take in all (WR-02): no new row is claimed past it, so a
     # slow provider cannot push the tick past the 60 s heartbeat. Each send is also cut off at
-    # the Resend client's 10 s timeout as a whole, not per connect/read phase.
-    OUTBOX_STEP_DEADLINE_SECONDS: float = Field(20.0, gt=0, le=55)
+    # the Resend client's 10 s timeout as a whole, not per connect/read phase. At most 28: with
+    # the Telegram step's 12 s minimum it must stay within STEP_BUDGETS_MAX_SECONDS (the sum rule
+    # below, which holds with Telegram off too; R2-IN-02).
+    OUTBOX_STEP_DEADLINE_SECONDS: float = Field(20.0, gt=0, le=28)
 
     # --- Telegram (Phase 6, D-26) ---
     # The bot token from @BotFather. Optional: without it the worker skips every Telegram step

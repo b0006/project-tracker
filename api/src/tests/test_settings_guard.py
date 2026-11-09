@@ -340,12 +340,30 @@ def test_the_default_step_budgets_leave_room_under_the_heartbeat():
 
 def test_step_budgets_above_the_heartbeat_room_refuse_to_start(tmp_path):
     for env in (
-        {"OUTBOX_STEP_DEADLINE_SECONDS": "30"},
+        {"OUTBOX_STEP_DEADLINE_SECONDS": "26"},  # with the default Telegram 15 s: 41
         {"TELEGRAM_STEP_DEADLINE_SECONDS": "28", "OUTBOX_STEP_DEADLINE_SECONDS": "20"},
     ):
         r = _import_config(tmp_path, **env)
         assert r.returncode != 0, env
         assert "plus TELEGRAM_STEP_DEADLINE_SECONDS must be at most 40" in r.stderr, env
+    # R2-IN-02: the mail field's own bound is the sum rule's (40 - the Telegram 12 s minimum),
+    # so the error names the bound that really holds.
+    r = _import_config(tmp_path, OUTBOX_STEP_DEADLINE_SECONDS="30")
+    assert r.returncode != 0
+    assert "OUTBOX_STEP_DEADLINE_SECONDS" in r.stderr and "28" in r.stderr
+    from src.core.config import STEP_BUDGETS_MAX_SECONDS, Settings
+
+    fields = Settings.model_fields
+    le = {
+        name: next(m.le for m in fields[name].metadata if getattr(m, "le", None) is not None)
+        for name in ("OUTBOX_STEP_DEADLINE_SECONDS", "TELEGRAM_STEP_DEADLINE_SECONDS")
+    }
+    ge = next(
+        m.ge
+        for m in fields["TELEGRAM_STEP_DEADLINE_SECONDS"].metadata
+        if getattr(m, "ge", None) is not None
+    )
+    assert le["OUTBOX_STEP_DEADLINE_SECONDS"] == STEP_BUDGETS_MAX_SECONDS - ge
     # A Telegram budget below one whole send plus the poll would never send anything.
     r = _import_config(tmp_path, TELEGRAM_STEP_DEADLINE_SECONDS="5")
     assert r.returncode != 0
