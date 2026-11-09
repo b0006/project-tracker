@@ -5,8 +5,8 @@ Notification rows directly; centralizing the fan-out is how we guarantee the ass
 and watchers minus the actor get notified.
 
 Every notification carries a `reason` (D-21), one per recipient, the strongest winning:
-`mention > review_requested > assigned > watching` (`REASON_RANK`). Assignees are `assigned`, the
-reporter and watchers are `watching`. Callers add people outside that set with
+`mention > review_requested > blocked_on_you > assigned > watching` (`REASON_RANK`). Assignees
+are `assigned`, the reporter and watchers are `watching`. Callers add people outside that set with
 `extra_recipients={user_id: reason}`: `comment_service` passes `@username` mentions this way
 (`{uid: "mention"}`), so a mentioned teammate is notified once with reason `mention` even when
 they also watch the ticket, and is never subscribed as a watcher. The actor is removed after the
@@ -14,7 +14,9 @@ merge, extras included.
 
 `only_recipients={user_id: reason}` replaces that audience entirely: exactly these people, minus
 the actor, are notified (no reporter or watcher fan-out). GitHub automation uses it so a review
-turning `changes_requested` or CI turning `failure` reaches the ticket's assignees only (D-17).
+turning `changes_requested` or CI turning `failure` reaches the ticket's assignees only (D-17,
+reason `blocked_on_you` since Phase 6), and a PR review request reaches the mapped reviewer only
+(reason `review_requested`, D-07).
 
 `notify=False` writes the event without any Notification rows, extras included. Cycle carry-over
 and auto-add use it (D-13, D-22): the history keeps the move, but nobody's bell rings for
@@ -29,8 +31,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import ActivityEvent, Notification, Ticket, Watcher
 
-# Lower wins (D-21). Unknown reasons rank last, below `watching`.
-REASON_RANK: dict[str, int] = {"mention": 0, "review_requested": 1, "assigned": 2, "watching": 3}
+# Lower wins (D-21). Unknown reasons rank last, below `watching`. `blocked_on_you` sits between
+# `review_requested` and `assigned` (D-07, Phase 6).
+REASON_RANK: dict[str, int] = {
+    "mention": 0,
+    "review_requested": 1,
+    "blocked_on_you": 2,
+    "assigned": 3,
+    "watching": 4,
+}
 
 
 def _put(out: dict[int, str], uid: int, reason: str) -> None:

@@ -499,20 +499,30 @@ async def _git_link_event(
     actor: Actor,
     payload: dict[str, Any],
     notify_assignees: bool = False,
+    recipients: dict[int, str] | None = None,
 ) -> None:
-    """One GIT_LINK event. `notify_assignees` sends it to the ticket's assignees only (reason
-    `watching`, the actor excluded); otherwise nobody is notified (D-17)."""
+    """One GIT_LINK event, written through `log_event` (the only Notification writer).
+
+    `notify_assignees` sends it to the ticket's assignees only, reason `blocked_on_you`: every
+    such caller is a D-17 notice (CI turning `failure`, a review turning `changes_requested`),
+    D-07. `recipients` (`{user_id: reason}`) sends it to exactly those people instead (the
+    `review_requested` producer). Otherwise nobody is notified. The actor is always excluded.
+    """
     ticket = await db.get(Ticket, ticket_id)
     if ticket is None:
         return
-    only = {u.id: "watching" for u in ticket.assignees or []} if notify_assignees else None
+    only: dict[int, str] | None = None
+    if recipients is not None:
+        only = dict(recipients)
+    elif notify_assignees:
+        only = {u.id: "blocked_on_you" for u in ticket.assignees or []}
     await log_event(
         db,
         ticket=ticket,
         actor_id=actor.id if isinstance(actor, User) else None,
         kind="GIT_LINK",
         payload={k: v for k, v in payload.items() if v is not None},
-        notify=notify_assignees,
+        notify=only is not None,
         only_recipients=only,
     )
 

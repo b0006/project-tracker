@@ -8,7 +8,7 @@ tickets and its own repository name, so runs never see each other's links.
 
 Also the GIT_LINK rules: one event per real change (linked, unlinked, revert_linked,
 review_changed, ci_changed), none for a repeat, and only a review turning `changes_requested` or
-CI turning `failure` notifies, exactly the assignees.
+CI turning `failure` notifies, exactly the assignees, with reason `blocked_on_you` (D-07).
 """
 
 from __future__ import annotations
@@ -611,7 +611,7 @@ async def test_reviews_write_events_and_only_changes_requested_pings_the_assigne
     ]
     assert [await _notified(e.id) for e in reviews] == [
         {},
-        {team["bob"]: "watching", team["carol"]: "watching"},
+        {team["bob"]: "blocked_on_you", team["carol"]: "blocked_on_you"},
         {},
     ]
     [link] = await _links([t])
@@ -621,7 +621,7 @@ async def test_reviews_write_events_and_only_changes_requested_pings_the_assigne
 
 
 async def test_ci_failure_pings_exactly_the_assignees_once(
-    client: AsyncClient, team: dict[str, int]
+    client: AsyncClient, team: dict[str, int], bob: User, login
 ):
     t = team["ticket"]
     keys = {9: t, 10: 999_999}
@@ -632,10 +632,22 @@ async def test_ci_failure_pings_exactly_the_assignees_once(
 
     ci = [e for e in await _events(t, "GIT_LINK") if e.payload_json["change"] == "ci_changed"]
     assert len(ci) == 1 and ci[0].payload_json["ci"] == "failure"
-    assert await _notified(ci[0].id) == {team["bob"]: "watching", team["carol"]: "watching"}
+    assert await _notified(ci[0].id) == {
+        team["bob"]: "blocked_on_you",
+        team["carol"]: "blocked_on_you",
+    }
     [link] = await _links([t])
     assert link.ci_state == "failure"
     assert link.checks_json["by_app"]["github-actions"]["suite_id"] == 114945147727
+
+    # The assignee's bell shows it as "blocked on you" (D-07), with the GIT_LINK event behind it.
+    r = await client.get("/api/v1/notifications", headers=await login(client, bob.username))
+    assert r.status_code == 200, r.text
+    [row] = [n for n in r.json() if n["event_id"] == ci[0].id]
+    assert row["reason"] == "blocked_on_you"
+    assert row["event"]["kind"] == "GIT_LINK"
+    assert row["event"]["payload_json"]["change"] == "ci_changed"
+    assert row["event"]["payload_json"]["ci"] == "failure"
 
 
 async def test_ci_for_another_sha_waits_for_its_head_and_a_new_head_resets_it(
@@ -690,7 +702,10 @@ async def test_ci_that_finished_before_the_pr_opened_is_kept_and_notifies(
     assert link.checks_json["by_app"]["github-actions"]["conclusion"] == "failure"
     ci = [e for e in await _events(t, "GIT_LINK") if e.payload_json["change"] == "ci_changed"]
     assert len(ci) == 1 and ci[0].payload_json["ci"] == "failure"
-    assert await _notified(ci[0].id) == {team["bob"]: "watching", team["carol"]: "watching"}
+    assert await _notified(ci[0].id) == {
+        team["bob"]: "blocked_on_you",
+        team["carol"]: "blocked_on_you",
+    }
 
     # A replay of the PR delivery and a redelivered suite change nothing more.
     await deliver(client, "pull_request_opened_lowercase_title", keys)
@@ -738,7 +753,10 @@ async def test_a_push_that_fails_again_pings_in_either_delivery_order(
         ]
         assert [e.payload_json["ci"] for e in ci] == ["failure", "failure"], order
         for e in ci:
-            assert await _notified(e.id) == {team["bob"]: "watching", team["carol"]: "watching"}
+            assert await _notified(e.id) == {
+                team["bob"]: "blocked_on_you",
+                team["carol"]: "blocked_on_you",
+            }
 
 
 async def test_ci_after_a_merge_into_develop_is_matched_by_head_sha(
