@@ -8,6 +8,7 @@ import {
   type TeamTicket,
 } from '@/entities/Team'
 import { selectUser } from '@/entities/User'
+import { ReviewQueueAlert } from '@/entities/Wip'
 import {
   PersonCard,
   SpecProgressPanel,
@@ -41,8 +42,9 @@ const SPECS_COL = { xs: 24, lg: 10 } as const
 /**
  * The Team page (`/team`, D-14..D-17, UI-SPEC "Team (/team)"): this week's progress, one card per
  * teammate in the server's order (name order), then the stuck tickets with the ready PRs waiting
- * for review under them (Phase 4, U11), and each spec's progress. Under the title, the WIP limits
- * control (Phase 5.4 D-01d): the lead's card, or one read-only line for members.
+ * for review under them (Phase 4, U11), and each spec's progress. Under the title, the review
+ * banner when the queue is full (5.4 D-07), then the WIP limits control (D-01d): the lead's card,
+ * or one read-only line for members.
  * The UI never sorts or groups people by activity, load or status, and shows no per-person
  * numbers. Three calls (Interaction Contract 4, 5.4 UI-SPEC §4): the team status (people, stuck,
  * cycle progress), spec progress and the team settings, each loading and failing on its own; a
@@ -134,6 +136,9 @@ export const TeamPage = () => {
   return (
     <Flex vertical gap={16}>
       <TitleRow status={status} />
+      {/* The review banner, only when the queue is full (D-07, UI-SPEC §4); `wip` is
+          optional-chained so a response from a server before 5.4 renders none. */}
+      {status?.wip?.review && <ReviewQueueAlert review={status.wip.review} />}
       {/* Loads GET /team/settings itself, in parallel with the team status; each fails on its
           own (UI-SPEC §4). The Add override picker offers the roster once it has loaded. */}
       <WipLimitsControl people={status?.people ?? []} />

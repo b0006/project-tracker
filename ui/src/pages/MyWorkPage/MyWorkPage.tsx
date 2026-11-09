@@ -1,4 +1,4 @@
-import { Button, Card, Col, Flex, Grid, Row, Skeleton, Typography } from 'antd'
+import { Alert, Button, Card, Col, Flex, Grid, Row, Skeleton, Typography } from 'antd'
 import { PlusOutlined } from '@ant-design/icons'
 import { useSelector } from 'react-redux'
 import { useNavigate } from 'react-router-dom'
@@ -15,6 +15,7 @@ import {
 } from '@/widgets/MyWork'
 import { RecentActivityPanel } from '@/widgets/RecentActivityPanel'
 import { getRouteBacklog } from '@/shared/const/router'
+import { plural } from '@/shared/lib/plural'
 
 const { Title, Text } = Typography
 
@@ -106,6 +107,18 @@ export const MyWorkPage = () => {
       {/* Right under the title (UI-SPEC §9): the review queue first. Soft, never blocking (D-07).
           `wip` is optional-chained so a response from a server before 5.4 renders no banner. */}
       {work?.wip?.review && <ReviewQueueAlert review={work.wip.review} />}
+      {/* Then my own limit (D-07): a warning with no action, and nothing is blocked. */}
+      {work?.wip?.me?.over && (
+        <Alert
+          type="warning"
+          showIcon
+          title={
+            <span style={{ overflowWrap: 'anywhere' }}>
+              {`You have ${plural(work.wip.me.count, 'ticket')} in progress (limit ${work.wip.me.limit}). Finish one before taking another.`}
+            </span>
+          }
+        />
+      )}
       {stacked ? (
         <Flex vertical gap={16}>
           {report}
