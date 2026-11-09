@@ -283,7 +283,7 @@ $DC run --rm --no-deps -T migrate python -c "import src.core.config" && $DC up -
 **Checks after the token is in:**
 
 - `$DC logs worker 2>&1 | grep "telegram: on"` finds the start line.
-- **The token is in no log.** In the box shell, count the token's secret part (after the colon) in the worker, api and migrate logs, without ever printing it. The pattern goes from the env file into a root-only temp file (`mktemp` makes it 0600) and `grep -F -f` reads it from there, so the secret is never on a command line, in a process list or on the screen. Matching the secret part catches the whole token, the bare secret and any URL or path that carries it, with or without the `api.telegram.org` host:
+- **The token is in no log.** In the box shell, count the token's secret part (after the colon) in the worker, api and migrate logs, without ever printing it. The pattern goes from the env file into a root-only temp file (`mktemp` makes it 0600) and `grep -F -f` reads it from there, so the secret is never on a command line, in a process list or on the screen. Matching the secret part catches the whole token, the bare secret and any URL or path that carries it, with or without the `api.telegram.org` host. Run it in **bash** (the box's root shell): it reads docker's exit status through `PIPESTATUS`, which zsh spells differently, so under zsh a failed `logs` call would read as a pass:
   ```bash
   DCL="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file /etc/ulbi-tracker/ulbi-tracker.env"
   k=$(mktemp); sed -n 's/^TELEGRAM_BOT_TOKEN=[^:]*://p' /etc/ulbi-tracker/ulbi-tracker.env | tail -n 1 | tr -d '\r"' > "$k"
