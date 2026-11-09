@@ -245,12 +245,15 @@ describe('ConnectTelegram: loading, errors and the off and not-linked states', (
     expect(connect.querySelector('.anticon-send')).toBeInTheDocument()
   })
 
-  it('without quiet_hours the body falls back to the literal hours', async () => {
+  it('with quiet hours off (quiet_hours: null) the body promises no quiet hours', async () => {
     me = { ...NOT_LINKED, quiet_hours: null }
     renderCard()
     expect(
-      await screen.findByText(/Messages that arrive between 22:00 and 09:00 Moscow time wait until morning\./),
+      await screen.findByText(
+        "You'll get a message when you're assigned, mentioned or asked for a review, when a PR on your ticket has changes requested or failing CI, and for the Friday report reminder. The bell keeps everything either way.",
+      ),
     ).toBeInTheDocument()
+    expect(screen.queryByText(/Moscow time|quiet|wait until/i)).not.toBeInTheDocument()
   })
 
   it('Connect is loading while the link is issued', async () => {
@@ -461,12 +464,13 @@ describe('ConnectTelegram: linked, the switch, Disconnect and the handle hint', 
     )
   })
 
-  it('without quiet_hours the on helper falls back to the literal hours', async () => {
+  it('with quiet hours off (quiet_hours: null) the on helper names no quiet hours', async () => {
     me = { ...LINKED, quiet_hours: null }
     renderCard()
     expect(await findSwitch()).toHaveAccessibleDescription(
-      'For assignments, mentions, review requests, blocked PRs and the Friday reminder. Quiet from 22:00 to 09:00 Moscow time.',
+      'For assignments, mentions, review requests, blocked PRs and the Friday reminder.',
     )
+    expect(screen.queryByText(/Moscow time|Quiet/)).not.toBeInTheDocument()
   })
 
   it('turning the switch off sends PUT /telegram/notify, is loading in flight and never optimistic', async () => {

@@ -184,7 +184,7 @@ Voice (inherited): plain, short sentences in second person, with no exclamation 
 - Counts go through `plural()`, and character counts use `toLocaleString('en-US')` (`3,912`).
 - "Telegram messages" is the user-facing word for DMs. "DM" never appears in the UI.
 - "Team chat" is the noun for the bound group. The Telegram chat title is people-written text, shown as `Text strong` and never quoted or interpolated into HTML.
-- Quiet hours are rendered from `quiet_hours` in `GET /telegram/me` (e.g. "22:00–09:00 Moscow time"); the literal is only the fallback when the field is absent (D-11 default, T24 as resolved at the gate).
+- Quiet hours are rendered from `quiet_hours` in `GET /telegram/me` (e.g. "22:00–09:00 Moscow time"). `quiet_hours: null` means quiet hours are off on the server: the copy then has no quiet-hours sentence at all, never a literal fallback (D-11 default, T24 as resolved at the gate; review round 1 HI-01).
 
 ### Core elements
 

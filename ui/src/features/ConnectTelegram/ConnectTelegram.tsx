@@ -38,9 +38,6 @@ export const WAIT_POLL_MS = 3000
 /** How long one waiting window polls before the card says "Still not connected." (D-29). */
 export const WAIT_WINDOW_MS = 120_000
 
-// The literal is only the fallback for a `me` without `quiet_hours` (UI-SPEC Copywriting, A19).
-const QUIET_FALLBACK_BETWEEN = '22:00 and 09:00 Moscow time'
-const QUIET_FALLBACK_FROM_TO = 'from 22:00 to 09:00 Moscow time'
 const SAVE_FAILED = "Couldn't save. Check your connection and try again."
 
 /** The one-time deep link, held in component state only (UI-SPEC "Secrets in the browser"). */
@@ -69,10 +66,17 @@ const ANNOUNCE: Partial<Record<Flow['phase'], string>> = {
 
 type FocusTarget = 'open' | 'switch' | 'connect'
 
+// `quiet_hours` is null when the server has quiet hours off (TELEGRAM_QUIET_HOURS empty): then
+// messages go out at any hour, so the copy makes no quiet-hours promise at all (UI-SPEC, A19).
+const quietBetween = (q: TelegramMe['quiet_hours']) =>
+  q ? ` Messages that arrive between ${q.label} wait until morning.` : ''
+
+const quietHelper = (q: TelegramMe['quiet_hours']) => (q ? ` Quiet ${q.label}.` : '')
+
 const notLinkedBody = (me: TelegramMe) =>
-  `You'll get a message when you're assigned, mentioned or asked for a review, when a PR on your ticket has changes requested or failing CI, and for the Friday report reminder. Messages that arrive between ${
-    me.quiet_hours?.label ?? QUIET_FALLBACK_BETWEEN
-  } wait until morning. The bell keeps everything either way.`
+  `You'll get a message when you're assigned, mentioned or asked for a review, when a PR on your ticket has changes requested or failing CI, and for the Friday report reminder.${quietBetween(
+    me.quiet_hours,
+  )} The bell keeps everything either way.`
 
 /** A Telegram username or profile handle with exactly one `@`, as React text. */
 const at = (name: string) => `@${name.replace(/^@/, '')}`
@@ -283,9 +287,9 @@ export const ConnectTelegram = () => {
           </Flex>
           <Text id={switchHelpId} type="secondary" style={{ fontSize: token.fontSizeSM }}>
             {me.notify
-              ? `For assignments, mentions, review requests, blocked PRs and the Friday reminder. Quiet ${
-                  me.quiet_hours?.label ?? QUIET_FALLBACK_FROM_TO
-                }.`
+              ? `For assignments, mentions, review requests, blocked PRs and the Friday reminder.${quietHelper(
+                  me.quiet_hours,
+                )}`
               : 'Telegram messages are off. You still get everything in the bell.'}
           </Text>
         </Flex>
