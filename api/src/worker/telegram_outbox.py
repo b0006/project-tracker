@@ -34,8 +34,11 @@ claim, never held by quiet hours, D-10, D-11), then a DM chat. A part is sent al
 `message_thread_id` when the team chat is a forum topic, and recorded by `record_team_part`.
 
 Every outcome that describes Telegram ends the step: the next chats would only burn attempts.
-At most `TELEGRAM_SENDS_PER_TICK` messages a tick; nothing is claimed once `stop` is set or the
-step's deadline passed, and while `_hold_until` is in the future the step sends nothing.
+At most `TELEGRAM_SENDS_PER_TICK` messages a tick; nothing is claimed once `stop` is set or when
+less than a whole send (`SEND_TIMEOUT_SECONDS`) is left before the step's deadline, so a claimed
+unit always gets its send and its record (the record runs under `asyncio.shield`; outbox HI-01).
+While `_hold_until` is in the future the step sends nothing. Claims, records, leases and
+`sent_at` use the real time (`_wall`, never before the tick's `now`; outbox WR-06).
 
 Logs carry the user id and the short result code only, never a chat id, a body or the token.
 """
@@ -44,7 +47,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 from ..core.config import settings
 from ..integrations.telegram_client import TIMEOUT_SECONDS, TelegramClient, TgResult
@@ -133,6 +136,37 @@ async def _send(client: TelegramClient, message: dict[str, object]) -> TgResult:
         return TgResult("ambiguous", type(exc).__name__[:64])
 
 
+def _wall(now: datetime) -> datetime:
+    """The real time, never before the tick's `now` (outbox WR-06): the tick's `now` is taken
+    before the inbox and the mail outbox ran, which can be 30 s earlier. `sent_at`, the lease,
+    the backoff and the interval checks use this, so "one DM a minute" is a real minute."""
+    return max(now, datetime.now(UTC))
+
+
+async def _record_team(
+    session_factory: SessionFactory,
+    part: telegram_outbox_service.TeamPartClaim,
+    result: TgResult,
+    *,
+    now: datetime,
+) -> None:
+    async with session_factory() as db:  # [txn 2] record
+        await telegram_outbox_service.record_team_part(db, part, result, now=_wall(now))
+        await db.commit()
+
+
+async def _record_dm(
+    session_factory: SessionFactory,
+    claim: telegram_outbox_service.DmClaim,
+    result: TgResult,
+    *,
+    now: datetime,
+) -> None:
+    async with session_factory() as db:  # [txn 2] record
+        await telegram_outbox_service.record_dm(db, claim, result, now=_wall(now))
+        await db.commit()
+
+
 def _hold(result: TgResult, now: datetime) -> bool:
     """Arm the provider-wide hold for a 429 or a rejected token; True when the step must end."""
     global _hold_until
@@ -157,37 +191,37 @@ async def send_step(
     deadline: float,
 ) -> int:
     """Send up to `TELEGRAM_SENDS_PER_TICK` digests; returns how many went out. `deadline` is on
-    the clock of `worker.telegram` (`_clock`), the step's shared budget."""
+    the clock of `worker.telegram` (`_clock`), the step's shared budget. A unit is claimed only
+    while a whole send (`SEND_TIMEOUT_SECONDS`) still fits before the deadline, and its record
+    runs shielded, so the step never leaves a claimed row `sending` (outbox HI-01)."""
     from . import telegram as tg_worker  # the shared clock seam; imported late (it imports us)
 
     async with session_factory() as db:  # rows of a worker that died mid-send (A8)
-        recovered = await telegram_outbox_service.recover_expired_leases(db, now=now)
+        recovered = await telegram_outbox_service.recover_expired_leases(db, now=_wall(now))
         await db.commit()
     if recovered:
         log.info("telegram: %s rows recovered from an expired lease", recovered)
-    if _hold_until is not None and now < _hold_until:
+    if _hold_until is not None and _wall(now) < _hold_until:
         return 0  # a 429 or a rejected token holds the whole outbox
     sent = 0
     for _ in range(settings.TELEGRAM_SENDS_PER_TICK):
         if stop.is_set():
             break
-        if tg_worker._clock() >= deadline:
-            log.info("telegram: step deadline reached; DMs wait for the next tick")
+        if deadline - tg_worker._clock() < SEND_TIMEOUT_SECONDS:
+            log.info("telegram: step deadline reached; messages wait for the next tick")
             break
         async with session_factory() as db:  # [txn 1] a team report part first (D-10)
-            part = await telegram_outbox_service.claim_next_team_part(db, now=now)
+            part = await telegram_outbox_service.claim_next_team_part(db, now=_wall(now))
             await db.commit()
         if part is not None:
             result = await _send(client, _team_message(part))  # [no txn]
-            async with session_factory() as db:  # [txn 2] record
-                await telegram_outbox_service.record_team_part(db, part, result, now=now)
-                await db.commit()
+            await asyncio.shield(_record_team(session_factory, part, result, now=now))
             outcome = result.outcome
             if outcome == "ok":
                 sent += 1
                 log.info("telegram: team report part %s/%s sent", part.part, part.parts)
                 continue
-            if _hold(result, now):
+            if _hold(result, _wall(now)):
                 break
             log.warning(
                 "telegram: team report part %s/%s not sent: %s (%s)",
@@ -200,7 +234,7 @@ async def send_step(
                 break
             continue
         async with session_factory() as db:  # [txn 1] claim with a lease
-            claim = await telegram_outbox_service.claim_next_dm(db, now=now)
+            claim = await telegram_outbox_service.claim_next_dm(db, now=_wall(now))
             await db.commit()
         if claim is None:
             break
@@ -208,15 +242,13 @@ async def send_step(
             result = TgResult("permanent", "empty")
         else:
             result = await _send(client, _message(claim))  # [no txn] the network call
-        async with session_factory() as db:  # [txn 2] record
-            await telegram_outbox_service.record_dm(db, claim, result, now=now)
-            await db.commit()
+        await asyncio.shield(_record_dm(session_factory, claim, result, now=now))
         outcome = result.outcome
         if outcome == "ok":
             sent += 1
             log.info("telegram: DM to user %s sent (%s rows)", claim.user_id, len(claim.row_ids))
             continue
-        if _hold(result, now):
+        if _hold(result, _wall(now)):
             break
         if outcome == "forbidden":
             log.warning(

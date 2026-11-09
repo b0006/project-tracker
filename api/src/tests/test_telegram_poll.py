@@ -21,6 +21,7 @@ from sqlalchemy import select
 from src.core.config import settings
 from src.core.db import SessionLocal
 from src.core.security import hash_secret
+from src.integrations.telegram_client import TelegramClient
 from src.models import TelegramLinkToken, TelegramState, User
 from src.services import telegram_service
 from src.worker import loop
@@ -316,6 +317,36 @@ async def test_at_most_five_replies_per_tick(heartbeat):
     assert len(api.bodies("sendMessage")) == tg_worker.MAX_REPLIES_PER_TICK == 5
     st = await _state()
     assert st is not None and st.update_offset == 18
+
+
+async def test_slow_replies_stop_at_their_own_budget(heartbeat, monkeypatch):
+    """core IN-05: replies share a small budget of their own, so a slow Telegram answering the
+    poll's replies cannot use up the step's time and starve the fan-out and the sender."""
+    monkeypatch.setattr(tg_worker, "REPLY_BUDGET_SECONDS", 0.15)
+    api = FakeBotApi()
+    api.updates = [private_text(10 + i, 1000 + i, "hello") for i in range(5)]
+
+    async def slow(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/sendMessage"):
+            await asyncio.sleep(0.1)
+        return api(request)
+
+    client = TelegramClient(
+        FAKE_TOKEN, transport=httpx.MockTransport(slow), api_base="https://api.telegram.org"
+    )
+    try:
+        with _travel(NOW):
+            result = await loop.tick(
+                now=NOW, session_factory=SessionLocal, stop=asyncio.Event(), telegram=client
+            )
+    finally:
+        await client.aclose()
+    assert result.ok is True
+    # The first reply fits; the second is cut at 0.15 s (before the fake records it) and the
+    # rest are dropped.
+    assert len(api.bodies("sendMessage")) == 1
+    st = await _state()
+    assert st is not None and st.update_offset == 15  # the batch itself was applied
 
 
 # ── isolation (TG-04, D-13, D-26, D-27) ──────────────────────────────────────

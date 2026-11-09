@@ -2,7 +2,11 @@
 outbox. The worker is the only process that talks to Telegram, and never inside a transaction.
 
 The step runs three sub-steps in order, under one `TELEGRAM_STEP_DEADLINE_SECONDS` budget (A22),
-each inside its own try/except that logs the sub-step name and the exception's class name only:
+each inside its own try/except that logs the sub-step name and the exception's class name only.
+The budget is cooperative, never a hard cut around a sub-step (outbox HI-01): a sub-step whose
+turn comes after the deadline is skipped, the poll cuts only its own network calls at the
+deadline (no session is open then), and the sender claims a unit only while a whole send still
+fits before it, so a send and its record are never cancelled half-way. Logging stays as it was:
 never the exception text and never a traceback, which could carry a request URL and so the
 token (D-13). A failing sub-step never fails the tick, never stops the next sub-step and never
 makes the worker unhealthy (D-27):
@@ -30,7 +34,8 @@ The poll sub-step (long polling, never a webhook, D-14):
 5. one session applies the batch and stores the new offset (`telegram_service.apply_updates`)
    and commits: the bindings and the offset are one transaction (Pitfall 9);
 6. after the commit, at most `MAX_REPLIES_PER_TICK` replies go out with `sendMessage`, best
-   effort (their outcome is ignored), checking `stop` between them.
+   effort (their outcome is ignored), checking `stop` between them, all inside
+   `REPLY_BUDGET_SECONDS` (3 s) so slow replies never starve the fan-out and the sender.
 
 Process state (whether the webhook was cleared, when `getMe` last ran, when a conflict last
 warned) lives in this module and is reset by a restart. `_clock` is the seam the tests pin.
@@ -46,7 +51,7 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 
 from ..core.config import settings
-from ..integrations.telegram_client import TelegramClient
+from ..integrations.telegram_client import TelegramClient, TgResult
 from ..services import telegram_service
 from .scheduler import SessionFactory
 from .telegram_outbox import fanout_step, send_step
@@ -60,6 +65,8 @@ POLL_TIMEOUT = 1
 BOT_REFRESH = timedelta(days=1)
 # Replies sent per tick at most (Pitfall 22: anyone can message the bot).
 MAX_REPLIES_PER_TICK = 5
+# Wall time all replies of one tick may take together (core IN-05); the rest are dropped.
+REPLY_BUDGET_SECONDS = 3.0
 # The updates the bot asks for.
 ALLOWED_UPDATES = ["message", "my_chat_member"]
 
@@ -80,16 +87,38 @@ _conflict_warned_at: datetime | None = None
 
 
 async def _sub_step(name: str, run: Callable[[], Awaitable[object]], *, deadline: float) -> None:
-    remaining = deadline - _clock()
-    if remaining <= 0:
+    """Run one sub-step unless the deadline already passed. There is no hard cut around the
+    sub-step (outbox HI-01): a cancel could land inside a send or a commit. The deadline is
+    cooperative instead: the poll cuts only its own network calls (no session open), the fan-out
+    is one short transaction, and the sender claims only while a whole send still fits."""
+    if deadline - _clock() <= 0:
         log.info("telegram: step deadline reached; %s waits for the next tick", name)
         return
     try:
-        async with asyncio.timeout(remaining):
-            await run()
+        await run()
     except Exception as exc:
         # The class name only: the text or a traceback could name the request, and the token.
         log.warning("telegram %s failed: %s", name, type(exc).__name__)
+
+
+async def _call_until(
+    client: TelegramClient,
+    deadline: float,
+    method: str,
+    payload: dict[str, object],
+    **kwargs: float,
+) -> TgResult | None:
+    """One poll-side call cut off at `deadline`; None when no time was left or it was cut. Only
+    for calls made with no session open whose loss costs nothing: `deleteWebhook`, `getMe`,
+    `getUpdates` (the batch is fetched again) and the best-effort replies."""
+    remaining = deadline - _clock()
+    if remaining <= 0:
+        return None
+    try:
+        async with asyncio.timeout(remaining):
+            return await client.call(method, payload, **kwargs)
+    except TimeoutError:
+        return None
 
 
 def _log_conflict(now: datetime) -> None:
@@ -107,10 +136,12 @@ def _getme_due() -> bool:
 
 
 async def _refresh_bot_identity(
-    session_factory: SessionFactory, client: TelegramClient, *, now: datetime
+    session_factory: SessionFactory, client: TelegramClient, *, now: datetime, deadline: float
 ) -> None:
     global _getme_at
-    me = await client.call("getMe", {})
+    me = await _call_until(client, deadline, "getMe", {})
+    if me is None:
+        return  # out of time: try again next tick
     if me.outcome == "ok" and isinstance(me.result, dict):
         raw = me.result.get("username")
         username = raw if isinstance(raw, str) and _BOT_USERNAME_RE.fullmatch(raw) else None
@@ -130,14 +161,21 @@ async def _refresh_bot_identity(
 
 
 async def _poll(
-    session_factory: SessionFactory, client: TelegramClient, *, now: datetime, stop: asyncio.Event
+    session_factory: SessionFactory,
+    client: TelegramClient,
+    *,
+    now: datetime,
+    stop: asyncio.Event,
+    deadline: float,
 ) -> None:
     global _webhook_cleared
     if not _webhook_cleared:
-        cleared = await client.call("deleteWebhook", {"drop_pending_updates": False})
-        _webhook_cleared = cleared.outcome == "ok"
+        cleared = await _call_until(
+            client, deadline, "deleteWebhook", {"drop_pending_updates": False}
+        )
+        _webhook_cleared = cleared is not None and cleared.outcome == "ok"
     if _getme_due():
-        await _refresh_bot_identity(session_factory, client, now=now)
+        await _refresh_bot_identity(session_factory, client, now=now, deadline=deadline)
     if stop.is_set():
         return
     async with session_factory() as db:  # read the offset, then close the session
@@ -146,8 +184,10 @@ async def _poll(
     payload: dict[str, object] = {"timeout": POLL_TIMEOUT, "allowed_updates": ALLOWED_UPDATES}
     if offset is not None:
         payload["offset"] = offset
-    # [no txn] the long poll
-    got = await client.call("getUpdates", payload, read_timeout=POLL_TIMEOUT + 10)
+    # [no txn] the long poll; a cut at the deadline only means the batch is fetched next tick
+    got = await _call_until(client, deadline, "getUpdates", payload, read_timeout=POLL_TIMEOUT + 10)
+    if got is None:
+        return
     if got.outcome == "conflict":
         # Another poller or a webhook took the updates (F7, F26): bind nothing, keep the offset,
         # and clear the webhook again before the next poll (Pitfall 6).
@@ -159,11 +199,14 @@ async def _poll(
     async with session_factory() as db:  # [one txn] every binding and the new offset
         replies = await telegram_service.apply_updates(db, got.result, now=now)
         await db.commit()
-    # [no txn] best-effort replies after the commit (D-14)
+    # [no txn] best-effort replies after the commit (D-14), inside their own small budget so
+    # a slow Telegram cannot spend the fan-out's and the sender's time on them (core IN-05)
+    reply_deadline = min(deadline, _clock() + REPLY_BUDGET_SECONDS)
     for reply in replies[:MAX_REPLIES_PER_TICK]:
         if stop.is_set():
             break
-        await client.call("sendMessage", reply.payload())
+        if await _call_until(client, reply_deadline, "sendMessage", reply.payload()) is None:
+            break
 
 
 async def telegram_step(
@@ -178,7 +221,9 @@ async def telegram_step(
     deadline = _clock() + settings.TELEGRAM_STEP_DEADLINE_SECONDS
     if client is not None:
         await _sub_step(
-            "poll", lambda: _poll(session_factory, client, now=now, stop=stop), deadline=deadline
+            "poll",
+            lambda: _poll(session_factory, client, now=now, stop=stop, deadline=deadline),
+            deadline=deadline,
         )
     await _sub_step(
         "fanout",

@@ -414,9 +414,10 @@ async def test_a_whole_send_cut_on_a_part_is_unknown_outcome_not_a_resend(
         async def call(self, method, payload, **kwargs):
             await asyncio.sleep(5)
 
-    await tg_outbox.send_step(
-        SessionLocal, client=Hanging(), now=T0, stop=asyncio.Event(), deadline=1e12
-    )
+    with _travel(T0):
+        await tg_outbox.send_step(
+            SessionLocal, client=Hanging(), now=T0, stop=asyncio.Event(), deadline=1e12
+        )
     assert await _statuses() == [
         (1, "failed", "unknown_outcome"),
         (2, "failed", "previous_part_failed"),

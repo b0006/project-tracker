@@ -28,6 +28,10 @@ _HOOK_ID_RE = re.compile(r"[0-9]{1,20}")
 _QUIET_HOURS_RE = re.compile(r"([0-9]{1,2})-([0-9]{1,2})")
 # The only Bot API root production may use (A27): the token travels in the request path.
 _TELEGRAM_API_BASE = "https://api.telegram.org"
+# The mail outbox and the Telegram step budgets together at most (outbox WR-07): the mail step
+# may overrun its deadline by one 10 s send, and inbox, cycle, the jobs' start and the 5 s tick
+# sleep come on top, all under the 60 s heartbeat (`worker/health.py`).
+STEP_BUDGETS_MAX_SECONDS = 40.0
 
 
 class Settings(BaseSettings):
@@ -214,8 +218,10 @@ class Settings(BaseSettings):
     TELEGRAM_DM_MAX_AGE: timedelta = timedelta(hours=6)
     # Messages the Telegram outbox sends per worker tick at most (D-09).
     TELEGRAM_SENDS_PER_TICK: int = Field(10, ge=1, le=50)
-    # Wall time the Telegram steps (poll and sends together, A22) may take per tick.
-    TELEGRAM_STEP_DEADLINE_SECONDS: float = Field(15.0, gt=0, le=40)
+    # Wall time the Telegram steps (poll and sends together, A22) may take per tick. The sender
+    # claims a message only while a whole 10 s send still fits, hence at least 12. Together with
+    # OUTBOX_STEP_DEADLINE_SECONDS it must stay within STEP_BUDGETS_MAX_SECONDS (outbox WR-07).
+    TELEGRAM_STEP_DEADLINE_SECONDS: float = Field(15.0, ge=12, le=28)
     # Visible-text budget of one message in UTF-16 units, under Telegram's 4096 (A11).
     TELEGRAM_TEXT_BUDGET: int = Field(4000, ge=500, le=4096)
 
@@ -313,6 +319,21 @@ class Settings(BaseSettings):
         ):
             raise ValueError(
                 "TELEGRAM_API_BASE must be https://api.telegram.org when ENVIRONMENT=production"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _step_budgets_fit_the_heartbeat(self) -> Self:
+        # outbox WR-07: the mail outbox can overrun its deadline by one 10 s send and the
+        # Telegram step finishes inside its own; with inbox, cycle, the jobs' start and the 5 s
+        # sleep on top, the two budgets must leave room under the 60 s heartbeat.
+        if (
+            self.OUTBOX_STEP_DEADLINE_SECONDS + self.TELEGRAM_STEP_DEADLINE_SECONDS
+            > STEP_BUDGETS_MAX_SECONDS
+        ):
+            raise ValueError(
+                "OUTBOX_STEP_DEADLINE_SECONDS plus TELEGRAM_STEP_DEADLINE_SECONDS must be at most "
+                f"{STEP_BUDGETS_MAX_SECONDS:g} (the worker heartbeat goes stale after 60 s)"
             )
         return self
 

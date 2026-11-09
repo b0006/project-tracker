@@ -23,6 +23,7 @@ from sqlalchemy import func, select, update
 
 from src.core.config import settings
 from src.core.db import SessionLocal
+from src.integrations.telegram_client import TelegramClient
 from src.models import Notification, OutboundTelegram, User
 from src.services import telegram_outbox_service, telegram_service
 from src.services.telegram_outbox_service import quiet_end
@@ -31,7 +32,7 @@ from src.worker import telegram as tg_worker
 from src.worker import telegram_outbox as tg_outbox
 
 from .github_helpers import TEST_SECRET, URL, signed
-from .telegram_helpers import FakeBotApi, err, tg_client
+from .telegram_helpers import FAKE_TOKEN, FakeBotApi, err, tg_client
 from .test_github_scenarios import _fixture
 from .test_reports import _travel
 
@@ -671,13 +672,65 @@ async def test_the_step_deadline_stops_claiming(
     for i, user in enumerate(users):
         await link(user, 6100 + i)
     await _queue(client, await _signed_in(client, login, lead), users)
-    api = _SlowBotApi(clock, cost=6.0)
+    api = _SlowBotApi(clock, cost=2.0)
 
     await tick(api)
-    assert _sends(api) == 3  # at 0, 6 and 12 s; at 18 s nothing more is claimed
+    # outbox HI-01: a unit is claimed only while a whole 10 s send still fits before the 15 s
+    # deadline: at 0, 2 and 4 s (11 s left); at 6 s only 9 s are left, so nothing more.
+    assert _sends(api) == 3
     statuses = sorted(r.status for r in await dm_rows())
     assert statuses == ["pending"] * 2 + ["sent"] * 3
     assert {r.attempts for r in await dm_rows() if r.status == "pending"} == {0}
+
+
+class _RealSlowBotApi(FakeBotApi):
+    """Every `sendMessage` really takes `cost` seconds (an async MockTransport handler)."""
+
+    def __init__(self, cost: float):
+        super().__init__()
+        self.cost = cost
+
+    async def handle_async(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/sendMessage"):
+            await asyncio.sleep(self.cost)
+        return self(request)
+
+
+async def test_the_step_deadline_never_cuts_a_send_in_real_time(
+    client, lead, login, mk_user, monkeypatch: pytest.MonkeyPatch
+):
+    """outbox HI-01 in real time (no fake clock): sends take 0.25 s, the whole-send cap is
+    0.3 s and the step has 0.55 s. The old hard cut at the deadline cancelled the third send
+    mid-flight and left its rows `sending`; now the step claims only while a whole send fits,
+    so every claimed digest is sent and recorded and nothing is left `sending`."""
+    monkeypatch.setattr(settings, "TELEGRAM_STEP_DEADLINE_SECONDS", 0.55)
+    monkeypatch.setattr(tg_outbox, "SEND_TIMEOUT_SECONDS", 0.3)
+    await seed_state()
+    users = [await mk_user(f"user{i:02d}", f"User {i}") for i in range(4)]
+    for i, user in enumerate(users):
+        await link(user, 6200 + i)
+    await _queue(client, await _signed_in(client, login, lead), users)
+    api = _RealSlowBotApi(cost=0.25)
+    client_ = TelegramClient(
+        FAKE_TOKEN,
+        transport=httpx.MockTransport(api.handle_async),
+        api_base="https://api.telegram.org",
+    )
+    started = asyncio.get_running_loop().time()
+    try:
+        with _travel(NOW):
+            await tg_worker.telegram_step(
+                SessionLocal, client=client_, now=NOW, stop=asyncio.Event()
+            )
+    finally:
+        await client_.aclose()
+    elapsed = asyncio.get_running_loop().time() - started
+    rows = await dm_rows()
+    assert [r for r in rows if r.status == "sending"] == []
+    sent = [r for r in rows if r.status == "sent"]
+    assert len(api.bodies("sendMessage")) == len(sent) >= 1
+    assert {r.status for r in rows} <= {"sent", "pending"}
+    assert elapsed < 0.55 + 0.3  # the step ends within its budget (plus the DB work)
 
 
 async def test_a_set_stop_ends_the_send_step_between_units(client, lead, member, bob, login):
@@ -689,9 +742,10 @@ async def test_a_set_stop_ends_the_send_step_between_units(client, lead, member,
     api = _SlowBotApi([0.0], cost=0.0, stop=stop)
     tg = tg_client(api)
     try:
-        sent = await tg_outbox.send_step(
-            SessionLocal, client=tg, now=NOW, stop=stop, deadline=tg_worker._clock() + 15
-        )
+        with _travel(NOW):
+            sent = await tg_outbox.send_step(
+                SessionLocal, client=tg, now=NOW, stop=stop, deadline=tg_worker._clock() + 15
+            )
     finally:
         await tg.aclose()
     assert sent == 1
@@ -711,16 +765,45 @@ async def test_a_hanging_call_is_cut_at_10_seconds_and_recorded_as_ambiguous(
         async def call(self, method, payload, **kwargs):
             await asyncio.sleep(5)
 
-    sent = await tg_outbox.send_step(
-        SessionLocal,
-        client=Hanging(),
-        now=NOW,
-        stop=asyncio.Event(),
-        deadline=tg_worker._clock() + 15,
-    )
+    with _travel(NOW):
+        sent = await tg_outbox.send_step(
+            SessionLocal,
+            client=Hanging(),
+            now=NOW,
+            stop=asyncio.Event(),
+            deadline=tg_worker._clock() + 15,
+        )
     assert sent == 0
     (row,) = await dm_rows()
     # outbox WR-01: the whole-call cut is ambiguous (the request was probably written); a DM is
     # still retried after the backoff.
     assert (row.status, row.attempts, row.last_error) == ("pending", 1, "timeout")
     assert row.not_before == NOW + telegram_outbox_service.BACKOFF[0]
+
+
+async def test_sent_at_and_the_interval_use_the_real_time_not_the_tick_start(
+    client, lead, member, login
+):
+    """outbox WR-06: the tick's `now` is taken before the inbox and the mail outbox; when they
+    were slow the DM really goes out 45 s later, and `sent_at` (so the one-a-minute interval)
+    counts from then."""
+    await seed_state()
+    await link(member, MEMBER_CHAT)
+    await _queue(client, await _signed_in(client, login, lead), [member])
+    api = FakeBotApi()
+    tg = tg_client(api)
+    late = NOW + timedelta(seconds=45)
+    try:
+        with _travel(late):  # the wall clock, 45 s after the tick started
+            await tg_outbox.fanout_step(SessionLocal, now=NOW, enabled=True)
+            sent = await tg_outbox.send_step(
+                SessionLocal, client=tg, now=NOW, stop=asyncio.Event(), deadline=1e12
+            )
+    finally:
+        await tg.aclose()
+    assert sent == 1
+    (row,) = await dm_rows()
+    assert row.sent_at == late
+    async with SessionLocal() as db:
+        due = await telegram_outbox_service.dm_not_before(db, user_id=member.id, now=NOW)
+    assert due == late + timedelta(seconds=settings.TELEGRAM_DM_MIN_INTERVAL_SECONDS)

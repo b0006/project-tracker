@@ -319,3 +319,38 @@ def test_development_keeps_the_telegram_api_base_seam(tmp_path):
     # Tests and dev point the client at the fake Bot API: only production refuses it.
     r = _import_config(tmp_path, TELEGRAM_API_BASE="http://127.0.0.1:9")
     assert r.returncode == 0, r.stderr
+
+
+# ── the step budgets under the heartbeat (outbox WR-07) ─────────────────────────────────────
+
+
+def test_the_default_step_budgets_leave_room_under_the_heartbeat():
+    from src.core.config import STEP_BUDGETS_MAX_SECONDS, Settings
+    from src.integrations.telegram_client import TIMEOUT_SECONDS
+    from src.worker.health import HEARTBEAT_MAX_AGE_SECONDS
+
+    fields = Settings.model_fields
+    mail = fields["OUTBOX_STEP_DEADLINE_SECONDS"].default
+    telegram = fields["TELEGRAM_STEP_DEADLINE_SECONDS"].default
+    tick = fields["WORKER_TICK_SECONDS"].default
+    assert mail + telegram <= STEP_BUDGETS_MAX_SECONDS
+    # The mail step overruns its deadline by at most one send; the Telegram step does not.
+    assert STEP_BUDGETS_MAX_SECONDS + TIMEOUT_SECONDS + tick < HEARTBEAT_MAX_AGE_SECONDS
+
+
+def test_step_budgets_above_the_heartbeat_room_refuse_to_start(tmp_path):
+    for env in (
+        {"OUTBOX_STEP_DEADLINE_SECONDS": "30"},
+        {"TELEGRAM_STEP_DEADLINE_SECONDS": "28", "OUTBOX_STEP_DEADLINE_SECONDS": "20"},
+    ):
+        r = _import_config(tmp_path, **env)
+        assert r.returncode != 0, env
+        assert "plus TELEGRAM_STEP_DEADLINE_SECONDS must be at most 40" in r.stderr, env
+    # A Telegram budget below one whole send plus the poll would never send anything.
+    r = _import_config(tmp_path, TELEGRAM_STEP_DEADLINE_SECONDS="5")
+    assert r.returncode != 0
+    assert "TELEGRAM_STEP_DEADLINE_SECONDS" in r.stderr
+    r = _import_config(
+        tmp_path, TELEGRAM_STEP_DEADLINE_SECONDS="25", OUTBOX_STEP_DEADLINE_SECONDS="15"
+    )
+    assert r.returncode == 0, r.stderr
