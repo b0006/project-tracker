@@ -28,11 +28,16 @@ never reached Telegram and is `retry`; a failure after the request went out (`Re
 idempotency key and the message may have been delivered; any other `TransportError` is `retry`.
 
 Use `TelegramClient.maybe(settings)`: it yields `None` without `TELEGRAM_BOT_TOKEN`.
+
+`TokenRedactingFilter` is the backstop of D-13: the worker installs it on its root log handlers,
+so a message, an argument or a formatted traceback that ever carries `bot<digits>:<secret>` is
+written as `bot[redacted]`.
 """
 
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -72,6 +77,40 @@ class TgResult:
     migrate_to: int | None = None
     # The parsed `result` of an ok answer.
     result: Any = None
+
+
+# `bot<id>:<secret>` as it appears in a Bot API URL (the id is digits, the secret letters,
+# digits, `_` and `-`).
+_TOKEN_RE = re.compile(r"bot[0-9]+:[A-Za-z0-9_-]+")
+_REDACTED = "bot[redacted]"
+
+
+def redact(text: str) -> str:
+    """`text` with every bot-token pattern replaced by `bot[redacted]`."""
+    return _TOKEN_RE.sub(_REDACTED, text)
+
+
+class TokenRedactingFilter(logging.Filter):
+    """A handler filter that rewrites any bot-token pattern in a record's message, its string
+    arguments and its traceback text to `bot[redacted]` (D-13). It never drops a record."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.msg, str):
+            record.msg = redact(record.msg)
+        if isinstance(record.args, tuple):
+            record.args = tuple(redact(a) if isinstance(a, str) else a for a in record.args)
+        elif isinstance(record.args, dict):
+            record.args = {
+                k: redact(v) if isinstance(v, str) else v for k, v in record.args.items()
+            }
+        if record.exc_info and not record.exc_text:
+            # Format the traceback now, so the handler writes the redacted text.
+            record.exc_text = logging.Formatter().formatException(record.exc_info)
+        if record.exc_text:
+            record.exc_text = redact(record.exc_text)
+        if record.stack_info:
+            record.stack_info = redact(record.stack_info)
+        return True
 
 
 def _pin_loggers() -> None:

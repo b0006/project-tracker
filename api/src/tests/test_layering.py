@@ -6,7 +6,9 @@
 - the MCP package never imports the REST layer (`src.api` or a relative `..api`); both adapters
   call the same services instead;
 - only `event_logger` and `notification_service` build `Notification` rows, and the event-less
-  reasons `notify_user` accepts are exactly the ones the notifications CHECK allows (D-21).
+  reasons `notify_user` accepts are exactly the ones the notifications CHECK allows (D-21);
+- only the worker imports the Telegram client (`integrations.telegram_client`, TG-04), the two
+  bell writers import nothing Telegram (D-05), and `integrations.telegram_format` is pure.
 """
 
 from __future__ import annotations
@@ -80,6 +82,87 @@ def test_mcp_never_imports_the_rest_layer(path: Path):
 
 # Every non-test module of the app, for the event/notification writer rule below.
 APP_FILES = sorted(p for p in SRC.rglob("*.py") if "tests" not in p.relative_to(SRC).parts)
+
+
+def _imported_modules(tree: ast.AST, path: Path) -> list[tuple[int, list[str]]]:
+    """(line, module path relative to `src/`) of every import in `tree`, relative ones resolved;
+    `from pkg import name` also yields `pkg.name` (it may be a module). Imports from outside the
+    app keep their full dotted path."""
+    package = list(path.relative_to(SRC).parent.parts)
+    found: list[tuple[int, list[str]]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                parts = alias.name.split(".")
+                found.append((node.lineno, parts[1:] if parts[0] == "src" else ["<ext>", *parts]))
+        elif isinstance(node, ast.ImportFrom):
+            module = node.module.split(".") if node.module else []
+            if node.level == 0:
+                if module[:1] != ["src"]:
+                    found.append((node.lineno, ["<ext>", *module]))
+                    continue
+                base = module[1:]
+            else:
+                base = [*package[: len(package) - (node.level - 1)], *module]
+            found.append((node.lineno, base))
+            found.extend((node.lineno, [*base, a.name]) for a in node.names)
+    return found
+
+
+TELEGRAM_CLIENT = ["integrations", "telegram_client"]
+
+
+@pytest.mark.parametrize("path", APP_FILES, ids=_rel)
+def test_only_the_worker_imports_the_telegram_client(path: Path):
+    """TG-04 layering: the Bot API client (and with it the token) lives only in the worker; a
+    request path, a service or MCP can never call Telegram."""
+    rel = path.relative_to(SRC).parts
+    if rel[:1] == ("worker",) or list(rel) == ["integrations", "telegram_client.py"]:
+        return
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    bad = [line for line, mod in _imported_modules(tree, path) if mod[:2] == TELEGRAM_CLIENT]
+    assert not bad, f"{_rel(path)} imports integrations.telegram_client at lines {bad}"
+
+
+def test_the_telegram_client_rule_sees_the_worker():
+    users = [
+        p
+        for p in APP_FILES
+        if any(
+            mod[:2] == TELEGRAM_CLIENT
+            for _, mod in _imported_modules(ast.parse(p.read_text(encoding="utf-8")), p)
+        )
+    ]
+    assert users, "nothing imports telegram_client: the rule checks nothing"
+    assert all(p.relative_to(SRC).parts[0] == "worker" for p in users)
+    assert SRC / "worker" / "loop.py" in users
+
+
+@pytest.mark.parametrize("name", ["event_logger.py", "notification_service.py"])
+def test_the_bell_writers_import_nothing_telegram(name: str):
+    """D-05: the bell is the source and knows nothing of Telegram; the fan-out reads it."""
+    path = SRC / "services" / name
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    bad = [
+        (line, ".".join(mod))
+        for line, mod in _imported_modules(tree, path)
+        if any("telegram" in part for part in mod)
+    ]
+    assert not bad, f"services/{name} imports Telegram modules: {bad}"
+
+
+def test_telegram_format_is_pure():
+    """`integrations/telegram_format.py` imports nothing from the app (only the stdlib)."""
+    path = SRC / "integrations" / "telegram_format.py"
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    mods = _imported_modules(tree, path)
+    assert mods, "telegram_format imports nothing at all: the rule checks nothing"
+    bad = [(line, ".".join(mod)) for line, mod in mods if mod[:1] != ["<ext>"]]
+    assert not bad, f"telegram_format imports from the app: {bad}"
+    allowed = {"__future__", "html", "re", "dataclasses"}
+    assert {mod[1] for _, mod in mods} <= allowed
+
+
 WRITER = SRC / "services" / "event_logger.py"
 # The one other Notification writer: event-less bell notices such as the report reminder (D-06).
 # It may build Notification rows only, never ActivityEvent rows.

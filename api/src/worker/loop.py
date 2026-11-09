@@ -37,7 +37,7 @@ from ..core.config import settings
 from ..core.db import SessionLocal, engine
 from ..integrations.github_client import GitHubClient
 from ..integrations.resend_client import ResendClient
-from ..integrations.telegram_client import TelegramClient
+from ..integrations.telegram_client import TelegramClient, TokenRedactingFilter
 from ..services import cycle_service
 from . import health, inbox, outbox, scheduler
 from .scheduler import SessionFactory
@@ -133,13 +133,23 @@ async def run_forever(
             await asyncio.wait_for(stop.wait(), timeout=settings.WORKER_TICK_SECONDS)
 
 
-async def main() -> None:
+def configure_logging() -> None:
+    """The worker's logging (D-13): INFO to stderr, with `TokenRedactingFilter` on every root
+    handler as the backstop that turns any `bot<digits>:<secret>` into `bot[redacted]`, and the
+    `httpx` and `httpcore` loggers pinned to WARNING (httpx logs every request URL at INFO, and
+    a Telegram URL carries the bot token)."""
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )
-    # httpx logs every request URL at INFO, and a Telegram URL carries the bot token (D-13).
+    for handler in logging.getLogger().handlers:
+        if not any(isinstance(f, TokenRedactingFilter) for f in handler.filters):
+            handler.addFilter(TokenRedactingFilter())
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
+
+
+async def main() -> None:
+    configure_logging()
     stop = asyncio.Event()
     running = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
