@@ -231,22 +231,27 @@ async def _unlink(user: User) -> None:
         await db.commit()
 
 
-@pytest.mark.parametrize(
-    "case",
-    [
-        "demoted",
-        "deactivated",
-        "other_sender",
-        "lead_not_linked",
-        "expired",
-        "used",
-        "superseded",
-        "private_chat",
-        "channel",
-        "member_token",
-    ],
-)
-async def test_every_failed_check_binds_nothing_and_says_nothing(lead, member, telegram_on, case):
+# The reason code each refusal logs (deploy WR-07); None: not a bind attempt the log names.
+_REFUSAL_REASON = {
+    "demoted": "not_lead (supergroup)",
+    "deactivated": "not_lead (supergroup)",
+    "other_sender": "sender_mismatch (supergroup)",
+    "lead_not_linked": "sender_mismatch (supergroup)",
+    "expired": "dead_token (supergroup)",
+    "used": "dead_token (supergroup)",
+    "superseded": "dead_token (supergroup)",
+    "private_chat": None,
+    "channel": "not_a_group (channel)",
+    "member_token": "not_lead (supergroup)",
+    "anonymous_admin": "anonymous_sender (supergroup)",
+    "sender_chat": "anonymous_sender (supergroup)",
+}
+
+
+@pytest.mark.parametrize("case", list(_REFUSAL_REASON))
+async def test_every_failed_check_binds_nothing_and_says_nothing(
+    lead, member, telegram_on, case, caplog
+):
     await _link(lead, LEAD_CHAT)
     await _link(member, 901)
     token = await _issue(lead)
@@ -276,13 +281,31 @@ async def test_every_failed_check_binds_nothing_and_says_nothing(lead, member, t
         token = await _issue(member)
         sender = 901
 
-    api = await _send(
-        group_text(5, chat, sender, f"/bindchat@ulbi_test_bot {token}", chat_type=chat_type),
-        now=now,
-    )
+    update = group_text(5, chat, sender, f"/bindchat@ulbi_test_bot {token}", chat_type=chat_type)
+    if case == "anonymous_admin":
+        # core IN-07: a lead posting as an anonymous admin: `from` is GroupAnonymousBot.
+        update["message"]["from"] = {
+            "id": 1087968824,
+            "is_bot": True,
+            "first_name": "Group",
+            "username": "GroupAnonymousBot",
+        }
+        update["message"]["sender_chat"] = {"id": chat, "type": "supergroup", "title": "Team"}
+    elif case == "sender_chat":
+        # A message sent on behalf of a chat that still names the lead's id in `from`.
+        update["message"]["sender_chat"] = {"id": -100777, "type": "channel", "title": "News"}
+    with caplog.at_level(logging.INFO, logger="tracker.telegram"):
+        api = await _send(update, now=now)
     row = await _team_state()
     assert row.team_chat_id is None
     assert row.team_bound_by is None
+    refusals = [
+        r.getMessage() for r in caplog.records if "team-chat bind refused" in r.getMessage()
+    ]
+    reason = _REFUSAL_REASON[case]
+    assert refusals == ([] if reason is None else [f"telegram: team-chat bind refused: {reason}"])
+    for line in refusals:  # never an id or the token
+        assert token not in line and str(chat) not in line and str(sender) not in line
     if case != "private_chat":
         assert api.bodies("sendMessage") == []  # no oracle in the group
     else:

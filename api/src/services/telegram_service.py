@@ -671,36 +671,53 @@ _PRIVATE_COMMANDS: tuple[tuple[re.Pattern[str], PrivateHandler], ...] = (
 )
 
 
+def _bind_refused(reason: str, chat_type: str) -> None:
+    """One INFO line per refused team-chat bind (deploy WR-07): the reason code and the chat type
+    only, never an id, the token or any text. The group itself still gets no reply."""
+    log.info("telegram: team-chat bind refused: %s (%s)", reason, chat_type)
+
+
 async def _bind_team_chat(
     db: AsyncSession, *, msg: TgMessage, sender: TgUser, token: str, now: datetime
 ) -> Reply | None:
     """A bind command in a group or supergroup (D-17, A4, A24). Binds only when the token is a
     live `team_chat` token whose user is still an active, non-system lead and the sender is that
-    lead's own linked Telegram account (a lead posting as an anonymous admin has a fake `from`
-    and fails here, Pitfall 16). Every failed check returns None: no reply in the group, so the
-    bot is no oracle on which check failed. Only flushes."""
-    if msg.chat.type not in _GROUP_TYPES or sender.is_bot:
+    lead's own linked Telegram account. A lead posting as an anonymous admin has a bot `from`
+    (`GroupAnonymousBot`) and a `sender_chat`, and so has a message sent on behalf of a channel:
+    both fail here (Pitfall 16). Every failed check returns None: no reply in the group, so the
+    bot is no oracle on which check failed; the worker log gets one INFO line with the reason
+    code (`not_a_group`, `anonymous_sender`, `dead_token`, `not_lead`, `sender_mismatch`) and
+    the chat type, for the operator (deploy WR-07). Only flushes."""
+    chat_type = msg.chat.type
+    if chat_type not in _GROUP_TYPES:
+        _bind_refused("not_a_group", chat_type)
         return None
-    found = (
+    if sender.is_bot or msg.sender_chat is not None:
+        _bind_refused("anonymous_sender", chat_type)
+        return None
+    link = (
         await db.execute(
-            select(TelegramLinkToken, User)
-            .join(User, User.id == TelegramLinkToken.user_id)
-            .where(
+            select(TelegramLinkToken).where(
                 TelegramLinkToken.token_hash == hash_secret(token),
                 TelegramLinkToken.purpose == "team_chat",
-                TelegramLinkToken.used_at.is_(None),
-                TelegramLinkToken.superseded_at.is_(None),
-                TelegramLinkToken.expires_at > now,
-                User.is_active.is_(True),
-                User.is_system.is_(False),
-                User.role == "lead",
-                User.telegram_chat_id == sender.id,
             )
         )
-    ).first()
-    if found is None:
+    ).scalar_one_or_none()
+    if (
+        link is None
+        or link.used_at is not None
+        or link.superseded_at is not None
+        or link.expires_at <= now
+    ):
+        _bind_refused("dead_token", chat_type)
         return None
-    link, lead = found
+    lead = await db.get(User, link.user_id)
+    if lead is None or not lead.is_active or lead.is_system or lead.role != "lead":
+        _bind_refused("not_lead", chat_type)
+        return None
+    if lead.telegram_chat_id is None or lead.telegram_chat_id != sender.id:
+        _bind_refused("sender_mismatch", chat_type)
+        return None
     row = await state(db)
     row.team_chat_id = msg.chat.id
     # Only a forum topic is a thread to post into; a reply thread is not (A4, Pitfall 5).
@@ -754,8 +771,14 @@ async def _on_message(db: AsyncSession, msg: TgMessage, *, now: datetime) -> Rep
     if msg.chat.type in _GROUP_TYPES:
         row = await state(db)
         return await _on_group_message(db, msg, bot_username=row.bot_username, now=now)
+    if msg.chat.type == "channel":
+        # A26: posting to a channel is deferred and a channel never binds. Say so in the log
+        # when someone tries (WR-07); everything else in a channel is dropped unread.
+        if msg.text is not None and _GROUP_BIND_RE.match(msg.text.strip()):
+            _bind_refused("not_a_group", "channel")
+        return None
     if msg.chat.type != "private" or msg.from_ is None or msg.text is None:
-        return None  # a channel (A26, deferred) or a message with no sender or text
+        return None  # a message with no sender or text, or an unknown chat type
     text = msg.text.strip()
     for pattern, handler in _PRIVATE_COMMANDS:
         match = pattern.match(text)
