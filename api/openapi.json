@@ -8957,7 +8957,7 @@
         ]
       },
       "post": {
-        "description": "A lead adds a phase. A member is 403 `forbidden` before any check; a malformed number is\n422 `invalid_phase_num`, a taken one 409 `phase_num_taken`; `depends_on` naming a phase that\ndoes not exist is 422 `unknown_phases` (body field `nums`).",
+        "description": "A lead adds a phase. A member is 403 `forbidden` before any domain check (a body without\n`title` or `area` is 422 `invalid_input` for anyone); a malformed number is\n422 `invalid_phase_num`, a taken one 409 `phase_num_taken`; `depends_on` naming a phase that\ndoes not exist is 422 `unknown_phases` (body field `nums`).",
         "operationId": "create_phase",
         "requestBody": {
           "content": {
@@ -9093,7 +9093,7 @@
         ]
       },
       "patch": {
-        "description": "A lead edits a phase with the `revision` they loaded: only the fields sent change. A member\nis 403 `forbidden` before any check; no `revision` is 422 `revision_required`, an old one 409\n`stale_phase` (body adds the current `revision`). A patch that changes nothing keeps the\nrevision. The answer is the phase under its current number.",
+        "description": "A lead edits a phase with the `revision` they loaded: only the fields sent change. A member\nis 403 `forbidden` before any domain check; no `revision` is 422 `revision_required`, an old one 409\n`stale_phase` (body adds the current `revision`). A patch that changes nothing keeps the\nrevision. The answer is the phase under its current number.",
         "operationId": "update_phase",
         "parameters": [
           {

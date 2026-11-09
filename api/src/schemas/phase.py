@@ -4,7 +4,10 @@ create body, and the converters from `roadmap_service` views.
 REST returns these models and MCP returns their JSON dump, so both surfaces carry the same fields
 and values. Phase numbers are strings everywhere. The request bodies are loose on purpose: the
 number fields take any JSON value and no field has a length cap here, so a member is refused
-with 403 before any 422, and every limit comes back with its domain code from the service.
+with 403 before any domain 422 or existence check, and every limit comes back with its domain
+code from the service. Only a body that is not the shape at all (no `title` or `area` on create,
+a field of the wrong JSON type) is FastAPI's 422 `invalid_input` first, for anyone; that reveals
+nothing about any phase (ADR 0010).
 """
 
 from __future__ import annotations

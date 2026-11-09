@@ -100,7 +100,8 @@ async def create_phase(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> PhaseDetail:
-    """A lead adds a phase. A member is 403 `forbidden` before any check; a malformed number is
+    """A lead adds a phase. A member is 403 `forbidden` before any domain check (a body without
+    `title` or `area` is 422 `invalid_input` for anyone); a malformed number is
     422 `invalid_phase_num`, a taken one 409 `phase_num_taken`; `depends_on` naming a phase that
     does not exist is 422 `unknown_phases` (body field `nums`)."""
     phase = await roadmap_service.create_phase(db, actor=current_user, data=data.model_dump())
@@ -116,7 +117,7 @@ async def update_phase(
     db: AsyncSession = Depends(get_db),
 ) -> PhaseDetail:
     """A lead edits a phase with the `revision` they loaded: only the fields sent change. A member
-    is 403 `forbidden` before any check; no `revision` is 422 `revision_required`, an old one 409
+    is 403 `forbidden` before any domain check; no `revision` is 422 `revision_required`, an old one 409
     `stale_phase` (body adds the current `revision`). A patch that changes nothing keeps the
     revision. The answer is the phase under its current number."""
     phase = await roadmap_service.update_phase(
