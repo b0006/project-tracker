@@ -1,4 +1,4 @@
-import { rtkApi } from '@/shared/api'
+import { rtkApi, type WipWarning } from '@/shared/api'
 import type { Attachment } from '@/entities/Attachment'
 import type { ActivityEvent } from '@/entities/Notification'
 import type {
@@ -43,6 +43,9 @@ export const ticketApi = rtkApi.injectEndpoints({
     // generated 'team' queries too (UI2-CR-01). A phase's progress counts its tickets by status,
     // and a ticket can move between phases, so every ticket write also refreshes the roadmap
     // overview, the phase lists and every cached phase ('Roadmap', 'PhaseList', 'Phase'; D-06).
+    // A ticket created in, moved through, assigned in or deleted from IN_PROGRESS / BLOCKED /
+    // IN_REVIEW changes the WIP counts, so every write also invalidates 'Wip' (the board
+    // counters, D-05, UI-SPEC U44).
     createTicket: b.mutation<Ticket, TicketCreateBody>({
       query: (body) => ({ url: '/tickets', method: 'POST', body }),
       invalidatesTags: [
@@ -53,9 +56,15 @@ export const ticketApi = rtkApi.injectEndpoints({
         'Roadmap',
         'PhaseList',
         'Phase',
+        'Wip',
       ],
     }),
-    patchTicket: b.mutation<Ticket, { id: number; patch: TicketPatchBody }>({
+    // PATCH /tickets/{ref} answers the ticket plus the WIP limits it put someone over (D-06,
+    // 05.4-05); the write is saved either way. Hand-written, so the field is typed here.
+    patchTicket: b.mutation<
+      Ticket & { wip_warnings?: WipWarning[] },
+      { id: number; patch: TicketPatchBody }
+    >({
       query: ({ id, patch }) => ({ url: `/tickets/${id}`, method: 'PATCH', body: patch }),
       invalidatesTags: (_r, _e, { id }) => [
         { type: 'Ticket', id },
@@ -67,6 +76,7 @@ export const ticketApi = rtkApi.injectEndpoints({
         'Roadmap',
         'PhaseList',
         'Phase',
+        'Wip',
       ],
     }),
     // A deleted ticket also leaves its cycle, the Unassigned card and the dashboard (WR-UI-06).
@@ -81,8 +91,10 @@ export const ticketApi = rtkApi.injectEndpoints({
         'Roadmap',
         'PhaseList',
         'Phase',
+        'Wip',
       ],
     }),
+    // Bulk edits refresh the counters but show no WIP warnings (D-06).
     bulkPatchTickets: b.mutation<BulkPatchResponse, BulkPatchItem[]>({
       query: (items) => ({ url: '/tickets/bulk', method: 'PATCH', body: { items } }),
       invalidatesTags: [
@@ -93,6 +105,7 @@ export const ticketApi = rtkApi.injectEndpoints({
         'Roadmap',
         'PhaseList',
         'Phase',
+        'Wip',
       ],
     }),
     watchTicket: b.mutation<void, number>({

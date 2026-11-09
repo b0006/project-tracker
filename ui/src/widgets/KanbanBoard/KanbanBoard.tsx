@@ -26,7 +26,7 @@ import {
 import { useCycleLabels } from '@/entities/Cycle'
 import { PrBadge } from '@/entities/GitHub'
 import { useMeQuery } from '@/entities/User'
-import { useGetWipQuery, type Wip } from '@/entities/Wip'
+import { toastWithWipWarnings, useGetWipQuery, wipWarningLines, type Wip } from '@/entities/Wip'
 import { errorMessage, getErrorCode } from '@/shared/api'
 import { getRouteTicket } from '@/shared/const/router'
 import { PRIORITY_COLOR, STATUS_COLOR, TYPE_COLOR } from '@/shared/lib/tickets/display'
@@ -345,9 +345,14 @@ export const KanbanBoard = ({ tickets }: Props) => {
         !!res.cycle_key &&
         res.cycle_key !== before &&
         (!thisWeek || res.cycle_key === thisWeek)
-      if (!joined) message.success(moved)
-      else if (res.added_mid_cycle) message.success(`${moved}. Added to this week as mid-cycle work.`)
-      else message.success(`${moved}. Added to this week.`)
+      const line = !joined
+        ? moved
+        : res.added_mid_cycle
+          ? `${moved}. Added to this week as mid-cycle work.`
+          : `${moved}. Added to this week.`
+      // Over a WIP limit: the same line, then the warnings, in one toast (D-06, D-07, U6). The
+      // move is saved; nothing here reverts or disables it.
+      toastWithWipWarnings(message, line, wipWarningLines(res.wip_warnings ?? [], me?.id, rosterName))
     } catch (e) {
       message.error(errorMessage(getErrorCode(e)))
     }
