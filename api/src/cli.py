@@ -513,6 +513,13 @@ def import_roadmap(
         typer.echo(line)
 
 
+_STDIN_HINT = (
+    "Reading the ТЗ file from stdin (--file -): redirect it in, e.g. "
+    "`... import-tz --file - --as <lead> < slack-analog-roadmap.json`, or end the input with "
+    "Ctrl-D."
+)
+
+
 def _read_tz_file(path: Path) -> tuple[object, int]:
     """The document and its size in bytes. `-` reads stdin, at most 2 MB plus one byte, so a
     larger stream is `payload_too_large` without being held whole; a file is checked by its size
@@ -520,6 +527,9 @@ def _read_tz_file(path: Path) -> tuple[object, int]:
     JSON is `invalid_tz_file` (the parser's message only, never the file's text)."""
     cap = roadmap_service.MAX_DOCUMENT_BYTES
     if str(path) == "-":
+        if sys.stdin.isatty():
+            # IN-04: a forgotten `< file` (or `exec` without `-T`) would otherwise wait silently.
+            typer.echo(_STDIN_HINT, err=True)
         raw = sys.stdin.buffer.read(cap + 1)
         if len(raw) > cap:
             raise PayloadTooLargeError(

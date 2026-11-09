@@ -1047,6 +1047,37 @@ def test_cli_lists_the_first_ten_problems_of_a_malformed_file(tmp_path: Path):
     assert _tz_cli_counts(db) == before
 
 
+class _Stdin:
+    def __init__(self, data: bytes, *, tty: bool):
+        import io
+
+        self.buffer = io.BytesIO(data)
+        self._tty = tty
+
+    def isatty(self) -> bool:
+        return self._tty
+
+
+@pytest.mark.parametrize("tty", [True, False])
+def test_cli_stdin_from_a_terminal_prints_a_hint_first(monkeypatch, capsys, tty: bool):
+    """IN-04 (api-surface): `--file -` with stdin on a terminal says what it waits for on stderr
+    before it reads; a redirected stdin reads silently, so the piped production form is clean."""
+    import sys
+
+    from src import cli
+
+    monkeypatch.setattr(sys, "stdin", _Stdin(FIXTURE.read_bytes(), tty=tty))
+    document, size = cli._read_tz_file(Path("-"))
+    assert size == FIXTURE.stat().st_size
+    assert len(document["tz_requirements"]) == 191
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    if tty:
+        assert "redirect it in" in captured.err and "< slack-analog-roadmap.json" in captured.err
+    else:
+        assert captured.err == ""
+
+
 def test_cli_accepts_a_file_with_a_utf8_bom_as_rest_does(tmp_path: Path):
     """IN-03 (api-surface): a BOM-prefixed file (from a Windows editor) imports from a file and
     from stdin, as it does over REST."""
