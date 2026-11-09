@@ -1,18 +1,18 @@
 ---
 gsd_state_version: "1.0"
-current_phase: "6"
-current_phase_name: Telegram Notifications
+current_phase: "5.4"
+current_phase_name: WIP Limits and Async Daily
 status: executing
-stopped_at: Phase 6 and Phase 5.3 on main (migrations 0017 telegram, 0018 tz_coverage; ADR 0023; MCP 34/36); deploy, live UAT and the production ТЗ import deferred to one release after 5.4 lands (lead's plan). Phase 5.4 (Lane C) in flight on its own branch
+stopped_at: All lanes on main — Phases 6, 5.3 and 5.4 (migrations 0017 telegram, 0018 tz_coverage, 0019 daily; ADR 0023, ADR 0024; MCP 36/36); one combined deploy, then live UAT (06, 05.3, 05.4) and the production ТЗ import
 last_updated: "2026-11-09T06:30:00.000Z"
 last_activity: 2026-11-09
-last_activity_desc: Phase 5.3 (ТЗ Coverage) on main after Phase 6; deploy deferred to the combined release
+last_activity_desc: Phase 5.4 (WIP Limits and Async Daily, Lane C) merged into main after Phases 6 and 5.3; combined deploy next
 state_head: 3c300b5bf0eb2dbeeb07a407540a008e651b43af
 progress:
   total_phases: 10
   completed_phases: 7
-  total_plans: 108
-  completed_plans: 108
+  total_plans: 127
+  completed_plans: 127
   percent: 70
 ---
 
@@ -23,15 +23,16 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 
 **Core value:** The board must reflect reality with near-zero effort, so the lead can run the team and produce the Friday report «Что сделано / Что планируем / Сложности» without chasing anyone or clicking through Jira-style ceremony.
-**Current focus:** Phases 6 (Telegram Notifications, Lane A) and 5.3 (ТЗ Coverage, Lane B) are on main; their deploy, live UAT and the production ТЗ import wait for the combined release after Phase 5.4 (WIP Limits and Async Daily, Lane C) lands. Phase 5.2 (Roadmap) is complete and live.
+**Current focus:** Phases 6 (Telegram Notifications, Lane A), 5.3 (ТЗ Coverage, Lane B) and 5.4 (WIP Limits and Async Daily, Lane C) are all on main; one combined deploy ships them, then each phase's live UAT and the production ТЗ import. Phase 5.2 (Roadmap) is complete and live.
 
 ## Current Position
 
-Phase: 6 (Telegram Notifications) — on main; deploy + live UAT deferred to the combined release (Lane A)
+Phase: 5.4 (WIP Limits and Async Daily) — on main (Lane C, merged last); combined deploy of 6 + 5.3 + 5.4 next, then live UAT
+Phase: 6 (Telegram Notifications) — on main; deploy + live UAT in the combined release (Lane A)
 Plan: 15/15 executed
 Status: Merged, awaiting the combined deploy
 Last activity: 2026-11-09 — Phase 6 merged after Phase 5.2
-In flight: Phase 5.3 (ТЗ Coverage, Lane B) and Phase 5.4 (WIP Limits and Async Daily, Lane C), each on its own branch; they merge after Phase 6, one at a time.
+Merged: Phase 5.3 (ТЗ Coverage, Lane B) after Phase 6, then Phase 5.4 (WIP Limits and Async Daily, Lane C) last (merge of `lane-c/5.4-flow`: migration 0019_daily, ADR 0024, MCP 36/36; 19/19 plans, review R1–R4, security 60/60, verification human_needed → 05.4-UAT.md after the deploy).
 
 Phase 5.3 (on main 2026-11-09 after Phase 6; deploy deferred to the combined release; live UAT in 05.3-UAT.md after that):
 - 9 plans / 5 waves on `lane-b/5.3-tz`; merged with main after Phase 6: migration `0017_tz_coverage` → `0018_tz_coverage` (tz_items, ticket_tz_links, tz_link_imports; create_table only, tickets untouched), no new ADR (ADR 0022 slot), MCP 34 of 36 (+ `tz_coverage`; `tz_refs`/`tz_items` on the ticket tools); ARCHITECTURE flow 24, rules 29–30
