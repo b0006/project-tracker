@@ -122,3 +122,15 @@ Two slices that ship together:
 - "Every 3/4 weeks" and monthly recurrence; RSVP "for all upcoming".
 - Email reminders; members proposing meetings; meeting templates per kind.
 - An MCP RSVP tool.
+
+## Research Gate (2026-11-09, orchestrator)
+
+07-RESEARCH.md assumptions A1..A22 are **accepted** as amendments to the decisions above, with these settlements:
+
+- **A3 (1:1 notes):** keep `lead` visibility for `one_on_one` notes (the lead's private notes, process doc §5.4: mistakes are discussed only there); `notes_path` is null for non-leads on a 1:1 (A20's `visible_clause` filter does this).
+- **A7:** add the two plain columns `outbound_telegram.expires_at` (UTC, NULL = no expiry) and `outbound_telegram.quiet_bypass` (BOOL NOT NULL DEFAULT false) in 0020 (plain `add_column`, no batch); the claim fails a row past `expires_at` with `expired` and does not re-hold a `quiet_bypass` row.
+- **A8 superseded by UI-SPEC U3:** the zone label is a one-entry map (Europe/Moscow → `MSK`), then an `Intl` short name only when it matches `^[A-Z]{3,5}$`, then the city. The server (`telegram_format`, MCP) uses the same rule, so the brief's "20:00 MSK" appears.
+- **A12 (token in logs):** do the in-repo parts (uvicorn `_DropTokenPaths`, nginx `access_log off` location for `/api/v1/calendar/`, hashed slowapi key). The shared edge's global log filter belongs to the edge owner (the lead): it goes into the "deploy needs" list as a request; until then accepted risk (the token is revocable; Cloudflare sees URLs anyway). Never edit the edge.
+- **A14:** the dedicated public `GET /api/v1/meta/timezones` (no DB, `Cache-Control: public, max-age=86400`), added to `ALLOWED_FOR_PENDING` and the CLAUDE.md public list.
+- **A15:** `meetings-doc-note --as <lead>` also creates `meetings/template` when missing; the runbook names both.
+- **A18:** `meeting_notify` runs pruned after 2 days; its done line logs at DEBUG.
