@@ -6,7 +6,7 @@ import { Provider } from 'react-redux'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { authReducer, setUser, type User } from '@/entities/User'
-import type { TzOverview, TzSectionRow } from '@/entities/TzItem'
+import type { TzItemRow, TzOverview, TzSectionRow } from '@/entities/TzItem'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { Sidebar } from '@/widgets/Sidebar'
 import { TzPage } from './TzPage'
@@ -93,6 +93,16 @@ afterEach(() => {
 })
 
 type Reply = TzOverview | 'pending' | 500
+type ItemsReply = TzItemRow[] | 'pending' | 500
+type WriteReply = { status: number; body?: unknown } | 'pending'
+type Write = { method: string; path: string; body: unknown }
+
+/** Every PATCH as method, path and JSON body. */
+const writes: Write[] = []
+
+beforeEach(() => {
+  writes.length = 0
+})
 
 const makeStore = (role: 'lead' | 'member') => {
   const store = configureStore({
@@ -105,22 +115,65 @@ const makeStore = (role: 'lead' | 'member') => {
   return store
 }
 
+/** Answers in turn; the last one repeats. */
+const inTurn = <T,>(replies: T[]) => {
+  const queue = [...replies]
+  return () => (queue.length > 1 ? queue.shift()! : queue[0])
+}
+
+interface MockOptions {
+  /** Answers GET /tz/items in turn (the last repeats). */
+  items?: ItemsReply[]
+  /** Answers GET /tz/items/{code}: the row, or a 404 when absent. */
+  item?: Record<string, TzItemRow>
+  /** Answers PATCH /tz/items/{code} in turn (the last repeats); a 200 answers the patched row. */
+  write?: WriteReply[]
+}
+
 /** `replies` answer GET /tz in turn; the last one repeats. */
-const mockFetch = (replies: Reply | Reply[]) => {
-  const queue = Array.isArray(replies) ? [...replies] : [replies]
+const mockFetch = (
+  replies: Reply | Reply[],
+  { items = [[]], item = {}, write = [{ status: 200 }] }: MockOptions = {},
+) => {
+  const nextOverview = inTurn(Array.isArray(replies) ? replies : [replies])
+  const nextItems = inTurn(items)
+  const nextWrite = inTurn(write)
   fetchMock.mockImplementation(async (input: unknown) => {
-    const url = new URL((input as Request).url)
+    const req = input as Request
+    const url = new URL(req.url)
     const path = url.pathname.replace(/^\/api\/v1/, '')
+    if (req.method !== 'GET') {
+      const text = await req.clone().text()
+      const body = text ? JSON.parse(text) : null
+      writes.push({ method: req.method, path, body })
+      const reply = nextWrite()
+      if (reply === 'pending') return new Promise<Response>(() => {})
+      const code = path.replace('/tz/items/', '')
+      return json(reply.status, reply.body ?? { ...item[code], ...body })
+    }
     requests.push(`${path}${url.search}`)
     if (path === '/tz') {
-      const reply = queue.length > 1 ? queue.shift()! : queue[0]
+      const reply = nextOverview()
       if (reply === 'pending') return new Promise<Response>(() => {})
       if (reply === 500) return json(500, { detail: 'boom', code: 'internal_error' })
       return json(200, reply)
     }
+    if (path === '/tz/items') {
+      const reply = nextItems()
+      if (reply === 'pending') return new Promise<Response>(() => {})
+      if (reply === 500) return json(500, { detail: 'boom', code: 'internal_error' })
+      return json(200, { items: reply })
+    }
+    const code = path.startsWith('/tz/items/') ? path.replace('/tz/items/', '') : null
+    if (code !== null && item[code]) return json(200, item[code])
     return json(404, { detail: 'nope', code: 'not_found' })
   })
 }
+
+/** The overview requests only (`/tz?scope=…`), without the Items card's. */
+const overviewRequests = () => requests.filter((r) => r === '/tz' || r.startsWith('/tz?'))
+/** The Items card's list requests (`/tz/items?…`). */
+const itemsRequests = () => requests.filter((r) => r.startsWith('/tz/items?'))
 
 const Where = () => {
   const { pathname, search } = useLocation()
@@ -129,13 +182,18 @@ const Where = () => {
 
 const renderPage = (
   replies: Reply | Reply[] = overview(),
-  { role = 'member', url = '/tz', sidebar = false }: {
+  {
+    role = 'member',
+    url = '/tz',
+    sidebar = false,
+    ...mock
+  }: {
     role?: 'lead' | 'member'
     url?: string
     sidebar?: boolean
-  } = {},
+  } & MockOptions = {},
 ) => {
-  mockFetch(replies)
+  mockFetch(replies, mock)
   return render(
     <Provider store={makeStore(role)}>
       <MemoryRouter initialEntries={[url]}>
@@ -187,6 +245,82 @@ describe('TzPage: tracer', () => {
   })
 })
 
+const itemRow = (over: Partial<TzItemRow> = {}): TzItemRow => ({
+  code: 'TZ-CHAT-03',
+  section: 'CHAT',
+  section_title: 'Каналы и сообщения',
+  text: 'Отправка сообщений в канал с упоминаниями',
+  optional: false,
+  required: true,
+  spec_line: 42,
+  status: 'NOT_STARTED',
+  suggested_status: 'NOT_STARTED',
+  suggestion_differs: false,
+  status_set_at: null,
+  tickets: [{ id: 7, key: 'UL-7', title: 'Send a message', status: 'TODO' }],
+  ...over,
+})
+
+/** The Items card's row for `code` (its `li`), once the list has it. */
+const itemLi = async (code: string) => {
+  const ul = await screen.findByRole('list', { name: 'ТЗ items' })
+  const chip = await within(ul).findByText(code, { selector: 'code' })
+  return chip.closest('li') as HTMLElement
+}
+
+const pickOption = async (combobox: HTMLElement, label: string) => {
+  fireEvent.mouseDown(combobox)
+  const option = await waitFor(() => {
+    const found = Array.from(document.querySelectorAll('.ant-select-item-option')).find(
+      (o) => o.textContent === label,
+    )
+    expect(found).toBeDefined()
+    return found as HTMLElement
+  })
+  fireEvent.click(option)
+}
+
+describe('TzPage: tracer, a lead changes an item status', () => {
+  it('lead: In progress on TZ-CHAT-03 PATCHes it, and the refetched list shows it to everyone', async () => {
+    renderPage(overview(), {
+      role: 'lead',
+      items: [[itemRow()], [itemRow({ status: 'IN_PROGRESS', status_set_at: '2026-11-09T10:00:00Z' })]],
+      item: { 'TZ-CHAT-03': itemRow() },
+    })
+    const row = await itemLi('TZ-CHAT-03')
+    expect(within(row).getByText('Отправка сообщений в канал с упоминаниями')).toBeInTheDocument()
+    expect(within(row).getByRole('link', { name: 'UL-7' })).toHaveAttribute('href', '/tickets/UL-7')
+    await pickOption(within(row).getByRole('combobox', { name: 'Status of TZ-CHAT-03' }), 'In progress')
+
+    await waitFor(() => expect(writes).toHaveLength(1))
+    expect(writes[0]).toEqual({
+      method: 'PATCH',
+      path: '/tz/items/TZ-CHAT-03',
+      body: { status: 'IN_PROGRESS' },
+    })
+    expect(await screen.findByText('TZ-CHAT-03 is now In progress.')).toBeInTheDocument()
+    // The PATCH invalidates the overview and the item lists: both are fetched again.
+    await waitFor(() => expect(itemsRequests()).toHaveLength(2))
+    await waitFor(() => expect(overviewRequests()).toHaveLength(2))
+    const after = await itemLi('TZ-CHAT-03')
+    await waitFor(() =>
+      expect(
+        within(after).getByRole('combobox', { name: 'Status of TZ-CHAT-03' }).closest('.ant-select'),
+      ).toHaveTextContent('In progress'),
+    )
+  })
+
+  it('member: the same row shows the status as a tag, with no Select', async () => {
+    renderPage(overview(), { items: [[itemRow({ status: 'IN_PROGRESS' })]] })
+    const row = await itemLi('TZ-CHAT-03')
+    expect(within(row).getByText('In progress')).toBeInTheDocument()
+    expect(within(row).getByText('Отправка сообщений в канал с упоминаниями')).toBeInTheDocument()
+    expect(within(row).getByRole('link', { name: 'UL-7' })).toBeInTheDocument()
+    expect(screen.queryByRole('combobox')).toBeNull()
+    expect(itemsRequests()).toEqual(['/tz/items?scope=required'])
+  })
+})
+
 describe('TzPage: scope', () => {
   const scope = () => screen.getByRole('radiogroup', { name: 'Scope' })
   const hint = 'Optional items (VOICE) are left out.'
@@ -226,7 +360,7 @@ describe('TzPage: scope', () => {
     await screen.findByText('Covered')
     expect(within(scope()).getByRole('radio', { name: 'Required' })).toBeChecked()
     expect(screen.getByText(hint)).toBeInTheDocument()
-    expect(requests).toEqual(['/tz?scope=required'])
+    expect(overviewRequests()).toEqual(['/tz?scope=required'])
   })
 })
 
@@ -302,6 +436,7 @@ describe('TzPage: loading and errors', () => {
       ) as HTMLElement
     expect(rows(titled('Sections'))).toBe(8)
     expect(rows(titled('Uncovered'))).toBe(4)
+    expect(rows(titled('Items'))).toBe(8)
     expect(screen.queryByText('Covered')).toBeNull()
   })
 
@@ -314,7 +449,7 @@ describe('TzPage: loading and errors', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reload coverage' }))
     expect(await screen.findByText('Covered')).toBeInTheDocument()
     expect(screen.queryByText("Couldn't load the ТЗ coverage.")).toBeNull()
-    expect(requests).toEqual(['/tz?scope=required', '/tz?scope=required'])
+    expect(overviewRequests()).toEqual(['/tz?scope=required', '/tz?scope=required'])
   })
 
   it('keeps the coverage under a warning when a focus refetch fails, until a fetch succeeds', async () => {
@@ -337,7 +472,7 @@ describe('TzPage: loading and errors', () => {
     fireEvent.click(within(warning).getByRole('button', { name: 'Reload coverage' }))
     await waitFor(() => expect(screen.queryByText("Couldn't refresh the ТЗ.")).toBeNull())
     expect(tile('Covered')).toBeInTheDocument()
-    expect(requests).toHaveLength(3)
+    expect(overviewRequests()).toHaveLength(3)
   })
 })
 

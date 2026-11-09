@@ -5,11 +5,11 @@ import { useGetTzOverviewQuery } from '@/entities/TzItem'
 import { selectIsLead } from '@/entities/User'
 import { APP_NAME } from '@/shared/const/app'
 import { useDocumentTitle } from '@/shared/lib/hooks'
-import { TzCoverage, TzCoverageSkeleton } from '@/widgets/TzCoverage'
+import { TzCoverage, TzCoverageSkeleton, type TzScope } from '@/widgets/TzCoverage'
 
 const { Title, Text } = Typography
 
-type Scope = 'required' | 'all'
+type Scope = TzScope
 
 const SCOPE_OPTIONS: { label: string; value: Scope }[] = [
   { label: 'Required', value: 'required' },
@@ -65,8 +65,8 @@ export const TzPage = () => {
   } else if (!data) {
     body = <TzCoverageSkeleton />
   } else {
-    // The empty state ("No ТЗ yet") is the widget's, for an overview with no sections.
-    body = <TzCoverage data={data} isLead={isLead} />
+    // The empty state ("No ТЗ yet") is the widget's, and with it the items request is skipped.
+    body = <TzCoverage data={data} isLead={isLead} items={{ scope, isLead }} />
   }
 
   return (

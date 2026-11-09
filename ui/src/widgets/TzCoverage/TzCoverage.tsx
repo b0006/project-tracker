@@ -1,7 +1,9 @@
-import type { ReactNode } from 'react'
+import { useRef, type ReactNode } from 'react'
 import { Card, Col, Empty, Flex, Row, Skeleton, Statistic, theme, Typography } from 'antd'
 import type { TzCounts, TzOverview } from '@/entities/TzItem'
+import { HEADER_HEIGHT } from '@/shared/const/layout'
 import { plural } from '@/shared/lib/plural'
+import { ItemsCard, type ItemsCardProps } from './ItemsCard'
 import { SectionsCard } from './SectionsCard'
 import { UncoveredCard } from './UncoveredCard'
 import { isTzEmpty } from './isTzEmpty'
@@ -15,6 +17,8 @@ interface Props {
   isLead: boolean
   /** The lead's empty-state action (05.3-08 Import ТЗ). Members never get it. */
   emptyActions?: ReactNode
+  /** The Items card's scope and role. Absent: no Items card (the cards alone, as in tests). */
+  items?: ItemsCardProps
 }
 
 interface Tile {
@@ -88,7 +92,8 @@ const EmptyTz = ({ isLead, actions }: { isLead: boolean; actions?: ReactNode }) 
 
 /**
  * The coverage while GET /tz loads (UI-SPEC loading "ТЗ page first load"): four small tile cards
- * with a one-row Skeleton, then Sections (8 rows) and Uncovered (4 rows) in their final layout.
+ * with a one-row Skeleton, then Sections (8 rows), Uncovered (4 rows) and Items (8 rows) in their
+ * final layout.
  */
 export const TzCoverageSkeleton = () => {
   const cardBody = useCardBody()
@@ -115,6 +120,9 @@ export const TzCoverageSkeleton = () => {
           </Card>
         </Col>
       </Row>
+      <Card title="Items" styles={cardBody}>
+        <Skeleton active paragraph={{ rows: 8 }} />
+      </Card>
     </Flex>
   )
 }
@@ -124,7 +132,10 @@ export const TzCoverageSkeleton = () => {
  * (4 in a row from md, 2 × 2 below it), then Sections beside Uncovered from xl (16 / 8), one
  * column below xl. With no ТЗ items (the overview's sections empty) the empty state instead.
  */
-export const TzCoverage = ({ data, isLead, emptyActions }: Props) => {
+export const TzCoverage = ({ data, isLead, emptyActions, items }: Props) => {
+  const { token } = theme.useToken()
+  const itemsHeadingRef = useRef<HTMLDivElement>(null)
+  // No ТЗ items at all: the empty state, and the Items card (with its request) never mounts.
   if (isTzEmpty(data)) return <EmptyTz isLead={isLead} actions={emptyActions} />
   return (
     <Flex vertical gap={24}>
@@ -143,6 +154,13 @@ export const TzCoverage = ({ data, isLead, emptyActions }: Props) => {
           <UncoveredCard rows={data.uncovered} />
         </Col>
       </Row>
+      {items ? (
+        // The jump target of the section titles and the Show all / Review links: it scrolls in
+        // below the fixed header (64 + 16).
+        <div id="tz-items" style={{ scrollMarginTop: HEADER_HEIGHT + token.margin }}>
+          <ItemsCard {...items} headingRef={itemsHeadingRef} />
+        </div>
+      ) : null}
     </Flex>
   )
 }
