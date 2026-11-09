@@ -13,6 +13,7 @@ import { selectIsLead } from '@/entities/User'
 import { ImportTzButton, ImportTzModal } from '@/features/ImportTz'
 import { APP_NAME } from '@/shared/const/app'
 import { RoutePaths } from '@/shared/const/router'
+import { historyEntryKey } from '@/shared/lib/historyEntryKey'
 import { useDocumentTitle } from '@/shared/lib/hooks'
 import {
   TzCoverage,
@@ -117,23 +118,36 @@ export const TzPage = () => {
     paramsRef.current = searchParams
   }, [searchParams])
 
-  // The search text waiting for its 300 ms. Every write the page makes takes it along (a filter,
-  // a jump, the scope: what was typed is not lost), and any other navigation (a `?item=` link,
-  // Back, leaving the page) drops it, so it can never undo that navigation.
-  const pendingQ = useRef<{ text: string; timer: ReturnType<typeof setTimeout> } | null>(null)
+  // The search text waiting for its 300 ms, with the history entry it was typed on. Every write
+  // the page makes takes it along (a filter, a jump, the scope: what was typed is not lost). Once
+  // the user is on another entry (a `?item=` link, Back, leaving the page) it is dropped, so it
+  // can never undo that navigation. The entry is read from the browser history, which moves as
+  // soon as a navigation starts: BrowserRouter commits it in a transition, and a lazy page keeps
+  // this one mounted while its chunk loads, so the timer can fire in between (R2 WR-02). Text
+  // typed during the page's own navigation belongs to the entry it goes to, and stays.
+  const committedKey = useRef(location.key)
+  useLayoutEffect(() => {
+    committedKey.current = location.key
+  }, [location.key])
+  const entryKey = () => historyEntryKey(committedKey.current)
+  const pendingQ = useRef<{
+    text: string
+    entry: string
+    timer: ReturnType<typeof setTimeout>
+  } | null>(null)
   const takePendingQ = (): string | null => {
     const pending = pendingQ.current
     if (pending === null) return null
     clearTimeout(pending.timer)
     pendingQ.current = null
-    return pending.text
+    return pending.entry === entryKey() ? pending.text : null
   }
   useEffect(
     () => () => {
       if (pendingQ.current !== null) clearTimeout(pendingQ.current.timer)
       pendingQ.current = null
     },
-    [location.key],
+    [],
   )
 
   // The Items filters, `?item=` and the scope live in the URL (U9): a filtered view is a
@@ -162,11 +176,14 @@ export const TzPage = () => {
     navKey: location.key,
     onSearchChange: (text) => {
       if (pendingQ.current !== null) clearTimeout(pendingQ.current.timer)
-      const timer = setTimeout(
-        () => updateParams((params) => params.delete('item'), true),
-        SEARCH_DELAY_MS,
-      )
-      pendingQ.current = { text, timer }
+      const timer = setTimeout(() => {
+        if (pendingQ.current?.entry !== entryKey()) {
+          pendingQ.current = null
+          return
+        }
+        updateParams((params) => params.delete('item'), true)
+      }, SEARCH_DELAY_MS)
+      pendingQ.current = { text, entry: entryKey(), timer }
     },
     onFiltersChange: (patch) =>
       updateParams((params) => {

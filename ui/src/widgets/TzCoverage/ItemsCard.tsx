@@ -22,6 +22,7 @@ import {
   type TzSectionRow,
   type TzStatus,
 } from '@/entities/TzItem'
+import { historyEntryKey } from '@/shared/lib/historyEntryKey'
 import { plural } from '@/shared/lib/plural'
 import { CountTitle } from './CountTitle'
 import { ItemRow } from './ItemRow'
@@ -53,7 +54,8 @@ export interface TzItemsNav {
   item: TzItemTarget | null
   /**
    * Changes on every navigation (the location key): the search box then shows the URL's `q`
-   * again, also when a navigation dropped text that was still waiting to be sent.
+   * again, also when a navigation dropped text that was still waiting to be sent. Text typed
+   * while that navigation was pending (on the history entry it lands on) stays in the box.
    */
   navKey?: string
   /**
@@ -233,13 +235,21 @@ const FilterBar = ({
   const screens = Grid.useBreakpoint()
   const wide = (px: number) => (screens.md ? px : '100%')
   const [searchText, setSearchText] = useState(filters.q)
+  // The history entry the last keystroke was typed on, while that text may still be waiting.
+  const [typedOn, setTypedOn] = useState<string | null>(null)
   const [synced, setSynced] = useState({ q: filters.q, navKey })
   if (filters.q !== synced.q || navKey !== synced.navKey) {
     setSynced({ q: filters.q, navKey })
-    setSearchText(filters.q)
+    // Text typed while this navigation was pending (on the entry it lands on) is still waiting
+    // for its 300 ms on the page, so the box keeps it (R2 WR-02).
+    if (navKey === undefined || typedOn !== navKey) {
+      setSearchText(filters.q)
+      setTypedOn(null)
+    }
   }
   const onSearchText = (text: string) => {
     setSearchText(text)
+    if (navKey !== undefined) setTypedOn(historyEntryKey(navKey))
     onSearchChange(text)
   }
   const clear = () => {

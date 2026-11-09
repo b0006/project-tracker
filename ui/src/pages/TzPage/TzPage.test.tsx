@@ -3,7 +3,16 @@ import { setupListeners } from '@reduxjs/toolkit/query'
 import { act, fireEvent, render, screen, waitFor, within, configure } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
-import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { lazy, Suspense, use } from 'react'
+import {
+  BrowserRouter,
+  Link,
+  MemoryRouter,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+} from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { authReducer, setUser, type User } from '@/entities/User'
 import type { TzItemRow, TzOverview, TzSectionRow } from '@/entities/TzItem'
@@ -805,6 +814,139 @@ describe('TzPage: typing, then another change within 300 ms', () => {
     })
     expect(screen.getByText('elsewhere')).toBeInTheDocument()
     expect(screen.getByRole('status', { name: 'location' })).toHaveTextContent(/^\/elsewhere$/)
+  })
+})
+
+// BrowserRouter commits every navigation in a transition, and a lazy page that is still loading
+// keeps this page mounted meanwhile, so the search timer can fire after the browser history has
+// moved but before React commits it (R2 WR-02). MemoryRouter cannot show this: here the real
+// history of jsdom is used, and the other page never loads.
+describe('TzPage: the search timer while a navigation is still pending (BrowserRouter)', () => {
+  const search = () => screen.getByRole('textbox', { name: 'Search ТЗ items' })
+  const NeverLoads = lazy(() => new Promise<{ default: () => null }>(() => {}))
+  const wait = (ms: number) =>
+    act(async () => {
+      await new Promise((r) => setTimeout(r, ms))
+    })
+
+  // Holds every navigation to a URL with `uncovered=1` until `openGate` runs, the way a slow
+  // render would: the page's own navigation stays pending, with this page on screen.
+  let openGate: () => void = () => {}
+  let gate: Promise<void> = Promise.resolve()
+  const Gate = () => {
+    const { search: query } = useLocation()
+    if (query.includes('uncovered=1')) use(gate)
+    return null
+  }
+
+  const renderInBrowser = (entries: string[]) => {
+    gate = new Promise<void>((r) => {
+      openGate = r
+    })
+    // The entries before the last are history the user can go Back to, as react-router writes it.
+    window.history.replaceState({ usr: null, key: 'first', idx: 0 }, '', entries[0])
+    entries.slice(1).forEach((url, i) =>
+      window.history.pushState({ usr: null, key: `entry-${i + 1}`, idx: i + 1 }, '', url),
+    )
+    mockFetch(overview(), { items: [ROWS] })
+    return render(
+      <Provider store={makeStore('member')}>
+        <BrowserRouter>
+          <App>
+            <BackButton />
+            <Link to="/roadmap">Roadmap</Link>
+            <Suspense fallback={<p>loading the page</p>}>
+              <Gate />
+              <Routes>
+                <Route path="/tz" element={<TzPage />} />
+                <Route path="*" element={<NeverLoads />} />
+              </Routes>
+            </Suspense>
+          </App>
+        </BrowserRouter>
+      </Provider>,
+    )
+  }
+
+  afterEach(() => {
+    window.history.replaceState(null, '', '/')
+  })
+
+  it('still writes the typed text when nothing else happens', async () => {
+    renderInBrowser(['/tz'])
+    await itemLi('TZ-CHAT-01')
+    fireEvent.change(search(), { target: { value: 'канал' } })
+    await waitFor(() => expect(window.location.search).toBe(`?q=${encodeURIComponent('канал')}`))
+    expect(window.location.pathname).toBe('/tz')
+    await waitFor(() => expect(itemsRequests()).toContain('/tz/items?scope=required&q=канал'))
+  })
+
+  it("keeps a keystroke typed while the page's own navigation is pending, in the box and the URL", async () => {
+    renderInBrowser(['/tz'])
+    await itemLi('TZ-CHAT-01')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Uncovered only' }))
+      // The history has moved; React has not committed the new URL yet.
+      expect(window.location.search).toBe('?uncovered=1')
+      expect(screen.getByRole('checkbox', { name: 'Uncovered only' })).not.toBeChecked()
+      fireEvent.change(search(), { target: { value: 'канал' } })
+      await act(async () => {
+        openGate()
+        await gate
+      })
+      expect(screen.getByRole('checkbox', { name: 'Uncovered only' })).toBeChecked()
+      expect(search()).toHaveValue('канал')
+      act(() => {
+        vi.advanceTimersByTime(1000)
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(new URLSearchParams(window.location.search).get('q')).toBe('канал')
+    expect(new URLSearchParams(window.location.search).get('uncovered')).toBe('1')
+    expect(search()).toHaveValue('канал')
+    await waitFor(() =>
+      expect(itemsRequests()).toContain('/tz/items?scope=required&uncovered=true&q=канал'),
+    )
+  })
+
+  it('leaving for a page that is still loading is not undone when the timer fires', async () => {
+    renderInBrowser(['/tz'])
+    await itemLi('TZ-CHAT-01')
+    fireEvent.change(search(), { target: { value: 'канал' } })
+    fireEvent.click(screen.getByRole('link', { name: 'Roadmap' }))
+    // The history has moved, and this page is still on screen while the next one loads.
+    expect(window.location.pathname).toBe('/roadmap')
+    expect(search()).toBeInTheDocument()
+    await wait(500)
+    expect(`${window.location.pathname}${window.location.search}`).toBe('/roadmap')
+    expect(itemsRequests().some((r) => r.includes('q='))).toBe(false)
+  })
+
+  it('Back to a page that is still loading keeps that entry when the timer fires', async () => {
+    renderInBrowser(['/docs', '/tz'])
+    await itemLi('TZ-CHAT-01')
+    // Fake time, so the slow jsdom render cannot let the timer fire before the Back has started.
+    // jsdom runs the history traversal on (fake) timers of 0 ms as well.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      fireEvent.change(search(), { target: { value: 'канал' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Go back' }))
+      act(() => {
+        vi.advanceTimersByTime(10)
+      })
+      expect(window.location.pathname).toBe('/docs')
+      expect(search()).toBeInTheDocument()
+      act(() => {
+        vi.advanceTimersByTime(1000)
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(`${window.location.pathname}${window.location.search}`).toBe('/docs')
+    expect(window.history.state).toMatchObject({ key: 'first', idx: 0 })
+    expect(itemsRequests().some((r) => r.includes('q='))).toBe(false)
   })
 })
 
