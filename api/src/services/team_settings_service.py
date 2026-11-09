@@ -279,10 +279,18 @@ def _check_limit(field: str, value: object, lo: int, hi: int) -> None:
 
 
 def _refuse_override(user_id: object) -> None:
+    """Echo `user_id` only when it is a valid id: anything else (a string, an object, a huge
+    number, or `NaN`, which the JSON renderer refuses) comes back as null, never copied."""
+    if _valid_user_id(user_id):
+        raise UnprocessableError(
+            "invalid_wip_override",
+            f"User {user_id} can't get a personal WIP limit.",
+            extra={"user_id": user_id},
+        )
     raise UnprocessableError(
         "invalid_wip_override",
-        f"User {user_id} can't get a personal WIP limit.",
-        extra={"user_id": user_id},
+        "user_id is a whole number naming a teammate.",
+        extra={"user_id": None},
     )
 
 

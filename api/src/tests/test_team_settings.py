@@ -317,7 +317,7 @@ async def test_an_override_for_someone_who_cannot_have_one_is_refused(
         await db.commit()
         github_id = github.id
     await _deactivate(bob.id)
-    for user_id in (999_999, github_id, bob.id, True, "1", 1.0):
+    for user_id in (999_999, github_id, bob.id, True, "1", 1.0, {"a": 1}, "x" * 500):
         body = _refused(
             await _patch(
                 client,
@@ -327,7 +327,12 @@ async def test_an_override_for_someone_who_cannot_have_one_is_refused(
             422,
             "invalid_wip_override",
         )
-        assert body["user_id"] == user_id
+        # Only a valid id is echoed (the UI places the error under that row); anything else is
+        # null and never copied into the body.
+        echoed = user_id if type(user_id) is int else None
+        assert body["user_id"] == echoed
+        if echoed is None:
+            assert "x" * 50 not in body["detail"]
     twice = [{"user_id": alice.id, "person_limit": 2}, {"user_id": alice.id, "person_limit": 3}]
     body = _refused(
         await _patch(client, lead_auth, {"revision": 1, "overrides": twice}),
@@ -351,6 +356,19 @@ async def test_an_override_for_someone_who_cannot_have_one_is_refused(
             "min": 1,
             "max": 5,
         }
+    assert await _history_count() == 0
+
+
+@pytest.mark.parametrize("literal", ["NaN", "Infinity", "-Infinity"])
+async def test_a_nan_override_user_id_is_a_422_with_no_echo_not_a_500(client, lead_auth, literal):
+    # Starlette's JSON parser takes the non-standard NaN / Infinity literals; the error body must
+    # still render (JSONResponse refuses NaN), so the value is not echoed.
+    raw = f'{{"revision": 1, "overrides": [{{"user_id": {literal}, "person_limit": 2}}]}}'
+    r = await client.patch(
+        SETTINGS, content=raw, headers={**lead_auth, "Content-Type": "application/json"}
+    )
+    body = _refused(r, 422, "invalid_wip_override")
+    assert body["user_id"] is None
     assert await _history_count() == 0
 
 
