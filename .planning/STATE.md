@@ -3,17 +3,17 @@ gsd_state_version: "1.0"
 current_phase: "5.4"
 current_phase_name: WIP Limits and Async Daily
 status: executing
-stopped_at: Phase 6 complete (live UAT 6 pass / 6 skipped on release 20261109-121517-4eefeb88; team-chat bind deferred by the lead); 5.3 and 5.4 live UAT and the production ТЗ import next
+stopped_at: Phases 6 and 5.4 complete on release 20261109-121517-4eefeb88 (5.4 live UAT 10/12 pass, 2 skipped); 5.3 complete with the production ТЗ import done
 last_updated: "2026-11-09T06:30:00.000Z"
 last_activity: 2026-11-09
-last_activity_desc: Phase 6 complete — Telegram live on the combined release 20261109-121517-4eefeb88: the lead linked, a real DM arrived, no token in any log
+last_activity_desc: Phase 5.4 (WIP Limits and Async Daily) complete — deployed in the combined release 20261109-121517-4eefeb88 and verified live
 state_head: 3c300b5bf0eb2dbeeb07a407540a008e651b43af
 progress:
   total_phases: 10
-  completed_phases: 8
+  completed_phases: 10
   total_plans: 127
   completed_plans: 127
-  percent: 80
+  percent: 100
 ---
 
 # Project State
@@ -27,7 +27,7 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 
 ## Current Position
 
-Phase: 5.4 (WIP Limits and Async Daily) — on main (Lane C, merged last); combined deploy of 6 + 5.3 + 5.4 next, then live UAT
+Phase: 5.4 (WIP Limits and Async Daily) — complete 2026-11-09 (Lane C): release 20261109-121517-4eefeb88, live UAT 10/12 pass, 2 skipped (midnight, 2,000-char text; covered by tests)
 Phase: 6 (Telegram Notifications) — complete 2026-11-09 (Lane A)
 Merged: Phase 5.3 (ТЗ Coverage, Lane B) after Phase 6, then Phase 5.4 (WIP Limits and Async Daily, Lane C) last (merge of `lane-c/5.4-flow`: migration 0019_daily, ADR 0024, MCP 36/36; 19/19 plans, review R1–R4, security 60/60, verification human_needed → 05.4-UAT.md after the deploy).
 

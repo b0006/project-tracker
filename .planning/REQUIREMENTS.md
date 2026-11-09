@@ -152,11 +152,11 @@ Cross-cutting rule for every requirement:
 
 ### Flow (Phase 5.4)
 
-- [ ] **FLOW-01**: Soft WIP limits, never blocking: 1 IN_PROGRESS per person (2 if one is BLOCKED) and at most 5 IN_REVIEW per team. Env sets the defaults; the lead adjusts them at runtime (REST and a compact Team page control, optional per-person override), every change attributed and kept in history.
-- [ ] **FLOW-02**: Over a limit: a red column counter, a warning on take/move, and "review queue full, review first" on My work and Team.
-- [ ] **FLOW-03**: An async daily form (Progress / Blocker / Help, with `UL-n` links) is posted by 13:00 `TEAM_TZ`.
-- [ ] **FLOW-04**: The Team page shows who has posted today's daily.
-- [ ] **FLOW-05**: Daily blockers feed the stuck flags and the Friday report's «Сложности» hints.
+- [x] **FLOW-01**: Soft WIP limits, never blocking: 1 IN_PROGRESS per person (2 if one is BLOCKED) and at most 5 IN_REVIEW per team. Env sets the defaults; the lead adjusts them at runtime (REST and a compact Team page control, optional per-person override), every change attributed and kept in history.
+- [x] **FLOW-02**: Over a limit: a red column counter, a warning on take/move, and "review queue full, review first" on My work and Team.
+- [x] **FLOW-03**: An async daily form (Progress / Blocker / Help, with `UL-n` links) is posted by 13:00 `TEAM_TZ`.
+- [x] **FLOW-04**: The Team page shows who has posted today's daily.
+- [x] **FLOW-05**: Daily blockers feed the stuck flags and the Friday report's «Сложности» hints.
 
 ### MCP & API
 
@@ -302,11 +302,11 @@ Which phases cover which requirements. Updated during roadmap creation.
 | TZ-03 | Phase 5.3 | Complete |
 | TZ-04 | Phase 5.3 | Complete |
 | TZ-05 | Phase 5.3 | Complete |
-| FLOW-01 | Phase 5.4 | Pending |
-| FLOW-02 | Phase 5.4 | Pending |
-| FLOW-03 | Phase 5.4 | Pending |
-| FLOW-04 | Phase 5.4 | Pending |
-| FLOW-05 | Phase 5.4 | Pending |
+| FLOW-01 | Phase 5.4 | Complete |
+| FLOW-02 | Phase 5.4 | Complete |
+| FLOW-03 | Phase 5.4 | Complete |
+| FLOW-04 | Phase 5.4 | Complete |
+| FLOW-05 | Phase 5.4 | Complete |
 | PLAT-01 | Phase 1 | Complete |
 | PLAT-02 | Phase 1 | Complete |
 | PLAT-03 | Phase 1 | Complete |
