@@ -416,6 +416,38 @@ async def test_mcp_phase_as_a_json_number_is_refused_over_the_protocol(
         assert (await db.execute(select(func.count()).select_from(Ticket))).scalar_one() == 1
 
 
+@pytest.mark.parametrize("cleared", [None, "null", "none"], ids=["null", "string-null", "none"])
+async def test_mcp_explicit_null_clears_the_phase_over_the_protocol(
+    client: AsyncClient, lead_auth, member, as_user, cleared
+):
+    """WR-02 (api-surface): null (the SDK turns "null" into it) clears like REST phase_id: null;
+    leaving `phase` out keeps it."""
+    await _phase(client, lead_auth, **PHASE_52)
+    as_user(member)
+    t = await m.create_ticket(title="MCP phase probe", area="BACKEND", phase="5.2")
+
+    await m.mcp.call_tool("update_ticket", {"ticket": t["key"], "title": "Renamed"})
+    assert (await m.get_ticket(t["key"]))["phase"] == "5.2"  # absent: unchanged
+
+    await m.mcp.call_tool("update_ticket", {"ticket": t["key"], "phase": cleared})
+    assert (await m.get_ticket(t["key"]))["phase"] is None
+    assert (await _phase_events(t["id"]))[-1] == {"from": "5.2", "to": None}
+
+    await m.mcp.call_tool("create_ticket", {"title": "Loose", "area": "QA", "phase": cleared})
+    async with SessionLocal() as db:
+        loose = (await db.execute(select(Ticket).where(Ticket.title == "Loose"))).scalar_one()
+        assert loose.phase_id is None
+
+
+async def test_mcp_phase_schema_still_defaults_to_null():
+    tools = {t.name: t for t in await m.mcp.list_tools()}
+    for name in ("create_ticket", "update_ticket"):
+        prop = tools[name].input_schema["properties"]["phase"]
+        assert prop["default"] is None
+        assert prop["anyOf"] == [{"type": "string"}, {"type": "null"}]
+        assert "phase" not in tools[name].input_schema.get("required", [])
+
+
 # ── WR-01 (api-surface) / IN-03 (api-engine): the phase detail rolls the week forward ─
 
 
