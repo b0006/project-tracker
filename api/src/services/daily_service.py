@@ -637,11 +637,8 @@ async def history(
     """A person's posts (or, without `user`, the team's) in the window `[before - limit days,
     before)`, newest day first and roster order within a day, plus whether older posts exist
     (D-12). `before` defaults to tomorrow (the window ends today); a later or malformed one is 422
-    `invalid_day`; `limit` is 1..`HISTORY_MAX_DAYS` days."""
-    if type(limit) is not int or not 1 <= limit <= HISTORY_MAX_DAYS:
-        raise UnprocessableError(
-            "invalid_input", f"limit is a whole number of days from 1 to {HISTORY_MAX_DAYS}."
-        )
+    `invalid_day`; `limit` is 1..`HISTORY_MAX_DAYS` days (the route's `Query` bounds enforce
+    it; there is no other caller)."""
     tomorrow = team_day(now) + timedelta(days=1)
     end = tomorrow if before is None else _parse_day(before)
     if end > tomorrow:
