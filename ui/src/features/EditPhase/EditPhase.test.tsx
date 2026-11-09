@@ -91,14 +91,17 @@ afterEach(() => {
 
 type WriteReply = { status: number; body?: unknown } | 'pending'
 
+// Reads `currentData`, like PhasePage: during a refetch `data` is the last settled answer, while
+// `currentData` is the cache entry that `updatePhase` writes its answer into.
 const Harness = ({ num }: { num: string }) => {
-  const { data } = useGetPhaseQuery({ num })
+  const { currentData: data } = useGetPhaseQuery({ num })
   if (!data) return null
   return (
     <>
       <PhaseStatusSelect phase={data} />
       <DeletePhaseAction phase={data} />
       <output aria-label="server status">{data.status}</output>
+      <output aria-label="cached revision">{data.revision}</output>
     </>
   )
 }
@@ -301,6 +304,21 @@ describe('PhaseStatusSelect', () => {
       { method: 'PATCH', path: '/phases/5', body: { status: 'TODO', revision: 8 } },
     ])
     await waitFor(() => expect(shownStatus()).toBe('To do'))
+  })
+
+  it('puts the PATCH answer into the cached phase before the refetch lands', async () => {
+    // Edit phase reads the same cached phase: opened in this window it must load revision 8.
+    renderHarness([phase(), 'pending'], [
+      { status: 200, body: phase({ status: 'IN_PROGRESS', revision: 8 }) },
+    ])
+    await pickStatus('In progress')
+    expect(await screen.findByText('Phase 5 is now In progress.')).toBeInTheDocument()
+    await waitFor(() => expect(phaseGets()).toHaveLength(2))
+    await waitFor(() =>
+      expect(screen.getByRole('status', { name: 'cached revision' })).toHaveTextContent('8'),
+    )
+    expect(screen.getByRole('status', { name: 'server status' })).toHaveTextContent('IN_PROGRESS')
+    expect(phaseGets()).toHaveLength(2)
   })
 
   it('shows loading while the request runs', async () => {

@@ -36,6 +36,24 @@ trackerApi.enhanceEndpoints({
     },
     updatePhase: {
       invalidatesTags: [...PHASE_TAGS, ...TICKET_TAGS],
+      // The PATCH answer is the updated phase (`PhaseDetail`, tickets included). It goes into the
+      // cached `getPhase` entry at once, so every reader (the status Select, Edit phase) has the
+      // new revision before the invalidation refetch lands; reading the old one there would be
+      // refused as a false `stale_phase` (05.2 ui R2 WR-03). It patches the entry in place and
+      // leaves its request alone, so the refetch still replaces it with the server's latest. Only
+      // a newer revision is written, and a renumber is skipped: the old number's entry refetches
+      // into a 404 and the editor moves the URL to the new one.
+      async onQueryStarted({ num }, { dispatch, queryFulfilled }) {
+        // A failed PATCH writes nothing: the invalidation refetch shows the server's state.
+        const result = await queryFulfilled.catch(() => null)
+        if (result === null || result.data.num !== num) return
+        const { data } = result
+        dispatch(
+          trackerApi.util.updateQueryData('getPhase', { num }, (draft) =>
+            data.revision > draft.revision ? data : undefined,
+          ),
+        )
+      },
     },
     deletePhase: {
       invalidatesTags: [...PHASE_TAGS, ...TICKET_TAGS],
