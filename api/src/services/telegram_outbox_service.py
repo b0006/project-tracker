@@ -836,9 +836,14 @@ async def post_team_report(
             # Only parts whose outcome is unknown are missing (R2-IN-06): they may be in the
             # chat, and they are never sent again to this binding.
             listed = ", ".join(str(k) for k in unknown)
+            parts = (
+                f"part {listed} may not have arrived and is"
+                if len(unknown) == 1
+                else f"parts {listed} may not have arrived and are"
+            )
             detail = (
                 f"This exact report may already be in the team chat (posted {when} by {by}): "
-                f"part {listed} may not have arrived and is never sent again. Check the chat; "
+                f"{parts} never sent again. Check the chat; "
                 "to post the whole report again, connect the team chat again first."
             )
         else:
