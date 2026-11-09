@@ -1857,7 +1857,7 @@ export type JobState = {
   enabled: boolean;
   job: string;
   last_run: JobRun | null;
-  off_reason: ("needs_token" | "needs_token_and_hook") | null;
+  off_reason: ("needs_token" | "needs_token_and_hook" | "turned_off") | null;
 };
 export type TeamSettingsWip = {
   blocked_extra: number;

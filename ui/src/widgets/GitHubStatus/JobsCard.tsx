@@ -18,6 +18,7 @@ const MAX_ATTEMPTS = 3
 const OFF_COPY: Record<NonNullable<JobState['off_reason']>, string> = {
   needs_token: 'Needs a GitHub token.',
   needs_token_and_hook: 'Needs a GitHub token and GITHUB_HOOK_ID.',
+  turned_off: 'Turned off in the server settings.',
 }
 
 const LastRun = ({ state }: { state: JobState }) => {

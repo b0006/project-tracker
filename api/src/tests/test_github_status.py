@@ -372,6 +372,16 @@ async def test_every_registered_job_is_listed_and_the_github_ones_are_off_withou
     assert (sweep["enabled"], sweep["off_reason"]) == (False, "needs_token_and_hook")
 
 
+async def test_the_daily_reminder_shows_as_turned_off_by_its_setting(
+    client: AsyncClient, lead_auth, monkeypatch
+):
+    monkeypatch.setattr(settings, "DAILY_REMINDER_ENABLED", False)
+    jobs = _by_job((await client.get(JOBS_URL, headers=lead_auth)).json())
+    reminder = jobs["daily_reminder"]
+    assert (reminder["enabled"], reminder["off_reason"]) == (False, "turned_off")
+    assert (jobs["friday_drafts"]["enabled"], jobs["friday_drafts"]["off_reason"]) == (True, None)
+
+
 async def test_a_token_without_the_hook_turns_on_only_the_resync(
     client: AsyncClient, lead_auth, monkeypatch
 ):

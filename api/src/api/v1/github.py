@@ -152,8 +152,9 @@ async def list_system_jobs(
     me: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[JobState]:
-    """Lead only (D-07). Every scheduled worker job, whether it is on (or which prerequisite is
-    missing: `needs_token`, `needs_token_and_hook`) and its last run."""
+    """Lead only (D-07). Every scheduled worker job, whether it is on (or why not: a missing
+    prerequisite, `needs_token` or `needs_token_and_hook`, or `turned_off` by its own setting)
+    and its last run."""
     specs = [github_service.JobSpec(name=j.name, needs=j.needs) for j in scheduler.JOBS.values()]
     rows = await github_service.job_states(db, actor=me, jobs=specs)
     await db.commit()

@@ -3251,7 +3251,7 @@
         "type": "object"
       },
       "JobState": {
-        "description": "A registered worker job. `enabled` is false when its prerequisite is missing:\n`needs_token` (GITHUB_TOKEN) or `needs_token_and_hook` (the token plus GITHUB_HOOK_ID and\nGITHUB_HOOK_SCOPE). `last_run` is the newest run by start time, or null.",
+        "description": "A registered worker job. `enabled` is false when its prerequisite is missing:\n`needs_token` (GITHUB_TOKEN) or `needs_token_and_hook` (the token plus GITHUB_HOOK_ID and\nGITHUB_HOOK_SCOPE), or when its own setting switches it off: `turned_off`\n(`daily_reminder` with DAILY_REMINDER_ENABLED=false). `last_run` is the newest run by start\ntime, or null.",
         "properties": {
           "enabled": {
             "title": "Enabled",
@@ -3276,7 +3276,8 @@
               {
                 "enum": [
                   "needs_token",
-                  "needs_token_and_hook"
+                  "needs_token_and_hook",
+                  "turned_off"
                 ],
                 "type": "string"
               },
@@ -11135,7 +11136,7 @@
     },
     "/system/jobs": {
       "get": {
-        "description": "Lead only (D-07). Every scheduled worker job, whether it is on (or which prerequisite is\nmissing: `needs_token`, `needs_token_and_hook`) and its last run.",
+        "description": "Lead only (D-07). Every scheduled worker job, whether it is on (or why not: a missing\nprerequisite, `needs_token` or `needs_token_and_hook`, or `turned_off` by its own setting)\nand its last run.",
         "operationId": "list_system_jobs",
         "responses": {
           "200": {

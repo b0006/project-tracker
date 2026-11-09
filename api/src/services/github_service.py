@@ -2451,7 +2451,7 @@ class JobSpec:
     scheduler registry, so this module never imports the worker."""
 
     name: str
-    needs: str | None = None  # "token" | "token_and_hook"
+    needs: str | None = None  # "token" | "token_and_hook" | "daily_reminder_enabled"
 
 
 _JOB_ERROR_MAX = 500
@@ -2462,6 +2462,8 @@ def _off_reason(needs: str | None) -> str | None:
         return "needs_token"
     if needs == "token_and_hook" and not sweep_configured():
         return "needs_token_and_hook"
+    if needs == "daily_reminder_enabled" and not settings.DAILY_REMINDER_ENABLED:
+        return "turned_off"
     return None
 
 

@@ -93,15 +93,16 @@ class Job:
     A DB job's `run(db, *, period_key, now)` does the work and only flushes; a network job's
     `run(session_factory, *, client, period_key, now, stop)` opens its own short sessions and
     raises `Interrupted` soon after `stop` (the worker's shutdown event) is set (WR-06).
-    `enabled(client)` says whether the job may run at all (a token, the hook settings); `needs`
-    names that prerequisite for the lead's jobs view (`GET /system/jobs`)."""
+    `enabled(client)` says whether the job may run at all (a token, the hook settings, the
+    job's own on/off setting); `needs` names that prerequisite for the lead's jobs view
+    (`GET /system/jobs`)."""
 
     name: str
     kind: Literal["db", "network"]
     run: Callable[..., Awaitable[None]]
     periods: Callable[[AsyncSession, datetime], Awaitable[list[str]]]
     enabled: Callable[[Any], bool] = _always
-    needs: Literal["token", "token_and_hook"] | None = None
+    needs: Literal["token", "token_and_hook", "daily_reminder_enabled"] | None = None
 
 
 @dataclass(frozen=True)
@@ -195,6 +196,10 @@ def _has_hook(client: Any) -> bool:
     return client is not None and bool(settings.GITHUB_HOOK_ID and settings.GITHUB_HOOK_SCOPE)
 
 
+def _daily_reminder_on(_client: Any) -> bool:
+    return settings.DAILY_REMINDER_ENABLED
+
+
 async def _run_reconcile(
     session_factory: SessionFactory,
     *,
@@ -236,7 +241,12 @@ JOBS: dict[str, Job] = {
         name="friday_drafts", kind="db", run=_run_friday, periods=_friday_period_keys
     ),
     "daily_reminder": Job(
-        name="daily_reminder", kind="db", run=_run_daily_reminder, periods=_daily_reminder_keys
+        name="daily_reminder",
+        kind="db",
+        run=_run_daily_reminder,
+        periods=_daily_reminder_keys,
+        enabled=_daily_reminder_on,
+        needs="daily_reminder_enabled",
     ),
     "prune": Job(name="prune", kind="db", run=_run_prune, periods=_today_key),
     "github_reconcile": Job(

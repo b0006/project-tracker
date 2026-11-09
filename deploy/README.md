@@ -84,7 +84,7 @@ Optional keys in `/etc/ulbi-tracker/ulbi-tracker.env` (names and defaults only).
 | `WIP_REVIEW_LIMIT` | `5` | IN_REVIEW tickets team-wide before the review queue is full (1-20). Leave it unset. |
 | `DAILY_DUE_TIME` | `13:00` | The Moscow (`TEAM_TZ`) time a day's daily is due by, and when the reminder runs (HH:MM). Leave it unset. |
 | `DAILY_BLOCKER_WINDOW_DAYS` | `2` | Team days a ticket named in a daily's Blocker stays flagged as stuck (1-14; 2 = today and yesterday). Leave it unset. |
-| `DAILY_REMINDER_ENABLED` | `true` | `false` switches the weekday daily reminder bell off (the `/system/jobs` list still shows the job as enabled). |
+| `DAILY_REMINDER_ENABLED` | `true` | `false` switches the weekday daily reminder bell off (`/system/jobs` then shows the job as off, `turned_off`). |
 
 ## GitHub
 

@@ -214,11 +214,13 @@ class JobRun(BaseModel):
 class JobState(BaseModel):
     """A registered worker job. `enabled` is false when its prerequisite is missing:
     `needs_token` (GITHUB_TOKEN) or `needs_token_and_hook` (the token plus GITHUB_HOOK_ID and
-    GITHUB_HOOK_SCOPE). `last_run` is the newest run by start time, or null."""
+    GITHUB_HOOK_SCOPE), or when its own setting switches it off: `turned_off`
+    (`daily_reminder` with DAILY_REMINDER_ENABLED=false). `last_run` is the newest run by start
+    time, or null."""
 
     job: str
     enabled: bool
-    off_reason: Literal["needs_token", "needs_token_and_hook"] | None
+    off_reason: Literal["needs_token", "needs_token_and_hook", "turned_off"] | None
     last_run: JobRun | None
 
 
