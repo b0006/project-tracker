@@ -7,6 +7,7 @@ tests by direct inserts (the importer is 05.3-05, the ticket field 05.3-02).
 
 from __future__ import annotations
 
+import pytest
 from httpx import AsyncClient
 from sqlalchemy import event, select
 
@@ -127,6 +128,23 @@ async def test_a_members_status_write_is_forbidden_before_any_check(
         )
         assert r.status_code == 403, (code, status, r.text)
         assert r.json()["code"] == "forbidden"
+    item = await _item("TZ-CHAT-03")
+    assert item.status == "NOT_STARTED" and item.status_set_by is None
+
+
+@pytest.mark.parametrize(
+    "body", [{}, [], "DONE", {"state": "DONE"}], ids=["empty", "list", "str", "no-status"]
+)
+async def test_a_members_status_write_is_forbidden_before_the_body_is_checked(
+    client: AsyncClient, member_auth, lead_auth, body
+):
+    """IN-01: a body with no `status` (or no object at all) is 403 for a member, as ADR 0010
+    orders it; a lead gets 422 `invalid_input` for the same body."""
+    await _seed_items([{"code": "TZ-CHAT-03", "spec_line": 44}])
+    r = await client.patch(f"{BASE}/tz/items/TZ-CHAT-03", json=body, headers=member_auth)
+    assert (r.status_code, r.json()["code"]) == (403, "forbidden"), r.text
+    r = await client.patch(f"{BASE}/tz/items/TZ-CHAT-03", json=body, headers=lead_auth)
+    assert (r.status_code, r.json()["code"]) == (422, "invalid_input"), r.text
     item = await _item("TZ-CHAT-03")
     assert item.status == "NOT_STARTED" and item.status_set_by is None
 

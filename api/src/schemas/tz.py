@@ -4,7 +4,9 @@ coverage overview, and the converters from `tz_service` views.
 REST returns these models and MCP returns their JSON dump (MCP never imports `api/v1`), so both
 surfaces carry the same fields and values. The status body is loose on purpose: `status` takes
 any JSON value, so a member is refused with 403 before any value check, and the service answers
-422 `invalid_input` for a status that is not one of the four (ADR 0010).
+422 `invalid_input` for a status that is not one of the four (ADR 0010). A body with no `status`
+at all is refused for a member too: the route checks the role in a dependency, which FastAPI
+runs before it validates the body.
 
 Coverage measures the spec, never the people: no shape here carries per-person counts.
 """

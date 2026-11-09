@@ -95,17 +95,26 @@ async def get_tz_item(
     return tz_item_row(await tz_service.get_item(db, code))
 
 
-@router.patch("/tz/items/{code}", response_model=TzItemRow)
+async def _lead_before_the_body(current_user: User = Depends(get_current_user)) -> None:
+    """IN-01: FastAPI runs a route's dependencies before it validates the body, so a member's
+    `{}` or `[]` is 403 `forbidden`, never 422 for the body's shape (ADR 0010). The service runs
+    `require_lead` again first, so MCP and the CLI need no such step."""
+    require_lead(current_user)
+
+
+@router.patch(
+    "/tz/items/{code}", response_model=TzItemRow, dependencies=[Depends(_lead_before_the_body)]
+)
 async def update_tz_item(
     code: str,
     data: TzItemPatch,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> TzItemRow:
-    """A lead sets one item's status. A member is 403 `forbidden` before the code is parsed or
-    looked up; then a malformed code is 422 `invalid_tz_code`, an unknown one 404 `not_found`, a
-    status outside NOT_STARTED, IN_PROGRESS, DONE and DROPPED 422 `invalid_input`. Sending the
-    status the item already has changes nothing."""
+    """A lead sets one item's status. A member is 403 `forbidden` before the body is checked and
+    before the code is parsed or looked up; then a malformed code is 422 `invalid_tz_code`, an
+    unknown one 404 `not_found`, a status outside NOT_STARTED, IN_PROGRESS, DONE and DROPPED 422
+    `invalid_input`. Sending the status the item already has changes nothing."""
     view = await tz_service.set_status(db, actor=current_user, code=code, status=data.status)
     await db.commit()
     return tz_item_row(view)
