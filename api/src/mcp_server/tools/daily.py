@@ -4,7 +4,9 @@ Both tools call the same `daily_service` functions as the REST routes (`PUT /dai
 `GET /daily`), after `_actor(db)`, so every rule and error code is the REST one: the post is
 always the token owner's, for today in team time (`TEAM_TZ`); there is no user and no day
 argument to a write, and no delete. `post_daily` previews by default and commits only with
-`confirm=true`; editing today's existing post needs the `revision` from the preview.
+`confirm=true`; editing today's existing post needs the `revision` from the preview. Its
+result names the team day in `day` and in a `message` line, so a preview before midnight
+confirmed after it visibly lands on the new day.
 
 Daily text is people-written and flows into the model's context: every section and every
 ticket title comes back wrapped in `<untrusted-data>` markers. People's names stay plain, like
@@ -17,6 +19,7 @@ from typing import Any
 
 from mcp.types import ToolAnnotations
 
+from ...core.config import settings
 from ...core.db import SessionLocal
 from ...services import daily_service
 from ..auth import _actor
@@ -30,6 +33,19 @@ def _plain(text: str | None) -> str | None:
     """A section as the model sent it, without one outer pair of untrusted-data markers (an
     echoed preview section saves cleanly); None keeps today's text."""
     return unwrap_untrusted(text) if text is not None else None
+
+
+def _message(post: daily_service.PostView, *, applied: bool) -> str:
+    """One line naming the team day the post is for. The write carries no day (D-17), so a
+    preview at 23:59 confirmed after midnight saves the next day's post: the line lets the
+    model see that and tell the person."""
+    day = post.day.isoformat()
+    if applied:
+        return f"Saved your daily for {day} (the team day in {settings.TEAM_TZ})."
+    return (
+        f"Preview only, nothing is saved: your daily for {day} "
+        f"(the team day in {settings.TEAM_TZ})."
+    )
 
 
 def _sections(post: daily_service.PostView) -> dict[str, str]:
@@ -67,9 +83,13 @@ async def post_daily(
       revision from the preview. A stale one (`stale_daily`) means the post changed elsewhere,
       or there is no post today to edit (the message says when a new team day started since
       the preview), so preview again
-    The result has `applied`, `day`, `revision`, `posted_at` (the first save), `on_time`
-    (posted before the team's due time), the three sections and `tickets` (key, title, status,
-    section) wrapped as untrusted data, and the Daily page `url`. There is no delete."""
+    The result has `applied`, `day` (the team day the post is for), `message` (one line naming
+    that day), `revision`, `posted_at` (the first save), `on_time` (posted before the team's
+    due time), the three sections and `tickets` (key, title, status, section) wrapped as
+    untrusted data, and the Daily page `url`. A post is always for today: a first post
+    previewed before midnight and confirmed after it is saved for the new day, so if the
+    confirm's `day` differs from the preview's, tell the person their daily went to that day.
+    There is no delete."""
     async with SessionLocal() as db:
         me = await _actor(db)
         post = await daily_service.save_my_post(
@@ -86,6 +106,7 @@ async def post_daily(
         return {
             "applied": confirm,
             "day": post.day.isoformat(),
+            "message": _message(post, applied=confirm),
             "revision": post.revision,
             "posted_at": post.posted_at.isoformat(),
             "on_time": post.on_time,

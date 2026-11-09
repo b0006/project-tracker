@@ -169,6 +169,30 @@ async def test_a_confirm_with_yesterdays_revision_is_stale_after_midnight(as_use
     assert (row.day, row.progress_md, row.blocker_md) == (TUESDAY, "Tuesday", "")
 
 
+async def test_a_first_post_previewed_before_midnight_says_which_day_the_confirm_saved(
+    as_user, alice
+):
+    """R2 IN-04: the write carries no day, so a first post previewed at 23:59 and confirmed at
+    00:01 is Wednesday's. The preview and the confirm both name their team day, in `day` and in
+    `message`, so the model can see the change and tell the person."""
+    with _travel(datetime(2026, 11, 10, 20, 59, tzinfo=UTC)):  # 23:59 Moscow, Tuesday
+        as_user(alice)
+        preview = await m.post_daily(progress="Late")
+        assert preview["day"] == "2026-11-10"
+        assert preview["message"] == (
+            "Preview only, nothing is saved: your daily for 2026-11-10 "
+            "(the team day in Europe/Moscow)."
+        )
+    with _travel(datetime(2026, 11, 10, 21, 1, tzinfo=UTC)):  # 00:01 Moscow, Wednesday
+        saved = await m.post_daily(progress="Late", confirm=True)
+        assert saved["applied"] is True and saved["day"] == "2026-11-11"
+        assert saved["message"] == (
+            "Saved your daily for 2026-11-11 (the team day in Europe/Moscow)."
+        )
+    [row] = await _posts()
+    assert row.day == date(2026, 11, 11)
+
+
 async def test_post_daily_is_the_token_owners_own_and_saves_an_echoed_section_plainly(
     as_user, alice, bob
 ):
