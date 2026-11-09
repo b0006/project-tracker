@@ -114,6 +114,8 @@ const COPY: Record<string, string> = {
   daily_empty: 'Write at least one of Progress, Blocker or Help.',
   daily_too_long: 'Each section of a daily can have up to 2,000 characters.',
   invalid_day: 'Pick a day up to today, like 2026-11-10.',
+  // Time zones (Phase 7, 07-03, D-35).
+  invalid_timezone: 'Pick a time zone from the list.',
 }
 
 describe('getErrorCode', () => {
@@ -326,5 +328,21 @@ describe('daily codes', () => {
   it('never puts the field or the keys into the copy', () => {
     expect(errorMessage('daily_too_long')).not.toContain('blocker')
     expect(errorMessage('unknown_ticket_keys')).not.toContain('UL-')
+  })
+})
+
+describe('time zone codes (Phase 7, D-35)', () => {
+  it('reads invalid_timezone from a {detail, code} body and gives its copy', () => {
+    const body = { status: 422, data: { detail: 'x', code: 'invalid_timezone', field: 'timezone' } }
+    expect(getErrorCode(body)).toBe('invalid_timezone')
+    expect(errorMessage('invalid_timezone')).toBe('Pick a time zone from the list.')
+  })
+
+  it('folds a schema 422 whose loc ends in timezone into invalid_timezone', () => {
+    const v422 = {
+      status: 422,
+      data: { detail: [{ loc: ['body', 'timezone'], msg: 'too long', type: 'string_too_long' }] },
+    }
+    expect(getErrorCode(v422)).toBe('invalid_timezone')
   })
 })

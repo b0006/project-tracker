@@ -521,5 +521,117 @@ describe('SettingsPage', () => {
       await waitFor(() => expect(shownZone()).toBe('Asia/Yekaterinburg (UTC+5)'))
       expect(within(zoneField()).queryByText('Team default: Europe/Moscow (UTC+3)')).toBeNull()
     })
+
+    it('clearing a saved America/New_York and saving sends timezone null, then shows the default', async () => {
+      const cleared = { ...baseUser, timezone: 'Europe/Moscow', timezone_is_default: true }
+      patchUser.mockReturnValue({ unwrap: () => Promise.resolve(cleared) })
+      renderSettings({ timezone: 'America/New_York', timezone_is_default: false })
+      await waitFor(() => expect(shownZone()).toMatch(/^America\/New_York \(UTC-[45]\)$/))
+      fireEvent.mouseDown(zoneField().querySelector('.ant-select-clear') as HTMLElement)
+      await waitFor(() => expect(shownZone()).toBeNull())
+      fireEvent.click(screen.getByRole('button', { name: 'Save profile' }))
+      expect(await screen.findByText('Profile updated')).toBeInTheDocument()
+      expect(patchUser).toHaveBeenCalledWith({ userId: 3, userPatchRequest: { timezone: null } })
+      expect(within(zoneField()).getByText('Team default: Europe/Moscow (UTC+3)')).toBeInTheDocument()
+    })
+
+    it('a save with the zone unchanged sends no timezone key', async () => {
+      patchUser.mockReturnValue({ unwrap: () => Promise.resolve({ ...baseUser, name: 'Andrey K' }) })
+      renderSettings({ timezone: 'America/New_York', timezone_is_default: false })
+      fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'Andrey K' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Save profile' }))
+      await waitFor(() => expect(patchUser).toHaveBeenCalledTimes(1))
+      expect(patchUser.mock.calls[0][0].userPatchRequest).toEqual({ name: 'Andrey K' })
+    })
+
+    it('a 422 invalid_timezone shows under the field, never as a toast (D-35)', async () => {
+      patchUser.mockReturnValue({
+        unwrap: () =>
+          Promise.reject({ status: 422, data: { detail: 'raw', code: 'invalid_timezone', field: 'timezone' } }),
+      })
+      renderSettings({ timezone: 'Europe/Moscow', timezone_is_default: true })
+      await pickZone('Asia/Yekaterinburg (UTC+5)')
+      fireEvent.click(screen.getByRole('button', { name: 'Save profile' }))
+      expect(await within(zoneField()).findByText('Pick a time zone from the list.')).toBeInTheDocument()
+      expect(zoneField().querySelector('.ant-form-item-explain-error')).toHaveTextContent(
+        'Pick a time zone from the list.',
+      )
+      expect(document.querySelector('.ant-message')?.textContent ?? '').not.toContain('Pick a time zone')
+    })
+
+    it('says what the zone is for, names the team zone from the server, and the time there now', () => {
+      renderSettings({ timezone: 'Europe/Moscow', timezone_is_default: true })
+      expect(
+        within(zoneField()).getByText(
+          'Meetings and reminders use this zone. Cycles, the daily deadline and the Friday report stay on Moscow time.',
+        ),
+      ).toBeInTheDocument()
+      expect(within(zoneField()).getByText(/^It's \d{2}:\d{2} there now\.$/)).toBeInTheDocument()
+    })
+
+    it('device on Asia/Yekaterinburg, profile on the default: the hint, and Use it fills the field without saving', async () => {
+      mockBrowser('Asia/Yekaterinburg')
+      patchUser.mockReturnValue({
+        unwrap: () =>
+          Promise.resolve({ ...baseUser, timezone: 'Asia/Yekaterinburg', timezone_is_default: false }),
+      })
+      renderSettings({ timezone: 'Europe/Moscow', timezone_is_default: true })
+      const hint = within(zoneField()).getByText(/^Your device is set to Asia\/Yekaterinburg \(UTC\+5\)\./)
+      expect(hint).toHaveStyle({ fontSize: '12px' })
+      fireEvent.click(within(zoneField()).getByRole('button', { name: 'Use it' }))
+      await waitFor(() => expect(shownZone()).toBe('Asia/Yekaterinburg (UTC+5)'))
+      expect(patchUser).not.toHaveBeenCalled()
+      // The field now matches the device, so the hint goes.
+      expect(within(zoneField()).queryByText(/^Your device is set to/)).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'Save profile' }))
+      await waitFor(() => expect(patchUser).toHaveBeenCalledTimes(1))
+      expect(patchUser.mock.calls[0][0].userPatchRequest).toEqual({ timezone: 'Asia/Yekaterinburg' })
+    })
+
+    it('device on Europe/Minsk, profile on Moscow: same offset, so no hint (U47)', () => {
+      mockBrowser('Europe/Minsk')
+      renderSettings({ timezone: 'Europe/Moscow', timezone_is_default: true })
+      expect(within(zoneField()).queryByText(/^Your device is set to/)).toBeNull()
+      expect(within(zoneField()).queryByRole('button', { name: 'Use it' })).toBeNull()
+    })
+
+    it('while the list loads the Select is loading and the rest of the form saves', async () => {
+      zoneList = { isLoading: true, isError: false }
+      patchUser.mockReturnValue({ unwrap: () => Promise.resolve({ ...baseUser, name: 'Andrey K' }) })
+      renderSettings({ timezone: 'Europe/Moscow', timezone_is_default: true })
+      expect(zoneField().querySelector('.ant-select')).toHaveClass('ant-select-loading')
+      fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'Andrey K' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Save profile' }))
+      await waitFor(() => expect(patchUser).toHaveBeenCalledTimes(1))
+      expect(patchUser.mock.calls[0][0].userPatchRequest).toEqual({ name: 'Andrey K' })
+    })
+
+    it('when the list fails the field is disabled with its line, and Save profile saves the name only', async () => {
+      zoneList = { isLoading: false, isError: true }
+      patchUser.mockReturnValue({ unwrap: () => Promise.resolve({ ...baseUser, name: 'Andrey K' }) })
+      renderSettings({ timezone: 'Europe/Moscow', timezone_is_default: true })
+      expect(profileCard().getByLabelText('Time zone')).toBeDisabled()
+      expect(
+        within(zoneField()).getByText("Couldn't load the time zones. Reload the page to pick one."),
+      ).toBeInTheDocument()
+      // The placeholder still names the team default (a default user's zone is the team's).
+      expect(within(zoneField()).getByText('Team default: Europe/Moscow (UTC+3)')).toBeInTheDocument()
+      fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'Andrey K' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Save profile' }))
+      await waitFor(() => expect(patchUser).toHaveBeenCalledTimes(1))
+      expect(patchUser.mock.calls[0][0].userPatchRequest).toEqual({ name: 'Andrey K' })
+    })
+
+    it('/settings#timezone scrolls the field in below the header once and focuses the Select (U46)', async () => {
+      const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
+      renderSettings({ timezone: 'Europe/Moscow', timezone_is_default: true }, '/settings#timezone')
+      const anchor = document.getElementById('timezone')
+      expect(anchor).toContainElement(profileCard().getByLabelText('Time zone'))
+      await waitFor(() => expect(scroll).toHaveBeenCalledWith({ block: 'start' }))
+      expect(scroll).toHaveBeenCalledTimes(1)
+      expect(scroll.mock.contexts).toEqual([anchor])
+      expect(anchor?.style.scrollMarginTop).toBe(`${HEADER_HEIGHT + 16}px`)
+      await waitFor(() => expect(profileCard().getByLabelText('Time zone')).toHaveFocus())
+    })
   })
 })
