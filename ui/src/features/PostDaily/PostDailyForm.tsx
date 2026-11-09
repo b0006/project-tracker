@@ -179,6 +179,8 @@ interface FieldsProps {
  * Alert says where the text goes (U20): the server decides the day, the form never sends one.
  * The day is not left to window focus: once a minute, and right before every save, the form
  * compares the team day (in the server's `tz`) with the loaded one and refetches when it turned.
+ * It asks once per local team day: a device clock on the wrong date disagrees with every answer,
+ * so after the server has answered for this local day the form waits for the next one.
  */
 const DailyFields = ({ daily, reload: reloadDaily, hidden }: FieldsProps) => {
   const { message } = App.useApp()
@@ -197,9 +199,29 @@ const DailyFields = ({ daily, reload: reloadDaily, hidden }: FieldsProps) => {
   const [submitting, setSubmitting] = useState(false)
   const fieldRefs = useRef<Partial<Record<Field, TextAreaRef | null>>>({})
   // The team clock, once a minute (the due line, and a day that turned); stopped while hidden.
+  // The local team day the server last answered at. An answer whose day differs from it means
+  // the device clock disagrees with the server's: asking again before the local day changes
+  // would get the same answer (every minute, forever).
+  const answeredAt = useRef<string | null>(null)
+  useEffect(() => {
+    answeredAt.current = teamToday(daily.tz)
+  }, [daily])
+  /** The local team day when it says the day turned and the server was not asked yet. */
+  const turnedDay = (): string | null => {
+    const local = teamToday(daily.tz)
+    return local !== daily.day && local !== answeredAt.current ? local : null
+  }
   const now = useMinuteClock(!hidden, () => {
-    // Team midnight passed: reload, and the new day lands through the branch below (U20).
-    if (teamToday(daily.tz) !== daily.day) void reloadDaily().catch(() => undefined)
+    // Team midnight passed: reload, and the new day lands through the branch below (U20). The
+    // same answer is kept by structural sharing, so the mark is set here too, not only above.
+    const local = turnedDay()
+    if (local === null) return
+    void reloadDaily().then(
+      () => {
+        answeredAt.current = local
+      },
+      () => undefined,
+    )
   })
   // Dirty against what the server holds: the loaded or last saved post (empty with none).
   const dirty = !sameValues(values, valuesOf(post))
@@ -264,9 +286,11 @@ const DailyFields = ({ daily, reload: reloadDaily, hidden }: FieldsProps) => {
       // Right before the save, the team clock: if the day turned since the form loaded, refetch
       // instead of saving, so the "A new day started." Alert shows and the next click posts the
       // text as today's daily. When the server still answers the same day, it decides: save.
-      if (teamToday(daily.tz) !== daily.day) {
+      const local = turnedDay()
+      if (local !== null) {
         try {
           const fresh = await reloadDaily()
+          answeredAt.current = local
           if (fresh.day !== daily.day) return
         } catch {
           // No answer: send the save; the server's stale_daily answer covers a new day.

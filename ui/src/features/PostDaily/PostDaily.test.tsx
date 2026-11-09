@@ -780,6 +780,31 @@ describe('PostDailyForm: the team clock, without window focus (U20)', () => {
     expect(gets()).toHaveLength(1)
   })
 
+  it('asks once per local team day when the device clock disagrees with the server', async () => {
+    // The device clock says Thursday morning; the server is still on Wednesday.
+    tickingClock(new Date('2026-11-12T06:00:00Z'))
+    renderForm([myDaily(post())], [post({ help: 'x', revision: 4 })])
+    expect(await screen.findByRole('textbox', { name: 'Help' })).toBeInTheDocument()
+    // The load itself was the answer for Thursday: no tick asks again.
+    for (let i = 0; i < 5; i += 1) advanceAMinute()
+    await new Promise((r) => setTimeout(r, 50))
+    expect(gets()).toHaveLength(1)
+    // Nor does the save.
+    fireEvent.change(field('Help'), { target: { value: 'x' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save daily' }))
+    expect(await screen.findByText('Daily saved.')).toBeInTheDocument()
+    expect(puts()).toHaveLength(1)
+    const afterSave = gets().length
+
+    // The local day turns again (Friday): one check, answered Wednesday, then quiet.
+    vi.setSystemTime(new Date('2026-11-13T06:00:00Z'))
+    advanceAMinute()
+    await waitFor(() => expect(gets()).toHaveLength(afterSave + 1))
+    for (let i = 0; i < 5; i += 1) advanceAMinute()
+    await new Promise((r) => setTimeout(r, 50))
+    expect(gets()).toHaveLength(afterSave + 1)
+  })
+
   it('checks the team day right before the save: refetches instead of saving yesterday', async () => {
     renderForm([myDaily(post()), nextDay], [post({ day: '2026-11-12', revision: 1 })])
     fireEvent.change(await screen.findByRole('textbox', { name: 'Help' }), {
