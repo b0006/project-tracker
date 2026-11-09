@@ -1,7 +1,6 @@
 import { Button, Card, Empty, Flex, theme, Typography } from 'antd'
 import { OptionalTag } from '@/entities/Phase'
 import { TzCode, TzStatusTag, type TzUncoveredRow } from '@/entities/TzItem'
-import { getRouteTz } from '@/shared/const/router'
 import { CountTitle } from './CountTitle'
 import { useCardBody } from './useCardBody'
 
@@ -14,7 +13,15 @@ const SHOWN = 10
  * One uncovered item: the code as a link to its single-item view, the status, Optional when
  * optional; then the Russian text clamped to 2 lines with the full text as its title (React text).
  */
-const UncoveredItem = ({ row, first }: { row: TzUncoveredRow; first: boolean }) => {
+const UncoveredItem = ({
+  row,
+  first,
+  href,
+}: {
+  row: TzUncoveredRow
+  first: boolean
+  href: string
+}) => {
   const { token } = theme.useToken()
   return (
     <li
@@ -25,7 +32,7 @@ const UncoveredItem = ({ row, first }: { row: TzUncoveredRow; first: boolean }) 
     >
       <Flex vertical gap={4}>
         <Flex wrap gap={4} align="center">
-          <TzCode code={row.code} to={getRouteTz({ item: row.code })} />
+          <TzCode code={row.code} to={href} />
           <TzStatusTag status={row.status} />
           {row.optional && <OptionalTag />}
         </Flex>
@@ -49,13 +56,16 @@ const UncoveredItem = ({ row, first }: { row: TzUncoveredRow; first: boolean }) 
 
 /**
  * The Uncovered card: the in-scope items with no live ticket, in spec order, the first 10. With
- * more, and `onShowAll`, it ends with a link that shows them all in the Items card (U16).
+ * more, and `onShowAll`, it ends with a link that shows them all in the Items card (U16). Each
+ * code links to `itemHref(code)`, which the page builds from its URL (the widget reads none).
  */
 export const UncoveredCard = ({
   rows,
+  itemHref,
   onShowAll,
 }: {
   rows: TzUncoveredRow[]
+  itemHref: (code: string) => string
   onShowAll?: () => void
 }) => {
   const { token } = theme.useToken()
@@ -78,7 +88,7 @@ export const UncoveredCard = ({
             style={{ listStyle: 'none', margin: 0, padding: 0, alignSelf: 'stretch' }}
           >
             {rows.slice(0, SHOWN).map((row, i) => (
-              <UncoveredItem key={row.code} row={row} first={i === 0} />
+              <UncoveredItem key={row.code} row={row} first={i === 0} href={itemHref(row.code)} />
             ))}
           </ul>
           {rows.length > SHOWN && onShowAll ? (

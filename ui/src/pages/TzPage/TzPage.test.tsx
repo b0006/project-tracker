@@ -954,6 +954,27 @@ describe('TzPage: jumps into Items', () => {
     await waitFor(() => expect(itemsRequests()).toContain('/tz/items?scope=required&uncovered=true'))
   })
 
+  it('an Uncovered code link keeps the scope and the filters; Show all items returns to them', async () => {
+    renderPage(overview({ scope: 'all', uncovered: uncovered(2) }), {
+      items: [ROWS],
+      item: { 'TZ-CHAT-02': itemRow({ code: 'TZ-CHAT-02' }) },
+      url: '/tz?scope=all&status=DONE&q=x',
+    })
+    await itemLi('TZ-CHAT-01')
+    const list = screen.getByRole('list', { name: 'Uncovered items' })
+    const link = within(list).getByRole('link', { name: 'TZ-CHAT-02' })
+    expect(link).toHaveAttribute('href', '/tz?scope=all&status=DONE&q=x&item=TZ-CHAT-02')
+    fireEvent.click(link)
+    expect(await screen.findByText('Showing TZ-CHAT-02 only.')).toBeInTheDocument()
+    const scope = screen.getByRole('radiogroup', { name: 'Scope' })
+    expect(within(scope).getByRole('radio', { name: 'All items' })).toBeChecked()
+    fireEvent.click(screen.getByRole('button', { name: 'Show all items' }))
+    expect(urlParams().toString()).toBe('scope=all&status=DONE&q=x')
+    await itemLi('TZ-CHAT-01')
+    // The list comes back for the same scope and filters (refetched, as on every visit).
+    expect(new Set(itemsRequests())).toEqual(new Set(['/tz/items?scope=all&status=DONE&q=x']))
+  })
+
   it('with 10 uncovered there is no Show all link', async () => {
     renderPage(overview({ uncovered: uncovered(10) }), { items: [ROWS] })
     await itemLi('TZ-CHAT-01')

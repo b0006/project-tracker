@@ -2,6 +2,7 @@ import { useRef, type ReactNode } from 'react'
 import { Card, Col, Empty, Flex, Row, Skeleton, Statistic, theme, Typography } from 'antd'
 import type { TzCounts, TzOverview } from '@/entities/TzItem'
 import { HEADER_HEIGHT } from '@/shared/const/layout'
+import { getRouteTz } from '@/shared/const/router'
 import { plural } from '@/shared/lib/plural'
 import { ItemsCard, type TzItemsNav } from './ItemsCard'
 import { SectionsCard } from './SectionsCard'
@@ -168,6 +169,10 @@ export const TzCoverage = ({ data, isLead, emptyActions, items }: Props) => {
         <Col xs={24} xl={8}>
           <UncoveredCard
             rows={data.uncovered}
+            itemHref={
+              items?.itemHref ??
+              ((code) => getRouteTz({ item: code, scope: data.scope === 'all' ? 'all' : undefined }))
+            }
             onShowAll={items ? () => jumpToItems({ uncovered: true }) : undefined}
           />
         </Col>

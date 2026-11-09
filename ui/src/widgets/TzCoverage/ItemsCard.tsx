@@ -70,6 +70,11 @@ export interface TzItemsNav {
   onClearFilters: () => void
   /** Drops `item`: the earlier filters, still in the URL, come back. */
   onShowAllItems: () => void
+  /**
+   * The link to one item's view (the Uncovered card's codes), built from the current URL so the
+   * scope and the filters stay and Show all items brings them back.
+   */
+  itemHref?: (code: string) => string
 }
 
 export interface ItemsCardProps extends TzItemsNav {

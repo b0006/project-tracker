@@ -12,6 +12,7 @@ import {
 import { selectIsLead } from '@/entities/User'
 import { ImportTzButton, ImportTzModal } from '@/features/ImportTz'
 import { APP_NAME } from '@/shared/const/app'
+import { RoutePaths } from '@/shared/const/router'
 import { useDocumentTitle } from '@/shared/lib/hooks'
 import {
   TzCoverage,
@@ -180,6 +181,13 @@ export const TzPage = () => {
         for (const key of FILTER_KEYS) params.delete(key)
       }),
     onShowAllItems: () => updateParams((params) => params.delete('item')),
+    // The scope and the filters stay in the link, so the item opens in the same scope and Show
+    // all items returns to the same list.
+    itemHref: (code) => {
+      const params = new URLSearchParams(searchParams)
+      params.set('item', code)
+      return `${RoutePaths.tz}?${params}`
+    },
   }
 
   let body
