@@ -346,7 +346,7 @@ def test_every_readme_recipe_that_recreates_the_api_restarts_the_ui():
     alone can come back on another address and every /api and /mcp call is 502 until the ui
     restarts. Every recipe that recreates the api must restart the ui in the same line."""
     text = README.read_text(encoding="utf-8")
-    recipes = re.findall(r"\$DC up -d --force-recreate api[^`\n]*", text)
+    recipes = re.findall(r"\$DC up -d (?:--no-build )?--force-recreate api[^`\n]*", text)
     assert recipes, "the README lost its recreate recipes"
     for recipe in recipes:
         assert "&& $DC restart ui" in recipe, recipe
@@ -942,10 +942,24 @@ def test_the_key_change_recipes_load_the_settings_before_they_recreate():
     for one that cannot start. The settings load first, in a throwaway container, and the
     recreate runs only when they load (`&&`)."""
     check = '$DC run --rm --no-deps -T migrate python -c "import src.core.config" && '
-    blocks = [b for b in _readme_blocks() if b.startswith("unset DC;") and "--no-build" in b]
-    assert len(blocks) == 2, blocks
+    blocks = [b for b in _readme_blocks() if b.startswith("unset DC;") and "--force-recreate" in b]
+    assert len(blocks) == 3, blocks  # the box shell's env-edit line, Email, Telegram
     for block in blocks:
         assert check + "$DC up -d --no-build --force-recreate api worker" in block, block
+        for line in block.splitlines():
+            assert "--force-recreate" not in line or check in line, line
+
+
+def test_the_github_hand_edits_point_at_the_checked_env_edit_line():
+    """R2-IN-07: R1 WR-05's outage example was a malformed `GITHUB_HOOK_ID`, yet the GitHub
+    hand-edit sentences (webhook secret, hook id, token) still recreated with no settings check.
+    Outside the fenced recipes and the self-checking pipe recipes, no prose runs a recreate."""
+    text = README.read_text(encoding="utf-8")
+    prose = re.sub(r"^\s*```[a-z]*\n.*?^\s*```", "", text, flags=re.S | re.M)
+    assert "--force-recreate" not in re.sub(r"`[^`]*`", "", prose)
+    assert not [s for s in re.findall(r"`([^`]*)`", prose) if "--force-recreate" in s]
+    github = text[text.index("## GitHub") : text.index("## Email")]
+    assert github.count("the box shell's env-edit line") == 4, github
 
 
 XTRACE_OFF = '{ xtrace_was="$-"; set +x; } 2>/dev/null'

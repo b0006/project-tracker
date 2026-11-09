@@ -64,9 +64,10 @@ $DC ps                                   # api and worker "healthy", migrate "Ex
 $DC logs --tail 100 worker               # one line per job run; failures with their error
 $DC exec worker python -m src.worker.health && echo alive   # exit 0 = heartbeat under 60 s old
 $DC restart worker                       # finishes its current unit of work, exits 0, starts again
-$DC up -d --force-recreate api && $DC restart ui   # new env for the api: always restart the ui too
+$DC run --rm --no-deps -T migrate python -c "import src.core.config" && $DC up -d --no-build --force-recreate api worker && $DC restart ui   # after an env edit
 ```
 
+- **After any hand edit of the env file, use the last line.** It loads the settings from the edited file in a throwaway `migrate` container while the running api and worker keep serving, and recreates them (then restarts the ui) only if the settings load. A malformed value, for example a `GITHUB_HOOK_ID` that is not a number, prints the setting's name and changes nothing; a recreate without the check would swap a healthy api for one that cannot start, and stop migrate, api and worker on the next deploy.
 - **`RELEASE` first, always.** Compose names the images `ulbi-tracker-api:${RELEASE:-latest}`. Without `RELEASE`, a `$DC up` or `$DC run` starts `ulbi-tracker-api:latest`, an older image the deploy keeps, whose `migrate` cannot find the current revision: migrate, api and worker stay down and every `/api` request is 502 (this happened once, on the 5.1 deploy, for about 3 minutes). The two lines above guard against it. When `release.env` is missing or names no release, `${RELEASE:?}` stops the second line, `$DC` stays unset, and a later `$DC up …` fails as `up: command not found` instead of starting the old image. The pipe recipes below (tokens and keys) check `RELEASE` the same way before they touch the env file. `deploy/compose.yml` itself keeps the `:-latest` fallback, because `backup.sh` (the nightly cron) and the deploy's own `$DC logs` and `$DC exec` calls run without `RELEASE`; `test_deploy_worker.py` checks that every README recipe that runs `up` or `run` sets it first.
 
 - **Recreated the api? Restart the ui.** nginx in the ui container resolves `api` once, when it starts (`proxy_pass http://api:8100`, no resolver). A recreated api container can come back with another address on the project network, and nginx keeps sending `/api` and `/mcp` to the old one: every request is 502 until the ui restarts (reproduced locally with Compose v5.6.1). So every recipe here that recreates `api` ends with `$DC restart ui`. A full deploy needs nothing extra: it replaces the ui after the api every time.
@@ -80,7 +81,7 @@ $DC up -d --force-recreate api && $DC restart ui   # new env for the api: always
 
 GitHub moves tickets by sending webhook deliveries to `https://ulbi.soadap.com/api/v1/github/webhook`. The receiver trusts only the HMAC signature made with `GITHUB_WEBHOOK_SECRET`. Without that key it answers every request 503 (off); with it, an unsigned or wrongly signed request is 401. Every deploy refuses an empty or shorter-than-32 value in the env file before it changes anything, and checks the result through nginx: an unsigned POST must answer 401 (a 503 stops the deploy as "GITHUB_WEBHOOK_SECRET missing"). Turning the receiver off on the box is therefore not a deployable state; to stop deliveries, disable the hook on GitHub instead.
 
-**The secret** is `GITHUB_WEBHOOK_SECRET` in `/etc/ulbi-tracker/ulbi-tracker.env`. The first deploy after Phase 4 generates it on the box (`openssl rand -hex 32`) and logs only "added GITHUB_WEBHOOK_SECRET". No deploy ever changes it once it is there, because a new value would silently break the hook. Never print it, paste it into chat or commit it. To rotate it on purpose, edit the env file, run `$DC up -d --force-recreate api && $DC restart ui` in the box shell (see "Worker and migrations") and set the new value on the hook the same way as below.
+**The secret** is `GITHUB_WEBHOOK_SECRET` in `/etc/ulbi-tracker/ulbi-tracker.env`. The first deploy after Phase 4 generates it on the box (`openssl rand -hex 32`) and logs only "added GITHUB_WEBHOOK_SECRET". No deploy ever changes it once it is there, because a new value would silently break the hook. Never print it, paste it into chat or commit it. To rotate it on purpose, edit the env file, run the box shell's env-edit line (the last line of the block in "Worker and migrations": settings check, then the recreate) and set the new value on the hook the same way as below.
 
 **Live check done (2026-11-08).** The whole path was verified in production with a repo hook on the private sandbox `ulbi-project-group-12/tracker-webhook-sandbox` and two temporary tickets (push, draft, ready, multi-PR, merge, close, revert, BLOCKED, failing CI, redelivery, forged signature, unmapped → mapped). Afterwards the tickets were deleted (so real tickets start at UL-3), the sandbox hook and branches were deleted and the sandbox repo was **archived**. Since 2026-11-08 the **org hook** below is live (id `708979257`, ping 202). If you ever reuse a sandbox repo, delete its old `UL-*` branches first: a delivery from them moves the real tickets with those keys.
 
@@ -117,7 +118,7 @@ print(r.status_code, r.json().get("id"))
 EOF
 ```
 
-Then set `GITHUB_HOOK_ID=<the printed id>` in the env file and run `$DC up -d --no-build --force-recreate api worker && $DC restart ui` in the box shell. Check the ping (it must show `ping 202`):
+Then set `GITHUB_HOOK_ID=<the printed id>` in the env file and run the box shell's env-edit line (the last line of the block in "Worker and migrations": a malformed id prints the setting's name and changes nothing). Check the ping (it must show `ping 202`):
 
 ```bash
 ssh root@164.90.135.230 'docker exec -i ulbi-tracker-api-1 python -' <<'EOF'
@@ -133,7 +134,7 @@ Without a server token, the `gh` route works for the webhook alone. It needs `gh
 
 If a repo hook also exists, delete it so each event does not arrive twice (a duplicate delivery is harmless, it is just noise). The server env has `GITHUB_HOOK_SCOPE=org` and `GITHUB_HOOK_ID=708979257` for the delivery sweep.
 
-**Optional `GITHUB_TOKEN`.** The core (webhook → ticket status) needs only the secret. A token lets **Resync** (one ticket or all) refetch PRs and branches from GitHub (without one it only recomputes from what the webhooks stored), and turns on the nightly reconcile, the delivery sweep and the org invite when a lead records a teammate's GitHub handle. Use a **fine-grained personal access token** with resource owner = the org `ulbi-project-group-12`, and add it to the env file by hand as `GITHUB_TOKEN=` (then `$DC up -d --force-recreate api worker && $DC restart ui` in the box shell). Permissions:
+**Optional `GITHUB_TOKEN`.** The core (webhook → ticket status) needs only the secret. A token lets **Resync** (one ticket or all) refetch PRs and branches from GitHub (without one it only recomputes from what the webhooks stored), and turns on the nightly reconcile, the delivery sweep and the org invite when a lead records a teammate's GitHub handle. Use a **fine-grained personal access token** with resource owner = the org `ulbi-project-group-12`, and add it to the env file by hand as `GITHUB_TOKEN=` (then the box shell's env-edit line, the last line of the block in "Worker and migrations"), or use the pipe recipe below. Permissions:
 
 | Permission | Access | For |
 |---|---|---|
@@ -153,7 +154,7 @@ pbpaste | tr -d '[:space:]' | ssh root@164.90.135.230 'set -e; export RELEASE=$(
 
 When the token expires, the sweep, the nightly reconcile and invites stop (the `/github` page shows the job errors); the webhook itself keeps working.
 
-**Delivery sweep.** With a token, also set `GITHUB_HOOK_ID=<the hook's numeric id>` and `GITHUB_HOOK_SCOPE=repo:<owner>/<name>` (a repo hook) or `GITHUB_HOOK_SCOPE=org` (the org hook of `GITHUB_ORG`). Every 30 minutes the worker then asks GitHub for that hook's failed deliveries of the last 3 days and requests a redelivery of the ones it never stored. Without both keys the sweep is off and missed deliveries come back only through **Resync**. The api refuses to start when either key has the wrong shape.
+**Delivery sweep.** With a token, also set `GITHUB_HOOK_ID=<the hook's numeric id>` and `GITHUB_HOOK_SCOPE=repo:<owner>/<name>` (a repo hook) or `GITHUB_HOOK_SCOPE=org` (the org hook of `GITHUB_ORG`). Every 30 minutes the worker then asks GitHub for that hook's failed deliveries of the last 3 days and requests a redelivery of the ones it never stored. Without both keys the sweep is off and missed deliveries come back only through **Resync**. The api refuses to start when either key has the wrong shape, so after setting them run the box shell's env-edit line, which catches that before it recreates anything.
 
 **Cloudflare.** GitHub's deliveries reach the origin through Cloudflare unchallenged today (Free plan, no custom WAF rules), so no rule is needed. Keep **Bot Fight Mode off**: on the Free plan a skip rule cannot exempt a path from it, and it would challenge GitHub. If a ping ever shows a Cloudflare challenge page instead of 202, add a WAF custom rule that skips only the path `/api/v1/github/webhook` (POST), nothing broader.
 
