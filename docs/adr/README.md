@@ -27,3 +27,4 @@ New deviations take the **next number** (`0021-…`). Never reuse or renumber. T
 | 0019 | MCP tool budget raised to 30 | accepted | [0019](0019-mcp-tool-budget-30.md) |
 | 0020 | Features may import the MarkdownEditor feature | accepted | [0020](0020-features-may-import-markdown-editor.md) |
 | 0021 | Self-registration at /group12 and email-link sign-in | accepted | [0021](0021-self-registration-and-email-link-sign-in.md) |
+| 0022 | Telegram notifications: a worker fan-out from the bell over long polling | accepted | [0022](0022-telegram-notifications.md) |
