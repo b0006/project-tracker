@@ -1,5 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -88,6 +88,54 @@ const patches = () => requests.filter((r) => r.method === 'PATCH' && r.path === 
 const settingsGets = () =>
   requests.filter((r) => r.method === 'GET' && r.path === '/team/settings').length
 
+const OVERRIDES = [
+  {
+    user_id: 2,
+    name: 'Olya',
+    person_limit: 2,
+    updated_at: '2026-11-08T11:02:00Z',
+    updated_by: { id: 1, name: 'Andrew' },
+  },
+  {
+    user_id: 3,
+    name: 'Ivan',
+    person_limit: 3,
+    updated_at: '2026-11-08T11:02:00Z',
+    updated_by: { id: 1, name: 'Andrew' },
+  },
+]
+
+/** Review queue stored at 7 (the env default is 5), nothing else stored. */
+const reviewOverridden = (over: Record<string, unknown> = {}) =>
+  settings({
+    wip: { ...DEFAULTS, review_limit: 7 },
+    overridden: { person_limit: false, blocked_extra: false, review_limit: true },
+    revision: 3,
+    ...over,
+  })
+
+const type = (label: string, value: string) =>
+  fireEvent.change(screen.getByLabelText(label), { target: { value } })
+
+const saveButton = () => screen.getByRole('button', { name: 'Save limits' })
+
+const pickOption = async (label: string, option: string) => {
+  fireEvent.mouseDown(screen.getByLabelText(label))
+  const found = await waitFor(() => {
+    const el = Array.from(document.querySelectorAll('.ant-select-item-option')).find(
+      (o) => o.getAttribute('title') === option || o.textContent === option,
+    )
+    expect(el).toBeDefined()
+    return el as HTMLElement
+  })
+  fireEvent.click(found)
+}
+
+const optionLabels = () =>
+  Array.from(document.querySelectorAll('.ant-select-item-option')).map((o) => o.textContent)
+
+const openOverrides = () => fireEvent.click(screen.getByText('Per-person limits'))
+
 const renderControl = (role: 'lead' | 'member' = 'lead') => {
   const store = configureStore({
     reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
@@ -170,5 +218,284 @@ describe('WipLimitsControl', () => {
     ).toBeInTheDocument()
     expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Save limits' })).not.toBeInTheDocument()
+  })
+
+  it('says Default for a field on the env default and offers Reset to default on a stored one', async () => {
+    let current = reviewOverridden()
+    serve((path, method) => {
+      if (path !== '/team/settings') return undefined
+      if (method === 'PATCH') current = settings({ revision: 4 })
+      return json(200, current)
+    })
+    renderControl('lead')
+    await screen.findByText('WIP limits')
+    const helpers = () => screen.getAllByTestId(/^wip-helper-/).map((h) => h.textContent)
+    expect(helpers()).toEqual(['Default', 'Default', 'Default 5 · Reset to default'])
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reset to default' }))
+    expect(screen.getByText('Default — saves on Save limits.')).toBeInTheDocument()
+    // The env default shows in the field until the Save.
+    expect(screen.getByLabelText('Review queue')).toHaveValue('5')
+    fireEvent.click(saveButton())
+
+    expect(await screen.findByText('WIP limits saved.')).toBeInTheDocument()
+    expect(patches()[0].body).toEqual({ revision: 3, wip: { review_limit: null } })
+    await waitFor(() => expect(helpers()).toEqual(['Default', 'Default', 'Default']))
+  })
+
+  it('drops a staged reset when the lead types a value, and Discard changes restores the loaded state', async () => {
+    serve(undefined, reviewOverridden({ overrides: OVERRIDES }))
+    renderControl('lead')
+    await screen.findByText('WIP limits')
+    fireEvent.click(screen.getByRole('button', { name: 'Reset to default' }))
+    type('Review queue', '9')
+    expect(screen.queryByText('Default — saves on Save limits.')).not.toBeInTheDocument()
+    type('Per person', '2')
+    openOverrides()
+    fireEvent.click(await screen.findByRole('button', { name: "Remove Olya's limit" }))
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }))
+    expect(screen.getByLabelText('Review queue')).toHaveValue('7')
+    expect(screen.getByLabelText('Per person')).toHaveValue('1')
+    expect(screen.getByLabelText("Olya's limit")).toHaveValue('2')
+    expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument()
+    expect(saveButton()).toBeDisabled()
+  })
+
+  it('refuses an empty field on the client with its range and sends nothing', async () => {
+    serve()
+    renderControl('lead')
+    await screen.findByText('WIP limits')
+    type('Per person', '')
+    fireEvent.click(saveButton())
+    expect(await screen.findByText('Enter a number from 1 to 5.')).toBeInTheDocument()
+    expect(screen.getByLabelText('Per person')).toHaveAttribute('aria-invalid', 'true')
+    expect(patches()).toHaveLength(0)
+  })
+
+  it('keeps the staged values on stale_settings until Reload limits loads the latest', async () => {
+    let current = settings()
+    serve((path, method) => {
+      if (path !== '/team/settings') return undefined
+      if (method === 'PATCH') {
+        return json(409, { detail: 'stale', code: 'stale_settings', revision: 2 })
+      }
+      return json(200, current)
+    })
+    renderControl('lead')
+    await screen.findByText('WIP limits')
+    type('Review queue', '8')
+    current = settings({ wip: { ...DEFAULTS, review_limit: 6 }, revision: 2 })
+    fireEvent.click(saveButton())
+
+    expect(
+      await screen.findByText('Someone changed the limits. Reload to see the latest.'),
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText('Review queue')).toHaveValue('8')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reload limits' }))
+    await waitFor(() => expect(screen.getByLabelText('Review queue')).toHaveValue('6'))
+    expect(
+      screen.queryByText('Someone changed the limits. Reload to see the latest.'),
+    ).not.toBeInTheDocument()
+    expect(saveButton()).toBeDisabled()
+  })
+
+  it('puts invalid_wip_limit under the field it names, with the client range', async () => {
+    serve((path, method) =>
+      path === '/team/settings' && method === 'PATCH'
+        ? json(422, {
+            detail: 'review_limit is a whole number from 1 to 99.',
+            code: 'invalid_wip_limit',
+            field: 'review_limit',
+            min: 1,
+            max: 99,
+          })
+        : undefined,
+    )
+    renderControl('lead')
+    await screen.findByText('WIP limits')
+    type('Review queue', '12')
+    fireEvent.click(saveButton())
+    expect(await screen.findByText('Use a whole number from 1 to 20.')).toBeInTheDocument()
+    expect(screen.queryByText(/1 to 99/)).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Review queue')).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByLabelText('Per person')).not.toHaveAttribute('aria-invalid', 'true')
+  })
+
+  it('keeps the per-person limits collapsed and says when there are none', async () => {
+    serve()
+    renderControl('lead')
+    await screen.findByText('Per-person limits')
+    expect(screen.getByText('None')).toBeInTheDocument()
+    expect(
+      screen.queryByText('No personal limits. Everyone uses the team limit.'),
+    ).not.toBeInTheDocument()
+    openOverrides()
+    expect(
+      await screen.findByText('No personal limits. Everyone uses the team limit.'),
+    ).toBeInTheDocument()
+  })
+
+  it('adds and removes personal limits and sends only the changed overrides', async () => {
+    serve(
+      (path, method) =>
+        path === '/team/settings' && method === 'PATCH'
+          ? json(200, settings({ revision: 5 }))
+          : undefined,
+      settings({ wip: { ...DEFAULTS, person_limit: 2 }, overrides: OVERRIDES, revision: 4 }),
+    )
+    renderControl('lead')
+    expect(await screen.findByText('Olya 2, Ivan 3')).toBeInTheDocument()
+    openOverrides()
+    expect(await screen.findByLabelText("Olya's limit")).toHaveValue('2')
+    // The new limit starts at the team per-person limit + 1.
+    expect(screen.getByLabelText('New personal limit')).toHaveValue('3')
+
+    fireEvent.mouseDown(screen.getByLabelText('Teammate'))
+    await waitFor(() => expect(optionLabels()).toEqual(['Andrew']))
+    await pickOption('Teammate', 'Andrew')
+    fireEvent.click(screen.getByRole('button', { name: 'Add override' }))
+    expect(screen.getByLabelText("Andrew's limit")).toHaveValue('3')
+
+    fireEvent.click(screen.getByRole('button', { name: "Remove Olya's limit" }))
+    expect(screen.queryByLabelText("Olya's limit")).not.toBeInTheDocument()
+    fireEvent.click(saveButton())
+
+    expect(await screen.findByText('WIP limits saved.')).toBeInTheDocument()
+    expect(patches()[0].body).toEqual({
+      revision: 4,
+      overrides: [
+        { user_id: 1, person_limit: 3 },
+        { user_id: 2, person_limit: null },
+      ],
+    })
+  })
+
+  it('caps the prefilled personal limit at 5', async () => {
+    serve(undefined, settings({ wip: { ...DEFAULTS, person_limit: 5 } }))
+    renderControl('lead')
+    await screen.findByText('Per-person limits')
+    openOverrides()
+    expect(await screen.findByLabelText('New personal limit')).toHaveValue('5')
+  })
+
+  it('shows invalid_wip_override under its row, or as a toast when the row is gone', async () => {
+    let answer: Record<string, unknown> = {
+      detail: 'no',
+      code: 'invalid_wip_override',
+      user_id: 3,
+    }
+    serve(
+      (path, method) =>
+        path === '/team/settings' && method === 'PATCH' ? json(422, answer) : undefined,
+      settings({ overrides: OVERRIDES }),
+    )
+    renderControl('lead')
+    await screen.findByText('Olya 2, Ivan 3')
+    openOverrides()
+    type("Ivan's limit", '4')
+    fireEvent.click(saveButton())
+    const line = "That person can't get a personal limit. Pick an active teammate."
+    const row = (await screen.findByText(line)).closest('[data-override-row]') as HTMLElement
+    expect(within(row).getByLabelText("Ivan's limit")).toBeInTheDocument()
+
+    // A user whose row is not staged (here: never was): the line comes as a toast instead.
+    answer = { detail: 'no', code: 'invalid_wip_override', user_id: 9 }
+    fireEvent.click(saveButton())
+    await waitFor(() => expect(patches()).toHaveLength(2))
+    await waitFor(() => {
+      const shown = screen.getAllByText(line)
+      expect(shown).toHaveLength(1)
+      expect(shown[0].closest('.ant-message')).not.toBeNull()
+    })
+  })
+
+  it('shows forbidden as a toast', async () => {
+    serve((path, method) =>
+      path === '/team/settings' && method === 'PATCH'
+        ? json(403, { detail: 'no', code: 'forbidden' })
+        : undefined,
+    )
+    renderControl('lead')
+    await screen.findByText('WIP limits')
+    type('Review queue', '6')
+    fireEvent.click(saveButton())
+    expect(await screen.findByText('Only a lead can do that.')).toBeInTheDocument()
+  })
+
+  it('shows Save limits loading, makes the fields read-only and ignores a second click', async () => {
+    let release: (r: Response) => void = () => {}
+    serve((path, method) =>
+      path === '/team/settings' && method === 'PATCH'
+        ? (new Promise<Response>((r) => {
+            release = r
+          }) as unknown as Response)
+        : undefined,
+    )
+    renderControl('lead')
+    await screen.findByText('WIP limits')
+    type('Review queue', '6')
+    fireEvent.click(saveButton())
+    await waitFor(() => expect(saveButton()).toHaveClass('ant-btn-loading'))
+    expect(screen.getByLabelText('Review queue')).toHaveAttribute('readonly')
+    expect(screen.getByLabelText('Per person')).toHaveAttribute('readonly')
+    fireEvent.click(saveButton())
+    await waitFor(() => expect(patches()).toHaveLength(1))
+    release(json(200, settings({ wip: { ...DEFAULTS, review_limit: 6 }, revision: 2 })))
+    expect(await screen.findByText('WIP limits saved.')).toBeInTheDocument()
+    expect(patches()).toHaveLength(1)
+  })
+
+  it('shows a one-row skeleton while the limits load', () => {
+    fetchMock.mockReturnValue(new Promise(() => {}))
+    renderControl('lead')
+    expect(document.querySelectorAll('.ant-skeleton')).toHaveLength(1)
+    expect(document.querySelectorAll('.ant-skeleton-paragraph li')).toHaveLength(1)
+  })
+
+  it("says Couldn't load the WIP limits with Reload limits when the read fails", async () => {
+    let fail = true
+    serve((path) =>
+      path === '/team/settings' && fail ? json(500, { detail: 'boom' }) : undefined,
+    )
+    renderControl('member')
+    expect(await screen.findByText("Couldn't load the WIP limits.")).toBeInTheDocument()
+    fail = false
+    fireEvent.click(screen.getByRole('button', { name: 'Reload limits' }))
+    expect(
+      await screen.findByText('WIP limits: 1 per person (+1 when blocked) · review queue 5'),
+    ).toBeInTheDocument()
+  })
+
+  it('leaves out the blocked part of the line when the extra is 0', async () => {
+    serve(undefined, settings({ wip: { person_limit: 2, blocked_extra: 0, review_limit: 5 } }))
+    renderControl('member')
+    expect(
+      await screen.findByText('WIP limits: 2 per person · review queue 5'),
+    ).toBeInTheDocument()
+  })
+
+  it('collapses the lead card to the line and Edit limits below md, and again after a save', async () => {
+    viewport(375)
+    serve((path, method) =>
+      path === '/team/settings' && method === 'PATCH'
+        ? json(200, settings({ wip: { ...DEFAULTS, review_limit: 6 }, revision: 2 }))
+        : undefined,
+    )
+    renderControl('lead')
+    expect(
+      await screen.findByText('WIP limits: 1 per person (+1 when blocked) · review queue 5'),
+    ).toBeInTheDocument()
+    expect(screen.queryByLabelText('Review queue')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Edit limits' }))
+    expect(screen.getByLabelText('Review queue')).toBeInTheDocument()
+    expect(saveButton()).toHaveClass('ant-btn-block')
+    type('Review queue', '6')
+    fireEvent.click(saveButton())
+    expect(await screen.findByText('WIP limits saved.')).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByLabelText('Review queue')).not.toBeInTheDocument())
+    expect(screen.getByRole('button', { name: 'Edit limits' })).toBeInTheDocument()
   })
 })

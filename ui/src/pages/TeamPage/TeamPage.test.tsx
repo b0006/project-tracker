@@ -311,6 +311,23 @@ describe('TeamPage', () => {
     expect(screen.getByRole('button', { name: 'Reload team' })).toBeInTheDocument()
   })
 
+  it("keeps the people when the limits can't load", async () => {
+    serve((path) => (path === '/team/settings' ? json(500, { detail: 'boom' }) : undefined))
+    renderPage()
+    expect(await screen.findByText("Couldn't load the WIP limits.")).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Reload limits' })).toBeInTheDocument()
+    expect(await screen.findByText('@boris')).toBeInTheDocument()
+  })
+
+  it('keeps the limits line when the team status fails', async () => {
+    serve((path) => (path === '/team/status' ? json(500, { detail: 'boom' }) : undefined))
+    renderPage()
+    expect(await screen.findByText("Couldn't load the team.")).toBeInTheDocument()
+    expect(
+      await screen.findByText('WIP limits: 1 per person (+1 when blocked) · review queue 5'),
+    ).toBeInTheDocument()
+  })
+
   it('offers Take only on my own Free card', async () => {
     serve((path) => (path === '/team/status' ? json(200, freeStatus()) : undefined))
     renderPage()

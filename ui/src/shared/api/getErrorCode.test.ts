@@ -88,6 +88,10 @@ const COPY: Record<string, string> = {
   invalid_roadmap_file:
     "This file doesn't match the roadmap format. Fix the problems listed and try again.",
   payload_too_large: 'This file is too large to upload.',
+  // Runtime WIP limits (Phase 5.4, 05.4-04).
+  stale_settings: 'Someone changed the limits. Reload to see the latest.',
+  invalid_wip_limit: 'WIP limits are whole numbers within the allowed range.',
+  invalid_wip_override: "That person can't get a personal limit. Pick an active teammate.",
 }
 
 describe('getErrorCode', () => {
