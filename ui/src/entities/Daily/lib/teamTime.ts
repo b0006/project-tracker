@@ -48,15 +48,9 @@ export const teamToday = (tz?: string, now: Date = new Date()): string => {
   return `${part('year')}-${part('month')}-${part('day')}`
 }
 
-/**
- * The zone's name for the page header: the last IANA segment with `_` as a space
- * (`Europe/Moscow` → `Moscow`, `America/New_York` → `New York`); `''` for no zone.
- */
-export const teamZoneLabel = (tz?: string): string => {
-  if (!tz) return ''
-  const last = tz.split('/').pop() ?? ''
-  return last.replace(/_/g, ' ')
-}
+// The zone's city name moved to shared/lib/timeZone.ts (Phase 7, U4), so entities/Meeting and
+// entities/TimeZone use it without an entity → entity import; re-exported here unchanged.
+export { teamZoneLabel } from '@/shared/lib/timeZone'
 
 const WEEKDAY_MONTH_DAY = new Intl.DateTimeFormat('en-US', {
   weekday: 'short',

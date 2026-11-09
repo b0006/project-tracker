@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Alert, App, Button, Card, ColorPicker, Form, Input, Space, Table, Tag, Typography, theme } from 'antd'
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons'
 import type { Color } from 'antd/es/color-picker'
-import type { InputRef, TableColumnsType } from 'antd'
+import type { InputRef, RefSelectProps, TableColumnsType } from 'antd'
 import { useSelector } from 'react-redux'
 import { useLocation } from 'react-router-dom'
 import {
@@ -30,6 +30,8 @@ import {
   contactPatch,
   emailDiffers,
   ProfileContactFields,
+  ProfileTimeZoneField,
+  profileZoneOf,
   type ContactValues,
 } from '@/features/EditProfile'
 import { ThemeSwitcher } from '@/features/ThemeSwitcher'
@@ -45,6 +47,8 @@ const USERNAME_RE = /^[A-Za-z0-9._-]{2,32}$/
 const USERNAME_INVALID = 'Use 2–32 letters, numbers, dots, dashes or underscores.'
 // Server codes shown under the Username field instead of as a toast.
 const USERNAME_CODES = new Set(['username_taken', 'username_invalid'])
+
+type ProfileValues = { username: string; name: string; timezone?: string | null } & ContactValues
 
 export const SettingsPage = () => {
   const { message, modal } = App.useApp()
@@ -84,7 +88,19 @@ export const SettingsPage = () => {
     telegramCardRef.current?.scrollIntoView({ block: 'start' })
   }, [hasMe, location.hash])
 
-  const [profileForm] = Form.useForm<{ username: string; name: string } & ContactValues>()
+  // /settings#timezone (UI-SPEC Contract 3, U46): the Profile card's zone field, scrolled in below
+  // the fixed header and its Select focused, once per visit, as #password does.
+  const timezoneFieldRef = useRef<HTMLDivElement>(null)
+  const timezoneSelectRef = useRef<RefSelectProps>(null)
+  const landedOnTimezone = useRef(false)
+  useEffect(() => {
+    if (landedOnTimezone.current || !hasMe || location.hash !== '#timezone') return
+    landedOnTimezone.current = true
+    timezoneFieldRef.current?.scrollIntoView({ block: 'start' })
+    timezoneSelectRef.current?.focus({ preventScroll: true })
+  }, [hasMe, location.hash])
+
+  const [profileForm] = Form.useForm<ProfileValues>()
   const [pendingColor, setPendingColor] = useState<string | undefined>(undefined)
   // The server asked for the current password on an email change the UI sent without it: its
   // window closed before ours (clock skew, a request at the boundary). From then on the Profile
@@ -108,19 +124,22 @@ export const SettingsPage = () => {
   const meName = me?.name
   const meEmail = me?.email ?? ''
   const meTelegram = me?.telegram_handle ?? ''
+  // The zone field holds null for the team default (D-03), else the saved name.
+  const meZone = me ? profileZoneOf(me) : null
   useEffect(() => {
     if (meId === undefined) return
     const seed = (
-      name: 'username' | 'name' | 'email' | 'telegram_handle',
-      value: string | undefined,
+      name: 'username' | 'name' | 'email' | 'telegram_handle' | 'timezone',
+      value: string | null | undefined,
     ) => (profileForm.isFieldTouched(name) ? [] : [{ name, value, touched: false }])
     profileForm.setFields([
       ...seed('username', meUsername),
       ...seed('name', meName),
       ...seed('email', meEmail),
       ...seed('telegram_handle', meTelegram),
+      ...seed('timezone', meZone),
     ])
-  }, [meId, meUsername, meName, meEmail, meTelegram, profileForm])
+  }, [meId, meUsername, meName, meEmail, meTelegram, meZone, profileForm])
 
   const saveAvatarColor = async (color: string | null) => {
     if (!me) return
@@ -146,6 +165,9 @@ export const SettingsPage = () => {
       const username = values.username.trim()
       if (username !== me.username) patch.username = username
       if (values.name !== me.name) patch.name = values.name
+      // The zone only when it changed; null goes back to the team default (U43).
+      const zone = values.timezone ?? null
+      if (values.timezone !== undefined && zone !== profileZoneOf(me)) patch.timezone = zone
       if (Object.keys(patch).length === 0) {
         message.info('Nothing to save')
         return
@@ -158,6 +180,7 @@ export const SettingsPage = () => {
         { name: 'name', value: updated.name, touched: false },
         { name: 'email', value: updated.email ?? '', touched: false },
         { name: 'telegram_handle', value: updated.telegram_handle ?? '', touched: false },
+        { name: 'timezone', value: profileZoneOf(updated), touched: false },
       ])
       dispatch(setUser(updated))
       const newAddress = patch.email && emailDiffers(patch.email, me.email) ? patch.email : null
@@ -171,9 +194,11 @@ export const SettingsPage = () => {
           ? undefined
           : USERNAME_CODES.has(code)
             ? 'username'
-            : Object.hasOwn(CONTACT_FIELD_OF_CODE, code)
-              ? CONTACT_FIELD_OF_CODE[code]
-              : undefined
+            : code === 'invalid_timezone'
+              ? 'timezone'
+              : Object.hasOwn(CONTACT_FIELD_OF_CODE, code)
+                ? CONTACT_FIELD_OF_CODE[code]
+                : undefined
       // The current password field is not there inside the link window; if the server still
       // asks for it, the window closed on the server first: the field appears with its error.
       if (field === 'current_password' && profileLinkOpen) {
@@ -328,6 +353,9 @@ export const SettingsPage = () => {
                 me.email ? <ResendConfirmationButton email={me.email} size="small" type="link" /> : null
               }
             />
+          )}
+          {me && (
+            <ProfileTimeZoneField me={me} anchorRef={timezoneFieldRef} selectRef={timezoneSelectRef} />
           )}
           <Button type="primary" onClick={saveProfile} loading={savingProfile}>
             Save profile

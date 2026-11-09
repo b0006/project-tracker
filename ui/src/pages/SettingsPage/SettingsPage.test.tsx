@@ -22,6 +22,42 @@ vi.mock('@/entities/User', async (importOriginal) => ({
   useResendVerificationMutation: () => [resendVerification, { isLoading: false }],
 }))
 
+// The zone list (GET /meta/timezones): a fixture, never the host's ICU list (Pitfall 10).
+const ZONE_FIXTURE = {
+  team_timezone: 'Europe/Moscow',
+  zones: [
+    'America/New_York',
+    'Asia/Kolkata',
+    'Asia/Yekaterinburg',
+    'Europe/Berlin',
+    'Europe/Kiev',
+    'Europe/Kyiv',
+    'Europe/Minsk',
+    'Europe/Moscow',
+    'UTC',
+  ].map((name) => ({ name, utc_offset_minutes: 0 })),
+}
+let zoneList: { data?: typeof ZONE_FIXTURE; isLoading: boolean; isError: boolean } = {
+  data: ZONE_FIXTURE,
+  isLoading: false,
+  isError: false,
+}
+vi.mock('@/shared/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/shared/api')>()),
+  useListTimezonesQuery: () => zoneList,
+}))
+// This browser's Intl list (no Europe/Kyiv, no UTC, as Node and Chrome) and its own zone.
+const INTL_ZONES = ZONE_FIXTURE.zones.map((z) => z.name).filter((n) => n !== 'Europe/Kyiv' && n !== 'UTC')
+const realResolvedOptions = Intl.DateTimeFormat.prototype.resolvedOptions
+const mockBrowser = (timeZone: string) => {
+  vi.spyOn(Intl, 'supportedValuesOf').mockReturnValue(INTL_ZONES)
+  vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockImplementation(function (
+    this: Intl.DateTimeFormat,
+  ) {
+    return { ...realResolvedOptions.call(this), timeZone }
+  })
+}
+
 vi.mock('@/entities/ApiToken', () => ({
   useListApiTokensQuery: () => ({ data: [], isLoading: false }),
   useRevokeApiTokenMutation: () => [vi.fn()],
@@ -86,6 +122,8 @@ describe('SettingsPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     clearAccessToken()
+    zoneList = { data: ZONE_FIXTURE, isLoading: false, isError: false }
+    mockBrowser('Europe/Moscow')
   })
 
   afterEach(() => {
@@ -442,5 +480,46 @@ describe('SettingsPage', () => {
     expect(await within(field).findByText(copy)).toBeInTheDocument()
     expect(field.querySelector('.ant-form-item-explain-error')).toHaveTextContent(copy)
     expect(document.querySelector('.ant-message')?.textContent ?? '').not.toContain(copy)
+  })
+
+  describe('time zone (Settings → Profile, D-03, U43)', () => {
+    const zoneField = () =>
+      profileCard().getByLabelText('Time zone').closest('.ant-form-item') as HTMLElement
+    // The Select's shown value (its selection's title); the live region repeats it for screen readers.
+    const shownZone = () => zoneField().querySelector('.ant-select-content')?.getAttribute('title') ?? null
+    const pickZone = async (label: string) => {
+      fireEvent.mouseDown(profileCard().getByLabelText('Time zone'))
+      let option: Element | undefined
+      await waitFor(() => {
+        option = Array.from(document.querySelectorAll('.ant-select-item-option')).find(
+          (o) => o.textContent === label,
+        )
+        expect(option).toBeDefined()
+      })
+      fireEvent.click(option as HTMLElement)
+    }
+
+    it('tracer: picking Asia/Yekaterinburg and saving sends one PATCH, and the field keeps it', async () => {
+      const saved = { ...baseUser, timezone: 'Asia/Yekaterinburg', timezone_is_default: false }
+      patchUser.mockReturnValue({ unwrap: () => Promise.resolve(saved) })
+      const store = renderSettings({ timezone: 'Europe/Moscow', timezone_is_default: true })
+      expect(within(zoneField()).getByText('Team default: Europe/Moscow (UTC+3)')).toBeInTheDocument()
+
+      await pickZone('Asia/Yekaterinburg (UTC+5)')
+      fireEvent.click(screen.getByRole('button', { name: 'Save profile' }))
+      expect(await screen.findByText('Profile updated')).toBeInTheDocument()
+      expect(patchUser).toHaveBeenCalledTimes(1)
+      expect(patchUser).toHaveBeenCalledWith({
+        userId: 3,
+        userPatchRequest: { timezone: 'Asia/Yekaterinburg' },
+      })
+
+      // The refetched /auth/me carries the saved zone; the field shows it, not the default.
+      act(() => {
+        store.dispatch(setUser(saved))
+      })
+      await waitFor(() => expect(shownZone()).toBe('Asia/Yekaterinburg (UTC+5)'))
+      expect(within(zoneField()).queryByText('Team default: Europe/Moscow (UTC+3)')).toBeNull()
+    })
   })
 })
