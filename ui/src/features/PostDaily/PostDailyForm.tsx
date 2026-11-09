@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Alert, App, Button, Card, Flex, Grid, Input, Skeleton, Typography, theme } from 'antd'
 import type { TextAreaRef } from 'antd/es/input/TextArea'
 import {
@@ -168,6 +168,8 @@ interface FieldsProps {
    * this form's fresh `GET /daily/me` (Reload daily, a new team day).
    */
   reload: () => Promise<MyDailyResponse>
+  /** The form is mounted but hidden (a past day, a history): no clock, no shortcut. */
+  hidden: boolean
 }
 
 /**
@@ -178,7 +180,7 @@ interface FieldsProps {
  * The day is not left to window focus: once a minute, and right before every save, the form
  * compares the team day (in the server's `tz`) with the loaded one and refetches when it turned.
  */
-const DailyFields = ({ daily, reload: reloadDaily }: FieldsProps) => {
+const DailyFields = ({ daily, reload: reloadDaily, hidden }: FieldsProps) => {
   const { message } = App.useApp()
   const { token } = theme.useToken()
   const screens = Grid.useBreakpoint()
@@ -194,8 +196,8 @@ const DailyFields = ({ daily, reload: reloadDaily }: FieldsProps) => {
   // The same, for render: a refetch that lands mid-save may already carry the save's own revision.
   const [submitting, setSubmitting] = useState(false)
   const fieldRefs = useRef<Partial<Record<Field, TextAreaRef | null>>>({})
-  // The team clock, once a minute (the due line, and a day that turned).
-  const now = useMinuteClock(true, () => {
+  // The team clock, once a minute (the due line, and a day that turned); stopped while hidden.
+  const now = useMinuteClock(!hidden, () => {
     // Team midnight passed: reload, and the new day lands through the branch below (U20).
     if (teamToday(daily.tz) !== daily.day) void reloadDaily().catch(() => undefined)
   })
@@ -398,7 +400,8 @@ const DailyFields = ({ daily, reload: reloadDaily }: FieldsProps) => {
               onChange={(e) => setValues((v) => ({ ...v, [s.field]: e.target.value }))}
               onKeyDown={(e) => {
                 // Ctrl+Enter, or Cmd+Enter on a Mac, posts from any field; a plain Enter is a line.
-                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                // Never from the hidden form (a past-day or history view).
+                if (!hidden && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
                   e.preventDefault()
                   void submit()
                 }
@@ -499,23 +502,32 @@ const DailyFields = ({ daily, reload: reloadDaily }: FieldsProps) => {
  * Progress, Blocker and Help, saved only by the button or Ctrl/Cmd+Enter (no autosave), with the
  * due, saved and edited lines in team time, and every save problem shown in place, text kept.
  */
-export const PostDailyForm = () => {
-  // Refetched on focus too; the form's own clock catches a day that turns without one (U20).
+export const PostDailyForm = ({ hidden = false }: { hidden?: boolean }) => {
   const dispatch = useAppDispatch()
+  // Refetched on focus too; the form's own clock catches a day that turns without one (U20).
+  // Hidden (a past day or a history: the page keeps the form mounted so typed text survives), the
+  // form adds no focus or reconnect refetch to those views; back on today it has both again.
   const { data, isError, refetch } = useGetMyDailyQuery(undefined, {
-    refetchOnFocus: true,
-    refetchOnReconnect: true,
+    refetchOnFocus: !hidden,
+    refetchOnReconnect: !hidden,
   })
+  const card = useRef<HTMLDivElement>(null)
+  // A field focused when the form hides (browser Back to a past day) loses focus, so no key
+  // lands in an invisible field.
+  useEffect(() => {
+    const active = document.activeElement
+    if (hidden && active instanceof HTMLElement && card.current?.contains(active)) active.blur()
+  }, [hidden])
   // The tag refetches this form's query too; `refetch()` then waits for that same request.
   const reload = () => {
     dispatch(invalidateDailyReads())
     return refetch().unwrap()
   }
   return (
-    <Card title="Your daily" style={{ maxWidth: 880 }}>
+    <Card ref={card} title="Your daily" style={{ maxWidth: 880 }}>
       {/* No form without the loaded post, so a save can never overwrite text it did not show. */}
       {data ? (
-        <DailyFields daily={data} reload={reload} />
+        <DailyFields daily={data} reload={reload} hidden={hidden} />
       ) : isError ? (
         <Alert
           type="error"

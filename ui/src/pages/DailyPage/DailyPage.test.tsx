@@ -1,5 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'react-router-dom'
@@ -139,7 +139,7 @@ const renderPage = (
     }
     return json(404, { detail: 'nope', code: 'not_found' })
   })
-  return render(
+  const view = render(
     <Provider store={store}>
       <MemoryRouter initialEntries={[entry]}>
         <App>
@@ -158,6 +158,7 @@ const renderPage = (
       </MemoryRouter>
     </Provider>,
   )
+  return { store, ...view }
 }
 
 const puts = () => requests.filter((r) => r.method === 'PUT')
@@ -299,6 +300,42 @@ describe('DailyPage: days', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Back to today' }))
     expect(await screen.findByRole('textbox', { name: 'Progress' })).toHaveValue('Не потерять')
     expect(screen.getByText('Unsaved changes')).toBeInTheDocument()
+  })
+
+  it('blurs a focused field when the form hides, and makes the hidden form inert', async () => {
+    renderPage(myDaily(null), post(), pastDay)
+    const progress = await screen.findByRole('textbox', { name: 'Progress' })
+    act(() => progress.focus())
+    expect(progress).toHaveFocus()
+    // A click on a button does not move focus in jsdom: the field still has it as the form hides.
+    fireEvent.click(screen.getByRole('button', { name: /Previous day/ }))
+    expect(await screen.findByRole('heading', { level: 5, name: 'Yesterday' })).toBeInTheDocument()
+    expect(progress).not.toHaveFocus()
+    const wrapper = screen.getByText('Your daily').closest('[hidden]')
+    expect(wrapper).toHaveAttribute('inert')
+    // Ctrl+Enter from it posts nothing.
+    fireEvent.keyDown(progress, { key: 'Enter', ctrlKey: true })
+    await new Promise((r) => setTimeout(r, 50))
+    expect(puts()).toHaveLength(0)
+  })
+
+  it('sends no GET /daily/me on window focus while the form is hidden, and does on today', async () => {
+    const { store } = renderPage(myDaily(null), post(), pastDay, '/daily?day=2026-11-08')
+    expect(await screen.findByRole('heading', { level: 5, name: 'Yesterday' })).toBeInTheDocument()
+    const mine = () => requests.filter((r) => r.path === '/daily/me').length
+    await waitFor(() => expect(mine()).toBe(1))
+    act(() => {
+      store.dispatch(rtkApi.internalActions.onFocus())
+    })
+    await new Promise((r) => setTimeout(r, 50))
+    expect(mine()).toBe(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back to today' }))
+    expect(await screen.findByRole('textbox', { name: 'Progress' })).toBeInTheDocument()
+    act(() => {
+      store.dispatch(rtkApi.internalActions.onFocus())
+    })
+    await waitFor(() => expect(mine()).toBe(2))
   })
 
   it('Back to today drops ?day= and brings the form back', async () => {

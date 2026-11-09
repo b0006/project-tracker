@@ -114,7 +114,9 @@ export const DailyPage = () => {
   // One tree for both views, with the form always in the same place: it stays mounted (hidden)
   // off today and on a person's history, so typed text survives Previous day, the date input,
   // the Person history Select and a name link, and is still there back on today (U19 rules out
-  // a route guard; these moves stay on this page).
+  // a route guard; these moves stay on this page). Hidden, it is also `inert` (nothing in it
+  // takes focus), blurs a field that had focus, and stops its clock and focus refetches.
+  const formHidden = history || !onToday
   return (
     <Flex vertical gap={24}>
       <Flex justify="space-between" align="flex-start" gap={16} wrap>
@@ -144,8 +146,8 @@ export const DailyPage = () => {
         </div>
         {personSelect}
       </Flex>
-      <div hidden={history || !onToday}>
-        <PostDailyForm />
+      <div hidden={formHidden} inert={formHidden}>
+        <PostDailyForm hidden={formHidden} />
       </div>
       {history ? (
         personOk ? (
