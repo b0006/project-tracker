@@ -100,6 +100,15 @@ const ERROR_COPY: Record<string, string> = {
   invalid_change_note: 'Keep the change note under 200 characters.',
   // Doc comments (05-11): an empty or over-long body (the server's 1..100,000 after trimming).
   invalid_comment: 'A comment needs some text, up to 100,000 characters.',
+  // Telegram (Phase 6, D-25). One line per code; the surfaces add no detail of their own.
+  // No bot token, or the bot name is not cached yet: linking and posting wait (503, D-26).
+  telegram_unavailable: "Telegram isn't available on this server right now. Try again later.",
+  // Posting the team report before the lead bound the team chat (or after it broke).
+  team_chat_not_bound: 'Connect the team chat first.',
+  // The identical team report text was already posted for this week (D-24).
+  already_posted: 'This exact report is already in the team chat.',
+  // Posting a team report nobody has submitted to yet.
+  nothing_to_post: "Nobody has submitted a report for this week yet, so there's nothing to post.",
   // The server's generic 422 for a request body or parameter it can't read.
   invalid_input: "Some of the values sent aren't valid. Check them and try again.",
 }

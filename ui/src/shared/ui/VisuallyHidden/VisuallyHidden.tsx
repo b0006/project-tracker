@@ -18,13 +18,15 @@ const STYLE: CSSProperties = {
 
 interface Props {
   children: ReactNode
+  /** For `aria-describedby` from a control (e.g. "(opens in a new tab)" on an anchor). */
+  id?: string
   /** `aria-live` for a hidden announcement that changes only when its words change. */
   'aria-live'?: 'polite' | 'assertive'
 }
 
 /** Text for assistive tech only. */
-export const VisuallyHidden = ({ children, 'aria-live': live }: Props) => (
-  <span style={STYLE} aria-live={live} data-visually-hidden="">
+export const VisuallyHidden = ({ children, id, 'aria-live': live }: Props) => (
+  <span id={id} style={STYLE} aria-live={live} data-visually-hidden="">
     {children}
   </span>
 )

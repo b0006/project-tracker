@@ -1,0 +1,298 @@
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { Alert, App, Button, Flex, Grid, Skeleton, Space, Spin, Switch, Typography, theme } from 'antd'
+import { CheckCircleOutlined, CopyOutlined, SendOutlined } from '@ant-design/icons'
+import {
+  useCreateTelegramLinkMutation,
+  useGetTelegramMeQuery,
+  type TelegramMe,
+} from '@/entities/Telegram'
+import { errorMessage, getErrorCode } from '@/shared/api'
+import { formatTimestamp } from '@/shared/lib/formatTimestamp'
+import { VisuallyHidden } from '@/shared/ui/VisuallyHidden'
+
+const { Text } = Typography
+
+/** While waiting for /start, `GET /telegram/me` polls this often (D-29). */
+export const WAIT_POLL_MS = 3000
+/** How long one waiting window polls before the card says "Still not connected." (D-29). */
+export const WAIT_WINDOW_MS = 120_000
+
+// The literal is only the fallback for a `me` without `quiet_hours` (UI-SPEC Copywriting, A19).
+const QUIET_FALLBACK_BETWEEN = '22:00 and 09:00 Moscow time'
+
+/** The one-time deep link, held in component state only (UI-SPEC "Secrets in the browser"). */
+interface DeepLink {
+  url: string
+  expiresAt: string
+}
+
+// The card's local state machine (UI-SPEC Contract 2): idle → issuing → waiting → (timedOut) →
+// idle. The server's `me` decides off / not linked / linked. The link exists only while waiting
+// or timed out, so dropping the state drops the URL. `connected` is idle after a link detected
+// while waiting: it carries the toast and the focus move to the switch, once.
+type Flow =
+  | { phase: 'idle' }
+  | { phase: 'issuing' }
+  | { phase: 'waiting'; link: DeepLink; round: number }
+  | { phase: 'timedOut'; link: DeepLink }
+  | { phase: 'connected' }
+
+// The polite live region's words change only on state changes, never per poll (Contract 8).
+const ANNOUNCE: Partial<Record<Flow['phase'], string>> = {
+  waiting: 'Waiting for Telegram',
+  timedOut: 'Still not connected',
+  connected: 'Telegram connected',
+}
+
+type FocusTarget = 'open' | 'switch' | 'connect'
+
+const notLinkedBody = (me: TelegramMe) =>
+  `You'll get a message when you're assigned, mentioned or asked for a review, when a PR on your ticket has changes requested or failing CI, and for the Friday report reminder. Messages that arrive between ${
+    me.quiet_hours?.label ?? QUIET_FALLBACK_BETWEEN
+  } wait until morning. The bell keeps everything either way.`
+
+/** A Telegram username or profile handle with exactly one `@`, as React text. */
+const at = (name: string) => `@${name.replace(/^@/, '')}`
+
+/**
+ * Settings → Telegram (TG-01, D-29, UI-SPEC "Settings → Telegram card"): connect through a
+ * one-time /start deep link, wait for the bot to bind the chat, then show the link as active.
+ * Rendered by `pages/SettingsPage` inside `<Card id="telegram" title="Telegram">`.
+ */
+export const ConnectTelegram = () => {
+  const { message } = App.useApp()
+  const { token } = theme.useToken()
+  const screens = Grid.useBreakpoint()
+  // Below `sm` the main action of each row is block-level (UI-SPEC Responsive layout, T26).
+  const phone = !screens.sm
+  const [flow, setFlow] = useState<Flow>({ phase: 'idle' })
+  const waiting = flow.phase === 'waiting'
+  // Polling runs only while waiting. It keeps going when the tab is unfocused, because the
+  // user is in Telegram, not here; coming back to the tab checks at once (T7).
+  const {
+    data: me,
+    isError,
+    isFetching,
+    refetch,
+  } = useGetTelegramMeQuery(undefined, {
+    pollingInterval: waiting ? WAIT_POLL_MS : 0,
+    skipPollingIfUnfocused: false,
+    refetchOnFocus: true,
+  })
+  const [createLink] = useCreateTelegramLinkMutation()
+
+  const newTabId = useId()
+  const openRef = useRef<HTMLAnchorElement | HTMLButtonElement>(null)
+  const connectRef = useRef<HTMLButtonElement | HTMLAnchorElement>(null)
+  const switchRef = useRef<HTMLButtonElement>(null)
+  const pendingFocus = useRef<FocusTarget | null>(null)
+  const round = useRef(0)
+
+  // The link came in while waiting (or after the window, on Check again or a refocus): drop the
+  // URL and stop polling. Done while rendering, so no frame shows the waiting row over a linked
+  // `me`; the toast and the focus move follow in the effect below.
+  const pending = flow.phase === 'waiting' || flow.phase === 'timedOut'
+  if (pending && me?.linked) setFlow({ phase: 'connected' })
+  else if (pending && me && !me.enabled) setFlow({ phase: 'idle' })
+
+  useEffect(() => {
+    if (flow.phase !== 'connected') return
+    message.success('Telegram connected')
+    switchRef.current?.focus()
+  }, [flow.phase, message])
+
+  // One waiting window: after WAIT_WINDOW_MS without a link the card stops polling and says so.
+  const waitingRound = flow.phase === 'waiting' ? flow.round : null
+  useEffect(() => {
+    if (waitingRound === null) return
+    const timer = setTimeout(() => {
+      setFlow((f) =>
+        f.phase === 'waiting' && f.round === waitingRound ? { phase: 'timedOut', link: f.link } : f,
+      )
+    }, WAIT_WINDOW_MS)
+    return () => clearTimeout(timer)
+  }, [waitingRound])
+
+  // A focus move asked for by a handler lands once its target is on the page (Contract 8).
+  useEffect(() => {
+    const target = pendingFocus.current
+    if (target === null) return
+    const el =
+      target === 'open' ? openRef.current : target === 'connect' ? connectRef.current : switchRef.current
+    if (!el) return
+    pendingFocus.current = null
+    el.focus()
+  })
+
+  const startWindow = (link: DeepLink) => {
+    round.current += 1
+    setFlow({ phase: 'waiting', link, round: round.current })
+  }
+
+  const connect = async () => {
+    setFlow({ phase: 'issuing' })
+    try {
+      const req = createLink()
+      // Read the link once, then drop it from the mutation cache, through the request's own
+      // handle (T-06-15). From here on it lives only in this component's state.
+      const res = await req.unwrap().finally(() => req.reset())
+      pendingFocus.current = 'open'
+      startWindow({ url: res.url, expiresAt: res.expires_at })
+    } catch (e: unknown) {
+      setFlow({ phase: 'idle' })
+      const code = getErrorCode(e)
+      message.error(errorMessage(code))
+      // The server may have lost its token or bot name: `me` then says Telegram is off.
+      if (code === 'telegram_unavailable') void refetch()
+    }
+  }
+
+  const cancel = () => {
+    // No server call: the token expires by itself and the next Connect supersedes it (D-02).
+    pendingFocus.current = 'connect'
+    setFlow({ phase: 'idle' })
+  }
+
+  const copyLink = async (url: string) => {
+    try {
+      await navigator.clipboard.writeText(url)
+      message.success('Link copied. Open it on the device where you use Telegram.')
+    } catch {
+      message.error("Couldn't copy. Press Open Telegram instead.")
+    }
+  }
+
+  const live = <VisuallyHidden aria-live="polite">{ANNOUNCE[flow.phase] ?? ''}</VisuallyHidden>
+
+  let body: ReactNode
+  if (!me) {
+    body = isError ? (
+      <Alert
+        type="error"
+        showIcon
+        title="Couldn't load your Telegram status."
+        description="Check your connection and try again."
+        action={
+          <Button size="small" loading={isFetching} onClick={() => void refetch()}>
+            Reload Telegram status
+          </Button>
+        }
+      />
+    ) : (
+      <Skeleton active paragraph={{ rows: 2 }} />
+    )
+  } else if (!me.enabled) {
+    // D-26: no bot token on the server. The bell is untouched, so there is nothing to do here.
+    body = <Text type="secondary">Telegram isn't set up on this server yet. Notifications stay in the bell.</Text>
+  } else if (me.linked) {
+    body = (
+      <Flex vertical gap={16}>
+        <Space size={4} align="start">
+          <CheckCircleOutlined aria-hidden style={{ color: token.colorSuccess }} />
+          <Text style={{ overflowWrap: 'anywhere' }}>
+            {me.telegram_username ? (
+              <>
+                Connected as <Text strong>{at(me.telegram_username)}</Text>
+              </>
+            ) : (
+              'Connected'
+            )}
+            {me.linked_at ? ` since ${formatTimestamp(me.linked_at)}.` : '.'}
+          </Text>
+        </Space>
+        <Flex align="center" gap={8}>
+          <Switch ref={switchRef} checked={me.notify} />
+          <Text>Send me Telegram messages</Text>
+        </Flex>
+      </Flex>
+    )
+  } else if (flow.phase === 'waiting' || flow.phase === 'timedOut') {
+    const timedOut = flow.phase === 'timedOut'
+    const { link } = flow
+    body = (
+      <Flex vertical gap={16}>
+        <div>
+          {timedOut ? (
+            <Text strong>Still not connected.</Text>
+          ) : (
+            <Space size={8}>
+              <Spin size="small" />
+              <Text strong>Waiting for Telegram…</Text>
+            </Space>
+          )}
+          <Text type="secondary" style={{ display: 'block' }}>
+            {timedOut ? (
+              'The link works for 30 minutes. Open it again, or check again after pressing Start in Telegram.'
+            ) : (
+              <>
+                Open the bot in Telegram and press <Text strong>Start</Text>. This page updates by itself.
+              </>
+            )}
+          </Text>
+          <VisuallyHidden id={newTabId}>(opens in a new tab)</VisuallyHidden>
+        </div>
+        <Flex wrap gap={8}>
+          {/* A real anchor, not window.open after an await: popup blockers (iOS Safari) refuse
+              that, and t.me hands over to the Telegram app on phones (T6). */}
+          {/* Its own key: AntD's Button keeps the first ref it got, so the Connect button must not
+              turn into this one in place. */}
+          <Button
+            key="open"
+            ref={openRef}
+            type="primary"
+            icon={<SendOutlined />}
+            href={link.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-describedby={newTabId}
+            block={phone}
+            onClick={() => startWindow(link)}
+          >
+            Open Telegram
+          </Button>
+          {timedOut ? (
+            <Button type="link" loading={isFetching} onClick={() => void refetch()}>
+              Check again
+            </Button>
+          ) : (
+            <Button type="link" icon={<CopyOutlined />} onClick={() => void copyLink(link.url)}>
+              Copy link
+            </Button>
+          )}
+          <Button onClick={cancel}>Cancel</Button>
+        </Flex>
+      </Flex>
+    )
+  } else {
+    body = (
+      <Flex vertical gap={16}>
+        <div>
+          <Text strong style={{ display: 'block' }}>
+            Get Telegram messages when work needs you.
+          </Text>
+          <Text type="secondary">{notLinkedBody(me)}</Text>
+        </div>
+        <Flex wrap gap={8}>
+          <Button
+            key="connect"
+            ref={connectRef}
+            type="primary"
+            icon={<SendOutlined />}
+            loading={flow.phase === 'issuing'}
+            block={phone}
+            onClick={() => void connect()}
+          >
+            Connect Telegram
+          </Button>
+        </Flex>
+      </Flex>
+    )
+  }
+
+  return (
+    <>
+      {live}
+      {body}
+    </>
+  )
+}

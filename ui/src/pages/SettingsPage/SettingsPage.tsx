@@ -24,6 +24,7 @@ import {
 } from '@/entities/ApiToken'
 import { IssueApiTokenModal } from '@/features/ApiTokens'
 import { ChangePasswordForm } from '@/features/ChangePassword'
+import { ConnectTelegram } from '@/features/ConnectTelegram'
 import {
   CONTACT_FIELD_OF_CODE,
   contactPatch,
@@ -70,6 +71,17 @@ export const SettingsPage = () => {
     landedOnPassword.current = true
     passwordCardRef.current?.scrollIntoView({ block: 'start' })
     newPasswordRef.current?.focus({ preventScroll: true })
+  }, [hasMe, location.hash])
+
+  // /settings#telegram (the team chat modal's "connect your own Telegram first", UI-SPEC Contract
+  // 2): the same once-per-visit scroll, below the fixed header. Nothing to focus: the card loads
+  // its own status.
+  const telegramCardRef = useRef<HTMLDivElement>(null)
+  const landedOnTelegram = useRef(false)
+  useEffect(() => {
+    if (landedOnTelegram.current || !hasMe || location.hash !== '#telegram') return
+    landedOnTelegram.current = true
+    telegramCardRef.current?.scrollIntoView({ block: 'start' })
   }, [hasMe, location.hash])
 
   const [profileForm] = Form.useForm<{ username: string; name: string } & ContactValues>()
@@ -321,6 +333,16 @@ export const SettingsPage = () => {
             Save profile
           </Button>
         </Form>
+      </Card>
+
+      {/* id="telegram": the /settings#telegram target (T3), next to the Telegram handle above. */}
+      <Card
+        id="telegram"
+        ref={telegramCardRef}
+        title="Telegram"
+        style={{ scrollMarginTop: HEADER_HEIGHT + token.margin }}
+      >
+        <ConnectTelegram />
       </Card>
 
       {/* id="password": the /settings#password target of the link-session banner (U32). */}

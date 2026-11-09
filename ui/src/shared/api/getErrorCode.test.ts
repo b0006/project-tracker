@@ -72,6 +72,11 @@ const COPY: Record<string, string> = {
   invalid_doc_title: 'Give the page a title, under 200 characters.',
   invalid_doc_visibility: 'Pick who can see the page: everyone or leads only.',
   invalid_change_note: 'Keep the change note under 200 characters.',
+  // Telegram (Phase 6, UI-SPEC "Error code → copy map additions").
+  telegram_unavailable: "Telegram isn't available on this server right now. Try again later.",
+  team_chat_not_bound: 'Connect the team chat first.',
+  already_posted: 'This exact report is already in the team chat.',
+  nothing_to_post: "Nobody has submitted a report for this week yet, so there's nothing to post.",
 }
 
 describe('getErrorCode', () => {
@@ -142,6 +147,17 @@ describe('getErrorCode', () => {
     expect(getErrorCode(v422('telegram_handle'))).toBe('telegram_invalid')
     expect(getErrorCode(v422('github_login'))).toBe('github_login_invalid')
     expect(getErrorCode(v422('password'))).toBe('password_too_short')
+  })
+
+  it('reads the Telegram codes from {detail, code} bodies (D-25)', () => {
+    for (const [status, code] of [
+      [503, 'telegram_unavailable'],
+      [409, 'team_chat_not_bound'],
+      [409, 'already_posted'],
+      [409, 'nothing_to_post'],
+    ] as const) {
+      expect(getErrorCode({ status, data: { detail: 'x', code } })).toBe(code)
+    }
   })
 
   it('reads the phase 5.1 codes from {detail, code} bodies', () => {

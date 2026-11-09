@@ -60,8 +60,9 @@ export const getRouteTeamReport = (cycle?: string) =>
 export const getRouteUsers = () => RoutePaths.users
 // The lead's GitHub status page (UI-SPEC U23); members get the RequireLead 403 in place.
 export const getRouteGitHub = () => RoutePaths.github
-// `password` jumps to the Change password card (the link-session banner, UI-SPEC Contract 1).
-export const getRouteSettings = (section?: 'password') =>
+// `password` jumps to the Change password card (the link-session banner, UI-SPEC Contract 1);
+// `telegram` to the Telegram card (the team chat modal, Phase 6 UI-SPEC Contract 2).
+export const getRouteSettings = (section?: 'password' | 'telegram') =>
   section ? `${RoutePaths.settings}#${section}` : RoutePaths.settings
 export const getRouteHealth = () => RoutePaths.health
 // The docs landing, or the search results for `q` (encoded, so a query never adds parameters).

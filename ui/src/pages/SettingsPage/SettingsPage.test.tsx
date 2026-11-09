@@ -29,6 +29,10 @@ vi.mock('@/entities/ApiToken', () => ({
 
 vi.mock('@/features/ApiTokens', () => ({ IssueApiTokenModal: () => null }))
 vi.mock('@/features/ThemeSwitcher', () => ({ ThemeSwitcher: () => null }))
+// The Telegram card's content has its own tests (features/ConnectTelegram); here only its place.
+vi.mock('@/features/ConnectTelegram', () => ({
+  ConnectTelegram: () => <div data-testid="connect-telegram" />,
+}))
 
 const baseUser: User = {
   id: 3,
@@ -102,6 +106,7 @@ describe('SettingsPage', () => {
       'Appearance',
       'Avatar color',
       'Profile',
+      'Telegram',
       'Change password',
       'API tokens',
     ])
@@ -274,6 +279,28 @@ describe('SettingsPage', () => {
     expect(scroll.mock.contexts).toContain(card)
     expect(card?.style.scrollMarginTop).toBe(`${HEADER_HEIGHT + 16}px`)
     await waitFor(() => expect(screen.getByLabelText('New password')).toHaveFocus())
+  })
+
+  it('the Telegram card sits after Profile and before Change password, holding ConnectTelegram (T3)', () => {
+    renderSettings()
+    const card = document.getElementById('telegram')
+    expect(card).toHaveTextContent('Telegram')
+    expect(within(card as HTMLElement).getByTestId('connect-telegram')).toBeInTheDocument()
+    const profile = screen.getByText('Profile').closest('.ant-card') as HTMLElement
+    const password = document.getElementById('password') as HTMLElement
+    expect(profile.compareDocumentPosition(card as HTMLElement)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect((card as HTMLElement).compareDocumentPosition(password)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  })
+
+  it('/settings#telegram scrolls the Telegram card in below the header, once (UI-SPEC Contract 2)', async () => {
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
+    renderSettings({}, '/settings#telegram')
+    const card = document.getElementById('telegram')
+    await waitFor(() => expect(scroll).toHaveBeenCalledWith({ block: 'start' }))
+    expect(scroll).toHaveBeenCalledTimes(1)
+    expect(scroll.mock.contexts).toEqual([card])
+    expect(card?.style.scrollMarginTop).toBe(`${HEADER_HEIGHT + 16}px`)
+    expect(screen.getByLabelText('New password')).not.toHaveFocus()
   })
 
   it('plain /settings neither scrolls nor moves the focus', () => {
