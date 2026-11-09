@@ -168,6 +168,15 @@ describe('WipHistoryPopover', () => {
     expect(document.querySelector('img[src="x"]')).toBeNull()
   })
 
+  it('opens as a named dialog that takes focus, so its scroll area is keyboard-reachable', async () => {
+    renderPopover(Array.from({ length: 20 }, (_, i) => change(i + 1, 'wip_review_limit', 5, 6)))
+    openHistory()
+    const dialog = await screen.findByRole('dialog', { name: 'WIP limit history' })
+    expect(dialog).toHaveAttribute('tabindex', '-1')
+    await waitFor(() => expect(dialog).toHaveFocus())
+    expect(within(dialog).getAllByTestId('wip-history-row')).toHaveLength(20)
+  })
+
   it('closes on Esc and gives focus back to the History link', async () => {
     renderPopover([change(1, 'wip_review_limit', 5, 6)])
     const link = screen.getByRole('button', { name: 'History' })

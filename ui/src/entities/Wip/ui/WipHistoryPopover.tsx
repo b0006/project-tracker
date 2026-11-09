@@ -92,6 +92,15 @@ export const WipHistoryPopover = ({ history, trigger = 'History' }: Props) => {
   const screens = Grid.useBreakpoint()
   const [open, setOpen] = useState(false)
   const link = useRef<HTMLButtonElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
+
+  // The content is a portal at the end of <body>: focus it on open, so a keyboard user lands in
+  // it and can scroll it with the arrow keys (UI-SPEC §12).
+  useEffect(() => {
+    if (!open) return
+    const id = setTimeout(() => panel.current?.focus({ preventScroll: true }), 0)
+    return () => clearTimeout(id)
+  }, [open])
 
   useEffect(() => {
     if (!open) return
@@ -108,6 +117,10 @@ export const WipHistoryPopover = ({ history, trigger = 'History' }: Props) => {
 
   const content = (
     <div
+      ref={panel}
+      role="dialog"
+      aria-label="WIP limit history"
+      tabIndex={-1}
       style={{
         maxWidth: 'min(400px, calc(100vw - 32px))',
         maxHeight: 320,
