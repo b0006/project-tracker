@@ -1102,6 +1102,41 @@ describe('TzPage: tracer, the lead imports the ТЗ', () => {
     expect(screen.queryByText('No ТЗ yet')).toBeNull()
   })
 
+  it("lead: applying from the empty page's own Import ТЗ keeps the dialog on ТЗ imported (CR-02)", async () => {
+    renderPage([EMPTY, overview()], {
+      role: 'lead',
+      imports: [
+        { status: 200, body: tzImportReport(false) },
+        { status: 200, body: tzImportReport(true) },
+      ],
+    })
+    expect(await screen.findByText('No ТЗ yet')).toBeInTheDocument()
+    const empty = screen.getByText('No ТЗ yet').closest('.ant-empty') as HTMLElement
+    const dialog = await previewImport(within(empty).getByRole('button', { name: /Import ТЗ/ }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply import' }))
+    expect(await within(dialog).findByText('ТЗ imported')).toBeInTheDocument()
+    // The overview refetch lands and the empty page (with the button that opened the dialog) goes.
+    expect(await screen.findByText('Covered')).toBeInTheDocument()
+    expect(screen.queryByText('No ТЗ yet')).toBeNull()
+    await act(async () => {})
+    const open = screen.getByRole('dialog')
+    expect(within(open).getByText('ТЗ imported')).toBeInTheDocument()
+    expect(
+      within(open).getByText('Created 191 items and 283 links on 110 tickets.'),
+    ).toBeInTheDocument()
+    fireEvent.click(within(open).getByRole('button', { name: 'Back to ТЗ' }))
+    await waitFor(() => {
+      const dialogNow = screen.queryByRole('dialog')
+      const modal = dialogNow?.closest('.ant-modal')
+      const wrap = dialogNow?.closest('.ant-modal-wrap') as HTMLElement | null | undefined
+      expect(
+        dialogNow === null ||
+          modal?.classList.contains('ant-zoom-leave') === true ||
+          wrap?.style.display === 'none',
+      ).toBe(true)
+    })
+  })
+
   it('lead: the picked file and its document stay out of browser storage and the URL', async () => {
     localStorage.clear()
     sessionStorage.clear()

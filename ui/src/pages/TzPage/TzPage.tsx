@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Alert, Button, Flex, Segmented, theme, Typography } from 'antd'
 import { useSelector } from 'react-redux'
 import { useLocation, useSearchParams } from 'react-router-dom'
@@ -10,7 +10,7 @@ import {
   type TzStatus,
 } from '@/entities/TzItem'
 import { selectIsLead } from '@/entities/User'
-import { ImportTzButton } from '@/features/ImportTz'
+import { ImportTzButton, ImportTzModal } from '@/features/ImportTz'
 import { APP_NAME } from '@/shared/const/app'
 import { useDocumentTitle } from '@/shared/lib/hooks'
 import {
@@ -103,6 +103,10 @@ export const TzPage = () => {
     { refetchOnFocus: true, refetchOnReconnect: true, refetchOnMountOrArgChange: true },
   )
   const reload = <Button onClick={() => void refetch()}>Reload coverage</Button>
+  // One Import ТЗ dialog for the header's button and the empty page's: it lives here, so the
+  // empty page going away once the import applied leaves it (and its result step) open.
+  const [importOpen, setImportOpen] = useState(false)
+  const openImport = () => setImportOpen(true)
 
   // Every URL write starts from the latest params, never from a render's closure: react-router's
   // functional `setSearchParams` updater gets the params of the render that created it, so a
@@ -198,7 +202,7 @@ export const TzPage = () => {
       <TzCoverage
         data={data}
         isLead={isLead}
-        emptyActions={isLead ? <ImportTzButton primary /> : undefined}
+        emptyActions={isLead ? <ImportTzButton primary onOpen={openImport} /> : undefined}
         items={items}
       />
     )
@@ -232,7 +236,7 @@ export const TzPage = () => {
             ) : null}
           </Flex>
           {/* The lead's import, after the scope switch (D-12); members never see it. */}
-          {isLead && <ImportTzButton />}
+          {isLead && <ImportTzButton onOpen={openImport} />}
         </Flex>
       </Flex>
       {isError && data ? (
@@ -247,6 +251,7 @@ export const TzPage = () => {
         />
       ) : null}
       {body}
+      {isLead && <ImportTzModal open={importOpen} onClose={() => setImportOpen(false)} />}
     </Flex>
   )
 }

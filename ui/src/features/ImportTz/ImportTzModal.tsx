@@ -286,19 +286,20 @@ export const ImportTzModal = ({ open, onClose }: ImportTzModalProps) => {
   )
 }
 
-/** The lead's trigger: default in the ТЗ page header, primary in the empty page (UI-SPEC). */
-export const ImportTzButton = ({ primary = false }: { primary?: boolean }) => {
-  const [open, setOpen] = useState(false)
-  return (
-    <>
-      <Button
-        type={primary ? 'primary' : 'default'}
-        icon={<ImportOutlined />}
-        onClick={() => setOpen(true)}
-      >
-        Import ТЗ
-      </Button>
-      <ImportTzModal open={open} onClose={() => setOpen(false)} />
-    </>
-  )
-}
+/**
+ * The lead's trigger: default in the ТЗ page header, primary in the empty page (UI-SPEC). It owns
+ * no dialog: the page renders one `ImportTzModal` for both buttons, so an applied import, which
+ * refetches the overview and so replaces the empty page, never unmounts the open dialog and its
+ * result step (ui-features CR-02).
+ */
+export const ImportTzButton = ({
+  primary = false,
+  onOpen,
+}: {
+  primary?: boolean
+  onOpen: () => void
+}) => (
+  <Button type={primary ? 'primary' : 'default'} icon={<ImportOutlined />} onClick={onOpen}>
+    Import ТЗ
+  </Button>
+)

@@ -1,4 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit'
+import { useState } from 'react'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
@@ -7,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useGetTzOverviewQuery, type TzImportReport } from '@/entities/TzItem'
 import { authReducer, setUser, type User } from '@/entities/User'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
-import { ImportTzButton } from './index'
+import { ImportTzButton, ImportTzModal } from './index'
 
 class NoopResizeObserver {
   observe() {}
@@ -87,6 +88,17 @@ afterEach(() => {
   clearAccessToken()
 })
 
+/** The ТЗ page's wiring: one dialog, opened by the button. */
+const ImportHost = () => {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <ImportTzButton onOpen={() => setOpen(true)} />
+      <ImportTzModal open={open} onClose={() => setOpen(false)} />
+    </>
+  )
+}
+
 /** Holds a GET /tz subscription, as the ТЗ page does, so an invalidation shows as a refetch. */
 const OverviewProbe = () => {
   useGetTzOverviewQuery({ scope: 'required' })
@@ -150,7 +162,7 @@ const renderImport = (replies: Reply[] = [{ status: 200, body: report() }]) => {
       <MemoryRouter>
         <App>
           <OverviewProbe />
-          <ImportTzButton />
+          <ImportHost />
         </App>
       </MemoryRouter>
     </Provider>,
