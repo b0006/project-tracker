@@ -18,6 +18,7 @@ import {
   GithubOutlined,
   ReadOutlined,
   NodeIndexOutlined,
+  CarryOutOutlined,
 } from '@ant-design/icons'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useSelector } from 'react-redux'
@@ -30,6 +31,7 @@ import {
   getRouteBacklog,
   getRouteBoard,
   getRouteCycles,
+  getRouteDaily,
   getRouteDocs,
   getRouteGitHub,
   getRouteMyBacklog,
@@ -83,6 +85,9 @@ export const Sidebar = ({
   const items = [
     { key: getRouteRoot(),      icon: <HomeOutlined />,         label: 'My work' },
     { key: getRouteTeam(),      icon: <TeamOutlined />,         label: 'Team' },
+    // Everyone (D-13, UI-SPEC U2): the async daily, right after Team; the prefix match lights it
+    // on /daily?day=… and /daily?user=… (the pathname carries no query).
+    { key: getRouteDaily(),     icon: <CarryOutOutlined />,     label: 'Daily' },
     { key: getRouteReport(),    icon: <FileTextOutlined />,     label: 'Report' },
     { key: getRouteBoard(),     icon: <AppstoreOutlined />,     label: 'Board' },
     { key: getRouteCycles(),    icon: <ScheduleOutlined />,     label: 'Cycles' },

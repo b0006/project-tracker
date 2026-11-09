@@ -72,13 +72,15 @@ describe('Sidebar', () => {
     expect(item).toHaveClass('ant-menu-item-selected')
   })
 
-  it('shows My work (HomeOutlined), Team (TeamOutlined) then Report (FileTextOutlined) at the top', () => {
+  it('shows My work (HomeOutlined), Team (TeamOutlined), Daily (CarryOutOutlined) then Report (FileTextOutlined) at the top', () => {
     renderAs('member')
-    const [home, team, report] = screen.getAllByRole('menuitem')
+    const [home, team, daily, report] = screen.getAllByRole('menuitem')
     expect(home).toHaveTextContent('My work')
     expect(home.querySelector('.anticon-home')).not.toBeNull()
     expect(team).toHaveTextContent('Team')
     expect(team.querySelector('.anticon-team')).not.toBeNull()
+    expect(daily).toHaveTextContent('Daily')
+    expect(daily.querySelector('.anticon-carry-out')).not.toBeNull()
     expect(report).toHaveTextContent('Report')
     expect(report.querySelector('.anticon-file-text')).not.toBeNull()
   })
