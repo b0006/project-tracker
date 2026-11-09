@@ -1,5 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
@@ -19,6 +19,11 @@ globalThis.ResizeObserver ??= NoopResizeObserver as unknown as typeof ResizeObse
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+
+/** Lets every pending request, state update and confirm render land before a "nothing" check. */
+const flush = async () => {
+  for (let i = 0; i < 5; i += 1) await act(async () => {})
+}
 
 const freshToken = () => {
   const b64 = (o: object) => btoa(JSON.stringify(o)).replace(/=+$/, '')
@@ -232,7 +237,7 @@ describe('PhaseStatusSelect', () => {
       ),
     ).toBeInTheDocument()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Keep phase open' }))
-    await new Promise((r) => setTimeout(r, 50))
+    await flush()
     expect(writes).toEqual([])
     expect(shownStatus()).toBe('In progress')
   })
@@ -363,7 +368,7 @@ describe('DeletePhaseAction', () => {
     fireEvent.click(deleteItem(await openMore()))
     const dialog = await screen.findByRole('dialog')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Keep phase' }))
-    await new Promise((r) => setTimeout(r, 50))
+    await flush()
     expect(writes).toEqual([])
     expect(screen.getByLabelText('location')).toHaveTextContent('/roadmap/5')
   })

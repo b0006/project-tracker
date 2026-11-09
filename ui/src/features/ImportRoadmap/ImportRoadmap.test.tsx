@@ -1,5 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter } from 'react-router-dom'
@@ -18,6 +18,11 @@ globalThis.ResizeObserver ??= NoopResizeObserver as unknown as typeof ResizeObse
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+
+/** Lets every pending request, state update and confirm render land before a "nothing" check. */
+const flush = async () => {
+  for (let i = 0; i < 5; i += 1) await act(async () => {})
+}
 
 const freshToken = () => {
   const b64 = (o: object) => btoa(JSON.stringify(o)).replace(/=+$/, '')
@@ -546,7 +551,7 @@ describe('ImportRoadmap: apply and the result', () => {
     expect(within(dialog).getByRole('button', { name: 'Cancel import' })).toBeDisabled()
     expect(document.querySelector('.ant-modal-close')).toBeNull()
     fireEvent.keyDown(dialog, { key: 'Escape', code: 'Escape', keyCode: 27 })
-    await new Promise((r) => setTimeout(r, 20))
+    await flush()
     expect(modalClosed()).toBe(false)
     pendingResolve?.(json(200, APPLIED))
     expect(await within(dialog).findByText('Roadmap imported')).toBeInTheDocument()
@@ -586,7 +591,7 @@ describe('ImportRoadmap: starting over', () => {
     await waitFor(() => expect(modalClosed()).toBe(true))
     pendingResolve?.(json(200, report()))
     const again = await openModal()
-    await new Promise((r) => setTimeout(r, 20))
+    await flush()
     expect(within(again).getByText('Choose a roadmap file')).toBeInTheDocument()
     expect(within(again).queryByText('Preview')).toBeNull()
   })
