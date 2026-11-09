@@ -434,6 +434,11 @@ async def test_same_data_as_rest_on_the_real_imported_roadmap(
     assert len(detail["tickets"]) == 9
     assert [_plain(t["title"]) for t in detail["tickets"]] == [t["title"] for t in rest["tickets"]]
     assert all(t["phase"] == "5" and t["assignees"] == [] for t in detail["tickets"])
+    # IN-03: the rows carry the REST row's PR summary and cycle badges too.
+    assert [t["pr"] for t in detail["tickets"]] == [t["pr"] for t in rest["tickets"]]
+    assert [(t["cycle"], t["added_mid_cycle"], t["carry_count"]) for t in detail["tickets"]] == [
+        (t["cycle_key"], t["added_mid_cycle"], t["carry_count"]) for t in rest["tickets"]
+    ]
     assert await _writes() == before
 
     # The file's `owner` is only a suggestion kept in ticket_imports.extra: no tool returns it.

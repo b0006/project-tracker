@@ -19,7 +19,7 @@ from mcp.types import ToolAnnotations
 
 from ...core.db import SessionLocal
 from ...schemas.phase import PhaseNumInput, phase_detail, phase_row, roadmap_response
-from ...services import cycle_service, roadmap_service
+from ...services import cycle_service, github_service, roadmap_service
 from ..auth import _actor
 from ..serializers import _ticket_brief, untrusted
 from ..server import mcp, mcp_adapter
@@ -95,9 +95,11 @@ async def list_phases(
 @mcp_adapter
 async def get_phase(phase: PhaseNumInput) -> dict[str, Any]:
     """One roadmap phase with its tickets: the roadmap fields plus `goal`, `success_criteria`,
-    `created_at` and `updated_at`, and `tickets` (key-first rows in key order: key, id, title,
-    status, area, type, priority, labels, assignees as usernames, url and `phase`). Open a
-    ticket with get_ticket(key).
+    `created_at` and `updated_at`, and `tickets` (key-first rows in key order, as list_tickets
+    returns them: key, id, title, status, area, type, priority, labels, assignees as usernames,
+    updated_at, the cycle badges `cycle`, `added_mid_cycle` and `carry_count`, `pr` (the PR
+    summary `{count, state, review, ci}`, or null without a driving PR), url and `phase`). Open
+    a ticket with get_ticket(key).
 
     - phase: the phase number as a string, like "5", "5.2" or "999.4" (never a JSON number:
       5.2 is refused). A malformed number is `invalid_phase_num`, an unknown one `not_found`.
@@ -111,10 +113,11 @@ async def get_phase(phase: PhaseNumInput) -> dict[str, Any]:
         del body["tickets"]  # the REST rows; MCP uses its own key-first ticket rows
         out = _wrap_phase(body)
         info = await cycle_service.ticket_cycle_info(db, view.tickets)
+        prs = await github_service.pr_summaries(db, [t.id for t in view.tickets])
         await db.commit()  # persist any lazy close
         out["tickets"] = [
             {
-                **_ticket_brief(t, info.get(t.id), phase=view.phase.num),
+                **_ticket_brief(t, info.get(t.id), pr=prs.get(t.id), phase=view.phase.num),
                 "title": untrusted(t.title),
             }
             for t in view.tickets
