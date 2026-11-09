@@ -1,5 +1,5 @@
 ---
-status: testing
+status: partial
 phase: 06-telegram-notifications
 source: [06-VERIFICATION.md, 06-15-SUMMARY.md]
 started: 2026-11-09T09:05:08Z
@@ -45,7 +45,8 @@ expected: |
   "Telegram: on. 0 people linked, team chat not connected. 0 waiting, 0 sent in the last 24 h."
   (the exact counts may differ). Settings → Telegram shows "Get Telegram messages when work needs you."
   and a primary Connect Telegram button. No token appears anywhere on screen.
-result: [pending]
+result: pass
+evidence: release 20261109-121517-4eefeb88; token piped by the main session with the lead's approval; worker log `2026-11-09 18:16:35 INFO tracker.worker: telegram: on` (pasted by the lead); public checks by the agent: /api/v1/health ok, `/api/v1/telegram/me` 401 unauthenticated, shell `Cache-Control: no-store, no-transform`, CSP `script-src 'self'`, cloudflareinsights count 0
 
 ### 2. The lead links their own Telegram
 procedure: |
@@ -60,7 +61,9 @@ expected: |
   "Send me Telegram messages" on, with the quiet-hours helper "Quiet from 22:00 to 09:00 Moscow time."
   /users shows a neutral "linked" tag after the lead's handle (tooltip "Gets Telegram messages from the
   tracker's bot."). /github says "1 person linked".
-result: [pending]
+result: pass
+reported: "seems all good" (the lead connected from Settings → Telegram after first looking at the Profile card's Telegram handle field)
+note: minor UX — the Profile card's "Telegram" handle field and the separate Telegram connect card are easy to confuse; follow-up: link the Profile field to #telegram
 
 ### 3. One real DM to the lead (telegram-test)
 procedure: |
@@ -72,7 +75,8 @@ expected: |
   (inside the quiet hours it would name them and say "goes out at 09:00", which is not a failure:
   rerun it in the daytime). Within about 10 s, "Test message from Ulbi Tracker. Telegram notifications
   work." arrives. The bell shows no new notice. /github shows "1 sent in the last 24 h".
-result: [pending]
+result: pass
+evidence: `telegram-test --username soadap` printed "Queued a Telegram test message for soadap. The worker sends it within a few seconds." (21:2x Moscow, before quiet hours); the lead confirmed the message arrived ("yes")
 
 ### 4. Bind a lead-only test group (no teammate sees anything)
 procedure: |
