@@ -1,6 +1,6 @@
 ---
 id: 0022
-title: Telegram notifications: a worker fan-out from the bell over long polling
+title: Telegram notifications from the bell over long polling
 status: accepted
 date: 2026-11-09
 deciders: Andrew (lead), Claude
