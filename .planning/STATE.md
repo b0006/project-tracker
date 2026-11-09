@@ -1,18 +1,18 @@
 ---
 gsd_state_version: "1.0"
-current_phase: "5.3"
-current_phase_name: ТЗ Coverage
-status: planning
-stopped_at: Phase 5.2 complete (merged, deployed 20261108-234046-a8bbb62); roadmap imported on production (UL-3..UL-120); lead-pending — 2-minute live look; next Phase 5.3 (Lane B)
+current_phase: "6"
+current_phase_name: Telegram Notifications
+status: executing
+stopped_at: Phase 6 merged to main (migration 0017, ADR 0023, MCP 33/36); deploy and live UAT next. Phases 5.3 (Lane B) and 5.4 (Lane C) in flight on their own branches
 last_updated: "2026-11-09T06:30:00.000Z"
 last_activity: 2026-11-09
-last_activity_desc: Phase 5.2 complete — Roadmap deployed (release 20261109-002254-6e58ab4) and the Slack-analog roadmap imported on production (UL-3..UL-120)
+last_activity_desc: Phase 6 (Telegram Notifications) merged into main after Phase 5.2; deploy + live UAT next
 state_head: 3c300b5bf0eb2dbeeb07a407540a008e651b43af
 progress:
   total_phases: 10
   completed_phases: 7
-  total_plans: 93
-  completed_plans: 93
+  total_plans: 108
+  completed_plans: 108
   percent: 70
 ---
 
@@ -23,14 +23,22 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 
 **Core value:** The board must reflect reality with near-zero effort, so the lead can run the team and produce the Friday report «Что сделано / Что планируем / Сложности» without chasing anyone or clicking through Jira-style ceremony.
-**Current focus:** Phase 5.3 — ТЗ Coverage (Lane B, next; on its own branch). Phase 5.2 (Roadmap) is complete, deployed and its roadmap imported on production (UL-3..UL-120); one lead item left (a 2-minute live look). Lane A: Phase 6 (Telegram) planning, merges after Lane B reports.
+**Current focus:** Phase 6 — Telegram Notifications (Lane A): merged into main, deploying, live UAT next. In flight on their own branches: Phase 5.3 — ТЗ Coverage (Lane B) and Phase 5.4 — WIP Limits and Async Daily (Lane C), which merge after Phase 6, one at a time. Phase 5.2 (Roadmap) is complete and live.
 
 ## Current Position
 
-Phase: 5.3 (ТЗ Coverage) — next (Lane B), not planned yet
-Plan: —
-Status: Ready to plan Phase 5.3
-Last activity: 2026-11-09 — Phase 5.2 complete
+Phase: 6 (Telegram Notifications) — merged into main, deploy + live UAT in progress (Lane A)
+Plan: 15/15 executed
+Status: Deploying
+Last activity: 2026-11-09 — Phase 6 merged after Phase 5.2
+In flight: Phase 5.3 (ТЗ Coverage, Lane B) and Phase 5.4 (WIP Limits and Async Daily, Lane C), each on its own branch; they merge after Phase 6, one at a time.
+
+Phase 6 (merged into main 2026-11-09; deploy pending):
+- 15 plans / 8 waves on `lane-a/6-telegram`; merged with main after 5.2: migration `0016_telegram` → `0017_telegram` (users Telegram columns, `telegram_link_tokens`, `telegram_state`, `outbound_telegram`, `notifications` rebuilt with AUTOINCREMENT), ADR 0022 → ADR 0023 (Telegram notifications from the bell over long polling), MCP 33 of 36 (+ `post_team_report`)
+- code review: R1 0C/7H/26W → R2 0C/0H/6W → R3 0C/0H/0W/6I, all H/W fixed; security 44/44 closed, threats_open 0 (10 accepted risks); verification human_needed 127/131 (4 visual + live items in 06-UAT.md)
+- also: CSP `script-src 'self'` only (Cloudflare RUM beacon blocked, 5.1 UAT #6)
+- production bot @ulbi12_bot (privacy mode on); token file `~/.ulbi/telegram-key` → box env `TELEGRAM_BOT_TOKEN`
+
 
 Phase 5.2 (complete, on main 6e58ab4; deployed 2026-11-09, current release 20261109-002254-6e58ab4 incl. fix a9903ce):
 - 11 plans / 11 waves on `lane-b/5.2-roadmap`; migration `0016_roadmap` (phases, phase_links, phase_imports, ticket_imports, tickets.phase_id), ADR 0022 (MCP cap 36; 32 used: + roadmap, list_phases, get_phase)

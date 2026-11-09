@@ -577,9 +577,26 @@ Plans:
   3. The lead previews the team Friday report and posts it to the team chat with one click, from the UI or with an explicit confirm over MCP. A long report arrives as cleanly split messages.
   4. If Telegram is unreachable or a user has blocked the bot, every tracker action still succeeds and the in-app bell still receives every notification.
 
-**Plans**: TBD
+**Plans:** 15/15 plans executed in 8 waves (sequential on `lane-a/6-telegram`; merged with main as migration 0017, ADR 0023, MCP 33/36)
+
+Plans:
+- [x] 06-01-PLAN.md — schema: migration 0016→0017 (users columns, `telegram_link_tokens`, `telegram_state`, `outbound_telegram`, `notifications` AUTOINCREMENT), models, settings
+- [x] 06-02-PLAN.md — tracer: `TelegramClient`, the worker poll step, `/start TOKEN` binds on the next tick
+- [x] 06-03-PLAN.md — `blocked_on_you` on the GitHub assignee notices, the `review_requested` producer, bell tags
+- [x] 06-04-PLAN.md — production guard on `TELEGRAM_API_BASE`, warn-only token check on deploy, env example, prune
+- [x] 06-05-PLAN.md — `/telegram/me`, link, unlink, notify; `/stop`, help, blocked bot, 409, idle offset reset
+- [x] 06-06-PLAN.md — Settings → Telegram card
+- [x] 06-07-PLAN.md — fan-out from the bell (A1 filter), formatter, digest sender
+- [x] 06-08-PLAN.md — team-chat binding (startgroup, `/bindchat@bot`, topics, supergroup migration, broken state)
+- [x] 06-09-PLAN.md — quiet hours, interval, every send outcome, leases; TG-04 isolation and token-leak suites
+- [x] 06-10-PLAN.md — Team chat line and Connect modal (UI)
+- [x] 06-11-PLAN.md — report splitter, `POST /reports/team/telegram` preview/confirm, team-report sender
+- [x] 06-12-PLAN.md — MCP `post_team_report`, Russian MCP guide, CLI `telegram-test`
+- [x] 06-13-PLAN.md — Post to team chat button and preview modal
+- [x] 06-14-PLAN.md — `/github` Telegram line, `telegram_linked` on users
+- [x] 06-15-PLAN.md — ADR, ARCHITECTURE, CLAUDE.md, MIGRATIONS, CHANGELOG, runbook "Telegram"; merge and UAT checklists
 **UI hint**: no
-**Research flag**: yes. Run `/gsd-plan-phase 6 --research-phase` to settle:
+**Research flag**: settled in `06-RESEARCH.md`. The questions were:
 
 - whether «Еженедельные отчёты» is a group, a supergroup topic or a channel (thread id or admin rights);
 - group privacy mode;
@@ -597,7 +614,7 @@ Plans:
 ## Progress
 
 **Execution Order:**
-Phases 1 → 5 executed in order. After Phase 5, two lanes: Lane A 5.1 → 6 (its own worktree branch, in parallel); Lane B 5.2 → 5.3 → 5.4 (on `main`). Merges and deploys go one at a time, coordinated by the main session.
+Phases 1 → 5 executed in order. After Phase 5, lanes: Lane A 5.1 → 6 (its own worktree branch, in parallel); Lane B 5.2 → 5.3; Lane C 5.4. Merges and deploys go one at a time, coordinated by the main session (order: 5.1, 5.2, 6, then 5.3 and 5.4).
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
@@ -610,4 +627,4 @@ Phases 1 → 5 executed in order. After Phase 5, two lanes: Lane A 5.1 → 6 (it
 | 5.2. Roadmap | 11/11 | Complete    | 2026-11-09 |
 | 5.3. ТЗ Coverage | 0/TBD | Not started | - |
 | 5.4. WIP Limits and Async Daily | 0/TBD | Not started | - |
-| 6. Telegram Notifications | 0/TBD | Not started | - |
+| 6. Telegram Notifications | 15/15 | Merged, deploying | - |
