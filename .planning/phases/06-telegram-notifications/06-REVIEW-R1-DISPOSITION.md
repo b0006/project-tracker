@@ -38,9 +38,123 @@ ui IN-05 / deploy IN-08 (Cloudflare beacon still injected → CSP reports): not 
 - **WR-01** (check RELEASE before editing the env file), **WR-02** (newline guard before appending a key, like remote-install), **WR-03** (doc matches Fixer A's expiry behaviour), **WR-04** (leak check: count occurrences of the real token in worker AND api logs without printing it, e.g. `grep -cF -f <token file>` run on the box from a root-only temp copy, or `docker compose logs | grep -cF "$(cat …)"` piped without echo — pick a recipe that never prints the token), **WR-06** (`.env.example`/docs: the api container receives the token through the shared env file; accepted, IN-06 deferred), **WR-07** (runbook branch for a channel: binding refuses channels; posting to a channel is deferred; what the lead sees), **WR-08** (do nothing to counts now; note in the 06-15 checklist that main has 0016/0022/MCP 32/cap 36, so this lane becomes 0017/0023/33 and `git grep` checks must exclude Lane B's legitimate references), **WR-09** (runbook mentions quiet hours for telegram-test), **WR-10** (docs no longer overstate coverage once Fixer A's test lands).
 - Infos: IN-01 (runbook `chmod 600` + check), IN-02 (warn against `bash -x` with the env file), IN-04 (ADR title quoting; `docs/adr/README.md` "next number"), IN-06 (CHANGELOG wording), IN-07 (A11 probe procedure in the runbook), IN-08 (record: lead turns off Cloudflare Web Analytics for the host).
 - Document all of Fixer A's changes (from "Fixer A notes") in ARCHITECTURE, ADR 0022, CLAUDE.md, CHANGELOG, MIGRATIONS, MCP-SETUP (Russian: `text_sha256` on `post_team_report`).
-</content>
-</invoke>
-<invoke name="Bash">
-<parameter name="command">cd ~/worktrees/ulbi-tracker-lane-a6 && git add .planning/phases/06-telegram-notifications/06-REVIEW-R1-DISPOSITION.md && git commit -q -m "docs(06): review round 1 disposition (fixers A backend, B ui, C deploy-docs)
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" && git log --oneline -1
+## Fixer A notes
+
+Backend fixes landed on `lane-a/6-telegram` (worktree `~/worktrees/ulbi-tracker-lane-a6`). Migration 0016 was amended in place (still nominal 0016, one head); no renumbering, no MCP count change (still 30 tools). The trailing tool-call artifact that ended this file was removed.
+
+### Findings → status → commit
+
+| Finding | Status | Commit |
+|---|---|---|
+| core HI-01 (reset leaves Telegram alive) | fixed | 5984b38 |
+| core WR-01 (redaction of non-str args, bare token) | fixed | 2659cb0 |
+| core WR-02 (`call` raises `DecodingError`) | fixed | 5643025 |
+| core WR-03 (one bad update wedges the poll) | fixed | 1fb7aa6 |
+| core IN-01 (reply ranking / cap) | fixed | 1fb7aa6 |
+| core IN-02 (re-link turns DMs on) | fixed (docstring; D-15 kept) | 5984b38 |
+| core IN-03 (idle clock from update `date`) | fixed | 1fb7aa6 |
+| core IN-04 (Disconnect kills the unused link) | fixed | 5984b38 |
+| core IN-05 (replies starve the step) | fixed (3 s reply budget) | b877df8 |
+| core IN-06 (api holds the token) | **deferred** (accepted; ADR follow-up, Fixer C) | — |
+| core IN-07 (bind-check test gaps) | fixed (anonymous admin, sender_chat, reset, Disconnect) | 9d740d0, 5984b38 |
+| outbox HI-01 (hard deadline cuts sends) | fixed | b877df8 |
+| outbox HI-02 + ui HI-02 backend (binding generation) | fixed | f3c7f74 |
+| outbox WR-01 (whole-send cut is ambiguous) | fixed | 5643025 |
+| outbox WR-02 (one posting at a time) | fixed | f3c7f74, 21c9847 |
+| outbox WR-03 (one bad notice stops DMs) | fixed | 0067ef2 |
+| outbox WR-04 (re-post uses the stored split) | fixed | f3c7f74 |
+| outbox WR-05 + ui WR-03 backend (`text_sha256`) | fixed | f3c7f74 |
+| outbox WR-06 (`sent_at` real time) | fixed | b877df8 |
+| outbox WR-07 (budgets under the heartbeat) | fixed | b877df8 |
+| outbox WR-08 (unknown parts never resent, listed) | fixed | f3c7f74 |
+| outbox IN-01 (403 after a re-link) | fixed | f3c7f74 |
+| outbox IN-02 (N review notices per PR) | **deferred** (bell behaviour; digest dedupe is a product call) | — |
+| outbox IN-03 (same-second snapshot re-notify) | **deferred** (GitHub snapshot ordering, outside Telegram; low risk) | — |
+| outbox IN-04 (unbounded migrations) | fixed (max 2 moves) | f3c7f74 |
+| outbox IN-05 (ambiguous DM retried 5 times) | fixed (one retry) | f3c7f74 |
+| outbox IN-06 (CI `blocked_on_you` on own push) | **deferred** (D-07 product decision) | — |
+| outbox IN-07 (`queued` overstated) | fixed (real row counts) | f3c7f74 |
+| outbox IN-08 (400 chat not found) | fixed (unlinks like 403) | f3c7f74 |
+| deploy WR-03 (Telegram back on sends old rows) | fixed | 452ef71 |
+| deploy WR-05 + IN-09 (blank key stops the stack) | fixed | 9456abb |
+| deploy WR-07 backend (refused bind log line) | fixed | 9d740d0 |
+| deploy WR-09 (`telegram-test` and quiet hours) | fixed | d2b2769 |
+| deploy WR-10 (secrets test drives httpx logging) | fixed | 2659cb0 |
+| deploy IN-03 (transitive client import) | fixed | ba18917 |
+| deploy IN-05 ("Settings → Telegram" copy) | fixed | d2b2769 |
+| contract export + codegen | done | 792d5b8 |
+
+### Behaviour, code, setting and log changes (for Fixer C's docs)
+
+**Accounts and linking**
+- A lead password reset (REST `POST /users/{id}/reset-password` and CLI `reset-password`, both `user_service.reset_password`) now also supersedes the user's unused Telegram tokens (`user_link` and `team_chat`) and unlinks the bound chat (`unlink_user` reason `reset`). The user connects again from Settings. CLAUDE.md "A lead reset revokes them" should mention the Telegram binding too.
+- `DELETE /telegram/link` (new `telegram_service.disconnect`) also supersedes the unused `user_link` token.
+- D-15 kept: a new bind turns DMs on again (`unlink_user` no longer claims `telegram_notify` "is kept" across a re-link).
+- `unlink_user` reason codes now: `settings`, `stop`, `blocked`, `reset`, `chat_not_found`.
+
+**Bot API client and logs (token hygiene)**
+- `TokenRedactingFilter` formats the whole message first (`record.getMessage()`), then redacts and stores it with `args = None`; it covers `bot<id>:<secret>` and the bare `<id>:<secret>` (5+ digits, 30+ char secret, written `[redacted]`). It is installed on the worker's root handlers and on the `httpx`, `httpcore`, `httpcore.connection|http11|http2|proxy|socks` loggers (by the client on every build and by `configure_logging`), so httpx's own request lines are redacted even if those loggers are raised to DEBUG and a handler without the filter is added. New helpers: `install_redaction`, `HTTP_LOGGERS`.
+- `test_telegram_secrets.py` now runs the link + DM and the post flows twice: pinned, and with the WARNING pin undone after every client build (real `HTTP Request: POST …/bot[redacted]/…` lines are captured and checked). ARCHITECTURE/ADR wording about this test can now say that (WR-10).
+- `TelegramClient.call` never raises: any other `httpx.HTTPError` (e.g. `DecodingError`) is `ambiguous` `decode`, any other exception `ambiguous` `client`.
+- `classify`: a 400 whose description says "chat not found" is `forbidden` with error `chat_not_found` (the description itself never travels).
+- The sender's whole-call 10 s cut is now `ambiguous` `timeout` (was `retry`); any exception around the call is `ambiguous` `client` with one WARNING `telegram: sendMessage raised <Class>`.
+
+**Worker step timing (HI-01, WR-06, WR-07, core IN-05)**
+- No hard `asyncio.timeout` around a Telegram sub-step any more. The budget is cooperative: a sub-step that starts after the deadline is skipped; the poll cuts only its own network calls (`deleteWebhook`, `getMe`, `getUpdates`, replies; no session open) at the deadline; the fan-out is one short transaction; the sender claims a unit only while a whole send (`SEND_TIMEOUT_SECONDS`, 10 s) still fits before the deadline, and its record runs under `asyncio.shield`, so a claimed row is never left `sending`. Log line changed: `telegram: step deadline reached; messages wait for the next tick` (was "DMs wait").
+- The poll's replies have their own budget `REPLY_BUDGET_SECONDS` = 3 s.
+- Claims, records, leases, backoffs and `sent_at` use the real time (`max(tick now, wall clock)`), so the one-DM-a-minute interval and `TEAM_PART_GAP` are real.
+- Settings: `TELEGRAM_STEP_DEADLINE_SECONDS` range is now **12..28** (was >0..40; a send needs 10 s left), and a new model rule refuses `OUTBOX_STEP_DEADLINE_SECONDS + TELEGRAM_STEP_DEADLINE_SECONDS > 40` (`STEP_BUDGETS_MAX_SECONDS`), message "OUTBOX_STEP_DEADLINE_SECONDS plus TELEGRAM_STEP_DEADLINE_SECONDS must be at most 40 (the worker heartbeat goes stale after 60 s)". Defaults 20 + 15 = 35.
+- Settings (WR-05/IN-09): a blank `TELEGRAM_API_BASE`, `TELEGRAM_DM_MIN_INTERVAL_SECONDS`, `TELEGRAM_DM_MAX_AGE`, `TELEGRAM_SENDS_PER_TICK`, `TELEGRAM_STEP_DEADLINE_SECONDS` or `TELEGRAM_TEXT_BUDGET` takes its default. A blank `TELEGRAM_QUIET_HOURS` still means quiet hours **off** (deliberate: that is its documented meaning), a blank `TELEGRAM_BOT_TOKEN` still means Telegram off. Malformed values are still refused at start (the runbook pre-check stays useful).
+
+**Poll (core WR-03, IN-01, IN-03; deploy WR-07)**
+- Each update is applied in its own savepoint: a failing one is rolled back alone, logged as `telegram: update <update_id> skipped: <Class>` (WARNING) and skipped; the offset still moves past it.
+- Replies are ranked: a bind confirmation (`Connected…`, `This chat will receive…`) and `/stop`'s reply rank above the expired reply, which ranks above the help text. A help text never replaces a confirmation for the same chat; the 5-reply cap drops help texts first.
+- `telegram_state.last_update_at` is the newest update's own `date` (capped at now), else now.
+- A refused team-chat bind logs one INFO line: `telegram: team-chat bind refused: <reason> (<chat type>)`, reason `not_a_group` | `anonymous_sender` | `dead_token` | `not_lead` | `sender_mismatch`; no id, token or text; the group still gets no reply. A message with `sender_chat` (anonymous admin, sent on behalf of a channel) is refused `anonymous_sender` even when `from` names the lead. A bind command seen in a channel logs `not_a_group (channel)`; channels still never bind (posting to a channel stays deferred).
+
+**DM outbox**
+- Fan-out: each notice is turned into its row in its own savepoint; a failing one logs `telegram: notice <id> not fanned out: <Class>` (WARNING) and is skipped; the watermark moves past it.
+- Expiry at claim (deploy WR-03): a `dm` row that has been **due** for longer than `TELEGRAM_DM_MAX_AGE` (6 h) fails `expired` (body nulled). A row held for the night is due at the window's end, so the hold never expires it. So "turning it on again sends nothing old" is now true (up to 6 h for DMs, 24 h for team parts).
+- 400 "chat not found" on a DM: rows `skipped` (`chat_not_found`) and the user unlinked (reason `chat_not_found`), like a 403.
+- A 403 after the user re-linked another chat: rows go back to `pending` for the new chat, attempt returned.
+- `ambiguous` (read timeout, whole-send cut, decode, client) is retried once; a second ambiguous answer in a row fails the digest `unknown_outcome`.
+
+**Team report posting (HI-02, WR-02, WR-04, WR-05, WR-08)**
+- Schema (0016 amended): `telegram_state.team_binding_gen` INTEGER NOT NULL DEFAULT 0; `outbound_telegram.binding_gen` INTEGER NULL and `outbound_telegram.chat_title` VARCHAR(255) NULL. MIGRATIONS.md/ARCHITECTURE data model should list them.
+- `team_binding_gen` is +1 on every bind (also a rebind of the same chat) and every unbind; a supergroup migration keeps it. Each team part records the gen and chat title it was confirmed for.
+- An unbind or a (re)bind fails every `pending` team part `chat_changed` at once; the bot being removed fails them `bot_removed`; a 403 / chat-not-found on a part fails the others with `http_403` / `chat_not_found` (and the binding is broken with that `team_last_error`). New public helper `telegram_service.fail_pending_team_parts`; log line `telegram: <n> team report parts failed: <code>` (INFO). At claim, any part of another generation fails `chat_changed`.
+- Posting key is now `r:<binding gen>:<cycle>:<sha256>` (dedupe `…:<K>`), so `posted` / `already_posted` are per binding, and after a rebind the same text is a new posting that sends **every** part to the new chat. CLAUDE.md's `r:<cycle>:<sha256>:<K>` and "to the chat bound at claim time" must change: parts go only to the binding they were confirmed for.
+- Confirm while the binding is broken: 409 `team_chat_broken` (nothing written). The preview still works.
+- Confirm needs the preview's `text_sha256` (sha256 of `team_text`): 422 `text_sha256_required` without it, 409 `report_changed` (extra `text_sha256` = current) when the report changed since the preview.
+- One posting at a time: only the oldest posting with a `pending`/`sending` part is served; a newer posting waits until it is done (no interleaving).
+- Team parts keep their body until sent; a re-post on the same binding re-sends the stored bodies (the original split, even if `TELEGRAM_TEXT_BUDGET` changed).
+- A re-post resends only parts that surely did not arrive (every failure except `unknown_outcome`). `unknown_outcome` parts stay failed, are listed in `unknown_parts`, never resent, and do not block the later parts; when only unknown parts remain the posting counts as posted (`already_posted`).
+- Team parts due for more than 24 h (`TEAM_PART_MAX_AGE`) fail `expired` with the rest; the lead may post again.
+- A part answered with `migrate_to_chat_id` more than twice (or pointing at the same id) fails `too_many_migrations`; `last_error` shows `migrated:<n>` while moving.
+- A part with no body is failed `empty` so it never blocks later postings.
+- `queued` counts the rows really inserted/requeued.
+- New `last_error` codes on `outbound_telegram`: `chat_changed`, `bot_removed`, `chat_not_found`, `expired`, `too_many_migrations`, `migrated:<n>`, `empty`, plus `unknown_outcome` on DMs. New `team_last_error` value: `chat_not_found`.
+
+**CLI**
+- `telegram-test` output: "Queued a Telegram test message for <u>. The worker sends it within a few seconds." only when due now; inside the quiet hours "… Quiet hours are on (<quiet_hours.label>): the message waits until they end and goes out at HH:MM."; within a minute of the last DM "… At most one message a minute: it goes out at HH:MM." (TEAM_TZ). ARCHITECTURE's known-gap bullet about this can go.
+- `telegram_not_linked` copy now says "(Settings → Telegram)".
+
+**Tests worth naming in docs**
+- Real-time deadline test (`test_the_step_deadline_never_cuts_a_send_in_real_time`, an async MockTransport that really sleeps), the transitive layering subprocess test (`test_the_api_processes_never_load_the_telegram_client_even_transitively`), the unpinned secrets runs, `test_a_rebind_fails_the_queued_parts_and_sends_nothing_to_either_chat` (replaces `test_the_chat_is_read_at_claim_time`).
+
+### Contract changes (for Fixer B; in 792d5b8)
+
+- `POST /reports/team/telegram` request (`TeamTelegramPostRequest`): new optional `text_sha256: string | null` (max 64). Required with `confirm: true`; send the preview's `text_sha256` and `cycle: preview.cycle_key`.
+- Response (`TeamTelegramPostResponse`): new required `text_sha256: string`; new `unknown_parts?: number[]` (1-based parts that may or may not have arrived; never resent; the UI may say "part k may already be in the chat").
+- `PostedInfo`: new `chat_title?: string | null`, the chat the earlier post went to (always the current binding's chat now, since `posted` is per binding). Use it for "already in …" and the Posted line, never `preview.chat_title`.
+- New error codes on confirm: 409 `team_chat_broken`; 409 `report_changed` (extra `text_sha256`, the current fingerprint: re-fetch the preview); 422 `text_sha256_required`. `already_posted` extras gain `chat_title`.
+- MCP `post_team_report(cycle, confirm, text_sha256)`: `text_sha256` required with `confirm=true` (422 `text_sha256_required`, 409 `report_changed`, 409 `team_chat_broken`); the preview returns `text_sha256` and `unknown_parts`; `posted` carries `chat` (wrapped by `untrusted()`). MCP-SETUP (Russian) needs the new argument. Tool count unchanged (30).
+
+### Verification (run in this worktree, the main checkout untouched)
+
+- Full api suite: **3210 passed, 3 deselected** (baseline 3172; +38 new tests), 5 min 20 s.
+- `uvx ruff@0.17.2 check .` clean; `format --check .` clean (242 files).
+- Alembic on a temp DB (scratchpad): `upgrade head` 0001→0016, `alembic check` "No new upgrade operations detected", `heads` = `0016 (head)` (one head).
+- Load test `pytest -m load -q src/tests/load`: 3 passed (28 s).
+- `npm --prefix ui run build` (tsc -b + vite) passed against the regenerated client, with Fixer B's in-flight `PostTeamReport` edits present in the tree.
