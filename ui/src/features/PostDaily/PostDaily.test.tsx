@@ -312,6 +312,21 @@ describe('PostDailyForm: save problems keep the text', () => {
     await waitFor(() => expect(field('Help')).toHaveFocus())
   })
 
+  it('marks a field whose key has leading zeros against the normalised key the server answers', async () => {
+    renderForm([myDaily(null)], [error(422, 'unknown_ticket_keys', { keys: ['UL-99'] })])
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Blocker' }), {
+      target: { value: 'Жду UL-0099' },
+    })
+    fireEvent.change(field('Progress'), { target: { value: 'UL-990 готов' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Post daily' }))
+    await screen.findByText(
+      "Some ticket keys in your daily don't exist. Fix or remove them, then post again.",
+    )
+    expect(field('Blocker')).toHaveAttribute('aria-invalid', 'true')
+    expect(field('Progress')).not.toHaveAttribute('aria-invalid')
+    await waitFor(() => expect(field('Blocker')).toHaveFocus())
+  })
+
   it('offers Copy my text and Reload daily on a 409 stale_daily', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })

@@ -12,6 +12,7 @@ import {
   type DailyPost,
   type MyDailyResponse,
 } from '@/entities/Daily'
+import { parseTicketRef } from '@/entities/Ticket'
 import { errorMessage, getErrorCode, getErrorExtra, getErrorKeys } from '@/shared/api'
 
 const { Title, Text } = Typography
@@ -65,11 +66,17 @@ const sameValues = (a: Values, b: Values) =>
 
 const isField = (v: unknown): v is Field => v === 'progress' || v === 'blocker' || v === 'help'
 
-// The same `UL-n` tokens the server checks (case-insensitive), compared upper-cased: the report
-// editor's rule, kept here because a feature never imports another feature (FSD).
+// The same `UL-n` tokens the server checks (case-insensitive): the report editor's rule, kept here
+// because a feature never imports another feature (FSD). Compared as ticket ids, not as text: the
+// server answers normalised keys, so a typed `UL-0099` comes back as `UL-99`.
 const KEY_RE = /UL-\d+/gi
-const holdsAnyKey = (text: string, keys: Set<string>) =>
-  (text.match(KEY_RE) ?? []).some((k) => keys.has(k.toUpperCase()))
+const keyIds = (keys: readonly string[]) =>
+  new Set(keys.map(parseTicketRef).filter((id): id is number => id !== null))
+const holdsAnyKey = (text: string, ids: Set<number>) =>
+  (text.match(KEY_RE) ?? []).some((k) => {
+    const id = parseTicketRef(k)
+    return id !== null && ids.has(id)
+  })
 
 // The local line for `unknown_ticket_keys` (U33): the shared copy says "your report".
 const UNKNOWN_KEYS_LINE =
@@ -210,10 +217,7 @@ const DailyFields = ({ daily, refetch }: FieldsProps) => {
 
   const focusField = (field: Field) => fieldRefs.current[field]?.focus()
 
-  const keySet =
-    problem?.code === 'unknown_ticket_keys'
-      ? new Set(problem.keys.map((k) => k.toUpperCase()))
-      : null
+  const keySet = problem?.code === 'unknown_ticket_keys' ? keyIds(problem.keys) : null
   const inError = (field: Field) =>
     (problem?.code === 'daily_too_long' && problem.field === field) ||
     (keySet !== null && holdsAnyKey(values[field], keySet))
@@ -264,8 +268,8 @@ const DailyFields = ({ daily, refetch }: FieldsProps) => {
       } else if (code === 'unknown_ticket_keys') {
         const keys = getErrorKeys(e)
         setProblem({ code, keys })
-        const upper = new Set(keys.map((k) => k.toUpperCase()))
-        const first = SECTIONS.find((s) => holdsAnyKey(values[s.field], upper))
+        const ids = keyIds(keys)
+        const first = SECTIONS.find((s) => holdsAnyKey(values[s.field], ids))
         if (first) focusField(first.field)
       } else if (code === 'stale_daily' && isNewDay(e)) {
         // The server's day turned before the form noticed: the revision was yesterday's. Keep
