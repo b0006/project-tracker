@@ -882,3 +882,32 @@ async def test_turning_telegram_back_on_sends_no_old_dm(client, lead, member, lo
     assert api.sent_to(MEMBER_CHAT) == []
     (row,) = await dm_rows()
     assert (row.status, row.last_error, row.body_html) == ("failed", "expired", None)
+
+
+async def test_a_digest_that_fails_to_render_fails_its_rows_and_the_next_chat_goes(
+    client, lead, member, bob, login, monkeypatch: pytest.MonkeyPatch
+):
+    """review round 2 R2-IN-07: the digest is built inside the send guard. A render that raises
+    fails that user's rows `render` (bodies nulled) instead of leaving them `sending`, and the
+    step goes on to the next chat."""
+    await seed_state()
+    await link(member, MEMBER_CHAT)
+    await link(bob, BOB_CHAT)
+    await _queue(client, await _signed_in(client, login, lead), [member, bob])
+    real_digest = tg_outbox.digest
+    calls = []
+
+    def flaky_digest(bodies, **kwargs):
+        calls.append(len(bodies))
+        if len(calls) == 1:
+            raise ValueError("boom")
+        return real_digest(bodies, **kwargs)
+
+    monkeypatch.setattr(tg_outbox, "digest", flaky_digest)
+    api = FakeBotApi()
+    await tick(api)
+    (row,) = await _rows_of(member)
+    assert (row.status, row.last_error, row.body_html) == ("failed", "render", None)
+    (other,) = await _rows_of(bob)
+    assert other.status == "sent"
+    assert api.sent_to(MEMBER_CHAT) == [] and len(api.sent_to(BOB_CHAT)) == 1

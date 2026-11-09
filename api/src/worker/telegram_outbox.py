@@ -142,6 +142,23 @@ async def _send(client: TelegramClient, message: dict[str, object]) -> TgResult:
         return TgResult("ambiguous", "client")
 
 
+async def _render_and_send(
+    client: TelegramClient, claim: telegram_outbox_service.DmClaim
+) -> TgResult:
+    """Build the digest and send it. The digest is built inside the guard (R2-IN-07): a claimed
+    unit always gets a result, so a render that raises fails these rows `render` (logged with
+    the user id and the exception class only) instead of leaving them `sending` until the
+    lease runs out and claiming them again every tick."""
+    if not claim.bodies:
+        return TgResult("permanent", "empty")
+    try:
+        message = _message(claim)
+    except Exception as exc:  # the class name only, never a body
+        log.warning("telegram: DM to user %s not rendered: %s", claim.user_id, type(exc).__name__)
+        return TgResult("permanent", "render")
+    return await _send(client, message)
+
+
 def _wall(now: datetime) -> datetime:
     """The real time, never before the tick's `now` (outbox WR-06): the tick's `now` is taken
     before the inbox and the mail outbox ran, which can be 30 s earlier. `sent_at`, the lease,
@@ -245,10 +262,7 @@ async def send_step(
             await db.commit()
         if claim is None:
             break
-        if not claim.bodies:
-            result = TgResult("permanent", "empty")
-        else:
-            result = await _send(client, _message(claim))  # [no txn] the network call
+        result = await _render_and_send(client, claim)  # [no txn] the network call
         await asyncio.shield(_record_dm(session_factory, claim, result, now=now))
         outcome = result.outcome
         if outcome == "ok":
