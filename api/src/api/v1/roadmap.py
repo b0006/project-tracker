@@ -2,8 +2,9 @@
 
 A thin adapter over `roadmap_service`, which owns every rule and the read model MCP shares.
 Reads are for any active user; writes are lead-only, checked in the service before any parse
-(ADR 0010), so MCP and the CLI get the same answer. Only writes commit (adapters commit, services
-flush); the reads write nothing.
+(ADR 0010), so MCP and the CLI get the same answer. Writes commit (adapters commit, services
+flush); the phase detail, whose ticket rows carry cycle badges, runs `ensure_current` and commits
+like every ticket read; the other reads write nothing.
 
 The handler names drive the generated hooks (`getRoadmap`, `listPhases`, `getPhase`,
 `createPhase`, `updatePhase`, `deletePhase`, `importRoadmap`), which collide with no hand-written endpoint. The service module is imported whole
@@ -37,7 +38,7 @@ from ...schemas import (
     phase_row,
     roadmap_response,
 )
-from ...services import roadmap_service
+from ...services import cycle_service, roadmap_service
 from ...services.authz import require_lead
 from .ticket_responses import tickets_to_responses
 
@@ -49,8 +50,13 @@ _PHASE_NUM = Path(description="Phase number like 5, 5.2 or 999.4")
 
 
 async def _detail_response(db: AsyncSession, num: str) -> PhaseDetail:
+    """The phase with its tickets. Ticket rows carry cycle badges, so this runs the lazy cycle
+    lifecycle first and commits it, as every ticket read does (D-12, ADR 0014)."""
+    await cycle_service.ensure_current(db)  # badges never a week stale
     view = await roadmap_service.detail(db, num)
-    return phase_detail(view, await tickets_to_responses(db, view.tickets))
+    out = phase_detail(view, await tickets_to_responses(db, view.tickets))
+    await db.commit()  # persist any lazy close
+    return out
 
 
 @router.get("/roadmap", response_model=RoadmapResponse)

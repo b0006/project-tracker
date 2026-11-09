@@ -8,14 +8,17 @@ phase on every row, and the phase lists the ticket and counts it in its progress
 from __future__ import annotations
 
 import re
+from datetime import UTC, datetime
 
 import pytest
+import time_machine
 from httpx import AsyncClient
 from sqlalchemy import func, select
 
 from src import mcp_server as m
 from src.core.db import SessionLocal
-from src.models import ActivityEvent, Notification, Ticket
+from src.models import ActivityEvent, Cycle, Notification, Ticket, User
+from src.services import roadmap_service, ticket_service
 
 BASE = "/api/v1"
 
@@ -411,3 +414,60 @@ async def test_mcp_phase_as_a_json_number_is_refused_over_the_protocol(
     assert await _phase_events(t["id"]) == []
     async with SessionLocal() as db:
         assert (await db.execute(select(func.count()).select_from(Ticket))).scalar_one() == 1
+
+
+# ── WR-01 (api-surface) / IN-03 (api-engine): the phase detail rolls the week forward ─
+
+
+THURSDAY_W45 = datetime(2026, 11, 5, 9, tzinfo=UTC)
+MONDAY_W46 = datetime(2026, 11, 8, 21, 0, 1, tzinfo=UTC)  # just after Monday 00:00 MSK
+
+
+async def _started_ticket_in_last_week(lead) -> None:
+    """Phase 5.2 with one IN_PROGRESS ticket, which joins the W45 cycle."""
+    with time_machine.travel(THURSDAY_W45, tick=False):
+        async with SessionLocal() as db:
+            boss = await db.get(User, lead.id)
+            phase = await roadmap_service.create_phase(db, actor=boss, data=dict(PHASE_52))
+            await ticket_service.create_ticket(
+                db,
+                actor=boss,
+                title="Started last week",
+                body_md="",
+                area="BACKEND",
+                status="IN_PROGRESS",
+                priority="MEDIUM",
+                type="TASK",
+                assignees=[],
+                labels=[],
+                due_date=None,
+                phase_id=phase.id,
+            )
+            await db.commit()
+
+
+async def _closed_weeks() -> list[str]:
+    async with SessionLocal() as db:
+        rows = await db.execute(select(Cycle).where(Cycle.status == "closed"))
+        return [c.key for c in rows.scalars()]
+
+
+async def test_rest_phase_detail_runs_the_lazy_close_and_commits(client: AsyncClient, lead, login):
+    await _started_ticket_in_last_week(lead)
+    with time_machine.travel(MONDAY_W46, tick=False):
+        auth = await login(client, lead.username)
+        r = await client.get(f"{BASE}/phases/5.2", headers=auth)
+    assert r.status_code == 200, r.text
+    row = r.json()["tickets"][0]
+    assert (row["cycle_key"], row["carry_count"]) == ("2026-W46", 1)
+    assert await _closed_weeks() == ["2026-W45"]  # committed, not rolled back
+
+
+async def test_mcp_get_phase_runs_the_lazy_close_and_commits(lead, as_user):
+    await _started_ticket_in_last_week(lead)
+    with time_machine.travel(MONDAY_W46, tick=False):
+        as_user(lead)
+        out = await m.get_phase("5.2")
+    row = out["tickets"][0]
+    assert (row["cycle"], row["carry_count"]) == ("2026-W46", 1)
+    assert await _closed_weeks() == ["2026-W45"]
