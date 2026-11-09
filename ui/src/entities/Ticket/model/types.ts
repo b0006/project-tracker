@@ -91,6 +91,9 @@ export interface TicketCreateBody {
   assignees?: number[]
   labels?: string[]
   due_date?: string | null
+  // The phase to create the ticket in (D-05; logs one PHASE_CHANGE {from: null, to}). Mirrors the
+  // OpenAPI `TicketCreate.phase_id`; an id that no phase has is 422 `unknown_phases`.
+  phase_id?: number | null
 }
 
 export interface TicketPatchBody {
