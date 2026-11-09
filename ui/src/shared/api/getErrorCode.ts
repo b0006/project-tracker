@@ -142,6 +142,13 @@ const ERROR_COPY: Record<string, string> = {
   revision_required: 'Reload the page and save again.',
   invalid_roadmap_file:
     "This file doesn't match the roadmap format. Fix the problems listed and try again.",
+  // ТЗ (Phase 5.3, UI-SPEC "Error code → copy map additions"). Details the body adds (`codes`,
+  // `errors`) come from getErrorExtra and render beside the line as React text, never
+  // interpolated into it.
+  invalid_tz_code: 'ТЗ codes look like TZ-CHAT-03.',
+  unknown_tz_items: "Some of these ТЗ items aren't in the tracker. Reload the page and try again.",
+  invalid_tz_refs: 'A ticket can link up to 30 ТЗ items.',
+  invalid_tz_file: "This file doesn't match the ТЗ format. Fix the problems listed and try again.",
   // The shared PayloadTooLargeError, not a roadmap code: the 2 MB roadmap line lives in
   // features/ImportRoadmap, which branches on this code itself.
   payload_too_large: 'This file is too large to upload.',
