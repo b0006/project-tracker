@@ -821,6 +821,35 @@ describe('PhaseEditor: edit', () => {
     ).toBeInTheDocument()
   })
 
+  it('puts invalid_phase on the field the server names', async () => {
+    renderEdit(detail(), {
+      write: { status: 422, body: { detail: 'x', code: 'invalid_phase', field: 'schedule' } },
+    })
+    const dialog = await openEdit()
+    type('Schedule (optional)', 'W3')
+    save(dialog)
+    const schedule = within(dialog)
+      .getByLabelText('Schedule (optional)')
+      .closest('.ant-form-item') as HTMLElement
+    expect(
+      await within(schedule).findByText('Keep the schedule under 100 characters.'),
+    ).toBeInTheDocument()
+  })
+
+  it('toasts the invalid_phase line when the field is not one the form has', async () => {
+    renderEdit(detail(), {
+      write: { status: 422, body: { detail: 'x', code: 'invalid_phase', field: 'tz_refs' } },
+    })
+    const dialog = await openEdit()
+    type('Goal', 'New goal')
+    save(dialog)
+    expect(
+      await screen.findByText(
+        "One of the phase's fields is too long or not allowed. Check it and save again.",
+      ),
+    ).toBeInTheDocument()
+  })
+
   it('shows a phase_cycle path on Depends on as text', async () => {
     renderEdit(detail(), {
       write: { status: 422, body: { detail: 'x', code: 'phase_cycle', path: ['5', '6', '5'] } },

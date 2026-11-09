@@ -35,6 +35,7 @@ import { CriteriaListEditor } from './CriteriaListEditor'
 import { MarkdownField } from './MarkdownField'
 import { markDoneConfirm, needsMarkDoneConfirm } from './markDoneConfirm'
 import {
+  COPY,
   bodyDiff,
   changedFields,
   composeTitle,
@@ -69,6 +70,20 @@ const SPLIT_NOTICE =
 const BACKLOG_NOTICE = 'Backlog items stay To do. Renumber it to schedule it again.'
 
 type Notice = 'split' | 'backlog' | null
+
+/**
+ * Server `invalid_phase` `field` → the form field it lands on and its line. The length fields
+ * reuse the client rule's copy (the server's limits are the same); the rest use the code's line.
+ */
+const INVALID_FIELD: Record<string, { name: keyof PhaseFormValues; text?: string }> = {
+  goal: { name: 'goal', text: COPY.goalTooLong },
+  notes_md: { name: 'notes_md', text: COPY.notesTooLong },
+  schedule: { name: 'schedule', text: COPY.scheduleTooLong },
+  area: { name: 'area', text: COPY.areaRequired },
+  success_criteria: { name: 'success_criteria' },
+  status: { name: 'status' },
+  optional: { name: 'optional' },
+}
 
 interface Props {
   mode: 'create' | 'edit'
@@ -280,6 +295,15 @@ const EditorDrawer = ({ mode, phase, phases: seed = [], open, onClose }: Props) 
       case 'invalid_spec_labels':
         setError('spec_labels', errorMessage(code))
         return
+      case 'invalid_phase': {
+        const target = typeof extra.field === 'string' ? INVALID_FIELD[extra.field] : undefined
+        // Status is hidden for a 999.x number, so its error stays a toast there.
+        if (target && !(target.name === 'status' && isBacklogNum(num))) {
+          setError(target.name, target.text ?? errorMessage(code))
+          return
+        }
+        break
+      }
     }
     const copy = errorMessage(code)
     message.error(copy === GENERIC_ERROR ? SAVE_FAILED : copy)
