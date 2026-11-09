@@ -21,5 +21,9 @@ export default defineConfig({
     // Node 25+ ships its own global localStorage, which shadows jsdom's and breaks the
     // theme tests ("Cannot read properties of undefined (reading 'clear')").
     execArgv: ['--no-experimental-webstorage'],
+    // AntD Drawer/Modal tests take 1–3 s each and hit the 5 s default when the full suite runs
+    // under load (seen in Phase 5.2's full runs: DocsPage, PhaseEditor, EditDoc). A slow test
+    // still fails, just not on scheduler noise.
+    testTimeout: 15_000,
   },
 })
