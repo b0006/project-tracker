@@ -939,6 +939,10 @@ describe('TzPage: jumps into Items', () => {
     const title = within(sections).getByRole('button', {
       name: 'Show items in CHAT: Каналы и сообщения',
     })
+    // `lang="ru"` on the Russian title only, not on the whole (partly English) name (IN-03).
+    expect(title).not.toHaveAttribute('lang')
+    expect(title).not.toHaveAttribute('aria-label')
+    expect(within(title).getByText('Каналы и сообщения')).toHaveAttribute('lang', 'ru')
     fireEvent.click(title)
     expect(urlParams().get('section')).toBe('CHAT')
     expect(urlParams().get('item')).toBeNull()

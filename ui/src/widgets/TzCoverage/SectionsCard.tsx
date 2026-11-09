@@ -1,6 +1,7 @@
 import { Card, Flex, theme, Typography } from 'antd'
 import { TzCode, TzStatusBar, type TzSectionRow } from '@/entities/TzItem'
 import { plural } from '@/shared/lib/plural'
+import { VisuallyHidden } from '@/shared/ui/VisuallyHidden'
 import { CountTitle } from './CountTitle'
 import { useCardBody } from './useCardBody'
 import './SectionsCard.css'
@@ -56,15 +57,16 @@ const SectionRow = ({
       <Flex vertical gap={8}>
         <Flex gap={8} align="baseline">
           {onShow ? (
+            // The name is "Show items in CHAT: Чат": the English part hidden, and `lang` on the
+            // Russian title only, so a screen reader reads each part in its own voice (U26).
             <button
               type="button"
               className="tz-section-title"
-              lang="ru"
-              aria-label={`Show items in ${section.code}: ${section.title}`}
               onClick={() => onShow(section.code)}
               style={titleStyle}
             >
-              {section.title}
+              <VisuallyHidden>{`Show items in ${section.code}:`}</VisuallyHidden>{' '}
+              <span lang="ru">{section.title}</span>
             </button>
           ) : (
             <span lang="ru" style={titleStyle}>
