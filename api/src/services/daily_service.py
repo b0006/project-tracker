@@ -32,6 +32,8 @@ SECTIONS = ("progress", "blocker", "help")
 MAX_SECTION = 2000
 HISTORY_DEFAULT_DAYS = 14
 HISTORY_MAX_DAYS = 31
+# A Friday report hint is the Blocker text on one line, at most this many characters (D-15).
+HINT_LIMIT = 200
 
 _SECTION_ORDER = {name: i for i, name in enumerate(SECTIONS)}
 # A day in a query string: strictly `YYYY-MM-DD`, ASCII digits (then `date.fromisoformat`).
@@ -516,7 +518,7 @@ async def blocker_hints(
     return [
         DailyHintView(
             day=p.day,
-            text=report_format.one_line_title(p.blocker_md),
+            text=report_format.one_line_title(p.blocker_md, limit=HINT_LIMIT),
             tickets=keys.get(p.id, []),
         )
         for p in posts

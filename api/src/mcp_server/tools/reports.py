@@ -68,7 +68,9 @@ async def draft_weekly_report(
     `revision`. Rules: keep one line per UL-n ticket; never add tickets or work that are not in
     the draft or in the member's own words; «Сложности» must be written by the member (ask them;
     if nothing got in the way they write «Нет»). `blocked_hints` are their BLOCKED tickets and
-    `github_hints` their own PRs waiting too long for review or failing CI: reminders for
+    `github_hints` their own PRs waiting too long for review or failing CI, and `daily_hints`
+    the Blocker texts of their own dailies from that week's seven team (TEAM_TZ) days, Monday
+    to Sunday, oldest first, each with its day and the UL-n keys it named: reminders for
     «Сложности», not text to paste. Submit only after the member agreed to the
     preview."""
     async with SessionLocal() as db:
@@ -99,6 +101,10 @@ async def draft_weekly_report(
                 for tid, title in view.blocked_hints
             ],
             "github_hints": [{"text": untrusted(h.text), "url": h.url} for h in view.github_hints],
+            "daily_hints": [
+                {"day": h.day.isoformat(), "text": untrusted(h.text), "tickets": list(h.tickets)}
+                for h in view.daily_hints
+            ],
             "rules": _RULES,
         }
 

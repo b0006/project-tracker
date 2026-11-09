@@ -64,13 +64,13 @@ def key_number(digits: str, *, max_digits: int) -> int | None:
     return int(significant)
 
 
-def one_line_title(title: str) -> str:
+def one_line_title(title: str, limit: int = TITLE_LIMIT) -> str:
     """The title on one line (any run of whitespace, newlines included, becomes one space), cut
-    to `TITLE_LIMIT` characters with a trailing `…` when it was longer."""
+    to `limit` characters (default `TITLE_LIMIT`) with a trailing `…` when it was longer."""
     flat = " ".join(title.split())
-    if len(flat) <= TITLE_LIMIT:
+    if len(flat) <= limit:
         return flat
-    return flat[: TITLE_LIMIT - 1] + _ELLIPSIS
+    return flat[: limit - 1] + _ELLIPSIS
 
 
 def draft_line(ticket_id: int, title: str, suffix: str = "") -> str:
