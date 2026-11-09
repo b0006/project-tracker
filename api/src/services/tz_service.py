@@ -383,13 +383,14 @@ async def set_status(db: AsyncSession, *, actor: Actor, code: object, status: ob
 
 # ── The ТЗ importer (TZ-01, TZ-03, D-04, D-11, D-12) ──────────────────────────
 
-_INVALID_FILE_DETAIL = "This file doesn't match the ТЗ format."
+# The 422 `invalid_tz_file` detail; the REST adapter uses it for a body that is not JSON.
+INVALID_FILE_DETAIL = "This file doesn't match the ТЗ format."
 
 
 def _invalid_file(errors: list[dict[str, str]]) -> UnprocessableError:
     return UnprocessableError(
         "invalid_tz_file",
-        _INVALID_FILE_DETAIL,
+        INVALID_FILE_DETAIL,
         extra={"errors": errors[: roadmap_service.MAX_IMPORT_ERRORS]},
     )
 
@@ -531,7 +532,7 @@ async def import_tz(
         measured = "The ТЗ document, as compact JSON,"
     if size > roadmap_service.MAX_DOCUMENT_BYTES:
         raise PayloadTooLargeError(
-            "payload_too_large", f"{measured} is over 2 MB (2,097,152 bytes)."
+            "payload_too_large", f"{measured} is over {roadmap_service.DOCUMENT_CAP_TEXT}."
         )
     try:
         parsed = TzFile.model_validate(document)

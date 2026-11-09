@@ -140,24 +140,14 @@ async def delete_phase(
 
 
 # The import body is read by hand (WR-04), so a member is refused before anything is read and a
-# large body is refused before it is held in memory or parsed; the reader is shared with the ТЗ
-# import (`import_body.py`). The cap is the 2 MB file cap plus a little room for the
-# `{"document": …, "apply": …}` envelope; the service then measures the document itself against
-# the 2 MB cap (IN-04), so only the file counts there.
-MAX_IMPORT_REQUEST_BYTES = roadmap_service.MAX_DOCUMENT_BYTES + 4096
-# The real file nests 5 levels deep; anything far deeper is refused before any recursive walk.
-MAX_IMPORT_JSON_DEPTH = import_body.IMPORT_JSON_DEPTH
-# IN-02 (round 2): this cap measures the request as sent (pretty-printed or not), so it says so;
-# the service's own message is about the document.
-_TOO_LARGE = (
-    f"The request is over {MAX_IMPORT_REQUEST_BYTES:,} bytes: the 2 MB roadmap file cap "
-    "(2,097,152 bytes) plus 4 KB for the request envelope. Send the file as compact JSON."
-)
+# large body is refused before it is held in memory or parsed; the reader, its request cap and
+# its 413 wording are shared with the ТЗ import (`import_body.py`).
+_TOO_LARGE = import_body.too_large_detail("roadmap file cap")
 
 
 async def _read_import_body(request: Request) -> bytes:
     return await import_body.read_capped_body(
-        request, max_bytes=MAX_IMPORT_REQUEST_BYTES, too_large_detail=_TOO_LARGE
+        request, max_bytes=import_body.MAX_IMPORT_REQUEST_BYTES, too_large_detail=_TOO_LARGE
     )
 
 
@@ -169,7 +159,7 @@ def _parse_import_body(raw: bytes) -> RoadmapImportRequest:
         raw,
         RoadmapImportRequest,
         code="invalid_roadmap_file",
-        detail="This file doesn't match the roadmap format.",
+        detail=roadmap_service.INVALID_FILE_DETAIL,
     )
 
 

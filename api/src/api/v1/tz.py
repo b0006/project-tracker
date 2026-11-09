@@ -37,7 +37,7 @@ from ...schemas import (
     tz_item_row,
     tz_overview_response,
 )
-from ...services import roadmap_service, tz_service
+from ...services import tz_service
 from ...services.authz import require_lead
 from . import import_body
 
@@ -120,14 +120,9 @@ async def update_tz_item(
     return tz_item_row(view)
 
 
-# The ТЗ is part of the roadmap file, so the import takes the same file under the same caps: the
-# 2 MB document plus 4 KB for the `{"document": …, "apply": …}` envelope.
-MAX_IMPORT_REQUEST_BYTES = roadmap_service.MAX_DOCUMENT_BYTES + 4096
-_TOO_LARGE = (
-    f"The request is over {MAX_IMPORT_REQUEST_BYTES:,} bytes: the 2 MB file cap "
-    "(2,097,152 bytes) plus 4 KB for the request envelope. Send the file as compact JSON."
-)
-_INVALID_FILE_DETAIL = "This file doesn't match the ТЗ format."
+# The ТЗ is part of the roadmap file, so the import takes the same file under the same caps
+# (`import_body.MAX_IMPORT_REQUEST_BYTES`: the 2 MB document plus the envelope).
+_TOO_LARGE = import_body.too_large_detail("file cap")
 
 
 @router.post(
@@ -169,10 +164,10 @@ async def import_tz(
     # End the sign-in read's BEGIN IMMEDIATE, so the write lock is never held during the upload.
     await db.commit()
     raw = await import_body.read_capped_body(
-        request, max_bytes=MAX_IMPORT_REQUEST_BYTES, too_large_detail=_TOO_LARGE
+        request, max_bytes=import_body.MAX_IMPORT_REQUEST_BYTES, too_large_detail=_TOO_LARGE
     )
     data = import_body.parse_import_envelope(
-        raw, TzImportRequest, code="invalid_tz_file", detail=_INVALID_FILE_DETAIL
+        raw, TzImportRequest, code="invalid_tz_file", detail=tz_service.INVALID_FILE_DETAIL
     )
     # A new transaction: re-read the lead, so a role change during the upload is what counts; a
     # user row gone meanwhile fails closed.

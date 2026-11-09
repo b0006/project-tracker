@@ -405,8 +405,9 @@ def _read_roadmap_file(path: Path) -> tuple[object, int]:
         if path.stat().st_size > roadmap_service.MAX_DOCUMENT_BYTES:
             raise PayloadTooLargeError(
                 "payload_too_large",
-                "The file on disk is over 2 MB (2,097,152 bytes). The CLI counts the file as it "
-                "is, whitespace included: save it as compact JSON to bring it under the cap.",
+                f"The file on disk is over {roadmap_service.DOCUMENT_CAP_TEXT}. The CLI counts "
+                "the file as it is, whitespace included: save it as compact JSON to bring it "
+                "under the cap.",
             )
         raw = path.read_bytes()
     except OSError:
@@ -521,15 +522,17 @@ def _read_tz_file(path: Path) -> tuple[object, int]:
         if len(raw) > cap:
             raise PayloadTooLargeError(
                 "payload_too_large",
-                "The input on stdin is over 2 MB (2,097,152 bytes). Send the file as compact JSON.",
+                f"The input on stdin is over {roadmap_service.DOCUMENT_CAP_TEXT}. Send the file "
+                "as compact JSON.",
             )
     else:
         try:
             if path.stat().st_size > cap:
                 raise PayloadTooLargeError(
                     "payload_too_large",
-                    "The file on disk is over 2 MB (2,097,152 bytes). The CLI counts the file as "
-                    "it is, whitespace included: save it as compact JSON to bring it under the cap.",
+                    f"The file on disk is over {roadmap_service.DOCUMENT_CAP_TEXT}. The CLI "
+                    "counts the file as it is, whitespace included: save it as compact JSON to "
+                    "bring it under the cap.",
                 )
             raw = path.read_bytes()
         except OSError:

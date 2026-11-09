@@ -925,7 +925,7 @@ async def test_an_oversize_body_is_413_before_it_is_parsed(client: AsyncClient, 
         headers={**lead_auth, "Content-Type": "application/json"},
     )
     assert r.status_code == 413, r.text
-    assert route.MAX_IMPORT_REQUEST_BYTES < 2_097_152 + 8192
+    assert route.import_body.MAX_IMPORT_REQUEST_BYTES < 2_097_152 + 8192
 
 
 async def test_a_lead_whose_row_is_gone_after_the_upload_is_403(
