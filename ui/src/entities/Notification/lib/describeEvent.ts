@@ -81,6 +81,9 @@ const describeGitLink = (p: Record<string, unknown>): string => {
       return subject ? `unlinked ${subject}` : fallback
     case 'linked_manually':
       return pr ? `linked PR #${pr} by hand` : fallback
+    case 'review_requested':
+      // Phase 6 D-07: GitHub asked the notified teammate to review this PR.
+      return pr ? `PR #${pr}: review requested` : fallback
     case 'review_changed': {
       const word = REVIEW_WORD[String(p.review)]
       return pr && word ? `PR #${pr}: ${word}` : fallback
