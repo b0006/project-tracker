@@ -1,0 +1,75 @@
+/**
+ * Daily times in team time (D-11, UI-SPEC U12). The server sends the team's IANA zone (`tz`, the
+ * `TEAM_TZ` name) with every daily read, and every daily time is shown in it, so a teammate whose
+ * browser sits in another zone still reads the due time as "13:00" and a post as "10:42". No date
+ * library: `Intl` only.
+ */
+
+/**
+ * The `HH:mm` (24-hour) of a server timestamp in the team's zone, e.g. `10:42` for
+ * `2026-11-10T07:42:00Z` in `Europe/Moscow`. With no zone the browser's is used (an old server
+ * without `tz`). An unparseable value comes back unchanged.
+ */
+export const formatTeamTime = (iso: string, tz?: string): string => {
+  const at = new Date(iso)
+  if (Number.isNaN(at.getTime())) return iso
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone: tz || undefined,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(at)
+}
+
+/**
+ * The zone's name for the page header: the last IANA segment with `_` as a space
+ * (`Europe/Moscow` → `Moscow`, `America/New_York` → `New York`); `''` for no zone.
+ */
+export const teamZoneLabel = (tz?: string): string => {
+  if (!tz) return ''
+  const last = tz.split('/').pop() ?? ''
+  return last.replace(/_/g, ' ')
+}
+
+const WEEKDAY_MONTH_DAY = new Intl.DateTimeFormat('en-US', {
+  weekday: 'short',
+  month: 'short',
+  day: 'numeric',
+  timeZone: 'UTC',
+})
+
+// A server `YYYY-MM-DD` day (already in TEAM_TZ) as a UTC date, so the browser's zone never
+// shifts it (the `formatTeamDay` rule); null for a malformed or impossible day.
+const parseDay = (value: string): Date | null => {
+  const parts = value.split('-')
+  if (parts.length !== 3 || parts.some((p) => !/^\d+$/.test(p))) return null
+  const [y, m, d] = parts.map(Number)
+  const date = new Date(Date.UTC(y, m - 1, d))
+  if (date.getUTCFullYear() !== y || date.getUTCMonth() !== m - 1 || date.getUTCDate() !== d) {
+    return null
+  }
+  return date
+}
+
+/** A server day as `Wed, Nov 11`; a malformed day comes back unchanged. */
+export const formatDayShort = (day: string): string => {
+  const date = parseDay(day)
+  return date ? WEEKDAY_MONTH_DAY.format(date) : day
+}
+
+/**
+ * True when `now` is at or past `dueAt` and `day` (the server's team day) is Monday to Friday:
+ * the only case the "not posted" line turns warning (D-11). Never a "late" label; at the weekend
+ * the line stays secondary.
+ */
+export const isAfterDueOnWeekday = (
+  day: string,
+  dueAt: string,
+  now: Date = new Date(),
+): boolean => {
+  const date = parseDay(day)
+  const due = new Date(dueAt).getTime()
+  if (!date || Number.isNaN(due)) return false
+  const weekday = date.getUTCDay()
+  return weekday >= 1 && weekday <= 5 && now.getTime() >= due
+}

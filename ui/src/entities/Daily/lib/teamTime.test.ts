@@ -1,0 +1,84 @@
+import { afterEach, describe, expect, it } from 'vitest'
+import { formatDayShort, formatTeamTime, isAfterDueOnWeekday, teamZoneLabel } from './teamTime'
+
+const ORIGINAL_TZ = process.env.TZ
+
+afterEach(() => {
+  if (ORIGINAL_TZ === undefined) delete process.env.TZ
+  else process.env.TZ = ORIGINAL_TZ
+})
+
+describe('formatTeamTime', () => {
+  it('shows a server timestamp in the team zone, 24-hour', () => {
+    expect(formatTeamTime('2026-11-10T07:42:00Z', 'Europe/Moscow')).toBe('10:42')
+    expect(formatTeamTime('2026-11-10T10:00:00Z', 'Europe/Moscow')).toBe('13:00')
+    expect(formatTeamTime('2026-11-10T21:05:00Z', 'Europe/Moscow')).toBe('00:05')
+  })
+
+  it('reads the same in a browser at America/Chicago', () => {
+    process.env.TZ = 'America/Chicago'
+    // The process zone really moved: a plain local format would read 01:42.
+    expect(new Date('2026-11-10T07:42:00Z').getHours()).toBe(1)
+    expect(formatTeamTime('2026-11-10T07:42:00Z', 'Europe/Moscow')).toBe('10:42')
+    expect(formatTeamTime('2026-11-10T10:00:00Z', 'Europe/Moscow')).toBe('13:00')
+  })
+
+  it('falls back to the browser zone without a tz, and returns junk unchanged', () => {
+    process.env.TZ = 'UTC'
+    expect(formatTeamTime('2026-11-10T07:42:00Z')).toBe('07:42')
+    expect(formatTeamTime('2026-11-10T07:42:00Z', '')).toBe('07:42')
+    expect(formatTeamTime('not a time', 'Europe/Moscow')).toBe('not a time')
+  })
+})
+
+describe('teamZoneLabel', () => {
+  it('names the zone by its last IANA segment', () => {
+    expect(teamZoneLabel('Europe/Moscow')).toBe('Moscow')
+    expect(teamZoneLabel('America/New_York')).toBe('New York')
+    expect(teamZoneLabel('America/Argentina/Buenos_Aires')).toBe('Buenos Aires')
+    expect(teamZoneLabel('UTC')).toBe('UTC')
+    expect(teamZoneLabel('')).toBe('')
+    expect(teamZoneLabel(undefined)).toBe('')
+  })
+})
+
+describe('formatDayShort', () => {
+  it('formats a server day as weekday, month and day', () => {
+    expect(formatDayShort('2026-11-11')).toBe('Wed, Nov 11')
+    expect(formatDayShort('2026-11-14')).toBe('Sat, Nov 14')
+  })
+
+  it('never shifts the day in a browser west of UTC', () => {
+    process.env.TZ = 'America/Chicago'
+    expect(formatDayShort('2026-11-11')).toBe('Wed, Nov 11')
+  })
+
+  it('returns a malformed day unchanged', () => {
+    expect(formatDayShort('2026-02-30')).toBe('2026-02-30')
+    expect(formatDayShort('soon')).toBe('soon')
+  })
+})
+
+describe('isAfterDueOnWeekday', () => {
+  const due = '2026-11-11T10:00:00Z'
+
+  it('is false before the due time and true from it on a weekday', () => {
+    expect(isAfterDueOnWeekday('2026-11-11', due, new Date('2026-11-11T09:59:00Z'))).toBe(false)
+    expect(isAfterDueOnWeekday('2026-11-11', due, new Date('2026-11-11T10:00:00Z'))).toBe(true)
+    expect(isAfterDueOnWeekday('2026-11-11', due, new Date('2026-11-11T15:00:00Z'))).toBe(true)
+  })
+
+  it('is false at the weekend whatever the time', () => {
+    expect(
+      isAfterDueOnWeekday('2026-11-14', '2026-11-14T10:00:00Z', new Date('2026-11-14T15:00:00Z')),
+    ).toBe(false)
+    expect(
+      isAfterDueOnWeekday('2026-11-15', '2026-11-15T10:00:00Z', new Date('2026-11-15T15:00:00Z')),
+    ).toBe(false)
+  })
+
+  it('is false for a malformed day or due time', () => {
+    expect(isAfterDueOnWeekday('soon', due, new Date('2026-11-11T15:00:00Z'))).toBe(false)
+    expect(isAfterDueOnWeekday('2026-11-11', 'x', new Date('2026-11-11T15:00:00Z'))).toBe(false)
+  })
+})

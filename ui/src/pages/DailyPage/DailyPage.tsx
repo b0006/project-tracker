@@ -1,4 +1,10 @@
 import { Flex, Typography, theme } from 'antd'
+import {
+  formatDayShort,
+  formatTeamTime,
+  teamZoneLabel,
+  useGetMyDailyQuery,
+} from '@/entities/Daily'
 import { PostDailyForm } from '@/features/PostDaily'
 import { APP_NAME } from '@/shared/const/app'
 import { useDocumentTitle } from '@/shared/lib/hooks'
@@ -13,12 +19,24 @@ const { Title, Text } = Typography
 export const DailyPage = () => {
   useDocumentTitle(`Daily · ${APP_NAME}`)
   const { token } = theme.useToken()
+  // The same `GET /daily/me` the form reads (one request): the team day, due time and zone.
+  const { data } = useGetMyDailyQuery()
+  const zone = teamZoneLabel(data?.tz)
   return (
     <Flex vertical gap={24}>
       <div style={{ minWidth: 0 }}>
-        <Title level={3} style={{ margin: 0 }}>
-          Daily
-        </Title>
+        <Flex align="baseline" gap={8} wrap>
+          <Title level={3} style={{ margin: 0 }}>
+            Daily
+          </Title>
+          {data && (
+            // Every daily time in TEAM_TZ, the zone named once here (U12).
+            <Text type="secondary">
+              {formatDayShort(data.day)} · due {formatTeamTime(data.due_at, data.tz)}
+              {zone ? ` ${zone} time` : ''}
+            </Text>
+          )}
+        </Flex>
         <Text type="secondary" style={{ display: 'block', fontSize: token.fontSizeSM }}>
           Progress, blockers and help, written once a day instead of a meeting. Mention tickets as
           UL-41.

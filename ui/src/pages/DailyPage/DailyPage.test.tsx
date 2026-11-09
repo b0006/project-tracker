@@ -125,6 +125,22 @@ describe('DailyPage', () => {
     expect(requests.map((r) => r.path)).toContain('/daily/me')
   })
 
+  it('names the team day and the due time in team time in the title row', async () => {
+    renderPage({ ...myDaily(null), day: '2026-11-11', due_at: '2026-11-11T10:00:00Z' })
+    expect(await screen.findByText('Wed, Nov 11 · due 13:00 Moscow time')).toBeInTheDocument()
+    expect(screen.queryByText(/late/i)).not.toBeInTheDocument()
+  })
+
+  it('names the zone from the response tz', async () => {
+    renderPage({
+      ...myDaily(null),
+      day: '2026-11-11',
+      tz: 'America/New_York',
+      due_at: '2026-11-11T18:00:00Z',
+    })
+    expect(await screen.findByText('Wed, Nov 11 · due 13:00 New York time')).toBeInTheDocument()
+  })
+
   it('posts a first daily with the three texts and no day, then says Daily posted.', async () => {
     renderPage(myDaily(null), post({ progress: 'Сделал UL-41', revision: 1 }))
     const progress = await screen.findByRole('textbox', { name: 'Progress' })

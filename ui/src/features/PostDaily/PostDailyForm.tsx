@@ -1,6 +1,8 @@
 import { useId, useState } from 'react'
 import { App, Button, Card, Flex, Input, Skeleton, Typography, theme } from 'antd'
 import {
+  formatTeamTime,
+  isAfterDueOnWeekday,
   useGetMyDailyQuery,
   usePutMyDailyMutation,
   type DailyPost,
@@ -54,6 +56,45 @@ const valuesOf = (post: DailyPost | null): Values => ({
   help: post?.help ?? '',
 })
 
+const sameValues = (a: Values, b: Values) =>
+  a.progress === b.progress && a.blocker === b.blocker && a.help === b.help
+
+/**
+ * The line over the fields (D-11, UI-SPEC "Saved state" / "Not posted"), every time in team time:
+ * "Posted 10:42 · editable until midnight" (+ " · edited 11:05"), or, with no post, "Due 13:00."
+ * before the due time and "Not posted yet · due 13:00" after it. Only a weekday past the due time
+ * turns warning; nothing ever calls a post overdue.
+ */
+const StatusLine = ({ daily, post }: { daily: MyDailyResponse; post: DailyPost | null }) => {
+  const { token } = theme.useToken()
+  const style = { fontSize: token.fontSizeSM }
+  const at = (iso: string) => formatTeamTime(iso, daily.tz)
+  if (post) {
+    const edited = new Date(post.updated_at).getTime() !== new Date(post.posted_at).getTime()
+    return (
+      <Text type="secondary" style={style}>
+        Posted {at(post.posted_at)} · editable until midnight
+        {edited ? ` · edited ${at(post.updated_at)}` : ''}
+      </Text>
+    )
+  }
+  const now = new Date()
+  const due = at(daily.due_at)
+  if (now.getTime() < new Date(daily.due_at).getTime()) {
+    return (
+      <Text type="secondary" style={style}>
+        Due {due}.
+      </Text>
+    )
+  }
+  const warn = isAfterDueOnWeekday(daily.day, daily.due_at, now)
+  return (
+    <Text type={warn ? 'warning' : 'secondary'} style={style}>
+      Not posted yet · due {due}
+    </Text>
+  )
+}
+
 /** The fields, initialised once from what `GET /daily/me` returned. */
 const DailyFields = ({ initial }: { initial: MyDailyResponse }) => {
   const { message } = App.useApp()
@@ -62,6 +103,8 @@ const DailyFields = ({ initial }: { initial: MyDailyResponse }) => {
   const [post, setPost] = useState<DailyPost | null>(initial.post)
   const [values, setValues] = useState<Values>(() => valuesOf(initial.post))
   const [putMyDaily, { isLoading: saving }] = usePutMyDailyMutation()
+  // Dirty against what the server holds: the loaded or last saved post (empty with none).
+  const dirty = !sameValues(values, valuesOf(post))
 
   const save = async () => {
     if (saving) return
@@ -83,6 +126,7 @@ const DailyFields = ({ initial }: { initial: MyDailyResponse }) => {
 
   return (
     <Flex vertical gap={16}>
+      <StatusLine daily={initial} post={post} />
       {SECTIONS.map((s) => {
         const headingId = `${baseId}-${s.field}-title`
         const helperId = `${baseId}-${s.field}-helper`
@@ -109,10 +153,21 @@ const DailyFields = ({ initial }: { initial: MyDailyResponse }) => {
           </Flex>
         )
       })}
-      <Flex>
-        <Button type="primary" loading={saving} onClick={() => void save()}>
+      <Flex align="center" gap={16} wrap>
+        {/* Save daily only once something changed (U18); Post daily stays enabled. */}
+        <Button
+          type="primary"
+          loading={saving}
+          disabled={post !== null && !dirty}
+          onClick={() => void save()}
+        >
           {post ? 'Save daily' : 'Post daily'}
         </Button>
+        {dirty && (
+          <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
+            Unsaved changes
+          </Text>
+        )}
       </Flex>
     </Flex>
   )
@@ -120,8 +175,8 @@ const DailyFields = ({ initial }: { initial: MyDailyResponse }) => {
 
 /**
  * Today's daily for the signed-in user (D-10, D-13; UI-SPEC "Daily page", Interaction Contract 7):
- * Progress, Blocker and Help, saved only by the button (no autosave). 05.4-10 adds the due and
- * saved lines and every save and load error state.
+ * Progress, Blocker and Help, saved only by the button (no autosave), with the due, saved and
+ * edited lines in team time.
  */
 export const PostDailyForm = () => {
   const { data, isLoading } = useGetMyDailyQuery()
