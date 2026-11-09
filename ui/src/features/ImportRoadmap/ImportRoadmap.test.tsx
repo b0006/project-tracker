@@ -55,7 +55,11 @@ const DOCUMENT = { phases: [{ num: '1', title: 'Основа — вход' }], b
 // A File whose `text()` and `size` are under the test's control (jsdom's Blob may lack text()).
 const fileOf = (name: string, content: string, size?: number) => {
   const file = new File([content], name, { type: 'application/json' })
-  Object.defineProperty(file, 'text', { value: () => Promise.resolve(content) })
+  Object.defineProperty(file, 'text', {
+    value: () => Promise.resolve(content),
+    configurable: true,
+    writable: true,
+  })
   if (size !== undefined) Object.defineProperty(file, 'size', { value: size })
   return file
 }
@@ -461,5 +465,229 @@ describe('ImportRoadmap: starting over', () => {
     await new Promise((r) => setTimeout(r, 20))
     expect(within(again).getByText('Choose a roadmap file')).toBeInTheDocument()
     expect(within(again).queryByText('Preview')).toBeNull()
+  })
+})
+
+const problems = (n: number) =>
+  Array.from({ length: n }, (_, i) => ({
+    path: `phases[${i}].area`,
+    message: `Input should be one of the areas (${i})`,
+  }))
+
+const invalidFile = (errors: unknown) => ({
+  status: 422,
+  body: { detail: 'The roadmap file has problems.', code: 'invalid_roadmap_file', errors },
+})
+
+describe('ImportRoadmap: bad files (D-16, UI-SPEC errors)', () => {
+  it('refuses a file over 2 MB before reading it, with no request', async () => {
+    renderImport()
+    const dialog = await openModal()
+    const big = fileOf('big.json', JSON.stringify(DOCUMENT), 3 * 1024 * 1024)
+    const text = vi.spyOn(big, 'text')
+    pick(dialog, big)
+    expect(
+      await within(dialog).findByText('This file is larger than 2 MB. Pick the roadmap .json file.'),
+    ).toBeInTheDocument()
+    expect(dialog.querySelector('.ant-alert-error')).not.toBeNull()
+    expect(text).not.toHaveBeenCalled()
+    expect(posts).toHaveLength(0)
+    // The picker stays, so the lead can choose another file at once.
+    expect(within(dialog).getByText('Choose a roadmap file')).toBeInTheDocument()
+  })
+
+  it('accepts a file of exactly 2 MB', async () => {
+    renderImport()
+    const dialog = await openModal()
+    pick(dialog, fileOf('edge.json', JSON.stringify(DOCUMENT), 2_097_152))
+    await within(dialog).findByText('Preview')
+    expect(posts).toHaveLength(1)
+  })
+
+  it.each([
+    ['text that is not JSON', 'not json'],
+    ['a JSON array', '[1, 2]'],
+    ['a JSON string', '"roadmap"'],
+    ['JSON null', 'null'],
+  ])('refuses %s with no request', async (_name, content) => {
+    renderImport()
+    const dialog = await openModal()
+    pick(dialog, fileOf('bad.json', content))
+    expect(
+      await within(dialog).findByText("This file isn't valid JSON. Pick the roadmap .json file."),
+    ).toBeInTheDocument()
+    expect(posts).toHaveLength(0)
+  })
+
+  it('clears the file error once a good file is picked', async () => {
+    renderImport()
+    const dialog = await openModal()
+    pick(dialog, fileOf('bad.json', 'not json'))
+    await within(dialog).findByText("This file isn't valid JSON. Pick the roadmap .json file.")
+    await pickValid(dialog)
+    expect(within(dialog).queryByText(/isn't valid JSON/)).toBeNull()
+  })
+
+  it('lists the problems of a file that does not match the format, first 50', async () => {
+    renderImport([invalidFile(problems(50))])
+    const dialog = await openModal()
+    pick(dialog, fileOf('slack-analog-roadmap.json', JSON.stringify(DOCUMENT)))
+    expect(
+      await within(dialog).findByText("This file doesn't match the roadmap format."),
+    ).toBeInTheDocument()
+    expect(
+      within(dialog).getByText('Fix these problems in the file and choose it again.'),
+    ).toBeInTheDocument()
+    const box = within(dialog).getByRole('region', { name: 'Problems in the file' })
+    expect(box).toHaveAttribute('tabindex', '0')
+    expect(box.style.maxHeight).toBe('240px')
+    expect(box.style.overflow).toBe('auto')
+    const path = within(box).getByText('phases[3].area')
+    expect(path.closest('code')).not.toBeNull()
+    expect(within(box).getByText('Input should be one of the areas (3)')).toBeInTheDocument()
+    expect(within(box).getAllByText(/^phases\[\d+\]\.area$/)).toHaveLength(50)
+    expect(within(dialog).getByText('Showing the first 50 problems.')).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Choose another file' })).toBeEnabled()
+    expect(within(dialog).getByRole('button', { name: 'Cancel import' })).toBeEnabled()
+    expect(within(dialog).queryByRole('button', { name: 'Apply import' })).toBeNull()
+  })
+
+  it('shows no first-50 line for a few problems', async () => {
+    renderImport([invalidFile(problems(3))])
+    const dialog = await openModal()
+    pick(dialog, fileOf('slack-analog-roadmap.json', JSON.stringify(DOCUMENT)))
+    const box = await within(dialog).findByRole('region', { name: 'Problems in the file' })
+    expect(within(box).getAllByText(/^phases\[\d+\]\.area$/)).toHaveLength(3)
+    expect(within(dialog).queryByText('Showing the first 50 problems.')).toBeNull()
+  })
+
+  it('drops malformed problem entries instead of rendering them', async () => {
+    renderImport([
+      invalidFile([
+        { path: 'phases[0].num', message: 'Use digits and dots.' },
+        { path: 7, message: 'not a string path' },
+        'just a string',
+        null,
+        { path: 'phases[1].title' },
+      ]),
+    ])
+    const dialog = await openModal()
+    pick(dialog, fileOf('slack-analog-roadmap.json', JSON.stringify(DOCUMENT)))
+    const box = await within(dialog).findByRole('region', { name: 'Problems in the file' })
+    expect(within(box).getByText('phases[0].num')).toBeInTheDocument()
+    expect(within(box).queryByText('not a string path')).toBeNull()
+    expect(within(box).queryByText('just a string')).toBeNull()
+    expect(within(box).queryByText('phases[1].title')).toBeNull()
+  })
+
+  it('Choose another file leaves the problems for the picker', async () => {
+    renderImport([invalidFile(problems(3))])
+    const dialog = await openModal()
+    pick(dialog, fileOf('slack-analog-roadmap.json', JSON.stringify(DOCUMENT)))
+    await within(dialog).findByRole('region', { name: 'Problems in the file' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Choose another file' }))
+    expect(await within(dialog).findByText('Choose a roadmap file')).toBeInTheDocument()
+    expect(within(dialog).queryByRole('region', { name: 'Problems in the file' })).toBeNull()
+  })
+
+  it('shows the 2 MB line when the server answers 413', async () => {
+    renderImport([
+      { status: 413, body: { detail: 'The roadmap file is over 2 MB.', code: 'payload_too_large' } },
+    ])
+    const dialog = await openModal()
+    pick(dialog, fileOf('slack-analog-roadmap.json', JSON.stringify(DOCUMENT)))
+    expect(
+      await within(dialog).findByText('This file is larger than 2 MB. Pick the roadmap .json file.'),
+    ).toBeInTheDocument()
+    expect(posts).toHaveLength(1)
+  })
+
+  it('says the check failed when the preview fails for another reason', async () => {
+    renderImport([{ status: 500, body: { detail: 'boom', code: 'internal_error' } }])
+    const dialog = await openModal()
+    pick(dialog, fileOf('slack-analog-roadmap.json', JSON.stringify(DOCUMENT)))
+    expect(await within(dialog).findByText("Couldn't check the file.")).toBeInTheDocument()
+    expect(within(dialog).getByText('Check your connection and try again.')).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Choose another file' })).toBeEnabled()
+  })
+})
+
+describe('ImportRoadmap: a failed apply', () => {
+  it('keeps the preview, says nothing was changed and lets the lead apply again', async () => {
+    renderImport([
+      { status: 200, body: report() },
+      { status: 500, body: { detail: 'boom', code: 'internal_error' } },
+      { status: 200, body: APPLIED },
+    ])
+    const dialog = await openModal()
+    await pickValid(dialog)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply import' }))
+    expect(await within(dialog).findByText("Couldn't apply the import.")).toBeInTheDocument()
+    expect(
+      within(dialog).getByText('Nothing was changed. Check your connection and try again.'),
+    ).toBeInTheDocument()
+    expect(line('Tickets: 118 to create (44 as TODO, 74 as BACKLOG)')).not.toBeNull()
+    const again = within(dialog).getByRole('button', { name: 'Apply import' })
+    expect(again).toBeEnabled()
+    fireEvent.click(again)
+    expect(await within(dialog).findByText('Roadmap imported')).toBeInTheDocument()
+    expect(posts.map((p) => p.apply)).toEqual([false, true, true])
+  })
+
+  it('lists the problems when the apply finds the file invalid', async () => {
+    renderImport([{ status: 200, body: report() }, invalidFile(problems(2))])
+    const dialog = await openModal()
+    await pickValid(dialog)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply import' }))
+    expect(
+      await within(dialog).findByText("This file doesn't match the roadmap format."),
+    ).toBeInTheDocument()
+    expect(within(dialog).getByRole('region', { name: 'Problems in the file' })).toBeInTheDocument()
+    expect(within(dialog).queryByText("Couldn't apply the import.")).toBeNull()
+  })
+})
+
+describe('ImportRoadmap: untrusted text (T-05.2-30)', () => {
+  it('renders a warning with markup as literal text', async () => {
+    const evil = '<script>alert(1)</script>'
+    renderImport([{ status: 200, body: report({ warnings: [evil] }) }])
+    const dialog = await openModal()
+    await pickValid(dialog)
+    expect(within(dialog).getByText(evil)).toBeInTheDocument()
+    expect(document.querySelector('script')).toBeNull()
+  })
+
+  it('renders an error message and path with markup as literal text', async () => {
+    const img = '<img src=x onerror=alert(1)>'
+    const script = '<script>alert(1)</script>'
+    renderImport([invalidFile([{ path: script, message: img }])])
+    const dialog = await openModal()
+    pick(dialog, fileOf('slack-analog-roadmap.json', JSON.stringify(DOCUMENT)))
+    const box = await within(dialog).findByRole('region', { name: 'Problems in the file' })
+    expect(within(box).getByText(img)).toBeInTheDocument()
+    expect(within(box).getByText(script)).toBeInTheDocument()
+    expect(dialog.querySelector('img')).toBeNull()
+    expect(document.querySelector('script')).toBeNull()
+  })
+
+  it('renders a phase title and a filename with markup as literal text', async () => {
+    const evil = '<img src=x onerror=alert(1)>'
+    renderImport([
+      {
+        status: 200,
+        body: report({
+          phases: counts(14, 0, 1),
+          phase_rows: [
+            { num: '4', title: evil, is_backlog: false, action: 'differs', fields: ['title'] },
+          ],
+        }),
+      },
+    ])
+    const dialog = await openModal()
+    await pickValid(dialog, `${evil}.json`)
+    expect(within(dialog).getByText(`${evil}.json`)).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByText('Phases that differ (1)'))
+    expect(await within(dialog).findByText(`4 · ${evil}`)).toBeInTheDocument()
+    expect(dialog.querySelector('img')).toBeNull()
   })
 })

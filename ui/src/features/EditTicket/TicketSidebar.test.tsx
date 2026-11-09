@@ -315,4 +315,15 @@ describe('TicketSidebar: Phase field (D-05, U25)', () => {
     await pickPhase('999.2 · Отложено 999.2')
     await waitFor(() => expect(patches).toEqual([{ phase_id: 992 }]))
   })
+
+  it('shows a phase title with markup as literal text in the options', async () => {
+    const evil = '<img src=x onerror=alert(1)>'
+    renderSidebar({
+      ticket: { ...TICKET, phase: null },
+      phases: [phase(70, '7', { title: `${evil} — x`, theme: evil }), phase(993, '999.3', { title: evil })],
+    })
+    await openPhases()
+    expect(optionTexts()).toEqual(['None', `7 · ${evil}`, `999.3 · ${evil}`])
+    expect(document.querySelector('img')).toBeNull()
+  })
 })

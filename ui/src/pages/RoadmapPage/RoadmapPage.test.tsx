@@ -366,3 +366,24 @@ describe('RoadmapPage: Import roadmap (lead, D-15)', () => {
     expect(screen.queryByRole('button', { name: /Import roadmap/ })).toBeNull()
   })
 })
+
+describe('RoadmapPage: member view (D-12, U26)', () => {
+  it('shows a member the same roadmap with no lead control at all', async () => {
+    renderPage(roadmap(), 'member')
+    const list = await screen.findByRole('list', { name: 'Open phases' })
+    expect(within(list).getAllByRole('listitem')).toHaveLength(2)
+    expect(screen.queryByRole('button', { name: /New phase/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Import roadmap/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Edit phase/ })).toBeNull()
+    expect(screen.queryByRole('combobox', { name: 'Phase status' })).toBeNull()
+    // Absent, not disabled.
+    expect(document.querySelector('button[disabled]')).toBeNull()
+  })
+
+  it('shows a member an empty roadmap with no actions', async () => {
+    renderPage(EMPTY, 'member')
+    expect(await screen.findByText('No roadmap yet')).toBeInTheDocument()
+    expect(screen.queryAllByRole('button')).toHaveLength(0)
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+})
