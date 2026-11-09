@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import {
   Alert,
   App,
@@ -29,6 +29,7 @@ import {
 } from '@/entities/Telegram'
 import { errorMessage, GENERIC_ERROR, getErrorCode } from '@/shared/api'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
+import { linkDeadline } from '@/shared/lib/linkExpiry'
 import { VisuallyHidden } from '@/shared/ui/VisuallyHidden'
 
 const { Text } = Typography
@@ -43,28 +44,32 @@ const SAVE_FAILED = "Couldn't save. Check your connection and try again."
 /** The one-time deep link, held in component state only (UI-SPEC "Secrets in the browser"). */
 interface DeepLink {
   url: string
-  expiresAt: string
+  /** When the link stops working, on the browser clock (`linkDeadline`, review round 1 WR-04). */
+  deadline: number
 }
 
 // The card's local state machine (UI-SPEC Contract 2): idle → issuing → waiting → (timedOut) →
 // idle. The server's `me` decides off / not linked / linked. The link exists only while waiting
-// or timed out, so dropping the state drops the URL. `connected` is idle after a link detected
-// while waiting: it carries the toast and the focus move to the switch, once.
+// or timed out, so dropping the state drops the URL. Once the link's 30 minutes are over the card
+// drops it and offers a new one (`expired`, review round 1 WR-04). `connected` is idle after a
+// link detected while waiting: it carries the toast and the focus move to the switch, once.
 type Flow =
   | { phase: 'idle' }
   | { phase: 'issuing' }
   | { phase: 'waiting'; link: DeepLink; round: number }
   | { phase: 'timedOut'; link: DeepLink }
+  | { phase: 'expired' }
   | { phase: 'connected' }
 
 // The polite live region's words change only on state changes, never per poll (Contract 8).
 const ANNOUNCE: Partial<Record<Flow['phase'], string>> = {
   waiting: 'Waiting for Telegram',
   timedOut: 'Still not connected',
+  expired: 'The link expired',
   connected: 'Telegram connected',
 }
 
-type FocusTarget = 'open' | 'switch' | 'connect'
+type FocusTarget = 'open' | 'switch' | 'connect' | 'renew'
 
 type QuietHours = NonNullable<TelegramMe['quiet_hours']>
 
@@ -126,13 +131,24 @@ export const ConnectTelegram = () => {
   const openRef = useRef<HTMLAnchorElement | HTMLButtonElement>(null)
   const connectRef = useRef<HTMLButtonElement | HTMLAnchorElement>(null)
   const switchRef = useRef<HTMLButtonElement>(null)
+  const renewRef = useRef<HTMLButtonElement>(null)
   const pendingFocus = useRef<FocusTarget | null>(null)
   const round = useRef(0)
 
+  // Drops the link whose deadline is `of` (a newer link is left alone). Focus follows only when it
+  // was on the row that goes away (Contract 8).
+  const expireLink = useCallback((of: number) => {
+    if (openRef.current && openRef.current === document.activeElement) pendingFocus.current = 'renew'
+    setFlow((f) =>
+      (f.phase === 'waiting' || f.phase === 'timedOut') && f.link.deadline === of ? { phase: 'expired' } : f,
+    )
+  }, [])
+
   // The link came in while waiting (or after the window, on Check again or a refocus): drop the
   // URL and stop polling. Done while rendering, so no frame shows the waiting row over a linked
-  // `me`; the toast and the focus move follow in the effect below.
-  const pending = flow.phase === 'waiting' || flow.phase === 'timedOut'
+  // `me`; the toast and the focus move follow in the effect below. An expired link may still have
+  // been used just in time, so a refocus that finds the account linked counts too.
+  const pending = flow.phase === 'waiting' || flow.phase === 'timedOut' || flow.phase === 'expired'
   if (pending && me?.linked) setFlow({ phase: 'connected' })
   else if (pending && me && !me.enabled) setFlow({ phase: 'idle' })
 
@@ -154,12 +170,25 @@ export const ConnectTelegram = () => {
     return () => clearTimeout(timer)
   }, [waitingRound])
 
+  // The link's own end (WR-04): the card drops the URL from state and the DOM, and offers a new
+  // link instead of one the bot would answer with "This link has expired".
+  const deadline = flow.phase === 'waiting' || flow.phase === 'timedOut' ? flow.link.deadline : null
+  useEffect(() => {
+    if (deadline === null) return
+    const timer = setTimeout(() => expireLink(deadline), Math.max(0, deadline - Date.now()))
+    return () => clearTimeout(timer)
+  }, [deadline, expireLink])
+
   // A focus move asked for by a handler lands once its target is on the page (Contract 8).
   useEffect(() => {
     const target = pendingFocus.current
     if (target === null) return
-    const el =
-      target === 'open' ? openRef.current : target === 'connect' ? connectRef.current : switchRef.current
+    const el = {
+      open: openRef.current,
+      connect: connectRef.current,
+      switch: switchRef.current,
+      renew: renewRef.current,
+    }[target]
     if (!el) return
     pendingFocus.current = null
     el.focus()
@@ -170,6 +199,17 @@ export const ConnectTelegram = () => {
     setFlow({ phase: 'waiting', link, round: round.current })
   }
 
+  // A sleeping laptop may wake after the deadline before the timer fires: the click checks too.
+  const openLink = (e: { preventDefault: () => void }, link: DeepLink) => {
+    if (Date.now() >= link.deadline) {
+      e.preventDefault()
+      pendingFocus.current = 'renew'
+      expireLink(link.deadline)
+      return
+    }
+    startWindow(link)
+  }
+
   const connect = async () => {
     setFlow({ phase: 'issuing' })
     try {
@@ -178,7 +218,7 @@ export const ConnectTelegram = () => {
       // handle (T-06-15). From here on it lives only in this component's state.
       const res = await req.unwrap().finally(() => req.reset())
       pendingFocus.current = 'open'
-      startWindow({ url: res.url, expiresAt: res.expires_at })
+      startWindow({ url: res.url, deadline: linkDeadline(res.expires_at) })
     } catch (e: unknown) {
       setFlow({ phase: 'idle' })
       const code = getErrorCode(e)
@@ -360,7 +400,7 @@ export const ConnectTelegram = () => {
             rel="noopener noreferrer"
             aria-describedby={newTabId}
             block={phone}
-            onClick={() => startWindow(link)}
+            onClick={(e) => openLink(e, link)}
           >
             Open Telegram
           </Button>
@@ -373,6 +413,32 @@ export const ConnectTelegram = () => {
               Copy link
             </Button>
           )}
+          <Button onClick={cancel}>Cancel</Button>
+        </Flex>
+      </Flex>
+    )
+  } else if (flow.phase === 'expired') {
+    body = (
+      <Flex vertical gap={16}>
+        <div>
+          <Text strong style={{ display: 'block' }}>
+            The link expired.
+          </Text>
+          <Text type="secondary">
+            Links work for 30 minutes. Get a new one, then press <Text strong>Start</Text> in Telegram.
+          </Text>
+        </div>
+        <Flex wrap gap={8}>
+          <Button
+            key="renew"
+            ref={renewRef}
+            type="primary"
+            icon={<SendOutlined />}
+            block={phone}
+            onClick={() => void connect()}
+          >
+            Get a new link
+          </Button>
           <Button onClick={cancel}>Cancel</Button>
         </Flex>
       </Flex>

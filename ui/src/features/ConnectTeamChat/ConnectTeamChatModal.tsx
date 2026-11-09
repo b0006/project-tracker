@@ -11,6 +11,7 @@ import {
 import { errorMessage, getErrorCode } from '@/shared/api'
 import { getRouteSettings } from '@/shared/const/router'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
+import { linkDeadline } from '@/shared/lib/linkExpiry'
 import { VisuallyHidden } from '@/shared/ui/VisuallyHidden'
 
 const { Text } = Typography
@@ -24,25 +25,32 @@ export const TEAM_WAIT_WINDOW_MS = 120_000
 interface BindToken {
   url: string
   command: string
+  /** Shown in the footer note, on the server's clock. */
   expiresAt: string
+  /** When the token stops working, on the browser clock (`linkDeadline`, review round 1 WR-04). */
+  deadline: number
 }
 
 // The modal's local state machine (UI-SPEC Contract 3): idle → issuing → waiting → (timedOut),
 // or error. `GET /telegram/me` decides first whether a token is asked for at all (T17). The token
-// exists only while waiting or timed out, so dropping the state drops it. `bound` carries the
-// toast and the close, once; the idle after it remembers it for the live region beside the modal.
+// exists only while waiting or timed out, so dropping the state drops it; once its 30 minutes are
+// over the modal drops it and offers a new one (`expired`, review round 1 WR-04). `bound` carries
+// the toast and the close, once; the idle after it remembers it for the live region beside the
+// modal.
 type Flow =
   | { phase: 'idle'; connected?: boolean }
   | { phase: 'issuing' }
   | { phase: 'error'; code: string | undefined }
   | { phase: 'waiting'; bind: BindToken; round: number }
   | { phase: 'timedOut'; bind: BindToken }
+  | { phase: 'expired' }
   | { phase: 'bound'; title: string | null }
 
 // The polite live region's words change only on state changes, never per poll (Contract 8).
 const ANNOUNCE: Partial<Record<Flow['phase'], string>> = {
   waiting: 'Waiting for the chat',
   timedOut: 'Still waiting for the chat',
+  expired: 'The link expired',
   bound: 'Team chat connected',
 }
 
@@ -80,7 +88,10 @@ export const ConnectTeamChatModal = ({ open, mode, boundBefore, onClose }: Props
   const navigate = useNavigate()
   const [flow, setFlow] = useState<Flow>({ phase: 'idle' })
   const waiting = flow.phase === 'waiting'
-  const pending = flow.phase === 'waiting' || flow.phase === 'timedOut'
+  const hasToken = flow.phase === 'waiting' || flow.phase === 'timedOut'
+  // An expired token may still have been used just in time: a refocus that finds the new binding
+  // closes the modal as usual.
+  const pending = hasToken || flow.phase === 'expired'
 
   // The own-link check (T17): only while open. Nothing else on this page reads `me`.
   const {
@@ -106,6 +117,7 @@ export const ConnectTeamChatModal = ({ open, mode, boundBefore, onClose }: Props
   const newTabId = useId()
   const addRef = useRef<HTMLAnchorElement | HTMLButtonElement>(null)
   const settingsRef = useRef<HTMLButtonElement | HTMLAnchorElement>(null)
+  const renewRef = useRef<HTMLButtonElement>(null)
   // Bumped on every close: a token that answers after the modal closed is dropped unseen.
   const session = useRef(0)
   const round = useRef(0)
@@ -148,7 +160,12 @@ export const ConnectTeamChatModal = ({ open, mode, boundBefore, onClose }: Props
       .then(
         (res) => {
           if (session.current !== mine) return
-          startWindow({ url: res.startgroup_url, command: res.command, expiresAt: res.expires_at })
+          startWindow({
+            url: res.startgroup_url,
+            command: res.command,
+            expiresAt: res.expires_at,
+            deadline: linkDeadline(res.expires_at),
+          })
         },
         (e: unknown) => {
           if (session.current !== mine) return
@@ -169,6 +186,23 @@ export const ConnectTeamChatModal = ({ open, mode, boundBefore, onClose }: Props
     return () => clearTimeout(timer)
   }, [waitingRound])
 
+  // The token's own end (WR-04): the link and the command leave state and the DOM, and the modal
+  // offers a new pair instead of a /bindchat the bot would silently ignore.
+  const deadline = hasToken ? flow.bind.deadline : null
+  useEffect(() => {
+    if (deadline === null) return
+    const timer = setTimeout(
+      () =>
+        setFlow((f) =>
+          (f.phase === 'waiting' || f.phase === 'timedOut') && f.bind.deadline === deadline
+            ? { phase: 'expired' }
+            : f,
+        ),
+      Math.max(0, deadline - Date.now()),
+    )
+    return () => clearTimeout(timer)
+  }, [deadline])
+
   // The chat is bound: the toast, then the modal closes (D-30).
   const boundTitle = flow.phase === 'bound' ? flow.title : undefined
   useEffect(() => {
@@ -183,11 +217,15 @@ export const ConnectTeamChatModal = ({ open, mode, boundBefore, onClose }: Props
   }, [boundTitle, message])
 
   // Opening focuses the primary (Contract 8): Add the bot to a chat, or Open Telegram settings.
-  const showsAdd = pending
+  const showsAdd = hasToken
   const showsSettings = open && !!me && !me.linked
+  const showsRenew = open && flow.phase === 'expired'
   useEffect(() => {
     if (showsAdd) addRef.current?.focus()
   }, [showsAdd])
+  useEffect(() => {
+    if (showsRenew) renewRef.current?.focus()
+  }, [showsRenew])
   useEffect(() => {
     if (showsSettings) settingsRef.current?.focus()
   }, [showsSettings])
@@ -255,6 +293,21 @@ export const ConnectTeamChatModal = ({ open, mode, boundBefore, onClose }: Props
         }
       />
     )
+  } else if (flow.phase === 'expired') {
+    body = (
+      <Flex vertical gap={16} align="flex-start">
+        <Text>The link and the command have expired. Get a new pair to connect the chat.</Text>
+        <Button
+          key="renew"
+          ref={renewRef}
+          type="primary"
+          icon={<SendOutlined />}
+          onClick={() => setFlow({ phase: 'issuing' })}
+        >
+          Get a new link
+        </Button>
+      </Flex>
+    )
   } else if (flow.phase === 'waiting' || flow.phase === 'timedOut') {
     const { bind } = flow
     body = (
@@ -277,6 +330,12 @@ export const ConnectTeamChatModal = ({ open, mode, boundBefore, onClose }: Props
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-describedby={newTabId}
+                onClick={(e) => {
+                  // A sleeping laptop may wake after the deadline before the timer fires.
+                  if (Date.now() < bind.deadline) return
+                  e.preventDefault()
+                  setFlow({ phase: 'expired' })
+                }}
               >
                 Add the bot to a chat
               </Button>

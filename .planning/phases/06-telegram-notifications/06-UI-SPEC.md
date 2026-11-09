@@ -210,6 +210,7 @@ Card title: **Telegram**.
 | Waiting (link issued, polling) | Line: `Spin size="small"` + **Waiting for Telegram…** Body (14px secondary): Open the bot in Telegram and press **Start**. This page updates by itself. Actions row: **Open Telegram** (primary, `SendOutlined`, anchor to the deep link, new tab) · **Copy link** (`type="link"`, `CopyOutlined`) · **Cancel** (default) |
 | Copy link: toast / refused | Link copied. Open it on the device where you use Telegram. / Couldn't copy. Press Open Telegram instead. |
 | Waiting timed out (2 minutes, not linked) | Line (no Spin): **Still not connected.** Body: The link works for 30 minutes. Open it again, or check again after pressing Start in Telegram. Actions row: **Open Telegram** (primary) · **Check again** (`type="link"`) · **Cancel** (default) |
+| Link expired (30 minutes after it was issued, still not linked; review round 1 WR-04) | The link leaves state and the DOM. Line (no Spin): **The link expired.** Body: Links work for 30 minutes. Get a new one, then press **Start** in Telegram. Actions row: **Get a new link** (primary, `SendOutlined`; issues a new link and starts waiting) · **Cancel** (default). Live region: "The link expired" |
 | Connected (detected while waiting) | Toast: Telegram connected. The polite live region says "Telegram connected" |
 | Linked: status line | `CheckCircleOutlined` (success) Connected as **@{telegram_username}** since {formatTimestamp(linked_at)}. Without a Telegram username: Connected since {date}. |
 | Linked: switch row | Switch (`aria-labelledby` → the label) + label **Send me Telegram messages** |
@@ -252,6 +253,7 @@ Card title: **Telegram**.
 | Footer note (12px secondary) | The link and the command work once, until {formatTimestamp(expires_at)}. |
 | Waiting line (polite live region, under the steps) | `Spin size="small"` Waiting for the chat… |
 | Waiting timed out (2 minutes) | Still waiting for the chat. Send the command again, or then `type="link"` **Check again**. |
+| Token expired (30 minutes after it was issued; review round 1 WR-04) | The steps, the link and the command leave state and the DOM. Text: The link and the command have expired. Get a new pair to connect the chat. Primary (focused): **Get a new link** (`SendOutlined`; asks for a new token). Live region: "The link expired" |
 | Footer button | **Close** (default; the only footer button) |
 | Copy command: toast / refused | Command copied. Paste it in the team chat. / Couldn't copy. Select the command and copy it by hand. |
 | Bound (detected while open) | The modal closes. Toast: Team chat connected: {chat_title}. |

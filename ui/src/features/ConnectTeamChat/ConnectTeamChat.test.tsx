@@ -8,6 +8,7 @@ import { useGetTeamChatQuery, type TeamChat, type TelegramMe } from '@/entities/
 import { authReducer } from '@/entities/User'
 import { clearAccessToken, errorMessage, rtkApi, setAccessToken } from '@/shared/api'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
+import { ONE_TIME_LINK_TTL_MS } from '@/shared/lib/linkExpiry'
 import { TEAM_WAIT_POLL_MS, TEAM_WAIT_WINDOW_MS } from './ConnectTeamChatModal'
 import { TeamChatLine } from './TeamChatLine'
 
@@ -508,6 +509,42 @@ describe('ConnectTeamChat: the modal', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await expectAnnounced('Team chat connected')
     expect(await textLine('Team chat: Новый чат')).toBeInTheDocument()
+  })
+
+  it("after the token's 30 minutes it drops the link and the command and offers a new pair (WR-04)", async () => {
+    useFakeTimers()
+    renderLine()
+    const modal = await waitingModal()
+    await act(() => vi.advanceTimersByTimeAsync(ONE_TIME_LINK_TTL_MS))
+    expect(
+      await within(modal).findByText(
+        'The link and the command have expired. Get a new pair to connect the chat.',
+      ),
+    ).toBeInTheDocument()
+    await expectAnnounced('The link expired')
+    expect(screen.queryByRole('link', { name: /Add the bot to a chat/ })).toBeNull()
+    expect(document.body.innerHTML).not.toContain(BIND_TOKEN)
+    const renew = within(modal).getByRole('button', { name: /Get a new link/ })
+    await waitFor(() => expect(renew).toHaveFocus())
+
+    fireEvent.click(renew)
+    expect(await addBot()).toHaveAttribute('href', STARTGROUP_URL)
+    expect(tokenPosts()).toHaveLength(2)
+  })
+
+  it('Add the bot pressed after the deadline opens nothing and offers a new pair', async () => {
+    renderLine()
+    const modal = await waitingModal()
+    const later = Date.now() + ONE_TIME_LINK_TTL_MS + 1000
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(later)
+    try {
+      fireEvent.click(await addBot())
+    } finally {
+      clock.mockRestore()
+    }
+    expect(await within(modal).findByRole('button', { name: /Get a new link/ })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Add the bot to a chat/ })).toBeNull()
+    expect(tokenPosts()).toHaveLength(1)
   })
 
   it('reopening issues a fresh token', async () => {

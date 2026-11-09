@@ -7,6 +7,7 @@ import type { TelegramMe } from '@/entities/Telegram'
 import { authReducer } from '@/entities/User'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
+import { ONE_TIME_LINK_TTL_MS } from '@/shared/lib/linkExpiry'
 import { ConnectTelegram, WAIT_POLL_MS, WAIT_WINDOW_MS } from './ConnectTelegram'
 
 // A real store and the real generated endpoints (with the entity's cache tags) over a fetch
@@ -396,6 +397,46 @@ describe('ConnectTelegram: waiting, the 120 s window and Cancel', () => {
     expect(meGets()).toHaveLength(stopped)
     expect(sent('DELETE', '/telegram/link')).toHaveLength(0)
     expectNoLinkStored(store)
+  })
+
+  it("after the link's 30 minutes it drops the link and offers a new one (WR-04)", async () => {
+    useFakeTimers()
+    renderCard()
+    await waitingFor()
+    await act(() => vi.advanceTimersByTimeAsync(WAIT_WINDOW_MS))
+    expect(await screen.findByText('Still not connected.')).toBeInTheDocument()
+
+    await act(() => vi.advanceTimersByTimeAsync(ONE_TIME_LINK_TTL_MS))
+    expect(await screen.findByText('The link expired.')).toBeInTheDocument()
+    expect(
+      screen.getByText((_, el) =>
+        el?.tagName === 'SPAN' &&
+        el.textContent === 'Links work for 30 minutes. Get a new one, then press Start in Telegram.',
+      ),
+    ).toBeInTheDocument()
+    expect(liveRegion()).toHaveTextContent('The link expired')
+    expect(screen.queryByRole('link', { name: /Open Telegram/ })).not.toBeInTheDocument()
+    expect(document.body.innerHTML).not.toContain(LINK_TOKEN)
+
+    fireEvent.click(screen.getByRole('button', { name: /Get a new link/ }))
+    expect(await openTelegram()).toHaveAttribute('href', LINK_URL)
+    expect(sent('POST', '/telegram/link')).toHaveLength(2)
+    expect(screen.getByText('Waiting for Telegram…')).toBeInTheDocument()
+  })
+
+  it('Open Telegram pressed after the deadline opens nothing and offers a new link', async () => {
+    renderCard()
+    const open = await waitingFor()
+    const later = Date.now() + ONE_TIME_LINK_TTL_MS + 1000
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(later)
+    try {
+      fireEvent.click(open)
+    } finally {
+      clock.mockRestore()
+    }
+    const renew = await screen.findByRole('button', { name: /Get a new link/ })
+    await waitFor(() => expect(renew).toHaveFocus())
+    expect(screen.queryByRole('link', { name: /Open Telegram/ })).not.toBeInTheDocument()
   })
 
   it('leaving the page stops polling', async () => {
