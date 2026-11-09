@@ -26,5 +26,6 @@ export {
 } from '@/shared/api'
 export { formatCycleRange } from './lib/formatCycleRange'
 export { useCycleLabels } from './lib/useCycleLabels'
+export { weekJoinNote } from './lib/weekJoinNote'
 export { parseCycleRef } from './lib/parseCycleRef'
 export { planSkipReasonCopy } from './lib/planSkipReasonCopy'

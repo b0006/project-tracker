@@ -23,7 +23,7 @@ import {
   type TicketPriority,
   type TicketStatus,
 } from '@/entities/Ticket'
-import { useCycleLabels } from '@/entities/Cycle'
+import { useCycleLabels, weekJoinNote } from '@/entities/Cycle'
 import { PrBadge } from '@/entities/GitHub'
 import { useMeQuery } from '@/entities/User'
 import { toastWithWipWarnings, useGetWipQuery, wipWarningLines, type Wip } from '@/entities/Wip'
@@ -336,23 +336,18 @@ export const KanbanBoard = ({ tickets }: Props) => {
     try {
       const res = await patchTicket({ id, patch: { status } }).unwrap()
       const moved = `${res.key || formatTicketKey(id)} → ${status}`
-      // A move into IN_PROGRESS adds the ticket to the active week (D-22). Say so only when the
-      // server's cycle_key actually changed to this week, and claim mid-cycle work only when the
-      // server says added_mid_cycle (an early-activated next week joins as planned work).
-      const thisWeek = currentCycle?.key
-      const joined =
-        status === 'IN_PROGRESS' &&
-        !!res.cycle_key &&
-        res.cycle_key !== before &&
-        (!thisWeek || res.cycle_key === thisWeek)
-      const line = !joined
-        ? moved
-        : res.added_mid_cycle
-          ? `${moved}. Added to this week as mid-cycle work.`
-          : `${moved}. Added to this week.`
-      // Over a WIP limit: the same line, then the warnings, in one toast (D-06, D-07, U6). The
-      // move is saved; nothing here reverts or disables it.
-      toastWithWipWarnings(message, line, wipWarningLines(res.wip_warnings ?? [], me?.id, rosterName))
+      const added = weekJoinNote(status, before, res, currentCycle?.key)
+      const warnings = wipWarningLines(res.wip_warnings ?? [], me?.id, rosterName)
+      // Over a WIP limit: one toast whose line 1 is the spec's "UL-41 → IN_PROGRESS. Saved." with
+      // the week suffix, then the warnings (D-06, D-07, U6). Without warnings the board's existing
+      // success line stays as it was. The move is saved; nothing here reverts or disables it.
+      const line =
+        warnings.length > 0
+          ? [`${moved}. Saved.`, added].filter(Boolean).join(' ')
+          : added
+            ? `${moved}. ${added}`
+            : moved
+      toastWithWipWarnings(message, line, warnings)
     } catch (e) {
       message.error(errorMessage(getErrorCode(e)))
     }

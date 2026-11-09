@@ -3,6 +3,7 @@ import { App, Button, Card, Select, Space, Tag, Typography, theme } from 'antd'
 import { EyeOutlined } from '@ant-design/icons'
 import { useSelector } from 'react-redux'
 import { Link } from 'react-router-dom'
+import { useCycleLabels, weekJoinNote } from '@/entities/Cycle'
 import { isBacklogNum, sortByNum, useListPhasesQuery, type PhaseRow } from '@/entities/Phase'
 import {
   AREAS,
@@ -95,6 +96,7 @@ export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
   const [watch] = useWatchTicketMutation()
   const [unwatch] = useUnwatchTicketMutation()
   const { data: watchers = [] } = useListWatchersQuery(ticket.id)
+  const { current: currentCycle } = useCycleLabels()
 
   // Every active user may set a ticket's phase (D-05), so the options load for everyone; the list
   // is cached across tickets ('PhaseList') and refreshed by any phase or ticket write.
@@ -110,14 +112,18 @@ export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
 
   // `wipLine` is set for the status and assignee changes: a PATCH that puts someone over a WIP
   // limit answers `wip_warnings`, and the toast then reads that line first, then one line per
-  // warning (D-06, D-07, UI-SPEC §3). Without warnings these saves stay silent, as before. The
+  // warning (D-06, D-07, UI-SPEC §3). It gets the answer, so a status line can add the board's
+  // "Added to this week…" sentence. Without warnings these saves stay silent, as before. The
   // change is saved either way; nothing is reverted or disabled.
-  const updatePatch = async (body: Record<string, unknown>, wipLine?: string) => {
+  const updatePatch = async (
+    body: Record<string, unknown>,
+    wipLine?: (res: Ticket) => string,
+  ) => {
     try {
       const res = await patch({ id: ticket.id, patch: body }).unwrap()
       if (wipLine === undefined) return
       const lines = wipWarningLines(res.wip_warnings ?? [], me?.id, (id) => byId.get(id)?.name)
-      if (lines.length > 0) toastWithWipWarnings(message, wipLine, lines)
+      if (lines.length > 0) toastWithWipWarnings(message, wipLine(res), lines)
     } catch (e) {
       const code = getErrorCode(e)
       if (code === 'unknown_phases') {
@@ -161,9 +167,14 @@ export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
             value={ticket.status}
             style={{ width: '100%' }}
             options={STATUSES.map((s) => ({ label: s, value: s }))}
-            onChange={(v) =>
-              updatePatch({ status: v as TicketStatus }, `${ticket.key} → ${v}. Saved.`)
-            }
+            onChange={(v) => {
+              const before = ticket.cycle_key
+              updatePatch({ status: v as TicketStatus }, (res) =>
+                [`${ticket.key} → ${v}. Saved.`, weekJoinNote(v, before, res, currentCycle?.key)]
+                  .filter(Boolean)
+                  .join(' '),
+              )
+            }}
           />
         </div>
         <div>
@@ -204,7 +215,8 @@ export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
             style={{ width: '100%' }}
             placeholder="Unassigned"
             options={users.map((u) => ({ label: u.name, value: u.id }))}
-            onChange={(v) => updatePatch({ assignees: v }, `${ticket.key}: assignees saved.`)}
+            // Not in the spec's line-1 table (that names status moves); added in the review fixes.
+            onChange={(v) => updatePatch({ assignees: v }, () => `${ticket.key}: assignees saved.`)}
           />
         </div>
         {cycleSlot && (

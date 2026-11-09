@@ -370,6 +370,18 @@ describe('TicketSidebar: the WIP warning toast (D-06, D-07, UI-SPEC §3, U6, U7)
     expect(fieldSelect('Status')).toBeEnabled()
   })
 
+  it('a status change that adds the ticket to the week keeps the week suffix on line 1', async () => {
+    renderSidebar({
+      patch: answer(
+        { status: 'IN_PROGRESS', assignees: [4], cycle_key: '2026-W46', added_mid_cycle: true },
+        [{ kind: 'person', user_id: 4, name: 'Max', count: 2, limit: 1 }],
+      ),
+    })
+    await pick('Status', 'IN_PROGRESS')
+    const line = 'UL-42 → IN_PROGRESS. Saved. Added to this week as mid-cycle work.'
+    expect(await toastLines(line)).toEqual([line, ACTOR])
+  })
+
   it('adding Bob over his limit names him in the third person', async () => {
     renderSidebar({
       users: [BOB],

@@ -455,9 +455,9 @@ describe('KanbanBoard: the WIP warning toast (D-06, D-07, UI-SPEC §3, U6, U7)',
     renderBoard([ticket(42)])
     await settle()
     await moveTo('Ticket 42', 'IN_PROGRESS')
-    const { toast, lines } = await toastOf('UL-42 → IN_PROGRESS')
+    const { toast, lines } = await toastOf('UL-42 → IN_PROGRESS. Saved.')
     expect(toast).toHaveClass('ant-message-notice-warning')
-    expect(lines).toEqual(['UL-42 → IN_PROGRESS', ACTOR])
+    expect(lines).toEqual(['UL-42 → IN_PROGRESS. Saved.', ACTOR])
     expect(document.querySelectorAll('.ant-message-notice')).toHaveLength(1)
     await settle()
     // One PATCH to the new status and no undo request; the card's Select stays usable.
@@ -476,8 +476,9 @@ describe('KanbanBoard: the WIP warning toast (D-06, D-07, UI-SPEC §3, U6, U7)',
     renderBoard([ticket(42)])
     await settle()
     await moveTo('Ticket 42', 'IN_PROGRESS')
-    const { lines } = await toastOf('UL-42 → IN_PROGRESS. Added to this week as mid-cycle work.')
-    expect(lines).toEqual(['UL-42 → IN_PROGRESS. Added to this week as mid-cycle work.', ACTOR])
+    const line = 'UL-42 → IN_PROGRESS. Saved. Added to this week as mid-cycle work.'
+    const { lines } = await toastOf(line)
+    expect(lines).toEqual([line, ACTOR])
   })
 
   it("several warnings: one toast, one line each, in the server's order (actor first)", async () => {
@@ -490,9 +491,9 @@ describe('KanbanBoard: the WIP warning toast (D-06, D-07, UI-SPEC §3, U6, U7)',
     renderBoard([ticket(42)])
     await settle()
     await moveTo('Ticket 42', 'IN_PROGRESS')
-    const { lines } = await toastOf('UL-42 → IN_PROGRESS')
+    const { lines } = await toastOf('UL-42 → IN_PROGRESS. Saved.')
     expect(lines).toEqual([
-      'UL-42 → IN_PROGRESS',
+      'UL-42 → IN_PROGRESS. Saved.',
       ACTOR,
       'WIP warning: Ivan now has 2 tickets in progress (limit 1).',
     ])
