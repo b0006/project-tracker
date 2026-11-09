@@ -34,7 +34,7 @@ Option 4 (5.2 D-14). The cap is 36, allocated as:
 ## Consequences
 **Easier:**
 - Clients configured from `_docs/MCP-SETUP.md` keep working: the guide only adds tools, and every existing name and argument stays.
-- Read tools carry `read_only_hint` and may be auto-approved in the guide's client arrays; write tools never are.
+- The three roadmap tools carry `read_only_hint`, as the cycle, docs, team, report and GitHub read tools do; the ticket read tools (`whoami`, `my_work`, `list_tickets`, `get_ticket`, `search`, `board`, `ticket_history`) carry no annotation. Auto-approval does not follow the annotation: the guide's client arrays list only read tools, never a write tool, and `test_mcp_setup_doc.py` enforces this.
 
 **Harder:**
 - A model sees up to 36 tool descriptions, and the server instructions grow with each domain. New tools keep their descriptions short.
