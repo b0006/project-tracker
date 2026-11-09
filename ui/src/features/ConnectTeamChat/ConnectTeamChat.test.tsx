@@ -390,7 +390,10 @@ describe('ConnectTeamChat: the modal', () => {
     const describedBy = add.getAttribute('aria-describedby')
     expect(describedBy).toBeTruthy()
     expect(document.getElementById(describedBy as string)).toHaveTextContent('(opens in a new tab)')
-    expect(within(modal).getByText(COMMAND)).toHaveStyle({ overflowWrap: 'anywhere' })
+    // Text code puts the command in a <code> inside the styled Typography span.
+    expect(within(modal).getByText(COMMAND).closest('.ant-typography')).toHaveStyle({
+      overflowWrap: 'anywhere',
+    })
     await expectAnnounced('Waiting for the chat')
     // Close is the only footer button.
     const footer = modal.querySelector('.ant-modal-footer') as HTMLElement

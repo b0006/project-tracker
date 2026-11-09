@@ -1,5 +1,5 @@
 import { useCallback, useState, type ReactNode } from 'react'
-import { Alert, App, Button, Flex, Popconfirm, Space, Typography, theme } from 'antd'
+import { Alert, App, Button, Flex, Grid, Popconfirm, Space, Typography, theme } from 'antd'
 import { CheckCircleOutlined, DisconnectOutlined, SendOutlined } from '@ant-design/icons'
 import { useDeleteTeamChatMutation, type TeamChat } from '@/entities/Telegram'
 import { errorMessage, getErrorCode } from '@/shared/api'
@@ -35,6 +35,15 @@ const LINK_STYLE = { paddingInline: 0, height: 'auto' } as const
 export const TeamChatLine = ({ teamChat }: { teamChat: TeamChatQuery }) => {
   const { message } = App.useApp()
   const { token } = theme.useToken()
+  const screens = Grid.useBreakpoint()
+  // Below `sm` the text comes first and the actions get their own line (UI-SPEC Responsive).
+  const phone = !screens.sm
+  const row = {
+    vertical: phone,
+    wrap: !phone,
+    align: phone ? 'flex-start' : 'center',
+    gap: phone ? 4 : 8,
+  } as const
   const [modal, setModal] = useState<ModalState>({
     open: false,
     mode: 'connect',
@@ -101,7 +110,7 @@ export const TeamChatLine = ({ teamChat }: { teamChat: TeamChatQuery }) => {
     const title = chat.chat_title
     line = (
       <Flex vertical gap={4}>
-        <Flex wrap align="center" gap={8}>
+        <Flex {...row}>
           <Space size={8} align="start">
             <CheckCircleOutlined aria-hidden style={{ color: token.colorSuccess }} />
             <Text style={{ overflowWrap: 'anywhere' }}>
@@ -145,7 +154,7 @@ export const TeamChatLine = ({ teamChat }: { teamChat: TeamChatQuery }) => {
     )
   } else {
     line = (
-      <Flex wrap align="center" gap={8}>
+      <Flex {...row}>
         <Space size={8} align="start">
           <SendOutlined aria-hidden style={{ color: token.colorTextSecondary }} />
           <Text>Team chat: not connected. Connect it to post the report from here.</Text>

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Alert, App, Button, Flex, Modal, Skeleton, Space, Spin, Typography, theme } from 'antd'
 import { CopyOutlined, SendOutlined } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
@@ -11,6 +11,7 @@ import {
 import { errorMessage, getErrorCode } from '@/shared/api'
 import { getRouteSettings } from '@/shared/const/router'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
+import { VisuallyHidden } from '@/shared/ui/VisuallyHidden'
 
 const { Text } = Typography
 
@@ -29,14 +30,21 @@ interface BindToken {
 // The modal's local state machine (UI-SPEC Contract 3): idle → issuing → waiting → (timedOut),
 // or error. `GET /telegram/me` decides first whether a token is asked for at all (T17). The token
 // exists only while waiting or timed out, so dropping the state drops it. `bound` carries the
-// toast and the close, once.
+// toast and the close, once; the idle after it remembers it for the live region beside the modal.
 type Flow =
-  | { phase: 'idle' }
+  | { phase: 'idle'; connected?: boolean }
   | { phase: 'issuing' }
   | { phase: 'error'; code: string | undefined }
   | { phase: 'waiting'; bind: BindToken; round: number }
   | { phase: 'timedOut'; bind: BindToken }
   | { phase: 'bound'; title: string | null }
+
+// The polite live region's words change only on state changes, never per poll (Contract 8).
+const ANNOUNCE: Partial<Record<Flow['phase'], string>> = {
+  waiting: 'Waiting for the chat',
+  timedOut: 'Still waiting for the chat',
+  bound: 'Team chat connected',
+}
 
 export type ConnectTeamChatMode = 'connect' | 'change'
 
@@ -95,6 +103,7 @@ export const ConnectTeamChatModal = ({ open, mode, boundBefore, onClose }: Props
   })
   const [createToken] = useCreateTeamChatTokenMutation()
 
+  const newTabId = useId()
   const addRef = useRef<HTMLAnchorElement | HTMLButtonElement>(null)
   const settingsRef = useRef<HTMLButtonElement | HTMLAnchorElement>(null)
   // Bumped on every close: a token that answers after the modal closed is dropped unseen.
@@ -267,9 +276,11 @@ export const ConnectTeamChatModal = ({ open, mode, boundBefore, onClose }: Props
                 href={bind.url}
                 target="_blank"
                 rel="noopener noreferrer"
+                aria-describedby={newTabId}
               >
                 Add the bot to a chat
               </Button>
+              <VisuallyHidden id={newTabId}>(opens in a new tab)</VisuallyHidden>
             </Flex>
           </li>
           <li style={{ marginBottom: token.margin }}>
@@ -278,7 +289,9 @@ export const ConnectTeamChatModal = ({ open, mode, boundBefore, onClose }: Props
                 If the chat has topics, or the bot is already in the chat, send this message in the
                 chat yourself (in the topic for reports):
               </Text>
-              <Text code>{bind.command}</Text>
+              <Text code style={{ overflowWrap: 'anywhere' }}>
+                {bind.command}
+              </Text>
               <Button
                 type="link"
                 icon={<CopyOutlined />}
@@ -324,16 +337,25 @@ export const ConnectTeamChatModal = ({ open, mode, boundBefore, onClose }: Props
     body = <Skeleton active paragraph={{ rows: 2 }} />
   }
 
+  const connected = flow.phase === 'bound' || (flow.phase === 'idle' && !!flow.connected)
+
   return (
-    <Modal
-      open={open}
-      title={mode === 'change' ? 'Connect a different team chat' : 'Connect the team chat'}
-      onCancel={close}
-      footer={<Button onClick={close}>Close</Button>}
-      // Reopening issues a fresh token, which supersedes this one (D-17).
-      afterClose={() => setFlow({ phase: 'idle' })}
-    >
-      {body}
-    </Modal>
+    <>
+      {/* Beside the modal, so "Team chat connected" outlives its close. */}
+      <VisuallyHidden aria-live="polite">{connected ? 'Team chat connected' : ''}</VisuallyHidden>
+      <Modal
+        open={open}
+        title={mode === 'change' ? 'Connect a different team chat' : 'Connect the team chat'}
+        onCancel={close}
+        footer={<Button onClick={close}>Close</Button>}
+        // The hidden modal keeps its last children unless they are destroyed: the token must not
+        // linger in the DOM. Reopening issues a fresh token, which supersedes this one (D-17).
+        destroyOnHidden
+        afterClose={() => setFlow((f) => ({ phase: 'idle', connected: f.phase === 'bound' }))}
+      >
+        <VisuallyHidden aria-live="polite">{ANNOUNCE[flow.phase] ?? ''}</VisuallyHidden>
+        {body}
+      </Modal>
+    </>
   )
 }
