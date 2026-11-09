@@ -24,6 +24,7 @@ import {
 import { useCycleLabels } from '@/entities/Cycle'
 import { PrBadge } from '@/entities/GitHub'
 import { useMeQuery } from '@/entities/User'
+import { useGetWipQuery, type Wip } from '@/entities/Wip'
 import { errorMessage, getErrorCode } from '@/shared/api'
 import { getRouteTicket } from '@/shared/const/router'
 import { PRIORITY_COLOR, STATUS_COLOR, TYPE_COLOR } from '@/shared/lib/tickets/display'
@@ -154,14 +155,41 @@ function TicketCard({
   )
 }
 
+interface ColumnCounterProps {
+  status: TicketStatus
+  /** Cards this board shows in the column (after the page's filters). */
+  visible: number
+  /** The `GET /wip` snapshot; undefined while it loads or when it failed (plain counts then). */
+  wip: Wip | undefined
+}
+
+// The counter next to a column's status tag (D-05, UI-SPEC §2). In review reads the server's
+// team-wide queue against its limit; every other header (and every header while /wip is missing)
+// shows the plain visible count. Only a counter with a tooltip is focusable; its aria-label carries
+// the tooltip's meaning, since role="img" makes screen readers read the label (the StuckTag pattern).
+function ColumnCounter({ status, visible, wip }: ColumnCounterProps) {
+  if (status === 'IN_REVIEW' && wip) {
+    const { count, limit } = wip.review
+    return (
+      <Tooltip title={`Review queue: ${count} of ${limit}.`} trigger={['hover', 'focus', 'click']}>
+        <span role="img" tabIndex={0} aria-label={`In review: ${count} of ${limit}.`}>
+          <Text type="secondary">{`${count} / ${limit}`}</Text>
+        </span>
+      </Tooltip>
+    )
+  }
+  return <Text type="secondary">{visible}</Text>
+}
+
 interface ColumnProps {
   status: TicketStatus
   items: Ticket[]
+  wip: Wip | undefined
   columnHeaderBg: string
   children: React.ReactNode
 }
 
-function Column({ status, items, columnHeaderBg, children }: ColumnProps) {
+function Column({ status, items, wip, columnHeaderBg, children }: ColumnProps) {
   const { token } = theme.useToken()
   const { setNodeRef, isOver } = useDroppable({
     id: `column-${status}`,
@@ -181,9 +209,9 @@ function Column({ status, items, columnHeaderBg, children }: ColumnProps) {
   return (
     <div>
       <div style={{ padding: '8px 12px', background: columnHeaderBg, borderRadius: 6, marginBottom: 8 }}>
-        <Space>
+        <Space wrap size={4}>
           <Tag color={STATUS_COLOR[status]}>{status}</Tag>
-          <Text type="secondary">{items.length}</Text>
+          <ColumnCounter status={status} visible={items.length} wip={wip} />
         </Space>
       </div>
       <div ref={setNodeRef} style={dropStyle}>
@@ -203,6 +231,10 @@ export const KanbanBoard = ({ tickets }: Props) => {
   const { data: me } = useMeQuery()
   const { nameOf, colorOf } = useUsersById()
   const { current: currentCycle } = useCycleLabels()
+  // The WIP snapshot drives the In progress / In review counters. Loading or failed reads as
+  // undefined, so the headers fall back to the plain counts and the board shows no error.
+  const { data: wipData, isError: wipFailed } = useGetWipQuery(undefined, { refetchOnFocus: true })
+  const wip = wipFailed ? undefined : wipData
   const columnHeaderBg = isDarkMode ? '#1f1f1f' : '#fafafa'
 
   // Distance activation keeps clicks (on the title link, priority dropdown,
@@ -269,7 +301,13 @@ export const KanbanBoard = ({ tickets }: Props) => {
     <DndContext sensors={sensors} onDragEnd={handleDragEnd}>
       <div style={{ display: 'grid', gridTemplateColumns: `repeat(${COLUMNS.length}, 1fr)`, gap: 12 }}>
         {columns.map(({ status, items }) => (
-          <Column key={status} status={status} items={items} columnHeaderBg={columnHeaderBg}>
+          <Column
+            key={status}
+            status={status}
+            items={items}
+            wip={status === 'IN_REVIEW' || status === 'IN_PROGRESS' ? wip : undefined}
+            columnHeaderBg={columnHeaderBg}
+          >
             {items.map((t) => {
               const isMine = me ? t.assignees.includes(me.id) : false
               return (

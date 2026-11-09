@@ -52,6 +52,8 @@ const ticket = (id: number, over: Partial<Ticket> = {}): Ticket =>
     ...over,
   }) as Ticket
 
+const USERS: unknown[] = []
+
 const W46 = {
   cycle: {
     id: 46,
@@ -72,7 +74,20 @@ const W46 = {
   counts: { tickets: 0, done: 0, unassigned: 0 },
 }
 
+// A `GET /wip` body: the review queue and the roster, in the server's order.
+const wipBody = (
+  review: { count: number; limit: number },
+  people: { user_id: number; count: number; limit: number }[] = [],
+) => ({
+  limits: { person: 1, blocked_extra: 1, person_with_blocked: 2, review: review.limit },
+  review: { ...review, full: review.count === review.limit, over: review.count > review.limit },
+  people: people.map((p) => ({ ...p, over: p.count > p.limit })),
+})
+
 const fetchMock = vi.fn()
+
+// The `/wip` answer for the next render; null answers 500.
+let wipResponse: unknown = wipBody({ count: 0, limit: 5 })
 
 const serve = (patchResponse?: (body: Record<string, unknown>) => Response) => {
   fetchMock.mockImplementation(async (input: unknown) => {
@@ -81,7 +96,12 @@ const serve = (patchResponse?: (body: Record<string, unknown>) => Response) => {
     if (req.method === 'PATCH' && patchResponse) {
       return patchResponse(JSON.parse(await req.clone().text()))
     }
-    if (path === '/users') return json(200, [])
+    if (path === '/users') return json(200, USERS)
+    if (path === '/wip') {
+      return wipResponse === null
+        ? json(500, { detail: 'boom', code: 'internal_error' })
+        : json(200, wipResponse)
+    }
     if (path === '/cycles/current') return json(200, W46)
     if (path === '/cycles/next') return json(200, { ...W46, cycle: { ...W46.cycle, key: '2026-W47' } })
     return json(404, { detail: 'nope', code: 'not_found' })
@@ -127,6 +147,7 @@ const settle = () =>
   })
 
 beforeEach(() => {
+  wipResponse = wipBody({ count: 0, limit: 5 })
   fetchMock.mockReset()
   vi.stubGlobal('fetch', fetchMock)
   setAccessToken(freshToken())
@@ -259,5 +280,18 @@ describe('KanbanBoard: the auto-add toast', () => {
     await moveTo('Ticket 42', 'IN_PROGRESS')
     expect(await screen.findByText('UL-42 → IN_PROGRESS')).toBeInTheDocument()
     expect(screen.queryByText(/Added to this week/)).not.toBeInTheDocument()
+  })
+})
+
+// The header of a column, found from its status tag.
+const headerOf = (status: string) =>
+  screen.getByText(status, { selector: '.ant-tag' }).parentElement?.parentElement as HTMLElement
+
+describe('KanbanBoard: the WIP column counters (D-05, UI-SPEC §2)', () => {
+  it('the In review header reads the team-wide review queue against its limit from GET /wip', async () => {
+    wipResponse = wipBody({ count: 3, limit: 5 })
+    serve()
+    renderBoard([1, 2, 3].map((id) => ticket(id, { status: 'IN_REVIEW' })))
+    expect(await within(headerOf('IN_REVIEW')).findByText('3 / 5')).toBeInTheDocument()
   })
 })
