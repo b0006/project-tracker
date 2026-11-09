@@ -60,6 +60,21 @@ LEAD_ONLY_REST: list[tuple[str, str, dict | None]] = [
     ("POST", "/api/v1/roadmap/import", {"document": {"phases": [], "backlog": []}, "apply": False}),
     # The lead's runtime WIP limits (5.4 D-18): the lead case is a no-op PATCH (nothing written).
     ("PATCH", "/api/v1/team/settings", {"revision": 1}),
+    # The meeting calendar (Phase 7, D-08): creating a meeting is lead-only. The lead case
+    # creates a weekly team meeting.
+    (
+        "POST",
+        "/api/v1/meetings",
+        {
+            "title": "Weekly sync",
+            "kind": "sync",
+            "tz": "Europe/Berlin",
+            "start_local": "2026-10-15T20:00",
+            "duration_min": 60,
+            "recurrence": "weekly",
+            "audience": "team",
+        },
+    ),
     # The ТЗ import (D-11, D-16): the lead case is a valid one-item preview and writes nothing.
     (
         "POST",
