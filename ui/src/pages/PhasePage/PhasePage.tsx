@@ -60,14 +60,18 @@ const PhaseView = ({ num }: { num: string }) => {
   // Ticket progress changes over MCP all day: refetch on focus, reconnect and every visit (U32).
   // `currentData` belongs to this number only, so following a dependency link never shows the
   // previous phase under the new breadcrumb.
-  const { currentData, error, isError, refetch } = useGetPhaseQuery(
+  const { currentData, error, isError, isFetching, refetch } = useGetPhaseQuery(
     { num },
     { refetchOnFocus: true, refetchOnReconnect: true, refetchOnMountOrArgChange: true },
   )
-  useDocumentTitle(currentData ? titleOf(currentData.num) : undefined)
+  // A rejected refetch keeps the cached phase in `currentData`. A 404 means the phase was
+  // renumbered or deleted meanwhile, so it replaces the stale phase; the lead's controls would
+  // otherwise act on a number that no longer exists.
+  const missing = isError && !isFetching && isMissingPhase(error)
+  useDocumentTitle(currentData && !missing ? titleOf(currentData.num) : undefined)
 
+  if (missing) return <PhaseNotFound num={num} />
   if (isError && !currentData) {
-    if (isMissingPhase(error)) return <PhaseNotFound num={num} />
     return (
       <Flex vertical gap={16}>
         <PhaseBreadcrumb num={num} />
@@ -83,11 +87,25 @@ const PhaseView = ({ num }: { num: string }) => {
   }
   if (!currentData) return <PhaseDetailSkeleton num={num} />
 
-  return (
+  const detail = (
     <PhaseDetail
       phase={currentData}
       isLead={isLead}
       ticketsSlot={<CycleTicketTable tickets={currentData.tickets} />}
     />
+  )
+  if (!isError) return detail
+  // Any other failed background refetch: keep the last good phase, but say it may be out of date.
+  return (
+    <Flex vertical gap={16}>
+      <Alert
+        type="warning"
+        showIcon
+        title="Couldn't refresh this phase."
+        description="What you see may be out of date. Check your connection and try again."
+        action={<Button onClick={() => void refetch()}>Reload phase</Button>}
+      />
+      {detail}
+    </Flex>
   )
 }

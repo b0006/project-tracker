@@ -128,7 +128,7 @@ const renderPage = (url: string, replies: Reply | Reply[] = phase()) => {
     if (path === '/users') return json(200, [])
     return json(404, { detail: 'nope', code: 'not_found' })
   })
-  return render(
+  const view = render(
     <Provider store={store}>
       <MemoryRouter initialEntries={[url]}>
         <App>
@@ -140,6 +140,7 @@ const renderPage = (url: string, replies: Reply | Reply[] = phase()) => {
       </MemoryRouter>
     </Provider>,
   )
+  return Object.assign(view, { store })
 }
 
 const phaseRequests = () => requests.filter((p) => p.startsWith('/phases'))
@@ -216,6 +217,32 @@ describe('PhasePage', () => {
       await screen.findByRole('heading', { level: 3, name: '5 · Каналы и сообщения' }),
     ).toBeInTheDocument()
     expect(phaseRequests()).toEqual(['/phases/5', '/phases/5'])
+  })
+
+  it('replaces a cached phase with the 404 when a refetch says it is gone', async () => {
+    const { store } = renderPage('/roadmap/5', [phase(), 404])
+    expect(
+      await screen.findByRole('heading', { level: 3, name: '5 · Каналы и сообщения' }),
+    ).toBeInTheDocument()
+    // What a focus refetch does after another lead renumbered or deleted phase 5.
+    store.dispatch(rtkApi.util.invalidateTags([{ type: 'Phase', id: '5' }]))
+    expect(await screen.findByText('No phase 5')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { level: 3, name: '5 · Каналы и сообщения' })).toBeNull()
+    expect(phaseRequests()).toEqual(['/phases/5', '/phases/5'])
+    expect(document.title).toBe('Before')
+  })
+
+  it('keeps the cached phase with a warning when a refetch fails for another reason', async () => {
+    const { store } = renderPage('/roadmap/5', [phase(), 500, phase({ revision: 5 })])
+    expect(
+      await screen.findByRole('heading', { level: 3, name: '5 · Каналы и сообщения' }),
+    ).toBeInTheDocument()
+    store.dispatch(rtkApi.util.invalidateTags([{ type: 'Phase', id: '5' }]))
+    expect(await screen.findByText("Couldn't refresh this phase.")).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 3, name: '5 · Каналы и сообщения' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Reload phase' }))
+    await waitFor(() => expect(screen.queryByText("Couldn't refresh this phase.")).toBeNull())
+    expect(phaseRequests()).toEqual(['/phases/5', '/phases/5', '/phases/5'])
   })
 
   it('titles a backlog phase by its number', async () => {
