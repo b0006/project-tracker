@@ -113,6 +113,10 @@ const ERROR_COPY: Record<string, string> = {
   phase_has_tickets:
     'This phase still has tickets. Move them or set their Phase to None, then delete it.',
   stale_phase: 'Someone else changed this phase. Reload it to see their version.',
+  // A phase field over its limit or not allowed; `field` names it (the editor marks that field).
+  invalid_phase: "One of the phase's fields is too long or not allowed. Check it and save again.",
+  // An edit sent without the revision it was loaded at (PATCH /phases, MCP save_doc).
+  revision_required: 'Reload the page and save again.',
   invalid_roadmap_file:
     "This file doesn't match the roadmap format. Fix the problems listed and try again.",
   // The shared PayloadTooLargeError, not a roadmap code: the 2 MB roadmap line lives in

@@ -83,6 +83,8 @@ const COPY: Record<string, string> = {
   phase_has_tickets:
     'This phase still has tickets. Move them or set their Phase to None, then delete it.',
   stale_phase: 'Someone else changed this phase. Reload it to see their version.',
+  invalid_phase: "One of the phase's fields is too long or not allowed. Check it and save again.",
+  revision_required: 'Reload the page and save again.',
   invalid_roadmap_file:
     "This file doesn't match the roadmap format. Fix the problems listed and try again.",
   payload_too_large: 'This file is too large to upload.',
