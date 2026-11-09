@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { App, ConfigProvider } from 'antd'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { useState } from 'react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { User } from '@/entities/User'
 import { ContactDetailsModal } from './ContactDetailsModal'
 import { GitHubHandleModal } from './GitHubHandleModal'
@@ -34,10 +34,36 @@ vi.mock('@/entities/User', async (importOriginal) => ({
   usePatchUserMutation: () => [patchUser, { isLoading: patchLoading }],
 }))
 
+// The zone list (GET /meta/timezones): a fixture, never the host's ICU list (Pitfall 10).
+const ZONE_FIXTURE = {
+  team_timezone: 'Europe/Moscow',
+  zones: ['America/New_York', 'Asia/Kolkata', 'Asia/Yekaterinburg', 'Europe/Berlin', 'Europe/Moscow', 'UTC'].map(
+    (name) => ({ name, utc_offset_minutes: 0 }),
+  ),
+}
+let zoneList: { data?: typeof ZONE_FIXTURE; isLoading: boolean; isError: boolean } = {
+  data: ZONE_FIXTURE,
+  isLoading: false,
+  isError: false,
+}
+
 vi.mock('@/shared/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/api')>()),
   useLinkSession: () => linkSession,
+  useListTimezonesQuery: () => zoneList,
 }))
+
+// This browser's Intl list (no UTC, as Node and Chrome) and its own zone, both explicit.
+const INTL_ZONES = ZONE_FIXTURE.zones.map((z) => z.name).filter((n) => n !== 'UTC')
+const realResolvedOptions = Intl.DateTimeFormat.prototype.resolvedOptions
+const mockBrowser = (timeZone: string) => {
+  vi.spyOn(Intl, 'supportedValuesOf').mockReturnValue(INTL_ZONES)
+  vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockImplementation(function (
+    this: Intl.DateTimeFormat,
+  ) {
+    return { ...realResolvedOptions.call(this), timeZone }
+  })
+}
 
 vi.mock('@/entities/GitHub', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/entities/GitHub')>()),
@@ -126,11 +152,12 @@ describe('UserAdminActions', () => {
     statusState = { isLoading: true }
   })
 
-  it('an active teammate gets GitHub handle, Email and Telegram, Copy sign-in link, Reset password, Make lead and Deactivate', () => {
+  it('an active teammate gets GitHub handle, Email and Telegram, Time zone, Copy sign-in link, Reset password, Make lead and Deactivate', () => {
     renderActions(user())
     expect(menuItemLabels(openMenu('Boris'))).toEqual([
       'GitHub handle',
       'Email and Telegram',
+      'Time zone',
       'Copy sign-in link',
       'Reset password',
       'Make lead',
@@ -154,11 +181,12 @@ describe('UserAdminActions', () => {
     expect(item(menu, 'Make member')).not.toHaveAttribute('aria-disabled', 'true')
   })
 
-  it('your own row offers GitHub handle, Email and Telegram and Make member (U15, U24: the lead too)', () => {
+  it('your own row offers GitHub handle, Email and Telegram, Time zone and Make member (U15, U24, U42: the lead too)', () => {
     renderActions(me, 2)
     expect(menuItemLabels(openMenu('Lena'))).toEqual([
       'GitHub handle',
       'Email and Telegram',
+      'Time zone',
       'Make member',
     ])
   })
@@ -654,6 +682,170 @@ describe('UserAdminActions', () => {
       await openContacts(boris({ name: evil }))
       expect(screen.getByText(`Email and Telegram for ${evil}`)).toBeInTheDocument()
       expect(document.querySelector('img[src="x"]')).toBeNull()
+    })
+  })
+
+  describe('Time zone modal (D-03, U42, Interaction Contract 10)', () => {
+    const onlyIfOpen = (title: string) => screen.queryByText(title)
+    // Opened from the row menu with motion off, so a close is immediate (see renderActions).
+    const openZone = async (target: User) => {
+      renderActions(target, 2, false)
+      const menu = openMenu(target.name)
+      expect(menuItemLabels(menu)).toContain('Time zone')
+      fireEvent.click(item(menu, 'Time zone'))
+      expect(await screen.findByText(`Time zone for ${target.name}`)).toBeInTheDocument()
+      return screen.getByText(`Time zone for ${target.name}`).closest('.ant-modal') as HTMLElement
+    }
+    const zoneItem = (dialog: HTMLElement) =>
+      within(dialog).getByLabelText('Time zone').closest('.ant-form-item') as HTMLElement
+    // The Select's shown value (its selection's title); the live region repeats it for screen readers.
+    const shownZone = (dialog: HTMLElement) =>
+      zoneItem(dialog).querySelector('.ant-select-content')?.getAttribute('title') ?? null
+    const pickZone = async (dialog: HTMLElement, label: string) => {
+      fireEvent.mouseDown(within(dialog).getByLabelText('Time zone'))
+      let option: Element | undefined
+      await waitFor(() => {
+        option = Array.from(document.querySelectorAll('.ant-select-item-option')).find(
+          (o) => o.textContent === label,
+        )
+        expect(option).toBeDefined()
+      })
+      fireEvent.click(option as HTMLElement)
+      await waitFor(() => expect(shownZone(dialog)).toBe(label))
+    }
+    const save = (dialog: HTMLElement) =>
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Save time zone' }))
+    const onNewYork = () => user({ timezone: 'America/New_York', timezone_is_default: false })
+    const onDefault = () => user({ timezone: 'Europe/Moscow', timezone_is_default: true })
+
+    beforeEach(() => {
+      zoneList = { data: ZONE_FIXTURE, isLoading: false, isError: false }
+      mockBrowser('Europe/Moscow')
+    })
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+
+    it('the lead\'s own row opens it too, titled for the lead', async () => {
+      await openZone({ ...me, timezone: 'Europe/Moscow', timezone_is_default: true })
+      expect(screen.getByText('Time zone for Lena')).toBeInTheDocument()
+    })
+
+    it('is absent on a deactivated row', () => {
+      renderActions(user({ is_active: false }))
+      expect(menuItemLabels(openMenu('Boris'))).not.toContain('Time zone')
+    })
+
+    it('opens on the saved zone, with the Select focused, the extra, the now-there line and the footer', async () => {
+      const dialog = await openZone(onNewYork())
+      await waitFor(() => expect(shownZone(dialog)).toMatch(/^America\/New_York \(UTC-[45]\)$/))
+      await waitFor(() => expect(within(dialog).getByLabelText('Time zone')).toHaveFocus())
+      expect(
+        within(zoneItem(dialog)).getByText(
+          "Boris's meeting times and reminders use this zone. Team deadlines stay on Moscow time.",
+        ),
+      ).toBeInTheDocument()
+      expect(within(zoneItem(dialog)).getByText(/^It's \d{2}:\d{2} there now\.$/)).toBeInTheDocument()
+      expect(within(dialog).getByRole('button', { name: 'Close without saving' })).toBeInTheDocument()
+      expect(within(dialog).getByRole('button', { name: 'Save time zone' })).toHaveClass('ant-btn-primary')
+    })
+
+    it('a user on the default opens empty, with the team default placeholder', async () => {
+      const dialog = await openZone(onDefault())
+      expect(shownZone(dialog)).toBeNull()
+      expect(within(zoneItem(dialog)).getByText('Team default: Europe/Moscow (UTC+3)')).toBeInTheDocument()
+    })
+
+    it('picking Asia/Kolkata and saving sends exactly {timezone}, toasts and closes', async () => {
+      patchUser.mockReturnValue(ok(user({ timezone: 'Asia/Kolkata', timezone_is_default: false })))
+      const dialog = await openZone(onDefault())
+      await pickZone(dialog, 'Asia/Kolkata (UTC+5:30)')
+      save(dialog)
+      expect(await screen.findByText('Time zone saved for Boris.')).toBeInTheDocument()
+      expect(patchUser).toHaveBeenCalledTimes(1)
+      expect(patchUser).toHaveBeenCalledWith({ userId: 2, userPatchRequest: { timezone: 'Asia/Kolkata' } })
+      await waitFor(() => expect(onlyIfOpen('Time zone for Boris')).toBeNull())
+    })
+
+    it('clearing a saved zone sends timezone null (the team default)', async () => {
+      patchUser.mockReturnValue(ok(onDefault()))
+      const dialog = await openZone(onNewYork())
+      await waitFor(() => expect(shownZone(dialog)).not.toBeNull())
+      fireEvent.mouseDown(zoneItem(dialog).querySelector('.ant-select-clear') as HTMLElement)
+      await waitFor(() => expect(shownZone(dialog)).toBeNull())
+      save(dialog)
+      expect(await screen.findByText('Time zone saved for Boris.')).toBeInTheDocument()
+      expect(patchUser).toHaveBeenCalledWith({ userId: 2, userPatchRequest: { timezone: null } })
+    })
+
+    it('Save time zone with nothing changed closes with no request and no toast', async () => {
+      const dialog = await openZone(onNewYork())
+      save(dialog)
+      await waitFor(() => expect(onlyIfOpen('Time zone for Boris')).toBeNull())
+      expect(patchUser).not.toHaveBeenCalled()
+      expect(screen.queryByText('Time zone saved for Boris.')).toBeNull()
+    })
+
+    it('Close without saving closes with nothing sent', async () => {
+      const dialog = await openZone(onDefault())
+      await pickZone(dialog, 'Asia/Kolkata (UTC+5:30)')
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Close without saving' }))
+      await waitFor(() => expect(onlyIfOpen('Time zone for Boris')).toBeNull())
+      expect(patchUser).not.toHaveBeenCalled()
+    })
+
+    it('a 422 invalid_timezone shows under the field, not a toast, and the modal stays open', async () => {
+      patchUser.mockReturnValue(fail('invalid_timezone', 422))
+      const dialog = await openZone(onDefault())
+      await pickZone(dialog, 'Asia/Kolkata (UTC+5:30)')
+      save(dialog)
+      const line = await within(dialog).findByText('Pick a time zone from the list.')
+      expect(zoneItem(dialog)).toContainElement(line)
+      expect(document.querySelector('.ant-message')?.textContent ?? '').not.toContain('Pick a time zone')
+      expect(screen.getByText('Time zone for Boris')).toBeInTheDocument()
+    })
+
+    it('a 403 is the forbidden toast and the modal stays open', async () => {
+      patchUser.mockReturnValue(fail('forbidden', 403))
+      const dialog = await openZone(onDefault())
+      await pickZone(dialog, 'Asia/Kolkata (UTC+5:30)')
+      save(dialog)
+      expect(await screen.findByText('Only a lead can do that.')).toBeInTheDocument()
+      expect(screen.getByText('Time zone for Boris')).toBeInTheDocument()
+    })
+
+    it('a second click while the request is in flight sends nothing more', async () => {
+      let release: (v: unknown) => void = () => {}
+      patchUser.mockReturnValue({
+        unwrap: () => new Promise((resolve) => (release = resolve)),
+        reset: forgetResetResult,
+      })
+      const dialog = await openZone(onDefault())
+      await pickZone(dialog, 'Asia/Kolkata (UTC+5:30)')
+      save(dialog)
+      await waitFor(() => expect(patchUser).toHaveBeenCalledTimes(1))
+      save(dialog)
+      await new Promise((r) => setTimeout(r, 30))
+      expect(patchUser).toHaveBeenCalledTimes(1)
+      release(user({ timezone: 'Asia/Kolkata', timezone_is_default: false }))
+      expect(await screen.findByText('Time zone saved for Boris.')).toBeInTheDocument()
+      expect(patchUser).toHaveBeenCalledTimes(1)
+    })
+
+    it('while the save is in flight Esc does not close it and Close without saving is locked', async () => {
+      patchLoading = true
+      const dialog = await openZone(onDefault())
+      expect(dialog.querySelector('.ant-modal-close')).toBeNull()
+      expect(within(dialog).getByRole('button', { name: 'Close without saving' })).toBeDisabled()
+      fireEvent.keyDown(window, { key: 'Escape' })
+      await new Promise((r) => setTimeout(r, 20))
+      expect(screen.getByText('Time zone for Boris')).toBeInTheDocument()
+    })
+
+    it('Esc closes it while idle', async () => {
+      await openZone(onDefault())
+      fireEvent.keyDown(window, { key: 'Escape' })
+      await waitFor(() => expect(onlyIfOpen('Time zone for Boris')).toBeNull())
     })
   })
 
