@@ -72,7 +72,9 @@ const tzCodeList = (codes: string[]): string => {
 
 /**
  * A change of the ticket's ТЗ links (D-10, U21): `linked …`, `unlinked …` or both. Import-made
- * links read the same. An empty or malformed payload reads the kind word.
+ * links read the same. Both sides join with ` and `, or with `; ` when a side is cut short, so
+ * the sentence never has two "and"s (`linked A, B, C and 4 more; unlinked D`). An empty or
+ * malformed payload reads the kind word.
  */
 const describeTzChange = (p: Record<string, unknown>): string => {
   const added = stringList(p.added ?? [])
@@ -82,7 +84,8 @@ const describeTzChange = (p: Record<string, unknown>): string => {
     ...(added.length ? [`linked ${tzCodeList(added)}`] : []),
     ...(removed.length ? [`unlinked ${tzCodeList(removed)}`] : []),
   ]
-  return parts.join(' and ')
+  const cut = added.length > TZ_CODES_SHOWN || removed.length > TZ_CODES_SHOWN
+  return parts.join(cut ? '; ' : ' and ')
 }
 
 /** `· from PR #12` / `· from branch feat/UL-42-login` on a GitHub-driven move. */

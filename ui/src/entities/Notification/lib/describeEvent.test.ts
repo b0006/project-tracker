@@ -217,6 +217,20 @@ describe('describeEvent: TZ_CHANGE (D-10, U21)', () => {
     )
   })
 
+  it('joins two sides with "; " when one is cut short, so there is only one "and" a side', () => {
+    const many = ['TZ-BE-01', 'TZ-BE-02', 'TZ-BE-03', 'TZ-BE-04', 'TZ-BE-05', 'TZ-BE-06', 'TZ-BE-07']
+    expect(summary('TZ_CHANGE', { added: many, removed: ['TZ-BE-09'] })).toBe(
+      'linked TZ-BE-01, TZ-BE-02, TZ-BE-03 and 4 more; unlinked TZ-BE-09',
+    )
+    expect(summary('TZ_CHANGE', { added: ['TZ-BE-09'], removed: many.slice(0, 5) })).toBe(
+      'linked TZ-BE-09; unlinked TZ-BE-01, TZ-BE-02, TZ-BE-03 and 2 more',
+    )
+    // Three codes on each side are shown in full: one "and" between the sides.
+    expect(summary('TZ_CHANGE', { added: many.slice(0, 3), removed: ['TZ-BE-09'] })).toBe(
+      'linked TZ-BE-01, TZ-BE-02, TZ-BE-03 and unlinked TZ-BE-09',
+    )
+  })
+
   it('falls back to the kind word for an empty or malformed payload', () => {
     expect(summary('TZ_CHANGE', {})).toBe('ТЗ links')
     expect(summary('TZ_CHANGE', { added: [], removed: [] })).toBe('ТЗ links')
