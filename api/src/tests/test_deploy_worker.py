@@ -747,3 +747,36 @@ def test_a_pipe_recipe_replaces_the_line_and_recreates_with_the_release(tmp_path
     assert any(c.endswith("restart ui") for c in calls), calls
     assert all(c.startswith("RELEASE=20261109-120000-abc1234 ") for c in calls), calls
     assert (stdin or "old_value") not in r.stdout + r.stderr
+
+
+@needs_tools
+@pytest.mark.parametrize(
+    "case",
+    [c for c in _pipe_recipes() if c[2]],
+    ids=lambda c: c[0],
+)
+def test_a_pipe_recipe_never_glues_the_key_onto_a_last_line_without_a_newline(tmp_path: Path, case):
+    """WR-02: an editor that saves without a final newline left `GITHUB_HOOK_ID=708979257` as
+    the last line; a bare append made it `GITHUB_HOOK_ID=708979257TELEGRAM_BOT_TOKEN=…`, which
+    stops migrate, api and worker and puts the token in the wrong key."""
+    key, remote, stdin = case
+    env = "JWT_SECRET=x\nGITHUB_HOOK_ID=708979257"  # no final newline
+    r, env_file, _calls = _run_pipe(
+        tmp_path, remote, stdin, release="RELEASE=20261109-120000-abc1234\n", env=env
+    )
+    assert r.returncode == 0, r.stderr
+    assert env_file.read_text(encoding="utf-8").splitlines() == [
+        "JWT_SECRET=x",
+        "GITHUB_HOOK_ID=708979257",
+        f"{key}={stdin}",
+    ]
+
+
+def test_every_pipe_recipe_guards_the_final_newline_before_it_appends():
+    appends = 0
+    for key, remote, _stdin in _pipe_recipes():
+        for m in re.finditer(r'printf "\w+=%s\\n" "\$t" >> "\$f"', remote):
+            appends += 1
+            guard = '[ -z "$(tail -c 1 "$f")" ] || printf "\\n" >> "$f"; '
+            assert remote[: m.start()].endswith(guard), (key, remote)
+    assert appends == 3, appends
