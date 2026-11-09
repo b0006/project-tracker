@@ -421,22 +421,61 @@ describe('DayNavigator', () => {
     expect(onChange).toHaveBeenLastCalledWith('2026-11-10')
   })
 
-  it('has a date input labelled Day with max = today that picks a day', () => {
+  it('has a date input labelled Day, min 2000-01-01 and max = today, that commits on blur', () => {
     const onChange = renderNav('2026-11-10')
     const input = screen.getByLabelText('Day')
     expect(input).toHaveAttribute('type', 'date')
+    expect(input).toHaveAttribute('min', '2000-01-01')
     expect(input).toHaveAttribute('max', '2026-11-10')
     expect(input).toHaveValue('2026-11-10')
     fireEvent.change(input, { target: { value: '2026-11-03' } })
+    // Typing alone never navigates.
+    expect(onChange).not.toHaveBeenCalled()
+    fireEvent.blur(input)
     expect(onChange).toHaveBeenCalledWith('2026-11-03')
   })
 
-  it('ignores a cleared or future date in the input', () => {
+  it('commits on Enter too', () => {
     const onChange = renderNav('2026-11-10')
     const input = screen.getByLabelText('Day')
-    fireEvent.change(input, { target: { value: '' } })
-    fireEvent.change(input, { target: { value: '2026-11-11' } })
+    fireEvent.change(input, { target: { value: '2026-11-04' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(onChange).toHaveBeenCalledWith('2026-11-04')
+  })
+
+  it('never navigates on the partial years a native picker emits while you type', () => {
+    const onChange = renderNav('2026-11-10')
+    const input = screen.getByLabelText('Day')
+    for (const value of ['0002-11-10', '0020-11-10', '0202-11-10', '2026-11-10']) {
+      fireEvent.change(input, { target: { value } })
+    }
     expect(onChange).not.toHaveBeenCalled()
+    // The finished value is the day on screen: nothing to do.
+    fireEvent.blur(input)
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it.each(['', '2026-11-11', '1999-12-31', '0202-11-10'])(
+    'puts the day on screen back for %j and navigates nowhere',
+    (value) => {
+      const onChange = renderNav('2026-11-08')
+      const input = screen.getByLabelText('Day')
+      fireEvent.change(input, { target: { value } })
+      fireEvent.blur(input)
+      expect(onChange).not.toHaveBeenCalled()
+      expect(input).toHaveValue('2026-11-08')
+    },
+  )
+
+  it('follows a new day on screen and stops Previous day at 2000-01-01', () => {
+    const onChange = vi.fn()
+    const { rerender } = render(
+      <DayNavigator day="2026-11-08" today="2026-11-10" onChange={onChange} />,
+    )
+    rerender(<DayNavigator day="2000-01-01" today="2026-11-10" onChange={onChange} />)
+    expect(screen.getByLabelText('Day')).toHaveValue('2000-01-01')
+    expect(screen.getByRole('button', { name: /Previous day/ })).toBeDisabled()
   })
 })
 

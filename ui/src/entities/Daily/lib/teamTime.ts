@@ -71,6 +71,12 @@ const parseDay = (value: string): Date | null => {
   return date
 }
 
+/**
+ * The first day the server answers (`daily_service.MIN_DAY`): an earlier `?day=` or picked day is
+ * a typo (a year typed half-way, `0202`), never a day to ask for.
+ */
+export const MIN_DAY = '2000-01-01'
+
 /** True for a strict `YYYY-MM-DD` that names a real date (`2026-11-10`, never `2026-13-40`). */
 export const isDay = (value: string): boolean =>
   /^\d{4}-\d{2}-\d{2}$/.test(value) && parseDay(value) !== null

@@ -302,10 +302,13 @@ describe('DailyPage: days', () => {
     const input = await screen.findByLabelText('Day')
     expect(input).toHaveAttribute('max', '2026-11-09')
     fireEvent.change(input, { target: { value: '2026-11-08' } })
+    // Only a finished value navigates (blur or Enter), never each keystroke.
+    expect(location()).not.toBe('PUSH ?day=2026-11-08')
+    fireEvent.blur(input)
     expect(location()).toBe('PUSH ?day=2026-11-08')
   })
 
-  it.each(['2026-13-40', 'x', '2026-11-20'])(
+  it.each(['2026-13-40', 'x', '2026-11-20', '0202-11-08', '1999-12-31'])(
     'replaces ?day=%s with today and never asks the server for it',
     async (bad) => {
       renderPage(myDaily(null), post(), pastDay, `/daily?day=${bad}`)

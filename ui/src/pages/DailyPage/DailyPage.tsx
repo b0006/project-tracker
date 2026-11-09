@@ -6,6 +6,7 @@ import {
   formatDayShort,
   formatTeamTime,
   isDay,
+  MIN_DAY,
   teamZoneLabel,
   useGetDailyDayQuery,
   useGetMyDailyQuery,
@@ -35,7 +36,7 @@ const USER_RE = /^(\d+|me)$/
  * person's history (05.4-12, D-12): no form, no navigator, no edit control; it wins over `?day=`.
  * The Person history Select (the day view's people) sits in the header row on both views.
  *
- * `?day=` must be a strict `YYYY-MM-DD`, a real date, up to the server's today (from `/daily/me`,
+ * `?day=` must be a strict `YYYY-MM-DD`, a real date, from `MIN_DAY` up to the server's today (from `/daily/me`,
  * else the last `/daily` answer; never the browser's date). A malformed or future value is
  * replaced by today (`replace`) before any request for it (U21); the server re-checks
  * (`invalid_day`). `?user=` must be all digits or `me`; anything else is the 404 Result with no
@@ -59,7 +60,9 @@ export const DailyPage = () => {
   // The history view ignores `?day=` (no day view, no navigator there).
   const asked = history ? null : params.get('day')
   const today = data?.day
-  const bad = asked !== null && (!isDay(asked) || (today !== undefined && asked > today))
+  const bad =
+    asked !== null &&
+    (!isDay(asked) || asked < MIN_DAY || (today !== undefined && asked > today))
   // A well-formed day waits for today before its request, unless `/daily/me` failed (then the
   // server's own check answers).
   const waiting = asked !== null && !bad && today === undefined && !meFailed
