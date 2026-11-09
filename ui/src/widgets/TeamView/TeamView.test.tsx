@@ -132,6 +132,128 @@ describe('PersonCard', () => {
     expect(within(header).queryByText(/Stuck/)).not.toBeInTheDocument()
   })
 
+  describe('stuck reasons on ticket rows (D-14, U30)', () => {
+    const OLYA_YESTERDAY = { user_id: 5, user_name: 'Olya', day: '2026-11-11' }
+    const rowOf = (title: string) =>
+      screen.getByRole('link', { name: title }).parentElement as HTMLElement
+
+    it('shows only the Stuck tag for the age reason', () => {
+      renderIn(
+        <PersonCard
+          person={person({
+            current: [ticket(11, 'Login page', { stuck_days: 4, reasons: ['age'], daily_blocker: null })],
+          })}
+          today={TODAY}
+          isMe={false}
+        />,
+      )
+      const row = rowOf('Login page')
+      expect(within(row).getByText('Stuck · 4 days')).toBeInTheDocument()
+      expect(within(row).queryByText('Daily blocker')).not.toBeInTheDocument()
+    })
+
+    it('shows only the Daily blocker tag, with who named it and when, for a blocker-only row', async () => {
+      renderIn(
+        <PersonCard
+          person={person({
+            blocked: [
+              ticket(13, 'Payments API', {
+                status: 'BLOCKED',
+                stuck_days: null,
+                reasons: ['daily_blocker'],
+                daily_blocker: OLYA_YESTERDAY,
+              }),
+            ],
+          })}
+          today={TODAY}
+          isMe={false}
+        />,
+      )
+      const row = rowOf('Payments API')
+      const tag = within(row).getByRole('img', { name: "Named as a blocker in Olya's daily yesterday" })
+      expect(tag).toHaveTextContent('Daily blocker')
+      expect(tag).toHaveClass('ant-tag-volcano')
+      expect(within(row).queryByText(/Stuck ·/)).not.toBeInTheDocument()
+      fireEvent.mouseEnter(tag)
+      expect(
+        await screen.findByText("Named as a blocker in Olya's daily yesterday."),
+      ).toBeInTheDocument()
+    })
+
+    it('hides the Stuck tag on a blocker-only row even when stuck_days is set', () => {
+      renderIn(
+        <PersonCard
+          person={person({
+            current: [
+              ticket(14, 'Search API', {
+                stuck_days: 1,
+                reasons: ['daily_blocker'],
+                daily_blocker: OLYA_YESTERDAY,
+              }),
+            ],
+          })}
+          today={TODAY}
+          isMe={false}
+        />,
+      )
+      const row = rowOf('Search API')
+      expect(within(row).queryByText(/Stuck ·/)).not.toBeInTheDocument()
+      expect(within(row).getByText('Daily blocker')).toBeInTheDocument()
+    })
+
+    it('shows both tags when a row has both reasons', () => {
+      renderIn(
+        <PersonCard
+          person={person({
+            current: [
+              ticket(15, 'Old migration', {
+                stuck_days: 6,
+                reasons: ['age', 'daily_blocker'],
+                daily_blocker: { ...OLYA_YESTERDAY, day: TODAY },
+              }),
+            ],
+          })}
+          today={TODAY}
+          isMe={false}
+        />,
+      )
+      const row = rowOf('Old migration')
+      expect(within(row).getByText('Stuck · 6 days')).toBeInTheDocument()
+      expect(
+        within(row).getByRole('img', { name: "Named as a blocker in Olya's daily today" }),
+      ).toBeInTheDocument()
+    })
+
+    it('keeps the Stuck tag for a server without reasons', () => {
+      renderIn(
+        <PersonCard
+          person={person({ current: [ticket(16, 'Legacy row', { stuck_days: 3 })] })}
+          today={TODAY}
+          isMe={false}
+        />,
+      )
+      expect(within(rowOf('Legacy row')).getByText('Stuck · 3 days')).toBeInTheDocument()
+    })
+
+    it('flags the suggested next ticket of a free person too', () => {
+      renderIn(
+        <PersonCard
+          person={person({
+            free: true,
+            suggested_next: ticket(17, 'Named in a daily', {
+              status: 'TODO',
+              reasons: ['daily_blocker'],
+              daily_blocker: OLYA_YESTERDAY,
+            }),
+          })}
+          today={TODAY}
+          isMe={false}
+        />,
+      )
+      expect(within(rowOf('Named in a daily')).getByText('Daily blocker')).toBeInTheDocument()
+    })
+  })
+
   it('labels a free person Free and nothing else: no inactivity wording', () => {
     renderIn(<PersonCard person={person({ free: true })} today={TODAY} isMe={false} />)
     const tags = Array.from(document.querySelectorAll('.ant-tag')).map((t) => t.textContent)

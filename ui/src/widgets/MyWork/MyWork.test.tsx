@@ -6,10 +6,10 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DailyPost, MyDailyResponse } from '@/entities/Daily'
 import type { TeamPr } from '@/entities/GitHub'
-import type { MentionRow } from '@/entities/Team'
+import type { MentionRow, TeamTicket } from '@/entities/Team'
 import { authReducer } from '@/entities/User'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
-import { ReviewsRequestedPanel, YourDailyCard } from './index'
+import { MyCycleTicketsPanel, ReviewsRequestedPanel, YourDailyCard } from './index'
 import { WaitingOnYouPanel } from './WaitingOnYouPanel'
 
 // AntD's ellipsis measures text; jsdom has no ResizeObserver.
@@ -401,5 +401,65 @@ describe('YourDailyCard (D-13, U27, U28)', () => {
     expect(await screen.findByText("Couldn't load your daily.")).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Reload your daily' }))
     expect(await screen.findByText(/You haven't posted today's daily\./)).toBeInTheDocument()
+  })
+})
+
+const myTicket = (id: number, title: string, over: Partial<TeamTicket> = {}): TeamTicket => ({
+  id,
+  key: `UL-${id}`,
+  title,
+  status: 'IN_PROGRESS',
+  priority: 'MEDIUM',
+  stuck_days: null,
+  ...over,
+})
+
+describe('MyCycleTicketsPanel stuck reasons (D-14, U30)', () => {
+  const rowOf = (title: string) =>
+    screen.getByRole('link', { name: title }).parentElement as HTMLElement
+
+  it('tags each row by its reasons, with today / yesterday from the server day', () => {
+    render(
+      <MemoryRouter>
+        <MyCycleTicketsPanel
+          today="2026-11-12"
+          groups={[
+            {
+              status: 'IN_PROGRESS',
+              tickets: [
+                myTicket(1, 'Aged only', { stuck_days: 4, reasons: ['age'] }),
+                myTicket(2, 'Blocker only', {
+                  stuck_days: null,
+                  reasons: ['daily_blocker'],
+                  daily_blocker: { user_id: 5, user_name: 'Olya', day: '2026-11-11' },
+                }),
+                myTicket(3, 'Both', {
+                  stuck_days: 5,
+                  reasons: ['age', 'daily_blocker'],
+                  daily_blocker: { user_id: 6, user_name: 'Ann', day: '2026-11-12' },
+                }),
+                myTicket(4, 'Old server', { stuck_days: 3 }),
+              ],
+            },
+          ]}
+        />
+      </MemoryRouter>,
+    )
+    expect(within(rowOf('Aged only')).getByText('Stuck · 4 days')).toBeInTheDocument()
+    expect(within(rowOf('Aged only')).queryByText('Daily blocker')).not.toBeInTheDocument()
+
+    const blocker = rowOf('Blocker only')
+    expect(
+      within(blocker).getByRole('img', { name: "Named as a blocker in Olya's daily yesterday" }),
+    ).toHaveTextContent('Daily blocker')
+    expect(within(blocker).queryByText(/Stuck ·/)).not.toBeInTheDocument()
+
+    const both = rowOf('Both')
+    expect(within(both).getByText('Stuck · 5 days')).toBeInTheDocument()
+    expect(
+      within(both).getByRole('img', { name: "Named as a blocker in Ann's daily today" }),
+    ).toBeInTheDocument()
+
+    expect(within(rowOf('Old server')).getByText('Stuck · 3 days')).toBeInTheDocument()
   })
 })
