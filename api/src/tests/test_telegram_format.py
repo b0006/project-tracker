@@ -281,7 +281,8 @@ def _check_parts(header: str, blocks: list[str], budget: int) -> list[RenderedPa
     # Nothing lost and nothing reordered: only whitespace may differ at the cuts.
     assert "".join(joined.split()) == "".join(team_text.split())
     # Every original line that fits a part arrives whole, in order.
-    room = budget - u16("(99/99)\n")
+    digits = max(2, len(str(n)))
+    room = budget - u16(f"({'9' * digits}/{'9' * digits})\n")
     wanted = [line for line in team_text.split("\n") if line.strip() and u16(line) <= room]
     got = iter(joined.split("\n"))
     for line in wanted:

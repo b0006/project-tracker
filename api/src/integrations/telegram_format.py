@@ -27,9 +27,10 @@ The team report (D-21, A9, A10, A11):
 
 - `split_report(header, blocks, budget)`: the structured report (`report_service.TeamReport`'s
   `header` and member `blocks`, never a re-parse of `team_text`) as parts of `Line`s. Each part
-  fits `budget` visible UTF-16 units with room kept for the "(K/N)" line. Splits fall on
-  member-block boundaries first (a blank line between blocks, as in `team_text`), then on line
-  boundaries, then inside an over-long line (`cut_line`). The header, each block's first line
+  fits `budget` visible UTF-16 units with room kept for the "(K/N)" line (sized to the part
+  count, so a 100-part report still fits). Splits fall on member-block boundaries first (a blank
+  line between blocks, as in `team_text`), then on line boundaries, then inside an over-long
+  line, which is cut to fill what the open part has left. The header, each block's first line
   (the member) and the three section heads are bold.
 - `cut_line(line, room)`: a line longer than `room` as pieces of at most `room` units, cut at the
   last space past half the room, else at a code point (a Python string never splits a surrogate
@@ -52,8 +53,6 @@ HEAD_DONE = "Что сделано:"
 HEAD_PLANNED = "Что планируем:"
 HEAD_PROBLEMS = "Сложности:"
 SECTION_HEADS = frozenset({HEAD_DONE, HEAD_PLANNED, HEAD_PROBLEMS})
-# The numbering line a part may carry, at its longest, plus its newline: kept free in every part.
-_PREFIX_ROOM = "(99/99)\n"
 
 # The lines one digest shows at most (D-10).
 DIGEST_MAX_LINES = 10
@@ -210,11 +209,6 @@ class RenderedPart:
     html: str
 
 
-def _size(lines: list[Line]) -> int:
-    """The visible UTF-16 length of `lines` joined by newlines."""
-    return sum(u16(line.text) for line in lines) + max(len(lines) - 1, 0)
-
-
 def _longest_prefix(text: str, room: int) -> int:
     """The most code points of `text` whose UTF-16 length is at most `room` (at least one)."""
     used = 0
@@ -225,19 +219,24 @@ def _longest_prefix(text: str, room: int) -> int:
     return len(text)
 
 
+def _cut(text: str, room: int) -> tuple[str, str]:
+    """One cut of `text`, longer than `room`: the head fits `room` (A10). The cut is at the last
+    space past half of the longest prefix that fits, and that space is dropped; with no such
+    space, at the code point where the room ends (never inside a surrogate pair)."""
+    n = _longest_prefix(text, room)
+    space = text.rfind(" ", 0, n + 1)
+    if space > n // 2 and text[:space].rstrip():
+        return text[:space].rstrip(), text[space + 1 :]
+    return text[:n], text[n:]
+
+
 def cut_line(line: Line, room: int) -> list[Line]:
-    """`line` as pieces of at most `room` UTF-16 units each (A10): each cut is at the last space
-    past half of the longest prefix that fits, dropping that space; with no such space, at the
-    code point where the room ends. Pieces keep the line's `bold`. A line that fits is itself."""
+    """`line` as pieces of at most `room` UTF-16 units each, cut by `_cut`; the pieces keep the
+    line's `bold`. A line that fits is itself."""
     pieces: list[Line] = []
     rest = line.text
     while u16(rest) > room:
-        n = _longest_prefix(rest, room)
-        space = rest.rfind(" ", 0, n + 1)
-        if space > n // 2 and rest[:space].rstrip():
-            head, rest = rest[:space].rstrip(), rest[space + 1 :]
-        else:
-            head, rest = rest[:n], rest[n:]
+        head, rest = _cut(rest, room)
         pieces.append(Line(head, line.bold))
     if rest or not pieces:
         pieces.append(Line(rest, line.bold))
@@ -251,45 +250,88 @@ def _block_lines(block: str) -> list[Line]:
     ]
 
 
+class _Parts:
+    """The parts being built, with the visible size of the open one kept as lines are added."""
+
+    def __init__(self, room: int) -> None:
+        self.room = room
+        self.done: list[list[Line]] = []
+        self.cur: list[Line] = []
+        self.size = 0
+
+    def free(self) -> int:
+        """The units a next line may still take in the open part (its newline counted)."""
+        return self.room - self.size - (1 if self.cur else 0)
+
+    def add(self, line: Line) -> None:
+        self.size += u16(line.text) + (1 if self.cur else 0)
+        self.cur.append(line)
+
+    def flush(self) -> None:
+        """Close the open part; a part never starts or ends with a blank line."""
+        cur = self.cur
+        start, end = 0, len(cur)
+        while start < end and not cur[start].text.strip():
+            start += 1
+        while end > start and not cur[end - 1].text.strip():
+            end -= 1
+        if start < end:
+            self.done.append(cur[start:end])
+        self.cur, self.size = [], 0
+
+
 def split_report(header: str, blocks: list[str], budget: int) -> list[list[Line]]:
     """The team report as parts of lines, each within `budget` visible UTF-16 units once its
     "(K/N)" line is added (D-21, A9..A11). No blocks, no parts. A part never starts or ends with
-    a blank line."""
+    a blank line.
+
+    1. A member block that fits the open part joins it after a blank line; one that fits a part
+       of its own starts the next part (member-block boundaries first).
+    2. A block too long for any part fills the open part line by line, and the parts after it.
+    3. A line too long for a whole part is cut (`_cut`) to fill what the open part has left,
+       unless less than a quarter of a part is left, then it starts the next part."""
     if not blocks:
         return []
-    room = budget - u16(_PREFIX_ROOM)
-    units = [[Line(header, bold=True)]] + [_block_lines(b) for b in blocks]
-    parts: list[list[Line]] = []
-    cur: list[Line] = []
+    digits = 2
+    while True:
+        # Room for the longest "(K/N)" line N may need; split again with more if N outgrew it.
+        parts = _split(header, blocks, budget - u16(f"({'9' * digits}/{'9' * digits})\n"))
+        if len(parts) < 10**digits:
+            return parts
+        digits += 1
 
-    def flush() -> None:
-        nonlocal cur
-        while cur and not cur[-1].text.strip():
-            cur.pop()
-        while cur and not cur[0].text.strip():
-            cur.pop(0)
-        if cur:
-            parts.append(cur)
-        cur = []
 
-    for unit in units:
-        # 1. Member-block boundaries: the block joins the part after a blank line if it fits.
-        sep = [Line("")] if cur else []
-        if _size(cur + sep + unit) <= room:
-            cur = cur + sep + unit
+def _split(header: str, blocks: list[str], room: int) -> list[list[Line]]:
+    out = _Parts(room)
+    for unit in [[Line(header, bold=True)]] + [_block_lines(b) for b in blocks]:
+        unit_size = sum(u16(line.text) for line in unit) + len(unit) - 1
+        if out.cur and unit_size + 1 <= out.free():
+            out.add(Line(""))
+            for line in unit:
+                out.add(line)
             continue
-        flush()
-        if _size(unit) <= room:
-            cur = list(unit)
+        if unit_size <= room:
+            out.flush()
+            for line in unit:
+                out.add(line)
             continue
-        # 2. Line boundaries, and 3. inside a line that alone is over the room.
+        if out.cur:
+            out.add(Line(""))
         for line in unit:
-            for piece in cut_line(line, room):
-                if cur and _size([*cur, piece]) > room:
-                    flush()
-                cur.append(piece)
-    flush()
-    return parts
+            text = line.text
+            while True:
+                free = out.free()
+                if u16(text) <= free:
+                    out.add(Line(text, line.bold))
+                    break
+                if out.cur and (u16(text) <= room or free < room // 4):
+                    out.flush()
+                    continue
+                head, text = _cut(text, max(free, 1))
+                out.add(Line(head, line.bold))
+                out.flush()
+    out.flush()
+    return out.done
 
 
 def render(parts: list[list[Line]]) -> list[RenderedPart]:
