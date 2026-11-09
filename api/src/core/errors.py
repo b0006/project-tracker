@@ -62,7 +62,9 @@ Do not rename them. Codes in use:
   `tz_refs` element that is not a code string), unknown_tz_items (a ticket's `tz_refs` names
   well-formed codes no ТЗ item has; the REST body adds `codes`, sorted by `code_key`),
   invalid_tz_refs (a ticket's `tz_refs` with more than 30 distinct codes, or a list over the
-  schema's hard cap of 200)
+  schema's hard cap of 200), invalid_tz_file (a ТЗ import document, or a request body, that does
+  not match the format; the REST body adds `errors`, a list of at most 50 `{path, message}` such
+  as `tz_requirements[3].id`, which never echo document text)
 
 `extra` (ADR 0015) carries additive fields for one error, such as `keys`. The REST handler merges
 it into the body without ever overriding `detail` or `code`; MCP shows only `detail`, so anything

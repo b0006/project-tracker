@@ -18,11 +18,12 @@ import json
 import time
 from pathlib import Path
 
+import pytest
 from httpx import AsyncClient
 from sqlalchemy import select, text
 
 from src.core.db import SessionLocal
-from src.models import ActivityEvent, Ticket, TicketTzLink, TzItem, TzLinkImport
+from src.models import ActivityEvent, Ticket, TicketImport, TicketTzLink, TzItem, TzLinkImport
 
 from .test_roadmap_import import _ok as _roadmap_ok
 
@@ -207,3 +208,595 @@ async def test_tracer_lead_previews_then_applies_the_real_tz(client: AsyncClient
     r = await client.get(f"{BASE}/tz", params={"scope": "all"}, headers=lead_auth)
     assert r.status_code == 200, r.text
     assert (r.json()["overall"]["total"], r.json()["overall"]["linked"]) == (191, 191)
+
+
+# ── Task 2: idempotency, the team's edits win, bad, empty and oversize files ─
+
+
+async def _both_imported(client: AsyncClient, lead_auth: dict) -> dict:
+    """The roadmap, then the ТЗ, both applied; returns the ТЗ apply report."""
+    await _import_roadmap(client, lead_auth)
+    return await _tz_ok(client, lead_auth, _tz_doc(), apply=True)
+
+
+async def _imported_tickets() -> list[tuple[int, int, str, list]]:
+    """(ticket_imports.id, ticket id, title, stored refs) of every imported ticket, by ticket id."""
+    async with SessionLocal() as db:
+        rows = (
+            await db.execute(
+                select(TicketImport.id, Ticket.id, Ticket.title, TicketImport.tz_refs)
+                .join(Ticket, Ticket.id == TicketImport.ticket_id)
+                .order_by(Ticket.id)
+            )
+        ).all()
+    return [tuple(r) for r in rows]
+
+
+async def _links_of(ticket_id: int) -> set[str]:
+    async with SessionLocal() as db:
+        rows = await db.execute(
+            select(TzItem.code)
+            .join(TicketTzLink, TicketTzLink.tz_item_id == TzItem.id)
+            .where(TicketTzLink.ticket_id == ticket_id)
+        )
+        return set(rows.scalars())
+
+
+async def _tz_events(ticket_id: int) -> list[ActivityEvent]:
+    async with SessionLocal() as db:
+        return list(
+            (
+                await db.execute(
+                    select(ActivityEvent)
+                    .where(ActivityEvent.ticket_id == ticket_id, ActivityEvent.kind == "TZ_CHANGE")
+                    .order_by(ActivityEvent.id)
+                )
+            ).scalars()
+        )
+
+
+async def test_a_second_preview_and_apply_change_nothing(client: AsyncClient, lead_auth):
+    doc = _tz_doc()
+    await _both_imported(client, lead_auth)
+    pairs = len(_expected_pairs(doc))
+    counts = await _counts()
+    tickets = await _ticket_snapshot()
+    for apply in (False, True):
+        report = await _tz_ok(client, lead_auth, doc, apply=apply)
+        assert report["applied"] is apply
+        assert report["items"] == {"create": 0, "unchanged": 191, "differs": 0}
+        assert {r["action"] for r in report["item_rows"]} == {"unchanged"}
+        assert report["links"] == {"add": 0, "already": pairs, "skipped_removed": 0}
+        assert report["tickets_touched"] == 0
+        assert report["warnings"] == []
+        assert await _counts() == counts  # no new row in any table, no new event
+        assert await _ticket_snapshot() == tickets
+
+
+async def test_a_link_a_teammate_removed_is_never_put_back(
+    client: AsyncClient, lead_auth, member_auth
+):
+    doc = _tz_doc()
+    await _both_imported(client, lead_auth)
+    pairs = len(_expected_pairs(doc))
+    _, ticket_id, _, refs = next(r for r in await _imported_tickets() if len(r[3]) >= 2)
+    key = f"UL-{ticket_id}"
+    removed, kept = refs[0], refs[1:]
+    r = await client.patch(f"{BASE}/tickets/{key}", json={"tz_refs": kept}, headers=member_auth)
+    assert r.status_code == 200, r.text
+    assert removed not in await _links_of(ticket_id)
+
+    for apply in (False, True):
+        report = await _tz_ok(client, lead_auth, doc, apply=apply)
+        assert report["links"] == {"add": 0, "already": pairs - 1, "skipped_removed": 1}
+        assert report["link_skips"] == [{"ticket_key": key, "code": removed}]
+        assert report["tickets_touched"] == 0
+        assert removed not in await _links_of(ticket_id)
+    assert await _links_of(ticket_id) == set(kept)
+
+
+async def test_a_status_the_lead_set_survives_a_reimport(client: AsyncClient, lead, lead_auth):
+    await _both_imported(client, lead_auth)
+    r = await client.patch(
+        f"{BASE}/tz/items/TZ-CHAT-03", json={"status": "DONE"}, headers=lead_auth
+    )
+    assert r.status_code == 200, r.text
+    async with SessionLocal() as db:
+        item = (await db.execute(select(TzItem).where(TzItem.code == "TZ-CHAT-03"))).scalar_one()
+        set_by, set_at, text_before = item.status_set_by, item.status_set_at, item.text
+    assert set_by == lead.id and set_at is not None
+
+    report = await _tz_ok(client, lead_auth, _tz_doc(), apply=True)
+    assert report["items"]["unchanged"] == 191
+    async with SessionLocal() as db:
+        item = (await db.execute(select(TzItem).where(TzItem.code == "TZ-CHAT-03"))).scalar_one()
+    assert (item.status, item.status_set_by, item.status_set_at, item.text) == (
+        "DONE",
+        set_by,
+        set_at,
+        text_before,
+    )
+
+
+async def test_the_tz_can_come_first_and_a_later_import_adds_the_links(
+    client: AsyncClient, lead_auth
+):
+    doc = _tz_doc()
+    first = await _tz_ok(client, lead_auth, doc, apply=True)
+    assert first["items"] == {"create": 191, "unchanged": 0, "differs": 0}
+    assert first["links"] == {"add": 0, "already": 0, "skipped_removed": 0}
+    assert first["tickets_touched"] == 0
+    assert (await _counts())["ticket_tz_links"] == 0
+
+    await _import_roadmap(client, lead_auth)
+    again = await _tz_ok(client, lead_auth, doc, apply=True)
+    assert again["items"] == {"create": 0, "unchanged": 191, "differs": 0}
+    assert again["links"] == {"add": len(_expected_pairs(doc)), "already": 0, "skipped_removed": 0}
+    assert again["tickets_touched"] == _tickets_with_refs(doc)
+    assert (await _counts())["ticket_tz_links"] == len(_expected_pairs(doc))
+
+
+async def test_a_link_made_by_hand_counts_as_already_and_is_recorded(
+    client: AsyncClient, lead_auth, member, member_auth
+):
+    doc = _tz_doc()
+    await _tz_ok(client, lead_auth, doc, apply=True)  # the items, no links yet
+    await _import_roadmap(client, lead_auth)
+    import_id, ticket_id, _, refs = next(r for r in await _imported_tickets() if len(r[3]) == 1)
+    r = await client.patch(
+        f"{BASE}/tickets/UL-{ticket_id}", json={"tz_refs": refs}, headers=member_auth
+    )
+    assert r.status_code == 200, r.text
+    assert len(await _tz_events(ticket_id)) == 1
+
+    report = await _tz_ok(client, lead_auth, doc, apply=True)
+    assert report["links"] == {
+        "add": len(_expected_pairs(doc)) - 1,
+        "already": 1,
+        "skipped_removed": 0,
+    }
+    assert report["tickets_touched"] == _tickets_with_refs(doc) - 1
+    events = await _tz_events(ticket_id)
+    assert len(events) == 1 and events[0].actor_id == member.id  # no second TZ_CHANGE
+    async with SessionLocal() as db:
+        recorded = (
+            await db.execute(
+                select(TzItem.code)
+                .join(TzLinkImport, TzLinkImport.tz_item_id == TzItem.id)
+                .where(TzLinkImport.ticket_import_id == import_id)
+            )
+        ).scalars()
+        assert list(recorded) == refs
+    # Recorded, so removing it now makes it a removed link a re-import leaves alone.
+    r = await client.patch(
+        f"{BASE}/tickets/UL-{ticket_id}", json={"tz_refs": []}, headers=member_auth
+    )
+    assert r.status_code == 200, r.text
+    report = await _tz_ok(client, lead_auth, doc)
+    assert report["link_skips"] == [{"ticket_key": f"UL-{ticket_id}", "code": refs[0]}]
+
+
+async def test_an_item_that_differs_is_reported_and_kept(client: AsyncClient, lead_auth):
+    doc = _tz_doc()
+    await _tz_ok(client, lead_auth, doc, apply=True)
+    changed = _tz_doc()
+    by_code = {i["id"]: i for i in changed["tz_requirements"]}
+    by_code["TZ-CHAT-03"]["text"] += " (v2)"
+    by_code["TZ-CHAT-04"]["optional"] = not by_code["TZ-CHAT-04"]["optional"]
+    by_code["TZ-CHAT-05"]["spec_line"] += 1000
+    by_code["TZ-CHAT-06"]["text"] = " " + by_code["TZ-CHAT-06"]["text"]  # never trimmed
+    async with SessionLocal() as db:
+        stored_before = {
+            i.code: (i.text, i.optional, i.spec_line, i.updated_at)
+            for i in (await db.execute(select(TzItem))).scalars()
+        }
+
+    for apply in (False, True):
+        report = await _tz_ok(client, lead_auth, changed, apply=apply)
+        assert report["items"] == {"create": 0, "unchanged": 187, "differs": 4}
+        rows = {r["code"]: r for r in report["item_rows"]}
+        assert rows["TZ-CHAT-03"] == {"code": "TZ-CHAT-03", "action": "differs", "fields": ["text"]}
+        assert rows["TZ-CHAT-04"]["fields"] == ["optional"]
+        assert rows["TZ-CHAT-05"]["fields"] == ["spec_line"]
+        assert rows["TZ-CHAT-06"]["fields"] == ["text"]
+    async with SessionLocal() as db:
+        stored_after = {
+            i.code: (i.text, i.optional, i.spec_line, i.updated_at)
+            for i in (await db.execute(select(TzItem))).scalars()
+        }
+    assert stored_after == stored_before
+
+
+async def test_malformed_and_unknown_stored_refs_are_warnings(client: AsyncClient, lead_auth):
+    doc = _tz_doc()
+    await _import_roadmap(client, lead_auth)
+    rows = await _imported_tickets()
+    bad_import, bad_ticket, _, bad_refs = next(r for r in rows if r[3])
+    unknown_import, unknown_ticket, _, unknown_refs = next(
+        r for r in rows if r[3] and r[1] != bad_ticket
+    )
+    async with SessionLocal() as db:
+        for import_id, refs in (
+            (bad_import, [*bad_refs, "chat"]),
+            (unknown_import, [*unknown_refs, "TZ-ZZ-01"]),
+        ):
+            await db.execute(
+                text("UPDATE ticket_imports SET tz_refs = :refs WHERE id = :id"),
+                {"refs": json.dumps(refs), "id": import_id},
+            )
+        await db.commit()
+
+    report = await _tz_ok(client, lead_auth, doc, apply=True)
+    assert report["links"]["add"] == len(_expected_pairs(doc))  # the import went on
+    assert len(report["warnings"]) == 2
+    malformed = next(w for w in report["warnings"] if w.startswith(f"UL-{bad_ticket}:"))
+    unknown = next(w for w in report["warnings"] if w.startswith(f"UL-{unknown_ticket}:"))
+    assert "chat" not in malformed  # the ref is not echoed
+    assert "TZ-ZZ-01" in unknown
+    assert await _links_of(bad_ticket) == set(bad_refs)
+
+
+async def test_a_ticket_near_the_30_link_cap_gets_what_fits(client: AsyncClient, lead_auth):
+    doc = _tz_doc()
+    await _tz_ok(client, lead_auth, doc, apply=True)
+    await _import_roadmap(client, lead_auth)
+    import_id, ticket_id, _, refs = next(r for r in await _imported_tickets() if len(r[3]) == 10)
+    others = [i["id"] for i in doc["tz_requirements"] if i["id"] not in refs][:25]
+    r = await client.patch(
+        f"{BASE}/tickets/UL-{ticket_id}", json={"tz_refs": others}, headers=lead_auth
+    )
+    assert r.status_code == 200, r.text
+
+    report = await _tz_ok(client, lead_auth, doc, apply=True)
+    assert report["links"]["add"] == len(_expected_pairs(doc)) - 5
+    linked = await _links_of(ticket_id)
+    assert len(linked) == 30
+    added, left_out = refs[:5], refs[5:]
+    assert linked == set(others) | set(added)
+    warning = next(w for w in report["warnings"] if w.startswith(f"UL-{ticket_id}:"))
+    assert all(code in warning for code in left_out)
+    assert not any(code in warning for code in added)
+    async with SessionLocal() as db:
+        recorded = set(
+            (
+                await db.execute(
+                    select(TzItem.code)
+                    .join(TzLinkImport, TzLinkImport.tz_item_id == TzItem.id)
+                    .where(TzLinkImport.ticket_import_id == import_id)
+                )
+            ).scalars()
+        )
+    assert recorded == set(added)  # the left-out ones can be added once there is room
+
+
+def _one(**fields) -> dict:
+    item = {
+        "id": "TZ-CHAT-03",
+        "section": "CHAT",
+        "text": "Текст",
+        "optional": False,
+        "spec_line": 46,
+    }
+    item.update(fields)
+    return item
+
+
+def _items(*items: dict) -> dict:
+    return {"tz_requirements": list(items)}
+
+
+async def _invalid(client: AsyncClient, auth: dict, document) -> list[dict]:
+    before = await _counts()
+    r = await _import_tz(client, auth, document, apply=True)
+    assert r.status_code == 422, r.text
+    assert r.json()["code"] == "invalid_tz_file"
+    assert r.json()["detail"] == "This file doesn't match the ТЗ format."
+    assert await _counts() == before
+    return r.json()["errors"]
+
+
+@pytest.mark.parametrize(
+    ("document", "path"),
+    [
+        ({"tz_requirements": {"a": 1}}, "tz_requirements"),
+        ({"tz_requirements": None}, "tz_requirements"),
+        ({"tz_requirements": ["TZ-CHAT-03"]}, "tz_requirements[0]"),
+        (_items(_one(colour="red")), "tz_requirements[0].colour"),
+        (
+            _items(
+                _one(id="TZ-CHAT-01"),
+                _one(id="TZ-CHAT-02"),
+                _one(id="TZ-CHAT-04"),
+                _one(id="CHAT-03"),
+            ),
+            "tz_requirements[3].id",
+        ),
+        (_items(_one(id=3)), "tz_requirements[0].id"),
+        (_items(_one(id="tz-chaſ-03")), "tz_requirements[0].id"),  # noqa: RUF001
+        (_items(_one(section="WS")), "tz_requirements[0].section"),
+        (_items(_one(), _one(id=" tz-chat-03 ")), "tz_requirements[1].id"),
+        (_items(_one(text="")), "tz_requirements[0].text"),
+        (_items(_one(text="   ")), "tz_requirements[0].text"),
+        (_items(_one(text="x" * 2001)), "tz_requirements[0].text"),
+        (_items(_one(optional=1)), "tz_requirements[0].optional"),
+        (_items(_one(optional="true")), "tz_requirements[0].optional"),
+        (_items(_one(spec_line=46.0)), "tz_requirements[0].spec_line"),
+        (_items(_one(spec_line="46")), "tz_requirements[0].spec_line"),
+        (_items(_one(spec_line=0)), "tz_requirements[0].spec_line"),
+        (_items(_one(spec_line=1_000_001)), "tz_requirements[0].spec_line"),
+        (_items(_one(spec_line=True)), "tz_requirements[0].spec_line"),
+        ([_one()], "document"),
+        ("tz", "document"),
+    ],
+    ids=[
+        "not-a-list",
+        "null",
+        "item-not-an-object",
+        "unknown-key",
+        "bad-id",
+        "id-a-number",
+        "id-not-ascii",
+        "wrong-section",
+        "duplicate-code",
+        "empty-text",
+        "blank-text",
+        "text-too-long",
+        "optional-int",
+        "optional-str",
+        "spec-line-float",
+        "spec-line-str",
+        "spec-line-zero",
+        "spec-line-huge",
+        "spec-line-bool",
+        "document-a-list",
+        "document-a-string",
+    ],
+)
+async def test_an_invalid_document_names_the_path(
+    client: AsyncClient, lead_auth, document, path: str
+):
+    errors = await _invalid(client, lead_auth, document)
+    assert path in [e["path"] for e in errors], errors
+    assert all(set(e) == {"path", "message"} for e in errors)
+
+
+async def test_errors_are_capped_at_50(client: AsyncClient, lead_auth):
+    doc = _items(*(_one(id=f"bad-{n}") for n in range(60)))
+    errors = await _invalid(client, lead_auth, doc)
+    assert len(errors) == 50
+
+
+async def test_errors_never_echo_the_document(client: AsyncClient, lead_auth):
+    doc = _items(
+        _one(id="<script>alert(1)</script>", text="<script>alert(1)</script>"),
+        {**_one(id="TZ-CHAT-04"), "<script>": "x"},
+    )
+    r = await _import_tz(client, lead_auth, doc)
+    assert r.status_code == 422, r.text
+    assert "<script>" not in r.text
+    assert "alert" not in r.text
+    assert "tz_requirements[1].?" in [e["path"] for e in r.json()["errors"]]
+
+
+async def test_text_length_counts_code_points(client: AsyncClient, lead_auth):
+    text_2000 = "Ж" * 2000
+    assert len(text_2000.encode()) == 4000
+    report = await _tz_ok(client, lead_auth, _items(_one(text=text_2000)), apply=True)
+    assert report["items"]["create"] == 1
+    async with SessionLocal() as db:
+        item = (await db.execute(select(TzItem))).scalar_one()
+    assert item.text == text_2000
+    errors = await _invalid(client, lead_auth, _items(_one(id="TZ-CHAT-04", text="Ж" * 2001)))
+    assert [e["path"] for e in errors] == ["tz_requirements[0].text"]
+
+
+@pytest.mark.parametrize(
+    "document",
+    [{}, {"tz_requirements": []}, {"phases": [], "backlog": [], "tz_requirements": []}],
+    ids=["no-key", "empty-list", "other-keys"],
+)
+async def test_an_empty_file_is_an_empty_preview(client: AsyncClient, lead_auth, document):
+    before = await _counts()
+    report = await _tz_ok(client, lead_auth, document, apply=True)
+    assert report == {
+        "applied": True,
+        "items": {"create": 0, "unchanged": 0, "differs": 0},
+        "item_rows": [],
+        "links": {"add": 0, "already": 0, "skipped_removed": 0},
+        "link_skips": [],
+        "tickets_touched": 0,
+        "warnings": [],
+    }
+    assert await _counts() == before
+
+
+async def test_other_top_level_keys_are_ignored(client: AsyncClient, lead_auth):
+    doc = {"phases": "not even a list", "version": 3, **_items(_one())}
+    report = await _tz_ok(client, lead_auth, doc)
+    assert report["items"]["create"] == 1
+
+
+async def _lead_user(lead_id: int):
+    from src.models import User
+
+    async with SessionLocal() as db:
+        return await db.get(User, lead_id)
+
+
+async def test_the_size_cap_is_two_megabytes(lead):
+    from src.core.errors import PayloadTooLargeError
+    from src.services import tz_service
+
+    user = await _lead_user(lead.id)
+    async with SessionLocal() as db:
+        with pytest.raises(PayloadTooLargeError) as exc:
+            await tz_service.import_tz(db, actor=user, document=_tz_doc(), document_bytes=2_097_153)
+        assert exc.value.code == "payload_too_large"
+        report = await tz_service.import_tz(
+            db, actor=user, document=_tz_doc(), document_bytes=2_097_152
+        )
+        assert report.items.create == 191
+        with pytest.raises(PayloadTooLargeError, match="as compact JSON"):
+            await tz_service.import_tz(
+                db, actor=user, document={"tz_requirements": [], "pad": "x" * 2_100_000}
+            )
+
+
+def _doc_of_size(size: int) -> dict:
+    """A document whose compact JSON (the service's measure) is exactly `size` bytes."""
+    doc = {"tz_requirements": [], "pad": ""}
+    base = len(json.dumps(doc, ensure_ascii=False, separators=(",", ":")).encode())
+    doc["pad"] = "x" * (size - base)
+    return doc
+
+
+async def test_the_rest_cap_counts_the_document_not_the_request(client: AsyncClient, lead_auth):
+    report = await _tz_ok(client, lead_auth, _doc_of_size(2_097_152))
+    assert report["items"]["create"] == 0
+    r = await _import_tz(client, lead_auth, _doc_of_size(2_097_153))
+    assert r.status_code == 413, r.text
+    assert r.json()["code"] == "payload_too_large"
+
+
+async def test_an_oversize_body_is_413_before_it_is_parsed(client: AsyncClient, lead_auth):
+    big = b'{"document": {"tz_requirements": [], "pad": "' + b"x" * (2_097_152 + 8192) + b'"}}'
+    r = await client.post(
+        f"{BASE}/tz/import", content=big, headers={**lead_auth, "Content-Type": "application/json"}
+    )
+    assert r.status_code == 413, r.text
+    assert r.json()["code"] == "payload_too_large"
+    assert r.json()["detail"].startswith("The request is over 2,101,248 bytes")
+
+    async def chunks():  # no Content-Length: the running count stops the read
+        for _ in range(40):
+            yield b"x" * 100_000
+
+    r = await client.post(
+        f"{BASE}/tz/import",
+        content=chunks(),
+        headers={**lead_auth, "Content-Type": "application/json"},
+    )
+    assert r.status_code == 413, r.text
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        (b"{not json", "The request body is not JSON."),
+        (b"\xff\xfe", "The request body is not JSON."),
+        (
+            b'{"document": {"tz_requirements": [], "x": ' + b"[" * 40 + b"]" * 40 + b"}}",
+            "The JSON nests deeper than 32 levels.",
+        ),
+    ],
+    ids=["malformed", "not-utf8", "too-deep"],
+)
+async def test_a_body_that_is_not_json_is_invalid_tz_file(
+    client: AsyncClient, lead_auth, body: bytes, message: str
+):
+    r = await client.post(
+        f"{BASE}/tz/import", content=body, headers={**lead_auth, "Content-Type": "application/json"}
+    )
+    assert r.status_code == 422, r.text
+    assert r.json()["code"] == "invalid_tz_file"
+    assert r.json()["errors"] == [{"path": "document", "message": message}]
+
+
+@pytest.mark.parametrize("body", [{}, {"document": {}, "apply": [1]}])
+async def test_a_body_without_document_or_with_a_bad_apply_is_invalid_input(
+    client: AsyncClient, lead_auth, body: dict
+):
+    r = await client.post(f"{BASE}/tz/import", json=body, headers=lead_auth)
+    assert r.status_code == 422, r.text
+    assert r.json()["code"] == "invalid_input"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [b"{not json", b'{"document": {"tz_requirements": [{"id": 1}]}}', b"x" * 3_000_000],
+    ids=["not-json", "malformed", "oversize"],
+)
+async def test_a_member_is_403_before_the_body_is_read(client: AsyncClient, member_auth, body):
+    before = await _counts()
+    r = await client.post(
+        f"{BASE}/tz/import",
+        content=body,
+        headers={**member_auth, "Content-Type": "application/json"},
+    )
+    assert r.status_code == 403, r.text
+    assert r.json()["code"] == "forbidden"
+    assert await _counts() == before
+
+
+async def test_a_lead_whose_row_is_gone_after_the_upload_is_403(
+    client: AsyncClient, lead_auth, lead, monkeypatch
+):
+    from src.api.v1 import import_body
+
+    real_read = import_body.read_capped_body
+
+    async def read_then_drop_the_user(request, **kwargs):
+        body = await real_read(request, **kwargs)
+        async with SessionLocal() as db:
+            await db.execute(text("DELETE FROM users WHERE id = :id"), {"id": lead.id})
+            await db.commit()
+        return body
+
+    monkeypatch.setattr(import_body, "read_capped_body", read_then_drop_the_user)
+    r = await _import_tz(client, lead_auth, _tz_doc(), apply=True)
+    assert r.status_code == 403, r.text
+    assert (await _counts())["tz_items"] == 0
+
+
+async def test_the_crediting_lead_must_be_an_active_non_system_lead(lead, member):
+    from src.core.errors import ForbiddenError
+    from src.services import tz_service
+    from src.services.authz import SYSTEM
+
+    async with SessionLocal() as db:
+        with pytest.raises(ForbiddenError):
+            await tz_service.import_tz(db, actor=member, document={})
+        with pytest.raises(ForbiddenError):  # SYSTEM with no lead to credit
+            await tz_service.import_tz(db, actor=SYSTEM, document={})
+        with pytest.raises(ForbiddenError):
+            await tz_service.import_tz(db, actor=SYSTEM, document={}, lead=member)
+        boss = await db.get(type(lead), lead.id)
+        boss.is_system = True
+        with pytest.raises(ForbiddenError):
+            await tz_service.import_tz(db, actor=SYSTEM, document={}, lead=boss)
+        boss.is_system = False
+        boss.is_active = False
+        with pytest.raises(ForbiddenError):
+            await tz_service.import_tz(db, actor=SYSTEM, document={}, lead=boss)
+        boss.is_active = True
+        report = await tz_service.import_tz(db, actor=SYSTEM, document={}, lead=boss)
+        assert report.items.create == 0
+
+
+async def test_nobody_is_told_assigned_or_moved_even_with_watchers(
+    client: AsyncClient, lead_auth, member, member_auth
+):
+    """T-05.3-19: with a teammate watching and assigned to every touched ticket, the import still
+    writes no Notification row (`notify=False`), and adds no watcher or assignee."""
+    doc = _tz_doc()
+    await _import_roadmap(client, lead_auth)
+    touched = [r for r in await _imported_tickets() if r[3]]
+    for _, ticket_id, _, _ in touched[:20]:
+        r = await client.post(f"{BASE}/tickets/UL-{ticket_id}/watch", headers=member_auth)
+        assert r.status_code == 204, r.text
+    _, assigned_id, _, _ = touched[20]
+    r = await client.patch(
+        f"{BASE}/tickets/UL-{assigned_id}", json={"assignees": [member.id]}, headers=lead_auth
+    )
+    assert r.status_code == 200, r.text
+    before = await _counts()
+    tickets = await _ticket_snapshot()
+
+    report = await _tz_ok(client, lead_auth, doc, apply=True)
+    assert report["tickets_touched"] == _tickets_with_refs(doc)
+    after = await _counts()
+    assert after["notifications"] == before["notifications"]
+    assert after["watchers"] == before["watchers"]
+    assert after["ticket_assignees"] == before["ticket_assignees"]
+    assert after["cycle_tickets"] == before["cycle_tickets"]
+    assert await _ticket_snapshot() == tickets
