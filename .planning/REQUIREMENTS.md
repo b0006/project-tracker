@@ -160,7 +160,7 @@ Cross-cutting rule for every requirement:
 
 ### MCP & API
 
-- [x] **MCP-01**: Every v1 feature is available as REST endpoints and as flat, verb-named MCP tools (about 20–25 in total). Tools take human keys: `UL-42`, usernames, `2026-W46`, `spec:auth`. (Phase 5: 29 tools; ADR 0019 raised the cap to 30.)
+- [x] **MCP-01**: Every v1 feature is available as REST endpoints and as flat, verb-named MCP tools (about 20–25 in total). Tools take human keys: `UL-42`, usernames, `2026-W46`, `spec:auth`. (Phase 5: 29 tools; ADR 0019 raised the cap to 30. Phase 5.2: 32 tools; ADR 0022 raised the cap to 36.)
 - [x] **MCP-02**: Bulk or irreversible MCP actions (plan cycle, close cycle, submit report, post report) require a preview or an explicit confirm step.
 - [x] **MCP-03**: Untrusted text (ticket bodies, PR titles, comments) is clearly delimited as data in MCP results. The MCP setup guide documents all tools.
 
