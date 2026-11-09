@@ -165,6 +165,12 @@ const EditorDrawer = ({ mode, phase, phases: seed = [], open, onClose }: Props) 
   // Done phases older than the last 8, and it is empty before GET /roadmap answers), so the
   // default is recomputed from the full list once it arrives, until the lead picks a number.
   const defaultNum = useRef(initial.num)
+  // The 999.x number Park it in the backlog set, recomputed the same way until the lead edits the
+  // field: parked from the seed, it may already be taken (05.2 ui R2 IN-02).
+  const parkedNum = useRef<string | null>(null)
+  // True once the lead has typed in Number. `form.isFieldTouched` can't tell: this rc-field-form
+  // marks a field touched on `setFieldsValue` too, so Park would count as an edit.
+  const numEdited = useRef(false)
   const [backlog, setBacklog] = useState(() => isBacklogNum(initial.num))
   const [notice, setNotice] = useState<Notice>(null)
   const [stale, setStale] = useState(false)
@@ -177,11 +183,17 @@ const EditorDrawer = ({ mode, phase, phases: seed = [], open, onClose }: Props) 
   const numValue = Form.useWatch('num', form) ?? initial.num
 
   useEffect(() => {
-    if (editing || !list) return
-    if (form.isFieldTouched('num') || form.getFieldValue('num') !== defaultNum.current) return
-    const num = nextWholeNum(list.phases)
-    defaultNum.current = num
-    form.setFieldsValue({ num })
+    if (editing || !list || numEdited.current) return
+    const current = form.getFieldValue('num')
+    if (current === defaultNum.current) {
+      const num = nextWholeNum(list.phases)
+      defaultNum.current = num
+      form.setFieldsValue({ num })
+    } else if (current === parkedNum.current) {
+      const num = nextBacklogNum(list.phases)
+      parkedNum.current = num
+      form.setFieldsValue({ num })
+    }
   }, [editing, list, form])
 
   const small = { fontSize: token.fontSizeSM }
@@ -464,7 +476,11 @@ const EditorDrawer = ({ mode, phase, phases: seed = [], open, onClose }: Props) 
         requiredMark={false}
         initialValues={initial}
         onValuesChange={(changed: Partial<PhaseFormValues>) => {
-          if (changed.num !== undefined) onNumChange(changed.num)
+          // `onValuesChange` fires for the lead's own edits only, never for `setFieldsValue`.
+          if (changed.num !== undefined) {
+            numEdited.current = true
+            onNumChange(changed.num)
+          }
         }}
       >
         <Form.Item
@@ -489,6 +505,7 @@ const EditorDrawer = ({ mode, phase, phases: seed = [], open, onClose }: Props) 
             style={{ padding: 0, marginBottom: 24 }}
             onClick={() => {
               const num = nextBacklogNum(all)
+              parkedNum.current = num
               form.setFieldsValue({ num })
               void form.validateFields(['num'])
               onNumChange(num)

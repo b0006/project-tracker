@@ -372,6 +372,31 @@ describe('PhaseEditor: create (tracer)', () => {
     expect(within(dialog).getByText('New phase')).toBeInTheDocument()
   })
 
+  it('recomputes a parked number from the full list until the lead edits it', async () => {
+    // Parked before GET /phases?view=all answered: the seed has no backlog, so it offers 999.1,
+    // which the full list (999.1-999.13) already has.
+    let release = () => {}
+    const listGate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    renderCreate({ listGate, write: { status: 201, body: detail({ num: '999.14', id: 99 }) } }, [
+      row('3'),
+    ])
+    const dialog = await openCreate()
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: 'Park it in the backlog instead (999.1)' }),
+    )
+    expect(screen.getByLabelText('Number')).toHaveValue('999.1')
+    await waitFor(() => expect(gets).toContain('/phases?view=all'))
+    release()
+    await waitFor(() => expect(screen.getByLabelText('Number')).toHaveValue('999.14'))
+    type('Title', 'PWA and an offline queue')
+    await pickOption('Area', 'FRONTEND')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create phase' }))
+    expect(await screen.findByText('Phase page 999.14')).toBeInTheDocument()
+    expect(writes[0].body).toMatchObject({ num: '999.14' })
+  })
+
   it('defaults to 1 on an empty roadmap', async () => {
     renderCreate({ list: [] }, [])
     await openCreate()
