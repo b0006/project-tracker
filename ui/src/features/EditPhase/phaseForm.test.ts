@@ -6,6 +6,7 @@ import {
   nextBacklogNum,
   nextWholeNum,
   normaliseSpecLabel,
+  SPEC_LABEL_RE,
   splitTitle,
   toCreateBody,
   validatePhaseForm,
@@ -165,6 +166,14 @@ describe('normaliseSpecLabel', () => {
   it('adds spec: when it is missing and keeps a full label', () => {
     expect(normaliseSpecLabel('messaging')).toBe('spec:messaging')
     expect(normaliseSpecLabel(' spec:login ')).toBe('spec:login')
+  })
+
+  it('lowercases, so any case gives the label the server accepts', () => {
+    expect(normaliseSpecLabel('Messaging')).toBe('spec:messaging')
+    expect(normaliseSpecLabel('SPEC:Login')).toBe('spec:login')
+    expect(SPEC_LABEL_RE.test(normaliseSpecLabel('Voice-Rooms'))).toBe(true)
+    // Not fixable by case: the rule still refuses it.
+    expect(SPEC_LABEL_RE.test(normaliseSpecLabel('Сообщения'))).toBe(false)
   })
 })
 

@@ -429,21 +429,24 @@ describe('PhaseEditor: rules and comfortable fields', () => {
     expect(writes).toEqual([])
   })
 
-  it('typing messaging in Spec labels adds spec:messaging', async () => {
-    renderCreate({
-      labels: ['spec:login', 'size:M'],
-      write: { status: 201, body: detail({ num: '16' }) },
-    })
-    const dialog = await openCreate()
-    await fillRequired()
-    const input = screen.getByLabelText('Spec labels (optional)')
-    fireEvent.mouseDown(input)
-    fireEvent.change(input, { target: { value: 'messaging' } })
-    fireEvent.keyDown(input, { key: 'Enter', code: 'Enter', keyCode: 13 })
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Create phase' }))
-    await waitFor(() => expect(writes).toHaveLength(1))
-    expect(writes[0].body).toMatchObject({ spec_labels: ['spec:messaging'] })
-  })
+  it.each(['messaging', 'Messaging', 'SPEC:Messaging'])(
+    'typing %s in Spec labels adds spec:messaging',
+    async (typed) => {
+      renderCreate({
+        labels: ['spec:login', 'size:M'],
+        write: { status: 201, body: detail({ num: '16' }) },
+      })
+      const dialog = await openCreate()
+      await fillRequired()
+      const input = screen.getByLabelText('Spec labels (optional)')
+      fireEvent.mouseDown(input)
+      fireEvent.change(input, { target: { value: typed } })
+      fireEvent.keyDown(input, { key: 'Enter', code: 'Enter', keyCode: 13 })
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Create phase' }))
+      await waitFor(() => expect(writes).toHaveLength(1))
+      expect(writes[0].body).toMatchObject({ spec_labels: ['spec:messaging'] })
+    },
+  )
 
   it('offers only the existing spec:* labels', async () => {
     renderCreate({ labels: ['spec:login', 'size:M', 'bug'] })
@@ -464,7 +467,7 @@ describe('PhaseEditor: rules and comfortable fields', () => {
     await fillRequired()
     const input = screen.getByLabelText('Spec labels (optional)')
     fireEvent.mouseDown(input)
-    fireEvent.change(input, { target: { value: 'spec:Bad' } })
+    fireEvent.change(input, { target: { value: 'spec:bad_label' } })
     fireEvent.keyDown(input, { key: 'Enter', code: 'Enter', keyCode: 13 })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create phase' }))
     expect(

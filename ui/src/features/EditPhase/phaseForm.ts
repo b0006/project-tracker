@@ -230,9 +230,14 @@ export const validatePhaseForm = (
   return errors
 }
 
-/** `messaging` → `spec:messaging`; a label that already starts with `spec:` is kept (trimmed). */
+/**
+ * `messaging` → `spec:messaging`; a label that already starts with `spec:` is kept (trimmed).
+ * Lowercased first: the server stores labels as sent and accepts only `spec:[a-z0-9-]+`, so
+ * `Messaging` or `SPEC:login` becomes the label the server would accept. Anything else (a space,
+ * an underscore, a Cyrillic letter) still fails `SPEC_LABEL_RE` and shows the server's rule.
+ */
 export const normaliseSpecLabel = (input: string): string => {
-  const v = input.trim()
+  const v = input.trim().toLowerCase()
   return v.startsWith('spec:') ? v : `spec:${v}`
 }
 
