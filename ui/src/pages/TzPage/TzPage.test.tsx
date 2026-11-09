@@ -3,7 +3,7 @@ import { setupListeners } from '@reduxjs/toolkit/query'
 import { act, fireEvent, render, screen, waitFor, within, configure } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { authReducer, setUser, type User } from '@/entities/User'
 import type { TzItemRow, TzOverview, TzSectionRow } from '@/entities/TzItem'
@@ -205,24 +205,39 @@ const Where = () => {
   return <output aria-label="location">{`${pathname}${search}`}</output>
 }
 
+/** The browser's Back button. */
+const BackButton = () => {
+  const navigate = useNavigate()
+  return (
+    <button type="button" onClick={() => void navigate(-1)}>
+      Go back
+    </button>
+  )
+}
+
 const renderPage = (
   replies: Reply | Reply[] = overview(),
   {
     role = 'member',
     url = '/tz',
+    history,
     sidebar = false,
     ...mock
   }: {
     role?: 'lead' | 'member'
     url?: string
+    /** Earlier history entries, before `url` (the current one): the Go back button returns. */
+    history?: string[]
     sidebar?: boolean
   } & MockOptions = {},
 ) => {
   mockFetch(replies, mock)
+  const entries = [...(history ?? []), url]
   return render(
     <Provider store={makeStore(role)}>
-      <MemoryRouter initialEntries={[url]}>
+      <MemoryRouter initialEntries={entries} initialIndex={entries.length - 1}>
         <App>
+          {history && <BackButton />}
           {sidebar && <Sidebar collapsed={false} onToggleCollapse={() => {}} />}
           <Routes>
             <Route path="/tz" element={<TzPage />} />
@@ -668,6 +683,128 @@ describe('TzPage: Items filters in the URL', () => {
       expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull()
     },
   )
+})
+
+// CR-01: typed text waits 300 ms before it reaches the URL. Whatever else changes the URL in that
+// window must neither be undone by the waiting write nor lose the typed text when the page made
+// the change; a navigation the page did not make (a link, Back) drops the waiting text instead.
+describe('TzPage: typing, then another change within 300 ms', () => {
+  const search = () => screen.getByRole('textbox', { name: 'Search ТЗ items' })
+  const scopeSwitch = () => screen.getByRole('radiogroup', { name: 'Scope' })
+
+  beforeEach(() => {
+    Element.prototype.scrollIntoView = vi.fn() as unknown as Element['scrollIntoView']
+  })
+
+  afterEach(() => {
+    Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
+  })
+
+  /** Types `value`, runs `then` 100 ms later, then lets every timer run out. */
+  const typeThen = (value: string, then: () => void) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      fireEvent.change(search(), { target: { value } })
+      act(() => {
+        vi.advanceTimersByTime(100)
+      })
+      then()
+      act(() => {
+        vi.advanceTimersByTime(1000)
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+  }
+
+  it('Uncovered only ticked meanwhile keeps both q and uncovered=1', async () => {
+    renderPage(overview(), { items: [ROWS] })
+    await itemLi('TZ-CHAT-01')
+    typeThen('канал', () => {
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Uncovered only' }))
+      expect(urlParams().get('q')).toBe('канал')
+      expect(urlParams().get('uncovered')).toBe('1')
+    })
+    expect(urlParams().get('q')).toBe('канал')
+    expect(urlParams().get('uncovered')).toBe('1')
+    expect(screen.getByRole('checkbox', { name: 'Uncovered only' })).toBeChecked()
+    expect(search()).toHaveValue('канал')
+    await waitFor(() =>
+      expect(itemsRequests()).toContain('/tz/items?scope=required&uncovered=true&q=канал'),
+    )
+    expect(itemsRequests()).not.toContain('/tz/items?scope=required&q=канал')
+  })
+
+  it('a section title clicked meanwhile keeps both the section and q', async () => {
+    renderPage(overview(), { items: [ROWS] })
+    await itemLi('TZ-CHAT-01')
+    typeThen('канал', () => {
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Show items in CHAT: Каналы и сообщения' }),
+      )
+    })
+    expect(urlParams().get('section')).toBe('CHAT')
+    expect(urlParams().get('q')).toBe('канал')
+    await waitFor(() =>
+      expect(itemsRequests()).toContain('/tz/items?scope=required&section=CHAT&q=канал'),
+    )
+  })
+
+  it('the scope switched meanwhile stays switched and keeps q', async () => {
+    renderPage([overview(), overview({ scope: 'all' })], { items: [ROWS] })
+    await itemLi('TZ-CHAT-01')
+    typeThen('канал', () => {
+      fireEvent.click(within(scopeSwitch()).getByRole('radio', { name: 'All items' }))
+    })
+    expect(urlParams().get('scope')).toBe('all')
+    expect(urlParams().get('q')).toBe('канал')
+    expect(within(scopeSwitch()).getByRole('radio', { name: 'All items' })).toBeChecked()
+    await waitFor(() => expect(itemsRequests()).toContain('/tz/items?scope=all&q=канал'))
+  })
+
+  it('an Uncovered code link clicked meanwhile opens the item and stays there', async () => {
+    renderPage(
+      overview({
+        uncovered: [
+          { code: 'TZ-CHAT-05', section: 'CHAT', text: 'Пункт', optional: false, status: 'NOT_STARTED' },
+        ],
+      }),
+      { items: [ROWS], item: { 'TZ-CHAT-05': itemRow({ code: 'TZ-CHAT-05' }) } },
+    )
+    await itemLi('TZ-CHAT-01')
+    const uncovered = screen.getByRole('list', { name: 'Uncovered items' })
+    typeThen('канал', () => {
+      fireEvent.click(within(uncovered).getByRole('link', { name: 'TZ-CHAT-05' }))
+    })
+    expect(urlParams().get('item')).toBe('TZ-CHAT-05')
+    expect(urlParams().get('q')).toBeNull()
+    expect(await screen.findByText('Showing TZ-CHAT-05 only.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Show all items' }))
+    expect(urlParams().get('item')).toBeNull()
+    expect(await screen.findByRole('textbox', { name: 'Search ТЗ items' })).toHaveValue('')
+  })
+
+  it('Back pressed meanwhile goes back, and the waiting text is dropped', async () => {
+    renderPage(overview(), { items: [ROWS], history: ['/tz?section=CHAT'] })
+    await itemLi('TZ-CHAT-01')
+    typeThen('канал', () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Go back' }))
+    })
+    expect(urlParams().toString()).toBe('section=CHAT')
+    expect(search()).toHaveValue('')
+    await waitFor(() => expect(itemsRequests()).toContain('/tz/items?scope=required&section=CHAT'))
+    expect(itemsRequests().some((r) => r.includes('q='))).toBe(false)
+  })
+
+  it('leaving the page meanwhile never brings it back', async () => {
+    renderPage(overview(), { items: [ROWS], history: ['/elsewhere'] })
+    await itemLi('TZ-CHAT-01')
+    typeThen('канал', () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Go back' }))
+    })
+    expect(screen.getByText('elsewhere')).toBeInTheDocument()
+    expect(screen.getByRole('status', { name: 'location' })).toHaveTextContent(/^\/elsewhere$/)
+  })
 })
 
 describe('TzPage: Items states', () => {

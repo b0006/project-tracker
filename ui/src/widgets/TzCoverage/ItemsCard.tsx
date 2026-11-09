@@ -54,8 +54,18 @@ export interface TzItemsNav {
   isLead: boolean
   filters: TzFilters
   item: TzItemTarget | null
-  /** Sets these filters and drops `item`; `replace` for typing, so history keeps one entry. */
-  onFiltersChange: (patch: Partial<TzFilters>, options?: { replace?: boolean }) => void
+  /**
+   * Changes on every navigation (the location key): the search box then shows the URL's `q`
+   * again, also when a navigation dropped text that was still waiting to be sent.
+   */
+  navKey?: string
+  /**
+   * Every keystroke in search. The page owns the 300 ms debounce, so a filter change or a jump
+   * made meanwhile takes the typed text along instead of being undone by it (CR-01).
+   */
+  onSearchChange: (text: string) => void
+  /** Sets these filters and drops `item`. */
+  onFiltersChange: (patch: Partial<TzFilters>) => void
   /** Clears every filter (and `item`); the scope stays. */
   onClearFilters: () => void
   /** Drops `item`: the earlier filters, still in the URL, come back. */
@@ -73,7 +83,6 @@ export interface ItemsCardProps extends TzItemsNav {
 
 /** The search box's cap, the server's `q` limit. */
 const Q_MAX = 200
-const SEARCH_DELAY_MS = 300
 
 const REFETCH = { refetchOnFocus: true, refetchOnReconnect: true, refetchOnMountOrArgChange: true }
 
@@ -288,7 +297,9 @@ export const ItemsCard = ({
   isLead,
   filters,
   item,
+  navKey,
   sections,
+  onSearchChange,
   onFiltersChange,
   onClearFilters,
   onShowAllItems,
@@ -299,25 +310,21 @@ export const ItemsCard = ({
   const cardBody = useCardBody()
   const searchRef = useRef<InputRef>(null)
 
-  // The search box's text reaches the URL (and the request) 300 ms after the last keystroke, with
-  // history replaced. When the URL's q changes another way (Clear filters, back), the box follows.
+  // The search box's text reaches the URL (and the request) 300 ms after the last keystroke (the
+  // page's debounce). On every navigation, and when the URL's q changes, the box shows the URL's q.
   const [searchText, setSearchText] = useState(filters.q)
-  const [syncedQ, setSyncedQ] = useState(filters.q)
-  if (filters.q !== syncedQ) {
-    setSyncedQ(filters.q)
+  const [synced, setSynced] = useState({ q: filters.q, navKey })
+  if (filters.q !== synced.q || navKey !== synced.navKey) {
+    setSynced({ q: filters.q, navKey })
     setSearchText(filters.q)
   }
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  useEffect(() => () => clearTimeout(timer.current), [])
   const onSearchText = (text: string) => {
     setSearchText(text)
-    clearTimeout(timer.current)
-    timer.current = setTimeout(() => onFiltersChange({ q: text }, { replace: true }), SEARCH_DELAY_MS)
+    onSearchChange(text)
   }
 
   // Clear filters (the bar's link and the empty state's button) puts the cursor back in search.
   const clear = () => {
-    clearTimeout(timer.current)
     setSearchText('')
     onClearFilters()
     searchRef.current?.focus()

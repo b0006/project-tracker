@@ -1,6 +1,7 @@
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import { Alert, Button, Flex, Segmented, theme, Typography } from 'antd'
 import { useSelector } from 'react-redux'
-import { useSearchParams } from 'react-router-dom'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import {
   TZ_STATUSES,
   normaliseTzCode,
@@ -32,6 +33,8 @@ const SCOPE_OPTIONS: { label: string; value: Scope }[] = [
 
 /** `q` longer than this is ignored as if absent (the server's cap). */
 const Q_MAX = 200
+/** The search box's text reaches the URL (and the request) this long after the last keystroke. */
+const SEARCH_DELAY_MS = 300
 
 const isTzStatus = (v: string | null): v is TzStatus =>
   v !== null && (TZ_STATUSES as readonly string[]).includes(v)
@@ -86,6 +89,7 @@ export const TzPage = () => {
   const isLead = useSelector(selectIsLead)
   useDocumentTitle(`ТЗ · ${APP_NAME}`)
   const [searchParams, setSearchParams] = useSearchParams()
+  const location = useLocation()
   // Only the exact value `all` widens the scope; anything else is Required, as if absent (U27,
   // Contract 1: a bad URL param is ignored, never an error).
   const scope: Scope = searchParams.get('scope') === 'all' ? 'all' : 'required'
@@ -100,38 +104,72 @@ export const TzPage = () => {
   )
   const reload = <Button onClick={() => void refetch()}>Reload coverage</Button>
 
-  // The scope lives in the URL (absent = required); the other params stay as they are.
+  // Every URL write starts from the latest params, never from a render's closure: react-router's
+  // functional `setSearchParams` updater gets the params of the render that created it, so a
+  // write armed earlier (the search debounce) would put back what changed since (CR-01).
+  const paramsRef = useRef(searchParams)
+  useLayoutEffect(() => {
+    paramsRef.current = searchParams
+  }, [searchParams])
+
+  // The search text waiting for its 300 ms. Every write the page makes takes it along (a filter,
+  // a jump, the scope: what was typed is not lost), and any other navigation (a `?item=` link,
+  // Back, leaving the page) drops it, so it can never undo that navigation.
+  const pendingQ = useRef<{ text: string; timer: ReturnType<typeof setTimeout> } | null>(null)
+  const takePendingQ = (): string | null => {
+    const pending = pendingQ.current
+    if (pending === null) return null
+    clearTimeout(pending.timer)
+    pendingQ.current = null
+    return pending.text
+  }
+  useEffect(
+    () => () => {
+      if (pendingQ.current !== null) clearTimeout(pendingQ.current.timer)
+      pendingQ.current = null
+    },
+    [location.key],
+  )
+
+  // The Items filters, `?item=` and the scope live in the URL (U9): a filtered view is a
+  // shareable link. Clicks push a history entry; the typed search replaces it.
+  const updateParams = (mutate: (params: URLSearchParams) => void, replace = false) => {
+    const params = new URLSearchParams(paramsRef.current)
+    const q = takePendingQ()
+    if (q !== null) writeFilter(params, 'q', q)
+    mutate(params)
+    paramsRef.current = params
+    setSearchParams(params, { replace })
+  }
+
+  // The scope (absent = required); the other params stay as they are.
   const setScope = (next: Scope) =>
-    setSearchParams((prev) => {
-      const params = new URLSearchParams(prev)
+    updateParams((params) => {
       if (next === 'all') params.set('scope', 'all')
       else params.delete('scope')
-      return params
     })
 
-  // The Items filters and `?item=` live in the URL too (U9): a filtered view is a shareable link.
-  // Clicks push a history entry; typing in search replaces it.
-  const updateParams = (mutate: (params: URLSearchParams) => void, replace = false) =>
-    setSearchParams(
-      (prev) => {
-        const params = new URLSearchParams(prev)
-        mutate(params)
-        return params
-      },
-      { replace },
-    )
   const items: TzItemsNav = {
     scope,
     isLead,
     filters: parseFilters(searchParams),
     item: parseItem(searchParams),
-    onFiltersChange: (patch, options) =>
+    navKey: location.key,
+    onSearchChange: (text) => {
+      if (pendingQ.current !== null) clearTimeout(pendingQ.current.timer)
+      const timer = setTimeout(
+        () => updateParams((params) => params.delete('item'), true),
+        SEARCH_DELAY_MS,
+      )
+      pendingQ.current = { text, timer }
+    },
+    onFiltersChange: (patch) =>
       updateParams((params) => {
         params.delete('item')
         for (const key of FILTER_KEYS) {
           if (key in patch) writeFilter(params, key, patch[key] as TzFilters[typeof key])
         }
-      }, options?.replace),
+      }),
     onClearFilters: () =>
       updateParams((params) => {
         params.delete('item')

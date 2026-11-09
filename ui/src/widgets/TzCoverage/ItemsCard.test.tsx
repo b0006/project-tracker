@@ -115,6 +115,7 @@ const renderCard = (replies: Reply[] = [ROWS], props: Partial<ItemsCardProps> = 
             filters={NO_FILTERS}
             item={null}
             sections={[]}
+            onSearchChange={vi.fn()}
             onFiltersChange={vi.fn()}
             onClearFilters={vi.fn()}
             onShowAllItems={vi.fn()}
