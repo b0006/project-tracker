@@ -1,7 +1,8 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { Card, Flex, Tag, Typography, theme } from 'antd'
+import { DailyStatusLine } from '@/entities/Daily'
 import { CiTag, PrRow, PrStateTag, ReviewTag } from '@/entities/GitHub'
-import { StuckTag, type TeamPerson, type TeamTicket } from '@/entities/Team'
+import { StuckTag, type TeamDaily, type TeamPerson, type TeamTicket } from '@/entities/Team'
 import { TicketKeyLinks } from '@/entities/Ticket'
 import { LimitOverrideTag, OverWipTag } from '@/entities/Wip'
 import { formatTeamDay } from '@/shared/lib/formatTeamDay'
@@ -22,6 +23,11 @@ interface Props {
    * for the tooltip. The page maps `GET /team/settings` overrides by user id; absent → no marker.
    */
   personalLimit?: { limit: number; teamLimit: number }
+  /**
+   * Today's team-level daily (`TeamStatus.daily`): the team day, zone and due time the daily line
+   * needs (D-13). Absent (a server before 5.4) → no daily line.
+   */
+  teamDaily?: Pick<TeamDaily, 'day' | 'tz' | 'due_at'>
 }
 
 const ELLIPSIS: CSSProperties = {
@@ -59,8 +65,17 @@ const GROUPS = [
  * After You / Free, the name row carries `Over WIP · n/m` while the person is over their WIP limit
  * and `limit N` when a lead set them a personal limit (Phase 5.4 D-07, D-01c, U10). Neither stops
  * anything: Take stays as it is.
+ * The header block ends with the daily line, `Daily · posted 10:42` or `Daily · not posted yet`
+ * (5.4 D-13, U11): a flag and a time, never a count or a streak.
  */
-export const PersonCard = ({ person, today, isMe, renderTake, personalLimit }: Props) => {
+export const PersonCard = ({
+  person,
+  today,
+  isMe,
+  renderTake,
+  personalLimit,
+  teamDaily,
+}: Props) => {
   const { token } = theme.useToken()
   const label: CSSProperties = { fontSize: token.fontSizeSM }
   const openPrs = person.open_prs ?? []
@@ -68,36 +83,47 @@ export const PersonCard = ({ person, today, isMe, renderTake, personalLimit }: P
   return (
     <Card size="small" style={{ height: '100%' }}>
       <Flex vertical gap={16}>
-        <Flex align="center" justify="space-between" gap={8} wrap>
-          <Flex align="center" gap={8} style={{ flex: '1 1 160px', minWidth: 0 }}>
-            <UserAvatar name={person.name} color={person.avatar_color} />
-            <Flex vertical style={{ minWidth: 0 }}>
-              {/* The tags wrap under a long name, which ellipsizes (UI-SPEC §4). Over WIP shows only
-                  while over, so nobody within the limit gets a count (D-07); `wip` is
-                  optional-chained for a server before 5.4. */}
-              <Flex align="center" gap={4} wrap style={{ minWidth: 0 }}>
-                <Text strong title={person.name} style={ELLIPSIS}>
-                  {person.name}
+        <Flex vertical gap={4}>
+          <Flex align="center" justify="space-between" gap={8} wrap>
+            <Flex align="center" gap={8} style={{ flex: '1 1 160px', minWidth: 0 }}>
+              <UserAvatar name={person.name} color={person.avatar_color} />
+              <Flex vertical style={{ minWidth: 0 }}>
+                {/* The tags wrap under a long name, which ellipsizes (UI-SPEC §4). Over WIP shows only
+                    while over, so nobody within the limit gets a count (D-07); `wip` is
+                    optional-chained for a server before 5.4. */}
+                <Flex align="center" gap={4} wrap style={{ minWidth: 0 }}>
+                  <Text strong title={person.name} style={ELLIPSIS}>
+                    {person.name}
+                  </Text>
+                  {isMe && <Tag style={{ marginInlineEnd: 0 }}>You</Tag>}
+                  {person.free && (
+                    <Tag color="lime" variant="outlined" style={{ marginInlineEnd: 0 }}>
+                      Free
+                    </Tag>
+                  )}
+                  {person.wip?.over && <OverWipTag count={person.wip.count} limit={person.wip.limit} />}
+                  {personalLimit && (
+                    <LimitOverrideTag limit={personalLimit.limit} teamLimit={personalLimit.teamLimit} />
+                  )}
+                </Flex>
+                <Text type="secondary" title={`@${person.username}`} style={ELLIPSIS}>
+                  @{person.username}
                 </Text>
-                {isMe && <Tag style={{ marginInlineEnd: 0 }}>You</Tag>}
-                {person.free && (
-                  <Tag color="lime" variant="outlined" style={{ marginInlineEnd: 0 }}>
-                    Free
-                  </Tag>
-                )}
-                {person.wip?.over && <OverWipTag count={person.wip.count} limit={person.wip.limit} />}
-                {personalLimit && (
-                  <LimitOverrideTag limit={personalLimit.limit} teamLimit={personalLimit.teamLimit} />
-                )}
               </Flex>
-              <Text type="secondary" title={`@${person.username}`} style={ELLIPSIS}>
-                @{person.username}
-              </Text>
             </Flex>
+            <Text type="secondary" style={label}>
+              {activityLine(person.last_active_on, today)}
+            </Text>
           </Flex>
-          <Text type="secondary" style={label}>
-            {activityLine(person.last_active_on, today)}
-          </Text>
+          {teamDaily && person.daily && (
+            <DailyStatusLine
+              userId={person.id}
+              daily={person.daily}
+              tz={teamDaily.tz}
+              day={teamDaily.day}
+              dueAt={teamDaily.due_at}
+            />
+          )}
         </Flex>
 
         {GROUPS.map(({ field, label: groupLabel }) => {

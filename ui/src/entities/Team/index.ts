@@ -3,6 +3,8 @@ import './api/cacheTags'
 export type {
   TeamStatus,
   TeamPerson,
+  TeamDaily,
+  PersonDaily,
   TeamTicket,
   TeamAssignee,
   StuckTicket,

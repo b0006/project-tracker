@@ -139,6 +139,7 @@ export const TeamPage = () => {
                   isMe={isMe}
                   renderTake={isMe ? renderTake : undefined}
                   personalLimit={personalLimitOf(person.id)}
+                  teamDaily={status.daily}
                 />
               </Col>
             )

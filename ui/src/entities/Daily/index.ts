@@ -27,3 +27,4 @@ export {
   teamZoneLabel,
 } from './lib/teamTime'
 export { DailyPostBody } from './ui/DailyPostBody'
+export { DailyStatusLine } from './ui/DailyStatusLine'

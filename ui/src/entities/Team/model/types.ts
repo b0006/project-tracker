@@ -4,6 +4,8 @@
 export type {
   TeamStatusResponse as TeamStatus,
   TeamPerson,
+  TeamDaily,
+  PersonDaily,
   TeamTicket,
   TeamAssignee,
   StuckTicket,
