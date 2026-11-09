@@ -22,6 +22,8 @@ export {
   formatDayShort,
   formatTeamTime,
   isAfterDueOnWeekday,
+  isDay,
+  shiftDay,
   teamZoneLabel,
 } from './lib/teamTime'
 export { DailyPostBody } from './ui/DailyPostBody'

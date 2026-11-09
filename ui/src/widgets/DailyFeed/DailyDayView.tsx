@@ -1,15 +1,18 @@
-import { useId } from 'react'
+import { useEffect, useId, useRef, type CSSProperties } from 'react'
 import { useSelector } from 'react-redux'
-import { Link } from 'react-router-dom'
-import { Card, Col, Flex, Row, Skeleton, Tag, Typography, theme } from 'antd'
+import { Link, useLocation } from 'react-router-dom'
+import { Alert, Button, Card, Col, Flex, Row, Skeleton, Tag, Typography, theme } from 'antd'
 import {
   DailyPostBody,
+  formatDayShort,
   formatTeamTime,
+  isAfterDueOnWeekday,
   useGetDailyDayQuery,
   type DailyPost,
   type DailyUser,
 } from '@/entities/Daily'
 import { selectUser } from '@/entities/User'
+import { errorMessage, getErrorCode } from '@/shared/api'
 import { getRouteDaily } from '@/shared/const/router'
 import { formatTeamDay } from '@/shared/lib/formatTeamDay'
 import { UserAvatar } from '@/shared/ui/UserAvatar'
@@ -19,6 +22,8 @@ const { Title, Text } = Typography
 interface Props {
   /** The server day (`YYYY-MM-DD`) to show; absent: the team's today. */
   day?: string
+  /** No request yet (the page is still checking `?day=`): the loading skeletons only. */
+  skip?: boolean
 }
 
 const WRAP = { minWidth: 0, overflowWrap: 'anywhere' } as const
@@ -34,13 +39,24 @@ const editedTitle = (post: DailyPost, tz: string) => {
   const posted = new Date(post.posted_at).getTime()
   const updated = new Date(post.updated_at).getTime()
   if (Number.isNaN(posted) || Number.isNaN(updated) || posted === updated) return undefined
-  return `Posted ${formatTeamTime(post.posted_at, tz)}, edited ${formatTeamTime(post.updated_at, tz)}`
+  const at = (iso: string) => formatTeamTime(iso, tz)
+  return `Posted ${at(post.posted_at)}, edited ${at(post.updated_at)}`
 }
 
-const PersonLink = ({ user, id }: { user: DailyUser; id?: string }) => (
-  <Link id={id} to={getRouteDaily({ user: user.id })} style={WRAP}>
+const PersonLink = ({ user, style }: { user: DailyUser; style?: CSSProperties }) => (
+  <Link to={getRouteDaily({ user: user.id })} style={{ ...WRAP, ...style }}>
     {user.name}
   </Link>
+)
+
+// `#daily-12` from a link (the Team card's "posted 10:42", a notification): only a post id.
+const HASH_RE = /^#daily-\d+$/
+
+const Loading = () => (
+  <Flex vertical gap={16}>
+    <Skeleton active avatar paragraph={{ rows: 3 }} />
+    <Skeleton active avatar paragraph={{ rows: 3 }} />
+  </Flex>
 )
 
 const PostCard = ({ post, tz, isMe }: { post: DailyPost; tz: string; isMe: boolean }) => {
@@ -85,28 +101,58 @@ const PostCard = ({ post, tz, isMe }: { post: DailyPost; tz: string; isMe: boole
  * One team day on `/daily` (D-12, D-13; UI-SPEC §6, §12, U23): the day heading with the team's
  * `{posted} of {expected} posted`, the posts as read-only cards in roster (server) order, 2 per
  * row from `lg` and 3 from `xxl`, then the people who have not posted, last. The only count is the
- * team's; nobody gets a per-person count, streak or "late" word.
+ * team's; nobody gets a per-person count, streak or "late" word. Not posted turns warning text
+ * only on today, past the due time, on a weekday (D-11). Past days are read-only like today's
+ * other posts (D-10). Empty, loading, load error, refetch error (the posts stay) and `invalid_day`
+ * each have their own line; `#daily-{id}` scrolls to that post and focuses it once loaded.
  */
-export const DailyDayView = ({ day }: Props) => {
+export const DailyDayView = ({ day, skip = false }: Props) => {
+  const { token } = theme.useToken()
   const me = useSelector(selectUser)
+  const { hash } = useLocation()
   // Teammates post over MCP too, so the day refetches on focus, reconnect and every visit.
-  const { currentData: data } = useGetDailyDayQuery(
+  // `currentData`: a new day shows the skeletons, never the previous day's posts.
+  const { currentData: data, error, isError, isFetching, refetch } = useGetDailyDayQuery(
     { day },
-    { refetchOnFocus: true, refetchOnReconnect: true, refetchOnMountOrArgChange: true },
+    { skip, refetchOnFocus: true, refetchOnReconnect: true, refetchOnMountOrArgChange: true },
   )
 
+  // The deep-linked post, once per hash and day (a refetch does not steal focus again).
+  const focused = useRef<string | null>(null)
+  useEffect(() => {
+    if (!data || !HASH_RE.test(hash)) return
+    const key = `${data.day}${hash}`
+    if (focused.current === key) return
+    const card = document.getElementById(hash.slice(1))
+    if (!card) return
+    focused.current = key
+    card.scrollIntoView?.({ block: 'start' })
+    card.focus()
+  }, [data, hash])
+
+  const reload = (
+    <Button loading={isFetching} onClick={() => void refetch()}>
+      Reload dailies
+    </Button>
+  )
+
+  if (skip) return <Loading />
   if (!data) {
-    return (
-      <Flex vertical gap={16}>
-        <Skeleton active avatar paragraph={{ rows: 3 }} />
-        <Skeleton active avatar paragraph={{ rows: 3 }} />
-      </Flex>
+    if (!isError) return <Loading />
+    const code = getErrorCode(error)
+    return code === 'invalid_day' ? (
+      <Alert type="error" showIcon title={errorMessage('invalid_day')} />
+    ) : (
+      <Alert type="error" showIcon title="Couldn't load the dailies." action={reload} />
     )
   }
 
+  const onToday = data.day === data.today
   const heading = dayHeading(data.day, data.today)
   const posts = data.people.flatMap((p) => (p.post ? [p.post] : []))
   const missing = data.people.filter((p) => !p.post).map((p) => p.user)
+  const warn = onToday && isAfterDueOnWeekday(data.day, data.due_at)
+  const label = { fontSize: token.fontSizeSM }
 
   return (
     <Flex vertical gap={16} style={{ minWidth: 0 }}>
@@ -118,7 +164,10 @@ export const DailyDayView = ({ day }: Props) => {
           {data.posted} of {data.expected} posted
         </Text>
       </Flex>
-      {posts.length > 0 && (
+      {isError && (
+        <Alert type="warning" showIcon title="Couldn't refresh the dailies." action={reload} />
+      )}
+      {posts.length > 0 ? (
         <Row gutter={[16, 16]} role="list" aria-label={`Dailies for ${heading}`}>
           {posts.map((post) => (
             <Col key={post.id} xs={24} lg={12} xxl={8} role="listitem" style={{ minWidth: 0 }}>
@@ -126,19 +175,37 @@ export const DailyDayView = ({ day }: Props) => {
             </Col>
           ))}
         </Row>
+      ) : onToday ? (
+        <Flex vertical gap={4}>
+          <Text strong>No dailies yet today</Text>
+          <Text type="secondary">
+            Post yours above. Teammates&apos; posts show up here as they come in.
+          </Text>
+        </Flex>
+      ) : (
+        <Text strong>No dailies on {formatDayShort(data.day)}.</Text>
       )}
-      {missing.length > 0 && (
-        <Card size="small" title="Not posted yet">
+      {missing.length > 0 ? (
+        <Card size="small" title={onToday ? 'Not posted yet' : 'No post that day'}>
           <Flex wrap gap={8} style={{ minWidth: 0 }}>
             {missing.map((user) => (
               <Flex key={user.id} align="center" gap={8} style={{ minWidth: 0 }}>
                 <UserAvatar name={user.name} color={user.avatar_color} size="small" />
-                <PersonLink user={user} />
+                {/* Secondary, or warning text past the due time on a weekday; never "late". */}
+                <Text type={warn ? 'warning' : 'secondary'} style={WRAP}>
+                  <PersonLink user={user} style={{ color: 'inherit' }} />
+                </Text>
                 {user.id === me?.id && <Tag style={{ marginInlineEnd: 0 }}>You</Tag>}
               </Flex>
             ))}
           </Flex>
         </Card>
+      ) : (
+        posts.length > 0 && (
+          <Text type="secondary" style={label}>
+            Everyone has posted.
+          </Text>
+        )
       )}
     </Flex>
   )

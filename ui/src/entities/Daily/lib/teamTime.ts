@@ -51,6 +51,18 @@ const parseDay = (value: string): Date | null => {
   return date
 }
 
+/** True for a strict `YYYY-MM-DD` that names a real date (`2026-11-10`, never `2026-13-40`). */
+export const isDay = (value: string): boolean =>
+  /^\d{4}-\d{2}-\d{2}$/.test(value) && parseDay(value) !== null
+
+/** The `YYYY-MM-DD` `days` days after `day` (negative: before), in calendar days; `day` itself
+ * when it is malformed. */
+export const shiftDay = (day: string, days: number): string => {
+  const date = parseDay(day)
+  if (!date) return day
+  return new Date(date.getTime() + days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+}
+
 /** A server day as `Wed, Nov 11`; a malformed day comes back unchanged. */
 export const formatDayShort = (day: string): string => {
   const date = parseDay(day)

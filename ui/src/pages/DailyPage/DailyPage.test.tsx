@@ -2,7 +2,13 @@ import { configureStore } from '@reduxjs/toolkit'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
-import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'react-router-dom'
+import {
+  MemoryRouter,
+  Route,
+  Routes,
+  useLocation,
+  useNavigationType,
+} from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DailyDayResponse, DailyPost, MyDailyResponse } from '@/entities/Daily'
 import { authReducer, setUser, type User } from '@/entities/User'
@@ -120,7 +126,8 @@ const renderPage = (
     const url = new URL(req.url)
     const path = url.pathname.replace(/^\/api\/v1/, '')
     const text = req.method === 'GET' ? '' : await req.text()
-    requests.push({ method: req.method, path, search: url.search, body: text ? JSON.parse(text) : null })
+    const body = text ? JSON.parse(text) : null
+    requests.push({ method: req.method, path, search: url.search, body })
     if (path === '/daily/me' && req.method === 'GET') return json(200, loaded)
     if (path === '/daily/me' && req.method === 'PUT') return json(200, saved)
     if (path === '/daily' && req.method === 'GET') {
@@ -245,7 +252,10 @@ const pastDay = (asked: string | null) =>
         day: '2026-11-08',
         posted: 1,
         people: [
-          { user: { id: 4, username: 'max', name: 'Max', avatar_color: null }, post: post({ day: '2026-11-08' }) },
+          {
+            user: { id: 4, username: 'max', name: 'Max', avatar_color: null },
+            post: post({ day: '2026-11-08' }),
+          },
           { user: { id: 5, username: 'olya', name: 'Olya', avatar_color: null }, post: null },
         ],
       })
@@ -299,7 +309,7 @@ describe('DailyPage: days', () => {
     },
   )
 
-  it("treats ?day= of today as today: the form shows", async () => {
+  it('treats ?day= of today as today: the form shows', async () => {
     renderPage(myDaily(null), post(), pastDay, '/daily?day=2026-11-09')
     expect(await screen.findByRole('textbox', { name: 'Progress' })).toBeInTheDocument()
     expect(await screen.findByRole('heading', { level: 5, name: 'Today' })).toBeInTheDocument()
