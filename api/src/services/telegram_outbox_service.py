@@ -1107,7 +1107,7 @@ async def record_team_part(
     - `ok`: `sent`, the body nulled;
     - `forbidden` (403, the bot was removed or lost access; or a 400 "chat not found"): `failed`,
       the rest of the posting `failed` `previous_part_failed`, and, when the state still names
-      the chat the part went to, the binding marked broken (`team_last_error` `http_403` or
+      the binding the part went to (its chat and its generation), the binding marked broken (`team_last_error` `http_403` or
       `chat_not_found`) and every other waiting part failed with that code (outbox HI-02);
     - `migrated` (the group became a supergroup): the binding moves to the new chat id (same
       condition; the generation is kept), the attempt is returned and the part is due at once,
@@ -1129,7 +1129,13 @@ async def record_team_part(
     error = (result.error or outcome)[:_ERROR_MAX]
     row.lease_until = None
     state_row = await telegram_service.state(db)
-    same_chat = state_row.team_chat_id == claim.chat_id
+    # The part went to the binding that is still current: the same chat and the same generation.
+    # A same-chat rebind while the part was in flight is a new binding, so a stale 403 or move
+    # for the old one never breaks or moves it (R2-IN-01).
+    same_binding = (
+        state_row.team_chat_id == claim.chat_id
+        and (state_row.team_binding_gen or 0) == claim.binding_gen
+    )
     migrate_to = getattr(result, "migrate_to", None)
     if outcome == "ok":
         row.status = "sent"
@@ -1143,7 +1149,7 @@ async def record_team_part(
         if hops > MAX_MIGRATIONS or migrate_to == claim.chat_id:
             await _fail_part(db, row, TOO_MANY_MIGRATIONS)
         else:
-            if same_chat:
+            if same_binding:
                 state_row.team_chat_id = migrate_to
             row.status = "pending"
             row.attempts = max(row.attempts - 1, 0)
@@ -1158,7 +1164,7 @@ async def record_team_part(
             row.not_before = now + timedelta(seconds=max(wait, 1))
     elif outcome == "forbidden":
         await _fail_part(db, row, error)
-        if same_chat:
+        if same_binding:
             state_row.team_last_error = error if error == CHAT_NOT_FOUND else TEAM_FORBIDDEN
             await telegram_service.fail_pending_team_parts(db, error=state_row.team_last_error)
     elif outcome == "ambiguous":

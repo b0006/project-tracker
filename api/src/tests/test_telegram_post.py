@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -826,3 +827,62 @@ async def test_turning_telegram_back_on_posts_no_old_report(three_parts, client,
     assert (await post(client, auth, confirm=True, at=later)).json()["queued"] == 3
     await tick(api, now=later)
     assert len(api.sent_to(TEAM_CHAT)) == 1
+
+
+# ── review round 2: the record's same-binding test ─────────────────────────────────────────
+
+
+async def _claim_one_part_then_rebind_the_same_chat() -> telegram_outbox_service.TeamPartClaim:
+    """A part of generation N is claimed (in flight); the same chat is bound again (N + 1)."""
+    await seed_state()
+    await bind_team()
+    gen = (await _state()).team_binding_gen
+    async with SessionLocal() as db:
+        db.add(
+            OutboundTelegram(
+                kind="team_report",
+                dedupe_key=f"r:{gen}:2026-W46:x:1",
+                post_key=f"r:{gen}:2026-W46:x",
+                body_html="<b>x</b>",
+                part=1,
+                parts=1,
+                status="pending",
+                attempts=0,
+                not_before=NOW - timedelta(minutes=1),
+                created_at=NOW - timedelta(minutes=1),
+                binding_gen=gen,
+                cycle_key="2026-W46",
+            )
+        )
+        await db.commit()
+    async with SessionLocal() as db:
+        claim = await telegram_outbox_service.claim_next_team_part(db, now=NOW)
+        await db.commit()
+    assert claim is not None and claim.binding_gen == gen
+    await bind_team()  # the same chat, a new generation
+    assert (await _state()).team_binding_gen == gen + 1
+    return claim
+
+
+@pytest.mark.parametrize(
+    ("outcome", "error", "migrate_to"),
+    [("forbidden", "http_403", None), ("migrated", "migrated", NEW_CHAT)],
+)
+async def test_a_stale_answer_never_breaks_or_moves_a_same_chat_rebind(
+    lead, outcome, error, migrate_to
+):
+    """review round 2 R2-IN-01: a 403 or a supergroup move for a part of the old generation of
+    the same chat leaves the new binding alone: not broken, not moved."""
+    claim = await _claim_one_part_then_rebind_the_same_chat()
+    result = SimpleNamespace(outcome=outcome, error=error, retry_after=None, migrate_to=migrate_to)
+    async with SessionLocal() as db:
+        await telegram_outbox_service.record_team_part(db, claim, result, now=NOW)
+        await db.commit()
+    state = await _state()
+    assert state.team_last_error is None
+    assert state.team_chat_id == TEAM_CHAT
+    async with SessionLocal() as db:  # a moved stale part never goes out: the claim fails it
+        assert await telegram_outbox_service.claim_next_team_part(db, now=NOW) is None
+        await db.commit()
+    (row,) = await team_rows()
+    assert row.status == "failed"
