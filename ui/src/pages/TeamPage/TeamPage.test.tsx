@@ -94,6 +94,19 @@ const freeStatus = () =>
     ],
   })
 
+// GET /team/settings behind the WIP limits control (05.4-04): the env defaults, nothing stored.
+const WIP_DEFAULTS = { person_limit: 1, blocked_extra: 1, review_limit: 5 }
+const teamSettings = () => ({
+  wip: WIP_DEFAULTS,
+  defaults: WIP_DEFAULTS,
+  overridden: { person_limit: false, blocked_extra: false, review_limit: false },
+  overrides: [],
+  revision: 1,
+  updated_at: null,
+  updated_by: null,
+  history: [],
+})
+
 const teamGets = () => requests.filter((r) => r.method === 'GET' && r.path === '/team/status').length
 
 type Handler = (path: string, method: string) => Response | undefined
@@ -111,6 +124,7 @@ const serve = (handler: Handler = () => undefined) => {
     if (res) return res
     if (path === '/team/status') return json(200, teamStatus())
     if (path === '/specs/progress') return json(200, { items: [] })
+    if (path === '/team/settings') return json(200, teamSettings())
     return json(404, { detail: 'nope', code: 'not_found' })
   })
 }
@@ -174,6 +188,18 @@ describe('TeamPage', () => {
     await waitFor(() =>
       expect(within(heading.parentElement as HTMLElement).getByText('2026-W46 · Nov 9–13')).toBeInTheDocument(),
     )
+  })
+
+  it('shows the WIP limits line under the title, before the week progress', async () => {
+    serve()
+    renderPage()
+    const line = await screen.findByText(
+      'WIP limits: 1 per person (+1 when blocked) · review queue 5',
+    )
+    const title = screen.getByRole('heading', { name: 'Team' })
+    const week = screen.getByText('This week')
+    expect(title.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(line.compareDocumentPosition(week) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it("renders people in the server's order, not by name or load", async () => {

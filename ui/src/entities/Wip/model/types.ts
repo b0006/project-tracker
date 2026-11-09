@@ -6,4 +6,11 @@ export type {
   WipLimits,
   ReviewWipOut as ReviewWip,
   PersonWipOut as PersonWip,
+  // The runtime team settings (`GET` / `PATCH /team/settings`, 05.4-03).
+  TeamSettingsResponse as TeamSettings,
+  TeamSettingsPatch,
+  TeamSettingsWip,
+  TeamSettingsOverridden,
+  TeamSettingsOverrideOut as TeamSettingsOverride,
+  TeamSettingsChangeOut as TeamSettingsChange,
 } from '@/shared/api'

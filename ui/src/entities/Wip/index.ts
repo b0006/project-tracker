@@ -1,6 +1,24 @@
 import './api/cacheTags'
 
-export type { Wip, WipLimits, ReviewWip, PersonWip } from './model/types'
-// The WIP read is generated from the OpenAPI schema (tag `team`); the rest of the UI reaches it
-// only through this barrel. Run `npm run codegen` after changing the route.
-export { useGetWipQuery } from '@/shared/api'
+export type {
+  Wip,
+  WipLimits,
+  ReviewWip,
+  PersonWip,
+  TeamSettings,
+  TeamSettingsPatch,
+  TeamSettingsWip,
+  TeamSettingsOverridden,
+  TeamSettingsOverride,
+  TeamSettingsChange,
+} from './model/types'
+// The WIP read and the team settings are generated from the OpenAPI schema (tag `team`); the rest
+// of the UI reaches them only through this barrel. Run `npm run codegen` after changing a route.
+export { useGetWipQuery, useGetTeamSettingsQuery, usePatchTeamSettingsMutation } from '@/shared/api'
+export {
+  WIP_LIMIT_RANGES,
+  WIP_LIMIT_FIELDS,
+  OVERRIDE_RANGE,
+  type WipLimitField,
+} from './model/limits'
+export { wipLimitsSentence } from './lib/wipLimitsSentence'

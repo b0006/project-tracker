@@ -156,7 +156,8 @@ export const rtkApi = createApi({
   // 'DocComments' are the per-surface tags `entities/Doc` provides. 'roadmap' is the generated
   // roadmap tag; 'Roadmap' (the overview), 'Phase' (one phase, id = its number) and 'PhaseList'
   // (the phase lists) are the per-surface tags `entities/Phase` provides. 'Wip' (the WIP snapshot
-  // behind the board counters) is provided by `entities/Wip`.
+  // behind the board counters) and 'TeamSettings' (the runtime WIP limits, overrides and their
+  // history behind the Team page control) are provided by `entities/Wip`.
   tagTypes: [
     'User',
     'Ticket',
@@ -187,6 +188,7 @@ export const rtkApi = createApi({
     'Phase',
     'PhaseList',
     'Wip',
+    'TeamSettings',
   ],
   endpoints: () => ({}),
 })

@@ -15,6 +15,7 @@ import {
   WaitingForReviewPanel,
 } from '@/widgets/TeamView'
 import { TakeButton } from '@/features/TakeTicket'
+import { WipLimitsControl } from '@/features/EditWipLimits'
 
 const { Title, Text } = Typography
 
@@ -40,10 +41,12 @@ const SPECS_COL = { xs: 24, lg: 10 } as const
 /**
  * The Team page (`/team`, D-14..D-17, UI-SPEC "Team (/team)"): this week's progress, one card per
  * teammate in the server's order (name order), then the stuck tickets with the ready PRs waiting
- * for review under them (Phase 4, U11), and each spec's progress.
+ * for review under them (Phase 4, U11), and each spec's progress. Under the title, the WIP limits
+ * control (Phase 5.4 D-01d): the lead's card, or one read-only line for members.
  * The UI never sorts or groups people by activity, load or status, and shows no per-person
- * numbers. Two calls (Interaction Contract 4): the team status (people, stuck, cycle progress) and
- * spec progress, each loading and failing on its own; a spec failure never hides the people.
+ * numbers. Three calls (Interaction Contract 4, 5.4 UI-SPEC §4): the team status (people, stuck,
+ * cycle progress), spec progress and the team settings, each loading and failing on its own; a
+ * spec or settings failure never hides the people.
  */
 export const TeamPage = () => {
   const me = useSelector(selectUser)
@@ -131,6 +134,9 @@ export const TeamPage = () => {
   return (
     <Flex vertical gap={16}>
       <TitleRow status={status} />
+      {/* Loads GET /team/settings itself, in parallel with the team status; each fails on its
+          own (UI-SPEC §4). The Add override picker offers the roster once it has loaded. */}
+      <WipLimitsControl people={status?.people ?? []} />
       {teamPart}
       <Row gutter={[16, 16]}>
         {stuckPart && (
