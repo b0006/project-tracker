@@ -274,7 +274,7 @@ async def test_get_phase_returns_the_phase_and_key_first_ticket_rows(
         "done": 0,
         "total": 2,
         "open_tickets": 2,
-        "by_status": {"BACKLOG": 2},
+        "by_status": {"TODO": 2},
     }
 
     tickets = out["tickets"]

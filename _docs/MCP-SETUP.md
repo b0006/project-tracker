@@ -26,7 +26,7 @@ Claude (claude.ai, Claude Code), ChatGPT, Cursor и Copilot **недоступн
       "url": "https://ulbi.soadap.com/mcp/",
       "headers": { "Authorization": "Bearer skut_ВАШ_ТОКЕН" },
       "disabled": false,
-      "autoApprove": ["whoami", "my_work", "board", "list_tickets", "get_ticket", "search", "ticket_history", "cycle_status", "list_cycles", "cycle_history", "team_report", "team_status", "spec_progress", "ticket_dev_status", "list_docs", "get_doc", "get_conventions", "roadmap"]
+      "autoApprove": ["whoami", "my_work", "board", "list_tickets", "get_ticket", "search", "ticket_history", "cycle_status", "list_cycles", "cycle_history", "team_report", "team_status", "spec_progress", "ticket_dev_status", "list_docs", "get_doc", "get_conventions", "roadmap", "list_phases", "get_phase"]
     }
   }
 }
@@ -42,7 +42,7 @@ Claude (claude.ai, Claude Code), ChatGPT, Cursor и Copilot **недоступн
       "type": "streamable-http",
       "url": "https://ulbi.soadap.com/mcp/",
       "headers": { "Authorization": "Bearer skut_ВАШ_ТОКЕН" },
-      "alwaysAllow": ["whoami", "my_work", "board", "list_tickets", "get_ticket", "search", "ticket_history", "cycle_status", "list_cycles", "cycle_history", "team_report", "team_status", "spec_progress", "ticket_dev_status", "list_docs", "get_doc", "get_conventions", "roadmap"]
+      "alwaysAllow": ["whoami", "my_work", "board", "list_tickets", "get_ticket", "search", "ticket_history", "cycle_status", "list_cycles", "cycle_history", "team_report", "team_status", "spec_progress", "ticket_dev_status", "list_docs", "get_doc", "get_conventions", "roadmap", "list_phases", "get_phase"]
     }
   }
 }

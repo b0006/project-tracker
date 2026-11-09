@@ -21,7 +21,7 @@ from .tools.cycles import (
 from .tools.docs import get_conventions, get_doc, list_docs, save_doc
 from .tools.github import link_pr, ticket_dev_status
 from .tools.reports import draft_weekly_report, submit_weekly_report, team_report
-from .tools.roadmap import roadmap
+from .tools.roadmap import get_phase, list_phases, roadmap
 from .tools.team import spec_progress, team_status
 from .tools.tickets import (
     add_comment,
@@ -51,10 +51,12 @@ __all__ = [
     "draft_weekly_report",
     "get_conventions",
     "get_doc",
+    "get_phase",
     "get_ticket",
     "link_pr",
     "list_cycles",
     "list_docs",
+    "list_phases",
     "list_tickets",
     "mcp",
     "mcp_adapter",
