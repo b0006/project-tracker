@@ -19,8 +19,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import GetCoreSchemaHandler, ValidationError
-from pydantic_core import core_schema
+from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
@@ -66,29 +65,6 @@ from ..server import ToolError, mcp, mcp_adapter
 # Board columns, in display order.
 BOARD_COLUMNS = ["TODO", "IN_PROGRESS", "IN_REVIEW", "BLOCKED"]
 _MAX_LIMIT = 200
-
-
-class _NotGiven:
-    """The default of the `phase` argument (WR-02): it tells an omitted argument from an explicit
-    null. The SDK turns the string "null" into None before validation, and REST's
-    `phase_id: null` clears the phase, so an explicit null clears it here too. It serialises as
-    null, so the published tool schema still says `"default": null`."""
-
-    __slots__ = ()
-
-    def __repr__(self) -> str:
-        return "NOT_GIVEN"
-
-    @classmethod
-    def __get_pydantic_core_schema__(
-        cls, _source: Any, _handler: GetCoreSchemaHandler
-    ) -> core_schema.CoreSchema:
-        return core_schema.is_instance_schema(
-            cls, serialization=core_schema.plain_serializer_function_ser_schema(lambda _v: None)
-        )
-
-
-NOT_GIVEN: Any = _NotGiven()
 
 
 def _phase_of(t: Ticket, phases: dict[int, roadmap_service.PhaseRefView]) -> str | None:
@@ -491,19 +467,18 @@ async def create_ticket(
     status: str = "TODO",
     assignees: list[str] | None = None,
     labels: list[str] | None = None,
-    phase: PhaseNumInput | None = NOT_GIVEN,
+    phase: PhaseNumInput | None = None,
 ) -> dict[str, Any]:
     """File a new ticket as yourself. `assignees` are usernames ("me" = you).
     Search first to avoid duplicates. Returns the created ticket with its url.
 
     - phase: the roadmap phase to file it in, a phase number like '5.2' or '999.4' (numbers are
-      strings); leave it out, or send null or 'none', for no phase.
+      strings); leave it out (null is the same) or send 'none' for no phase.
     """
     async with SessionLocal() as db:
         me = await _actor(db)
         assignee_ids = await _resolve_usernames(db, assignees or [], me)
-        given = phase is not NOT_GIVEN and phase is not None
-        phase_id = await _resolve_phase(db, phase) if given else None
+        phase_id = await _resolve_phase(db, phase) if phase is not None else None
         try:
             data = TicketCreate(
                 title=title,
@@ -551,14 +526,15 @@ async def update_ticket(
     priority: str | None = None,
     assignees: list[str] | None = None,
     labels: list[str] | None = None,
-    phase: PhaseNumInput | None = NOT_GIVEN,
+    phase: PhaseNumInput | None = None,
 ) -> dict[str, Any]:
     """Change a ticket. Only the fields you pass change. `assignees` and `labels`
     REPLACE the whole list (pass the full new list). Closing = status DONE or WONTFIX.
 
     - ticket: a key like UL-42 (a bare 42 also works)
-    - phase: a phase number like '5.2' or '999.4', or 'none' (or null) to clear; numbers are
-      strings. Leave it out to keep the phase. A move is recorded in the ticket history.
+    - phase: a phase number like '5.2' or '999.4', or 'none' to clear; numbers are strings.
+      Leave it out (or send null, like every other argument here) to keep the phase. A move is
+      recorded in the ticket history.
     """
     async with SessionLocal() as db:
         me = await _actor(db)
@@ -578,8 +554,10 @@ async def update_ticket(
         }
         if assignees is not None:
             raw["assignees"] = await _resolve_usernames(db, assignees, me)
-        if phase is not NOT_GIVEN:  # an explicit null clears, as REST `phase_id: null` does
-            raw["phase_id"] = None if phase is None else await _resolve_phase(db, phase)
+        # null is "unchanged", like every other argument and the published `default: null`; only
+        # the string 'none' clears (REST differs: there `phase_id: null` clears).
+        if phase is not None:
+            raw["phase_id"] = await _resolve_phase(db, phase)
         if not raw:
             raise ToolError("Nothing to change: pass at least one field.")
         try:

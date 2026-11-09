@@ -450,24 +450,47 @@ async def test_mcp_phase_as_a_json_number_is_refused_over_the_protocol(
         assert (await db.execute(select(func.count()).select_from(Ticket))).scalar_one() == 1
 
 
-@pytest.mark.parametrize("cleared", [None, "null", "none"], ids=["null", "string-null", "none"])
-async def test_mcp_explicit_null_clears_the_phase_over_the_protocol(
-    client: AsyncClient, lead_auth, member, as_user, cleared
+@pytest.mark.parametrize("kept", [None, "null"], ids=["null", "string-null"])
+async def test_mcp_null_phase_leaves_it_unchanged_over_the_protocol(
+    client: AsyncClient, lead_auth, member, as_user, kept
 ):
-    """WR-02 (api-surface): null (the SDK turns "null" into it) clears like REST phase_id: null;
-    leaving `phase` out keeps it."""
+    """Round 2 WR-02: null (the SDK turns "null" into it) means "unchanged", like every sibling
+    argument and the published `default: null`; a client that sends every property with null for
+    the unused ones never clears the phase. Only the string 'none' clears (REST differs)."""
     await _phase(client, lead_auth, **PHASE_52)
     as_user(member)
     t = await m.create_ticket(title="MCP phase probe", area="BACKEND", phase="5.2")
+    events = len(await _phase_events(t["id"]))
 
     await m.mcp.call_tool("update_ticket", {"ticket": t["key"], "title": "Renamed"})
     assert (await m.get_ticket(t["key"]))["phase"] == "5.2"  # absent: unchanged
 
-    await m.mcp.call_tool("update_ticket", {"ticket": t["key"], "phase": cleared})
+    await m.mcp.call_tool("update_ticket", {"ticket": t["key"], "title": "X", "phase": kept})
+    got = await m.get_ticket(t["key"])
+    assert got["phase"] == "5.2" and "X" in got["title"]
+    assert len(await _phase_events(t["id"])) == events  # no PHASE_CHANGE nobody asked for
+
+    with pytest.raises(Exception, match="Nothing to change"):
+        await m.mcp.call_tool("update_ticket", {"ticket": t["key"], "phase": kept})
+
+    await m.mcp.call_tool("create_ticket", {"title": "Loose", "area": "QA", "phase": kept})
+    async with SessionLocal() as db:
+        loose = (await db.execute(select(Ticket).where(Ticket.title == "Loose"))).scalar_one()
+        assert loose.phase_id is None
+
+
+async def test_mcp_none_clears_the_phase_over_the_protocol(
+    client: AsyncClient, lead_auth, member, as_user
+):
+    await _phase(client, lead_auth, **PHASE_52)
+    as_user(member)
+    t = await m.create_ticket(title="MCP phase probe", area="BACKEND", phase="5.2")
+
+    await m.mcp.call_tool("update_ticket", {"ticket": t["key"], "phase": "none"})
     assert (await m.get_ticket(t["key"]))["phase"] is None
     assert (await _phase_events(t["id"]))[-1] == {"from": "5.2", "to": None}
 
-    await m.mcp.call_tool("create_ticket", {"title": "Loose", "area": "QA", "phase": cleared})
+    await m.mcp.call_tool("create_ticket", {"title": "Loose", "area": "QA", "phase": "none"})
     async with SessionLocal() as db:
         loose = (await db.execute(select(Ticket).where(Ticket.title == "Loose"))).scalar_one()
         assert loose.phase_id is None
