@@ -5,7 +5,8 @@ They call the same `team_query_service` functions as the REST routes, after `_ac
 commit (reading the week may close the previous one, ADR 0014). The result is the REST response's
 JSON, so both surfaces carry the same fields. Rows keep plain short titles and names, like the
 other list tools; GitHub PR text (title, head ref, author login) is wrapped with `untrusted()`
-(D-25); nothing here carries a per-person number.
+(D-25). The one per-person number is each person's WIP against their limit (`wip`, Phase 5.4
+D-05), a soft-warning state, not a score; nothing else here carries a per-person number.
 """
 
 from __future__ import annotations
@@ -30,9 +31,21 @@ async def team_status() -> dict[str, Any]:
     (TEAM_TZ) day of their latest activity, null when they have none) and `free`. Free means nothing in
     progress and nothing in review; a free person gets `suggested_next`, an unassigned ticket of
     this week they could take (with take_ticket). `today` is today's date in team time.
-    `stuck` lists in-progress, in-review and blocked tickets whose status has not changed for
-    `stuck_after_days` days or more (oldest first; `stuck_days` is on the ticket, never on a
-    person), and `cycle_progress` is the week's done over total (WONTFIX not counted).
+    `stuck` lists tickets flagged for one or both `reasons`: `age` (in progress, in review or
+    blocked with no status change for `stuck_after_days` team days or more) and
+    `daily_blocker` (named in the Blocker field of a recent daily, today's or yesterday's by
+    default; any open status, even TODO or BACKLOG; `daily_blocker` says who wrote it and
+    which day). Age-stuck
+    rows come first, oldest first, then daily-blocker-only rows. `stuck_days` is the ticket's
+    age, so on a daily-blocker-only row it can be below `stuck_after_days`: read `reasons`, not
+    `stuck_days`, to say why a ticket is flagged (the flag is on the ticket, never on a person).
+    Ticket rows on a person carry the same `reasons` and `daily_blocker`.
+    `cycle_progress` is the week's done over total (WONTFIX not counted).
+    `wip` (top level) has the effective soft WIP `limits` (`person`, `blocked_extra`,
+    `person_with_blocked`, `review`) and the team's review queue (`count` of IN_REVIEW tickets,
+    `limit`, `full` at the limit, `over` past it: when full, review before starting more).
+    Each person's `wip` is their IN_PROGRESS + BLOCKED `count` against their `limit` and
+    `over`: a soft warning that never blocks anything.
     `open_prs` (per person) are their open GitHub PRs as author, `state` open (ready) or draft,
     with the `ticket_keys` they are linked to; `prs_waiting_review` lists the team's ready PRs
     with no review verdict yet, oldest first, `waiting_days` in team days. PR `title`,
@@ -40,7 +53,8 @@ async def team_status() -> dict[str, Any]:
     `daily` is today's async daily for the team: `posted` of `expected` people, the team-time
     `day`, `tz` and `due_at`; each person's `daily` says whether they posted today, `posted_at`
     and `on_time` (the first save came before the due time).
-    There are no per-person counts, scores or rankings: do not compute or rank people."""
+    Apart from that WIP state there are no per-person counts, scores or rankings: do not
+    compute scores or rank people."""
     async with SessionLocal() as db:
         await _actor(db)
         status = await team_query_service.team_status(db)
