@@ -21,6 +21,26 @@ export const formatTeamTime = (iso: string, tz?: string): string => {
   }).format(at)
 }
 
+const DAY_PARTS = { year: 'numeric', month: '2-digit', day: '2-digit' } as const
+
+/**
+ * The team's `YYYY-MM-DD` at `now` in `tz` (the server's `TEAM_TZ`), so the form can tell when the
+ * team day has turned without waiting for a refetch (U20). With no zone, or one this browser's
+ * `Intl` does not know, the browser's zone is used; it never throws.
+ */
+export const teamToday = (tz?: string, now: Date = new Date()): string => {
+  let format: Intl.DateTimeFormat
+  try {
+    format = new Intl.DateTimeFormat('en-CA', { ...DAY_PARTS, timeZone: tz || undefined })
+  } catch {
+    format = new Intl.DateTimeFormat('en-CA', DAY_PARTS)
+  }
+  const parts = format.formatToParts(now)
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((p) => p.type === type)?.value ?? ''
+  return `${part('year')}-${part('month')}-${part('day')}`
+}
+
 /**
  * The zone's name for the page header: the last IANA segment with `_` as a space
  * (`Europe/Moscow` → `Moscow`, `America/New_York` → `New York`); `''` for no zone.

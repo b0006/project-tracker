@@ -1,10 +1,12 @@
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Alert, App, Button, Card, Flex, Grid, Input, Skeleton, Typography, theme } from 'antd'
 import type { TextAreaRef } from 'antd/es/input/TextArea'
 import {
   formatDayShort,
   formatTeamTime,
   isAfterDueOnWeekday,
+  shiftDay,
+  teamToday,
   useGetMyDailyQuery,
   usePutMyDailyMutation,
   type DailyPost,
@@ -73,6 +75,12 @@ const holdsAnyKey = (text: string, keys: Set<string>) =>
 const UNKNOWN_KEYS_LINE =
   "Some ticket keys in your daily don't exist. Fix or remove them, then post again."
 
+/** `stale_daily` with `revision: null`: the save carried a revision, and today has no post yet. */
+const isNewDay = (error: unknown) => {
+  const extra = getErrorExtra(error)
+  return Object.hasOwn(extra, 'revision') && extra.revision === null
+}
+
 /** A save answer the form shows in place, the text kept (UI-SPEC "Daily page" error rows). */
 type Problem =
   | { code: 'daily_empty' }
@@ -86,7 +94,16 @@ type Problem =
  * before the due time and "Not posted yet · due 13:00" after it. Only a weekday past the due time
  * turns warning; nothing ever calls a post overdue.
  */
-const StatusLine = ({ daily, post }: { daily: MyDailyResponse; post: DailyPost | null }) => {
+const StatusLine = ({
+  daily,
+  post,
+  now,
+}: {
+  daily: MyDailyResponse
+  post: DailyPost | null
+  /** The clock the form ticks once a minute, so the due line turns without a refetch. */
+  now: number
+}) => {
   const { token } = theme.useToken()
   const style = { fontSize: token.fontSizeSM }
   const at = (iso: string) => formatTeamTime(iso, daily.tz)
@@ -99,16 +116,15 @@ const StatusLine = ({ daily, post }: { daily: MyDailyResponse; post: DailyPost |
       </Text>
     )
   }
-  const now = new Date()
   const due = at(daily.due_at)
-  if (now.getTime() < new Date(daily.due_at).getTime()) {
+  if (now < new Date(daily.due_at).getTime()) {
     return (
       <Text type="secondary" style={style}>
         Due {due}.
       </Text>
     )
   }
-  const warn = isAfterDueOnWeekday(daily.day, daily.due_at, now)
+  const warn = isAfterDueOnWeekday(daily.day, daily.due_at, new Date(now))
   return (
     <Text type={warn ? 'warning' : 'secondary'} style={style}>
       Not posted yet · due {due}
@@ -123,11 +139,16 @@ interface FieldsProps {
   refetch: () => Promise<MyDailyResponse>
 }
 
+/** How often the form checks the team clock (the due line, and a day that turned). */
+const TICK_MS = 60_000
+
 /**
  * The fields, initialised from `GET /daily/me` and re-initialised from each save's answer. A later
  * refetch re-initialises a clean form silently; it never touches typed text. When it brings a new
  * team day while the form is dirty, the text stays, the loaded revision is dropped and an info
  * Alert says where the text goes (U20): the server decides the day, the form never sends one.
+ * The day is not left to window focus: once a minute, and right before every save, the form
+ * compares the team day (in the server's `tz`) with the loaded one and refetches when it turned.
  */
 const DailyFields = ({ daily, refetch }: FieldsProps) => {
   const { message } = App.useApp()
@@ -143,6 +164,20 @@ const DailyFields = ({ daily, refetch }: FieldsProps) => {
   const [putMyDaily, { isLoading: saving }] = usePutMyDailyMutation()
   const inFlight = useRef(false)
   const fieldRefs = useRef<Partial<Record<Field, TextAreaRef | null>>>({})
+  const [now, setNow] = useState(() => Date.now())
+  // The latest refetch for the timer, which must not restart on every render.
+  const refetchRef = useRef(refetch)
+  useEffect(() => {
+    refetchRef.current = refetch
+  })
+  useEffect(() => {
+    const id = setInterval(() => {
+      setNow(Date.now())
+      // Team midnight passed: refetch, and the new day lands through the branch below (U20).
+      if (teamToday(daily.tz) !== daily.day) void refetchRef.current().catch(() => undefined)
+    }, TICK_MS)
+    return () => clearInterval(id)
+  }, [daily.day, daily.tz])
   // Dirty against what the server holds: the loaded or last saved post (empty with none).
   const dirty = !sameValues(values, valuesOf(post))
 
@@ -195,6 +230,17 @@ const DailyFields = ({ daily, refetch }: FieldsProps) => {
     inFlight.current = true
     const wasPosted = post !== null
     try {
+      // Right before the save, the team clock: if the day turned since the form loaded, refetch
+      // instead of saving, so the "A new day started." Alert shows and the next click posts the
+      // text as today's daily. When the server still answers the same day, it decides: save.
+      if (teamToday(daily.tz) !== daily.day) {
+        try {
+          const fresh = await refetch()
+          if (fresh.day !== daily.day) return
+        } catch {
+          // No answer: send the save; the server's stale_daily answer covers a new day.
+        }
+      }
       // The three texts and, once a post exists, its revision. Never a day or a user: the server
       // decides today's day and writes only the caller's own post (D-10).
       const saved = await putMyDaily({
@@ -221,6 +267,13 @@ const DailyFields = ({ daily, refetch }: FieldsProps) => {
         const upper = new Set(keys.map((k) => k.toUpperCase()))
         const first = SECTIONS.find((s) => holdsAnyKey(values[s.field], upper))
         if (first) focusField(first.field)
+      } else if (code === 'stale_daily' && isNewDay(e)) {
+        // The server's day turned before the form noticed: the revision was yesterday's. Keep
+        // the text, drop that post, say a new day started, and load the new day.
+        const next = teamToday(daily.tz)
+        setPost(null)
+        setRolledOver(next > daily.day ? next : shiftDay(daily.day, 1))
+        void refetch().catch(() => undefined)
       } else if (code === 'stale_daily' || code === 'revision_required') {
         // `revision_required`: the form sent no revision but today already has a post, written
         // somewhere else meanwhile. The same Alert as a stale revision, so the text is not lost.
@@ -268,7 +321,7 @@ const DailyFields = ({ daily, refetch }: FieldsProps) => {
 
   return (
     <Flex vertical gap={16}>
-      <StatusLine daily={daily} post={post} />
+      <StatusLine daily={daily} post={post} now={now} />
       {SECTIONS.map((s) => {
         const headingId = `${baseId}-${s.field}-title`
         const helperId = `${baseId}-${s.field}-helper`
@@ -402,7 +455,7 @@ const DailyFields = ({ daily, refetch }: FieldsProps) => {
  * due, saved and edited lines in team time, and every save problem shown in place, text kept.
  */
 export const PostDailyForm = () => {
-  // Refetched on focus, so a form left open overnight learns the new day (U20).
+  // Refetched on focus too; the form's own clock catches a day that turns without one (U20).
   const { data, isError, refetch } = useGetMyDailyQuery(undefined, {
     refetchOnFocus: true,
     refetchOnReconnect: true,

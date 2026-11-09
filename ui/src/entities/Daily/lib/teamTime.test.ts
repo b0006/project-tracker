@@ -5,6 +5,7 @@ import {
   isAfterDueOnWeekday,
   isDay,
   shiftDay,
+  teamToday,
   teamZoneLabel,
 } from './teamTime'
 
@@ -113,5 +114,22 @@ describe('shiftDay', () => {
 
   it('returns a malformed day unchanged', () => {
     expect(shiftDay('x', 1)).toBe('x')
+  })
+})
+
+describe('teamToday', () => {
+  it("is the team's day in its zone, whatever the browser's zone", () => {
+    process.env.TZ = 'America/Chicago'
+    // 00:30 Thursday in Moscow, still Wednesday afternoon in Chicago.
+    const at = new Date('2026-11-11T21:30:00Z')
+    expect(teamToday('Europe/Moscow', at)).toBe('2026-11-12')
+    expect(teamToday('America/Chicago', at)).toBe('2026-11-11')
+  })
+
+  it("falls back to the browser zone for no zone or one Intl does not know, and never throws", () => {
+    process.env.TZ = 'UTC'
+    const at = new Date('2026-11-11T21:30:00Z')
+    expect(teamToday(undefined, at)).toBe('2026-11-11')
+    expect(teamToday('Mars/Olympus_Mons', at)).toBe('2026-11-11')
   })
 })

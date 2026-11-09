@@ -24,6 +24,7 @@ export {
   isAfterDueOnWeekday,
   isDay,
   shiftDay,
+  teamToday,
   teamZoneLabel,
 } from './lib/teamTime'
 export { DailyPostBody } from './ui/DailyPostBody'

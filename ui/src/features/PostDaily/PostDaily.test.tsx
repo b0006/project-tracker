@@ -541,3 +541,103 @@ describe('PostDailyForm: the day rolls over while the form is open', () => {
     expect(screen.queryByText(/A new day started/)).not.toBeInTheDocument()
   })
 })
+
+describe('PostDailyForm: the team clock, without window focus (U20)', () => {
+  const nextDay = myDaily(null, { day: '2026-11-12', due_at: '2026-11-12T10:00:00Z' })
+  // 00:30 Moscow on Thursday, Nov 12.
+  const afterMidnight = new Date('2026-11-11T21:30:00Z')
+
+  // The form's one-minute tick, caught so a test can step it. Faking setInterval itself would
+  // also stop Testing Library's own polling in findBy/waitFor.
+  let tick: (() => void) | undefined
+  beforeEach(() => {
+    tick = undefined
+    const real = globalThis.setInterval
+    vi.spyOn(globalThis, 'setInterval').mockImplementation(((
+      fn: () => void,
+      ms?: number,
+      ...rest: unknown[]
+    ) => {
+      if (ms !== 60_000) return real(fn, ms, ...rest)
+      tick = fn
+      return 0
+    }) as unknown as typeof setInterval)
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+  const tickingClock = (at: Date) => vi.setSystemTime(at)
+  const advanceAMinute = () =>
+    act(() => {
+      tick?.()
+    })
+
+  it('turns the day once a minute, keeps the text and posts it as the new day', async () => {
+    tickingClock(new Date('2026-11-11T08:00:00Z'))
+    renderForm(
+      [myDaily(post()), nextDay],
+      [post({ day: '2026-11-12', progress: 'Моё', revision: 1 })],
+    )
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Progress' }), {
+      target: { value: 'Моё' },
+    })
+    vi.setSystemTime(afterMidnight)
+    advanceAMinute()
+    expect(await screen.findByText('A new day started.')).toBeInTheDocument()
+    expect(gets()).toHaveLength(2)
+    expect(field('Progress')).toHaveValue('Моё')
+    fireEvent.click(screen.getByRole('button', { name: 'Post daily' }))
+    expect(await screen.findByText('Daily posted.')).toBeInTheDocument()
+    expect(puts()[0].body).toEqual({ progress: 'Моё', blocker: '', help: '' })
+  })
+
+  it('turns the due line to warning text on the tick, with no refetch', async () => {
+    tickingClock(new Date('2026-11-11T09:59:00Z'))
+    renderForm([myDaily(null)])
+    expect(await screen.findByText('Due 13:00.')).toBeInTheDocument()
+    vi.setSystemTime(new Date('2026-11-11T10:01:00Z'))
+    advanceAMinute()
+    expect(await screen.findByText('Not posted yet · due 13:00')).toHaveClass(
+      'ant-typography-warning',
+    )
+    expect(gets()).toHaveLength(1)
+  })
+
+  it('checks the team day right before the save: refetches instead of saving yesterday', async () => {
+    renderForm([myDaily(post()), nextDay], [post({ day: '2026-11-12', revision: 1 })])
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Help' }), {
+      target: { value: 'Нужен ревьюер' },
+    })
+    vi.setSystemTime(afterMidnight)
+    fireEvent.click(screen.getByRole('button', { name: 'Save daily' }))
+    expect(await screen.findByText('A new day started.')).toBeInTheDocument()
+    expect(puts()).toHaveLength(0)
+    expect(field('Help')).toHaveValue('Нужен ревьюер')
+    // Now it is today's first post: no revision.
+    fireEvent.click(screen.getByRole('button', { name: 'Post daily' }))
+    await waitFor(() => expect(puts()).toHaveLength(1))
+    expect(puts()[0].body).not.toHaveProperty('revision')
+  })
+
+  it("reads the server's 409 stale_daily with revision null as a new day, never silently", async () => {
+    // The browser clock is still on Wednesday; the server has already turned.
+    renderForm(
+      [myDaily(post()), nextDay],
+      [error(409, 'stale_daily', { revision: null }), post({ day: '2026-11-12', revision: 1 })],
+    )
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Help' }), {
+      target: { value: 'Нужен ревьюер' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save daily' }))
+    const started = await screen.findByText('A new day started.')
+    await waitFor(() =>
+      expect(started.closest('[role="alert"]')).toHaveTextContent('(Thu, Nov 12)'),
+    )
+    expect(screen.queryByText(/changed somewhere else/)).not.toBeInTheDocument()
+    expect(screen.queryByText('Daily saved.')).not.toBeInTheDocument()
+    expect(field('Help')).toHaveValue('Нужен ревьюер')
+    fireEvent.click(screen.getByRole('button', { name: /Post daily$/ }))
+    await waitFor(() => expect(puts()).toHaveLength(2))
+    expect(puts()[1].body).not.toHaveProperty('revision')
+  })
+})
