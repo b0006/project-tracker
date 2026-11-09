@@ -91,10 +91,13 @@ const member = {
 
 const fetchMock = vi.fn()
 const requests: string[] = []
+// Answers the last 'held' GET /phases/{num} (a reply the test releases when it wants).
+let release: ((r: Response) => void) | null = null
 
 beforeEach(() => {
   fetchMock.mockReset()
   requests.length = 0
+  release = null
   vi.stubGlobal('fetch', fetchMock)
   setAccessToken(freshToken())
   document.title = 'Before'
@@ -105,7 +108,7 @@ afterEach(() => {
   clearAccessToken()
 })
 
-type Reply = PhaseDetail | 'pending' | 404 | 500
+type Reply = PhaseDetail | 'pending' | 'held' | 404 | 500
 
 // `replies` answer GET /phases/{num} in turn; the last one repeats.
 const renderPage = (url: string, replies: Reply | Reply[] = phase()) => {
@@ -121,6 +124,11 @@ const renderPage = (url: string, replies: Reply | Reply[] = phase()) => {
     if (path.startsWith('/phases/')) {
       const reply = queue.length > 1 ? queue.shift()! : queue[0]
       if (reply === 'pending') return new Promise<Response>(() => {})
+      if (reply === 'held') {
+        return new Promise<Response>((resolve) => {
+          release = resolve
+        })
+      }
       if (reply === 404) return json(404, { detail: 'nope', code: 'not_found' })
       if (reply === 500) return json(500, { detail: 'boom', code: 'internal_error' })
       return json(200, reply)
@@ -230,6 +238,38 @@ describe('PhasePage', () => {
     expect(screen.queryByRole('heading', { level: 3, name: '5 · Каналы и сообщения' })).toBeNull()
     expect(phaseRequests()).toEqual(['/phases/5', '/phases/5'])
     expect(document.title).toBe('Before')
+  })
+
+  it('keeps the 404 through later refetches until one succeeds', async () => {
+    const { store } = renderPage('/roadmap/5', [phase(), 404, 'held', phase({ revision: 6 })])
+    const heading = () => screen.queryByRole('heading', { level: 3, name: '5 · Каналы и сообщения' })
+    await waitFor(() => expect(heading()).not.toBeNull())
+    store.dispatch(rtkApi.util.invalidateTags([{ type: 'Phase', id: '5' }]))
+    expect(await screen.findByText('No phase 5')).toBeInTheDocument()
+
+    // A focus refetch that has not answered yet: the deleted phase must not come back.
+    store.dispatch(rtkApi.util.invalidateTags([{ type: 'Phase', id: '5' }]))
+    await waitFor(() => expect(phaseRequests()).toHaveLength(3))
+    expect(heading()).toBeNull()
+    expect(screen.getByText('No phase 5')).toBeInTheDocument()
+
+    // It then fails for another reason: still the 404, never "may be out of date".
+    release?.(json(500, { detail: 'boom', code: 'internal_error' }))
+    const phaseStatus = () =>
+      Object.values(store.getState()[rtkApi.reducerPath].queries).find(
+        (q) => q?.endpointName === 'getPhase',
+      )?.status
+    await waitFor(() => expect(phaseStatus()).toBe('rejected'))
+    expect(heading()).toBeNull()
+    expect(screen.getByText('No phase 5')).toBeInTheDocument()
+    expect(screen.queryByText("Couldn't refresh this phase.")).toBeNull()
+    expect(screen.queryByRole('combobox')).toBeNull()
+
+    // A fetch that succeeds (the number exists again) shows the phase.
+    store.dispatch(rtkApi.util.invalidateTags([{ type: 'Phase', id: '5' }]))
+    await waitFor(() => expect(heading()).not.toBeNull())
+    expect(screen.queryByText('No phase 5')).toBeNull()
+    expect(phaseRequests()).toHaveLength(4)
   })
 
   it('keeps the cached phase with a warning when a refetch fails for another reason', async () => {

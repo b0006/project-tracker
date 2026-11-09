@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Alert, Button, Flex, Result } from 'antd'
 import { useSelector } from 'react-redux'
 import { useNavigate, useParams } from 'react-router-dom'
@@ -60,14 +61,29 @@ const PhaseView = ({ num }: { num: string }) => {
   // Ticket progress changes over MCP all day: refetch on focus, reconnect and every visit (U32).
   // `currentData` belongs to this number only, so following a dependency link never shows the
   // previous phase under the new breadcrumb.
-  const { currentData, error, isError, isFetching, refetch } = useGetPhaseQuery(
+  const { currentData, error, isError, isFetching, isSuccess, refetch } = useGetPhaseQuery(
     { num },
     { refetchOnFocus: true, refetchOnReconnect: true, refetchOnMountOrArgChange: true },
   )
   // A rejected refetch keeps the cached phase in `currentData`. A 404 means the phase was
   // renumbered or deleted meanwhile, so it replaces the stale phase; the lead's controls would
   // otherwise act on a number that no longer exists.
-  const missing = isError && !isFetching && isMissingPhase(error)
+  //
+  // RTK Query keeps both the old `data` and the old `error` while a new request runs, and a later
+  // failure (offline, 502) replaces the 404's error. So the 404 is remembered for this number
+  // until a fetch succeeds: a focus or reconnect refetch never brings the deleted phase back,
+  // neither while it runs nor when it fails for another reason (WR-01, round 2).
+  const [goneNum, setGoneNum] = useState<string | null>(null)
+  const answered404 = isError && !isFetching && isMissingPhase(error)
+  const fetchedOk = isSuccess && !isFetching && !isError
+  // Adjusted during render (React's "storing information from previous renders"), not in an
+  // effect, so the stale phase never paints for one frame.
+  if (answered404 && goneNum !== num) setGoneNum(num)
+  else if (fetchedOk && goneNum === num) setGoneNum(null)
+  // A remount within `keepUnusedDataFor` starts with no memory, but the cache still holds the 404
+  // as its last error while the mount refetch runs.
+  const missing =
+    answered404 || (goneNum === num && !fetchedOk) || (isFetching && isMissingPhase(error))
   useDocumentTitle(currentData && !missing ? titleOf(currentData.num) : undefined)
 
   if (missing) return <PhaseNotFound num={num} />
