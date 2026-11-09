@@ -9,6 +9,16 @@ import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { RoutePaths } from '@/shared/const/router'
 import { TeamReportPage } from './TeamReportPage'
 
+// The Team chat line has its own tests (features/ConnectTeamChat); here only its place and the
+// state of the query the page hands it.
+vi.mock('@/features/ConnectTeamChat', () => ({
+  TeamChatLine: ({ teamChat }: { teamChat: { data?: unknown; isError: boolean } }) => (
+    <div data-testid="team-chat-line">
+      {teamChat.data ? 'team chat loaded' : teamChat.isError ? 'team chat failed' : 'team chat loading'}
+    </div>
+  ),
+}))
+
 // AntD's Select and Typography measure themselves; jsdom has no ResizeObserver.
 class NoopResizeObserver {
   observe() {}
@@ -64,7 +74,7 @@ const team = (over: Record<string, unknown> = {}) => ({
 type Handler = (
   path: string,
   init: { method: string; body: Record<string, unknown> | undefined; search: string },
-) => Response | undefined
+) => Response | Promise<Response> | undefined
 
 const fetchMock = vi.fn()
 const requests: { method: string; path: string; search: string; body: unknown }[] = []
@@ -292,6 +302,60 @@ describe('TeamReportPage: states', () => {
       await screen.findByText("Couldn't copy. Select the text below and copy it by hand."),
     ).toBeInTheDocument()
     expect(channelText()).toBeTruthy()
+  })
+})
+
+describe('TeamReportPage: the Team chat line', () => {
+  const channelCardBody = async () => {
+    const title = await screen.findByText('Channel text')
+    return title.closest('.ant-card')?.querySelector('.ant-card-body') as HTMLElement
+  }
+
+  it('sits first in the Channel text card and gets the loaded team chat', async () => {
+    serve((path) =>
+      path === '/telegram/team-chat'
+        ? json(200, {
+            enabled: true,
+            bound: false,
+            chat_title: null,
+            thread: false,
+            bound_by: null,
+            bound_at: null,
+            broken: false,
+            last_error: null,
+          })
+        : undefined,
+    )
+    renderAt()
+    expect(await screen.findByText('team chat loaded')).toBeInTheDocument()
+    const body = await channelCardBody()
+    expect(body.firstElementChild?.firstElementChild).toBe(screen.getByTestId('team-chat-line'))
+    expect(requests.filter((r) => r.path === '/telegram/team-chat')).toHaveLength(1)
+  })
+
+  it('while the team chat loads, the card and Copy render as before', async () => {
+    serve((path) => (path === '/telegram/team-chat' ? new Promise<Response>(() => {}) : undefined))
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    stubClipboard(writeText)
+    renderAt()
+    expect(await screen.findByText('6/8 submitted')).toBeInTheDocument()
+    expect(screen.getByTestId('team-chat-line')).toHaveTextContent('team chat loading')
+    expect(channelText()).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /Copy team report/ }))
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(TEAM_TEXT))
+  })
+
+  it('a failed team chat status leaves the card and Copy working', async () => {
+    serve((path) =>
+      path === '/telegram/team-chat' ? json(500, { detail: 'boom', code: 'internal' }) : undefined,
+    )
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    stubClipboard(writeText)
+    renderAt()
+    expect(await screen.findByText('team chat failed')).toBeInTheDocument()
+    expect(channelText()).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /Copy team report/ }))
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(TEAM_TEXT))
   })
 })
 

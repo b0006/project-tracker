@@ -10,7 +10,9 @@ import {
   type ReportWeek,
   type TeamReport,
 } from '@/entities/Report'
+import { useGetTeamChatQuery } from '@/entities/Telegram'
 import { ReportWeekSelector } from '@/widgets/ReportWeekSelector'
+import { TeamChatLine } from '@/features/ConnectTeamChat'
 import { CopyTeamReportButton } from '@/features/CopyTeamReport'
 import { CreateMissingDraftsButton } from '@/features/GenerateDrafts'
 import { errorMessage, getErrorCode } from '@/shared/api'
@@ -137,6 +139,9 @@ const TeamWeekView = ({ cycleRef }: { cycleRef: string }) => {
     { cycle: cycleRef },
     { refetchOnFocus: true, refetchOnReconnect: true, refetchOnMountOrArgChange: true },
   )
+  // The team chat is read once here and passed down (UI-SPEC Contract 3, 4). Its loading or
+  // failure never holds up the card or Copy: the line alone shows it.
+  const teamChat = useGetTeamChatQuery(undefined, { refetchOnFocus: true })
   const week: ReportWeek =
     team?.week ?? (cycleRef === 'current' ? 'current' : cycleRef === 'previous' ? 'previous' : 'past')
   const code = isError && !team ? getErrorCode(error) : null
@@ -211,6 +216,7 @@ const TeamWeekView = ({ cycleRef }: { cycleRef: string }) => {
         </Card>
         <Card title="Channel text" extra={screens.md ? copy : undefined}>
           <Flex vertical gap={16}>
+            <TeamChatLine teamChat={teamChat} />
             {!screens.md && <div>{copy}</div>}
             <Text type="secondary">
               {HELPER}

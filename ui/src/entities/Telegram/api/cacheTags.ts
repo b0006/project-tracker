@@ -10,7 +10,11 @@ import { trackerApi } from '@/shared/api'
 // - `DELETE /telegram/link` and `PUT /telegram/notify` change `me`, so they refetch it. The notify
 //   answer is the new `me` view: it is also written into the cached copy at once, so the switch
 //   never shows the old value between the save and the refetch.
-const enhanced = trackerApi.enhanceEndpoints({ addTagTypes: ['TelegramMe'] })
+// - Lead only: `GET /telegram/team-chat` caches as `TeamChat`, read once by the Team report page
+//   (and polled by the Connect the team chat modal while it waits). `DELETE /telegram/team-chat`
+//   refetches it. `POST /telegram/team-chat/token` invalidates nothing: like the deep link, its
+//   startgroup URL and /bindchat command go into the modal's state and leave the mutation cache.
+const enhanced = trackerApi.enhanceEndpoints({ addTagTypes: ['TelegramMe', 'TeamChat'] })
 
 enhanced.enhanceEndpoints({
   endpoints: {
@@ -22,6 +26,15 @@ enhanced.enhanceEndpoints({
     },
     deleteTelegramLink: {
       invalidatesTags: ['TelegramMe'],
+    },
+    getTeamChat: {
+      providesTags: ['TeamChat'],
+    },
+    createTeamChatToken: {
+      invalidatesTags: [],
+    },
+    deleteTeamChat: {
+      invalidatesTags: ['TeamChat'],
     },
     setTelegramNotify: {
       invalidatesTags: ['TelegramMe'],
