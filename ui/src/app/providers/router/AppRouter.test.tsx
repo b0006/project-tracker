@@ -370,7 +370,7 @@ describe('AppRouter: /tz route', () => {
   it('loads the lazy ТЗ page for a member, with no lead gate', async () => {
     renderRoute('member', '/tz')
     expect(
-      await screen.findByRole('heading', { level: 3, name: 'ТЗ coverage' }),
+      await screen.findByRole('heading', { level: 1, name: 'ТЗ coverage' }),
     ).toBeInTheDocument()
     expect(screen.queryByText('Leads only')).toBeNull()
     await waitFor(() => expect(requests).toContain('/tz'))
