@@ -751,7 +751,8 @@ async def post_team_report(
     Nothing but the lead's confirm ever queues a post (D-23).
 
     The same text again for the cycle and the same binding is 409 `already_posted` (extras
-    `posted_at`, `posted_by`, `chat_title`) while no part of it surely failed. Once one did, the
+    `posted_at`, `posted_by`, `chat_title`; the detail never names the chat, R2-WR-03) while no
+    part of it surely failed. Once one did, the
     confirm puts back the parts that surely did not arrive, with their stored body (the split of
     the original posting, outbox WR-04), attempts 0, due now and queued now (`created_at`, so
     they go after any posting confirmed before, R2-WR-02); sent parts and parts whose outcome is
@@ -827,8 +828,10 @@ async def post_team_report(
         when = posted.posted_at.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
         raise ConflictError(
             "already_posted",
-            f"This exact report is already in {posted.chat_title or 'the team chat'} (posted "
-            f"{when} by {posted.posted_by or 'a former lead'}).",
+            # Never the chat title in `detail`: it is the group's own text, and MCP passes the
+            # detail through unwrapped (R2-WR-03). REST clients get it in the extras.
+            f"This exact report is already in the team chat (posted {when} by "
+            f"{posted.posted_by or 'a former lead'}).",
             extra={
                 "posted_at": posted.posted_at.isoformat(),
                 "posted_by": posted.posted_by,

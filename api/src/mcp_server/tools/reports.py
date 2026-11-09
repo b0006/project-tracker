@@ -223,8 +223,8 @@ async def post_team_report(
       again since (maybe another chat), the confirm fails with `team_chat_changed`: preview
       again and show the lead the new chat
 
-    The same text again for the week to the same chat is `already_posted` (the error names when,
-    by whom and to which chat). After a failed posting, confirm re-sends only the parts that
+    The same text again for the week to the same chat is `already_posted` (the error names when
+    and by whom; the preview's `posted.chat` names the chat). After a failed posting, confirm re-sends only the parts that
     surely did not arrive; a part listed in `unknown_parts` may or may not be in the chat (a
     timeout after it was sent) and is never sent again, so tell the lead to check the chat for
     it. Errors: `telegram_unavailable` (no bot on this server), `team_chat_not_bound` (connect

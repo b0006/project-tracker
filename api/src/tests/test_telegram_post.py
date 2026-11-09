@@ -225,6 +225,9 @@ async def test_confirm_twice_is_already_posted_and_the_preview_says_so(client, a
     assert body["posted_by"] == lead.name
     assert datetime.fromisoformat(body["posted_at"]) == NOW
     assert lead.name in body["detail"]
+    # The chat title is the group's own text: only in the extras, never in the detail
+    # (review round 2 WR-03).
+    assert body["chat_title"] == TITLE and TITLE not in body["detail"]
     assert len(await team_rows()) == 1  # nothing queued twice
 
     preview = (await post(client, auth, at=NOW + timedelta(minutes=2))).json()
