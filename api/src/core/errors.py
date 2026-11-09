@@ -58,7 +58,11 @@ Do not rename them. Codes in use:
   invalid_roadmap_file (a roadmap import document that does not match the file format; the REST
   body adds `errors`, a list of at most 50 `{path, message}` such as `phases[3].area`, which
   never echo document text); invalid_tz_code (a ТЗ item code that is not `TZ-<SECTION>-<nn>`
-  in ASCII, see `core/tz_codes.normalise_code`; the detail never echoes the value)
+  in ASCII, see `core/tz_codes.normalise_code`; the detail never echoes the value, and a ticket's
+  `tz_refs` element that is not a code string), unknown_tz_items (a ticket's `tz_refs` names
+  well-formed codes no ТЗ item has; the REST body adds `codes`, sorted by `code_key`),
+  invalid_tz_refs (a ticket's `tz_refs` with more than 30 distinct codes, or a list over the
+  schema's hard cap of 200)
 
 `extra` (ADR 0015) carries additive fields for one error, such as `keys`. The REST handler merges
 it into the body without ever overriding `detail` or `code`; MCP shows only `detail`, so anything

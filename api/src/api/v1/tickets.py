@@ -189,6 +189,7 @@ async def create_ticket_endpoint(
         labels=data.labels,
         due_date=data.due_date,
         phase_id=data.phase_id,
+        tz_refs=data.tz_refs,
     )
     await db.commit()
     await db.refresh(ticket, attribute_names=["assignees"])
@@ -265,6 +266,7 @@ async def delete_ticket(
     db: AsyncSession = Depends(get_db),
 ) -> None:
     ticket = await get_ticket_by_ref(db, ticket_ref)
+    # The ticket's ТЗ links go with it through the FK cascade (foreign_keys=ON, Phase 5.3 D-03).
     await db.delete(ticket)
     await db.commit()
 

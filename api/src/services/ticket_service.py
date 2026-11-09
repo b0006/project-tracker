@@ -23,7 +23,9 @@ A phase id that names no phase is 422 `unknown_phases` before anything is writte
 A ticket's ТЗ items (`tz_refs`, Phase 5.3 D-10) are a whole list any member who may edit the
 ticket may set; links live in `ticket_tz_links` and change only here. Every real change writes one
 `TZ_CHANGE` event `{added, removed}` with codes sorted by `code_key`, with the ordinary edit
-audience; an equal set (any order or case) writes nothing. The codes are checked before any write
+audience; an equal set (any order or case) writes nothing. A ticket created with `tz_refs` writes
+one `TZ_CHANGE {added, removed: []}` after its CREATE (and PHASE_CHANGE), with no notification of
+its own, as for the phase. The codes are checked before any write
 (`invalid_tz_code`, `invalid_tz_refs`, `unknown_tz_items`). A link change never touches an item's
 lead-set status, and a links-only change leaves the ticket's `updated_at` as it was (like an
 assignee change). This module reads `TzItem` / `TicketTzLink` through the models and never imports
@@ -154,9 +156,12 @@ async def create_ticket(
     labels: list[str],
     due_date: Any,
     phase_id: int | None = None,
+    tz_refs: list[Any] | None = None,
 ) -> Ticket:
     check_labels(labels)
     await _check_phase_exists(db, phase_id)
+    # Before the insert, so a refused list writes no ticket and takes no id (D-10).
+    tz_items = await _resolve_tz_refs(db, tz_refs or [])
     ticket = Ticket(
         id=await _next_ticket_id(db),
         title=title,
@@ -202,6 +207,16 @@ async def create_ticket(
             actor_id=actor.id,
             kind="PHASE_CHANGE",
             payload={"from": None, "to": await _phase_num_of(db, phase_id)},
+            notify=False,  # CREATE already told the audience; one bell per new ticket
+        )
+    if tz_items:  # D-10: the history names the ТЗ items the ticket started with
+        added, removed = await _set_tz_links(db, ticket=ticket, items=tz_items, actor_id=actor.id)
+        await log_event(
+            db,
+            ticket=ticket,
+            actor_id=actor.id,
+            kind="TZ_CHANGE",
+            payload={"added": added, "removed": removed},
             notify=False,  # CREATE already told the audience; one bell per new ticket
         )
     if status == "IN_PROGRESS":  # D-22: started work joins the active cycle

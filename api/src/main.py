@@ -159,6 +159,10 @@ def _validation_code(errs: list[dict]) -> str:
         # (`items.3.labels`). A null or a non-list stays `invalid_input`.
         if "labels" in loc[1:] and err.get("type") in ("too_long", "value_error"):
             return "invalid_labels"
+        # A ТЗ refs list over the schema's hard cap (Phase 5.3 D-10), anywhere it appears; a null
+        # stays `invalid_input` (optional, not nullable).
+        if "tz_refs" in loc[1:] and err.get("type") == "too_long":
+            return "invalid_tz_refs"
     return "invalid_input"
 
 
