@@ -67,12 +67,6 @@ _CHECK_PREV = "event_id IS NOT NULL OR reason IN ('report_reminder', 'member_joi
 _CHECK_DAILY = (
     "event_id IS NOT NULL OR reason IN ('report_reminder', 'member_joined', 'daily_reminder')"
 )
-# D-27: Phase 6 makes notifications AUTOINCREMENT (its Telegram watermark). A batch rebuild
-# silently drops AUTOINCREMENT unless told (RESEARCH Pitfall 1), and its drop-and-rename resets
-# the `sqlite_sequence` mark to max(id), so a deleted top row's id would be handed out again.
-# `_rebuild_notifications` keeps both from the live table by itself; it may stay {} at the
-# rebase ({"sqlite_autoincrement": True} is harmless), and anything set here is added.
-_NOTIFICATIONS_TABLE_KWARGS: dict = {}
 
 
 def _notifications_sequence(bind: sa.engine.Connection) -> int | None:
@@ -89,16 +83,20 @@ def _notifications_sequence(bind: sa.engine.Connection) -> int | None:
 
 def _rebuild_notifications(check: str) -> None:
     """Rebuild `notifications` (the 0015 way) with the event-or-reminder CHECK set to `check`.
-    Rows, columns, indexes and FK cascades survive; the CHECK keeps its name. D-27: an
-    AUTOINCREMENT table stays AUTOINCREMENT, and its `sqlite_sequence` mark ends at
-    max(saved, current), so no id is ever reused."""
+    Rows, columns, indexes and FK cascades survive; the CHECK keeps its name.
+
+    D-27: Phase 6 makes notifications AUTOINCREMENT (its Telegram watermark). A batch rebuild
+    drops AUTOINCREMENT unless told (RESEARCH Pitfall 1), and its drop-and-rename resets the
+    `sqlite_sequence` mark to max(id), so a deleted top row's id would be handed out again. So
+    the flag is read from the live table (set only when the DDL has it; nothing is added to a
+    plain table), and the mark ends at max(saved, current), so no id is ever reused. Nothing
+    has to change here at the rebase."""
     bind = op.get_bind()
     ddl = bind.execute(
         sa.text("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'notifications'")
     ).scalar()
-    table_kwargs = dict(_NOTIFICATIONS_TABLE_KWARGS)
-    if "AUTOINCREMENT" in (ddl or "").upper():
-        table_kwargs["sqlite_autoincrement"] = True
+    autoincrement = "AUTOINCREMENT" in (ddl or "").upper()
+    table_kwargs = {"sqlite_autoincrement": True} if autoincrement else {}
     saved = _notifications_sequence(bind)
     with op.batch_alter_table("notifications", recreate="always", table_kwargs=table_kwargs) as b:
         b.drop_constraint(_NOTIFICATIONS_CHECK, type_="check")
