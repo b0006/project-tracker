@@ -26,7 +26,8 @@ from src.integrations.telegram_client import TelegramClient
 FAKE_TOKEN = "123456:TEST_ONLY_not_a_real_token_xxxxxxxxxxxx"
 BOT_ID = 123456
 BOT_USERNAME = "ulbi_test_bot"
-_DATE = 1_793_000_000
+UPDATE_DATE = 1_794_387_540  # 2026-11-11 08:59 UTC, a minute before the tests' NOW
+_DATE = UPDATE_DATE
 
 
 class FakeBotApi:

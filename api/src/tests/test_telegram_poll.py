@@ -27,11 +27,20 @@ from src.services import telegram_service
 from src.worker import loop
 from src.worker import telegram as tg_worker
 
-from .telegram_helpers import FAKE_TOKEN, FakeBotApi, err, private_kicked, private_text, tg_client
+from .telegram_helpers import (
+    FAKE_TOKEN,
+    UPDATE_DATE,
+    FakeBotApi,
+    err,
+    private_kicked,
+    private_text,
+    tg_client,
+)
 from .test_reports import _travel
 
 NOW = datetime(2026, 11, 11, 9, tzinfo=UTC)  # a Wednesday: no Friday job in the tick
 CHAT = 777
+SEEN = datetime.fromtimestamp(UPDATE_DATE, UTC)  # when Telegram created the built updates
 
 
 @pytest.fixture
@@ -97,7 +106,7 @@ async def test_tracer_start_token_binds_the_chat_on_the_next_tick(member, heartb
     st = await _state()
     assert st is not None
     assert st.update_offset == 2
-    assert st.last_update_at == NOW
+    assert st.last_update_at == SEEN  # the update's own time (core IN-03)
     assert st.bot_username == "ulbi_test_bot"
     assert st.bot_checked_at == NOW
     methods = api.methods()
@@ -539,7 +548,7 @@ async def test_offset_after_a_week_takes_the_new_ids(member, heartbeat):
     assert (await _bound(member.id)).telegram_chat_id == CHAT
     st = await _state()
     assert st is not None and st.update_offset == 13
-    assert st.last_update_at == NOW
+    assert st.last_update_at == SEEN  # the update's own time (core IN-03)
 
 
 async def test_offset_moves_past_an_unknown_update_type(member, heartbeat):
@@ -606,3 +615,67 @@ async def test_getme_401_clears_the_name_until_a_later_refresh(
         r = await client.post("/api/v1/telegram/link", headers=auth)
     assert r.status_code == 200, r.text
     assert r.json()["url"].startswith("https://t.me/ulbi_test_bot?start=")
+
+
+# ── one bad update, reply ranking, the update's own time (core WR-03, IN-01, IN-03) ──
+
+
+async def test_an_update_whose_handling_raises_is_skipped_and_the_rest_still_bind(
+    member, heartbeat, monkeypatch, caplog
+):
+    token = await _token_for(member)
+    real = telegram_service._on_message
+
+    async def flaky(db, msg, *, now):
+        if msg.text == "poison":
+            # A write before the failure must be rolled back with it (the savepoint).
+            row = await telegram_service.state(db)
+            row.bot_username = "changed_by_the_poison"
+            await db.flush()
+            raise RuntimeError("an unexpected shape")
+        return await real(db, msg, now=now)
+
+    monkeypatch.setattr(telegram_service, "_on_message", flaky)
+    api = FakeBotApi()
+    api.updates = [
+        private_text(7, 4444, "poison"),
+        private_text(8, CHAT, "/start " + token),
+    ]
+    with caplog.at_level(logging.WARNING, logger="tracker.telegram"):
+        assert (await _tick(api)).ok is True
+
+    assert (await _bound(member.id)).telegram_chat_id == CHAT
+    st = await _state()
+    assert st is not None and st.update_offset == 9  # past the poison too
+    assert st.bot_username == "ulbi_test_bot"  # the poison's write was rolled back
+    assert api.sent_to(4444) == []
+    (line,) = [r.getMessage() for r in caplog.records if "skipped" in r.getMessage()]
+    assert line == "telegram: update 7 skipped: RuntimeError"
+    assert "poison" not in caplog.text and "unexpected shape" not in caplog.text
+
+
+async def test_a_bind_confirmation_is_never_replaced_or_dropped_for_help_texts(member, heartbeat):
+    token = await _token_for(member)
+    api = FakeBotApi()
+    strangers = [private_text(20 + i, 2000 + i, "hello") for i in range(6)]
+    api.updates = [
+        *strangers,
+        private_text(30, CHAT, "/start " + token),
+        private_text(31, CHAT, "thanks!"),  # help text after the bind in the same batch
+    ]
+    assert (await _tick(api)).ok is True
+
+    (reply,) = api.sent_to(CHAT)
+    assert reply["text"].startswith("Connected to Ulbi Tracker as Member.")
+    assert len(api.bodies("sendMessage")) == tg_worker.MAX_REPLIES_PER_TICK
+
+
+async def test_last_update_at_is_the_updates_own_time(heartbeat):
+    api = FakeBotApi()
+    old = private_text(40, CHAT, "hello")
+    old["message"]["date"] = UPDATE_DATE - 20 * 3600  # read 20 h late (a worker outage)
+    api.updates = [old]
+    assert (await _tick(api)).ok is True
+    st = await _state()
+    assert st is not None
+    assert st.last_update_at == datetime.fromtimestamp(UPDATE_DATE - 20 * 3600, UTC)

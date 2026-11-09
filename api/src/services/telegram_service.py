@@ -48,7 +48,7 @@ import re
 import secrets
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError
@@ -537,6 +537,9 @@ class TgChat(_Lenient):
 class TgMessage(_Lenient):
     chat: TgChat
     from_: TgUser | None = Field(default=None, alias="from")
+    # Set when the message was sent on behalf of a chat (an anonymous admin, a channel).
+    sender_chat: TgChat | None = None
+    date: StrictInt | None = None
     text: str | None = None
     message_thread_id: StrictInt | None = None
     is_topic_message: bool = False
@@ -550,6 +553,7 @@ class TgChatMember(_Lenient):
 class TgChatMemberUpdated(_Lenient):
     chat: TgChat
     from_: TgUser | None = Field(default=None, alias="from")
+    date: StrictInt | None = None
     new_chat_member: TgChatMember
 
 
@@ -559,6 +563,13 @@ class TgUpdate(_Lenient):
     my_chat_member: TgChatMemberUpdated | None = None
 
 
+# How much a reply matters when a batch has more of them than the worker sends (core IN-01): a
+# bind confirmation or `/stop` above the expired answer, the expired answer above the help text.
+RANK_HELP = 0
+RANK_EXPIRED = 1
+RANK_CONFIRM = 2
+
+
 @dataclass(frozen=True)
 class Reply:
     """One message the worker sends after the commit (plain text, link previews off)."""
@@ -566,6 +577,7 @@ class Reply:
     chat_id: int
     text: str
     thread_id: int | None = None
+    rank: int = RANK_HELP
 
     def payload(self) -> dict[str, Any]:
         body: dict[str, Any] = {
@@ -583,7 +595,7 @@ async def _bind_user_chat(
 ) -> Reply:
     """`/start TOKEN` in a private chat: bind the chat to the token's owner (D-15)."""
     chat_id = msg.chat.id
-    expired = Reply(chat_id, EXPIRED_TEXT)
+    expired = Reply(chat_id, EXPIRED_TEXT, rank=RANK_EXPIRED)
     # A18: a private chat with the bot has the user's own id; anything else is not a user's DM.
     if msg.chat.type != "private" or chat_id != sender.id or sender.is_bot:
         return expired
@@ -621,7 +633,7 @@ async def _bind_user_chat(
     await _supersede(db, user_id=user.id, purpose="user_link", now=now, keep_id=link.id)
     await db.flush()
     log.info("telegram: user %s linked", user.id)
-    return Reply(chat_id, CONNECTED_TEXT.format(name=user.name))
+    return Reply(chat_id, CONNECTED_TEXT.format(name=user.name), rank=RANK_CONFIRM)
 
 
 async def _on_private_start(
@@ -647,7 +659,7 @@ async def _on_private_stop(
 ) -> Reply | None:
     """`/stop` (D-15): unlink this chat's user, if one is bound, and confirm either way."""
     await _unlink_chat(db, chat_id=msg.chat.id, now=now, reason="stop")
-    return Reply(msg.chat.id, STOPPED_TEXT)
+    return Reply(msg.chat.id, STOPPED_TEXT, rank=RANK_CONFIRM)
 
 
 PrivateHandler = Callable[..., Awaitable["Reply | None"]]
@@ -701,7 +713,7 @@ async def _bind_team_chat(
     await _supersede(db, user_id=lead.id, purpose="team_chat", now=now, keep_id=link.id)
     await db.flush()
     log.info("telegram: team chat bound by user %s", lead.id)
-    return Reply(msg.chat.id, TEAM_BOUND_TEXT, thread_id=row.team_thread_id)
+    return Reply(msg.chat.id, TEAM_BOUND_TEXT, thread_id=row.team_thread_id, rank=RANK_CONFIRM)
 
 
 async def _migrate_team_chat(db: AsyncSession, *, old_id: int, new_id: int) -> None:
@@ -782,14 +794,37 @@ async def _apply_one(db: AsyncSession, update_: TgUpdate, *, now: datetime) -> R
     return None
 
 
+def _update_time(update_: TgUpdate, *, now: datetime) -> datetime | None:
+    """When Telegram created the update (its message's or membership change's `date`), never
+    later than `now`; None when it carries no date."""
+    inner = update_.message or update_.my_chat_member
+    date = None if inner is None else inner.date
+    if date is None or date <= 0:
+        return None
+    try:
+        return min(datetime.fromtimestamp(date, UTC), now)
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
 async def apply_updates(db: AsyncSession, updates: list[Any], *, now: datetime) -> list[Reply]:
     """Apply one `getUpdates` batch and move the offset past it, in the caller's transaction.
 
     Every update with an integer `update_id` moves the offset, also one that cannot be parsed or
-    is not handled (unknown types can arrive for a moment after `allowed_updates` changes). At
-    most one reply per chat: the last one wins. Only flushes."""
+    is not handled (unknown types can arrive for a moment after `allowed_updates` changes), and
+    also one whose handling raised (core WR-03): each update runs in its own savepoint, so a
+    failing one is rolled back alone, logged by its `update_id` and the exception class only,
+    and skipped; it can never wedge the poll on the same batch.
+
+    At most one reply per chat: a higher-ranked reply (a bind confirmation, `/stop`) is never
+    replaced by a lower one (the help text), and among equals the last one wins. The replies come
+    back highest rank first, so the worker's per-tick cap drops help texts before confirmations
+    (core IN-01). `last_update_at` is the newest update's own time when it carries one (core
+    IN-03: Telegram's week of silence counts from its updates, not from when the worker read
+    them), else `now`. Only flushes."""
     ids: list[int] = []
     replies: dict[int, Reply] = {}
+    newest: datetime | None = None
     for raw in updates:
         if not isinstance(raw, dict):
             continue
@@ -800,13 +835,24 @@ async def apply_updates(db: AsyncSession, updates: list[Any], *, now: datetime) 
             parsed = TgUpdate.model_validate(raw)
         except ValidationError:
             continue
-        reply = await _apply_one(db, parsed, now=now)
+        seen = _update_time(parsed, now=now)
+        if seen is not None and (newest is None or seen > newest):
+            newest = seen
+        try:
+            async with db.begin_nested():
+                reply = await _apply_one(db, parsed, now=now)
+        except Exception as exc:  # one bad update never blocks the queue
+            log.warning("telegram: update %s skipped: %s", parsed.update_id, type(exc).__name__)
+            continue
         if reply is not None:
+            held = replies.get(reply.chat_id)
+            if held is not None and held.rank > reply.rank:
+                continue
             replies.pop(reply.chat_id, None)
             replies[reply.chat_id] = reply
     if ids:
         row = await state(db)
         row.update_offset = max(ids) + 1
-        row.last_update_at = now
+        row.last_update_at = newest or now
         await db.flush()
-    return list(replies.values())
+    return sorted(replies.values(), key=lambda r: -r.rank)
