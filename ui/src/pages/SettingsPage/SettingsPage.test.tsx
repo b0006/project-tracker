@@ -569,6 +569,19 @@ describe('SettingsPage', () => {
       expect(within(zoneField()).getByText(/^It's \d{2}:\d{2} there now\.$/)).toBeInTheDocument()
     })
 
+    it('names the team zone from the server, never a literal (U8): a team on Yekaterinburg', () => {
+      zoneList = { data: { ...ZONE_FIXTURE, team_timezone: 'Asia/Yekaterinburg' }, isLoading: false, isError: false }
+      mockBrowser('Asia/Yekaterinburg')
+      renderSettings({ timezone: 'Asia/Yekaterinburg', timezone_is_default: true })
+      expect(within(zoneField()).getByText('Team default: Asia/Yekaterinburg (UTC+5)')).toBeInTheDocument()
+      expect(
+        within(zoneField()).getByText(
+          'Meetings and reminders use this zone. Cycles, the daily deadline and the Friday report stay on Yekaterinburg time.',
+        ),
+      ).toBeInTheDocument()
+      expect(zoneField().textContent).not.toContain('Moscow')
+    })
+
     it('device on Asia/Yekaterinburg, profile on the default: the hint, and Use it fills the field without saving', async () => {
       mockBrowser('Asia/Yekaterinburg')
       patchUser.mockReturnValue({
