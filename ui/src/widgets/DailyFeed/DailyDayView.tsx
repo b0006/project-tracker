@@ -49,7 +49,8 @@ const PersonLink = ({ user, style }: { user: DailyUser; style?: CSSProperties })
   </Link>
 )
 
-// `#daily-12` from a link (the Team card's "posted 10:42", a notification): only a post id.
+// `#daily-12` from a link (the Team card's "posted 10:42", a notification): a user id, the
+// author of the post card (`id="daily-{post.user.id}"`).
 const HASH_RE = /^#daily-\d+$/
 
 const Loading = () => (
