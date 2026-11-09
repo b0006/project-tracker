@@ -65,9 +65,16 @@ const SKIPPED_PHASE_REASON: Partial<Record<PhaseRow['action'], string>> = {
   num_taken: 'Another imported phase has this number now.',
 }
 const LINK_SKIP_REASON: Record<LinkSkip['reason'], string> = {
-  existing_phase: 'One of them is already in the tracker, so its dependencies stay as they are.',
+  existing_phase: 'Both phases are already in the tracker, so their dependencies stay as they are.',
   skipped_phase: 'One of them is skipped by this import.',
+  would_loop: "It would close a loop through the tracker's dependencies.",
 }
+
+/** A `would_loop` skip's loop in the tracker's numbers, e.g. `3 → 1 → 2 → 3`; else none. */
+const loopLine = (e: LinkSkip) =>
+  e.reason === 'would_loop' && Array.isArray(e.path) && e.path.length > 0
+    ? e.path.join(' → ')
+    : undefined
 
 /** `{num} · {title}`, with the tracker's number when the lead renumbered the phase. */
 const phaseLine = (r: PhaseRow) =>
@@ -117,16 +124,25 @@ const Warnings = ({ warnings }: { warnings: string[] }) => {
   )
 }
 
-/** A row with an optional 12px secondary line under it. */
-const DetailRow = ({ text, note }: { text: string; note?: string }) => {
+/** A row with optional 12px secondary lines under it: a static note, then a detail (React text). */
+const DetailRow = ({ text, note, detail }: { text: string; note?: string; detail?: string }) => {
   const { token } = theme.useToken()
   return (
     <div style={{ overflowWrap: 'anywhere' }}>
       <div>{text}</div>
       {note && (
-        <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-          {note}
-        </Text>
+        <div>
+          <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
+            {note}
+          </Text>
+        </div>
+      )}
+      {detail && (
+        <div>
+          <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
+            {detail}
+          </Text>
+        </div>
       )}
     </div>
   )
@@ -195,7 +211,12 @@ const Details = ({ report }: { report: ImportReport }) => {
       children: (
         <Flex vertical gap={8}>
           {linksSkipped.map((e, i) => (
-            <DetailRow key={i} text={edgeLine(e)} note={LINK_SKIP_REASON[e.reason]} />
+            <DetailRow
+              key={i}
+              text={edgeLine(e)}
+              note={LINK_SKIP_REASON[e.reason]}
+              detail={loopLine(e)}
+            />
           ))}
         </Flex>
       ),
@@ -258,8 +279,8 @@ export const ImportPreview = ({ report, filename }: PreviewProps) => {
         <SummaryLine label="Tickets" parts={ticketParts(report.tickets)} />
         <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
           Existing phases and tickets stay as they are. New tickets in phases 1–5 start as TODO,
-          the rest as BACKLOG. Nobody is assigned, and no ticket joins a cycle. Dependencies are
-          added only between phases this import creates.
+          the rest as BACKLOG. Nobody is assigned, and no ticket joins a cycle. A dependency is added
+          only when this import creates at least one of its phases.
         </Text>
       </Flex>
       {isNothingNew(report) && (
@@ -329,8 +350,8 @@ export const ImportResult = ({ report, onNavigate }: ResultProps) => {
           )}
           {linksLeftOut > 0 && (
             <div>
-              Left out {plural(linksLeftOut, 'dependency', 'dependencies')} on phases that were
-              already in the tracker or skipped.
+              Left out {plural(linksLeftOut, 'dependency', 'dependencies')} between phases
+              already in the tracker, on skipped phases, or that would close a loop.
             </div>
           )}
         </Flex>

@@ -65,6 +65,7 @@ const REIMPORT = report({
   links_skipped: [
     { phase: '6', depends_on: '3', reason: 'existing_phase' },
     { phase: '9', depends_on: '7', reason: 'skipped_phase' },
+    { phase: '1', depends_on: '16', reason: 'would_loop', path: ['1', '16', '1'] },
   ],
   tickets: {
     create: 3,
@@ -244,7 +245,7 @@ describe('ImportRoadmap: the preview', () => {
     expect(within(dialog).queryByText(/unchanged|already imported|deleted in the tracker/)).toBeNull()
     expect(
       within(dialog).getByText(
-        'Existing phases and tickets stay as they are. New tickets in phases 1–5 start as TODO, the rest as BACKLOG. Nobody is assigned, and no ticket joins a cycle. Dependencies are added only between phases this import creates.',
+        'Existing phases and tickets stay as they are. New tickets in phases 1–5 start as TODO, the rest as BACKLOG. Nobody is assigned, and no ticket joins a cycle. A dependency is added only when this import creates at least one of its phases.',
       ),
     ).toBeInTheDocument()
     // The numbers are bold.
@@ -347,7 +348,7 @@ describe('ImportRoadmap: the preview', () => {
         'Phases: 1 to create · 11 unchanged · 1 differs (kept as it is) · 1 deleted in the tracker, skipped · 1 number taken, skipped',
       ),
     ).not.toBeNull()
-    expect(line('Dependencies: 1 to add · 2 not added')).not.toBeNull()
+    expect(line('Dependencies: 1 to add · 3 not added')).not.toBeNull()
     expect(
       line('Tickets: 3 to create (3 as BACKLOG) · 110 already imported · 2 in a skipped phase, skipped'),
     ).not.toBeNull()
@@ -373,15 +374,21 @@ describe('ImportRoadmap: the preview', () => {
     fireEvent.click(within(dialog).getByText('Dependencies to add (1)'))
     expect(await within(dialog).findByText('16 depends on 15')).toBeInTheDocument()
 
-    fireEvent.click(within(dialog).getByText('Dependencies not added (2)'))
+    fireEvent.click(within(dialog).getByText('Dependencies not added (3)'))
     expect(await within(dialog).findByText('6 depends on 3')).toBeInTheDocument()
     expect(
       within(dialog).getByText(
-        'One of them is already in the tracker, so its dependencies stay as they are.',
+        'Both phases are already in the tracker, so their dependencies stay as they are.',
       ),
     ).toBeInTheDocument()
     expect(within(dialog).getByText('9 depends on 7')).toBeInTheDocument()
     expect(within(dialog).getByText('One of them is skipped by this import.')).toBeInTheDocument()
+    // would_loop names the loop in the tracker's numbers, as plain text.
+    expect(within(dialog).getByText('1 depends on 16')).toBeInTheDocument()
+    expect(
+      within(dialog).getByText("It would close a loop through the tracker's dependencies."),
+    ).toBeInTheDocument()
+    expect(within(dialog).getByText('1 → 16 → 1')).toBeInTheDocument()
 
     fireEvent.click(within(dialog).getByText('Tickets in skipped phases (2)'))
     expect(await within(dialog).findByText('7 · Загрузить файл')).toBeInTheDocument()
@@ -499,7 +506,7 @@ describe('ImportRoadmap: apply and the result', () => {
     expect(within(dialog).getByText('Skipped 2 tickets in skipped phases.')).toBeInTheDocument()
     expect(
       within(dialog).getByText(
-        'Left out 2 dependencies on phases that were already in the tracker or skipped.',
+        'Left out 3 dependencies between phases already in the tracker, on skipped phases, or that would close a loop.',
       ),
     ).toBeInTheDocument()
   })
