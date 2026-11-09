@@ -295,9 +295,11 @@ async def save_my_post(
     Order: the content checks (`validate_post`), then the revision: with no post today the save
     creates it (revision 1) when no revision is sent, and a sent one is 409 `stale_daily` with
     `revision: null` (it was loaded before the team day turned); editing needs the loaded
-    revision (422 `revision_required`, 409 `stale_daily` with the current `revision`). `apply=False` runs the
-    content checks only, writes nothing and returns the would-be post with today's current
-    revision (None while there is no post), so a caller can preview and then confirm with it."""
+    revision (422 `revision_required`, 409 `stale_daily` with the current `revision`).
+    `apply=False` runs the content checks and, when a revision is sent, the same stale check
+    (a preview may leave the revision out), writes nothing and returns the would-be post with
+    today's current revision (None while there is no post), so a caller can preview and then
+    confirm with it."""
     if actor.is_system:  # belt and braces: the system user never signs in
         raise ForbiddenError("forbidden", "This account can't post a daily.")
     at = _at(now)
@@ -311,6 +313,14 @@ async def save_my_post(
     given = {"progress": progress, "blocker": blocker, "help": help_}
     texts = {name: given[name] if given[name] is not None else current[name] for name in SECTIONS}
     links, found = await _validate(db, texts)
+    if revision is not None:
+        # A sent revision is checked in a preview too, so a stale one fails before the person
+        # approves the text, not only at the confirm. A preview may leave it out.
+        if row is None:
+            # It can only name an existing post, so with none today it is yesterday's: the
+            # team day turned since the load (D-10). Never copy yesterday's text into today.
+            raise _new_day_conflict()
+        _check_revision(row, revision)
 
     if not apply:
         posted_at = row.created_at if row is not None else at
@@ -341,11 +351,6 @@ async def save_my_post(
         )
 
     if row is None:
-        if revision is not None:
-            # A revision the client loaded can only name an existing post, so with no post today
-            # it is yesterday's: the team day turned since the load (D-10). Refuse it rather than
-            # copy yesterday's text into a new post for today.
-            raise _new_day_conflict()
         row = DailyPost(
             user_id=actor.id,
             day=day,

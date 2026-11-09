@@ -53,8 +53,9 @@ async def post_daily(
 ) -> dict[str, Any]:
     """Post or edit my async daily for today (the day in team time, TEAM_TZ): Progress (what I
     did and do), Blocker (what stops me) and Help (what I need from someone). Without
-    confirm=true this only previews: it checks the text and returns the would-be post with the
-    current `revision` (null while I have no post today), and writes nothing. Show the preview
+    confirm=true this only previews: it checks the text (and a `revision`, if one is sent) and
+    returns the would-be post with the current `revision` (null while I have no post today),
+    and writes nothing. Show the preview
     to the person and call again with confirm=true only after they agree; never confirm on
     your own.
 

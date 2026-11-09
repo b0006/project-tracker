@@ -134,6 +134,10 @@ async def test_editing_today_needs_the_revision_and_keeps_untouched_sections(as_
 
         with pytest.raises(m.ToolError, match=r"\(code: stale_daily\)"):
             await m.post_daily(help="ревьюер", revision=1, confirm=True)
+        # The preview already says so (review IN-02), before the person approves the text.
+        with pytest.raises(m.ToolError, match=r"\(code: stale_daily\)"):
+            await m.post_daily(help="ревьюер", revision=1)
+        assert (await m.post_daily(help="ревьюер", revision=2))["applied"] is False
         [row] = await _posts()
         assert (row.revision, row.progress_md, row.blocker_md, row.help_md) == (
             2,
@@ -151,6 +155,11 @@ async def test_a_confirm_with_yesterdays_revision_is_stale_after_midnight(as_use
         await m.post_daily(progress="Tuesday", confirm=True)
         preview = await m.post_daily(blocker="жду API")
         assert preview["revision"] == 1
+    with (
+        _travel(datetime(2026, 11, 10, 21, 0, tzinfo=UTC)),  # 00:00 Moscow, Wednesday
+        pytest.raises(m.ToolError, match=r"\(code: stale_daily\)"),
+    ):
+        await m.post_daily(blocker="жду API", revision=1)  # the preview says it too
     with (
         _travel(datetime(2026, 11, 10, 21, 1, tzinfo=UTC)),  # 00:01 Moscow, Wednesday
         pytest.raises(m.ToolError, match=r"\(code: stale_daily\)"),
