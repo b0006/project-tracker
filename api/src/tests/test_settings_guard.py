@@ -193,3 +193,72 @@ def test_production_with_a_resend_key_sends_through_resend(tmp_path):
 def test_development_allows_the_console_email_backend(tmp_path):
     r = _import_config(tmp_path, EMAIL_BACKEND="console")
     assert r.returncode == 0, r.stderr
+
+
+# ── Telegram (Phase 6, D-26, A11, A22, A28) ────────────────────────────────────────────────
+
+FAKE_BOT_TOKEN = "123456:test-only-not-a-real-bot-token"
+_PRINT_TELEGRAM = (
+    "from src.core.config import settings as s; "
+    "print(s.telegram_enabled, repr(s.TELEGRAM_QUIET_HOURS), "
+    "int(s.TELEGRAM_DM_MAX_AGE.total_seconds()))"
+)
+
+
+def test_production_starts_without_a_telegram_token(tmp_path):
+    r = _run(["-c", _PRINT_TELEGRAM], tmp_path, ENVIRONMENT="production", JWT_SECRET=LONG_SECRET)
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.strip() == "False '22-09' 21600"
+
+
+def test_a_telegram_token_turns_telegram_on_and_is_never_printed(tmp_path):
+    r = _run(
+        ["-c", _PRINT_TELEGRAM],
+        tmp_path,
+        ENVIRONMENT="production",
+        JWT_SECRET=LONG_SECRET,
+        TELEGRAM_BOT_TOKEN=FAKE_BOT_TOKEN,
+    )
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.split()[0] == "True"
+    assert FAKE_BOT_TOKEN not in r.stdout + r.stderr
+
+
+def test_a_blank_telegram_token_keeps_telegram_off(tmp_path):
+    r = _run(["-c", _PRINT_TELEGRAM], tmp_path, TELEGRAM_BOT_TOKEN="   ")
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.split()[0] == "False"
+
+
+def test_telegram_quiet_hours_accept_hour_ranges_and_empty(tmp_path):
+    for value, shown in (("22-09", "'22-09'"), ("9-18", "'9-18'"), ("", "''")):
+        r = _run(["-c", _PRINT_TELEGRAM], tmp_path, TELEGRAM_QUIET_HOURS=value)
+        assert r.returncode == 0, (value, r.stderr)
+        assert r.stdout.split()[1] == shown, value
+
+
+def test_malformed_telegram_quiet_hours_refuse_to_start(tmp_path):
+    for value in ("25-09", "22-22", "22:00-09:00", "night"):
+        r = _import_config(tmp_path, TELEGRAM_QUIET_HOURS=value)
+        assert r.returncode != 0, value
+        assert "TELEGRAM_QUIET_HOURS must look like 22-09" in r.stderr, value
+
+
+def test_telegram_text_budget_above_the_telegram_limit_refuses_to_start(tmp_path):
+    r = _import_config(tmp_path, TELEGRAM_TEXT_BUDGET="5000")
+    assert r.returncode != 0
+    assert "TELEGRAM_TEXT_BUDGET" in r.stderr
+
+
+def test_telegram_dm_max_age_takes_seconds_or_iso_8601(tmp_path):
+    for value, seconds in (("3600", "3600"), ("PT2H", "7200")):
+        r = _run(["-c", _PRINT_TELEGRAM], tmp_path, TELEGRAM_DM_MAX_AGE=value)
+        assert r.returncode == 0, (value, r.stderr)
+        assert r.stdout.split()[2] == seconds, value
+
+
+def test_a_non_positive_telegram_dm_max_age_refuses_to_start(tmp_path):
+    for value in ("0", "-PT1H"):
+        r = _import_config(tmp_path, TELEGRAM_DM_MAX_AGE=value)
+        assert r.returncode != 0, value
+        assert "TELEGRAM_DM_MAX_AGE" in r.stderr, value

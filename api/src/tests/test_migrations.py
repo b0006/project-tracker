@@ -1185,6 +1185,216 @@ def test_0015_downgrade_restores_0014(db: Path):
     assert _columns(db, "users") >= USER_SIGNIN_COLUMNS
 
 
+# ── 0016: Telegram (D-01..D-04 as amended by A2 and A6) ─────────────────────────────
+
+TELEGRAM_TABLES = {"telegram_link_tokens", "telegram_state", "outbound_telegram"}
+TELEGRAM_INDEXES = {
+    "uq_users_telegram_chat_id",
+    "ix_telegram_link_tokens_user_purpose",
+    "ix_outbound_telegram_status_not_before",
+}
+USER_TELEGRAM_COLUMNS = {
+    "telegram_chat_id",
+    "telegram_username",
+    "telegram_linked_at",
+    "telegram_notify",
+}
+_NOTE_COLUMNS_0015 = "id, user_id, event_id, reason, link, subject_user_id, read_at, created_at"
+_NOTIFICATIONS_DDL = "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'notifications'"
+_INSERT_TG_TOKEN = (
+    "INSERT INTO telegram_link_tokens (user_id, purpose, token_hash, created_at, expires_at) "
+    "VALUES (1, ?, ?, datetime('now'), datetime('now', '+30 minutes'))"
+)
+_INSERT_TG_OUTBOX = (
+    "INSERT INTO outbound_telegram (kind, dedupe_key, not_before, created_at) "
+    "VALUES (?, ?, datetime('now'), datetime('now'))"
+)
+_INSERT_WATCHING = (
+    "INSERT INTO notifications (user_id, event_id, reason, created_at) "
+    "VALUES (1, 1, 'watching', datetime('now'))"
+)
+_INSERT_EVENTLESS_WATCHING = (
+    "INSERT INTO notifications (user_id, event_id, reason, created_at) "
+    "VALUES (1, NULL, 'watching', datetime('now'))"
+)
+
+
+def _seed_0015(db: Path) -> None:
+    """Two users, a ticket with its event, and three notices: an assignment, an event-less
+    report reminder and an event-less member_joined."""
+    _seed_0014(db)
+    _exec(db, (_INSERT_EVENTLESS, (1, "member_joined", "/users?user=2", 2)))
+
+
+def _max_note_id(db: Path) -> int:
+    return _q(db, "SELECT MAX(id) FROM notifications")[0][0]
+
+
+def test_0016_upgrade_from_0015_keeps_rows_and_adds_the_telegram_schema(db: Path):
+    _ok(db, "upgrade", "0015")
+    _seed_0015(db)
+    users = _q(db, "SELECT id, username, name, password_hash, is_active, is_system FROM users")
+    notes = _q(db, f"SELECT {_NOTE_COLUMNS_0015} FROM notifications ORDER BY id")
+    assert len(notes) == 3
+    triggers = _names(db, "trigger")
+    assert triggers >= ALL_TRIGGERS | APPEND_ONLY_TRIGGERS | DOCS_TRIGGERS
+    assert "AUTOINCREMENT" not in _q(db, _NOTIFICATIONS_DDL)[0][0]
+
+    _ok(db, "upgrade", "0016")
+
+    assert _version(db) == "0016"
+    # Every users and notifications row and every trigger survive (users gets plain ADD COLUMNs,
+    # notifications is rebuilt with its ids).
+    assert (
+        _q(db, "SELECT id, username, name, password_hash, is_active, is_system FROM users") == users
+    )
+    assert _q(db, f"SELECT {_NOTE_COLUMNS_0015} FROM notifications ORDER BY id") == notes
+    assert _names(db, "trigger") == triggers
+    assert _q(db, "SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH 'Kept'") == [(1,)]
+
+    # users: the four columns, existing users with DMs on and nothing bound (D-01).
+    assert _columns(db, "users") >= USER_TELEGRAM_COLUMNS
+    assert _q(
+        db,
+        "SELECT DISTINCT telegram_chat_id, telegram_username, telegram_linked_at, telegram_notify "
+        "FROM users",
+    ) == [(None, None, None, 1)]
+    assert _names(db, "table") >= TELEGRAM_TABLES
+    assert _names(db, "index") >= TELEGRAM_INDEXES | NOTIFICATION_INDEXES | SIGNIN_INDEXES
+
+    # notifications: AUTOINCREMENT (A2), the 0015 CHECK and both cascades kept.
+    ddl = _q(db, _NOTIFICATIONS_DDL)[0][0]
+    assert "AUTOINCREMENT" in ddl
+    assert "ck_notifications_event_or_reminder" in ddl
+    fks = {(r[2], r[3], r[6]) for r in _q(db, "PRAGMA foreign_key_list(notifications)")}
+    assert fks == {
+        ("users", "user_id", "CASCADE"),
+        ("activity_events", "event_id", "CASCADE"),
+        ("users", "subject_user_id", "SET NULL"),
+    }
+
+    # telegram_state: one row, the watermark at the newest notice so nothing replays (D-03).
+    assert _q(
+        db, "SELECT id, notify_watermark, update_offset, last_update_at FROM telegram_state"
+    ) == [(1, _max_note_id(db), None, None)]
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        _exec(db, ("INSERT INTO telegram_state (id, notify_watermark) VALUES (2, 0)", ()))
+
+    # One chat, one account; any number of unbound users.
+    _exec(db, ("UPDATE users SET telegram_chat_id = 4242 WHERE username = 'andrew'", ()))
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+        _exec(db, ("UPDATE users SET telegram_chat_id = 4242 WHERE username = 'zed'", ()))
+    _exec(db, (_INSERT_USER, ("ivan", "Ivan")), (_INSERT_USER, ("olga", "Olga")))
+    assert _q(
+        db,
+        "SELECT username FROM users WHERE username IN ('ivan', 'olga') "
+        "AND telegram_chat_id IS NULL ORDER BY id",
+    ) == [("ivan",), ("olga",)]
+
+    # telegram_link_tokens: two purposes, one row per token hash.
+    _exec(db, (_INSERT_TG_TOKEN, ("user_link", "h" * 64)))
+    assert _q(db, "SELECT purpose, used_at, superseded_at FROM telegram_link_tokens") == [
+        ("user_link", None, None)
+    ]
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+        _exec(db, (_INSERT_TG_TOKEN, ("team_chat", "h" * 64)))
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        _exec(db, (_INSERT_TG_TOKEN, ("invite", "i" * 64)))
+
+    # outbound_telegram: pending with no attempts by default, CHECKed kind and status, one row
+    # per dedupe key.
+    _exec(db, (_INSERT_TG_OUTBOX, ("dm", "n:1")))
+    assert _q(db, "SELECT kind, status, attempts, sent_at FROM outbound_telegram") == [
+        ("dm", "pending", 0, None)
+    ]
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+        _exec(db, (_INSERT_TG_OUTBOX, ("team_report", "n:1")))
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        _exec(db, (_INSERT_TG_OUTBOX, ("email", "n:2")))
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        _exec(db, ("UPDATE outbound_telegram SET status = 'queued' WHERE dedupe_key = 'n:1'", ()))
+
+    # The event-less rule of 0015 still holds after the rebuild.
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        _exec(db, (_INSERT_EVENTLESS_WATCHING, ()))
+
+
+def test_0016_notification_ids_are_never_reused(db: Path):
+    # An empty database seeds the watermark at 0.
+    _ok(db, "upgrade", "head")
+    assert _q(db, "SELECT id, notify_watermark FROM telegram_state") == [(1, 0)]
+    db.unlink()
+
+    # The premise: on 0015 a deleted top id is handed out again.
+    _ok(db, "upgrade", "0015")
+    _seed_0015(db)
+    top = _max_note_id(db)
+    _exec(db, ("DELETE FROM notifications WHERE id = ?", (top,)), (_INSERT_WATCHING, ()))
+    assert _max_note_id(db) == top
+
+    # After 0016 it never is, also for rows copied by the rebuild (A2).
+    _ok(db, "upgrade", "0016")
+    assert _q(db, "SELECT notify_watermark FROM telegram_state") == [(top,)]
+    _exec(db, ("DELETE FROM notifications WHERE id = ?", (top,)), (_INSERT_WATCHING, ()))
+    assert _max_note_id(db) == top + 1
+    _exec(db, ("DELETE FROM notifications", ()), (_INSERT_WATCHING, ()))
+    assert _q(db, "SELECT id FROM notifications") == [(top + 2,)]
+
+
+def test_0016_downgrade_restores_0015(db: Path):
+    _ok(db, "upgrade", "0015")
+    _seed_0015(db)
+    _ok(db, "upgrade", "head")
+    _exec(
+        db,
+        (_INSERT_WATCHING, ()),
+        (
+            "UPDATE users SET telegram_chat_id = 4242, telegram_username = 'andrew_tg', "
+            "telegram_linked_at = datetime('now'), telegram_notify = 0 WHERE username = 'andrew'",
+            (),
+        ),
+        (_INSERT_TG_TOKEN, ("user_link", "h" * 64)),
+        (_INSERT_TG_OUTBOX, ("dm", "n:1")),
+        ("UPDATE telegram_state SET update_offset = 99, team_chat_id = -100123 WHERE id = 1", ()),
+    )
+    notes = _q(db, f"SELECT {_NOTE_COLUMNS_0015} FROM notifications ORDER BY id")
+    assert len(notes) == 4
+    triggers = _names(db, "trigger")
+
+    _ok(db, "downgrade", "0015")
+
+    assert _version(db) == "0015"
+    assert not TELEGRAM_TABLES & _names(db, "table")
+    assert not TELEGRAM_INDEXES & _names(db, "index")
+    assert not USER_TELEGRAM_COLUMNS & _columns(db, "users")
+    # Every notice is kept, with its id; notifications is a plain INTEGER PRIMARY KEY again.
+    assert _q(db, f"SELECT {_NOTE_COLUMNS_0015} FROM notifications ORDER BY id") == notes
+    ddl = _q(db, _NOTIFICATIONS_DDL)[0][0]
+    assert "AUTOINCREMENT" not in ddl
+    assert "ck_notifications_event_or_reminder" in ddl
+    assert _names(db, "index") >= NOTIFICATION_INDEXES | SIGNIN_INDEXES
+    fks = {(r[2], r[3], r[6]) for r in _q(db, "PRAGMA foreign_key_list(notifications)")}
+    assert fks == {
+        ("users", "user_id", "CASCADE"),
+        ("activity_events", "event_id", "CASCADE"),
+        ("users", "subject_user_id", "SET NULL"),
+    }
+    assert _q(db, "SELECT username FROM users WHERE is_system = 0 ORDER BY id") == [
+        ("andrew",),
+        ("zed",),
+    ]
+    assert _q(db, "SELECT id, title FROM tickets") == [(1, "Kept")]
+    assert _names(db, "trigger") == triggers
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        _exec(db, (_INSERT_EVENTLESS_WATCHING, ()))
+
+    # And up again: the watermark is re-seeded at the newest notice.
+    _ok(db, "upgrade", "head")
+    assert _version(db) == HEAD
+    assert _q(db, "SELECT notify_watermark FROM telegram_state") == [(_max_note_id(db),)]
+    assert _q(db, "SELECT DISTINCT telegram_chat_id, telegram_notify FROM users") == [(None, 1)]
+
+
 def test_check_and_single_head(db: Path):
     _ok(db, "upgrade", "head")
     r = _ok(db, "check")

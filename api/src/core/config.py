@@ -240,6 +240,23 @@ class Settings(BaseSettings):
             raise ValueError("GITHUB_HOOK_SCOPE must be empty, 'org' or 'repo:<owner>/<name>'")
         return value
 
+    @field_validator("TELEGRAM_DM_MAX_AGE", mode="before")
+    @classmethod
+    def _max_age_seconds(cls, value: object) -> object:
+        # pydantic parses a timedelta string only as ISO 8601 (`PT6H`); the env also takes plain
+        # seconds (`21600`, A28).
+        if isinstance(value, str) and value.strip().isascii() and value.strip().isdigit():
+            return int(value.strip())
+        return value
+
+    @field_validator("TELEGRAM_DM_MAX_AGE")
+    @classmethod
+    def _max_age_positive(cls, value: timedelta) -> timedelta:
+        # Zero or less would silently turn every DM away at fan-out.
+        if value <= timedelta(0):
+            raise ValueError("TELEGRAM_DM_MAX_AGE must be a positive duration")
+        return value
+
     @field_validator("TELEGRAM_QUIET_HOURS")
     @classmethod
     def _quiet_hours_shape(cls, value: str) -> str:
