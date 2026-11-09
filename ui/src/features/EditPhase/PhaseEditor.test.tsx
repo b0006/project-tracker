@@ -1055,7 +1055,36 @@ describe('PhaseEditor: edit', () => {
     expect(titles).toContain('4 · Theme 4')
   })
 
-  it('keeps the Depends on labels while the list loads, and offers Reload phases when it fails', async () => {
+  it('shows Depends on as loading, with the labels from the phase, while the list loads', async () => {
+    let release = () => {}
+    const listGate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    renderEdit(
+      detail({ depends_on: [{ num: '3', title: 'Theme 3 — scope 3', status: 'DONE' }] }),
+      { listGate },
+    )
+    const dialog = await openEdit()
+    await waitFor(() => expect(gets).toContain('/phases?view=all'))
+    const field = within(dialog)
+      .getByLabelText('Depends on (optional)')
+      .closest('.ant-form-item') as HTMLElement
+    expect(field.querySelector('.ant-select-loading, .ant-select-arrow-loading')).not.toBeNull()
+    fireEvent.mouseDown(screen.getByLabelText('Depends on (optional)'))
+    await waitFor(() =>
+      expect(
+        Array.from(document.querySelectorAll('.ant-select-item-option')).map((o) =>
+          o.getAttribute('title'),
+        ),
+      ).toContain('3 · Theme 3'),
+    )
+    release()
+    await waitFor(() =>
+      expect(field.querySelector('.ant-select-loading, .ant-select-arrow-loading')).toBeNull(),
+    )
+  })
+
+  it('keeps the Depends on labels when the list fails, and offers Reload phases', async () => {
     renderEdit(
       detail({ depends_on: [{ num: '3', title: 'Theme 3 — scope 3', status: 'DONE' }] }),
       { listFailures: 1 },
