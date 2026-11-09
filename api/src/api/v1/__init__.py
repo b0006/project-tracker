@@ -7,6 +7,7 @@ from . import (
     comments,
     csp_report,
     cycles,
+    daily,
     dashboard,
     docs,
     github,
@@ -47,6 +48,8 @@ router.include_router(docs.router, prefix="/docs", tags=["docs"])
 # No prefix: the paths carry /roadmap and /phases (Phase 5.2); dotted numbers such as /phases/5.2
 # route because {num} is a str segment.
 router.include_router(roadmap.router, tags=["roadmap"])
+# No prefix: /daily, /daily/me and /daily/history (Phase 5.4, D-12).
+router.include_router(daily.router, tags=["daily"])
 router.include_router(health.router, tags=["health"])
 router.include_router(csp_report.router, tags=["csp"])
 # Public, HMAC-verified GitHub receiver (D-08); hidden from the schema like csp-report.

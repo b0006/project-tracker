@@ -166,6 +166,8 @@ async def _truncate(_init_db):
         for trigger in _APPEND_ONLY_TRIGGERS:
             await conn.execute(sa_text(f"DROP TRIGGER IF EXISTS {trigger}"))
         for table in (
+            # Phase 5.4: the daily's ticket links before daily_posts and tickets (FK CASCADE).
+            "daily_post_tickets",
             "doc_comments",  # Phase 5: the docs tables, children first
             "doc_sections",
             "doc_page_versions",
@@ -200,6 +202,7 @@ async def _truncate(_init_db):
             "team_settings_changes",
             "team_settings_overrides",
             "team_settings",
+            "daily_posts",  # Phase 5.4: before users (FK)
             "users",
         ):
             await conn.execute(sa_text(f"DELETE FROM {table}"))

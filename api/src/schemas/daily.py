@@ -1,0 +1,106 @@
+"""Async daily shapes (Phase 5.4, D-08..D-12).
+
+A post is one person's Progress / Blocker / Help for one `TEAM_TZ` day, Markdown text with the
+`UL-n` tickets it names resolved on read (`tickets`, one row per ticket and section; a deleted
+ticket is gone, its key reads as plain text). `revision` is the optimistic-concurrency counter
+(a stale one is 409 `stale_daily`, body `revision`). `posted_at` is the first save, `updated_at`
+the last. The write body never carries a day or a user: the server decides both.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+from typing import TYPE_CHECKING
+
+from pydantic import BaseModel, Field
+
+if TYPE_CHECKING:
+    from ..services.daily_service import DailyUserView, MyDailyView, PostView
+
+# A hard schema cap far above the service limit (2000 per section), so an oversized body is
+# refused before it reaches the service; up to it, the service answers 422 `daily_too_long`.
+_FIELD_MAX = 50_000
+
+
+class DailyUser(BaseModel):
+    id: int
+    username: str
+    name: str
+    avatar_color: str | None
+
+
+class DailyPostTicket(BaseModel):
+    id: int
+    key: str
+    title: str
+    status: str
+    section: str  # progress | blocker | help
+
+
+class DailyPost(BaseModel):
+    id: int
+    user: DailyUser
+    day: date
+    progress: str
+    blocker: str
+    help: str
+    revision: int
+    posted_at: datetime
+    updated_at: datetime
+    tickets: list[DailyPostTicket]
+
+
+class MyDailyResponse(BaseModel):
+    """`GET /daily/me`: today's own post or null, with the day, the team zone and the revision
+    the form sends back (null while there is no post)."""
+
+    day: date
+    tz: str
+    revision: int | None
+    post: DailyPost | None
+
+
+class DailyPut(BaseModel):
+    """`PUT /daily/me`: today's three sections (a PUT replaces the post; an absent section is
+    empty) and the revision the form loaded (needed to edit, ignored when today has no post)."""
+
+    progress: str = Field("", max_length=_FIELD_MAX)
+    blocker: str = Field("", max_length=_FIELD_MAX)
+    help: str = Field("", max_length=_FIELD_MAX)
+    revision: int | None = None
+
+
+def daily_user(user: DailyUserView) -> DailyUser:
+    return DailyUser(
+        id=user.id, username=user.username, name=user.name, avatar_color=user.avatar_color
+    )
+
+
+def daily_post(post: PostView) -> DailyPost:
+    """A stored post (never a preview of a post that does not exist yet: it has an id)."""
+    if post.id is None or post.revision is None:
+        raise ValueError("daily_post needs a stored post")
+    return DailyPost(
+        id=post.id,
+        user=daily_user(post.user),
+        day=post.day,
+        progress=post.progress,
+        blocker=post.blocker,
+        help=post.help,
+        revision=post.revision,
+        posted_at=post.posted_at,
+        updated_at=post.updated_at,
+        tickets=[
+            DailyPostTicket(id=t.id, key=t.key, title=t.title, status=t.status, section=t.section)
+            for t in post.tickets
+        ],
+    )
+
+
+def my_daily_response(view: MyDailyView) -> MyDailyResponse:
+    return MyDailyResponse(
+        day=view.day,
+        tz=view.tz,
+        revision=view.revision,
+        post=daily_post(view.post) if view.post is not None else None,
+    )

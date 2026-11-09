@@ -6,6 +6,7 @@ from .auth_link import AuthLink
 from .base import Base
 from .comment import Comment
 from .cycle import Cycle, CycleTicket
+from .daily import DailyPost, DailyPostTicket
 from .doc import DocComment, DocPage, DocPageVersion, DocSection
 from .event import ActivityEvent
 from .github import GithubDelivery, GithubUnmappedAccount, TicketGitLink
@@ -30,6 +31,8 @@ __all__ = [
     "Comment",
     "Cycle",
     "CycleTicket",
+    "DailyPost",
+    "DailyPostTicket",
     "DocComment",
     "DocPage",
     "DocPageVersion",

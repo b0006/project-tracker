@@ -1315,8 +1315,18 @@ def test_roadmap_migration_downgrade_drops_only_the_roadmap_schema(db: Path):
 # These tests use only HEAD and FLOW_PREV (read from `*_daily.py`); the later 5.4 plans extend
 # them and the three sets below in the same file.
 
-FLOW_TABLES = {"team_settings", "team_settings_overrides", "team_settings_changes"}
-FLOW_INDEXES = {"ix_team_settings_changes_changed_at"}
+FLOW_TABLES = {
+    "team_settings",
+    "team_settings_overrides",
+    "team_settings_changes",
+    "daily_posts",
+    "daily_post_tickets",
+}
+FLOW_INDEXES = {
+    "ix_team_settings_changes_changed_at",
+    "ix_daily_posts_day",
+    "ix_daily_post_tickets_ticket_section",
+}
 _INSERT_CHANGE = (
     "INSERT INTO team_settings_changes (field, old_value, new_value, changed_by, changed_at) "
     "VALUES ('wip_review_limit', NULL, 7, 1, datetime('now'))"
