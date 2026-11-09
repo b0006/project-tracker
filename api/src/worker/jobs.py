@@ -24,7 +24,9 @@ from ..models import (
     Cycle,
     GithubDelivery,
     OutboundEmail,
+    OutboundTelegram,
     ScheduledRun,
+    TelegramLinkToken,
     WeeklyReportSubmission,
 )
 from ..services import notification_service, report_service
@@ -43,6 +45,9 @@ RUN_RETENTION = timedelta(days=180)
 # per-address caps and an audit look (D-06). Sent or failed mail has no body left (D-13).
 LINK_RETENTION = timedelta(days=7)
 OUTBOX_RETENTION = timedelta(days=7)
+# Phase 6 (D-02, D-04): Telegram link tokens live 30 minutes and outbound rows lose their body at
+# the final outcome, so the same week covers both.
+TELEGRAM_FINISHED_STATUSES = ("sent", "failed", "skipped")
 
 
 def reminder_link(cycle: Cycle) -> str:
@@ -84,7 +89,12 @@ async def prune(db: AsyncSession, *, now: datetime) -> None:
 
     Phase 5.1 (D-06, D-13): also `auth_links` created more than 7 days ago, used or not, and
     `sent` or `failed` outbox rows created more than 7 days ago. `pending` mail is kept: it still
-    waits for a key or the provider's quota reset."""
+    waits for a key or the provider's quota reset.
+
+    Phase 6 (D-02, D-04): also `telegram_link_tokens` created more than 7 days ago, used or not,
+    and `sent`, `failed` or `skipped` Telegram outbound rows created more than 7 days ago.
+    `pending` and `sending` rows are kept whatever their age (they wait for quiet hours, a token
+    or a lease to expire), and `telegram_state` is never touched."""
     await db.execute(
         delete(GithubDelivery).where(
             GithubDelivery.status.in_(("done", "ignored")),
@@ -97,6 +107,15 @@ async def prune(db: AsyncSession, *, now: datetime) -> None:
         delete(OutboundEmail).where(
             OutboundEmail.status.in_(("sent", "failed")),
             OutboundEmail.created_at < now - OUTBOX_RETENTION,
+        )
+    )
+    await db.execute(
+        delete(TelegramLinkToken).where(TelegramLinkToken.created_at < now - LINK_RETENTION)
+    )
+    await db.execute(
+        delete(OutboundTelegram).where(
+            OutboundTelegram.status.in_(TELEGRAM_FINISHED_STATUSES),
+            OutboundTelegram.created_at < now - OUTBOX_RETENTION,
         )
     )
     await db.flush()
