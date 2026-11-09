@@ -536,8 +536,9 @@ async def team_status(db: AsyncSession, *, now: datetime | None = None) -> TeamS
     stuck = _stuck_from(last_moves, working, today)
     open_prs = await github_service.open_prs_by_user(db, users)
     wip = await wip_service.snapshot(db, roster=users)  # one snapshot for the whole view
-    daily_day = daily_service.team_day(now)  # today in TEAM_TZ, the same day as `today`
-    posts = await daily_service.status_for_day(db, day=daily_day)  # one query
+    # One "today" for the whole view: the stuck ages, the blocker window and the daily line
+    # all read the same TEAM_TZ day.
+    posts = await daily_service.status_for_day(db, day=today)  # one query
 
     by_user: dict[int, dict[str, list[TicketRow]]] = {
         u.id: {s: [] for s in ACTIVE_STATUSES} for u in users
@@ -582,9 +583,9 @@ async def team_status(db: AsyncSession, *, now: datetime | None = None) -> TeamS
         cycle_progress=await cycle_progress(db, active),
         wip=wip_service.team_wip(wip),
         daily=TeamDailyView(
-            day=daily_day,
+            day=today,
             tz=settings.TEAM_TZ,
-            due_at=daily_service.due_at(daily_day),
+            due_at=daily_service.due_at(today),
             posted=sum(1 for u in users if u.id in posts),
             expected=len(users),
         ),
