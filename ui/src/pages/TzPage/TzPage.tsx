@@ -237,7 +237,16 @@ export const TzPage = () => {
     <Flex vertical gap={16}>
       <Flex gap={16} justify="space-between" align="flex-start" wrap>
         <div style={{ minWidth: 0, flex: '1 1 320px' }}>
-          <Title level={3} style={{ margin: 0 }}>
+          {/* The page's one level-1 heading, at the 24px of a level-3 Title: the card titles
+              below are level 2 and the Items group headings level 3 (R2 IN-01). */}
+          <Title
+            level={1}
+            style={{
+              margin: 0,
+              fontSize: token.fontSizeHeading3,
+              lineHeight: token.lineHeightHeading3,
+            }}
+          >
             ТЗ coverage
           </Title>
           <Text type="secondary">

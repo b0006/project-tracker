@@ -18,8 +18,9 @@ interface Props {
 /**
  * A card title with a 14px secondary count after it (UI-SPEC "Sections card title"); the bare
  * number is named through plural() in its title (`16 sections`). It is a level-2 heading (UI-SPEC
- * §8 "Cards have heading titles"; the Items group headings below are level 3), so heading
- * navigation finds the Sections, Uncovered and Items cards (ui-core WR-04).
+ * §8 "Cards have heading titles"; the page title above is level 1, the Items group headings below
+ * are level 3), so heading navigation finds the Sections, Uncovered and Items cards (ui-core
+ * WR-04, R2 IN-01).
  */
 export const CountTitle = ({ title, count, unit, id, ref, tabIndex }: Props) => {
   const { token } = theme.useToken()

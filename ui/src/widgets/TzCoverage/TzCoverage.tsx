@@ -67,32 +67,43 @@ const TileCard = ({ tile, counts }: { tile: Tile; counts: TzCounts }) => {
 }
 
 /** No ТЗ items at all (UI-SPEC Core elements "Empty state"): what happens next, by role. */
-const EmptyTz = ({ isLead, actions }: { isLead: boolean; actions?: ReactNode }) => (
-  <Card>
-    <Empty
-      image={Empty.PRESENTED_IMAGE_SIMPLE}
-      description={
-        <Flex vertical gap={4} align="center">
-          <Title level={5} style={{ margin: 0 }}>
-            No ТЗ yet
-          </Title>
-          <Text type="secondary">
-            {isLead
-              ? 'Import the ТЗ items from the roadmap file. Tickets created by the roadmap import get linked to them.'
-              : 'Your lead imports the ТЗ here. Check back later.'}
-          </Text>
-        </Flex>
-      }
-    >
-      {/* Members never get actions, even if some are passed (absent, not disabled). */}
-      {isLead && actions ? (
-        <Flex gap={8} justify="center" wrap>
-          {actions}
-        </Flex>
-      ) : null}
-    </Empty>
-  </Card>
-)
+const EmptyTz = ({ isLead, actions }: { isLead: boolean; actions?: ReactNode }) => {
+  const { token } = theme.useToken()
+  return (
+    <Card>
+      <Empty
+        image={Empty.PRESENTED_IMAGE_SIMPLE}
+        description={
+          <Flex vertical gap={4} align="center">
+            {/* Level 2 under the page title, at the 16px of a level-5 Title (R2 IN-01). */}
+            <Title
+              level={2}
+              style={{
+                margin: 0,
+                fontSize: token.fontSizeHeading5,
+                lineHeight: token.lineHeightHeading5,
+              }}
+            >
+              No ТЗ yet
+            </Title>
+            <Text type="secondary">
+              {isLead
+                ? 'Import the ТЗ items from the roadmap file. Tickets created by the roadmap import get linked to them.'
+                : 'Your lead imports the ТЗ here. Check back later.'}
+            </Text>
+          </Flex>
+        }
+      >
+        {/* Members never get actions, even if some are passed (absent, not disabled). */}
+        {isLead && actions ? (
+          <Flex gap={8} justify="center" wrap>
+            {actions}
+          </Flex>
+        ) : null}
+      </Empty>
+    </Card>
+  )
+}
 
 /**
  * The coverage while GET /tz loads (UI-SPEC loading "ТЗ page first load"): four small tile cards

@@ -271,7 +271,7 @@ describe('TzPage: tracer', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: /ТЗ/ }))
 
     expect(
-      await screen.findByRole('heading', { level: 3, name: 'ТЗ coverage' }),
+      await screen.findByRole('heading', { level: 1, name: 'ТЗ coverage' }),
     ).toBeInTheDocument()
     await screen.findByText('Covered')
     expect(tile('Covered')).toHaveTextContent('Covered42%')
@@ -283,6 +283,23 @@ describe('TzPage: tracer', () => {
     expect(tile('Dropped')).toHaveTextContent('Dropped3')
     expect(tile('Dropped')).toHaveTextContent('not counted')
     await waitFor(() => expect(requests).toContain('/tz?scope=required'))
+  })
+
+  it('has one level-1 page title, the card titles at 2 and the Items group headings at 3 (R2 IN-01)', async () => {
+    renderPage(overview(), { items: [ROWS] })
+    await itemLi('TZ-CHAT-01')
+    const outline = screen.getAllByRole('heading').map((h) => [
+      Number(h.getAttribute('aria-level') ?? h.tagName.slice(1)),
+      h.textContent,
+    ])
+    expect(outline[0]).toEqual([1, 'ТЗ coverage'])
+    expect(outline.filter(([level]) => level === 1)).toHaveLength(1)
+    expect(outline.filter(([level]) => level === 2).map(([, name]) => name)).toEqual([
+      'Sections 1',
+      'Uncovered 0',
+      'Items 2',
+    ])
+    expect(outline.slice(1).every(([level]) => level === 2 || level === 3)).toBe(true)
   })
 
   it('sets the document title and the intro line', async () => {
@@ -452,6 +469,8 @@ describe('TzPage: no ТЗ yet', () => {
   it('tells a member the lead imports the ТЗ, with no action and no items request', async () => {
     renderPage(EMPTY)
     expect(await screen.findByText('No ТЗ yet')).toBeInTheDocument()
+    // Under the level-1 page title (R2 IN-01).
+    expect(screen.getByRole('heading', { level: 2, name: 'No ТЗ yet' })).toBeInTheDocument()
     expect(screen.getByText('Your lead imports the ТЗ here. Check back later.')).toBeInTheDocument()
     const empty = screen.getByText('No ТЗ yet').closest('.ant-empty') as HTMLElement
     expect(within(empty).queryByRole('button')).toBeNull()
@@ -1254,7 +1273,7 @@ describe('TzPage: tracer, the lead imports the ТЗ', () => {
     })
     expect(await screen.findByText('No ТЗ yet')).toBeInTheDocument()
     const header = screen
-      .getByRole('heading', { level: 3, name: 'ТЗ coverage' })
+      .getByRole('heading', { level: 1, name: 'ТЗ coverage' })
       .closest('.ant-flex') as HTMLElement
     const headerButton = within(header).getByRole('button', { name: /Import ТЗ/ })
     expect(headerButton).not.toHaveClass('ant-btn-primary')
@@ -1359,7 +1378,7 @@ describe('TzPage: tracer, the lead imports the ТЗ', () => {
     ['the empty page', EMPTY],
   ])('member: no Import ТЗ anywhere on %s', async (_name, reply) => {
     renderPage(reply)
-    await screen.findByRole('heading', { level: 3, name: 'ТЗ coverage' })
+    await screen.findByRole('heading', { level: 1, name: 'ТЗ coverage' })
     await waitFor(() => expect(overviewRequests()).toHaveLength(1))
     await screen.findByText(reply === EMPTY ? 'No ТЗ yet' : 'Covered')
     expect(screen.queryByRole('button', { name: /Import ТЗ/ })).toBeNull()
