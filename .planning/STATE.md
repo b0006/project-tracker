@@ -1,19 +1,19 @@
 ---
 gsd_state_version: "1.0"
-current_phase: "5.2"
-current_phase_name: Roadmap
-status: executing
-stopped_at: Phase 5.2 plans 05.2-01..10 complete on lane-b/5.2-roadmap (rebased onto main 840f6a0 after the 5.1 merge; migration 0016_roadmap, ADR 0022); next 05.2-11
-last_updated: "2026-11-09T01:00:00.000Z"
+current_phase: "5.3"
+current_phase_name: ТЗ Coverage
+status: planning
+stopped_at: Phase 5.2 complete (merged, deployed 20261108-234046-a8bbb62); lead-pending — deploy fix a9903ce, production roadmap import, live look; next Phase 5.3 (Lane B)
+last_updated: "2026-11-09T06:30:00.000Z"
 last_activity: 2026-11-09
-last_activity_desc: Lane B rebased onto main 840f6a0 (Phase 5.1 merged) and renumbered — migration 0015_roadmap → 0016_roadmap, ADR 0021 → 0022
+last_activity_desc: Phase 5.2 complete — Roadmap merged and deployed (alembic 0016, MCP 32/36); production import pending the lead
 state_head: 3c300b5bf0eb2dbeeb07a407540a008e651b43af
 progress:
   total_phases: 10
-  completed_phases: 6
+  completed_phases: 7
   total_plans: 93
-  completed_plans: 92
-  percent: 60
+  completed_plans: 93
+  percent: 70
 ---
 
 # Project State
@@ -23,14 +23,21 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 
 **Core value:** The board must reflect reality with near-zero effort, so the lead can run the team and produce the Friday report «Что сделано / Что планируем / Сложности» without chasing anyone or clicking through Jira-style ceremony.
-**Current focus:** Phase 5.2 — Roadmap (Lane B, executing on branch `lane-b/5.2-roadmap`, 10 of 11 plans complete). Phase 5.1 (Lane A) is complete and deployed; Lane A continues with Phase 6 (Telegram) after 5.2–5.4 per the lanes plan.
+**Current focus:** Phase 5.3 — ТЗ Coverage (Lane B, next; on its own branch). Phase 5.2 (Roadmap) is complete and deployed, with three lead-pending items (below). Lane A: Phase 6 (Telegram) planning, merges after Lane B reports.
 
 ## Current Position
 
-Phase: 5.2 (Roadmap) — EXECUTING on `lane-b/5.2-roadmap` (Lane B)
-Plan: 10 of 11 complete (next: 05.2-11, docs close-out)
-Status: Executing — rebased onto main 840f6a0 after the Phase 5.1 merge and renumbered (migration `0016_roadmap` on `0015_signin`, ADR 0022 tool budget 36; MCP 32 tools); not merged, not deployed
-Last activity: 2026-11-09 — Lane B rebase onto 840f6a0 and renumber (CONTEXT gate log)
+Phase: 5.3 (ТЗ Coverage) — next (Lane B), not planned yet
+Plan: —
+Status: Ready to plan Phase 5.3
+Last activity: 2026-11-09 — Phase 5.2 complete
+
+Phase 5.2 (complete, on main; deployed 2026-11-09, release 20261108-234046-a8bbb62; main later gained fix a9903ce + close-out):
+- 11 plans / 11 waves on `lane-b/5.2-roadmap`; migration `0016_roadmap` (phases, phase_links, phase_imports, ticket_imports, tickets.phase_id), ADR 0022 (MCP cap 36; 32 used: + roadmap, list_phases, get_phase)
+- code review: R1 0C/16W → R2 1C/7W → R3 0C/0W, all fixed; security 40/40 closed, threats_open 0; verification 9/9
+- UAT 8/8 locally on the real file (dev DB, 320 px); bug found + fixed: import result lost when the first import fills an empty roadmap (a9903ce)
+- tests: api 3035 (+3 load), ui 1885
+- **Lead-pending (05.2-UAT.md "Pending the lead"):** (1) deploy main to ship a9903ce; (2) production roadmap import — UI Import roadmap dialog or the CLI command in 05.2-UAT.md (expect 15 phases, 13 backlog, 23 dependencies, 118 tickets: 44 TODO / 74 BACKLOG; re-preview all unchanged); (3) 2-minute live look. The agent's deploy and ssh import were refused by the permission classifier; it has no production sign-in.
 
 Phase 5.1 (complete, on main; deployed 2026-11-08, release 20261108-173128-123fd1e):
 - Phase 5.1 complete — main at the 5.1 merge, CI green, deployed, alembic 0015, Resend domain verified, the lead signed in by email link on production; UAT 6/9 pass, 1 non-blocking issue (RUM beacon keeps the fragment in the navigation timing entry → CSP follow-up), 2 skipped (phone OTP, two-tab banner)
@@ -46,7 +53,7 @@ Phase 5 (complete, on main):
 - deployed release 20261108-133559-24c5743 (alembic 0014, MCP 29 tools)
 - D-20 seed pages created in production (8 pages, temporary token revoked)
 
-Progress: [██████░░░░] 60% (6/10 phases incl. inserted 5.1–5.4 complete; Phase 5: 14/14 plans, deployed; Phase 5.1: 21/21 plans, deployed 2026-11-08)
+Progress: [███████░░░] 70% (7/10 phases incl. inserted 5.1–5.4 complete; Phase 5.2: 11/11 plans, deployed 2026-11-09)
 
 ## Execution Lanes (after Phase 5)
 
@@ -54,7 +61,8 @@ Decided 2026-11-08 (lead): phases 5.1–5.4 inserted (5.1 = sign-in and registra
 
 - **Lane A:** 5.1 → 6, in its own worktree branch, in parallel with Lane B.
 - **Lane B:** 5.2 → 5.3 → 5.4, after Phase 5, each on its own branch (`lane-b/5.2-roadmap` in `~/worktrees/ulbi-tracker-lane-b`), merged to `main` one at a time.
-  - 5.2 Roadmap: planned 2026-11-08 (11 plans / 11 waves, checker passed r2; UI-SPEC approved); executing on `lane-b/5.2-roadmap`, rebased on main after the 5.1 merge (840f6a0). Migration `0016_roadmap`, tool-budget ADR 0022 (cap 36).
+  - 5.2 Roadmap: complete 2026-11-09 (merged a8bbb62 + fix/close-out, deployed 20261108-234046-a8bbb62). Production import pending the lead.
+  - 5.3 ТЗ Coverage: next.
 - Merges and deploys go one at a time, coordinated by the main session.
 
 ## Performance Metrics
