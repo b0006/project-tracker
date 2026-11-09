@@ -157,6 +157,27 @@ async def test_a_phase_move_notifies_the_ordinary_edit_audience(
     assert carol.id not in {uid for uid, _ in rows}
 
 
+async def test_creating_in_a_phase_rings_each_bell_once(
+    client: AsyncClient, lead_auth, alice, carol_auth
+):
+    # The create-time PHASE_CHANGE is history only: the CREATE already told the audience.
+    phase = await _phase(client, lead_auth, **PHASE_52)
+    await _ticket(client, carol_auth, assignees=[alice.id], phase_id=phase["id"])
+    async with SessionLocal() as db:
+        reasons = (
+            (
+                await db.execute(
+                    select(ActivityEvent.kind)
+                    .join(Notification, Notification.event_id == ActivityEvent.id)
+                    .where(Notification.user_id == alice.id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+    assert reasons == ["CREATE"]
+
+
 async def test_create_takes_a_phase_id(client: AsyncClient, lead_auth, member_auth):
     phase = await _phase(client, lead_auth, **PHASE_52)
     t = await _ticket(client, member_auth, phase_id=phase["id"])
