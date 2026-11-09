@@ -133,6 +133,7 @@ export const WipLimitsControl = ({ people }: Props) => {
         type="error"
         showIcon
         title="Couldn't load the WIP limits."
+        description="Check your connection and try again."
         action={<Button onClick={() => void refetch()}>Reload limits</Button>}
       />
     )

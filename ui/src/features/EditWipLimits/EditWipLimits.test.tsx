@@ -570,6 +570,7 @@ describe('WipLimitsControl', () => {
     )
     renderControl('member')
     expect(await screen.findByText("Couldn't load the WIP limits.")).toBeInTheDocument()
+    expect(screen.getByText('Check your connection and try again.')).toBeInTheDocument()
     fail = false
     fireEvent.click(screen.getByRole('button', { name: 'Reload limits' }))
     expect(
