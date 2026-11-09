@@ -46,6 +46,32 @@ The first run writes the env file, starts the stack, installs the edge site and 
   `docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file /etc/ulbi-tracker/ulbi-tracker.env exec api python -m src.cli create-user -u <login> -n "<Name>" --role member` (prints a one-time temporary password; `reset-password -u <login>` issues a new one). For an operational smoke test without anyone's password, `create-api-token -u <login> -n <label>` prints a `skut_` token once (only its hash is stored); revoke it afterwards with `revoke-api-token --id <n>`
 - Backups: `/etc/cron.d/ulbi-tracker-backup` runs at 04:40. It makes a SQLite online backup and an attachments tarball, and keeps 14 days in `/var/lib/ulbi-tracker/data/backups`.
 - Pre-deploy snapshots: before the migration (the one-shot `migrate` service, `alembic upgrade head`), `remote-install.sh` writes `/var/lib/ulbi-tracker/data/backups/pre-deploy-<release>.sqlite`. It uses the SQLite online backup in a throwaway container from the new api image, checks integrity, and keeps the last 5. The deploy log prints the alembic revision of each snapshot. If the snapshot fails, the deploy stops before anything changed.
+- ТЗ import: see "ТЗ import" below.
+
+### ТЗ import
+
+The lead can import the ТЗ from the ТЗ page (**Import ТЗ**), or from a shell with the CLI. The CLI runs inside the api container and reads the roadmap file from stdin (`--file -`), so the file never has to be copied to the box and no API token is needed. `exec -T` turns off the TTY, so stdin reaches the command. **`RELEASE` must be exported first**, as for every compose command on the box (see the warning in "Email"): without it compose falls back to an older image tag. Replace `<lead>` with the lead's username (any letter case; it must be an active lead, never the `github` account).
+
+On the box, with the file in the current directory:
+
+```bash
+export RELEASE="$(sed -n 's/^RELEASE=//p' /etc/ulbi-tracker/release.env)"
+docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file /etc/ulbi-tracker/ulbi-tracker.env exec -T api python -m src.cli import-tz --file - --as <lead> < slack-analog-roadmap.json
+```
+
+From the lead's machine, in the folder that holds the file (the repo copy is `api/src/tests/fixtures/slack-analog-roadmap.json`), the same two commands over ssh, with the file piped in after the quote:
+
+```bash
+ssh root@164.90.135.230 'export RELEASE="$(sed -n "s/^RELEASE=//p" /etc/ulbi-tracker/release.env)"; docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file /etc/ulbi-tracker/ulbi-tracker.env exec -T api python -m src.cli import-tz --file - --as <lead>' < slack-analog-roadmap.json
+```
+
+Run it three times, in this order:
+
+1. **Preview** (the commands above): prints the items to create, the links to add and the warnings, and writes nothing.
+2. **Apply:** the same command with `--apply` after `--as <lead>`. It writes everything in one transaction and notifies nobody.
+3. **Preview again:** every item should read unchanged and every link already linked (`0 to create`, `0 to add`).
+
+What to expect for the current file after the roadmap import: 191 items in 16 sections (8 optional), all Not started, and one link for every (ticket, ref) pair of the imported roadmap tickets, 283 links on 110 tickets; the ТЗ page then reads Covered 0 %, Planned 100 % and nothing uncovered. Run before the roadmap import, it creates the 191 items with no links: run it again after the roadmap import to add them. The import only creates, so running it again is always safe: a status or text the lead changed stays, and a link someone removed is not put back. A malformed file prints its first 10 problems and changes nothing.
 
 ## Worker and migrations
 
