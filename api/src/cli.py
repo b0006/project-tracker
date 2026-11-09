@@ -30,13 +30,16 @@ ADR pages exist) changes nothing and exits 1 with the reason.
 `telegram-test` queues one fixed test DM for an account that linked its own Telegram (A31), so
 the operator can prove a live DM end to end without messaging anyone else. It goes through the
 real outbox (`telegram_outbox_service.queue_test_dm`) and the worker sends it; it is CLI only
-(no REST route, no MCP tool) and prints neither a chat id nor the token.
+(no REST route, no MCP tool) and prints neither a chat id nor the token. The quiet hours and the
+one-a-minute interval apply, and the output says so: inside the quiet hours it names them (their
+label, e.g. "22:00-09:00 Moscow time") and the time the message goes out (deploy WR-09).
 """
 
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import typer
 from sqlalchemy import func, select
@@ -153,16 +156,37 @@ def login_link(
     )
 
 
-async def _telegram_test(username: str) -> User:
+async def _telegram_test(username: str) -> tuple[User, datetime, datetime]:
+    """Queue the test DM; returns the user, the time it was queued and when the worker may send
+    it (the quiet hours and the one-a-minute interval apply, deploy WR-09)."""
     async with SessionLocal() as db:
         # exclude_system=False: the service then refuses the GitHub account with `system_user`,
         # which tells the operator why, where `not_found` would mislead.
         found = await user_service.get_user_by_username_ci(db, username, exclude_system=False)
         if found is None:
             raise NotFoundError("not_found", f"No user named {username.strip()!r}.")
-        await telegram_outbox_service.queue_test_dm(db, user=found, now=datetime.now(UTC))
+        now = datetime.now(UTC)
+        await telegram_outbox_service.queue_test_dm(db, user=found, now=now)
+        due = await telegram_outbox_service.dm_not_before(db, user_id=found.id, now=now)
         await db.commit()
-        return found
+        return found, now, due
+
+
+def _telegram_test_message(username: str, now: datetime, due: datetime) -> str:
+    queued = f"Queued a Telegram test message for {username}."
+    if due <= now + timedelta(seconds=5):
+        return f"{queued} The worker sends it within a few seconds."
+    tz = ZoneInfo(settings.TEAM_TZ)
+    at = due.astimezone(tz).strftime("%H:%M")
+    quiet = telegram_service.quiet_hours_view()
+    if quiet is not None and telegram_outbox_service.quiet_end(
+        now, settings.TELEGRAM_QUIET_HOURS, tz
+    ):
+        return (
+            f"{queued} Quiet hours are on ({quiet.label}): the message waits until they end "
+            f"and goes out at {at}."
+        )
+    return f"{queued} At most one message a minute: it goes out at {at}."
 
 
 @app.command("telegram-test")
@@ -175,13 +199,10 @@ def telegram_test(
         typer.echo("error: Telegram is off: set TELEGRAM_BOT_TOKEN first", err=True)
         raise typer.Exit(1)
     try:
-        user = asyncio.run(_telegram_test(username))
+        user, now, due = asyncio.run(_telegram_test(username))
     except AppError as e:
         raise _fail(e) from None
-    typer.echo(
-        f"Queued a Telegram test message for {user.username}. "
-        "The worker sends it within a few seconds."
-    )
+    typer.echo(_telegram_test_message(user.username, now, due))
 
 
 async def _set_role(username: str, role: str) -> User:

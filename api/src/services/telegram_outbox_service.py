@@ -595,7 +595,7 @@ async def queue_test_dm(db: AsyncSession, *, user: User, now: datetime) -> Outbo
     if user.telegram_chat_id is None:
         raise ConflictError(
             "telegram_not_linked",
-            f"{user.username} hasn't connected Telegram yet (Settings → Notifications).",
+            f"{user.username} hasn't connected Telegram yet (Settings → Telegram).",
         )
     if not user.telegram_notify:
         raise ConflictError(

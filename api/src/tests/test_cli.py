@@ -12,7 +12,9 @@ import re
 import sqlite3
 import subprocess
 import sys
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import select
@@ -284,8 +286,28 @@ TG_CHAT = 987654321
 TG_QUEUED = "Queued a Telegram test message for {u}. The worker sends it within a few seconds.\n"
 
 
-def _tg(tmp_path: Path, *args: str, token: str = TG_TOKEN) -> subprocess.CompletedProcess[str]:
-    return _run(tmp_path, "-m", "src.cli", *args, env={"TELEGRAM_BOT_TOKEN": token})
+def _msk_hour(offset: int = 0) -> int:
+    return (datetime.now(ZoneInfo("Europe/Moscow")).hour + offset) % 24
+
+
+def _tg(
+    tmp_path: Path, *args: str, token: str = TG_TOKEN, quiet: str | None = None
+) -> subprocess.CompletedProcess[str]:
+    """Run the CLI with Telegram on. `quiet` is TELEGRAM_QUIET_HOURS; by default a window that
+    does not hold the current Moscow hour, so the run never depends on the time of day."""
+    if quiet is None:
+        quiet = f"{_msk_hour(2)}-{_msk_hour(3)}"
+    return _run(
+        tmp_path,
+        "-m",
+        "src.cli",
+        *args,
+        env={
+            "TELEGRAM_BOT_TOKEN": token,
+            "TELEGRAM_QUIET_HOURS": quiet,
+            "TEAM_TZ": "Europe/Moscow",
+        },
+    )
 
 
 def _sql(tmp_path: Path, sql: str, *params) -> list[tuple]:
@@ -344,6 +366,48 @@ def test_telegram_test_queues_one_plain_dm_for_a_linked_member(db: Path):
     assert _tg(db, "telegram-test", "-u", "mira").returncode == 0
     keys = [r[3] for r in _outbound(db)]
     assert len(keys) == 2 and keys[0] != keys[1]
+
+
+def test_telegram_test_inside_the_quiet_hours_says_when_the_message_goes(db: Path):
+    """deploy WR-09: inside the quiet hours the message waits; the CLI says so and names the
+    window (its label) and the time it goes out, instead of "within a few seconds"."""
+    assert _cli(db, "create-user", "-u", "mira", "-n", "Mira").returncode == 0
+    _activate(db, "mira")
+    _link_row(db, "mira", TG_CHAT)
+    start, end = _msk_hour(0), _msk_hour(2)
+    if datetime.now(ZoneInfo("Europe/Moscow")).minute == 59:
+        start = _msk_hour(1)  # never on the edge of the window
+    r = _tg(db, "telegram-test", "-u", "mira", quiet=f"{start}-{end}")
+    assert r.returncode == 0, r.stdout + r.stderr
+    label = f"{start:02d}:00\u2013{end:02d}:00 Moscow time"
+    assert r.stdout == (
+        f"Queued a Telegram test message for mira. Quiet hours are on ({label}): the message "
+        f"waits until they end and goes out at {end:02d}:00.\n"
+    )
+    _no_secrets(r, TG_CHAT)
+    assert len(_outbound(db)) == 1
+
+
+def test_telegram_test_within_a_minute_of_the_last_dm_says_when_it_goes(db: Path):
+    assert _cli(db, "create-user", "-u", "mira", "-n", "Mira").returncode == 0
+    _activate(db, "mira")
+    _link_row(db, "mira", TG_CHAT)
+    (uid,) = _row(db, "mira")[:1]
+    sent = datetime.now(UTC).replace(microsecond=0)
+    _sql(
+        db,
+        "INSERT INTO outbound_telegram (kind, user_id, dedupe_key, status, attempts, not_before, "
+        "created_at, sent_at) VALUES ('dm', ?, 'n:1', 'sent', 1, ?, ?, ?)",
+        uid,
+        *[sent.strftime("%Y-%m-%d %H:%M:%S.%f")] * 3,
+    )
+    r = _tg(db, "telegram-test", "-u", "mira")
+    assert r.returncode == 0, r.stdout + r.stderr
+    at = (sent + timedelta(seconds=60)).astimezone(ZoneInfo("Europe/Moscow")).strftime("%H:%M")
+    assert r.stdout == (
+        f"Queued a Telegram test message for mira. At most one message a minute: it goes out "
+        f"at {at}.\n"
+    )
 
 
 def test_telegram_test_refuses_accounts_that_cannot_get_dms(db: Path):
