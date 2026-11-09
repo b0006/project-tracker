@@ -1,4 +1,4 @@
-import { Fragment, memo, useEffect, useRef, useState, type Ref } from 'react'
+import { memo, useEffect, useRef, useState, type Ref } from 'react'
 import {
   Alert,
   Button,
@@ -10,7 +10,6 @@ import {
   Input,
   Select,
   Skeleton,
-  Typography,
   type InputRef,
 } from 'antd'
 import { SearchOutlined } from '@ant-design/icons'
@@ -27,8 +26,6 @@ import { plural } from '@/shared/lib/plural'
 import { CountTitle } from './CountTitle'
 import { ItemRow } from './ItemRow'
 import { useCardBody } from './useCardBody'
-
-const { Text } = Typography
 
 export type TzScope = 'required' | 'all'
 
@@ -96,22 +93,10 @@ const STATUS_OPTIONS = TZ_STATUSES.map((value) => ({ value, label: TZ_STATUS_WOR
 const hasFilters = (f: TzFilters) =>
   f.section !== null || f.status !== null || f.uncovered || f.differs || f.q !== ''
 
-/** A section group heading before its first row (UI-SPEC "Group heading"). */
-const GroupHeading = ({ item, first }: { item: TzItemRow; first: boolean }) => (
-  <li style={{ marginTop: first ? 0 : 24 }}>
-    <div role="heading" aria-level={3} style={{ display: 'flex', gap: 8, alignItems: 'baseline' }}>
-      <Text strong lang="ru" style={{ overflowWrap: 'anywhere', minWidth: 0 }}>
-        {item.section_title}
-      </Text>
-      <Text code style={{ whiteSpace: 'nowrap', flex: 'none' }}>
-        {item.section}
-      </Text>
-    </div>
-  </li>
-)
-
 /**
  * The rows in the server's order (section order, then number), a heading before each section.
+ * The heading sits inside its section's first row, so the list holds the rows only: a screen
+ * reader counts 191 items for 191 rows, and the positions match (ui-core IN-02).
  * `busy`: the rows of the previous filters, dimmed until the next answer lands. Memoised: a URL
  * change or a refetch re-renders the card, not up to 191 rows (RTK Query keeps the list's identity
  * across an unchanged refetch, and each unchanged row's, through structural sharing).
@@ -135,10 +120,14 @@ const ItemList = memo(function ItemList({
       {items.map((item, i) => {
         const newSection = i === 0 || items[i - 1].section !== item.section
         return (
-          <Fragment key={item.code}>
-            {newSection && <GroupHeading item={item} first={i === 0} />}
-            <ItemRow item={item} isLead={isLead} first={newSection} />
-          </Fragment>
+          <ItemRow
+            key={item.code}
+            item={item}
+            isLead={isLead}
+            first={newSection}
+            heading={newSection}
+            firstInList={i === 0}
+          />
         )
       })}
     </ul>

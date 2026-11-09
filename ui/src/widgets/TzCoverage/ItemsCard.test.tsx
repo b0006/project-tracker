@@ -148,17 +148,18 @@ describe('ItemsCard: rows', () => {
       'Командное общениеCHAT',
       'Голосовые комнатыVOICE',
     ])
-    const order = [...ul.querySelectorAll('li')].map((li) =>
-      li.querySelector('[role="heading"]')
-        ? `# ${li.textContent}`
-        : li.querySelector('code')?.textContent,
-    )
+    // The list holds the rows only; each section's heading opens its first row (IN-02).
+    const rows = within(ul).getAllByRole('listitem')
+    expect(rows).toHaveLength(3)
+    const order = rows.map((li) => {
+      const heading = li.querySelector('[role="heading"]')
+      const code = li.querySelectorAll('code')[heading ? 1 : 0]?.textContent
+      return heading ? `# ${heading.textContent} ${code}` : code
+    })
     expect(order).toEqual([
-      '# Командное общениеCHAT',
-      'TZ-CHAT-01',
+      '# Командное общениеCHAT TZ-CHAT-01',
       'TZ-CHAT-03',
-      '# Голосовые комнатыVOICE',
-      'TZ-VOICE-01',
+      '# Голосовые комнатыVOICE TZ-VOICE-01',
     ])
     expect(screen.getByText('Голосовые комнаты').closest('[lang]')).toHaveAttribute('lang', 'ru')
   })

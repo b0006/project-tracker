@@ -33,12 +33,28 @@ const TicketRef = ({ ticket }: { ticket: TzTicketRef }) => {
   )
 }
 
+/** A section group heading (UI-SPEC "Group heading"), at the top of its section's first row. */
+const GroupHeading = ({ item }: { item: TzItemRow }) => (
+  <div role="heading" aria-level={3} style={{ display: 'flex', gap: 8, alignItems: 'baseline' }}>
+    <Text strong lang="ru" style={{ overflowWrap: 'anywhere', minWidth: 0 }}>
+      {item.section_title}
+    </Text>
+    <Text code style={{ whiteSpace: 'nowrap', flex: 'none' }}>
+      {item.section}
+    </Text>
+  </div>
+)
+
 interface Props {
   item: TzItemRow
   /** The page passes the role; the widget reads none (FSD). */
   isLead: boolean
   /** The first row under a group heading draws no divider above it. */
   first: boolean
+  /** The first row of a section carries the section's group heading above its content. */
+  heading?: boolean
+  /** The list's first row: no space above its heading (24 above every later one). */
+  firstInList?: boolean
 }
 
 /**
@@ -50,18 +66,26 @@ interface Props {
  * the Select is disabled. Memoised on its props: RTK Query keeps an unchanged row's identity across
  * a refetch, so only the rows that changed render again (ui-core WR-03).
  */
-export const ItemRow = memo(function ItemRow({ item, isLead, first }: Props) {
+export const ItemRow = memo(function ItemRow({
+  item,
+  isLead,
+  first,
+  heading = false,
+  firstInList = false,
+}: Props) {
   const { token } = theme.useToken()
   const [pending, setPending] = useState(false)
   const tickets = [...item.tickets].sort((a, b) => a.id - b.id)
   return (
     <li
       style={{
-        padding: '16px 0',
+        padding: heading ? '0 0 16px' : '16px 0',
+        marginTop: heading && !firstInList ? 24 : undefined,
         borderTop: first ? undefined : `1px solid ${token.colorBorderSecondary}`,
       }}
     >
-      <Flex vertical gap={8}>
+      {heading && <GroupHeading item={item} />}
+      <Flex vertical gap={8} style={heading ? { paddingTop: 16 } : undefined}>
         <Flex wrap gap={8} justify="space-between" align="center">
           <Flex gap={4} align="center">
             <TzCode code={item.code} />
