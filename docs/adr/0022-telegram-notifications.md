@@ -49,11 +49,13 @@ deciders: Andrew (lead), Claude
   - Sent is not seen: Telegram confirms delivery to its servers, never that anyone read it. The bell stays the source of truth.
   - `sendMessage` has no idempotency key, so a DM whose send timed out after it left is retried and may arrive twice. A team-report part in that state is failed as `unknown_outcome` instead, and the lead decides.
   - Telegram keeps updates for 24 hours, so a `/start` or bind sent during a longer worker outage is lost; the user presses Connect again.
+  - The api process holds the token as well: Compose gives the one env file to migrate, the api and the worker, and the api reads `TELEGRAM_BOT_TOKEN` only as an on/off switch. A leak through the internet-facing api (a debug route, SSRF, a pasted `docker inspect`) would expose it.
 
 **Revisit when:** the team chat becomes a channel, a second worker is ever needed, or Telegram's 4096 limit turns out to count something other than UTF-16 units.
 
 ## Follow-ups
 - Cap `httpx` below 1.0 in `api/pyproject.toml` (`httpx>=0.28.0,<1`) and re-lock; the 1.0 pre-releases are an incompatible rewrite (A20, deferred: no lock change in this phase).
 - Posting to a Telegram channel (bot as admin, `channel_post` updates).
+- Give the token to the worker only: a worker-only env file (for example `/etc/ulbi-tracker/telegram.env`, root 0600, piped by the same recipe) or a non-secret "enabled" flag the worker publishes in `telegram_state` for the api (deploy review WR-06, core IN-06; deferred).
 - The UTF-16 budget probe (A11): post one part of about 4000 Cyrillic characters through the dev bot and record the result; `TELEGRAM_TEXT_BUDGET` is a setting if the budget must shrink.
 - Parts queued before a team-chat unbind go to the next chat bound; failing them on unbind would be a `telegram_service.unbind_team_chat` change. See [ARCHITECTURE.md](../ARCHITECTURE.md) "Known gaps".

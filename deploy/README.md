@@ -230,7 +230,7 @@ help - What this bot does
 
 | Key | Default | What it does |
 |---|---|---|
-| `TELEGRAM_BOT_TOKEN` | empty | Turns Telegram on. Without it the worker makes no Telegram request (`telegram: off (no TELEGRAM_BOT_TOKEN)` in its log), Settings says "Telegram isn't set up on this server yet", the Post button is hidden, and `remote-install.sh` logs `WARNING: TELEGRAM_BOT_TOKEN is not set …` and still deploys; it never writes or prints the token. |
+| `TELEGRAM_BOT_TOKEN` | empty | Turns Telegram on. Without it the worker makes no Telegram request (`telegram: off (no TELEGRAM_BOT_TOKEN)` in its log), Settings says "Telegram isn't set up on this server yet", the Post button is hidden, and `remote-install.sh` logs `WARNING: TELEGRAM_BOT_TOKEN is not set …` and still deploys; it never writes or prints the token. Compose gives this env file to migrate, the api and the worker alike, so all three containers hold the token: only the worker calls Telegram, the api only checks that the key is set. Treat `docker inspect` output of any of them as secret. |
 | `TELEGRAM_API_BASE` | `https://api.telegram.org` | The test seam. **Never set it on the box:** production refuses to start with any other value (`TELEGRAM_API_BASE must be https://api.telegram.org when ENVIRONMENT=production`). |
 | `TELEGRAM_QUIET_HOURS` | `22-09` | Whole hours in `TEAM_TZ` (Moscow) when DMs wait for the morning, written `start-end` (`22-08`, never `22:00-08:00`). An empty value (`TELEGRAM_QUIET_HOURS=`) turns the quiet hours **off**. The team report is never held. |
 | `TELEGRAM_DM_MIN_INTERVAL_SECONDS` | `60` | At most one DM per chat in this window (1..3600); the rest join the next digest. |
