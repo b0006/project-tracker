@@ -330,6 +330,41 @@ describe('PostDailyForm: save problems keep the text', () => {
     await waitFor(() => expect(field('Blocker')).toHaveFocus())
   })
 
+  it("marks keys outside the id range the server still lists, by the server's key rule", async () => {
+    renderForm(
+      [myDaily(null)],
+      [error(422, 'unknown_ticket_keys', { keys: ['UL-0', 'UL-1234567890', 'UL-1000000000'] })],
+    )
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Progress' }), {
+      target: { value: 'Готово: ul-00' },
+    })
+    fireEvent.change(field('Blocker'), { target: { value: 'Жду UL-1234567890' } })
+    // Inside a word is no key to the server; 40 digits is its one too-long id.
+    fireEvent.change(field('Help'), { target: { value: 'XUL-0 и UL-' + '9'.repeat(40) } })
+    fireEvent.click(screen.getByRole('button', { name: 'Post daily' }))
+    await screen.findByText(
+      "Some ticket keys in your daily don't exist. Fix or remove them, then post again.",
+    )
+    expect(field('Progress')).toHaveAttribute('aria-invalid', 'true')
+    expect(field('Blocker')).toHaveAttribute('aria-invalid', 'true')
+    expect(field('Help')).toHaveAttribute('aria-invalid', 'true')
+    await waitFor(() => expect(field('Progress')).toHaveFocus())
+  })
+
+  it('leaves a key inside a word or a longer number unmarked', async () => {
+    renderForm([myDaily(null)], [error(422, 'unknown_ticket_keys', { keys: ['UL-5'] })])
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Progress' }), {
+      target: { value: 'XUL-5 и UL-55' },
+    })
+    fireEvent.change(field('Blocker'), { target: { value: '(UL-005)' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Post daily' }))
+    await screen.findByText(
+      "Some ticket keys in your daily don't exist. Fix or remove them, then post again.",
+    )
+    expect(field('Progress')).not.toHaveAttribute('aria-invalid')
+    expect(field('Blocker')).toHaveAttribute('aria-invalid', 'true')
+  })
+
   it('offers Copy my text and Reload daily on a 409 stale_daily', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })

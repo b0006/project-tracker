@@ -11,7 +11,6 @@ import {
   type DailyPost,
   type MyDailyResponse,
 } from '@/entities/Daily'
-import { parseTicketRef } from '@/entities/Ticket'
 import { errorMessage, getErrorCode, getErrorExtra, getErrorKeys } from '@/shared/api'
 
 const { Title, Text } = Typography
@@ -65,17 +64,27 @@ const sameValues = (a: Values, b: Values) =>
 
 const isField = (v: unknown): v is Field => v === 'progress' || v === 'blocker' || v === 'help'
 
-// The same `UL-n` tokens the server checks (case-insensitive): the report editor's rule, kept here
-// because a feature never imports another feature (FSD). Compared as ticket ids, not as text: the
-// server answers normalised keys, so a typed `UL-0099` comes back as `UL-99`.
-const KEY_RE = /UL-\d+/gi
-const keyIds = (keys: readonly string[]) =>
-  new Set(keys.map(parseTicketRef).filter((id): id is number => id !== null))
-const holdsAnyKey = (text: string, ids: Set<number>) =>
-  (text.match(KEY_RE) ?? []).some((k) => {
-    const id = parseTicketRef(k)
-    return id !== null && ids.has(id)
-  })
+// The `UL-n` tokens the server checks, by its rule (`core/report_format.py` `TICKET_KEY_IN_TEXT`
+// and `key_number`): case-insensitive, not inside a word or a longer number, leading zeros
+// dropped, and past 32 significant digits the one id no ticket can have. Kept here because a
+// feature never imports another feature (FSD). Compared as the keys the server answers, so a typed
+// `UL-0099` meets `UL-99`, and keys outside 1..999,999,999 (`UL-0`, `UL-1234567890`) still match.
+const KEY_RE = /(?<![A-Za-z0-9])UL-([0-9]+)(?!\p{Nd})/giu
+const KEY_DIGITS_KEPT = 32
+const TOO_LONG_KEY = 'UL-1000000000'
+const serverKey = (digits: string) => {
+  const significant = digits.replace(/^0+/, '') || '0'
+  return significant.length > KEY_DIGITS_KEPT ? TOO_LONG_KEY : `UL-${significant}`
+}
+const keySet = (keys: readonly string[]) =>
+  new Set(
+    keys.map((k) => {
+      const m = /^UL-([0-9]+)$/i.exec(k.trim())
+      return m ? serverKey(m[1]) : k.trim().toUpperCase()
+    }),
+  )
+const holdsAnyKey = (text: string, keys: Set<string>) =>
+  Array.from(text.matchAll(KEY_RE)).some((m) => keys.has(serverKey(m[1])))
 
 // The local line for `unknown_ticket_keys` (U33): the shared copy says "your report".
 const UNKNOWN_KEYS_LINE =
@@ -236,10 +245,10 @@ const DailyFields = ({ daily, refetch }: FieldsProps) => {
 
   const focusField = (field: Field) => fieldRefs.current[field]?.focus()
 
-  const keySet = problem?.code === 'unknown_ticket_keys' ? keyIds(problem.keys) : null
+  const unknownKeys = problem?.code === 'unknown_ticket_keys' ? keySet(problem.keys) : null
   const inError = (field: Field) =>
     (problem?.code === 'daily_too_long' && problem.field === field) ||
-    (keySet !== null && holdsAnyKey(values[field], keySet))
+    (unknownKeys !== null && holdsAnyKey(values[field], unknownKeys))
 
   const submit = async () => {
     // One request at a time; Save daily with nothing changed does nothing (the button is off).
@@ -292,8 +301,8 @@ const DailyFields = ({ daily, refetch }: FieldsProps) => {
       } else if (code === 'unknown_ticket_keys') {
         const keys = getErrorKeys(e)
         setProblem({ code, keys })
-        const ids = keyIds(keys)
-        const first = SECTIONS.find((s) => holdsAnyKey(values[s.field], ids))
+        const unknown = keySet(keys)
+        const first = SECTIONS.find((s) => holdsAnyKey(values[s.field], unknown))
         if (first) focusField(first.field)
       } else if (code === 'stale_daily' && isNewDay(e)) {
         // No post today to edit: keep the text and drop the loaded post. A team clock past the
