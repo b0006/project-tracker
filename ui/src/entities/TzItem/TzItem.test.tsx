@@ -16,6 +16,7 @@ import {
 describe('ТЗ codes: the browser mirror of core/tz_codes', () => {
   it('accepts a code after trim and upper-case', () => {
     expect(normaliseTzCode(' tz-chat-03 ')).toBe('TZ-CHAT-03')
+    expect(normaliseTzCode('\t\r\nTZ-CHAT-03\f\v ')).toBe('TZ-CHAT-03')
     expect(normaliseTzCode('TZ-PRODUCT-104')).toBe('TZ-PRODUCT-104')
     expect(TZ_CODE_RE.test('TZ-CHAT-03')).toBe(true)
   })
@@ -32,6 +33,14 @@ describe('ТЗ codes: the browser mirror of core/tz_codes', () => {
     '',
     '../x',
     `TZ-${'A'.repeat(40)}-01`,
+    // Only ASCII spaces, tabs and line breaks are stripped, as on the server (api-engine IN-02):
+    // a no-break, ideographic, thin or zero-width no-break space, NEL or U+001F is refused.
+    '\u00a0TZ-CHAT-03',
+    'TZ-CHAT-03\u3000',
+    '\u2009TZ-CHAT-03',
+    'TZ-CHAT-03\ufeff',
+    'TZ-CHAT-03\u0085',
+    '\u001fTZ-CHAT-03',
   ])('refuses %j', (raw) => {
     expect(normaliseTzCode(raw)).toBeNull()
   })
@@ -42,6 +51,9 @@ describe('ТЗ codes: the browser mirror of core/tz_codes', () => {
     expect(normaliseTzSection('ﬁle')).toBeNull()
     expect(normaliseTzSection('CHAT1')).toBeNull()
     expect(normaliseTzSection('')).toBeNull()
+    expect(normaliseTzSection('\tchat\n')).toBe('CHAT')
+    expect(normaliseTzSection('\u00a0CHAT')).toBeNull()
+    expect(normaliseTzSection('CHAT\u3000')).toBeNull()
   })
 })
 
