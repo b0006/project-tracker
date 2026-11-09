@@ -19,8 +19,8 @@ from src.core.security import verify_password
 API_ROOT = Path(__file__).resolve().parents[2]
 
 # The ТЗ migration (Phase 5.3) and the revision before it; the ТЗ tests below use these two.
-HEAD = "0017"
-PREV_HEAD = "0016"
+HEAD = "0018"
+PREV_HEAD = "0017"
 # The roadmap migration (Phase 5.2) and the revision before it, pinned so the roadmap tests do not
 # move when HEAD does.
 ROADMAP_REV = "0016"
