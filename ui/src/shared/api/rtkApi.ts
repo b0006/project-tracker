@@ -157,7 +157,9 @@ export const rtkApi = createApi({
   // roadmap tag; 'Roadmap' (the overview), 'Phase' (one phase, id = its number) and 'PhaseList'
   // (the phase lists) are the per-surface tags `entities/Phase` provides. 'Wip' (the WIP snapshot
   // behind the board counters) and 'TeamSettings' (the runtime WIP limits, overrides and their
-  // history behind the Team page control) are provided by `entities/Wip`.
+  // history behind the Team page control) are provided by `entities/Wip`. 'daily' is the generated
+  // daily tag; 'Daily' (today's form, a day's posts and a history) is the per-surface tag
+  // `entities/Daily` provides.
   tagTypes: [
     'User',
     'Ticket',
@@ -189,6 +191,8 @@ export const rtkApi = createApi({
     'PhaseList',
     'Wip',
     'TeamSettings',
+    'daily',
+    'Daily',
   ],
   endpoints: () => ({}),
 })
