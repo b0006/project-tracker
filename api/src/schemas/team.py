@@ -16,7 +16,7 @@ person carries a PR count, a merged tally, a review time or an order by PR activ
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel
 
@@ -46,6 +46,10 @@ if TYPE_CHECKING:
     )
 
 
+# Why a ticket is flagged (D-14): stuck by age and/or named in a recent daily's Blocker field.
+StuckReason = Literal["age", "daily_blocker"]
+
+
 class DailyBlockerRef(BaseModel):
     """The newest daily that names the ticket in its Blocker field (D-14): who, and which
     TEAM_TZ day. Advisory and computed on read; it expires after `DAILY_BLOCKER_WINDOW_DAYS`."""
@@ -66,7 +70,7 @@ class TeamTicket(BaseModel):
     status: str
     priority: str
     stuck_days: int | None
-    reasons: list[str] = []
+    reasons: list[StuckReason] = []
     daily_blocker: DailyBlockerRef | None = None
 
 
@@ -124,7 +128,7 @@ class StuckTicket(BaseModel):
     assignees: list[TeamAssignee]
     stuck_days: int
     last_status_change_on: date  # TEAM_TZ day of the latest status change (or the creation)
-    reasons: list[str] = []
+    reasons: list[StuckReason] = []
     daily_blocker: DailyBlockerRef | None = None
 
 

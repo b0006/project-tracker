@@ -1528,7 +1528,7 @@ export type TeamTicket = {
   id: number;
   key: string;
   priority: string;
-  reasons?: string[];
+  reasons?: ("age" | "daily_blocker")[];
   status: string;
   stuck_days: number | null;
   title: string;
@@ -1948,7 +1948,7 @@ export type StuckTicket = {
   id: number;
   key: string;
   last_status_change_on: string;
-  reasons?: string[];
+  reasons?: ("age" | "daily_blocker")[];
   status: string;
   stuck_days: number;
   title: string;

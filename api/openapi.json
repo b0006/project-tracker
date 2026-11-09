@@ -5652,6 +5652,10 @@
           "reasons": {
             "default": [],
             "items": {
+              "enum": [
+                "age",
+                "daily_blocker"
+              ],
               "type": "string"
             },
             "title": "Reasons",
@@ -6404,6 +6408,10 @@
           "reasons": {
             "default": [],
             "items": {
+              "enum": [
+                "age",
+                "daily_blocker"
+              ],
               "type": "string"
             },
             "title": "Reasons",
