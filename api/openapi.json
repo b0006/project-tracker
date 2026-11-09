@@ -8392,6 +8392,18 @@
             ],
             "title": "Telegram Handle"
           },
+          "timezone": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
+          },
           "username": {
             "anyOf": [
               {
@@ -8518,6 +8530,14 @@
             "title": "Telegram Linked",
             "type": "boolean"
           },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "timezone_is_default": {
+            "title": "Timezone Is Default",
+            "type": "boolean"
+          },
           "username": {
             "title": "Username",
             "type": "string"
@@ -8529,7 +8549,9 @@
           "name",
           "is_active",
           "role",
-          "must_change_password"
+          "must_change_password",
+          "timezone",
+          "timezone_is_default"
         ],
         "title": "UserPatchResponse",
         "type": "object"
@@ -8651,6 +8673,14 @@
             "title": "Telegram Linked",
             "type": "boolean"
           },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "timezone_is_default": {
+            "title": "Timezone Is Default",
+            "type": "boolean"
+          },
           "username": {
             "title": "Username",
             "type": "string"
@@ -8662,7 +8692,9 @@
           "name",
           "is_active",
           "role",
-          "must_change_password"
+          "must_change_password",
+          "timezone",
+          "timezone_is_default"
         ],
         "title": "UserResponse",
         "type": "object"

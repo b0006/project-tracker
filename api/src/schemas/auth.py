@@ -5,6 +5,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
 
+from ..core import timezones
+
 # Loose rule — any non-blank, no-whitespace identifier. Previously enforced an email shape
 # (`foo@bar`); relaxed per product decision so usernames like "claude" or "qa" are fine too.
 USERNAME_RE = r"^\S+$"
@@ -16,8 +18,9 @@ SHOW_CONTACT: dict[str, bool] = {"show_contact": True}
 
 # ORM attributes never copied as-is: the bound GitHub id and the Telegram chat id are never
 # exposed (T-04-19, Phase 6 D-25; neither is a model field), the email only with SHOW_CONTACT,
-# and the verification time only as the `email_verified` flag.
-_NOT_COPIED = frozenset({"email", "email_verified"})
+# and the verification time only as the `email_verified` flag. The nullable `timezone` column is
+# never copied raw either: every read carries the effective zone (`core.timezones.effective`).
+_NOT_COPIED = frozenset({"email", "email_verified", "timezone", "timezone_is_default"})
 
 # Raw ids a dict may carry, each dropped and turned into its `*_linked` flag.
 _LINKED_FROM = {"github_user_id": "github_linked", "telegram_chat_id": "telegram_linked"}
@@ -47,6 +50,12 @@ class UserResponse(BaseModel):
     # Whether the tracker's bot can message this user (Phase 6, D-24 gate amendment): the user
     # connected Telegram in Settings. A boolean for everyone; the chat id is never exposed (D-25).
     telegram_linked: bool = False
+    # The user's effective IANA time zone (Phase 7, D-01, D-04): their own choice, or the team
+    # default `TEAM_TZ` (then `timezone_is_default` is true). Never null, so the UI never
+    # hard-codes MSK. Team-visible, unlike `email`: a zone is not sensitive and tells teammates
+    # what time it is for someone.
+    timezone: str
+    timezone_is_default: bool
 
     model_config = {"from_attributes": True}
 
@@ -55,15 +64,23 @@ class UserResponse(BaseModel):
     def _derived(cls, data: Any, info: ValidationInfo) -> Any:
         """From an ORM user: derive `github_linked` and `telegram_linked` from the bound ids and
         never copy the ids themselves, and fill `email` / `email_verified` only under the
-        SHOW_CONTACT context (D-04). A dict (built by our own code from an already-shown
-        response) passes through, except that a raw id key is dropped and becomes its flag."""
+        SHOW_CONTACT context (D-04), and set `timezone` / `timezone_is_default` from the raw
+        column through `timezones.effective` (D-01). A dict (built by our own code from an
+        already-shown response) passes through, except that a raw id key is dropped and becomes
+        its flag, and a dict without `timezone_is_default` gets both zone fields from its raw
+        `timezone` (absent = the team default), so no response carries a null zone."""
         if isinstance(data, dict):
-            if not any(key in data for key in _LINKED_FROM):
+            needs_zone = "timezone_is_default" not in data
+            if not needs_zone and not any(key in data for key in _LINKED_FROM):
                 return data
             out = {k: v for k, v in data.items() if k not in _LINKED_FROM}
             for key, flag in _LINKED_FROM.items():
                 if key in data:
                     out[flag] = data[key] is not None
+            if needs_zone:
+                out["timezone"], out["timezone_is_default"] = timezones.effective(
+                    data.get("timezone")
+                )
             return out
         fields = {
             name: getattr(data, name)
@@ -72,6 +89,9 @@ class UserResponse(BaseModel):
         }
         for key, flag in _LINKED_FROM.items():
             fields[flag] = getattr(data, key, None) is not None
+        fields["timezone"], fields["timezone_is_default"] = timezones.effective(
+            getattr(data, "timezone", None)
+        )
         if info.context and info.context.get("show_contact"):
             fields["email"] = getattr(data, "email", None)
             fields["email_verified"] = getattr(data, "email_verified_at", None) is not None

@@ -72,6 +72,10 @@ class User(Base, TimestampMixin):
     telegram_notify: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default=true()
     )
+    # The user's IANA time zone (Phase 7, D-01, migration 0020): NULL = the team default
+    # (`settings.TEAM_TZ`). Written only through `core.timezones.stored` and read only through
+    # `core.timezones.effective`, never raw (a name a tzdata update dropped reads as the default).
+    timezone: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     # Must match migrations 0006, 0012, 0015 and 0017 exactly.
     __table_args__ = (

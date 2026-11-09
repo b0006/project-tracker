@@ -15,6 +15,7 @@ Rules (D-06, D-08, D-10, D-12, D-13):
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -25,6 +26,7 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..core import timezones
 from ..core.errors import (
     AuthenticationError,
     BadRequestError,
@@ -38,6 +40,9 @@ from ..core.security import generate_temp_password, hash_password, verify_passwo
 from ..models import ApiToken, GithubUnmappedAccount, User
 from . import auth_link_service, telegram_service
 from .authz import Actor, require_lead
+
+# Audit lines for profile changes that have no column of their own (Phase 7, A10): ids only.
+log = logging.getLogger("tracker.users")
 
 # New and changed usernames only (D-19). Legacy names that do not match are kept as long as they
 # are not edited.
@@ -215,12 +220,15 @@ async def create_user(
     send_invite: bool = False,
     email: str | None = None,
     telegram_handle: str | None = None,
+    timezone: str | None = None,
 ) -> tuple[User, str]:
     """Create an account with a one-time temporary password. Returns (user, temporary_password).
     An optional GitHub handle is set the same way as on edit (`set_github_login`). `send_invite`
     needs a handle (422 `github_login_invalid`); the invite itself is the adapter's, after the
     commit (D-20). An optional email and Telegram handle are set the same way as on edit; the
-    email is stored unverified and no mail is sent (D-02)."""
+    email is stored unverified and no mail is sent (D-02). An optional IANA `timezone` is stored
+    through `timezones.stored` (Phase 7, D-03: None or the team zone keep the team default; any
+    other value must be an accepted name, else 422 `invalid_timezone` and nothing is created)."""
     require_lead(actor)
     clean = validate_new_username(username)
     if role not in ROLES:
@@ -234,6 +242,7 @@ async def create_user(
         await _check_github_login_free(db, handle, user_id=None)
     # Fail fast on bad contact values, before the Argon2 hash below.
     clean_mail, clean_tg = clean_email(email), clean_telegram(telegram_handle)
+    zone = timezones.stored(timezone)
 
     temp = generate_temp_password()
     user = User(
@@ -243,6 +252,7 @@ async def create_user(
         is_active=True,
         role=role,
         must_change_password=True,
+        timezone=zone,
     )
     try:
         # WR-13: a savepoint, never db.rollback(). The adapter owns the transaction; a full
@@ -517,7 +527,12 @@ async def update_profile(
     deactivation that landed during the proof ends the request (401 `session_revoked` /
     `account_deactivated`, IN-03). A real self change to an address (not a clear) then queues
     one confirmation mail to the new address (D-03, D-20); a lead changing someone else's email
-    queues nothing (D-02)."""
+    queues nothing (D-02).
+
+    `timezone` (Phase 7, D-03) is a self-or-lead field, checked after authorization and the
+    lookup: `timezones.stored` turns null or the team zone into NULL (the team default) and
+    refuses any other name outside the accepted set with 422 `invalid_timezone`, before anything
+    is saved. An effective change logs one INFO audit line with the two ids only (A10)."""
     changes = {key: value for key, value in changes.items() if key != "current_password"}
     if actor.id != user_id or any(key in changes for key in GITHUB_IDENTITY_KEYS):
         require_lead(actor)
@@ -525,6 +540,8 @@ async def update_profile(
     if target is None:
         raise NotFoundError("not_found", "User not found.")
     _refuse_system(target)
+    # Fail fast on a bad zone, before the savepoint (nothing is saved).
+    new_zone = timezones.stored(changes["timezone"]) if "timezone" in changes else None
     if actor.id == user_id and "email" in changes:
         new_email = clean_email(changes["email"])
         if email_proof is not None:
@@ -547,6 +564,7 @@ async def update_profile(
 
     now = datetime.now(UTC)
     email_changed = False
+    zone_changed = False
     try:
         # WR-13: a savepoint, never db.rollback() (see create_user). Opened BEFORE any change:
         # begin_nested() first flushes pending work, and a unique violation raised by that flush
@@ -573,11 +591,16 @@ async def update_profile(
                 email_changed = await _set_email(db, target=target, raw=changes["email"], now=now)
             if "telegram_handle" in changes:
                 await _set_telegram(db, target=target, raw=changes["telegram_handle"])
+            if "timezone" in changes and new_zone != target.timezone:
+                target.timezone = new_zone
+                zone_changed = True
             if changes.get("send_invite") and target.github_login is None:
                 raise UnprocessableError("github_login_invalid", _INVITE_NEEDS_HANDLE)
             await db.flush()
     except IntegrityError as exc:
         raise _conflict_from(exc) from exc
+    if zone_changed:
+        log.info("user %s time zone changed by %s", target.id, actor.id)
     if email_changed and actor.id == target.id and target.email is not None:
         await auth_link_service.issue_verify_link(db, user=target, now=now)
     return target

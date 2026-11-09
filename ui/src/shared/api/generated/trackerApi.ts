@@ -1166,6 +1166,8 @@ export type UserResponse = {
   self_registered_at?: string | null;
   telegram_handle?: string | null;
   telegram_linked?: boolean;
+  timezone: string;
+  timezone_is_default: boolean;
   username: string;
 };
 export type LoginResponse = {
@@ -2423,6 +2425,8 @@ export type UserPatchResponse = {
   self_registered_at?: string | null;
   telegram_handle?: string | null;
   telegram_linked?: boolean;
+  timezone: string;
+  timezone_is_default: boolean;
   username: string;
 };
 export type UserPatchRequest = {
@@ -2433,6 +2437,7 @@ export type UserPatchRequest = {
   name?: string | null;
   send_invite?: boolean;
   telegram_handle?: string | null;
+  timezone?: string | null;
   username?: string | null;
 };
 export type LoginLinkResponse = {

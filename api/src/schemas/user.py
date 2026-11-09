@@ -77,6 +77,10 @@ class UserPatchRequest(BaseModel):
     # stores the address unverified (A3).
     email: str | None = Field(default=None, max_length=EMAIL_FIELD_MAX)
     telegram_handle: str | None = Field(default=None, max_length=40)
+    # Self or lead (Phase 7, D-03): an IANA zone name. An explicit null resets to the team
+    # default, as does the team zone itself. The cap is a loose bound so the service answers the
+    # stable `invalid_timezone` (core/timezones.normalise_zone) instead of a 422 schema error.
+    timezone: str | None = Field(default=None, max_length=200)
     # The proof a change of your OWN email needs (D-03). Checked, never stored.
     current_password: str | None = Field(default=None, min_length=1, max_length=200)
 

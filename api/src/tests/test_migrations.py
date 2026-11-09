@@ -21,20 +21,35 @@ from src.core.security import verify_password
 API_ROOT = Path(__file__).resolve().parents[2]
 
 
-def _flow_migration():
-    """The Phase 5.4 migration, found by its `*_daily.py` slug, so the D-27 renumber touches
-    only that file."""
-    (path,) = sorted((API_ROOT / "alembic" / "versions").glob("*_daily.py"))
-    spec = importlib.util.spec_from_file_location("flow_migration", path)
+def _load_migration(slug: str, name: str):
+    (path,) = sorted((API_ROOT / "alembic" / "versions").glob(f"*_{slug}.py"))
+    spec = importlib.util.spec_from_file_location(name, path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
+def _flow_migration():
+    """The Phase 5.4 migration, found by its `*_daily.py` slug, so the D-27 renumber touches
+    only that file."""
+    return _load_migration("daily", "flow_migration")
+
+
+def _calendar_migration():
+    """The Phase 7 migration, found by its `*_calendar.py` slug, so the D-40 renumber touches
+    only that file."""
+    return _load_migration("calendar", "calendar_migration")
+
+
 _FLOW = _flow_migration()
-HEAD = _FLOW.revision
-# The revision before the flow migration (Phase 5.4); the flow tests below use only these two.
+_CAL = _calendar_migration()
+HEAD = _CAL.revision
+# The revision before the calendar migration (Phase 7); the calendar tests use HEAD and this.
+CAL_PREV = _CAL.down_revision
+# The flow migration (Phase 5.4) and the revision before it; the flow tests below use only these
+# two, so they do not move when HEAD does.
+FLOW_REV = _FLOW.revision
 FLOW_PREV = _FLOW.down_revision
 # The ТЗ migration (Phase 5.3) and the revision before it, pinned so the ТЗ tests do not move
 # when HEAD does.
@@ -1649,8 +1664,8 @@ def test_tz_migration_downgrade_drops_only_the_tz_schema(db: Path):
 
 
 # ── Flow (5.4): the lead's WIP settings, overrides and their append-only history ─────
-# These tests use only HEAD and FLOW_PREV (read from `*_daily.py`); the later 5.4 plans extend
-# them and the three sets below in the same file.
+# These tests use only FLOW_REV and FLOW_PREV (read from `*_daily.py`), so they do not move when
+# HEAD does.
 
 FLOW_TABLES = {
     "team_settings",
@@ -1815,9 +1830,9 @@ def test_flow_migration_upgrade_keeps_rows_and_adds_the_flow_schema(db: Path):
     triggers = _names(db, "trigger")
     autoincrement = _autoincrement(db, "notifications")
 
-    _ok(db, "upgrade", HEAD)
+    _ok(db, "upgrade", FLOW_REV)
 
-    assert _version(db) == HEAD
+    assert _version(db) == FLOW_REV
     _assert_notifications_autoincrement_kept(db, autoincrement)
     # notifications is rebuilt for the widened CHECK (D-16): every row, column, index and FK
     # cascade survives.
@@ -1927,7 +1942,7 @@ def test_flow_migration_upgrade_keeps_rows_and_adds_the_flow_schema(db: Path):
 def test_flow_migration_downgrade_drops_only_the_flow_schema(db: Path):
     _ok(db, "upgrade", FLOW_PREV)
     _make_notifications_autoincrement(db)
-    _ok(db, "upgrade", HEAD)
+    _ok(db, "upgrade", FLOW_REV)
     _exec(
         db,
         (_INSERT_USER, ("andrew", "Andrew")),
@@ -1970,8 +1985,8 @@ def test_flow_migration_downgrade_drops_only_the_flow_schema(db: Path):
     # D-27: the next id is 6, neither the deleted daily_reminder's 4 nor the deleted top row's 5.
     assert _next_notification_id(db) == 6
 
-    _ok(db, "upgrade", HEAD)
-    assert _version(db) == HEAD
+    _ok(db, "upgrade", FLOW_REV)
+    assert _version(db) == FLOW_REV
     _assert_notifications_autoincrement_kept(db, autoincrement)
     _exec(db, ("DELETE FROM notifications WHERE id = 6", ()))
     assert _next_notification_id(db) == 7
@@ -2011,3 +2026,44 @@ def test_constraints(db: Path):
     ) == [("member", 0, 0)]
     # lowercase 'lead' is the only accepted spelling of the lead role
     _exec(db, (insert_with_role, ("okay", "lead")))
+
+
+# ── Calendar (Phase 7): users.timezone; the later Phase 7 plans extend these tests ─────────────
+# These tests use only HEAD and CAL_PREV (read from `*_calendar.py`).
+
+
+def _users_column(db: Path, column: str) -> tuple | None:
+    """The `PRAGMA table_info(users)` row of one column, or None."""
+    rows = [r for r in _q(db, "PRAGMA table_info(users)") if r[1] == column]
+    return rows[0] if rows else None
+
+
+def test_calendar_migration_adds_and_drops_users_timezone(db: Path):
+    _ok(db, "upgrade", CAL_PREV)
+    _exec(db, (_INSERT_USER, ("andrew", "Andrew")), (_INSERT_TICKET, ("Kept ticket",)))
+    assert _users_column(db, "timezone") is None
+    triggers = _names(db, "trigger")
+
+    _ok(db, "upgrade", HEAD)
+
+    assert _version(db) == HEAD
+    col = _users_column(db, "timezone")
+    assert col is not None
+    # (cid, name, type, notnull, dflt_value, pk): VARCHAR(64), nullable, no default.
+    assert (col[2], col[3], col[4]) == ("VARCHAR(64)", 0, None)
+    # Existing rows read NULL (the team default): no backfill.
+    assert _q(db, "SELECT DISTINCT timezone FROM users") == [(None,)]
+    assert _names(db, "trigger") == triggers
+    assert _q(db, "SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH 'Kept'") == [(1,)]
+    _exec(db, ("UPDATE users SET timezone = 'Asia/Kolkata' WHERE username = 'andrew'", ()))
+
+    _ok(db, "downgrade", CAL_PREV)
+
+    assert _version(db) == CAL_PREV
+    assert _users_column(db, "timezone") is None
+    assert _q(db, "SELECT count(*) FROM users WHERE username = 'andrew'") == [(1,)]
+    assert _names(db, "trigger") == triggers
+
+    _ok(db, "upgrade", HEAD)
+    assert _version(db) == HEAD
+    assert _q(db, "SELECT DISTINCT timezone FROM users") == [(None,)]
