@@ -17,7 +17,7 @@ from src.core.db import SessionLocal
 from src.models import WeeklyReport
 
 from .test_reports import NO, _body, _open
-from .test_team_status import FRIDAY, _rest, _ticket, _travel
+from .test_team_status import DEFAULT_LIMITS, FRIDAY, _rest, _ticket, _travel, _wip_fixture
 
 OPEN, CLOSE = "<untrusted-data>", "</untrusted-data>"
 MCP_ONLY = {"me", "total", "by_status"}
@@ -255,6 +255,23 @@ async def test_mcp_my_work_keeps_its_keys_and_matches_rest(client, alice, bob, l
         for row in mcp["waiting_on_you"]
     ]
     assert unwrapped == rest
+
+
+async def test_my_work_carries_my_wip_and_the_review_queue(client, alice, bob, login, as_user):
+    with _travel(FRIDAY):
+        await _wip_fixture(alice, bob)
+        rest = await _rest(client, login, alice, "/me/work")
+        bobs = await _rest(client, login, bob, "/me/work")
+        as_user(alice)
+        mcp = await m.my_work()
+    review = {"count": 5, "limit": 5, "full": True, "over": False}
+    assert rest["wip"] == {
+        "limits": DEFAULT_LIMITS,
+        "me": {"count": 2, "limit": 1, "over": True},
+        "review": review,
+    }
+    assert bobs["wip"]["me"] == {"count": 0, "limit": 1, "over": False}
+    assert mcp["wip"] == rest["wip"]
 
 
 async def test_my_work_takes_no_user_argument():

@@ -266,8 +266,72 @@ async def test_people_carry_no_counts_scores_ranks_or_percentages(client, alice,
         "free",
         "suggested_next",
         "open_prs",
+        "wip",  # the one per-person number, nested and only the WIP count (D-05)
     }
     assert body["people"][0]["open_prs"] == []
+    assert set(body["people"][0]["wip"]) == {"count", "limit", "over"}
+
+
+# ── WIP state (FLOW-02; D-05) ────────────────────────────────────────────────
+
+DEFAULT_LIMITS = {"person": 1, "blocked_extra": 1, "person_with_blocked": 2, "review": 5}
+
+
+async def _wip_fixture(alice, bob) -> None:
+    """alice holds 2 IN_PROGRESS tickets; 5 tickets wait for review team-wide (bob's and none)."""
+    await _ticket(alice, "wip 1", status="IN_PROGRESS", assignees=(alice,))
+    await _ticket(alice, "wip 2", status="IN_PROGRESS", assignees=(alice,))
+    await _ticket(bob, "review bob", status="IN_REVIEW", assignees=(bob,))
+    for i in range(4):
+        await _ticket(bob, f"review {i}", status="IN_REVIEW")
+
+
+async def test_team_status_carries_the_review_queue_and_each_persons_wip(
+    client, alice, bob, login, as_user
+):
+    with _travel(FRIDAY):
+        await _wip_fixture(alice, bob)
+        body = await _rest(client, login, alice, "/team/status")
+        as_user(bob)
+        mcp = await m.team_status()
+    assert body["wip"] == {
+        "limits": DEFAULT_LIMITS,
+        "review": {"count": 5, "limit": 5, "full": True, "over": False},
+    }
+    rows = {p["username"]: p for p in body["people"]}
+    assert rows["alice"]["wip"] == {"count": 2, "limit": 1, "over": True}
+    assert rows["bob"]["wip"] == {"count": 0, "limit": 1, "over": False}
+    assert mcp["wip"] == body["wip"]
+    assert [p["wip"] for p in mcp["people"]] == [p["wip"] for p in body["people"]]
+
+
+async def test_the_leads_stored_limits_show_on_team_status_and_my_work(
+    client, lead, alice, bob, login
+):
+    with _travel(FRIDAY):
+        await _wip_fixture(alice, bob)
+        r = await client.patch(
+            "/api/v1/team/settings",
+            json={
+                "revision": 1,
+                "wip": {"review_limit": 7},
+                "overrides": [{"user_id": alice.id, "person_limit": 2}],
+            },
+            headers=await login(client, lead.username),
+        )
+        assert r.status_code == 200, r.text
+        team = await _rest(client, login, alice, "/team/status")
+        work = await _rest(client, login, alice, "/me/work")
+    review = {"count": 5, "limit": 7, "full": False, "over": False}
+    assert team["wip"] == {"limits": {**DEFAULT_LIMITS, "review": 7}, "review": review}
+    rows = {p["username"]: p for p in team["people"]}
+    assert rows["alice"]["wip"] == {"count": 2, "limit": 2, "over": False}
+    assert rows["bob"]["wip"] == {"count": 0, "limit": 1, "over": False}
+    assert work["wip"] == {
+        "limits": {**DEFAULT_LIMITS, "review": 7},
+        "me": {"count": 2, "limit": 2, "over": False},
+        "review": review,
+    }
 
 
 # ── REST and MCP parity (DASH-06, edge row 20) ───────────────────────────────
