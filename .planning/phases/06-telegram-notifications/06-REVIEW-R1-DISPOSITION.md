@@ -307,3 +307,50 @@ Backend fixes for review round 2 landed on `lane-a/6-telegram` (worktree `~/work
 - Load test `pytest -m load -q src/tests/load`: 3 passed (28 s).
 - Contract: re-export + codegen after the last backend commit leaves no diff.
 - `npm --prefix ui run build` (tsc -b + vite) passed, twice: after 7225f02 and again at c38161d, with Fixer C2's UI commits (fe9cbb5 sends `binding_gen` and handles `team_chat_changed`) in the tree.
+
+## Fixer C2 notes
+
+Fixes for `06-REVIEW-R2-ui-docs.md` and the docs for every Fixer A2 change. They landed on `lane-a/6-telegram` in the shared worktree `~/worktrees/ulbi-tracker-lane-a6`, with explicit-path commits only. No generated client, `api/**` (other than `test_deploy_worker.py`) or `api/openapi.json` was touched.
+
+### R2 ui/docs findings → status → commit
+
+| Finding | Status | Commit |
+|---|---|---|
+| R2-WR-01 (leak check reads a failed `logs` as a pass) | fixed. The block no longer reads `release.env` and uses its own `DCL`. Each count is taken only when `docker compose logs` itself exits 0 (`exit "${PIPESTATUS[0]}"` inside the substitution); otherwise it prints `<c>: LOGS FAILED (not a pass)`. Tests run it with a failing and a missing docker, as a script and pasted into interactive bash. All four fail against the old recipe | 7277e92 |
+| R2-WR-02 (`linkDeadline` trusts a skewed server clock) | fixed. The deadline is TTL − 30 s from receipt; the server value is used only when it lies within [TTL − 30 s, TTL]. Added a test with the browser 25 min fast. CHANGELOG wording follows | 2a299ee |
+| R2-WR-03 (checklist leftover filter hides Telegram lines) | fixed. The filter now blanks Lane B's five exact phrases one occurrence at a time, then greps for any "ADR 0022" left, plus a positive Telegram check. Verified: it prints nothing on `origin/main` (cd4455f) and all 15 Telegram lines on this branch | 8d9c1ef |
+| R2-IN-01 (CLAUDE.md confirm body) | fixed (`{cycle, confirm, text_sha256}`, then `binding_gen` in 8385b33) | 445a83f |
+| R2-IN-02 (401 hold / rotate wording vs expiry) | fixed. Both lines now say a DM due for more than 6 h, or a team part due for more than 24 h, fails `expired` when sending resumes | a786138 |
+| R2-IN-03 (BSD-sed detection uses the runner's PATH) | fixed. The probe and the shim's target use `RECIPE_PATH` (`/usr/bin:/bin`). Checked with a fake GNU `sed` first on PATH: the old file fails 7 pipe tests, the new one passes | b0cf3b6 |
+| R2-IN-04 (stale modal's OK live during the refresh) | fixed. `refreshing` state: OK stays disabled from the 409 until the re-keyed modal mounts. The test fails without the fix | b6964a0 |
+| R2-IN-05 (button counts every part on a re-post) | **deferred (cross-lane)**. The UI cannot know which parts a re-post resends: the preview has no `resend_parts`/`sent_parts`, and Fixer A2's round 2 scope did not add one. Follow-up: the API adds `resend_parts` to the preview when an earlier posting exists. The UI then says "Messages 2 and 3 didn't arrive last time; only they are sent again." and labels OK "Post 2 messages". Today the chat still ends up complete; only the copy overstates | — |
+| R2-IN-06 (rebind between preview and confirm) | covered by Fixer A2's R2-WR-01 and the UI below | — |
+| R2-IN-07 (GitHub key hand edits without the settings pre-check) | fixed. The last line of the box shell is now the checked env-edit line (`migrate python -c "import src.core.config" && … up -d --no-build --force-recreate api worker && … restart ui`). The webhook secret, hook id, token and sweep-key sentences point at it. Tests: no unchecked recreate is left in the prose, and the ui-restart test now also matches `--no-build` recreates | 64a5ac1 |
+
+### Fixer A2's contract wired into the UI
+
+- **fe9cbb5:** the confirm sends `binding_gen: preview.binding_gen` with `text_sha256` and `cycle`. A 409 `team_chat_changed` is handled like `report_changed`: the modal stays open, a warning toast reads "The team chat changed since the preview. Review it again.", the same week's preview is fetched again (so the title names the new chat), the Team chat line refetches (`onTeamChatChanged`), and OK stays off until the new preview is in. Copy was added for `team_chat_changed` and `binding_gen_required` ("Preview the report first, then post it."), and the UI-SPEC rows were amended.
+- **c38161d** (mirrors A2's IN-06): when the only missing parts have an unknown outcome (the preview's `unknown_parts` or the 409's new `unknown_parts` extra), the Already posted Alert reads "This exact report may already be in {chat}." and adds "To post it in full again, connect the team chat again first." UI-SPEC row amended.
+
+### Docs for Fixer A2's changes (ARCHITECTURE, ADR 0022, CLAUDE.md, CHANGELOG, MCP-SETUP, runbook, `.env.example`)
+
+| A2 change | Commit |
+|---|---|
+| WR-01 `binding_gen` / `team_chat_changed` / `binding_gen_required` (REST body, MCP argument, the check order, the modal's handling; MCP-SETUP table row and the lead's walkthrough in Russian) | 8385b33 |
+| WR-02 confirm order (`min(created_at), min(id)`, a re-post re-stamps `created_at`), and the `posted_at` side effect | 2faf837, 570a698 |
+| WR-03 the `already_posted` detail never names the chat (MCP-SETUP: the title is only in `posted.chat`, marked untrusted) | 1ede660 |
+| IN-02 `OUTBOX_STEP_DEADLINE_SECONDS` is 0..28 | 8034ee0 |
+| IN-04 the shield is defense in depth; the cooperative deadline and lease recovery keep rows from staying `sending` | e1dadc9 |
+| IN-06 "may already be in", the `unknown_parts` extra, a new binding posts in full | d3f3660 |
+| IN-07 `render` failure code and the `telegram: DM to user <id> not rendered: <Class>` log line; IN-01 the record acts only for the same chat and generation (one docs commit for both) | b7605db |
+| IN-08 a password reset leaves the team chat bound (ADR decision sentence) | a84be51 |
+| IN-09 `telegram-test` names the quiet hours when the interval pushes the send into them (runbook) | e9638e4 |
+
+A2's IN-03 (note only) and IN-05 (test only) needed no doc change. The renumbering checklist's line lists were not refreshed: they are stale by design, and the WR-03 check works from the grep output.
+
+### Verification (run in this worktree, after Fixer A2's last commit 010ceae)
+
+- `npm --prefix ui test -- --run`: **109 files, 1764 passed** (baseline 1757, +7). In the first full run, one unrelated 5 s timeout appeared in `DocsPage.test.tsx` (outline drawer). That file passed alone (56/56), and the final full run was clean.
+- `npm --prefix ui run lint`: clean. `npm --prefix ui run build` (tsc -b + vite): built.
+- `pytest -q src/tests/test_deploy_worker.py src/tests/test_doc_outline.py src/tests/test_mcp_setup_doc.py`: 209 passed. `ruff check` / `format --check` on `test_deploy_worker.py`: clean.
+- Full api suite: **3263 passed, 3 deselected** (5 min 49 s).
