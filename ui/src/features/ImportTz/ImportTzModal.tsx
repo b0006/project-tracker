@@ -19,8 +19,8 @@ const MAX_FILE_BYTES = 2_097_152
 
 /**
  * The steps (UI-SPEC Contract 5, the 5.2 Import roadmap contract). The parsed document lives only
- * here, in component state: it is never written to storage or the URL (T-05.3-33), and Apply
- * sends the very document the preview checked.
+ * in this component (a ref beside the step): it is never written to storage or the URL
+ * (T-05.3-33), Apply sends the very document the preview checked, and closing drops it at once.
  */
 type Step =
   // `problem`: why the last file was refused before (or, for 413, by) the server.
@@ -31,11 +31,10 @@ type Step =
   | {
       kind: 'preview'
       filename: string
-      document: object
       report: TzImportReport
       applyError?: string
     }
-  | { kind: 'applying'; filename: string; document: object; report: TzImportReport }
+  | { kind: 'applying'; filename: string; report: TzImportReport }
   | { kind: 'result'; report: TzImportReport }
   // `invalid_tz_file` on the preview or the apply, with the server's problems.
   | { kind: 'invalid'; problems: ImportProblem[]; truncated: boolean }
@@ -84,6 +83,9 @@ export const ImportTzModal = ({ open, onClose }: ImportTzModalProps) => {
   // Each pick, Choose another file and close bumps this, so a late answer for an old pick is
   // dropped instead of replacing what the lead sees now.
   const run = useRef(0)
+  // The parsed file the shown preview checked (up to 2 MB): set with the preview, dropped on
+  // Choose another file, on a refused file and the moment the dialog closes (ui-features IN-04).
+  const doc = useRef<object | null>(null)
 
   // A reopened Modal starts over at the picker.
   const [wasOpen, setWasOpen] = useState(open)
@@ -97,11 +99,13 @@ export const ImportTzModal = ({ open, onClose }: ImportTzModalProps) => {
   const close = () => {
     if (applying) return
     run.current += 1
+    doc.current = null
     onClose()
   }
 
   const chooseAnother = () => {
     run.current += 1
+    doc.current = null
     setStep(PICK)
   }
 
@@ -128,9 +132,12 @@ export const ImportTzModal = ({ open, onClose }: ImportTzModalProps) => {
     setStep({ kind: 'checking', filename })
     try {
       const report = await importTz({ tzImportRequest: { document, apply: false } }).unwrap()
-      if (mine === run.current) setStep({ kind: 'preview', filename, document, report })
+      if (mine !== run.current) return
+      doc.current = document
+      setStep({ kind: 'preview', filename, report })
     } catch (e) {
       if (mine !== run.current) return
+      doc.current = null
       const code = getErrorCode(e)
       if (code === 'invalid_tz_file') {
         setStep(invalidStep(e))
@@ -143,21 +150,25 @@ export const ImportTzModal = ({ open, onClose }: ImportTzModalProps) => {
   }
 
   const apply = async () => {
-    if (step.kind !== 'preview') return
-    const { filename, document, report } = step
+    const document = doc.current
+    if (step.kind !== 'preview' || document === null) return
+    const { filename, report } = step
     const mine = run.current
-    setStep({ kind: 'applying', filename, document, report })
+    setStep({ kind: 'applying', filename, report })
     try {
       const result = await importTz({ tzImportRequest: { document, apply: true } }).unwrap()
-      if (mine === run.current) setStep({ kind: 'result', report: result })
+      if (mine !== run.current) return
+      doc.current = null
+      setStep({ kind: 'result', report: result })
     } catch (e) {
       if (mine !== run.current) return
       // The import is one transaction: a failed apply wrote nothing (05.3-05).
       const code = getErrorCode(e)
       if (code === 'invalid_tz_file') {
+        doc.current = null
         setStep(invalidStep(e))
       } else {
-        setStep({ kind: 'preview', filename, document, report, applyError: applyErrorLine(code) })
+        setStep({ kind: 'preview', filename, report, applyError: applyErrorLine(code) })
       }
     }
   }
@@ -279,6 +290,9 @@ export const ImportTzModal = ({ open, onClose }: ImportTzModalProps) => {
       keyboard={!applying}
       mask={{ closable: false }}
       destroyOnHidden
+      // The rest (the report on screen) goes once the leave motion ends, so the closing dialog
+      // never flashes the picker.
+      afterClose={() => setStep(PICK)}
       footer={footer}
     >
       {body}
