@@ -645,6 +645,19 @@ describe('ImportRoadmap: a failed apply', () => {
     expect(posts.map((p) => p.apply)).toEqual([false, true, true])
   })
 
+  it.each([
+    [403, 'forbidden', 'Nothing was changed. Only a lead can do that.'],
+    [413, 'payload_too_large', 'Nothing was changed. This file is larger than 2 MB. Pick the roadmap .json file.'],
+  ])('says why when the apply is refused with %s %s', async (status, code, line) => {
+    renderImport([{ status: 200, body: report() }, { status, body: { detail: 'x', code } }])
+    const dialog = await openModal()
+    await pickValid(dialog)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply import' }))
+    expect(await within(dialog).findByText("Couldn't apply the import.")).toBeInTheDocument()
+    expect(within(dialog).getByText(line)).toBeInTheDocument()
+    expect(within(dialog).queryByText(/Check your connection/)).toBeNull()
+  })
+
   it('lists the problems when the apply finds the file invalid', async () => {
     renderImport([{ status: 200, body: report() }, invalidFile(problems(2))])
     const dialog = await openModal()

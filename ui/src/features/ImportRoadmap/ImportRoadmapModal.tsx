@@ -25,13 +25,14 @@ type Step =
   // `problem`: why the last file was refused before (or, for 413, by) the server.
   | { kind: 'pick'; problem?: FileProblem }
   | { kind: 'checking'; filename: string }
-  // `applyFailed`: the last Apply failed for a reason other than the file; nothing was written.
+  // `applyError`: the last Apply failed for a reason other than the file (nothing was written);
+  // the line that says why.
   | {
       kind: 'preview'
       filename: string
       document: object
       report: ImportReport
-      applyFailed?: boolean
+      applyError?: string
     }
   | { kind: 'applying'; filename: string; document: object; report: ImportReport }
   | { kind: 'result'; report: ImportReport }
@@ -48,6 +49,16 @@ const FILE_PROBLEM_COPY: Record<FileProblem, string> = {
 }
 
 const PICK: Step = { kind: 'pick' }
+
+/**
+ * Why an Apply failed, after "Nothing was changed.": the code's line when it has one (a lead
+ * demoted since the preview, 413), else the connection hint, since a retry may then work.
+ */
+const applyErrorLine = (code: string | undefined): string => {
+  if (code === 'payload_too_large') return FILE_PROBLEM_COPY.too_large
+  const copy = errorMessage(code)
+  return copy === GENERIC_ERROR ? 'Check your connection and try again.' : copy
+}
 
 /** The `invalid_roadmap_file` step from the error body's `errors` (untrusted). */
 const invalidStep = (error: unknown): Step => {
@@ -145,10 +156,11 @@ export const ImportRoadmapModal = ({ open, onClose }: ImportRoadmapModalProps) =
     } catch (e) {
       if (mine !== run.current) return
       // The import is one transaction: a failed apply wrote nothing (05.2-04).
-      if (getErrorCode(e) === 'invalid_roadmap_file') {
+      const code = getErrorCode(e)
+      if (code === 'invalid_roadmap_file') {
         setStep(invalidStep(e))
       } else {
-        setStep({ kind: 'preview', filename, document, report, applyFailed: true })
+        setStep({ kind: 'preview', filename, document, report, applyError: applyErrorLine(code) })
       }
     }
   }
@@ -197,12 +209,12 @@ export const ImportRoadmapModal = ({ open, onClose }: ImportRoadmapModalProps) =
   } else if (step.kind === 'preview' || step.kind === 'applying') {
     body = (
       <Flex vertical gap={16}>
-        {step.kind === 'preview' && step.applyFailed && (
+        {step.kind === 'preview' && step.applyError && (
           <Alert
             type="error"
             showIcon
             title="Couldn't apply the import."
-            description="Nothing was changed. Check your connection and try again."
+            description={`Nothing was changed. ${step.applyError}`}
           />
         )}
         <ImportPreview report={step.report} filename={step.filename} />
