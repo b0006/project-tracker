@@ -182,6 +182,9 @@ async def _truncate(_init_db):
             "revoked_refresh_tokens",
             "auth_links",  # Phase 5.1: sign-in links and the mail outbox, before users
             "outbound_emails",
+            "outbound_telegram",  # Phase 6: the Telegram outbox, tokens and state, before users
+            "telegram_link_tokens",
+            "telegram_state",
             "users",
         ):
             await conn.execute(sa_text(f"DELETE FROM {table}"))

@@ -2,7 +2,17 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, CheckConstraint, Index, Integer, String, false, text
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    Index,
+    Integer,
+    String,
+    false,
+    text,
+    true,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..core.types import UTCDateTime
@@ -52,8 +62,18 @@ class User(Base, TimestampMixin):
     # When the user registered themselves at the team's registration link (D-27); NULL for
     # accounts a lead created.
     self_registered_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    # The Telegram binding (Phase 6, D-01, migration 0016), set only by the bot on a valid
+    # `/start` token: the private chat id (unique where set, uq_users_telegram_chat_id; it never
+    # leaves the server), the username Telegram reported then (display only) and when. A bound
+    # user gets DMs while `telegram_notify` is on. `telegram_handle` above stays a hint only.
+    telegram_chat_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    telegram_username: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    telegram_linked_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    telegram_notify: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
+    )
 
-    # Must match migrations 0006, 0012 and 0015 exactly.
+    # Must match migrations 0006, 0012, 0015 and 0016 exactly.
     __table_args__ = (
         CheckConstraint("role IN ('lead', 'member')", name="ck_users_role"),
         Index("uq_users_username_lower", text("lower(username)"), unique=True),
@@ -61,4 +81,5 @@ class User(Base, TimestampMixin):
         Index("uq_users_github_user_id", "github_user_id", unique=True),
         Index("uq_users_email_lower", text("lower(email)"), unique=True),
         Index("uq_users_telegram_lower", text("lower(telegram_handle)"), unique=True),
+        Index("uq_users_telegram_chat_id", "telegram_chat_id", unique=True),
     )

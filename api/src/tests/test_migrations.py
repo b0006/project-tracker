@@ -18,7 +18,7 @@ from src.core.security import verify_password
 
 API_ROOT = Path(__file__).resolve().parents[2]
 
-HEAD = "0015"
+HEAD = "0016"
 
 ALL_TRIGGERS = {
     "tickets_ai",

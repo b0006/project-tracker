@@ -14,6 +14,7 @@ from .outbound_email import OutboundEmail
 from .report import WeeklyReport, WeeklyReportSubmission
 from .revoked_refresh_token import RevokedRefreshToken
 from .scheduled_run import ScheduledRun
+from .telegram import OutboundTelegram, TelegramLinkToken, TelegramState
 from .ticket import Ticket, TicketAssignee
 from .ticket_key_watermark import TicketKeyWatermark
 from .user import User
@@ -36,8 +37,11 @@ __all__ = [
     "GithubUnmappedAccount",
     "Notification",
     "OutboundEmail",
+    "OutboundTelegram",
     "RevokedRefreshToken",
     "ScheduledRun",
+    "TelegramLinkToken",
+    "TelegramState",
     "Ticket",
     "TicketAssignee",
     "TicketGitLink",

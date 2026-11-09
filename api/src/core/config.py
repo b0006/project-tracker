@@ -9,6 +9,7 @@ env.py, the CLI and the MCP server alike. Development, CI and the OpenAPI export
 from __future__ import annotations
 
 import re
+from datetime import timedelta
 from pathlib import Path
 from typing import Literal, Self
 from zoneinfo import ZoneInfo
@@ -23,6 +24,8 @@ _MIN_PROD_SECRET_LEN = 32
 # client checks them; ASCII digits only for the hook id.
 _HOOK_REPO_SCOPE_RE = re.compile(r"repo:[A-Za-z0-9-]{1,39}/(?!\.\.?$)[A-Za-z0-9._-]{1,100}")
 _HOOK_ID_RE = re.compile(r"[0-9]{1,20}")
+# `H-H` or `HH-HH` start and end hours of the Telegram quiet window in TEAM_TZ (Phase 6, D-11).
+_QUIET_HOURS_RE = re.compile(r"([0-9]{1,2})-([0-9]{1,2})")
 
 
 class Settings(BaseSettings):
@@ -190,6 +193,29 @@ class Settings(BaseSettings):
     # the Resend client's 10 s timeout as a whole, not per connect/read phase.
     OUTBOX_STEP_DEADLINE_SECONDS: float = Field(20.0, gt=0, le=55)
 
+    # --- Telegram (Phase 6, D-26) ---
+    # The bot token from @BotFather. Optional: without it the worker skips every Telegram step
+    # (the fan-out still advances its watermark, so turning it on later replays nothing) and
+    # production starts anyway. It travels only in the request path of the worker's Bot API
+    # client and is never logged, stored or echoed (no validator message includes it).
+    TELEGRAM_BOT_TOKEN: str = ""
+    # Bot API root: the test seam (the fake Bot API in tests). Production keeps the default.
+    TELEGRAM_API_BASE: str = "https://api.telegram.org"
+    # Quiet window for DMs in TEAM_TZ as start-end hours (`22-09`, across midnight); a DM due
+    # inside it waits for the window's end (D-11). Empty turns quiet hours off.
+    TELEGRAM_QUIET_HOURS: str = "22-09"
+    # A chat gets at most one DM (a digest) per this many seconds (D-10).
+    TELEGRAM_DM_MIN_INTERVAL_SECONDS: int = Field(60, ge=1, le=3600)
+    # Bell notices older than this at fan-out never become DMs, so an outage floods nobody (A28:
+    # seconds or ISO 8601 in the env).
+    TELEGRAM_DM_MAX_AGE: timedelta = timedelta(hours=6)
+    # Messages the Telegram outbox sends per worker tick at most (D-09).
+    TELEGRAM_SENDS_PER_TICK: int = Field(10, ge=1, le=50)
+    # Wall time the Telegram steps (poll and sends together, A22) may take per tick.
+    TELEGRAM_STEP_DEADLINE_SECONDS: float = Field(15.0, gt=0, le=40)
+    # Visible-text budget of one message in UTF-16 units, under Telegram's 4096 (A11).
+    TELEGRAM_TEXT_BUDGET: int = Field(4000, ge=500, le=4096)
+
     @field_validator("EMAIL_BACKEND", mode="before")
     @classmethod
     def _blank_backend_is_unset(cls, value: object) -> object:
@@ -213,6 +239,22 @@ class Settings(BaseSettings):
         if value and value != "org" and not _HOOK_REPO_SCOPE_RE.fullmatch(value):
             raise ValueError("GITHUB_HOOK_SCOPE must be empty, 'org' or 'repo:<owner>/<name>'")
         return value
+
+    @field_validator("TELEGRAM_QUIET_HOURS")
+    @classmethod
+    def _quiet_hours_shape(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            return value
+        match = _QUIET_HOURS_RE.fullmatch(value)
+        if match:
+            start, end = int(match.group(1)), int(match.group(2))
+            if start <= 23 and end <= 23 and start != end:
+                return value
+        raise ValueError(
+            "TELEGRAM_QUIET_HOURS must look like 22-09 (start and end hours 0-23, different), "
+            "or be empty to turn quiet hours off"
+        )
 
     @model_validator(mode="after")
     def _production_guard(self) -> Self:
@@ -261,6 +303,11 @@ class Settings(BaseSettings):
     @property
     def database_url(self) -> str:
         return self.DATABASE_URL
+
+    @property
+    def telegram_enabled(self) -> bool:
+        """Telegram is on when a bot token is set (D-26); a missing token is never refused."""
+        return bool(self.TELEGRAM_BOT_TOKEN.strip())
 
     @property
     def email_backend(self) -> Literal["resend", "console", "disabled"]:
