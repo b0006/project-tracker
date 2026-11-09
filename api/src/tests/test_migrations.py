@@ -1506,6 +1506,8 @@ def test_0017_downgrade_restores_0016(db: Path):
     assert _version(db) == HEAD
     assert _q(db, "SELECT notify_watermark FROM telegram_state") == [(_max_note_id(db),)]
     assert _q(db, "SELECT DISTINCT telegram_chat_id, telegram_notify FROM users") == [(None, 1)]
+
+
 # ── ТЗ coverage: tz_items, ticket_tz_links, tz_link_imports (5.3) ────────────
 
 TZ_TABLES = {"tz_items", "ticket_tz_links", "tz_link_imports"}
