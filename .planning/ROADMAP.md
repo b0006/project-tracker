@@ -614,7 +614,7 @@ Plans:
 ## Progress
 
 **Execution Order:**
-Phases 1 → 5 executed in order. After Phase 5, lanes: Lane A 5.1 → 6 (its own worktree branch, in parallel); Lane B 5.2 → 5.3; Lane C 5.4. Merges and deploys go one at a time, coordinated by the main session (order: 5.1, 5.2, 6, then 5.3 and 5.4).
+Phases 1 → 5 executed in order. After Phase 5, lanes: Lane A 5.1 → 6 (its own worktree branch, in parallel); Lane B 5.2 → 5.3; Lane C 5.4. Merges and deploys go one at a time, coordinated by the main session (order: 5.1, 5.2, 6, then 5.3 and 5.4; 6, 5.3 and 5.4 ship in one deploy).
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
@@ -627,4 +627,4 @@ Phases 1 → 5 executed in order. After Phase 5, lanes: Lane A 5.1 → 6 (its ow
 | 5.2. Roadmap | 11/11 | Complete    | 2026-11-09 |
 | 5.3. ТЗ Coverage | 0/TBD | Not started | - |
 | 5.4. WIP Limits and Async Daily | 0/TBD | Not started | - |
-| 6. Telegram Notifications | 15/15 | Merged, deploying | - |
+| 6. Telegram Notifications | 15/15 | On main, deploy pending | - |

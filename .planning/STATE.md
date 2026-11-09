@@ -3,10 +3,10 @@ gsd_state_version: "1.0"
 current_phase: "6"
 current_phase_name: Telegram Notifications
 status: executing
-stopped_at: Phase 6 merged to main (migration 0017, ADR 0023, MCP 33/36); deploy and live UAT next. Phases 5.3 (Lane B) and 5.4 (Lane C) in flight on their own branches
+stopped_at: Phase 6 on main (migration 0017, ADR 0023, MCP 33/36); deploy and live UAT deferred to one release after 5.3 and 5.4 land (lead's plan). Phases 5.3 (Lane B) and 5.4 (Lane C) in flight on their own branches
 last_updated: "2026-11-09T06:30:00.000Z"
 last_activity: 2026-11-09
-last_activity_desc: Phase 6 (Telegram Notifications) merged into main after Phase 5.2; deploy + live UAT next
+last_activity_desc: Phase 6 (Telegram Notifications) on main after Phase 5.2; deploy deferred to the combined release
 state_head: 3c300b5bf0eb2dbeeb07a407540a008e651b43af
 progress:
   total_phases: 10
@@ -23,17 +23,17 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 
 **Core value:** The board must reflect reality with near-zero effort, so the lead can run the team and produce the Friday report «Что сделано / Что планируем / Сложности» without chasing anyone or clicking through Jira-style ceremony.
-**Current focus:** Phase 6 — Telegram Notifications (Lane A): merged into main, deploying, live UAT next. In flight on their own branches: Phase 5.3 — ТЗ Coverage (Lane B) and Phase 5.4 — WIP Limits and Async Daily (Lane C), which merge after Phase 6, one at a time. Phase 5.2 (Roadmap) is complete and live.
+**Current focus:** Phase 6 — Telegram Notifications (Lane A): on main; its deploy and live UAT wait for the combined release after 5.3 and 5.4 land. In flight on their own branches: Phase 5.3 — ТЗ Coverage (Lane B) and Phase 5.4 — WIP Limits and Async Daily (Lane C), which merge after Phase 6, one at a time. Phase 5.2 (Roadmap) is complete and live.
 
 ## Current Position
 
-Phase: 6 (Telegram Notifications) — merged into main, deploy + live UAT in progress (Lane A)
+Phase: 6 (Telegram Notifications) — on main; deploy + live UAT deferred to the combined release (Lane A)
 Plan: 15/15 executed
-Status: Deploying
+Status: Merged, awaiting the combined deploy
 Last activity: 2026-11-09 — Phase 6 merged after Phase 5.2
 In flight: Phase 5.3 (ТЗ Coverage, Lane B) and Phase 5.4 (WIP Limits and Async Daily, Lane C), each on its own branch; they merge after Phase 6, one at a time.
 
-Phase 6 (merged into main 2026-11-09; deploy pending):
+Phase 6 (on main 2026-11-09; deploy deferred: the lead merges 6, 5.3 and 5.4, then deploys once; live UAT in 06-UAT.md after that):
 - 15 plans / 8 waves on `lane-a/6-telegram`; merged with main after 5.2: migration `0016_telegram` → `0017_telegram` (users Telegram columns, `telegram_link_tokens`, `telegram_state`, `outbound_telegram`, `notifications` rebuilt with AUTOINCREMENT), ADR 0022 → ADR 0023 (Telegram notifications from the bell over long polling), MCP 33 of 36 (+ `post_team_report`)
 - code review: R1 0C/7H/26W → R2 0C/0H/6W → R3 0C/0H/0W/6I, all H/W fixed; security 44/44 closed, threats_open 0 (10 accepted risks); verification human_needed 127/131 (4 visual + live items in 06-UAT.md)
 - also: CSP `script-src 'self'` only (Cloudflare RUM beacon blocked, 5.1 UAT #6)
