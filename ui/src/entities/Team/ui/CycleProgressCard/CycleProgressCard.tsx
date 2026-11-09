@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { formatCycleRange } from '@/entities/Cycle'
 import { getRouteCycles } from '@/shared/const/router'
 import { plural } from '@/shared/lib/plural'
-import { progressFill } from '../../lib/progressFill'
+import { progressFill } from '@/shared/lib/progressFill'
 import type { CycleProgress } from '../../model/types'
 
 const { Text } = Typography

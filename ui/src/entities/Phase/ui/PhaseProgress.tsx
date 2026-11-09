@@ -1,5 +1,5 @@
 import { Flex, Progress, theme, Typography } from 'antd'
-import { progressFill } from '@/entities/Team/@x/phase'
+import { progressFill } from '@/shared/lib/progressFill'
 import { plural } from '@/shared/lib/plural'
 import type { PhaseProgress as PhaseProgressData } from '../model/types'
 
