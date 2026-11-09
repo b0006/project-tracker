@@ -369,7 +369,7 @@ The planner may rename codes, but each one that reaches the UI gets exactly one 
 | `invalid_doc_path` | Use lowercase letters, numbers and dashes, up to 4 parts separated by /. conventions/, tracker/ and guides/ are kept for the repo docs. |
 | `doc_path_taken` (planner names it; REST create on an existing path) | A page already has this path. Open it, or pick another path. |
 | `invalid_doc_status` | ADRs need a status: proposed, accepted or superseded. A superseded ADR needs the ADR that replaces it. |
-| `invalid_spec_labels` | Spec labels look like spec:login, up to 10 per page. |
+| `invalid_spec_labels` | Spec labels look like spec:login, up to 10 of them. |
 | `doc_too_long` (only if the planner sets a body limit) | This page is too long. Split it into smaller pages. |
 | `forbidden`, `not_found` | Existing lines (Only a lead can do that. / We couldn't find that. It may have been deleted.) |
 
