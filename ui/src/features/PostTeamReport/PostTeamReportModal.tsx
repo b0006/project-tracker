@@ -8,20 +8,25 @@ import { ChannelText } from '@/shared/ui/ChannelText'
 
 const { Text } = Typography
 
-/** Who posted this exact text and when; either may be missing from a malformed 409 body. */
+/**
+ * Who posted this exact text, when, and to which chat (its title then, from the server, never
+ * the currently bound chat's: review round 1 HI-02). Any may be missing from a malformed 409 body.
+ */
 interface PostedBy {
   posted_at: string | null
   posted_by: string | null
+  chat_title?: string | null
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null
 
-/** The `posted_at` / `posted_by` extras of a 409 `already_posted` body (06-11). */
+/** The `posted_at` / `posted_by` / `chat_title` extras of a 409 `already_posted` body (06-11). */
 const postedFromError = (error: unknown): PostedBy => {
   const data = isRecord(error) && isRecord(error.data) ? error.data : {}
   return {
     posted_at: typeof data.posted_at === 'string' ? data.posted_at : null,
     posted_by: typeof data.posted_by === 'string' ? data.posted_by : null,
+    chat_title: typeof data.chat_title === 'string' ? data.chat_title : null,
   }
 }
 
@@ -118,7 +123,7 @@ export const PostTeamReportModal = ({
       if (code === 'already_posted') {
         const info = postedFromError(e)
         setConflict(info)
-        if (info.posted_at) onPosted(preview.chat_title, info.posted_at)
+        if (info.posted_at) onPosted(info.chat_title ?? null, info.posted_at)
         return
       }
       if (code === 'report_changed') {
@@ -172,7 +177,7 @@ export const PostTeamReportModal = ({
             showIcon
             title={
               <span style={{ overflowWrap: 'anywhere' }}>
-                This exact report is already in {title}.
+                This exact report is already in {chatName(posted.chat_title)}.
               </span>
             }
             description={postedDescription(posted)}

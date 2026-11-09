@@ -237,7 +237,7 @@ Card title: **Telegram**.
 | Broken (`broken: true`) | Alert warning, showIcon, title: **The bot can't post to {chat_title} anymore.** Description: It was removed from the chat or lost access. Connect the chat again to keep posting. Action (default, small): **Connect team chat** |
 | Disconnect Popconfirm | Title: **Disconnect the team chat?** Description: The tracker stops posting to {chat_title}. The bot stays in the chat until someone removes it. OK (`danger`): **Disconnect** · Cancel: **Keep it** |
 | Disconnected: toast | Team chat disconnected |
-| Posted (after a confirm in this visit, or reported by the server; T15) | `CheckCircleOutlined` (success) 14px line under the Team chat line: Posted to **{chat_title}** at {time}. If more people submit, you can post the updated report. |
+| Posted (after a confirm in this visit, or reported by the server; T15) | `CheckCircleOutlined` (success) 14px line under the Team chat line: Posted to **{chat_title}** at {time} (after a confirm, the chat it was sent to; from the server's `posted`, the earlier post's own `chat_title`, never the currently bound chat's; review round 1 HI-02). If more people submit, you can post the updated report. |
 
 ### Connect the team chat (Modal, lead)
 
@@ -273,7 +273,7 @@ Card title: **Telegram**.
 | Missing members (14px, only when `submitted < expected`) | {submitted} of {expected} submitted. Posting now leaves the others out. |
 | Part label (12px secondary, above each part; only when there are 2+ parts) | Message {i} of {n} · {count} characters |
 | Part body | `ChannelText` with the part's plain text, exactly as the preview returned it |
-| Already posted (preview says the identical text is posted, or the confirm returned 409 `already_posted`) | Alert info inside the modal, title: **This exact report is already in {chat_title}.** Description: Posted at {time} by {posted_by name}. Nothing has changed since. The OK button is disabled |
+| Already posted (preview says the identical text is posted, or the confirm returned 409 `already_posted`) | Alert info inside the modal, title: **This exact report is already in {posted.chat_title}.** (the chat the earlier post went to, from `posted.chat_title` or the 409's `chat_title` extra; never the currently bound chat's title; "the team chat" when the server has none; review round 1 HI-02) Description: Posted at {time} by {posted_by name}. Nothing has changed since. The OK button is disabled |
 | OK | **Post report** (1 part) / **Post {n} messages** (2+ parts) |
 | Cancel | **Cancel** |
 | Success: toast | Report sent to {chat_title}. It arrives in a few seconds. Then the page shows the Posted line |

@@ -256,7 +256,9 @@ describe('PostTeamReportButton: the preview', () => {
 
   it('a preview the server says is posted: the Alert with who and when, OK disabled, the Posted line', async () => {
     onPost = (body) =>
-      body?.confirm ? undefined : json(200, preview({ posted: { posted_at: POSTED_AT, posted_by: 'Anna Lead' } }))
+      body?.confirm
+        ? undefined
+        : json(200, preview({ posted: { posted_at: POSTED_AT, posted_by: 'Anna Lead', chat_title: TITLE } }))
     const { onPosted } = renderButton()
     fireEvent.click(postButton())
     const modal = within(await dialog())
@@ -266,6 +268,30 @@ describe('PostTeamReportButton: the preview', () => {
     ).toBeInTheDocument()
     expect(modal.getByRole('button', { name: 'Post 2 messages' })).toBeDisabled()
     expect(onPosted).toHaveBeenCalledWith(TITLE, POSTED_AT)
+  })
+
+  it("already posted names the chat the earlier post went to, never the current chat's title", async () => {
+    const OLD = 'Старый чат'
+    onPost = (body) =>
+      body?.confirm
+        ? undefined
+        : json(200, preview({ posted: { posted_at: POSTED_AT, posted_by: 'Anna Lead', chat_title: OLD } }))
+    const { onPosted } = renderButton()
+    fireEvent.click(postButton())
+    const modal = within(await dialog())
+    expect(modal.getByText(`This exact report is already in ${OLD}.`)).toBeInTheDocument()
+    expect(modal.queryByText(`This exact report is already in ${TITLE}.`)).toBeNull()
+    expect(onPosted).toHaveBeenCalledWith(OLD, POSTED_AT)
+  })
+
+  it('already posted without a chat title from the server says "the team chat"', async () => {
+    onPost = (body) =>
+      body?.confirm ? undefined : json(200, preview({ posted: { posted_at: POSTED_AT, posted_by: 'Anna Lead' } }))
+    const { onPosted } = renderButton()
+    fireEvent.click(postButton())
+    const modal = within(await dialog())
+    expect(modal.getByText('This exact report is already in the team chat.')).toBeInTheDocument()
+    expect(onPosted).toHaveBeenCalledWith(null, POSTED_AT)
   })
 
   it('a network error on the preview toasts and opens no modal', async () => {
@@ -321,6 +347,7 @@ describe('PostTeamReportButton: the confirm', () => {
             code: 'already_posted',
             posted_at: POSTED_AT,
             posted_by: 'Anna Lead',
+            chat_title: TITLE,
           })
         : undefined
     const { onPosted } = renderButton()
@@ -335,6 +362,21 @@ describe('PostTeamReportButton: the confirm', () => {
     await waitFor(() => expect(modal.getByRole('button', { name: 'Post 2 messages' })).toBeDisabled())
     expect(onPosted).toHaveBeenCalledWith(TITLE, POSTED_AT)
     expect(screen.queryByText(`Report sent to ${TITLE}. It arrives in a few seconds.`)).toBeNull()
+  })
+
+  it('409 already_posted names the chat from the error, not the current chat', async () => {
+    const OLD = 'Старый чат'
+    onPost = (body) =>
+      body?.confirm
+        ? json(409, { detail: 'x', code: 'already_posted', posted_at: POSTED_AT, posted_by: 'Anna Lead', chat_title: OLD })
+        : undefined
+    const { onPosted } = renderButton()
+    fireEvent.click(postButton())
+    await dialog()
+    fireEvent.click(okButton('Post 2 messages'))
+    const modal = within(screen.getByRole('dialog'))
+    expect(await modal.findByText(`This exact report is already in ${OLD}.`)).toBeInTheDocument()
+    expect(onPosted).toHaveBeenCalledWith(OLD, POSTED_AT)
   })
 
   it.each([
@@ -453,7 +495,13 @@ describe('PostTeamReportButton: untrusted text', () => {
     expect(document.querySelector('img')).toBeNull()
 
     // The Already posted Alert, from a 409.
-    next.confirm = json(409, { detail: 'x', code: 'already_posted', posted_at: POSTED_AT, posted_by: MARKUP })
+    next.confirm = json(409, {
+      detail: 'x',
+      code: 'already_posted',
+      posted_at: POSTED_AT,
+      posted_by: MARKUP,
+      chat_title: MARKUP,
+    })
     fireEvent.click(postButton())
     await waitFor(() => expect(posts().filter((r) => !r.body?.confirm)).toHaveLength(2))
     const again = within(await dialog())

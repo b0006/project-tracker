@@ -534,7 +534,10 @@ describe('TeamReportPage: Post to team chat', () => {
     serve((path, { method }) => {
       if (path === '/telegram/team-chat') return json(200, CHAT)
       if (path === '/reports/team/telegram' && method === 'POST') {
-        return json(200, { ...POST_PREVIEW, posted: { posted_at: '2026-11-13T13:05:00Z', posted_by: 'Lead' } })
+        return json(200, {
+          ...POST_PREVIEW,
+          posted: { posted_at: '2026-11-13T13:05:00Z', posted_by: 'Lead', chat_title: 'Еженедельные отчёты' },
+        })
       }
       return undefined
     })
@@ -542,6 +545,24 @@ describe('TeamReportPage: Post to team chat', () => {
     fireEvent.click(await postButton())
     expect(await screen.findByText('This exact report is already in Еженедельные отчёты.')).toBeInTheDocument()
     expect(await postedLine()).toBeInTheDocument()
+  })
+
+  it("after Change, the Posted line from the server names the earlier post's chat, not the new one", async () => {
+    serve((path, { method }) => {
+      if (path === '/telegram/team-chat') return json(200, { ...CHAT, chat_title: 'Новый чат' })
+      if (path === '/reports/team/telegram' && method === 'POST') {
+        return json(200, {
+          ...POST_PREVIEW,
+          chat_title: 'Новый чат',
+          posted: { posted_at: '2026-11-13T13:05:00Z', posted_by: 'Lead', chat_title: 'Еженедельные отчёты' },
+        })
+      }
+      return undefined
+    })
+    renderAt()
+    fireEvent.click(await postButton())
+    expect(await postedLine()).toBeInTheDocument()
+    expect(screen.queryByText(/^Posted to Новый чат/)).toBeNull()
   })
 
   it('without a bound chat Copy stays primary, first, and Post is disabled after it', async () => {
@@ -566,7 +587,11 @@ describe('TeamReportPage: Post to team chat', () => {
     serve((path, { method }) => {
       if (path === '/telegram/team-chat') return json(200, { ...CHAT, chat_title: MARKUP })
       if (path === '/reports/team/telegram' && method === 'POST') {
-        return json(200, { ...POST_PREVIEW, chat_title: MARKUP, posted: { posted_at: '2026-11-13T13:05:00Z', posted_by: 'Lead' } })
+        return json(200, {
+          ...POST_PREVIEW,
+          chat_title: MARKUP,
+          posted: { posted_at: '2026-11-13T13:05:00Z', posted_by: 'Lead', chat_title: MARKUP },
+        })
       }
       return undefined
     })

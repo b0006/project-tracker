@@ -71,8 +71,9 @@ export const PostTeamReportButton = ({
       const data = await previewReport({ teamTelegramPostRequest: { cycle } }).unwrap()
       setPreview((p) => ({ round: (p?.round ?? 0) + 1, data }))
       setOpen(true)
-      // After a reload the server still knows this exact text went out (T15).
-      if (data.posted) onPosted(data.chat_title, data.posted.posted_at)
+      // After a reload the server still knows this exact text went out (T15), and to which chat:
+      // the earlier post's, never the currently bound one's title (review round 1 HI-02).
+      if (data.posted) onPosted(data.posted.chat_title ?? null, data.posted.posted_at)
     } catch (e: unknown) {
       // A refresh that fails leaves no stale preview open to post from.
       setOpen(false)
