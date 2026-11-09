@@ -872,3 +872,14 @@ def test_the_leak_check_finds_a_bare_secret_and_never_prints_it(tmp_path: Path, 
     assert r.stdout.splitlines() == ["worker: 2", "api: 0", "migrate: 0", "redacted: 1"], r
     assert secret not in r.stdout + r.stderr
     assert not [p for p in tmp_path.iterdir() if p.name.startswith("tmp")]  # temp file gone
+
+
+def test_the_key_change_recipes_load_the_settings_before_they_recreate():
+    """WR-05: a malformed Telegram key (`22:00-08:00`) made the hot recreate swap a healthy api
+    for one that cannot start. The settings load first, in a throwaway container, and the
+    recreate runs only when they load (`&&`)."""
+    check = '$DC run --rm --no-deps -T migrate python -c "import src.core.config" && '
+    blocks = [b for b in _readme_blocks() if b.startswith("unset DC;") and "--no-build" in b]
+    assert len(blocks) == 2, blocks
+    for block in blocks:
+        assert check + "$DC up -d --no-build --force-recreate api worker" in block, block

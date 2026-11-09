@@ -182,12 +182,12 @@ curl -s -X POST https://api.resend.com/api-keys \
   | ssh root@164.90.135.230 'set -e; export RELEASE=$(sed -n "s/^RELEASE=//p" /etc/ulbi-tracker/release.env); : "${RELEASE:?release.env names no release; nothing was changed}"; f=/etc/ulbi-tracker/ulbi-tracker.env; t=$(cat); case "$t" in re_*) ;; *) echo "Not a Resend key"; exit 1;; esac; sed -i "/^RESEND_API_KEY=/d" "$f"; [ -z "$(tail -c 1 "$f")" ] || printf "\n" >> "$f"; printf "RESEND_API_KEY=%s\n" "$t" >> "$f"; DC="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file $f"; $DC up -d --no-build --force-recreate api worker && $DC restart ui && echo "Key installed, services restarted"'
 ```
 
-If minting is not possible, pipe the file key the same way (`tr -d '[:space:]' < ~/.ulbi/resend-api-key | ssh …`, the same remote command) and note it here. After any change to these keys, the api (options, the outbox counts) and the worker (the sender) need the new env, and the ui must follow a recreated api (see "Worker and migrations"). Run it in the box shell, whose two lines export and check `RELEASE` first (see "`RELEASE` first, always"):
+If minting is not possible, pipe the file key the same way (`tr -d '[:space:]' < ~/.ulbi/resend-api-key | ssh …`, the same remote command) and note it here. After any change to these keys, the api (options, the outbox counts) and the worker (the sender) need the new env, and the ui must follow a recreated api (see "Worker and migrations"). Run it in the box shell, whose two lines export and check `RELEASE` first (see "`RELEASE` first, always"); the settings check before the recreate is the same as in "Telegram":
 
 ```bash
 unset DC; export RELEASE="$(sed -n 's/^RELEASE=//p' /etc/ulbi-tracker/release.env)"
 : "${RELEASE:?release.env names no release, stop}"; DC="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file /etc/ulbi-tracker/ulbi-tracker.env"
-$DC up -d --no-build --force-recreate api worker && $DC restart ui
+$DC run --rm --no-deps -T migrate python -c "import src.core.config" && $DC up -d --no-build --force-recreate api worker && $DC restart ui
 ```
 
 **Domain and DNS (once, before the first send).**
@@ -232,10 +232,12 @@ help - What this bot does
 |---|---|---|
 | `TELEGRAM_BOT_TOKEN` | empty | Turns Telegram on. Without it the worker makes no Telegram request (`telegram: off (no TELEGRAM_BOT_TOKEN)` in its log), Settings says "Telegram isn't set up on this server yet", the Post button is hidden, and `remote-install.sh` logs `WARNING: TELEGRAM_BOT_TOKEN is not set …` and still deploys; it never writes or prints the token. |
 | `TELEGRAM_API_BASE` | `https://api.telegram.org` | The test seam. **Never set it on the box:** production refuses to start with any other value (`TELEGRAM_API_BASE must be https://api.telegram.org when ENVIRONMENT=production`). |
-| `TELEGRAM_QUIET_HOURS` | `22-09` | Whole hours in `TEAM_TZ` (Moscow) when DMs wait for the morning. The team report is never held. |
-| `TELEGRAM_DM_MIN_INTERVAL_SECONDS` | `60` | At most one DM per chat in this window; the rest join the next digest. |
-| `TELEGRAM_DM_MAX_AGE` | 6 h | Bell notices older than this are not sent (so an outage never floods anyone). Seconds or ISO 8601. |
-| `TELEGRAM_SENDS_PER_TICK`, `TELEGRAM_STEP_DEADLINE_SECONDS`, `TELEGRAM_TEXT_BUDGET` | `10`, `15`, `4000` | Sends per tick, the Telegram step's time budget per tick, and the message size in UTF-16 units. Leave them unset. |
+| `TELEGRAM_QUIET_HOURS` | `22-09` | Whole hours in `TEAM_TZ` (Moscow) when DMs wait for the morning, written `start-end` (`22-08`, never `22:00-08:00`). An empty value (`TELEGRAM_QUIET_HOURS=`) turns the quiet hours **off**. The team report is never held. |
+| `TELEGRAM_DM_MIN_INTERVAL_SECONDS` | `60` | At most one DM per chat in this window (1..3600); the rest join the next digest. |
+| `TELEGRAM_DM_MAX_AGE` | 6 h | Bell notices older than this are not sent, and a queued DM that has been due for longer than this fails `expired` (so an outage, or turning Telegram back on, never floods anyone). Seconds or ISO 8601. |
+| `TELEGRAM_SENDS_PER_TICK`, `TELEGRAM_STEP_DEADLINE_SECONDS`, `TELEGRAM_TEXT_BUDGET` | `10`, `15`, `4000` | Sends per tick (1..50), the Telegram step's time budget per tick (12..28 s: a send needs 10 s; with `OUTBOX_STEP_DEADLINE_SECONDS`, default 20, at most 40 s together, because the worker heartbeat goes stale after 60 s), and the message size in UTF-16 units (500..4096). Leave them unset. |
+
+**A blank value means the default.** `KEY=` with nothing after it gives the default for every key above except two: `TELEGRAM_QUIET_HOURS=` turns the quiet hours off, and `TELEGRAM_BOT_TOKEN=` turns Telegram off. A **malformed** value (`TELEGRAM_QUIET_HOURS=22:00-08:00`, a budget of `5000`, a deadline of `30`) is still refused at start: migrate, the api and the worker exit and the site answers 502. The error names the setting, never its value. So check the env file before you recreate (below).
 
 **The token reaches the box piped, never echoed.** The lead keeps the production token in `~/.ulbi/telegram-key` on the Mac (one line, mode 600, outside the repo). Pipe it into the env file the same way as the Resend key, so it is never on a command line, in a process list or in a terminal. The Mac side refuses a token file that is not mode 600 (`chmod 600 ~/.ulbi/telegram-key`); the remote side checks `RELEASE`, then the token's shape (digits, a colon, 30 or more of `A-Z a-z 0-9 _ -`: two tokens glued together during a rotation, or a value with `"`, `'`, `#` or `$` that Compose would strip or expand, is refused), replaces the line and recreates the api and the worker (the ui follows a recreated api, see "Worker and migrations"):
 
@@ -245,12 +247,12 @@ if [ "$(stat -f %Lp ~/.ulbi/telegram-key)" = 600 ]; then tr -d '[:space:]' < ~/.
 else echo "First: chmod 600 ~/.ulbi/telegram-key"; fi
 ```
 
-After any later change to the Telegram keys, recreate the same two services in the box shell:
+After any later change to the Telegram keys, recreate the same two services in the box shell. The first command loads the settings from the edited env file in a throwaway container while the running api and worker keep serving; only if they load does the recreate run (a refused value prints the setting's name and changes nothing):
 
 ```bash
 unset DC; export RELEASE="$(sed -n 's/^RELEASE=//p' /etc/ulbi-tracker/release.env)"
 : "${RELEASE:?release.env names no release, stop}"; DC="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file /etc/ulbi-tracker/ulbi-tracker.env"
-$DC up -d --no-build --force-recreate api worker && $DC restart ui
+$DC run --rm --no-deps -T migrate python -c "import src.core.config" && $DC up -d --no-build --force-recreate api worker && $DC restart ui
 ```
 
 **Checks after the token is in:**
