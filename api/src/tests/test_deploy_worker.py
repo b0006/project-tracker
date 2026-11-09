@@ -825,12 +825,55 @@ def _leak_check_block() -> str:
 
 def test_the_leak_check_counts_the_secret_from_a_temp_file_never_from_argv():
     """WR-04: `grep -c "api.telegram.org/bot"` missed a token logged without the host and
-    flagged `bot[redacted]` (the backstop working) as a leak; it also read only the worker."""
+    flagged `bot[redacted]` (the backstop working) as a leak; it also read only the worker.
+    R2-WR-01: each count is taken only when `docker compose logs` itself succeeded."""
     block = _leak_check_block()
     assert "api.telegram.org/bot" not in block
     assert "for c in worker api migrate" in block and 'grep -cF -f "$k"' in block
     assert 'rm -f "$k"' in block and "bot\\[redacted\\]" in block
+    assert block.count('exit "${PIPESTATUS[0]}"') == 2 and block.count("LOGS FAILED") == 2
     assert "echo $" not in block and "$(cat" not in block  # nothing prints the pattern
+
+
+def _leak_check_docker(tmp_path: Path, logs: dict[str, str] | None, *, fail: str = "") -> Path:
+    """A stub `docker` for the leak check: `logs` serves each container's log from a file; with
+    `fail` set, every call prints that error on stderr and exits 1, the way compose does."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name, text in (logs or {}).items():
+        (tmp_path / f"{name}.log").write_text(text, encoding="utf-8")
+    docker = bin_dir / "docker"
+    if fail:
+        docker.write_text(f'#!/bin/sh\necho "{fail}" >&2\nexit 1\n', encoding="utf-8")
+    else:
+        docker.write_text(
+            "#!/bin/sh\n"
+            'for a; do last="$a"; done\n'
+            f'case "$*" in *" logs --no-color worker api") cat "{tmp_path}/worker.log" '
+            f'"{tmp_path}/api.log" ;;\n'
+            f'  *" logs --no-color "*) cat "{tmp_path}/$last.log" ;; esac\n',
+            encoding="utf-8",
+        )
+    docker.chmod(0o755)
+    return bin_dir
+
+
+def _run_leak_check(
+    tmp_path: Path, bin_dir: Path, *, quoted: bool = False, interactive: bool = False
+) -> subprocess.CompletedProcess:
+    env_file = tmp_path / "ulbi-tracker.env"
+    value = f'"{FAKE_TG_TOKEN}"' if quoted else FAKE_TG_TOKEN
+    env_file.write_text(f"JWT_SECRET=x\nTELEGRAM_BOT_TOKEN={value}\n", encoding="utf-8")
+    script = _leak_check_block().replace(BOX_ENV, str(env_file))
+    argv = ["bash", "--norc", "--noprofile", "-i"] if interactive else ["bash", "-c", script]
+    return subprocess.run(
+        argv,
+        input=script if interactive else None,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env={"PATH": f"{bin_dir}:/usr/bin:/bin", "TMPDIR": str(tmp_path)},
+    )
 
 
 @needs_tools
@@ -842,36 +885,45 @@ def test_the_leak_check_finds_a_bare_secret_and_never_prints_it(tmp_path: Path, 
         "api": "INFO GET /api/v1/health 200\nHTTP Request: POST https://x/bot[redacted]/getMe\n",
         "migrate": "INFO  [alembic] upgrade\n",
     }
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    for name, text in logs.items():
-        (tmp_path / f"{name}.log").write_text(text, encoding="utf-8")
-    docker = bin_dir / "docker"
-    docker.write_text(
-        "#!/bin/sh\n"
-        '[ -n "$RELEASE" ] || exit 9\n'
-        'for a; do last="$a"; done\n'
-        f'case "$*" in *" logs --no-color worker api") cat "{tmp_path}/worker.log" '
-        f'"{tmp_path}/api.log" ;;\n'
-        f'  *" logs --no-color "*) cat "{tmp_path}/$last.log" ;; esac\n',
-        encoding="utf-8",
-    )
-    docker.chmod(0o755)
-    env_file, rel = tmp_path / "ulbi-tracker.env", tmp_path / "release.env"
-    value = f'"{FAKE_TG_TOKEN}"' if quoted else FAKE_TG_TOKEN
-    env_file.write_text(f"JWT_SECRET=x\nTELEGRAM_BOT_TOKEN={value}\n", encoding="utf-8")
-    rel.write_text("RELEASE=20261109-120000-abc1234\n", encoding="utf-8")
-    script = _leak_check_block().replace(BOX_ENV, str(env_file)).replace(BOX_RELEASE, str(rel))
-    r = subprocess.run(
-        ["bash", "-c", script],
-        capture_output=True,
-        text=True,
-        timeout=30,
-        env={"PATH": f"{bin_dir}:/usr/bin:/bin", "TMPDIR": str(tmp_path)},
-    )
+    r = _run_leak_check(tmp_path, _leak_check_docker(tmp_path, logs), quoted=quoted)
     assert r.stdout.splitlines() == ["worker: 2", "api: 0", "migrate: 0", "redacted: 1"], r
     assert secret not in r.stdout + r.stderr
     assert not [p for p in tmp_path.iterdir() if p.name.startswith("tmp")]  # temp file gone
+
+
+def test_the_leak_check_does_not_need_a_release():
+    """R2-WR-01: `logs` needs no release, so gating it on release.env only added a way to fail;
+    pasted into the interactive box shell, the lines after a refused release still ran with
+    `$DC` unset and counted `logs: command not found` as 0."""
+    block = _leak_check_block()
+    assert BOX_RELEASE not in block and "RELEASE" not in block
+    assert "$DC " not in block
+
+
+@needs_tools
+@pytest.mark.parametrize("interactive", [False, True], ids=["script", "pasted"])
+@pytest.mark.parametrize(
+    "docker",
+    ["fails", "missing"],
+)
+def test_a_failed_logs_call_is_never_read_as_a_pass(tmp_path: Path, docker: str, interactive: bool):
+    """R2-WR-01: a broken `current` symlink, a Docker daemon problem or no docker at all printed
+    `worker: 0` … `redacted: 0`, which the runbook calls the passing result."""
+    if docker == "fails":
+        bin_dir = _leak_check_docker(tmp_path, None, fail="open compose.yml: no such file")
+    else:
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        if Path("/usr/bin/docker").exists() or Path("/bin/docker").exists():
+            pytest.skip("this runner has a docker in /usr/bin or /bin")
+    r = _run_leak_check(tmp_path, bin_dir, interactive=interactive)
+    lines = [ln for ln in r.stdout.splitlines() if ln.split(":")[0] in LEAK_LINES]
+    assert lines == [f"{c}: LOGS FAILED (not a pass)" for c in LEAK_LINES], r
+    assert not re.search(r"^\w+: 0$", r.stdout, re.M), r
+    assert not [p for p in tmp_path.iterdir() if p.name.startswith("tmp")]  # temp file gone
+
+
+LEAK_LINES = ("worker", "api", "migrate", "redacted")
 
 
 def test_the_key_change_recipes_load_the_settings_before_they_recreate():
