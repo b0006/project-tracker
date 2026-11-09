@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { configureStore } from '@reduxjs/toolkit'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App, Button, Form } from 'antd'
 import { Provider } from 'react-redux'
 import {
@@ -209,6 +209,11 @@ const renderCreate = (setup: Setup = {}, seed: PhaseRow[] = [...ROWS, ...BACKLOG
 
 const drawer = () => screen.findByRole('dialog')
 
+/** Lets every pending request, state update and confirm render land before a "nothing" check. */
+const flush = async () => {
+  for (let i = 0; i < 5; i += 1) await act(async () => {})
+}
+
 const pickOption = async (label: string, option: string) => {
   fireEvent.mouseDown(screen.getByLabelText(label))
   const found = await waitFor(() => {
@@ -297,6 +302,26 @@ describe('PhaseEditor: create (tracer)', () => {
     expect(screen.getByText('List what the phase covers.')).toBeInTheDocument()
     expect(screen.getByText('Pick an area.')).toBeInTheDocument()
     expect(writes).toEqual([])
+  })
+
+  it('cannot be closed while the create is in flight', async () => {
+    renderCreate({ write: 'pending' })
+    const dialog = await openCreate()
+    await fillRequired()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create phase' }))
+    await waitFor(() =>
+      expect(within(dialog).getByRole('button', { name: /Create phase/ })).toHaveClass(
+        'ant-btn-loading',
+      ),
+    )
+    expect(within(dialog).queryByRole('button', { name: 'Close' })).toBeNull()
+    expect(within(dialog).getByRole('button', { name: 'Discard draft' })).toBeDisabled()
+    fireEvent.keyDown(dialog, { key: 'Escape', code: 'Escape', keyCode: 27 })
+    fireEvent.click(document.querySelector('.ant-drawer-mask') as HTMLElement)
+    await flush()
+    expect(screen.queryByText('Discard your changes?')).toBeNull()
+    expect(document.querySelector('.ant-drawer-open')).not.toBeNull()
+    expect(writes).toHaveLength(1)
   })
 
   it('defaults to 1 on an empty roadmap', async () => {

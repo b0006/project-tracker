@@ -166,9 +166,13 @@ const EditorDrawer = ({ mode, phase, phases: seed = [], open, onClose }: Props) 
     return Object.keys(bodyDiff(toCreateBody(initial), toCreateBody(values))).length > 0
   }
 
-  /** Every close path (footer, ✕, Esc, the mask) asks first when something was typed (U18). */
+  /**
+   * Every close path (footer, ✕, Esc, the mask) asks first when something was typed (U18). None
+   * of them works while a save is in flight: a "discarded" create would still land and navigate,
+   * and a failed edit would report into a destroyed form.
+   */
   const requestClose = () => {
-    if (asking.current) return
+    if (asking.current || busy.current || saving) return
     if (!isDirty()) {
       onClose()
       return
@@ -345,6 +349,9 @@ const EditorDrawer = ({ mode, phase, phases: seed = [], open, onClose }: Props) 
       size={screens.md ? 640 : '100%'}
       open={open}
       onClose={requestClose}
+      closable={!saving}
+      keyboard={!saving}
+      mask={{ closable: !saving }}
       destroyOnHidden
       title={editing && base ? `Edit phase ${base.num}` : 'New phase'}
       footer={
