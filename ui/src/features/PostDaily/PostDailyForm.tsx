@@ -4,7 +4,7 @@ import type { TextAreaRef } from 'antd/es/input/TextArea'
 import {
   formatDayShort,
   formatTeamTime,
-  invalidateDailyReads,
+  invalidateDailyFeed,
   isAfterDueOnWeekday,
   teamToday,
   useGetMyDailyQuery,
@@ -542,9 +542,10 @@ export const PostDailyForm = ({ hidden = false }: { hidden?: boolean }) => {
     const active = document.activeElement
     if (hidden && active instanceof HTMLElement && card.current?.contains(active)) active.blur()
   }, [hidden])
-  // The tag refetches this form's query too; `refetch()` then waits for that same request.
+  // The feed reads (a day view, a history) by their own tag, this form by its own refetch: one
+  // `GET /daily/me`, whatever else is in flight.
   const reload = () => {
-    dispatch(invalidateDailyReads())
+    dispatch(invalidateDailyFeed())
     return refetch().unwrap()
   }
   return (

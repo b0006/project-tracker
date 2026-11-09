@@ -527,6 +527,42 @@ describe('PostDailyForm: reloading refreshes every daily read', () => {
     expect(gets()).toHaveLength(2)
   })
 
+  it('sends one GET /daily/me on Reload daily while another request is in flight (R3 IN-01)', async () => {
+    const { store } = renderForm(
+      [myDaily(post()), myDaily(post({ progress: 'Из MCP', revision: 5 }))],
+      [error(409, 'stale_daily', { revision: 5 })],
+    )
+    const historyGets = () => requests.filter((r) => r.method === 'GET' && r.path === '/daily/history')
+    // A history read whose first answer hangs: RTK delays tag invalidations while it is pending.
+    const answer = fetchMock.getMockImplementation()!
+    let release: (() => void) | undefined
+    fetchMock.mockImplementation(async (input: unknown) => {
+      const req = input as Request
+      if (new URL(req.url).pathname.endsWith('/daily/history') && release === undefined) {
+        requests.push({ method: 'GET', path: '/daily/history', body: null })
+        return new Promise<Response>((resolve) => {
+          release = () => resolve(json(200, { items: [], next_before: null }))
+        })
+      }
+      return answer(input)
+    })
+    act(() => {
+      store.dispatch(trackerApi.endpoints.getDailyHistory.initiate({ user: 'me' }))
+    })
+    await waitFor(() => expect(release).toBeDefined())
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Help' }), {
+      target: { value: 'x' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save daily' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Reload daily' }))
+    await waitFor(() => expect(field('Progress')).toHaveValue('Из MCP'))
+    release?.()
+    // The delayed feed invalidation lands: the history refetches, the form does not again.
+    await waitFor(() => expect(historyGets()).toHaveLength(2))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(gets()).toHaveLength(2)
+  })
+
   it('refetches the day view too when the team day turns before a save', async () => {
     const nextDay = myDaily(null, { day: '2026-11-12', due_at: '2026-11-12T10:00:00Z' })
     const { store } = renderForm([myDaily(post()), nextDay])
