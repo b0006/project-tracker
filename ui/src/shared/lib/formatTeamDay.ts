@@ -16,7 +16,13 @@ const WEEKDAY_MONTH_DAY = new Intl.DateTimeFormat('en-US', {
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
-const parseDay = (value: string): Date | null => {
+/**
+ * A server `YYYY-MM-DD` day (already a TEAM_TZ day) as a UTC midnight `Date`, so the browser's
+ * zone never shifts it; null for a malformed or impossible day. The one day parser of the team
+ * views: `entities/Daily` builds its day helpers on it (it lives here because `shared` cannot
+ * import an entity).
+ */
+export const parseTeamDay = (value: string): Date | null => {
   const parts = value.split('-')
   if (parts.length !== 3 || parts.some((p) => !/^\d+$/.test(p))) return null
   const [y, m, d] = parts.map(Number)
@@ -29,9 +35,9 @@ const parseDay = (value: string): Date | null => {
 }
 
 export const formatTeamDay = (date: string, today: string): string => {
-  const day = parseDay(date)
+  const day = parseTeamDay(date)
   if (!day) return date
-  const now = parseDay(today)
+  const now = parseTeamDay(today)
   if (now) {
     const diff = Math.round((now.getTime() - day.getTime()) / DAY_MS)
     if (diff === 0) return 'today'

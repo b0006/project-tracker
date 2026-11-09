@@ -24,6 +24,7 @@ export {
   isAfterDueOnWeekday,
   isDay,
   isPastDue,
+  isWeekday,
   MIN_DAY,
   shiftDay,
   teamToday,

@@ -5,6 +5,7 @@ import {
   DailyPostBody,
   formatDayShort,
   formatTeamTime,
+  isWeekday,
   shiftDay,
   useGetDailyHistoryQuery,
   useGetMyDailyQuery,
@@ -29,12 +30,6 @@ const historyArgs = (user: string, before?: string) =>
 /** A 404 `not_found` from the server: an unknown person or the system account. */
 const isNotFound = (error: unknown) =>
   getErrorCode(error) === 'not_found' || (error as { status?: unknown } | undefined)?.status === 404
-
-// Mon..Fri for a server `YYYY-MM-DD` (already a TEAM_TZ day, read as UTC so no zone shifts it).
-const isWeekday = (day: string) => {
-  const weekday = new Date(`${day}T00:00:00Z`).getUTCDay()
-  return weekday >= 1 && weekday <= 5
-}
 
 type Row = { kind: 'post'; post: DailyPost } | { kind: 'gap'; day: string }
 

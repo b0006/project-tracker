@@ -4,6 +4,7 @@ import {
   formatTeamTime,
   isAfterDueOnWeekday,
   isDay,
+  isWeekday,
   shiftDay,
   teamToday,
   teamZoneLabel,
@@ -137,5 +138,17 @@ describe('teamToday', () => {
     const at = new Date('2026-11-11T21:30:00Z')
     expect(teamToday(undefined, at)).toBe('2026-11-11')
     expect(teamToday('Mars/Olympus_Mons', at)).toBe('2026-11-11')
+  })
+})
+
+describe('isWeekday', () => {
+  it('is Monday to Friday of the server day, whatever the browser zone', () => {
+    process.env.TZ = 'Pacific/Kiritimati'
+    expect(isWeekday('2026-11-09')).toBe(true) // Monday
+    expect(isWeekday('2026-11-13')).toBe(true) // Friday
+    expect(isWeekday('2026-11-14')).toBe(false) // Saturday
+    expect(isWeekday('2026-11-15')).toBe(false) // Sunday
+    expect(isWeekday('2026-02-30')).toBe(false)
+    expect(isWeekday('nope')).toBe(false)
   })
 })

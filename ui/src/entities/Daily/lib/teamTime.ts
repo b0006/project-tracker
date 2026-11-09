@@ -1,3 +1,5 @@
+import { parseTeamDay } from '@/shared/lib/formatTeamDay'
+
 /**
  * Daily times in team time (D-11, UI-SPEC U12). The server sends the team's IANA zone (`tz`, the
  * `TEAM_TZ` name) with every daily read, and every daily time is shown in it, so a teammate whose
@@ -63,19 +65,6 @@ const WEEKDAY_MONTH_DAY = new Intl.DateTimeFormat('en-US', {
   timeZone: 'UTC',
 })
 
-// A server `YYYY-MM-DD` day (already in TEAM_TZ) as a UTC date, so the browser's zone never
-// shifts it (the `formatTeamDay` rule); null for a malformed or impossible day.
-const parseDay = (value: string): Date | null => {
-  const parts = value.split('-')
-  if (parts.length !== 3 || parts.some((p) => !/^\d+$/.test(p))) return null
-  const [y, m, d] = parts.map(Number)
-  const date = new Date(Date.UTC(y, m - 1, d))
-  if (date.getUTCFullYear() !== y || date.getUTCMonth() !== m - 1 || date.getUTCDate() !== d) {
-    return null
-  }
-  return date
-}
-
 /**
  * The first day the server answers (`daily_service.MIN_DAY`): an earlier `?day=` or picked day is
  * a typo (a year typed half-way, `0202`), never a day to ask for.
@@ -84,19 +73,19 @@ export const MIN_DAY = '2000-01-01'
 
 /** True for a strict `YYYY-MM-DD` that names a real date (`2026-11-10`, never `2026-13-40`). */
 export const isDay = (value: string): boolean =>
-  /^\d{4}-\d{2}-\d{2}$/.test(value) && parseDay(value) !== null
+  /^\d{4}-\d{2}-\d{2}$/.test(value) && parseTeamDay(value) !== null
 
 /** The `YYYY-MM-DD` `days` days after `day` (negative: before), in calendar days; `day` itself
  * when it is malformed. */
 export const shiftDay = (day: string, days: number): string => {
-  const date = parseDay(day)
+  const date = parseTeamDay(day)
   if (!date) return day
   return new Date(date.getTime() + days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
 }
 
 /** A server day as `Wed, Nov 11`; a malformed day comes back unchanged. */
 export const formatDayShort = (day: string): string => {
-  const date = parseDay(day)
+  const date = parseTeamDay(day)
   return date ? WEEKDAY_MONTH_DAY.format(date) : day
 }
 
@@ -104,6 +93,12 @@ export const formatDayShort = (day: string): string => {
 export const isPastDue = (dueAt: string, now: Date = new Date()): boolean => {
   const due = new Date(dueAt).getTime()
   return !Number.isNaN(due) && now.getTime() >= due
+}
+
+/** True for a server day that falls Monday to Friday (false for a malformed one). */
+export const isWeekday = (day: string): boolean => {
+  const weekday = parseTeamDay(day)?.getUTCDay()
+  return weekday !== undefined && weekday >= 1 && weekday <= 5
 }
 
 /**
@@ -116,9 +111,5 @@ export const isAfterDueOnWeekday = (
   dueAt: string,
   now: Date = new Date(),
 ): boolean => {
-  const date = parseDay(day)
-  const due = new Date(dueAt).getTime()
-  if (!date || Number.isNaN(due)) return false
-  const weekday = date.getUTCDay()
-  return weekday >= 1 && weekday <= 5 && now.getTime() >= due
+  return isWeekday(day) && isPastDue(dueAt, now)
 }
