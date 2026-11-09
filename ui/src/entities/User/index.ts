@@ -34,6 +34,7 @@ export {
   CONTACT_FIELD_OF_CODE,
 } from './lib/contactRules'
 export type { ContactValues } from './lib/contactRules'
+export { profileZoneOf } from './lib/profileZone'
 // Auth + users endpoints are generated from the OpenAPI schema (D-33). Hook names follow the
 // backend handler names; run `npm run codegen` after changing an endpoint.
 export {

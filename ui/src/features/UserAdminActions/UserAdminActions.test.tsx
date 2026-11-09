@@ -7,6 +7,7 @@ import type { User } from '@/entities/User'
 import { ContactDetailsModal } from './ContactDetailsModal'
 import { GitHubHandleModal } from './GitHubHandleModal'
 import { SignInLinkReveal } from './SignInLinkReveal'
+import { TimeZoneModal } from './TimeZoneModal'
 import { UserAdminActions } from './UserAdminActions'
 
 const resetPassword = vi.fn()
@@ -715,6 +716,18 @@ describe('UserAdminActions', () => {
     }
     const save = (dialog: HTMLElement) =>
       fireEvent.click(within(dialog).getByRole('button', { name: 'Save time zone' }))
+    // Esc is read straight off the modal (as for Email and Telegram): opened from the row menu,
+    // jsdom's portal stack never hands Esc to any modal, so a menu-opened Esc check would be vacuous.
+    const onClose = vi.fn()
+    const renderZoneModal = async (target: User) => {
+      render(
+        <App>
+          <TimeZoneModal user={target} open onClose={onClose} />
+        </App>,
+      )
+      expect(await screen.findByText(`Time zone for ${target.name}`)).toBeInTheDocument()
+      return screen.getByText(`Time zone for ${target.name}`).closest('.ant-modal') as HTMLElement
+    }
     const onNewYork = () => user({ timezone: 'America/New_York', timezone_is_default: false })
     const onDefault = () => user({ timezone: 'Europe/Moscow', timezone_is_default: true })
 
@@ -754,6 +767,17 @@ describe('UserAdminActions', () => {
       const dialog = await openZone(onDefault())
       expect(shownZone(dialog)).toBeNull()
       expect(within(zoneItem(dialog)).getByText('Team default: Europe/Moscow (UTC+3)')).toBeInTheDocument()
+    })
+
+    it('names the team zone from the server, never a literal (U8): a team on Yekaterinburg', async () => {
+      zoneList = { data: { ...ZONE_FIXTURE, team_timezone: 'Asia/Yekaterinburg' }, isLoading: false, isError: false }
+      const dialog = await openZone(user({ timezone: 'Asia/Yekaterinburg', timezone_is_default: true }))
+      expect(
+        within(zoneItem(dialog)).getByText(
+          "Boris's meeting times and reminders use this zone. Team deadlines stay on Yekaterinburg time.",
+        ),
+      ).toBeInTheDocument()
+      expect(within(zoneItem(dialog)).getByText('Team default: Asia/Yekaterinburg (UTC+5)')).toBeInTheDocument()
     })
 
     it('picking Asia/Kolkata and saving sends exactly {timezone}, toasts and closes', async () => {
@@ -834,18 +858,18 @@ describe('UserAdminActions', () => {
 
     it('while the save is in flight Esc does not close it and Close without saving is locked', async () => {
       patchLoading = true
-      const dialog = await openZone(onDefault())
+      const dialog = await renderZoneModal(onDefault())
       expect(dialog.querySelector('.ant-modal-close')).toBeNull()
       expect(within(dialog).getByRole('button', { name: 'Close without saving' })).toBeDisabled()
       fireEvent.keyDown(window, { key: 'Escape' })
       await new Promise((r) => setTimeout(r, 20))
-      expect(screen.getByText('Time zone for Boris')).toBeInTheDocument()
+      expect(onClose).not.toHaveBeenCalled()
     })
 
     it('Esc closes it while idle', async () => {
-      await openZone(onDefault())
+      await renderZoneModal(onDefault())
       fireEvent.keyDown(window, { key: 'Escape' })
-      await waitFor(() => expect(onlyIfOpen('Time zone for Boris')).toBeNull())
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
     })
   })
 
