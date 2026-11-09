@@ -10,6 +10,14 @@ from .daily import DailyPost, DailyPostTicket
 from .doc import DocComment, DocPage, DocPageVersion, DocSection
 from .event import ActivityEvent
 from .github import GithubDelivery, GithubUnmappedAccount, TicketGitLink
+from .meeting import (
+    Meeting,
+    MeetingAttendee,
+    MeetingChange,
+    MeetingException,
+    MeetingOccurrenceNote,
+    MeetingRsvp,
+)
 from .notification import Notification
 from .outbound_email import OutboundEmail
 from .report import WeeklyReport, WeeklyReportSubmission
@@ -41,6 +49,12 @@ __all__ = [
     "DocSection",
     "GithubDelivery",
     "GithubUnmappedAccount",
+    "Meeting",
+    "MeetingAttendee",
+    "MeetingChange",
+    "MeetingException",
+    "MeetingOccurrenceNote",
+    "MeetingRsvp",
     "Notification",
     "OutboundEmail",
     "OutboundTelegram",

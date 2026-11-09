@@ -88,6 +88,17 @@ DOCS_TRIGGERS = {
 _STEM_TRIGGERS = {"doc_sections_stem_ai", "doc_sections_stem_ad", "doc_sections_stem_au"}
 # The flow migration (5.4): the settings history is append-only. A downgrade below it drops these.
 FLOW_TRIGGERS = {"team_settings_changes_no_update", "team_settings_changes_no_delete"}
+# The calendar migration (Phase 7): the meeting history is append-only. A downgrade below it drops
+# these; CAL_TABLES are its tables.
+CAL_TRIGGERS = {"meeting_changes_no_update", "meeting_changes_no_delete"}
+CAL_TABLES = {
+    "meetings",
+    "meeting_attendees",
+    "meeting_exceptions",
+    "meeting_rsvps",
+    "meeting_occurrence_notes",
+    "meeting_changes",
+}
 
 
 def _alembic(db: Path, *args: str) -> subprocess.CompletedProcess:
@@ -475,7 +486,10 @@ def test_0009_downgrade_drops_only_the_cycle_schema(db: Path):
     assert not {"cycles", "cycle_tickets"} & _names(db, "table")
     assert "cycle_id" not in _columns(db, "tickets")
     assert "ix_tickets_cycle_id" not in _names(db, "index")
-    assert _names(db, "trigger") == triggers - APPEND_ONLY_TRIGGERS - DOCS_TRIGGERS - FLOW_TRIGGERS
+    assert (
+        _names(db, "trigger")
+        == triggers - APPEND_ONLY_TRIGGERS - DOCS_TRIGGERS - FLOW_TRIGGERS - CAL_TRIGGERS
+    )
     assert _q(db, "SELECT username FROM users ORDER BY username") == [("andrew",), ("github",)]
 
     _ok(db, "upgrade", "head")
@@ -547,7 +561,10 @@ def test_0010_downgrade_drops_only_the_watermark(db: Path):
 
     assert _version(db) == "0009"
     assert "ticket_key_watermark" not in _names(db, "table")
-    assert _names(db, "trigger") == triggers - APPEND_ONLY_TRIGGERS - DOCS_TRIGGERS - FLOW_TRIGGERS
+    assert (
+        _names(db, "trigger")
+        == triggers - APPEND_ONLY_TRIGGERS - DOCS_TRIGGERS - FLOW_TRIGGERS - CAL_TRIGGERS
+    )
     assert _q(db, "SELECT id, title FROM tickets") == [(1, "Kept")]
 
     _ok(db, "upgrade", "head")
@@ -862,7 +879,7 @@ def test_0012_downgrade_restores_notifications(db: Path):
     ]
     assert _q(db, "SELECT id, title FROM tickets") == [(1, "Kept")]
     assert _names(db, "index") >= NOTIFICATION_INDEXES
-    assert _names(db, "trigger") == triggers - DOCS_TRIGGERS - FLOW_TRIGGERS
+    assert _names(db, "trigger") == triggers - DOCS_TRIGGERS - FLOW_TRIGGERS - CAL_TRIGGERS
     with pytest.raises(sqlite3.IntegrityError, match="NOT NULL"):
         _exec(db, (_INSERT_NOTE, (1, None, "report_reminder")))
     # The Phase 4 tables, indexes and users columns are gone; the system user row stays (events
@@ -970,7 +987,7 @@ def test_0013_downgrade_drops_only_the_docs_schema(db: Path):
     assert not [t for t in _names(db, "table") if t.startswith("doc_")]
     assert not DOCS_INDEXES & _names(db, "index")
     assert not DOCS_TRIGGERS & _names(db, "trigger")
-    assert _names(db, "trigger") == triggers - DOCS_TRIGGERS - FLOW_TRIGGERS
+    assert _names(db, "trigger") == triggers - DOCS_TRIGGERS - FLOW_TRIGGERS - CAL_TRIGGERS
     assert _names(db, "trigger") >= ALL_TRIGGERS | APPEND_ONLY_TRIGGERS
     assert _q(db, "SELECT id, title FROM tickets") == [(1, "Kept")]
 
@@ -1210,7 +1227,7 @@ def test_0015_downgrade_restores_0014(db: Path):
         ("zed",),
     ]
     assert _q(db, "SELECT id, title FROM tickets") == [(1, "Kept")]
-    assert _names(db, "trigger") == triggers - FLOW_TRIGGERS
+    assert _names(db, "trigger") == triggers - FLOW_TRIGGERS - CAL_TRIGGERS
     # The 0012 CHECK is back: an event-less member_joined is refused again.
     with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
         _exec(
@@ -1534,7 +1551,7 @@ def test_0017_downgrade_restores_0016(db: Path):
     ]
     assert _q(db, "SELECT id, title FROM tickets") == [(1, "Kept")]
     # The downgrade below the flow migration (Phase 5.4) also drops its append-only triggers.
-    assert _names(db, "trigger") == triggers - FLOW_TRIGGERS
+    assert _names(db, "trigger") == triggers - FLOW_TRIGGERS - CAL_TRIGGERS
     with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
         _exec(db, (_INSERT_EVENTLESS_WATCHING, ()))
 
@@ -2028,7 +2045,8 @@ def test_constraints(db: Path):
     _exec(db, (insert_with_role, ("okay", "lead")))
 
 
-# ── Calendar (Phase 7): users.timezone; the later Phase 7 plans extend these tests ─────────────
+# ── Calendar (Phase 7): users.timezone and the meeting tables; the later Phase 7 plans extend
+# these tests ─────────────
 # These tests use only HEAD and CAL_PREV (read from `*_calendar.py`).
 
 
@@ -2053,7 +2071,7 @@ def test_calendar_migration_adds_and_drops_users_timezone(db: Path):
     assert (col[2], col[3], col[4]) == ("VARCHAR(64)", 0, None)
     # Existing rows read NULL (the team default): no backfill.
     assert _q(db, "SELECT DISTINCT timezone FROM users") == [(None,)]
-    assert _names(db, "trigger") == triggers
+    assert _names(db, "trigger") == triggers | CAL_TRIGGERS
     assert _q(db, "SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH 'Kept'") == [(1,)]
     _exec(db, ("UPDATE users SET timezone = 'Asia/Kolkata' WHERE username = 'andrew'", ()))
 
@@ -2067,3 +2085,60 @@ def test_calendar_migration_adds_and_drops_users_timezone(db: Path):
     _ok(db, "upgrade", HEAD)
     assert _version(db) == HEAD
     assert _q(db, "SELECT DISTINCT timezone FROM users") == [(None,)]
+
+
+def test_calendar_migration_creates_and_drops_the_meeting_tables(db: Path):
+    _ok(db, "upgrade", CAL_PREV)
+    _exec(db, (_INSERT_USER, ("andrew", "Andrew")), (_INSERT_TICKET, ("Kept ticket",)))
+    tables = _names(db, "table")
+    triggers = _names(db, "trigger")
+    assert not CAL_TABLES & tables
+
+    _ok(db, "upgrade", HEAD)
+
+    assert _names(db, "table") == tables | CAL_TABLES
+    assert _names(db, "trigger") == triggers | CAL_TRIGGERS
+    assert "ix_meeting_changes_meeting_id_id" in _names(db, "index")
+    assert "ix_meeting_attendees_user_id" in _names(db, "index")
+    assert _q(db, "SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH 'Kept'") == [(1,)]
+    # A series, its audit row, and the append-only triggers at work.
+    uid = _q(db, "SELECT id FROM users WHERE username = 'andrew'")[0][0]
+    _exec(
+        db,
+        (
+            "INSERT INTO meetings (title, kind, tz, start_local, duration_min, recurrence,"
+            " audience, organizer_id, created_at, updated_at)"
+            " VALUES ('Sync', 'sync', 'Europe/Berlin', '2026-10-15T20:00', 60, 'weekly', 'team',"
+            " ?, '2026-10-10', '2026-10-10')",
+            (uid,),
+        ),
+        (
+            "INSERT INTO meeting_changes (meeting_id, actor_id, kind, payload_json, created_at)"
+            " VALUES (1, ?, 'create', '{}', '2026-10-10')",
+            (uid,),
+        ),
+    )
+    for statement in ("UPDATE meeting_changes SET kind = 'edit'", "DELETE FROM meeting_changes"):
+        with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+            _exec(db, (statement, ()))
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        _exec(
+            db,
+            (
+                "INSERT INTO meeting_exceptions (meeting_id, occurrence_date, action, created_by,"
+                " created_at) VALUES (1, '2026-10-22', 'move', ?, '2026-10-10')",
+                (uid,),
+            ),
+        )
+
+    _ok(db, "downgrade", CAL_PREV)
+
+    assert _version(db) == CAL_PREV
+    assert _names(db, "table") == tables
+    assert _names(db, "trigger") == triggers
+    assert _q(db, "SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH 'Kept'") == [(1,)]
+
+    _ok(db, "upgrade", HEAD)
+    assert _version(db) == HEAD
+    assert _names(db, "table") == tables | CAL_TABLES
+    assert _names(db, "trigger") == triggers | CAL_TRIGGERS

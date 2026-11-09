@@ -1,0 +1,67 @@
+"""/api/v1 meeting calendar (Phase 7, CAL-01..CAL-03; D-08..D-16).
+
+A thin adapter over `meeting_service` (the same functions MCP, the ICS feed and the notify job
+use). Only a lead creates a meeting: the service checks `require_lead` before it reads the body,
+so a member's invalid body is still 403 `forbidden`. Every signed-in user reads the meetings
+they may see (D-09): a meeting they may not see answers 404 `not_found`, like one that does not
+exist. Handlers commit; the service only flushes.
+
+The handler names drive the generated hook names (`useCreateMeetingMutation`,
+`useListMeetingsQuery`, …). The service module is imported whole so a handler name never
+shadows a service function. Later plans add `/meetings/prefs` before the id routes.
+"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ...core.db import get_db
+from ...core.deps import get_current_user
+from ...models import User
+from ...schemas.meeting import (
+    MeetingCreate,
+    MeetingOccurrence,
+    MeetingSeries,
+    occurrence_out,
+    series_out,
+)
+from ...services import meeting_service
+
+router = APIRouter()
+
+
+@router.post("/meetings", status_code=201, response_model=MeetingSeries)
+async def create_meeting(
+    body: MeetingCreate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> MeetingSeries:
+    """Create a meeting (lead only): once, weekly or every two weeks, for the team or selected
+    people, stored as the organizer's wall time in `tz` (default: your own zone). Answers the
+    series with `revision` 1 and its next occurrences."""
+    meeting = await meeting_service.create_meeting(db, actor=current_user, data=body.model_dump())
+    view = await meeting_service.series_view(db, actor=current_user, meeting=meeting)
+    await db.commit()
+    return series_out(view)
+
+
+@router.get("/meetings", response_model=list[MeetingOccurrence])
+async def list_meetings(
+    from_: str | None = Query(
+        None,
+        alias="from",
+        description="YYYY-MM-DD (midnight in your zone) or an instant with Z or an offset",
+    ),
+    to: str | None = Query(
+        None, description="YYYY-MM-DD (that day included) or an instant with Z or an offset"
+    ),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[MeetingOccurrence]:
+    """The occurrences you may see in the window, sorted by start. Default: from yesterday to
+    14 days from today in your zone; at most 92 days, else 422 `invalid_range`."""
+    views = await meeting_service.list_occurrences(
+        db, actor=current_user, from_raw=from_, to_raw=to
+    )
+    return [occurrence_out(v) for v in views]

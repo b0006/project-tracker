@@ -6,6 +6,7 @@ export const addTagTypes = [
   "docs",
   "github",
   "team",
+  "meetings",
   "meta",
   "roadmap",
   "reports",
@@ -379,6 +380,27 @@ const injectedRtkApi = api
       getMyWork: build.query<GetMyWorkApiResponse, GetMyWorkApiArg>({
         query: () => ({ url: `/me/work` }),
         providesTags: ["team"],
+      }),
+      listMeetings: build.query<ListMeetingsApiResponse, ListMeetingsApiArg>({
+        query: (queryArg) => ({
+          url: `/meetings`,
+          params: {
+            from: queryArg["from"],
+            to: queryArg.to,
+          },
+        }),
+        providesTags: ["meetings"],
+      }),
+      createMeeting: build.mutation<
+        CreateMeetingApiResponse,
+        CreateMeetingApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/meetings`,
+          method: "POST",
+          body: queryArg.meetingCreate,
+        }),
+        invalidatesTags: ["meetings"],
       }),
       listTimezones: build.query<ListTimezonesApiResponse, ListTimezonesApiArg>(
         {
@@ -949,6 +971,19 @@ export type MapUnmappedAccountApiArg = {
 export type GetMyWorkApiResponse =
   /** status 200 Successful Response */ MyWorkResponse;
 export type GetMyWorkApiArg = void;
+export type ListMeetingsApiResponse =
+  /** status 200 Successful Response */ MeetingOccurrence[];
+export type ListMeetingsApiArg = {
+  /** YYYY-MM-DD (midnight in your zone) or an instant with Z or an offset */
+  from?: string | null;
+  /** YYYY-MM-DD (that day included) or an instant with Z or an offset */
+  to?: string | null;
+};
+export type CreateMeetingApiResponse =
+  /** status 201 Successful Response */ MeetingSeries;
+export type CreateMeetingApiArg = {
+  meetingCreate: MeetingCreate;
+};
 export type ListTimezonesApiResponse =
   /** status 200 Successful Response */ TimezoneListResponse;
 export type ListTimezonesApiArg = void;
@@ -1782,6 +1817,76 @@ export type MyWorkResponse = {
   waiting_on_you: MentionRow[];
   wip: MyWip;
 };
+export type RsvpCounts = {
+  cant: number;
+  going: number;
+  maybe: number;
+  none: number;
+};
+export type MeetingOccurrence = {
+  call_url: string | null;
+  doc_path: string | null;
+  duration_min: number;
+  end: string;
+  is_attendee: boolean;
+  kind: string;
+  meeting_id: number;
+  moved_from: string | null;
+  my_rsvp: string | null;
+  notes_path: string | null;
+  occurrence_date: string;
+  recurrence: string;
+  rsvp_counts: RsvpCounts;
+  start: string;
+  start_local: string;
+  status: string;
+  title: string;
+  tz: string;
+};
+export type MeetingPerson = {
+  avatar_color: string | null;
+  id: number;
+  name: string;
+  username: string;
+};
+export type MeetingSeries = {
+  agenda_md: string;
+  attendees: MeetingPerson[];
+  audience: string;
+  call_url: string | null;
+  cancelled_at: string | null;
+  cancelled_by: MeetingPerson | null;
+  created_at: string;
+  doc_path: string | null;
+  duration_min: number;
+  id: number;
+  kind: string;
+  next_occurrences: MeetingOccurrence[];
+  organizer: MeetingPerson;
+  recurrence: string;
+  revision: number;
+  start_local: string;
+  title: string;
+  tz: string;
+  until_date: string | null;
+  updated_at: string;
+};
+export type MeetingCreate = {
+  agenda_md?: string | null;
+  attendee_ids?: number[] | null;
+  audience?: string | null;
+  call_url?: string | null;
+  doc_path?: string | null;
+  duration_min?: number | null;
+  kind?: string | null;
+  recurrence?: string | null;
+  /** YYYY-MM-DDTHH:MM in `tz` */
+  start_local?: string | null;
+  title?: string | null;
+  tz?: string | null;
+  /** YYYY-MM-DD, inclusive */
+  until_date?: string | null;
+};
 export type TimezoneOption = {
   name: string;
   utc_offset_minutes: number;
@@ -2541,6 +2646,9 @@ export const {
   useMapUnmappedAccountMutation,
   useGetMyWorkQuery,
   useLazyGetMyWorkQuery,
+  useListMeetingsQuery,
+  useLazyListMeetingsQuery,
+  useCreateMeetingMutation,
   useListTimezonesQuery,
   useLazyListTimezonesQuery,
   useListPhasesQuery,

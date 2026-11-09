@@ -1,0 +1,630 @@
+"""The meeting calendar (Phase 7, CAL-01..CAL-03; D-08..D-16, D-33..D-35, A20, A22): the one
+meeting read model and write path for REST, MCP, the ICS feed and the notify job.
+
+A meeting is a series stored in the organizer's zone (`start_local` + `tz`, never a UTC start)
+and expanded on read by `core/recurrence` into UTC occurrences keyed by their original local
+date. Only a lead writes (`require_lead(actor)` is the first statement of every write, before
+the body is validated or a meeting looked up). Every write records one append-only
+`meeting_changes` row in the same flush (D-11); a meeting write is never a ticket event, so
+nothing here calls the ticket event logger or writes an activity event or a bell notice (D-34).
+
+Visibility (D-09) is one clause, `visible_clause(actor)`, used by every read: a lead (and the
+CLI) sees every meeting, anyone else a `team` meeting or a `selected` one they are listed in. A
+meeting the caller may not see answers exactly like one that does not exist (404 `not_found`).
+The audience of a `team` meeting is every active non-system user at read time; a `selected`
+meeting's is its listed people who are still active (the system user is never an attendee).
+
+Services flush, adapters commit. This module imports only `core`, `models`, `authz` and
+`sqlalchemy` at the top, never another service (`docs_service` is imported inside the functions
+that need it, the `cycle_service` precedent), so the worker and MCP can import it without a
+cycle.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, time, timedelta
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import exists, or_, select, true
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
+
+from ..core import recurrence, timezones
+from ..core.config import settings
+from ..core.errors import UnprocessableError
+from ..models import (
+    Meeting,
+    MeetingAttendee,
+    MeetingChange,
+    MeetingException,
+    MeetingOccurrenceNote,
+    MeetingRsvp,
+    User,
+)
+from .authz import Actor, SystemActor, is_lead, require_lead
+
+KINDS = ("intro", "sync", "retro", "demo", "rehearsal", "one_on_one", "other")
+AUDIENCES = ("team", "selected")
+RESPONSES = ("going", "maybe", "cant")
+TITLE_MAX = 120
+AGENDA_MAX = 10_000
+CALL_URL_MAX = 500
+ATTENDEES_MAX = 50
+DURATION_MIN = 5
+DURATION_MAX = 480
+LIST_MAX_DAYS = 92
+NEXT_COUNT = 10
+# A cancelled series stays in lists, with status `cancelled`, this long after the cancel (D-16).
+CANCELLED_SHOWN = timedelta(days=7)
+# The default list window: from the day before today to 14 days after it, both days included.
+_DEFAULT_BACK_DAYS = 1
+_DEFAULT_SPAN_DAYS = 16
+
+# Dates a query or a body may name: strict `YYYY-MM-DD` (ASCII digits, then `fromisoformat`),
+# bounded far from `date.min` / `date.max` so every zone shift stays representable.
+_DATE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", re.ASCII)
+# An instant in a query: `YYYY-MM-DDTHH:MM[:SS[.ffffff]]` followed by `Z` or `±HH:MM`.
+_INSTANT_RE = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2}(\.[0-9]{1,6})?)?"
+    r"(Z|[+-][0-9]{2}:[0-9]{2})",
+    re.ASCII,
+)
+MIN_DATE = date(2000, 1, 1)
+MAX_DATE = date(9999, 1, 1)
+
+
+# ── Views ────────────────────────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class PersonView:
+    id: int
+    username: str
+    name: str
+    avatar_color: str | None
+
+
+@dataclass(frozen=True)
+class RsvpCountsView:
+    going: int
+    maybe: int
+    cant: int
+    none: int
+
+
+@dataclass(frozen=True)
+class OccurrenceView:
+    meeting_id: int
+    occurrence_date: date  # the original local date: the occurrence's key (D-13)
+    start: datetime  # UTC
+    end: datetime  # UTC
+    start_local: str  # the organizer's wall time, `YYYY-MM-DDTHH:MM`
+    tz: str  # the organizer's zone
+    title: str
+    kind: str
+    recurrence: str
+    duration_min: int  # this occurrence's (a move may change it)
+    call_url: str | None
+    status: str  # scheduled | moved | skipped (leads only) | cancelled
+    moved_from: datetime | None  # the original UTC start of a moved occurrence
+    my_rsvp: str | None
+    rsvp_counts: RsvpCountsView
+    notes_path: str | None
+    doc_path: str | None
+    is_attendee: bool
+
+
+@dataclass(frozen=True)
+class AttendeeView:
+    user: PersonView
+    response: str | None
+    reason: str | None
+
+
+@dataclass(frozen=True)
+class OccurrenceDetailView:
+    occurrence: OccurrenceView
+    agenda_md: str
+    organizer: PersonView
+    audience: str
+    until_date: date | None
+    revision: int
+    cancelled_at: datetime | None
+    cancelled_by: PersonView | None
+    attendees: tuple[AttendeeView, ...]
+
+
+@dataclass(frozen=True)
+class SeriesView:
+    id: int
+    title: str
+    kind: str
+    tz: str
+    start_local: str
+    duration_min: int
+    recurrence: str
+    until_date: date | None
+    audience: str
+    attendees: tuple[PersonView, ...]  # the selected people; empty for a `team` meeting
+    call_url: str | None
+    agenda_md: str
+    doc_path: str | None
+    organizer: PersonView
+    revision: int
+    cancelled_at: datetime | None
+    cancelled_by: PersonView | None
+    created_at: datetime
+    updated_at: datetime
+    next_occurrences: tuple[OccurrenceView, ...]
+
+
+def _person(user: User) -> PersonView:
+    return PersonView(
+        id=user.id, username=user.username, name=user.name, avatar_color=user.avatar_color
+    )
+
+
+def _roster_order(u: User) -> tuple[str, str]:
+    """Name order, the team views' roster order (copied, not imported: no service imports)."""
+    return (u.name.casefold(), u.username.casefold())
+
+
+# ── Small helpers ────────────────────────────────────────────────────────────
+
+
+def _at(now: datetime | None) -> datetime:
+    return now if now is not None else datetime.now(UTC)
+
+
+def _actor_id(actor: Actor) -> int | None:
+    return None if isinstance(actor, SystemActor) else actor.id
+
+
+def _sees_all(actor: Actor) -> bool:
+    return isinstance(actor, SystemActor) or is_lead(actor)
+
+
+def _zone_of(actor: Actor) -> str:
+    """The actor's effective zone (the team zone for the CLI)."""
+    if isinstance(actor, SystemActor):
+        return settings.TEAM_TZ
+    return timezones.effective(actor.timezone)[0]
+
+
+def visible_clause(actor: Actor) -> ColumnElement[bool]:
+    """The one visibility filter (D-09): leads and the CLI see every meeting, anyone else a
+    `team` meeting or a `selected` one that lists them. Put it in the WHERE of every read."""
+    if _sees_all(actor):
+        return true()
+    listed = exists().where(
+        MeetingAttendee.meeting_id == Meeting.id, MeetingAttendee.user_id == actor.id
+    )
+    return or_(Meeting.audience == "team", listed)
+
+
+def rule_of(meeting: Meeting) -> recurrence.SeriesRule:
+    """The pure series rule of a stored meeting."""
+    return recurrence.SeriesRule(
+        start_local=recurrence.parse_local(meeting.start_local),
+        tz=meeting.tz,
+        duration_min=meeting.duration_min,
+        recurrence=meeting.recurrence,
+        until_date=meeting.until_date,
+    )
+
+
+def _exception_rule(row: MeetingException) -> recurrence.ExceptionRule:
+    return recurrence.ExceptionRule(
+        occurrence_date=row.occurrence_date,
+        action=row.action,
+        start_local=recurrence.parse_local(row.start_local) if row.start_local else None,
+        duration_min=row.duration_min,
+    )
+
+
+# ── Create ───────────────────────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class _Fields:
+    title: str
+    kind: str
+    tz: str
+    start_local: str
+    duration_min: int
+    recurrence: str
+    until_date: date | None
+    audience: str
+    attendee_ids: tuple[int, ...]
+    call_url: str | None
+    agenda_md: str
+    doc_path: str | None
+
+
+async def _check_fields(db: AsyncSession, *, actor: Actor, data: Mapping[str, Any]) -> _Fields:
+    """The create body, checked in the D-10 order."""
+    title = (data.get("title") or "").strip()
+    zone = data.get("tz")
+    tz = _zone_of(actor) if zone is None else timezones.normalise_zone(zone)
+    start = recurrence.parse_local(data.get("start_local"))
+    until_raw = data.get("until_date")
+    until = date.fromisoformat(until_raw) if until_raw is not None else None
+    ids = tuple(sorted(set(data.get("attendee_ids") or ())))
+    return _Fields(
+        title=title,
+        kind=data.get("kind"),
+        tz=tz,
+        start_local=recurrence.format_local(start),
+        duration_min=data.get("duration_min"),
+        recurrence=data.get("recurrence") or "once",
+        until_date=until,
+        audience=data.get("audience") or "team",
+        attendee_ids=ids,
+        call_url=data.get("call_url") or None,
+        agenda_md=data.get("agenda_md") or "",
+        doc_path=data.get("doc_path") or None,
+    )
+
+
+async def create_meeting(
+    db: AsyncSession, *, actor: Actor, data: Mapping[str, Any], now: datetime | None = None
+) -> Meeting:
+    """Create a series (lead only, D-08), its attendee rows for a `selected` audience and one
+    `create` row in `meeting_changes` (D-11), then flush. `data` is the request body's fields
+    (`MeetingCreate`); `tz` left out is the lead's own effective zone."""
+    require_lead(actor)
+    fields = await _check_fields(db, actor=actor, data=data)
+    at = _at(now)
+    actor_id = _actor_id(actor)
+    if actor_id is None:
+        raise UnprocessableError("invalid_input", "A meeting needs a lead as its organizer.")
+    meeting = Meeting(
+        title=fields.title,
+        kind=fields.kind,
+        tz=fields.tz,
+        start_local=fields.start_local,
+        duration_min=fields.duration_min,
+        recurrence=fields.recurrence,
+        until_date=fields.until_date,
+        audience=fields.audience,
+        call_url=fields.call_url,
+        agenda_md=fields.agenda_md,
+        doc_path=fields.doc_path,
+        organizer_id=actor_id,
+        revision=1,
+        created_at=at,
+        updated_at=at,
+        updated_by=actor_id,
+    )
+    db.add(meeting)
+    await db.flush()
+    db.add_all(MeetingAttendee(meeting_id=meeting.id, user_id=uid) for uid in fields.attendee_ids)
+    db.add(
+        MeetingChange(
+            meeting_id=meeting.id,
+            actor_id=actor_id,
+            kind="create",
+            occurrence_date=None,
+            payload_json={
+                "title": fields.title,
+                "kind": fields.kind,
+                "tz": fields.tz,
+                "start_local": fields.start_local,
+                "duration_min": fields.duration_min,
+                "recurrence": fields.recurrence,
+                "until_date": fields.until_date.isoformat() if fields.until_date else None,
+                "audience": fields.audience,
+                "attendee_ids": list(fields.attendee_ids),
+                "call_url": fields.call_url,
+                "agenda_md": fields.agenda_md,
+                "doc_path": fields.doc_path,
+            },
+            created_at=at,
+        )
+    )
+    await db.flush()
+    return meeting
+
+
+# ── Reads ────────────────────────────────────────────────────────────────────
+
+
+def _invalid_range(detail: str) -> UnprocessableError:
+    return UnprocessableError("invalid_range", detail)
+
+
+def _bounded(d: date) -> date:
+    if not MIN_DATE <= d <= MAX_DATE:
+        raise _invalid_range("Pick dates between 2000 and 9999.")
+    return d
+
+
+def _bound(raw: str, zone: ZoneInfo, *, is_end: bool) -> datetime:
+    """One end of a list window: a plain date is midnight in the caller's zone (an end date is
+    included, so it means the next midnight); an instant needs `Z` or an offset."""
+    if _DATE_RE.fullmatch(raw):
+        try:
+            d = _bounded(date.fromisoformat(raw))
+        except ValueError:
+            raise _invalid_range("Use a date like 2026-11-12.") from None
+        if is_end:
+            d += timedelta(days=1)
+        return datetime.combine(d, time(0), tzinfo=zone).astimezone(UTC)
+    if _INSTANT_RE.fullmatch(raw):
+        try:
+            parsed = datetime.fromisoformat(raw)
+        except ValueError:
+            raise _invalid_range("Use an instant like 2026-11-12T17:00:00Z.") from None
+        _bounded(parsed.date())
+        return parsed.astimezone(UTC)
+    raise _invalid_range("Use a date like 2026-11-12 or an instant with a zone.")
+
+
+def parse_window(
+    from_raw: str | None, to_raw: str | None, *, zone: str, now: datetime
+) -> tuple[datetime, datetime]:
+    """The UTC window `[start, end)` of a list read (D-16, A22). Left out: from the day before
+    today to 14 days after it (both included) in `zone`; only one end given: the other is 16
+    days away. Empty, longer than `LIST_MAX_DAYS` (measured on the caller's wall clock, so a DST
+    change does not count), naive or malformed is 422 `invalid_range`."""
+    tz = ZoneInfo(zone)
+    span = timedelta(days=_DEFAULT_SPAN_DAYS)
+    if from_raw is None and to_raw is None:
+        today = now.astimezone(tz).date()
+        start = datetime.combine(
+            today - timedelta(days=_DEFAULT_BACK_DAYS), time(0), tzinfo=tz
+        ).astimezone(UTC)
+        return start, (start.astimezone(tz) + span).astimezone(UTC)
+    start = _bound(from_raw, tz, is_end=False) if from_raw is not None else None
+    end = _bound(to_raw, tz, is_end=True) if to_raw is not None else None
+    if start is None:
+        assert end is not None
+        start = (end.astimezone(tz).replace(tzinfo=None) - span).replace(tzinfo=tz)
+        start = start.astimezone(UTC)
+    if end is None:
+        end = (start.astimezone(tz).replace(tzinfo=None) + span).replace(tzinfo=tz)
+        end = end.astimezone(UTC)
+    if end <= start:
+        raise _invalid_range("The range is empty.")
+    wall_span = end.astimezone(tz).replace(tzinfo=None) - start.astimezone(tz).replace(tzinfo=None)
+    if wall_span > timedelta(days=LIST_MAX_DAYS):
+        raise _invalid_range(f"The range is longer than {LIST_MAX_DAYS} days.")
+    return start, end
+
+
+@dataclass
+class _Context:
+    """What the occurrence rows of a set of meetings need, loaded in batched queries."""
+
+    roster: dict[int, User]  # active non-system users
+    listed: dict[int, list[int]]  # meeting id -> listed user ids (selected meetings)
+    rsvps: dict[tuple[int, date], dict[int, MeetingRsvp]]
+    notes: dict[tuple[int, date], str]
+    visible_paths: set[str] | None  # None: every path is visible
+
+
+async def _roster(db: AsyncSession) -> dict[int, User]:
+    rows = (
+        await db.execute(select(User).where(User.is_active.is_(True), User.is_system.is_(False)))
+    ).scalars()
+    return {u.id: u for u in rows}
+
+
+async def _context(
+    db: AsyncSession,
+    actor: Actor,
+    meetings: Sequence[Meeting],
+    dates: Iterable[date],
+) -> _Context:
+    ids = [m.id for m in meetings]
+    wanted = set(dates)
+    roster = await _roster(db)
+    listed: dict[int, list[int]] = {m.id: [] for m in meetings}
+    rsvps: dict[tuple[int, date], dict[int, MeetingRsvp]] = {}
+    notes: dict[tuple[int, date], str] = {}
+    if ids:
+        selected = [m.id for m in meetings if m.audience == "selected"]
+        if selected:
+            rows = await db.execute(
+                select(MeetingAttendee.meeting_id, MeetingAttendee.user_id).where(
+                    MeetingAttendee.meeting_id.in_(selected)
+                )
+            )
+            for meeting_id, user_id in rows:
+                listed[meeting_id].append(user_id)
+        if wanted:
+            for r in (
+                await db.execute(
+                    select(MeetingRsvp).where(
+                        MeetingRsvp.meeting_id.in_(ids),
+                        MeetingRsvp.occurrence_date.in_(wanted),
+                    )
+                )
+            ).scalars():
+                rsvps.setdefault((r.meeting_id, r.occurrence_date), {})[r.user_id] = r
+            for n in (
+                await db.execute(
+                    select(MeetingOccurrenceNote).where(
+                        MeetingOccurrenceNote.meeting_id.in_(ids),
+                        MeetingOccurrenceNote.occurrence_date.in_(wanted),
+                    )
+                )
+            ).scalars():
+                notes[(n.meeting_id, n.occurrence_date)] = n.doc_path
+    return _Context(roster=roster, listed=listed, rsvps=rsvps, notes=notes, visible_paths=None)
+
+
+def _attendee_ids(meeting: Meeting, ctx: _Context) -> list[int]:
+    """The meeting's audience now: every active non-system user for `team`, the listed people
+    who are still active for `selected` (D-33)."""
+    if meeting.audience == "team":
+        return list(ctx.roster)
+    return [uid for uid in ctx.listed.get(meeting.id, []) if uid in ctx.roster]
+
+
+def _shown_path(path: str | None, ctx: _Context) -> str | None:
+    if path is None:
+        return None
+    if ctx.visible_paths is None or path in ctx.visible_paths:
+        return path
+    return None
+
+
+def _occurrence_view(
+    meeting: Meeting, occ: recurrence.Occurrence, actor: Actor, ctx: _Context
+) -> OccurrenceView:
+    attendees = _attendee_ids(meeting, ctx)
+    answers = ctx.rsvps.get((meeting.id, occ.occurrence_date), {})
+    counts = {r: 0 for r in RESPONSES}
+    for uid in attendees:
+        answer = answers.get(uid)
+        if answer is not None:
+            counts[answer.response] += 1
+    me = _actor_id(actor)
+    is_attendee = me is not None and me in attendees
+    mine = answers.get(me) if is_attendee and me is not None else None
+    status = "cancelled" if meeting.cancelled_at is not None else occ.status
+    return OccurrenceView(
+        meeting_id=meeting.id,
+        occurrence_date=occ.occurrence_date,
+        start=occ.start,
+        end=occ.end,
+        start_local=recurrence.format_local(occ.start_local),
+        tz=meeting.tz,
+        title=meeting.title,
+        kind=meeting.kind,
+        recurrence=meeting.recurrence,
+        duration_min=int((occ.end - occ.start).total_seconds() // 60),
+        call_url=meeting.call_url,
+        status=status,
+        moved_from=occ.original_start if occ.status == "moved" else None,
+        my_rsvp=mine.response if mine is not None else None,
+        rsvp_counts=RsvpCountsView(
+            going=counts["going"],
+            maybe=counts["maybe"],
+            cant=counts["cant"],
+            none=len(attendees) - sum(counts.values()),
+        ),
+        notes_path=_shown_path(ctx.notes.get((meeting.id, occ.occurrence_date)), ctx),
+        doc_path=_shown_path(meeting.doc_path, ctx),
+        is_attendee=is_attendee,
+    )
+
+
+async def _exceptions(
+    db: AsyncSession, ids: Sequence[int]
+) -> dict[int, list[recurrence.ExceptionRule]]:
+    out: dict[int, list[recurrence.ExceptionRule]] = {i: [] for i in ids}
+    if ids:
+        for row in (
+            await db.execute(select(MeetingException).where(MeetingException.meeting_id.in_(ids)))
+        ).scalars():
+            out[row.meeting_id].append(_exception_rule(row))
+    return out
+
+
+async def list_occurrences(
+    db: AsyncSession,
+    *,
+    actor: Actor,
+    from_raw: str | None = None,
+    to_raw: str | None = None,
+    now: datetime | None = None,
+) -> list[OccurrenceView]:
+    """Every occurrence the actor may see in the window (`parse_window`), sorted by start, then
+    meeting id. Skipped occurrences only for leads; a cancelled series only within
+    `CANCELLED_SHOWN` of its cancel, with status `cancelled`. Meetings, exceptions, attendees,
+    RSVPs and notes load in one batched query each (no N+1)."""
+    at = _at(now)
+    start, end = parse_window(from_raw, to_raw, zone=_zone_of(actor), now=at)
+    meetings = list(
+        (
+            await db.execute(
+                select(Meeting)
+                .where(
+                    visible_clause(actor),
+                    or_(
+                        Meeting.cancelled_at.is_(None),
+                        Meeting.cancelled_at > at - CANCELLED_SHOWN,
+                    ),
+                )
+                .order_by(Meeting.id)
+            )
+        ).scalars()
+    )
+    exceptions = await _exceptions(db, [m.id for m in meetings])
+    include_skipped = _sees_all(actor)
+    found: list[tuple[Meeting, recurrence.Occurrence]] = []
+    for meeting in meetings:
+        for occ in recurrence.expand(
+            rule_of(meeting),
+            exceptions[meeting.id],
+            start=start,
+            end=end,
+            include_skipped=include_skipped,
+        ):
+            found.append((meeting, occ))
+    ctx = await _context(db, actor, meetings, (occ.occurrence_date for _, occ in found))
+    views = [_occurrence_view(m, occ, actor, ctx) for m, occ in found]
+    views.sort(key=lambda v: (v.start, v.meeting_id))
+    return views
+
+
+async def series_view(
+    db: AsyncSession, *, actor: Actor, meeting: Meeting, now: datetime | None = None
+) -> SeriesView:
+    """The series with its people, revision and next `NEXT_COUNT` occurrences (none once it is
+    cancelled)."""
+    at = _at(now)
+    exceptions = (await _exceptions(db, [meeting.id]))[meeting.id]
+    upcoming = (
+        []
+        if meeting.cancelled_at is not None
+        else recurrence.next_occurrences(rule_of(meeting), exceptions, after=at, count=NEXT_COUNT)
+    )
+    ctx = await _context(db, actor, [meeting], (o.occurrence_date for o in upcoming))
+    people = await _people(db, [meeting.organizer_id, meeting.cancelled_by])
+    attendees = (
+        ()
+        if meeting.audience == "team"
+        else tuple(
+            _person(u)
+            for u in sorted(
+                (ctx.roster[uid] for uid in _attendee_ids(meeting, ctx)), key=_roster_order
+            )
+        )
+    )
+    return SeriesView(
+        id=meeting.id,
+        title=meeting.title,
+        kind=meeting.kind,
+        tz=meeting.tz,
+        start_local=meeting.start_local,
+        duration_min=meeting.duration_min,
+        recurrence=meeting.recurrence,
+        until_date=meeting.until_date,
+        audience=meeting.audience,
+        attendees=attendees,
+        call_url=meeting.call_url,
+        agenda_md=meeting.agenda_md,
+        doc_path=_shown_path(meeting.doc_path, ctx),
+        organizer=people[meeting.organizer_id],
+        revision=meeting.revision,
+        cancelled_at=meeting.cancelled_at,
+        cancelled_by=people.get(meeting.cancelled_by) if meeting.cancelled_by else None,
+        created_at=meeting.created_at,
+        updated_at=meeting.updated_at,
+        next_occurrences=tuple(_occurrence_view(meeting, o, actor, ctx) for o in upcoming),
+    )
+
+
+async def _people(db: AsyncSession, ids: Iterable[int | None]) -> dict[int, PersonView]:
+    wanted = {i for i in ids if i is not None}
+    if not wanted:
+        return {}
+    rows = (await db.execute(select(User).where(User.id.in_(wanted)))).scalars()
+    return {u.id: _person(u) for u in rows}

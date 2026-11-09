@@ -64,7 +64,9 @@ Do not rename them. Codes in use:
   invalid_tz_refs (a ticket's `tz_refs` with more than 30 distinct codes, or a list over the
   schema's hard cap of 200), invalid_tz_file (a ТЗ import document, or a request body, that does
   not match the format; the REST body adds `errors`, a list of at most 50 `{path, message}` such
-  as `tz_requirements[3].id`, which never echo document text)
+  as `tz_requirements[3].id`, which never echo document text); invalid_range (a meeting list
+  window that is empty, longer than 92 days, naive or not a date or instant, or an expansion over
+  366 days or 500 occurrences, see `core/recurrence.expand`)
 
 `extra` (ADR 0015) carries additive fields for one error, such as `keys`. The REST handler merges
 it into the body without ever overriding `detail` or `code`; MCP shows only `detail`, so anything

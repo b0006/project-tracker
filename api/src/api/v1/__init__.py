@@ -14,6 +14,7 @@ from . import (
     github_webhook,
     health,
     labels,
+    meetings,
     meta,
     notifications,
     reports,
@@ -57,6 +58,9 @@ router.include_router(roadmap.router, tags=["roadmap"])
 router.include_router(daily.router, tags=["daily"])
 # No prefix: the paths carry /tz and /tz/items (Phase 5.3, ТЗ coverage).
 router.include_router(tz.router, tags=["tz"])
+# No prefix: the paths carry /meetings (Phase 7, D-16); later plans add /meetings/prefs before the
+# id routes.
+router.include_router(meetings.router, tags=["meetings"])
 # Public, no session and no DB: the zone list the /group12 page reads before sign-in (Phase 7, A14).
 router.include_router(meta.router, prefix="/meta", tags=["meta"])
 router.include_router(health.router, tags=["health"])

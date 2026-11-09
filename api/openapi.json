@@ -3459,6 +3459,486 @@
         "title": "MarkReadRequest",
         "type": "object"
       },
+      "MeetingCreate": {
+        "additionalProperties": false,
+        "description": "`POST /meetings` (lead only). `tz` left out is the lead's own zone; `recurrence` left out\nis `once` and `audience` `team`. `attendee_ids` lists the people of a `selected` meeting\n(1 to 50 active users; none for `team`). Any other key is 422 `invalid_input`.",
+        "properties": {
+          "agenda_md": {
+            "anyOf": [
+              {
+                "maxLength": 20000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agenda Md"
+          },
+          "attendee_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "maxItems": 200,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attendee Ids"
+          },
+          "audience": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audience"
+          },
+          "call_url": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Call Url"
+          },
+          "doc_path": {
+            "anyOf": [
+              {
+                "maxLength": 400,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doc Path"
+          },
+          "duration_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Min"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "recurrence": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recurrence"
+          },
+          "start_local": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "YYYY-MM-DDTHH:MM in `tz`",
+            "title": "Start Local"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "tz": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tz"
+          },
+          "until_date": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "YYYY-MM-DD, inclusive",
+            "title": "Until Date"
+          }
+        },
+        "title": "MeetingCreate",
+        "type": "object"
+      },
+      "MeetingOccurrence": {
+        "description": "One occurrence the caller may see. `status`: scheduled | moved | skipped (leads only) |\ncancelled (the series was cancelled; shown for 7 days after). `moved_from` is the original\nUTC start of a moved occurrence. `notes_path` / `doc_path` are null when the caller cannot\nsee that Docs page.",
+        "properties": {
+          "call_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Call Url"
+          },
+          "doc_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doc Path"
+          },
+          "duration_min": {
+            "title": "Duration Min",
+            "type": "integer"
+          },
+          "end": {
+            "format": "date-time",
+            "title": "End",
+            "type": "string"
+          },
+          "is_attendee": {
+            "title": "Is Attendee",
+            "type": "boolean"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "meeting_id": {
+            "title": "Meeting Id",
+            "type": "integer"
+          },
+          "moved_from": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Moved From"
+          },
+          "my_rsvp": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "My Rsvp"
+          },
+          "notes_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes Path"
+          },
+          "occurrence_date": {
+            "format": "date",
+            "title": "Occurrence Date",
+            "type": "string"
+          },
+          "recurrence": {
+            "title": "Recurrence",
+            "type": "string"
+          },
+          "rsvp_counts": {
+            "$ref": "#/components/schemas/RsvpCounts"
+          },
+          "start": {
+            "format": "date-time",
+            "title": "Start",
+            "type": "string"
+          },
+          "start_local": {
+            "title": "Start Local",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "tz": {
+            "title": "Tz",
+            "type": "string"
+          }
+        },
+        "required": [
+          "meeting_id",
+          "occurrence_date",
+          "start",
+          "end",
+          "start_local",
+          "tz",
+          "title",
+          "kind",
+          "recurrence",
+          "duration_min",
+          "call_url",
+          "status",
+          "moved_from",
+          "my_rsvp",
+          "rsvp_counts",
+          "notes_path",
+          "doc_path",
+          "is_attendee"
+        ],
+        "title": "MeetingOccurrence",
+        "type": "object"
+      },
+      "MeetingPerson": {
+        "properties": {
+          "avatar_color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Color"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "username",
+          "name",
+          "avatar_color"
+        ],
+        "title": "MeetingPerson",
+        "type": "object"
+      },
+      "MeetingSeries": {
+        "description": "A series: its fields, the selected people (empty for `team`), the organizer, the\n`revision` an edit sends back and the next 10 occurrences from now.",
+        "properties": {
+          "agenda_md": {
+            "title": "Agenda Md",
+            "type": "string"
+          },
+          "attendees": {
+            "items": {
+              "$ref": "#/components/schemas/MeetingPerson"
+            },
+            "title": "Attendees",
+            "type": "array"
+          },
+          "audience": {
+            "title": "Audience",
+            "type": "string"
+          },
+          "call_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Call Url"
+          },
+          "cancelled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelled At"
+          },
+          "cancelled_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MeetingPerson"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "doc_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doc Path"
+          },
+          "duration_min": {
+            "title": "Duration Min",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "next_occurrences": {
+            "items": {
+              "$ref": "#/components/schemas/MeetingOccurrence"
+            },
+            "title": "Next Occurrences",
+            "type": "array"
+          },
+          "organizer": {
+            "$ref": "#/components/schemas/MeetingPerson"
+          },
+          "recurrence": {
+            "title": "Recurrence",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "start_local": {
+            "title": "Start Local",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "tz": {
+            "title": "Tz",
+            "type": "string"
+          },
+          "until_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Until Date"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "kind",
+          "tz",
+          "start_local",
+          "duration_min",
+          "recurrence",
+          "until_date",
+          "audience",
+          "attendees",
+          "call_url",
+          "agenda_md",
+          "doc_path",
+          "organizer",
+          "revision",
+          "cancelled_at",
+          "cancelled_by",
+          "created_at",
+          "updated_at",
+          "next_occurrences"
+        ],
+        "title": "MeetingSeries",
+        "type": "object"
+      },
       "MentionActor": {
         "properties": {
           "name": {
@@ -5559,6 +6039,34 @@
           "role"
         ],
         "title": "RoleChangeRequest",
+        "type": "object"
+      },
+      "RsvpCounts": {
+        "properties": {
+          "cant": {
+            "title": "Cant",
+            "type": "integer"
+          },
+          "going": {
+            "title": "Going",
+            "type": "integer"
+          },
+          "maybe": {
+            "title": "Maybe",
+            "type": "integer"
+          },
+          "none": {
+            "title": "None",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "going",
+          "maybe",
+          "cant",
+          "none"
+        ],
+        "title": "RsvpCounts",
         "type": "object"
       },
       "SearchHit": {
@@ -11379,6 +11887,130 @@
         "summary": "Get My Work",
         "tags": [
           "team"
+        ]
+      }
+    },
+    "/meetings": {
+      "get": {
+        "description": "The occurrences you may see in the window, sorted by start. Default: from yesterday to\n14 days from today in your zone; at most 92 days, else 422 `invalid_range`.",
+        "operationId": "list_meetings",
+        "parameters": [
+          {
+            "description": "YYYY-MM-DD (midnight in your zone) or an instant with Z or an offset",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "YYYY-MM-DD (midnight in your zone) or an instant with Z or an offset",
+              "title": "From"
+            }
+          },
+          {
+            "description": "YYYY-MM-DD (that day included) or an instant with Z or an offset",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "YYYY-MM-DD (that day included) or an instant with Z or an offset",
+              "title": "To"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MeetingOccurrence"
+                  },
+                  "title": "Response List Meetings",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Meetings",
+        "tags": [
+          "meetings"
+        ]
+      },
+      "post": {
+        "description": "Create a meeting (lead only): once, weekly or every two weeks, for the team or selected\npeople, stored as the organizer's wall time in `tz` (default: your own zone). Answers the\nseries with `revision` 1 and its next occurrences.",
+        "operationId": "create_meeting",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeetingCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingSeries"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Meeting",
+        "tags": [
+          "meetings"
         ]
       }
     },

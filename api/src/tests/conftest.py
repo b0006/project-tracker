@@ -109,7 +109,8 @@ _FTS_DDL = [
        END""",
 ]
 
-# Migration 0011's, 0013's and the flow migration's (5.4) append-only triggers (ADR 0005
+# Migration 0011's, 0013's, the flow migration's (5.4) and the calendar migration's (7)
+# append-only triggers (ADR 0005
 # follow-up: a trigger added by a migration is mirrored here). `_truncate` drops them around its DELETEs and re-creates them.
 _APPEND_ONLY_TRIGGERS = (
     "weekly_report_submissions_no_update",
@@ -118,6 +119,8 @@ _APPEND_ONLY_TRIGGERS = (
     "doc_page_versions_no_delete",
     "team_settings_changes_no_update",
     "team_settings_changes_no_delete",
+    "meeting_changes_no_update",
+    "meeting_changes_no_delete",
 )
 _APPEND_ONLY_DDL = [
     "CREATE TRIGGER IF NOT EXISTS weekly_report_submissions_no_update "
@@ -138,6 +141,12 @@ _APPEND_ONLY_DDL = [
     "CREATE TRIGGER IF NOT EXISTS team_settings_changes_no_delete "
     "BEFORE DELETE ON team_settings_changes "
     "BEGIN SELECT RAISE(ABORT, 'team_settings_changes is append-only'); END;",
+    "CREATE TRIGGER IF NOT EXISTS meeting_changes_no_update "
+    "BEFORE UPDATE ON meeting_changes "
+    "BEGIN SELECT RAISE(ABORT, 'meeting_changes is append-only'); END;",
+    "CREATE TRIGGER IF NOT EXISTS meeting_changes_no_delete "
+    "BEFORE DELETE ON meeting_changes "
+    "BEGIN SELECT RAISE(ABORT, 'meeting_changes is append-only'); END;",
 ]
 
 
@@ -166,6 +175,13 @@ async def _truncate(_init_db):
         for trigger in _APPEND_ONLY_TRIGGERS:
             await conn.execute(sa_text(f"DROP TRIGGER IF EXISTS {trigger}"))
         for table in (
+            # Phase 7: the meeting tables, children first, all before users (FKs).
+            "meeting_changes",
+            "meeting_occurrence_notes",
+            "meeting_rsvps",
+            "meeting_exceptions",
+            "meeting_attendees",
+            "meetings",
             # Phase 5.4: the daily's ticket links before daily_posts and tickets (FK CASCADE).
             "daily_post_tickets",
             "doc_comments",  # Phase 5: the docs tables, children first
