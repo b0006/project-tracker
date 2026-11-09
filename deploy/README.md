@@ -9,7 +9,7 @@ browser / MCP client --https--> Cloudflare (proxied) --https--> edge (caddy, /sr
 
 ulbi-tracker-migrate-1  one-shot `alembic upgrade head`, runs on every deploy before api and worker start
                         (remote-install.sh first runs it on its own, while the old release still serves)
-ulbi-tracker-worker-1   background worker: GitHub inbox, mail outbox, weekly cycle, Friday drafts (same image, same DB)
+ulbi-tracker-worker-1   background worker: GitHub inbox, mail outbox, Telegram, weekly cycle, Friday drafts (same image, same DB)
 ```
 
 | What | Where |
@@ -52,7 +52,7 @@ The api image runs three ways (`deploy/compose.yml`):
 
 - **`migrate`** runs `alembic upgrade head` and exits. The api and the worker start only after it exits 0 (`service_completed_successfully`). Compose v5.6.1 stops the old api, worker and ui *before* it starts `migrate` inside `up`, so `remote-install.sh` does not let `up` do the migration: after the snapshot it runs `compose run --rm --no-deps migrate` on its own, **while the old release keeps serving**. If that fails, the script prints the last 60 lines of its output and stops; nothing was replaced and the old release keeps running (on whatever revisions did apply: each revision is its own transaction). After it exited 0 the script switches `current` and `release.env` to the new release (see "Deploy checks, in order") and, still with the old containers serving, runs `compose run --rm --no-deps migrate python -m src.cli docs-sync` (this release's image and docs bundle): the docs sync runs on **every** deploy, so a release whose bundle key already has a `done` `docs_sync` run (a redeploy after a rollback) still gets its docs back. It is idempotent (unchanged pages get no version) and also rebuilds the team pages' sections; a broken bundle prints the reason and stops the deploy before `up`, with the old containers still serving and "release <rel> is current" in the error (so a later `$DC up` starts the new release, whose `migrate` matches the schema, never the old one). Only after both exit 0 does `up -d --remove-orphans` replace the containers: a few seconds without the api, and `up`'s own `migrate` re-runs as a no-op (its log: `docker logs ulbi-tracker-migrate-1`). Because the old release runs on the new schema until then, every migration must work with the previous release's code (`_docs/MIGRATIONS.md`).
 - **`api`** is uvicorn with one process. It no longer migrates on start.
-- **`worker`** (`python -m src.worker`) is the background loop: it drains the GitHub delivery inbox, closes due weeks and carries tickets over, writes the Friday drafts at 15:00 Moscow time with a bell reminder, sends queued mail (see "Email"), prunes old inbox rows, links and mail and, with `GITHUB_TOKEN`, runs the nightly reconcile and the 30-minute delivery sweep. There is **exactly one worker**: the scheduler and the inbox assume a single consumer, so never `--scale worker=2`.
+- **`worker`** (`python -m src.worker`) is the background loop: it drains the GitHub delivery inbox, closes due weeks and carries tickets over, writes the Friday drafts at 15:00 Moscow time with a bell reminder, sends queued mail (see "Email"), polls the Telegram bot and sends Telegram messages (see "Telegram"; the only Telegram poller), prunes old inbox rows, links, mail and Telegram rows and, with `GITHUB_TOKEN`, runs the nightly reconcile and the 30-minute delivery sweep. There is **exactly one worker**: the scheduler and the inbox assume a single consumer, so never `--scale worker=2`.
 
 The `$DC` commands in this section and the next assume these two lines (the image tag is the current release):
 
@@ -207,6 +207,83 @@ $DC up -d --no-build --force-recreate api worker && $DC restart ui
 - The lead's `/github` page shows the Email line: off, console only, failures in the last 24 h, or on.
 - Test mail goes only to the lead's own address (put it on the lead's account first). Check SPF and DKIM `pass` in the message headers.
 - Create no teammate accounts and send nothing to teammates: they register themselves.
+
+## Telegram
+
+Telegram is an optional add-on channel ([ADR 0022](../docs/adr/0022-telegram-notifications.md)): linked teammates get a Telegram message for the bell notices that need them (assigned, mentioned, review requested, blocked on you, the Friday reminder), and the lead posts the Friday team report to the team chat. The bell stays the guaranteed channel. Only the worker talks to Telegram, by long polling (`getUpdates` once per tick, never a webhook) and `sendMessage`, from the droplet straight to `api.telegram.org`. The api never calls Telegram: it queues rows in `outbound_telegram` and builds the `t.me` links from the bot username the worker cached.
+
+**The bot.** Production is **@ulbi12_bot** ("Ulbi Project Team 12 Bot"), created in BotFather by the lead, with groups allowed (`/setjoingroups` enabled). Keep **group privacy mode on** (BotFather `/setprivacy` → Enable, the default): the bot then sees only commands addressed to it, never the team's conversation, and every command the tracker needs works under it. If someone turns it off the worker logs `telegram: privacy mode is off for the bot`; turn it back on. Set the command list once with BotFather `/setcommands`:
+
+```
+start - Connect this chat to your tracker account
+stop - Disconnect this chat
+help - What this bot does
+```
+
+`bindchat` stays off the list: the team-chat modal gives the lead the exact command. **For local runs create a separate dev bot** in BotFather and put its token only in your local `api/.env`. Never run anything with the production token on a laptop: a second poller makes `getUpdates` answer 409 and the two take each other's updates.
+
+**Keys in `/etc/ulbi-tracker/ulbi-tracker.env`** (names only; never print, paste or commit a value):
+
+| Key | Default | What it does |
+|---|---|---|
+| `TELEGRAM_BOT_TOKEN` | empty | Turns Telegram on. Without it the worker makes no Telegram request (`telegram: off (no TELEGRAM_BOT_TOKEN)` in its log), Settings says "Telegram isn't set up on this server yet", the Post button is hidden, and `remote-install.sh` logs `WARNING: TELEGRAM_BOT_TOKEN is not set …` and still deploys; it never writes or prints the token. |
+| `TELEGRAM_API_BASE` | `https://api.telegram.org` | The test seam. **Never set it on the box:** production refuses to start with any other value (`TELEGRAM_API_BASE must be https://api.telegram.org when ENVIRONMENT=production`). |
+| `TELEGRAM_QUIET_HOURS` | `22-09` | Whole hours in `TEAM_TZ` (Moscow) when DMs wait for the morning. The team report is never held. |
+| `TELEGRAM_DM_MIN_INTERVAL_SECONDS` | `60` | At most one DM per chat in this window; the rest join the next digest. |
+| `TELEGRAM_DM_MAX_AGE` | 6 h | Bell notices older than this are not sent (so an outage never floods anyone). Seconds or ISO 8601. |
+| `TELEGRAM_SENDS_PER_TICK`, `TELEGRAM_STEP_DEADLINE_SECONDS`, `TELEGRAM_TEXT_BUDGET` | `10`, `15`, `4000` | Sends per tick, the Telegram step's time budget per tick, and the message size in UTF-16 units. Leave them unset. |
+
+**The token reaches the box piped, never echoed.** The lead keeps the production token in `~/.ulbi/telegram-key` on the Mac (one line, mode 600, outside the repo). Pipe it into the env file the same way as the Resend key, so it is never on a command line, in a process list or in a terminal; the remote side checks its shape, replaces the line and recreates the api and the worker (the ui follows a recreated api, see "Worker and migrations"):
+
+```bash
+tr -d '[:space:]' < ~/.ulbi/telegram-key \
+  | ssh root@164.90.135.230 'set -e; f=/etc/ulbi-tracker/ulbi-tracker.env; t=$(cat); case "$t" in [0-9]*:?*) ;; *) echo "Not a bot token"; exit 1;; esac; sed -i "/^TELEGRAM_BOT_TOKEN=/d" "$f"; printf "TELEGRAM_BOT_TOKEN=%s\n" "$t" >> "$f"; export RELEASE=$(sed -n "s/^RELEASE=//p" /etc/ulbi-tracker/release.env); DC="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file $f"; $DC up -d --no-build --force-recreate api worker && $DC restart ui && echo "Token installed, services restarted"'
+```
+
+After any later change to the Telegram keys, recreate the same two services (with `RELEASE` exported first, as for the mail keys):
+
+```bash
+$DC up -d --no-build --force-recreate api worker && $DC restart ui
+```
+
+**Checks after the token is in:**
+
+- `$DC logs worker 2>&1 | grep "telegram: on"` finds the start line.
+- `$DC logs worker 2>&1 | grep -c "api.telegram.org/bot"` prints `0`: the worker never logs a request URL (the token is in it). Anything else is a bug; rotate the token (below).
+- The lead's `/github` Status card shows the Telegram line: "Telegram: on. N linked, team chat connected / not connected. …" (counts only). "Telegram: off …" means the token is missing; "N messages failed in the last 24 h" means look at the worker log.
+- Settings → Telegram shows **Connect Telegram** (a minute after the first start the worker has cached the bot name; before that Connect answers "Telegram isn't ready yet").
+
+**Link the lead's own Telegram first.** Settings → Telegram → **Connect Telegram** → **Open Telegram** → **Start** in the bot chat. The card turns to "Connected as @…" within a few seconds, and the bot replies "Connected to Ulbi Tracker as …". The link works once, for 30 minutes. Then send yourself one test message:
+
+```bash
+$DC exec api python -m src.cli telegram-test --username <your username>
+```
+
+It queues one fixed DM through the real outbox (no bell notice). It refuses an unknown name (`not_found`), the GitHub account (`system_user`), a deactivated account (`account_deactivated`), an account that has not linked Telegram (`telegram_not_linked`) or has messages off (`telegram_dms_off`), and exits 1 while Telegram is off. It follows the normal DM rules, so between 22:00 and 09:00 Moscow time, or within a minute of your last DM, it waits: run it in the daytime.
+
+**Bind the team chat** (lead, once). Your own Telegram must be linked first (above); the bot checks that the bind comes from it. On `/report/team` press **Connect team chat**; the modal holds a one-time token (30 minutes, single use) in two forms:
+
+1. **Add the bot to a chat** (the `https://t.me/ulbi12_bot?startgroup=<token>` link): pick «Еженедельные отчёты»; Telegram adds the bot and posts `/start@ulbi12_bot <token>` there for you.
+2. Or add the bot yourself and send the copied command **`/bindchat@ulbi12_bot <token>`** in the chat, or inside the forum topic the reports should go to.
+
+Send it **as yourself, not as an anonymous admin**: an anonymous admin's message carries a placeholder sender, so the bind fails. The bot answers "This chat will receive the team's Friday report." and the modal closes. A failed bind answers nothing in the chat, by design (another sender, an anonymous admin, a used or expired token, a command for another bot, or a channel, which is not supported): press **Connect team chat** again for a new token. A group that Telegram upgrades to a supergroup keeps its binding. If the bot is removed from the chat, or the chat refuses a message, the Team chat line turns to "broken" until you bind again. **Disconnect** on the Team chat line unbinds.
+
+**Posting:** **Post to team chat** on `/report/team` (or the MCP tool `post_team_report`, which previews unless `confirm=true`) shows the exact messages, and **Post** sends them, 3 s apart. The same text twice for a week is refused; only the lead ever posts.
+
+**What an operator sees when something is wrong:**
+
+- `telegram: getUpdates conflict (another poller or a webhook)` (a WARNING at most hourly): a **second poller** uses the token, such as a laptop on the production token or a second worker. Stop it. A webhook someone set is cleared by the worker on start and after every 409.
+- `telegram: getMe refused the bot token (http_401)` and `telegram: bot token rejected (http_401); DMs wait 5 minutes`: the token was revoked or mistyped. Messages are held (bodies kept, no attempt spent) until a good token is installed.
+- `telegram: throttled (http_429); the outbox waits N s`: Telegram's rate limit; the outbox resumes on its own.
+- `telegram: DM to user N refused (http_403): the user is unlinked`: that person blocked the bot; they connect again from Settings.
+- `telegram <poll|fanout|send> failed: <ExceptionClass>`: a Telegram step failed and was skipped; the rest of the worker carried on.
+
+**Turn it off or rotate the token.**
+
+- **Off:** delete the line on the box (`sed -i "/^TELEGRAM_BOT_TOKEN=/d" /etc/ulbi-tracker/ulbi-tracker.env`) and recreate (`$DC up -d --no-build --force-recreate api worker && $DC restart ui`). Bindings are kept, new bell notices are not queued for Telegram, and turning it on again sends nothing old.
+- **Rotate:** BotFather `/revoke` for @ulbi12_bot gives a new token and kills the old one at once. Put the new one in `~/.ulbi/telegram-key` (mode 600) and run the pipe recipe above. Links, the team chat and queued messages survive; messages wait (401 hold) until the new token is in.
+
+**Russia:** Telegram works for the team (the lead checked). The bot's traffic goes from the droplet to Telegram, not through Cloudflare, so the throttling in "Russia" below does not apply to it; `t.me` links open in the Telegram app. If Telegram fails for someone, the bell still has every notice.
 
 ## Rollback and removal
 

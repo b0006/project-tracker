@@ -44,7 +44,7 @@ deciders: Andrew (lead), Claude
 - No tracker write depends on Telegram: an outage, a blocked bot or a missing token changes no bell row, REST answer, inbox, mail or heartbeat (`test_telegram_isolation.py`).
 
 **Harder:**
-- Three new worker sub-steps, three tables, four `users` columns and a second notifications rebuild (0016) to keep in mind. The one-worker rule now also means one poller: a second one (a laptop on the production token) makes `getUpdates` answer 409.
+- Three new worker sub-steps, three tables, four `users` columns and a third batch rebuild of `notifications` (0016) to keep in mind. The one-worker rule now also means one poller: a second one (a laptop on the production token) makes `getUpdates` answer 409.
 - **Accepted risks:**
   - Sent is not seen: Telegram confirms delivery to its servers, never that anyone read it. The bell stays the source of truth.
   - `sendMessage` has no idempotency key, so a DM whose send timed out after it left is retried and may arrive twice. A team-report part in that state is failed as `unknown_outcome` instead, and the lead decides.
