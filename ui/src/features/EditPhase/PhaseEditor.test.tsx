@@ -146,6 +146,8 @@ interface Setup {
   write?: Reply | Reply[]
   /** GET /phases answers only once this settles. */
   listGate?: Promise<unknown>
+  /** The first n GET /phases answers are 500s. */
+  listFailures?: number
 }
 
 const makeStore = () => {
@@ -159,10 +161,11 @@ const makeStore = () => {
 
 /** `phaseReplies` answer GET /phases/{num} per number, in turn (the last repeats). */
 const mockApi = (
-  { list = [...ROWS, ...BACKLOG], labels = [], write, listGate }: Setup = {},
+  { list = [...ROWS, ...BACKLOG], labels = [], write, listGate, listFailures = 0 }: Setup = {},
   phaseReplies: Record<string, PhaseDetail[]> = {},
 ) => {
   const writeQueue = Array.isArray(write) ? [...write] : write ? [write] : []
+  let listFailing = listFailures
   const phaseQueues = Object.fromEntries(
     Object.entries(phaseReplies).map(([num, replies]) => [num, [...replies]]),
   )
@@ -174,6 +177,10 @@ const mockApi = (
       gets.push(`${path}${url.search}`)
       if (path === '/phases') {
         await listGate
+        if (listFailing > 0) {
+          listFailing -= 1
+          return json(500, { detail: 'boom', code: 'internal_error' })
+        }
         return json(200, { phases: list })
       }
       if (path === '/labels') return json(200, labels)
@@ -981,6 +988,36 @@ describe('PhaseEditor: edit', () => {
     )
     expect(titles).not.toContain('5 · Theme 5')
     expect(titles).toContain('4 · Theme 4')
+  })
+
+  it('keeps the Depends on labels while the list loads, and offers Reload phases when it fails', async () => {
+    renderEdit(
+      detail({ depends_on: [{ num: '3', title: 'Theme 3 — scope 3', status: 'DONE' }] }),
+      { listFailures: 1 },
+    )
+    const dialog = await openEdit()
+    const field = within(dialog)
+      .getByLabelText('Depends on (optional)')
+      .closest('.ant-form-item') as HTMLElement
+    const reload = await within(field).findByRole('button', { name: 'Reload phases' })
+    expect(within(field).getByText(/Couldn't load the phases to pick from\./)).toBeInTheDocument()
+    // The selected dependency keeps its label from the phase's own links (the responsive tags
+    // can't measure in jsdom, so read the option behind the tag).
+    fireEvent.mouseDown(screen.getByLabelText('Depends on (optional)'))
+    await waitFor(() =>
+      expect(
+        Array.from(document.querySelectorAll('.ant-select-item-option')).map((o) =>
+          o.getAttribute('title'),
+        ),
+      ).toEqual(['3 · Theme 3']),
+    )
+    const before = gets.filter((g) => g === '/phases?view=all').length
+    fireEvent.click(reload)
+    await waitFor(() =>
+      expect(within(field).queryByRole('button', { name: 'Reload phases' })).toBeNull(),
+    )
+    expect(gets.filter((g) => g === '/phases?view=all').length).toBe(before + 1)
+    expect(within(field).getByText('This phase starts when these are done.')).toBeInTheDocument()
   })
 
   it('says Blocks: no phase yet when nothing waits', async () => {

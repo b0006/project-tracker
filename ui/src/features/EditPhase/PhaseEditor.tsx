@@ -24,6 +24,7 @@ import {
   useListPhasesQuery,
   useUpdatePhaseMutation,
   type PhaseDetail,
+  type PhaseLinkRef,
   type PhasePatch,
   type PhaseRow,
 } from '@/entities/Phase'
@@ -80,9 +81,36 @@ interface Props {
   onClose: () => void
 }
 
+/** What a Depends on option needs: a phase row, or one of the loaded phase's own links. */
+type Choice = Pick<PhaseRow, 'num' | 'theme' | 'title' | 'status'>
+
 /** `{num} · {theme or title}`: the option label and the tag text. */
 const choiceLabel = (p: Pick<PhaseRow, 'num' | 'theme' | 'title'>) =>
   `${p.num} · ${isBacklogNum(p.num) ? p.title : (p.theme ?? p.title)}`
+
+/** A dependency link as an option: a link carries the full title, so the theme is its first part. */
+const linkChoice = (link: PhaseLinkRef): Choice => ({
+  num: link.num,
+  title: link.title,
+  theme: isBacklogNum(link.num) ? null : link.title.split(' — ')[0],
+  status: link.status,
+})
+
+/**
+ * The options until the full list arrives: the caller's phases plus the loaded phase's own
+ * dependencies and blocks, so the selected tags keep their labels while the list loads.
+ */
+const fallbackChoices = (seed: readonly Choice[], phase: PhaseDetail | undefined): Choice[] => {
+  const known = new Set(seed.map((p) => p.num))
+  const links = phase ? [...phase.depends_on, ...phase.blocks] : []
+  const extra: Choice[] = []
+  for (const link of links) {
+    if (known.has(link.num)) continue
+    known.add(link.num)
+    extra.push(linkChoice(link))
+  }
+  return [...seed, ...extra]
+}
 
 /** A non-empty list of strings from an error body's extra field (untrusted), else undefined. */
 const stringList = (value: unknown): string[] | undefined =>
@@ -100,11 +128,16 @@ const EditorDrawer = ({ mode, phase, phases: seed = [], open, onClose }: Props) 
   const [createPhase, { isLoading: creating }] = useCreatePhaseMutation()
   const [updatePhase, { isLoading: updating }] = useUpdatePhaseMutation()
   const editing = mode === 'edit' && phase !== undefined
-  const { data: list } = useListPhasesQuery({ view: 'all' }, { skip: !open })
+  const {
+    data: list,
+    isLoading: listLoading,
+    isError: listError,
+    refetch: refetchList,
+  } = useListPhasesQuery({ view: 'all' }, { skip: !open })
   const { data: labels } = useListLabelsQuery(undefined, { skip: !open })
   // The same cache entry the detail page reads; Reload phase refetches it (U18, D-08).
   const { refetch } = useGetPhaseQuery({ num: phase?.num ?? '' }, { skip: !editing || !open })
-  const all = list?.phases ?? seed
+  const all: Choice[] = list?.phases ?? fallbackChoices(seed, phase)
   const saving = creating || updating
 
   // The phase the form was loaded from (replaced by Reload phase): the no-change check, the
@@ -521,12 +554,29 @@ const EditorDrawer = ({ mode, phase, phases: seed = [], open, onClose }: Props) 
         <Form.Item
           label="Depends on (optional)"
           name="depends_on"
-          extra="This phase starts when these are done."
+          extra={
+            listError && !list ? (
+              <>
+                Couldn't load the phases to pick from.{' '}
+                <Button
+                  type="link"
+                  size="small"
+                  style={{ padding: 0, height: 'auto' }}
+                  onClick={() => void refetchList()}
+                >
+                  Reload phases
+                </Button>
+              </>
+            ) : (
+              'This phase starts when these are done.'
+            )
+          }
           rules={[rule('depends_on')]}
           style={editing ? { marginBottom: 8 } : undefined}
         >
           <Select
             mode="multiple"
+            loading={listLoading}
             showSearch={{ optionFilterProp: 'search' }}
             allowClear
             maxTagCount="responsive"
