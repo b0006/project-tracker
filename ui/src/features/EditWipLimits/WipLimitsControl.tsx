@@ -199,11 +199,17 @@ const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
   const wip = changedWip(base, form)
   const overrides = changedOverrides(base, staged)
   const wipChanged = Object.keys(wip).length > 0
-  const dirty = wipChanged || overrides.length > 0
+  // A pending Add-override selection (a teammate picked or a number typed, not yet added) is
+  // staged too: a refetch must not wipe it, and Discard changes clears it.
+  const pendingAdd = addUser !== undefined || addValue !== prefill(base)
+  const dirty = wipChanged || overrides.length > 0 || pendingAdd
+  // What Save would send; a pending Add row alone sends nothing.
+  const sendable = wipChanged || overrides.length > 0
 
-  // A newer answer (a refetch after another write) replaces the form only while nothing is staged,
-  // so a refetch never drops typed values. An older cached answer never replaces a saved one.
-  if (settings !== base && !dirty && settings.revision >= base.revision) adopt(settings)
+  // Only a newer revision replaces the form, and only while nothing is staged: a same-revision
+  // refetch (any ticket write invalidates 'team') carries the same values, a refetch never drops
+  // typed values, and an older cached answer never replaces a saved one.
+  if (!dirty && settings.revision > base.revision) adopt(settings)
 
   const setField = (f: WipLimitField, value: number | null) => {
     setForm((prev) => ({ ...prev, [f]: { value, reset: false } }))
@@ -305,7 +311,7 @@ const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
   }
 
   const save = async () => {
-    if (busy.current || saving || !dirty) return
+    if (busy.current || saving || !sendable) return
     if (!checkEmpty()) return
     busy.current = true
     const body: TeamSettingsPatch = { revision: base.revision }
@@ -434,7 +440,7 @@ const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
       )}
       <Button
         type="primary"
-        disabled={!dirty}
+        disabled={!sendable}
         loading={saving}
         block={phone}
         onClick={() => void save()}

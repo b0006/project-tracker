@@ -402,6 +402,32 @@ describe('WipLimitsControl', () => {
     })
   })
 
+  it('keeps a pending Add-override selection when a team write refetches the limits', async () => {
+    serve(undefined, settings({ overrides: OVERRIDES }))
+    const store = renderControl('lead')
+    await screen.findByText('Olya 2, Ivan 3')
+    openOverrides()
+    await pickOption('Teammate', 'Andrew')
+    type('New personal limit', '4')
+
+    // Any ticket write invalidates 'team'; the refetch answers the same revision.
+    const before = settingsGets()
+    store.dispatch(rtkApi.util.invalidateTags(['team']))
+    await waitFor(() => expect(settingsGets()).toBeGreaterThan(before))
+    await new Promise((r) => setTimeout(r, 50))
+
+    expect(screen.getByLabelText('New personal limit')).toHaveValue('4')
+    const select = screen.getByLabelText('Teammate').closest('.ant-select') as HTMLElement
+    expect(within(select).getByText('Andrew')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Add override' })).toBeEnabled()
+    // Staged, but nothing to send yet: Discard changes clears it, Save limits stays off.
+    expect(screen.getByText(/^Unsaved changes/)).toBeInTheDocument()
+    expect(saveButton()).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }))
+    expect(screen.getByLabelText('New personal limit')).toHaveValue('2')
+    expect(screen.getByRole('button', { name: 'Add override' })).toBeDisabled()
+  })
+
   it('caps the prefilled personal limit at 5', async () => {
     serve(undefined, settings({ wip: { ...DEFAULTS, person_limit: 5 } }))
     renderControl('lead')
