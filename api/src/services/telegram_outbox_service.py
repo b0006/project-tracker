@@ -1010,6 +1010,11 @@ async def claim_next_team_part(db: AsyncSession, *, now: datetime) -> TeamPartCl
         await db.flush()
         return None  # a part of this posting is in flight
     row = next((r for r in rows if r.status == "pending"), None)
+    if row is not None and (row.part is None or not row.body_html):
+        # Nothing to send (a malformed row): fail it, so it never blocks the postings after it.
+        await _fail_part(db, row, "empty")
+        await db.flush()
+        return None
     if (
         row is None
         or row.part is None
