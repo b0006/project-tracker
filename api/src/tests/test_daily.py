@@ -278,6 +278,8 @@ async def test_the_day_turns_at_team_midnight(client, alice, login):
         assert r.status_code == 409, r.text
         assert r.json()["code"] == "stale_daily"
         assert r.json()["revision"] is None
+        # Tuesday's post has that revision, so the message names the day turn.
+        assert "new team day" in r.json()["detail"]
         # Reloaded: no revision for a new day, so it creates Wednesday's post.
         r = await _put(client, auth, progress="Early Wednesday")
         assert r.status_code == 200, r.text
@@ -301,10 +303,33 @@ async def test_a_revision_with_no_post_today_is_stale_and_saves_nothing(client, 
         body = r.json()
         assert body["code"] == "stale_daily"
         assert body["revision"] is None
+        # No earlier post at all: no day turned, so the message is neutral (R2 IN-03).
+        assert "new team day" not in body["detail"]
+        assert body["detail"].startswith("There is no daily for today to edit.")
         assert await _posts() == []
         r = await _put(client, auth, progress="First of the day")
         assert r.status_code == 200, r.text
         assert r.json()["revision"] == 1
+
+
+@pytest.mark.parametrize("revision", [0, 2, 7])
+async def test_a_revision_that_no_earlier_post_has_gets_the_neutral_copy(
+    client, alice, login, revision
+):
+    """R2 IN-03: the "new team day" copy only when the latest earlier post has that revision
+    (Tuesday's is 1); any other revision with no post today is the neutral 409."""
+    with _travel(_at_utc(20, 59)):  # 23:59 Moscow, Tuesday
+        auth = await login(client, alice.username)
+        assert (await _put(client, auth, progress="Late Tuesday")).json()["revision"] == 1
+
+    with _travel(_at_utc(21, 0)):  # 00:00 Moscow, Wednesday
+        r = await _put(client, auth, progress="Early Wednesday", revision=revision)
+        assert r.status_code == 409, r.text
+        body = r.json()
+        assert (body["code"], body["revision"]) == ("stale_daily", None)
+        assert "new team day" not in body["detail"]
+        assert body["detail"].startswith("There is no daily for today to edit.")
+    assert await _posts() == [(alice.id, TUESDAY, "Late Tuesday", "", "", 1)]
 
 
 async def test_on_time_is_the_first_save_before_the_due_time(client, alice, bob, login):

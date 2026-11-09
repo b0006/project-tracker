@@ -270,12 +270,31 @@ def _check_revision(row: DailyPost, revision: int | None) -> None:
         )
 
 
-def _new_day_conflict() -> ConflictError:
-    return ConflictError(
-        "stale_daily",
-        "A new team day has started: the daily you loaded was yesterday's. Reload it.",
-        extra={"revision": None},
-    )
+async def _no_post_today_conflict(
+    db: AsyncSession, user_id: int, day: date, revision: int
+) -> ConflictError:
+    """A revision was sent and today has no post: 409 `stale_daily` with `revision: null`. Only
+    when the person's latest earlier post carries that revision does it say the team day turned
+    (the form was loaded before midnight); otherwise (a first post ever, or a made-up number) the
+    copy is neutral, so nobody is told about a day turn that never happened."""
+    latest = (
+        await db.execute(
+            select(DailyPost.revision)
+            .where(DailyPost.user_id == user_id, DailyPost.day < day)
+            .order_by(DailyPost.day.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if latest is not None and latest == revision:
+        detail = (
+            "A new team day has started: the daily you loaded was an earlier day's. "
+            "Reload it, or send no revision to post today's."
+        )
+    else:
+        detail = (
+            "There is no daily for today to edit. Send no revision to post today's, or reload it."
+        )
+    return ConflictError("stale_daily", detail, extra={"revision": None})
 
 
 async def save_my_post(
@@ -294,7 +313,8 @@ async def save_my_post(
 
     Order: the content checks (`validate_post`), then the revision: with no post today the save
     creates it (revision 1) when no revision is sent, and a sent one is 409 `stale_daily` with
-    `revision: null` (it was loaded before the team day turned); editing needs the loaded
+    `revision: null` (its message names a day turn only when the person's latest earlier post
+    has that revision, otherwise it is neutral); editing needs the loaded
     revision (422 `revision_required`, 409 `stale_daily` with the current `revision`).
     `apply=False` runs the content checks and, when a revision is sent, the same stale check
     (a preview may leave the revision out), writes nothing and returns the would-be post with
@@ -317,9 +337,9 @@ async def save_my_post(
         # A sent revision is checked in a preview too, so a stale one fails before the person
         # approves the text, not only at the confirm. A preview may leave it out.
         if row is None:
-            # It can only name an existing post, so with none today it is yesterday's: the
-            # team day turned since the load (D-10). Never copy yesterday's text into today.
-            raise _new_day_conflict()
+            # It can only name an existing post, and there is none today: usually yesterday's,
+            # loaded before the team day turned (D-10). Never copy yesterday's text into today.
+            raise await _no_post_today_conflict(db, actor.id, day, revision)
         _check_revision(row, revision)
 
     if not apply:
