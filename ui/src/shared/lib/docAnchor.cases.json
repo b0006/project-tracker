@@ -124,7 +124,7 @@
   },
   {
     "name": "_docs/MCP-SETUP.md",
-    "markdown": "# Подключение трекера к AI-ассистенту (MCP)\n\n## 1. Получите личный токен\n\n## 2. Выберите клиент\n\n### Cline (VS Code)\n\n### Roo Code / Kilo Code (VS Code)\n\n### OpenCode (терминал)\n\n### Zed\n\n### Claude Code (только для тех, у кого есть легальный доступ)\n\n### SourceCraft Code Assistant / GigaCode\n\n## 3. Проверка\n\n## Ключи задач\n\n## Циклы\n\n## GitHub\n\n## Инструменты\n\n### Чтение (можно автоподтверждать)\n\n### Изменения (подтверждайте вручную)\n\n## Предпросмотр и подтверждение\n\n## Пятничный отчёт\n\n## Недоверенный текст\n\n## Примеры запросов\n\n## Правила\n",
+    "markdown": "# Подключение трекера к AI-ассистенту (MCP)\n\n## 1. Получите личный токен\n\n## 2. Выберите клиент\n\n### Cline (VS Code)\n\n### Roo Code / Kilo Code (VS Code)\n\n### OpenCode (терминал)\n\n### Zed\n\n### Claude Code (только для тех, у кого есть легальный доступ)\n\n### SourceCraft Code Assistant / GigaCode\n\n## 3. Проверка\n\n## Ключи задач\n\n## Циклы\n\n## GitHub\n\n## Документация\n\n## Роадмап\n\n## Инструменты\n\n### Чтение (можно автоподтверждать)\n\n### Изменения (подтверждайте вручную)\n\n## Предпросмотр и подтверждение\n\n## Пятничный отчёт\n\n## Недоверенный текст\n\n## Примеры запросов\n\n## Правила\n",
     "anchors": [
       "подключение-трекера-к-ai-ассистенту-mcp",
       "1-получите-личный-токен",
@@ -139,6 +139,8 @@
       "ключи-задач",
       "циклы",
       "github",
+      "документация",
+      "роадмап",
       "инструменты",
       "чтение-можно-автоподтверждать",
       "изменения-подтверждайте-вручную",
@@ -371,6 +373,17 @@
   },
   {
     "name": "docs/adr/0021-self-registration-and-email-link-sign-in.md",
+    "markdown": "## Context\n\n## Options considered\n\n## Decision\n\n## Consequences\n\n## Follow-ups\n",
+    "anchors": [
+      "context",
+      "options-considered",
+      "decision",
+      "consequences",
+      "follow-ups"
+    ]
+  },
+  {
+    "name": "docs/adr/0021-mcp-tool-budget-36.md",
     "markdown": "## Context\n\n## Options considered\n\n## Decision\n\n## Consequences\n\n## Follow-ups\n",
     "anchors": [
       "context",
