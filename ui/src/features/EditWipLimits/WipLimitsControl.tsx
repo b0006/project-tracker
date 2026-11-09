@@ -331,14 +331,17 @@ const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
     }
   }
 
-  const sentence = <Text type="secondary">{wipLimitsSentence(settings.wip)}</Text>
+  // The card's read-only parts show the newer of the cache and the adopted answer: right after a
+  // save the cache still holds the old revision until its refetch lands (or if it fails).
+  const shown = settings.revision >= base.revision ? settings : base
+  const sentence = <Text type="secondary">{wipLimitsSentence(shown.wip)}</Text>
 
   // Below md the card starts as the members' line plus Edit limits (UI-SPEC U41).
   if (phone && !expanded) {
     return (
       <Flex wrap gap={8} align="center">
         {sentence}
-        <WipHistoryPopover history={settings.history} />
+        <WipHistoryPopover history={shown.history} />
         <Button onClick={() => setExpanded(true)}>Edit limits</Button>
       </Flex>
     )
@@ -546,7 +549,7 @@ const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
     <Card
       size="small"
       title="WIP limits"
-      extra={<WipHistoryPopover history={settings.history} />}
+      extra={<WipHistoryPopover history={shown.history} />}
     >
       <Flex vertical gap={16}>
         {stale && (

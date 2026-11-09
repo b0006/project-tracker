@@ -607,6 +607,28 @@ describe('WipLimitsControl', () => {
     expect(screen.getByRole('button', { name: 'Edit limits' })).toBeInTheDocument()
   })
 
+  it('shows the saved limits on the collapsed line even when the refetch after the save fails', async () => {
+    viewport(375)
+    let saved = false
+    serve((path, method) => {
+      if (path !== '/team/settings') return undefined
+      if (method === 'PATCH') {
+        saved = true
+        return json(200, settings({ wip: { ...DEFAULTS, review_limit: 6 }, revision: 2 }))
+      }
+      return saved ? json(500, { detail: 'boom' }) : undefined
+    })
+    renderControl('lead')
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit limits' }))
+    type('Review queue', '6')
+    fireEvent.click(saveButton())
+    expect(await screen.findByText('WIP limits saved.')).toBeInTheDocument()
+    await waitFor(() => expect(settingsGets()).toBeGreaterThanOrEqual(2))
+    expect(
+      await screen.findByText('WIP limits: 1 per person (+1 when blocked) · review queue 6'),
+    ).toBeInTheDocument()
+  })
+
   it("opens the limit history from the member's line", async () => {
     const history = [
       {
