@@ -300,7 +300,7 @@ GITHUB_TOOLS = {"ticket_dev_status", "link_pr"}
 # Phase 5 (D-11, D-12): the docs tools, under the cap of 30 set by ADR 0019.
 DOC_TOOLS = {"list_docs", "get_doc", "get_conventions", "save_doc"}
 # Phase 5.2 (D-13, D-14): the read-only roadmap tools; phases are written in the web app only.
-ROADMAP_TOOLS = {"roadmap"}
+ROADMAP_TOOLS = {"roadmap", "list_phases", "get_phase"}
 ALL_TOOLS = (
     TICKET_TOOLS
     | CYCLE_TOOLS
