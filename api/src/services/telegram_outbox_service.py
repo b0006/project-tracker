@@ -753,8 +753,9 @@ async def post_team_report(
     The same text again for the cycle and the same binding is 409 `already_posted` (extras
     `posted_at`, `posted_by`, `chat_title`) while no part of it surely failed. Once one did, the
     confirm puts back the parts that surely did not arrive, with their stored body (the split of
-    the original posting, outbox WR-04), attempts 0 and due now; sent parts and parts whose
-    outcome is unknown are not sent again (A15, outbox WR-08). After a rebind the posting key is
+    the original posting, outbox WR-04), attempts 0, due now and queued now (`created_at`, so
+    they go after any posting confirmed before, R2-WR-02); sent parts and parts whose outcome is
+    unknown are not sent again (A15, outbox WR-08). After a rebind the posting key is
     new, so every part goes to the new chat. `queued` counts the rows really queued (IN-07).
     Posting does not need the lead's own Telegram link (A23). Only flushes."""
     require_lead(actor)
@@ -851,6 +852,7 @@ async def post_team_report(
             old.body_html = body
             old.attempts = 0
             old.not_before = now
+            old.created_at = now  # queued again: it follows the postings queued before (R2-WR-02)
             old.lease_until = None
             old.last_error = None
             old.posted_by = poster
@@ -992,9 +994,11 @@ async def _expire_team_parts(db: AsyncSession, *, now: datetime) -> None:
 
 
 async def claim_next_team_part(db: AsyncSession, *, now: datetime) -> TeamPartClaim | None:
-    """Claim the next team report part (D-10, D-11). One posting at a time (outbox WR-02): the
-    oldest posting with a part still `pending` or `sending` is the only one served, so two
-    postings never interleave in the chat. Its lowest `pending` part is claimed when it is due,
+    """Claim the next team report part (D-10, D-11). One posting at a time, in confirm order
+    (outbox WR-02, review round 2 WR-02): of the postings with a part still `pending` or
+    `sending`, the one whose waiting parts were queued first (their `created_at`: the first
+    confirm, or the re-post that put them back) is the only one served, so two postings never
+    interleave in the chat, and a re-post of an older posting waits for a newer one in flight. Its lowest `pending` part is claimed when it is due,
     every earlier part went out (`sent`, or `unknown_outcome`), nothing of it is in flight and
     the last sent part is `TEAM_PART_GAP` old. Quiet hours never apply (the lead pressed the
     button). Nothing is claimed while the team chat is unbound or broken (`team_last_error`). A
@@ -1020,7 +1024,7 @@ async def claim_next_team_part(db: AsyncSession, *, now: datetime) -> TeamPartCl
                 & OutboundTelegram.post_key.is_not(None)
             )
             .group_by(OutboundTelegram.post_key)
-            .order_by(func.min(OutboundTelegram.id))
+            .order_by(func.min(OutboundTelegram.created_at), func.min(OutboundTelegram.id))
             .limit(1)
         )
     ).scalar_one_or_none()

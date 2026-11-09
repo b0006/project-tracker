@@ -739,6 +739,53 @@ async def test_two_postings_never_interleave_in_the_chat(three_parts, client, ca
     assert all(k == keys[0] for k in keys[:first_p2]) and len(keys[:first_p2]) == 3
 
 
+async def test_a_repost_of_an_older_posting_waits_for_a_newer_one_in_flight(three_parts, client):
+    """review round 2 WR-02: P1's part 2 failed (400), so 2 and 3 surely never arrived. A newer
+    posting P2 is half sent (part 2 in a 30 s backoff) when the lead re-posts P1. P1's old rows
+    (low ids) go back to `pending`, but they were queued last: P2 finishes first, then P1's
+    parts 2 and 3 follow. The chat never reads P2 1/2, P1 2/3, P1 3/3, P2 2/2."""
+    await post(client, three_parts, confirm=True)  # P1: three parts, queued at NOW
+    api = FakeBotApi()
+    api.answers["sendMessage"] += [ok({"message_id": 1}), err(400, "Bad Request: oops")]
+    await tick(api, now=T0)
+    await tick(api, now=T0 + timedelta(seconds=5))
+    assert [s for _, s, _ in await _statuses()] == ["sent", "failed", "failed"]
+    # P2 (another text, queued after P1): part 1 went out, part 2 waits out a backoff.
+    gen = (await _state()).team_binding_gen
+    async with SessionLocal() as db:
+        for k, status in ((1, "sent"), (2, "pending")):
+            db.add(
+                OutboundTelegram(
+                    kind="team_report",
+                    dedupe_key=f"r:{gen}:2026-W46:p2:{k}",
+                    post_key=f"r:{gen}:2026-W46:p2",
+                    body_html=None if status == "sent" else f"({k}/2) P2",
+                    part=k,
+                    parts=2,
+                    status=status,
+                    attempts=1,
+                    not_before=T0 + timedelta(seconds=40),
+                    created_at=T0 + timedelta(seconds=6),
+                    sent_at=T0 + timedelta(seconds=10) if status == "sent" else None,
+                    binding_gen=gen,
+                    cycle_key="2026-W46",
+                )
+            )
+        await db.commit()
+
+    r = await post(client, three_parts, confirm=True, at=T0 + timedelta(seconds=20))  # re-post P1
+    assert (r.status_code, r.json()["queued"]) == (200, 2), r.text
+    for s in (25, 30, 35):  # P2's part 2 is still in its backoff: P1 must not jump in
+        await tick(api, now=T0 + timedelta(seconds=s))
+    assert len(api.sent_to(TEAM_CHAT)) == 2  # P1 1/3 and the failed P1 2/3 only
+    for s in (40, 45, 50):
+        await tick(api, now=T0 + timedelta(seconds=s))
+    sent = [m["text"] for m in api.sent_to(TEAM_CHAT)][2:]
+    assert sent[0] == "(2/2) P2"
+    assert _labels([{"text": t} for t in sent[1:]]) == ["2/3", "3/3"]
+    assert [s for _, s, _ in await _statuses()] == ["sent"] * 5
+
+
 async def test_repeated_supergroup_moves_are_bounded(three_parts, client):
     """outbox IN-04: Telegram answering `migrate_to_chat_id` again and again fails the part
     after two moves instead of retrying at once forever."""
