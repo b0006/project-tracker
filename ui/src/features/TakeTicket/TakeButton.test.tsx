@@ -4,7 +4,7 @@ import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { authReducer } from '@/entities/User'
+import { authReducer, setUser, type User } from '@/entities/User'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { TakeButton } from './TakeButton'
 
@@ -18,6 +18,8 @@ const freshToken = () => {
 
 const TICKET = { id: 42, key: 'UL-42', title: 'Fix login' }
 
+const ME = { id: 2, username: 'me', name: 'Me', role: 'member' } as unknown as User
+
 const fetchMock = vi.fn()
 const takes = () =>
   fetchMock.mock.calls.filter(([input]) => {
@@ -30,6 +32,7 @@ const renderButton = (onConflict?: () => unknown) => {
     reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
     middleware: (gDM) => gDM().concat(rtkApi.middleware),
   })
+  store.dispatch(setUser(ME))
   render(
     <Provider store={store}>
       <MemoryRouter>
@@ -106,5 +109,38 @@ describe('TakeButton', () => {
     release(json(200, { id: 42, key: 'UL-42', assignees: [2] }))
     expect(await screen.findByText('UL-42 is yours.')).toBeInTheDocument()
     expect(takes()).toHaveLength(1)
+  })
+
+  it('a take that puts me over my limit says so in the same toast, after the success line', async () => {
+    fetchMock.mockResolvedValue(
+      json(200, {
+        id: 42,
+        key: 'UL-42',
+        assignees: [2],
+        wip_warnings: [{ kind: 'person', user_id: 2, name: 'Me', count: 2, limit: 1 }],
+      }),
+    )
+    renderButton()
+    fireEvent.click(button())
+    const first = await screen.findByText('UL-42 is yours.')
+    const toast = first.closest('.ant-message-notice') as HTMLElement
+    expect(toast).toHaveClass('ant-message-notice-warning')
+    expect(toast).toHaveTextContent(
+      'WIP warning: you now have 2 tickets in progress (limit 1). Finish or move one before starting another.',
+    )
+    expect(document.querySelectorAll('.ant-message-notice')).toHaveLength(1)
+    // The take is saved and nothing is disabled.
+    expect(button()).toBeEnabled()
+    expect(takes()).toHaveLength(1)
+  })
+
+  it('a take with no warnings shows the old success toast only', async () => {
+    fetchMock.mockResolvedValue(json(200, { id: 42, key: 'UL-42', assignees: [2], wip_warnings: [] }))
+    renderButton()
+    fireEvent.click(button())
+    const first = await screen.findByText('UL-42 is yours.')
+    const toast = first.closest('.ant-message-notice') as HTMLElement
+    expect(toast).toHaveClass('ant-message-notice-success')
+    expect(toast).not.toHaveTextContent('WIP warning')
   })
 })

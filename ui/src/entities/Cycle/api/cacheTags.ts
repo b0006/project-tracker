@@ -5,7 +5,8 @@ import { trackerApi } from '@/shared/api'
 // the ticket page and the dashboard, so those tags go too. Taking adds an ASSIGNEE_CHANGE event,
 // which reaches the bell. All three change the Team page and My work (who runs what, Free and
 // the suggestion, cycle progress), so the 'team' tag goes too. Kept here, not in the generated
-// file, which codegen overwrites.
+// file, which codegen overwrites. Taking also changes the WIP counts (the board counters, D-05),
+// so it invalidates 'Wip' too.
 const TICKET_TAGS = [
   'cycles',
   'team',
@@ -18,6 +19,8 @@ trackerApi.enhanceEndpoints({
   endpoints: {
     planCycle: { invalidatesTags: [...TICKET_TAGS] },
     closeCycle: { invalidatesTags: [...TICKET_TAGS] },
-    takeTicket: { invalidatesTags: [...TICKET_TAGS, { type: 'Notification', id: 'LIST' }] },
+    takeTicket: {
+      invalidatesTags: [...TICKET_TAGS, 'Wip', { type: 'Notification', id: 'LIST' }],
+    },
   },
 })

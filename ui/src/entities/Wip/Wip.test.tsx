@@ -13,7 +13,9 @@ import {
   ReviewQueueAlert,
   WipHistoryPopover,
   wipLimitsSentence,
+  wipWarningLines,
   type TeamSettingsChange,
+  type WipWarning,
 } from '.'
 
 // AntD measures some components; jsdom has no ResizeObserver.
@@ -262,5 +264,62 @@ describe('LimitOverrideTag (D-01c, UI-SPEC U10)', () => {
     render(<LimitOverrideTag limit={2} teamLimit={1} />)
     fireEvent.mouseEnter(screen.getByRole('img', { name: MEANING }))
     expect(await screen.findByRole('tooltip')).toHaveTextContent(MEANING)
+  })
+})
+
+describe('wipWarningLines (D-06, UI-SPEC "WIP warning toast", U7)', () => {
+  const ME = 2
+  const names = new Map([[3, 'Bob']])
+  const nameOf = (id: number) => names.get(id)
+  const person = (user_id: number, count: number, limit: number, name: string | null = null): WipWarning => ({
+    kind: 'person',
+    user_id,
+    name,
+    count,
+    limit,
+  })
+
+  it('tells the actor to finish one first', () => {
+    expect(wipWarningLines([person(ME, 2, 1)], ME, nameOf)).toEqual([
+      'WIP warning: you now have 2 tickets in progress (limit 1). Finish or move one before starting another.',
+    ])
+  })
+
+  it("names another assignee in the third person, from the users list first", () => {
+    expect(wipWarningLines([person(3, 3, 2, 'Robert')], ME, nameOf)).toEqual([
+      'WIP warning: Bob now has 3 tickets in progress (limit 2).',
+    ])
+  })
+
+  it("falls back to the server's name, then 'a teammate'", () => {
+    expect(wipWarningLines([person(9, 2, 1, 'Dana'), person(10, 2, 1)], ME, nameOf)).toEqual([
+      'WIP warning: Dana now has 2 tickets in progress (limit 1).',
+      'WIP warning: a teammate now has 2 tickets in progress (limit 1).',
+    ])
+  })
+
+  it('reads the review queue line', () => {
+    expect(
+      wipWarningLines([{ kind: 'review', user_id: null, name: null, count: 6, limit: 5 }], ME, nameOf),
+    ).toEqual(['WIP warning: review queue is over its limit (6/5). Review first.'])
+  })
+
+  it("keeps the server's order: actor, roster, then the review queue", () => {
+    const lines = wipWarningLines(
+      [person(ME, 2, 1), person(3, 2, 1), { kind: 'review', count: 6, limit: 5 }],
+      ME,
+      nameOf,
+    )
+    expect(lines.map((l) => l.split(' ')[2])).toEqual(['you', 'Bob', 'review'])
+  })
+
+  it('without a signed-in user, no line says "you"', () => {
+    expect(wipWarningLines([person(ME, 2, 1)], undefined, nameOf)).toEqual([
+      'WIP warning: a teammate now has 2 tickets in progress (limit 1).',
+    ])
+  })
+
+  it('returns no lines for no warnings', () => {
+    expect(wipWarningLines([], ME, nameOf)).toEqual([])
   })
 })

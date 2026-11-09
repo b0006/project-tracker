@@ -1,7 +1,10 @@
 import { useRef, useState } from 'react'
 import { App, Button, Grid } from 'antd'
 import { UserAddOutlined } from '@ant-design/icons'
+import { useSelector } from 'react-redux'
 import { useTakeTicketMutation } from '@/entities/Cycle'
+import { selectUser } from '@/entities/User'
+import { toastWithWipWarnings, wipWarningLines } from '@/entities/Wip'
 import { errorMessage, getErrorCode } from '@/shared/api'
 
 interface Props {
@@ -19,11 +22,15 @@ interface Props {
  * Take an unassigned ticket in one click (CYC-03, D-20; UI-SPEC "Take"). Anyone may take. The
  * server decides the race: `already_taken` refreshes the list first and then explains, and a
  * closed ticket gets its own copy. The ref guard stops a double click before the loading state
- * has rendered; other rows' buttons stay clickable.
+ * has rendered; other rows' buttons stay clickable. A take that puts someone over a WIP limit is
+ * still saved: the success line then comes in one warning toast with the WIP lines (D-06, D-07).
+ * A take assigns only the actor, so the names come from the server's warnings (no users fetch per
+ * row).
  */
 export const TakeButton = ({ ticket, size = 'middle', block, onConflict, ariaLabel }: Props) => {
   const { message } = App.useApp()
   const screens = Grid.useBreakpoint()
+  const me = useSelector(selectUser)
   const [takeTicket] = useTakeTicketMutation()
   const inFlight = useRef(false)
   const [loading, setLoading] = useState(false)
@@ -33,8 +40,9 @@ export const TakeButton = ({ ticket, size = 'middle', block, onConflict, ariaLab
     inFlight.current = true
     setLoading(true)
     try {
-      await takeTicket({ ticketRef: ticket.key }).unwrap()
-      message.success(`${ticket.key} is yours.`)
+      const res = await takeTicket({ ticketRef: ticket.key }).unwrap()
+      const lines = wipWarningLines(res.wip_warnings ?? [], me?.id, () => undefined)
+      toastWithWipWarnings(message, `${ticket.key} is yours.`, lines)
     } catch (e: unknown) {
       const code = getErrorCode(e)
       if (code === 'already_taken') {

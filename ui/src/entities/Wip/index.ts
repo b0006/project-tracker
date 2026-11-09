@@ -22,6 +22,10 @@ export {
   type WipLimitField,
 } from './model/limits'
 export { wipLimitsSentence } from './lib/wipLimitsSentence'
+// The warning toast after a take, a move or an assignee change (D-06, D-07, UI-SPEC §3).
+export { wipWarningLines } from './lib/wipWarningLines'
+export { toastWithWipWarnings } from './lib/toastWithWipWarnings'
+export type { WipWarning } from '@/shared/api'
 export { WipHistoryPopover } from './ui/WipHistoryPopover'
 export { ReviewQueueAlert } from './ui/ReviewQueueAlert'
 export { OverWipTag } from './ui/OverWipTag'
