@@ -305,6 +305,30 @@ describe('WipLimitsControl', () => {
     expect(saveButton()).toBeDisabled()
   })
 
+  it('drops the stale alert when Discard changes lets the already refetched limits in', async () => {
+    let current = settings()
+    serve((path, method) => {
+      if (path !== '/team/settings') return undefined
+      if (method === 'PATCH') {
+        return json(409, { detail: 'stale', code: 'stale_settings', revision: 2 })
+      }
+      return json(200, current)
+    })
+    renderControl('lead')
+    await screen.findByLabelText('Per person')
+    type('Review queue', '8')
+    current = settings({ wip: { ...DEFAULTS, review_limit: 6 }, revision: 2 })
+    fireEvent.click(saveButton())
+    const stale = 'Someone changed the limits. Reload to see the latest.'
+    expect(await screen.findByText(stale)).toBeInTheDocument()
+    // The 409 invalidates TeamSettings; the refetch lands but is not adopted under staged values.
+    await waitFor(() => expect(settingsGets()).toBeGreaterThanOrEqual(2))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }))
+    await waitFor(() => expect(screen.getByLabelText('Review queue')).toHaveValue('6'))
+    expect(screen.queryByText(stale)).not.toBeInTheDocument()
+  })
+
   it('keeps the staged values and the stale alert when Reload limits fails', async () => {
     let failGet = false
     serve((path, method) => {

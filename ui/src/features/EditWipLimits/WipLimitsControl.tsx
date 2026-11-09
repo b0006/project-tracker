@@ -186,7 +186,10 @@ const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
   const [focused, setFocused] = useState<WipLimitField | null>(null)
   const busy = useRef(false)
 
+  // Every adopted answer is the latest the form knows, so the stale alert goes with it (also when
+  // Discard changes lets an already refetched newer answer in).
   const adopt = (s: TeamSettings) => {
+    setStale(false)
     setBase(s)
     setForm(initForm(s))
     setStaged(initOverrides(s))
@@ -254,7 +257,6 @@ const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
     const r = await reload()
     if (r.isSuccess && r.data) {
       adopt(r.data)
-      setStale(false)
     } else {
       message.error(errorMessage(getErrorCode(r.error)))
     }
@@ -320,7 +322,6 @@ const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
     try {
       const res = await patch({ teamSettingsPatch: body }).unwrap()
       adopt(res)
-      setStale(false)
       setExpanded(false)
       message.success('WIP limits saved.')
     } catch (e) {
