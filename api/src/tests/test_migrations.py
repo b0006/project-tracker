@@ -1370,6 +1370,27 @@ def _seed_flow_notifications(db: Path) -> None:
     )
 
 
+def _autoincrement(db: Path, table: str) -> tuple[bool, int | None]:
+    """Whether `table` is AUTOINCREMENT (its DDL in `sqlite_master`) and its `sqlite_sequence`
+    high-water mark (None when it has no row there)."""
+    sql = dict(_q(db, "SELECT name, sql FROM sqlite_master WHERE type = 'table'"))[table]
+    has_sequence = bool(_q(db, "SELECT 1 FROM sqlite_master WHERE name = 'sqlite_sequence'"))
+    seq = _q(db, "SELECT seq FROM sqlite_sequence WHERE name = ?", (table,)) if has_sequence else []
+    return "AUTOINCREMENT" in sql.upper(), seq[0][0] if seq else None
+
+
+def _assert_notifications_autoincrement_kept(db: Path, before: tuple[bool, int | None]) -> None:
+    """D-27: the batch rebuild of `notifications` keeps whatever AUTOINCREMENT it had. On this
+    branch it has none; once rebased onto Phase 6 (AUTOINCREMENT for the Telegram watermark)
+    this fails unless `_NOTIFICATIONS_TABLE_KWARGS` in the flow migration is
+    `{"sqlite_autoincrement": True}`, so the rebase cannot silently drop it."""
+    after = _autoincrement(db, "notifications")
+    assert after[0] == before[0], "the notifications rebuild changed its AUTOINCREMENT flag"
+    if before[0] and before[1] is not None:
+        # The high-water mark survives too, so no id is ever handed out again.
+        assert after[1] is not None and after[1] >= before[1]
+
+
 def test_flow_migration_upgrade_keeps_rows_and_adds_the_flow_schema(db: Path):
     _ok(db, "upgrade", FLOW_PREV)
     _exec(db, (_INSERT_USER, ("andrew", "Andrew")), (_INSERT_TICKET, ("Kept ticket",)))
@@ -1378,10 +1399,12 @@ def test_flow_migration_upgrade_keeps_rows_and_adds_the_flow_schema(db: Path):
     notes = _q(db, f"SELECT {_FLOW_NOTE_COLUMNS} FROM notifications ORDER BY id")
     fks = _notification_fks(db)
     triggers = _names(db, "trigger")
+    autoincrement = _autoincrement(db, "notifications")
 
     _ok(db, "upgrade", HEAD)
 
     assert _version(db) == HEAD
+    _assert_notifications_autoincrement_kept(db, autoincrement)
     # notifications is rebuilt for the widened CHECK (D-16): every row, column, index and FK
     # cascade survives.
     assert _q(db, f"SELECT {_FLOW_NOTE_COLUMNS} FROM notifications ORDER BY id") == notes
@@ -1499,10 +1522,12 @@ def test_flow_migration_downgrade_drops_only_the_flow_schema(db: Path):
     _seed_flow_notifications(db)
     _exec(db, (_INSERT_EVENTLESS, (2, "daily_reminder", "/daily", None)))
     triggers = _names(db, "trigger")
+    autoincrement = _autoincrement(db, "notifications")
 
     _ok(db, "downgrade", FLOW_PREV)
 
     assert _version(db) == FLOW_PREV
+    _assert_notifications_autoincrement_kept(db, autoincrement)
     assert not FLOW_TABLES & _names(db, "table")
     assert not {"daily_posts", "daily_post_tickets"} & _names(db, "table")
     assert not FLOW_INDEXES & _names(db, "index")
@@ -1522,6 +1547,7 @@ def test_flow_migration_downgrade_drops_only_the_flow_schema(db: Path):
 
     _ok(db, "upgrade", HEAD)
     assert _version(db) == HEAD
+    _assert_notifications_autoincrement_kept(db, autoincrement)
     assert _names(db, "trigger") == triggers
     assert _q(db, "SELECT id, revision FROM team_settings") == [(1, 1)]
     assert _q(db, "SELECT COUNT(*) FROM daily_posts") == [(0,)]
