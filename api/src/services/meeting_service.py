@@ -23,10 +23,12 @@ cycle.
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import exists, or_, select, true
@@ -37,6 +39,7 @@ from ..core import recurrence, timezones
 from ..core.config import settings
 from ..core.errors import UnprocessableError
 from ..models import (
+    DocPage,
     Meeting,
     MeetingAttendee,
     MeetingChange,
@@ -245,28 +248,191 @@ class _Fields:
     doc_path: str | None
 
 
+def _title(raw: object) -> str:
+    """1..`TITLE_MAX` characters after trimming (422 `invalid_meeting_title`)."""
+    title = raw.strip() if isinstance(raw, str) else ""
+    if not 1 <= len(title) <= TITLE_MAX:
+        raise UnprocessableError(
+            "invalid_meeting_title", f"Give the meeting a title of 1 to {TITLE_MAX} characters."
+        )
+    return title
+
+
+def _kind(raw: object) -> str:
+    if raw not in KINDS:
+        raise UnprocessableError("invalid_meeting_kind", f"Pick a kind: {', '.join(KINDS)}.")
+    return str(raw)
+
+
+def _start_local(raw: object) -> str:
+    """The organizer's wall time, strictly `YYYY-MM-DDTHH:MM` and a real minute from 2000 on
+    (422 `invalid_input` with `field: "start_local"`)."""
+    try:
+        start = recurrence.parse_local(raw)  # type: ignore[arg-type]
+    except ValueError:
+        start = None
+    if start is None or not MIN_DATE <= start.date() <= MAX_DATE:
+        raise UnprocessableError(
+            "invalid_input",
+            "Give the start as YYYY-MM-DDTHH:MM in the meeting's time zone.",
+            extra={"field": "start_local"},
+        )
+    return recurrence.format_local(start)
+
+
+def _duration(raw: object) -> int:
+    if isinstance(raw, bool) or not isinstance(raw, int) or not DURATION_MIN <= raw <= DURATION_MAX:
+        raise UnprocessableError(
+            "invalid_meeting_duration",
+            f"A meeting lasts {DURATION_MIN} to {DURATION_MAX} minutes.",
+        )
+    return raw
+
+
+def _invalid_recurrence(detail: str) -> UnprocessableError:
+    return UnprocessableError("invalid_recurrence", detail)
+
+
+def _recurrence(raw: object) -> str:
+    value = "once" if raw is None else raw
+    if value not in recurrence.RECURRENCES:
+        raise _invalid_recurrence("Pick once, weekly or biweekly.")
+    return str(value)
+
+
+def _until(raw: object, *, rule: str, first: date) -> date | None:
+    """The inclusive last date of a repeating series: a real `YYYY-MM-DD`, not before the first
+    occurrence, never on a one-off (422 `invalid_recurrence`)."""
+    if raw is None:
+        return None
+    if rule == "once":
+        raise _invalid_recurrence("A one-off meeting has no end date.")
+    until = None
+    if isinstance(raw, str) and _DATE_RE.fullmatch(raw):
+        try:
+            until = date.fromisoformat(raw)
+        except ValueError:
+            until = None
+    if until is None or until > MAX_DATE:
+        raise _invalid_recurrence("Give the end date as YYYY-MM-DD.")
+    if until < first:
+        raise _invalid_recurrence("The end date is before the first meeting.")
+    return until
+
+
+def _invalid_attendees(detail: str, ids: Sequence[int] = ()) -> UnprocessableError:
+    return UnprocessableError("invalid_attendees", detail, extra={"ids": list(ids)})
+
+
+async def _attendees(
+    db: AsyncSession, audience_raw: object, ids_raw: object
+) -> tuple[str, tuple[int, ...]]:
+    """The audience and, for `selected`, 1..`ATTENDEES_MAX` distinct active non-system users
+    (422 `invalid_attendees`, `ids` naming the ones that cannot be invited; empty for a wrong
+    count or shape)."""
+    audience = "team" if audience_raw is None else audience_raw
+    if audience not in AUDIENCES:
+        raise _invalid_attendees("Pick team or selected people.")
+    ids = tuple(sorted(set(ids_raw or ())))  # type: ignore[arg-type]
+    if audience == "team":
+        if ids:
+            raise _invalid_attendees("A team meeting is for everyone: leave the people out.")
+        return "team", ()
+    if not 1 <= len(ids) <= ATTENDEES_MAX:
+        raise _invalid_attendees(f"Pick 1 to {ATTENDEES_MAX} people.")
+    found = set(
+        (
+            await db.execute(
+                select(User.id).where(
+                    User.id.in_(ids), User.is_active.is_(True), User.is_system.is_(False)
+                )
+            )
+        ).scalars()
+    )
+    bad = [i for i in ids if i not in found]
+    if bad:
+        raise _invalid_attendees(
+            f"These people can't be invited: {', '.join(str(i) for i in bad)}.", bad
+        )
+    return "selected", ids
+
+
+def _call_url(raw: object) -> str | None:
+    """An `https://` link with a host, at most `CALL_URL_MAX` characters, no whitespace and no
+    control or format characters (422 `invalid_call_url`). Never fetched."""
+    if raw is None or raw == "":
+        return None
+    url = raw if isinstance(raw, str) else ""
+    ok = (
+        0 < len(url) <= CALL_URL_MAX
+        and url.startswith("https://")
+        and not any(ch.isspace() or unicodedata.category(ch).startswith("C") for ch in url)
+        and bool(urlsplit(url).hostname)
+    )
+    if not ok:
+        raise UnprocessableError(
+            "invalid_call_url",
+            f"Use an https:// link of at most {CALL_URL_MAX} characters.",
+        )
+    return url
+
+
+def _agenda(raw: object) -> str:
+    agenda = "" if raw is None else str(raw)
+    if len(agenda) > AGENDA_MAX:
+        raise UnprocessableError(
+            "meeting_too_long",
+            f"The agenda is longer than {AGENDA_MAX:,} characters.",
+            extra={"field": "agenda_md"},
+        )
+    return agenda
+
+
+async def _doc_path(db: AsyncSession, actor: Actor, raw: object) -> str | None:
+    """A Docs page the organizer can see (archived or lead-only pages included), else 422
+    `unknown_doc`."""
+    if raw is None or raw == "":
+        return None
+    from . import docs_service  # here, not at the top: no service imports (module docstring)
+
+    path = raw if isinstance(raw, str) else ""
+    found = (
+        await db.execute(
+            select(DocPage.id).where(DocPage.path == path, docs_service.visible_clause(actor))
+        )
+    ).scalar_one_or_none()
+    if found is None:
+        raise UnprocessableError("unknown_doc", "No Docs page has that path.")
+    return path
+
+
 async def _check_fields(db: AsyncSession, *, actor: Actor, data: Mapping[str, Any]) -> _Fields:
-    """The create body, checked in the D-10 order."""
-    title = (data.get("title") or "").strip()
+    """The create body, checked in the D-10 order, each field with its D-35 code."""
+    title = _title(data.get("title"))
+    kind = _kind(data.get("kind"))
     zone = data.get("tz")
     tz = _zone_of(actor) if zone is None else timezones.normalise_zone(zone)
-    start = recurrence.parse_local(data.get("start_local"))
-    until_raw = data.get("until_date")
-    until = date.fromisoformat(until_raw) if until_raw is not None else None
-    ids = tuple(sorted(set(data.get("attendee_ids") or ())))
+    start_local = _start_local(data.get("start_local"))
+    duration = _duration(data.get("duration_min"))
+    rule = _recurrence(data.get("recurrence"))
+    until = _until(data.get("until_date"), rule=rule, first=date.fromisoformat(start_local[:10]))
+    audience, ids = await _attendees(db, data.get("audience"), data.get("attendee_ids"))
+    call_url = _call_url(data.get("call_url"))
+    agenda = _agenda(data.get("agenda_md"))
+    doc_path = await _doc_path(db, actor, data.get("doc_path"))
     return _Fields(
         title=title,
-        kind=data.get("kind"),
+        kind=kind,
         tz=tz,
-        start_local=recurrence.format_local(start),
-        duration_min=data.get("duration_min"),
-        recurrence=data.get("recurrence") or "once",
+        start_local=start_local,
+        duration_min=duration,
+        recurrence=rule,
         until_date=until,
-        audience=data.get("audience") or "team",
+        audience=audience,
         attendee_ids=ids,
-        call_url=data.get("call_url") or None,
-        agenda_md=data.get("agenda_md") or "",
-        doc_path=data.get("doc_path") or None,
+        call_url=call_url,
+        agenda_md=agenda,
+        doc_path=doc_path,
     )
 
 

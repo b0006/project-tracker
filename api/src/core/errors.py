@@ -66,7 +66,17 @@ Do not rename them. Codes in use:
   not match the format; the REST body adds `errors`, a list of at most 50 `{path, message}` such
   as `tz_requirements[3].id`, which never echo document text); invalid_range (a meeting list
   window that is empty, longer than 92 days, naive or not a date or instant, or an expansion over
-  366 days or 500 occurrences, see `core/recurrence.expand`)
+  366 days or 500 occurrences, see `core/recurrence.expand`); the meeting create codes of
+  `meeting_service` (D-35): invalid_meeting_title (not 1-120 characters after trimming),
+  invalid_meeting_kind, invalid_timezone (also a user's zone; the REST body adds `field`),
+  invalid_meeting_duration (not 5-480 minutes), invalid_recurrence (not once / weekly /
+  biweekly, or an `until_date` that is malformed, before the first date or on a one-off),
+  invalid_attendees (a wrong audience, a wrong number of people, or people who cannot be
+  invited; the REST body adds `ids`, the refused ids, empty for a count or shape error),
+  invalid_call_url (not an https:// link with a host, over 500 characters, or with whitespace or
+  control characters), meeting_too_long (the agenda over 10,000 characters; the REST body adds
+  `field`), unknown_doc (a `doc_path` naming no Docs page the organizer can see); a malformed
+  `start_local` is invalid_input with `field: "start_local"`
 
 `extra` (ADR 0015) carries additive fields for one error, such as `keys`. The REST handler merges
 it into the body without ever overriding `detail` or `code`; MCP shows only `detail`, so anything
