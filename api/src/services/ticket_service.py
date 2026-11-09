@@ -19,6 +19,15 @@ the ticket may set or clear, but it is not in the generic field loop: every real
 A ticket created in a phase writes one `PHASE_CHANGE {from: null, to: <num>}` right after its
 `CREATE`, with no notification of its own (the CREATE already told the audience: one bell per new ticket).
 A phase id that names no phase is 422 `unknown_phases` before anything is written.
+
+A ticket's ТЗ items (`tz_refs`, Phase 5.3 D-10) are a whole list any member who may edit the
+ticket may set; links live in `ticket_tz_links` and change only here. Every real change writes one
+`TZ_CHANGE` event `{added, removed}` with codes sorted by `code_key`, with the ordinary edit
+audience; an equal set (any order or case) writes nothing. The codes are checked before any write
+(`invalid_tz_code`, `invalid_tz_refs`, `unknown_tz_items`). A link change never touches an item's
+lead-set status, and a links-only change leaves the ticket's `updated_at` as it was (like an
+assignee change). This module reads `TzItem` / `TicketTzLink` through the models and never imports
+the ТЗ service, which imports this one (the ТЗ importer).
 """
 
 from __future__ import annotations
@@ -33,7 +42,8 @@ from ..core.cycle_calendar import cycle_key
 from ..core.enums import CLOSED_STATUSES
 from ..core.errors import NotFoundError, UnprocessableError
 from ..core.ticket_keys import format_ticket_key, parse_ticket_ref
-from ..models import Cycle, Phase, Ticket, TicketAssignee, User, Watcher
+from ..core.tz_codes import MAX_TZ_REFS, code_key, normalise_code
+from ..models import Cycle, Phase, Ticket, TicketAssignee, TicketTzLink, TzItem, User, Watcher
 from .authz import Actor, SystemActor
 from .event_logger import log_event
 
@@ -235,6 +245,69 @@ async def _phase_num_of(db: AsyncSession, phase_id: int | None) -> str | None:
     return phase.num if phase is not None else None
 
 
+async def _resolve_tz_refs(db: AsyncSession, raw: list[Any]) -> list[TzItem]:
+    """The ТЗ items a `tz_refs` list names (D-10), checked before any write: every element must
+    be a code (422 `invalid_tz_code`, see `normalise_code`), duplicates after normalising merge,
+    more than `MAX_TZ_REFS` distinct codes is 422 `invalid_tz_refs`, and codes no item has are 422
+    `unknown_tz_items` with `codes` sorted by `code_key`. A DROPPED item may be linked."""
+    codes = list(dict.fromkeys(normalise_code(x) for x in raw))
+    if len(codes) > MAX_TZ_REFS:
+        raise UnprocessableError(
+            "invalid_tz_refs", f"A ticket can link at most {MAX_TZ_REFS} ТЗ items."
+        )
+    if not codes:
+        return []
+    found = {
+        item.code: item
+        for item in (await db.execute(select(TzItem).where(TzItem.code.in_(codes)))).scalars()
+    }
+    missing = sorted((c for c in codes if c not in found), key=code_key)
+    if missing:
+        raise UnprocessableError(
+            "unknown_tz_items",
+            f"Some ТЗ items do not exist: {', '.join(missing)}.",
+            extra={"codes": missing},
+        )
+    return [found[c] for c in codes]
+
+
+async def _set_tz_links(
+    db: AsyncSession, *, ticket: Ticket, items: list[TzItem], actor_id: int | None
+) -> tuple[list[str], list[str]]:
+    """Replace the ticket's ТЗ links with `items`. Returns the added and removed codes, each
+    sorted by `code_key`; both empty when the set is unchanged (nothing written)."""
+    rows = (
+        await db.execute(
+            select(TzItem.id, TzItem.code)
+            .join(TicketTzLink, TicketTzLink.tz_item_id == TzItem.id)
+            .where(TicketTzLink.ticket_id == ticket.id)
+        )
+    ).all()
+    current = {item_id: code for item_id, code in rows}
+    desired = {item.id: item.code for item in items}
+    removed_ids = set(current) - set(desired)
+    added_ids = set(desired) - set(current)
+    if removed_ids:
+        await db.execute(
+            delete(TicketTzLink).where(
+                TicketTzLink.ticket_id == ticket.id, TicketTzLink.tz_item_id.in_(removed_ids)
+            )
+        )
+    now = datetime.now(UTC)
+    for item_id in added_ids:
+        db.add(
+            TicketTzLink(
+                ticket_id=ticket.id, tz_item_id=item_id, created_at=now, created_by=actor_id
+            )
+        )
+    if added_ids:
+        await db.flush()
+    return (
+        sorted((desired[i] for i in added_ids), key=code_key),
+        sorted((current[i] for i in removed_ids), key=code_key),
+    )
+
+
 async def update_ticket(
     db: AsyncSession,
     *,
@@ -243,6 +316,7 @@ async def update_ticket(
     patch: dict[str, Any],
     cycle_reason: str | None = None,
     event_extra: dict[str, Any] | None = None,
+    notify: bool = True,
 ) -> Ticket:
     """Apply a patch dict, write one ActivityEvent per changed field, fan out notifications.
 
@@ -255,6 +329,10 @@ async def update_ticket(
     - A `phase_id` key moves the ticket between roadmap phases (None: out of any phase) and
       writes one PHASE_CHANGE event `{from, to}` with phase numbers, notifying like any edit.
       An unknown phase id is 422 `unknown_phases` before any write; the same phase writes nothing.
+    - A `tz_refs` key replaces the ticket's ТЗ links with the codes it names (D-10) and writes
+      one TZ_CHANGE event `{added, removed}` (codes sorted by `code_key`), notifying like any
+      edit. Bad codes (`invalid_tz_code`, `invalid_tz_refs`, `unknown_tz_items`) are 422 before
+      any write; the same set writes nothing. The ticket's `updated_at` is not touched by it.
     - A status change into IN_PROGRESS (from any other status) adds the ticket to the active
       cycle (`cycle_service.auto_add`, D-22). No other transition does.
     - Unknown fields are ignored (caller should have validated via Pydantic).
@@ -262,11 +340,18 @@ async def update_ticket(
     - `event_extra` (GitHub automation, D-17: `{source: "github", repo, pr, ref, delivery_id}`)
       is merged into the STATUS_CHANGE, CLOSE and REOPEN payloads only, and never overrides
       their own `field` / `from` / `to` keys.
+    - `notify=False` writes every event of this call with no Notification rows (the CYCLE_CHANGE
+      rule becomes `notify and cycle_reason == "plan"`). It exists for the ТЗ importer's
+      `tz_refs`-only patch; every other caller keeps the default.
     """
     if "labels" in patch:  # before any write, so a rejected patch leaves nothing behind
         check_labels(patch["labels"], ticket.labels)
     if "phase_id" in patch:  # likewise
         await _check_phase_exists(db, patch["phase_id"])
+    tz_items: list[TzItem] | None = None
+    if "tz_refs" in patch:  # likewise
+        tz_items = await _resolve_tz_refs(db, patch["tz_refs"])
+        patch = {k: v for k, v in patch.items() if k != "tz_refs"}
     actor_id = None if isinstance(actor, SystemActor) else actor.id
     changed: dict[str, tuple[Any, Any]] = {}
 
@@ -337,14 +422,25 @@ async def update_ticket(
             actor_id=actor_id,
             kind=kind,
             payload={**extra, "field": field, "from": _serialize(old), "to": _serialize(new)},
+            notify=notify,
         )
         if field == "status" and new in CLOSED_STATUSES:
             await log_event(
-                db, ticket=ticket, actor_id=actor_id, kind="CLOSE", payload={**extra, "to": new}
+                db,
+                ticket=ticket,
+                actor_id=actor_id,
+                kind="CLOSE",
+                payload={**extra, "to": new},
+                notify=notify,
             )
         if field == "status" and old in CLOSED_STATUSES and new not in CLOSED_STATUSES:
             await log_event(
-                db, ticket=ticket, actor_id=actor_id, kind="REOPEN", payload={**extra, "to": new}
+                db,
+                ticket=ticket,
+                actor_id=actor_id,
+                kind="REOPEN",
+                payload={**extra, "to": new},
+                notify=notify,
             )
 
     if assignee_change is not None:
@@ -355,6 +451,7 @@ async def update_ticket(
             actor_id=actor_id,
             kind="ASSIGNEE_CHANGE",
             payload={"from": before, "to": after},
+            notify=notify,
         )
 
     if phase_change is not None:
@@ -368,7 +465,20 @@ async def update_ticket(
                 "from": await _phase_num_of(db, old_phase),
                 "to": await _phase_num_of(db, new_phase),
             },
+            notify=notify,
         )
+
+    if tz_items is not None:
+        added, removed = await _set_tz_links(db, ticket=ticket, items=tz_items, actor_id=actor_id)
+        if added or removed:
+            await log_event(
+                db,
+                ticket=ticket,
+                actor_id=actor_id,
+                kind="TZ_CHANGE",
+                payload={"added": added, "removed": removed},
+                notify=notify,
+            )
 
     if cycle_change is not None:
         old_cycle, new_cycle = cycle_change
@@ -389,7 +499,7 @@ async def update_ticket(
                     else {}
                 ),
             },
-            notify=cycle_reason == "plan",
+            notify=notify and cycle_reason == "plan",
         )
 
     if active is not None:

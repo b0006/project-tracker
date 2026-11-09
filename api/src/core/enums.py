@@ -60,6 +60,9 @@ EVENT_KINDS = [
     # when the ticket moved; a later renumber does not rewrite them. Written only through
     # ticket_service.update_ticket (Phase 5.2 D-05).
     "PHASE_CHANGE",
+    # Payload {added, removed}: ТЗ codes, each list sorted by code_key. Written only through
+    # ticket_service (create_ticket and update_ticket, Phase 5.3 D-10).
+    "TZ_CHANGE",
     # GitHub link facts (D-17), written by github_service only on a change. Payload `{change, kind
     # ("pr" | "branch"), repo, pr, ref, title, author_login, review, ci, source: "github",
     # delivery_id}` with only the relevant keys; `change` is one of linked | unlinked |

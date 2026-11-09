@@ -292,6 +292,15 @@
           "type": {
             "title": "Type",
             "type": "string"
+          },
+          "tz_refs": {
+            "description": "ТЗ item codes like TZ-CHAT-03 (any case; duplicates merged), at most 30. The whole list replaces the ticket's links. 422 `invalid_tz_code` for a value that is not a code, `unknown_tz_items` (with `codes`) for codes no item has, `invalid_tz_refs` for too many.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Tz Refs",
+            "type": "array"
           }
         },
         "required": [
@@ -6085,6 +6094,15 @@
             "default": "TASK",
             "title": "Type",
             "type": "string"
+          },
+          "tz_refs": {
+            "description": "ТЗ item codes like TZ-CHAT-03 (any case; duplicates merged), at most 30. The whole list replaces the ticket's links. 422 `invalid_tz_code` for a value that is not a code, `unknown_tz_items` (with `codes`) for codes no item has, `invalid_tz_refs` for too many.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Tz Refs",
+            "type": "array"
           }
         },
         "required": [
@@ -6193,6 +6211,15 @@
           "type": {
             "title": "Type",
             "type": "string"
+          },
+          "tz_refs": {
+            "description": "ТЗ item codes like TZ-CHAT-03 (any case; duplicates merged), at most 30. The whole list replaces the ticket's links. 422 `invalid_tz_code` for a value that is not a code, `unknown_tz_items` (with `codes`) for codes no item has, `invalid_tz_refs` for too many.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Tz Refs",
+            "type": "array"
           }
         },
         "title": "TicketPatch",
@@ -6350,6 +6377,22 @@
             "title": "Type",
             "type": "string"
           },
+          "tz_items": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/TicketTzItem"
+            },
+            "title": "Tz Items",
+            "type": "array"
+          },
+          "tz_refs": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Tz Refs",
+            "type": "array"
+          },
           "updated_at": {
             "format": "date-time",
             "title": "Updated At",
@@ -6375,6 +6418,35 @@
           "branch_name"
         ],
         "title": "TicketResponse",
+        "type": "object"
+      },
+      "TicketTzItem": {
+        "description": "A ТЗ item the ticket implements (Phase 5.3 D-10). Defined here, not in `schemas/tz.py`, so\nthe import runs one way, as for `PhaseRef`. `status` is the item's lead-set status.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "section": {
+            "title": "Section",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "section",
+          "text",
+          "status"
+        ],
+        "title": "TicketTzItem",
         "type": "object"
       },
       "TzCounts": {

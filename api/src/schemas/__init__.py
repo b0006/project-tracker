@@ -163,6 +163,8 @@ from .ticket import (
     TicketListResponse,
     TicketPatch,
     TicketResponse,
+    TicketTzItem,
+    TzCodeInput,
     UserLite,
 )
 from .tz import (
@@ -328,6 +330,8 @@ __all__ = [
     "TicketPatch",
     "TicketRef",
     "TicketResponse",
+    "TicketTzItem",
+    "TzCodeInput",
     "TzCounts",
     "TzItemList",
     "TzItemPatch",

@@ -19,6 +19,10 @@ Every read runs two statements: all items (or the one code) and all their links 
 tickets. The table is small (191 items in the real ТЗ), so sections, spec order, counts, filters
 and the case-insensitive `q` (Python `casefold()`, which folds Cyrillic; SQLite's LIKE folds
 ASCII only) all run in Python.
+
+`items_for_tickets` is the ticket side (D-10, D-17): one statement gives every REST ticket answer
+its `tz_refs` / `tz_items` and every MCP ticket answer its `tz_items`. The link writes are
+`ticket_service`'s (one TZ_CHANGE per change): every link change goes through it.
 """
 
 from __future__ import annotations
@@ -27,7 +31,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.errors import NotFoundError, UnprocessableError
@@ -78,6 +82,16 @@ class ItemView:
     tickets: tuple[TicketRefView, ...]
     # At least one linked ticket is not WONTFIX.
     has_live_ticket: bool
+
+
+@dataclass(frozen=True)
+class TicketTzView:
+    """A ТЗ item one ticket implements, as the ticket answers show it (D-10)."""
+
+    code: str
+    section: str
+    text: str
+    status: str
 
 
 @dataclass(frozen=True)
@@ -277,6 +291,43 @@ async def get_item(db: AsyncSession, code: object) -> ItemView:
     if not views:
         raise NotFoundError("not_found", "No ТЗ item has that code.")
     return views[0]
+
+
+async def items_for_tickets(
+    db: AsyncSession, ticket_ids: Sequence[int]
+) -> dict[int, list[TicketTzView]]:
+    """The ТЗ items each ticket implements, in spec order (sections by their smallest
+    `spec_line` over all items, then the number, then the code), keyed by ticket id; a ticket with
+    no links is absent. One statement for the whole response (D-17), none for an empty list."""
+    ids = list(dict.fromkeys(ticket_ids))
+    if not ids:
+        return {}
+    first_line = (
+        select(TzItem.section.label("section"), func.min(TzItem.spec_line).label("first_line"))
+        .group_by(TzItem.section)
+        .subquery()
+    )
+    stmt = (
+        select(
+            TicketTzLink.ticket_id,
+            TzItem.code,
+            TzItem.section,
+            TzItem.text,
+            TzItem.status,
+            first_line.c.first_line,
+        )
+        .join(TzItem, TzItem.id == TicketTzLink.tz_item_id)
+        .join(first_line, first_line.c.section == TzItem.section)
+        .where(TicketTzLink.ticket_id.in_(ids))
+    )
+    rows = (await db.execute(stmt)).all()
+    rows.sort(key=lambda r: spec_key(r.first_line, r.code))
+    out: dict[int, list[TicketTzView]] = {}
+    for r in rows:
+        out.setdefault(r.ticket_id, []).append(
+            TicketTzView(code=r.code, section=r.section, text=r.text, status=r.status)
+        )
+    return out
 
 
 # ── Write ────────────────────────────────────────────────────────────────────

@@ -1172,6 +1172,12 @@ export type PrSummary = {
   review: "none" | "review_required" | "approved" | "changes_requested";
   state: "open" | "draft" | "merged" | "closed";
 };
+export type TicketTzItem = {
+  code: string;
+  section: string;
+  status: string;
+  text: string;
+};
 export type TicketResponse = {
   added_mid_cycle?: boolean;
   area: string;
@@ -1194,6 +1200,8 @@ export type TicketResponse = {
   status: string;
   title: string;
   type: string;
+  tz_items?: TicketTzItem[];
+  tz_refs?: string[];
   updated_at: string;
 };
 export type CycleDetailResponse = {

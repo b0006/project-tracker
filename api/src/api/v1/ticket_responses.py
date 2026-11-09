@@ -10,6 +10,10 @@ unassigned, take) goes through these functions, so derived fields are added in o
 id. A single-ticket read with an
 `actor` also resolves `doc_links` (D-09, D-19) through `docs_service.resolve_doc_links`; list rows
 keep them empty.
+
+The ТЗ links (Phase 5.3 D-10, D-17): one `tz_service.items_for_tickets` statement per response
+(none for an empty list) gives every row its `tz_refs` (codes in spec order), and single-ticket
+answers (GET, PATCH, create, take) also carry `tz_items` (code, section, text, status).
 """
 
 from __future__ import annotations
@@ -18,8 +22,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...core.ticket_keys import branch_name, format_ticket_key
 from ...models import Ticket
-from ...schemas import DocLink, PhaseRef, PrSummary, TicketResponse
-from ...services import cycle_service, docs_service, github_service, roadmap_service
+from ...schemas import DocLink, PhaseRef, PrSummary, TicketResponse, TicketTzItem
+from ...services import cycle_service, docs_service, github_service, roadmap_service, tz_service
 from ...services.authz import Actor
 
 
@@ -28,6 +32,7 @@ def ticket_to_response(
     info: cycle_service.TicketCycleInfo | None = None,
     pr: PrSummary | None = None,
     phase: roadmap_service.PhaseRefView | None = None,
+    tz: list[tz_service.TicketTzView] | None = None,
 ) -> TicketResponse:
     return TicketResponse(
         id=t.id,
@@ -53,30 +58,46 @@ def ticket_to_response(
         phase=PhaseRef(id=phase.id, num=phase.num, title=phase.title)
         if phase is not None
         else None,
+        tz_refs=[item.code for item in tz or []],
     )
 
 
-async def tickets_to_responses(db: AsyncSession, tickets: list[Ticket]) -> list[TicketResponse]:
+async def _responses(
+    db: AsyncSession, tickets: list[Ticket]
+) -> tuple[list[TicketResponse], dict[int, list[tz_service.TicketTzView]]]:
     info = await cycle_service.ticket_cycle_info(db, list(tickets))
     prs = await github_service.pr_summaries(db, [t.id for t in tickets])
     # One phase index query per response, skipped when no ticket is in a phase.
     in_phase = any(t.phase_id is not None for t in tickets)
     phases = await roadmap_service.phase_index(db) if in_phase else {}
-    return [
+    # One ТЗ links query per response, skipped for an empty list.
+    tz = await tz_service.items_for_tickets(db, [t.id for t in tickets])
+    responses = [
         ticket_to_response(
             t,
             info.get(t.id),
             prs.get(t.id),
             phases.get(t.phase_id) if t.phase_id is not None else None,
+            tz.get(t.id),
         )
         for t in tickets
     ]
+    return responses, tz
+
+
+async def tickets_to_responses(db: AsyncSession, tickets: list[Ticket]) -> list[TicketResponse]:
+    return (await _responses(db, tickets))[0]
 
 
 async def ticket_response(
     db: AsyncSession, t: Ticket, *, actor: Actor | None = None
 ) -> TicketResponse:
-    response = (await tickets_to_responses(db, [t]))[0]
+    responses, tz = await _responses(db, [t])
+    response = responses[0]
+    response.tz_items = [
+        TicketTzItem(code=i.code, section=i.section, text=i.text, status=i.status)
+        for i in tz.get(t.id, [])
+    ]
     if actor is not None:
         links = await docs_service.resolve_doc_links(db, actor=actor, ticket=t)
         response.doc_links = [
