@@ -114,6 +114,37 @@ async def test_the_link_and_dm_flows_never_log_the_token(
     _assert_no_token(debug_logs)
 
 
+async def test_the_team_post_flow_never_logs_the_token(
+    client, lead, alice, login, debug_logs, monkeypatch: pytest.MonkeyPatch
+):
+    """The post flow (D-20): a preview, a confirm, a tick that gets a 500 and a later tick that
+    sends the part."""
+    from .test_reports_team import _submit
+    from .test_telegram_post import TEAM_CHAT, bind_team, team_rows
+
+    monkeypatch.setattr(settings, "TELEGRAM_BOT_TOKEN", FAKE_TOKEN)
+    await seed_state()
+    await bind_team(bound_by=lead.id)
+    with _travel(NOW):
+        await _submit(client, await login(client, alice.username))
+        lead_auth = await login(client, lead.username)
+        for confirm in (False, True):
+            r = await client.post(
+                "/api/v1/reports/team/telegram",
+                json={"cycle": "current", "confirm": confirm},
+                headers=lead_auth,
+            )
+            assert r.status_code == 200, r.text
+    api = FakeBotApi()
+    api.answers["sendMessage"].append(err(500, "Internal Server Error"))
+    assert (await tick(api, now=NOW + timedelta(seconds=5))).ok is True
+    assert (await tick(api, now=NOW + timedelta(minutes=1))).ok is True
+
+    assert len(api.sent_to(TEAM_CHAT)) == 2
+    assert [r.status for r in await team_rows()] == ["sent"]
+    _assert_no_token(debug_logs)
+
+
 def _record(msg: str, *args, exc_info=None) -> logging.LogRecord:
     return logging.LogRecord("tracker.worker", logging.INFO, __file__, 1, msg, args, exc_info)
 
