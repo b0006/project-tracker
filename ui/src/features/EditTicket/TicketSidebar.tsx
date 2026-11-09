@@ -95,11 +95,16 @@ const useListEdit = <T,>(
       value: next,
       inFlight: p?.ticketId === ticketId ? p.inFlight + 1 : 1,
     }))
+    // A macrotask later: the mutation's promise can settle before its `onQueryStarted` has
+    // written the answer into the cached ticket, and the Select must not show the list from
+    // before both picks in between.
     void send(next).finally(() =>
-      setPending((p) => {
-        if (p === null || p.ticketId !== ticketId) return p
-        return p.inFlight > 1 ? { ...p, inFlight: p.inFlight - 1 } : null
-      }),
+      setTimeout(() =>
+        setPending((p) => {
+          if (p === null || p.ticketId !== ticketId) return p
+          return p.inFlight > 1 ? { ...p, inFlight: p.inFlight - 1 } : null
+        }),
+      ),
     )
   }
   const value = pending?.ticketId === ticketId ? pending.value : confirmed

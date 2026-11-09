@@ -439,7 +439,11 @@ describe('TicketSidebar: Assignees and Labels keep a quick second pick (R2 WR-03
       releases[0]()
     })
     await waitFor(() => expect(shown('Assignees')).toEqual(['Alice', 'Bob']))
-    await act(async () => {})
+    // The Select is back on the cached ticket (its own list goes a macrotask after the last
+    // answer), and that holds both.
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20))
+    })
     expect(shown('Assignees')).toEqual(['Alice', 'Bob'])
     expect(server.assignees).toEqual([7, 8])
   })
@@ -457,7 +461,9 @@ describe('TicketSidebar: Assignees and Labels keep a quick second pick (R2 WR-03
     holdPatches = false
     releases.forEach((r) => r())
     await waitFor(() => expect(server.labels).toEqual(['bug', 'ui']))
-    await act(async () => {})
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20))
+    })
     expect(shown('Labels')).toEqual(['bug', 'ui'])
   })
 })
