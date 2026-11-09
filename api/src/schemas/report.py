@@ -121,10 +121,13 @@ class CreateDraftsResponse(BaseModel):
 
 
 class TeamTelegramPostRequest(BaseModel):
-    """Post the team report to the team Telegram chat (D-20): a preview unless `confirm`."""
+    """Post the team report to the team Telegram chat (D-20): a preview unless `confirm`. A
+    confirm sends back the preview's `text_sha256` and `cycle_key` (as `cycle`): 422
+    `text_sha256_required` without it, 409 `report_changed` when the report changed since."""
 
     cycle: str = Field("current", max_length=16)  # current | previous | 2026-W45
     confirm: bool = False
+    text_sha256: str | None = Field(None, max_length=64)
 
 
 class TelegramPartPreview(BaseModel):
@@ -135,22 +138,28 @@ class TelegramPartPreview(BaseModel):
 
 
 class PostedInfo(BaseModel):
-    """This exact text was already posted for the week: when, and by whom (a display name)."""
+    """This exact text was already posted for the week to the current team chat binding: when,
+    by whom (a display name) and the title of the chat it went to."""
 
     posted_at: datetime
     posted_by: str | None
+    chat_title: str | None = None
 
 
 class TeamTelegramPostResponse(BaseModel):
-    """The preview (`applied` false, nothing written) or the confirm (`queued` messages). `posted`
-    is set when this exact text is already posted for the week (then a confirm is 409
-    `already_posted`). Never a chat or topic id (D-25)."""
+    """The preview (`applied` false, nothing written) or the confirm (`queued` messages).
+    `text_sha256` fingerprints the previewed text; the confirm must send it back. `posted` is set
+    when this exact text is already posted for the week to the current binding (then a confirm
+    is 409 `already_posted`). `unknown_parts` lists the parts (1-based) that may or may not have
+    arrived: they are never sent again. Never a chat or topic id (D-25)."""
 
     applied: bool
     cycle_key: str
     chat_title: str | None
+    text_sha256: str
     parts: list[TelegramPartPreview] = []
     submitted: int
     expected: int
     posted: PostedInfo | None = None
     queued: int = 0
+    unknown_parts: list[int] = []

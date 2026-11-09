@@ -807,3 +807,64 @@ async def test_sent_at_and_the_interval_use_the_real_time_not_the_tick_start(
     async with SessionLocal() as db:
         due = await telegram_outbox_service.dm_not_before(db, user_id=member.id, now=NOW)
     assert due == late + timedelta(seconds=settings.TELEGRAM_DM_MIN_INTERVAL_SECONDS)
+
+
+# ── review round 1 DM infos (outbox IN-01, IN-05, IN-08) ─────────────────────
+
+
+async def test_a_400_chat_not_found_unlinks_like_a_403(client, lead, member, login):
+    await seed_state()
+    await link(member, MEMBER_CHAT)
+    await _queue(client, await _signed_in(client, login, lead), [member])
+    api = FakeBotApi()
+    api.answers["sendMessage"].append(err(400, "Bad Request: chat not found"))
+    await tick(api)
+    (row,) = await dm_rows()
+    assert (row.status, row.last_error, row.body_html) == ("skipped", "chat_not_found", None)
+    async with SessionLocal() as db:
+        assert (await db.get(User, member.id)).telegram_chat_id is None
+
+
+async def test_a_403_after_the_user_relinked_keeps_the_rows_for_the_new_chat(
+    client, lead, member, login
+):
+    """outbox IN-01: the digest went to the old chat; the user linked a new one meanwhile, so
+    the notices wait for it (the attempt returned) and the new link is kept."""
+    await seed_state()
+    await link(member, MEMBER_CHAT)
+    await _queue(client, await _signed_in(client, login, lead), [member])
+    async with SessionLocal() as db:
+        claim = await telegram_outbox_service.claim_next_dm(db, now=NOW)
+        await db.commit()
+    await link(member, BOB_CHAT)  # relinked to another chat before the record
+    async with SessionLocal() as db:
+        await telegram_outbox_service.record_dm(
+            db, claim, tg_outbox.TgResult("forbidden", "http_403"), now=NOW
+        )
+        await db.commit()
+    (row,) = await dm_rows()
+    assert (row.status, row.attempts) == ("pending", 0)
+    assert row.body_html
+    async with SessionLocal() as db:
+        assert (await db.get(User, member.id)).telegram_chat_id == BOB_CHAT
+    api = FakeBotApi()
+    await tick(api, now=NOW + timedelta(seconds=5))
+    assert len(api.sent_to(BOB_CHAT)) == 1
+
+
+async def test_a_dm_is_retried_after_one_ambiguous_answer_only(client, lead, member, login):
+    """outbox IN-05: a second ambiguous answer in a row fails the digest `unknown_outcome`
+    rather than risk a third copy in the chat."""
+    await seed_state()
+    await link(member, MEMBER_CHAT)
+    await _queue(client, await _signed_in(client, login, lead), [member])
+    api = FakeBotApi()
+    api.raises["sendMessage"] += [httpx.ReadTimeout, httpx.ReadTimeout]
+    await tick(api)
+    (row,) = await dm_rows()
+    assert (row.status, row.last_error) == ("pending", "read")
+    await tick(api, now=row.not_before)
+    (row,) = await dm_rows()
+    assert (row.status, row.last_error, row.body_html) == ("failed", "unknown_outcome", None)
+    await tick(api, now=row.not_before + timedelta(hours=1))
+    assert len(api.sent_to(MEMBER_CHAT)) == 2

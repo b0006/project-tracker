@@ -35,6 +35,15 @@ and marks their due rows `sending` under a lease with `attempts + 1`; the chat i
 user at that moment and never stored on a row. The record turns the outcome into `sent`,
 `failed` or a retry with `BACKOFF`; bodies are nulled at every final outcome.
 
+The team report (`post_team_report`, `claim_next_team_part`, `record_team_part`): the lead's
+confirm, carrying the preview's `text_sha256`, queues one row per part under the posting key
+`r:<binding gen>:<cycle>:<sha256>`, each recording the binding generation and the chat title it
+is for. A part is sent only to that binding: an unbind, a rebind or a broken chat fails the
+waiting parts at once (`telegram_service.fail_pending_team_parts`), and the claim fails any
+part of another generation `chat_changed`. One posting goes out at a time, in part order. A
+team part keeps its body until it is sent, so a re-post re-sends exactly the stored split of
+the parts that surely did not arrive; a part whose outcome is unknown is never sent again.
+
 The DM text is built by the pure `integrations.telegram_format`. It names the reason, the ticket
 key and title, the actor and, for a mention, up to 300 characters of the comment: never an email
 address, a token or lead-only data (D-08).
@@ -99,6 +108,10 @@ PREVIOUS_PART_FAILED = "previous_part_failed"
 UNKNOWN_OUTCOME = "unknown_outcome"
 # `telegram_state.team_last_error` when Telegram refused a part with 403 (the binding is broken).
 TEAM_FORBIDDEN = "http_403"
+# The client's error code for a 400 "chat not found": the chat is gone, handled like a 403.
+CHAT_NOT_FOUND = "chat_not_found"
+# The client's and the sender's codes of an `ambiguous` outcome (the request may have arrived).
+AMBIGUOUS_ERRORS = frozenset({"read", "timeout", "decode", "client"})
 
 
 def wants_dm(note: Notification, event: ActivityEvent | None) -> bool:
@@ -421,11 +434,15 @@ async def record_dm(db: AsyncSession, claim: DmClaim, result: SendResult, *, now
     - `throttled` (429): the attempt is returned and the rows wait `retry_after`;
     - `hold` (401/404, the token was refused): the attempt is returned and the body kept; the
       sender holds the whole outbox in memory;
-    - `forbidden` (403, the user blocked the bot): `skipped`, and the user is unlinked (chat id
-      cleared, the profile handle kept), with no bell notice;
+    - `forbidden` (403, the user blocked the bot; or 400 "chat not found", the chat is gone):
+      `skipped`, and the user is unlinked (chat id cleared, the profile handle kept; reason
+      `blocked` or `chat_not_found`), with no bell notice; when the user linked another chat
+      after the claim, the rows wait for it instead, with the attempt returned (IN-01);
     - `permanent` (another 400) and `migrated` (a private chat cannot be upgraded): `failed`;
-    - `retry`, `ambiguous`, `conflict` and anything else: back to `pending` after `BACKOFF`, or
-      `failed` once a row had `MAX_ATTEMPTS`.
+    - `ambiguous` a second time in a row: `failed` `unknown_outcome` (IN-05: the digest may
+      already be in the chat twice);
+    - `retry`, a first `ambiguous`, `conflict` and anything else: back to `pending` after
+      `BACKOFF`, or `failed` once a row had `MAX_ATTEMPTS`.
 
     Only rows still `sending` are touched, bodies are nulled at every final outcome, and no row
     is ever lost. Only flushes."""
@@ -442,6 +459,13 @@ async def record_dm(db: AsyncSession, claim: DmClaim, result: SendResult, *, now
     )
     outcome = result.outcome
     error = (result.error or outcome)[:_ERROR_MAX]
+    user = await db.get(User, claim.user_id) if outcome == "forbidden" else None
+    relinked = (
+        outcome == "forbidden"
+        and user is not None
+        and user.telegram_chat_id is not None
+        and user.telegram_chat_id != claim.chat_id
+    )
     for row in rows:
         row.lease_until = None
         if outcome == "ok":
@@ -457,25 +481,35 @@ async def record_dm(db: AsyncSession, claim: DmClaim, result: SendResult, *, now
             if outcome == "throttled":
                 wait = result.retry_after or THROTTLE_WAIT_SECONDS
                 row.not_before = now + timedelta(seconds=max(wait, 1))
+        elif outcome == "forbidden" and relinked:
+            # outbox IN-01: the user linked another chat after the claim; the notices are
+            # theirs, so they wait for the new chat and the attempt does not count.
+            row.status = "pending"
+            row.attempts = max(row.attempts - 1, 0)
+            row.last_error = error
         elif outcome == "forbidden":
             row.status = "skipped"
             row.body_html = None
             row.last_error = error
+        elif outcome == "ambiguous" and row.last_error in AMBIGUOUS_ERRORS:
+            # outbox IN-05: the digest may have arrived twice already; one retry is enough.
+            row.status = "failed"
+            row.body_html = None
+            row.last_error = UNKNOWN_OUTCOME
         elif outcome in ("permanent", "migrated") or row.attempts >= MAX_ATTEMPTS:
             row.status = "failed"
             row.body_html = None
             row.last_error = error
         else:
-            # retry, conflict, and ambiguous (the request may have arrived: a rare duplicate DM
-            # is accepted, A7), and any outcome this code does not know.
+            # retry, conflict, and a first ambiguous outcome (the request may have arrived: a
+            # rare duplicate DM is accepted, A7), and any outcome this code does not know.
             row.status = "pending"
             row.not_before = now + BACKOFF[min(row.attempts, len(BACKOFF)) - 1]
             row.last_error = error
-    if outcome == "forbidden":
-        user = await db.get(User, claim.user_id)
+    if outcome == "forbidden" and user is not None and not relinked:
         # Only the chat this digest went to: a user who re-linked meanwhile keeps the new one.
-        if user is not None and user.telegram_chat_id == claim.chat_id:
-            await telegram_service.unlink_user(db, user_id=user.id, now=now, reason="blocked")
+        reason = "chat_not_found" if error == CHAT_NOT_FOUND else "blocked"
+        await telegram_service.unlink_user(db, user_id=user.id, now=now, reason=reason)
     await db.flush()
 
 
@@ -544,30 +578,43 @@ class TeamPartPreview:
 
 @dataclass(frozen=True)
 class PostedInfo:
-    """When this exact text was posted for the cycle, and the poster's display name."""
+    """When this exact text was posted for the cycle to the current binding, the poster's display
+    name and the title of the chat it went to (outbox HI-02, ui HI-02)."""
 
     posted_at: datetime
     posted_by: str | None
+    chat_title: str | None
 
 
 @dataclass(frozen=True)
 class TeamPostView:
     """The preview (`applied` false: nothing written) or the confirm (`queued` parts). Never a
-    chat or topic id (D-25)."""
+    chat or topic id (D-25). `text_sha256` fingerprints the previewed text: the confirm must send
+    it back (outbox WR-05). `unknown_parts` lists the parts of this posting that may or may not
+    have arrived (`unknown_outcome`): they are never sent again (outbox WR-08)."""
 
     applied: bool
     cycle_key: str
     chat_title: str | None
     submitted: int
     expected: int
+    text_sha256: str
     parts: list[TeamPartPreview] = field(default_factory=list)
     posted: PostedInfo | None = None
     queued: int = 0
+    unknown_parts: list[int] = field(default_factory=list)
 
 
-def team_post_key(cycle_key: str, team_text: str) -> str:
-    """`r:<cycle>:<sha256 of the text>`: one posting of one text for one cycle (D-20)."""
-    return f"r:{cycle_key}:{hashlib.sha256(team_text.encode()).hexdigest()}"
+def team_text_sha256(team_text: str) -> str:
+    """The sha256 hex of the team report text: the preview's fingerprint (outbox WR-05)."""
+    return hashlib.sha256(team_text.encode()).hexdigest()
+
+
+def team_post_key(binding_gen: int, cycle_key: str, team_text: str) -> str:
+    """`r:<binding gen>:<cycle>:<sha256 of the text>`: one posting of one text for one cycle to
+    one binding of the team chat (D-20, outbox HI-02). After a rebind the same text is a new
+    posting, so the new chat gets every part."""
+    return f"r:{binding_gen}:{cycle_key}:{team_text_sha256(team_text)}"
 
 
 async def _posting_rows(db: AsyncSession, post_key: str) -> list[OutboundTelegram]:
@@ -587,15 +634,32 @@ async def _posting_rows(db: AsyncSession, post_key: str) -> list[OutboundTelegra
     )
 
 
+def _known_missing(row: OutboundTelegram) -> bool:
+    """A failed part that surely never arrived (outbox WR-08): every failure except
+    `unknown_outcome`, which may be in the chat and is never sent again."""
+    return row.status == "failed" and row.last_error != UNKNOWN_OUTCOME
+
+
+def _unknown_parts(rows: list[OutboundTelegram]) -> list[int]:
+    return sorted(
+        r.part
+        for r in rows
+        if r.status == "failed" and r.last_error == UNKNOWN_OUTCOME and r.part is not None
+    )
+
+
 async def _posted_info(db: AsyncSession, rows: list[OutboundTelegram]) -> PostedInfo | None:
-    """The posting's time (its first part's `created_at`) and poster, or None when there is no
-    posting or a part of it failed (then the lead may post it again, A15)."""
-    if not rows or any(r.status == "failed" for r in rows):
+    """The posting's time (its first part's `created_at`), poster and chat title, or None when
+    there is no posting or a part of it surely did not arrive (then the lead may post it again,
+    A15). A part whose outcome is unknown does not reopen the posting (outbox WR-08)."""
+    if not rows or any(_known_missing(r) for r in rows):
         return None
     first = rows[0]
     poster = None if first.posted_by is None else await db.get(User, first.posted_by)
     return PostedInfo(
-        posted_at=_aware(first.created_at), posted_by=None if poster is None else poster.name
+        posted_at=_aware(first.created_at),
+        posted_by=None if poster is None else poster.name,
+        chat_title=first.chat_title,
     )
 
 
@@ -605,6 +669,7 @@ async def post_team_report(
     actor: Actor,
     cycle_ref: str = "current",
     confirm: bool = False,
+    text_sha256: str | None = None,
     now: datetime | None = None,
 ) -> TeamPostView:
     """Preview or post the team report to the bound team chat (D-20, D-21, D-23). Lead only,
@@ -613,14 +678,24 @@ async def post_team_report(
 
     The text is exactly `report_service.team_report`'s `team_text`, split by
     `telegram_format.split_report` from its `header` and `blocks` (A9). The preview writes
-    nothing and says, in `posted`, when this exact text was already posted for the cycle. The
-    confirm queues one `team_report` row per part (`dedupe_key` `post_key:K`, due now: quiet
-    hours never apply, D-11). Nothing but the lead's confirm ever queues a post (D-23).
+    nothing; it carries `text_sha256` (the text's fingerprint) and, in `posted`, when this exact
+    text was already posted for the cycle to the current binding, by whom and to which chat.
 
-    The same text again for the cycle is 409 `already_posted` (extras `posted_at`, `posted_by`)
-    while no part of it failed; once a part failed, the confirm puts the failed parts back
-    (freshly rendered, attempts 0, due now) and the sent ones are not sent again (A15). Posting
-    does not need the lead's own Telegram link (A23). Only flushes."""
+    The confirm needs that `text_sha256` (422 `text_sha256_required` without it) and refuses,
+    with nothing written: 409 `team_chat_broken` while the binding is broken (the bot was
+    removed, or Telegram refused the chat); 409 `report_changed` (extra `text_sha256`, the
+    current one) when the report changed since the preview (outbox WR-05). It then queues one
+    `team_report` row per part (`dedupe_key` `post_key:K`, due now: quiet hours never apply,
+    D-11), each recording the binding generation and the chat title it is for (outbox HI-02).
+    Nothing but the lead's confirm ever queues a post (D-23).
+
+    The same text again for the cycle and the same binding is 409 `already_posted` (extras
+    `posted_at`, `posted_by`, `chat_title`) while no part of it surely failed. Once one did, the
+    confirm puts back the parts that surely did not arrive, with their stored body (the split of
+    the original posting, outbox WR-04), attempts 0 and due now; sent parts and parts whose
+    outcome is unknown are not sent again (A15, outbox WR-08). After a rebind the posting key is
+    new, so every part goes to the new chat. `queued` counts the rows really queued (IN-07).
+    Posting does not need the lead's own Telegram link (A23). Only flushes."""
     require_lead(actor)
     now = now or datetime.now(UTC)
     if not telegram_service.telegram_enabled():
@@ -639,7 +714,9 @@ async def post_team_report(
     rendered = telegram_format.render(
         telegram_format.split_report(team.header, team.blocks, budget=settings.TELEGRAM_TEXT_BUDGET)
     )
-    post_key = team_post_key(team.cycle.key, team.team_text)
+    gen = row.team_binding_gen or 0
+    fingerprint = team_text_sha256(team.team_text)
+    post_key = team_post_key(gen, team.cycle.key, team.team_text)
     existing = await _posting_rows(db, post_key)
     posted = await _posted_info(db, existing)
     view = TeamPostView(
@@ -648,83 +725,108 @@ async def post_team_report(
         chat_title=row.team_chat_title,
         submitted=team.submitted,
         expected=team.expected,
+        text_sha256=fingerprint,
         parts=[TeamPartPreview(text=p.plain, chars=u16(p.plain)) for p in rendered],
         posted=posted,
+        unknown_parts=_unknown_parts(existing),
     )
     if not confirm:
         return view
+    if not text_sha256:
+        raise UnprocessableError(
+            "text_sha256_required",
+            "Preview first, then confirm with the preview's text_sha256.",
+        )
+    if row.team_last_error is not None:
+        raise ConflictError(
+            "team_chat_broken",
+            "The bot can't post to the team chat any more. Connect the team chat again.",
+        )
+    if text_sha256 != fingerprint:
+        raise ConflictError(
+            "report_changed",
+            "The report changed since the preview. Review it again.",
+            extra={"text_sha256": fingerprint},
+        )
     poster = actor.id if isinstance(actor, User) else None
     if existing and posted is not None:
         when = posted.posted_at.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
         raise ConflictError(
             "already_posted",
-            f"This exact report is already in the team chat (posted {when} by "
-            f"{posted.posted_by or 'a former lead'}).",
-            extra={"posted_at": posted.posted_at.isoformat(), "posted_by": posted.posted_by},
+            f"This exact report is already in {posted.chat_title or 'the team chat'} (posted "
+            f"{when} by {posted.posted_by or 'a former lead'}).",
+            extra={
+                "posted_at": posted.posted_at.isoformat(),
+                "posted_by": posted.posted_by,
+                "chat_title": posted.chat_title,
+            },
         )
+    queued = 0
     if existing:
-        # A part of this posting failed (A15): put the failed parts back, freshly rendered; the
-        # parts that were sent are not sent again.
-        requeued = 0
+        # A part of this posting surely did not arrive (A15): put back those parts with the
+        # body stored at the first confirm (the original split, outbox WR-04). Sent parts and
+        # parts whose outcome is unknown are not sent again (outbox WR-08).
         for old in existing:
-            if old.status != "failed" or old.part is None or old.part > len(rendered):
+            if not _known_missing(old) or old.part is None:
+                continue
+            body = old.body_html
+            if not body and old.parts == len(rendered) and old.part <= len(rendered):
+                body = rendered[old.part - 1].html  # a row from before bodies were kept
+            if not body:
                 continue
             old.status = "pending"
-            old.body_html = rendered[old.part - 1].html
+            old.body_html = body
             old.attempts = 0
             old.not_before = now
             old.lease_until = None
             old.last_error = None
             old.posted_by = poster
-            requeued += 1
+            queued += 1
         await db.flush()
-        return TeamPostView(
-            applied=True,
-            cycle_key=view.cycle_key,
-            chat_title=view.chat_title,
-            submitted=view.submitted,
-            expected=view.expected,
-            parts=view.parts,
-            posted=await _posted_info(db, await _posting_rows(db, post_key)),
-            queued=requeued,
-        )
-    for k, part in enumerate(rendered, 1):
-        await db.execute(
-            sqlite_insert(OutboundTelegram)
-            .values(
-                kind="team_report",
-                dedupe_key=f"{post_key}:{k}",
-                post_key=post_key,
-                body_html=part.html,
-                part=k,
-                parts=len(rendered),
-                status="pending",
-                attempts=0,
-                not_before=now,
-                created_at=now,
-                posted_by=poster,
-                cycle_key=team.cycle.key,
+    else:
+        for k, part in enumerate(rendered, 1):
+            result = await db.execute(
+                sqlite_insert(OutboundTelegram)
+                .values(
+                    kind="team_report",
+                    dedupe_key=f"{post_key}:{k}",
+                    post_key=post_key,
+                    body_html=part.html,
+                    part=k,
+                    parts=len(rendered),
+                    status="pending",
+                    attempts=0,
+                    not_before=now,
+                    created_at=now,
+                    posted_by=poster,
+                    cycle_key=team.cycle.key,
+                    binding_gen=gen,
+                    chat_title=row.team_chat_title,
+                )
+                .on_conflict_do_nothing(index_elements=["dedupe_key"])
             )
-            .on_conflict_do_nothing(index_elements=["dedupe_key"])
-        )
-    await db.flush()
-    posted = await _posted_info(db, await _posting_rows(db, post_key))
+            queued += max(result.rowcount or 0, 0)
+        await db.flush()
+    rows = await _posting_rows(db, post_key)
     return TeamPostView(
         applied=True,
         cycle_key=view.cycle_key,
         chat_title=view.chat_title,
         submitted=view.submitted,
         expected=view.expected,
+        text_sha256=fingerprint,
         parts=view.parts,
-        posted=posted,
-        queued=len(rendered),
+        posted=await _posted_info(db, rows),
+        queued=queued,
+        unknown_parts=_unknown_parts(rows),
     )
 
 
 @dataclass(frozen=True)
 class TeamPartClaim:
     """Plain values of one claimed team report part, safe with no session open. The chat and the
-    topic are the binding's at the moment of the claim."""
+    topic are the binding's at the moment of the claim, and the binding is the one the part was
+    confirmed for (`binding_gen`)."""
 
     row_id: int
     post_key: str
@@ -733,6 +835,7 @@ class TeamPartClaim:
     chat_id: int
     thread_id: int | None
     body: str
+    binding_gen: int = 0
 
 
 async def _last_team_sent(db: AsyncSession) -> datetime | None:
@@ -746,7 +849,9 @@ async def _last_team_sent(db: AsyncSession) -> datetime | None:
     return _aware(value) if value is not None else None
 
 
-async def _earlier_parts_sent(db: AsyncSession, row: OutboundTelegram) -> bool:
+async def _earlier_parts_done(db: AsyncSession, row: OutboundTelegram) -> bool:
+    """Every earlier part of the posting went out as far as anyone knows: `sent`, or failed
+    `unknown_outcome` (it may be in the chat and is never sent again, outbox WR-08)."""
     waiting = (
         await db.execute(
             select(func.count(OutboundTelegram.id)).where(
@@ -754,88 +859,133 @@ async def _earlier_parts_sent(db: AsyncSession, row: OutboundTelegram) -> bool:
                 & (OutboundTelegram.post_key == row.post_key)
                 & (OutboundTelegram.part < row.part)
                 & (OutboundTelegram.status != "sent")
+                & ~(
+                    (OutboundTelegram.status == "failed")
+                    & (OutboundTelegram.last_error == UNKNOWN_OUTCOME)
+                )
             )
         )
     ).scalar_one()
     return waiting == 0
 
 
-async def claim_next_team_part(db: AsyncSession, *, now: datetime) -> TeamPartClaim | None:
-    """Claim the next team report part (D-10, D-11): the lowest due `pending` part, oldest
-    posting first, whose earlier parts are all `sent`, and only once the last sent part is
-    `TEAM_PART_GAP` old. Quiet hours never apply (the lead pressed the button). Nothing is
-    claimed while the team chat is unbound or broken (`team_last_error`): the parts wait for the
-    lead to bind it again. The chat and topic ids are read from the state now, never stored on a
-    row. None when nothing is due. Only flushes."""
-    state_row = await telegram_service.state(db)
-    if state_row.team_chat_id is None or state_row.team_last_error is not None:
-        return None
-    last = await _last_team_sent(db)
-    if last is not None and now - last < TEAM_PART_GAP:
-        return None
-    candidates = (
+async def _fail_other_generations(db: AsyncSession, *, gen: int) -> None:
+    """Pending parts confirmed for another binding never go out (outbox HI-02): the binding's
+    end already failed them; this catches any the eager failure missed."""
+    stale = (
         (
             await db.execute(
-                select(OutboundTelegram)
-                .where(
+                select(OutboundTelegram).where(
                     (OutboundTelegram.kind == "team_report")
                     & (OutboundTelegram.status == "pending")
-                    & (OutboundTelegram.not_before <= now)
+                    & (
+                        OutboundTelegram.binding_gen.is_(None)
+                        | (OutboundTelegram.binding_gen != gen)
+                    )
                 )
-                .order_by(OutboundTelegram.id)
             )
         )
         .scalars()
         .all()
     )
-    for row in candidates:
-        if not row.body_html or row.post_key is None or row.part is None:
-            continue
-        if not await _earlier_parts_sent(db, row):
-            continue
-        row.status = "sending"
-        row.lease_until = now + CLAIM_LEASE
-        row.attempts += 1
+    for row in stale:
+        if row.status == "pending":  # an earlier `_fail_rest` may have failed it already
+            await _fail_part(db, row, telegram_service.CHAT_CHANGED)
+
+
+async def claim_next_team_part(db: AsyncSession, *, now: datetime) -> TeamPartClaim | None:
+    """Claim the next team report part (D-10, D-11). One posting at a time (outbox WR-02): the
+    oldest posting with a part still `pending` or `sending` is the only one served, so two
+    postings never interleave in the chat. Its lowest `pending` part is claimed when it is due,
+    every earlier part went out (`sent`, or `unknown_outcome`), nothing of it is in flight and
+    the last sent part is `TEAM_PART_GAP` old. Quiet hours never apply (the lead pressed the
+    button). Nothing is claimed while the team chat is unbound or broken (`team_last_error`). A
+    part confirmed for another binding generation fails `chat_changed` here and is never sent
+    (outbox HI-02). The chat and topic ids are read from the state now, never stored on a row.
+    None when nothing is due. Only flushes."""
+    state_row = await telegram_service.state(db)
+    if state_row.team_chat_id is None or state_row.team_last_error is not None:
+        return None
+    gen = state_row.team_binding_gen or 0
+    await _fail_other_generations(db, gen=gen)
+    last = await _last_team_sent(db)
+    if last is not None and now - last < TEAM_PART_GAP:
         await db.flush()
-        return TeamPartClaim(
-            row_id=row.id,
-            post_key=row.post_key,
-            part=row.part,
-            parts=row.parts or 1,
-            chat_id=state_row.team_chat_id,
-            thread_id=state_row.team_thread_id,
-            body=row.body_html,
+        return None
+    oldest = (
+        await db.execute(
+            select(OutboundTelegram.post_key)
+            .where(
+                (OutboundTelegram.kind == "team_report")
+                & OutboundTelegram.status.in_(("pending", "sending"))
+                & OutboundTelegram.post_key.is_not(None)
+            )
+            .group_by(OutboundTelegram.post_key)
+            .order_by(func.min(OutboundTelegram.id))
+            .limit(1)
         )
-    return None
+    ).scalar_one_or_none()
+    if oldest is None:
+        await db.flush()
+        return None
+    rows = await _posting_rows(db, oldest)
+    if any(r.status == "sending" for r in rows):
+        await db.flush()
+        return None  # a part of this posting is in flight
+    row = next((r for r in rows if r.status == "pending"), None)
+    if (
+        row is None
+        or row.part is None
+        or not row.body_html
+        or _aware(row.not_before) > now
+        or not await _earlier_parts_done(db, row)
+    ):
+        await db.flush()
+        return None  # the posting waits (a backoff, or an earlier part to go first)
+    row.status = "sending"
+    row.lease_until = now + CLAIM_LEASE
+    row.attempts += 1
+    await db.flush()
+    return TeamPartClaim(
+        row_id=row.id,
+        post_key=oldest,
+        part=row.part,
+        parts=row.parts or 1,
+        chat_id=state_row.team_chat_id,
+        thread_id=state_row.team_thread_id,
+        body=row.body_html,
+        binding_gen=gen,
+    )
 
 
 async def _fail_rest(db: AsyncSession, *, post_key: str, after_part: int) -> None:
-    """The parts after a failed one can never go in order: `failed` `previous_part_failed`, the
-    body nulled (A7, A8, A15: the lead may post again, which re-queues them)."""
+    """The parts after a failed one can never go in order: `failed` `previous_part_failed` (A7,
+    A8, A15). Their bodies are kept: a re-post sends them again as they were split (WR-04)."""
     await db.execute(
         update(OutboundTelegram)
         .where(
             (OutboundTelegram.kind == "team_report")
             & (OutboundTelegram.post_key == post_key)
             & (OutboundTelegram.part > after_part)
-            & OutboundTelegram.status.in_(("pending", "sending"))
+            & (OutboundTelegram.status == "pending")
         )
-        .values(
-            status="failed",
-            body_html=None,
-            lease_until=None,
-            last_error=PREVIOUS_PART_FAILED,
-        )
+        .values(status="failed", lease_until=None, last_error=PREVIOUS_PART_FAILED)
     )
 
 
 async def _fail_part(db: AsyncSession, row: OutboundTelegram, error: str) -> None:
     row.status = "failed"
-    row.body_html = None
     row.lease_until = None
     row.last_error = error[:_ERROR_MAX]
     if row.post_key is not None and row.part is not None:
         await _fail_rest(db, post_key=row.post_key, after_part=row.part)
+
+
+# `last_error` of a part whose answers kept moving the chat (`migrate_to_chat_id`): after this
+# many moves the part fails (outbox IN-04).
+MAX_MIGRATIONS = 2
+_MIGRATED = "migrated"
+TOO_MANY_MIGRATIONS = "too_many_migrations"
 
 
 async def record_team_part(
@@ -844,13 +994,16 @@ async def record_team_part(
     """Record the outcome of one team report part (D-12 team side, A7, A8, A13):
 
     - `ok`: `sent`, the body nulled;
-    - `forbidden` (403, the bot was removed or lost access): `failed`, the rest of the posting
-      `failed` `previous_part_failed`, and the binding marked broken (`team_last_error`
-      `http_403`), when the state still names the chat the part went to;
+    - `forbidden` (403, the bot was removed or lost access; or a 400 "chat not found"): `failed`,
+      the rest of the posting `failed` `previous_part_failed`, and, when the state still names
+      the chat the part went to, the binding marked broken (`team_last_error` `http_403` or
+      `chat_not_found`) and every other waiting part failed with that code (outbox HI-02);
     - `migrated` (the group became a supergroup): the binding moves to the new chat id (same
-      condition), the attempt is returned and the part is due at once;
-    - `ambiguous` (a read timeout after the request went out; `sendMessage` has no idempotency
-      key): `failed` `unknown_outcome` with the rest, never resent on its own: the lead decides;
+      condition; the generation is kept), the attempt is returned and the part is due at once,
+      at most `MAX_MIGRATIONS` times, then `failed` `too_many_migrations` (outbox IN-04);
+    - `ambiguous` (a read timeout or a whole-send cut after the request went out; `sendMessage`
+      has no idempotency key): `failed` `unknown_outcome` with the rest, never resent: a re-post
+      sends only the parts that surely did not arrive (WR-08);
     - `throttled` (429) and `hold` (401/404): the attempt is returned and the body kept (the
       sender holds the whole outbox in memory); a 429 also waits `retry_after`;
     - `permanent` (another 400): `failed` with the rest;
@@ -873,12 +1026,18 @@ async def record_team_part(
         row.body_html = None
         row.last_error = None
     elif outcome == "migrated" and type(migrate_to) is int:
-        if same_chat:
-            state_row.team_chat_id = migrate_to
-        row.status = "pending"
-        row.attempts = max(row.attempts - 1, 0)
-        row.not_before = now
-        row.last_error = error
+        hops = 1
+        if row.last_error and row.last_error.startswith(_MIGRATED + ":"):
+            hops = int(row.last_error.split(":", 1)[1] or 0) + 1
+        if hops > MAX_MIGRATIONS or migrate_to == claim.chat_id:
+            await _fail_part(db, row, TOO_MANY_MIGRATIONS)
+        else:
+            if same_chat:
+                state_row.team_chat_id = migrate_to
+            row.status = "pending"
+            row.attempts = max(row.attempts - 1, 0)
+            row.not_before = now
+            row.last_error = f"{_MIGRATED}:{hops}"
     elif outcome in ("throttled", "hold"):
         row.status = "pending"
         row.attempts = max(row.attempts - 1, 0)
@@ -889,7 +1048,8 @@ async def record_team_part(
     elif outcome == "forbidden":
         await _fail_part(db, row, error)
         if same_chat:
-            state_row.team_last_error = TEAM_FORBIDDEN
+            state_row.team_last_error = error if error == CHAT_NOT_FOUND else TEAM_FORBIDDEN
+            await telegram_service.fail_pending_team_parts(db, error=state_row.team_last_error)
     elif outcome == "ambiguous":
         await _fail_part(db, row, UNKNOWN_OUTCOME)
     elif outcome in ("permanent", "migrated") or row.attempts >= MAX_ATTEMPTS:

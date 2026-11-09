@@ -163,13 +163,15 @@ async def test_the_team_post_flow_never_logs_the_token(
     with _travel(NOW):
         await _submit(client, await login(client, alice.username))
         lead_auth = await login(client, lead.username)
+        sha = None
         for confirm in (False, True):
             r = await client.post(
                 "/api/v1/reports/team/telegram",
-                json={"cycle": "current", "confirm": confirm},
+                json={"cycle": "current", "confirm": confirm, "text_sha256": sha},
                 headers=lead_auth,
             )
             assert r.status_code == 200, r.text
+            sha = r.json()["text_sha256"]
     api = FakeBotApi()
     api.answers["sendMessage"].append(err(500, "Internal Server Error"))
     assert (await tick(api, now=NOW + timedelta(seconds=5))).ok is True

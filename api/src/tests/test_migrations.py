@@ -1277,6 +1277,8 @@ def test_0016_upgrade_from_0015_keeps_rows_and_adds_the_telegram_schema(db: Path
     assert _q(
         db, "SELECT id, notify_watermark, update_offset, last_update_at FROM telegram_state"
     ) == [(1, _max_note_id(db), None, None)]
+    # The binding generation starts at 0 (outbox HI-02).
+    assert _q(db, "SELECT team_binding_gen FROM telegram_state") == [(0,)]
     with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
         _exec(db, ("INSERT INTO telegram_state (id, notify_watermark) VALUES (2, 0)", ()))
 
@@ -1304,9 +1306,9 @@ def test_0016_upgrade_from_0015_keeps_rows_and_adds_the_telegram_schema(db: Path
     # outbound_telegram: pending with no attempts by default, CHECKed kind and status, one row
     # per dedupe key.
     _exec(db, (_INSERT_TG_OUTBOX, ("dm", "n:1")))
-    assert _q(db, "SELECT kind, status, attempts, sent_at FROM outbound_telegram") == [
-        ("dm", "pending", 0, None)
-    ]
+    assert _q(
+        db, "SELECT kind, status, attempts, sent_at, binding_gen, chat_title FROM outbound_telegram"
+    ) == [("dm", "pending", 0, None, None, None)]
     with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
         _exec(db, (_INSERT_TG_OUTBOX, ("team_report", "n:1")))
     with pytest.raises(sqlite3.IntegrityError, match="CHECK"):

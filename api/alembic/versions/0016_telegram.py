@@ -13,14 +13,18 @@
 - telegram_state: the one-row worker state (D-03 as amended by A6), `id = 1` only
   (ck_telegram_state_one_row): the `getUpdates` offset and the time of the last update, the
   fan-out watermark over notifications.id, the cached bot identity and the team chat binding
-  (`team_bound_by` FK users ON DELETE SET NULL, `team_last_error` the broken marker of D-12/D-19).
+  (`team_bound_by` FK users ON DELETE SET NULL, `team_last_error` the broken marker of D-12/D-19,
+  `team_binding_gen` NOT NULL default 0: +1 on every bind, rebind and unbind, kept by a
+  supergroup migration; outbox HI-02, amended in place before release).
 - outbound_telegram: the worker's Telegram outbox (D-04 as amended by A2). CHECKs on `kind`
   (ck_outbound_telegram_kind) and `status` (ck_outbound_telegram_status), one row per
   `dedupe_key` (uq_outbound_telegram_dedupe_key), `post_key` groups the parts of one team report,
   `not_before` is the quiet-hours / digest / retry time (ix_outbound_telegram_status_not_before
   for the drain). `notification_id` is a plain Integer with no FK (A2): nothing references
   notifications, so it can still be rebuilt in batch mode. `user_id` and `posted_by` FK users
-  ON DELETE SET NULL.
+  ON DELETE SET NULL. A team-report part records the binding it was confirmed for
+  (`binding_gen`) and that chat's title (`chat_title`), so it never goes to a later binding
+  (outbox HI-02).
 - notifications: rebuilt in batch mode with SQLite AUTOINCREMENT (A2), so a deleted top id is never
   handed out again and the Telegram watermark never skips a notice. The 0015 CHECK
   ck_notifications_event_or_reminder keeps its name and text; rows, the three ix_notifications_*
@@ -127,6 +131,7 @@ def upgrade() -> None:
         _user_fk("team_bound_by", "SET NULL"),
         _ts("team_bound_at", nullable=True),
         sa.Column("team_last_error", sa.String(length=32), nullable=True),
+        sa.Column("team_binding_gen", sa.Integer(), nullable=False, server_default="0"),
         sa.CheckConstraint("id = 1", name="ck_telegram_state_one_row"),
     )
 
@@ -151,6 +156,8 @@ def upgrade() -> None:
         _ts("sent_at", nullable=True),
         _user_fk("posted_by", "SET NULL"),
         sa.Column("cycle_key", sa.String(length=16), nullable=True),
+        sa.Column("binding_gen", sa.Integer(), nullable=True),
+        sa.Column("chat_title", sa.String(length=255), nullable=True),
         sa.CheckConstraint("kind IN ('dm', 'team_report')", name="ck_outbound_telegram_kind"),
         sa.CheckConstraint(
             "status IN ('pending', 'sending', 'sent', 'failed', 'skipped')",

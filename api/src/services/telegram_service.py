@@ -405,6 +405,38 @@ async def create_team_chat_token(db: AsyncSession, *, actor: User, now: datetime
     )
 
 
+# `last_error` of the team-report parts that were waiting when their binding ended: the chat was
+# unbound or replaced (`chat_changed`) or the bot was removed from it (`bot_removed`).
+CHAT_CHANGED = "chat_changed"
+
+
+async def fail_pending_team_parts(db: AsyncSession, *, error: str) -> int:
+    """Fail every `pending` team-report part with `error` (outbox HI-02): their binding ended
+    (unbound, rebound, or broken: the bot was removed or Telegram refused the chat), so they
+    must never go to whatever chat is bound later. A part already `sending` is left to its
+    record. The lead sees the posting as not posted and may post again to the new chat. Returns
+    how many parts were failed. Only flushes."""
+    result = await db.execute(
+        update(OutboundTelegram)
+        .where((OutboundTelegram.kind == "team_report") & (OutboundTelegram.status == "pending"))
+        .values(status="failed", lease_until=None, last_error=error[:64])
+        .execution_options(synchronize_session=False)
+    )
+    await db.flush()
+    failed = max(result.rowcount or 0, 0)
+    if failed:
+        log.info("telegram: %s team report parts failed: %s", failed, error)
+    return failed
+
+
+async def _end_binding(db: AsyncSession, row: TelegramState) -> None:
+    """The current binding ends (an unbind or a new bind): its waiting parts fail
+    `chat_changed` and the generation moves on, so nothing confirmed for it is ever sent to
+    the next chat (outbox HI-02). A supergroup migration is the same chat and keeps both."""
+    await fail_pending_team_parts(db, error=CHAT_CHANGED)
+    row.team_binding_gen = (row.team_binding_gen or 0) + 1
+
+
 def _clear_team_chat(row: TelegramState) -> None:
     row.team_chat_id = None
     row.team_thread_id = None
@@ -415,11 +447,14 @@ def _clear_team_chat(row: TelegramState) -> None:
 
 
 async def unbind_team_chat(db: AsyncSession, *, actor: Actor) -> None:
-    """Disconnect the team chat (D-19): clears the binding and its broken marker. Idempotent.
-    Lead only, checked first. Only flushes."""
+    """Disconnect the team chat (D-19): clears the binding and its broken marker, fails the
+    parts still waiting for it (`chat_changed`) and moves the binding generation on (outbox
+    HI-02). Idempotent. Lead only, checked first. Only flushes."""
     require_lead(actor)
     row = await state(db)
     was_bound = row.team_chat_id is not None
+    if was_bound:
+        await _end_binding(db, row)
     _clear_team_chat(row)
     await db.flush()
     if was_bound:
@@ -719,6 +754,9 @@ async def _bind_team_chat(
         _bind_refused("sender_mismatch", chat_type)
         return None
     row = await state(db)
+    # A bind (also of the same chat again) starts a new generation: parts still waiting for the
+    # old binding fail `chat_changed` and are never sent here (outbox HI-02).
+    await _end_binding(db, row)
     row.team_chat_id = msg.chat.id
     # Only a forum topic is a thread to post into; a reply thread is not (A4, Pitfall 5).
     row.team_thread_id = msg.message_thread_id if msg.is_topic_message else None
@@ -736,7 +774,8 @@ async def _bind_team_chat(
 async def _migrate_team_chat(db: AsyncSession, *, old_id: int, new_id: int) -> None:
     """The group became a supergroup (`migrate_to_chat_id`, a service message the bot gets
     whatever the privacy mode, Pitfall 15): the old id is dead, so the binding follows the new
-    one. A migration of any other chat changes nothing. Only flushes."""
+    one. It is the same chat, so the binding generation is kept and waiting parts still go
+    (outbox HI-02). A migration of any other chat changes nothing. Only flushes."""
     row = await state(db)
     if row.team_chat_id is None or row.team_chat_id != old_id:
         return
@@ -804,6 +843,8 @@ async def _on_my_chat_member(
         row = await state(db)
         if row.team_chat_id is not None and row.team_chat_id == member.chat.id:
             row.team_last_error = BOT_REMOVED
+            # The waiting parts can never go out now (outbox HI-02); the lead binds again.
+            await fail_pending_team_parts(db, error=BOT_REMOVED)
             await db.flush()
             log.info("telegram: the bot was removed from the team chat")
     return None

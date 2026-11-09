@@ -337,8 +337,19 @@ async def test_post_team_report_previews_then_posts_only_with_confirm(
     assert str(TEAM_CHAT) not in repr(preview)
     assert await team_rows() == []  # the preview writes nothing
 
+    assert len(preview["text_sha256"]) == 64
+    assert preview["unknown_parts"] == []
+    # A confirm without the preview's fingerprint is refused (outbox WR-05), nothing written.
+    with _travel(FRIDAY_W46), pytest.raises(m.ToolError, match=r"\(code: text_sha256_required\)"):
+        await m.post_team_report(confirm=True)
+    with _travel(FRIDAY_W46), pytest.raises(m.ToolError, match=r"\(code: report_changed\)"):
+        await m.post_team_report(confirm=True, text_sha256="0" * 64)
+    assert await team_rows() == []
+
     with _travel(FRIDAY_W46):
-        done = await m.post_team_report(confirm=True)
+        done = await m.post_team_report(
+            cycle=preview["cycle"], confirm=True, text_sha256=preview["text_sha256"]
+        )
     assert done["applied"] is True
     assert done["queued"] == len(preview["parts"])
     assert done["chat"] == preview["chat"]
@@ -348,8 +359,9 @@ async def test_post_team_report_previews_then_posts_only_with_confirm(
     assert {r.status for r in rows} == {"pending"}
     assert {r.posted_by for r in rows} == {lead.id}
 
+    assert done["posted"]["chat"] == preview["chat"]
     with _travel(FRIDAY_W46), pytest.raises(m.ToolError) as caught:
-        await m.post_team_report(confirm=True)
+        await m.post_team_report(confirm=True, text_sha256=preview["text_sha256"])
     assert "(code: already_posted)" in str(caught.value)
     assert lead.name in str(caught.value) and "UTC" in str(caught.value)
     assert len(await team_rows()) == len(rows)  # never a silent duplicate

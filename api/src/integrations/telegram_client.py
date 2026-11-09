@@ -17,7 +17,8 @@ never Telegram's `description` or an exception's text. Classification (`classify
 - `migrated`: `parameters.migrate_to_chat_id` is an int (a group became a supergroup);
 - `throttled`: 429, with `retry_after` (default 5 s);
 - `hold`: 401 or 404 (a revoked or malformed token: a fault of the setup, not of the message);
-- `forbidden`: 403 (blocked by the user, kicked from the group);
+- `forbidden`: 403 (blocked by the user, kicked from the group), and a 400 whose description
+  says "chat not found" (error `chat_not_found`: the chat is gone);
 - `conflict`: 409 (another poller, or a webhook is set);
 - `retry`: 5xx, and 1xx / 3xx (redirects are never followed);
 - `permanent`: any other 4xx.
@@ -181,6 +182,11 @@ def classify(response: httpx.Response) -> TgResult:
         return TgResult("hold", error)
     if code == 403:
         return TgResult("forbidden", error)
+    description = data.get("description")
+    if code == 400 and isinstance(description, str) and "chat not found" in description.casefold():
+        # The chat is gone (a deleted account, a removed group): like a 403, never a retry.
+        # Only this fixed code travels on, never the description itself (outbox IN-08).
+        return TgResult("forbidden", "chat_not_found")
     if code == 409:
         return TgResult("conflict", error)
     if status >= 500 or code >= 500:

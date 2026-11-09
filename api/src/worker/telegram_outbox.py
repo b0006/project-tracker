@@ -28,9 +28,10 @@ Before any claim, `recover_expired_leases` puts the DM rows of a worker that die
 - `retry`, `ambiguous` (a read timeout after the request went out: retried for DMs, a rare
   duplicate accepted) and `conflict` back off (30 s, 2 min, 10 min, 30 min, then `failed`).
 
-Each unit first tries a team report part (`claim_next_team_part`: the next part in order, at
-least `TEAM_PART_GAP` after the last one, to the team chat and topic the state names at the
-claim, never held by quiet hours, D-10, D-11), then a DM chat. A part is sent alone, with
+Each unit first tries a team report part (`claim_next_team_part`: one posting at a time, the next
+part in order, at least `TEAM_PART_GAP` after the last one, to the team chat and topic the state
+names at the claim, and only for the binding generation the part was confirmed for; never held
+by quiet hours, D-10, D-11, outbox HI-02, WR-02), then a DM chat. A part is sent alone, with
 `message_thread_id` when the team chat is a forum topic, and recorded by `record_team_part`.
 
 Every outcome that describes Telegram ends the step: the next chats would only burn attempts.
@@ -133,7 +134,8 @@ async def _send(client: TelegramClient, message: dict[str, object]) -> TgResult:
     except TimeoutError:
         return TgResult("ambiguous", "timeout")
     except Exception as exc:  # never let one message stop the step; the class name only
-        return TgResult("ambiguous", type(exc).__name__[:64])
+        log.warning("telegram: sendMessage raised %s", type(exc).__name__)
+        return TgResult("ambiguous", "client")
 
 
 def _wall(now: datetime) -> datetime:

@@ -182,3 +182,10 @@ async def test_an_unknown_exception_in_the_transport_is_ambiguous_not_a_raise():
         await client.aclose()
     assert (result.outcome, result.error) == ("ambiguous", "client")
     assert FAKE_TOKEN not in repr(result)
+
+
+def test_a_400_chat_not_found_is_forbidden_and_the_description_never_travels():
+    result = classify(err(400, "Bad Request: chat not found"))
+    assert (result.outcome, result.error) == ("forbidden", "chat_not_found")
+    other = classify(err(400, "Bad Request: can't parse entities"))
+    assert (other.outcome, other.error) == ("permanent", "http_400")

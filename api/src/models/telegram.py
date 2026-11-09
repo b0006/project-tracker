@@ -9,13 +9,15 @@ purpose supersedes it (`superseded_at`) and expires at `expires_at`.
 `TelegramState`: the single worker-state row (`id = 1`): the `getUpdates` offset and the time of
 the last update, the fan-out watermark over `notifications.id` (ids are never reused since 0016,
 so it is exact), the cached bot identity and the team chat binding with its broken marker
-(`team_last_error`). Migration 0016 seeds the row; under the `create_all` test schema the service
-creates it on first use.
+(`team_last_error`) and its generation (`team_binding_gen`). Migration 0016 seeds the row; under
+the `create_all` test schema the service creates it on first use.
 
 `OutboundTelegram`: the Telegram outbox (`dm` rows from the bell fan-out, `team_report` parts).
-Only `telegram_outbox_service` and the worker write it. Chat ids are never stored here (they are
-read from the user or the state row at claim time) and never leave the server. `body_html` is
-nulled after the final outcome; `last_error` is a short code, never a token or a response body.
+Only `telegram_outbox_service`, `telegram_service` (failing the parts of a binding that ended)
+and the worker write it. Chat ids are never stored here (they are read from the user or the
+state row at claim time) and never leave the server. A `dm` body is nulled at its final
+outcome; a team part keeps its body until it is sent, so a re-post re-sends the stored split
+(outbox WR-04). `last_error` is a short code, never a token or a response body.
 `notification_id` is a plain integer with no FK (A2: nothing references notifications).
 
 Every timestamp is `UTCDateTime`. Constraint and index names match migration 0016 exactly, so
@@ -97,6 +99,11 @@ class TelegramState(Base):
     )
     team_bound_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     team_last_error: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    # +1 on every bind, rebind and unbind (a supergroup migration keeps it): a team-report part
+    # is sent only to the binding generation it was confirmed for (outbox HI-02).
+    team_binding_gen: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
 
     __table_args__ = (CheckConstraint("id = 1", name="ck_telegram_state_one_row"),)
 
@@ -114,7 +121,7 @@ class OutboundTelegram(Base):
     notification_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # `n:<notification id>` for a DM; the team report's own key per part.
     dedupe_key: Mapped[str] = mapped_column(String(160), nullable=False)
-    # Groups the parts of one team report (`r:<cycle>:<sha>`).
+    # Groups the parts of one team report (`r:<binding gen>:<cycle>:<sha>`).
     post_key: Mapped[str | None] = mapped_column(String(100), nullable=True)
     body_html: Mapped[str | None] = mapped_column(Text, nullable=True)
     part: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -135,6 +142,10 @@ class OutboundTelegram(Base):
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
     cycle_key: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    # A team-report part: the binding generation it was confirmed for and that chat's title
+    # (outbox HI-02); a part of another generation is never sent.
+    binding_gen: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    chat_title: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     __table_args__ = (
         CheckConstraint("kind IN ('dm', 'team_report')", name="ck_outbound_telegram_kind"),
