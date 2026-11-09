@@ -3,7 +3,7 @@ import { Card, Col, Empty, Flex, Row, Skeleton, Statistic, theme, Typography } f
 import type { TzCounts, TzOverview } from '@/entities/TzItem'
 import { HEADER_HEIGHT } from '@/shared/const/layout'
 import { plural } from '@/shared/lib/plural'
-import { ItemsCard, type ItemsCardProps } from './ItemsCard'
+import { ItemsCard, type TzItemsNav } from './ItemsCard'
 import { SectionsCard } from './SectionsCard'
 import { UncoveredCard } from './UncoveredCard'
 import { isTzEmpty } from './isTzEmpty'
@@ -17,8 +17,11 @@ interface Props {
   isLead: boolean
   /** The lead's empty-state action (05.3-08 Import ТЗ). Members never get it. */
   emptyActions?: ReactNode
-  /** The Items card's scope and role. Absent: no Items card (the cards alone, as in tests). */
-  items?: ItemsCardProps
+  /**
+   * The Items card's scope, role, URL params and setters (the page owns the URL). Absent: no Items
+   * card, and the section titles and Show all stay plain (the cards alone).
+   */
+  items?: TzItemsNav
 }
 
 interface Tile {
@@ -134,9 +137,18 @@ export const TzCoverageSkeleton = () => {
  */
 export const TzCoverage = ({ data, isLead, emptyActions, items }: Props) => {
   const { token } = theme.useToken()
+  const itemsRef = useRef<HTMLDivElement>(null)
   const itemsHeadingRef = useRef<HTMLDivElement>(null)
   // No ТЗ items at all: the empty state, and the Items card (with its request) never mounts.
   if (isTzEmpty(data)) return <EmptyTz isLead={isLead} actions={emptyActions} />
+
+  // A jump into Items (UI-SPEC Contract 2): set the filter, scroll the card in below the header
+  // (its scroll-margin-top) and put the focus on its heading.
+  const jumpToItems = (patch: Parameters<TzItemsNav['onFiltersChange']>[0]) => {
+    items?.onFiltersChange(patch)
+    itemsRef.current?.scrollIntoView({ block: 'start' })
+    itemsHeadingRef.current?.focus({ preventScroll: true })
+  }
   return (
     <Flex vertical gap={24}>
       <Row gutter={[16, 16]}>
@@ -148,17 +160,27 @@ export const TzCoverage = ({ data, isLead, emptyActions, items }: Props) => {
       </Row>
       <Row gutter={[24, 16]}>
         <Col xs={24} xl={16}>
-          <SectionsCard sections={data.sections} />
+          <SectionsCard
+            sections={data.sections}
+            onShowSection={items ? (section) => jumpToItems({ section }) : undefined}
+          />
         </Col>
         <Col xs={24} xl={8}>
-          <UncoveredCard rows={data.uncovered} />
+          <UncoveredCard
+            rows={data.uncovered}
+            onShowAll={items ? () => jumpToItems({ uncovered: true }) : undefined}
+          />
         </Col>
       </Row>
       {items ? (
         // The jump target of the section titles and the Show all / Review links: it scrolls in
         // below the fixed header (64 + 16).
-        <div id="tz-items" style={{ scrollMarginTop: HEADER_HEIGHT + token.margin }}>
-          <ItemsCard {...items} headingRef={itemsHeadingRef} />
+        <div
+          id="tz-items"
+          ref={itemsRef}
+          style={{ scrollMarginTop: HEADER_HEIGHT + token.margin }}
+        >
+          <ItemsCard {...items} sections={data.sections} headingRef={itemsHeadingRef} />
         </div>
       ) : null}
     </Flex>

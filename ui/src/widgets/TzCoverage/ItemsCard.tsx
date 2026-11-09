@@ -1,6 +1,28 @@
-import { Fragment, type Ref } from 'react'
-import { Card, Skeleton, Typography } from 'antd'
-import { useListTzItemsQuery, type TzItemRow } from '@/entities/TzItem'
+import { Fragment, useEffect, useRef, useState, type Ref } from 'react'
+import {
+  Alert,
+  Button,
+  Card,
+  Checkbox,
+  Empty,
+  Flex,
+  Grid,
+  Input,
+  Select,
+  Skeleton,
+  Typography,
+  type InputRef,
+} from 'antd'
+import { SearchOutlined } from '@ant-design/icons'
+import {
+  TZ_STATUSES,
+  TZ_STATUS_WORD,
+  useGetTzItemQuery,
+  useListTzItemsQuery,
+  type TzItemRow,
+  type TzSectionRow,
+  type TzStatus,
+} from '@/entities/TzItem'
 import { CountTitle } from './CountTitle'
 import { ItemRow } from './ItemRow'
 import { useCardBody } from './useCardBody'
@@ -9,11 +31,51 @@ const { Text } = Typography
 
 export type TzScope = 'required' | 'all'
 
-export interface ItemsCardProps {
+/** The Items filters, as the page parsed them from the URL (UI-SPEC Contract 1). */
+export interface TzFilters {
+  section: string | null
+  status: TzStatus | null
+  uncovered: boolean
+  differs: boolean
+  q: string
+}
+
+/** `?item=`: the raw param (React text in the warning) and its code, null when malformed. */
+export interface TzItemTarget {
+  raw: string
+  code: string | null
+}
+
+/** What the page owns: the scope, the role, the URL params and their setters. */
+export interface TzItemsNav {
   scope: TzScope
   /** The page passes the role; the widget reads none (FSD). */
   isLead: boolean
+  filters: TzFilters
+  item: TzItemTarget | null
+  /** Sets these filters and drops `item`; `replace` for typing, so history keeps one entry. */
+  onFiltersChange: (patch: Partial<TzFilters>, options?: { replace?: boolean }) => void
+  /** Clears every filter (and `item`); the scope stays. */
+  onClearFilters: () => void
+  /** Drops `item`: the earlier filters, still in the URL, come back. */
+  onShowAllItems: () => void
 }
+
+export interface ItemsCardProps extends TzItemsNav {
+  /** The Section filter's options, in the overview's order. */
+  sections: TzSectionRow[]
+}
+
+/** The search box's cap, the server's `q` limit. */
+const Q_MAX = 200
+const SEARCH_DELAY_MS = 300
+
+const REFETCH = { refetchOnFocus: true, refetchOnReconnect: true, refetchOnMountOrArgChange: true }
+
+const STATUS_OPTIONS = TZ_STATUSES.map((value) => ({ value, label: TZ_STATUS_WORD[value] }))
+
+const hasFilters = (f: TzFilters) =>
+  f.section !== null || f.status !== null || f.uncovered || f.differs || f.q !== ''
 
 /** A section group heading before its first row (UI-SPEC "Group heading"). */
 const GroupHeading = ({ item, first }: { item: TzItemRow; first: boolean }) => (
@@ -29,9 +91,25 @@ const GroupHeading = ({ item, first }: { item: TzItemRow; first: boolean }) => (
   </li>
 )
 
-/** The rows in the server's order (section order, then number), a heading before each section. */
-const ItemList = ({ items, isLead }: { items: TzItemRow[]; isLead: boolean }) => (
-  <ul role="list" aria-label="ТЗ items" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+/**
+ * The rows in the server's order (section order, then number), a heading before each section.
+ * `busy`: the rows of the previous filters, dimmed until the next answer lands.
+ */
+const ItemList = ({
+  items,
+  isLead,
+  busy = false,
+}: {
+  items: TzItemRow[]
+  isLead: boolean
+  busy?: boolean
+}) => (
+  <ul
+    role="list"
+    aria-label="ТЗ items"
+    aria-busy={busy || undefined}
+    style={{ listStyle: 'none', margin: 0, padding: 0, opacity: busy ? 0.6 : undefined }}
+  >
     {items.map((item, i) => {
       const newSection = i === 0 || items[i - 1].section !== item.section
       return (
@@ -44,34 +122,260 @@ const ItemList = ({ items, isLead }: { items: TzItemRow[]; isLead: boolean }) =>
   </ul>
 )
 
+const LoadError = ({ onReload }: { onReload: () => void }) => (
+  <Alert
+    type="error"
+    showIcon
+    title="Couldn't load the ТЗ items."
+    description="Check your connection and try again."
+    action={<Button onClick={onReload}>Reload items</Button>}
+  />
+)
+
+const isNotFound = (error: unknown) =>
+  typeof error === 'object' && error !== null && 'status' in error && error.status === 404
+
 /**
- * The Items card (D-08, UI-SPEC U10, U11): every ТЗ item the server returns for the scope, with
- * its text, status and tickets. Never a Table and never paged: at most 191 rows. Ticket statuses,
- * and the suggestions with them, change over MCP all day: refetch on focus, reconnect and visit.
+ * `?item=` (D-14, UI-SPEC "Single item"): only that row, under an info Alert, focused once when it
+ * lands. A malformed code sends no request; a malformed or unknown one gets the warning with the
+ * raw param as React text. Show all items brings the list (and the earlier filters) back.
+ */
+const SingleItem = ({
+  target,
+  isLead,
+  onShowAllItems,
+}: {
+  target: TzItemTarget
+  isLead: boolean
+  onShowAllItems: () => void
+}) => {
+  const { code } = target
+  const { currentData: item, isError, error, refetch } = useGetTzItemQuery(
+    { code: code ?? '' },
+    { skip: code === null, ...REFETCH },
+  )
+  const rowRef = useRef<HTMLDivElement>(null)
+  const focusedFor = useRef<string | null>(null)
+  useEffect(() => {
+    if (!item || focusedFor.current === item.code) return
+    focusedFor.current = item.code
+    rowRef.current?.focus()
+  }, [item])
+
+  const showAll = (
+    <Button type="link" size="small" onClick={onShowAllItems}>
+      Show all items
+    </Button>
+  )
+  if (code === null || (isError && isNotFound(error))) {
+    return (
+      <Alert type="warning" showIcon title={`There's no ТЗ item ${target.raw}.`} action={showAll} />
+    )
+  }
+  let row
+  if (item) {
+    row = (
+      <div ref={rowRef} tabIndex={-1} style={{ outline: 'none' }}>
+        <ItemList items={[item]} isLead={isLead} />
+      </div>
+    )
+  } else if (isError) {
+    row = <LoadError onReload={() => void refetch()} />
+  } else {
+    row = <Skeleton active paragraph={{ rows: 2 }} />
+  }
+  return (
+    <Flex vertical gap={16}>
+      <Alert type="info" showIcon title={`Showing ${code} only.`} action={showAll} />
+      {row}
+    </Flex>
+  )
+}
+
+interface FilterBarProps {
+  filters: TzFilters
+  sections: TzSectionRow[]
+  onFiltersChange: TzItemsNav['onFiltersChange']
+  onClear: () => void
+  searchText: string
+  onSearchText: (text: string) => void
+  searchRef: Ref<InputRef>
+}
+
+/**
+ * The filter bar (UI-SPEC U9, U10): search, Section, Status, the two checkboxes and Clear filters,
+ * full width one per line below md. Filtering is the server's (D-08).
+ */
+const FilterBar = ({
+  filters,
+  sections,
+  onFiltersChange,
+  onClear,
+  searchText,
+  onSearchText,
+  searchRef,
+}: FilterBarProps) => {
+  const screens = Grid.useBreakpoint()
+  const wide = (px: number) => (screens.md ? px : '100%')
+  return (
+    <Flex wrap gap={8} align="center">
+      <Input
+        ref={searchRef}
+        allowClear
+        aria-label="Search ТЗ items"
+        placeholder="Search code or text"
+        prefix={<SearchOutlined aria-hidden />}
+        maxLength={Q_MAX}
+        value={searchText}
+        onChange={(e) => onSearchText(e.target.value)}
+        style={{ width: wide(240) }}
+      />
+      <Select<string>
+        allowClear
+        showSearch={{ optionFilterProp: 'label' }}
+        aria-label="Section"
+        placeholder="All sections"
+        value={filters.section ?? undefined}
+        onChange={(section) => onFiltersChange({ section: section ?? null })}
+        options={sections.map((s) => ({ value: s.code, label: `${s.code} · ${s.title}` }))}
+        style={{ width: wide(240) }}
+      />
+      <Select<TzStatus>
+        allowClear
+        aria-label="Status"
+        placeholder="Any status"
+        value={filters.status ?? undefined}
+        onChange={(status) => onFiltersChange({ status: status ?? null })}
+        options={STATUS_OPTIONS}
+        style={{ width: wide(160) }}
+      />
+      <Flex wrap gap={8} align="center">
+        <Checkbox
+          checked={filters.uncovered}
+          onChange={(e) => onFiltersChange({ uncovered: e.target.checked })}
+        >
+          Uncovered only
+        </Checkbox>
+        <Checkbox
+          checked={filters.differs}
+          onChange={(e) => onFiltersChange({ differs: e.target.checked })}
+        >
+          Suggestion differs
+        </Checkbox>
+      </Flex>
+      {hasFilters(filters) || searchText !== '' ? (
+        <Button type="link" onClick={onClear}>
+          Clear filters
+        </Button>
+      ) : null}
+    </Flex>
+  )
+}
+
+/**
+ * The Items card (D-08, D-13, UI-SPEC U10, U11): every ТЗ item the server returns for the scope
+ * and the URL filters, with its text, status and tickets. Never a Table and never paged: at most
+ * 191 rows. Ticket statuses, and the suggestions with them, change over MCP all day: refetch on
+ * focus, reconnect and every visit.
  */
 export const ItemsCard = ({
   scope,
   isLead,
+  filters,
+  item,
+  sections,
+  onFiltersChange,
+  onClearFilters,
+  onShowAllItems,
   headingRef,
 }: ItemsCardProps & { headingRef?: Ref<HTMLDivElement> }) => {
   const cardBody = useCardBody()
-  const { data } = useListTzItemsQuery(
-    { scope },
-    { refetchOnFocus: true, refetchOnReconnect: true, refetchOnMountOrArgChange: true },
+  const searchRef = useRef<InputRef>(null)
+
+  // The search box's text reaches the URL (and the request) 300 ms after the last keystroke, with
+  // history replaced. When the URL's q changes another way (Clear filters, back), the box follows.
+  const [searchText, setSearchText] = useState(filters.q)
+  const [syncedQ, setSyncedQ] = useState(filters.q)
+  if (filters.q !== syncedQ) {
+    setSyncedQ(filters.q)
+    setSearchText(filters.q)
+  }
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(timer.current), [])
+  const onSearchText = (text: string) => {
+    setSearchText(text)
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => onFiltersChange({ q: text }, { replace: true }), SEARCH_DELAY_MS)
+  }
+
+  // Clear filters (the bar's link and the empty state's button) puts the cursor back in search.
+  const clear = () => {
+    clearTimeout(timer.current)
+    setSearchText('')
+    onClearFilters()
+    searchRef.current?.focus()
+  }
+
+  const q = filters.q.trim()
+  const { data, currentData, isFetching, isError, refetch } = useListTzItemsQuery(
+    {
+      scope,
+      section: filters.section ?? undefined,
+      status: filters.status ?? undefined,
+      uncovered: filters.uncovered || undefined,
+      differs: filters.differs || undefined,
+      q: q === '' ? undefined : q,
+    },
+    { skip: item !== null, ...REFETCH },
   )
-  const items = data?.items
+
+  let body
+  let count: number | undefined
+  if (item !== null) {
+    body = <SingleItem target={item} isLead={isLead} onShowAllItems={onShowAllItems} />
+  } else {
+    let list
+    if (isError && !currentData) {
+      list = <LoadError onReload={() => void refetch()} />
+    } else if (!data) {
+      list = <Skeleton active paragraph={{ rows: 8 }} />
+    } else if (data.items.length === 0) {
+      count = 0
+      list = (
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No items match these filters.">
+          {hasFilters(filters) ? <Button onClick={clear}>Clear filters</Button> : null}
+        </Empty>
+      )
+    } else {
+      count = data.items.length
+      // The previous filters' rows stay, dimmed and busy, until this filter's answer lands.
+      const busy = isFetching && currentData === undefined
+      list = <ItemList items={data.items} isLead={isLead} busy={busy} />
+    }
+    body = (
+      <Flex vertical gap={16}>
+        <FilterBar
+          filters={filters}
+          sections={sections}
+          onFiltersChange={onFiltersChange}
+          onClear={clear}
+          searchText={searchText}
+          onSearchText={onSearchText}
+          searchRef={searchRef}
+        />
+        {list}
+      </Flex>
+    )
+  }
+
   const title = (
-    <div ref={headingRef} tabIndex={-1} style={{ outline: 'none' }}>
-      {items ? <CountTitle title="Items" count={items.length} unit="item" /> : 'Items'}
+    <div id="tz-items-heading" ref={headingRef} tabIndex={-1} style={{ outline: 'none' }}>
+      {count === undefined ? 'Items' : <CountTitle title="Items" count={count} unit="item" />}
     </div>
   )
   return (
     <Card title={title} styles={cardBody}>
-      {items ? (
-        <ItemList items={items} isLead={isLead} />
-      ) : (
-        <Skeleton active paragraph={{ rows: 8 }} />
-      )}
+      {body}
     </Card>
   )
 }

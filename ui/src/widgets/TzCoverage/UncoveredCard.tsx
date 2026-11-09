@@ -1,4 +1,4 @@
-import { Card, Empty, Flex, theme, Typography } from 'antd'
+import { Button, Card, Empty, Flex, theme, Typography } from 'antd'
 import { OptionalTag } from '@/entities/Phase'
 import { TzCode, TzStatusTag, type TzUncoveredRow } from '@/entities/TzItem'
 import { getRouteTz } from '@/shared/const/router'
@@ -7,7 +7,7 @@ import { useCardBody } from './useCardBody'
 
 const { Text } = Typography
 
-/** Rows shown before the "Show all" link (UI-SPEC U16; the link arrives with 05.3-06). */
+/** Rows shown before the "Show all" link (UI-SPEC U16). */
 const SHOWN = 10
 
 /**
@@ -47,8 +47,17 @@ const UncoveredItem = ({ row, first }: { row: TzUncoveredRow; first: boolean }) 
   )
 }
 
-/** The Uncovered card: the in-scope items with no live ticket, in spec order, the first 10. */
-export const UncoveredCard = ({ rows }: { rows: TzUncoveredRow[] }) => {
+/**
+ * The Uncovered card: the in-scope items with no live ticket, in spec order, the first 10. With
+ * more, and `onShowAll`, it ends with a link that shows them all in the Items card (U16).
+ */
+export const UncoveredCard = ({
+  rows,
+  onShowAll,
+}: {
+  rows: TzUncoveredRow[]
+  onShowAll?: () => void
+}) => {
   const { token } = theme.useToken()
   const cardBody = useCardBody()
   return (
@@ -59,19 +68,24 @@ export const UncoveredCard = ({ rows }: { rows: TzUncoveredRow[] }) => {
       {rows.length === 0 ? (
         <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Every item in scope has a ticket." />
       ) : (
-        <Flex vertical gap={8}>
+        <Flex vertical gap={8} align="flex-start">
           <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
             Items in scope with no ticket, in spec order. Link a ticket to one from the ticket page.
           </Text>
           <ul
             role="list"
             aria-label="Uncovered items"
-            style={{ listStyle: 'none', margin: 0, padding: 0 }}
+            style={{ listStyle: 'none', margin: 0, padding: 0, alignSelf: 'stretch' }}
           >
             {rows.slice(0, SHOWN).map((row, i) => (
               <UncoveredItem key={row.code} row={row} first={i === 0} />
             ))}
           </ul>
+          {rows.length > SHOWN && onShowAll ? (
+            <Button type="link" onClick={onShowAll} style={{ paddingInline: 0 }}>
+              {`Show all ${rows.length} uncovered items`}
+            </Button>
+          ) : null}
         </Flex>
       )}
     </Card>

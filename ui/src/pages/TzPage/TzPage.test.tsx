@@ -317,7 +317,7 @@ describe('TzPage: tracer, a lead changes an item status', () => {
     expect(within(row).getByText('In progress')).toBeInTheDocument()
     expect(within(row).getByText('Отправка сообщений в канал с упоминаниями')).toBeInTheDocument()
     expect(within(row).getByRole('link', { name: 'UL-7' })).toBeInTheDocument()
-    expect(screen.queryByRole('combobox')).toBeNull()
+    expect(screen.queryByRole('combobox', { name: /^Status of / })).toBeNull()
     expect(itemsRequests()).toEqual(['/tz/items?scope=required'])
   })
 })
@@ -512,7 +512,7 @@ describe('TzPage: Items filters in the URL', () => {
     renderPage(overview(), { items: [ROWS] })
     await itemLi('TZ-CHAT-01')
     expect(search()).toHaveAttribute('placeholder', 'Search code or text')
-    vi.useFakeTimers()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     try {
       for (const value of ['к', 'ка', 'кан', 'кана', 'канал']) {
         fireEvent.change(search(), { target: { value } })

@@ -6,7 +6,9 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TzItemRow } from '@/entities/TzItem'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
-import { ItemsCard, type ItemsCardProps } from './ItemsCard'
+import { ItemsCard, type ItemsCardProps, type TzFilters } from './ItemsCard'
+
+const NO_FILTERS: TzFilters = { section: null, status: null, uncovered: false, differs: false, q: '' }
 
 // jsdom has no ResizeObserver; AntD's Select, Tooltip and Card helpers may ask for one.
 class NoopResizeObserver {
@@ -80,10 +82,8 @@ afterEach(() => {
 type Reply = TzItemRow[] | 'pending' | 500
 
 /** `replies` answer GET /tz/items in turn; the last one repeats. */
-const mockFetch = (replies: Reply | Reply[]) => {
-  const queue: Reply[] = Array.isArray(replies) && !Array.isArray(replies[0]) && replies.length > 0
-    ? [replies as TzItemRow[]]
-    : ((Array.isArray(replies) ? replies : [replies]) as Reply[])
+const mockFetch = (replies: Reply[]) => {
+  const queue = [...replies]
   fetchMock.mockImplementation(async (input: unknown) => {
     const url = new URL((input as Request).url)
     const path = url.pathname.replace(/^\/api\/v1/, '')
@@ -95,7 +95,7 @@ const mockFetch = (replies: Reply | Reply[]) => {
   })
 }
 
-const renderCard = (replies: Reply | Reply[] = ROWS, props: Partial<ItemsCardProps> = {}) => {
+const renderCard = (replies: Reply[] = [ROWS], props: Partial<ItemsCardProps> = {}) => {
   mockFetch(replies)
   const store = configureStore({
     reducer: { [rtkApi.reducerPath]: rtkApi.reducer },
@@ -105,7 +105,17 @@ const renderCard = (replies: Reply | Reply[] = ROWS, props: Partial<ItemsCardPro
     <Provider store={store}>
       <MemoryRouter>
         <App>
-          <ItemsCard scope="required" isLead={false} {...props} />
+          <ItemsCard
+            scope="required"
+            isLead={false}
+            filters={NO_FILTERS}
+            item={null}
+            sections={[]}
+            onFiltersChange={vi.fn()}
+            onClearFilters={vi.fn()}
+            onShowAllItems={vi.fn()}
+            {...props}
+          />
         </App>
       </MemoryRouter>
     </Provider>,
@@ -185,13 +195,15 @@ describe('ItemsCard: rows', () => {
     await list()
     const row = screen.getByText('Каналы: создание и список').closest('li') as HTMLElement
     expect(within(row).getByText('Done')).toBeInTheDocument()
-    expect(screen.queryByRole('combobox')).toBeNull()
+    expect(screen.queryByRole('combobox', { name: /^Status of / })).toBeNull()
   })
 
   it('gives the lead a status Select per row, named by its code', async () => {
-    renderCard(ROWS, { isLead: true })
+    renderCard([ROWS], { isLead: true })
     await list()
-    await waitFor(() => expect(screen.getAllByRole('combobox')).toHaveLength(3))
+    await waitFor(() =>
+      expect(screen.getAllByRole('combobox', { name: /^Status of / })).toHaveLength(3),
+    )
     expect(screen.getByRole('combobox', { name: 'Status of TZ-CHAT-03' })).toBeInTheDocument()
   })
 

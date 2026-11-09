@@ -3,6 +3,7 @@ import { TzCode, TzStatusBar, type TzSectionRow } from '@/entities/TzItem'
 import { plural } from '@/shared/lib/plural'
 import { CountTitle } from './CountTitle'
 import { useCardBody } from './useCardBody'
+import './SectionsCard.css'
 
 const { Text } = Typography
 
@@ -25,11 +26,26 @@ const countLine = (s: TzSectionRow): string => {
 /**
  * One section (UI-SPEC Contract 2 "Section row"): the Russian title at 600 (as sent: an unknown
  * section's title is its code), the code chip and the server's done % at the right; the stacked
- * bar; the count line. The title is plain text here (05.3-06 makes it the Items filter button).
+ * bar; the count line. With `onShow` the title is a button that shows the section's items.
  */
-const SectionRow = ({ section, first }: { section: TzSectionRow; first: boolean }) => {
+const SectionRow = ({
+  section,
+  first,
+  onShow,
+}: {
+  section: TzSectionRow
+  first: boolean
+  onShow?: (code: string) => void
+}) => {
   const { token } = theme.useToken()
   const inScope = section.total > 0
+  const titleStyle = {
+    fontWeight: 600,
+    color: token.colorText,
+    flex: '0 1 auto',
+    minWidth: 0,
+    overflowWrap: 'anywhere' as const,
+  }
   return (
     <li
       style={{
@@ -39,18 +55,22 @@ const SectionRow = ({ section, first }: { section: TzSectionRow; first: boolean 
     >
       <Flex vertical gap={8}>
         <Flex gap={8} align="baseline">
-          <span
-            lang="ru"
-            style={{
-              fontWeight: 600,
-              color: token.colorText,
-              flex: '0 1 auto',
-              minWidth: 0,
-              overflowWrap: 'anywhere',
-            }}
-          >
-            {section.title}
-          </span>
+          {onShow ? (
+            <button
+              type="button"
+              className="tz-section-title"
+              lang="ru"
+              aria-label={`Show items in ${section.code}: ${section.title}`}
+              onClick={() => onShow(section.code)}
+              style={titleStyle}
+            >
+              {section.title}
+            </button>
+          ) : (
+            <span lang="ru" style={titleStyle}>
+              {section.title}
+            </span>
+          )}
           <TzCode code={section.code} />
           <span style={{ flex: 1 }} />
           {inScope ? (
@@ -73,8 +93,17 @@ const SectionRow = ({ section, first }: { section: TzSectionRow; first: boolean 
   )
 }
 
-/** The Sections card (UI-SPEC U6): one dividered row per section, in the server's order. */
-export const SectionsCard = ({ sections }: { sections: TzSectionRow[] }) => {
+/**
+ * The Sections card (UI-SPEC U6): one dividered row per section, in the server's order. With
+ * `onShowSection` each title filters the Items card to its section (Contract 2).
+ */
+export const SectionsCard = ({
+  sections,
+  onShowSection,
+}: {
+  sections: TzSectionRow[]
+  onShowSection?: (code: string) => void
+}) => {
   const cardBody = useCardBody()
   return (
     <Card
@@ -83,7 +112,12 @@ export const SectionsCard = ({ sections }: { sections: TzSectionRow[] }) => {
     >
       <ul role="list" aria-label="Sections" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
         {sections.map((section, i) => (
-          <SectionRow key={section.code} section={section} first={i === 0} />
+          <SectionRow
+            key={section.code}
+            section={section}
+            first={i === 0}
+            onShow={onShowSection}
+          />
         ))}
       </ul>
     </Card>
