@@ -136,7 +136,8 @@ describe('/group12', () => {
     expect(await screen.findByText('HOME PAGE')).toBeInTheDocument()
     expect(screen.getByLabelText('location')).toHaveTextContent(/^\/$/)
     expect(await screen.findByText('Welcome to the team, Ivan Petrov.')).toBeInTheDocument()
-    // The stripped values, exactly the six fields: no confirm_password, no role (T-05.1-64).
+    // The stripped values, exactly the seven fields: no confirm_password, no role (T-05.1-64).
+    // The zone list is not served here, so the zone is the team default (null).
     expect(bodies['/auth/register']).toEqual([
       {
         github_login: 'ivan-dev',
@@ -145,6 +146,7 @@ describe('/group12', () => {
         email: 'ivan@example.com',
         password: PASSWORD,
         telegram_handle: 'ivan_petrov',
+        timezone: null,
       },
     ])
     expect(store.getState().auth.user).toMatchObject({ id: 12, username: 'ivan' })

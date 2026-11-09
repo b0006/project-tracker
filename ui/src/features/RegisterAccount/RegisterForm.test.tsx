@@ -8,6 +8,34 @@ import { authReducer } from '@/entities/User'
 import { clearAccessToken, getAccessToken, rtkApi } from '@/shared/api'
 import { RegisterForm } from './RegisterForm'
 
+// The zone list (GET /meta/timezones): a fixture, never the host's ICU list (Pitfall 10).
+const ZONE_FIXTURE = {
+  team_timezone: 'Europe/Moscow',
+  zones: ['America/New_York', 'Asia/Kolkata', 'Asia/Yekaterinburg', 'Europe/Berlin', 'Europe/Moscow', 'UTC'].map(
+    (name) => ({ name, utc_offset_minutes: 0 }),
+  ),
+}
+let zoneList: { data?: typeof ZONE_FIXTURE; isLoading: boolean; isError: boolean } = {
+  data: ZONE_FIXTURE,
+  isLoading: false,
+  isError: false,
+}
+vi.mock('@/shared/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/shared/api')>()),
+  useListTimezonesQuery: () => zoneList,
+}))
+// This browser's Intl list (no UTC, as Node and Chrome) and its own zone, both explicit.
+const INTL_ZONES = ZONE_FIXTURE.zones.map((z) => z.name).filter((n) => n !== 'UTC')
+const realResolvedOptions = Intl.DateTimeFormat.prototype.resolvedOptions
+const mockBrowser = (timeZone: string) => {
+  vi.spyOn(Intl, 'supportedValuesOf').mockReturnValue(INTL_ZONES)
+  vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockImplementation(function (
+    this: Intl.DateTimeFormat,
+  ) {
+    return { ...realResolvedOptions.call(this), timeZone }
+  })
+}
+
 class NoopResizeObserver {
   observe() {}
   unobserve() {}
@@ -88,6 +116,8 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock)
   localStorage.clear()
   sessionStorage.clear()
+  zoneList = { data: ZONE_FIXTURE, isLoading: false, isError: false }
+  mockBrowser('Europe/Moscow')
 })
 
 afterEach(() => {
@@ -95,6 +125,7 @@ afterEach(() => {
   localStorage.clear()
   sessionStorage.clear()
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 const field = (label: string) => screen.getByLabelText(label)
@@ -393,5 +424,101 @@ describe('RegisterForm: success', () => {
       expect(dump).not.toContain(PASSWORD)
       expect(dump).not.toContain(ACCESS)
     }
+  })
+})
+
+describe('RegisterForm: time zone (D-03, U44)', () => {
+  const zoneItem = () => itemOf('Time zone')
+  // The Select's shown value (its selection's title); the live region repeats it for screen readers.
+  const shownZone = () => zoneItem().querySelector('.ant-select-content')?.getAttribute('title') ?? null
+
+  it('tracer: a browser on Asia/Yekaterinburg prefills the field, and Create account sends it', async () => {
+    mockBrowser('Asia/Yekaterinburg')
+    renderForm()
+    await waitFor(() => expect(shownZone()).toBe('Asia/Yekaterinburg (UTC+5)'))
+    fillValid()
+    submit()
+    await waitFor(() => expect(onRegistered).toHaveBeenCalledTimes(1))
+    expect(bodies).toHaveLength(1)
+    expect(bodies[0]).toMatchObject({ timezone: 'Asia/Yekaterinburg' })
+  })
+
+  it('the field sits after Telegram and before Create account, large, with a clear button', async () => {
+    mockBrowser('Asia/Yekaterinburg')
+    renderForm()
+    await waitFor(() => expect(shownZone()).toBe('Asia/Yekaterinburg (UTC+5)'))
+    const zone = field('Time zone')
+    expect(field('Telegram').compareDocumentPosition(zone) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(
+      zone.compareDocumentPosition(screen.getByRole('button', { name: 'Create account' })) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(zoneItem().querySelector('.ant-select-lg')).not.toBeNull()
+    expect(zoneItem().querySelector('.ant-select-clear')).not.toBeNull()
+  })
+
+  it('a browser zone the server does not list leaves the field on the team default and sends null', async () => {
+    mockBrowser('Mars/Olympus')
+    renderForm()
+    expect(within(zoneItem()).getByText('Team default: Europe/Moscow (UTC+3)')).toBeInTheDocument()
+    expect(shownZone()).toBeNull()
+    fillValid()
+    submit()
+    await waitFor(() => expect(onRegistered).toHaveBeenCalledTimes(1))
+    expect(bodies[0]).toMatchObject({ timezone: null })
+  })
+
+  it('clearing the prefilled zone sends null (the team default)', async () => {
+    mockBrowser('Asia/Yekaterinburg')
+    renderForm()
+    await waitFor(() => expect(shownZone()).toBe('Asia/Yekaterinburg (UTC+5)'))
+    fireEvent.mouseDown(zoneItem().querySelector('.ant-select-clear') as HTMLElement)
+    await waitFor(() => expect(shownZone()).toBeNull())
+    expect(within(zoneItem()).getByText('Team default: Europe/Moscow (UTC+3)')).toBeInTheDocument()
+    fillValid()
+    submit()
+    await waitFor(() => expect(onRegistered).toHaveBeenCalledTimes(1))
+    expect(bodies[0]).toMatchObject({ timezone: null })
+  })
+
+  it('says what the zone is for, names the team zone from the server, and the time there now', async () => {
+    zoneList = { data: { ...ZONE_FIXTURE, team_timezone: 'Asia/Yekaterinburg' }, isLoading: false, isError: false }
+    mockBrowser('Mars/Olympus')
+    renderForm()
+    expect(
+      within(zoneItem()).getByText(
+        'Meeting times and reminders use this zone. Team deadlines stay on Yekaterinburg time.',
+      ),
+    ).toBeInTheDocument()
+    expect(within(zoneItem()).getByText('Team default: Asia/Yekaterinburg (UTC+5)')).toBeInTheDocument()
+    expect(within(zoneItem()).getByText(/^It's \d{2}:\d{2} there now\.$/)).toBeInTheDocument()
+  })
+
+  it('a 422 invalid_timezone shows its line under the field, not in the form-level Alert', async () => {
+    mockBrowser('Asia/Yekaterinburg')
+    refuseWith(422, 'invalid_timezone')
+    renderForm()
+    await waitFor(() => expect(shownZone()).toBe('Asia/Yekaterinburg (UTC+5)'))
+    fillValid()
+    submit()
+    expect(await within(zoneItem()).findByText('Pick a time zone from the list.')).toBeInTheDocument()
+    expect(zoneItem().querySelector('.ant-form-item-explain-error')).toHaveTextContent(
+      'Pick a time zone from the list.',
+    )
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('when the zone list fails the field is disabled with its line, and the account is still created', async () => {
+    zoneList = { isLoading: false, isError: true }
+    mockBrowser('Asia/Yekaterinburg')
+    renderForm()
+    expect(
+      within(zoneItem()).getByText("Couldn't load the time zones. Reload the page to pick one."),
+    ).toBeInTheDocument()
+    expect(zoneItem().querySelector('.ant-select-disabled')).not.toBeNull()
+    fillValid()
+    submit()
+    await waitFor(() => expect(onRegistered).toHaveBeenCalledTimes(1))
+    expect(bodies[0]).toMatchObject({ timezone: null })
   })
 })

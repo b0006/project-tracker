@@ -42,6 +42,10 @@ const toOption = (name: string, at: Date): TimeZoneOption => {
   }
 }
 
+/** The extra of a zone field whose list failed to load (UI-SPEC "Time zone picker"). Shared by
+ * every zone field (Settings, registration, the Users page modal). */
+export const ZONE_LIST_FAILED = "Couldn't load the time zones. Reload the page to pick one."
+
 /** The no-match line, with the query as typed (UI-SPEC "Time zone picker"). */
 export const noZoneMatch = (query: string): string =>
   `No time zone matches "${query}". Try a city, like Berlin, or an offset, like +3.`

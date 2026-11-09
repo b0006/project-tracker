@@ -11,6 +11,7 @@ export {
   matchZoneOption,
   noZoneMatch,
   useTimeZoneOptions,
+  ZONE_LIST_FAILED,
   type TimeZoneGroup,
   type TimeZoneOption as TimeZonePickerOption,
   type TimeZoneOptions,

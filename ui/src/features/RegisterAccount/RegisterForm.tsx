@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Alert, App, Button, Form, Input, Typography, theme } from 'antd'
+import { Alert, App, Button, Form, Input, Space, Typography, theme } from 'antd'
 import { GithubOutlined, MailOutlined } from '@ant-design/icons'
 import { Link } from 'react-router-dom'
 import {
@@ -11,10 +11,18 @@ import {
   TELEGRAM_INVALID,
   useRegisterMutation,
 } from '@/entities/User'
+import { useMinuteClock } from '@/entities/Daily'
 import { isValidGithubHandle, normalizeGithubHandle } from '@/entities/GitHub'
+import {
+  TimeZoneNowLine,
+  TimeZoneSelect,
+  useTimeZoneOptions,
+  ZONE_LIST_FAILED,
+} from '@/entities/TimeZone'
 import { errorMessage, getErrorCode } from '@/shared/api'
 import { useAppDispatch } from '@/shared/lib/hooks'
 import { getRouteLogin } from '@/shared/const/router'
+import { teamZoneLabel, zoneOffsetLabel } from '@/shared/lib/timeZone'
 
 const { Text } = Typography
 
@@ -26,6 +34,8 @@ interface FormValues {
   password: string
   confirm_password: string
   telegram_handle: string
+  /** An IANA name, or null for the team default (D-03, U44). */
+  timezone: string | null
 }
 
 // The server's rules (registration_service.validate), mirrored for early feedback only.
@@ -55,6 +65,7 @@ const FIELD_OF_CODE: Record<string, keyof FormValues> = {
   password_too_short: 'password',
   password_too_long: 'password',
   password_matches_username: 'password',
+  invalid_timezone: 'timezone',
 }
 
 interface RegisterFormProps {
@@ -87,6 +98,22 @@ export const RegisterForm = ({ onRegistered }: RegisterFormProps) => {
     if (formError) alertRef.current?.focus()
   }, [formError])
 
+  // Time zone (D-03, U44): the browser's own zone when the server lists it, else empty (the team
+  // default). Set once, when the list arrives, and never over a zone the newcomer already picked.
+  // Nothing is guessed from the browser language.
+  const zoneValue = (Form.useWatch('timezone', form) as string | null | undefined) ?? null
+  const { failed: zonesFailed, teamTimezone, deviceZone } = useTimeZoneOptions({ value: zoneValue })
+  const now = useMinuteClock()
+  const zonePrefilled = useRef(false)
+  useEffect(() => {
+    if (zonePrefilled.current || teamTimezone === undefined) return
+    zonePrefilled.current = true
+    if (deviceZone && !form.isFieldTouched('timezone') && !form.getFieldValue('timezone')) {
+      form.setFieldValue('timezone', deviceZone)
+    }
+  }, [form, teamTimezone, deviceZone])
+  const shownZone = zoneValue ?? teamTimezone ?? null
+
   const focusField = (name: keyof FormValues) => {
     ;(form.getFieldInstance(name) as { focus?: () => void } | undefined)?.focus?.()
   }
@@ -98,7 +125,8 @@ export const RegisterForm = ({ onRegistered }: RegisterFormProps) => {
     setFormError(null)
     setGithubTaken(false)
     try {
-      // Exactly the six fields the server takes: never confirm_password, never a role (T-05.1-64).
+      // Exactly the seven fields the server takes: never confirm_password, never a role
+      // (T-05.1-64). A cleared zone is null: the team default.
       const req = register({
         registerRequest: {
           github_login: normalizeGithubHandle(values.github_login),
@@ -107,6 +135,7 @@ export const RegisterForm = ({ onRegistered }: RegisterFormProps) => {
           email: values.email.trim(),
           password: values.password,
           telegram_handle: normalizeTelegram(values.telegram_handle) ?? '',
+          timezone: values.timezone ?? null,
         },
       })
       // Read the result (access token) once, then drop the request (password) and the result from
@@ -137,6 +166,7 @@ export const RegisterForm = ({ onRegistered }: RegisterFormProps) => {
       name="register"
       layout="vertical"
       requiredMark={false}
+      initialValues={{ timezone: null }}
       onFinish={(values) => void handleFinish(values)}
       onFinishFailed={() => setSubmitted(true)}
       validateTrigger={submitted ? ['onBlur', 'onChange'] : 'onBlur'}
@@ -314,6 +344,33 @@ export const RegisterForm = ({ onRegistered }: RegisterFormProps) => {
           autoCapitalize="none"
           autoCorrect="off"
           spellCheck={false}
+        />
+      </Form.Item>
+      <Form.Item
+        label="Time zone"
+        name="timezone"
+        extra={
+          zonesFailed ? (
+            ZONE_LIST_FAILED
+          ) : (
+            <Space orientation="vertical" size={4} style={{ display: 'flex', marginTop: token.marginXXS }}>
+              <span>
+                Meeting times and reminders use this zone. Team deadlines stay on{' '}
+                {teamTimezone ? `${teamZoneLabel(teamTimezone)} time` : 'team time'}.
+              </span>
+              {shownZone && <TimeZoneNowLine zone={shownZone} now={now} />}
+            </Space>
+          )
+        }
+      >
+        <TimeZoneSelect
+          size="large"
+          allowClear
+          placeholder={
+            teamTimezone
+              ? `Team default: ${teamTimezone} (${zoneOffsetLabel(teamTimezone, now)})`
+              : 'Team default'
+          }
         />
       </Form.Item>
       <Form.Item style={{ marginBottom: token.marginMD }}>

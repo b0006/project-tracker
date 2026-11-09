@@ -3,11 +3,15 @@ import { Button, Form, Space, Typography, theme } from 'antd'
 import type { RefSelectProps } from 'antd'
 import { InfoCircleOutlined } from '@ant-design/icons'
 import { useMinuteClock } from '@/entities/Daily'
-import { TimeZoneNowLine, TimeZoneSelect, useTimeZoneOptions } from '@/entities/TimeZone'
+import {
+  TimeZoneNowLine,
+  TimeZoneSelect,
+  useTimeZoneOptions,
+  ZONE_LIST_FAILED,
+} from '@/entities/TimeZone'
 import type { User } from '@/entities/User'
 import { HEADER_HEIGHT } from '@/shared/const/layout'
 import { teamZoneLabel, zoneOffsetLabel, zoneOffsetMinutes } from '@/shared/lib/timeZone'
-import { ZONE_LIST_FAILED } from './profileZone'
 
 const { Text } = Typography
 
