@@ -4924,7 +4924,6 @@
             "$ref": "#/components/schemas/ReportCycleInfo"
           },
           "daily_hints": {
-            "default": [],
             "items": {
               "$ref": "#/components/schemas/DailyHintOut"
             },
@@ -5052,6 +5051,7 @@
           "problems_hint",
           "blocked_hints",
           "github_hints",
+          "daily_hints",
           "generated_at",
           "updated_at",
           "submitted_at",

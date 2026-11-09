@@ -68,7 +68,7 @@ class ReportResponse(BaseModel):
     problems_hint: str
     blocked_hints: list[TicketRef]
     github_hints: list[GithubHint]
-    daily_hints: list[DailyHintOut] = []
+    daily_hints: list[DailyHintOut]
     generated_at: datetime | None
     updated_at: datetime | None
     submitted_at: datetime | None

@@ -1695,7 +1695,7 @@ export type ReportSubmission = {
 export type ReportResponse = {
   blocked_hints: TicketRef[];
   cycle: ReportCycleInfo;
-  daily_hints?: DailyHintOut[];
+  daily_hints: DailyHintOut[];
   done: string;
   editable: boolean;
   generated_at: string | null;
