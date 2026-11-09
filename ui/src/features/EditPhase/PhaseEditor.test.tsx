@@ -330,12 +330,11 @@ describe('PhaseEditor: create (tracer)', () => {
     renderCreate({ write: 'pending' })
     const dialog = await openCreate()
     await fillRequired()
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Create phase' }))
-    await waitFor(() =>
-      expect(within(dialog).getByRole('button', { name: /Create phase/ })).toHaveClass(
-        'ant-btn-loading',
-      ),
-    )
+    // Found once, then cheap checks: see 'shows loading while saving and ignores a second click'.
+    const button = within(dialog).getByRole('button', { name: 'Create phase' })
+    fireEvent.click(button)
+    await waitFor(() => expect(writes).toHaveLength(1))
+    await waitFor(() => expect(button).toHaveClass('ant-btn-loading'))
     expect(within(dialog).queryByRole('button', { name: 'Close' })).toBeNull()
     expect(within(dialog).getByRole('button', { name: 'Discard draft' })).toBeDisabled()
     fireEvent.keyDown(dialog, { key: 'Escape', code: 'Escape', keyCode: 27 })
@@ -1070,14 +1069,15 @@ describe('PhaseEditor: edit', () => {
   it('shows loading while saving and ignores a second click', async () => {
     renderEdit(detail(), { write: 'pending' })
     const dialog = await openEdit()
+    // Found once: a role query by name blocks ~250 ms on this Drawer in jsdom, and as the waitFor
+    // check it used up the 1 s on a loaded machine before the loading render landed.
+    const button = within(dialog).getByRole('button', { name: 'Save phase' })
     type('Goal', 'New goal')
-    save(dialog)
-    await waitFor(() =>
-      expect(within(dialog).getByRole('button', { name: /Save phase/ })).toHaveClass(
-        'ant-btn-loading',
-      ),
-    )
-    save(dialog)
+    fireEvent.click(button)
+    // The PATCH goes out first (its reply never comes); the button shows it one render later.
+    await waitFor(() => expect(writes).toHaveLength(1))
+    await waitFor(() => expect(button).toHaveClass('ant-btn-loading'))
+    fireEvent.click(button)
     await flush()
     expect(writes).toHaveLength(1)
     expect(screen.getByLabelText('Goal')).not.toBeDisabled()
