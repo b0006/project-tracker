@@ -569,7 +569,7 @@ Plans:
 **Notes**:
 
 - Lane B, after 5.2.
-- On main 2026-11-09 after Phase 6; shipped in the combined release 20261109-121112-4eefeb88 (6 + 5.3 + 5.4). UAT 10/10 (05.3-UAT.md, local dev DB with the real file on the released code; two issues found and fixed in 27859b17, which ships with the next deploy). Production ТЗ import pending the lead (the agent's ssh run was refused by the permission classifier).
+- On main 2026-11-09 after Phase 6; shipped in the combined release 20261109-121112-4eefeb88 (6 + 5.3 + 5.4). UAT 10/10 (05.3-UAT.md, local dev DB with the real file on the released code; two issues found and fixed in daedf8e4, which ships with the next deploy). Production ТЗ import pending the lead (the agent's ssh run was refused by the permission classifier).
 
 ### Phase 5.4: WIP Limits and Async Daily (INSERTED)
 
