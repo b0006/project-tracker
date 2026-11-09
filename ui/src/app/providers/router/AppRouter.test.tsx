@@ -87,6 +87,21 @@ const emptyRoadmap = {
   backlog: [],
 }
 
+const emptyTz = {
+  scope: 'required',
+  overall: {
+    total: 0,
+    by_status: { NOT_STARTED: 0, IN_PROGRESS: 0, DONE: 0, DROPPED: 0 },
+    dropped: 0,
+    linked: 0,
+    done_pct: 0,
+    linked_pct: 0,
+  },
+  sections: [],
+  uncovered: [],
+  differs_count: 0,
+}
+
 const lead = {
   id: 1,
   username: 'lead',
@@ -130,6 +145,7 @@ const renderRoute = (role: 'lead' | 'member', url = '/github') => {
     if (path === '/system/jobs' || path === '/github/deliveries') return json(200, [])
     if (path === '/docs/pages/by-path/tracker/architecture') return json(200, architecture)
     if (path === '/roadmap') return json(200, emptyRoadmap)
+    if (path === '/tz') return json(200, emptyTz)
     return json(404, { detail: 'nope', code: 'not_found' })
   })
   render(
@@ -347,6 +363,17 @@ describe('AppRouter: /roadmap route', () => {
     expect(await screen.findByRole('heading', { level: 3, name: 'Roadmap' })).toBeInTheDocument()
     expect(screen.queryByText('Leads only')).toBeNull()
     await waitFor(() => expect(requests).toContain('/roadmap'))
+  })
+})
+
+describe('AppRouter: /tz route', () => {
+  it('loads the lazy ТЗ page for a member, with no lead gate', async () => {
+    renderRoute('member', '/tz')
+    expect(
+      await screen.findByRole('heading', { level: 3, name: 'ТЗ coverage' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('Leads only')).toBeNull()
+    await waitFor(() => expect(requests).toContain('/tz'))
   })
 })
 

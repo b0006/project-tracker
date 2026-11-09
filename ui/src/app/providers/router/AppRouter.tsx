@@ -45,6 +45,7 @@ import {
   getRouteSignInLink,
   getRouteTeam,
   getRouteTeamReport,
+  getRouteTz,
   getRouteUsers,
   getRouteVerifyEmail,
   RoutePaths,
@@ -66,6 +67,9 @@ const RoadmapPage = lazyWithRetry(() =>
 const PhasePage = lazyWithRetry(() =>
   import('@/pages/PhasePage').then((m) => ({ default: m.PhasePage })),
 )
+
+// The ТЗ coverage page (05.3-04): its own chunk, loaded on the first visit, for everyone.
+const TzPage = lazyWithRetry(() => import('@/pages/TzPage').then((m) => ({ default: m.TzPage })))
 
 const PageFallback = ({ children }: { children: ReactNode }) => (
   <Suspense fallback={<Skeleton active title paragraph={{ rows: 8 }} />}>{children}</Suspense>
@@ -156,6 +160,15 @@ export const AppRouter = () => (
         element={
           <PageFallback>
             <PhasePage />
+          </PageFallback>
+        }
+      />
+      {/* For everyone (D-13): lead controls hide by role and the server refuses writes (D-05). */}
+      <Route
+        path={getRouteTz()}
+        element={
+          <PageFallback>
+            <TzPage />
           </PageFallback>
         }
       />

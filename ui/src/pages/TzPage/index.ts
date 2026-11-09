@@ -1,0 +1,1 @@
+export { TzPage } from './TzPage'

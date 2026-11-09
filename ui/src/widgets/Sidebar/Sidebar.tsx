@@ -18,6 +18,7 @@ import {
   GithubOutlined,
   ReadOutlined,
   NodeIndexOutlined,
+  FileDoneOutlined,
 } from '@ant-design/icons'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useSelector } from 'react-redux'
@@ -38,6 +39,7 @@ import {
   getRouteRoot,
   getRouteSettings,
   getRouteTeam,
+  getRouteTz,
   getRouteUsers,
 } from '@/shared/const/router'
 import {
@@ -93,6 +95,9 @@ export const Sidebar = ({
     // Everyone (D-11, UI-SPEC U2): the roadmap, plan before reference, so right before Docs; the
     // prefix match lights it on /roadmap/….
     { key: getRouteRoadmap(),   icon: <NodeIndexOutlined />,    label: 'Roadmap' },
+    // Everyone (D-13, UI-SPEC U2): the ТЗ coverage, right after Roadmap; the prefix match lights
+    // it on /tz with any query (the query is not part of the pathname).
+    { key: getRouteTz(),        icon: <FileDoneOutlined />,     label: 'ТЗ' },
     // Everyone (D-16, UI-SPEC U32): the Docs space; the prefix match lights it on /docs/….
     { key: getRouteDocs(),      icon: <ReadOutlined />,         label: 'Docs' },
     // Lead-only, like Users, and right after it (UI-SPEC U23): the GitHub status page.

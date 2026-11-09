@@ -148,6 +148,7 @@ describe('Sidebar', () => {
       'Backlog',
       'Archive',
       'Roadmap',
+      'ТЗ',
       'Docs',
       'Users',
       'GitHub',
@@ -155,7 +156,7 @@ describe('Sidebar', () => {
     ])
   })
 
-  it('orders the whole menu for a member: Roadmap and Docs follow Archive, no lead items', () => {
+  it('orders the whole menu for a member: Roadmap, ТЗ and Docs follow Archive, no lead items', () => {
     renderAs('member')
     const labels = screen.getAllByRole('menuitem').map((el) => el.textContent)
     expect(labels).toEqual([
@@ -169,6 +170,7 @@ describe('Sidebar', () => {
       'Backlog',
       'Archive',
       'Roadmap',
+      'ТЗ',
       'Docs',
       'Settings',
     ])
@@ -192,6 +194,16 @@ describe('Sidebar', () => {
     expect(roadmap?.querySelector('.anticon-node-index')).not.toBeNull()
     const docs = items.find((el) => el.textContent === 'Docs')
     expect(docs).not.toHaveClass('ant-menu-item-selected')
+  })
+
+  it.each(['/tz', '/tz?section=CHAT'])('lights ТЗ (FileDoneOutlined) on %s', (path) => {
+    renderAs('member', path)
+    const items = screen.getAllByRole('menuitem')
+    const tz = items.find((el) => el.textContent === 'ТЗ')
+    expect(tz).toHaveClass('ant-menu-item-selected')
+    expect(tz?.querySelector('.anticon-file-done')).not.toBeNull()
+    const selected = items.filter((el) => el.classList.contains('ant-menu-item-selected'))
+    expect(selected).toHaveLength(1)
   })
 
   it('has no Dashboard item', () => {

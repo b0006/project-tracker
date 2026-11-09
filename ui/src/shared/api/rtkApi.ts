@@ -155,7 +155,9 @@ export const rtkApi = createApi({
   // the generated docs tag; 'Doc' (one page, id = its path), 'DocTree', 'DocHistory' and
   // 'DocComments' are the per-surface tags `entities/Doc` provides. 'roadmap' is the generated
   // roadmap tag; 'Roadmap' (the overview), 'Phase' (one phase, id = its number) and 'PhaseList'
-  // (the phase lists) are the per-surface tags `entities/Phase` provides.
+  // (the phase lists) are the per-surface tags `entities/Phase` provides. 'tz' is the generated
+  // ТЗ tag (nothing provides it); 'TzOverview' (the coverage overview) and 'TzItems' (the item
+  // lists and single items) are the per-surface tags `entities/TzItem` provides.
   tagTypes: [
     'User',
     'Ticket',
@@ -185,6 +187,9 @@ export const rtkApi = createApi({
     'Roadmap',
     'Phase',
     'PhaseList',
+    'tz',
+    'TzOverview',
+    'TzItems',
   ],
   endpoints: () => ({}),
 })

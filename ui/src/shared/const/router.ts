@@ -28,6 +28,7 @@ export const RoutePaths = {
   docsPage: '/docs/*',
   roadmap: '/roadmap',
   phase: '/roadmap/:num',
+  tz: '/tz',
 } as const
 
 export const getRouteRoot = () => RoutePaths.root
@@ -72,6 +73,32 @@ export const getRouteRoadmap = () => RoutePaths.roadmap
 // One phase, `num` as typed (`5.2`, `999.4`). Dots pass through `encodeURIComponent`; the encoding
 // keeps any value to one path segment, and PhasePage still validates the param (CR-UI-01).
 export const getRoutePhase = (num: string) => `${RoutePaths.roadmap}/${encodeURIComponent(num)}`
+// The ТЗ coverage page (05.3, D-13), for everyone, with its URL state: the scope (`all`; absent =
+// required) and the Items filters. Built through URLSearchParams, so every value is encoded and
+// can never add parameters (CR-UI-01); only the values given are set, booleans as `1`. The page
+// still validates every param it reads.
+export const getRouteTz = (
+  params: {
+    scope?: 'all'
+    section?: string
+    status?: string
+    uncovered?: boolean
+    differs?: boolean
+    q?: string
+    item?: string
+  } = {},
+) => {
+  const search = new URLSearchParams()
+  if (params.scope) search.set('scope', params.scope)
+  if (params.section) search.set('section', params.section)
+  if (params.status) search.set('status', params.status)
+  if (params.uncovered) search.set('uncovered', '1')
+  if (params.differs) search.set('differs', '1')
+  if (params.q) search.set('q', params.q)
+  if (params.item) search.set('item', params.item)
+  const query = search.toString()
+  return `${RoutePaths.tz}${query ? `?${query}` : ''}`
+}
 // The docs landing, or the search results for `q` (encoded, so a query never adds parameters).
 export const getRouteDocs = (q?: string) =>
   q ? `${RoutePaths.docs}?q=${encodeURIComponent(q)}` : RoutePaths.docs
