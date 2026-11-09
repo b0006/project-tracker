@@ -1047,6 +1047,21 @@ def test_cli_lists_the_first_ten_problems_of_a_malformed_file(tmp_path: Path):
     assert _tz_cli_counts(db) == before
 
 
+def test_cli_accepts_a_file_with_a_utf8_bom_as_rest_does(tmp_path: Path):
+    """IN-03 (api-surface): a BOM-prefixed file (from a Windows editor) imports from a file and
+    from stdin, as it does over REST."""
+    db = _tz_cli_db(tmp_path)
+    text = FIXTURE.read_text(encoding="utf-8")
+    bom = db / "bom.json"
+    bom.write_bytes(b"\xef\xbb\xbf" + text.encode("utf-8"))
+    r = _tz_cli(db, "--file", str(bom), "--as", "boss")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "items: 191 to create" in r.stdout
+    r = _tz_cli(db, "--file", "-", "--as", "boss", input="\ufeff" + text)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "items: 191 to create" in r.stdout
+
+
 def test_cli_refuses_a_missing_non_json_or_oversize_file(tmp_path: Path):
     db = _tz_cli_db(tmp_path)
     r = _tz_cli(db, "--file", str(db / "missing.json"), "--as", "boss")

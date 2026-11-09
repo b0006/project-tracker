@@ -1208,6 +1208,16 @@ def test_cli_refuses_a_missing_or_non_json_file(tmp_path: Path):
     assert "{not json" not in r.stderr
 
 
+def test_cli_accepts_a_file_with_a_utf8_bom(tmp_path: Path):
+    """IN-03 (5.3 api-surface): a BOM-prefixed file imports, as it does over REST."""
+    db = _cli_db(tmp_path)
+    bom = db / "bom.json"
+    bom.write_bytes(b"\xef\xbb\xbf" + FIXTURE.read_bytes())
+    r = _import_cli(db, "--file", str(bom), "--as", "boss")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "Preview only" in r.stdout
+
+
 def test_cli_refuses_an_oversize_or_too_deep_file_without_a_traceback(tmp_path: Path):
     """IN-05: the size is checked before the file is read; a RecursionError is a clean error."""
     db = _cli_db(tmp_path)

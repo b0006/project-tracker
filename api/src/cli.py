@@ -417,9 +417,11 @@ def _read_roadmap_file(path: Path) -> tuple[object, int]:
 
 def _json_of(raw: bytes, code: str) -> object:
     """The JSON document in `raw`: text that is not UTF-8 JSON, or JSON nested too deep for the
-    parser, is 422 `code` with the parser's message only, never the file's text."""
+    parser, is 422 `code` with the parser's message only, never the file's text. A leading UTF-8
+    BOM (Windows editors add one) is dropped, as REST's `json.loads(bytes)` does, so a file the
+    Import dialog accepts is accepted here too."""
     try:
-        return json.loads(raw.decode("utf-8"))
+        return json.loads(raw.decode("utf-8-sig"))
     except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as e:
         if isinstance(e, json.JSONDecodeError):
             reason = e.msg
