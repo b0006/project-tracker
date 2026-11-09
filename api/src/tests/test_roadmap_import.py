@@ -463,7 +463,7 @@ async def test_a_deleted_phase_is_never_recreated(client: AsyncClient, lead_auth
     assert preview["phases"] == _pc(unchanged=14, deleted_skipped=1)
     assert preview["links_add"] == 0
     assert preview["links_skipped"] == [
-        {"phase": "15", "depends_on": d, "reason": "skipped_phase"}
+        {"phase": "15", "depends_on": d, "reason": "skipped_phase", "path": None}
         for d in doc["phases"][14]["depends_on"]
     ]
     assert preview["links_skipped"]
@@ -491,23 +491,126 @@ async def test_an_edge_the_lead_removed_is_not_put_back(client: AsyncClient, lea
     preview = await _ok(client, lead_auth, doc)
     assert preview["links_add"] == 0 and preview["link_rows"] == []
     assert preview["links_skipped"] == [
-        {"phase": "5", "depends_on": d, "reason": "existing_phase"} for d in ("2", "4")
+        {"phase": "5", "depends_on": d, "reason": "existing_phase", "path": None}
+        for d in ("2", "4")
     ]
     assert preview["phases"] == _pc(unchanged=15)  # the phase fields still match
 
-    # A new file phase that depends on an existing one: added, but not its edge.
-    new_phase = {**doc["phases"][14], "num": "16", "depends_on": ["15"], "tickets": []}
-    doc["phases"].append(new_phase)
+    before = await _table_counts()
+    await _ok(client, lead_auth, doc, apply=True)
+    assert await _table_counts() == before
+    assert [d["num"] for d in (await _phase(client, lead_auth, "5"))["depends_on"]] == ["3"]
+
+
+def _two_phases() -> dict:
+    """A file of two phases of the real file, renumbered 1 and 2, where 2 depends on 1."""
+    doc = _doc()
+    one = {**doc["phases"][0], "num": "1", "depends_on": [], "blocks": ["2"], "tickets": []}
+    two = {**doc["phases"][1], "num": "2", "depends_on": ["1"], "blocks": [], "tickets": []}
+    return {"phases": [one, two], "backlog": []}
+
+
+def _next_phase(doc: dict, num: str, depends_on: list[str]) -> dict:
+    """A new numbered phase for a file (a copy of its second phase, no tickets)."""
+    return {**doc["phases"][1], "num": num, "depends_on": depends_on, "blocks": [], "tickets": []}
+
+
+async def _deps(client: AsyncClient, auth: dict, num: str) -> list[str]:
+    return [d["num"] for d in (await _phase(client, auth, num))["depends_on"]]
+
+
+async def test_a_reimport_after_the_lead_reversed_an_edge_is_not_a_loop(
+    client: AsyncClient, lead_auth
+):
+    """Round 2 CR-01: the stored 1 → 2 and the file's 2 → 1 are never joined into a loop; the
+    file's edge joins two phases that existed, so it is skipped and the import goes on."""
+    doc = _two_phases()
+    await _ok(client, lead_auth, doc, apply=True)
+    await _patch_phase(client, lead_auth, "2", depends_on=[])
+    await _patch_phase(client, lead_auth, "1", depends_on=["2"])
+
+    doc["phases"].append(_next_phase(doc, "3", ["2"]))
+    preview = await _ok(client, lead_auth, doc)
+    assert preview["phases"] == _pc(create=1, unchanged=2)
+    assert preview["links_skipped"] == [
+        {"phase": "2", "depends_on": "1", "reason": "existing_phase", "path": None}
+    ]
+    assert preview["link_rows"] == [{"phase": "3", "depends_on": "2"}]
+
+    await _ok(client, lead_auth, doc, apply=True)
+    assert await _deps(client, lead_auth, "1") == ["2"]
+    assert await _deps(client, lead_auth, "2") == []
+    assert await _deps(client, lead_auth, "3") == ["2"]
+
+
+async def test_a_reimport_after_the_lead_swapped_two_numbers_is_not_a_loop(
+    client: AsyncClient, lead_auth
+):
+    """Round 2 CR-01: after the lead swaps 1 and 2, the file's 2 → 1 is the stored edge itself
+    (by phase id), so the same file is two `differs` rows with `num` and adds nothing."""
+    doc = _two_phases()
+    await _ok(client, lead_auth, doc, apply=True)
+    await _patch_phase(client, lead_auth, "1", num="1.5")
+    await _patch_phase(client, lead_auth, "2", num="1")
+    await _patch_phase(client, lead_auth, "1.5", num="2")
+
+    before = await _table_counts()
+    report = await _ok(client, lead_auth, doc, apply=True)
+    rows = {r["num"]: r for r in report["phase_rows"]}
+    assert (rows["1"]["action"], rows["1"]["tracker_num"]) == ("differs", "2")
+    assert (rows["2"]["action"], rows["2"]["tracker_num"]) == ("differs", "1")
+    assert rows["1"]["fields"][0] == "num" and rows["2"]["fields"][0] == "num"
+    assert report["links_add"] == 0
+    assert report["links_skipped"] == []
+    assert await _table_counts() == before
+    assert await _deps(client, lead_auth, "1") == ["2"]  # the old 2, now numbered 1
+
+
+async def test_a_new_phase_gets_its_dependency_on_an_existing_phase(client: AsyncClient, lead_auth):
+    """Round 2 WR-01: the lead cannot have removed an edge from a phase that did not exist, so a
+    new phase's dependency on an existing one is added and the new phase is not Ready."""
+    doc = _two_phases()
+    await _ok(client, lead_auth, doc, apply=True)
+    doc["phases"][1]["blocks"] = ["3"]
+    doc["phases"].append(_next_phase(doc, "3", ["2"]))
+
+    report = await _ok(client, lead_auth, doc, apply=True)
+    assert report["phases"] == _pc(create=1, unchanged=2)
+    assert report["links_add"] == 1
+    assert report["link_rows"] == [{"phase": "3", "depends_on": "2"}]
+    assert report["links_skipped"] == []
+    three = await _phase(client, lead_auth, "3")
+    assert [d["num"] for d in three["depends_on"]] == ["2"]
+    assert three["ready"] is False
+    assert [b["num"] for b in (await _phase(client, lead_auth, "2"))["blocks"]] == ["3"]
+
+
+async def test_a_new_edge_that_would_close_a_loop_through_a_stored_edge_is_skipped(
+    client: AsyncClient, lead_auth
+):
+    """Round 2 CR-01: the lead made 1 depend on 2 in the tracker. The file adds phase 3 with
+    2 → 3 and 3 → 1. Edges are taken in document order: 2 → 3 is added, and 3 → 1 would close
+    3 → 1 → 2 → 3 through the stored 1 → 2, so it is `would_loop` and the import goes on."""
+    doc = _two_phases()
+    await _ok(client, lead_auth, doc, apply=True)
+    await _patch_phase(client, lead_auth, "2", depends_on=[])
+    await _patch_phase(client, lead_auth, "1", depends_on=["2"])
+    doc["phases"][1]["depends_on"] = ["1", "3"]
+    doc["phases"].append(_next_phase(doc, "3", ["1"]))
+
+    preview = await _ok(client, lead_auth, doc)
+    assert preview["link_rows"] == [{"phase": "2", "depends_on": "3"}]
+    assert preview["links_skipped"] == [
+        {"phase": "2", "depends_on": "1", "reason": "existing_phase", "path": None},
+        {"phase": "3", "depends_on": "1", "reason": "would_loop", "path": ["3", "1", "2", "3"]},
+    ]
     report = await _ok(client, lead_auth, doc, apply=True)
     assert report["phases"]["create"] == 1
-    assert report["links_add"] == 0
-    assert {"phase": "16", "depends_on": "15", "reason": "existing_phase"} in report[
-        "links_skipped"
-    ]
-    # The file's 23 edges, minus the two the lead removed; the new phase's edge is not added.
-    assert (await _table_counts())["phase_links"] == 21
-    assert [d["num"] for d in (await _phase(client, lead_auth, "5"))["depends_on"]] == ["3"]
-    assert (await _phase(client, lead_auth, "16"))["depends_on"] == []
+    assert report["links_add"] == 1
+    assert report["links_skipped"] == preview["links_skipped"]
+    assert await _deps(client, lead_auth, "1") == ["2"]
+    assert await _deps(client, lead_auth, "2") == ["3"]
+    assert await _deps(client, lead_auth, "3") == []
 
 
 async def test_a_number_the_lead_gave_to_another_imported_phase_is_skipped(

@@ -147,11 +147,15 @@ class ImportLinkRow(BaseModel):
 
 class ImportLinkSkip(ImportLinkRow):
     """A file edge the tracker lacks that the import does not add (D-17 as amended): an edge is
-    added only when the import creates both of its phases. `existing_phase`: an end was already
-    in the tracker, so the lead may have removed the edge on purpose; `skipped_phase`: an end is a
-    phase the import skips."""
+    added only when the import creates at least one of its phases. `existing_phase`: both ends
+    were already in the tracker, so the lead may have removed the edge on purpose;
+    `skipped_phase`: an end is a phase the import skips; `would_loop`: the edge would close a
+    loop through the tracker's dependencies, given in `path`."""
 
-    reason: Literal["existing_phase", "skipped_phase"]
+    reason: Literal["existing_phase", "skipped_phase", "would_loop"]
+    # For `would_loop`: the loop the edge would close, as the tracker's phase numbers in
+    # dependency order (the first number repeated at the end), like `phase_cycle`. Else null.
+    path: list[str] | None = None
 
 
 class KeyRange(BaseModel):
@@ -163,7 +167,7 @@ class ImportReport(BaseModel):
     applied: bool
     phases: ImportPhaseCounts  # numbered phases
     backlog: ImportPhaseCounts  # 999.x phases
-    links_add: int  # dependency edges the import adds: both ends created by this import
+    links_add: int  # dependency edges the import adds: at least one end created by it
     link_rows: list[ImportLinkRow] = []  # those edges
     links_skipped: list[ImportLinkSkip] = []  # file edges the tracker lacks, not added
     tickets: ImportTicketCounts

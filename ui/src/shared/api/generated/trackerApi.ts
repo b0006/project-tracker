@@ -1599,8 +1599,9 @@ export type ImportLinkRow = {
 };
 export type ImportLinkSkip = {
   depends_on: string;
+  path?: string[] | null;
   phase: string;
-  reason: "existing_phase" | "skipped_phase";
+  reason: "existing_phase" | "skipped_phase" | "would_loop";
 };
 export type ImportPhaseRow = {
   action: "create" | "unchanged" | "differs" | "deleted_skipped" | "num_taken";

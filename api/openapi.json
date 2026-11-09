@@ -2497,11 +2497,25 @@
         "type": "object"
       },
       "ImportLinkSkip": {
-        "description": "A file edge the tracker lacks that the import does not add (D-17 as amended): an edge is\nadded only when the import creates both of its phases. `existing_phase`: an end was already\nin the tracker, so the lead may have removed the edge on purpose; `skipped_phase`: an end is a\nphase the import skips.",
+        "description": "A file edge the tracker lacks that the import does not add (D-17 as amended): an edge is\nadded only when the import creates at least one of its phases. `existing_phase`: both ends\nwere already in the tracker, so the lead may have removed the edge on purpose;\n`skipped_phase`: an end is a phase the import skips; `would_loop`: the edge would close a\nloop through the tracker's dependencies, given in `path`.",
         "properties": {
           "depends_on": {
             "title": "Depends On",
             "type": "string"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
           },
           "phase": {
             "title": "Phase",
@@ -2510,7 +2524,8 @@
           "reason": {
             "enum": [
               "existing_phase",
-              "skipped_phase"
+              "skipped_phase",
+              "would_loop"
             ],
             "title": "Reason",
             "type": "string"

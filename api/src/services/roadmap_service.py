@@ -492,10 +492,11 @@ def _check_revision(phase: Phase, revision: object) -> None:
         )
 
 
-def _find_cycle(edges: dict[int, list[int]], start: int) -> list[int] | None:
-    """A path start → … → start along `edges` (phase id → the ids it depends on), or None. An
-    iterative DFS with a visited set, so it ends on any graph (T-05.2-09); each adjacency list is
-    walked in the order given, so the path found is deterministic."""
+def _find_cycle[N](edges: dict[N, list[N]], start: N) -> list[N] | None:
+    """A path start → … → start along `edges` (a phase → the phases it depends on: ids, or the
+    file's numbers), or None. An iterative DFS with a visited set, so it ends on any graph
+    (T-05.2-09); each adjacency list is walked in the order given, so the path found is
+    deterministic."""
     visited = {start}
     path = [start]
     stack = [iter(edges.get(start, ()))]
@@ -842,8 +843,11 @@ async def _check_file(db: AsyncSession, parsed: RoadmapFile) -> tuple[list[_File
     """The semantic checks of D-16 over a document that matched `RoadmapFile`: enums, numbers
     (numbered phases outside 999.x, backlog items inside it, no duplicates), the title rule and
     every other phase field rule, spec labels, ticket caps and duplicate titles, dependencies
-    that resolve in the file or the tracker, and no dependency loop over the tracker's edges plus
-    the file's. Returns the checked entries and the problems, in document order."""
+    that resolve in the file or the tracker, and no dependency loop among the file's own edges
+    (in the file's numbers: such a file is malformed). Stored edges are not searched here: the
+    file's numbers need not name the same phases as the tracker's (a phase matches by its
+    `phase_imports` row), so `import_roadmap` checks the edges it would add against the stored
+    ones by phase id instead. Returns the checked entries and the problems, in document order."""
     errors: list[dict[str, str]] = []
     entries: list[_FilePhase] = []
     seen: set[str] = set()
@@ -942,13 +946,8 @@ async def _check_file(db: AsyncSession, parsed: RoadmapFile) -> tuple[list[_File
             if block is not None:
                 entry.blocks.add(block)
 
-    # Loops over the tracker's edges plus the file's (D-04, D-16); each loop is listed once.
+    # Loops among the file's own edges (D-04, D-16); each loop is listed once.
     edges: dict[str, set[str]] = {}
-    for phase_id, depends_on_id in (
-        await db.execute(select(PhaseLink.phase_id, PhaseLink.depends_on_id))
-    ).all():
-        if phase_id in stored and depends_on_id in stored:
-            edges.setdefault(stored[phase_id], set()).add(stored[depends_on_id])
     for entry in entries:
         if entry.num is not None and entry.deps:
             edges.setdefault(entry.num, set()).update(entry.deps)
@@ -1014,10 +1013,11 @@ def _reporter_of(actor: Actor, reporter: User | None) -> User:
 # first, so one the lead renumbered is found under its new number (`differs`, with `num`) and
 # one the lead deleted is `deleted_skipped`, never recreated; a file phase with no row matches
 # by number. An existing phase is never changed (`differs` is informational). An edge is added
-# only when this import creates both of its phases, so an edge the lead removed is never put
-# back (`links_skipped`), and no edge is ever removed. A ticket the import made before is
-# `exists`, or `deleted_skipped` when the lead deleted it, and is never recreated; tickets match
-# by (`IMPORT_SOURCE`, `source_key`). A preview writes nothing at all.
+# only when this import creates at least one of its phases, so an edge the lead removed is never
+# put back (`links_skipped`); an edge that would close a loop through the stored edges is left
+# out (`would_loop`) instead of refusing the file, and no edge is ever removed. A ticket the
+# import made before is `exists`, or `deleted_skipped` when the lead deleted it, and is never
+# recreated; tickets match by (`IMPORT_SOURCE`, `source_key`). A preview writes nothing at all.
 async def import_roadmap(
     db: AsyncSession,
     *,
@@ -1104,33 +1104,74 @@ async def import_roadmap(
     action_of = {row.num: row.action for row in phase_rows}
     skipped_phase = {num for num, a in action_of.items() if a in ("deleted_skipped", "num_taken")}
 
-    def tracker_id(num: str) -> int | None:
-        """The stored phase an edge end names: a matched file phase, or a phase only the
-        tracker has (`_check_file` resolved every dependency)."""
+    # Every file edge resolved to phase ids (D-17 as amended twice in the CONTEXT gate log,
+    # review round 2 CR-01 and WR-01). A phase this apply creates has no id yet, so it stands
+    # for itself by its file number (a `str`); every other end is a stored id (an `int`).
+    def node(num: str) -> int | str | None:
+        """The phase an edge end names: a created file phase (its number), a matched one (its
+        id), a phase only the tracker has (its id; `_check_file` resolved every dependency),
+        or None for a skipped one."""
         if num in action_of:
+            if action_of[num] == "create":
+                return num
             target = targets.get(num)
             return target.id if target is not None else None
         stored = by_num.get(num)
         return stored.id if stored is not None else None
 
+    def tracker_num(n: int | str) -> str:
+        return n if isinstance(n, str) else by_id[n].num
+
+    # The graph the apply would produce: the stored edges (acyclic) plus each edge accepted so
+    # far. An edge with an end this apply creates is added, since the lead cannot have removed
+    # an edge to a phase that did not exist, unless it would close a loop through the stored
+    # edges (`would_loop`, with the loop in the tracker's numbers; the import goes on without
+    # it). An edge whose ends both existed is never added (`existing_phase`: the lead may have
+    # removed it), and an edge with a skipped end has nothing to join (`skipped_phase`).
     stored_edges = set(
         (await db.execute(select(PhaseLink.phase_id, PhaseLink.depends_on_id))).tuples().all()
     )
+    graph: dict[int | str, list[int | str]] = {}
+    for phase_id, depends_on_id in sorted(stored_edges):
+        graph.setdefault(phase_id, []).append(depends_on_id)
     links: list[ImportLinkRow] = []
+    link_ends: list[tuple[int | str, int | str]] = []
     links_skipped: list[ImportLinkSkip] = []
     for entry in entries:
         assert entry.num is not None
         for dep in entry.deps:
-            if action_of[entry.num] == "create" and action_of.get(dep) == "create":
-                links.append(ImportLinkRow(phase=entry.num, depends_on=dep))
-            elif entry.num in skipped_phase or dep in skipped_phase:
+            a, b = node(entry.num), node(dep)
+            if a is None or b is None:
                 links_skipped.append(
                     ImportLinkSkip(phase=entry.num, depends_on=dep, reason="skipped_phase")
                 )
-            elif (tracker_id(entry.num), tracker_id(dep)) not in stored_edges:
+                continue
+            if (a, b) in stored_edges or (a, b) in link_ends:
+                continue
+            if isinstance(a, int) and isinstance(b, int):
                 links_skipped.append(
                     ImportLinkSkip(phase=entry.num, depends_on=dep, reason="existing_phase")
                 )
+                continue
+            targets_of_a = graph.setdefault(a, [])
+            targets_of_a.append(b)
+            loop = _find_cycle(
+                {n: sorted(ts, key=lambda t: num_key(tracker_num(t))) for n, ts in graph.items()},
+                a,
+            )
+            if loop is not None:
+                targets_of_a.pop()
+                links_skipped.append(
+                    ImportLinkSkip(
+                        phase=entry.num,
+                        depends_on=dep,
+                        reason="would_loop",
+                        path=[tracker_num(n) for n in loop],
+                    )
+                )
+                continue
+            links.append(ImportLinkRow(phase=entry.num, depends_on=dep))
+            link_ends.append((a, b))
 
     imported = dict(
         (
@@ -1189,8 +1230,13 @@ async def import_roadmap(
                     imported_by=reporter.id,
                 )
             )
-        for link in links:
-            db.add(PhaseLink(phase_id=ids[link.phase], depends_on_id=ids[link.depends_on]))
+        for a, b in link_ends:
+            db.add(
+                PhaseLink(
+                    phase_id=a if isinstance(a, int) else ids[a],
+                    depends_on_id=b if isinstance(b, int) else ids[b],
+                )
+            )
         await db.flush()
         for entry, ticket, row in ticket_plan:
             if row["action"] != "create":
