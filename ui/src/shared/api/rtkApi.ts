@@ -153,7 +153,9 @@ export const rtkApi = createApi({
   // invalidate 'cycles'. 'github' is the generated GitHub tag; the five after it are the
   // per-surface GitHub tags that `entities/GitHub` provides through enhanceEndpoints. 'docs' is
   // the generated docs tag; 'Doc' (one page, id = its path), 'DocTree', 'DocHistory' and
-  // 'DocComments' are the per-surface tags `entities/Doc` provides.
+  // 'DocComments' are the per-surface tags `entities/Doc` provides. 'roadmap' is the generated
+  // roadmap tag; 'Roadmap' (the overview), 'Phase' (one phase, id = its number) and 'PhaseList'
+  // (the phase lists) are the per-surface tags `entities/Phase` provides.
   tagTypes: [
     'User',
     'Ticket',
@@ -179,6 +181,10 @@ export const rtkApi = createApi({
     'DocTree',
     'DocHistory',
     'DocComments',
+    'roadmap',
+    'Roadmap',
+    'Phase',
+    'PhaseList',
   ],
   endpoints: () => ({}),
 })

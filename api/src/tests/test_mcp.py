@@ -299,8 +299,17 @@ TEAM_TOOLS = {"team_status", "spec_progress"}
 GITHUB_TOOLS = {"ticket_dev_status", "link_pr"}
 # Phase 5 (D-11, D-12): the docs tools, under the cap of 30 set by ADR 0019.
 DOC_TOOLS = {"list_docs", "get_doc", "get_conventions", "save_doc"}
+# Phase 5.2 (D-13, D-14): the read-only roadmap tools; phases are written in the web app only.
+ROADMAP_TOOLS = {"roadmap", "list_phases", "get_phase"}
 ALL_TOOLS = (
-    TICKET_TOOLS | CYCLE_TOOLS | USER_TOOLS | REPORT_TOOLS | TEAM_TOOLS | GITHUB_TOOLS | DOC_TOOLS
+    TICKET_TOOLS
+    | CYCLE_TOOLS
+    | USER_TOOLS
+    | REPORT_TOOLS
+    | TEAM_TOOLS
+    | GITHUB_TOOLS
+    | DOC_TOOLS
+    | ROADMAP_TOOLS
 )
 TOOLS_TAKING_A_TICKET = {
     "get_ticket",
@@ -316,13 +325,14 @@ TOOLS_TAKING_A_TICKET = {
 async def test_tool_names_are_exactly_the_locked_set_and_never_handle_passwords():
     """D-15: no MCP tool creates users or resets passwords (a temporary password must never pass
     through an AI provider). D-24 capped the flat tools at 25 (reached by Phase 4, D-29); ADR 0019
-    (docs/adr/0019-mcp-tool-budget-30.md, D-12) raised the cap to 30 for the docs tools, and
-    Phase 6 used the last slot for post_team_report (D-22). A new tool means updating this set and
-    that budget on purpose."""
+    (docs/adr/0019-mcp-tool-budget-30.md, D-12) raised the cap to 30 for the docs tools and leaves
+    one slot for Phase 6. ADR 0022 (docs/adr/0022-mcp-tool-budget-36.md, 5.2 D-14) raised the cap
+    to 36 and allocated the slots per phase; Phase 6 took its slot for post_team_report (D-22).
+    A new tool means updating this set and that budget on purpose."""
     names = {t.name for t in await m.mcp.list_tools()}
     assert names == ALL_TOOLS
-    assert len(names) == 30
-    assert len(names) <= 30
+    assert len(names) == 33
+    assert len(names) <= 36
     assert not any("create_user" in n or "reset_password" in n for n in names)
 
 

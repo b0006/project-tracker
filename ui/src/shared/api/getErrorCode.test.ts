@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { GENERIC_ERROR, errorMessage, getErrorCode, getErrorKeys } from './getErrorCode'
+import { GENERIC_ERROR, errorMessage, getErrorCode, getErrorExtra, getErrorKeys } from './getErrorCode'
 
 const COPY: Record<string, string> = {
   username_taken: 'Username already taken, regardless of letter case. Choose a different one.',
@@ -67,7 +67,7 @@ const COPY: Record<string, string> = {
   doc_path_taken: 'A page already has this path. Open it, or pick another path.',
   invalid_doc_status:
     'ADRs need a status: proposed, accepted or superseded. A superseded ADR needs the ADR that replaces it.',
-  invalid_spec_labels: 'Spec labels look like spec:login, up to 10 per page.',
+  invalid_spec_labels: 'Spec labels look like spec:login, up to 10 of them.',
   doc_too_long: 'This page is too long. Split it into smaller pages.',
   invalid_doc_title: 'Give the page a title, under 200 characters.',
   invalid_doc_visibility: 'Pick who can see the page: everyone or leads only.',
@@ -82,6 +82,22 @@ const COPY: Record<string, string> = {
   text_sha256_required: 'Preview the report first, then post it.',
   team_chat_changed: 'The team chat changed since the preview. Review it again.',
   binding_gen_required: 'Preview the report first, then post it.',
+  // Roadmap (Phase 5.2, UI-SPEC "Error code → copy map additions"): one static line per code.
+  invalid_phase_num:
+    'Phase numbers are digits separated by dots, like 5, 5.2 or 999.4, with no leading zeros.',
+  invalid_phase_title:
+    'Write the title as a theme, a dash and the scope, like Files — upload, previews, limits. Backlog items (999.x) can use any title.',
+  phase_num_taken: 'Another phase already has this number. Pick another one.',
+  phase_cycle: 'That makes phases wait on each other in a loop. Remove one of the dependencies.',
+  unknown_phases: "Some phases in Depends on don't exist anymore. Remove them and save again.",
+  phase_has_tickets:
+    'This phase still has tickets. Move them or set their Phase to None, then delete it.',
+  stale_phase: 'Someone else changed this phase. Reload it to see their version.',
+  invalid_phase: "One of the phase's fields is too long or not allowed. Check it and save again.",
+  revision_required: 'Reload the page and save again.',
+  invalid_roadmap_file:
+    "This file doesn't match the roadmap format. Fix the problems listed and try again.",
+  payload_too_large: 'This file is too large to upload.',
 }
 
 describe('getErrorCode', () => {
@@ -235,5 +251,40 @@ describe('report codes and getErrorKeys', () => {
     expect(getErrorKeys({ status: 409, data: { code: 'stale_draft', keys: ['UL-1'] } })).toEqual([])
     expect(getErrorKeys({ status: 422, data: { code: 'unknown_ticket_keys', keys: 'UL-9' } })).toEqual([])
     expect(getErrorKeys({ status: 422, data: { code: 'unknown_ticket_keys', keys: [9] } })).toEqual([])
+  })
+})
+
+describe('getErrorExtra', () => {
+  it('returns the body fields besides detail and code', () => {
+    expect(
+      getErrorExtra({ status: 409, data: { detail: 'x', code: 'phase_has_tickets', count: 2 } }),
+    ).toEqual({ count: 2 })
+    expect(
+      getErrorExtra({
+        status: 422,
+        data: { detail: 'x', code: 'phase_cycle', path: ['5', '6', '5'] },
+      }),
+    ).toEqual({ path: ['5', '6', '5'] })
+    expect(
+      getErrorExtra({
+        status: 422,
+        data: {
+          detail: 'x',
+          code: 'invalid_roadmap_file',
+          errors: [{ path: 'phases[0].num', message: 'bad' }],
+          nums: ['7'],
+          revision: 3,
+        },
+      }),
+    ).toEqual({ errors: [{ path: 'phases[0].num', message: 'bad' }], nums: ['7'], revision: 3 })
+  })
+
+  it('returns {} for anything without a record body', () => {
+    expect(getErrorExtra(undefined)).toEqual({})
+    expect(getErrorExtra(new Error('boom'))).toEqual({})
+    expect(getErrorExtra({ status: 'FETCH_ERROR', error: 'x' })).toEqual({})
+    expect(getErrorExtra({ status: 500, data: 'Internal Server Error' })).toEqual({})
+    expect(getErrorExtra({ status: 409, data: ['count', 2] })).toEqual({})
+    expect(getErrorExtra({ status: 409, data: { detail: 'x', code: 'stale_phase' } })).toEqual({})
   })
 })

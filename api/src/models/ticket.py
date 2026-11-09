@@ -43,6 +43,10 @@ class Ticket(Base, TimestampMixin):
     # inline REFERENCES option is not reflected on SQLite, so `alembic check` would drift
     # (migration 0009). Cycles are never deleted. Written only by cycle_service.
     cycle_id: Mapped[int | None] = mapped_column(ForeignKey("cycles.id"), nullable=True, index=True)
+    # The ticket's roadmap phase (Phase 5.2, D-05). No `ondelete`, for the same reason as
+    # `cycle_id` (see the docstring of the roadmap migration, `…_roadmap.py`): a phase that still
+    # holds tickets cannot be deleted (409 `phase_has_tickets`, then the FK itself).
+    phase_id: Mapped[int | None] = mapped_column(ForeignKey("phases.id"), nullable=True, index=True)
 
     assignees: Mapped[list[User]] = relationship(
         User,

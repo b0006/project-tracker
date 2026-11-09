@@ -13,6 +13,7 @@ from .notification import Notification
 from .outbound_email import OutboundEmail
 from .report import WeeklyReport, WeeklyReportSubmission
 from .revoked_refresh_token import RevokedRefreshToken
+from .roadmap import Phase, PhaseImport, PhaseLink, TicketImport
 from .scheduled_run import ScheduledRun
 from .telegram import OutboundTelegram, TelegramLinkToken, TelegramState
 from .ticket import Ticket, TicketAssignee
@@ -38,6 +39,9 @@ __all__ = [
     "Notification",
     "OutboundEmail",
     "OutboundTelegram",
+    "Phase",
+    "PhaseImport",
+    "PhaseLink",
     "RevokedRefreshToken",
     "ScheduledRun",
     "TelegramLinkToken",
@@ -45,6 +49,7 @@ __all__ = [
     "Ticket",
     "TicketAssignee",
     "TicketGitLink",
+    "TicketImport",
     "TicketKeyWatermark",
     "User",
     "Watcher",

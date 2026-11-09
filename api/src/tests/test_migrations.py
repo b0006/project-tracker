@@ -18,7 +18,11 @@ from src.core.security import verify_password
 
 API_ROOT = Path(__file__).resolve().parents[2]
 
-HEAD = "0016"
+HEAD = "0017"
+# The roadmap migration (Phase 5.2) and the revision before it; the roadmap tests below use only
+# these two, so the Telegram migration (0017) on top changes nothing for them.
+ROADMAP_HEAD = "0016"
+PREV_HEAD = "0015"
 
 ALL_TRIGGERS = {
     "tickets_ai",
@@ -1185,7 +1189,112 @@ def test_0015_downgrade_restores_0014(db: Path):
     assert _columns(db, "users") >= USER_SIGNIN_COLUMNS
 
 
-# ── 0016: Telegram (D-01..D-04 as amended by A2 and A6) ─────────────────────────────
+# ── Roadmap: phases, phase_links, phase_imports, ticket_imports, tickets.phase_id (5.2) ─
+
+ROADMAP_TABLES = {"phases", "phase_links", "phase_imports", "ticket_imports"}
+ROADMAP_INDEXES = {
+    "ix_phase_links_depends_on_id",
+    "ix_phase_imports_phase_id",
+    "ix_ticket_imports_ticket_id",
+    "ix_tickets_phase_id",
+}
+_INSERT_PHASE = (
+    "INSERT INTO phases (num, title, area, status, created_at, updated_at) "
+    "VALUES (?, 'Тема — a, b', 'BACKEND', ?, datetime('now'), datetime('now'))"
+)
+_INSERT_IMPORT = (
+    "INSERT INTO ticket_imports (ticket_id, source, source_key, imported_at) "
+    "VALUES (1, 'roadmap', ?, datetime('now'))"
+)
+
+
+_INSERT_PHASE_IMPORT = (
+    "INSERT INTO phase_imports (phase_id, source, source_key, imported_at) "
+    "VALUES (?, 'roadmap', ?, datetime('now'))"
+)
+
+
+def test_roadmap_migration_upgrade_keeps_tickets_and_triggers(db: Path):
+    _ok(db, "upgrade", PREV_HEAD)
+    _exec(db, (_INSERT_USER, ("andrew", "Andrew")), (_INSERT_TICKET, ("Kept ticket",)))
+    before = _q(db, "SELECT id, title, body_md, area, status, reporter_id FROM tickets")
+    triggers = _names(db, "trigger")
+
+    _ok(db, "upgrade", ROADMAP_HEAD)
+
+    assert _version(db) == ROADMAP_HEAD
+    assert _q(db, "SELECT id, title, body_md, area, status, reporter_id FROM tickets") == before
+    assert _q(db, "SELECT phase_id FROM tickets") == [(None,)]
+    assert _names(db, "trigger") == triggers
+    assert _names(db, "trigger") >= ALL_TRIGGERS
+    assert "phases" in {r[2] for r in _q(db, "PRAGMA foreign_key_list(tickets)")}
+    assert _names(db, "table") >= ROADMAP_TABLES
+    assert _names(db, "index") >= ROADMAP_INDEXES
+    assert _q(db, "SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH 'Kept'") == [(1,)]
+    # The triggers still fire: a ticket written after the upgrade is searchable.
+    _exec(db, (_INSERT_TICKET, ("Fresh roadmap ticket",)))
+    assert _q(db, "SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH 'Fresh'") == [(2,)]
+
+    _exec(db, (_INSERT_PHASE, ("1", "TODO")), (_INSERT_PHASE, ("2", "DONE")))
+    assert _q(db, "SELECT goal, success_criteria, spec_labels, optional, revision FROM phases") == [
+        ("", "[]", "[]", 0, 1),
+        ("", "[]", "[]", 0, 1),
+    ]
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        _exec(db, (_INSERT_PHASE, ("3", "VERIFYING")))
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+        _exec(db, (_INSERT_PHASE, ("1", "TODO")))
+    _exec(db, ("INSERT INTO phase_links (phase_id, depends_on_id) VALUES (2, 1)", ()))
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        _exec(db, ("INSERT INTO phase_links (phase_id, depends_on_id) VALUES (1, 1)", ()))
+    _exec(db, (_INSERT_IMPORT, ("1:kept ticket",)))
+    assert _q(db, "SELECT tz_refs, extra FROM ticket_imports") == [("[]", "{}")]
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+        _exec(db, (_INSERT_IMPORT, ("1:kept ticket",)))
+    # phase_imports: unique by (source, the file's number); a deleted phase leaves its row.
+    _exec(db, (_INSERT_PHASE_IMPORT, (1, "1")), (_INSERT_PHASE_IMPORT, (2, "2")))
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+        _exec(db, (_INSERT_PHASE_IMPORT, (2, "1")))
+    _exec(db, ("PRAGMA foreign_keys=ON", ()), ("DELETE FROM phases WHERE id = 2", ()))
+    assert _q(db, "SELECT source_key, phase_id FROM phase_imports ORDER BY id") == [
+        ("1", 1),
+        ("2", None),
+    ]
+    # IN-01 (round 2): AUTOINCREMENT, so the deleted phase's id 2 is never handed out again.
+    _exec(db, (_INSERT_PHASE, ("3", "TODO")))
+    assert _q(db, "SELECT id FROM phases WHERE num = '3'") == [(3,)]
+    table_sql = dict(_q(db, "SELECT name, sql FROM sqlite_master WHERE type = 'table'"))
+    assert "AUTOINCREMENT" in table_sql["phases"]
+    assert "AUTOINCREMENT" in table_sql["phase_imports"]
+
+
+def test_roadmap_migration_downgrade_drops_only_the_roadmap_schema(db: Path):
+    _ok(db, "upgrade", ROADMAP_HEAD)
+    _exec(
+        db,
+        (_INSERT_USER, ("andrew", "Andrew")),
+        (_INSERT_TICKET, ("Kept ticket",)),
+        (_INSERT_PHASE, ("1", "TODO")),
+        (_INSERT_IMPORT, ("1:kept ticket",)),
+    )
+    triggers = _names(db, "trigger")
+
+    _ok(db, "downgrade", PREV_HEAD)
+
+    assert _version(db) == PREV_HEAD
+    assert not ROADMAP_TABLES & _names(db, "table")
+    assert not ROADMAP_INDEXES & _names(db, "index")
+    assert "phase_id" not in _columns(db, "tickets")
+    assert _names(db, "trigger") == triggers
+    assert _q(db, "SELECT id, title FROM tickets") == [(1, "Kept ticket")]
+    assert _q(db, "SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH 'Kept'") == [(1,)]
+
+    _ok(db, "upgrade", ROADMAP_HEAD)
+    assert _version(db) == ROADMAP_HEAD
+    assert "phase_id" in _columns(db, "tickets")
+
+
+# ── 0017: Telegram (D-01..D-04 as amended by A2 and A6) ─────────────────────────────
 
 TELEGRAM_TABLES = {"telegram_link_tokens", "telegram_state", "outbound_telegram"}
 TELEGRAM_INDEXES = {
@@ -1230,8 +1339,8 @@ def _max_note_id(db: Path) -> int:
     return _q(db, "SELECT MAX(id) FROM notifications")[0][0]
 
 
-def test_0016_upgrade_from_0015_keeps_rows_and_adds_the_telegram_schema(db: Path):
-    _ok(db, "upgrade", "0015")
+def test_0017_upgrade_from_0016_keeps_rows_and_adds_the_telegram_schema(db: Path):
+    _ok(db, "upgrade", "0016")
     _seed_0015(db)
     users = _q(db, "SELECT id, username, name, password_hash, is_active, is_system FROM users")
     notes = _q(db, f"SELECT {_NOTE_COLUMNS_0015} FROM notifications ORDER BY id")
@@ -1240,9 +1349,9 @@ def test_0016_upgrade_from_0015_keeps_rows_and_adds_the_telegram_schema(db: Path
     assert triggers >= ALL_TRIGGERS | APPEND_ONLY_TRIGGERS | DOCS_TRIGGERS
     assert "AUTOINCREMENT" not in _q(db, _NOTIFICATIONS_DDL)[0][0]
 
-    _ok(db, "upgrade", "0016")
+    _ok(db, "upgrade", "0017")
 
-    assert _version(db) == "0016"
+    assert _version(db) == "0017"
     # Every users and notifications row and every trigger survive (users gets plain ADD COLUMNs,
     # notifications is rebuilt with its ids).
     assert (
@@ -1321,21 +1430,21 @@ def test_0016_upgrade_from_0015_keeps_rows_and_adds_the_telegram_schema(db: Path
         _exec(db, (_INSERT_EVENTLESS_WATCHING, ()))
 
 
-def test_0016_notification_ids_are_never_reused(db: Path):
+def test_0017_notification_ids_are_never_reused(db: Path):
     # An empty database seeds the watermark at 0.
     _ok(db, "upgrade", "head")
     assert _q(db, "SELECT id, notify_watermark FROM telegram_state") == [(1, 0)]
     db.unlink()
 
     # The premise: on 0015 a deleted top id is handed out again.
-    _ok(db, "upgrade", "0015")
+    _ok(db, "upgrade", "0016")
     _seed_0015(db)
     top = _max_note_id(db)
     _exec(db, ("DELETE FROM notifications WHERE id = ?", (top,)), (_INSERT_WATCHING, ()))
     assert _max_note_id(db) == top
 
     # After 0016 it never is, also for rows copied by the rebuild (A2).
-    _ok(db, "upgrade", "0016")
+    _ok(db, "upgrade", "0017")
     assert _q(db, "SELECT notify_watermark FROM telegram_state") == [(top,)]
     _exec(db, ("DELETE FROM notifications WHERE id = ?", (top,)), (_INSERT_WATCHING, ()))
     assert _max_note_id(db) == top + 1
@@ -1343,8 +1452,8 @@ def test_0016_notification_ids_are_never_reused(db: Path):
     assert _q(db, "SELECT id FROM notifications") == [(top + 2,)]
 
 
-def test_0016_downgrade_restores_0015(db: Path):
-    _ok(db, "upgrade", "0015")
+def test_0017_downgrade_restores_0016(db: Path):
+    _ok(db, "upgrade", "0016")
     _seed_0015(db)
     _ok(db, "upgrade", "head")
     _exec(
@@ -1363,9 +1472,9 @@ def test_0016_downgrade_restores_0015(db: Path):
     assert len(notes) == 4
     triggers = _names(db, "trigger")
 
-    _ok(db, "downgrade", "0015")
+    _ok(db, "downgrade", "0016")
 
-    assert _version(db) == "0015"
+    assert _version(db) == "0016"
     assert not TELEGRAM_TABLES & _names(db, "table")
     assert not TELEGRAM_INDEXES & _names(db, "index")
     assert not USER_TELEGRAM_COLUMNS & _columns(db, "users")

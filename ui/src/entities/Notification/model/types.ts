@@ -7,6 +7,7 @@ export type EventKind =
   // linked_manually | review_requested, kind: pr | branch, repo, pr, ref, title, review, ci,
   // source} (D-17; review_requested: Phase 6 D-07)
   | 'GIT_LINK'
+  | 'PHASE_CHANGE'   // payload {from, to}: the phase numbers at the time ('5.2'), null for none (D-05)
 
 export interface ActivityEvent {
   id: number

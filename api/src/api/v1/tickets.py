@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
-from sqlalchemy import and_, delete, func, or_, select
+from sqlalchemy import ColumnElement, and_, delete, false, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...core.db import get_db
 from ...core.deps import get_current_user
 from ...core.enums import VIEWS
+from ...core.phase_nums import normalise_num
 from ...models import ActivityEvent, Attachment, Ticket, TicketAssignee, User, Watcher
 from ...schemas import (
     AttachmentResponse,
@@ -19,7 +20,7 @@ from ...schemas import (
     TicketPatch,
     TicketResponse,
 )
-from ...services import cycle_service
+from ...services import cycle_service, roadmap_service
 from ...services.attachment_service import attachment_to_response
 from ...services.ticket_service import create_ticket, get_ticket_by_ref, update_ticket
 from .ticket_responses import ticket_response, tickets_to_responses
@@ -67,6 +68,21 @@ _ORDERABLE = frozenset(
 )
 
 
+async def _phase_filter(db: AsyncSession, value: str | None) -> ColumnElement[bool] | None:
+    """`5.2 | none` → a condition on `Ticket`, or None for no filter (Phase 5.2 D-05).
+
+    None or blank changes nothing; `none` is the tickets in no phase; a number is that phase's
+    tickets, and a well-formed number no phase has matches nothing (an empty list, not an error).
+    Anything else is 422 `invalid_phase_num`.
+    """
+    if value is None or not value.strip():
+        return None
+    if value.strip().lower() == "none":
+        return Ticket.phase_id.is_(None)
+    phase = await roadmap_service.find_by_num(db, normalise_num(value))
+    return Ticket.phase_id == phase.id if phase is not None else false()
+
+
 @router.get("", response_model=TicketListResponse)
 async def list_tickets(
     area: str | None = None,
@@ -81,6 +97,7 @@ async def list_tickets(
     q: str | None = None,
     view: str | None = None,
     cycle: str | None = Query(None, description="current | next | none | 2026-W46"),
+    phase: str | None = Query(None, description="5.2 | none"),
     order: str = "-updated_at",
     limit: int = Query(50, ge=1, le=500),
     offset: int = Query(0, ge=0),
@@ -96,6 +113,9 @@ async def list_tickets(
     in_cycle = await cycle_service.cycle_filter(db, cycle)
     if in_cycle is not None:
         stmt = stmt.where(in_cycle)
+    in_phase = await _phase_filter(db, phase)
+    if in_phase is not None:
+        stmt = stmt.where(in_phase)
     if area:
         areas = _parse_csv(area) or []
         if areas:
@@ -168,6 +188,7 @@ async def create_ticket_endpoint(
         assignees=data.assignees,
         labels=data.labels,
         due_date=data.due_date,
+        phase_id=data.phase_id,
     )
     await db.commit()
     await db.refresh(ticket, attribute_names=["assignees"])

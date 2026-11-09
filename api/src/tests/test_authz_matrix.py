@@ -54,6 +54,10 @@ LEAD_ONLY_REST: list[tuple[str, str, dict | None]] = [
     # The Telegram team chat (Phase 6 D-19, D-24): reading and clearing the binding.
     ("GET", "/api/v1/telegram/team-chat", None),
     ("DELETE", "/api/v1/telegram/team-chat", None),
+    # The roadmap (D-08, D-21): adding a phase is lead-only.
+    ("POST", "/api/v1/phases", {"num": "1", "title": "Тема — a, b", "area": "BACKEND"}),
+    # The roadmap import (D-15): the lead case previews an empty roadmap and writes nothing.
+    ("POST", "/api/v1/roadmap/import", {"document": {"phases": [], "backlog": []}, "apply": False}),
 ]
 
 # Lead-only writes on a row id, called with MISSING_ID so nothing can be written: a member gets
@@ -79,6 +83,10 @@ LEAD_ONLY_REST_BY_ID: list[tuple[str, str, dict | None, str]] = [
     ),
     ("POST", "/api/v1/docs/pages/{id}/archive", None, "not_found"),
     ("POST", "/api/v1/docs/pages/{id}/unarchive", None, "not_found"),
+    # The roadmap (D-08, D-21): edit and delete a phase by number. The path carries a literal,
+    # well-formed missing number, because MISSING_ID (999999) is not a valid phase number.
+    ("PATCH", "/api/v1/phases/9.9", {"title": "X — y", "revision": 1}, "not_found"),
+    ("DELETE", "/api/v1/phases/9.9", None, "not_found"),
 ]
 
 # Lead-only routes that need server configuration the test env does not have: a member gets 403

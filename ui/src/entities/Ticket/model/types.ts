@@ -33,6 +33,16 @@ export interface Ticket {
   // Doc links in the description and comments (D-09), resolved for the reader on single-ticket
   // reads; list rows carry []. Mirrors the generated `DocLink`.
   doc_links?: TicketDocLink[]
+  // The roadmap phase the ticket is in (D-05), null when none. Mirrors the generated
+  // `TicketResponse.phase` (`PhaseRef`); the number is the phase's current one.
+  phase?: TicketPhaseRef | null
+}
+
+// A ticket's phase as the ticket rows carry it (D-05). Mirrors the generated `PhaseRef`.
+export interface TicketPhaseRef {
+  id: number
+  num: string     // '5', '5.2', '999.4'; compare with `comparePhaseNum`, never as a float
+  title: string
 }
 
 // `/docs/<path>#<anchor>` found in a ticket (D-09). `exists` is false for a missing page or
@@ -65,6 +75,7 @@ export interface TicketListParams {
   q?: string
   view?: TicketView
   cycle?: string        // current | next | none | 2026-W46 (D-23)
+  phase?: string        // a phase number ('5.2') or 'none' (D-05); mirrors `GET /tickets?phase=`
   order?: string
   limit?: number
   offset?: number
@@ -80,6 +91,9 @@ export interface TicketCreateBody {
   assignees?: number[]
   labels?: string[]
   due_date?: string | null
+  // The phase to create the ticket in (D-05; logs one PHASE_CHANGE {from: null, to}). Mirrors the
+  // OpenAPI `TicketCreate.phase_id`; an id that no phase has is 422 `unknown_phases`.
+  phase_id?: number | null
 }
 
 export interface TicketPatchBody {
@@ -92,6 +106,9 @@ export interface TicketPatchBody {
   assignees?: number[]
   labels?: string[]
   due_date?: string | null
+  // The phase id, null to take the ticket out of its phase (D-05). Mirrors the OpenAPI
+  // `TicketPatch.phase_id`; an id that no phase has is 422 `unknown_phases`.
+  phase_id?: number | null
 }
 
 export interface BulkPatchItem extends TicketPatchBody {

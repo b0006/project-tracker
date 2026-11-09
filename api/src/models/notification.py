@@ -14,8 +14,8 @@ class Notification(Base):
     # Friday report reminder (D-06 as amended, migration 0012) and `member_joined`, the leads' bell
     # notice that someone registered themselves (D-21, migration 0015).
     # `notification_service.notify_user` refuses any other reason, so app code can never trip
-    # this. Name and text must match migration 0015 exactly (0016 keeps them).
-    # AUTOINCREMENT (Phase 6, A2, migration 0016): ids are never reused, even after the top row is
+    # this. Name and text must match migration 0015 exactly (0017 keeps them).
+    # AUTOINCREMENT (Phase 6, A2, migration 0017): ids are never reused, even after the top row is
     # deleted, so the Telegram fan-out watermark over notifications.id is exact.
     __table_args__ = (
         CheckConstraint(

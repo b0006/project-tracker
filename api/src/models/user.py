@@ -62,7 +62,7 @@ class User(Base, TimestampMixin):
     # When the user registered themselves at the team's registration link (D-27); NULL for
     # accounts a lead created.
     self_registered_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
-    # The Telegram binding (Phase 6, D-01, migration 0016), set only by the bot on a valid
+    # The Telegram binding (Phase 6, D-01, migration 0017), set only by the bot on a valid
     # `/start` token: the private chat id (unique where set, uq_users_telegram_chat_id; it never
     # leaves the server), the username Telegram reported then (display only) and when. A bound
     # user gets DMs while `telegram_notify` is on. `telegram_handle` above stays a hint only.
@@ -73,7 +73,7 @@ class User(Base, TimestampMixin):
         Boolean, nullable=False, default=True, server_default=true()
     )
 
-    # Must match migrations 0006, 0012, 0015 and 0016 exactly.
+    # Must match migrations 0006, 0012, 0015 and 0017 exactly.
     __table_args__ = (
         CheckConstraint("role IN ('lead', 'member')", name="ck_users_role"),
         Index("uq_users_username_lower", text("lower(username)"), unique=True),

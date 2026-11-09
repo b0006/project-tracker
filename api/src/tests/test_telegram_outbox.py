@@ -58,7 +58,7 @@ def _fresh_process_state(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 async def seed_state() -> None:
-    """Create the `telegram_state` row as migration 0016 does on a real box (watermark at the
+    """Create the `telegram_state` row as migration 0017 does on a real box (watermark at the
     current top notice). Under the `create_all` test schema it would otherwise be created on the
     first fan-out, after the test's notices, and skip them."""
     async with SessionLocal() as db:

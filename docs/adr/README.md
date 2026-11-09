@@ -27,4 +27,5 @@ New deviations take the **next free number**: one above the last row of the tabl
 | 0019 | MCP tool budget raised to 30 | accepted | [0019](0019-mcp-tool-budget-30.md) |
 | 0020 | Features may import the MarkdownEditor feature | accepted | [0020](0020-features-may-import-markdown-editor.md) |
 | 0021 | Self-registration at /group12 and email-link sign-in | accepted | [0021](0021-self-registration-and-email-link-sign-in.md) |
-| 0022 | Telegram notifications from the bell over long polling | accepted | [0022](0022-telegram-notifications.md) |
+| 0022 | MCP tool budget raised to 36 and allocated per phase | accepted | [0022](0022-mcp-tool-budget-36.md) |
+| 0023 | Telegram notifications from the bell over long polling | accepted | [0023](0023-telegram-notifications.md) |

@@ -6,7 +6,11 @@ in the ticket history under the token owner's name and fans out notifications.
 
 Every ticket row carries the cycle badges (`cycle`, `added_mid_cycle`, `carry_count`, D-16) from
 one `cycle_service.ticket_cycle_info` call per result; `list_tickets` and `board` rows also carry
-the REST `pr` summary from one `github_service.pr_summaries` call per result (D-25). The read
+the REST `pr` summary from one `github_service.pr_summaries` call per result (D-25), and
+`list_tickets`, `board`, `get_ticket`, `create_ticket` and `update_ticket` rows carry `phase`, the
+roadmap phase number or None, from one `roadmap_service.phase_index` call (Phase 5.2 D-05). The
+`phase` argument of `create_ticket` / `update_ticket` goes through `phase_nums.normalise_num`, the
+one parser, so a JSON number such as 5.2 is refused rather than read as another phase. The read
 tools run `ensure_current` first and commit, so the badges are never a week stale on Monday
 morning (D-12, RESEARCH A2).
 """
@@ -21,10 +25,12 @@ from sqlalchemy.orm import selectinload
 
 from ...core.db import SessionLocal
 from ...core.enums import AREAS, PRIORITIES, STATUSES, TYPES, VIEWS
-from ...core.errors import NotFoundError
+from ...core.errors import NotFoundError, UnprocessableError
+from ...core.phase_nums import normalise_num
 from ...core.ticket_keys import format_ticket_key, parse_ticket_ref
 from ...models import ActivityEvent, Comment, Ticket, TicketAssignee, User
 from ...schemas.comment import COMMENT_MAX_CHARS
+from ...schemas.phase import PhaseNumInput
 from ...schemas.team import my_work_response
 from ...schemas.ticket import TicketCreate, TicketPatch, TicketRefInput
 from ...services import (
@@ -32,6 +38,7 @@ from ...services import (
     cycle_service,
     docs_service,
     github_service,
+    roadmap_service,
     search_service,
     team_query_service,
 )
@@ -58,6 +65,27 @@ from ..server import ToolError, mcp, mcp_adapter
 # Board columns, in display order.
 BOARD_COLUMNS = ["TODO", "IN_PROGRESS", "IN_REVIEW", "BLOCKED"]
 _MAX_LIMIT = 200
+
+
+def _phase_of(t: Ticket, phases: dict[int, roadmap_service.PhaseRefView]) -> str | None:
+    """The ticket's roadmap phase number, or None (Phase 5.2 D-05)."""
+    ref = phases.get(t.phase_id) if t.phase_id is not None else None
+    return ref.num if ref is not None else None
+
+
+async def _resolve_phase(db, phase: Any) -> int | None:
+    """A `phase` argument → a phase id: the string "none" is no phase; anything else goes through
+    `normalise_num` (422 `invalid_phase_num`, numbers included) and must name a phase (422
+    `unknown_phases` with `nums`)."""
+    if isinstance(phase, str) and phase.strip().lower() == "none":
+        return None
+    num = normalise_num(phase)
+    found = await roadmap_service.find_by_num(db, num)
+    if found is None:
+        raise UnprocessableError(
+            "unknown_phases", f"Phase {num} does not exist.", extra={"nums": [num]}
+        )
+    return found.id
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
@@ -255,10 +283,14 @@ async def list_tickets(
         )
         info = await cycle_service.ticket_cycle_info(db, list(rows))
         prs = await github_service.pr_summaries(db, [t.id for t in rows])
+        phases = await roadmap_service.phase_index(db)
         await db.commit()  # persist any lazy close (ADR 0014)
         return {
             "total": total,
-            "items": [_ticket_brief(t, info[t.id], pr=prs.get(t.id)) for t in rows],
+            "items": [
+                _ticket_brief(t, info[t.id], pr=prs.get(t.id), phase=_phase_of(t, phases))
+                for t in rows
+            ],
         }
 
 
@@ -282,7 +314,8 @@ async def get_ticket(ticket: TicketRefInput, include_comments: bool = True) -> d
         t = await _get_ticket(db, ticket)
         reporter = await db.get(User, t.reporter_id)
         info = await cycle_service.ticket_cycle_info(db, [t])
-        out = _ticket_full(t, reporter, info[t.id])
+        phases = await roadmap_service.phase_index(db)
+        out = _ticket_full(t, reporter, info[t.id], phase=_phase_of(t, phases))
         links = await docs_service.resolve_doc_links(db, actor=me, ticket=t)
         out["doc_links"] = [
             {
@@ -413,10 +446,13 @@ async def board(
         rows = (await db.execute(stmt.order_by(Ticket.updated_at.desc()))).scalars().all()
         info = await cycle_service.ticket_cycle_info(db, list(rows))
         prs = await github_service.pr_summaries(db, [t.id for t in rows])
+        phases = await roadmap_service.phase_index(db)
         await db.commit()  # persist any lazy close (ADR 0014)
         cols: dict[str, list[dict[str, Any]]] = {c: [] for c in BOARD_COLUMNS}
         for t in rows:
-            cols[t.status].append(_ticket_brief(t, info[t.id], pr=prs.get(t.id)))
+            cols[t.status].append(
+                _ticket_brief(t, info[t.id], pr=prs.get(t.id), phase=_phase_of(t, phases))
+            )
         return {"counts": {c: len(v) for c, v in cols.items()}, "columns": cols}
 
 
@@ -431,12 +467,18 @@ async def create_ticket(
     status: str = "TODO",
     assignees: list[str] | None = None,
     labels: list[str] | None = None,
+    phase: PhaseNumInput | None = None,
 ) -> dict[str, Any]:
     """File a new ticket as yourself. `assignees` are usernames ("me" = you).
-    Search first to avoid duplicates. Returns the created ticket with its url."""
+    Search first to avoid duplicates. Returns the created ticket with its url.
+
+    - phase: the roadmap phase to file it in, a phase number like '5.2' or '999.4' (numbers are
+      strings); leave it out (null is the same) or send 'none' for no phase.
+    """
     async with SessionLocal() as db:
         me = await _actor(db)
         assignee_ids = await _resolve_usernames(db, assignees or [], me)
+        phase_id = await _resolve_phase(db, phase) if phase is not None else None
         try:
             data = TicketCreate(
                 title=title,
@@ -447,6 +489,7 @@ async def create_ticket(
                 type=type,
                 assignees=assignee_ids,
                 labels=labels or [],
+                phase_id=phase_id,
             )
         except ValidationError as e:
             raise ToolError(_validation_message(e)) from e
@@ -462,11 +505,13 @@ async def create_ticket(
             assignees=data.assignees,
             labels=data.labels,
             due_date=data.due_date,
+            phase_id=data.phase_id,
         )
         await db.commit()
         t = await _get_ticket(db, t.id)
         info = await cycle_service.ticket_cycle_info(db, [t])
-        return _ticket_full(t, me, info[t.id])
+        phases = await roadmap_service.phase_index(db)
+        return _ticket_full(t, me, info[t.id], phase=_phase_of(t, phases))
 
 
 @mcp.tool()
@@ -481,11 +526,15 @@ async def update_ticket(
     priority: str | None = None,
     assignees: list[str] | None = None,
     labels: list[str] | None = None,
+    phase: PhaseNumInput | None = None,
 ) -> dict[str, Any]:
     """Change a ticket. Only the fields you pass change. `assignees` and `labels`
     REPLACE the whole list (pass the full new list). Closing = status DONE or WONTFIX.
 
     - ticket: a key like UL-42 (a bare 42 also works)
+    - phase: a phase number like '5.2' or '999.4', or 'none' to clear; numbers are strings.
+      Leave it out (or send null, like every other argument here) to keep the phase. A move is
+      recorded in the ticket history.
     """
     async with SessionLocal() as db:
         me = await _actor(db)
@@ -505,6 +554,10 @@ async def update_ticket(
         }
         if assignees is not None:
             raw["assignees"] = await _resolve_usernames(db, assignees, me)
+        # null is "unchanged", like every other argument and the published `default: null`; only
+        # the string 'none' clears (REST differs: there `phase_id: null` clears).
+        if phase is not None:
+            raw["phase_id"] = await _resolve_phase(db, phase)
         if not raw:
             raise ToolError("Nothing to change: pass at least one field.")
         try:
@@ -516,7 +569,8 @@ async def update_ticket(
         t = await _get_ticket(db, t.id)
         reporter = await db.get(User, t.reporter_id)
         info = await cycle_service.ticket_cycle_info(db, [t])
-        return _ticket_full(t, reporter, info[t.id])
+        phases = await roadmap_service.phase_index(db)
+        return _ticket_full(t, reporter, info[t.id], phase=_phase_of(t, phases))
 
 
 @mcp.tool()

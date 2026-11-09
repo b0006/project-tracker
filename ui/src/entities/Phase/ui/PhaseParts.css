@@ -1,0 +1,9 @@
+/* Open phase titles are links drawn in text colors (UI-SPEC U7), so the underline is the cue on
+   hover and keyboard focus. Inline styles cannot express :hover, hence this file. */
+.phase-title-link {
+  text-decoration: none;
+}
+.phase-title-link:hover,
+.phase-title-link:focus-visible {
+  text-decoration: underline;
+}

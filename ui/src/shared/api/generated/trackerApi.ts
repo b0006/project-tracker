@@ -5,6 +5,7 @@ export const addTagTypes = [
   "docs",
   "github",
   "team",
+  "roadmap",
   "reports",
   "telegram",
   "users",
@@ -341,6 +342,44 @@ const injectedRtkApi = api
         query: () => ({ url: `/me/work` }),
         providesTags: ["team"],
       }),
+      listPhases: build.query<ListPhasesApiResponse, ListPhasesApiArg>({
+        query: (queryArg) => ({
+          url: `/phases`,
+          params: {
+            view: queryArg.view,
+            area: queryArg.area,
+            q: queryArg.q,
+          },
+        }),
+        providesTags: ["roadmap"],
+      }),
+      createPhase: build.mutation<CreatePhaseApiResponse, CreatePhaseApiArg>({
+        query: (queryArg) => ({
+          url: `/phases`,
+          method: "POST",
+          body: queryArg.phaseCreate,
+        }),
+        invalidatesTags: ["roadmap"],
+      }),
+      deletePhase: build.mutation<DeletePhaseApiResponse, DeletePhaseApiArg>({
+        query: (queryArg) => ({
+          url: `/phases/${queryArg.num}`,
+          method: "DELETE",
+        }),
+        invalidatesTags: ["roadmap"],
+      }),
+      getPhase: build.query<GetPhaseApiResponse, GetPhaseApiArg>({
+        query: (queryArg) => ({ url: `/phases/${queryArg.num}` }),
+        providesTags: ["roadmap"],
+      }),
+      updatePhase: build.mutation<UpdatePhaseApiResponse, UpdatePhaseApiArg>({
+        query: (queryArg) => ({
+          url: `/phases/${queryArg.num}`,
+          method: "PATCH",
+          body: queryArg.phasePatch,
+        }),
+        invalidatesTags: ["roadmap"],
+      }),
       getMyReport: build.query<GetMyReportApiResponse, GetMyReportApiArg>({
         query: (queryArg) => ({
           url: `/reports/me`,
@@ -412,6 +451,21 @@ const injectedRtkApi = api
           invalidatesTags: ["reports"],
         },
       ),
+      getRoadmap: build.query<GetRoadmapApiResponse, GetRoadmapApiArg>({
+        query: () => ({ url: `/roadmap` }),
+        providesTags: ["roadmap"],
+      }),
+      importRoadmap: build.mutation<
+        ImportRoadmapApiResponse,
+        ImportRoadmapApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/roadmap/import`,
+          method: "POST",
+          body: queryArg.roadmapImportRequest,
+        }),
+        invalidatesTags: ["roadmap"],
+      }),
       specProgress: build.query<SpecProgressApiResponse, SpecProgressApiArg>({
         query: () => ({ url: `/specs/progress` }),
         providesTags: ["team"],
@@ -759,6 +813,38 @@ export type MapUnmappedAccountApiArg = {
 export type GetMyWorkApiResponse =
   /** status 200 Successful Response */ MyWorkResponse;
 export type GetMyWorkApiArg = void;
+export type ListPhasesApiResponse =
+  /** status 200 Successful Response */ PhaseListResponse;
+export type ListPhasesApiArg = {
+  view?: "open" | "done" | "backlog" | "all";
+  /** One ticket area, e.g. FULLSTACK */
+  area?: string | null;
+  /** Matches the number or the title, any case */
+  q?: string | null;
+};
+export type CreatePhaseApiResponse =
+  /** status 201 Successful Response */ PhaseDetail;
+export type CreatePhaseApiArg = {
+  phaseCreate: PhaseCreate;
+};
+export type DeletePhaseApiResponse = unknown;
+export type DeletePhaseApiArg = {
+  /** Phase number like 5, 5.2 or 999.4 */
+  num: string;
+};
+export type GetPhaseApiResponse =
+  /** status 200 Successful Response */ PhaseDetail;
+export type GetPhaseApiArg = {
+  /** Phase number like 5, 5.2 or 999.4 */
+  num: string;
+};
+export type UpdatePhaseApiResponse =
+  /** status 200 Successful Response */ PhaseDetail;
+export type UpdatePhaseApiArg = {
+  /** Phase number like 5, 5.2 or 999.4 */
+  num: string;
+  phasePatch: PhasePatch;
+};
 export type GetMyReportApiResponse =
   /** status 200 Successful Response */ ReportResponse;
 export type GetMyReportApiArg = {
@@ -798,6 +884,14 @@ export type SubmitReportApiResponse =
 export type SubmitReportApiArg = {
   reportId: number;
   reportSubmitRequest: ReportSubmitRequest;
+};
+export type GetRoadmapApiResponse =
+  /** status 200 Successful Response */ RoadmapResponse;
+export type GetRoadmapApiArg = void;
+export type ImportRoadmapApiResponse =
+  /** status 200 Successful Response */ ImportReport;
+export type ImportRoadmapApiArg = {
+  roadmapImportRequest: RoadmapImportRequest;
 };
 export type SpecProgressApiResponse =
   /** status 200 Successful Response */ SpecProgressResponse;
@@ -999,6 +1093,11 @@ export type DocLink = {
   path: string;
   section_heading: string | null;
 };
+export type PhaseRef = {
+  id: number;
+  num: string;
+  title: string;
+};
 export type PrSummary = {
   ci: "none" | "pending" | "success" | "failure";
   count: number;
@@ -1020,6 +1119,7 @@ export type TicketResponse = {
   id: number;
   key: string;
   labels: string[];
+  phase?: PhaseRef | null;
   pr?: PrSummary | null;
   priority: string;
   reporter_id: number;
@@ -1399,6 +1499,94 @@ export type MyWorkResponse = {
   today: string;
   waiting_on_you: MentionRow[];
 };
+export type PhaseLinkRef = {
+  num: string;
+  status: string;
+  title: string;
+};
+export type PhaseProgress = {
+  by_status: {
+    [key: string]: number;
+  };
+  done: number;
+  open_tickets: number;
+  total: number;
+};
+export type PhaseRow = {
+  area: string;
+  blocks: PhaseLinkRef[];
+  closed_at: string | null;
+  depends_on: PhaseLinkRef[];
+  id: number;
+  is_backlog: boolean;
+  notes_md: string | null;
+  num: string;
+  optional: boolean;
+  progress: PhaseProgress;
+  ready: boolean;
+  revision: number;
+  schedule: string | null;
+  scope: string[];
+  spec_labels: string[];
+  status: string;
+  theme: string | null;
+  title: string;
+};
+export type PhaseListResponse = {
+  phases: PhaseRow[];
+};
+export type PhaseDetail = {
+  area: string;
+  blocks: PhaseLinkRef[];
+  closed_at: string | null;
+  created_at: string;
+  depends_on: PhaseLinkRef[];
+  goal: string;
+  id: number;
+  is_backlog: boolean;
+  notes_md: string | null;
+  num: string;
+  optional: boolean;
+  progress: PhaseProgress;
+  ready: boolean;
+  revision: number;
+  schedule: string | null;
+  scope: string[];
+  spec_labels: string[];
+  status: string;
+  success_criteria: string[];
+  theme: string | null;
+  tickets: TicketResponse[];
+  title: string;
+  updated_at: string;
+};
+export type PhaseCreate = {
+  area: string;
+  depends_on?: string[];
+  goal?: string;
+  notes_md?: string | null;
+  num: string;
+  optional?: boolean;
+  schedule?: string | null;
+  spec_labels?: string[];
+  status?: string;
+  success_criteria?: string[];
+  title: string;
+};
+export type PhasePatch = {
+  area?: string | null;
+  depends_on?: string[] | null;
+  goal?: string | null;
+  notes_md?: string | null;
+  num?: string | null;
+  optional?: boolean | null;
+  revision?: number | null;
+  schedule?: string | null;
+  spec_labels?: string[] | null;
+  status?: string | null;
+  success_criteria?: string[] | null;
+  title?: string | null;
+};
 export type TicketRef = {
   key: string;
   title: string;
@@ -1506,6 +1694,79 @@ export type ReportSubmitRequest = {
   planned: string;
   problems: string;
   revision: number;
+};
+export type RoadmapCounts = {
+  DONE: number;
+  IN_PROGRESS: number;
+  TODO: number;
+  backlog: number;
+};
+export type RoadmapResponse = {
+  backlog: PhaseRow[];
+  counts: RoadmapCounts;
+  open: PhaseRow[];
+  recently_closed: PhaseRow[];
+};
+export type ImportPhaseCounts = {
+  create: number;
+  deleted_skipped?: number;
+  differs: number;
+  num_taken?: number;
+  unchanged: number;
+};
+export type KeyRange = {
+  first: string;
+  last: string;
+};
+export type ImportLinkRow = {
+  depends_on: string;
+  phase: string;
+};
+export type ImportLinkSkip = {
+  depends_on: string;
+  path?: string[] | null;
+  phase: string;
+  reason: "existing_phase" | "skipped_phase" | "would_loop";
+};
+export type ImportPhaseRow = {
+  action: "create" | "unchanged" | "differs" | "deleted_skipped" | "num_taken";
+  fields: string[];
+  is_backlog: boolean;
+  num: string;
+  title: string;
+  tracker_num?: string | null;
+};
+export type ImportTicketRow = {
+  action: "create" | "exists" | "deleted_skipped" | "phase_skipped";
+  key: string | null;
+  phase: string;
+  status: string | null;
+  title: string;
+};
+export type ImportTicketCounts = {
+  create: number;
+  create_backlog: number;
+  create_todo: number;
+  deleted_skipped: number;
+  exists: number;
+  phase_skipped?: number;
+};
+export type ImportReport = {
+  applied: boolean;
+  backlog: ImportPhaseCounts;
+  created_keys: KeyRange | null;
+  link_rows?: ImportLinkRow[];
+  links_add: number;
+  links_skipped?: ImportLinkSkip[];
+  phase_rows: ImportPhaseRow[];
+  phases: ImportPhaseCounts;
+  ticket_rows: ImportTicketRow[];
+  tickets: ImportTicketCounts;
+  warnings: string[];
+};
+export type RoadmapImportRequest = {
+  apply?: boolean;
+  document: object;
 };
 export type SpecDocRef = {
   kind: string;
@@ -1756,6 +2017,13 @@ export const {
   useMapUnmappedAccountMutation,
   useGetMyWorkQuery,
   useLazyGetMyWorkQuery,
+  useListPhasesQuery,
+  useLazyListPhasesQuery,
+  useCreatePhaseMutation,
+  useDeletePhaseMutation,
+  useGetPhaseQuery,
+  useLazyGetPhaseQuery,
+  useUpdatePhaseMutation,
   useGetMyReportQuery,
   useLazyGetMyReportQuery,
   useGetTeamReportQuery,
@@ -1765,6 +2033,9 @@ export const {
   useSaveReportMutation,
   useRegenerateReportMutation,
   useSubmitReportMutation,
+  useGetRoadmapQuery,
+  useLazyGetRoadmapQuery,
+  useImportRoadmapMutation,
   useSpecProgressQuery,
   useLazySpecProgressQuery,
   useListSystemJobsQuery,

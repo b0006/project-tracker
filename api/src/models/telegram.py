@@ -1,5 +1,5 @@
 """Telegram linking, worker state and outbox (Phase 6, D-02..D-04 as amended by A2 and A6,
-migration 0016).
+migration 0017).
 
 `TelegramLinkToken`: one row per issued `/start` token (`user_link`) or team-chat bind token
 (`team_chat`). Only the sha256 hex of the token is stored (`token_hash`, unique), never the token,
@@ -7,9 +7,9 @@ and neither is ever logged. A token is spent once (`used_at`), dies when a newer
 purpose supersedes it (`superseded_at`) and expires at `expires_at`.
 
 `TelegramState`: the single worker-state row (`id = 1`): the `getUpdates` offset and the time of
-the last update, the fan-out watermark over `notifications.id` (ids are never reused since 0016,
+the last update, the fan-out watermark over `notifications.id` (ids are never reused since 0017,
 so it is exact), the cached bot identity and the team chat binding with its broken marker
-(`team_last_error`) and its generation (`team_binding_gen`). Migration 0016 seeds the row; under
+(`team_last_error`) and its generation (`team_binding_gen`). Migration 0017 seeds the row; under
 the `create_all` test schema the service creates it on first use.
 
 `OutboundTelegram`: the Telegram outbox (`dm` rows from the bell fan-out, `team_report` parts).
@@ -20,7 +20,7 @@ outcome; a team part keeps its body until it is sent, so a re-post re-sends the 
 (outbox WR-04). `last_error` is a short code, never a token or a response body.
 `notification_id` is a plain integer with no FK (A2: nothing references notifications).
 
-Every timestamp is `UTCDateTime`. Constraint and index names match migration 0016 exactly, so
+Every timestamp is `UTCDateTime`. Constraint and index names match migration 0017 exactly, so
 `alembic check` stays clean.
 """
 

@@ -67,7 +67,7 @@ MEMBER_GH = ("member-gh", 9150)
 
 @pytest.fixture(autouse=True)
 async def _state(_truncate) -> None:
-    """The `telegram_state` row exists before any notice, as migration 0016 seeds it."""
+    """The `telegram_state` row exists before any notice, as migration 0017 seeds it."""
     await seed_state()
 
 

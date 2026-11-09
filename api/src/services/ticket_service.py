@@ -12,6 +12,13 @@ at creation, adds the ticket to the active cycle through `cycle_service.auto_add
 Ticket ids (and so `UL-n` keys) are never reused: `create_ticket` assigns the id explicitly from
 the `ticket_key_watermark` row (CR-GAP-01, migration 0010), so deleting the newest ticket does not
 free its key for the next one.
+
+A ticket's roadmap phase (`phase_id`, Phase 5.2 D-05) is an ordinary field any member who may edit
+the ticket may set or clear, but it is not in the generic field loop: every real move writes one
+`PHASE_CHANGE` event `{from, to}` with phase numbers (not ids), with the ordinary edit audience.
+A ticket created in a phase writes one `PHASE_CHANGE {from: null, to: <num>}` right after its
+`CREATE`, with no notification of its own (the CREATE already told the audience: one bell per new ticket).
+A phase id that names no phase is 422 `unknown_phases` before anything is written.
 """
 
 from __future__ import annotations
@@ -26,7 +33,7 @@ from ..core.cycle_calendar import cycle_key
 from ..core.enums import CLOSED_STATUSES
 from ..core.errors import NotFoundError, UnprocessableError
 from ..core.ticket_keys import format_ticket_key, parse_ticket_ref
-from ..models import Cycle, Ticket, TicketAssignee, User, Watcher
+from ..models import Cycle, Phase, Ticket, TicketAssignee, User, Watcher
 from .authz import Actor, SystemActor
 from .event_logger import log_event
 
@@ -136,8 +143,10 @@ async def create_ticket(
     assignees: list[int],
     labels: list[str],
     due_date: Any,
+    phase_id: int | None = None,
 ) -> Ticket:
     check_labels(labels)
+    await _check_phase_exists(db, phase_id)
     ticket = Ticket(
         id=await _next_ticket_id(db),
         title=title,
@@ -149,6 +158,7 @@ async def create_ticket(
         reporter_id=actor.id,
         labels=labels,
         due_date=due_date,
+        phase_id=phase_id,
         closed_at=datetime.now(UTC) if status in CLOSED_STATUSES else None,
     )
     db.add(ticket)
@@ -175,6 +185,15 @@ async def create_ticket(
         kind="CREATE",
         payload={"title": title, "assignees": deduped},
     )
+    if phase_id is not None:  # WR-03: the history names the phase the ticket started in
+        await log_event(
+            db,
+            ticket=ticket,
+            actor_id=actor.id,
+            kind="PHASE_CHANGE",
+            payload={"from": None, "to": await _phase_num_of(db, phase_id)},
+            notify=False,  # CREATE already told the audience; one bell per new ticket
+        )
     if status == "IN_PROGRESS":  # D-22: started work joins the active cycle
         from . import cycle_service
 
@@ -201,6 +220,21 @@ async def _cycle_key_of(db: AsyncSession, cycle_id: int | None) -> str | None:
     return cycle_key(cycle.iso_year, cycle.iso_week) if cycle is not None else None
 
 
+async def _check_phase_exists(db: AsyncSession, phase_id: int | None) -> None:
+    """422 `unknown_phases` (with `ids`) for a phase id no phase has; None means no phase."""
+    if phase_id is not None and await db.get(Phase, phase_id) is None:
+        raise UnprocessableError(
+            "unknown_phases", "That phase does not exist.", extra={"ids": [phase_id]}
+        )
+
+
+async def _phase_num_of(db: AsyncSession, phase_id: int | None) -> str | None:
+    if phase_id is None:
+        return None
+    phase = await db.get(Phase, phase_id)
+    return phase.num if phase is not None else None
+
+
 async def update_ticket(
     db: AsyncSession,
     *,
@@ -218,6 +252,9 @@ async def update_ticket(
     - A `cycle_id` key moves the ticket between cycles and writes one CYCLE_CHANGE event
       `{from, to, reason: cycle_reason}` with cycle keys. Only `reason == "plan"` notifies;
       carry_over and auto_add never do (D-13, D-22). Called only by cycle_service.
+    - A `phase_id` key moves the ticket between roadmap phases (None: out of any phase) and
+      writes one PHASE_CHANGE event `{from, to}` with phase numbers, notifying like any edit.
+      An unknown phase id is 422 `unknown_phases` before any write; the same phase writes nothing.
     - A status change into IN_PROGRESS (from any other status) adds the ticket to the active
       cycle (`cycle_service.auto_add`, D-22). No other transition does.
     - Unknown fields are ignored (caller should have validated via Pydantic).
@@ -228,6 +265,8 @@ async def update_ticket(
     """
     if "labels" in patch:  # before any write, so a rejected patch leaves nothing behind
         check_labels(patch["labels"], ticket.labels)
+    if "phase_id" in patch:  # likewise
+        await _check_phase_exists(db, patch["phase_id"])
     actor_id = None if isinstance(actor, SystemActor) else actor.id
     changed: dict[str, tuple[Any, Any]] = {}
 
@@ -246,6 +285,15 @@ async def update_ticket(
             cycle_change = (ticket.cycle_id, new_cycle_id)
             ticket.cycle_id = new_cycle_id
         patch = {k: v for k, v in patch.items() if k != "cycle_id"}
+
+    # The roadmap phase: its own event with phase numbers, never the generic field loop (ids).
+    phase_change: tuple[int | None, int | None] | None = None
+    if "phase_id" in patch:
+        new_phase_id = patch["phase_id"]
+        if new_phase_id != ticket.phase_id:
+            phase_change = (ticket.phase_id, new_phase_id)
+            ticket.phase_id = new_phase_id
+        patch = {k: v for k, v in patch.items() if k != "phase_id"}
 
     # Assignees are an M2M relationship, handled separately from scalar field diffs.
     assignee_change: tuple[list[int], list[int]] | None = None
@@ -307,6 +355,19 @@ async def update_ticket(
             actor_id=actor_id,
             kind="ASSIGNEE_CHANGE",
             payload={"from": before, "to": after},
+        )
+
+    if phase_change is not None:
+        old_phase, new_phase = phase_change
+        await log_event(
+            db,
+            ticket=ticket,
+            actor_id=actor_id,
+            kind="PHASE_CHANGE",
+            payload={
+                "from": await _phase_num_of(db, old_phase),
+                "to": await _phase_num_of(db, new_phase),
+            },
         )
 
     if cycle_change is not None:

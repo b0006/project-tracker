@@ -21,6 +21,11 @@ import {
   type DocFormValues,
 } from './docForm'
 
+// The AntD Drawer and Modal tests here take 1-3 s each on their own, close to vitest's 5 s
+// default once the whole suite runs in parallel on a small runner (05.2 ui R2 WR-04). This
+// file only; it resets for the next file.
+vi.setConfig({ testTimeout: 15_000 })
+
 class NoopResizeObserver {
   observe() {}
   unobserve() {}
@@ -617,7 +622,7 @@ describe('DocEditor edit', () => {
 
   it.each([
     ['invalid_doc_status', 'Status', 'ADRs need a status: proposed, accepted or superseded.'],
-    ['invalid_spec_labels', 'Spec labels (optional)', 'Spec labels look like spec:login, up to 10 per page.'],
+    ['invalid_spec_labels', 'Spec labels (optional)', 'Spec labels look like spec:login, up to 10 of them.'],
     ['invalid_doc_title', 'Title', 'Give the page a title, under 200 characters.'],
   ])('puts %s on its field', async (code, label, copy) => {
     routes[SAVE] = () => json(422, { detail: 'x', code })

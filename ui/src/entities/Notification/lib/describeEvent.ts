@@ -23,6 +23,7 @@ export const KIND_LABEL: Record<string, string> = {
   REOPEN: 'reopened',
   CYCLE_CHANGE: 'cycle change',
   GIT_LINK: 'GitHub update',
+  PHASE_CHANGE: 'phase change',
 }
 
 export const SYSTEM_ACTOR = 'Tracker'
@@ -44,6 +45,16 @@ const prNumber = (v: unknown): number | null =>
   typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : null
 
 const nonEmpty = (v: unknown): string | null => (typeof v === 'string' && v ? v : null)
+
+/** A roadmap move (D-05, U28): the numbers are the ones the phases had when it happened. */
+const describePhaseChange = (p: Record<string, unknown>): string => {
+  const from = nonEmpty(p.from)
+  const to = nonEmpty(p.to)
+  if (!from && to) return `moved it to phase ${to}`
+  if (from && to) return `moved it from phase ${from} to phase ${to}`
+  if (from && !to) return `removed it from phase ${from}`
+  return `phase ${keyOrNone(p.from)} → ${keyOrNone(p.to)}`
+}
 
 /** `· from PR #12` / `· from branch feat/UL-42-login` on a GitHub-driven move. */
 const statusSuffix = (p: Record<string, unknown>): string => {
@@ -117,6 +128,7 @@ const describeSummary = (e: ActivityEvent): string => {
     case 'REOPEN': return 'reopened'
     case 'CYCLE_CHANGE': return describeCycleChange(p)
     case 'GIT_LINK': return describeGitLink(p)
+    case 'PHASE_CHANGE': return describePhaseChange(p)
     default: return KIND_LABEL[e.kind] ?? String(e.kind).toLowerCase().replace(/_/g, ' ')
   }
 }

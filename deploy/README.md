@@ -216,7 +216,7 @@ $DC run --rm --no-deps -T migrate python -c "import src.core.config" && $DC up -
 
 ## Telegram
 
-Telegram is an optional add-on channel ([ADR 0022](../docs/adr/0022-telegram-notifications.md)): linked teammates get a Telegram message for the bell notices that need them (assigned, mentioned, review requested, blocked on you, the Friday reminder), and the lead posts the Friday team report to the team chat. The bell stays the guaranteed channel. Only the worker talks to Telegram, by long polling (`getUpdates` once per tick, never a webhook) and `sendMessage`, from the droplet straight to `api.telegram.org`. The api never calls Telegram: it queues rows in `outbound_telegram` and builds the `t.me` links from the bot username the worker cached.
+Telegram is an optional add-on channel ([ADR 0023](../docs/adr/0023-telegram-notifications.md)): linked teammates get a Telegram message for the bell notices that need them (assigned, mentioned, review requested, blocked on you, the Friday reminder), and the lead posts the Friday team report to the team chat. The bell stays the guaranteed channel. Only the worker talks to Telegram, by long polling (`getUpdates` once per tick, never a webhook) and `sendMessage`, from the droplet straight to `api.telegram.org`. The api never calls Telegram: it queues rows in `outbound_telegram` and builds the `t.me` links from the bot username the worker cached.
 
 **The bot.** Production is **@ulbi12_bot** ("Ulbi Project Team 12 Bot"), created in BotFather by the lead, with groups allowed (`/setjoingroups` enabled). Keep **group privacy mode on** (BotFather `/setprivacy` → Enable, the default): the bot then sees only commands addressed to it, never the team's conversation, and every command the tracker needs works under it. If someone turns it off the worker logs `telegram: privacy mode is off for the bot`; turn it back on. Set the command list once with BotFather `/setcommands`:
 
@@ -228,7 +228,7 @@ help - What this bot does
 
 `bindchat` stays off the list: the team-chat modal gives the lead the exact command. **For local runs create a separate dev bot** in BotFather and put its token only in your local `api/.env`. Never run anything with the production token on a laptop: a second poller makes `getUpdates` answer 409 and the two take each other's updates.
 
-**The A11 probe (once, on the dev bot).** The team report is cut at `TELEGRAM_TEXT_BUDGET` (4000) UTF-16 units of visible text, on the assumption that Telegram's 4096 limit counts characters, not bytes (ADR 0022 follow-ups). Check it once with the dev bot, never the production one:
+**The A11 probe (once, on the dev bot).** The team report is cut at `TELEGRAM_TEXT_BUDGET` (4000) UTF-16 units of visible text, on the assumption that Telegram's 4096 limit counts characters, not bytes (ADR 0023 follow-ups). Check it once with the dev bot, never the production one:
 
 1. Put the dev bot's token in your local `api/.env` as `TELEGRAM_BOT_TOKEN=` and stop any local worker (it would take the updates the probe reads).
 2. In Telegram, send the dev bot any message from your own account, so it has a chat with you.
@@ -248,7 +248,7 @@ help - What this bot does
        print("probe failed:", type(e).__name__)
    EOF
    ```
-4. Read the answers. Expected: `4000 Cyrillic -> ok` and `4097 Cyrillic -> Bad Request: message is too long` (the limit counts characters of the visible text, not UTF-8 bytes, and not the `<b>` tags). `2049 emoji` is 4098 UTF-16 units but 2049 characters: `too long` means Telegram counts UTF-16 units (what the splitter assumes), `ok` means it counts code points (the budget is then merely cautious). Change nothing in either case. Only if `4000 Cyrillic` is refused set `TELEGRAM_TEXT_BUDGET` lower on the box (for example `2000`, then the key-change recipe below) and record it in ADR 0022.
+4. Read the answers. Expected: `4000 Cyrillic -> ok` and `4097 Cyrillic -> Bad Request: message is too long` (the limit counts characters of the visible text, not UTF-8 bytes, and not the `<b>` tags). `2049 emoji` is 4098 UTF-16 units but 2049 characters: `too long` means Telegram counts UTF-16 units (what the splitter assumes), `ok` means it counts code points (the budget is then merely cautious). Change nothing in either case. Only if `4000 Cyrillic` is refused set `TELEGRAM_TEXT_BUDGET` lower on the box (for example `2000`, then the key-change recipe below) and record it in ADR 0023.
 5. Record the result in the phase's UAT notes, and remove the dev token from `api/.env` if you do not need it any more.
 
 **Keys in `/etc/ulbi-tracker/ulbi-tracker.env`** (names only; never print, paste or commit a value):
@@ -310,7 +310,7 @@ It queues one fixed DM through the real outbox (no bell notice). It refuses an u
 
 **Bind the team chat** (lead, once). Your own Telegram must be linked first (above); the bot checks that the bind comes from it.
 
-**First check what «Еженедельные отчёты» is.** Open the chat's info page in Telegram: a group lists **members**, a channel lists **subscribers**. The bot binds a group, a supergroup or a forum topic, **never a channel**: Telegram's `startgroup` picker does not offer channels, and a command posted in a channel never reaches the bot (the worker does not take channel posts), so nothing happens anywhere, not even a log line. If it is a channel, bind its linked discussion group (the channel's settings → Discussion) or a separate group for the reports, and post there; posting to a channel itself is deferred ([ADR 0022](../docs/adr/0022-telegram-notifications.md) follow-ups). Record which it was (research A26).
+**First check what «Еженедельные отчёты» is.** Open the chat's info page in Telegram: a group lists **members**, a channel lists **subscribers**. The bot binds a group, a supergroup or a forum topic, **never a channel**: Telegram's `startgroup` picker does not offer channels, and a command posted in a channel never reaches the bot (the worker does not take channel posts), so nothing happens anywhere, not even a log line. If it is a channel, bind its linked discussion group (the channel's settings → Discussion) or a separate group for the reports, and post there; posting to a channel itself is deferred ([ADR 0023](../docs/adr/0023-telegram-notifications.md) follow-ups). Record which it was (research A26).
 
 On `/report/team` press **Connect team chat**; the modal holds a one-time token (30 minutes, single use) in two forms:
 

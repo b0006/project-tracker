@@ -17,4 +17,5 @@ export type {
 export { useTeamStatusQuery, useSpecProgressQuery, useGetMyWorkQuery } from '@/shared/api'
 export { StuckTag } from './ui/StuckTag'
 export { CycleProgressCard } from './ui/CycleProgressCard'
-export { progressFill } from './lib/progressFill'
+// Moved to shared/lib (it has no Team knowledge); re-exported for the Team page panels.
+export { progressFill } from '@/shared/lib/progressFill'

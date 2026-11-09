@@ -49,7 +49,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 4: GitHub Automation and Background Worker** - One worker container, a scheduled Friday draft, a verified org webhook that drives ticket status from `UL-n`, a Development panel, and GitHub facts in the dashboard and report (completed 2026-11-08)
 - [x] **Phase 5: Team Docs and Architecture Space** - A Docs section with the pattern library, architecture and ADRs, lead-edited versioned pages, `get_conventions` over MCP, and product architecture linked to `spec:*` labels (completed 2026-11-08)
 - [x] **Phase 5.1: Sign-in and Registration** (INSERTED) - Username/email + password sign-in with an email-link alternative that also replaces forgot-password (Resend), and self-registration at the fixed link `/group12`, gated by GitHub org membership, with email confirmation (active at once, the leads notified)
-- [ ] **Phase 5.2: Roadmap** (INSERTED) - Phases with dependencies and a 999.x backlog, tickets assigned to phases, a lead-edited Roadmap page, MCP roadmap tools, and an importer for the Slack-analog roadmap
+- [x] **Phase 5.2: Roadmap** (INSERTED) - Phases with dependencies and a 999.x backlog, tickets assigned to phases, a lead-edited Roadmap page, MCP roadmap tools, and an importer for the Slack-analog roadmap
 - [ ] **Phase 5.3: ТЗ Coverage** (INSERTED) - ТЗ items with stable IDs imported from the spec, statuses with suggestions from linked tickets, ticket ↔ ТЗ links and a coverage page
 - [ ] **Phase 5.4: WIP Limits and Async Daily** (INSERTED) - Soft WIP warnings (never blocking) and an async Progress / Blocker / Help daily that feeds stuck flags and the Friday report
 - [ ] **Phase 6: Telegram Notifications** - Deep-link account linking, "needs you" DMs, and one-click posting of the team report to the chat, never breaking the bell
@@ -504,7 +504,21 @@ Plans:
   4. MCP has `roadmap`, `list_phases` and `get_phase`.
   5. An importer loads `ulbitv/reports/slack-analog-roadmap.json` (15 phases, 118 tickets, 13 backlog items) idempotently.
 
-**Plans**: TBD
+**Plans**: 11 plans (11 waves, executed serially on `lane-b/5.2-roadmap`)
+
+- [x] 05.2-01-PLAN.md — tracer: migration 0016, models, `phase_nums`, read model, GET /roadmap, GET/POST /phases
+- [x] 05.2-02-PLAN.md — lead edits: PATCH with revision / `stale_phase`, renumber, loop check, DELETE with `phase_has_tickets`
+- [x] 05.2-03-PLAN.md — tickets in phases: `phase_id`, `PHASE_CHANGE`, `?phase=`, MCP `phase` argument
+- [x] 05.2-04-PLAN.md — importer: strict model, preview/apply, `POST /roadmap/import`, CLI `import-roadmap --as`, D-18a test on the real file
+- [x] 05.2-05-PLAN.md — UI tracer: `entities/Phase`, lazy RoadmapPage, tiles and open phases
+- [x] 05.2-06-PLAN.md — sidebar item, readiness / blocks / progress, recently closed, backlog
+- [x] 05.2-07-PLAN.md — PhasePage and PhaseDetail, lead status Select and Delete, error copy
+- [x] 05.2-08-PLAN.md — the lead's phase editor
+- [x] 05.2-09-PLAN.md — ticket Phase field, PHASE_CHANGE activity line, Import roadmap dialog
+- [x] 05.2-10-PLAN.md — MCP `roadmap` / `list_phases` / `get_phase`, name lock, MCP-SETUP, ADR 0022
+- [x] 05.2-11-PLAN.md — ARCHITECTURE, CLAUDE.md, MIGRATIONS, CHANGELOG, MCP-01 note, rebase/renumber list
+
+**Completed:** 2026-11-09 — merged to main and deployed (release 20261108-234046-a8bbb62, alembic 0016); 3 code-review rounds (R3 0 critical / 0 warning); security 40/40, threats_open 0; verification 9/9; UAT 8/8 locally on the real file (one bug found and fixed in a9903ce). Lead-pending: deploy the fix, production import, live look (05.2-UAT.md).
 **UI hint**: yes
 **Notes**:
 
@@ -593,7 +607,7 @@ Phases 1 → 5 executed in order. After Phase 5, two lanes: Lane A 5.1 → 6 (it
 | 4. GitHub Automation and Background Worker | 24/24 | Complete    | 2026-11-08 |
 | 5. Team Docs and Architecture Space | 14/14 | Complete    | 2026-11-08 |
 | 5.1. Sign-in and Registration | 21/21 | Complete    | 2026-11-08 |
-| 5.2. Roadmap | 0/TBD | Not started | - |
+| 5.2. Roadmap | 11/11 | Complete    | 2026-11-09 |
 | 5.3. ТЗ Coverage | 0/TBD | Not started | - |
 | 5.4. WIP Limits and Async Daily | 0/TBD | Not started | - |
 | 6. Telegram Notifications | 0/TBD | Not started | - |

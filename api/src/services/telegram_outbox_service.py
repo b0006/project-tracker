@@ -27,7 +27,7 @@ of a night wait for the morning and leave as one digest, and a chat gets at most
 minute.
 
 The watermark moves past every notice read, whatever the outcome; ids are never reused since
-0016 (A2), so `id > watermark` is exact. Each notice is turned into its row in its own savepoint:
+0017 (A2), so `id > watermark` is exact. Each notice is turned into its row in its own savepoint:
 one that cannot be rendered (a malformed payload, a bug) is logged by its id and the exception
 class and skipped, and never rolls back the batch or the watermark (outbox WR-03). Without a bot token the fan-out writes no rows and moves
 the watermark to `MAX(notifications.id)`, so turning Telegram on never replays history (D-26).

@@ -38,12 +38,11 @@ as in 0012 and 0015: no FTS, no triggers, nothing references it), which needs fo
 and rebuilds notifications without AUTOINCREMENT, keeping every row. Timestamps are
 DateTime(timezone=True); the models wrap them in UTCDateTime. No app import.
 
-Renumbering: written as 0016 on lane A while Lane B may also take 0016; whoever merges second
-renames this file and changes `revision` / `down_revision`, `HEAD` and the `test_0016_*` names in
-`src/tests/test_migrations.py` (06-15 merge checklist).
+Renumbered at merge: written as 0016 on lane A; Phase 5.2 merged first with 0016_roadmap, so
+this is 0017 on top of it (06-15 merge checklist).
 
-Revision ID: 0016
-Revises: 0015
+Revision ID: 0017
+Revises: 0016
 Create Date: 2026-11-08
 
 """
@@ -55,8 +54,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0016"
-down_revision: str | None = "0015"
+revision: str = "0017"
+down_revision: str | None = "0016"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

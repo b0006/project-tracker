@@ -35,6 +35,9 @@ AUTO_APPROVE_OK = {
     "list_docs",  # read-only (D-11)
     "get_doc",
     "get_conventions",
+    "roadmap",  # read-only (5.2 D-13)
+    "list_phases",
+    "get_phase",
 }
 
 _ARRAY_RE = re.compile(r'"(?:autoApprove|alwaysAllow)"\s*:\s*(\[[^\]]*\])')
@@ -75,3 +78,23 @@ async def test_no_tool_multiplexes_through_action():
     for t in await m.mcp.list_tools():
         props = (t.input_schema or {}).get("properties", {})
         assert "action" not in props, f"{t.name} takes action=: split it into verb tools (D-24)"
+
+
+async def test_the_tool_budget_adr_names_the_tools_that_carry_read_only_hint():
+    """WR-03 (api-surface): ADR 0022 says which tools carry `read_only_hint`; the ticket read
+    tools it names as unannotated really carry no hint, and the roadmap tools do."""
+    adr = (Path(__file__).resolve().parents[3] / "docs/adr/0022-mcp-tool-budget-36.md").read_text(
+        encoding="utf-8"
+    )
+    tools = {t.name: t for t in await m.mcp.list_tools()}
+
+    def hinted(name: str) -> bool:
+        ann = tools[name].annotations
+        return bool(ann is not None and ann.read_only_hint)
+
+    for name in ("roadmap", "list_phases", "get_phase"):
+        assert hinted(name), name
+    for name in ("whoami", "my_work", "list_tickets", "get_ticket", "search", "board"):
+        assert f"`{name}`" in adr
+        assert not hinted(name), name
+    assert not hinted("ticket_history")

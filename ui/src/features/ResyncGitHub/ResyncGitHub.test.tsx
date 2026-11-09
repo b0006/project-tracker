@@ -4,6 +4,7 @@ import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useGetDashboardQuery } from '@/entities/Dashboard'
+import { useGetPhaseQuery, useGetRoadmapQuery, useListPhasesQuery } from '@/entities/Phase'
 import { useListNotificationsQuery, useUnreadCountQuery } from '@/entities/Notification'
 import { useGetTicketQuery, useListTicketsQuery } from '@/entities/Ticket'
 import { authReducer, setUser, type User } from '@/entities/User'
@@ -268,13 +269,17 @@ const TeamSubscribers = () => {
 }
 
 // ui1 WR-01: the other views a ticket move changes, the same set every ticket-moving write
-// invalidates: the cycle views, the Dashboard, the bell and the report hints.
+// invalidates: the cycle views, the Dashboard, the bell, the report hints and the roadmap
+// (phase progress counts tickets by status).
 const MoveSubscribers = () => {
   useGetCycleQuery({ cycle: 'current' })
   useGetDashboardQuery()
   useListNotificationsQuery({ limit: 50 })
   useUnreadCountQuery()
   useGetMyReportQuery({ cycle: 'current' })
+  useGetRoadmapQuery()
+  useListPhasesQuery({ view: 'all' })
+  useGetPhaseQuery({ num: '5' })
   return null
 }
 
@@ -487,11 +492,14 @@ describe('ResyncAllButton', () => {
       '/notifications',
       '/notifications/unread-count',
       '/reports/me',
+      '/roadmap',
+      '/phases',
+      '/phases/5',
     ]
-    await waitFor(() => expect(watched.map(gets)).toEqual([1, 1, 1, 1, 1]))
+    await waitFor(() => expect(watched.map(gets)).toEqual([1, 1, 1, 1, 1, 1, 1, 1]))
     fireEvent.click(allButton())
     fireEvent.click(await screen.findByRole('button', { name: 'Resync all' }))
-    await waitFor(() => expect(watched.map(gets)).toEqual([2, 2, 2, 2, 2]))
+    await waitFor(() => expect(watched.map(gets)).toEqual([2, 2, 2, 2, 2, 2, 2, 2]))
   })
 
   it('refetches none of them after a failed resync', async () => {
