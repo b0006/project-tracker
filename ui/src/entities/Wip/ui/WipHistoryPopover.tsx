@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import { Button, Flex, Grid, Popover, Typography, theme } from 'antd'
 import { HistoryOutlined } from '@ant-design/icons'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
-import { useUsersById } from '@/shared/lib/tickets/useUsersById'
 import type { TeamSettingsChange } from '../model/types'
 
 const { Text } = Typography
@@ -18,27 +17,19 @@ const TEAM_FIELD: Record<string, string> = {
 
 const OVERRIDE_PREFIX = 'override:'
 
-type NameOf = (id: number) => string | undefined
-
-const overrideId = (field: string): number | undefined => {
-  if (!field.startsWith(OVERRIDE_PREFIX)) return undefined
-  const id = Number(field.slice(OVERRIDE_PREFIX.length))
-  return Number.isInteger(id) ? id : undefined
-}
-
 /**
  * One history row as a sentence (UI-SPEC "History row"): `Andrew changed review queue 5 → 7`.
  * A null value is the env default on a team field and "none" on a personal limit.
  */
-const rowSentence = (c: TeamSettingsChange, nameOf?: NameOf): string => {
+const rowSentence = (c: TeamSettingsChange): string => {
   const isOverride = c.field.startsWith(OVERRIDE_PREFIX)
   let what: string
   if (Object.hasOwn(TEAM_FIELD, c.field)) {
     what = TEAM_FIELD[c.field]
   } else if (isOverride) {
-    const id = overrideId(c.field)
-    const name = c.subject_user?.name || (id !== undefined ? nameOf?.(id) : undefined)
-    what = `${name || 'a teammate'}'s limit`
+    // The server names every override target (`subject_user`); users are deactivated, never
+    // deleted, so it is missing only for a gone row, which no users list could name either.
+    what = `${c.subject_user?.name || 'a teammate'}'s limit`
   } else {
     what = 'a limit'
   }
@@ -47,14 +38,14 @@ const rowSentence = (c: TeamSettingsChange, nameOf?: NameOf): string => {
   return `${who} changed ${what} ${value(c.old_value)} → ${value(c.new_value)}`
 }
 
-const Rows = ({ history, nameOf }: { history: TeamSettingsChange[]; nameOf?: NameOf }) => {
+const Rows = ({ history }: { history: TeamSettingsChange[] }) => {
   const { token } = theme.useToken()
   const small = { fontSize: token.fontSizeSM }
   return (
     <Flex vertical gap={8}>
       {history.map((c) => (
         <Flex key={c.id} vertical gap={4} data-testid="wip-history-row">
-          <Text>{rowSentence(c, nameOf)}</Text>
+          <Text>{rowSentence(c)}</Text>
           <Text type="secondary" style={small}>
             {formatTimestamp(c.changed_at)}
           </Text>
@@ -67,12 +58,6 @@ const Rows = ({ history, nameOf }: { history: TeamSettingsChange[]; nameOf?: Nam
       )}
     </Flex>
   )
-}
-
-/** Only mounted when an override row lacks `subject_user`, so the users list loads only then. */
-const RowsWithUserNames = ({ history }: { history: TeamSettingsChange[] }) => {
-  const { byId } = useUsersById()
-  return <Rows history={history} nameOf={(id) => byId.get(id)?.name} />
 }
 
 interface Props {
@@ -113,8 +98,6 @@ export const WipHistoryPopover = ({ history, trigger = 'History' }: Props) => {
     return () => document.removeEventListener('keydown', onKey)
   }, [open])
 
-  const needsNames = history.some((c) => c.field.startsWith(OVERRIDE_PREFIX) && !c.subject_user)
-
   const content = (
     <div
       ref={panel}
@@ -130,8 +113,6 @@ export const WipHistoryPopover = ({ history, trigger = 'History' }: Props) => {
     >
       {history.length === 0 ? (
         <Text type="secondary">No changes yet. The limits are the server defaults.</Text>
-      ) : needsNames ? (
-        <RowsWithUserNames history={history} />
       ) : (
         <Rows history={history} />
       )}

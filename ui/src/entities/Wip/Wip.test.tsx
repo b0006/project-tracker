@@ -129,11 +129,11 @@ describe('WipHistoryPopover', () => {
     expect(userGets()).toBe(0)
   })
 
-  it("names an override target from the users list, else 'a teammate'", async () => {
-    renderPopover([change(2, 'override:3', 2, null), change(1, 'override:9', null, 3)])
+  it("says 'a teammate' for an override row without subject_user, and never loads the users list", async () => {
+    renderPopover([change(1, 'override:9', null, 3)])
     openHistory()
-    expect(await screen.findByText("Andrew changed Ivan's limit 2 → none")).toBeInTheDocument()
-    expect(screen.getByText("Andrew changed a teammate's limit none → 3")).toBeInTheDocument()
+    expect(await screen.findByText("Andrew changed a teammate's limit none → 3")).toBeInTheDocument()
+    expect(userGets()).toBe(0)
   })
 
   it('says there are no changes yet when the history is empty', async () => {
