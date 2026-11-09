@@ -1,4 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit'
+import { setupListeners } from '@reduxjs/toolkit/query'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
@@ -75,6 +76,8 @@ const fetchMock = vi.fn()
 /** Every request as path + query (`/tz?scope=all`). */
 const requests: string[] = []
 
+let unsubscribeListeners: (() => void) | undefined
+
 beforeEach(() => {
   fetchMock.mockReset()
   requests.length = 0
@@ -83,6 +86,8 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  unsubscribeListeners?.()
+  unsubscribeListeners = undefined
   vi.unstubAllGlobals()
   clearAccessToken()
 })
@@ -95,6 +100,8 @@ const makeStore = (role: 'lead' | 'member') => {
     middleware: (gDM) => gDM().concat(rtkApi.middleware),
   })
   store.dispatch(setUser({ ...member, id: role === 'lead' ? 1 : 4, role } as User))
+  // The app's focus and reconnect listeners, so a window focus refetches as in the browser.
+  unsubscribeListeners = setupListeners(store.dispatch)
   return store
 }
 
@@ -241,5 +248,112 @@ describe('TzPage: the server owns every percentage', () => {
     expect(tile('Covered')).toHaveTextContent('Covered42%')
     expect(tile('Covered')).toHaveTextContent('85 of 199 items done')
     expect(tile('Covered')).not.toHaveTextContent('43')
+  })
+})
+
+const EMPTY: TzOverview = overview({
+  overall: {
+    total: 0,
+    by_status: { NOT_STARTED: 0, IN_PROGRESS: 0, DONE: 0, DROPPED: 0 },
+    dropped: 0,
+    linked: 0,
+    done_pct: 0,
+    linked_pct: 0,
+  },
+  sections: [],
+  uncovered: [],
+})
+
+describe('TzPage: no ТЗ yet', () => {
+  it('tells a member the lead imports the ТЗ, with no action and no items request', async () => {
+    renderPage(EMPTY)
+    expect(await screen.findByText('No ТЗ yet')).toBeInTheDocument()
+    expect(screen.getByText('Your lead imports the ТЗ here. Check back later.')).toBeInTheDocument()
+    const empty = screen.getByText('No ТЗ yet').closest('.ant-empty') as HTMLElement
+    expect(within(empty).queryByRole('button')).toBeNull()
+    expect(screen.queryByText('Covered')).toBeNull()
+    expect(screen.queryByRole('list', { name: 'Sections' })).toBeNull()
+    expect(requests.filter((r) => r.startsWith('/tz/items'))).toEqual([])
+  })
+
+  it('tells a lead where the ТЗ comes from', async () => {
+    renderPage(EMPTY, { role: 'lead' })
+    expect(await screen.findByText('No ТЗ yet')).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Import the ТЗ items from the roadmap file. Tickets created by the roadmap import get linked to them.',
+      ),
+    ).toBeInTheDocument()
+    expect(requests.filter((r) => r.startsWith('/tz/items'))).toEqual([])
+  })
+})
+
+describe('TzPage: loading and errors', () => {
+  it('shows 4 tile skeletons, a Sections skeleton and an Uncovered skeleton while it loads', async () => {
+    renderPage('pending')
+    await waitFor(() => expect(requests).toContain('/tz?scope=required'))
+    const rows = (card: Element) => card.querySelectorAll('.ant-skeleton-paragraph > li').length
+    const tiles = [...document.querySelectorAll('.ant-card-small')]
+    expect(tiles).toHaveLength(4)
+    expect(tiles.map(rows)).toEqual([1, 1, 1, 1])
+    const titled = (title: string) =>
+      [...document.querySelectorAll('.ant-card')].find(
+        (c) => c.querySelector('.ant-card-head')?.textContent === title,
+      ) as HTMLElement
+    expect(rows(titled('Sections'))).toBe(8)
+    expect(rows(titled('Uncovered'))).toBe(4)
+    expect(screen.queryByText('Covered')).toBeNull()
+  })
+
+  it('replaces the coverage with a reload Alert when the first load fails, and reloads', async () => {
+    renderPage([500, overview()])
+    expect(await screen.findByText("Couldn't load the ТЗ coverage.")).toBeInTheDocument()
+    expect(screen.getByText('Check your connection and try again.')).toBeInTheDocument()
+    expect(screen.queryByText('Covered')).toBeNull()
+    expect(screen.queryByRole('list', { name: 'Sections' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Reload coverage' }))
+    expect(await screen.findByText('Covered')).toBeInTheDocument()
+    expect(screen.queryByText("Couldn't load the ТЗ coverage.")).toBeNull()
+    expect(requests).toEqual(['/tz?scope=required', '/tz?scope=required'])
+  })
+
+  it('keeps the coverage under a warning when a focus refetch fails, until a fetch succeeds', async () => {
+    renderPage([overview(), 500, overview()])
+    expect(await screen.findByText('Covered')).toBeInTheDocument()
+    window.dispatchEvent(new Event('focus'))
+    expect(await screen.findByText("Couldn't refresh the ТЗ.")).toBeInTheDocument()
+    expect(
+      screen.getByText('What you see may be out of date. Check your connection and try again.'),
+    ).toBeInTheDocument()
+    expect(tile('Covered')).toHaveTextContent('Covered42%')
+    expect(screen.getByRole('list', { name: 'Sections' })).toBeInTheDocument()
+    // The warning sits above the tiles.
+    const warning = screen.getByText("Couldn't refresh the ТЗ.").closest('.ant-alert') as HTMLElement
+    expect(warning).toHaveClass('ant-alert-warning')
+    expect(
+      warning.compareDocumentPosition(tile('Covered')) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+
+    fireEvent.click(within(warning).getByRole('button', { name: 'Reload coverage' }))
+    await waitFor(() => expect(screen.queryByText("Couldn't refresh the ТЗ.")).toBeNull())
+    expect(tile('Covered')).toBeInTheDocument()
+    expect(requests).toHaveLength(3)
+  })
+})
+
+describe('TzPage: untrusted text', () => {
+  it('renders markup in a section title and an item text as literal text', async () => {
+    const markup = '<img src=x onerror=alert(1)>'
+    renderPage(
+      overview({
+        sections: [section({ title: markup })],
+        uncovered: [
+          { code: 'TZ-CHAT-01', section: 'CHAT', text: markup, optional: false, status: 'NOT_STARTED' },
+        ],
+      }),
+    )
+    await screen.findByText('Covered')
+    expect(screen.getAllByText(markup)).toHaveLength(2)
+    expect(document.querySelector('img')).toBeNull()
   })
 })

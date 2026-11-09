@@ -1,9 +1,9 @@
 import { render, screen, within } from '@testing-library/react'
 import { App } from 'antd'
 import { MemoryRouter } from 'react-router-dom'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { TzOverview, TzSectionRow, TzUncoveredRow } from '@/entities/TzItem'
-import { TzCoverage } from './TzCoverage'
+import { TzCoverage, TzCoverageSkeleton } from './TzCoverage'
 
 // jsdom has no ResizeObserver; AntD's Card and Grid helpers may ask for one.
 class NoopResizeObserver {
@@ -12,6 +12,29 @@ class NoopResizeObserver {
   disconnect() {}
 }
 globalThis.ResizeObserver ??= NoopResizeObserver as unknown as typeof ResizeObserver
+
+/** A viewport `width` px wide: answers AntD's min-width / max-width breakpoint queries. */
+const viewport = (width: number) => {
+  vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => {
+    const min = /min-width:\s*(\d+)px/.exec(query)
+    const max = /max-width:\s*(\d+)px/.exec(query)
+    const matches = (!min || width >= Number(min[1])) && (!max || width <= Number(max[1]))
+    return {
+      matches,
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    } as MediaQueryList
+  })
+}
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
 
 const NONE = { NOT_STARTED: 0, IN_PROGRESS: 0, DONE: 0, DROPPED: 0 }
 
@@ -223,5 +246,72 @@ describe('TzCoverage: Uncovered card', () => {
     renderCoverage(overview({ uncovered: [] }))
     expect(screen.getByText('Every item in scope has a ticket.')).toBeInTheDocument()
     expect(screen.queryByRole('list', { name: 'Uncovered items' })).toBeNull()
+  })
+})
+
+describe('TzCoverage: layout', () => {
+  const cardOf = (name: string) =>
+    screen.getByRole('list', { name }).closest('.ant-card') as HTMLElement
+
+  it('at 320px lays the tiles out 2 x 2 and stacks Sections over Uncovered, with 16px card bodies', () => {
+    viewport(320)
+    renderCoverage()
+    const tiles = [...document.querySelectorAll('.ant-statistic')].map(
+      (el) => el.closest('.ant-col') as HTMLElement,
+    )
+    expect(tiles).toHaveLength(4)
+    for (const tile of tiles) expect(tile).toHaveClass('ant-col-xs-12', 'ant-col-md-6')
+    const sections = cardOf('Sections')
+    const uncovered = cardOf('Uncovered items')
+    expect(sections.closest('.ant-col')).toHaveClass('ant-col-xs-24', 'ant-col-xl-16')
+    expect(uncovered.closest('.ant-col')).toHaveClass('ant-col-xs-24', 'ant-col-xl-8')
+    expect(
+      sections.compareDocumentPosition(uncovered) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(sections.querySelector('.ant-card-body')).toHaveStyle({ padding: '16px' })
+  })
+
+  it('from md leaves the card bodies at the AntD default padding', () => {
+    viewport(1280)
+    renderCoverage()
+    expect(cardOf('Sections').querySelector('.ant-card-body')).not.toHaveStyle({
+      padding: '16px',
+    })
+  })
+
+  it('renders the skeleton in the same layout', () => {
+    viewport(320)
+    render(<TzCoverageSkeleton />)
+    const cols = [...document.querySelectorAll('.ant-card-small')].map((c) => c.closest('.ant-col'))
+    expect(cols).toHaveLength(4)
+    for (const col of cols) expect(col).toHaveClass('ant-col-xs-12', 'ant-col-md-6')
+  })
+})
+
+describe('TzCoverage: no ТЗ yet', () => {
+  const empty = overview({ sections: [], uncovered: [] })
+
+  it('shows the lead the empty-state actions the page passes', () => {
+    render(
+      <MemoryRouter>
+        <TzCoverage data={empty} isLead emptyActions={<button type="button">Import ТЗ</button>} />
+      </MemoryRouter>,
+    )
+    expect(screen.getByText('No ТЗ yet')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Import ТЗ' })).toBeInTheDocument()
+  })
+
+  it('shows a member no actions even when given some', () => {
+    render(
+      <MemoryRouter>
+        <TzCoverage
+          data={empty}
+          isLead={false}
+          emptyActions={<button type="button">Import ТЗ</button>}
+        />
+      </MemoryRouter>,
+    )
+    expect(screen.getByText('Your lead imports the ТЗ here. Check back later.')).toBeInTheDocument()
+    expect(screen.queryByRole('button')).toBeNull()
   })
 })
