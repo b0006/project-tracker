@@ -16,7 +16,7 @@ from sqlalchemy import select, update
 
 from src.core.config import Settings, settings
 from src.core.db import SessionLocal
-from src.core.errors import ForbiddenError, UnprocessableError
+from src.core.errors import ConflictError, ForbiddenError, UnprocessableError
 from src.models import DailyPost, DailyPostTicket, User
 from src.services import daily_service, user_service
 
@@ -278,20 +278,55 @@ async def test_the_day_turns_at_team_midnight(client, alice, login):
         assert r.status_code == 409, r.text
         assert r.json()["code"] == "stale_daily"
         assert r.json()["revision"] is None
-        # Tuesday's post has that revision, so the message names the day turn.
-        assert "new team day" in r.json()["detail"]
-        # Reloaded: no revision for a new day, so it creates Wednesday's post.
+        assert r.json()["detail"].startswith("That revision is not today's daily")
+        # Reloaded: no revision for a new day, so it creates Wednesday's post, one revision
+        # above Tuesday's (R3 IN-03: monotonic across days).
         r = await _put(client, auth, progress="Early Wednesday")
         assert r.status_code == 200, r.text
         wednesday = r.json()
         assert wednesday["day"] == "2026-11-11"
-        assert wednesday["revision"] == 1 and wednesday["id"] != tuesday["id"]
+        assert wednesday["revision"] == 2 and wednesday["id"] != tuesday["id"]
         me = (await client.get("/api/v1/daily/me", headers=auth)).json()
         assert me["day"] == "2026-11-11" and me["post"]["id"] == wednesday["id"]
 
     assert await _posts() == [
         (alice.id, TUESDAY, "Late Tuesday", "", "", 1),
-        (alice.id, date(2026, 11, 11), "Early Wednesday", "", "", 1),
+        (alice.id, date(2026, 11, 11), "Early Wednesday", "", "", 2),
+    ]
+
+
+async def test_a_stale_revision_from_an_earlier_day_never_overwrites_todays_post(
+    client, alice, login
+):
+    """R3 IN-03: Tuesday's post is revision 1, so Wednesday's starts at 2. A PUT (or an MCP
+    confirm) still holding Tuesday's 1 on Wednesday is 409 `stale_daily` and leaves
+    Wednesday's text alone, instead of matching Wednesday's post by number."""
+    with _travel(_at_utc(20, 59)):  # 23:59 Moscow, Tuesday
+        auth = await login(client, alice.username)
+        assert (await _put(client, auth, progress="Late Tuesday")).json()["revision"] == 1
+
+    with _travel(_at_utc(21, 0)):  # 00:00 Moscow, Wednesday
+        wednesday = (await _put(client, auth, progress="Wednesday", help="Kept")).json()
+        assert wednesday["revision"] == 2
+        r = await _put(client, auth, progress="Stale Tuesday edit", revision=1)
+        assert r.status_code == 409, r.text
+        assert (r.json()["code"], r.json()["revision"]) == ("stale_daily", 2)
+
+    async with SessionLocal() as db:
+        with pytest.raises(ConflictError) as raised:
+            await daily_service.save_my_post(
+                db,
+                actor=alice,
+                progress="Stale MCP confirm",
+                blocker=None,
+                help_=None,
+                revision=1,
+                now=_at_utc(21, 1),
+            )
+    assert raised.value.code == "stale_daily"
+    assert await _posts() == [
+        (alice.id, TUESDAY, "Late Tuesday", "", "", 1),
+        (alice.id, date(2026, 11, 11), "Wednesday", "", "Kept", 2),
     ]
 
 
@@ -303,21 +338,20 @@ async def test_a_revision_with_no_post_today_is_stale_and_saves_nothing(client, 
         body = r.json()
         assert body["code"] == "stale_daily"
         assert body["revision"] is None
-        # No earlier post at all: no day turned, so the message is neutral (R2 IN-03).
-        assert "new team day" not in body["detail"]
-        assert body["detail"].startswith("There is no daily for today to edit.")
+        # One neutral message whatever the revision (R3 IN-02).
+        assert body["detail"].startswith("That revision is not today's daily")
         assert await _posts() == []
         r = await _put(client, auth, progress="First of the day")
         assert r.status_code == 200, r.text
         assert r.json()["revision"] == 1
 
 
-@pytest.mark.parametrize("revision", [0, 2, 7])
-async def test_a_revision_that_no_earlier_post_has_gets_the_neutral_copy(
+@pytest.mark.parametrize("revision", [0, 1, 2, 7])
+async def test_any_revision_with_no_post_today_gets_the_one_neutral_copy(
     client, alice, login, revision
 ):
-    """R2 IN-03: the "new team day" copy only when the latest earlier post has that revision
-    (Tuesday's is 1); any other revision with no post today is the neutral 409."""
+    """R3 IN-02: with no post today, any sent revision (Tuesday's 1 or another number) gets the
+    same neutral 409, with `revision: null`."""
     with _travel(_at_utc(20, 59)):  # 23:59 Moscow, Tuesday
         auth = await login(client, alice.username)
         assert (await _put(client, auth, progress="Late Tuesday")).json()["revision"] == 1
@@ -327,8 +361,10 @@ async def test_a_revision_that_no_earlier_post_has_gets_the_neutral_copy(
         assert r.status_code == 409, r.text
         body = r.json()
         assert (body["code"], body["revision"]) == ("stale_daily", None)
-        assert "new team day" not in body["detail"]
-        assert body["detail"].startswith("There is no daily for today to edit.")
+        assert body["detail"] == (
+            "That revision is not today's daily (it may be from an earlier day). "
+            "Load today's daily, or post without a revision to start it."
+        )
     assert await _posts() == [(alice.id, TUESDAY, "Late Tuesday", "", "", 1)]
 
 

@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core import report_format
@@ -270,31 +270,27 @@ def _check_revision(row: DailyPost, revision: int | None) -> None:
         )
 
 
-async def _no_post_today_conflict(
-    db: AsyncSession, user_id: int, day: date, revision: int
-) -> ConflictError:
-    """A revision was sent and today has no post: 409 `stale_daily` with `revision: null`. Only
-    when the person's latest earlier post carries that revision does it say the team day turned
-    (the form was loaded before midnight); otherwise (a first post ever, or a made-up number) the
-    copy is neutral, so nobody is told about a day turn that never happened."""
-    latest = (
+# A revision was sent and today has no post. It cannot be today's (there is none), so it is an
+# earlier day's (loaded before the team day turned) or a made-up number: one neutral message.
+_NOT_TODAYS_REVISION = (
+    "That revision is not today's daily (it may be from an earlier day). "
+    "Load today's daily, or post without a revision to start it."
+)
+
+
+async def _next_first_revision(db: AsyncSession, user_id: int, day: date) -> int:
+    """The revision a new day's first post starts at: one above the person's highest revision on
+    any earlier post (1 for a first post ever). Revisions are monotonic per person across days,
+    so a revision loaded before midnight can never equal today's post's, and a stale edit from
+    an earlier day is 409 `stale_daily`, never a write over today's text (R3 IN-03)."""
+    highest = (
         await db.execute(
-            select(DailyPost.revision)
-            .where(DailyPost.user_id == user_id, DailyPost.day < day)
-            .order_by(DailyPost.day.desc())
-            .limit(1)
+            select(func.max(DailyPost.revision)).where(
+                DailyPost.user_id == user_id, DailyPost.day < day
+            )
         )
     ).scalar_one_or_none()
-    if latest is not None and latest == revision:
-        detail = (
-            "A new team day has started: the daily you loaded was an earlier day's. "
-            "Reload it, or send no revision to post today's."
-        )
-    else:
-        detail = (
-            "There is no daily for today to edit. Send no revision to post today's, or reload it."
-        )
-    return ConflictError("stale_daily", detail, extra={"revision": None})
+    return (highest or 0) + 1
 
 
 async def save_my_post(
@@ -313,9 +309,10 @@ async def save_my_post(
 
     Order: the content checks (`validate_post`), then the revision: with no post today the save
     creates it (revision 1) when no revision is sent, and a sent one is 409 `stale_daily` with
-    `revision: null` (its message names a day turn only when the person's latest earlier post
-    has that revision, otherwise it is neutral); editing needs the loaded
-    revision (422 `revision_required`, 409 `stale_daily` with the current `revision`).
+    `revision: null` and one neutral message; editing needs the loaded revision (422
+    `revision_required`, 409 `stale_daily` with the current `revision`). A new day's post
+    starts one above the person's highest earlier revision (`_next_first_revision`), so a
+    revision from an earlier day never matches today's post.
     `apply=False` runs the content checks and, when a revision is sent, the same stale check
     (a preview may leave the revision out), writes nothing and returns the would-be post with
     today's current revision (None while there is no post), so a caller can preview and then
@@ -339,7 +336,7 @@ async def save_my_post(
         if row is None:
             # It can only name an existing post, and there is none today: usually yesterday's,
             # loaded before the team day turned (D-10). Never copy yesterday's text into today.
-            raise await _no_post_today_conflict(db, actor.id, day, revision)
+            raise ConflictError("stale_daily", _NOT_TODAYS_REVISION, extra={"revision": None})
         _check_revision(row, revision)
 
     if not apply:
@@ -377,7 +374,7 @@ async def save_my_post(
             progress_md=texts["progress"],
             blocker_md=texts["blocker"],
             help_md=texts["help"],
-            revision=1,
+            revision=await _next_first_revision(db, actor.id, day),
             created_at=at,
             updated_at=at,
         )

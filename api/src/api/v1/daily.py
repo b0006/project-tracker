@@ -54,10 +54,10 @@ async def put_my_daily(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> DailyPost:
-    """Post or edit today's daily. The first save of the day creates it (revision 1) and sends
-    no revision; a revision with no post today is 409 `stale_daily` (body `revision: null`), and
-    its message says a new team day started only when your latest earlier post has that
-    revision (it was loaded before midnight). An edit needs the revision you loaded. A section
+    """Post or edit today's daily. The first save of the day sends no revision and creates it,
+    at one above your highest revision on any earlier day (1 for your first post ever), so a
+    revision from an earlier day never matches today's post; a revision with no post today is
+    409 `stale_daily` (body `revision: null`). An edit needs the revision you loaded. A section
     left out or null keeps today's text and `""` clears it; any other key is 422
     `invalid_input`."""
     post = await daily_service.save_my_post(
