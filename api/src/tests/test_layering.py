@@ -15,7 +15,10 @@ from __future__ import annotations
 
 import ast
 import importlib.util
+import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -122,6 +125,30 @@ def test_only_the_worker_imports_the_telegram_client(path: Path):
     tree = ast.parse(path.read_text(encoding="utf-8"))
     bad = [line for line, mod in _imported_modules(tree, path) if mod[:2] == TELEGRAM_CLIENT]
     assert not bad, f"{_rel(path)} imports integrations.telegram_client at lines {bad}"
+
+
+def test_the_api_processes_never_load_the_telegram_client_even_transitively():
+    """deploy IN-03: the api imports a few worker modules (runners, scheduler, health, jobs), so
+    the per-file rule above cannot see a client import that arrives through one of them. Load
+    every api entry point in a fresh interpreter and check the client module never loaded."""
+    probe = (
+        "import sys\n"
+        "import src.main, src.mcp_server.server, src.cli\n"
+        "loaded = sorted(m for m in sys.modules if m.startswith('src.'))\n"
+        "assert 'src.integrations.telegram_client' not in sys.modules, loaded\n"
+        "assert 'src.worker.telegram' not in sys.modules, loaded\n"
+        "assert 'src.worker.telegram_outbox' not in sys.modules, loaded\n"
+        "print('ok')\n"
+    )
+    r = subprocess.run(
+        [sys.executable, "-c", probe],
+        cwd=SRC.parent,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        env={**os.environ, "TELEGRAM_BOT_TOKEN": ""},
+    )
+    assert r.returncode == 0 and r.stdout.strip() == "ok", r.stderr[-2000:]
 
 
 def test_the_telegram_client_rule_sees_the_worker():
