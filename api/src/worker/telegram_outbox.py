@@ -37,7 +37,11 @@ by quiet hours, D-10, D-11, outbox HI-02, WR-02), then a DM chat. A part is sent
 Every outcome that describes Telegram ends the step: the next chats would only burn attempts.
 At most `TELEGRAM_SENDS_PER_TICK` messages a tick; nothing is claimed once `stop` is set or when
 less than a whole send (`SEND_TIMEOUT_SECONDS`) is left before the step's deadline, so a claimed
-unit always gets its send and its record (the record runs under `asyncio.shield`; outbox HI-01).
+unit always gets its send and its record (outbox HI-01). That cooperative deadline, and the
+lease recovery for a worker that died, are what keep a claimed row from staying `sending`:
+nothing cancels the step today (no `asyncio.timeout` wraps it, SIGTERM only sets `stop`). The
+record also runs under `asyncio.shield`, as defense in depth against a future hard cut of the
+step (R2-IN-04); it would not hold through an `asyncio.run` shutdown, which cancels every task.
 While `_hold_until` is in the future the step sends nothing. Claims, records, leases and
 `sent_at` use the real time (`_wall`, never before the tick's `now`; outbox WR-06).
 
@@ -194,8 +198,9 @@ async def send_step(
 ) -> int:
     """Send up to `TELEGRAM_SENDS_PER_TICK` digests; returns how many went out. `deadline` is on
     the clock of `worker.telegram` (`_clock`), the step's shared budget. A unit is claimed only
-    while a whole send (`SEND_TIMEOUT_SECONDS`) still fits before the deadline, and its record
-    runs shielded, so the step never leaves a claimed row `sending` (outbox HI-01)."""
+    while a whole send (`SEND_TIMEOUT_SECONDS`) still fits before the deadline, so the step never
+    leaves a claimed row `sending` (outbox HI-01); a worker that dies mid-send leaves it to the
+    lease recovery. The record is shielded only as defense in depth (R2-IN-04)."""
     from . import telegram as tg_worker  # the shared clock seam; imported late (it imports us)
 
     async with session_factory() as db:  # rows of a worker that died mid-send (A8)
