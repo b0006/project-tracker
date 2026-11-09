@@ -111,52 +111,60 @@ export const DailyPage = () => {
     />
   )
 
-  if (history) {
-    return (
-      <Flex vertical gap={24}>
-        <Flex justify="space-between" align="flex-start" gap={16} wrap>
-          <div style={{ minWidth: 0, flex: '1 1 auto' }}>
-            <DailyHistoryHeading user={person} skip={!personOk} />
-          </div>
-          {personSelect}
-        </Flex>
-        {personOk ? <DailyHistory key={person} user={person} /> : <HistoryNotFound />}
-      </Flex>
-    )
-  }
-
+  // One tree for both views, with the form always in the same place: it stays mounted (hidden)
+  // off today and on a person's history, so typed text survives Previous day, the date input,
+  // the Person history Select and a name link, and is still there back on today (U19 rules out
+  // a route guard; these moves stay on this page).
   return (
     <Flex vertical gap={24}>
       <Flex justify="space-between" align="flex-start" gap={16} wrap>
         <div style={{ minWidth: 0, flex: '1 1 auto' }}>
-          <Flex align="baseline" gap={8} wrap>
-            <Title level={3} style={{ margin: 0 }}>
-              Daily
-            </Title>
-            {data && (
-              // Every daily time in TEAM_TZ, the zone named once here (U12).
-              <Text type="secondary">
-                {formatDayShort(data.day)} · due {formatTeamTime(data.due_at, data.tz)}
-                {zone ? ` ${zone} time` : ''}
+          {history ? (
+            <DailyHistoryHeading user={person} skip={!personOk} />
+          ) : (
+            <>
+              <Flex align="baseline" gap={8} wrap>
+                <Title level={3} style={{ margin: 0 }}>
+                  Daily
+                </Title>
+                {data && (
+                  // Every daily time in TEAM_TZ, the zone named once here (U12).
+                  <Text type="secondary">
+                    {formatDayShort(data.day)} · due {formatTeamTime(data.due_at, data.tz)}
+                    {zone ? ` ${zone} time` : ''}
+                  </Text>
+                )}
+              </Flex>
+              <Text type="secondary" style={{ display: 'block', fontSize: token.fontSizeSM }}>
+                Progress, blockers and help, written once a day instead of a meeting. Mention
+                tickets as UL-41.
               </Text>
-            )}
-          </Flex>
-          <Text type="secondary" style={{ display: 'block', fontSize: token.fontSizeSM }}>
-            Progress, blockers and help, written once a day instead of a meeting. Mention tickets as
-            UL-41.
-          </Text>
+            </>
+          )}
         </div>
         {personSelect}
       </Flex>
-      {onToday && <PostDailyForm />}
-      {knownToday && (
-        <DayNavigator
-          day={asked && !bad ? asked : knownToday}
-          today={knownToday}
-          onChange={goToDay}
-        />
+      <div hidden={history || !onToday}>
+        <PostDailyForm />
+      </div>
+      {history ? (
+        personOk ? (
+          <DailyHistory key={person} user={person} />
+        ) : (
+          <HistoryNotFound />
+        )
+      ) : (
+        <>
+          {knownToday && (
+            <DayNavigator
+              day={asked && !bad ? asked : knownToday}
+              today={knownToday}
+              onChange={goToDay}
+            />
+          )}
+          <DailyDayView day={day} skip={bad || waiting} />
+        </>
       )}
-      <DailyDayView day={day} skip={bad || waiting} />
     </Flex>
   )
 }

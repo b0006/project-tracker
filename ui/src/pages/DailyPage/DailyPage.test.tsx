@@ -279,13 +279,26 @@ describe('DailyPage: days', () => {
     fireEvent.click(screen.getByRole('button', { name: /Previous day/ }))
     expect(location()).toBe('PUSH ?day=2026-11-08')
     expect(await screen.findByRole('heading', { level: 5, name: 'Yesterday' })).toBeInTheDocument()
-    expect(screen.queryByText('Your daily')).not.toBeInTheDocument()
+    // Off today the form is hidden (kept mounted, so typed text survives the move).
+    expect(screen.getByText('Your daily')).not.toBeVisible()
     expect(screen.queryByRole('textbox', { name: 'Progress' })).not.toBeInTheDocument()
     const mine = screen.getByRole('article', { name: 'Max' })
     expect(mine).toHaveTextContent('You')
     expect(screen.queryByRole('button', { name: /Save daily|Post daily/ })).not.toBeInTheDocument()
     expect(screen.getByText('No post that day')).toBeInTheDocument()
     expect(dayRequests()).toContain('?day=2026-11-08')
+  })
+
+  it('keeps unsaved text across Previous day, back on today', async () => {
+    renderPage(myDaily(null), post(), pastDay)
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Progress' }), {
+      target: { value: 'Не потерять' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /Previous day/ }))
+    expect(await screen.findByRole('heading', { level: 5, name: 'Yesterday' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Back to today' }))
+    expect(await screen.findByRole('textbox', { name: 'Progress' })).toHaveValue('Не потерять')
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument()
   })
 
   it('Back to today drops ?day= and brings the form back', async () => {
@@ -414,6 +427,18 @@ describe('DailyPage: person history', () => {
     expect(
       await screen.findByRole('heading', { level: 3, name: "Olya's dailies" }),
     ).toBeInTheDocument()
+  })
+
+  it('keeps unsaved text across a person history opened from a name link', async () => {
+    renderPage(myDaily(null), post(), dayView(), '/daily', olyaHistory)
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Help' }), {
+      target: { value: 'Нужен ревьюер' },
+    })
+    fireEvent.click(await screen.findByRole('link', { name: 'Olya' }))
+    expect(await screen.findByText('Пятница Оли')).toBeInTheDocument()
+    expect(screen.queryByRole('textbox', { name: 'Help' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('link', { name: 'Daily' }))
+    expect(await screen.findByRole('textbox', { name: 'Help' })).toHaveValue('Нужен ревьюер')
   })
 
   it('a post name link on the day view opens that history', async () => {
