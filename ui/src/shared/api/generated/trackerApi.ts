@@ -1284,6 +1284,14 @@ export type QueueCounts = {
   failed: number;
   pending: number;
 };
+export type TelegramOutboxStatus = {
+  enabled: boolean;
+  failed_24h: number;
+  linked_users: number;
+  pending: number;
+  sent_24h: number;
+  team_chat_bound: boolean;
+};
 export type WorkerHealth = {
   age_seconds: number | null;
   last_tick_ok: boolean | null;
@@ -1294,6 +1302,7 @@ export type GithubStatusResponse = {
   org: string;
   queue: QueueCounts;
   sweep_configured: boolean;
+  telegram: TelegramOutboxStatus;
   token_configured: boolean;
   unmapped_count: number;
   webhook_configured: boolean;

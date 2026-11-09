@@ -179,11 +179,27 @@ class EmailOutboxStatus(BaseModel):
     failed_24h: int
 
 
+class TelegramOutboxStatus(BaseModel):
+    """Telegram as of the response (D-24, D-31): counts and booleans only, never the bot token,
+    a chat id, a username or a message body (D-25). `enabled` is whether the server has a bot
+    token; `team_chat_bound` is a bound team chat that is not broken; `pending` is every row
+    still waiting; `sent_24h` and `failed_24h` cover the last 24 hours; `linked_users` counts
+    the active people (never the system account) whose Telegram is connected."""
+
+    enabled: bool
+    team_chat_bound: bool
+    pending: int
+    sent_24h: int
+    failed_24h: int
+    linked_users: int
+
+
 class GithubStatusResponse(BaseModel):
     """`GET /github/status` (lead only). Configuration is booleans only: never the webhook
     secret, the token, the hook id or a file path. `sweep_configured` needs the token, the hook
     id and the hook scope (D-23). `last_delivery` is the newest inbox row, a ping included.
-    `email` is the mail outbox (05.1, D-13): the backend name and counts only."""
+    `email` is the mail outbox (05.1, D-13): the backend name and counts only. `telegram` is the
+    Telegram outbox and linking (D-24): counts and booleans only."""
 
     org: str
     webhook_configured: bool
@@ -194,6 +210,7 @@ class GithubStatusResponse(BaseModel):
     unmapped_count: int
     last_delivery: LastDelivery | None
     email: EmailOutboxStatus
+    telegram: TelegramOutboxStatus
 
 
 # ── Scheduled jobs and recent deliveries (D-07, D-09) ────────────────────────────────────────

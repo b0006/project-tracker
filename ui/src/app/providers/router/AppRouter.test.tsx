@@ -49,6 +49,14 @@ const githubStatus = {
   unmapped_count: 0,
   last_delivery: null,
   email: { backend: 'console', pending: 0, sent_24h: 0, failed_24h: 0 },
+  telegram: {
+    enabled: false,
+    team_chat_bound: false,
+    pending: 0,
+    sent_24h: 0,
+    failed_24h: 0,
+    linked_users: 0,
+  },
 }
 
 const architecture = {

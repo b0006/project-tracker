@@ -2385,7 +2385,7 @@
         "type": "object"
       },
       "GithubStatusResponse": {
-        "description": "`GET /github/status` (lead only). Configuration is booleans only: never the webhook\nsecret, the token, the hook id or a file path. `sweep_configured` needs the token, the hook\nid and the hook scope (D-23). `last_delivery` is the newest inbox row, a ping included.\n`email` is the mail outbox (05.1, D-13): the backend name and counts only.",
+        "description": "`GET /github/status` (lead only). Configuration is booleans only: never the webhook\nsecret, the token, the hook id or a file path. `sweep_configured` needs the token, the hook\nid and the hook scope (D-23). `last_delivery` is the newest inbox row, a ping included.\n`email` is the mail outbox (05.1, D-13): the backend name and counts only. `telegram` is the\nTelegram outbox and linking (D-24): counts and booleans only.",
         "properties": {
           "email": {
             "$ref": "#/components/schemas/EmailOutboxStatus"
@@ -2410,6 +2410,9 @@
           "sweep_configured": {
             "title": "Sweep Configured",
             "type": "boolean"
+          },
+          "telegram": {
+            "$ref": "#/components/schemas/TelegramOutboxStatus"
           },
           "token_configured": {
             "title": "Token Configured",
@@ -2436,7 +2439,8 @@
           "queue",
           "unmapped_count",
           "last_delivery",
-          "email"
+          "email",
+          "telegram"
         ],
         "title": "GithubStatusResponse",
         "type": "object"
@@ -4800,6 +4804,45 @@
           "enabled"
         ],
         "title": "TelegramNotifyRequest",
+        "type": "object"
+      },
+      "TelegramOutboxStatus": {
+        "description": "Telegram as of the response (D-24, D-31): counts and booleans only, never the bot token,\na chat id, a username or a message body (D-25). `enabled` is whether the server has a bot\ntoken; `team_chat_bound` is a bound team chat that is not broken; `pending` is every row\nstill waiting; `sent_24h` and `failed_24h` cover the last 24 hours; `linked_users` counts\nthe active people (never the system account) whose Telegram is connected.",
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "failed_24h": {
+            "title": "Failed 24H",
+            "type": "integer"
+          },
+          "linked_users": {
+            "title": "Linked Users",
+            "type": "integer"
+          },
+          "pending": {
+            "title": "Pending",
+            "type": "integer"
+          },
+          "sent_24h": {
+            "title": "Sent 24H",
+            "type": "integer"
+          },
+          "team_chat_bound": {
+            "title": "Team Chat Bound",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "team_chat_bound",
+          "pending",
+          "sent_24h",
+          "failed_24h",
+          "linked_users"
+        ],
+        "title": "TelegramOutboxStatus",
         "type": "object"
       },
       "TelegramPartPreview": {
@@ -7773,7 +7816,7 @@
     },
     "/github/status": {
       "get": {
-        "description": "Lead only (D-07). Whether the worker is alive (heartbeat age in whole seconds, null when\nit never ran), whether the webhook secret, the token and the delivery sweep are configured\n(booleans only, never the values), the inbox counts, the newest delivery, the number of\nunmapped GitHub accounts, and the mail outbox (`email`, D-13): the backend the worker sends\nwith, the messages waiting, and those sent and failed in the last 24 hours. Counts only:\nnever the Resend key, an address or a body.",
+        "description": "Lead only (D-07). Whether the worker is alive (heartbeat age in whole seconds, null when\nit never ran), whether the webhook secret, the token and the delivery sweep are configured\n(booleans only, never the values), the inbox counts, the newest delivery, the number of\nunmapped GitHub accounts, and the mail outbox (`email`, D-13): the backend the worker sends\nwith, the messages waiting, and those sent and failed in the last 24 hours; and Telegram\n(`telegram`, D-24): whether it is on, whether a working team chat is bound, the same three\noutbox counts and how many people are linked. Counts only: never the Resend key, the bot\ntoken, an address, a chat id, a username or a body.",
         "operationId": "get_github_status",
         "responses": {
           "200": {

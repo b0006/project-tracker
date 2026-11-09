@@ -31,6 +31,9 @@ the REST handler owns the transaction.
 - `team_chat_status`, `create_team_chat_token`, `unbind_team_chat` (REST, lead only,
   `require_lead` first): the binding as the lead sees it (no ids), the `startgroup` link and the
   `/bindchat@bot` command, and Disconnect.
+- `status_counts` (the lead's `/github` Status card, D-24, D-31): whether Telegram is on, whether
+  a working team chat is bound, the outbox counts of the last 24 hours and how many people are
+  linked. Counts and booleans only; the caller has run `require_lead` already.
 
 Only the bind checks decide; every failed check gets the same "expired" reply, so the bot is no
 oracle on which check failed (D-15). Update text is never logged or echoed.
@@ -54,7 +57,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..core.config import settings
 from ..core.errors import RateLimitedError, ServiceUnavailableError
 from ..core.security import hash_secret
-from ..models import Notification, TelegramLinkToken, TelegramState, User
+from ..models import Notification, OutboundTelegram, TelegramLinkToken, TelegramState, User
 from ..models.telegram import TELEGRAM_LINK_PURPOSES
 from .authz import Actor, require_lead
 
@@ -418,6 +421,61 @@ async def supersede_tokens(db: AsyncSession, *, user_id: int, now: datetime) -> 
     for purpose in TELEGRAM_LINK_PURPOSES:
         await _supersede(db, user_id=user_id, purpose=purpose, now=now)
     await db.flush()
+
+
+# ── counts for the lead's status card (D-24, D-31) ──────────────────────────
+
+
+@dataclass(frozen=True)
+class TelegramCounts:
+    """Counts and booleans only: never the token, a chat id, a username or a body (D-25)."""
+
+    enabled: bool
+    team_chat_bound: bool
+    pending: int
+    sent_24h: int
+    failed_24h: int
+    linked_users: int
+
+
+async def status_counts(db: AsyncSession, *, now: datetime) -> TelegramCounts:
+    """The Telegram line of `GET /github/status`. No lead check here: the route calls it only
+    after `github_service.status` has run `require_lead`. Read-only (the state row is read, not
+    created). `team_chat_bound` means bound and not broken; `pending` counts the rows still
+    waiting (`pending` and `sending`); `sent_24h` counts by `sent_at` and `failed_24h` by
+    `created_at` in the last 24 hours; `linked_users` counts active, non-system users with a
+    bound chat."""
+    since = now - timedelta(hours=24)
+
+    async def _count(*where) -> int:
+        return (
+            await db.execute(select(func.count()).select_from(OutboundTelegram).where(*where))
+        ).scalar_one()
+
+    row = await db.get(TelegramState, 1)
+    linked = (
+        await db.execute(
+            select(func.count())
+            .select_from(User)
+            .where(
+                User.telegram_chat_id.is_not(None),
+                User.is_active.is_(True),
+                User.is_system.is_(False),
+            )
+        )
+    ).scalar_one()
+    return TelegramCounts(
+        enabled=telegram_enabled(),
+        team_chat_bound=(
+            row is not None and row.team_chat_id is not None and row.team_last_error is None
+        ),
+        pending=await _count(OutboundTelegram.status.in_(("pending", "sending"))),
+        sent_24h=await _count(OutboundTelegram.status == "sent", OutboundTelegram.sent_at > since),
+        failed_24h=await _count(
+            OutboundTelegram.status == "failed", OutboundTelegram.created_at > since
+        ),
+        linked_users=linked,
+    )
 
 
 # ── worker state ─────────────────────────────────────────────────────────────

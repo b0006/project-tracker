@@ -8,6 +8,7 @@ import {
   KeyOutlined,
   MailOutlined,
   ScheduleOutlined,
+  SendOutlined,
   UserSwitchOutlined,
   WarningOutlined,
 } from '@ant-design/icons'
@@ -92,6 +93,36 @@ const EmailLine = ({ email }: { email: GithubStatusResponse['email'] }) => {
   return (
     <Line icon={MailOutlined} color={token.colorSuccess}>
       {`Email: on. ${email.pending} waiting, ${email.sent_24h} sent in the last 24 h.`}
+    </Line>
+  )
+}
+
+/**
+ * The Telegram line (UI-SPEC "the Telegram line", D-24, D-31, T20), after the Email line. Off is a
+ * valid state (TG-04), so it is secondary, not a warning. Counts only: the server never sends a
+ * chat id, a username or a body.
+ */
+const TelegramLine = ({ telegram }: { telegram: GithubStatusResponse['telegram'] }) => {
+  const { token } = theme.useToken()
+  const linked = plural(telegram.linked_users, 'person', 'people')
+  if (!telegram.enabled) {
+    return (
+      <Line icon={SendOutlined} color={token.colorTextSecondary}>
+        Telegram: off. Telegram messages and team-chat posting wait until TELEGRAM_BOT_TOKEN is set
+        on the server.
+      </Line>
+    )
+  }
+  if (telegram.failed_24h > 0) {
+    return (
+      <Line icon={SendOutlined} color={token.colorError}>
+        {`Telegram: ${plural(telegram.failed_24h, 'message')} failed in the last 24 h. Check the worker logs. (${telegram.pending} waiting, ${telegram.sent_24h} sent, ${linked} linked.)`}
+      </Line>
+    )
+  }
+  return (
+    <Line icon={SendOutlined} color={token.colorSuccess}>
+      {`Telegram: on. ${linked} linked, team chat ${telegram.team_chat_bound ? 'connected' : 'not connected'}. ${telegram.pending} waiting, ${telegram.sent_24h} sent in the last 24 h.`}
     </Line>
   )
 }
@@ -191,6 +222,7 @@ const Lines = ({ status }: { status: GithubStatusResponse }) => {
         </Line>
       )}
       <EmailLine email={status.email} />
+      <TelegramLine telegram={status.telegram} />
     </Flex>
   )
 }
@@ -198,8 +230,8 @@ const Lines = ({ status }: { status: GithubStatusResponse }) => {
 /**
  * The GitHub page's Status card (UI-SPEC "GitHub page", Contract 7, D-07, D-23, D-24): whether
  * the worker is alive and whether the webhook, token and missed-delivery sweep are configured,
- * plus the queue, unmapped accounts and whether mail is going out (05.1 U33). It loads and fails
- * on its own. Lead-only on the server.
+ * plus the queue, unmapped accounts, whether mail is going out (05.1 U33) and whether Telegram is
+ * on (Phase 6, D-31). It loads and fails on its own. Lead-only on the server.
  */
 export const StatusCard = () => {
   const { data: status, isError, refetch } = useGetGithubStatusQuery(undefined, POLLING)
