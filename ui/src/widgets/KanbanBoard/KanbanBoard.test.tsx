@@ -92,6 +92,8 @@ const fetchMock = vi.fn()
 
 // The `/wip` answer for the next render; null answers 500, 'pending' never answers.
 let wipResponse: unknown = wipBody({ count: 0, limit: 5 })
+// The signed-in user (`GET /auth/me`); null answers 404, as in the tests that do not need one.
+let meResponse: unknown = null
 
 const serve = (patchResponse?: (body: Record<string, unknown>) => Response) => {
   fetchMock.mockImplementation(async (input: unknown) => {
@@ -101,6 +103,7 @@ const serve = (patchResponse?: (body: Record<string, unknown>) => Response) => {
       return patchResponse(JSON.parse(await req.clone().text()))
     }
     if (path === '/users') return json(200, USERS)
+    if (path === '/auth/me' && meResponse) return json(200, meResponse)
     if (path === '/wip') {
       if (wipResponse === 'pending') return new Promise<Response>(() => {})
       return wipResponse === null
@@ -153,6 +156,7 @@ const settle = () =>
 
 beforeEach(() => {
   wipResponse = wipBody({ count: 0, limit: 5 })
+  meResponse = null
   fetchMock.mockReset()
   vi.stubGlobal('fetch', fetchMock)
   setAccessToken(freshToken())
@@ -423,5 +427,99 @@ describe('KanbanBoard: full, over and over WIP (D-03, D-05, UI-SPEC U3-U5, §12)
     const header = headerOf('IN_REVIEW')
     expect(within(header).getByText('2')).toBeInTheDocument()
     expect(within(header).queryByRole('img')).toBeNull()
+  })
+})
+
+describe('KanbanBoard: the WIP warning toast (D-06, D-07, UI-SPEC §3, U6, U7)', () => {
+  const ACTOR = 'WIP warning: you now have 2 tickets in progress (limit 1). Finish or move one before starting another.'
+  const person = (user_id: number, name: string) => ({ kind: 'person', user_id, name, count: 2, limit: 1 })
+  const patches = () => fetchMock.mock.calls.filter(([req]) => (req as Request).method === 'PATCH')
+  const wipGets = () =>
+    fetchMock.mock.calls.filter(([req]) => new URL((req as Request).url).pathname.endsWith('/wip'))
+      .length
+  // The toast a line belongs to, with its lines in order.
+  const toastOf = async (firstLine: string) => {
+    const first = await screen.findByText(firstLine)
+    const toast = first.closest('.ant-message-notice') as HTMLElement
+    return { toast, lines: [...toast.querySelectorAll('.ant-flex > span')].map((l) => l.textContent) }
+  }
+
+  beforeEach(() => {
+    meResponse = USERS[0]
+  })
+
+  it('a move into IN_PROGRESS over my limit: one warning toast, the moved line first, nothing reverted', async () => {
+    serve((body) =>
+      json(200, { ...ticket(42, { status: body.status as never }), wip_warnings: [person(7, 'Olya')] }),
+    )
+    renderBoard([ticket(42)])
+    await settle()
+    await moveTo('Ticket 42', 'IN_PROGRESS')
+    const { toast, lines } = await toastOf('UL-42 → IN_PROGRESS')
+    expect(toast).toHaveClass('ant-message-notice-warning')
+    expect(lines).toEqual(['UL-42 → IN_PROGRESS', ACTOR])
+    expect(document.querySelectorAll('.ant-message-notice')).toHaveLength(1)
+    await settle()
+    // One PATCH to the new status and no undo request; the card's Select stays usable.
+    expect(patches()).toHaveLength(1)
+    expect(JSON.parse(await (patches()[0][0] as Request).clone().text())).toEqual({ status: 'IN_PROGRESS' })
+    expect(within(cardOf('Ticket 42')).getByRole('combobox')).toBeEnabled()
+  })
+
+  it('keeps the "Added to this week as mid-cycle work." suffix on line 1', async () => {
+    serve((body) =>
+      json(200, {
+        ...ticket(42, { status: body.status as never, cycle_key: '2026-W46', added_mid_cycle: true }),
+        wip_warnings: [person(7, 'Olya')],
+      }),
+    )
+    renderBoard([ticket(42)])
+    await settle()
+    await moveTo('Ticket 42', 'IN_PROGRESS')
+    const { lines } = await toastOf('UL-42 → IN_PROGRESS. Added to this week as mid-cycle work.')
+    expect(lines).toEqual(['UL-42 → IN_PROGRESS. Added to this week as mid-cycle work.', ACTOR])
+  })
+
+  it("several warnings: one toast, one line each, in the server's order (actor first)", async () => {
+    serve((body) =>
+      json(200, {
+        ...ticket(42, { status: body.status as never }),
+        wip_warnings: [person(7, 'Olya'), person(8, 'Ivan')],
+      }),
+    )
+    renderBoard([ticket(42)])
+    await settle()
+    await moveTo('Ticket 42', 'IN_PROGRESS')
+    const { lines } = await toastOf('UL-42 → IN_PROGRESS')
+    expect(lines).toEqual([
+      'UL-42 → IN_PROGRESS',
+      ACTOR,
+      'WIP warning: Ivan now has 2 tickets in progress (limit 1).',
+    ])
+    expect(document.querySelectorAll('.ant-message-notice')).toHaveLength(1)
+  })
+
+  it.each([
+    ['an empty list', { wip_warnings: [] }],
+    ['no field', {}],
+  ])('%s of warnings keeps the success toast', async (_label, extra) => {
+    serve((body) => json(200, { ...ticket(42, { status: body.status as never }), ...extra }))
+    renderBoard([ticket(42)])
+    await settle()
+    await moveTo('Ticket 42', 'IN_PROGRESS')
+    const { toast } = await toastOf('UL-42 → IN_PROGRESS')
+    expect(toast).toHaveClass('ant-message-notice-success')
+    expect(screen.queryByText(/WIP warning/)).not.toBeInTheDocument()
+  })
+
+  it('a move refetches GET /wip, so the counters show the next answer (U44)', async () => {
+    serve((body) => json(200, { ...ticket(42, { status: body.status as never }), wip_warnings: [] }))
+    renderBoard([1, 2, 3].map((id) => ticket(id, { status: 'IN_REVIEW' })).concat(ticket(42)))
+    expect(await within(headerOf('IN_REVIEW')).findByText('0 / 5')).toBeInTheDocument()
+    const before = wipGets()
+    wipResponse = wipBody({ count: 4, limit: 5 })
+    await moveTo('Ticket 42', 'IN_PROGRESS')
+    expect(await within(headerOf('IN_REVIEW')).findByText('4 / 5')).toBeInTheDocument()
+    expect(wipGets()).toBeGreaterThan(before)
   })
 })
