@@ -11,13 +11,15 @@ quiet hours that 06-09 adds, and no Friday job in the tick); REST calls and sign
 from __future__ import annotations
 
 import asyncio
+import logging
 import uuid
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
+import httpx
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 
 from src.core.config import settings
 from src.core.db import SessionLocal
@@ -26,9 +28,10 @@ from src.services import telegram_outbox_service, telegram_service
 from src.services.telegram_outbox_service import quiet_end
 from src.worker import loop
 from src.worker import telegram as tg_worker
+from src.worker import telegram_outbox as tg_outbox
 
 from .github_helpers import TEST_SECRET, URL, signed
-from .telegram_helpers import FakeBotApi, tg_client
+from .telegram_helpers import FakeBotApi, err, tg_client
 from .test_github_scenarios import _fixture
 from .test_reports import _travel
 
@@ -47,6 +50,8 @@ def _fresh_process_state(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(tg_worker, "_webhook_cleared", False)
     monkeypatch.setattr(tg_worker, "_getme_at", None)
     monkeypatch.setattr(tg_worker, "_conflict_warned_at", None)
+    monkeypatch.setattr(tg_outbox, "_hold_until", None)
+    monkeypatch.setattr(tg_outbox, "_token_warned_at", None)
     monkeypatch.setattr(settings, "WORKER_HEARTBEAT_PATH", str(tmp_path / "worker.heartbeat"))
     monkeypatch.setattr(settings, "PUBLIC_UI_URL", BASE)
 
@@ -356,3 +361,364 @@ async def test_interval_and_quiet_hours_are_rechecked_at_claim(
     async with SessionLocal() as db:
         row = await db.get(OutboundTelegram, waiting.id)
         assert (row.status, row.not_before, row.attempts) == ("pending", msk(12, 9), 0)
+
+
+# ── Every Bot API answer has its own outcome (D-09, D-12, A7, A8, A13, A25) ─────────────────
+
+
+async def _queue(client, auth, users: list[User], *, at=NOW) -> None:
+    """One `assigned` notice per user, in this order, fanned out into due `dm` rows."""
+    for user in users:
+        await _new_ticket(client, auth, assignees=[user.id], at=at, title=f"for {user.username}")
+    async with SessionLocal() as db:
+        await telegram_outbox_service.fanout(db, now=at, enabled=True)
+        await db.commit()
+
+
+async def _rows_of(user: User) -> list[OutboundTelegram]:
+    return [r for r in await dm_rows() if r.user_id == user.id]
+
+
+async def _signed_in(client, login, lead: User) -> dict:
+    with _travel(NOW):
+        return await login(client, lead.username)
+
+
+def _sends(api: FakeBotApi) -> int:
+    return len(api.bodies("sendMessage"))
+
+
+async def test_429_holds_the_whole_outbox_for_retry_after(client, lead, member, bob, login):
+    await seed_state()
+    await link(member, MEMBER_CHAT)
+    await link(bob, BOB_CHAT)
+    await _queue(client, await _signed_in(client, login, lead), [member, bob])
+    api = FakeBotApi()
+    api.answers["sendMessage"].append(err(429, "Too Many Requests: retry after 7", retry_after=7))
+
+    await tick(api)
+    assert _sends(api) == 1  # the step ended at the 429
+    (first,) = await _rows_of(member)
+    assert (first.status, first.attempts, first.last_error) == ("pending", 0, "http_429")
+    assert first.not_before == NOW + timedelta(seconds=7)
+    assert first.body_html is not None
+    (other,) = await _rows_of(bob)
+    assert (other.status, other.attempts) == ("pending", 0)
+
+    await tick(api, now=NOW + timedelta(seconds=6))
+    assert _sends(api) == 1  # held in memory, bob's chat included
+    await tick(api, now=NOW + timedelta(seconds=7))
+    assert _sends(api) == 3
+    assert {r.status for r in await dm_rows()} == {"sent"}
+
+
+async def test_403_skips_the_rows_unlinks_the_user_and_moves_on(
+    client, lead, member, bob, login, caplog: pytest.LogCaptureFixture
+):
+    caplog.set_level(logging.INFO)
+    await seed_state()
+    async with SessionLocal() as db:
+        (await db.get(User, member.id)).telegram_handle = "member_tg"
+        await db.commit()
+    await link(member, MEMBER_CHAT)
+    await link(bob, BOB_CHAT)
+    await _queue(client, await _signed_in(client, login, lead), [member, bob])
+    async with SessionLocal() as db:
+        bell_before = (await db.execute(select(func.count()).select_from(Notification))).scalar()
+    api = FakeBotApi()
+    api.answers["sendMessage"].append(err(403, "Forbidden: bot was blocked by the user"))
+
+    await tick(api)
+
+    (row,) = await _rows_of(member)
+    assert (row.status, row.last_error, row.body_html) == ("skipped", "http_403", None)
+    async with SessionLocal() as db:
+        user = await db.get(User, member.id)
+        assert user.telegram_chat_id is None and user.telegram_username is None
+        assert user.telegram_handle == "member_tg"
+        bell_after = (await db.execute(select(func.count()).select_from(Notification))).scalar()
+    assert bell_after == bell_before  # no bell notice about the unlink
+    # The next chat still went out in the same tick.
+    assert len(api.sent_to(BOB_CHAT)) == 1
+    lines = [r.getMessage() for r in caplog.records if "http_403" in r.getMessage()]
+    assert len(lines) == 1 and f"user {member.id}" in lines[0]
+    assert "Forbidden" not in caplog.text and str(MEMBER_CHAT) not in caplog.text
+
+
+async def test_401_holds_5_minutes_keeps_bodies_with_one_warning_an_hour(
+    client, lead, member, login, caplog: pytest.LogCaptureFixture
+):
+    caplog.set_level(logging.INFO)
+    await seed_state()
+    await link(member, MEMBER_CHAT)
+    await _queue(client, await _signed_in(client, login, lead), [member])
+    api = FakeBotApi()
+    api.answers["sendMessage"].extend(err(401, "Unauthorized") for _ in range(3))
+
+    await tick(api)
+    (row,) = await dm_rows()
+    assert (row.status, row.attempts, row.last_error) == ("pending", 0, "http_401")
+    assert row.body_html is not None
+    await tick(api, now=NOW + timedelta(minutes=4, seconds=59))
+    assert _sends(api) == 1
+    for minutes in (5, 10):
+        await tick(api, now=NOW + timedelta(minutes=minutes))
+    assert _sends(api) == 3
+    rejected = [r for r in caplog.records if "bot token rejected" in r.getMessage()]
+    assert [r.levelno for r in rejected] == [logging.WARNING, logging.INFO, logging.INFO]
+    assert "Unauthorized" not in caplog.text
+
+    await tick(api, now=NOW + timedelta(minutes=15))
+    (row,) = await dm_rows()
+    assert (row.status, row.attempts) == ("sent", 1)
+
+
+async def test_5xx_backoff_30s_2m_10m_30m_then_failed_with_the_body_null(
+    client, lead, member, login
+):
+    await seed_state()
+    await link(member, MEMBER_CHAT)
+    await _queue(client, await _signed_in(client, login, lead), [member])
+    api = FakeBotApi()
+    api.answers["sendMessage"].extend(err(503, "Service Unavailable") for _ in range(5))
+
+    at = NOW
+    waits = []
+    for _ in range(4):
+        await tick(api, now=at)
+        (row,) = await dm_rows()
+        assert row.status == "pending" and row.body_html is not None
+        waits.append(row.not_before - at)
+        at = row.not_before
+    assert waits == list(telegram_outbox_service.BACKOFF)
+    assert waits == [
+        timedelta(seconds=30),
+        timedelta(minutes=2),
+        timedelta(minutes=10),
+        timedelta(minutes=30),
+    ]
+    await tick(api, now=at)
+    (row,) = await dm_rows()
+    assert (row.status, row.attempts, row.last_error, row.body_html) == (
+        "failed",
+        5,
+        "http_503",
+        None,
+    )
+    await tick(api, now=at + timedelta(hours=1))
+    assert _sends(api) == 5
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        err(400, "Bad Request: can't parse entities"),
+        err(400, "Bad Request: group chat was upgraded", migrate_to_chat_id=-100123),
+    ],
+    ids=["400", "migrated"],
+)
+async def test_another_400_fails_at_once_and_is_never_retried(
+    client, lead, member, bob, login, answer
+):
+    await seed_state()
+    await link(member, MEMBER_CHAT)
+    await link(bob, BOB_CHAT)
+    await _queue(client, await _signed_in(client, login, lead), [member, bob])
+    api = FakeBotApi()
+    api.answers["sendMessage"].append(answer)
+
+    await tick(api)
+    (row,) = await _rows_of(member)
+    assert (row.status, row.attempts, row.body_html) == ("failed", 1, None)
+    assert len(api.sent_to(BOB_CHAT)) == 1  # a fault of that message only: the step goes on
+    await tick(api, now=NOW + timedelta(hours=2))
+    assert len(api.sent_to(MEMBER_CHAT)) == 1
+
+
+async def test_a_read_timeout_on_a_dm_is_retried(client, lead, member, login):
+    await seed_state()
+    await link(member, MEMBER_CHAT)
+    await _queue(client, await _signed_in(client, login, lead), [member])
+    api = FakeBotApi()
+    api.raises["sendMessage"].append(httpx.ReadTimeout)
+
+    await tick(api)
+    (row,) = await dm_rows()
+    assert (row.status, row.attempts, row.last_error) == ("pending", 1, "read")
+    assert row.not_before == NOW + telegram_outbox_service.BACKOFF[0]
+    await tick(api, now=row.not_before)
+    (row,) = await dm_rows()
+    assert (row.status, row.attempts) == ("sent", 2)
+    assert len(api.sent_to(MEMBER_CHAT)) == 2  # the rare duplicate, accepted for DMs (A7)
+
+
+async def _crash_between_claim_and_record(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def crashed(*args, **kwargs):  # the worker died after the send, before recording
+        return None
+
+    monkeypatch.setattr(telegram_outbox_service, "record_dm", crashed)
+
+
+async def test_an_expired_lease_goes_back_to_pending_and_is_sent(
+    client, lead, member, login, monkeypatch: pytest.MonkeyPatch
+):
+    await seed_state()
+    await link(member, MEMBER_CHAT)
+    await _queue(client, await _signed_in(client, login, lead), [member])
+    api = FakeBotApi()
+    real = telegram_outbox_service.record_dm
+    await _crash_between_claim_and_record(monkeypatch)
+    await tick(api)
+    (row,) = await dm_rows()
+    assert (row.status, row.attempts) == ("sending", 1)
+    assert row.lease_until == NOW + telegram_outbox_service.CLAIM_LEASE
+
+    monkeypatch.setattr(telegram_outbox_service, "record_dm", real)
+    await tick(api, now=NOW + timedelta(seconds=30))  # still leased
+    assert _sends(api) == 1
+    async with SessionLocal() as db:
+        assert await telegram_outbox_service.recover_expired_leases(db, now=NOW) == 0
+    await tick(api, now=NOW + telegram_outbox_service.CLAIM_LEASE)
+    (row,) = await dm_rows()
+    assert (row.status, row.attempts, row.lease_until) == ("sent", 2, None)
+    assert _sends(api) == 2
+
+
+async def test_a_lease_crash_loop_fails_the_row_after_five_attempts(
+    client, lead, member, login, monkeypatch: pytest.MonkeyPatch
+):
+    await seed_state()
+    await link(member, MEMBER_CHAT)
+    await _queue(client, await _signed_in(client, login, lead), [member])
+    api = FakeBotApi()
+    await _crash_between_claim_and_record(monkeypatch)
+    lease = telegram_outbox_service.CLAIM_LEASE
+    for k in range(telegram_outbox_service.MAX_ATTEMPTS):
+        await tick(api, now=NOW + k * lease)
+    assert _sends(api) == telegram_outbox_service.MAX_ATTEMPTS
+    await tick(api, now=NOW + telegram_outbox_service.MAX_ATTEMPTS * lease)
+    assert _sends(api) == telegram_outbox_service.MAX_ATTEMPTS  # no sixth send
+    (row,) = await dm_rows()
+    assert (row.status, row.last_error, row.body_html) == ("failed", "lease_expired", None)
+
+
+@pytest.mark.parametrize("change", ["unlinked", "dms_off", "deactivated"])
+async def test_a_stale_row_is_skipped_and_never_sent(client, lead, member, bob, login, change):
+    """Queued before the user unlinked, turned DMs off or was deactivated (Pitfall 19)."""
+    await seed_state()
+    await link(member, MEMBER_CHAT)
+    await link(bob, BOB_CHAT)
+    await _queue(client, await _signed_in(client, login, lead), [member, bob])
+    async with SessionLocal() as db:
+        if change == "unlinked":
+            await telegram_service.unlink_user(db, user_id=member.id, now=NOW, reason="settings")
+        else:
+            user = await db.get(User, member.id)
+            if change == "dms_off":
+                user.telegram_notify = False
+            else:
+                user.is_active = False
+        await db.commit()
+    api = FakeBotApi()
+
+    await tick(api)
+
+    assert api.sent_to(MEMBER_CHAT) == []
+    (row,) = await _rows_of(member)
+    assert (row.status, row.last_error, row.body_html) == ("skipped", "not_eligible", None)
+    assert len(api.sent_to(BOB_CHAT)) == 1
+
+
+async def test_one_tick_sends_at_most_sends_per_tick(client, lead, login, mk_user):
+    await seed_state()
+    users = [await mk_user(f"user{i:02d}", f"User {i}") for i in range(12)]
+    for i, user in enumerate(users):
+        await link(user, 6000 + i)
+    await _queue(client, await _signed_in(client, login, lead), users)
+    api = FakeBotApi()
+
+    await tick(api)
+    assert settings.TELEGRAM_SENDS_PER_TICK == 10
+    assert _sends(api) == 10
+    assert sorted(r.status for r in await dm_rows()) == ["pending"] * 2 + ["sent"] * 10
+    await tick(api, now=NOW + timedelta(seconds=5))
+    assert _sends(api) == 12
+
+
+class _SlowBotApi(FakeBotApi):
+    """Every `sendMessage` "takes" `cost` seconds on the step clock, and may set `stop`."""
+
+    def __init__(self, clock: list[float], cost: float, stop: asyncio.Event | None = None):
+        super().__init__()
+        self.clock, self.cost, self.stop = clock, cost, stop
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/sendMessage"):
+            self.clock[0] += self.cost
+            if self.stop is not None:
+                self.stop.set()
+        return super().__call__(request)
+
+
+async def test_the_step_deadline_stops_claiming(
+    client, lead, login, mk_user, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(settings, "TELEGRAM_STEP_DEADLINE_SECONDS", 15.0)
+    clock = [0.0]
+    monkeypatch.setattr(tg_worker, "_clock", lambda: clock[0])
+    await seed_state()
+    users = [await mk_user(f"user{i:02d}", f"User {i}") for i in range(5)]
+    for i, user in enumerate(users):
+        await link(user, 6100 + i)
+    await _queue(client, await _signed_in(client, login, lead), users)
+    api = _SlowBotApi(clock, cost=6.0)
+
+    await tick(api)
+    assert _sends(api) == 3  # at 0, 6 and 12 s; at 18 s nothing more is claimed
+    statuses = sorted(r.status for r in await dm_rows())
+    assert statuses == ["pending"] * 2 + ["sent"] * 3
+    assert {r.attempts for r in await dm_rows() if r.status == "pending"} == {0}
+
+
+async def test_a_set_stop_ends_the_send_step_between_units(client, lead, member, bob, login):
+    await seed_state()
+    await link(member, MEMBER_CHAT)
+    await link(bob, BOB_CHAT)
+    await _queue(client, await _signed_in(client, login, lead), [member, bob])
+    stop = asyncio.Event()
+    api = _SlowBotApi([0.0], cost=0.0, stop=stop)
+    tg = tg_client(api)
+    try:
+        sent = await tg_outbox.send_step(
+            SessionLocal, client=tg, now=NOW, stop=stop, deadline=tg_worker._clock() + 15
+        )
+    finally:
+        await tg.aclose()
+    assert sent == 1
+    assert sorted(r.status for r in await dm_rows()) == ["pending", "sent"]
+
+
+async def test_a_hanging_call_is_cut_at_10_seconds_and_recorded_as_retry(
+    client, lead, member, login, monkeypatch: pytest.MonkeyPatch
+):
+    assert tg_outbox.SEND_TIMEOUT_SECONDS == 10.0
+    monkeypatch.setattr(tg_outbox, "SEND_TIMEOUT_SECONDS", 0.05)
+    await seed_state()
+    await link(member, MEMBER_CHAT)
+    await _queue(client, await _signed_in(client, login, lead), [member])
+
+    class Hanging:
+        async def call(self, method, payload, **kwargs):
+            await asyncio.sleep(5)
+
+    sent = await tg_outbox.send_step(
+        SessionLocal,
+        client=Hanging(),
+        now=NOW,
+        stop=asyncio.Event(),
+        deadline=tg_worker._clock() + 15,
+    )
+    assert sent == 0
+    (row,) = await dm_rows()
+    assert (row.status, row.attempts, row.last_error) == ("pending", 1, "timeout")
+    assert row.not_before == NOW + telegram_outbox_service.BACKOFF[0]

@@ -4,8 +4,10 @@ No test talks to Telegram: every `TelegramClient` in the tests is built by `tg_c
 `FakeBotApi` routes by the method name (the last URL path segment), remembers every JSON body
 in `calls`, serves queued `answers` per method first, then a default answer: `getMe` names the
 bot `ulbi_test_bot` (privacy mode on), `getUpdates` serves `updates` from the requested offset,
-`deleteWebhook` and `sendMessage` succeed. `fail_all` answers 500 to every method and
-`raise_all` raises `httpx.ConnectError` for every request.
+`deleteWebhook` and `sendMessage` succeed. `fail_all` answers 500 to every method,
+`raise_all` raises `httpx.ConnectError` for every request, `answer_all` (a function that builds
+a response) answers every method with it, and `raises` queues a transport error class per
+method (e.g. `httpx.ReadTimeout` for the next `sendMessage`).
 
 The update builders return Bot API `Update` dicts. A private chat's id equals its user's id.
 """
@@ -14,6 +16,7 @@ from __future__ import annotations
 
 import json
 from collections import defaultdict
+from collections.abc import Callable
 from typing import Any
 
 import httpx
@@ -35,6 +38,8 @@ class FakeBotApi:
         self.updates: list[dict[str, Any]] = []
         self.fail_all = False
         self.raise_all = False
+        self.answer_all: Callable[[], httpx.Response] | None = None
+        self.raises: dict[str, list[type[httpx.TransportError]]] = defaultdict(list)
         self.me: dict[str, Any] = {
             "id": BOT_ID,
             "is_bot": True,
@@ -53,6 +58,10 @@ class FakeBotApi:
             raise httpx.ConnectError("fake: connection refused", request=request)
         if self.fail_all:
             return err(500, "Internal Server Error")
+        if self.answer_all is not None:
+            return self.answer_all()
+        if self.raises[method]:
+            raise self.raises[method].pop(0)("fake: transport error", request=request)
         if self.answers[method]:
             return self.answers[method].pop(0)
         if method == "getMe":
