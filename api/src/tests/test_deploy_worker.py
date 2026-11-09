@@ -780,3 +780,39 @@ def test_every_pipe_recipe_guards_the_final_newline_before_it_appends():
             guard = '[ -z "$(tail -c 1 "$f")" ] || printf "\\n" >> "$f"; '
             assert remote[: m.start()].endswith(guard), (key, remote)
     assert appends == 3, appends
+
+
+def _telegram_pipe() -> str:
+    [remote] = [r for k, r, s in _pipe_recipes() if k == "TELEGRAM_BOT_TOKEN" and s]
+    return remote
+
+
+@needs_tools
+@pytest.mark.parametrize(
+    "token",
+    [
+        "123:short",  # too short a secret
+        f"{FAKE_TG_TOKEN}{FAKE_TG_TOKEN}",  # two tokens glued together during a rotation
+        "123456:test-only-not-a-real-bot-$token",  # Compose would expand it
+        "123456:test-only-not-a-real-bot-tok#en",  # Compose would cut it
+        'abc:"test-only-not-a-real-bot-token"',
+        "",
+    ],
+    ids=["short", "two-tokens", "dollar", "hash", "quoted", "empty"],
+)
+def test_the_telegram_pipe_refuses_a_value_that_is_not_one_bot_token(tmp_path: Path, token: str):
+    """IN-01: the old `[0-9]*:?*` glob accepted two glued tokens and values Compose mangles."""
+    env = "JWT_SECRET=x\nTELEGRAM_BOT_TOKEN=old_value\n"
+    r, env_file, calls = _run_pipe(
+        tmp_path, _telegram_pipe(), token, release="RELEASE=20261109-120000-abc1234\n", env=env
+    )
+    assert r.returncode != 0 and r.stdout.strip() == "Not a bot token", r
+    assert env_file.read_text(encoding="utf-8") == env
+    assert calls == []
+
+
+def test_the_telegram_pipe_refuses_a_token_file_that_is_not_mode_600():
+    [block] = [b for b in _readme_blocks() if "~/.ulbi/telegram-key" in b and "ssh" in b]
+    check = block.index('if [ "$(stat -f %Lp ~/.ulbi/telegram-key)" = 600 ]; then')
+    assert check < block.index("tr -d '[:space:]' < ~/.ulbi/telegram-key")
+    assert 'else echo "First: chmod 600 ~/.ulbi/telegram-key"; fi' in block
