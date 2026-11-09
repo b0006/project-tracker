@@ -430,25 +430,30 @@ describe('DayNavigator', () => {
     expect(onChange).toHaveBeenLastCalledWith('2026-11-10')
   })
 
-  it('has a date input labelled Day, min 2000-01-01 and max = today, that commits on blur', () => {
+  it('has a date input labelled Day, min 2000-01-01 and max = today, that commits a picked day at once', () => {
     const onChange = renderNav('2026-11-10')
     const input = screen.getByLabelText('Day')
     expect(input).toHaveAttribute('type', 'date')
     expect(input).toHaveAttribute('min', '2000-01-01')
     expect(input).toHaveAttribute('max', '2026-11-10')
     expect(input).toHaveValue('2026-11-10')
+    // A day picked from the native calendar: a change, and focus stays on the input (no blur).
     fireEvent.change(input, { target: { value: '2026-11-03' } })
-    // Typing alone never navigates.
-    expect(onChange).not.toHaveBeenCalled()
-    fireEvent.blur(input)
+    expect(onChange).toHaveBeenCalledTimes(1)
     expect(onChange).toHaveBeenCalledWith('2026-11-03')
   })
 
-  it('commits on Enter too', () => {
-    const onChange = renderNav('2026-11-10')
+  it('commits a valid day once: blur and Enter after the change push nothing more', () => {
+    const onChange = vi.fn()
+    const { rerender } = render(
+      <DayNavigator day="2026-11-10" today="2026-11-10" onChange={onChange} />,
+    )
     const input = screen.getByLabelText('Day')
     fireEvent.change(input, { target: { value: '2026-11-04' } })
+    // The page puts the committed day on screen.
+    rerender(<DayNavigator day="2026-11-04" today="2026-11-10" onChange={onChange} />)
     fireEvent.keyDown(input, { key: 'Enter' })
+    fireEvent.blur(input)
     expect(onChange).toHaveBeenCalledTimes(1)
     expect(onChange).toHaveBeenCalledWith('2026-11-04')
   })
@@ -465,12 +470,23 @@ describe('DayNavigator', () => {
     expect(onChange).not.toHaveBeenCalled()
   })
 
+  it('moves from the day last sent when the page has not put it on screen yet', () => {
+    // The page's navigation may land after the next event: `day` is still the old one here.
+    const onChange = renderNav('2026-11-10')
+    const input = screen.getByLabelText('Day')
+    fireEvent.change(input, { target: { value: '2026-11-05' } })
+    fireEvent.blur(input)
+    fireEvent.click(screen.getByRole('button', { name: /Previous day/ }))
+    expect(onChange.mock.calls).toEqual([['2026-11-05'], ['2026-11-04']])
+  })
+
   it.each(['', '2026-11-11', '1999-12-31', '0202-11-10'])(
     'puts the day on screen back for %j and navigates nowhere',
     (value) => {
       const onChange = renderNav('2026-11-08')
       const input = screen.getByLabelText('Day')
       fireEvent.change(input, { target: { value } })
+      expect(onChange).not.toHaveBeenCalled()
       fireEvent.blur(input)
       expect(onChange).not.toHaveBeenCalled()
       expect(input).toHaveValue('2026-11-08')

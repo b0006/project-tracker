@@ -351,11 +351,22 @@ describe('DailyPage: days', () => {
     renderPage(myDaily(null), post(), pastDay)
     const input = await screen.findByLabelText('Day')
     expect(input).toHaveAttribute('max', '2026-11-09')
+    // A day picked from the native calendar navigates at once, with no blur.
     fireEvent.change(input, { target: { value: '2026-11-08' } })
-    // Only a finished value navigates (blur or Enter), never each keystroke.
-    expect(location()).not.toBe('PUSH ?day=2026-11-08')
-    fireEvent.blur(input)
     expect(location()).toBe('PUSH ?day=2026-11-08')
+    expect(await screen.findByRole('heading', { level: 5, name: 'Yesterday' })).toBeInTheDocument()
+  })
+
+  it('pushes once per move: a typed day, then blur and Previous day, lands the day before it', async () => {
+    renderPage(myDaily(null), post(), pastDay)
+    const input = await screen.findByLabelText('Day')
+    fireEvent.change(input, { target: { value: '2026-11-05' } })
+    expect(location()).toBe('PUSH ?day=2026-11-05')
+    // Clicking Previous day blurs the input first.
+    fireEvent.blur(input)
+    fireEvent.click(screen.getByRole('button', { name: /Previous day/ }))
+    expect(location()).toBe('PUSH ?day=2026-11-04')
+    expect(input).toHaveValue('2026-11-04')
   })
 
   it.each(['2026-13-40', 'x', '2026-11-20', '0202-11-08', '1999-12-31'])(
