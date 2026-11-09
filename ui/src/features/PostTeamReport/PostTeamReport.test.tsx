@@ -35,11 +35,13 @@ const PART_1 = 'Еженедельный отчёт · 2026-W46 (9–13 нояб
 const PART_2 = '(2/2)\nПетя (@petya)\nСложности:\nНет'
 
 const BOUND = { enabled: true, bound: true, broken: false, chat_title: TITLE }
+const SHA = 'a'.repeat(64)
 
 const preview = (over: Partial<TeamTelegramPost> = {}): TeamTelegramPost => ({
   applied: false,
   cycle_key: CYCLE,
   chat_title: TITLE,
+  text_sha256: SHA,
   parts: [
     { text: PART_1, chars: 3912 },
     { text: PART_2, chars: 41 },
@@ -154,7 +156,7 @@ describe('PostTeamReportButton', () => {
       await screen.findByText(`Report sent to ${TITLE}. It arrives in a few seconds.`),
     ).toBeInTheDocument()
     expect(confirms()).toHaveLength(1)
-    expect(confirms()[0].body).toEqual({ cycle: CYCLE, confirm: true })
+    expect(confirms()[0].body).toEqual({ cycle: CYCLE, text_sha256: SHA, confirm: true })
     expect(onPosted).toHaveBeenCalledTimes(1)
     expect(onPosted.mock.calls[0][0]).toBe(TITLE)
     expect(Number.isNaN(Date.parse(onPosted.mock.calls[0][1] as string))).toBe(false)
@@ -308,7 +310,7 @@ describe('PostTeamReportButton: the confirm', () => {
     fireEvent.click(modal.getByRole('button', { name: 'Post 2 messages' }))
     await expectToast(`Report sent to ${TITLE}. It arrives in a few seconds.`)
     expect(confirms()).toHaveLength(1)
-    expect(confirms()[0].body).toEqual({ cycle: CYCLE, confirm: true })
+    expect(confirms()[0].body).toEqual({ cycle: CYCLE, text_sha256: SHA, confirm: true })
   })
 
   it('409 already_posted keeps the modal open with the Alert from the error and OK disabled', async () => {
@@ -377,6 +379,7 @@ describe('PostTeamReportButton: the confirm', () => {
       return json(
         200,
         preview({
+          text_sha256: 'b'.repeat(64),
           parts: [
             { text: PART_1, chars: 3912 },
             { text: PART_2, chars: 41 },
@@ -404,7 +407,7 @@ describe('PostTeamReportButton: the confirm', () => {
 
     fireEvent.click(ok)
     await expectToast(`Report sent to ${TITLE}. It arrives in a few seconds.`)
-    expect(confirms()).toHaveLength(2)
+    expect(confirms().map((r) => r.body?.text_sha256)).toEqual([SHA, 'b'.repeat(64)])
   })
 
   // AntD 6 ignores Esc, the mask and Cancel while `confirmLoading` is set, so the confirm's own

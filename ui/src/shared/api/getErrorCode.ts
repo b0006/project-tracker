@@ -114,6 +114,9 @@ const ERROR_COPY: Record<string, string> = {
   team_chat_broken: "The bot can't post to the team chat anymore. Connect the team chat again first.",
   // The confirm's text no longer matches the preview's `text_sha256` (review round 1 WR-03).
   report_changed: 'The report changed since the preview. Review it again.',
+  // A confirm without the preview's `text_sha256` (an old client, or a script that skipped the
+  // preview).
+  text_sha256_required: 'Preview the report first, then post it.',
   // The server's generic 422 for a request body or parameter it can't read.
   invalid_input: "Some of the values sent aren't valid. Check them and try again.",
 }

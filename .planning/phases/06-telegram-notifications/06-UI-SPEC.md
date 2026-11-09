@@ -321,6 +321,7 @@ Each code that reaches the UI gets exactly one static line here. The per-surface
 | `nothing_to_post` | Nobody has submitted a report for this week yet, so there's nothing to post. |
 | `team_chat_broken` | The bot can't post to the team chat anymore. Connect the team chat again first. |
 | `report_changed` | The report changed since the preview. Review it again. |
+| `text_sha256_required` | Preview the report first, then post it. (The UI always sends the preview's `text_sha256` with the confirm; review round 1 WR-03.) |
 | `rate_limited` | Unchanged (Too many attempts. Wait a few minutes and try again.) |
 
 ---

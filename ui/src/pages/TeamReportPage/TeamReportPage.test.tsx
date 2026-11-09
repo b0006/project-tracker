@@ -480,6 +480,7 @@ describe('TeamReportPage: Post to team chat', () => {
     applied: false,
     cycle_key: '2026-W46',
     chat_title: 'Еженедельные отчёты',
+    text_sha256: 'c'.repeat(64),
     parts: [{ text: TEAM_TEXT, chars: TEAM_TEXT.length }],
     submitted: 6,
     expected: 8,
@@ -522,7 +523,7 @@ describe('TeamReportPage: Post to team chat', () => {
     expect(await screen.findByText('6 of 8 submitted. Posting now leaves the others out.')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Post report' }))
     expect(await postedLine()).toBeInTheDocument()
-    expect(telegramPosts()[1].body).toEqual({ cycle: '2026-W46', confirm: true })
+    expect(telegramPosts()[1].body).toEqual({ cycle: '2026-W46', text_sha256: 'c'.repeat(64), confirm: true })
     // The confirm refetches the team chat status (Contract 1: TeamChat invalidated).
     await waitFor(() =>
       expect(requests.filter((r) => r.path === '/telegram/team-chat').length).toBeGreaterThanOrEqual(2),

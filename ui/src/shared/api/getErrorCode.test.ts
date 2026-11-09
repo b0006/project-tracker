@@ -79,6 +79,7 @@ const COPY: Record<string, string> = {
   nothing_to_post: "Nobody has submitted a report for this week yet, so there's nothing to post.",
   team_chat_broken: "The bot can't post to the team chat anymore. Connect the team chat again first.",
   report_changed: 'The report changed since the preview. Review it again.',
+  text_sha256_required: 'Preview the report first, then post it.',
 }
 
 describe('getErrorCode', () => {
@@ -159,6 +160,7 @@ describe('getErrorCode', () => {
       [409, 'nothing_to_post'],
       [409, 'team_chat_broken'],
       [409, 'report_changed'],
+      [422, 'text_sha256_required'],
     ] as const) {
       expect(getErrorCode({ status, data: { detail: 'x', code } })).toBe(code)
     }

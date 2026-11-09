@@ -43,7 +43,8 @@ interface Props {
   /**
    * The server's preview. The confirm names its `cycle_key`, never the page's live week: the
    * page's team report refetches on focus, so its week may move on while the modal is open
-   * (review round 1 WR-02). Its split parts are exactly what the chat gets (D-20, D-21).
+   * (review round 1 WR-02), and its `text_sha256`, so only the reviewed text is posted (WR-03).
+   * Its split parts are exactly what the chat gets (D-20, D-21).
    */
   preview: TeamTelegramPost
   onClose: () => void
@@ -96,7 +97,13 @@ export const PostTeamReportModal = ({
     setConfirming(true)
     try {
       const result = await postReport({
-        teamTelegramPostRequest: { cycle: preview.cycle_key, confirm: true },
+        // The preview's fingerprint: the server posts only the text the lead reviewed, and answers
+        // 409 report_changed when the report moved on (review round 1 WR-03).
+        teamTelegramPostRequest: {
+          cycle: preview.cycle_key,
+          text_sha256: preview.text_sha256,
+          confirm: true,
+        },
       }).unwrap()
       const chatTitle = result.chat_title ?? preview.chat_title
       onClose()
