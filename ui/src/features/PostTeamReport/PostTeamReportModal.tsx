@@ -78,7 +78,8 @@ export const PostTeamReportModal = ({
   const posted: PostedBy | null = conflict ?? preview.posted ?? null
   const title = chatName(preview.chat_title)
 
-  // Returned to onOk, so the OK button stays loading until the confirm lands.
+  // `confirmLoading` keeps OK loading until the confirm lands (a plain Modal ignores what onOk
+  // returns); the ref above stops a second press before that renders.
   const confirm = async () => {
     if (inFlight.current || posted || n === 0) return
     inFlight.current = true
@@ -121,7 +122,7 @@ export const PostTeamReportModal = ({
           Post the {preview.cycle_key} report to {title}?
         </span>
       }
-      okText={n === 1 ? 'Post report' : `Post ${n} messages`}
+      okText={n > 1 ? `Post ${n} messages` : 'Post report'}
       cancelText="Cancel"
       okButtonProps={{ disabled: posted !== null || n === 0 }}
       confirmLoading={confirming}
@@ -131,8 +132,11 @@ export const PostTeamReportModal = ({
       onCancel={onClose}
     >
       <Flex vertical gap={16}>
+        {/* A preview with no parts has nothing to show or post (review round 1 IN-07). */}
         <Text type="secondary">
-          This is exactly what the chat gets, in {plural(n, 'message')}.
+          {n === 0
+            ? errorMessage('nothing_to_post')
+            : `This is exactly what the chat gets, in ${plural(n, 'message')}.`}
         </Text>
         {preview.submitted < preview.expected && (
           <Text>

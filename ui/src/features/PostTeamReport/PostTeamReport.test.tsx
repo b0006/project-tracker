@@ -232,6 +232,18 @@ describe('PostTeamReportButton: the preview', () => {
     }
   })
 
+  it('a preview with no parts says there is nothing to post and offers no post', async () => {
+    onPost = (body) => (body?.confirm ? undefined : json(200, preview({ parts: [] })))
+    renderButton()
+    fireEvent.click(postButton())
+    const modal = within(await dialog())
+    expect(
+      modal.getByText("Nobody has submitted a report for this week yet, so there's nothing to post."),
+    ).toBeInTheDocument()
+    expect(modal.queryByText(/0 messages/)).toBeNull()
+    expect(modal.getByRole('button', { name: 'Post report' })).toBeDisabled()
+  })
+
   it('6 of 8 submitted: says who is left out', async () => {
     onPost = (body) => (body?.confirm ? undefined : json(200, preview({ submitted: 6, expected: 8 })))
     renderButton()
