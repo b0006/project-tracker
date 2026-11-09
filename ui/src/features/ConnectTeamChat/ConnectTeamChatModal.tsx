@@ -66,6 +66,11 @@ interface Props {
    * closes a Change modal. The server's own clock on both sides: no browser clock skew.
    */
   boundBefore: string | null
+  /**
+   * When this opening started (browser clock, set by the opener's click). Only a `me` fetched
+   * since then decides whether a token is asked for (review round 1 IN-04).
+   */
+  openedAt: number
   onClose: () => void
 }
 
@@ -82,7 +87,7 @@ const isNewBinding = (chat: TeamChat | undefined, boundBefore: string | null) =>
  * by `TeamChatLine`; it shares the page's `GET /telegram/team-chat` cache entry, so the line turns
  * to the new chat as soon as the modal sees it.
  */
-export const ConnectTeamChatModal = ({ open, mode, boundBefore, onClose }: Props) => {
+export const ConnectTeamChatModal = ({ open, mode, boundBefore, openedAt, onClose }: Props) => {
   const { message } = App.useApp()
   const { token } = theme.useToken()
   const navigate = useNavigate()
@@ -93,13 +98,22 @@ export const ConnectTeamChatModal = ({ open, mode, boundBefore, onClose }: Props
   // closes the modal as usual.
   const pending = hasToken || flow.phase === 'expired'
 
-  // The own-link check (T17): only while open. Nothing else on this page reads `me`.
+  // The own-link check (T17): only while open. Nothing else on this page reads `me`. Every opening
+  // asks the server again, and the cached copy counts only once a fetch made since the opening has
+  // landed: a cached `me` may predate a /stop, and a token issued then would wait two minutes for
+  // a /bindchat the bot ignores (review round 1 IN-04).
   const {
-    data: me,
+    data: cachedMe,
+    fulfilledTimeStamp: meFetchedAt,
     isError: meError,
     isFetching: meFetching,
     refetch: refetchMe,
-  } = useGetTelegramMeQuery(undefined, { skip: !open, refetchOnFocus: true })
+  } = useGetTelegramMeQuery(undefined, {
+    skip: !open,
+    refetchOnFocus: true,
+    refetchOnMountOrArgChange: true,
+  })
+  const me = cachedMe && meFetchedAt !== undefined && meFetchedAt >= openedAt ? cachedMe : undefined
   // Polling runs only while waiting and keeps going when the tab is unfocused, because the lead
   // is in Telegram, not here; coming back to the tab checks at once (D-30).
   const {

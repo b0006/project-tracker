@@ -23,6 +23,8 @@ interface ModalState {
   open: boolean
   mode: ConnectTeamChatMode
   boundBefore: string | null
+  /** When this opening started (browser clock): the modal trusts only a `me` fetched since. */
+  openedAt: number
 }
 
 const LINK_STYLE = { paddingInline: 0, height: 'auto' } as const
@@ -48,12 +50,18 @@ export const TeamChatLine = ({ teamChat }: { teamChat: TeamChatQuery }) => {
     open: false,
     mode: 'connect',
     boundBefore: null,
+    openedAt: 0,
   })
   const [deleteTeamChat] = useDeleteTeamChatMutation()
   const { data: chat, isError, isFetching, refetch } = teamChat
 
   const openModal = (mode: ConnectTeamChatMode) =>
-    setModal({ open: true, mode, boundBefore: chat?.bound ? chat.bound_at : null })
+    setModal({
+      open: true,
+      mode,
+      boundBefore: chat?.bound ? chat.bound_at : null,
+      openedAt: Date.now(),
+    })
   const closeModal = useCallback(() => setModal((m) => ({ ...m, open: false })), [])
 
   // The Popconfirm's OK stays loading until this settles; the line refetches through the tag.
@@ -173,6 +181,7 @@ export const TeamChatLine = ({ teamChat }: { teamChat: TeamChatQuery }) => {
         open={modal.open}
         mode={modal.mode}
         boundBefore={modal.boundBefore}
+        openedAt={modal.openedAt}
         onClose={closeModal}
       />
     </>

@@ -547,6 +547,18 @@ describe('ConnectTeamChat: the modal', () => {
     expect(tokenPosts()).toHaveLength(1)
   })
 
+  it("each opening checks the lead's own link again: a /stop since the last opening gets no token", async () => {
+    renderLine()
+    const modal = await waitingModal()
+    fireEvent.click(footerClose(modal))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    // The lead sent /stop to the bot in the meantime; the cached `me` still says linked.
+    me = { ...LEAD_ME, linked: false, telegram_username: null, linked_at: null }
+    const again = await openModal()
+    expect(await within(again).findByText('Connect your own Telegram first.')).toBeInTheDocument()
+    expect(tokenPosts()).toHaveLength(1)
+  })
+
   it('reopening issues a fresh token', async () => {
     renderLine()
     const modal = await waitingModal()
