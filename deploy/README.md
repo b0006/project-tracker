@@ -280,12 +280,26 @@ $DC exec api python -m src.cli telegram-test --username <your username>
 
 It queues one fixed DM through the real outbox (no bell notice). It refuses an unknown name (`not_found`), the GitHub account (`system_user`), a deactivated account (`account_deactivated`), an account that has not linked Telegram (`telegram_not_linked`) or has messages off (`telegram_dms_off`), and exits 1 while Telegram is off. It follows the normal DM rules, so between 22:00 and 09:00 Moscow time, or within a minute of your last DM, it waits: run it in the daytime.
 
-**Bind the team chat** (lead, once). Your own Telegram must be linked first (above); the bot checks that the bind comes from it. On `/report/team` press **Connect team chat**; the modal holds a one-time token (30 minutes, single use) in two forms:
+**Bind the team chat** (lead, once). Your own Telegram must be linked first (above); the bot checks that the bind comes from it.
+
+**First check what «Еженедельные отчёты» is.** Open the chat's info page in Telegram: a group lists **members**, a channel lists **subscribers**. The bot binds a group, a supergroup or a forum topic, **never a channel**: Telegram's `startgroup` picker does not offer channels, and a command posted in a channel never reaches the bot (the worker does not take channel posts), so nothing happens anywhere, not even a log line. If it is a channel, bind its linked discussion group (the channel's settings → Discussion) or a separate group for the reports, and post there; posting to a channel itself is deferred ([ADR 0022](../docs/adr/0022-telegram-notifications.md) follow-ups). Record which it was (research A26).
+
+On `/report/team` press **Connect team chat**; the modal holds a one-time token (30 minutes, single use) in two forms:
 
 1. **Add the bot to a chat** (the `https://t.me/ulbi12_bot?startgroup=<token>` link): pick «Еженедельные отчёты»; Telegram adds the bot and posts `/start@ulbi12_bot <token>` there for you.
 2. Or add the bot yourself and send the copied command **`/bindchat@ulbi12_bot <token>`** in the chat, or inside the forum topic the reports should go to.
 
-Send it **as yourself, not as an anonymous admin**: an anonymous admin's message carries a placeholder sender, so the bind fails. The bot answers "This chat will receive the team's Friday report." and the modal closes. A failed bind answers nothing in the chat, by design (another sender, an anonymous admin, a used or expired token, a command for another bot, or a channel, which is not supported): press **Connect team chat** again for a new token. A group that Telegram upgrades to a supergroup keeps its binding. If the bot is removed from the chat, or the chat refuses a message, the Team chat line turns to "broken" until you bind again. **Disconnect** on the Team chat line unbinds.
+Send it **as yourself, not as an anonymous admin**: an anonymous admin's message carries a placeholder sender, so the bind fails. The bot answers "This chat will receive the team's Friday report." and the modal closes. A failed bind answers nothing in the chat, by design (no oracle for whoever else is in the group). The worker logs one INFO line per refused bind instead, with a reason code and the chat type only (no id, token or text): `telegram: team-chat bind refused: <reason> (<chat type>)`. Look for it in the box shell with `$DC logs --since 15m worker 2>&1 | grep "bind refused"`:
+
+| Reason | What happened | What to do |
+|---|---|---|
+| `not_a_group` | The command came from a private chat. | Send it in the group. |
+| `anonymous_sender` | Sent as an anonymous admin, or on behalf of a channel (`sender_chat`). | Turn off "Remain anonymous" for yourself, or send it from your own account. |
+| `dead_token` | The token was used, expired (30 minutes), replaced by a newer one, or mistyped. | Press **Connect team chat** again for a new token. |
+| `not_lead` | The token's issuer is no longer an active lead. | A current lead connects the chat. |
+| `sender_mismatch` | Sent from a Telegram account other than the one linked to the lead who pressed **Connect team chat**. | Send it from the linked account, or link this one in Settings first. |
+
+No line at all means the command never reached the bot: it was posted in a channel, addressed to another bot, or sent while the worker was down for more than a day (Telegram keeps updates for 24 hours). Press **Connect team chat** again for a new token. A group that Telegram upgrades to a supergroup keeps its binding. If the bot is removed from the chat, or the chat refuses a message, the Team chat line turns to "broken" until you bind again. **Disconnect** on the Team chat line unbinds.
 
 **Posting:** **Post to team chat** on `/report/team` (or the MCP tool `post_team_report`, which previews unless `confirm=true`) shows the exact messages, and **Post** sends them, 3 s apart. The same text twice for a week is refused; only the lead ever posts.
 
@@ -295,6 +309,7 @@ Send it **as yourself, not as an anonymous admin**: an anonymous admin's message
 - `telegram: getMe refused the bot token (http_401)` and `telegram: bot token rejected (http_401); DMs wait 5 minutes`: the token was revoked or mistyped. Messages are held (bodies kept, no attempt spent) until a good token is installed.
 - `telegram: throttled (http_429); the outbox waits N s`: Telegram's rate limit; the outbox resumes on its own.
 - `telegram: DM to user N refused (http_403): the user is unlinked`: that person blocked the bot; they connect again from Settings.
+- `telegram: team-chat bind refused: <reason> (<chat type>)` (INFO): a team-chat bind was refused; the table under "Bind the team chat" says why and what to do.
 - `telegram <poll|fanout|send> failed: <ExceptionClass>`: a Telegram step failed and was skipped; the rest of the worker carried on.
 
 **Turn it off or rotate the token.**
