@@ -6146,7 +6146,8 @@
         "type": "object"
       },
       "TeamSettingsPatch": {
-        "description": "Send the `revision` you loaded. In `wip`, a field set to null goes back to the env\ndefault and an absent one stays as it is; in `overrides`, `person_limit` null removes that\nperson's override. Loose like `PhaseNumInput`: a member gets 403 before any 422, and\n`team_settings_service` checks `type(v) is int` (so `true`, `1.0` and `\"2\"` are refused).",
+        "additionalProperties": false,
+        "description": "Send the `revision` you loaded. In `wip`, a field set to null goes back to the env\ndefault and an absent one stays as it is; in `overrides`, `person_limit` null removes that\nperson's override. Any other top-level key is 422 `invalid_input` (a typo never saves\nnothing silently). Loose like `PhaseNumInput`: a member gets 403 before any 422, and\n`team_settings_service` checks `type(v) is int` (so `true`, `1.0` and `\"2\"` are refused)\nand refuses the unknown keys this model lets through.",
         "properties": {
           "overrides": {
             "items": {
@@ -11163,7 +11164,7 @@
         ]
       },
       "patch": {
-        "description": "A lead changes the WIP limits with the `revision` they loaded: only the fields sent change,\nnull goes back to the env default (`wip`) or removes a personal limit (`overrides`). A member\nis 403 `forbidden` before any check of the body; no `revision` is 422 `revision_required`, an\nold one 409 `stale_settings` (body adds the current `revision`); a bad value is 422\n`invalid_wip_limit` (body adds `field`, `min`, `max`), a bad person 422\n`invalid_wip_override` (body adds `user_id`). A patch that changes nothing keeps the\nrevision; every change is kept in `history`.",
+        "description": "A lead changes the WIP limits with the `revision` they loaded: only the fields sent change,\nnull goes back to the env default (`wip`) or removes a personal limit (`overrides`). A member\nis 403 `forbidden` before any check of the body; a key other than `revision`, `wip` and\n`overrides` is 422 `invalid_input`; no `revision` is 422 `revision_required`, an\nold one 409 `stale_settings` (body adds the current `revision`); a bad value is 422\n`invalid_wip_limit` (body adds `field`, `min`, `max`), a bad person 422\n`invalid_wip_override` (body adds `user_id`). A patch that changes nothing keeps the\nrevision; every change is kept in `history`.",
         "operationId": "patch_team_settings",
         "requestBody": {
           "content": {

@@ -17,7 +17,7 @@ from collections.abc import Iterable
 from datetime import datetime
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, WithJsonSchema
+from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema
 
 from ..core.wip import BLOCKED_EXTRA_RANGE, PERSON_LIMIT_RANGE, REVIEW_LIMIT_RANGE
 from .ticket import TicketResponse
@@ -231,11 +231,21 @@ _OVERRIDES_PATCH_SCHEMA = {
 }
 
 
+def _closed_object(schema: dict[str, Any]) -> None:
+    """The model keeps unknown keys (`extra="allow"`) only so the service can refuse them after
+    the role check; the published contract is a closed object."""
+    schema["additionalProperties"] = False
+
+
 class TeamSettingsPatch(BaseModel):
     """Send the `revision` you loaded. In `wip`, a field set to null goes back to the env
     default and an absent one stays as it is; in `overrides`, `person_limit` null removes that
-    person's override. Loose like `PhaseNumInput`: a member gets 403 before any 422, and
-    `team_settings_service` checks `type(v) is int` (so `true`, `1.0` and `"2"` are refused)."""
+    person's override. Any other top-level key is 422 `invalid_input` (a typo never saves
+    nothing silently). Loose like `PhaseNumInput`: a member gets 403 before any 422, and
+    `team_settings_service` checks `type(v) is int` (so `true`, `1.0` and `"2"` are refused)
+    and refuses the unknown keys this model lets through."""
+
+    model_config = ConfigDict(extra="allow", json_schema_extra=_closed_object)
 
     revision: Annotated[Any, WithJsonSchema({"type": "integer"})] = None
     wip: Annotated[Any, WithJsonSchema(_WIP_PATCH_SCHEMA)] = None

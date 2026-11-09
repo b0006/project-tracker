@@ -34,6 +34,7 @@ HISTORY_LIMIT = 20
 SETTINGS_ID = 1
 OVERRIDE_FIELD_PREFIX = "override:"
 _OVERRIDE_KEYS = {"user_id", "person_limit"}
+_PATCH_KEYS = {"revision", "wip", "overrides"}
 # At most this many overrides per PATCH: the team is nine people, so a longer list is a client
 # bug, and an unbounded one could pass SQLite's bound-parameter limit (a 500, not a 422).
 MAX_OVERRIDES = 50
@@ -241,6 +242,15 @@ def _check_revision(revision: object, current: int) -> None:
         )
 
 
+def _check_keys(patch: dict) -> None:
+    """Only `revision`, `wip` and `overrides` at the top level: a typo (`wipp`, `override`) would
+    otherwise answer 200 with nothing saved. Runs after `require_lead` (D-18)."""
+    if not set(patch) <= _PATCH_KEYS:
+        raise UnprocessableError(
+            "invalid_input", "Send a JSON object with only revision, wip and overrides."
+        )
+
+
 def _shape(patch: dict) -> tuple[dict, list[dict]]:
     """`wip` an object with only the three known keys, `overrides` a list of
     `{user_id, person_limit}` objects; absent or null is "nothing to change"."""
@@ -325,10 +335,12 @@ async def _check_overrides(db: AsyncSession, overrides: list[dict]) -> None:
 async def update_settings(db: AsyncSession, *, actor: User, patch: dict) -> SettingsView:
     """A lead changes the WIP limits with the `revision` they loaded (D-01a..D-01c). In `wip` a
     value set to null goes back to the env default; in `overrides` a null `person_limit`
-    removes that person's limit. The order (RESEARCH Q7): role, revision, shapes, values, then
-    the diff. A patch that changes nothing writes nothing and keeps the revision; an effective
-    one writes one history row per changed field and bumps the revision once. Only flushes."""
+    removes that person's limit. The order (RESEARCH Q7): role, top-level keys, revision,
+    shapes, values, then the diff. A patch that changes nothing writes nothing and keeps the
+    revision; an effective one writes one history row per changed field and bumps the revision
+    once. Only flushes."""
     require_lead(actor)
+    _check_keys(patch)
     row = await _row(db)
     current = row.revision if row is not None else 1
     _check_revision(patch.get("revision"), current)

@@ -157,6 +157,7 @@ async def test_a_stored_person_limit_of_two_makes_two_in_progress_not_over(
         {"revision": "x"},
         {"overrides": "nope"},
         {"revision": 1, "wip": {"review_limit": 7}},
+        {"revision": 1, "wipp": {}},
     ],
 )
 async def test_a_member_learns_only_forbidden(client, member_auth, body):
@@ -219,10 +220,31 @@ async def test_each_limit_takes_its_range_and_refuses_the_rest(client, lead_auth
         {"overrides": [1]},
         {"overrides": [{"user_id": 1}]},
         {"overrides": [{"user_id": 1, "person_limit": 2, "extra": 1}]},
+        {"wipp": {"review_limit": 9}},
+        {"override": [{"user_id": 1, "person_limit": 2}]},
+        {"wip": {"review_limit": 9}, "colour": "red"},
     ],
 )
 async def test_a_body_of_the_wrong_shape_is_invalid_input(client, lead_auth, body):
     _refused(await _patch(client, lead_auth, {"revision": 1, **body}), 422, "invalid_input")
+    assert await _history_count() == 0
+
+
+async def test_an_unknown_top_level_key_is_refused_and_saves_nothing(client, lead_auth):
+    _refused(
+        await _patch(client, lead_auth, {"revision": 1, "wipp": {"review_limit": 9}}),
+        422,
+        "invalid_input",
+    )
+    # Even next to a valid change: nothing is saved and the revision stays.
+    _refused(
+        await _patch(client, lead_auth, {"revision": 1, "wip": {"review_limit": 9}, "x": 1}),
+        422,
+        "invalid_input",
+    )
+    body = await _settings(client, lead_auth)
+    assert body["revision"] == 1
+    assert body["wip"]["review_limit"] == 5
     assert await _history_count() == 0
 
 
