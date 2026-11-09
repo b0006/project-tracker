@@ -949,6 +949,34 @@
         "title": "DailyDayResponse",
         "type": "object"
       },
+      "DailyHintOut": {
+        "description": "One of the member's own Blocker texts from a daily of the report's cycle (D-15), on one\nline, with the `UL-n` keys it named. Shown next to «Сложности», never written into it.",
+        "properties": {
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "tickets": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tickets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "day",
+          "text",
+          "tickets"
+        ],
+        "title": "DailyHintOut",
+        "type": "object"
+      },
       "DailyHistoryResponse": {
         "description": "`GET /daily/history`: the posts of the days `from_day`..`to_day` (both included), newest\nday first. `user` is null for the team's history. `older` says whether a post exists before\n`from_day`; the next page passes `before = from_day`. No totals.",
         "properties": {
@@ -4874,6 +4902,14 @@
           },
           "cycle": {
             "$ref": "#/components/schemas/ReportCycleInfo"
+          },
+          "daily_hints": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DailyHintOut"
+            },
+            "title": "Daily Hints",
+            "type": "array"
           },
           "done": {
             "title": "Done",

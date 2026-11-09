@@ -608,6 +608,47 @@ describe('EditReport: regenerate, hints and resubmission', () => {
     expect(section('Сложности').value).toBe('')
   })
 
+  it('lists daily blockers between the blocked and GitHub hints, display only, never in the text', () => {
+    serve(() => undefined)
+    renderEditor(
+      report({
+        problems: '',
+        blocked_hints: [{ key: 'UL-21', title: 'Waiting for API access' }],
+        daily_hints: [
+          { day: '2026-11-10', text: 'жду контракт событий доски (UL-52)', tickets: ['UL-52'] },
+          { day: '2026-11-12', text: '<b>Нет доступа</b>', tickets: [] },
+        ],
+        github_hints: [{ text: 'PR #15: CI падает', url: null }],
+      }),
+    )
+    const blocked = screen.getByText('Your blocked tickets, in case they belong here:')
+    const daily = screen.getByText('From your dailies, in case they belong here:')
+    const github = screen.getByText('From GitHub, in case they belong here:')
+    expect(blocked.compareDocumentPosition(daily) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(daily.compareDocumentPosition(github) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+    const line = 'Tue, Nov 10 — жду контракт событий доски (UL-52)'
+    const row = screen.getByText(line)
+    expect(row).toHaveAttribute('title', line)
+    expect(row.closest('a')).toBeNull()
+    // React text, never markup.
+    expect(screen.getByText('Thu, Nov 12 — <b>Нет доступа</b>')).toBeInTheDocument()
+    // No Insert action: the only buttons are the editor's own.
+    expect(screen.queryByRole('button', { name: /insert/i })).not.toBeInTheDocument()
+
+    fireEvent.click(row)
+    expect(section('Сложности').value).toBe('')
+    expect(puts()).toHaveLength(0)
+  })
+
+  it('shows no daily hints block when there are none', () => {
+    serve(() => undefined)
+    renderEditor(report({ daily_hints: [] }))
+    expect(screen.queryByText('From your dailies, in case they belong here:')).not.toBeInTheDocument()
+    renderEditor()
+    expect(screen.queryByText('From your dailies, in case they belong here:')).not.toBeInTheDocument()
+  })
+
   it('renders GitHub hint text as text, never as markup', () => {
     serve(() => undefined)
     renderEditor(report({ github_hints: [{ text: '<b>PR #1</b>', url: null }] }))

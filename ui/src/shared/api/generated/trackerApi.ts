@@ -1675,6 +1675,11 @@ export type TicketRef = {
   key: string;
   title: string;
 };
+export type DailyHintOut = {
+  day: string;
+  text: string;
+  tickets: string[];
+};
 export type GithubHint = {
   text: string;
   url: string | null;
@@ -1690,6 +1695,7 @@ export type ReportSubmission = {
 export type ReportResponse = {
   blocked_hints: TicketRef[];
   cycle: ReportCycleInfo;
+  daily_hints?: DailyHintOut[];
   done: string;
   editable: boolean;
   generated_at: string | null;

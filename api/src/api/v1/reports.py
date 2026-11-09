@@ -25,6 +25,7 @@ from ...models import Cycle, User
 from ...schemas import (
     CreateDraftsRequest,
     CreateDraftsResponse,
+    DailyHintOut,
     GithubHint,
     MissingMember,
     ReportCycleInfo,
@@ -65,6 +66,9 @@ def report_to_response(view: report_service.ReportView) -> ReportResponse:
             TicketRef(key=format_ticket_key(tid), title=title) for tid, title in view.blocked_hints
         ],
         github_hints=[GithubHint(text=h.text, url=h.url) for h in view.github_hints],
+        daily_hints=[
+            DailyHintOut(day=h.day, text=h.text, tickets=list(h.tickets)) for h in view.daily_hints
+        ],
         generated_at=report.generated_at if report is not None else None,
         updated_at=report.updated_at if report is not None else None,
         submitted_at=report.submitted_at if report is not None else None,

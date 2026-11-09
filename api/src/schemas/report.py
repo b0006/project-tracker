@@ -37,6 +37,15 @@ class GithubHint(BaseModel):
     url: str | None
 
 
+class DailyHintOut(BaseModel):
+    """One of the member's own Blocker texts from a daily of the report's cycle (D-15), on one
+    line, with the `UL-n` keys it named. Shown next to «Сложности», never written into it."""
+
+    day: date
+    text: str
+    tickets: list[str]
+
+
 class ReportSubmission(BaseModel):
     version: int
     submitted_at: datetime
@@ -59,6 +68,7 @@ class ReportResponse(BaseModel):
     problems_hint: str
     blocked_hints: list[TicketRef]
     github_hints: list[GithubHint]
+    daily_hints: list[DailyHintOut] = []
     generated_at: datetime | None
     updated_at: datetime | None
     submitted_at: datetime | None

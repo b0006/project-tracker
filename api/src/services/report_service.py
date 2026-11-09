@@ -28,7 +28,7 @@ Rules:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -47,7 +47,7 @@ from ..models import (
     WeeklyReport,
     WeeklyReportSubmission,
 )
-from . import cycle_service, github_service
+from . import cycle_service, daily_service, github_service
 from .authz import Actor, require_lead
 
 PROBLEMS_HINT = (
@@ -106,6 +106,9 @@ class ReportView:
     problems_hint: str = PROBLEMS_HINT
     blocked_hints: list[tuple[int, str]] = field(default_factory=list)
     github_hints: list[GithubHint] = field(default_factory=list)
+    # The member's own Blocker texts from this cycle's dailies (D-15): hints next to «Сложности»,
+    # never written into it.
+    daily_hints: list[daily_service.DailyHintView] = field(default_factory=list)
     latest_submission: WeeklyReportSubmission | None = None
 
     @property
@@ -201,6 +204,17 @@ async def _github_hints(db: AsyncSession, user: User, now: datetime) -> list[Git
     return review + [
         GithubHint(report_format.CI_FAIL_HINT.format(n=r.number), r.url) for r in failing
     ]
+
+
+async def _daily_hints(
+    db: AsyncSession, user: User, cycle: Cycle
+) -> list[daily_service.DailyHintView]:
+    """The member's Blocker texts from the dailies of the cycle's seven team days, Monday to
+    Sunday (D-15; not the Monday-Friday planning range `first_last_day` shows)."""
+    monday, _ = first_last_day(cycle.iso_year, cycle.iso_week)
+    return await daily_service.blocker_hints(
+        db, user_id=user.id, first_day=monday, last_day=monday + timedelta(days=6)
+    )
 
 
 async def build_draft(
@@ -406,6 +420,7 @@ async def _view(
         status=_status_of(report, latest),
         blocked_hints=await _blocked_hints(db, user) if editable else [],
         github_hints=await _github_hints(db, user, now) if editable else [],
+        daily_hints=await _daily_hints(db, user, cycle) if editable else [],
         latest_submission=latest,
     )
 

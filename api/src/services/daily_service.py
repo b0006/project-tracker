@@ -464,6 +464,65 @@ async def blocker_mentions(
     return {ticket_id: mention for ticket_id, (_, mention) in newest.items()}
 
 
+# ── Blockers as Friday report hints (D-15: shown next to «Сложности», never written into it) ──
+
+
+@dataclass(frozen=True)
+class DailyHintView:
+    """One of the member's own non-blank Blocker texts, on one line, with the `UL-n` keys that
+    Blocker named (in ticket id order)."""
+
+    day: date
+    text: str
+    tickets: list[str]
+
+
+async def blocker_hints(
+    db: AsyncSession, *, user_id: int, first_day: date, last_day: date
+) -> list[DailyHintView]:
+    """`user_id`'s own posts in the team days `[first_day, last_day]` whose Blocker is not blank,
+    oldest day first. Read only: nothing here writes, and the report is never touched."""
+    posts = (
+        (
+            await db.execute(
+                select(DailyPost)
+                .where(
+                    DailyPost.user_id == user_id,
+                    DailyPost.day >= first_day,
+                    DailyPost.day <= last_day,
+                )
+                .order_by(DailyPost.day, DailyPost.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    posts = [p for p in posts if p.blocker_md.strip()]
+    if not posts:
+        return []
+    links = (
+        await db.execute(
+            select(DailyPostTicket.post_id, DailyPostTicket.ticket_id)
+            .where(
+                DailyPostTicket.post_id.in_([p.id for p in posts]),
+                DailyPostTicket.section == "blocker",
+            )
+            .order_by(DailyPostTicket.post_id, DailyPostTicket.ticket_id)
+        )
+    ).all()
+    keys: dict[int, list[str]] = {}
+    for post_id, ticket_id in links:
+        keys.setdefault(post_id, []).append(format_ticket_key(ticket_id))
+    return [
+        DailyHintView(
+            day=p.day,
+            text=report_format.one_line_title(p.blocker_md),
+            tickets=keys.get(p.id, []),
+        )
+        for p in posts
+    ]
+
+
 def _roster_order(u: User) -> tuple[str, str]:
     """Name order, the team views' roster order (copied, not imported: no service imports)."""
     return (u.name.casefold(), u.username.casefold())

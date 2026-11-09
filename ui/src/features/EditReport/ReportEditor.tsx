@@ -1,7 +1,7 @@
 import { useId, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { App, Button, Flex, Grid, Input, Typography, theme } from 'antd'
 import type { TextAreaRef } from 'antd/es/input/TextArea'
-import { PullRequestOutlined, SyncOutlined } from '@ant-design/icons'
+import { CarryOutOutlined, PullRequestOutlined, SyncOutlined } from '@ant-design/icons'
 import {
   useLazyGetMyReportQuery,
   useRegenerateReportMutation,
@@ -9,6 +9,7 @@ import {
   type ReportSections,
   type SubmitResult,
 } from '@/entities/Report'
+import { formatDayShort } from '@/entities/Daily'
 import { TicketKey } from '@/entities/Ticket'
 import { errorMessage, getErrorCode, getErrorKeys } from '@/shared/api'
 import { getRouteTicket } from '@/shared/const/router'
@@ -325,6 +326,8 @@ export const ReportEditor = ({ report, cycle, onReportChange, onReadOnly, ref }:
     problem?.code === 'unknown_ticket_keys' ? getErrorKeys(problem.error) : [],
   )
   const problemsMissing = problem?.code === 'problems_required' && values.problems.trim() === ''
+  // Optional in the generated type (an additive field): a missing list is no hints.
+  const dailyHints = latest.daily_hints ?? []
   const total = values.done.length + values.planned.length + values.problems.length
   const submitted = submittedLine(latest)
 
@@ -445,11 +448,37 @@ export const ReportEditor = ({ report, cycle, onReportChange, onReadOnly, ref }:
                 ))}
               </Flex>
             )}
-            {isProblems && latest.github_hints.length > 0 && (
+            {isProblems && dailyHints.length > 0 && (
               <Flex
                 vertical
                 gap={4}
                 style={{ marginTop: fieldError || latest.blocked_hints.length > 0 ? 8 : 16 }}
+              >
+                <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
+                  From your dailies, in case they belong here:
+                </Text>
+                {/* Display only (D-15): no Insert action, the member's text is never touched. */}
+                {dailyHints.map((h, i) => {
+                  const line = `${formatDayShort(h.day)} — ${h.text}`
+                  return (
+                    <Flex key={`${h.day}-${i}`} align="center" gap={8} style={{ minWidth: 0 }}>
+                      <CarryOutOutlined aria-hidden style={{ color: token.colorTextSecondary }} />
+                      <Text title={line} style={hintTextStyle}>
+                        {line}
+                      </Text>
+                    </Flex>
+                  )
+                })}
+              </Flex>
+            )}
+            {isProblems && latest.github_hints.length > 0 && (
+              <Flex
+                vertical
+                gap={4}
+                style={{
+                  marginTop:
+                    fieldError || latest.blocked_hints.length > 0 || dailyHints.length > 0 ? 8 : 16,
+                }}
               >
                 <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
                   From GitHub, in case they belong here:

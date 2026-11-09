@@ -106,6 +106,7 @@ from .phase import (
 from .report import (
     CreateDraftsRequest,
     CreateDraftsResponse,
+    DailyHintOut,
     GithubHint,
     MissingMember,
     ReportCycleInfo,
@@ -219,6 +220,7 @@ __all__ = [
     "CycleResponse",
     "DailyDayPerson",
     "DailyDayResponse",
+    "DailyHintOut",
     "DailyHistoryResponse",
     "DailyPost",
     "DailyPostTicket",
