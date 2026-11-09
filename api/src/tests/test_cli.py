@@ -478,3 +478,31 @@ async def test_telegram_test_dm_reaches_the_chat_on_the_next_worker_tick(
         (row,) = (await db.execute(select(OutboundTelegram))).scalars().all()
         assert (row.status, row.notification_id, row.body_html) == ("sent", None, None)
         assert (await db.execute(select(Notification.id))).first() is None
+
+
+@pytest.mark.parametrize(
+    ("now_msk", "due_msk", "reason"),
+    [
+        # R2-IN-09: the last DM went at 21:59; the interval pushes the test into the quiet
+        # hours, so it goes at 09:00 because of them, not because of the interval.
+        ("2026-11-11 21:59:30", "2026-11-12 09:00:00", "Quiet hours are on"),
+        ("2026-11-11 23:10:00", "2026-11-12 09:00:00", "Quiet hours are on"),
+        ("2026-11-11 12:00:00", "2026-11-11 12:00:40", "At most one message a minute"),
+        ("2026-11-11 08:59:30", "2026-11-11 09:00:10", "At most one message a minute"),
+    ],
+)
+def test_telegram_test_names_the_reason_the_message_waits(
+    now_msk, due_msk, reason, monkeypatch: pytest.MonkeyPatch
+):
+    from src import cli
+    from src.core.config import settings
+
+    monkeypatch.setattr(settings, "TELEGRAM_QUIET_HOURS", "22-09")
+    monkeypatch.setattr(settings, "TEAM_TZ", "Europe/Moscow")
+    msk = ZoneInfo("Europe/Moscow")
+    now, due = (
+        datetime.fromisoformat(v).replace(tzinfo=msk).astimezone(UTC) for v in (now_msk, due_msk)
+    )
+    message = cli._telegram_test_message("mira", now, due)
+    assert reason in message, message
+    assert due.astimezone(msk).strftime("%H:%M") in message

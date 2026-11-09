@@ -179,9 +179,12 @@ def _telegram_test_message(username: str, now: datetime, due: datetime) -> str:
     tz = ZoneInfo(settings.TEAM_TZ)
     at = due.astimezone(tz).strftime("%H:%M")
     quiet = telegram_service.quiet_hours_view()
-    if quiet is not None and telegram_outbox_service.quiet_end(
-        now, settings.TELEGRAM_QUIET_HOURS, tz
-    ):
+    # The quiet hours moved the send when `due` is the end of the window just before it, also
+    # when the one-a-minute interval is what pushed the send into the window (R2-IN-09).
+    window_end = telegram_outbox_service.quiet_end(
+        due - timedelta(microseconds=1), settings.TELEGRAM_QUIET_HOURS, tz
+    )
+    if quiet is not None and window_end == due:
         return (
             f"{queued} Quiet hours are on ({quiet.label}): the message waits until they end "
             f"and goes out at {at}."
