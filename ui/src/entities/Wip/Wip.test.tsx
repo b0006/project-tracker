@@ -1,0 +1,163 @@
+import { configureStore } from '@reduxjs/toolkit'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { App } from 'antd'
+import { Provider } from 'react-redux'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { authReducer } from '@/entities/User'
+import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
+import { formatTimestamp } from '@/shared/lib/formatTimestamp'
+import { WipHistoryPopover, wipLimitsSentence, type TeamSettingsChange } from '.'
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+
+const freshToken = () => {
+  const b64 = (o: object) => btoa(JSON.stringify(o)).replace(/=+$/, '')
+  return `${b64({ alg: 'none' })}.${b64({ exp: Math.floor(Date.now() / 1000) + 3600 })}.sig`
+}
+
+const ANDREW = { id: 1, name: 'Andrew' }
+
+const change = (
+  id: number,
+  field: string,
+  old_value: number | null,
+  new_value: number | null,
+  over: Partial<TeamSettingsChange> = {},
+): TeamSettingsChange => ({
+  id,
+  field,
+  old_value,
+  new_value,
+  changed_by: ANDREW,
+  changed_at: '2026-11-08T11:02:00Z',
+  subject_user: null,
+  ...over,
+})
+
+const fetchMock = vi.fn()
+const userGets = () =>
+  fetchMock.mock.calls.filter(([req]) => new URL((req as Request).url).pathname.endsWith('/users'))
+    .length
+
+const renderPopover = (history: TeamSettingsChange[]) => {
+  const store = configureStore({
+    reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
+    middleware: (gDM) => gDM().concat(rtkApi.middleware),
+  })
+  render(
+    <Provider store={store}>
+      <App>
+        <WipHistoryPopover history={history} />
+      </App>
+    </Provider>,
+  )
+}
+
+const openHistory = () => fireEvent.click(screen.getByRole('button', { name: 'History' }))
+
+beforeEach(() => {
+  fetchMock.mockReset()
+  fetchMock.mockImplementation(async (input: unknown) => {
+    const path = new URL((input as Request).url).pathname.replace(/^\/api\/v1/, '')
+    if (path === '/users') {
+      return json(200, [
+        { id: 3, username: 'ivan', name: 'Ivan', role: 'member', is_active: true },
+      ])
+    }
+    return json(404, { detail: 'nope', code: 'not_found' })
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  setAccessToken(freshToken())
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  clearAccessToken()
+})
+
+describe('wipLimitsSentence', () => {
+  it('reads the three limits as one line', () => {
+    expect(wipLimitsSentence({ person_limit: 1, blocked_extra: 1, review_limit: 5 })).toBe(
+      'WIP limits: 1 per person (+1 when blocked) · review queue 5',
+    )
+  })
+
+  it('leaves out the blocked part when the extra is 0', () => {
+    expect(wipLimitsSentence({ person_limit: 2, blocked_extra: 0, review_limit: 7 })).toBe(
+      'WIP limits: 2 per person · review queue 7',
+    )
+  })
+})
+
+describe('WipHistoryPopover', () => {
+  it('lists who changed which limit, newest first, with the app timestamp', async () => {
+    renderPopover([
+      change(4, 'wip_review_limit', 5, 7, { changed_at: '2026-11-08T14:02:00Z' }),
+      change(3, 'wip_person_limit', null, 2),
+      change(2, 'wip_blocked_extra', 1, null),
+      change(1, 'override:2', null, 2, { subject_user: { id: 2, name: 'Olya' } }),
+    ])
+    openHistory()
+    const rows = await screen.findAllByTestId('wip-history-row')
+    expect(rows.map((r) => r.firstElementChild?.textContent)).toEqual([
+      'Andrew changed review queue 5 → 7',
+      'Andrew changed per-person limit default → 2',
+      'Andrew changed extra when blocked 1 → default',
+      "Andrew changed Olya's limit none → 2",
+    ])
+    expect(rows[0].lastElementChild?.textContent).toBe(formatTimestamp('2026-11-08T14:02:00Z'))
+    // subject_user was there for every override row: the users list is never fetched.
+    expect(userGets()).toBe(0)
+  })
+
+  it("names an override target from the users list, else 'a teammate'", async () => {
+    renderPopover([change(2, 'override:3', 2, null), change(1, 'override:9', null, 3)])
+    openHistory()
+    expect(await screen.findByText("Andrew changed Ivan's limit 2 → none")).toBeInTheDocument()
+    expect(screen.getByText("Andrew changed a teammate's limit none → 3")).toBeInTheDocument()
+  })
+
+  it('says there are no changes yet when the history is empty', async () => {
+    renderPopover([])
+    openHistory()
+    expect(
+      await screen.findByText('No changes yet. The limits are the server defaults.'),
+    ).toBeInTheDocument()
+  })
+
+  it('ends a full history of 20 rows with a footer', async () => {
+    const rows = (n: number) =>
+      Array.from({ length: n }, (_, i) => change(n - i, 'wip_review_limit', 5 + i, 6 + i))
+    renderPopover(rows(20))
+    openHistory()
+    expect(await screen.findAllByTestId('wip-history-row')).toHaveLength(20)
+    expect(screen.getByText('Showing the last 20 changes.')).toBeInTheDocument()
+  })
+
+  it('shows no footer under 20 rows', async () => {
+    renderPopover([change(1, 'wip_review_limit', 5, 6)])
+    openHistory()
+    await screen.findAllByTestId('wip-history-row')
+    expect(screen.queryByText('Showing the last 20 changes.')).not.toBeInTheDocument()
+  })
+
+  it('renders names as text, never as markup', async () => {
+    const evil = '<img src=x onerror=alert(1)>'
+    renderPopover([change(1, 'wip_review_limit', 5, 6, { changed_by: { id: 1, name: evil } })])
+    openHistory()
+    expect(await screen.findByText(`${evil} changed review queue 5 → 6`)).toBeInTheDocument()
+    expect(document.querySelector('img[src="x"]')).toBeNull()
+  })
+
+  it('closes on Esc and gives focus back to the History link', async () => {
+    renderPopover([change(1, 'wip_review_limit', 5, 6)])
+    const link = screen.getByRole('button', { name: 'History' })
+    openHistory()
+    await screen.findAllByTestId('wip-history-row')
+    expect(link).toHaveAttribute('aria-expanded', 'true')
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+    await waitFor(() => expect(link).toHaveAttribute('aria-expanded', 'false'))
+    expect(link).toHaveFocus()
+  })
+})

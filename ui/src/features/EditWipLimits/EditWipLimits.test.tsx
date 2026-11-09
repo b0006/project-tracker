@@ -501,4 +501,34 @@ describe('WipLimitsControl', () => {
     await waitFor(() => expect(screen.queryByLabelText('Review queue')).not.toBeInTheDocument())
     expect(screen.getByRole('button', { name: 'Edit limits' })).toBeInTheDocument()
   })
+
+  it("opens the limit history from the member's line", async () => {
+    const history = [
+      {
+        id: 1,
+        field: 'wip_review_limit',
+        old_value: 5,
+        new_value: 7,
+        changed_by: { id: 1, name: 'Andrew' },
+        changed_at: '2026-11-08T11:02:00Z',
+        subject_user: null,
+      },
+    ]
+    serve(undefined, settings({ history }))
+    renderControl('member')
+    await screen.findByText('WIP limits: 1 per person (+1 when blocked) · review queue 5')
+    fireEvent.click(screen.getByRole('button', { name: 'History' }))
+    expect(await screen.findByText('Andrew changed review queue 5 → 7')).toBeInTheDocument()
+  })
+
+  it("puts History on the lead's card", async () => {
+    serve()
+    renderControl('lead')
+    await screen.findByLabelText('Per person')
+    const card = screen.getByText('WIP limits').closest('.ant-card') as HTMLElement
+    fireEvent.click(within(card).getByRole('button', { name: 'History' }))
+    expect(
+      await screen.findByText('No changes yet. The limits are the server defaults.'),
+    ).toBeInTheDocument()
+  })
 })
