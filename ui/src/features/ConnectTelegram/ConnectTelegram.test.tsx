@@ -237,12 +237,26 @@ describe('ConnectTelegram: loading, errors and the off and not-linked states', (
     expect(await screen.findByText('Get Telegram messages when work needs you.')).toBeInTheDocument()
     expect(
       screen.getByText(
-        "You'll get a message when you're assigned, mentioned or asked for a review, when a PR on your ticket has changes requested or failing CI, and for the Friday report reminder. Messages that arrive between 22:00–09:00 Moscow time wait until morning. The bell keeps everything either way.",
+        "You'll get a message when you're assigned, mentioned or asked for a review, when a PR on your ticket has changes requested or failing CI, and for the Friday report reminder. Messages that arrive between 22:00 and 09:00 Moscow time wait until the quiet hours end. The bell keeps everything either way.",
       ),
     ).toBeInTheDocument()
     const connect = await connectButton()
     expect(connect).toHaveClass('ant-btn-primary')
     expect(connect.querySelector('.anticon-send')).toBeInTheDocument()
+  })
+
+  it('a daytime window in another zone reads from its start, end and zone, not "morning"', async () => {
+    me = {
+      ...NOT_LINKED,
+      quiet_hours: { start: '13:00', end: '15:00', tz: 'America/New_York', label: '13:00–15:00 New York time' },
+    }
+    renderCard()
+    expect(
+      await screen.findByText(
+        /Messages that arrive between 13:00 and 15:00 New York time wait until the quiet hours end\./,
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/morning/)).not.toBeInTheDocument()
   })
 
   it('with quiet hours off (quiet_hours: null) the body promises no quiet hours', async () => {
@@ -460,7 +474,7 @@ describe('ConnectTelegram: linked, the switch, Disconnect and the handle hint', 
     const sw = await findSwitch()
     expect(sw).toBeChecked()
     expect(sw).toHaveAccessibleDescription(
-      'For assignments, mentions, review requests, blocked PRs and the Friday reminder. Quiet 22:00–09:00 Moscow time.',
+      'For assignments, mentions, review requests, blocked PRs and the Friday reminder. Quiet from 22:00 to 09:00 Moscow time.',
     )
   })
 

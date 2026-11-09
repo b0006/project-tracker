@@ -66,12 +66,22 @@ const ANNOUNCE: Partial<Record<Flow['phase'], string>> = {
 
 type FocusTarget = 'open' | 'switch' | 'connect'
 
+type QuietHours = NonNullable<TelegramMe['quiet_hours']>
+
+/** "Moscow time" from `Europe/Moscow`: the zone's last segment, as the server's `label` names it. */
+const zoneName = (tz: string) => `${(tz.split('/').pop() ?? tz).replace(/_/g, ' ')} time`
+
 // `quiet_hours` is null when the server has quiet hours off (TELEGRAM_QUIET_HOURS empty): then
 // messages go out at any hour, so the copy makes no quiet-hours promise at all (UI-SPEC, A19).
-const quietBetween = (q: TelegramMe['quiet_hours']) =>
-  q ? ` Messages that arrive between ${q.label} wait until morning.` : ''
+// The sentences are built from `start`/`end`/`tz`, not from the en-dash `label`, so they read
+// "between 22:00 and 09:00" and hold for a daytime window too (review round 1 WR-01).
+const quietBetween = (q: QuietHours | null) =>
+  q
+    ? ` Messages that arrive between ${q.start} and ${q.end} ${zoneName(q.tz)} wait until the quiet hours end.`
+    : ''
 
-const quietHelper = (q: TelegramMe['quiet_hours']) => (q ? ` Quiet ${q.label}.` : '')
+const quietHelper = (q: QuietHours | null) =>
+  q ? ` Quiet from ${q.start} to ${q.end} ${zoneName(q.tz)}.` : ''
 
 const notLinkedBody = (me: TelegramMe) =>
   `You'll get a message when you're assigned, mentioned or asked for a review, when a PR on your ticket has changes requested or failing CI, and for the Friday report reminder.${quietBetween(

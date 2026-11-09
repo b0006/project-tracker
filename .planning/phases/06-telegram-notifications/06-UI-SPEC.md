@@ -192,7 +192,7 @@ Voice (inherited): plain, short sentences in second person, with no exclamation 
 |---------|------|
 | Primary CTA (phase) | Everyone: **Connect Telegram** (Settings). Lead: **Post to team chat** (Team report) |
 | Empty state heading | (Settings, not linked) The card's lead line: **Get Telegram messages when work needs you.** |
-| Empty state body | You'll get a message when you're assigned, mentioned or asked for a review, when a PR on your ticket has changes requested or failing CI, and for the Friday report reminder. Messages that arrive between {quiet_hours} wait until morning (fallback: 22:00 and 09:00 Moscow time). The bell keeps everything either way. Action: **Connect Telegram** |
+| Empty state body | You'll get a message when you're assigned, mentioned or asked for a review, when a PR on your ticket has changes requested or failing CI, and for the Friday report reminder. Messages that arrive between {quiet_hours.start} and {quiet_hours.end} {zone} time wait until the quiet hours end (no such sentence when `quiet_hours` is null; review round 1 HI-01, WR-01). The bell keeps everything either way. Action: **Connect Telegram** |
 | Error state (each surface) | Alert error with a surface-specific title (below), body: Check your connection and try again. Action: a specific retry button. Never a bare "Error" |
 | Destructive confirmation | **Disconnect** (Telegram, Settings): Popconfirm, see the Settings table. **Disconnect** (team chat, Team report): Popconfirm, see the Team chat table. Posting the report is not destructive but cannot be unsent, so it is always behind the preview Modal |
 
@@ -213,7 +213,7 @@ Card title: **Telegram**.
 | Connected (detected while waiting) | Toast: Telegram connected. The polite live region says "Telegram connected" |
 | Linked: status line | `CheckCircleOutlined` (success) Connected as **@{telegram_username}** since {formatTimestamp(linked_at)}. Without a Telegram username: Connected since {date}. |
 | Linked: switch row | Switch (`aria-labelledby` → the label) + label **Send me Telegram messages** |
-| Linked: helper under the switch (12px secondary) | On: For assignments, mentions, review requests, blocked PRs and the Friday reminder. Quiet {quiet_hours} (fallback: from 22:00 to 09:00 Moscow time). Off: Telegram messages are off. You still get everything in the bell. |
+| Linked: helper under the switch (12px secondary) | On: For assignments, mentions, review requests, blocked PRs and the Friday reminder. Quiet from {quiet_hours.start} to {quiet_hours.end} {zone} time (left out when `quiet_hours` is null). Off: Telegram messages are off. You still get everything in the bell. |
 | Switch toggled: toast | Telegram messages on / Telegram messages off |
 | Switch failed | The switch returns to its saved value. Toast: `errorMessage(code)` (fallback: Couldn't save. Check your connection and try again.) |
 | Handle mismatch hint (12px secondary, `InfoCircleOutlined`; only when `handle_mismatch`) | Your profile says @{profile_handle}, but Telegram says @{telegram_username}. If your username changed, update it in Profile above. |
