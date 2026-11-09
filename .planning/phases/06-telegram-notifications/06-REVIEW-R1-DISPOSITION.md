@@ -253,3 +253,57 @@ R2 reviews: `06-REVIEW-R2-backend.md` (0C/0H/3W/9I), `06-REVIEW-R2-ui-docs.md` (
 
 **Fixer A2 (backend, owns api/** + contract):** R2-WR-01 — the preview fingerprint covers the binding: the confirm is refused with 409 **`team_chat_changed`** (new code) when the team binding generation differs from the preview's (keep `text_sha256` for text; add the generation to the preview response as `binding_gen` and require it on the confirm together with `text_sha256`, REST and MCP; or fold it into the fingerprint — either way the distinct code `team_chat_changed` is what the UI handles). R2-WR-02 — postings are served strictly in confirm order (a re-post of an older posting never jumps into a newer posting being sent; order by posting creation, not min row id). R2-WR-03 — `already_posted` detail/MCP error carries no raw chat title (title only in REST extras; MCP wraps it in `untrusted()` if shown). Infos: IN-01 (record compares binding gen), IN-02 (`OUTBOX_STEP_DEADLINE_SECONDS` bound matches the sum rule), IN-04 (drop the dead shield or keep with a comment — judgment), IN-05 (de-flake the real-time test), IN-06 (wording when only unknown-outcome parts remain), IN-07 (digest built inside the send guard), IN-08 (lead reset also marks a team chat bound through that lead as needing re-bind? judgment: at least document; prefer: leave the chat bound, note in ADR), IN-09 (telegram-test reason). IN-03: note only. Re-export contract + codegen in a commit "chore(06): contract for review round 2".
 **Fixer C2 (ui + deploy + docs, owns ui/src/** except generated, deploy/, docs, CLAUDE.md, CHANGELOG, _docs, 06-15-SUMMARY):** R2 ui WR-01 (leak check: `logs` not gated on RELEASE; a failed `logs` prints "LOGS FAILED (not a pass)"; test), WR-02 (link expiry measured as 30 min from receipt minus a small margin), WR-03 (checklist filter on Lane B's exact phrases / positive Telegram check). Handle 409 `team_chat_changed` in the post modal like `report_changed` (copy: "The team chat changed since the preview. Review it again."), send `binding_gen` with the confirm once Fixer A2's contract commit lands. Infos: IN-01 (CLAUDE.md confirm body), IN-02 (runbook 401-hold/rotate wording vs expiry), IN-03 (BSD-sed detection uses the recipe PATH), IN-04 (disable OK while the new preview loads), IN-05 (button counts parts that will be sent), IN-07 (settings pre-check for GitHub key edits). Document Fixer A2's changes.
+
+## Fixer A2 notes
+
+Backend fixes for review round 2 landed on `lane-a/6-telegram` (worktree `~/worktrees/ulbi-tracker-lane-a6`). No migration change (0016 untouched, one head), no renumbering, no MCP tool count change (still 30; `post_team_report` gains one argument).
+
+### Findings → status → commit
+
+| Finding | Status | Commit |
+|---|---|---|
+| R2-WR-01 (confirm not bound to the previewed chat) | fixed: design "`binding_gen` echoed with `text_sha256`" | 95a1147 |
+| R2-WR-02 (re-post of an older posting jumps in) | fixed: confirm order | b80e7ca |
+| R2-WR-03 (raw chat title in the `already_posted` MCP error) | fixed | f48cbfb |
+| R2-IN-01 (record compares chat id only) | fixed | faf6de5 |
+| R2-IN-02 (`OUTBOX_STEP_DEADLINE_SECONDS` le=55 vs the sum rule) | fixed (`le=28`) | 151f376 |
+| R2-IN-03 (`not_a_group` unreachable) | note only (no change; the runbook already says most channel attempts leave no line) | — |
+| R2-IN-04 (shield guards nothing today) | kept as defense in depth; docstrings now credit the cooperative deadline and lease recovery | 7abe645 |
+| R2-IN-05 (real-time test depends on timing) | fixed | 5269a10 |
+| R2-IN-06 (unknown-only posting stated as "already in") | fixed | 84c49f3 |
+| R2-IN-07 (digest built outside the send guard) | fixed | 8f1482c |
+| R2-IN-08 (reset leaves a team chat bound through that lead) | decision: the chat stays bound (comment at `reset_password`); ADR note is Fixer C2's | 7225f02 |
+| R2-IN-09 (`telegram-test` reason when the interval pushes into quiet hours) | fixed | 227a934 |
+| contract export + codegen | done | 19f1da6 |
+
+### Contract changes (in 19f1da6; Fixer C2 wires the UI)
+
+- **Design for R2-WR-01: the preview carries `binding_gen`, and the confirm echoes it together with `text_sha256`.** `text_sha256` stays "sha256 of `team_text`" (unchanged meaning).
+- `TeamTelegramPostResponse`: new required `binding_gen: number`, the generation of the team chat binding the preview shows (`chat_title`). It changes on every bind (also a rebind of the same chat, or a new topic) and every unbind; a supergroup migration keeps it.
+- `TeamTelegramPostRequest`: new optional `binding_gen: number | null` (`ge=0`). With `confirm: true` send `binding_gen: preview.binding_gen`, `text_sha256: preview.text_sha256` and `cycle: preview.cycle_key`.
+- Confirm checks, in this order, all before anything is written: 422 `text_sha256_required` (missing or empty), 422 **`binding_gen_required`** (missing/null; 0 is a valid generation), 409 `team_chat_broken`, 409 **`team_chat_changed`** (extra `binding_gen`, the current one; detail "The team chat changed since the preview. Review it again."; never the chat title), 409 `report_changed` (extra `text_sha256`), then 409 `already_posted`. On `team_chat_changed` re-fetch the preview (it names the new chat) like `report_changed`.
+- MCP `post_team_report(cycle, confirm, text_sha256, binding_gen)`: `binding_gen` required with `confirm=true` (same codes: `binding_gen_required`, `team_chat_changed`); the preview returns `binding_gen`; `next_step` now says "this cycle, this text_sha256 and this binding_gen". MCP-SETUP (Russian) needs the new argument.
+- `already_posted` extras gain `unknown_parts` (list of part numbers, `[]` when none).
+
+### Behaviour changes (for Fixer C2's docs)
+
+- **R2-WR-01:** a rebind (or unbind and bind) between the preview and the confirm no longer sends the report to the new chat: the confirm is 409 `team_chat_changed`. Test: `test_a_confirm_needs_the_previews_binding_and_refuses_a_chat_bound_since` (REST), `test_post_team_report_refuses_a_chat_bound_after_the_preview` (MCP).
+- **R2-WR-02:** postings are served strictly in confirm order. A re-post sets `created_at = now` on the rows it puts back to `pending`, and the claim serves the posting whose waiting parts were queued first (`ORDER BY min(created_at), min(id)` over `pending`/`sending` rows). So a team part's `created_at` now means "when it was last queued" (the first confirm, or the re-post that put it back). Side effect: when a re-post puts back part 1, `posted.posted_at` (part 1's `created_at`) shows the re-post time; when part 1 had been sent it keeps the first confirm's time. Test: `test_a_repost_of_an_older_posting_waits_for_a_newer_one_in_flight`. CLAUDE.md / ARCHITECTURE "one posting at a time: the oldest posting" should say "in confirm order (a re-post queues its parts again now)".
+- **R2-WR-03:** the `already_posted` detail no longer names the chat: "This exact report is already in the team chat (posted YYYY-MM-DD HH:MM UTC by <name>)." The chat title stays in the REST extras (`chat_title`); MCP shows it only wrapped, in the preview's `posted.chat`. The MCP docstring now says the error names "when and by whom". The poster's display name stays in the detail (people's names come without markers by the MCP convention).
+- **R2-IN-06:** when the only missing parts have an unknown outcome, the `already_posted` detail reads "This exact report may already be in the team chat (posted … by …): part 2 may not have arrived and is never sent again. Check the chat; to post the whole report again, connect the team chat again first." (part numbers joined with ", "). Rebinding (a new generation) is the documented way to force a full re-send.
+- **R2-IN-01:** `record_team_part` treats the answer as about the current binding only when both the chat id and the generation match the claim. A stale 403 / chat-not-found or supergroup move for a part of the old generation no longer breaks or moves a same-chat rebind (the stale moved part is failed `chat_changed` at the next claim).
+- **R2-IN-02:** `OUTBOX_STEP_DEADLINE_SECONDS` range is now **>0..28** (was ..55): above 28 the error names the field's own bound; the 40 s sum rule is unchanged (and still applies with Telegram off). Docs that give the mail deadline a range should say 0..28.
+- **R2-IN-04:** no behaviour change. The record keeps `asyncio.shield`, described as defense in depth; what really keeps a claimed row from staying `sending` is the whole-send-fits claim rule and lease recovery. CLAUDE.md's "then recorded under `asyncio.shield`" is still true.
+- **R2-IN-07:** a DM digest that fails to render fails that user's rows `failed` `render` (bodies nulled), logs `telegram: DM to user <id> not rendered: <Class>` (WARNING), and the step goes on to the next chat. New `last_error` code: `render`.
+- **R2-IN-08:** decision, no code change: a lead reset leaves a team chat that account bound in place (the team's chat, its title is on every lead's Team chat line, and a post needs a confirm naming it, now pinned to the binding). Fixer C2: add that sentence to ADR 0022 (reset section) if you want it recorded there.
+- **R2-IN-09:** `telegram-test` names the quiet hours whenever the send time is the end of the quiet window (also when the one-a-minute interval pushed it there, e.g. a test at 21:59:30 after a DM at 21:59 now says "Quiet hours are on (22:00–09:00 Moscow time): … goes out at 09:00.").
+- **R2-IN-05:** test only: `test_the_step_deadline_never_cuts_a_send_in_real_time` now calls `send_step` directly with a 1.5 s budget and checks row states and that no send starts past the deadline (no wall-clock bound).
+
+### Verification (run in this worktree; the main checkout untouched)
+
+- Full api suite: **3263 passed, 3 deselected** (baseline 3246; +17 new test cases), 6 min 14 s.
+- `uvx ruff@0.17.2 check .` clean; `format --check .` clean (242 files).
+- Alembic on a temp DB (scratchpad, no `.env`): `upgrade head` 0001→0016, `alembic check` "No new upgrade operations detected", `heads` = `0016 (head)`.
+- Load test `pytest -m load -q src/tests/load`: 3 passed (28 s).
+- Contract: re-export + codegen after the last backend commit leaves no diff.
+- `npm --prefix ui run build` (tsc -b + vite) passed, with Fixer C2's in-flight UI edits in the tree at the time (before fe9cbb5 landed).
