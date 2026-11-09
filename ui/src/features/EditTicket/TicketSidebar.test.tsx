@@ -407,6 +407,15 @@ describe('TicketSidebar: Assignees and Labels keep a quick second pick (R2 WR-03
     releases.forEach((r) => r())
   })
 
+  // The field is busy while its Select shows its own list; once that goes, the Select shows the
+  // cached ticket in the same render.
+  const settled = async (name: string) => {
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name }).closest('[aria-busy="true"]')).toBeNull(),
+    )
+    await act(async () => {})
+  }
+
   const shown = (name: string) =>
     Array.from(
       screen
@@ -437,6 +446,7 @@ describe('TicketSidebar: Assignees and Labels keep a quick second pick (R2 WR-03
     fireEvent.click(await option('Bob'))
     await waitFor(() => expect(shown('Assignees')).toEqual(['Alice', 'Bob']))
     expect(patches).toHaveLength(1)
+    expect(assignees.closest('[aria-busy="true"]')).not.toBeNull()
 
     // The first answer lands; the second pick goes out, built on the first.
     holdPatches = false
@@ -448,9 +458,7 @@ describe('TicketSidebar: Assignees and Labels keep a quick second pick (R2 WR-03
     await waitFor(() => expect(shown('Assignees')).toEqual(['Alice', 'Bob']))
     // The Select is back on the cached ticket (its own list goes a macrotask after the last
     // answer), and that holds both.
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 20))
-    })
+    await settled('Assignees')
     expect(shown('Assignees')).toEqual(['Alice', 'Bob'])
     expect(server.assignees).toEqual([7, 8])
   })
@@ -469,9 +477,7 @@ describe('TicketSidebar: Assignees and Labels keep a quick second pick (R2 WR-03
     await waitFor(() => expect(patches).toHaveLength(2))
     expect(patches[1]).toEqual({ labels: ['bug', 'ui'] })
     await waitFor(() => expect(server.labels).toEqual(['bug', 'ui']))
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 20))
-    })
+    await settled('Labels')
     expect(shown('Labels')).toEqual(['bug', 'ui'])
   })
 
@@ -493,7 +499,8 @@ describe('TicketSidebar: Assignees and Labels keep a quick second pick (R2 WR-03
     ).toBeInTheDocument()
     // The own list goes; the failure's refetch brings the server's ticket, which is unchanged.
     await waitFor(() => expect(ticketGets).toBe(gets + 1))
-    await waitFor(() => expect(shown('Labels')).toEqual(['bug']))
+    await settled('Labels')
+    expect(shown('Labels')).toEqual(['bug'])
     expect(patches).toHaveLength(1)
     expect(server.labels).toEqual(['bug'])
   })
@@ -516,7 +523,8 @@ describe('TicketSidebar: Assignees and Labels keep a quick second pick (R2 WR-03
     await waitFor(() => expect(patches).toHaveLength(2))
     expect(patches[1]).toEqual({ labels: ['ui'] })
     await waitFor(() => expect(server.labels).toEqual(['ui']))
-    await waitFor(() => expect(shown('Labels')).toEqual(['ui']))
+    await settled('Labels')
+    expect(shown('Labels')).toEqual(['ui'])
     expect(patches).toHaveLength(2)
   })
 })

@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { authReducer, setUser, type User } from '@/entities/User'
 import { useGetTicketQuery } from '@/entities/Ticket'
 import { useGetTzItemQuery, useListTzItemsQuery, type TzItemRow } from '@/entities/TzItem'
-import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
+import { clearAccessToken, rtkApi, setAccessToken, trackerApi } from '@/shared/api'
 import { AcceptSuggestionButton, TzStatusSelect } from './index'
 
 // AntD's Select and Tooltip measure themselves; jsdom has no ResizeObserver.
@@ -128,13 +128,14 @@ const renderHarness = (
     return json(reply.status, reply.body ?? queue[0])
   })
   const first = (Array.isArray(rows) ? rows[0] : rows) as TzItemRow
-  return render(
+  const rendered = render(
     <Provider store={store}>
       <App>
         <Harness code={first.code} />
       </App>
     </Provider>,
   )
+  return { ...rendered, store }
 }
 
 const statusSelect = (code = 'TZ-CHAT-03') =>
@@ -230,7 +231,7 @@ describe("TzStatusSelect: the server's status after the PATCH (IN-01)", () => {
 
 describe('TzStatusSelect: a read already in flight when the answer arrived (R2 IN-02)', () => {
   it('keeps the newer answer when a refetch read before that change lands after it', async () => {
-    renderHarness(itemRow())
+    const { store } = renderHarness(itemRow())
     await statusSelect()
     // From here every read of the item answers what the server held when it arrived, once it is
     // released, as on a slow link.
@@ -266,12 +267,16 @@ describe('TzStatusSelect: a read already in flight when the answer arrived (R2 I
       await act(async () => {
         held[0]()
       })
+      // The next read starts only once the older one has landed in the cache (RTK's delayed
+      // refetch in that same dispatch, or the write-back's fresh read right after it), so from
+      // here the older read has been consumed; one more flush renders whatever it left.
       await waitFor(() => expect(held).toHaveLength(2))
-      await act(async () => {
-        await new Promise((r) => setTimeout(r, 50))
-      })
+      await act(async () => {})
+      const cached = trackerApi.endpoints.getTzItem.select({ code: 'TZ-CHAT-03' })(store.getState())
+      expect(cached.data?.status).toBe('DONE')
       expect(screen.getByRole('status', { name: 'server status' })).toHaveTextContent('DONE')
       expect(shownStatus()).toBe('Done')
+      expect(held).toHaveLength(2)
     } finally {
       held.forEach((r) => r())
     }

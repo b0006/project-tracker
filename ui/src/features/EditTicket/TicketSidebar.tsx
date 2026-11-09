@@ -181,7 +181,8 @@ const useListEdit = <T,>(
   }
 
   const value = shown.get(ticketId) ?? confirmed
-  return [value, change] as const
+  // Busy while the Select shows its own list (for assistive tech, and for tests to wait on).
+  return [value, change, shown.has(ticketId)] as const
 }
 
 interface Props {
@@ -237,10 +238,10 @@ export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
     }
   }
 
-  const [assignees, setAssignees] = useListEdit(ticket.id, ticket.assignees, (v) =>
+  const [assignees, setAssignees, assigneesBusy] = useListEdit(ticket.id, ticket.assignees, (v) =>
     updatePatch({ assignees: v }),
   )
-  const [labels, setLabels] = useListEdit(ticket.id, ticket.labels, (v) =>
+  const [labels, setLabels, labelsBusy] = useListEdit(ticket.id, ticket.labels, (v) =>
     updatePatch({ labels: v }),
   )
 
@@ -302,7 +303,7 @@ export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
             onChange={(v) => updatePatch({ area: v as TicketArea })}
           />
         </div>
-        <div>
+        <div aria-busy={assigneesBusy || undefined}>
           <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>Assignees</Text>
           <Select<number[]>
             aria-label="Assignees"
@@ -379,7 +380,7 @@ export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
             </Text>
           </div>
         )}
-        <div>
+        <div aria-busy={labelsBusy || undefined}>
           <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>Labels</Text>
           <Select
             aria-label="Labels"
