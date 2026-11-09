@@ -3,6 +3,18 @@
 // Source: api/openapi.json, written by `python -m src.export_openapi openapi.json` (paths
 // without /api/v1; rtkApi.baseUrl adds it). CI regenerates both and fails on any diff.
 
+const GENERATED_TAGS = [
+  'auth',
+  'users',
+  'cycles',
+  'reports',
+  'team',
+  'github',
+  'docs',
+  'roadmap',
+  'daily',
+]
+
 /** @type {import('@rtk-query/codegen-openapi').ConfigFile} */
 const config = {
   schemaFile: '../api/openapi.json',
@@ -12,9 +24,10 @@ const config = {
   exportName: 'trackerApi',
   hooks: { queries: true, lazyQueries: true, mutations: true },
   tag: true,
-  // Only the auth, users, cycles, reports, team, github, docs and roadmap tags. Other endpoints are
-  // still hand-written per entity (D-33), and generating them would collide with those names. The
-  // api-tokens router has its own tag. Cycle handler names (getCycle, listCycles, cycleHistory, closeCycle) and report
+  // Only the auth, users, cycles, reports, team, github, docs, roadmap and daily tags. Other
+  // endpoints are still hand-written per entity (D-33), and generating them would collide with
+  // those names. The api-tokens router has its own tag. Cycle handler names (getCycle,
+  // listCycles, cycleHistory, closeCycle) and report
   // handler names (getMyReport, saveReport, regenerateReport, submitReport) are distinct from
   // every hand-written endpoint, and so are the team handler names (teamStatus, getMyWork,
   // specProgress; getMyWork, not getDashboard). The github handler names (getTicketDevelopment,
@@ -27,10 +40,10 @@ const config = {
   // hand-written endpoints either; 'docs' joins addTagTypes the same way. The roadmap handler
   // names (getRoadmap, listPhases, getPhase, createPhase, updatePhase, deletePhase, importRoadmap)
   // collide with no hand-written endpoint; 'roadmap' joins addTagTypes the same way (05.2-05).
+  // The daily handler names (getMyDaily, putMyDaily, getDailyDay, getDailyHistory) collide with no
+  // hand-written endpoint either; 'daily' joins addTagTypes on its own (05.4-09).
   filterEndpoints: (_name, def) =>
-    (def.operation.tags ?? []).some((t) =>
-      ['auth', 'users', 'cycles', 'reports', 'team', 'github', 'docs', 'roadmap'].includes(t),
-    ),
+    (def.operation.tags ?? []).some((t) => GENERATED_TAGS.includes(t)),
 }
 
 export default config

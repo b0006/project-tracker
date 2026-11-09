@@ -79,6 +79,14 @@ const emptyRoadmap = {
   backlog: [],
 }
 
+const emptyDaily = {
+  day: '2026-11-09',
+  tz: 'Europe/Moscow',
+  due_at: '2026-11-09T10:00:00Z',
+  revision: null,
+  post: null,
+}
+
 const lead = {
   id: 1,
   username: 'lead',
@@ -122,6 +130,7 @@ const renderRoute = (role: 'lead' | 'member', url = '/github') => {
     if (path === '/system/jobs' || path === '/github/deliveries') return json(200, [])
     if (path === '/docs/pages/by-path/tracker/architecture') return json(200, architecture)
     if (path === '/roadmap') return json(200, emptyRoadmap)
+    if (path === '/daily/me') return json(200, emptyDaily)
     return json(404, { detail: 'nope', code: 'not_found' })
   })
   render(
@@ -339,6 +348,16 @@ describe('AppRouter: /roadmap route', () => {
     expect(await screen.findByRole('heading', { level: 3, name: 'Roadmap' })).toBeInTheDocument()
     expect(screen.queryByText('Leads only')).toBeNull()
     await waitFor(() => expect(requests).toContain('/roadmap'))
+  })
+})
+
+describe('AppRouter: /daily route', () => {
+  it('loads the lazy Daily page for a member, inside the shell, with no lead gate', async () => {
+    renderRoute('member', '/daily')
+    expect(await screen.findByRole('heading', { level: 3, name: 'Daily' })).toBeInTheDocument()
+    expect(screen.queryByText('Leads only')).toBeNull()
+    expect(shell.renders).toBeGreaterThan(0)
+    await waitFor(() => expect(requests).toContain('/daily/me'))
   })
 })
 

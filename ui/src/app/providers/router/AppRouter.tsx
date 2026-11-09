@@ -31,6 +31,7 @@ import {
   getRouteBoard,
   getRouteChangePassword,
   getRouteCycles,
+  getRouteDaily,
   getRouteDashboard,
   getRouteDocs,
   getRouteGitHub,
@@ -65,6 +66,11 @@ const RoadmapPage = lazyWithRetry(() =>
 // One phase (05.2-07): its own chunk, loaded on the first visit to a phase.
 const PhasePage = lazyWithRetry(() =>
   import('@/pages/PhasePage').then((m) => ({ default: m.PhasePage })),
+)
+
+// The async daily (05.4-09): its own chunk, loaded on the first visit to /daily.
+const DailyPage = lazyWithRetry(() =>
+  import('@/pages/DailyPage').then((m) => ({ default: m.DailyPage })),
 )
 
 const PageFallback = ({ children }: { children: ReactNode }) => (
@@ -108,6 +114,15 @@ export const AppRouter = () => (
       <Route path={getRouteArchive()} element={<ArchivePage />} />
       <Route path={RoutePaths.ticket} element={<TicketPage />} />
       <Route path={getRouteTeam()} element={<TeamPage />} />
+      {/* For everyone: every active teammate posts their own daily (D-13, D-18). */}
+      <Route
+        path={getRouteDaily()}
+        element={
+          <PageFallback>
+            <DailyPage />
+          </PageFallback>
+        }
+      />
       <Route path={getRouteReport()} element={<ReportPage />} />
       <Route
         path={getRouteTeamReport()}

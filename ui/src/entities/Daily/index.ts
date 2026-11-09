@@ -1,0 +1,18 @@
+// Daily endpoints are generated from the OpenAPI schema (tag `daily`, 05.4-08); the rest of the UI
+// reaches them only through this barrel. Run `npm run codegen` after changing a daily route.
+export {
+  useGetMyDailyQuery,
+  usePutMyDailyMutation,
+  useGetDailyDayQuery,
+  useGetDailyHistoryQuery,
+} from '@/shared/api'
+export type {
+  DailyPost,
+  DailyPostTicket,
+  DailyUser,
+  DailyPut,
+  MyDailyResponse,
+  DailyDayPerson,
+  DailyDayResponse,
+  DailyHistoryResponse,
+} from '@/shared/api'

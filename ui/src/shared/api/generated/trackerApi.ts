@@ -2,6 +2,7 @@ import { rtkApi as api } from "../rtkApi";
 export const addTagTypes = [
   "auth",
   "cycles",
+  "daily",
   "docs",
   "github",
   "team",
@@ -155,6 +156,41 @@ const injectedRtkApi = api
       >({
         query: (queryArg) => ({ url: `/cycles/${queryArg.cycle}/unassigned` }),
         providesTags: ["cycles"],
+      }),
+      getDailyDay: build.query<GetDailyDayApiResponse, GetDailyDayApiArg>({
+        query: (queryArg) => ({
+          url: `/daily`,
+          params: {
+            day: queryArg.day,
+          },
+        }),
+        providesTags: ["daily"],
+      }),
+      getDailyHistory: build.query<
+        GetDailyHistoryApiResponse,
+        GetDailyHistoryApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/daily/history`,
+          params: {
+            user: queryArg.user,
+            before: queryArg.before,
+            limit: queryArg.limit,
+          },
+        }),
+        providesTags: ["daily"],
+      }),
+      getMyDaily: build.query<GetMyDailyApiResponse, GetMyDailyApiArg>({
+        query: () => ({ url: `/daily/me` }),
+        providesTags: ["daily"],
+      }),
+      putMyDaily: build.mutation<PutMyDailyApiResponse, PutMyDailyApiArg>({
+        query: (queryArg) => ({
+          url: `/daily/me`,
+          method: "PUT",
+          body: queryArg.dailyPut,
+        }),
+        invalidatesTags: ["daily"],
       }),
       deleteDocComment: build.mutation<
         DeleteDocCommentApiResponse,
@@ -673,6 +709,29 @@ export type CycleUnassignedApiArg = {
   /** current | next | 2026-W46 */
   cycle: string;
 };
+export type GetDailyDayApiResponse =
+  /** status 200 Successful Response */ DailyDayResponse;
+export type GetDailyDayApiArg = {
+  /** YYYY-MM-DD or `today` (the default) */
+  day?: string | null;
+};
+export type GetDailyHistoryApiResponse =
+  /** status 200 Successful Response */ DailyHistoryResponse;
+export type GetDailyHistoryApiArg = {
+  /** A user id or `me`; leave out for the team */
+  user?: string | null;
+  /** YYYY-MM-DD; the window ends the day before */
+  before?: string | null;
+  limit?: number;
+};
+export type GetMyDailyApiResponse =
+  /** status 200 Successful Response */ MyDailyResponse;
+export type GetMyDailyApiArg = void;
+export type PutMyDailyApiResponse =
+  /** status 200 Successful Response */ DailyPost;
+export type PutMyDailyApiArg = {
+  dailyPut: DailyPut;
+};
 export type DeleteDocCommentApiResponse = unknown;
 export type DeleteDocCommentApiArg = {
   commentId: number;
@@ -1138,6 +1197,65 @@ export type PlanRequest = {
 export type UnassignedResponse = {
   cycle: CycleResponse;
   items: TicketResponse[];
+};
+export type DailyPostTicket = {
+  id: number;
+  key: string;
+  section: string;
+  status: string;
+  title: string;
+};
+export type DailyUser = {
+  avatar_color: string | null;
+  id: number;
+  name: string;
+  username: string;
+};
+export type DailyPost = {
+  blocker: string;
+  day: string;
+  help: string;
+  id: number;
+  on_time: boolean;
+  posted_at: string;
+  progress: string;
+  revision: number;
+  tickets: DailyPostTicket[];
+  updated_at: string;
+  user: DailyUser;
+};
+export type DailyDayPerson = {
+  post: DailyPost | null;
+  user: DailyUser;
+};
+export type DailyDayResponse = {
+  day: string;
+  due_at: string;
+  expected: number;
+  people: DailyDayPerson[];
+  posted: number;
+  today: string;
+  tz: string;
+};
+export type DailyHistoryResponse = {
+  from_day: string;
+  older: boolean;
+  posts: DailyPost[];
+  to_day: string;
+  user: DailyUser | null;
+};
+export type MyDailyResponse = {
+  day: string;
+  due_at: string;
+  post: DailyPost | null;
+  revision: number | null;
+  tz: string;
+};
+export type DailyPut = {
+  blocker?: string;
+  help?: string;
+  progress?: string;
+  revision?: number | null;
 };
 export type DocAuthor = {
   id: number;
@@ -1977,6 +2095,13 @@ export const {
   usePlanCycleMutation,
   useCycleUnassignedQuery,
   useLazyCycleUnassignedQuery,
+  useGetDailyDayQuery,
+  useLazyGetDailyDayQuery,
+  useGetDailyHistoryQuery,
+  useLazyGetDailyHistoryQuery,
+  useGetMyDailyQuery,
+  useLazyGetMyDailyQuery,
+  usePutMyDailyMutation,
   useDeleteDocCommentMutation,
   useEditDocCommentMutation,
   useCreateDocPageMutation,

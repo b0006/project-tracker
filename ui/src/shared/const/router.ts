@@ -28,6 +28,7 @@ export const RoutePaths = {
   docsPage: '/docs/*',
   roadmap: '/roadmap',
   phase: '/roadmap/:num',
+  daily: '/daily',
 } as const
 
 export const getRouteRoot = () => RoutePaths.root
@@ -71,6 +72,16 @@ export const getRouteRoadmap = () => RoutePaths.roadmap
 // One phase, `num` as typed (`5.2`, `999.4`). Dots pass through `encodeURIComponent`; the encoding
 // keeps any value to one path segment, and PhasePage still validates the param (CR-UI-01).
 export const getRoutePhase = (num: string) => `${RoutePaths.roadmap}/${encodeURIComponent(num)}`
+// The async daily (D-13): today's day view, a past day (`day` = YYYY-MM-DD) or one person's history
+// (`user` = an id or `me`). Encoded, so a value can never add query parameters; DailyPage still
+// validates both (UI-SPEC §1).
+export const getRouteDaily = (opts: { day?: string; user?: string | number } = {}) => {
+  const params = new URLSearchParams()
+  if (opts.day) params.set('day', opts.day)
+  if (opts.user !== undefined && opts.user !== '') params.set('user', String(opts.user))
+  const query = params.toString()
+  return `${RoutePaths.daily}${query ? `?${query}` : ''}`
+}
 // The docs landing, or the search results for `q` (encoded, so a query never adds parameters).
 export const getRouteDocs = (q?: string) =>
   q ? `${RoutePaths.docs}?q=${encodeURIComponent(q)}` : RoutePaths.docs
