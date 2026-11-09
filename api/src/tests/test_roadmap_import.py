@@ -585,6 +585,37 @@ async def test_a_new_phase_gets_its_dependency_on_an_existing_phase(client: Asyn
     assert [b["num"] for b in (await _phase(client, lead_auth, "2"))["blocks"]] == ["3"]
 
 
+async def test_an_existing_phase_that_gains_a_dependency_gets_a_new_revision(
+    client: AsyncClient, lead_auth
+):
+    """An import that makes an existing phase depend on a new one bumps that phase's revision,
+    so an editor opened before the import gets 409 stale_phase instead of saving its old list."""
+    doc = _two_phases()
+    await _ok(client, lead_auth, doc, apply=True)
+    before = await _phase(client, lead_auth, "2")
+    doc["phases"][1]["depends_on"] = [*doc["phases"][1]["depends_on"], "3"]
+    doc["phases"].append(_next_phase(doc, "3", []))
+    doc["phases"][-1]["blocks"] = ["2"]
+
+    report = await _ok(client, lead_auth, doc, apply=True)
+    assert {"phase": "2", "depends_on": "3"} in report["link_rows"]
+    after = await _phase(client, lead_auth, "2")
+    assert "3" in [d["num"] for d in after["depends_on"]]
+    assert after["revision"] == before["revision"] + 1
+
+    r = await client.patch(
+        f"{BASE}/phases/2",
+        json={"revision": before["revision"], "depends_on": before_deps(before)},
+        headers=lead_auth,
+    )
+    assert r.status_code == 409, r.text
+    assert r.json()["code"] == "stale_phase"
+
+
+def before_deps(phase: dict) -> list[str]:
+    return [d["num"] for d in phase["depends_on"]]
+
+
 async def test_a_new_edge_that_would_close_a_loop_through_a_stored_edge_is_skipped(
     client: AsyncClient, lead_auth
 ):

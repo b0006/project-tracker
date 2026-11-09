@@ -1236,6 +1236,7 @@ async def import_roadmap(
                     imported_by=reporter.id,
                 )
             )
+        bumped: set[int] = set()
         for a, b in link_ends:
             db.add(
                 PhaseLink(
@@ -1243,6 +1244,15 @@ async def import_roadmap(
                     depends_on_id=b if isinstance(b, int) else ids[b],
                 )
             )
+            if isinstance(a, int) and a not in bumped:
+                # An existing phase gained a dependency: bump its revision so an editor opened
+                # before the import gets 409 stale_phase instead of saving the old list over it.
+                existing = await db.get(Phase, a)
+                if existing is not None:
+                    existing.revision += 1
+                    existing.updated_at = now
+                    existing.updated_by = reporter.id
+                    bumped.add(a)
         await db.flush()
         for entry, ticket, row in ticket_plan:
             if row["action"] != "create":
