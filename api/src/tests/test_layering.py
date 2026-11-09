@@ -9,6 +9,7 @@
   reasons `notify_user` accepts are exactly the ones the notifications CHECK allows (D-21);
 - only the worker imports the Telegram client (`integrations.telegram_client`, TG-04), the two
   bell writers import nothing Telegram (D-05), and `integrations.telegram_format` is pure.
+- only `ticket_service` writes `ticket_tz_links` (Phase 5.3).
 """
 
 from __future__ import annotations
@@ -279,3 +280,57 @@ def test_the_model_check_is_the_migration_0015_check():
     spec.loader.exec_module(migration)
     assert migration._NOTIFICATIONS_CHECK == _EVENTLESS_CHECK
     assert _model_check_text() == migration._CHECK_0015
+
+
+# ── ТЗ links: only `ticket_service` writes `ticket_tz_links` (Phase 5.3, IN-07) ──
+
+TZ_LINK_WRITER = SRC / "services" / "ticket_service.py"
+_SQL_WRITE = re.compile(
+    r"\b(insert\s+(or\s+\w+\s+)?into|replace\s+into|delete\s+from|update)\s+\"?ticket_tz_links\b",
+    re.IGNORECASE,
+)
+
+
+def _tz_link_writes(tree: ast.AST) -> list[int]:
+    """Line numbers that write `ticket_tz_links`: a `TicketTzLink(...)` row, an `insert`,
+    `update` or `delete` statement on `TicketTzLink` (or its table), or a SQL string that names
+    the table after INSERT INTO, REPLACE INTO, DELETE FROM or UPDATE."""
+    lines = _constructs(tree, {"TicketTzLink"})
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            f = node.func
+            name = (
+                f.id
+                if isinstance(f, ast.Name)
+                else f.attr
+                if isinstance(f, ast.Attribute)
+                else None
+            )
+            if name in {"insert", "update", "delete"} and node.args:
+                target = ast.unparse(node.args[0])
+                if "TicketTzLink" in target or "ticket_tz_links" in target:
+                    lines.append(node.lineno)
+        elif (
+            isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and _SQL_WRITE.search(node.value)
+        ):
+            lines.append(node.lineno)
+    return sorted(lines)
+
+
+@pytest.mark.parametrize("path", APP_FILES, ids=_rel)
+def test_only_ticket_service_writes_tz_links(path: Path):
+    """CLAUDE.md invariant (ТЗ): links change only through `ticket_service` (`create_ticket` /
+    `update_ticket` with `tz_refs`), which logs exactly one `TZ_CHANGE` per change; nothing else
+    writes `ticket_tz_links`, the importer included (it calls `update_ticket`)."""
+    if path == TZ_LINK_WRITER:
+        return
+    bad = _tz_link_writes(ast.parse(path.read_text(encoding="utf-8")))
+    assert not bad, f"{_rel(path)} writes ticket_tz_links at lines {bad}"
+
+
+def test_the_tz_link_rule_sees_the_writer():
+    assert TZ_LINK_WRITER in APP_FILES
+    lines = _tz_link_writes(ast.parse(TZ_LINK_WRITER.read_text(encoding="utf-8")))
+    assert len(lines) >= 2, "ticket_service no longer builds or deletes TicketTzLink rows"
