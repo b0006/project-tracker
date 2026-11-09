@@ -108,16 +108,23 @@ const renderButton = (over: Partial<ButtonProps> = {}) => {
     ...over,
   }
   // Motion off: jsdom never ends AntD's CSS motion, so a closed modal would linger.
-  render(
+  const tree = (p: ButtonProps) => (
     <Provider store={store}>
       <ConfigProvider theme={{ token: { motion: false } }}>
         <App>
-          <PostTeamReportButton {...props} />
+          <PostTeamReportButton {...p} />
         </App>
       </ConfigProvider>
-    </Provider>,
+    </Provider>
   )
-  return { store, onPosted: props.onPosted, onTeamChatChanged: props.onTeamChatChanged }
+  const { rerender } = render(tree(props))
+  return {
+    store,
+    onPosted: props.onPosted,
+    onTeamChatChanged: props.onTeamChatChanged,
+    /** The page re-renders with new props (its team report refetched on focus). */
+    update: (next: Partial<ButtonProps>) => rerender(tree({ ...props, ...next })),
+  }
 }
 
 const postButton = () => screen.getByRole('button', { name: /Post to team chat/ })
@@ -277,6 +284,19 @@ describe('PostTeamReportButton: the confirm', () => {
     fireEvent.click(ok)
     await expectToast(`Report sent to ${TITLE}. It arrives in a few seconds.`)
     expect(confirms()).toHaveLength(1)
+  })
+
+  it('the confirm names the week the preview showed, even when the page moved to the next week', async () => {
+    const { update } = renderButton()
+    fireEvent.click(postButton())
+    const modal = within(await dialog())
+    expect(modal.getByText(`Post the ${CYCLE} report to ${TITLE}?`)).toBeInTheDocument()
+    // A focus refetch closed the week behind the page: its cycle key moved on.
+    update({ cycleKey: '2026-W47' })
+    fireEvent.click(modal.getByRole('button', { name: 'Post 2 messages' }))
+    await expectToast(`Report sent to ${TITLE}. It arrives in a few seconds.`)
+    expect(confirms()).toHaveLength(1)
+    expect(confirms()[0].body).toEqual({ cycle: CYCLE, confirm: true })
   })
 
   it('409 already_posted keeps the modal open with the Alert from the error and OK disabled', async () => {

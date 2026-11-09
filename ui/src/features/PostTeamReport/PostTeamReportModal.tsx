@@ -36,9 +36,11 @@ const TEAM_CHAT_CODES: ReadonlySet<string> = new Set(['team_chat_not_bound', 'te
 
 interface Props {
   open: boolean
-  /** The week the preview named (`team.cycle.key`); the confirm names the same one. */
-  cycleKey: string
-  /** The server's preview: its split parts, exactly as the chat gets them (D-20, D-21). */
+  /**
+   * The server's preview. The confirm names its `cycle_key`, never the page's live week: the
+   * page's team report refetches on focus, so its week may move on while the modal is open
+   * (review round 1 WR-02). Its split parts are exactly what the chat gets (D-20, D-21).
+   */
   preview: TeamTelegramPost
   onClose: () => void
   /** A post went out (or the server says this exact text already did): the page's Posted line. */
@@ -57,7 +59,6 @@ const chatName = (title: string | null | undefined): string => title || 'the tea
  */
 export const PostTeamReportModal = ({
   open,
-  cycleKey,
   preview,
   onClose,
   onPosted,
@@ -84,7 +85,7 @@ export const PostTeamReportModal = ({
     setConfirming(true)
     try {
       const result = await postReport({
-        teamTelegramPostRequest: { cycle: cycleKey, confirm: true },
+        teamTelegramPostRequest: { cycle: preview.cycle_key, confirm: true },
       }).unwrap()
       const chatTitle = result.chat_title ?? preview.chat_title
       onClose()

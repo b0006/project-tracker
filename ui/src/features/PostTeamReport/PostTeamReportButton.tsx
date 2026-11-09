@@ -114,7 +114,6 @@ export const PostTeamReportButton = ({
         <PostTeamReportModal
           key={preview.round}
           open={open}
-          cycleKey={cycleKey}
           preview={preview.data}
           onClose={() => setOpen(false)}
           onPosted={onPosted}
