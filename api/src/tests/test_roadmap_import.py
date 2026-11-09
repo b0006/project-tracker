@@ -897,6 +897,30 @@ async def test_an_oversize_body_is_413_before_it_is_parsed(client: AsyncClient, 
     assert route.MAX_IMPORT_REQUEST_BYTES < 2_097_152 + 8192
 
 
+async def test_a_lead_whose_row_is_gone_after_the_upload_is_403(
+    client: AsyncClient, lead_auth, lead, monkeypatch
+):
+    """Round 2 IN-05: the re-read after the upload fails closed; the import never runs as the
+    stale user."""
+    from src.api.v1 import roadmap as route
+
+    real_read = route._read_import_body
+
+    async def read_then_drop_the_user(request):
+        body = await real_read(request)
+        async with SessionLocal() as db:
+            await db.execute(text("DELETE FROM users WHERE id = :id"), {"id": lead.id})
+            await db.commit()
+        return body
+
+    monkeypatch.setattr(route, "_read_import_body", read_then_drop_the_user)
+    before = await _table_counts()
+    r = await _import(client, lead_auth, _doc(), apply=True)
+    assert r.status_code == 403, r.text
+    assert r.json()["code"] == "forbidden"
+    assert await _table_counts() == before
+
+
 async def test_a_member_is_403_before_the_body_is_read(client: AsyncClient, member_auth):
     big = b"x" * 3_000_000  # oversize and not JSON: neither is looked at
     r = await client.post(

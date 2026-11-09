@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...core.db import get_db
 from ...core.deps import get_current_user
-from ...core.errors import PayloadTooLargeError, UnprocessableError
+from ...core.errors import ForbiddenError, PayloadTooLargeError, UnprocessableError
 from ...models import User
 from ...schemas import (
     ImportReport,
@@ -251,10 +251,14 @@ async def import_roadmap(
     # held while the client uploads the body (expire_on_commit=False keeps the user loaded).
     await db.commit()
     data = _parse_import_body(await _read_import_body(request))
-    # A new transaction: re-read the lead, so a role change during the upload is what counts.
+    # A new transaction: re-read the lead, so a role change during the upload is what counts. A
+    # user row gone meanwhile (users are only ever deactivated) fails closed, never as the stale
+    # user.
     lead = await db.get(User, current_user.id, populate_existing=True)
+    if lead is None:
+        raise ForbiddenError()
     report = await roadmap_service.import_roadmap(
-        db, actor=lead or current_user, document=data.document, apply=data.apply
+        db, actor=lead, document=data.document, apply=data.apply
     )
     await db.commit()  # a preview wrote nothing, so this only ends its read
     return report
