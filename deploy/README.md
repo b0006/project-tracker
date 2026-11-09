@@ -342,6 +342,7 @@ No line at all means the command never reached the bot: it was posted in a chann
 - `telegram: step deadline reached; messages wait for the next tick` (INFO): the Telegram step used its time budget; the rest goes out on the next tick (5 s later). Seen on every tick means a slow Telegram or too large `TELEGRAM_SENDS_PER_TICK`.
 - `telegram: update <id> skipped: <Class>` or `telegram: notice <id> not fanned out: <Class>` (WARNING): one Telegram update or one bell notice could not be applied and was skipped (a bug); the others went on. The bell notice itself is unchanged.
 - `telegram: sendMessage raised <Class>` (WARNING): the send crashed in the client; the message counts as `ambiguous` and is retried once.
+- `telegram: DM to user <id> not rendered: <Class>` (WARNING): the worker could not build that user's message; their queued notices fail `render` (nothing was sent, the bell still has them) and the other chats go on. A bug to report with the class name; no body is logged.
 - `telegram: team-chat bind refused: <reason> (<chat type>)` (INFO): a team-chat bind was refused; the table under "Bind the team chat" says why and what to do.
 - `telegram <poll|fanout|send> failed: <ExceptionClass>`: a Telegram step failed and was skipped; the rest of the worker carried on.
 
