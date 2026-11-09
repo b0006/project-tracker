@@ -300,6 +300,8 @@ async def test_ci_failure_on_the_members_ticket_is_blocked_on_you(client, lead, 
 
     reasons = await dms()
     assert reasons == [(member.id, "assigned"), (member.id, "blocked_on_you")]
+    # The second DM waits out the per-chat interval (D-10) after the first.
+    await tick(api, now=NOW + timedelta(seconds=settings.TELEGRAM_DM_MIN_INTERVAL_SECONDS))
     async with SessionLocal() as db:
         (event,) = [
             e

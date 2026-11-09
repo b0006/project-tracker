@@ -17,14 +17,21 @@ becomes a DM when:
 - it is younger than `TELEGRAM_DM_MAX_AGE` (checked here only, against the notice's time, so an
   outage never floods anyone and a row held for the night still goes, Pitfall 18).
 
+A new row is due at `dm_not_before`: now, or the user's last sent DM plus
+`TELEGRAM_DM_MIN_INTERVAL_SECONDS` (D-10), moved to the end of the quiet hours
+(`TELEGRAM_QUIET_HOURS` in `TEAM_TZ`, `quiet_end`) when it falls inside them (D-11). So notices
+of a night wait for the morning and leave as one digest, and a chat gets at most one DM a
+minute.
+
 The watermark moves past every notice read, whatever the outcome; ids are never reused since
 0016 (A2), so `id > watermark` is exact. Without a bot token the fan-out writes no rows and moves
 the watermark to `MAX(notifications.id)`, so turning Telegram on never replays history (D-26).
 
 `claim_next_dm` and `record_dm` are the two transactions of the sender (`worker/telegram_outbox`,
 the `worker/outbox.py` pattern): the claim picks the user with the oldest due `pending` row,
-re-checks that they may still get DMs (else their pending rows are `skipped`, Pitfall 19) and
-marks their due rows `sending` under a lease with `attempts + 1`; the chat id is read from the
+re-checks that they may still get DMs (else their pending rows are `skipped`, Pitfall 19),
+re-checks the interval and the quiet hours (else their due rows wait, and the search goes on)
+and marks their due rows `sending` under a lease with `attempts + 1`; the chat id is read from the
 user at that moment and never stored on a row. The record turns the outcome into `sent`,
 `failed` or a retry with `BACKOFF`; bodies are nulled at every final outcome.
 
@@ -38,8 +45,9 @@ Services only flush: the worker commits.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from typing import Protocol
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -154,6 +162,57 @@ async def dm_input(db: AsyncSession, note: Notification, event: ActivityEvent | 
     )
 
 
+def quiet_end(now: datetime, spec: str, tz: ZoneInfo) -> datetime | None:
+    """The UTC instant the quiet window around `now` ends, or None outside it (D-11, Pitfall 17).
+
+    `spec` is `TELEGRAM_QUIET_HOURS` (`"22-09"`: start and end hours in `tz`); empty turns quiet
+    hours off. A window whose start is after its end wraps midnight: `now` is inside when its
+    local time is at or after the start or before the end, and the end is today's or tomorrow's
+    end hour. The end is built in `tz` and converted, so it is right across a DST change."""
+    if not spec:
+        return None
+    start_h, end_h = (int(x) for x in spec.split("-"))
+    local = now.astimezone(tz)
+    hour = local.hour  # the window's edges are whole hours
+    if start_h > end_h:
+        if not (hour >= start_h or hour < end_h):
+            return None
+        day = local.date() if hour < end_h else local.date() + timedelta(days=1)
+    else:
+        if not (start_h <= hour < end_h):
+            return None
+        day = local.date()
+    return datetime.combine(day, time(end_h), tzinfo=tz).astimezone(UTC)
+
+
+def _quiet_end(now: datetime) -> datetime | None:
+    return quiet_end(now, settings.TELEGRAM_QUIET_HOURS, ZoneInfo(settings.TEAM_TZ))
+
+
+async def _last_dm_sent(db: AsyncSession, user_id: int) -> datetime | None:
+    value = (
+        await db.execute(
+            select(func.max(OutboundTelegram.sent_at)).where(
+                (OutboundTelegram.kind == "dm")
+                & (OutboundTelegram.user_id == user_id)
+                & (OutboundTelegram.status == "sent")
+            )
+        )
+    ).scalar_one_or_none()
+    return _aware(value) if value is not None else None
+
+
+async def dm_not_before(db: AsyncSession, *, user_id: int, now: datetime) -> datetime:
+    """When a DM to `user_id` may go out at the earliest: `now`, or the user's last sent DM
+    plus `TELEGRAM_DM_MIN_INTERVAL_SECONDS` (D-10), and if that instant falls inside the quiet
+    hours, the window's end (D-11). Rows that wait join the next digest."""
+    due = now
+    last = await _last_dm_sent(db, user_id)
+    if last is not None:
+        due = max(due, last + timedelta(seconds=settings.TELEGRAM_DM_MIN_INTERVAL_SECONDS))
+    return _quiet_end(due) or due
+
+
 async def fanout(db: AsyncSession, *, now: datetime, enabled: bool) -> int:
     """Turn the notices above the watermark into `dm` rows; returns how many rows were written.
     Only flushes."""
@@ -177,9 +236,12 @@ async def fanout(db: AsyncSession, *, now: datetime, enabled: bool) -> int:
     ).all()
     oldest = now - settings.TELEGRAM_DM_MAX_AGE
     written = 0
+    due_at: dict[int, datetime] = {}  # per user, for this run
     for note, event, user in rows:
         if wants_dm(note, event) and may_get_dms(user) and _aware(note.created_at) > oldest:
             item = await dm_input(db, note, event)
+            if user.id not in due_at:
+                due_at[user.id] = await dm_not_before(db, user_id=user.id, now=now)
             result = await db.execute(
                 sqlite_insert(OutboundTelegram)
                 .values(
@@ -190,7 +252,7 @@ async def fanout(db: AsyncSession, *, now: datetime, enabled: bool) -> int:
                     body_html=dm_line(item, base_url=settings.PUBLIC_UI_URL),
                     status="pending",
                     attempts=0,
-                    not_before=now,
+                    not_before=due_at[user.id],
                     created_at=now,
                 )
                 .on_conflict_do_nothing(index_elements=["dedupe_key"])
@@ -260,6 +322,17 @@ async def claim_next_dm(db: AsyncSession, *, now: datetime) -> DmClaim | None:
             await db.flush()
             continue
         assert user is not None and user.telegram_chat_id is not None
+        # Re-check the interval and the quiet hours (D-10, D-11): a retry or a row queued
+        # before the last DM went out may be due now but must still wait.
+        hold = await dm_not_before(db, user_id=user.id, now=now)
+        if hold > now:
+            await db.execute(
+                update(OutboundTelegram)
+                .where(_due_dm(now) & (OutboundTelegram.user_id == user.id))
+                .values(not_before=hold)
+            )
+            await db.flush()
+            continue
         rows = (
             (
                 await db.execute(
