@@ -684,14 +684,17 @@ async def test_the_step_deadline_stops_claiming(
 
 
 class _RealSlowBotApi(FakeBotApi):
-    """Every `sendMessage` really takes `cost` seconds (an async MockTransport handler)."""
+    """Every `sendMessage` really takes `cost` seconds (an async MockTransport handler); `starts`
+    keeps the step clock (`telegram._clock`) at the start of each one."""
 
     def __init__(self, cost: float):
         super().__init__()
         self.cost = cost
+        self.starts: list[float] = []
 
     async def handle_async(self, request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/sendMessage"):
+            self.starts.append(tg_worker._clock())
             await asyncio.sleep(self.cost)
         return self(request)
 
@@ -700,13 +703,17 @@ async def test_the_step_deadline_never_cuts_a_send_in_real_time(
     client, lead, login, mk_user, monkeypatch: pytest.MonkeyPatch
 ):
     """outbox HI-01 in real time (no fake clock): sends take 0.25 s, the whole-send cap is
-    0.3 s and the step has 0.55 s. The old hard cut at the deadline cancelled the third send
-    mid-flight and left its rows `sending`; now the step claims only while a whole send fits,
-    so every claimed digest is sent and recorded and nothing is left `sending`."""
-    monkeypatch.setattr(settings, "TELEGRAM_STEP_DEADLINE_SECONDS", 0.55)
+    0.3 s. The old hard cut at the deadline cancelled a send mid-flight and left its rows
+    `sending`; now the step claims only while a whole send fits, so every claimed digest is
+    sent and recorded and nothing is left `sending`.
+
+    R2-IN-05: no wall-clock bound on the run. The sender is called on its own (no poll, no
+    fan-out ahead of it) with a 1.5 s budget, so the first claim fits however slow the runner
+    is, and no send starts past the deadline on the step clock (the claim checks that a whole
+    send fits; the claim's own short transaction comes between that check and the send)."""
     monkeypatch.setattr(tg_outbox, "SEND_TIMEOUT_SECONDS", 0.3)
     await seed_state()
-    users = [await mk_user(f"user{i:02d}", f"User {i}") for i in range(4)]
+    users = [await mk_user(f"user{i:02d}", f"User {i}") for i in range(8)]
     for i, user in enumerate(users):
         await link(user, 6200 + i)
     await _queue(client, await _signed_in(client, login, lead), users)
@@ -716,21 +723,21 @@ async def test_the_step_deadline_never_cuts_a_send_in_real_time(
         transport=httpx.MockTransport(api.handle_async),
         api_base="https://api.telegram.org",
     )
-    started = asyncio.get_running_loop().time()
+    deadline = tg_worker._clock() + 1.5
     try:
         with _travel(NOW):
-            await tg_worker.telegram_step(
-                SessionLocal, client=client_, now=NOW, stop=asyncio.Event()
+            await tg_outbox.send_step(
+                SessionLocal, client=client_, now=NOW, stop=asyncio.Event(), deadline=deadline
             )
     finally:
         await client_.aclose()
-    elapsed = asyncio.get_running_loop().time() - started
     rows = await dm_rows()
     assert [r for r in rows if r.status == "sending"] == []
     sent = [r for r in rows if r.status == "sent"]
     assert len(api.bodies("sendMessage")) == len(sent) >= 1
     assert {r.status for r in rows} <= {"sent", "pending"}
-    assert elapsed < 0.55 + 0.3  # the step ends within its budget (plus the DB work)
+    assert len(sent) < len(users)  # the budget ran out before the outbox did
+    assert all(t < deadline for t in api.starts), [deadline - t for t in api.starts]
 
 
 async def test_a_set_stop_ends_the_send_step_between_units(client, lead, member, bob, login):
