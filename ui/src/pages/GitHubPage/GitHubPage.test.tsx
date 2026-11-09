@@ -639,6 +639,38 @@ describe('GitHubPage: Scheduled jobs card', () => {
     expect(card('Scheduled jobs').querySelectorAll('[data-job]')).toHaveLength(3)
   })
 
+  it('shows Daily reminder right after Friday drafts when the server lists it (Phase 5.4)', async () => {
+    serve((path) =>
+      path === '/system/jobs'
+        ? json(200, [
+            ...jobs(),
+            {
+              job: 'daily_reminder',
+              enabled: true,
+              off_reason: null,
+              last_run: run({ period_key: '2026-11-09' }),
+            },
+          ])
+        : undefined,
+    )
+    renderPage()
+    await screen.findByText('Daily reminder')
+    const names = within(card('Scheduled jobs')).getAllByText(
+      /^(Friday drafts|Daily reminder|Nightly GitHub resync|Missed delivery sweep)$/,
+    )
+    expect(names.map((r) => r.textContent)).toEqual([
+      'Friday drafts',
+      'Daily reminder',
+      'Nightly GitHub resync',
+      'Missed delivery sweep',
+    ])
+    const row = jobRow('Daily reminder')
+    expect(
+      within(row).getByText('weekdays at the daily due time (13:00 Moscow time)'),
+    ).toBeInTheDocument()
+    expect(within(row).getByText('Done')).toBeInTheDocument()
+  })
+
   it('shows Docs sync after Friday drafts when the server lists docs_sync, with its bundle key', async () => {
     serve((path) =>
       path === '/system/jobs'

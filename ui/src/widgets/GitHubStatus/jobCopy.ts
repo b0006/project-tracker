@@ -6,6 +6,12 @@
  */
 export const JOB_COPY = [
   { job: 'friday_drafts', name: 'Friday drafts', schedule: 'Fridays at 15:00 Moscow time' },
+  // Phase 5.4 (D-16): the bell nudge for members with no daily yet; DAILY_DUE_TIME, default 13:00.
+  {
+    job: 'daily_reminder',
+    name: 'Daily reminder',
+    schedule: 'weekdays at the daily due time (13:00 Moscow time)',
+  },
   { job: 'docs_sync', name: 'Docs sync', schedule: 'once per release, when the docs change' },
   {
     job: 'github_reconcile',
