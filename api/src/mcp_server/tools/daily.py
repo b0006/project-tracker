@@ -65,7 +65,8 @@ async def post_daily(
       as stuck in the team views
     - revision: leave it out for the first post of the day; editing today's post needs the
       revision from the preview. A stale one (`stale_daily`) means the post changed elsewhere,
-      or the team day turned since the preview (then `revision` is null), so preview again
+      or there is no post today to edit (the message says when a new team day started since
+      the preview), so preview again
     The result has `applied`, `day`, `revision`, `posted_at` (the first save), `on_time`
     (posted before the team's due time), the three sections and `tickets` (key, title, status,
     section) wrapped as untrusted data, and the Daily page `url`. There is no delete."""
