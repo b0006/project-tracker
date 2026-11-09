@@ -109,12 +109,14 @@ async def patch_team_settings(
 ) -> TeamSettingsResponse:
     """A lead changes the WIP limits with the `revision` they loaded: only the fields sent change,
     null goes back to the env default (`wip`) or removes a personal limit (`overrides`). A member
-    is 403 `forbidden` before any check of the body; a key other than `revision`, `wip` and
-    `overrides` is 422 `invalid_input`; no `revision` is 422 `revision_required`, an
-    old one 409 `stale_settings` (body adds the current `revision`); a bad value is 422
-    `invalid_wip_limit` (body adds `field`, `min`, `max`), a bad person 422
-    `invalid_wip_override` (body adds `user_id`). A patch that changes nothing keeps the
-    revision; every change is kept in `history`."""
+    is 403 `forbidden` before any check of the body. Then, in order: a key other than
+    `revision`, `wip` and `overrides` (or a body that is not an object) is 422 `invalid_input`;
+    no `revision` is 422 `revision_required`, an old one 409 `stale_settings` (body adds the
+    current `revision`); a bad shape or more than 50 overrides is 422 `invalid_input`; a bad
+    value is 422 `invalid_wip_limit` (body adds `field`, `min`, `max`); a bad person is 422
+    `invalid_wip_override` (body adds `user_id`, null when it is not a whole number from 1 to
+    2**63-1). A patch that changes nothing keeps the revision; every change is kept in
+    `history`."""
     view = await team_settings_service.update_settings(
         db, actor=current_user, patch=data.model_dump(exclude_unset=True)
     )

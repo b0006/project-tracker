@@ -11192,7 +11192,7 @@
         ]
       },
       "patch": {
-        "description": "A lead changes the WIP limits with the `revision` they loaded: only the fields sent change,\nnull goes back to the env default (`wip`) or removes a personal limit (`overrides`). A member\nis 403 `forbidden` before any check of the body; a key other than `revision`, `wip` and\n`overrides` is 422 `invalid_input`; no `revision` is 422 `revision_required`, an\nold one 409 `stale_settings` (body adds the current `revision`); a bad value is 422\n`invalid_wip_limit` (body adds `field`, `min`, `max`), a bad person 422\n`invalid_wip_override` (body adds `user_id`). A patch that changes nothing keeps the\nrevision; every change is kept in `history`.",
+        "description": "A lead changes the WIP limits with the `revision` they loaded: only the fields sent change,\nnull goes back to the env default (`wip`) or removes a personal limit (`overrides`). A member\nis 403 `forbidden` before any check of the body. Then, in order: a key other than\n`revision`, `wip` and `overrides` (or a body that is not an object) is 422 `invalid_input`;\nno `revision` is 422 `revision_required`, an old one 409 `stale_settings` (body adds the\ncurrent `revision`); a bad shape or more than 50 overrides is 422 `invalid_input`; a bad\nvalue is 422 `invalid_wip_limit` (body adds `field`, `min`, `max`); a bad person is 422\n`invalid_wip_override` (body adds `user_id`, null when it is not a whole number from 1 to\n2**63-1). A patch that changes nothing keeps the revision; every change is kept in\n`history`.",
         "operationId": "patch_team_settings",
         "requestBody": {
           "content": {
