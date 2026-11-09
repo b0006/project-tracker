@@ -1,0 +1,150 @@
+"""The Telegram step (Phase 6, D-13, D-14, D-16, D-26, D-27): the worker step right after the mail
+outbox. The worker is the only process that talks to Telegram, and never inside a transaction.
+
+Without a client (no `TELEGRAM_BOT_TOKEN`) the step returns at once and makes no request. With
+one, its sub-steps run under one `TELEGRAM_STEP_DEADLINE_SECONDS` budget (A22), each inside its
+own try/except that logs the sub-step name and the exception's class name only: never the
+exception text and never a traceback, which could carry a request URL and so the token (D-13).
+A failing sub-step never fails the tick and never makes the worker unhealthy (D-27).
+
+The poll sub-step (long polling, never a webhook, D-14):
+
+1. `deleteWebhook` (`drop_pending_updates: false`) until it answers ok once per process, so a
+   stale webhook can never block `getUpdates`;
+2. `getMe` at start and then every `BOT_REFRESH`, recorded through
+   `telegram_service.record_bot_identity` in its own session (a rejected token, `hold`, clears
+   the cached username, D-16);
+3. the stored offset is read in a session that is closed again;
+4. with no session open, one `getUpdates` (`timeout` `POLL_TIMEOUT`, A5) for messages and
+   `my_chat_member` updates;
+5. one session applies the batch and stores the new offset (`telegram_service.apply_updates`)
+   and commits: the bindings and the offset are one transaction (Pitfall 9);
+6. after the commit, at most `MAX_REPLIES_PER_TICK` replies go out with `sendMessage`, best
+   effort (their outcome is ignored), checking `stop` between them.
+
+Process state (whether the webhook was cleared, when `getMe` last ran) lives in this module and
+is reset by a restart. `_clock` is the seam the tests pin.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+import time
+from collections.abc import Awaitable, Callable
+from datetime import datetime, timedelta
+
+from ..core.config import settings
+from ..integrations.telegram_client import TelegramClient
+from ..services import telegram_service
+from .scheduler import SessionFactory
+
+log = logging.getLogger("tracker.worker")
+
+# The long-poll wait of one `getUpdates` call in seconds (A5): short, so a tick stays short and
+# SIGTERM stays prompt.
+POLL_TIMEOUT = 1
+# How often the cached bot identity is refreshed (D-16).
+BOT_REFRESH = timedelta(days=1)
+# Replies sent per tick at most (Pitfall 22: anyone can message the bot).
+MAX_REPLIES_PER_TICK = 5
+# The updates the bot asks for.
+ALLOWED_UPDATES = ["message", "my_chat_member"]
+
+# Bot usernames are 5-32 characters of letters, digits and `_`; anything else is not cached.
+_BOT_USERNAME_RE = re.compile(r"^[A-Za-z0-9_]{5,32}$")
+
+# The clock for the step deadline and the getMe refresh; a seam for the tests.
+_clock = time.monotonic
+
+# Process state, reset by a restart.
+_webhook_cleared = False
+_getme_at: float | None = None
+
+
+async def _sub_step(name: str, run: Callable[[], Awaitable[None]], *, deadline: float) -> None:
+    remaining = deadline - _clock()
+    if remaining <= 0:
+        log.info("telegram: step deadline reached; %s waits for the next tick", name)
+        return
+    try:
+        async with asyncio.timeout(remaining):
+            await run()
+    except Exception as exc:
+        # The class name only: the text or a traceback could name the request, and the token.
+        log.warning("telegram %s failed: %s", name, type(exc).__name__)
+
+
+def _getme_due() -> bool:
+    return _getme_at is None or _clock() - _getme_at >= BOT_REFRESH.total_seconds()
+
+
+async def _refresh_bot_identity(
+    session_factory: SessionFactory, client: TelegramClient, *, now: datetime
+) -> None:
+    global _getme_at
+    me = await client.call("getMe", {})
+    if me.outcome == "ok" and isinstance(me.result, dict):
+        raw = me.result.get("username")
+        username = raw if isinstance(raw, str) and _BOT_USERNAME_RE.fullmatch(raw) else None
+        can_read_all = me.result.get("can_read_all_group_messages") is True
+    elif me.outcome == "hold":
+        # The token was refused: no deep links until it works again.
+        log.warning("telegram: getMe refused the bot token (%s)", me.error)
+        username, can_read_all = None, False
+    else:
+        return  # a transient failure: try again next tick
+    async with session_factory() as db:
+        await telegram_service.record_bot_identity(
+            db, username=username, can_read_all=can_read_all, now=now
+        )
+        await db.commit()
+    _getme_at = _clock()
+
+
+async def _poll(
+    session_factory: SessionFactory, client: TelegramClient, *, now: datetime, stop: asyncio.Event
+) -> None:
+    global _webhook_cleared
+    if not _webhook_cleared:
+        cleared = await client.call("deleteWebhook", {"drop_pending_updates": False})
+        _webhook_cleared = cleared.outcome == "ok"
+    if _getme_due():
+        await _refresh_bot_identity(session_factory, client, now=now)
+    if stop.is_set():
+        return
+    async with session_factory() as db:  # read the offset, then close the session
+        offset = await telegram_service.poll_offset(db, now=now)
+        await db.commit()
+    payload: dict[str, object] = {"timeout": POLL_TIMEOUT, "allowed_updates": ALLOWED_UPDATES}
+    if offset is not None:
+        payload["offset"] = offset
+    # [no txn] the long poll
+    got = await client.call("getUpdates", payload, read_timeout=POLL_TIMEOUT + 10)
+    if got.outcome != "ok" or not isinstance(got.result, list) or not got.result:
+        return
+    async with session_factory() as db:  # [one txn] every binding and the new offset
+        replies = await telegram_service.apply_updates(db, got.result, now=now)
+        await db.commit()
+    # [no txn] best-effort replies after the commit (D-14)
+    for reply in replies[:MAX_REPLIES_PER_TICK]:
+        if stop.is_set():
+            break
+        await client.call("sendMessage", reply.payload())
+
+
+async def telegram_step(
+    session_factory: SessionFactory,
+    *,
+    client: TelegramClient | None,
+    now: datetime,
+    stop: asyncio.Event,
+) -> None:
+    """One tick of Telegram work; never raises for a Telegram failure (D-27)."""
+    if client is None:
+        return
+    deadline = _clock() + settings.TELEGRAM_STEP_DEADLINE_SECONDS
+    await _sub_step(
+        "poll", lambda: _poll(session_factory, client, now=now, stop=stop), deadline=deadline
+    )

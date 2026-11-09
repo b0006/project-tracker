@@ -1,0 +1,330 @@
+"""Telegram linking and the bot's update handling, the database side (Phase 6, D-02, D-14..D-16).
+
+The worker is the only process that talks to Telegram (`worker/telegram.py`); this module never
+does any network I/O and never imports the client. Functions here only `flush()`: the worker or
+the REST handler owns the transaction.
+
+- `state(db)`: the one `telegram_state` row, created on first use (Pitfall 21: the `create_all`
+  test schema has no seeded row) with the fan-out watermark at the newest notification, so
+  turning Telegram on never replays the bell's history (D-03).
+- `issue_link_token`: a one-time `/start` (`user_link`) or team-chat (`team_chat`) token. The raw
+  token is returned once to the caller and never stored or logged; the table keeps its sha256
+  (`hash_secret`). Issuing supersedes the user's unused tokens of that purpose (D-02).
+- `record_bot_identity`, `poll_offset`: the worker's cached `getMe` answer and the `getUpdates`
+  offset.
+- `apply_updates`: one `getUpdates` batch, applied in the caller's one transaction together with
+  the new offset (D-14, Pitfall 9: a crash before the commit refetches the same batch, and the
+  single-use tokens make every bind idempotent). It returns the replies the worker sends after
+  the commit. Replies are plain text (no `parse_mode`), so a display name needs no escaping.
+
+Only the bind checks decide; every failed check gets the same "expired" reply, so the bot is no
+oracle on which check failed (D-15). Update text is never logged or echoed.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import secrets
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError
+from sqlalchemy import func, select, update
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..core.config import settings
+from ..core.security import hash_secret
+from ..models import Notification, TelegramLinkToken, TelegramState, User
+
+log = logging.getLogger("tracker.telegram")
+
+# A link token lives 30 minutes and works once (D-02).
+LINK_TTL = timedelta(minutes=30)
+
+CONNECTED_TEXT = (
+    "Connected to Ulbi Tracker as {name}. You'll get a message when work needs you. "
+    "Send /stop to disconnect."
+)
+EXPIRED_TEXT = (
+    "This link has expired. Open Settings → Telegram in the tracker and press Connect again."
+)
+
+# `/start`, an optional `@bot` suffix and an optional deep-link payload (A-Z a-z 0-9 _ -, up to
+# 64 characters, Bot API deep links).
+_START_RE = re.compile(r"^/start(?:@(\w+))?(?:\s+([A-Za-z0-9_-]{1,64}))?\s*$")
+
+
+def telegram_enabled() -> bool:
+    """Telegram is on when the server has a bot token (D-26)."""
+    return settings.telegram_enabled
+
+
+async def state(db: AsyncSession) -> TelegramState:
+    """The `telegram_state` row (`id = 1`), created on first use. Only flushes."""
+    row = await db.get(TelegramState, 1)
+    if row is not None:
+        return row
+    watermark = select(func.coalesce(func.max(Notification.id), 0)).scalar_subquery()
+    await db.execute(
+        sqlite_insert(TelegramState)
+        .values(id=1, notify_watermark=watermark)
+        .on_conflict_do_nothing(index_elements=["id"])
+    )
+    row = await db.get(TelegramState, 1)
+    assert row is not None
+    return row
+
+
+# ── link tokens ──────────────────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class IssuedTelegramToken:
+    """The raw token exists only here: it goes into the deep link or the bind command, never into
+    the database or a log."""
+
+    token: str
+    expires_at: datetime
+
+    def __repr__(self) -> str:  # never the token
+        return f"IssuedTelegramToken(expires_at={self.expires_at.isoformat()})"
+
+
+async def _supersede(
+    db: AsyncSession, *, user_id: int, purpose: str, now: datetime, keep_id: int | None = None
+) -> None:
+    stmt = (
+        update(TelegramLinkToken)
+        .where(
+            TelegramLinkToken.user_id == user_id,
+            TelegramLinkToken.purpose == purpose,
+            TelegramLinkToken.used_at.is_(None),
+            TelegramLinkToken.superseded_at.is_(None),
+        )
+        .values(superseded_at=now)
+        .execution_options(synchronize_session=False)
+    )
+    if keep_id is not None:
+        stmt = stmt.where(TelegramLinkToken.id != keep_id)
+    await db.execute(stmt)
+
+
+async def issue_link_token(
+    db: AsyncSession, *, user: User, purpose: str, now: datetime
+) -> IssuedTelegramToken:
+    """Issue one 30-minute token of `purpose` for `user`, superseding the user's unused tokens of
+    that purpose first (D-02). `secrets.token_urlsafe(24)` is 32 characters of `[A-Za-z0-9_-]`,
+    inside the 64-character deep-link limit. Only flushes."""
+    await _supersede(db, user_id=user.id, purpose=purpose, now=now)
+    token = secrets.token_urlsafe(24)
+    expires_at = now + LINK_TTL
+    db.add(
+        TelegramLinkToken(
+            user_id=user.id,
+            purpose=purpose,
+            token_hash=hash_secret(token),
+            created_at=now,
+            expires_at=expires_at,
+        )
+    )
+    await db.flush()
+    return IssuedTelegramToken(token=token, expires_at=expires_at)
+
+
+# ── worker state ─────────────────────────────────────────────────────────────
+
+
+async def record_bot_identity(
+    db: AsyncSession, *, username: str | None, can_read_all: bool, now: datetime
+) -> None:
+    """Cache the bot's `getMe` username (D-16); `None` (a rejected token) clears it, so the API
+    stops handing out deep links. Only flushes."""
+    row = await state(db)
+    row.bot_username = username
+    row.bot_checked_at = now
+    if can_read_all:
+        # Privacy mode should stay on (D-18): the bot only needs commands addressed to it.
+        log.warning("telegram: privacy mode is off for the bot")
+    await db.flush()
+
+
+async def poll_offset(db: AsyncSession, *, now: datetime) -> int | None:
+    """The offset of the next `getUpdates` call; `None` before the first update."""
+    row = await state(db)
+    return row.update_offset
+
+
+# ── updates ──────────────────────────────────────────────────────────────────
+
+
+class _Lenient(BaseModel):
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)
+
+
+class TgUser(_Lenient):
+    id: StrictInt
+    is_bot: bool = False
+    username: str | None = None
+
+
+class TgChat(_Lenient):
+    id: StrictInt
+    type: str
+    title: str | None = None
+
+
+class TgMessage(_Lenient):
+    chat: TgChat
+    from_: TgUser | None = Field(default=None, alias="from")
+    text: str | None = None
+    message_thread_id: StrictInt | None = None
+    is_topic_message: bool = False
+    migrate_to_chat_id: StrictInt | None = None
+
+
+class TgChatMember(_Lenient):
+    status: str
+
+
+class TgChatMemberUpdated(_Lenient):
+    chat: TgChat
+    from_: TgUser | None = Field(default=None, alias="from")
+    new_chat_member: TgChatMember
+
+
+class TgUpdate(_Lenient):
+    update_id: StrictInt
+    message: TgMessage | None = None
+    my_chat_member: TgChatMemberUpdated | None = None
+
+
+@dataclass(frozen=True)
+class Reply:
+    """One message the worker sends after the commit (plain text, link previews off)."""
+
+    chat_id: int
+    text: str
+    thread_id: int | None = None
+
+    def payload(self) -> dict[str, Any]:
+        body: dict[str, Any] = {
+            "chat_id": self.chat_id,
+            "text": self.text,
+            "link_preview_options": {"is_disabled": True},
+        }
+        if self.thread_id is not None:
+            body["message_thread_id"] = self.thread_id
+        return body
+
+
+async def _bind_user_chat(
+    db: AsyncSession, *, msg: TgMessage, sender: TgUser, token: str, now: datetime
+) -> Reply:
+    """`/start TOKEN` in a private chat: bind the chat to the token's owner (D-15)."""
+    chat_id = msg.chat.id
+    expired = Reply(chat_id, EXPIRED_TEXT)
+    # A18: a private chat with the bot has the user's own id; anything else is not a user's DM.
+    if msg.chat.type != "private" or chat_id != sender.id or sender.is_bot:
+        return expired
+    found = (
+        await db.execute(
+            select(TelegramLinkToken, User)
+            .join(User, User.id == TelegramLinkToken.user_id)
+            .where(
+                TelegramLinkToken.token_hash == hash_secret(token),
+                TelegramLinkToken.purpose == "user_link",
+                TelegramLinkToken.used_at.is_(None),
+                TelegramLinkToken.superseded_at.is_(None),
+                TelegramLinkToken.expires_at > now,
+                User.is_active.is_(True),
+                User.is_system.is_(False),
+            )
+        )
+    ).first()
+    if found is None:
+        return expired
+    link, user = found
+    # One chat, one account: another user bound to this chat loses the binding first.
+    await db.execute(
+        update(User)
+        .where(User.telegram_chat_id == chat_id, User.id != user.id)
+        .values(telegram_chat_id=None, telegram_username=None, telegram_linked_at=None)
+    )
+    await db.flush()
+    user.telegram_chat_id = chat_id
+    user.telegram_username = sender.username[:32] if sender.username else None
+    user.telegram_linked_at = now
+    user.telegram_notify = True
+    link.used_at = now
+    await _supersede(db, user_id=user.id, purpose="user_link", now=now, keep_id=link.id)
+    await db.flush()
+    log.info("telegram: user %s linked", user.id)
+    return Reply(chat_id, CONNECTED_TEXT.format(name=user.name))
+
+
+async def _on_private_start(
+    db: AsyncSession, *, msg: TgMessage, sender: TgUser, match: re.Match[str], now: datetime
+) -> Reply | None:
+    token = match.group(2)
+    if token is None:
+        return None  # the help reply for a bare /start arrives with the other commands
+    return await _bind_user_chat(db, msg=msg, sender=sender, token=token, now=now)
+
+
+PrivateHandler = Callable[..., Awaitable["Reply | None"]]
+
+# One handler per private command: the next commands slot in here.
+_PRIVATE_COMMANDS: tuple[tuple[re.Pattern[str], PrivateHandler], ...] = (
+    (_START_RE, _on_private_start),
+)
+
+
+async def _on_message(db: AsyncSession, msg: TgMessage, *, now: datetime) -> Reply | None:
+    if msg.chat.type != "private" or msg.from_ is None or msg.text is None:
+        return None
+    text = msg.text.strip()
+    for pattern, handler in _PRIVATE_COMMANDS:
+        match = pattern.match(text)
+        if match is not None:
+            return await handler(db, msg=msg, sender=msg.from_, match=match, now=now)
+    return None
+
+
+async def _apply_one(db: AsyncSession, update_: TgUpdate, *, now: datetime) -> Reply | None:
+    if update_.message is not None:
+        return await _on_message(db, update_.message, now=now)
+    return None
+
+
+async def apply_updates(db: AsyncSession, updates: list[Any], *, now: datetime) -> list[Reply]:
+    """Apply one `getUpdates` batch and move the offset past it, in the caller's transaction.
+
+    Every update with an integer `update_id` moves the offset, also one that cannot be parsed or
+    is not handled (unknown types can arrive for a moment after `allowed_updates` changes). At
+    most one reply per chat: the last one wins. Only flushes."""
+    ids: list[int] = []
+    replies: dict[int, Reply] = {}
+    for raw in updates:
+        if not isinstance(raw, dict):
+            continue
+        update_id = raw.get("update_id")
+        if type(update_id) is int:
+            ids.append(update_id)
+        try:
+            parsed = TgUpdate.model_validate(raw)
+        except ValidationError:
+            continue
+        reply = await _apply_one(db, parsed, now=now)
+        if reply is not None:
+            replies.pop(reply.chat_id, None)
+            replies[reply.chat_id] = reply
+    if ids:
+        row = await state(db)
+        row.update_offset = max(ids) + 1
+        row.last_update_at = now
+        await db.flush()
+    return list(replies.values())
