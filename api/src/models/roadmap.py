@@ -5,7 +5,8 @@ provenance rows.
 ordered only by `core/phase_nums.py`, and a first segment of 999 marks the backlog (derived,
 never stored). `phase_links` holds "phase_id depends on depends_on_id"; "blocks" is the inverse,
 computed on read. `ticket_imports` records each ticket the roadmap importer created, so a
-re-import never duplicates one. `tickets.phase_id` (in `ticket.py`) points a ticket at its phase.
+re-import never duplicates one, and `phase_imports` each phase it created or matched, so a
+re-import finds a phase the lead renumbered and never recreates one the lead deleted. `tickets.phase_id` (in `ticket.py`) points a ticket at its phase.
 Only `services/roadmap_service.py` writes these tables.
 
 Every timestamp is `UTCDateTime`. The constraint and index names match the roadmap migration
@@ -89,6 +90,27 @@ class PhaseLink(Base):
     __table_args__ = (
         CheckConstraint("phase_id <> depends_on_id", name="ck_phase_links_not_self"),
         Index("ix_phase_links_depends_on_id", "depends_on_id"),
+    )
+
+
+class PhaseImport(Base):
+    """One phase the roadmap importer created or matched, keyed by (source, the file's phase
+    number). `phase_id` is NULL once the lead deleted the phase, so a re-import skips it."""
+
+    __tablename__ = "phase_imports"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    phase_id: Mapped[int | None] = mapped_column(
+        ForeignKey("phases.id", ondelete="SET NULL"), nullable=True
+    )
+    source: Mapped[str] = mapped_column(String(64), nullable=False)
+    source_key: Mapped[str] = mapped_column(String(32), nullable=False)
+    imported_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=_utcnow)
+    imported_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("source", "source_key", name="uq_phase_imports_source_key"),
+        Index("ix_phase_imports_phase_id", "phase_id"),
     )
 
 

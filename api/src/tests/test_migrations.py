@@ -1187,11 +1187,12 @@ def test_0015_downgrade_restores_0014(db: Path):
     assert _columns(db, "users") >= USER_SIGNIN_COLUMNS
 
 
-# ── Roadmap: phases, phase_links, ticket_imports, tickets.phase_id (Phase 5.2) ─
+# ── Roadmap: phases, phase_links, phase_imports, ticket_imports, tickets.phase_id (5.2) ─
 
-ROADMAP_TABLES = {"phases", "phase_links", "ticket_imports"}
+ROADMAP_TABLES = {"phases", "phase_links", "phase_imports", "ticket_imports"}
 ROADMAP_INDEXES = {
     "ix_phase_links_depends_on_id",
+    "ix_phase_imports_phase_id",
     "ix_ticket_imports_ticket_id",
     "ix_tickets_phase_id",
 }
@@ -1202,6 +1203,12 @@ _INSERT_PHASE = (
 _INSERT_IMPORT = (
     "INSERT INTO ticket_imports (ticket_id, source, source_key, imported_at) "
     "VALUES (1, 'roadmap', ?, datetime('now'))"
+)
+
+
+_INSERT_PHASE_IMPORT = (
+    "INSERT INTO phase_imports (phase_id, source, source_key, imported_at) "
+    "VALUES (?, 'roadmap', ?, datetime('now'))"
 )
 
 
@@ -1242,6 +1249,15 @@ def test_roadmap_migration_upgrade_keeps_tickets_and_triggers(db: Path):
     assert _q(db, "SELECT tz_refs, extra FROM ticket_imports") == [("[]", "{}")]
     with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
         _exec(db, (_INSERT_IMPORT, ("1:kept ticket",)))
+    # phase_imports: unique by (source, the file's number); a deleted phase leaves its row.
+    _exec(db, (_INSERT_PHASE_IMPORT, (1, "1")), (_INSERT_PHASE_IMPORT, (2, "2")))
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+        _exec(db, (_INSERT_PHASE_IMPORT, (2, "1")))
+    _exec(db, ("PRAGMA foreign_keys=ON", ()), ("DELETE FROM phases WHERE id = 2", ()))
+    assert _q(db, "SELECT source_key, phase_id FROM phase_imports ORDER BY id") == [
+        ("1", 1),
+        ("2", None),
+    ]
 
 
 def test_roadmap_migration_downgrade_drops_only_the_roadmap_schema(db: Path):

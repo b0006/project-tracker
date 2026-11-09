@@ -1584,22 +1584,34 @@ export type RoadmapResponse = {
 };
 export type ImportPhaseCounts = {
   create: number;
+  deleted_skipped?: number;
   differs: number;
+  num_taken?: number;
   unchanged: number;
 };
 export type KeyRange = {
   first: string;
   last: string;
 };
+export type ImportLinkRow = {
+  depends_on: string;
+  phase: string;
+};
+export type ImportLinkSkip = {
+  depends_on: string;
+  phase: string;
+  reason: "existing_phase" | "skipped_phase";
+};
 export type ImportPhaseRow = {
-  action: "create" | "unchanged" | "differs";
+  action: "create" | "unchanged" | "differs" | "deleted_skipped" | "num_taken";
   fields: string[];
   is_backlog: boolean;
   num: string;
   title: string;
+  tracker_num?: string | null;
 };
 export type ImportTicketRow = {
-  action: "create" | "exists" | "deleted_skipped";
+  action: "create" | "exists" | "deleted_skipped" | "phase_skipped";
   key: string | null;
   phase: string;
   status: string | null;
@@ -1611,12 +1623,15 @@ export type ImportTicketCounts = {
   create_todo: number;
   deleted_skipped: number;
   exists: number;
+  phase_skipped?: number;
 };
 export type ImportReport = {
   applied: boolean;
   backlog: ImportPhaseCounts;
   created_keys: KeyRange | null;
+  link_rows?: ImportLinkRow[];
   links_add: number;
+  links_skipped?: ImportLinkSkip[];
   phase_rows: ImportPhaseRow[];
   phases: ImportPhaseCounts;
   ticket_rows: ImportTicketRow[];

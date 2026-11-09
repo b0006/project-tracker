@@ -96,6 +96,10 @@ class ImportPhaseCounts(BaseModel):
     create: int
     unchanged: int
     differs: int
+    # Imported before and deleted in the tracker since: never recreated (D-17 as amended).
+    deleted_skipped: int = 0
+    # A new file phase whose number the tracker gives to another imported phase: skipped.
+    num_taken: int = 0
 
 
 class ImportTicketCounts(BaseModel):
@@ -104,24 +108,48 @@ class ImportTicketCounts(BaseModel):
     create_backlog: int  # of `create`: every other ticket
     exists: int
     deleted_skipped: int  # imported before, deleted in the tracker since: never recreated
+    phase_skipped: int = 0  # new tickets of a phase the import skips: nowhere to put them
 
 
 class ImportPhaseRow(BaseModel):
-    num: str
+    num: str  # the phase number in the file
     title: str
     is_backlog: bool
-    action: Literal["create", "unchanged", "differs"]
-    # For `differs`: the fields where the tracker's phase and the file disagree. Informational:
-    # the lead's version is kept (D-17).
+    # Phases match by the import's own record first, so a phase the lead renumbered is found
+    # under its new number and one the lead deleted is `deleted_skipped`, never recreated;
+    # `num_taken`: a new file phase whose number the tracker gives to another imported phase.
+    action: Literal["create", "unchanged", "differs", "deleted_skipped", "num_taken"]
+    # For `differs`: the fields where the tracker's phase and the file disagree (`num` when the
+    # lead renumbered it). Informational: the lead's version is kept (D-17).
     fields: list[str]
+    # The tracker's number for this phase when the lead renumbered it, else null.
+    tracker_num: str | None = None
 
 
 class ImportTicketRow(BaseModel):
     phase: str  # the phase number in the file
     title: str
-    action: Literal["create", "exists", "deleted_skipped"]
+    # `phase_skipped`: a new ticket of a phase the import skips (`deleted_skipped`, `num_taken`).
+    action: Literal["create", "exists", "deleted_skipped", "phase_skipped"]
     status: str | None  # TODO or BACKLOG for a ticket to create, else null
     key: str | None  # UL-n of the existing ticket, or of the created one after an apply
+
+
+class ImportLinkRow(BaseModel):
+    """A dependency edge of the file, as phase numbers in the file: `phase` depends on
+    `depends_on`."""
+
+    phase: str
+    depends_on: str
+
+
+class ImportLinkSkip(ImportLinkRow):
+    """A file edge the tracker lacks that the import does not add (D-17 as amended): an edge is
+    added only when the import creates both of its phases. `existing_phase`: an end was already
+    in the tracker, so the lead may have removed the edge on purpose; `skipped_phase`: an end is a
+    phase the import skips."""
+
+    reason: Literal["existing_phase", "skipped_phase"]
 
 
 class KeyRange(BaseModel):
@@ -133,7 +161,9 @@ class ImportReport(BaseModel):
     applied: bool
     phases: ImportPhaseCounts  # numbered phases
     backlog: ImportPhaseCounts  # 999.x phases
-    links_add: int  # dependency edges in the file the tracker does not have yet
+    links_add: int  # dependency edges the import adds: both ends created by this import
+    link_rows: list[ImportLinkRow] = []  # those edges
+    links_skipped: list[ImportLinkSkip] = []  # file edges the tracker lacks, not added
     tickets: ImportTicketCounts
     phase_rows: list[ImportPhaseRow]
     ticket_rows: list[ImportTicketRow]

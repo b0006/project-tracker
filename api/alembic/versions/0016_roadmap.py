@@ -1,4 +1,6 @@
-"""roadmap: phases, phase_links, ticket_imports, tickets.phase_id (Phase 5.2, D-01, D-04, D-05, D-07)
+"""roadmap: phases, phase_links, phase_imports, ticket_imports, tickets.phase_id (Phase 5.2)
+
+D-01, D-04, D-05, D-07, and D-17 as amended by the CONTEXT gate log (review WR-01).
 
 - phases: one row per roadmap phase, lead-edited. `num` is the phase number as a string ("5",
   "5.2", "999.4"), unique (uq_phases_num); a first segment of 999 marks a backlog phase (D-03),
@@ -10,6 +12,10 @@
   `depends_on_id`. "blocks" is the inverse, computed on read, never stored (D-04). Both FKs are
   ON DELETE CASCADE, so deleting a phase drops its edges; a phase never depends on itself
   (ck_phase_links_not_self).
+- phase_imports: one row per phase the roadmap importer created or matched, unique by (source,
+  source_key) (uq_phase_imports_source_key), where `source_key` is the file's phase number.
+  `phase_id` is ON DELETE SET NULL, so a phase the lead deleted is never recreated, and a phase
+  the lead renumbered is still found under its new number.
 - ticket_imports: one row per ticket the roadmap importer created, unique by (source, source_key)
   (uq_ticket_imports_source_key), so a re-import is idempotent (D-17). `ticket_id` is ON DELETE
   SET NULL: the provenance row outlives a deleted ticket.
@@ -86,6 +92,22 @@ def upgrade() -> None:
     )
     op.create_index("ix_phase_links_depends_on_id", "phase_links", ["depends_on_id"])
     op.create_table(
+        "phase_imports",
+        sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
+        sa.Column(
+            "phase_id",
+            sa.Integer(),
+            sa.ForeignKey("phases.id", ondelete="SET NULL"),
+            nullable=True,
+        ),
+        sa.Column("source", sa.String(length=64), nullable=False),
+        sa.Column("source_key", sa.String(length=32), nullable=False),
+        sa.Column("imported_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("imported_by", sa.Integer(), sa.ForeignKey("users.id"), nullable=True),
+        sa.UniqueConstraint("source", "source_key", name="uq_phase_imports_source_key"),
+    )
+    op.create_index("ix_phase_imports_phase_id", "phase_imports", ["phase_id"])
+    op.create_table(
         "ticket_imports",
         sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
         sa.Column(
@@ -115,6 +137,8 @@ def downgrade() -> None:
     op.drop_column("tickets", "phase_id")
     op.drop_index("ix_ticket_imports_ticket_id", table_name="ticket_imports")
     op.drop_table("ticket_imports")
+    op.drop_index("ix_phase_imports_phase_id", table_name="phase_imports")
+    op.drop_table("phase_imports")
     op.drop_index("ix_phase_links_depends_on_id", table_name="phase_links")
     op.drop_table("phase_links")
     op.drop_table("phases")

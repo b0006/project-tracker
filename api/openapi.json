@@ -2477,14 +2477,71 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "ImportLinkRow": {
+        "description": "A dependency edge of the file, as phase numbers in the file: `phase` depends on\n`depends_on`.",
+        "properties": {
+          "depends_on": {
+            "title": "Depends On",
+            "type": "string"
+          },
+          "phase": {
+            "title": "Phase",
+            "type": "string"
+          }
+        },
+        "required": [
+          "phase",
+          "depends_on"
+        ],
+        "title": "ImportLinkRow",
+        "type": "object"
+      },
+      "ImportLinkSkip": {
+        "description": "A file edge the tracker lacks that the import does not add (D-17 as amended): an edge is\nadded only when the import creates both of its phases. `existing_phase`: an end was already\nin the tracker, so the lead may have removed the edge on purpose; `skipped_phase`: an end is a\nphase the import skips.",
+        "properties": {
+          "depends_on": {
+            "title": "Depends On",
+            "type": "string"
+          },
+          "phase": {
+            "title": "Phase",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "existing_phase",
+              "skipped_phase"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "phase",
+          "depends_on",
+          "reason"
+        ],
+        "title": "ImportLinkSkip",
+        "type": "object"
+      },
       "ImportPhaseCounts": {
         "properties": {
           "create": {
             "title": "Create",
             "type": "integer"
           },
+          "deleted_skipped": {
+            "default": 0,
+            "title": "Deleted Skipped",
+            "type": "integer"
+          },
           "differs": {
             "title": "Differs",
+            "type": "integer"
+          },
+          "num_taken": {
+            "default": 0,
+            "title": "Num Taken",
             "type": "integer"
           },
           "unchanged": {
@@ -2506,7 +2563,9 @@
             "enum": [
               "create",
               "unchanged",
-              "differs"
+              "differs",
+              "deleted_skipped",
+              "num_taken"
             ],
             "title": "Action",
             "type": "string"
@@ -2529,6 +2588,17 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "tracker_num": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tracker Num"
           }
         },
         "required": [
@@ -2560,9 +2630,25 @@
               }
             ]
           },
+          "link_rows": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ImportLinkRow"
+            },
+            "title": "Link Rows",
+            "type": "array"
+          },
           "links_add": {
             "title": "Links Add",
             "type": "integer"
+          },
+          "links_skipped": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ImportLinkSkip"
+            },
+            "title": "Links Skipped",
+            "type": "array"
           },
           "phase_rows": {
             "items": {
@@ -2627,6 +2713,11 @@
           "exists": {
             "title": "Exists",
             "type": "integer"
+          },
+          "phase_skipped": {
+            "default": 0,
+            "title": "Phase Skipped",
+            "type": "integer"
           }
         },
         "required": [
@@ -2645,7 +2736,8 @@
             "enum": [
               "create",
               "exists",
-              "deleted_skipped"
+              "deleted_skipped",
+              "phase_skipped"
             ],
             "title": "Action",
             "type": "string"

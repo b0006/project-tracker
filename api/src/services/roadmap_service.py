@@ -54,8 +54,10 @@ from ..core.phase_nums import (
     parse_title,
 )
 from ..core.ticket_keys import format_ticket_key
-from ..models import Phase, PhaseLink, Ticket, TicketImport, User
+from ..models import Phase, PhaseImport, PhaseLink, Ticket, TicketImport, User
 from ..schemas.roadmap_import import (
+    ImportLinkRow,
+    ImportLinkSkip,
     ImportPhaseCounts,
     ImportPhaseRow,
     ImportReport,
@@ -1005,12 +1007,17 @@ def _reporter_of(actor: Actor, reporter: User | None) -> User:
 # Order: role (403), the reporter (403: an active lead, never the system user), size (413
 # `payload_too_large`), the strict file model, then the semantic checks (422
 # `invalid_roadmap_file` with `errors` [{path, message}], at most 50, never echoing document
-# text), classification, and only with `apply` the writes: phases, then the missing links, then
-# each ticket through `ticket_service.create_ticket` with no assignees (D-18a) and its
-# `ticket_imports` row. Create-only (D-17): an existing phase is never changed (`differs` is
-# informational), an existing edge is never removed, a ticket the import made before is
-# `exists`, or `deleted_skipped` when the lead deleted it, and is never recreated. Phases match
-# by number and tickets by (`IMPORT_SOURCE`, `source_key`). A preview writes nothing at all.
+# text), classification, and only with `apply` the writes: phases and their `phase_imports`
+# rows, then the new links, then each ticket through `ticket_service.create_ticket` with no
+# assignees (D-18a) and its `ticket_imports` row. Create-only (D-17 as amended in the CONTEXT
+# gate log, review WR-01): the lead's edits win. A phase matches by its `phase_imports` row
+# first, so one the lead renumbered is found under its new number (`differs`, with `num`) and
+# one the lead deleted is `deleted_skipped`, never recreated; a file phase with no row matches
+# by number. An existing phase is never changed (`differs` is informational). An edge is added
+# only when this import creates both of its phases, so an edge the lead removed is never put
+# back (`links_skipped`), and no edge is ever removed. A ticket the import made before is
+# `exists`, or `deleted_skipped` when the lead deleted it, and is never recreated; tickets match
+# by (`IMPORT_SOURCE`, `source_key`). A preview writes nothing at all.
 async def import_roadmap(
     db: AsyncSession,
     *,
@@ -1041,15 +1048,48 @@ async def import_roadmap(
     if errors:
         raise _invalid_file(errors)
 
-    stored = {p.num: p for p in (await db.execute(select(Phase))).scalars()}
+    phases = list((await db.execute(select(Phase))).scalars())
+    by_num = {p.num: p for p in phases}
+    by_id = {p.id: p for p in phases}
+    # The file's phase number → the phase the import created or matched (None: deleted since).
+    claims: dict[str, int | None] = dict(
+        (
+            await db.execute(
+                select(PhaseImport.source_key, PhaseImport.phase_id).where(
+                    PhaseImport.source == IMPORT_SOURCE
+                )
+            )
+        ).all()
+    )
+    claimed = {phase_id for phase_id in claims.values() if phase_id is not None}
+
     phase_rows: list[ImportPhaseRow] = []
+    targets: dict[str, Phase] = {}  # file number → the tracker phase it matched
+    to_claim: list[str] = []  # file numbers matched by number, recorded on apply
     for entry in entries:
         assert entry.num is not None  # no errors, so every number is valid
-        existing = stored.get(entry.num)
-        if existing is None:
-            action, fields = "create", []
+        existing: Phase | None
+        if entry.num in claims:
+            claim = claims[entry.num]
+            existing = by_id.get(claim) if claim is not None else None
+            action = "deleted_skipped" if existing is None else ""
         else:
+            existing = by_num.get(entry.num)
+            if existing is None:
+                action = "create"
+            elif existing.id in claimed:  # the lead gave this number to another imported phase
+                existing, action = None, "num_taken"
+            else:
+                action = ""
+                to_claim.append(entry.num)
+        fields: list[str] = []
+        tracker_num = None
+        if existing is not None:
+            targets[entry.num] = existing
             fields = [f for f in _PHASE_COMPARE if getattr(existing, f) != entry.clean[f]]
+            if existing.num != entry.num:
+                tracker_num = existing.num
+                fields.insert(0, "num")
             action = "differs" if fields else "unchanged"
         phase_rows.append(
             ImportPhaseRow(
@@ -1058,21 +1098,39 @@ async def import_roadmap(
                 is_backlog=entry.backlog,
                 action=action,
                 fields=fields,
+                tracker_num=tracker_num,
             )
         )
+    action_of = {row.num: row.action for row in phase_rows}
+    skipped_phase = {num for num, a in action_of.items() if a in ("deleted_skipped", "num_taken")}
 
-    stored_ids = {p.id: p.num for p in stored.values()}
-    stored_edges = {
-        (stored_ids[a], stored_ids[b])
-        for a, b in (await db.execute(select(PhaseLink.phase_id, PhaseLink.depends_on_id))).all()
-        if a in stored_ids and b in stored_ids
-    }
-    links = [
-        (entry.num, dep)
-        for entry in entries
-        for dep in entry.deps
-        if (entry.num, dep) not in stored_edges
-    ]
+    def tracker_id(num: str) -> int | None:
+        """The stored phase an edge end names: a matched file phase, or a phase only the
+        tracker has (`_check_file` resolved every dependency)."""
+        if num in action_of:
+            target = targets.get(num)
+            return target.id if target is not None else None
+        stored = by_num.get(num)
+        return stored.id if stored is not None else None
+
+    stored_edges = set(
+        (await db.execute(select(PhaseLink.phase_id, PhaseLink.depends_on_id))).tuples().all()
+    )
+    links: list[ImportLinkRow] = []
+    links_skipped: list[ImportLinkSkip] = []
+    for entry in entries:
+        assert entry.num is not None
+        for dep in entry.deps:
+            if action_of[entry.num] == "create" and action_of.get(dep) == "create":
+                links.append(ImportLinkRow(phase=entry.num, depends_on=dep))
+            elif entry.num in skipped_phase or dep in skipped_phase:
+                links_skipped.append(
+                    ImportLinkSkip(phase=entry.num, depends_on=dep, reason="skipped_phase")
+                )
+            elif (tracker_id(entry.num), tracker_id(dep)) not in stored_edges:
+                links_skipped.append(
+                    ImportLinkSkip(phase=entry.num, depends_on=dep, reason="existing_phase")
+                )
 
     imported = dict(
         (
@@ -1088,7 +1146,10 @@ async def import_roadmap(
         for ticket in entry.tickets:
             row: dict[str, Any] = {"phase": entry.num, "title": ticket.title}
             if ticket.source_key not in imported:
-                row.update(action="create", status=ticket.status, key=None)
+                if entry.num in skipped_phase:  # no phase to put it in
+                    row.update(action="phase_skipped", status=None, key=None)
+                else:
+                    row.update(action="create", status=ticket.status, key=None)
             elif imported[ticket.source_key] is None:
                 row.update(action="deleted_skipped", status=None, key=None)
             else:
@@ -1099,7 +1160,7 @@ async def import_roadmap(
     created_ids: list[int] = []
     if apply:
         now = _now()
-        ids = {num: p.id for num, p in stored.items()}
+        ids = {num: phase.id for num, phase in targets.items()}
         for entry, prow in zip(entries, phase_rows, strict=True):
             if prow.action != "create":
                 continue
@@ -1115,13 +1176,26 @@ async def import_roadmap(
             )
             db.add(phase)
             await db.flush()
+            assert entry.num is not None
             ids[entry.num] = phase.id
-        for num, dep in links:
-            db.add(PhaseLink(phase_id=ids[num], depends_on_id=ids[dep]))
+            to_claim.append(entry.num)
+        for num in to_claim:
+            db.add(
+                PhaseImport(
+                    phase_id=ids[num],
+                    source=IMPORT_SOURCE,
+                    source_key=num,
+                    imported_at=now,
+                    imported_by=reporter.id,
+                )
+            )
+        for link in links:
+            db.add(PhaseLink(phase_id=ids[link.phase], depends_on_id=ids[link.depends_on]))
         await db.flush()
         for entry, ticket, row in ticket_plan:
             if row["action"] != "create":
                 continue
+            assert entry.num is not None
             created = await ticket_service.create_ticket(
                 db,
                 actor=reporter,
@@ -1157,6 +1231,8 @@ async def import_roadmap(
             create=sum(r.action == "create" for r in rows),
             unchanged=sum(r.action == "unchanged" for r in rows),
             differs=sum(r.action == "differs" for r in rows),
+            deleted_skipped=sum(r.action == "deleted_skipped" for r in rows),
+            num_taken=sum(r.action == "num_taken" for r in rows),
         )
 
     ticket_rows = [ImportTicketRow(**row) for _, _, row in ticket_plan]
@@ -1166,12 +1242,15 @@ async def import_roadmap(
         phases=counts(False),
         backlog=counts(True),
         links_add=len(links),
+        link_rows=links,
+        links_skipped=links_skipped,
         tickets=ImportTicketCounts(
             create=len(to_create),
             create_todo=sum(r.status == "TODO" for r in to_create),
             create_backlog=sum(r.status == "BACKLOG" for r in to_create),
             exists=sum(r.action == "exists" for r in ticket_rows),
             deleted_skipped=sum(r.action == "deleted_skipped" for r in ticket_rows),
+            phase_skipped=sum(r.action == "phase_skipped" for r in ticket_rows),
         ),
         phase_rows=phase_rows,
         ticket_rows=ticket_rows,

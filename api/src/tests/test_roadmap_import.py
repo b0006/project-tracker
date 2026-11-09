@@ -54,6 +54,7 @@ async def _table_counts() -> dict[str, int]:
         for table in (
             "phases",
             "phase_links",
+            "phase_imports",
             "tickets",
             "ticket_imports",
             "activity_events",
@@ -65,6 +66,21 @@ async def _table_counts() -> dict[str, int]:
         ):
             out[table] = (await db.execute(text(f"SELECT COUNT(*) FROM {table}"))).scalar_one()
         return out
+
+
+def _pc(create: int = 0, unchanged: int = 0, differs: int = 0, **skipped: int) -> dict:
+    """The phase counts of a report: every key, skips 0 unless given."""
+    return {
+        "create": create,
+        "unchanged": unchanged,
+        "differs": differs,
+        "deleted_skipped": skipped.get("deleted_skipped", 0),
+        "num_taken": skipped.get("num_taken", 0),
+    }
+
+
+def _file_edges(doc: dict) -> set[tuple[str, str]]:
+    return {(p["num"], d) for p in doc["phases"] for d in p["depends_on"]}
 
 
 def _expected_links(doc: dict) -> int:
@@ -96,15 +112,20 @@ async def test_tracer_lead_previews_then_applies_the_real_file(
 
     preview = await _ok(client, lead_auth, doc)
     assert preview["applied"] is False
-    assert preview["phases"] == {"create": 15, "unchanged": 0, "differs": 0}
-    assert preview["backlog"] == {"create": 13, "unchanged": 0, "differs": 0}
+    assert preview["phases"] == _pc(create=15)
+    assert preview["backlog"] == _pc(create=13)
     assert preview["links_add"] == links == 23
+    # The preview lists every edge it adds (WR-01).
+    assert {(e["phase"], e["depends_on"]) for e in preview["link_rows"]} == _file_edges(doc)
+    assert len(preview["link_rows"]) == 23
+    assert preview["links_skipped"] == []
     assert preview["tickets"] == {
         "create": 118,
         "create_todo": 44,
         "create_backlog": 74,
         "exists": 0,
         "deleted_skipped": 0,
+        "phase_skipped": 0,
     }
     assert preview["warnings"] == []
     assert preview["created_keys"] is None
@@ -118,7 +139,7 @@ async def test_tracer_lead_previews_then_applies_the_real_file(
     applied = await _ok(client, lead_auth, doc, apply=True)
     assert time.monotonic() - started < 5
     assert applied["applied"] is True
-    for part in ("phases", "backlog", "links_add", "tickets", "warnings"):
+    for part in ("phases", "backlog", "links_add", "link_rows", "tickets", "warnings"):
         assert applied[part] == preview[part], part
     first, last = applied["created_keys"]["first"], applied["created_keys"]["last"]
     first_id, last_id = int(first.removeprefix("UL-")), int(last.removeprefix("UL-"))
@@ -130,6 +151,7 @@ async def test_tracer_lead_previews_then_applies_the_real_file(
     after = await _table_counts()
     assert after["phases"] == 28
     assert after["phase_links"] == links
+    assert after["phase_imports"] == 28
     assert after["tickets"] == 118
     assert after["ticket_imports"] == 118
     assert after["notifications"] == 0
@@ -321,15 +343,17 @@ async def test_a_second_apply_creates_nothing(client: AsyncClient, lead_auth):
 
     again = await _ok(client, lead_auth, doc, apply=True)
     assert again["applied"] is True
-    assert again["phases"] == {"create": 0, "unchanged": 15, "differs": 0}
-    assert again["backlog"] == {"create": 0, "unchanged": 13, "differs": 0}
+    assert again["phases"] == _pc(unchanged=15)
+    assert again["backlog"] == _pc(unchanged=13)
     assert again["links_add"] == 0
+    assert again["link_rows"] == [] and again["links_skipped"] == []
     assert again["tickets"] == {
         "create": 0,
         "create_todo": 0,
         "create_backlog": 0,
         "exists": 118,
         "deleted_skipped": 0,
+        "phase_skipped": 0,
     }
     assert again["created_keys"] is None
     assert {r["action"] for r in again["phase_rows"]} == {"unchanged"}
@@ -353,7 +377,7 @@ async def test_the_leads_edits_win_and_a_deleted_ticket_is_never_recreated(
     assert rows["3"]["action"] == "differs"
     assert rows["3"]["fields"] == ["goal"]
     assert all(r["action"] == "unchanged" for num, r in rows.items() if num != "3")
-    assert preview["phases"] == {"create": 0, "unchanged": 14, "differs": 1}
+    assert preview["phases"] == _pc(unchanged=14, differs=1)
     assert preview["tickets"]["deleted_skipped"] == 1
     assert preview["tickets"]["exists"] == 117
     assert preview["tickets"]["create"] == 0
@@ -386,21 +410,131 @@ async def test_an_edge_the_lead_added_is_kept(client: AsyncClient, lead_auth):
     assert (await _table_counts())["phase_links"] == _expected_links(doc) + 1
 
 
-async def test_a_renumbered_phase_is_offered_again_but_its_tickets_exist(
-    client: AsyncClient, lead_auth
-):
-    """RESEARCH Pitfall 6, documented behaviour: phases match by number, tickets by source key."""
+async def test_a_renumbered_phase_is_found_under_its_new_number(client: AsyncClient, lead_auth):
+    """WR-01: the import's own record finds the phase the lead renumbered; nothing is created
+    at the old number, and a new file ticket of that phase goes into it."""
     doc = _doc()
     await _ok(client, lead_auth, doc, apply=True)
-    await _patch_phase(client, lead_auth, "5", num="5.5")
+    moved = await _patch_phase(client, lead_auth, "5", num="5.5")
 
     preview = await _ok(client, lead_auth, doc)
     rows = {r["num"]: r for r in preview["phase_rows"]}
-    assert rows["5"]["action"] == "create"
-    assert preview["phases"]["create"] == 1
+    assert rows["5"]["action"] == "differs"
+    assert rows["5"]["fields"] == ["num"]
+    assert rows["5"]["tracker_num"] == "5.5"
+    assert all(r["tracker_num"] is None for num, r in rows.items() if num != "5")
+    assert preview["phases"] == _pc(unchanged=14, differs=1)
+    assert preview["links_add"] == 0 and preview["links_skipped"] == []
     phase_5 = [r for r in preview["ticket_rows"] if r["phase"] == "5"]
     assert phase_5 and {r["action"] for r in phase_5} == {"exists"}
     assert preview["tickets"]["create"] == 0
+
+    doc["phases"][4]["tickets"].append({**doc["phases"][4]["tickets"][0], "title": "Новая задача"})
+    before = await _table_counts()
+    applied = await _ok(client, lead_auth, doc, apply=True)
+    assert applied["tickets"]["create"] == 1
+    after = await _table_counts()
+    assert after["phases"] == before["phases"]  # no phase 5 again
+    assert after["tickets"] == before["tickets"] + 1
+    r = await client.get(f"{BASE}/phases/5", headers=lead_auth)
+    assert r.status_code == 404
+    new_key = next(r["key"] for r in applied["ticket_rows"] if r["title"] == "Новая задача")
+    r = await client.get(f"{BASE}/tickets/{new_key}", headers=lead_auth)
+    assert r.json()["phase"] == {"id": moved["id"], "num": "5.5", "title": moved["title"]}
+
+
+async def test_a_deleted_phase_is_never_recreated(client: AsyncClient, lead_auth):
+    """WR-01: the lead empties and deletes phase 15; a re-import skips it, its edges and any
+    new ticket the file has for it."""
+    doc = _doc()
+    applied = await _ok(client, lead_auth, doc, apply=True)
+    for row in [r for r in applied["ticket_rows"] if r["phase"] == "15"]:
+        r = await client.patch(
+            f"{BASE}/tickets/{row['key']}", json={"phase_id": None}, headers=lead_auth
+        )
+        assert r.status_code == 200, r.text
+    r = await client.delete(f"{BASE}/phases/15", headers=lead_auth)
+    assert r.status_code == 204, r.text
+    doc["phases"][14]["tickets"].append({**doc["phases"][14]["tickets"][0], "title": "Новая"})
+
+    preview = await _ok(client, lead_auth, doc)
+    rows = {r["num"]: r for r in preview["phase_rows"]}
+    assert rows["15"]["action"] == "deleted_skipped"
+    assert preview["phases"] == _pc(unchanged=14, deleted_skipped=1)
+    assert preview["links_add"] == 0
+    assert preview["links_skipped"] == [
+        {"phase": "15", "depends_on": d, "reason": "skipped_phase"}
+        for d in doc["phases"][14]["depends_on"]
+    ]
+    assert preview["links_skipped"]
+    phase_15 = {r["title"]: r["action"] for r in preview["ticket_rows"] if r["phase"] == "15"}
+    assert phase_15.pop("Новая") == "phase_skipped"
+    assert set(phase_15.values()) == {"exists"}  # the old tickets live on, out of any phase
+    assert preview["tickets"]["phase_skipped"] == 1
+    assert preview["tickets"]["create"] == 0
+
+    before = await _table_counts()
+    await _ok(client, lead_auth, doc, apply=True)
+    assert await _table_counts() == before
+    r = await client.get(f"{BASE}/phases/15", headers=lead_auth)
+    assert r.status_code == 404
+
+
+async def test_an_edge_the_lead_removed_is_not_put_back(client: AsyncClient, lead_auth):
+    """WR-01: an edge whose phases both existed before is never added by a re-import."""
+    doc = _doc()
+    await _ok(client, lead_auth, doc, apply=True)
+    own = doc["phases"][4]
+    assert own["num"] == "5" and own["depends_on"] == ["2", "3", "4"]
+    await _patch_phase(client, lead_auth, "5", depends_on=["3"])
+
+    preview = await _ok(client, lead_auth, doc)
+    assert preview["links_add"] == 0 and preview["link_rows"] == []
+    assert preview["links_skipped"] == [
+        {"phase": "5", "depends_on": d, "reason": "existing_phase"} for d in ("2", "4")
+    ]
+    assert preview["phases"] == _pc(unchanged=15)  # the phase fields still match
+
+    # A new file phase that depends on an existing one: added, but not its edge.
+    new_phase = {**doc["phases"][14], "num": "16", "depends_on": ["15"], "tickets": []}
+    doc["phases"].append(new_phase)
+    report = await _ok(client, lead_auth, doc, apply=True)
+    assert report["phases"]["create"] == 1
+    assert report["links_add"] == 0
+    assert {"phase": "16", "depends_on": "15", "reason": "existing_phase"} in report[
+        "links_skipped"
+    ]
+    # The file's 23 edges, minus the two the lead removed; the new phase's edge is not added.
+    assert (await _table_counts())["phase_links"] == 21
+    assert [d["num"] for d in (await _phase(client, lead_auth, "5"))["depends_on"]] == ["3"]
+    assert (await _phase(client, lead_auth, "16"))["depends_on"] == []
+
+
+async def test_a_number_the_lead_gave_to_another_imported_phase_is_skipped(
+    client: AsyncClient, lead_auth
+):
+    """WR-01: the lead renumbered imported phase 15 to 16; a new file phase 16 is not merged
+    into it."""
+    doc = _doc()
+    await _ok(client, lead_auth, doc, apply=True)
+    await _patch_phase(client, lead_auth, "15", num="16")
+    doc["phases"].append(
+        {
+            **doc["phases"][14],
+            "num": "16",
+            "depends_on": [],
+            "tickets": [{**doc["phases"][14]["tickets"][0], "title": "Чужая"}],
+        }
+    )
+    preview = await _ok(client, lead_auth, doc)
+    rows = {r["num"]: r for r in preview["phase_rows"]}
+    assert rows["16"]["action"] == "num_taken"
+    assert rows["15"]["tracker_num"] == "16"
+    assert preview["phases"]["num_taken"] == 1
+    assert [r["action"] for r in preview["ticket_rows"] if r["phase"] == "16"] == ["phase_skipped"]
+    before = await _table_counts()
+    await _ok(client, lead_auth, doc, apply=True)
+    assert await _table_counts() == before
 
 
 def _mutate(path: str):

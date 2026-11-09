@@ -355,16 +355,24 @@ async def _import_roadmap(
 
 def _import_lines(report: roadmap_service.ImportReport, username: str) -> list[str]:
     def phases(counts) -> str:
-        return f"{counts.create} to create, {counts.unchanged} unchanged, {counts.differs} differ"
+        line = f"{counts.create} to create, {counts.unchanged} unchanged, {counts.differs} differ"
+        if counts.deleted_skipped:
+            line += f", {counts.deleted_skipped} deleted in the tracker (skipped)"
+        if counts.num_taken:
+            line += f", {counts.num_taken} with a number another phase took (skipped)"
+        return line
 
     t = report.tickets
+    skipped_links = f", {len(report.links_skipped)} not added" if report.links_skipped else ""
+    skipped_tickets = f", {t.phase_skipped} in a skipped phase" if t.phase_skipped else ""
     lines = [
         f"import-roadmap ({'applied' if report.applied else 'preview'}, reporter {username}):",
         f"  phases: {phases(report.phases)}",
         f"  backlog items: {phases(report.backlog)}",
-        f"  dependencies: {report.links_add} to add",
+        f"  dependencies: {report.links_add} to add{skipped_links}",
         f"  tickets: {t.create} to create ({t.create_todo} TODO, {t.create_backlog} BACKLOG), "
-        f"{t.exists} exist, {t.deleted_skipped} deleted in the tracker (skipped)",
+        f"{t.exists} exist, {t.deleted_skipped} deleted in the tracker (skipped)"
+        f"{skipped_tickets}",
         f"  warnings: {len(report.warnings)}",
         *(f"    {w}" for w in report.warnings),
     ]
