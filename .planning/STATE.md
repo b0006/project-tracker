@@ -6,7 +6,7 @@ status: executing
 stopped_at: All lanes on main — Phases 6, 5.3 and 5.4 (migrations 0017 telegram, 0018 tz_coverage, 0019 daily; ADR 0023, ADR 0024; MCP 36/36); one combined deploy, then live UAT (06, 05.3, 05.4) and the production ТЗ import
 last_updated: "2026-11-09T06:30:00.000Z"
 last_activity: 2026-11-09
-last_activity_desc: Phase 5.4 (WIP Limits and Async Daily, Lane C) merged into main after Phases 6 and 5.3; combined deploy next
+last_activity_desc: Phase 5.4 merged into main (6443ee7d, CI green); combined deploy of 6 + 5.3 + 5.4 PENDING THE LEAD (session classifier refused the production deploy) — run deploy/scripts/deploy.sh, then the Telegram token step (deploy/README.md Telegram)
 state_head: 3c300b5bf0eb2dbeeb07a407540a008e651b43af
 progress:
   total_phases: 10
