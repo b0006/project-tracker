@@ -19,8 +19,10 @@ from ...schemas import (
     TicketListResponse,
     TicketPatch,
     TicketResponse,
+    TicketWriteResponse,
 )
-from ...services import cycle_service, roadmap_service
+from ...schemas.wip import wip_warnings_out
+from ...services import cycle_service, roadmap_service, wip_service
 from ...services.attachment_service import attachment_to_response
 from ...services.ticket_service import create_ticket, get_ticket_by_ref, update_ticket
 from .ticket_responses import ticket_response, tickets_to_responses
@@ -239,23 +241,36 @@ async def get_ticket(
     return response
 
 
-@router.patch("/{ticket_ref}", response_model=TicketResponse)
+@router.patch("/{ticket_ref}", response_model=TicketWriteResponse)
 async def patch_ticket(
     data: TicketPatch,
     ticket_ref: str = TicketRef,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
-) -> TicketResponse:
+) -> TicketWriteResponse:
+    """Change a ticket; only the fields sent change. `wip_warnings` says when the change put an
+    assignee over their WIP limit or the review queue over its limit (D-06). Soft: the change is
+    saved either way. `PATCH /tickets/bulk` never warns."""
     ticket = await get_ticket_by_ref(db, ticket_ref)
 
     patch = data.model_dump(exclude_unset=True)
     if "assignees" in patch:
         await _validate_assignees(db, patch["assignees"] or [])
 
+    before = await wip_service.ticket_state(db, ticket.id)
+    before_status, before_ids = before if before else (ticket.status, set())
     await update_ticket(db, actor=current_user, ticket=ticket, patch=patch)
+    warnings = await wip_service.warnings_after(
+        db,
+        actor=current_user,
+        ticket_id=ticket.id,
+        before_status=before_status,
+        before_assignee_ids=before_ids,
+    )
     await db.commit()
     await db.refresh(ticket, attribute_names=["assignees"])
-    return await ticket_response(db, ticket, actor=current_user)
+    response = await ticket_response(db, ticket, actor=current_user)
+    return TicketWriteResponse(**response.model_dump(), wip_warnings=wip_warnings_out(warnings))
 
 
 @router.delete("/{ticket_ref}", status_code=status.HTTP_204_NO_CONTENT)

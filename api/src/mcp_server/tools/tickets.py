@@ -41,6 +41,7 @@ from ...services import (
     roadmap_service,
     search_service,
     team_query_service,
+    wip_service,
 )
 from ...services.ticket_service import create_ticket as svc_create_ticket
 from ...services.ticket_service import update_ticket as svc_update_ticket
@@ -59,6 +60,7 @@ from ..serializers import (
     snippet_text,
     untrusted,
     untrusted_pr_rows,
+    wip_warning_dicts,
 )
 from ..server import ToolError, mcp, mcp_adapter
 
@@ -530,6 +532,8 @@ async def update_ticket(
 ) -> dict[str, Any]:
     """Change a ticket. Only the fields you pass change. `assignees` and `labels`
     REPLACE the whole list (pass the full new list). Closing = status DONE or WONTFIX.
+    `wip_warnings` (always present, empty when none) says, with a plain `message`, when the change
+    put an assignee over their WIP limit or the review queue over its limit; it is saved anyway.
 
     - ticket: a key like UL-42 (a bare 42 also works)
     - phase: a phase number like '5.2' or '999.4', or 'none' to clear; numbers are strings.
@@ -564,13 +568,24 @@ async def update_ticket(
             patch = TicketPatch(**raw).model_dump(exclude_unset=True)
         except ValidationError as e:
             raise ToolError(_validation_message(e)) from e
+        before = await wip_service.ticket_state(db, t.id)
+        before_status, before_ids = before if before else (t.status, set())
         await svc_update_ticket(db, actor=me, ticket=t, patch=patch)
+        warnings = await wip_service.warnings_after(
+            db,
+            actor=me,
+            ticket_id=t.id,
+            before_status=before_status,
+            before_assignee_ids=before_ids,
+        )
         await db.commit()
         t = await _get_ticket(db, t.id)
         reporter = await db.get(User, t.reporter_id)
         info = await cycle_service.ticket_cycle_info(db, [t])
         phases = await roadmap_service.phase_index(db)
-        return _ticket_full(t, reporter, info[t.id], phase=_phase_of(t, phases))
+        result = _ticket_full(t, reporter, info[t.id], phase=_phase_of(t, phases))
+        result["wip_warnings"] = wip_warning_dicts(warnings, actor_id=me.id)
+        return result
 
 
 @mcp.tool()

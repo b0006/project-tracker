@@ -198,16 +198,24 @@ async def warnings_after(
     their effective limit warn. Order: the actor first, then roster order, then the review
     warning (a move into IN_REVIEW that put the queue over its limit, count > limit).
     """
-    if await ticket_state(db, ticket_id) is None:
+    current = await ticket_state(db, ticket_id)
+    if current is None:
         return []
+    status, assignee_ids = current
+    moved = status != before_status
 
     candidates: set[int] = set()
     if take:
         candidates.add(actor.id)
+    if status in WIP_STATUSES:
+        # A move into IN_PROGRESS / BLOCKED (BLOCKED → IN_PROGRESS included: losing the blocked
+        # extra can put someone over) concerns every assignee; otherwise only the added ones.
+        candidates |= assignee_ids if moved else assignee_ids - before_assignee_ids
+    review_move = moved and status == REVIEW_STATUS
 
     warnings: list[WipWarningView] = []
-    if candidates:
-        limits = await effective_limits(db)
+    limits = await effective_limits(db) if candidates or review_move else None
+    if candidates and limits is not None:
         personal = await person_limits(db)
         counts = await _person_counts(db)
         people = (
@@ -244,6 +252,14 @@ async def warnings_after(
                         limit=state.limit,
                     )
                 )
+    if review_move and limits is not None:
+        review = review_state(await _review_count(db), limits.review)
+        if review.over:
+            warnings.append(
+                WipWarningView(
+                    kind="review", user_id=None, name=None, count=review.count, limit=review.limit
+                )
+            )
     return warnings
 
 

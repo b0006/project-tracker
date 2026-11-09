@@ -10892,6 +10892,7 @@
         ]
       },
       "patch": {
+        "description": "Change a ticket; only the fields sent change. `wip_warnings` says when the change put an\nassignee over their WIP limit or the review queue over its limit (D-06). Soft: the change is\nsaved either way. `PATCH /tickets/bulk` never warns.",
         "operationId": "patch_ticket",
         "parameters": [
           {
@@ -10921,7 +10922,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TicketResponse"
+                  "$ref": "#/components/schemas/TicketWriteResponse"
                 }
               }
             },
