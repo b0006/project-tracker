@@ -18,6 +18,10 @@ import type { TzItemRow } from '../model/types'
 //   A list or item read that was already in flight when such an answer arrived may have been
 //   read before that change, so when it lands the answer goes back into it (the same newer-wins
 //   rule as the ticket's, R2 IN-02); a read started after the answer arrived stays as it is.
+//   That read may also have reached the server after the change and hold a teammate lead's
+//   newer status, so a fresh read of that view is started at once, unless one already runs. RTK's
+//   delayed invalidation does not promise it: a condition-refused query thunk lowers its pending
+//   counter, so the PATCH's refetch can be refused while the older read is in flight (R3 WR-01).
 // - the import (`importTz`) invalidates only when it applied: a preview writes nothing, and a
 //   failed apply wrote nothing (the import is one transaction). An applied import creates items
 //   and links on many tickets, so the overview, every item list, every ticket (its ТЗ card and
@@ -56,7 +60,7 @@ trackerApi.enhanceEndpoints({
     },
     listTzItems: {
       providesTags: ['TzItems'],
-      async onQueryStarted(args, { dispatch, queryFulfilled }) {
+      async onQueryStarted(args, { dispatch, getState, queryFulfilled }) {
         clock += 1
         const startedAt = clock
         try {
@@ -66,7 +70,7 @@ trackerApi.enhanceEndpoints({
         }
         const newer = answersAfter(dispatch, startedAt)
         if (newer.size === 0) return
-        dispatch(
+        const { patches } = dispatch(
           trackerApi.util.updateQueryData('listTzItems', args, (draft) => {
             draft.items.forEach((it, i) => {
               const row = newer.get(it.code)
@@ -74,11 +78,17 @@ trackerApi.enhanceEndpoints({
             })
           }),
         )
+        // Read again only when a row went back, the list is settled and still cached.
+        const list = trackerApi.endpoints.listTzItems.select(args)(getState())
+        if (patches.length > 0 && list.isSuccess) {
+          const again = { subscribe: false, forceRefetch: true }
+          void dispatch(trackerApi.endpoints.listTzItems.initiate(args, again))
+        }
       },
     },
     getTzItem: {
       providesTags: ['TzItems'],
-      async onQueryStarted(args, { dispatch, queryFulfilled }) {
+      async onQueryStarted(args, { dispatch, getState, queryFulfilled }) {
         clock += 1
         const startedAt = clock
         let read: TzItemRow
@@ -88,7 +98,13 @@ trackerApi.enhanceEndpoints({
           return
         }
         const row = answersAfter(dispatch, startedAt).get(read.code)
-        if (row) dispatch(trackerApi.util.updateQueryData('getTzItem', args, () => row))
+        if (!row) return
+        dispatch(trackerApi.util.updateQueryData('getTzItem', args, () => row))
+        if (trackerApi.endpoints.getTzItem.select(args)(getState()).isSuccess) {
+          void dispatch(
+            trackerApi.endpoints.getTzItem.initiate(args, { subscribe: false, forceRefetch: true }),
+          )
+        }
       },
     },
     updateTzItem: {

@@ -6,7 +6,7 @@ import { Provider } from 'react-redux'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { authReducer, setUser, type User } from '@/entities/User'
 import { useGetTicketQuery } from '@/entities/Ticket'
-import { useGetTzItemQuery, type TzItemRow } from '@/entities/TzItem'
+import { useGetTzItemQuery, useListTzItemsQuery, type TzItemRow } from '@/entities/TzItem'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { AcceptSuggestionButton, TzStatusSelect } from './index'
 
@@ -276,6 +276,103 @@ describe('TzStatusSelect: a read already in flight when the answer arrived (R2 I
       held.forEach((r) => r())
     }
   })
+})
+
+type View = 'item' | 'list'
+
+// A second reader of the same view mounting later, as another card on the page does.
+const AlsoReads = ({ view }: { view: View }) => {
+  useGetTzItemQuery({ code: 'TZ-CHAT-03' }, { skip: view !== 'item' })
+  useListTzItemsQuery({}, { skip: view !== 'list' })
+  return null
+}
+
+// One view of the item, the single item or the Items list. Reload is a focus refetch.
+const RaceHarness = ({ view }: { view: View }) => {
+  const item = useGetTzItemQuery({ code: 'TZ-CHAT-03' }, { skip: view !== 'item' })
+  const list = useListTzItemsQuery({}, { skip: view !== 'list' })
+  const [second, setSecond] = useState(false)
+  const row = view === 'item' ? item.currentData : list.currentData?.items[0]
+  if (!row) return null
+  return (
+    <>
+      <TzStatusSelect item={row} />
+      <output aria-label="server status">{row.status}</output>
+      <button type="button" onClick={() => void (view === 'item' ? item : list).refetch()}>
+        Reload
+      </button>
+      <button type="button" onClick={() => setSecond(true)}>
+        Mount another reader
+      </button>
+      {second && <AlsoReads view={view} />}
+    </>
+  )
+}
+
+describe('TzStatusSelect: a fresh read after the answer goes back (R3 WR-01)', () => {
+  it.each<View>(['item', 'list'])(
+    "the %s view ends on a teammate lead's status read by the read the answer went back over",
+    async (view) => {
+      let server = itemRow()
+      let hold = false
+      const held: (() => void)[] = []
+      const store = configureStore({
+        reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
+        middleware: (gDM) => gDM().concat(rtkApi.middleware),
+      })
+      store.dispatch(setUser(lead))
+      fetchMock.mockImplementation(async (input: unknown) => {
+        const req = input as Request
+        const path = new URL(req.url).pathname.replace(/^\/api\/v1/, '')
+        if (req.method === 'PATCH') {
+          const body = (await req.clone().json()) as { status: TzItemRow['status'] }
+          writes.push({ method: 'PATCH', path, body })
+          server = { ...server, status: body.status }
+          const answer = server
+          // A teammate lead sets IN_PROGRESS right after this change commits.
+          server = { ...server, status: 'IN_PROGRESS' }
+          return json(200, answer)
+        }
+        gets.push(path)
+        // A held read reaches the server only when it is released.
+        if (hold) await new Promise<void>((r) => held.push(r))
+        return json(200, path === '/tz/items' ? { items: [server] } : server)
+      })
+      render(
+        <Provider store={store}>
+          <App>
+            <RaceHarness view={view} />
+          </App>
+        </Provider>,
+      )
+      const status = () => screen.getByRole('status', { name: 'server status' })
+      try {
+        await statusSelect()
+        expect(gets).toHaveLength(1)
+        hold = true
+        fireEvent.click(screen.getByRole('button', { name: 'Reload' }))
+        await waitFor(() => expect(held).toHaveLength(1))
+        // Its thunk is refused (the read is pending) and lowers RTK's pending counter, so the
+        // change below flushes its invalidation at once, and the refetch of the view is refused.
+        fireEvent.click(screen.getByRole('button', { name: 'Mount another reader' }))
+        await pickStatus('Done')
+        expect(await screen.findByText('TZ-CHAT-03 is now Done.')).toBeInTheDocument()
+        expect(status()).toHaveTextContent('DONE')
+        expect(gets).toHaveLength(2)
+        // The read lands with IN_PROGRESS; the answer (DONE) goes back over it, and the view is
+        // read once more: it ends on the server's status.
+        hold = false
+        held[0]()
+        await waitFor(() => expect(status()).toHaveTextContent('IN_PROGRESS'))
+        expect(gets).toHaveLength(3)
+        await act(async () => {})
+        expect(gets).toHaveLength(3)
+        expect(status()).toHaveTextContent('IN_PROGRESS')
+      } finally {
+        held.forEach((r) => r())
+      }
+    },
+  )
 })
 
 describe('TzStatusSelect: what a change refetches (ui-core IN-01)', () => {

@@ -1,6 +1,7 @@
 import { configureStore } from '@reduxjs/toolkit'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from 'antd'
+import { useState } from 'react'
 import { Provider } from 'react-redux'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -83,16 +84,31 @@ const withLinks = (codes: string[]) => ({
   }),
 })
 
+// A second reader of the cached ticket mounting later, as a page part does.
+const AlsoReads = () => {
+  useGetTicketQuery(42)
+  return null
+}
+
 // The page's wiring: the card gets the cached ticket, which the PATCH answer replaces. Rename
 // stands in for the ticket sidebar, which PATCHes the same ticket through its own mutation.
+// Reload is a focus refetch; Mount another reader adds a subscriber to the cached ticket.
 const Host = () => {
-  const { currentData } = useGetTicketQuery(42)
+  const { currentData, refetch } = useGetTicketQuery(42)
   const [patch] = usePatchTicketMutation()
+  const [second, setSecond] = useState(false)
   return currentData ? (
     <>
       <button type="button" onClick={() => void patch({ id: 42, patch: { title: 'Renamed' } })}>
         Rename
       </button>
+      <button type="button" onClick={() => void refetch()}>
+        Reload
+      </button>
+      <button type="button" onClick={() => setSecond(true)}>
+        Mount another reader
+      </button>
+      {second && <AlsoReads />}
       <EditTicketTz ticket={currentData} />
     </>
   ) : null
@@ -158,6 +174,8 @@ describe('EditTicketTz: linking (D-10, D-14, U17-U20, Contract 6)', () => {
   // While true, every GET /tickets/42 and every title PATCH waits until its release is called;
   // each answers what the server held when the request arrived, as a slow link would.
   let holdGets: boolean
+  // While true, a held GET reads the server when it is released (it reached the server late).
+  let readOnRelease: boolean
   let holdRenames: boolean
   let getReleases: (() => void)[]
   let renameReleases: (() => void)[]
@@ -175,6 +193,7 @@ describe('EditTicketTz: linking (D-10, D-14, U17-U20, Contract 6)', () => {
     patches = []
     ticketGets = 0
     holdGets = false
+    readOnRelease = false
     holdRenames = false
     getReleases = []
     renameReleases = []
@@ -201,7 +220,7 @@ describe('EditTicketTz: linking (D-10, D-14, U17-U20, Contract 6)', () => {
         ticketGets += 1
         const answer = server
         if (holdGets) await held(getReleases)
-        return json(200, answer)
+        return json(200, readOnRelease ? server : answer)
       }
       if (path === '/tz/items') return json(200, { items: ITEMS })
       return json(200, [])
@@ -289,6 +308,40 @@ describe('EditTicketTz: linking (D-10, D-14, U17-U20, Contract 6)', () => {
     expect(linked()).toEqual(['TZ-CHAT-03', 'TZ-CHAT-04'])
     expect(ticketGets).toBe(gets + 1)
     // So the next pick sends the teammate's link along instead of undoing it.
+    await pick('TZ-FE-01')
+    await waitFor(() => expect(patches).toHaveLength(2))
+    expect(patches[1]).toEqual({ tz_refs: ['TZ-CHAT-03', 'TZ-CHAT-04', 'TZ-FE-01'] })
+  })
+
+  it("reads the ticket again after giving the answer back to a read that may hold a teammate's change (R3 WR-01)", async () => {
+    renderCard()
+    await screen.findByText('No ТЗ items linked yet.')
+    await waitFor(() => expect(picker()).not.toBeDisabled())
+    const gets = ticketGets
+    // A focus refetch is in flight; it reaches the server only after the PATCH and the teammate.
+    holdGets = true
+    readOnRelease = true
+    fireEvent.click(screen.getByRole('button', { name: 'Reload' }))
+    await waitFor(() => expect(getReleases).toHaveLength(1))
+    // Another part of the page subscribes to the cached ticket meanwhile. Its thunk is refused
+    // (the read is pending) and lowers RTK's pending counter, so the PATCH below flushes its
+    // invalidation at once, and the refetch of the ticket is refused too.
+    fireEvent.click(screen.getByRole('button', { name: 'Mount another reader' }))
+    teammateAfterPatch = (s) => ({ ...withLinks([...s.tz_refs, 'TZ-CHAT-04']), title: s.title })
+    await pick('TZ-CHAT-03')
+    await waitFor(() => expect(patches).toEqual([{ tz_refs: ['TZ-CHAT-03'] }]))
+    await waitFor(() => expect(linked()).toEqual(['TZ-CHAT-03']))
+    expect(ticketGets).toBe(gets + 1)
+    // The read lands with both links; the answer (one link) goes back over it, and the card
+    // reads the ticket once more: it ends on the server's list.
+    holdGets = false
+    getReleases[0]()
+    await waitFor(() => expect(linked()).toEqual(['TZ-CHAT-03', 'TZ-CHAT-04']))
+    expect(ticketGets).toBe(gets + 2)
+    // One fresh read, no more: that read started after the answer, so it starts nothing.
+    await act(async () => {})
+    expect(ticketGets).toBe(gets + 2)
+    expect(linked()).toEqual(['TZ-CHAT-03', 'TZ-CHAT-04'])
     await pick('TZ-FE-01')
     await waitFor(() => expect(patches).toHaveLength(2))
     expect(patches[1]).toEqual({ tz_refs: ['TZ-CHAT-03', 'TZ-CHAT-04', 'TZ-FE-01'] })

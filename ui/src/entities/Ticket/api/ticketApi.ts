@@ -74,14 +74,20 @@ export const ticketApi = rtkApi.injectEndpoints({
     // read by the server before that PATCH, so it must not replace the answer: whole-list fields
     // (ТЗ links, assignees) are edited from the cached ticket, and a stale list there would undo
     // the last change on the next edit (ui-features CR-01). The answer goes back into the cache
-    // in the same microtask turn (no input can come in between), and the PATCH's own invalidation,
-    // delayed until this read settled, then refetches the server's ticket. A read that started
-    // after the answer arrived (the PATCH's own refetch among them) is newer than the answer and
-    // stays, so a teammate's change it read is not dropped (R2 WR-01).
+    // in the same microtask turn (no input can come in between). But that read may also have
+    // reached the server after the PATCH and hold a teammate's change, so a fresh read must
+    // follow. RTK's delayed invalidation does not promise one: a condition-refused query thunk
+    // (a hook subscribing to cached data) lowers its pending counter without having raised it, so
+    // the PATCH's invalidation can flush while this read is in flight, and its refetch of this
+    // entry is then refused (R3 WR-01). So the fresh read is started here, unless one is already
+    // running (RTK's own refetch, started when this read settled: newer than the answer too). A
+    // read that started after the answer arrived (that fresh read among them) is newer than the
+    // answer and stays, so a teammate's change it read is not dropped (R2 WR-01), and no loop
+    // follows: only an answer that arrives during a read starts another.
     getTicket: b.query<Ticket, number>({
       query: (id) => `/tickets/${id}`,
       providesTags: (_r, _e, id) => [{ type: 'Ticket', id }],
-      async onQueryStarted(id, { dispatch, queryFulfilled }) {
+      async onQueryStarted(id, { dispatch, getState, queryFulfilled }) {
         const writes = writesOf(dispatch, id)
         clock += 1
         const startedAt = clock
@@ -93,6 +99,12 @@ export const ticketApi = rtkApi.injectEndpoints({
         const { answer, answerAt } = writes
         if (answer !== null && answerAt > startedAt) {
           dispatch(ticketApi.util.updateQueryData('getTicket', id, () => answer))
+          // Settled and still cached: no read runs, and the entry was not dropped meanwhile.
+          if (ticketApi.endpoints.getTicket.select(id)(getState()).isSuccess) {
+            void dispatch(
+              ticketApi.endpoints.getTicket.initiate(id, { subscribe: false, forceRefetch: true }),
+            )
+          }
         }
       },
     }),
