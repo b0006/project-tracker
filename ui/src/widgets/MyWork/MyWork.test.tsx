@@ -4,11 +4,12 @@ import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { DailyPost, MyDailyResponse } from '@/entities/Daily'
 import type { TeamPr } from '@/entities/GitHub'
 import type { MentionRow } from '@/entities/Team'
 import { authReducer } from '@/entities/User'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
-import { ReviewsRequestedPanel } from './index'
+import { ReviewsRequestedPanel, YourDailyCard } from './index'
 import { WaitingOnYouPanel } from './WaitingOnYouPanel'
 
 // AntD's ellipsis measures text; jsdom has no ResizeObserver.
@@ -267,5 +268,138 @@ describe('ReviewsRequestedPanel (D-26, U13)', () => {
     expect(screen.getByText('<img src=x onerror=alert(1)>')).toBeInTheDocument()
     const head = screen.getByText('Reviews requested', { selector: '.ant-card-head-title' })
     expect(head.closest('.ant-card-head')?.textContent).toBe('Reviews requested')
+  })
+})
+
+// --- Your daily (05.4-12, D-13, U27, U28) ------------------------------------------------------
+
+const dailyPost = (over: Partial<DailyPost> = {}): DailyPost => ({
+  id: 7,
+  user: { id: 4, username: 'max', name: 'Max', avatar_color: null },
+  day: '2026-11-09',
+  progress: 'Сделал UL-41, жду ревью PR #23',
+  blocker: 'Жду доступ к стенду',
+  help: '',
+  revision: 2,
+  posted_at: '2026-11-09T07:42:00Z',
+  updated_at: '2026-11-09T07:42:00Z',
+  on_time: true,
+  tickets: [{ id: 41, key: 'UL-41', title: 'Login', status: 'in_review', section: 'S' }],
+  ...over,
+})
+
+// Monday 2026-11-09; the due time is 13:00 Moscow (10:00Z) unless a test moves it.
+const myDaily = (over: Partial<MyDailyResponse> = {}): MyDailyResponse => ({
+  day: '2026-11-09',
+  tz: 'Europe/Moscow',
+  due_at: '2999-11-09T10:00:00Z',
+  revision: null,
+  post: null,
+  ...over,
+})
+
+type DailyAnswer = { status: number; body: unknown }
+
+/** `GET /daily/me` answers each item of `answers` in turn (the last one repeats). */
+const renderDailyCard = (answers: DailyAnswer[] | MyDailyResponse | null) => {
+  const queue =
+    answers === null ? null : Array.isArray(answers) ? [...answers] : [{ status: 200, body: answers }]
+  fetchMock.mockImplementation(async (input: unknown) => {
+    const req = input as Request
+    const path = new URL(req.url).pathname.replace(/^\/api\/v1/, '')
+    requests.push({ method: req.method, path, body: null })
+    if (path === '/daily/me') {
+      if (!queue) return new Promise<Response>(() => {})
+      const next = queue.length > 1 ? queue.shift()! : queue[0]
+      return json(next.status, next.body)
+    }
+    return json(404, { detail: 'nope', code: 'not_found' })
+  })
+  const store = configureStore({
+    reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
+    middleware: (gDM) => gDM().concat(rtkApi.middleware),
+  })
+  render(
+    <Provider store={store}>
+      <MemoryRouter initialEntries={['/']}>
+        <App>
+          <Routes>
+            <Route path="/" element={<YourDailyCard />} />
+            <Route path="/daily" element={<div>Daily page</div>} />
+          </Routes>
+        </App>
+      </MemoryRouter>
+    </Provider>,
+  )
+}
+
+describe('YourDailyCard (D-13, U27, U28)', () => {
+  it("not posted before the due time: the sentence and a default Post today's daily button to /daily", async () => {
+    renderDailyCard(myDaily({ due_at: '2999-11-09T10:00:00Z' }))
+    expect(screen.getByText('Your daily')).toBeInTheDocument()
+    expect(await screen.findByText(/You haven't posted today's daily\./)).toBeInTheDocument()
+    const due = screen.getByText(/^Due \d\d:\d\d\.$/)
+    expect(due).not.toHaveClass('ant-typography-warning')
+    const button = screen.getByRole('button', { name: "Post today's daily" })
+    expect(button).not.toHaveClass('ant-btn-primary')
+    fireEvent.click(button)
+    expect(await screen.findByText('Daily page')).toBeInTheDocument()
+  })
+
+  it('names the due time in team time', async () => {
+    renderDailyCard(myDaily({ due_at: '2999-11-11T10:00:00Z', day: '2026-11-11' }))
+    expect(await screen.findByText('Due 13:00.')).toBeInTheDocument()
+  })
+
+  it('turns the due part warning after the due time on a weekday', async () => {
+    renderDailyCard(myDaily({ day: '2026-11-09', due_at: '2026-11-09T10:00:00Z' }))
+    expect(await screen.findByText('Due 13:00.')).toHaveClass('ant-typography-warning')
+    expect(screen.queryByText(/late/i)).not.toBeInTheDocument()
+  })
+
+  it('keeps the due part quiet at the weekend, even past the due time', async () => {
+    renderDailyCard(myDaily({ day: '2026-11-08', due_at: '2026-11-08T10:00:00Z' }))
+    expect(await screen.findByText('Due 13:00.')).not.toHaveClass('ant-typography-warning')
+  })
+
+  it('posted: Posted 10:42 with the check icon, the sections and Edit on the Daily page', async () => {
+    renderDailyCard(myDaily({ post: dailyPost(), revision: 2 }))
+    expect(await screen.findByText('Posted 10:42')).toBeInTheDocument()
+    expect(document.querySelector('.anticon-check-circle')).not.toBeNull()
+    expect(screen.getByText('Progress')).toBeInTheDocument()
+    expect(screen.getByText('Blocker')).toBeInTheDocument()
+    expect(screen.queryByText('Help')).not.toBeInTheDocument()
+    expect(screen.getByText('Жду доступ к стенду')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'UL-41' })).toHaveAttribute('href', '/tickets/UL-41')
+    expect(screen.getByRole('link', { name: 'Edit on the Daily page' })).toHaveAttribute(
+      'href',
+      '/daily',
+    )
+    expect(screen.queryByRole('button', { name: "Post today's daily" })).not.toBeInTheDocument()
+    expect(screen.queryAllByRole('textbox')).toHaveLength(0)
+  })
+
+  it('renders untrusted markup in your daily as text', async () => {
+    renderDailyCard(myDaily({ post: dailyPost({ progress: '<img src=x onerror=alert(1)>' }) }))
+    expect(await screen.findByText('Posted 10:42')).toBeInTheDocument()
+    expect(document.querySelector('img')).toBeNull()
+  })
+
+  it('shows a 2-row skeleton while /daily/me loads', () => {
+    renderDailyCard(null)
+    expect(screen.getByText('Your daily')).toBeInTheDocument()
+    const skeleton = document.querySelector('.ant-skeleton')
+    expect(skeleton).not.toBeNull()
+    expect(skeleton!.querySelectorAll('.ant-skeleton-paragraph > li')).toHaveLength(2)
+  })
+
+  it("says Couldn't load your daily. and Reload your daily loads it", async () => {
+    renderDailyCard([
+      { status: 500, body: { detail: 'boom', code: 'internal_error' } },
+      { status: 200, body: myDaily() },
+    ])
+    expect(await screen.findByText("Couldn't load your daily.")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Reload your daily' }))
+    expect(await screen.findByText(/You haven't posted today's daily\./)).toBeInTheDocument()
   })
 })

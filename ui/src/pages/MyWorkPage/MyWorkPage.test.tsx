@@ -343,13 +343,26 @@ describe('MyWorkPage', () => {
     renderPage()
     await screen.findByText('Login page')
     const titles = Array.from(document.querySelectorAll('.ant-card-head-title')).map((el) => el.textContent)
-    expect(titles.slice(0, 5)).toEqual([
+    expect(titles.slice(0, 6)).toEqual([
       'My report',
+      'Your daily',
       'This week',
       'Waiting on you',
       'Reviews requested',
       'Cycle progress',
     ])
+  })
+
+  it("shows Your daily right after My report, and a failed /daily/me leaves the rest of My work", async () => {
+    serve((path) =>
+      path === '/daily/me' ? json(500, { detail: 'boom', code: 'internal_error' }) : undefined,
+    )
+    renderPage()
+    expect(await screen.findByText("Couldn't load your daily.")).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Reload your daily' })).toBeInTheDocument()
+    expect(await screen.findByText('Login page')).toBeInTheDocument()
+    const titles = Array.from(document.querySelectorAll('.ant-card-head-title')).map((el) => el.textContent)
+    expect(titles.indexOf('Your daily')).toBe(titles.indexOf('My report') + 1)
   })
 
   it('lists my unread mentions and the reviews requested from me', async () => {
