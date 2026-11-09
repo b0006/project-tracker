@@ -24,7 +24,9 @@ of a night wait for the morning and leave as one digest, and a chat gets at most
 minute.
 
 The watermark moves past every notice read, whatever the outcome; ids are never reused since
-0016 (A2), so `id > watermark` is exact. Without a bot token the fan-out writes no rows and moves
+0016 (A2), so `id > watermark` is exact. Each notice is turned into its row in its own savepoint:
+one that cannot be rendered (a malformed payload, a bug) is logged by its id and the exception
+class and skipped, and never rolls back the batch or the watermark (outbox WR-03). Without a bot token the fan-out writes no rows and moves
 the watermark to `MAX(notifications.id)`, so turning Telegram on never replays history (D-26).
 
 `claim_next_dm` and `record_dm` are the two transactions of the sender (`worker/telegram_outbox`,
@@ -54,6 +56,7 @@ Services only flush: the worker commits.
 from __future__ import annotations
 
 import hashlib
+import logging
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, time, timedelta
@@ -72,6 +75,8 @@ from ..integrations.telegram_format import DmInput, cut_words, dm_line, u16
 from ..models import ActivityEvent, Comment, Notification, OutboundTelegram, Ticket, User
 from . import report_service, telegram_service
 from .authz import Actor, require_lead
+
+log = logging.getLogger("tracker.telegram")
 
 # The reasons a DM is sent for (D-06). `watching` and `member_joined` stay bell-only.
 TELEGRAM_REASONS = frozenset(
@@ -265,30 +270,56 @@ async def fanout(db: AsyncSession, *, now: datetime, enabled: bool) -> int:
     oldest = now - settings.TELEGRAM_DM_MAX_AGE
     written = 0
     due_at: dict[int, datetime] = {}  # per user, for this run
-    for note, event, user in rows:
-        if wants_dm(note, event) and may_get_dms(user) and _aware(note.created_at) > oldest:
-            item = await dm_input(db, note, event)
-            if user.id not in due_at:
-                due_at[user.id] = await dm_not_before(db, user_id=user.id, now=now)
-            result = await db.execute(
-                sqlite_insert(OutboundTelegram)
-                .values(
-                    kind="dm",
-                    user_id=user.id,
-                    notification_id=note.id,
-                    dedupe_key=f"n:{note.id}",
-                    body_html=dm_line(item, base_url=settings.PUBLIC_UI_URL),
-                    status="pending",
-                    attempts=0,
-                    not_before=due_at[user.id],
-                    created_at=now,
+    # Plain values first: a savepoint rollback below expires the ORM rows of this batch.
+    batch = [(note.id, note, event, user) for note, event, user in rows]
+    for note_id, note, event, user in batch:
+        try:
+            async with db.begin_nested():
+                written += await _fan_out_one(
+                    db, note, event, user, now=now, oldest=oldest, due_at=due_at
                 )
-                .on_conflict_do_nothing(index_elements=["dedupe_key"])
-            )
-            written += max(result.rowcount or 0, 0)
-        state.notify_watermark = note.id
+        except Exception as exc:
+            # outbox WR-03: one notice that cannot become a DM is skipped, never the batch: the
+            # watermark still moves past it, so the queue behind it keeps flowing.
+            log.warning("telegram: notice %s not fanned out: %s", note_id, type(exc).__name__)
+        state.notify_watermark = note_id
     await db.flush()
     return written
+
+
+async def _fan_out_one(
+    db: AsyncSession,
+    note: Notification,
+    event: ActivityEvent | None,
+    user: User,
+    *,
+    now: datetime,
+    oldest: datetime,
+    due_at: dict[int, datetime],
+) -> int:
+    """The `dm` row for one notice, when it is one (1), else 0. Only flushes."""
+    if not (wants_dm(note, event) and may_get_dms(user) and _aware(note.created_at) > oldest):
+        return 0
+    item = await dm_input(db, note, event)
+    body = dm_line(item, base_url=settings.PUBLIC_UI_URL)
+    if user.id not in due_at:
+        due_at[user.id] = await dm_not_before(db, user_id=user.id, now=now)
+    result = await db.execute(
+        sqlite_insert(OutboundTelegram)
+        .values(
+            kind="dm",
+            user_id=user.id,
+            notification_id=note.id,
+            dedupe_key=f"n:{note.id}",
+            body_html=body,
+            status="pending",
+            attempts=0,
+            not_before=due_at[user.id],
+            created_at=now,
+        )
+        .on_conflict_do_nothing(index_elements=["dedupe_key"])
+    )
+    return max(result.rowcount or 0, 0)
 
 
 @dataclass(frozen=True)

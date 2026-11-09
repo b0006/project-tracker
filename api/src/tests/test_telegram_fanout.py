@@ -506,3 +506,35 @@ async def test_no_dm_carries_an_email_or_a_token(client, lead, member, login):
     assert "updates" in text  # the three DMs went out as one digest
     for secret in ("lead.secret", "member.secret", "example.com", FAKE_TOKEN, "skut_", api_token):
         assert secret not in text
+
+
+# ── one bad notice never stops the fan-out (outbox WR-03) ───────────────────────────────────
+
+
+async def test_a_notice_that_cannot_be_rendered_is_skipped_and_the_rest_flow(
+    client, lead, member, bob, login, caplog
+):
+    await link(member, MEMBER_CHAT)
+    await link(bob, BOB_CHAT)
+    auth = await sign_in(client, login, lead)
+    poisoned = await new_ticket(client, auth, assignees=[member.id], title="poisoned")
+    await new_ticket(client, auth, assignees=[bob.id], title="fine")
+    async with SessionLocal() as db:  # a malformed payload: not a dict
+        event = (
+            await db.execute(
+                select(ActivityEvent).where(
+                    ActivityEvent.ticket_id == poisoned, ActivityEvent.kind == "CREATE"
+                )
+            )
+        ).scalar_one()
+        event.payload_json = ["not", "a", "dict"]
+        await db.commit()
+
+    with caplog.at_level("WARNING", logger="tracker.telegram"):
+        assert await fanout_step(SessionLocal, now=NOW, enabled=True) == 1
+    assert await dms() == [(bob.id, "assigned")]
+    assert await watermark() == await top_notice()  # past the bad notice too
+    (line,) = [r.getMessage() for r in caplog.records if "not fanned out" in r.getMessage()]
+    assert line.endswith(": AttributeError")
+    # The next run starts after it: nothing is retried or wedged.
+    assert await fanout_step(SessionLocal, now=NOW, enabled=True) == 0
