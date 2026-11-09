@@ -538,11 +538,38 @@ Plans:
   4. A ТЗ page shows coverage per section and overall (%), and an "uncovered" list.
   5. MCP `tz_coverage` returns the same data.
 
-**Plans**: TBD
+**Plans:** 9/9 plans executed in 5 waves (sequential on `lane-b/5.3-tz`; merged with main after Phase 6 as migration 0018, no new ADR, MCP 34/36)
+
+Plans:
+**Wave 1**
+
+- [x] 05.3-01-PLAN.md — migration 0018 (tz_items, ticket_tz_links, tz_link_imports), the code and section rules, the `tz_service` read model and the lead's status over REST (tracer)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
+- [x] 05.3-02-PLAN.md — `tz_refs` on ticket create/patch/bulk and the MCP ticket tools, one `TZ_CHANGE` per change, `tz_items` on ticket answers
+- [x] 05.3-03-PLAN.md — MCP `tz_coverage` (read-only), the name lock, the Russian guide, the server instructions
+- [x] 05.3-04-PLAN.md — the `/tz` page: sidebar item, tiles, Sections, Uncovered, the Required / All switch, page states
+
+**Wave 3** *(blocked on Wave 2 completion)*
+
+- [x] 05.3-05-PLAN.md — the importer: `POST /tz/import`, the shared body reader, CLI `import-tz --file <path|-> --as <lead> [--apply]`
+- [x] 05.3-06-PLAN.md — the Items card with URL filters and `?item=`, the lead's status Select and Accept suggestion
+- [x] 05.3-07-PLAN.md — the ticket page ТЗ card, the `TZ_CHANGE` activity line, the error copy, the ticket cache tags
+
+**Wave 4** *(blocked on Wave 3 completion)*
+
+- [x] 05.3-08-PLAN.md — the lead's Import ТЗ dialog
+
+**Wave 5** *(blocked on Wave 4 completion)*
+
+- [x] 05.3-09-PLAN.md — docs close-out (ARCHITECTURE flow, CLAUDE.md, MIGRATIONS, CHANGELOG, MCP-01 note, the production `import-tz` command in deploy/README.md)
+
 **UI hint**: yes
 **Notes**:
 
 - Lane B, after 5.2.
+- On main 2026-11-09 after Phase 6; deploy, live UAT (05.3-UAT.md) and the production ТЗ import wait for the combined release after 5.4.
 
 ### Phase 5.4: WIP Limits and Async Daily (INSERTED)
 
@@ -625,6 +652,6 @@ Phases 1 → 5 executed in order. After Phase 5, lanes: Lane A 5.1 → 6 (its ow
 | 5. Team Docs and Architecture Space | 14/14 | Complete    | 2026-11-08 |
 | 5.1. Sign-in and Registration | 21/21 | Complete    | 2026-11-08 |
 | 5.2. Roadmap | 11/11 | Complete    | 2026-11-09 |
-| 5.3. ТЗ Coverage | 0/TBD | Not started | - |
+| 5.3. ТЗ Coverage | 9/9 | On main, deploy pending | - |
 | 5.4. WIP Limits and Async Daily | 0/TBD | Not started | - |
 | 6. Telegram Notifications | 15/15 | On main, deploy pending | - |
