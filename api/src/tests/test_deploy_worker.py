@@ -17,6 +17,10 @@
   `RESEND_API_KEY` logs one warning and the deploy goes on; a present key logs nothing, and
   its value never reaches the output (T-05.1-05). It sits after the github secret check and
   before the build.
+- The Telegram token check (Phase 6, D-26, D-13) runs for real between its markers, right after
+  the Resend check: a missing or empty `TELEGRAM_BOT_TOKEN` logs one warning and the deploy goes
+  on (TG-04: Telegram is never a dependency); a present token logs nothing, and its value never
+  reaches the output (T-06-13).
 """
 
 from __future__ import annotations
@@ -35,6 +39,8 @@ CHECK_START = "# --- github secret check"
 CHECK_END = "# --- end github secret check"
 RESEND_START = "# --- resend key check"
 RESEND_END = "# --- end resend key check"
+TELEGRAM_START = "# --- telegram token check"
+TELEGRAM_END = "# --- end telegram token check"
 
 needs_tools = pytest.mark.skipif(
     shutil.which("bash") is None or shutil.which("openssl") is None,
@@ -452,4 +458,79 @@ def test_the_resend_check_runs_after_the_secret_check_and_before_the_build():
         if re.search(r"\b(log|echo|printf|die)\b", line):
             assert "rs_value" not in line, line
     assert "unset rs_value" in block
+    assert ">>" not in block and "die " not in block
+
+
+# ── Telegram token check (Phase 6, D-26, D-13, T-06-13) ─────────────────────────────────────
+
+# An obviously fake token in the Bot API shape: digits, a colon, a secret part.
+FAKE_TG_TOKEN = "123456:test-only-not-a-real-bot-token"
+
+
+def _run_telegram(env_file: Path) -> subprocess.CompletedProcess:
+    return _run_block(env_file, start=TELEGRAM_START, end=TELEGRAM_END)
+
+
+@needs_tools
+@pytest.mark.parametrize(
+    "env",
+    [
+        "JWT_SECRET=x\nGITHUB_ORG=o\n",  # no TELEGRAM_BOT_TOKEN line
+        "JWT_SECRET=x\nTELEGRAM_BOT_TOKEN=\n",  # an empty value
+        'TELEGRAM_BOT_TOKEN=""\n',  # empty between double quotes
+        "TELEGRAM_BOT_TOKEN=''\n",  # empty between single quotes
+        f"TELEGRAM_BOT_TOKEN={FAKE_TG_TOKEN}\nTELEGRAM_BOT_TOKEN=\n",  # the last line wins
+        "TELEGRAM_BOT_TOKEN= # later\n",  # only a comment, which Compose reads as empty
+        "TELEGRAM_BOT_TOKEN=#later\n",
+    ],
+)
+def test_a_missing_or_empty_telegram_token_warns_once_and_the_deploy_goes_on(
+    tmp_path: Path, env: str
+):
+    env_file = tmp_path / "ulbi-tracker.env"
+    env_file.write_text(env, encoding="utf-8")
+    r = _run_telegram(env_file)
+    assert r.returncode == 0, r.stderr
+    out = (r.stdout + r.stderr).splitlines()
+    warnings = [line for line in out if "WARNING" in line]
+    assert len(warnings) == 1, out
+    assert "TELEGRAM_BOT_TOKEN" in warnings[0] and 'deploy/README.md "Telegram"' in warnings[0]
+    assert out[-1] == "CHECK-PASSED"
+    assert FAKE_TG_TOKEN not in r.stdout + r.stderr
+    assert "test-only-not-a-real-bot-token" not in r.stdout + r.stderr
+    assert env_file.read_bytes() == env.encode()  # never written
+
+
+@needs_tools
+@pytest.mark.parametrize(
+    "line",
+    [
+        f"TELEGRAM_BOT_TOKEN={FAKE_TG_TOKEN}",
+        f'TELEGRAM_BOT_TOKEN="{FAKE_TG_TOKEN}"',
+        f"TELEGRAM_BOT_TOKEN='{FAKE_TG_TOKEN}'",
+        f"TELEGRAM_BOT_TOKEN={FAKE_TG_TOKEN}\r",
+    ],
+)
+def test_a_present_telegram_token_logs_nothing_and_is_never_printed(tmp_path: Path, line: str):
+    env_file = tmp_path / "ulbi-tracker.env"
+    env = f"JWT_SECRET=x\n{line}\nGITHUB_ORG=o\n"
+    env_file.write_text(env, encoding="utf-8")
+    r = _run_telegram(env_file)
+    assert r.returncode == 0, r.stderr
+    assert r.stdout == "CHECK-PASSED\n" and r.stderr == ""
+    assert FAKE_TG_TOKEN not in r.stdout + r.stderr
+    assert env_file.read_bytes() == env.encode()
+
+
+def test_the_telegram_check_runs_after_the_resend_check_and_before_the_build():
+    text = _script()
+    assert text.count(TELEGRAM_START) == 1 and text.count(TELEGRAM_END) == 1
+    assert text.index(RESEND_END) < text.index(TELEGRAM_START) < text.index(TELEGRAM_END)
+    assert text.index(TELEGRAM_END) < text.index("$DC build")
+    block = _block(TELEGRAM_START, TELEGRAM_END)
+    # The value is tested for emptiness, never echoed, never appended, and dropped.
+    for line in block.splitlines():
+        if re.search(r"\b(log|echo|printf|die)\b", line):
+            assert "tg_value" not in line, line
+    assert "unset tg_value tg_quote" in block and "unset tg_set" in block
     assert ">>" not in block and "die " not in block

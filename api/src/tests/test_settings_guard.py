@@ -262,3 +262,60 @@ def test_a_non_positive_telegram_dm_max_age_refuses_to_start(tmp_path):
         r = _import_config(tmp_path, TELEGRAM_DM_MAX_AGE=value)
         assert r.returncode != 0, value
         assert "TELEGRAM_DM_MAX_AGE" in r.stderr, value
+
+
+# ── TELEGRAM_API_BASE (Phase 6, A27, T-06-12) ──────────────────────────────────────────────
+
+_REFUSED_TELEGRAM_BASES = ("https://evil.example", "http://api.telegram.org")
+
+
+def test_production_refuses_a_foreign_telegram_api_base(tmp_path):
+    for base in _REFUSED_TELEGRAM_BASES:
+        r = _import_config(
+            tmp_path,
+            ENVIRONMENT="production",
+            JWT_SECRET=LONG_SECRET,
+            TELEGRAM_BOT_TOKEN=FAKE_BOT_TOKEN,
+            TELEGRAM_API_BASE=base,
+        )
+        assert r.returncode != 0, base
+        message = _guard_message(r.stderr)
+        assert (
+            "TELEGRAM_API_BASE must be https://api.telegram.org when ENVIRONMENT=production"
+            in message
+        ), base
+        # Neither the token nor the refused base: only the setting name and the one allowed root.
+        assert FAKE_BOT_TOKEN not in r.stdout + r.stderr, base
+        assert "evil.example" not in r.stdout + r.stderr, base
+        assert "http://api.telegram.org" not in message, base
+
+
+def test_production_accepts_the_telegram_api_base_with_or_without_a_trailing_slash(tmp_path):
+    for base in ("https://api.telegram.org", "https://api.telegram.org/"):
+        r = _import_config(
+            tmp_path,
+            ENVIRONMENT="production",
+            JWT_SECRET=LONG_SECRET,
+            TELEGRAM_BOT_TOKEN=FAKE_BOT_TOKEN,
+            TELEGRAM_API_BASE=base,
+        )
+        assert r.returncode == 0, (base, r.stderr)
+
+
+def test_production_accepts_the_default_telegram_api_base_and_an_empty_token(tmp_path):
+    # Telegram is optional (TG-04): an empty token never stops production.
+    r = _run(
+        ["-c", _PRINT_TELEGRAM],
+        tmp_path,
+        ENVIRONMENT="production",
+        JWT_SECRET=LONG_SECRET,
+        TELEGRAM_BOT_TOKEN="",
+    )
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.split()[0] == "False"
+
+
+def test_development_keeps_the_telegram_api_base_seam(tmp_path):
+    # Tests and dev point the client at the fake Bot API: only production refuses it.
+    r = _import_config(tmp_path, TELEGRAM_API_BASE="http://127.0.0.1:9")
+    assert r.returncode == 0, r.stderr

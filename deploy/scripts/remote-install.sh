@@ -127,6 +127,33 @@ if [ "$rs_set" -eq 0 ]; then
 fi
 unset rs_set
 # --- end resend key check -------------------------------------------------------------
+# --- telegram token check (Phase 6, D-26): warn, never fail, never print
+# Without TELEGRAM_BOT_TOKEN the worker skips every Telegram step and the api starts anyway
+# (TG-04: Telegram is never a dependency), so a missing token only warns. The value is read the
+# way the resend check above reads its key (last line wins, CR and surrounding quotes stripped,
+# a value that is only a comment or an unquoted " #" comment dropped), tested for emptiness and
+# dropped. It is never logged (D-13), and nothing is written to the env file: the token is piped
+# in from the lead's token file on the box.
+tg_value="$(sed -n 's/^TELEGRAM_BOT_TOKEN=//p' "$ENV_FILE" | tail -n 1)"
+tg_value="${tg_value%$'\r'}"
+tg_value="${tg_value#"${tg_value%%[![:space:]]*}"}"
+case "$tg_value" in '#'*) tg_value="" ;; esac
+tg_quote="${tg_value:0:1}"
+if [ "$tg_quote" = '"' ] || [ "$tg_quote" = "'" ]; then
+  tg_value="${tg_value:1}"
+  tg_value="${tg_value%%"$tg_quote"*}"
+else
+  tg_value="${tg_value%% #*}"
+  tg_value="${tg_value%"${tg_value##*[![:space:]]}"}"
+fi
+tg_set=0
+[ -z "$tg_value" ] || tg_set=1
+unset tg_value tg_quote
+if [ "$tg_set" -eq 0 ]; then
+  log "WARNING: TELEGRAM_BOT_TOKEN is not set in $ENV_FILE: Telegram messages and team-chat posting stay off until it is (deploy/README.md \"Telegram\")."
+fi
+unset tg_set
+# --- end telegram token check -----------------------------------------------------------
 [ "$(stat -c '%a %U' "$ENV_FILE")" = "600 root" ] || die "$ENV_FILE must be root 0600"
 mkdir -p "$DATA/attachments" "$DATA/backups" "$BASE/releases"
 chmod 700 /var/lib/ulbi-tracker "$DATA"

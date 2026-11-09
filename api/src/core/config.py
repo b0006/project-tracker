@@ -26,6 +26,8 @@ _HOOK_REPO_SCOPE_RE = re.compile(r"repo:[A-Za-z0-9-]{1,39}/(?!\.\.?$)[A-Za-z0-9.
 _HOOK_ID_RE = re.compile(r"[0-9]{1,20}")
 # `H-H` or `HH-HH` start and end hours of the Telegram quiet window in TEAM_TZ (Phase 6, D-11).
 _QUIET_HOURS_RE = re.compile(r"([0-9]{1,2})-([0-9]{1,2})")
+# The only Bot API root production may use (A27): the token travels in the request path.
+_TELEGRAM_API_BASE = "https://api.telegram.org"
 
 
 class Settings(BaseSettings):
@@ -199,8 +201,9 @@ class Settings(BaseSettings):
     # production starts anyway. It travels only in the request path of the worker's Bot API
     # client and is never logged, stored or echoed (no validator message includes it).
     TELEGRAM_BOT_TOKEN: str = ""
-    # Bot API root: the test seam (the fake Bot API in tests). Production keeps the default.
-    TELEGRAM_API_BASE: str = "https://api.telegram.org"
+    # Bot API root: the test seam (the fake Bot API in tests). Production refuses any other root
+    # (A27, `_production_guard`): the token is part of every request path.
+    TELEGRAM_API_BASE: str = _TELEGRAM_API_BASE
     # Quiet window for DMs in TEAM_TZ as start-end hours (`22-09`, across midnight); a DM due
     # inside it waits for the window's end (D-11). Empty turns quiet hours off.
     TELEGRAM_QUIET_HOURS: str = "22-09"
@@ -299,6 +302,17 @@ class Settings(BaseSettings):
             raise ValueError(
                 "EMAIL_BACKEND=console is refused when ENVIRONMENT=production: "
                 "it would log sign-in links"
+            )
+        # The bot token sits in every Bot API request path, so production may only ever talk to
+        # Telegram itself (A27): the base is a test seam, never a box setting. The message names
+        # the setting only, never the token or the refused base. A missing TELEGRAM_BOT_TOKEN
+        # stays allowed: Telegram is optional and never a dependency (TG-04, D-26).
+        if (
+            self.ENVIRONMENT == "production"
+            and self.TELEGRAM_API_BASE.rstrip("/") != _TELEGRAM_API_BASE
+        ):
+            raise ValueError(
+                "TELEGRAM_API_BASE must be https://api.telegram.org when ENVIRONMENT=production"
             )
         return self
 
