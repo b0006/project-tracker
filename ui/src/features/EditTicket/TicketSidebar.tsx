@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { App, Button, Card, Select, Space, Tag, Typography, theme } from 'antd'
 import { EyeOutlined } from '@ant-design/icons'
 import { useSelector } from 'react-redux'
@@ -75,39 +75,112 @@ const phaseOptions = (phases: readonly PhaseRow[], current: Ticket['phase']): Ph
   ]
 }
 
+/** What one pick changed: the entries it added to the list and the ones it took out. */
+interface Delta<T> {
+  added: T[]
+  removed: T[]
+}
+
+const diff = <T,>(from: T[], to: T[]): Delta<T> => ({
+  added: to.filter((x) => !from.includes(x)),
+  removed: from.filter((x) => !to.includes(x)),
+})
+
+const sameList = <T,>(a: T[], b: T[]) => a.length === b.length && a.every((x, i) => x === b[i])
+
+/**
+ * `value` without a refused pick's change: what it added goes, what it took out comes back,
+ * except for the entries a later pick added or took out itself.
+ */
+const withoutPick = <T,>(value: T[], refused: Delta<T>, later: Delta<T>[]): T[] => {
+  const addedLater = later.flatMap((d) => d.added)
+  const removedLater = later.flatMap((d) => d.removed)
+  const kept = value.filter((x) => !refused.added.includes(x) || addedLater.includes(x))
+  const back = refused.removed.filter((x) => !removedLater.includes(x) && !kept.includes(x))
+  return [...kept, ...back]
+}
+
+/**
+ * One field's run of PATCHes on one ticket: the list the PATCH in flight was built on and the list
+ * it sent, the list the Select shows now, and the picks made since it went out.
+ */
+interface ListRun<T> {
+  base: T[]
+  sent: T[]
+  value: T[]
+  later: Delta<T>[]
+  send: (next: T[]) => Promise<boolean>
+}
+
 /**
  * A whole-list field (Assignees, Labels) while its own PATCHes run: the Select shows the list the
- * last pick sent, so a quick second pick builds on the first instead of on the cached ticket from
- * before it, and no pick is lost (R2 WR-03). Once the last of them settles, the cached ticket
- * (that PATCH's answer, or after a failure the refetched server's ticket) shows again.
+ * last pick made, so a quick second pick builds on the first instead of on the cached ticket from
+ * before it, and no pick is lost (R2 WR-03). One PATCH runs at a time: the picks made meanwhile
+ * go out together once it settles. When the server refuses a PATCH (an `invalid_labels`, an
+ * assignee deactivated meanwhile), its pick's change is taken out of the list first, so a valid
+ * pick made meanwhile goes through instead of being refused with it (R3 IN-01). Once the last
+ * PATCH settles, the cached ticket (that PATCH's answer, or after a failure the refetched server
+ * ticket) shows again.
  */
 const useListEdit = <T,>(
   ticketId: number,
   confirmed: T[],
-  send: (next: T[]) => Promise<unknown>,
+  send: (next: T[]) => Promise<boolean>,
 ) => {
-  const [pending, setPending] = useState<{ ticketId: number; value: T[]; inFlight: number } | null>(
-    null,
-  )
-  const change = (next: T[]) => {
-    setPending((p) => ({
-      ticketId,
-      value: next,
-      inFlight: p?.ticketId === ticketId ? p.inFlight + 1 : 1,
-    }))
+  // The lists shown per ticket while their runs last (state, so the Select re-renders); the runs
+  // themselves live in a ref, so a settle reads the picks made since without a stale closure.
+  const [shown, setShown] = useState<ReadonlyMap<number, T[]>>(() => new Map())
+  const runs = useRef(new Map<number, ListRun<T>>())
+
+  const show = (id: number, value: T[] | null) =>
+    setShown((m) => {
+      const next = new Map(m)
+      if (value === null) next.delete(id)
+      else next.set(id, value)
+      return next
+    })
+
+  const go = (id: number, run: ListRun<T>) => {
     // A macrotask later: the mutation's promise can settle before its `onQueryStarted` has
     // written the answer into the cached ticket, and the Select must not show the list from
-    // before both picks in between.
-    void send(next).finally(() =>
-      setTimeout(() =>
-        setPending((p) => {
-          if (p === null || p.ticketId !== ticketId) return p
-          return p.inFlight > 1 ? { ...p, inFlight: p.inFlight - 1 } : null
-        }),
-      ),
-    )
+    // before the picks in between.
+    void run.send(run.sent).then((ok) => setTimeout(() => settle(id, run, ok)))
   }
-  const value = pending?.ticketId === ticketId ? pending.value : confirmed
+
+  const settle = (id: number, run: ListRun<T>, ok: boolean) => {
+    if (runs.current.get(id) !== run) return
+    // The picks made meanwhile, built on what the server now holds.
+    const base = ok ? run.sent : run.base
+    const value = ok ? run.value : withoutPick(run.value, diff(run.base, run.sent), run.later)
+    if (run.later.length === 0 || sameList(value, base)) {
+      runs.current.delete(id)
+      show(id, null)
+      return
+    }
+    run.base = base
+    run.sent = value
+    run.value = value
+    run.later = []
+    show(id, value)
+    go(id, run)
+  }
+
+  const change = (next: T[]) => {
+    const run = runs.current.get(ticketId)
+    if (run) {
+      run.later.push(diff(run.value, next))
+      run.value = next
+      run.send = send
+      show(ticketId, next)
+      return
+    }
+    const fresh: ListRun<T> = { base: confirmed, sent: next, value: next, later: [], send }
+    runs.current.set(ticketId, fresh)
+    show(ticketId, next)
+    go(ticketId, fresh)
+  }
+
+  const value = shown.get(ticketId) ?? confirmed
   return [value, change] as const
 }
 
@@ -143,9 +216,11 @@ export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
 
   const amWatching = me ? watchers.includes(me.id) : false
 
-  const updatePatch = async (body: Record<string, unknown>) => {
+  // True once the server took the change; a refusal is toasted here and answers false.
+  const updatePatch = async (body: Record<string, unknown>): Promise<boolean> => {
     try {
       await patch({ id: ticket.id, patch: body }).unwrap()
+      return true
     } catch (e) {
       const code = getErrorCode(e)
       if (code === 'unknown_phases') {
@@ -153,11 +228,12 @@ export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
         // here; the ticket gets the not-found line and fresh options instead.
         message.error(errorMessage('not_found'))
         void refetchPhases()
-        return
+        return false
       }
       // A code with its own copy (for example `invalid_labels`, WR-R2-01) says what to change.
       const copy = errorMessage(code)
       message.error(copy === GENERIC_ERROR ? 'Update failed' : copy)
+      return false
     }
   }
 

@@ -334,10 +334,11 @@ const CachedSidebar = () => {
   return currentData ? <TicketSidebar ticket={currentData} /> : null
 }
 
-describe('TicketSidebar: Assignees and Labels keep a quick second pick (R2 WR-03)', () => {
+describe('TicketSidebar: Assignees and Labels keep a quick second pick (R2 WR-03, R3 IN-01)', () => {
   let server: Ticket
   let releases: (() => void)[]
   let holdPatches: boolean
+  let ticketGets: number
 
   const renderCached = () => {
     const store = configureStore({
@@ -361,13 +362,19 @@ describe('TicketSidebar: Assignees and Labels keep a quick second pick (R2 WR-03
       if (path === '/tickets/42' && req.method === 'PATCH') {
         const body = (await req.clone().json()) as Partial<Ticket>
         patches.push(body)
-        server = { ...server, ...body }
+        // The server refuses a label over 50 characters, and then changes nothing.
+        const refused = body.labels?.some((l) => l.length > 50) ?? false
+        if (!refused) server = { ...server, ...body }
         const answer = server
         // Each answer waits for its release, as on a slow link.
         if (holdPatches) await new Promise<void>((r) => releases.push(r))
+        if (refused) return json(422, { detail: 'no', code: 'invalid_labels' })
         return json(200, answer)
       }
-      if (path === '/tickets/42') return json(200, server)
+      if (path === '/tickets/42') {
+        ticketGets += 1
+        return json(200, server)
+      }
       if (path === '/phases') return json(200, { phases: PHASES })
       if (path === '/tickets/42/watchers') return json(200, [])
       if (path === '/users') {
@@ -393,6 +400,7 @@ describe('TicketSidebar: Assignees and Labels keep a quick second pick (R2 WR-03
     server = { ...TICKET, assignees: [], labels: [] }
     releases = []
     holdPatches = true
+    ticketGets = 0
   })
 
   afterEach(() => {
@@ -424,20 +432,19 @@ describe('TicketSidebar: Assignees and Labels keep a quick second pick (R2 WR-03
     fireEvent.click(await option('Alice'))
     await waitFor(() => expect(patches).toEqual([{ assignees: [7] }]))
     expect(shown('Assignees')).toEqual(['Alice'])
-    // The first answer has not come back; the dropdown is still open.
+    // The first answer has not come back; the dropdown is still open. The second pick shows at
+    // once and waits for the first PATCH: one PATCH runs at a time.
     fireEvent.click(await option('Bob'))
-    await waitFor(() => expect(patches).toHaveLength(2))
-    expect(patches[1]).toEqual({ assignees: [7, 8] })
-    expect(shown('Assignees')).toEqual(['Alice', 'Bob'])
+    await waitFor(() => expect(shown('Assignees')).toEqual(['Alice', 'Bob']))
+    expect(patches).toHaveLength(1)
 
-    // The answers land (the first one last: it is older and is not written), then the refetch.
+    // The first answer lands; the second pick goes out, built on the first.
     holdPatches = false
-    await act(async () => {
-      releases[1]()
-    })
     await act(async () => {
       releases[0]()
     })
+    await waitFor(() => expect(patches).toHaveLength(2))
+    expect(patches[1]).toEqual({ assignees: [7, 8] })
     await waitFor(() => expect(shown('Assignees')).toEqual(['Alice', 'Bob']))
     // The Select is back on the cached ticket (its own list goes a macrotask after the last
     // answer), and that holds both.
@@ -455,15 +462,61 @@ describe('TicketSidebar: Assignees and Labels keep a quick second pick (R2 WR-03
     await waitFor(() => expect(patches).toEqual([{ labels: ['bug'] }]))
     expect(shown('Labels')).toEqual(['bug'])
     fireEvent.change(labels, { target: { value: 'ui,' } })
-    await waitFor(() => expect(patches).toHaveLength(2))
-    expect(patches[1]).toEqual({ labels: ['bug', 'ui'] })
-    expect(shown('Labels')).toEqual(['bug', 'ui'])
+    await waitFor(() => expect(shown('Labels')).toEqual(['bug', 'ui']))
+    expect(patches).toHaveLength(1)
     holdPatches = false
     releases.forEach((r) => r())
+    await waitFor(() => expect(patches).toHaveLength(2))
+    expect(patches[1]).toEqual({ labels: ['bug', 'ui'] })
     await waitFor(() => expect(server.labels).toEqual(['bug', 'ui']))
     await act(async () => {
       await new Promise((r) => setTimeout(r, 20))
     })
     expect(shown('Labels')).toEqual(['bug', 'ui'])
+  })
+
+  const LONG = 'x'.repeat(51)
+
+  it("a refused pick toasts why, and the Select shows the server's list again", async () => {
+    server = { ...server, labels: ['bug'] }
+    renderCached()
+    const labels = await screen.findByRole('combobox', { name: 'Labels' })
+    await waitFor(() => expect(shown('Labels')).toEqual(['bug']))
+    const gets = ticketGets
+    fireEvent.change(labels, { target: { value: `${LONG},` } })
+    await waitFor(() => expect(patches).toEqual([{ labels: ['bug', LONG] }]))
+    expect(shown('Labels')).toEqual(['bug', LONG])
+    holdPatches = false
+    releases.forEach((r) => r())
+    expect(
+      await screen.findByText('A ticket can have at most 20 labels, each up to 50 characters long.'),
+    ).toBeInTheDocument()
+    // The own list goes; the failure's refetch brings the server's ticket, which is unchanged.
+    await waitFor(() => expect(ticketGets).toBe(gets + 1))
+    await waitFor(() => expect(shown('Labels')).toEqual(['bug']))
+    expect(patches).toHaveLength(1)
+    expect(server.labels).toEqual(['bug'])
+  })
+
+  it('a valid pick made while a refused one runs goes through without the refused entry', async () => {
+    renderCached()
+    const labels = await screen.findByRole('combobox', { name: 'Labels' })
+    fireEvent.change(labels, { target: { value: `${LONG},` } })
+    await waitFor(() => expect(patches).toEqual([{ labels: [LONG] }]))
+    // A valid label while the refused PATCH runs: it waits, shown on top of the first.
+    fireEvent.change(labels, { target: { value: 'ui,' } })
+    await waitFor(() => expect(shown('Labels')).toEqual([LONG, 'ui']))
+    expect(patches).toHaveLength(1)
+    // The first PATCH is refused: its label leaves the list, and the second pick goes out alone.
+    holdPatches = false
+    releases.forEach((r) => r())
+    expect(
+      await screen.findByText('A ticket can have at most 20 labels, each up to 50 characters long.'),
+    ).toBeInTheDocument()
+    await waitFor(() => expect(patches).toHaveLength(2))
+    expect(patches[1]).toEqual({ labels: ['ui'] })
+    await waitFor(() => expect(server.labels).toEqual(['ui']))
+    await waitFor(() => expect(shown('Labels')).toEqual(['ui']))
+    expect(patches).toHaveLength(2)
   })
 })
