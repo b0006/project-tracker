@@ -181,6 +181,16 @@ from .tz import (
     tz_item_row,
     tz_overview_response,
 )
+from .tz_import import (
+    TzFile,
+    TzFileItem,
+    TzImportItemCounts,
+    TzImportItemRow,
+    TzImportLinkCounts,
+    TzImportLinkSkip,
+    TzImportReport,
+    TzImportRequest,
+)
 from .user import (
     InviteResult,
     RoleChangeRequest,
@@ -333,6 +343,14 @@ __all__ = [
     "TicketTzItem",
     "TzCodeInput",
     "TzCounts",
+    "TzFile",
+    "TzFileItem",
+    "TzImportItemCounts",
+    "TzImportItemRow",
+    "TzImportLinkCounts",
+    "TzImportLinkSkip",
+    "TzImportReport",
+    "TzImportRequest",
     "TzItemList",
     "TzItemPatch",
     "TzItemRow",

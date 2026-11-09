@@ -23,30 +23,56 @@ ASCII only) all run in Python.
 `items_for_tickets` is the ticket side (D-10, D-17): one statement gives every REST ticket answer
 its `tz_refs` / `tz_items` and every MCP ticket answer its `tz_items`. The link writes are
 `ticket_service`'s (one TZ_CHANGE per change): every link change goes through it.
+
+`import_tz` is the ТЗ importer (TZ-01, TZ-03, D-04, D-11, D-12): one function previews and
+applies, create-only. It creates the file's missing items and turns the `tz_refs` the roadmap
+importer stored on `ticket_imports` into links, through `ticket_service.update_ticket(...,
+notify=False)` (one TZ_CHANGE per touched ticket, nobody notified), and records each link it
+made or found in `tz_link_imports`, so a link someone removed is never put back.
 """
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Any
 
+from pydantic import ValidationError as PydanticValidationError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..core.errors import NotFoundError, UnprocessableError
+from ..core.errors import (
+    ForbiddenError,
+    NotFoundError,
+    PayloadTooLargeError,
+    UnprocessableError,
+)
 from ..core.ticket_keys import format_ticket_key
 from ..core.tz_codes import (
+    MAX_TZ_REFS,
     TZ_STATUSES,
+    code_key,
     normalise_code,
     normalise_section,
+    section_of,
     spec_key,
     suggest_status,
     suggestion_differs,
 )
 from ..core.tz_sections import section_title
-from ..models import Ticket, TicketTzLink, TzItem, User
-from .authz import Actor, require_lead
+from ..models import Ticket, TicketImport, TicketTzLink, TzItem, TzLinkImport, User
+from ..schemas.tz_import import (
+    TzFile,
+    TzImportItemCounts,
+    TzImportItemRow,
+    TzImportLinkCounts,
+    TzImportLinkSkip,
+    TzImportReport,
+)
+from . import roadmap_service, ticket_service
+from .authz import Actor, is_lead, require_lead
 
 SCOPES = ("required", "all")
 
@@ -353,3 +379,328 @@ async def set_status(db: AsyncSession, *, actor: Actor, code: object, status: ob
         item.updated_at = now
         await db.flush()
     return await get_item(db, key)
+
+
+# ── The ТЗ importer (TZ-01, TZ-03, D-04, D-11, D-12) ──────────────────────────
+
+_INVALID_FILE_DETAIL = "This file doesn't match the ТЗ format."
+
+
+def _invalid_file(errors: list[dict[str, str]]) -> UnprocessableError:
+    return UnprocessableError(
+        "invalid_tz_file",
+        _INVALID_FILE_DETAIL,
+        extra={"errors": errors[: roadmap_service.MAX_IMPORT_ERRORS]},
+    )
+
+
+def _crediting_lead(actor: Actor, lead: User | None) -> User:
+    """The user the import's links and events are credited to (the `_reporter_of` rule): the
+    actor when it is a user (REST), else the CLI's `--as` user; an active non-system lead, by the
+    `is_system` flag, never by name."""
+    user = actor if isinstance(actor, User) else lead
+    if user is None or user.is_system or not is_lead(user):
+        raise ForbiddenError("forbidden", "Only an active lead can import the ТЗ.")
+    return user
+
+
+@dataclass(frozen=True)
+class _FileItem:
+    code: str
+    section: str
+    text: str
+    optional: bool
+    spec_line: int | None
+
+
+def _check_items(parsed: TzFile) -> tuple[list[_FileItem], list[dict[str, str]]]:
+    """The semantic checks the model cannot make: each id a ТЗ code, its section the code's middle
+    segment, no code twice after normalising, no text that is only spaces. Error messages never
+    carry document text (a code is echoed only once it is a valid code)."""
+    items: list[_FileItem] = []
+    errors: list[dict[str, str]] = []
+    seen: dict[str, int] = {}
+    for i, raw in enumerate(parsed.tz_requirements):
+        path = f"tz_requirements[{i}]"
+        ok = True
+        try:
+            code = normalise_code(raw.id)
+        except UnprocessableError as e:
+            errors.append({"path": f"{path}.id", "message": e.detail})
+            code, ok = "", False
+        if code:
+            try:
+                section = normalise_section(raw.section)
+            except UnprocessableError:
+                section = ""
+            if section != section_of(code):
+                errors.append(
+                    {
+                        "path": f"{path}.section",
+                        "message": f"section must be {section_of(code)}, the middle of the id.",
+                    }
+                )
+                ok = False
+            if code in seen:
+                errors.append(
+                    {
+                        "path": f"{path}.id",
+                        "message": f"{code} is also tz_requirements[{seen[code]}].",
+                    }
+                )
+                ok = False
+            else:
+                seen[code] = i
+        if not raw.text.strip():
+            errors.append({"path": f"{path}.text", "message": "text is empty."})
+            ok = False
+        if ok:
+            items.append(
+                _FileItem(
+                    code=code,
+                    section=section_of(code),
+                    # Stored and served exactly as the file has it: never trimmed or rewritten.
+                    text=raw.text,
+                    optional=raw.optional,
+                    spec_line=raw.spec_line,
+                )
+            )
+    return items, errors
+
+
+def _differs(stored: TzItem, item: _FileItem) -> list[str]:
+    fields = []
+    if stored.text != item.text:
+        fields.append("text")
+    if stored.section != item.section:
+        fields.append("section")
+    if bool(stored.optional) != item.optional:
+        fields.append("optional")
+    if stored.spec_line != item.spec_line:
+        fields.append("spec_line")
+    return fields
+
+
+def _spec_ordered(items: list[_FileItem]) -> list[_FileItem]:
+    first_lines: dict[str, int] = {}
+    for item in items:
+        if item.spec_line is not None:
+            prev = first_lines.get(item.section)
+            if prev is None or item.spec_line < prev:
+                first_lines[item.section] = item.spec_line
+    return sorted(items, key=lambda i: spec_key(first_lines.get(i.section), i.code))
+
+
+# Order: role (403), the crediting lead (403: an active lead, never the system user), size (413
+# `payload_too_large`), the strict file model, then the semantic checks (422 `invalid_tz_file`
+# with `errors` [{path, message}], at most 50, never echoing document text), classification, and
+# only with `apply` the writes: the new items, then each touched ticket's links through
+# `ticket_service.update_ticket(..., notify=False)`, then the `tz_link_imports` rows.
+#
+# Create-only (D-11): an existing item is never changed (`differs` is informational), whatever
+# its status, who set it, or its text. Links (D-04, RESEARCH Q5): every ticket the roadmap
+# importer made (`ticket_imports` with `source == IMPORT_SOURCE`, ticket not deleted) and each
+# of its stored refs, normalised (a malformed ref is a warning naming the ticket only, never the
+# ref) and resolved against the stored codes plus the codes this file creates (an unknown code is
+# a warning naming the ticket and the code). Then, for each (ticket, item):
+# - a `tz_link_imports` row and the link → `already`;
+# - the row and no link → `skipped_removed`, never re-added (someone removed it);
+# - no row and the link (someone linked it by hand) → `already`, and the row is recorded;
+# - neither → `add`, and the row is recorded.
+# A ticket the adds would take over `MAX_TZ_REFS` links gets only as many as fit, in the file's
+# order, with a warning naming the rest; no row is recorded for those, so a later import can add
+# them once there is room (RESEARCH Pattern 6, Pitfall 4). A preview writes nothing at all.
+async def import_tz(
+    db: AsyncSession,
+    *,
+    actor: Actor,
+    document: Any,
+    apply: bool = False,
+    lead: User | None = None,
+    document_bytes: int | None = None,
+) -> TzImportReport:
+    """A lead previews or applies the ТЗ part of the roadmap file (TZ-01, TZ-03). Only flushes."""
+    require_lead(actor)
+    lead = _crediting_lead(actor, lead)
+    size = document_bytes
+    measured = "The ТЗ file"  # the caller measured it (the CLI: the file on disk or stdin)
+    if size is None:
+        dumped = json.dumps(document, ensure_ascii=False, separators=(",", ":"), default=str)
+        size = len(dumped.encode())
+        measured = "The ТЗ document, as compact JSON,"
+    if size > roadmap_service.MAX_DOCUMENT_BYTES:
+        raise PayloadTooLargeError(
+            "payload_too_large", f"{measured} is over 2 MB (2,097,152 bytes)."
+        )
+    try:
+        parsed = TzFile.model_validate(document)
+    except PydanticValidationError as e:
+        raise _invalid_file(
+            [
+                {"path": roadmap_service._error_path(err["loc"]), "message": str(err["msg"])}
+                for err in e.errors(include_input=False)
+            ]
+        ) from None
+    file_items, errors = _check_items(parsed)
+    if errors:
+        raise _invalid_file(errors)
+    file_items = _spec_ordered(file_items)
+
+    # ── Items: by code against the stored ones ──
+    stored = {i.code: i for i in (await db.execute(select(TzItem))).scalars()}
+    item_rows: list[TzImportItemRow] = []
+    to_create: list[_FileItem] = []
+    for item in file_items:
+        existing = stored.get(item.code)
+        if existing is None:
+            to_create.append(item)
+            item_rows.append(TzImportItemRow(code=item.code, action="create", fields=[]))
+            continue
+        fields = _differs(existing, item)
+        action = "differs" if fields else "unchanged"
+        item_rows.append(TzImportItemRow(code=item.code, action=action, fields=fields))
+    known_codes = set(stored) | {i.code for i in to_create}
+
+    # ── Links: three statements (the imported tickets, their links, the provenance rows) ──
+    imports = (
+        await db.execute(
+            select(TicketImport.id, TicketImport.ticket_id, TicketImport.tz_refs)
+            .where(
+                TicketImport.source == roadmap_service.IMPORT_SOURCE,
+                TicketImport.ticket_id.is_not(None),
+            )
+            .order_by(TicketImport.ticket_id, TicketImport.id)
+        )
+    ).all()
+    current: dict[int, list[str]] = {}
+    for ticket_id, code in (
+        await db.execute(
+            select(TicketTzLink.ticket_id, TzItem.code).join(
+                TzItem, TzItem.id == TicketTzLink.tz_item_id
+            )
+        )
+    ).all():
+        current.setdefault(ticket_id, []).append(code)
+    recorded: set[tuple[int, str]] = set(
+        (
+            await db.execute(
+                select(TzLinkImport.ticket_import_id, TzItem.code).join(
+                    TzItem, TzItem.id == TzLinkImport.tz_item_id
+                )
+            )
+        )
+        .tuples()
+        .all()
+    )
+
+    add = already = 0
+    link_skips: list[TzImportLinkSkip] = []
+    warnings: list[str] = []
+    to_link: dict[int, list[str]] = {}  # ticket id → codes to add, in the file's order
+    to_record: list[tuple[int, str]] = []  # (ticket_imports.id, code)
+    for import_id, ticket_id, refs in imports:
+        key = format_ticket_key(ticket_id)
+        linked = set(current.get(ticket_id, []))
+        codes: list[str] = []
+        malformed = 0
+        unknown: list[str] = []
+        for ref in refs if isinstance(refs, list) else [refs]:
+            try:
+                code = normalise_code(ref)
+            except UnprocessableError:
+                malformed += 1
+                continue
+            if code not in known_codes:
+                if code not in unknown:
+                    unknown.append(code)
+                continue
+            if code not in codes:
+                codes.append(code)
+        if malformed:
+            what = "a ТЗ ref that is not" if malformed == 1 else f"{malformed} ТЗ refs that are not"
+            warnings.append(f"{key}: {what} a ТЗ code; skipped.")
+        if unknown:
+            warnings.append(
+                f"{key}: no ТЗ item has the code {', '.join(sorted(unknown, key=code_key))}; "
+                "not linked."
+            )
+        adds: list[str] = []
+        skipped: list[str] = []
+        for code in codes:
+            has_row = (import_id, code) in recorded
+            if code in linked:
+                already += 1
+                if not has_row:
+                    to_record.append((import_id, code))
+            elif has_row:
+                skipped.append(code)
+            else:
+                adds.append(code)
+        room = max(0, MAX_TZ_REFS - len(linked))
+        if len(adds) > room:
+            left_out = adds[room:]
+            adds = adds[:room]
+            warnings.append(
+                f"{key}: would go over {MAX_TZ_REFS} ТЗ links; "
+                f"{', '.join(sorted(left_out, key=code_key))} not linked."
+            )
+        link_skips.extend(
+            TzImportLinkSkip(ticket_key=key, code=c) for c in sorted(skipped, key=code_key)
+        )
+        if adds:
+            add += len(adds)
+            to_link[ticket_id] = adds
+            to_record.extend((import_id, c) for c in adds)
+
+    if apply:
+        now = datetime.now(UTC)
+        for item in to_create:
+            db.add(
+                TzItem(
+                    code=item.code,
+                    section=item.section,
+                    text=item.text,
+                    optional=item.optional,
+                    spec_line=item.spec_line,
+                    status="NOT_STARTED",
+                    created_at=now,
+                    updated_at=now,
+                )
+            )
+        await db.flush()
+        if to_link:
+            tickets = {
+                t.id: t
+                for t in (
+                    await db.execute(select(Ticket).where(Ticket.id.in_(list(to_link))))
+                ).scalars()
+            }
+            for ticket_id, adds in to_link.items():
+                await ticket_service.update_ticket(
+                    db,
+                    actor=lead,
+                    ticket=tickets[ticket_id],
+                    patch={"tz_refs": [*current.get(ticket_id, []), *adds]},
+                    notify=False,  # 110 tickets must not ring 110 bells (T-05.3-19)
+                )
+        if to_record:
+            ids = dict((await db.execute(select(TzItem.code, TzItem.id))).tuples().all())
+            for import_id, code in to_record:
+                db.add(
+                    TzLinkImport(ticket_import_id=import_id, tz_item_id=ids[code], imported_at=now)
+                )
+        await db.flush()
+
+    return TzImportReport(
+        applied=apply,
+        items=TzImportItemCounts(
+            create=len(to_create),
+            unchanged=sum(1 for r in item_rows if r.action == "unchanged"),
+            differs=sum(1 for r in item_rows if r.action == "differs"),
+        ),
+        item_rows=item_rows,
+        links=TzImportLinkCounts(add=add, already=already, skipped_removed=len(link_skips)),
+        link_skips=link_skips,
+        tickets_touched=len(to_link),
+        warnings=warnings,
+    )

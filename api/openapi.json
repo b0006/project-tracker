@@ -6487,6 +6487,170 @@
         "title": "TzCounts",
         "type": "object"
       },
+      "TzImportItemCounts": {
+        "properties": {
+          "create": {
+            "title": "Create",
+            "type": "integer"
+          },
+          "differs": {
+            "title": "Differs",
+            "type": "integer"
+          },
+          "unchanged": {
+            "title": "Unchanged",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "create",
+          "unchanged",
+          "differs"
+        ],
+        "title": "TzImportItemCounts",
+        "type": "object"
+      },
+      "TzImportItemRow": {
+        "properties": {
+          "action": {
+            "enum": [
+              "create",
+              "unchanged",
+              "differs"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Fields",
+            "type": "array"
+          }
+        },
+        "required": [
+          "code",
+          "action",
+          "fields"
+        ],
+        "title": "TzImportItemRow",
+        "type": "object"
+      },
+      "TzImportLinkCounts": {
+        "properties": {
+          "add": {
+            "title": "Add",
+            "type": "integer"
+          },
+          "already": {
+            "title": "Already",
+            "type": "integer"
+          },
+          "skipped_removed": {
+            "title": "Skipped Removed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "add",
+          "already",
+          "skipped_removed"
+        ],
+        "title": "TzImportLinkCounts",
+        "type": "object"
+      },
+      "TzImportLinkSkip": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "ticket_key": {
+            "title": "Ticket Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket_key",
+          "code"
+        ],
+        "title": "TzImportLinkSkip",
+        "type": "object"
+      },
+      "TzImportReport": {
+        "properties": {
+          "applied": {
+            "title": "Applied",
+            "type": "boolean"
+          },
+          "item_rows": {
+            "items": {
+              "$ref": "#/components/schemas/TzImportItemRow"
+            },
+            "title": "Item Rows",
+            "type": "array"
+          },
+          "items": {
+            "$ref": "#/components/schemas/TzImportItemCounts"
+          },
+          "link_skips": {
+            "items": {
+              "$ref": "#/components/schemas/TzImportLinkSkip"
+            },
+            "title": "Link Skips",
+            "type": "array"
+          },
+          "links": {
+            "$ref": "#/components/schemas/TzImportLinkCounts"
+          },
+          "tickets_touched": {
+            "title": "Tickets Touched",
+            "type": "integer"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "applied",
+          "items",
+          "item_rows",
+          "links",
+          "link_skips",
+          "tickets_touched",
+          "warnings"
+        ],
+        "title": "TzImportReport",
+        "type": "object"
+      },
+      "TzImportRequest": {
+        "description": "D-11: the same body previews (`apply: false`, writes nothing) and applies.\n\n`document` takes any JSON value here. The REST handler reads the body itself after\n`require_lead`, refuses a body over 2 MB (plus a small envelope) before parsing it (413\n`payload_too_large`) and a body that is not JSON or nests too deep (422 `invalid_tz_file`);\nthe strict `TzFile` validation (422 `invalid_tz_file`) and the 2 MB cap on the document\nitself run in the service, so a member gets 403 first, whatever the body.",
+        "properties": {
+          "apply": {
+            "default": false,
+            "title": "Apply",
+            "type": "boolean"
+          },
+          "document": {
+            "title": "Document",
+            "type": "object"
+          }
+        },
+        "required": [
+          "document"
+        ],
+        "title": "TzImportRequest",
+        "type": "object"
+      },
       "TzItemList": {
         "properties": {
           "items": {
@@ -11876,6 +12040,53 @@
           }
         ],
         "summary": "Get Tz Overview",
+        "tags": [
+          "tz"
+        ]
+      }
+    },
+    "/tz/import": {
+      "post": {
+        "description": "A lead loads the ТЗ from the roadmap file (TZ-01, TZ-03): `apply: false` previews and\nwrites nothing, `apply: true` creates the missing items and links the imported tickets to\ntheir `tz_refs` in one transaction and answers the same report. Create-only and idempotent:\nan existing item is never changed and a link someone removed is never put back; nobody is\nnotified. A member is 403 `forbidden` before the body is read; a request over 2 MB plus 4 KB\nfor the envelope is 413 `payload_too_large` before it is parsed, as is a document over 2 MB\nmeasured as compact JSON; a body that is not JSON, or a document that does not match the\nformat, is 422 `invalid_tz_file` (body adds `errors`: [{path, message}], at most 50).",
+        "operationId": "import_tz",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TzImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TzImportReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Import Tz",
         "tags": [
           "tz"
         ]

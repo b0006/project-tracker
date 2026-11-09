@@ -198,11 +198,13 @@ def _openapi() -> dict:
     if app.openapi_schema is None:
         schema = _default_openapi()
         comps = schema.get("components", {}).get("schemas", {})
-        # Bodies a handler reads by hand (the roadmap import, WR-04) keep their typed component.
-        from .api.v1.roadmap import openapi_components
+        # Bodies a handler reads by hand (the roadmap and ТЗ imports, WR-04) keep their typed
+        # components.
+        from .api.v1 import roadmap, tz
 
-        for name, component in openapi_components().items():
-            comps.setdefault(name, component)
+        for module in (roadmap, tz):
+            for name, component in module.openapi_components().items():
+                comps.setdefault(name, component)
         if "HTTPValidationError" in comps:
             comps["HTTPValidationError"] = {
                 "title": "HTTPValidationError",

@@ -1,4 +1,4 @@
-"""/api/v1/tz — ТЗ coverage (Phase 5.3, TZ-01, TZ-02, TZ-04).
+"""/api/v1/tz — ТЗ coverage (Phase 5.3, TZ-01, TZ-02, TZ-03, TZ-04).
 
 A thin adapter over `tz_service`, which owns every rule and the read model MCP shares. Reads are
 for any active user; the status write is lead-only, checked in the service before the code is
@@ -6,23 +6,30 @@ parsed or looked up (ADR 0010), so MCP and the CLI get the same answer. Only the
 (adapters commit, services flush). The reads run no `ensure_current`: item rows carry ticket
 `{id, key, title, status}` only, no cycle badges, so they write nothing (RESEARCH Q6).
 
+`POST /tz/import` is the lead's ТЗ import (D-11, D-12). It reads its body by hand through the
+reader it shares with `/roadmap/import` (`import_body.py`), in the same order: `require_lead`,
+end the sign-in read, the capped body, the envelope, re-read the lead, the service, commit.
+
 The handler names drive the generated hooks (`getTzOverview`, `listTzItems`, `getTzItem`,
-`updateTzItem`), which collide with no hand-written endpoint. The service module is imported whole
+`updateTzItem`, `importTz`), which collide with no hand-written endpoint. The service module is imported whole
 so a handler name never shadows a service function. The list's query parameter is named
 `status`, so FastAPI's `status` module is not imported here.
 """
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...core.db import get_db
 from ...core.deps import get_current_user
+from ...core.errors import ForbiddenError
 from ...models import User
 from ...schemas import (
+    TzImportReport,
+    TzImportRequest,
     TzItemList,
     TzItemPatch,
     TzItemRow,
@@ -30,7 +37,9 @@ from ...schemas import (
     tz_item_row,
     tz_overview_response,
 )
-from ...services import tz_service
+from ...services import roadmap_service, tz_service
+from ...services.authz import require_lead
+from . import import_body
 
 router = APIRouter()
 
@@ -100,3 +109,76 @@ async def update_tz_item(
     view = await tz_service.set_status(db, actor=current_user, code=code, status=data.status)
     await db.commit()
     return tz_item_row(view)
+
+
+# The ТЗ is part of the roadmap file, so the import takes the same file under the same caps: the
+# 2 MB document plus 4 KB for the `{"document": …, "apply": …}` envelope.
+MAX_IMPORT_REQUEST_BYTES = roadmap_service.MAX_DOCUMENT_BYTES + 4096
+_TOO_LARGE = (
+    f"The request is over {MAX_IMPORT_REQUEST_BYTES:,} bytes: the 2 MB file cap "
+    "(2,097,152 bytes) plus 4 KB for the request envelope. Send the file as compact JSON."
+)
+_INVALID_FILE_DETAIL = "This file doesn't match the ТЗ format."
+
+
+@router.post(
+    "/tz/import",
+    response_model=TzImportReport,
+    # The body is read by hand, so the schema and the 422 are declared here; main.py adds the
+    # body component.
+    responses={
+        422: {
+            "description": "Validation Error",
+            "content": {
+                "application/json": {"schema": {"$ref": "#/components/schemas/HTTPValidationError"}}
+            },
+        }
+    },
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                "application/json": {"schema": {"$ref": "#/components/schemas/TzImportRequest"}}
+            },
+        }
+    },
+)
+async def import_tz(
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> TzImportReport:
+    """A lead loads the ТЗ from the roadmap file (TZ-01, TZ-03): `apply: false` previews and
+    writes nothing, `apply: true` creates the missing items and links the imported tickets to
+    their `tz_refs` in one transaction and answers the same report. Create-only and idempotent:
+    an existing item is never changed and a link someone removed is never put back; nobody is
+    notified. A member is 403 `forbidden` before the body is read; a request over 2 MB plus 4 KB
+    for the envelope is 413 `payload_too_large` before it is parsed, as is a document over 2 MB
+    measured as compact JSON; a body that is not JSON, or a document that does not match the
+    format, is 422 `invalid_tz_file` (body adds `errors`: [{path, message}], at most 50)."""
+    require_lead(current_user)  # before any size or format work (the service checks again)
+    # End the sign-in read's BEGIN IMMEDIATE, so the write lock is never held during the upload.
+    await db.commit()
+    raw = await import_body.read_capped_body(
+        request, max_bytes=MAX_IMPORT_REQUEST_BYTES, too_large_detail=_TOO_LARGE
+    )
+    data = import_body.parse_import_envelope(
+        raw, TzImportRequest, code="invalid_tz_file", detail=_INVALID_FILE_DETAIL
+    )
+    # A new transaction: re-read the lead, so a role change during the upload is what counts; a
+    # user row gone meanwhile fails closed.
+    lead = await db.get(User, current_user.id, populate_existing=True)
+    if lead is None:
+        raise ForbiddenError()
+    report = await tz_service.import_tz(db, actor=lead, document=data.document, apply=data.apply)
+    await db.commit()  # a preview wrote nothing, so this only ends its read
+    return report
+
+
+def openapi_components() -> dict[str, Any]:
+    """The schema components no route declares as a parameter: the import body."""
+    return {
+        "TzImportRequest": TzImportRequest.model_json_schema(
+            ref_template="#/components/schemas/{model}"
+        )
+    }

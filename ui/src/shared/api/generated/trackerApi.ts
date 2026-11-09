@@ -558,6 +558,14 @@ const injectedRtkApi = api
           providesTags: ["tz"],
         },
       ),
+      importTz: build.mutation<ImportTzApiResponse, ImportTzApiArg>({
+        query: (queryArg) => ({
+          url: `/tz/import`,
+          method: "POST",
+          body: queryArg.tzImportRequest,
+        }),
+        invalidatesTags: ["tz"],
+      }),
       listTzItems: build.query<ListTzItemsApiResponse, ListTzItemsApiArg>({
         query: (queryArg) => ({
           url: `/tz/items`,
@@ -979,6 +987,11 @@ export type GetTzOverviewApiResponse =
   /** status 200 Successful Response */ TzOverview;
 export type GetTzOverviewApiArg = {
   scope?: "required" | "all";
+};
+export type ImportTzApiResponse =
+  /** status 200 Successful Response */ TzImportReport;
+export type ImportTzApiArg = {
+  tzImportRequest: TzImportRequest;
 };
 export type ListTzItemsApiResponse =
   /** status 200 Successful Response */ TzItemList;
@@ -2024,6 +2037,38 @@ export type TzOverview = {
   sections: TzSectionRow[];
   uncovered: TzUncoveredRow[];
 };
+export type TzImportItemRow = {
+  action: "create" | "unchanged" | "differs";
+  code: string;
+  fields: string[];
+};
+export type TzImportItemCounts = {
+  create: number;
+  differs: number;
+  unchanged: number;
+};
+export type TzImportLinkSkip = {
+  code: string;
+  ticket_key: string;
+};
+export type TzImportLinkCounts = {
+  add: number;
+  already: number;
+  skipped_removed: number;
+};
+export type TzImportReport = {
+  applied: boolean;
+  item_rows: TzImportItemRow[];
+  items: TzImportItemCounts;
+  link_skips: TzImportLinkSkip[];
+  links: TzImportLinkCounts;
+  tickets_touched: number;
+  warnings: string[];
+};
+export type TzImportRequest = {
+  apply?: boolean;
+  document: object;
+};
 export type TzTicketRef = {
   id: number;
   key: string;
@@ -2198,6 +2243,7 @@ export const {
   useTakeTicketMutation,
   useGetTzOverviewQuery,
   useLazyGetTzOverviewQuery,
+  useImportTzMutation,
   useListTzItemsQuery,
   useLazyListTzItemsQuery,
   useGetTzItemQuery,
