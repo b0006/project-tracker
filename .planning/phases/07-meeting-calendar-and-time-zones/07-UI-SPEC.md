@@ -345,7 +345,7 @@ The server's DM wording (`telegram_format`) should use the same three steps so a
 | Can't → field label | Let the organizer know why (optional) |
 | Can't → placeholder | For example: at work until 21:00 |
 | Can't → counter | AntD `showCount` (`{n} / 300`) |
-| Can't → footer | **Cancel** (default; keeps the previous answer) · **Send answer** (primary) |
+| Can't → footer | **Keep my answer** (default; keeps the previous answer, or none) · **Send answer** (primary) |
 | Drawer extras (under the control) | `type="link"` **Edit reason** (only on Can't; reopens the modal with the saved reason) · `type="link"` **Clear my answer** (only when answered) |
 | Reason shown back (Drawer, 12px secondary, under the control) | Your reason: {reason} |
 
@@ -372,7 +372,7 @@ The server's DM wording (`telegram_format`) should use the same three steps so a
 | Section **Manage** (lead only; buttons stacked `block` below `sm`) | **Edit series** (`EditOutlined`) · **Move this occurrence** (`FieldTimeOutlined`) · **Skip this occurrence** (`StopOutlined`, `danger`) · **Cancel meeting** (`StopOutlined`, `danger`). On a skipped or moved occurrence, **Restore this occurrence** (`UndoOutlined`) replaces Skip. Move, Skip and Restore are not rendered on a past or started occurrence; nothing but **Create notes** on a cancelled series |
 | Loading | `Skeleton active paragraph={{ rows: 6 }}` |
 | Load error | Alert error: title **Couldn't load this meeting.** Body: Check your connection and try again. Action: **Reload meeting** |
-| 404 / malformed `occ` | `Result status="404"` title **This meeting isn't available.** subTitle: It may have been moved to another date, or you're not invited. Extra: **Close** |
+| 404 / malformed `occ` | `Result status="404"` title **This meeting isn't available.** subTitle: It may have been moved to another date, or you're not invited. Extra: **Back to meetings** (default; closes the Drawer and removes `occ`) |
 
 Lead action copy:
 
@@ -394,7 +394,7 @@ Lead action copy:
 | Intro (14px secondary) | Only this one moves. Attendees get a notice. |
 | Fields | **Date** (`type="date"`), **Start time** (`type="time"`) with `extra` In {Moscow} time (the meeting's zone, `teamZoneLabel(meeting.tz)`), **Duration** (the form's Duration Select, prefilled) |
 | Preview (12px, `colorFillQuaternary` block) | New time: {Fri 13 Nov 20:00 MSK}. Your time: {Fri 13 Nov 22:00} (the second sentence only when the lead's zone differs, by the time display rule) |
-| Footer | **Cancel** · **Move occurrence** (primary) |
+| Footer | **Keep current time** (default; closes with nothing changed) · **Move occurrence** (primary) |
 | Moved: toast | Moved to {Fri 13 Nov 20:00}. Attendees get a notice in a minute. |
 | Errors | `invalid_occurrence_move` under Start time; `occurrence_past`, `meeting_cancelled`, `unknown_occurrence` close the modal with the toast and refetch the occurrence |
 
@@ -455,7 +455,7 @@ Lead action copy:
 | Active: status line | `CheckCircleOutlined` (success) Subscribed since {formatTimestamp(created_at)} · last fetched {formatTimestamp(last_fetched_at)} (or · not fetched yet) |
 | Active: helper (12px secondary) | The link is shown only once. Lost it? Get a new one; the old one stops working. |
 | Active: buttons | **Regenerate link** (default) · **Revoke** (`danger`) |
-| Regenerate Popconfirm | Title: **Get a new calendar link?** Description: The old link stops working. Calendars using it stop updating until you add the new one. OK: **Regenerate** · Cancel: **Keep this link** |
+| Regenerate Popconfirm | Title: **Get a new calendar link?** Description: The old link stops working. Calendars using it stop updating until you add the new one. OK: **Regenerate link** · Cancel: **Keep this link** |
 | Revoke Popconfirm | Title: **Turn off your calendar link?** Description: Calendars using it stop updating. Meetings already there may stay until you remove the calendar. OK (`danger`): **Revoke link** · Cancel: **Keep it** |
 | Revoked: toast | Calendar link turned off. |
 
@@ -604,7 +604,7 @@ Each D-35 code that reaches the UI gets exactly one static line. The forms map f
 
 - **Rendered for** attendees on future or in-progress occurrences that are not skipped or cancelled. A lead who sees but is not invited gets `Not invited` (the server's `not_an_attendee` is the backstop).
 - **Going / Maybe:** one click sends `PUT …/rsvp {response}` (an existing reason is kept: the UI re-sends it unchanged for Maybe and drops it for Going). The clicked choice shows at once; the group is disabled until the answer; a failure reverts to the saved answer and toasts.
-- **Can't:** opens the Can't modal (no request yet). **Send answer** sends `{response: 'cant', reason}` (trimmed; empty → no reason). **Cancel** keeps the previous answer. Answering Can't again from Can't does nothing (the Radio does not fire); **Edit reason** reopens the modal with the saved reason.
+- **Can't:** opens the Can't modal (no request yet). **Send answer** sends `{response: 'cant', reason}` (trimmed; empty → no reason). **Keep my answer** closes it and keeps the previous answer. Answering Can't again from Can't does nothing (the Radio does not fire); **Edit reason** reopens the modal with the saved reason.
 - **Clear my answer** sends `DELETE …/rsvp`; toast "Answer cleared".
 - **Keyboard:** the Radio group is one tab stop with arrow keys (AntD). Arrow keys move the focus and select; to stop an arrow from firing a request per step, a keyboard selection commits only on Space/Enter or blur of the group, while a pointer click commits at once (the 5.4 date-input rule, U13).
 
