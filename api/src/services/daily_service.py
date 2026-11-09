@@ -278,17 +278,14 @@ _NOT_TODAYS_REVISION = (
 )
 
 
-async def _next_first_revision(db: AsyncSession, user_id: int, day: date) -> int:
+async def _next_first_revision(db: AsyncSession, user_id: int) -> int:
     """The revision a new day's first post starts at: one above the person's highest revision on
-    any earlier post (1 for a first post ever). Revisions are monotonic per person across days,
+    any of their posts (1 for a first post ever; every post counts, so a post dated after the
+    server's today after a `TEAM_TZ` change or a clock step can't collide either, R4 IN-02). Revisions are monotonic per person across days,
     so a revision loaded before midnight can never equal today's post's, and a stale edit from
     an earlier day is 409 `stale_daily`, never a write over today's text (R3 IN-03)."""
     highest = (
-        await db.execute(
-            select(func.max(DailyPost.revision)).where(
-                DailyPost.user_id == user_id, DailyPost.day < day
-            )
-        )
+        await db.execute(select(func.max(DailyPost.revision)).where(DailyPost.user_id == user_id))
     ).scalar_one_or_none()
     return (highest or 0) + 1
 
@@ -308,7 +305,7 @@ async def save_my_post(
     flush. A section passed as None keeps today's current text ("" when there is no post).
 
     Order: the content checks (`validate_post`), then the revision: with no post today the save
-    creates it (revision 1) when no revision is sent, and a sent one is 409 `stale_daily` with
+    creates it when no revision is sent (one above the person's highest revision, 1 for a first post ever), and a sent one is 409 `stale_daily` with
     `revision: null` and one neutral message; editing needs the loaded revision (422
     `revision_required`, 409 `stale_daily` with the current `revision`). A new day's post
     starts one above the person's highest earlier revision (`_next_first_revision`), so a
@@ -374,7 +371,7 @@ async def save_my_post(
             progress_md=texts["progress"],
             blocker_md=texts["blocker"],
             help_md=texts["help"],
-            revision=await _next_first_revision(db, actor.id, day),
+            revision=await _next_first_revision(db, actor.id),
             created_at=at,
             updated_at=at,
         )
