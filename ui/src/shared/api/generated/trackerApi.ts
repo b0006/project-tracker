@@ -417,6 +417,16 @@ const injectedRtkApi = api
         }),
         invalidatesTags: ["meetings"],
       }),
+      cancelMeeting: build.mutation<
+        CancelMeetingApiResponse,
+        CancelMeetingApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/meetings/${queryArg.meetingId}/cancel`,
+          method: "POST",
+        }),
+        invalidatesTags: ["meetings"],
+      }),
       getMeetingOccurrence: build.query<
         GetMeetingOccurrenceApiResponse,
         GetMeetingOccurrenceApiArg
@@ -1039,6 +1049,11 @@ export type UpdateMeetingApiResponse =
 export type UpdateMeetingApiArg = {
   meetingId: number;
   meetingPatch: MeetingPatch;
+};
+export type CancelMeetingApiResponse =
+  /** status 200 Successful Response */ MeetingSeries;
+export type CancelMeetingApiArg = {
+  meetingId: number;
 };
 export type GetMeetingOccurrenceApiResponse =
   /** status 200 Successful Response */ MeetingOccurrenceDetail;
@@ -2792,6 +2807,7 @@ export const {
   useGetMeetingQuery,
   useLazyGetMeetingQuery,
   useUpdateMeetingMutation,
+  useCancelMeetingMutation,
   useGetMeetingOccurrenceQuery,
   useLazyGetMeetingOccurrenceQuery,
   useDeleteMeetingExceptionMutation,

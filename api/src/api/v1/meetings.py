@@ -1,8 +1,9 @@
 """/api/v1 meeting calendar (Phase 7, CAL-01..CAL-03; D-08..D-16).
 
 A thin adapter over `meeting_service` (the same functions MCP, the ICS feed and the notify job
-use). Only a lead creates a meeting: the service checks `require_lead` before it reads the body,
-so a member's invalid body is still 403 `forbidden`. Every signed-in user reads the meetings
+use). Only a lead creates, edits, cancels, skips, moves or restores (07-07): the service checks
+`require_lead` before it looks the meeting up or reads the body, so a member's invalid body, or
+a missing meeting, is still 403 `forbidden`. Every signed-in user reads the meetings
 they may see (D-09): a meeting they may not see answers 404 `not_found`, like one that does not
 exist. Handlers commit; the service only flushes.
 
@@ -105,6 +106,20 @@ async def update_meeting(
     )
     await db.commit()
     return edit_result_out(result)
+
+
+@router.post("/meetings/{meeting_id}/cancel", response_model=MeetingSeries)
+async def cancel_meeting(
+    meeting_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> MeetingSeries:
+    """Cancel the whole series (lead only). Soft: the meeting and its history are kept and its
+    occurrences stay listed as `cancelled` for 7 days. No revision needed. 409
+    `meeting_cancelled` when it already is."""
+    view = await meeting_service.cancel_meeting(db, actor=current_user, meeting_id=meeting_id)
+    await db.commit()
+    return series_out(view)
 
 
 @router.get(

@@ -1370,3 +1370,37 @@ async def update_meeting(
         orphaned_rsvps=rsvps,
         orphaned_exceptions=exceptions,
     )
+
+
+# ── Cancel the series (D-10, D-35) ───────────────────────────────────────────
+
+
+async def cancel_meeting(
+    db: AsyncSession, *, actor: Actor, meeting_id: int, now: datetime | None = None
+) -> SeriesView:
+    """Cancel the whole series (lead only, D-08): soft, so the series, its RSVPs, exceptions
+    and notes are kept for history and the feed's cancellation. Sets `cancelled_at` /
+    `cancelled_by`, bumps the revision once and records one `cancel` row. No revision is
+    needed; a cancelled series is 409 `meeting_cancelled` (to every later write but a
+    restore). Answers the series (no next occurrences any more)."""
+    require_lead(actor)
+    meeting = await _visible_meeting(db, actor, meeting_id)
+    _not_cancelled(meeting)
+    at = _at(now)
+    actor_id = _actor_id(actor)
+    meeting.cancelled_at = at
+    meeting.cancelled_by = actor_id
+    meeting.revision += 1
+    meeting.updated_at = at
+    meeting.updated_by = actor_id
+    _record(
+        db,
+        meeting=meeting,
+        actor_id=actor_id,
+        kind="cancel",
+        day=None,
+        payload={"cancelled_at": _iso(at)},
+        at=at,
+    )
+    await db.flush()
+    return await series_view(db, actor=actor, meeting=meeting, now=now)

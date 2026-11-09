@@ -12603,6 +12603,54 @@
         ]
       }
     },
+    "/meetings/{meeting_id}/cancel": {
+      "post": {
+        "description": "Cancel the whole series (lead only). Soft: the meeting and its history are kept and its\noccurrences stay listed as `cancelled` for 7 days. No revision needed. 409\n`meeting_cancelled` when it already is.",
+        "operationId": "cancel_meeting",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "meeting_id",
+            "required": true,
+            "schema": {
+              "title": "Meeting Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingSeries"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Cancel Meeting",
+        "tags": [
+          "meetings"
+        ]
+      }
+    },
     "/meetings/{meeting_id}/occurrences/{occurrence_date}": {
       "get": {
         "description": "One occurrence by its original local date (`YYYY-MM-DD`, stable across a move) with the\nagenda, the organizer and every attendee's answer. A meeting you may not see, or a date the\nseries does not have, is 404 `not_found`.",
