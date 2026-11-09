@@ -751,8 +751,10 @@ async def post_team_report(
     Nothing but the lead's confirm ever queues a post (D-23).
 
     The same text again for the cycle and the same binding is 409 `already_posted` (extras
-    `posted_at`, `posted_by`, `chat_title`; the detail never names the chat, R2-WR-03) while no
-    part of it surely failed. Once one did, the
+    `posted_at`, `posted_by`, `chat_title`, `unknown_parts`; the detail never names the chat,
+    R2-WR-03, and says "may already be in" when only parts of unknown outcome are missing,
+    R2-IN-06) while no part of it surely failed. Only a new binding (connecting the team chat
+    again) posts such a report in full. Once one did, the
     confirm puts back the parts that surely did not arrive, with their stored body (the split of
     the original posting, outbox WR-04), attempts 0, due now and queued now (`created_at`, so
     they go after any posting confirmed before, R2-WR-02); sent parts and parts whose outcome is
@@ -826,16 +828,29 @@ async def post_team_report(
     poster = actor.id if isinstance(actor, User) else None
     if existing and posted is not None:
         when = posted.posted_at.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
+        by = posted.posted_by or "a former lead"
+        unknown = view.unknown_parts
+        # Never the chat title in `detail`: it is the group's own text, and MCP passes the
+        # detail through unwrapped (R2-WR-03). REST clients get it in the extras.
+        if unknown:
+            # Only parts whose outcome is unknown are missing (R2-IN-06): they may be in the
+            # chat, and they are never sent again to this binding.
+            listed = ", ".join(str(k) for k in unknown)
+            detail = (
+                f"This exact report may already be in the team chat (posted {when} by {by}): "
+                f"part {listed} may not have arrived and is never sent again. Check the chat; "
+                "to post the whole report again, connect the team chat again first."
+            )
+        else:
+            detail = f"This exact report is already in the team chat (posted {when} by {by})."
         raise ConflictError(
             "already_posted",
-            # Never the chat title in `detail`: it is the group's own text, and MCP passes the
-            # detail through unwrapped (R2-WR-03). REST clients get it in the extras.
-            f"This exact report is already in the team chat (posted {when} by "
-            f"{posted.posted_by or 'a former lead'}).",
+            detail,
             extra={
                 "posted_at": posted.posted_at.isoformat(),
                 "posted_by": posted.posted_by,
                 "chat_title": posted.chat_title,
+                "unknown_parts": unknown,
             },
         )
     queued = 0

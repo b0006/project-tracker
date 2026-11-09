@@ -227,7 +227,8 @@ async def post_team_report(
     and by whom; the preview's `posted.chat` names the chat). After a failed posting, confirm re-sends only the parts that
     surely did not arrive; a part listed in `unknown_parts` may or may not be in the chat (a
     timeout after it was sent) and is never sent again, so tell the lead to check the chat for
-    it. Errors: `telegram_unavailable` (no bot on this server), `team_chat_not_bound` (connect
+    it (then a confirm is `already_posted`, worded "may already be in"; to post the whole report
+    again the lead connects the team chat again first). Errors: `telegram_unavailable` (no bot on this server), `team_chat_not_bound` (connect
     the team chat in the web UI first), `team_chat_broken` (the bot was removed from the chat:
     the lead connects it again in the web UI), `team_chat_changed`, `report_changed`,
     `text_sha256_required`, `binding_gen_required`, `nothing_to_post` (nobody submitted). The

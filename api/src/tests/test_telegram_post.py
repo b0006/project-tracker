@@ -229,6 +229,8 @@ async def test_confirm_twice_is_already_posted_and_the_preview_says_so(client, a
     # The chat title is the group's own text: only in the extras, never in the detail
     # (review round 2 WR-03).
     assert body["chat_title"] == TITLE and TITLE not in body["detail"]
+    assert body["detail"].startswith("This exact report is already in the team chat")
+    assert body["unknown_parts"] == []
     assert len(await team_rows()) == 1  # nothing queued twice
 
     preview = (await post(client, auth, at=NOW + timedelta(minutes=2))).json()
@@ -456,6 +458,11 @@ async def test_a_part_with_an_unknown_outcome_is_listed_and_never_resent(three_p
     again = await post(client, three_parts, confirm=True, at=later + timedelta(minutes=1))
     assert (again.status_code, again.json()["code"]) == (409, "already_posted")
     assert again.json()["chat_title"] == TITLE
+    # R2-IN-06: part 2 may be missing, so the refusal does not state the posting as fact.
+    assert again.json()["unknown_parts"] == [2]
+    detail = again.json()["detail"]
+    assert "may already be in the team chat" in detail and "part 2" in detail
+    assert "connect the team chat again" in detail
 
 
 async def test_a_supergroup_upgrade_moves_the_binding_and_sends_the_part_at_once(
