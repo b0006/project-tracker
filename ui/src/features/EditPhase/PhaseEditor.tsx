@@ -168,8 +168,9 @@ const EditorDrawer = ({ mode, phase, phases: seed = [], open, onClose }: Props) 
   // The 999.x number Park it in the backlog set, recomputed the same way until the lead edits the
   // field: parked from the seed, it may already be taken (05.2 ui R2 IN-02).
   const parkedNum = useRef<string | null>(null)
-  // True once the lead has typed in Number. `form.isFieldTouched` can't tell: this rc-field-form
-  // marks a field touched on `setFieldsValue` too, so Park would count as an edit.
+  // True once the lead has typed in Number, and reset by Park. `form.isFieldTouched` can't tell:
+  // this rc-field-form marks a field touched on `setFieldsValue` too, so Park would count as an
+  // edit.
   const numEdited = useRef(false)
   const [backlog, setBacklog] = useState(() => isBacklogNum(initial.num))
   const [notice, setNotice] = useState<Notice>(null)
@@ -506,6 +507,9 @@ const EditorDrawer = ({ mode, phase, phases: seed = [], open, onClose }: Props) 
             onClick={() => {
               const num = nextBacklogNum(all)
               parkedNum.current = num
+              // Park is a computed number, not a typed one: the full list may still move it, until
+              // the lead's next keystroke in Number (05.2 R3 IN-03).
+              numEdited.current = false
               form.setFieldsValue({ num })
               void form.validateFields(['num'])
               onNumChange(num)
