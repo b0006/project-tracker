@@ -417,6 +417,27 @@ describe('ImportRoadmap: the preview', () => {
     expect(within(dialog).queryByText(/Tickets deleted in the tracker/)).toBeNull()
   })
 
+  it('says nothing new also covers what it skips when the file has skipped items', async () => {
+    renderImport([
+      {
+        status: 200,
+        body: {
+          ...NOTHING_NEW,
+          phases: { create: 0, unchanged: 14, differs: 0, deleted_skipped: 1, num_taken: 0 },
+        },
+      },
+    ])
+    const dialog = await openModal()
+    await pickValid(dialog)
+    expect(
+      within(dialog).getByText(
+        'Applying this file would change nothing: everything in it is already in the tracker or skipped.',
+      ),
+    ).toBeInTheDocument()
+    expect(within(dialog).queryByText(/^Everything in this file/)).toBeNull()
+    expect(within(dialog).getByRole('button', { name: 'Apply import' })).toBeDisabled()
+  })
+
   it('says when nothing is new and disables Apply import', async () => {
     renderImport([{ status: 200, body: NOTHING_NEW }])
     const dialog = await openModal()
@@ -494,7 +515,13 @@ describe('ImportRoadmap: apply and the result', () => {
       { status: 200, body: REIMPORT },
       {
         status: 200,
-        body: { ...REIMPORT, applied: true, created_keys: { first: 'UL-120', last: 'UL-122' } },
+        body: {
+          ...REIMPORT,
+          // A skipped backlog item is named as one, not counted as a phase.
+          backlog: { create: 0, unchanged: 12, differs: 0, deleted_skipped: 1, num_taken: 0 },
+          applied: true,
+          created_keys: { first: 'UL-120', last: 'UL-122' },
+        },
       },
     ])
     const dialog = await openModal()
@@ -504,7 +531,9 @@ describe('ImportRoadmap: apply and the result', () => {
     expect(
       within(dialog).getByText('Created 1 phase, 0 backlog items, 1 dependency and 3 tickets.'),
     ).toBeInTheDocument()
-    expect(within(dialog).getByText('Skipped 1 phase deleted in the tracker.')).toBeInTheDocument()
+    expect(
+      within(dialog).getByText('Skipped 1 phase and 1 backlog item deleted in the tracker.'),
+    ).toBeInTheDocument()
     expect(
       within(dialog).getByText('Skipped 1 phase whose number another imported phase has now.'),
     ).toBeInTheDocument()

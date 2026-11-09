@@ -6,7 +6,7 @@ import type { ImportReport } from '@/entities/Phase'
 import { TicketKey, parseTicketRef } from '@/entities/Ticket'
 import { getRouteTicket } from '@/shared/const/router'
 import { plural } from '@/shared/lib/plural'
-import { fieldWord, isNothingNew, type ImportProblem } from './importReport'
+import { fieldWord, isNothingNew, skipsAnything, type ImportProblem } from './importReport'
 
 const { Text } = Typography
 
@@ -287,7 +287,11 @@ export const ImportPreview = ({ report, filename }: PreviewProps) => {
         <Alert
           type="info"
           showIcon
-          title="Everything in this file is already in the tracker. Applying would change nothing."
+          title={
+            skipsAnything(report)
+              ? 'Applying this file would change nothing: everything in it is already in the tracker or skipped.'
+              : 'Everything in this file is already in the tracker. Applying would change nothing.'
+          }
         />
       )}
       {report.warnings.length > 0 && <Warnings warnings={report.warnings} />}
@@ -309,11 +313,21 @@ interface ResultProps {
   onNavigate: () => void
 }
 
+/** `1 phase and 2 backlog items`, leaving out a zero part; empty when both are zero. */
+const phasesAndItems = (phaseCount: number, itemCount: number) =>
+  [
+    phaseCount > 0 ? plural(phaseCount, 'phase') : null,
+    itemCount > 0 ? plural(itemCount, 'backlog item') : null,
+  ]
+    .filter((s): s is string => s !== null)
+    .join(' and ')
+
 /** Step 3: what the apply created, with the first and last new ticket keys from the server. */
 export const ImportResult = ({ report, onNavigate }: ResultProps) => {
   const { phases, backlog, links_add: links, tickets, created_keys: keys } = report
-  const phasesDeleted = (phases.deleted_skipped ?? 0) + (backlog.deleted_skipped ?? 0)
-  const phasesTaken = (phases.num_taken ?? 0) + (backlog.num_taken ?? 0)
+  // Phases and backlog items are counted apart, as in the preview's summary lines.
+  const phasesDeleted = phasesAndItems(phases.deleted_skipped ?? 0, backlog.deleted_skipped ?? 0)
+  const phasesTaken = phasesAndItems(phases.num_taken ?? 0, backlog.num_taken ?? 0)
   const ticketsInSkipped = tickets.phase_skipped ?? 0
   const linksLeftOut = report.links_skipped?.length ?? 0
   return (
@@ -337,13 +351,9 @@ export const ImportResult = ({ report, onNavigate }: ResultProps) => {
           {tickets.deleted_skipped > 0 && (
             <div>Skipped {plural(tickets.deleted_skipped, 'ticket')} deleted in the tracker.</div>
           )}
-          {phasesDeleted > 0 && (
-            <div>Skipped {plural(phasesDeleted, 'phase')} deleted in the tracker.</div>
-          )}
-          {phasesTaken > 0 && (
-            <div>
-              Skipped {plural(phasesTaken, 'phase')} whose number another imported phase has now.
-            </div>
+          {phasesDeleted && <div>Skipped {phasesDeleted} deleted in the tracker.</div>}
+          {phasesTaken && (
+            <div>Skipped {phasesTaken} whose number another imported phase has now.</div>
           )}
           {ticketsInSkipped > 0 && (
             <div>Skipped {plural(ticketsInSkipped, 'ticket')} in skipped phases.</div>

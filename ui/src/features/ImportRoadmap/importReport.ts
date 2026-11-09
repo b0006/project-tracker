@@ -7,6 +7,20 @@ import type { ImportReport } from '@/entities/Phase'
 export const isNothingNew = (r: ImportReport) =>
   r.phases.create + r.backlog.create + r.links_add + r.tickets.create === 0
 
+/**
+ * True when the import leaves something in the file out: a phase, backlog item, ticket or
+ * dependency it skips. Those are not in the tracker, so "already in the tracker" isn't true for them.
+ */
+export const skipsAnything = (r: ImportReport) =>
+  (r.phases.deleted_skipped ?? 0) +
+    (r.phases.num_taken ?? 0) +
+    (r.backlog.deleted_skipped ?? 0) +
+    (r.backlog.num_taken ?? 0) +
+    r.tickets.deleted_skipped +
+    (r.tickets.phase_skipped ?? 0) +
+    (r.links_skipped?.length ?? 0) >
+  0
+
 // The file's field names → the words the lead reads (UI-SPEC "Details"); an unknown one as sent.
 const FIELD_WORD: Record<string, string> = {
   num: 'number',
