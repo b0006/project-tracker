@@ -7,20 +7,23 @@ after it, so a weekly 20:00 Berlin meeting is 18:00Z, then 19:00Z.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 import pytest
 import time_machine
-from sqlalchemy import func, select, text, update
+from sqlalchemy import event, func, select, text, update
 from sqlalchemy.exc import IntegrityError
 
-from src.core.db import SessionLocal
+from src.core.db import SessionLocal, engine
 from src.models import (
     ActivityEvent,
     DocPage,
     Meeting,
     MeetingAttendee,
     MeetingChange,
+    MeetingException,
+    MeetingOccurrenceNote,
+    MeetingRsvp,
     Notification,
     User,
 )
@@ -327,3 +330,387 @@ async def test_a_docs_page_the_lead_can_see_is_linked(client, lead, login, visib
     r = await _create(client, auth, _body(doc_path="meetings/sync"))
     assert r.status_code == 201, r.text
     assert r.json()["doc_path"] == "meetings/sync"
+
+
+# ── Reads: the list, the series and one occurrence; visibility (D-09, D-16, A20, A22) ────────
+
+NOV_9 = datetime(2026, 11, 9, 9, 0, tzinfo=UTC)  # 12:00 Moscow, 19:00 Vladivostok
+
+
+def _once(start_local: str, *, tz: str = "Asia/Vladivostok", minutes: int = 30, **extra) -> dict:
+    return {
+        "title": f"Once {start_local}",
+        "kind": "other",
+        "tz": tz,
+        "start_local": start_local,
+        "duration_min": minutes,
+        "recurrence": "once",
+        "audience": "team",
+        **extra,
+    }
+
+
+THURSDAY_SYNC = {
+    "title": "Thursday sync",
+    "kind": "sync",
+    "tz": "Europe/Moscow",
+    "start_local": "2026-11-12T20:00",
+    "duration_min": 60,
+    "recurrence": "weekly",
+    "audience": "team",
+    "agenda_md": "1. Demo\n2. Plans",
+}
+
+
+async def _make(client, auth, body, *, at: datetime = NOV_9) -> dict:
+    with _travel(at):
+        r = await client.post("/api/v1/meetings", json=body, headers=auth)
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+async def _get(client, auth, path: str, *, at: datetime = NOV_9, **params):
+    with _travel(at):
+        return await client.get(f"/api/v1{path}", params=params or None, headers=auth)
+
+
+async def _auths(client, login, *users) -> list[dict]:
+    with _travel(NOV_9):
+        return [await login(client, u.username) for u in users]
+
+
+async def _set_zone(user, zone: str) -> None:
+    async with SessionLocal() as db:
+        await db.execute(update(User).where(User.id == user.id).values(timezone=zone))
+        await db.commit()
+
+
+async def test_a_meeting_outside_your_audience_does_not_exist_for_you(
+    client, lead, alice, bob, login
+):
+    lead_auth, alice_auth, bob_auth = await _auths(client, login, lead, alice, bob)
+    one_on_one = await _make(
+        client,
+        lead_auth,
+        dict(
+            THURSDAY_SYNC,
+            title="1:1 Bob",
+            kind="one_on_one",
+            audience="selected",
+            attendee_ids=[lead.id, bob.id],
+        ),
+    )
+    team = await _make(client, lead_auth, THURSDAY_SYNC)
+    hidden = one_on_one["id"]
+
+    rows = (await _get(client, alice_auth, "/meetings")).json()
+    assert {r["meeting_id"] for r in rows} == {team["id"]}
+    for path in (f"/meetings/{hidden}", f"/meetings/{hidden}/occurrences/2026-11-12"):
+        r = await _get(client, alice_auth, path)
+        assert r.status_code == 404, r.text
+        assert r.json()["code"] == "not_found"
+
+    for auth in (bob_auth, lead_auth):
+        rows = (await _get(client, auth, "/meetings")).json()
+        assert {r["meeting_id"] for r in rows} == {team["id"], hidden}
+        assert (await _get(client, auth, f"/meetings/{hidden}")).status_code == 200
+        occ = await _get(client, auth, f"/meetings/{hidden}/occurrences/2026-11-12")
+        assert occ.status_code == 200, occ.text
+
+    for auth in (alice_auth, bob_auth, lead_auth):
+        assert (await _get(client, auth, f"/meetings/{team['id']}")).status_code == 200
+        for path in ("/meetings/999999", "/meetings/999999/occurrences/2026-11-12"):
+            r = await _get(client, auth, path)
+            assert r.status_code == 404, r.text
+            assert r.json()["code"] == "not_found"
+
+
+async def test_the_default_window_is_yesterday_to_two_weeks_in_your_zone(
+    client, lead, alice, login
+):
+    await _set_zone(alice, "Asia/Vladivostok")
+    lead_auth, alice_auth = await _auths(client, login, lead, alice)
+    inside = [
+        await _make(client, lead_auth, _once("2026-11-08T00:00")),  # yesterday's first minute
+        await _make(client, lead_auth, _once("2026-11-23T23:30")),  # the last day's last slot
+    ]
+    for start in ("2026-11-07T23:30", "2026-11-24T00:00"):
+        await _make(client, lead_auth, _once(start))
+
+    rows = (await _get(client, alice_auth, "/meetings")).json()
+    assert [r["meeting_id"] for r in rows] == [m["id"] for m in inside]
+
+
+async def test_a_plain_date_window_covers_whole_days_in_your_zone(client, lead, alice, login):
+    await _set_zone(alice, "Asia/Vladivostok")
+    lead_auth, alice_auth = await _auths(client, login, lead, alice)
+    day = [
+        await _make(client, lead_auth, _once("2026-11-01T00:00")),
+        await _make(client, lead_auth, _once("2026-11-01T23:30")),
+    ]
+    next_day = await _make(client, lead_auth, _once("2026-11-02T00:00"))
+
+    r = await _get(client, alice_auth, "/meetings", **{"from": "2026-11-01", "to": "2026-11-01"})
+    assert r.status_code == 200, r.text
+    assert [row["meeting_id"] for row in r.json()] == [m["id"] for m in day]
+
+    r = await _get(
+        client,
+        alice_auth,
+        "/meetings",
+        **{"from": "2026-11-01T00:00:00Z", "to": "2026-11-05T00:00:00+03:00"},
+    )
+    assert r.status_code == 200, r.text
+    # 2026-11-01 00:00 Vladivostok is 2026-10-31 14:00Z: before this window, which runs from
+    # 2026-11-01 00:00Z to 2026-11-04 21:00Z.
+    assert [row["meeting_id"] for row in r.json()] == [day[1]["id"], next_day["id"]]
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"from": "2026-11-05", "to": "2026-11-01"},
+        {"from": "2026-11-01T10:00:00Z", "to": "2026-11-01T10:00:00Z"},
+        {"from": "2026-11-01", "to": "2027-02-01"},  # 93 days
+        {"from": "2026-11-01T00:00:00"},  # naive
+        {"from": "junk"},
+        {"to": "2026-13-01"},
+        {"from": "1999-12-31"},
+    ],
+)
+async def test_a_bad_window_is_invalid_range(client, alice, login, params):
+    (auth,) = await _auths(client, login, alice)
+    r = await _get(client, auth, "/meetings", **params)
+    assert r.status_code == 422, r.text
+    assert r.json()["code"] == "invalid_range"
+
+
+async def test_a_92_day_window_is_allowed(client, alice, login):
+    (auth,) = await _auths(client, login, alice)
+    r = await _get(client, auth, "/meetings", **{"from": "2026-11-01", "to": "2027-01-31"})
+    assert r.status_code == 200, r.text
+
+
+async def test_rows_sort_by_start_then_meeting_and_say_who_is_invited(
+    client, lead, alice, bob, login
+):
+    lead_auth, bob_auth = await _auths(client, login, lead, bob)
+    later = await _make(client, lead_auth, _once("2026-11-10T21:00", tz="Europe/Moscow"))
+    first = await _make(client, lead_auth, _once("2026-11-10T20:00", tz="Europe/Moscow"))
+    same = await _make(client, lead_auth, _once("2026-11-10T17:00", tz="Europe/London"))
+    selected = await _make(
+        client,
+        lead_auth,
+        _once("2026-11-11T20:00", tz="Europe/Moscow", audience="selected")
+        | {"attendee_ids": [alice.id, bob.id]},
+    )
+    await _make(client, lead_auth, _once("2026-12-01T20:00", tz="Europe/Moscow"))  # outside
+    async with SessionLocal() as db:
+        db.add(
+            MeetingRsvp(
+                meeting_id=selected["id"],
+                occurrence_date=date(2026, 11, 11),
+                user_id=bob.id,
+                response="going",
+                updated_at=NOV_9,
+            )
+        )
+        await db.commit()
+
+    rows = (await _get(client, lead_auth, "/meetings")).json()
+    # 20:00 Moscow and 17:00 London are the same instant: the lower meeting id first.
+    assert [r["meeting_id"] for r in rows] == [first["id"], same["id"], later["id"], selected["id"]]
+    lead_row = rows[-1]
+    assert lead_row["is_attendee"] is False
+    assert lead_row["my_rsvp"] is None
+    assert lead_row["rsvp_counts"] == {"going": 1, "maybe": 0, "cant": 0, "none": 1}
+
+    bob_row = [
+        r
+        for r in (await _get(client, bob_auth, "/meetings")).json()
+        if r["meeting_id"] == selected["id"]
+    ]
+    assert bob_row[0]["is_attendee"] is True
+    assert bob_row[0]["my_rsvp"] == "going"
+
+
+async def test_a_lead_only_docs_page_is_hidden_from_members(client, lead, alice, login):
+    await _doc("meetings/sync", visibility="lead")
+    lead_auth, alice_auth = await _auths(client, login, lead, alice)
+    meeting = await _make(client, lead_auth, dict(THURSDAY_SYNC, doc_path="meetings/sync"))
+    async with SessionLocal() as db:
+        db.add(
+            MeetingOccurrenceNote(
+                meeting_id=meeting["id"],
+                occurrence_date=date(2026, 11, 12),
+                doc_path="meetings/2026-11-12-sync",
+                created_by=lead.id,
+                created_at=NOV_9,
+            )
+        )
+        await db.commit()
+    await _doc("meetings/2026-11-12-sync", visibility="lead")
+
+    for auth, shown in ((alice_auth, None), (lead_auth, "meetings/sync")):
+        notes = None if shown is None else "meetings/2026-11-12-sync"
+        rows = (await _get(client, auth, "/meetings")).json()
+        assert {r["doc_path"] for r in rows} == {shown}
+        assert {r["notes_path"] for r in rows if r["occurrence_date"] == "2026-11-12"} == {notes}
+        series = (await _get(client, auth, f"/meetings/{meeting['id']}")).json()
+        assert series["doc_path"] == shown
+        assert series["next_occurrences"][0]["notes_path"] == notes
+        occ = (await _get(client, auth, f"/meetings/{meeting['id']}/occurrences/2026-11-12")).json()
+        assert (occ["doc_path"], occ["notes_path"]) == (shown, notes)
+
+
+async def test_a_team_notes_page_is_shown_to_everyone(client, lead, alice, login):
+    lead_auth, alice_auth = await _auths(client, login, lead, alice)
+    meeting = await _make(client, lead_auth, dict(THURSDAY_SYNC, doc_path=None))
+    await _doc("meetings/2026-11-12-sync")
+    async with SessionLocal() as db:
+        db.add(
+            MeetingOccurrenceNote(
+                meeting_id=meeting["id"],
+                occurrence_date=date(2026, 11, 12),
+                doc_path="meetings/2026-11-12-sync",
+                created_by=lead.id,
+                created_at=NOV_9,
+            )
+        )
+        await db.commit()
+    occ = (
+        await _get(client, alice_auth, f"/meetings/{meeting['id']}/occurrences/2026-11-12")
+    ).json()
+    assert occ["notes_path"] == "meetings/2026-11-12-sync"
+
+
+async def test_the_series_read(client, lead, alice, bob, login):
+    lead_auth, alice_auth = await _auths(client, login, lead, alice)
+    weekly = await _make(
+        client,
+        lead_auth,
+        dict(THURSDAY_SYNC, audience="selected", attendee_ids=[bob.id, alice.id]),
+    )
+    r = await _get(client, alice_auth, f"/meetings/{weekly['id']}")
+    assert r.status_code == 200, r.text
+    series = r.json()
+    assert series["revision"] == 1
+    assert [p["username"] for p in series["attendees"]] == ["alice", "bob"]
+    assert series["organizer"] == {
+        "id": lead.id,
+        "username": "lead",
+        "name": "Lead",
+        "avatar_color": None,
+    }
+    assert series["agenda_md"] == "1. Demo\n2. Plans"
+    starts = [o["start"] for o in series["next_occurrences"]]
+    assert len(starts) == 10
+    assert starts[:2] == ["2026-11-12T17:00:00Z", "2026-11-19T17:00:00Z"]
+
+    team = await _make(client, lead_auth, THURSDAY_SYNC)
+    assert (await _get(client, alice_auth, f"/meetings/{team['id']}")).json()["attendees"] == []
+
+    past = await _make(client, lead_auth, _once("2026-11-02T10:00"))
+    series = (await _get(client, alice_auth, f"/meetings/{past['id']}")).json()
+    assert series["next_occurrences"] == []
+
+
+async def test_one_occurrence_with_every_attendee(client, lead, alice, bob, login):
+    lead_auth, alice_auth = await _auths(client, login, lead, alice)
+    meeting = await _make(client, lead_auth, THURSDAY_SYNC)
+    r = await _get(client, alice_auth, f"/meetings/{meeting['id']}/occurrences/2026-11-12")
+    assert r.status_code == 200, r.text
+    occ = r.json()
+    assert occ["occurrence_date"] == "2026-11-12"
+    assert occ["start"] == "2026-11-12T17:00:00Z"
+    assert occ["start_local"] == "2026-11-12T20:00"
+    assert occ["agenda_md"] == "1. Demo\n2. Plans"
+    assert occ["organizer"]["id"] == lead.id
+    assert occ["audience"] == "team"
+    assert occ["revision"] == 1
+    assert [a["user"]["username"] for a in occ["attendees"]] == ["alice", "bob", "lead"]
+    assert {(a["response"], a["reason"]) for a in occ["attendees"]} == {(None, None)}
+    for date_raw in ("2026-11-13", "2026-1-1", "2026-11-05", "junk"):
+        r = await _get(client, alice_auth, f"/meetings/{meeting['id']}/occurrences/{date_raw}")
+        assert r.status_code == 404, (date_raw, r.text)
+        assert r.json()["code"] == "not_found"
+
+
+async def test_a_skipped_occurrence_is_shown_only_to_leads(client, lead, alice, login):
+    lead_auth, alice_auth = await _auths(client, login, lead, alice)
+    meeting = await _make(client, lead_auth, THURSDAY_SYNC)
+    async with SessionLocal() as db:
+        db.add(
+            MeetingException(
+                meeting_id=meeting["id"],
+                occurrence_date=date(2026, 11, 12),
+                action="skip",
+                created_by=lead.id,
+                created_at=NOV_9,
+            )
+        )
+        await db.commit()
+    path = f"/meetings/{meeting['id']}/occurrences/2026-11-12"
+    assert (await _get(client, alice_auth, path)).status_code == 404
+    lead_view = await _get(client, lead_auth, path)
+    assert lead_view.status_code == 200, lead_view.text
+    assert lead_view.json()["status"] == "skipped"
+    alice_dates = {
+        r["occurrence_date"] for r in (await _get(client, alice_auth, "/meetings")).json()
+    }
+    lead_rows = {
+        r["occurrence_date"]: r["status"]
+        for r in (await _get(client, lead_auth, "/meetings")).json()
+    }
+    assert "2026-11-12" not in alice_dates and "2026-11-19" in alice_dates
+    assert lead_rows["2026-11-12"] == "skipped"
+
+
+async def test_a_cancelled_series_stays_listed_for_a_week(client, lead, alice, login):
+    lead_auth, alice_auth = await _auths(client, login, lead, alice)
+    meeting = await _make(client, lead_auth, THURSDAY_SYNC)
+    async with SessionLocal() as db:
+        await db.execute(
+            update(Meeting)
+            .where(Meeting.id == meeting["id"])
+            .values(cancelled_at=NOV_9, cancelled_by=lead.id)
+        )
+        await db.commit()
+    rows = (await _get(client, alice_auth, "/meetings")).json()
+    assert rows and {r["status"] for r in rows} == {"cancelled"}
+    later = datetime(2026, 11, 16, 9, 1, tzinfo=UTC)
+    with _travel(later):
+        auth = await login(client, alice.username)
+    assert (await _get(client, auth, "/meetings", at=later)).json() == []
+    series = (await _get(client, alice_auth, f"/meetings/{meeting['id']}")).json()
+    assert series["cancelled_by"]["id"] == lead.id
+    assert series["next_occurrences"] == []
+
+
+async def _list_queries(client, auth) -> int:
+    count = 0
+
+    def _count_one(*_args, **_kwargs):
+        nonlocal count
+        count += 1
+
+    event.listen(engine.sync_engine, "before_cursor_execute", _count_one)
+    try:
+        r = await _get(client, auth, "/meetings")
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", _count_one)
+    assert r.status_code == 200, r.text
+    return count
+
+
+async def test_the_list_runs_a_bounded_number_of_queries(client, lead, alice, bob, login):
+    lead_auth, alice_auth = await _auths(client, login, lead, alice)
+    selected = dict(THURSDAY_SYNC, audience="selected", attendee_ids=[alice.id, bob.id])
+    await _make(client, lead_auth, THURSDAY_SYNC)
+    await _make(client, lead_auth, selected)
+    one = await _list_queries(client, alice_auth)
+    for _ in range(8):
+        await _make(client, lead_auth, selected)
+    ten = await _list_queries(client, alice_auth)
+    assert ten == one
+    assert len((await _get(client, alice_auth, "/meetings")).json()) == 10 * 2
