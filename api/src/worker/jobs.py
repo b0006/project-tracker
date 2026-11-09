@@ -69,9 +69,8 @@ async def friday_drafts(db: AsyncSession, *, cycle: Cycle, now: datetime) -> Non
         .all()
     )
     link = reminder_link(cycle)
-    for user in await report_service.active_roster(db, "member"):
-        # Belt and braces: the roster already leaves the system user out (D-18).
-        if user.is_system or user.id in submitted:
+    for user in await report_service.active_roster(db, "member"):  # never the system user
+        if user.id in submitted:
             continue
         await notification_service.notify_user(
             db, user_id=user.id, reason=REPORT_REMINDER, link=link

@@ -681,8 +681,10 @@ def _roster_order(user: User) -> tuple[str, int]:
 
 
 async def active_roster(db: AsyncSession, role: str) -> list[User]:
-    """The report roster for `role` (also the daily reminder's, `worker.jobs.daily_reminder`). The built-in GitHub account (role `member`) is never in it
-    (D-18): it is not expected, not missing, never drafted and never reminded."""
+    """The report roster for `role`: the team report, `create_missing_drafts`, and also the
+    worker's reminder jobs (`worker.jobs.friday_drafts` and `daily_reminder`). The built-in
+    GitHub account (role `member`) is never in it (D-18, filtered in SQL, so no caller checks
+    `is_system` again): it is not expected, not missing, never drafted and never reminded."""
     rows = (
         (
             await db.execute(
