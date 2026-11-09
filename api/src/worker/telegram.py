@@ -1,11 +1,20 @@
 """The Telegram step (Phase 6, D-13, D-14, D-16, D-26, D-27): the worker step right after the mail
 outbox. The worker is the only process that talks to Telegram, and never inside a transaction.
 
-Without a client (no `TELEGRAM_BOT_TOKEN`) the step returns at once and makes no request. With
-one, its sub-steps run under one `TELEGRAM_STEP_DEADLINE_SECONDS` budget (A22), each inside its
-own try/except that logs the sub-step name and the exception's class name only: never the
-exception text and never a traceback, which could carry a request URL and so the token (D-13).
-A failing sub-step never fails the tick and never makes the worker unhealthy (D-27).
+The step runs three sub-steps in order, under one `TELEGRAM_STEP_DEADLINE_SECONDS` budget (A22),
+each inside its own try/except that logs the sub-step name and the exception's class name only:
+never the exception text and never a traceback, which could carry a request URL and so the
+token (D-13). A failing sub-step never fails the tick, never stops the next sub-step and never
+makes the worker unhealthy (D-27):
+
+- `poll` (below), only with a client;
+- `fanout` (`telegram_outbox.fanout_step`), always: with a client the new bell notices become
+  `dm` rows; without one (no `TELEGRAM_BOT_TOKEN`) it writes no rows and only moves the
+  watermark, so turning Telegram on later never replays history (D-26). It makes no request;
+- `send` (`telegram_outbox.send_step`), only with a client: the due DMs go out as one digest
+  per chat.
+
+Without a client the step therefore makes no request at all.
 
 The poll sub-step (long polling, never a webhook, D-14):
 
@@ -40,6 +49,7 @@ from ..core.config import settings
 from ..integrations.telegram_client import TelegramClient
 from ..services import telegram_service
 from .scheduler import SessionFactory
+from .telegram_outbox import fanout_step, send_step
 
 log = logging.getLogger("tracker.worker")
 
@@ -69,7 +79,7 @@ _getme_at: float | None = None
 _conflict_warned_at: datetime | None = None
 
 
-async def _sub_step(name: str, run: Callable[[], Awaitable[None]], *, deadline: float) -> None:
+async def _sub_step(name: str, run: Callable[[], Awaitable[object]], *, deadline: float) -> None:
     remaining = deadline - _clock()
     if remaining <= 0:
         log.info("telegram: step deadline reached; %s waits for the next tick", name)
@@ -163,10 +173,23 @@ async def telegram_step(
     now: datetime,
     stop: asyncio.Event,
 ) -> None:
-    """One tick of Telegram work; never raises for a Telegram failure (D-27)."""
-    if client is None:
-        return
+    """One tick of Telegram work: poll, fan-out, send; never raises for a Telegram failure
+    (D-27). Without a client only the fan-out runs, and it only moves the watermark (D-26)."""
     deadline = _clock() + settings.TELEGRAM_STEP_DEADLINE_SECONDS
+    if client is not None:
+        await _sub_step(
+            "poll", lambda: _poll(session_factory, client, now=now, stop=stop), deadline=deadline
+        )
     await _sub_step(
-        "poll", lambda: _poll(session_factory, client, now=now, stop=stop), deadline=deadline
+        "fanout",
+        lambda: fanout_step(session_factory, now=now, enabled=client is not None),
+        deadline=deadline,
     )
+    if client is not None:
+        await _sub_step(
+            "send",
+            lambda: send_step(
+                session_factory, client=client, now=now, stop=stop, deadline=deadline
+            ),
+            deadline=deadline,
+        )

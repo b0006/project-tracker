@@ -5,8 +5,8 @@ loop: (1) the GitHub inbox drain (`inbox.drain_once`, up to `INBOX_BATCH` delive
 transaction each), first so a pushed PR moves its tickets within one tick; (2) the mail outbox
 (`outbox.drain_outbox`, up to 5 sends, each claimed and recorded in its own short transaction
 with the Resend call between them, D-13); (3) the Telegram step (`telegram.telegram_step`,
-Phase 6: the bot's long poll, with every Telegram failure caught and logged inside it, so it
-never fails the tick, D-27); (4) `cycle_service.ensure_current` in its own short transaction, so
+Phase 6: the bot's long poll, the bell fan-out to DM rows and the DM sender, with every
+Telegram failure caught and logged inside it, so it never fails the tick, D-27); (4) `cycle_service.ensure_current` in its own short transaction, so
 a due week closes even when nobody opens the app; (5) the due scheduled jobs
 (`scheduler.run_due`, which also writes the heartbeat while a long network job runs). Then it
 writes the heartbeat, outside any session.
