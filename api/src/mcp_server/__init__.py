@@ -20,7 +20,12 @@ from .tools.cycles import (
 )
 from .tools.docs import get_conventions, get_doc, list_docs, save_doc
 from .tools.github import link_pr, ticket_dev_status
-from .tools.reports import draft_weekly_report, submit_weekly_report, team_report
+from .tools.reports import (
+    draft_weekly_report,
+    post_team_report,
+    submit_weekly_report,
+    team_report,
+)
 from .tools.team import spec_progress, team_status
 from .tools.tickets import (
     add_comment,
@@ -59,6 +64,7 @@ __all__ = [
     "mcp_adapter",
     "my_work",
     "plan_cycle",
+    "post_team_report",
     "save_doc",
     "search",
     "set_user_active",

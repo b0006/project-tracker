@@ -291,8 +291,8 @@ CYCLE_TOOLS = {
 }
 USER_TOOLS = {"set_user_role", "set_user_active"}
 # Phase 3 (D-23 as amended by the research gate): the member's Friday report loop, and the lead's
-# read-only team report.
-REPORT_TOOLS = {"draft_weekly_report", "submit_weekly_report", "team_report"}
+# read-only team report. Phase 6 (D-22): the lead's confirmed post to the team Telegram chat.
+REPORT_TOOLS = {"draft_weekly_report", "submit_weekly_report", "team_report", "post_team_report"}
 # Phase 3 (D-13, D-19): the team read model; my_work is extended, not added.
 TEAM_TOOLS = {"team_status", "spec_progress"}
 # Phase 4 (D-25, D-29): a ticket's development status and the confirmed manual PR link.
@@ -316,11 +316,12 @@ TOOLS_TAKING_A_TICKET = {
 async def test_tool_names_are_exactly_the_locked_set_and_never_handle_passwords():
     """D-15: no MCP tool creates users or resets passwords (a temporary password must never pass
     through an AI provider). D-24 capped the flat tools at 25 (reached by Phase 4, D-29); ADR 0019
-    (docs/adr/0019-mcp-tool-budget-30.md, D-12) raised the cap to 30 for the docs tools and leaves
-    one slot for Phase 6. A new tool means updating this set and that budget on purpose."""
+    (docs/adr/0019-mcp-tool-budget-30.md, D-12) raised the cap to 30 for the docs tools, and
+    Phase 6 used the last slot for post_team_report (D-22). A new tool means updating this set and
+    that budget on purpose."""
     names = {t.name for t in await m.mcp.list_tools()}
     assert names == ALL_TOOLS
-    assert len(names) == 29
+    assert len(names) == 30
     assert len(names) <= 30
     assert not any("create_user" in n or "reset_password" in n for n in names)
 

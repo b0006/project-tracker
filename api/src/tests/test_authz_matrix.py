@@ -102,6 +102,13 @@ LEAD_ONLY_MCP: list[tuple[str, dict]] = [
     ("save_doc", {"path": "product/authz-mcp", "title": "X", "body_md": "y", "confirm": False}),
 ]
 
+# Lead-only tools that need server configuration the test env does not have (no bot token): a
+# member gets `forbidden`, a lead the listed configuration code, the same codes as REST (D-25).
+LEAD_ONLY_MCP_UNCONFIGURED: list[tuple[str, dict, str]] = [
+    # Posting the team report (D-22, T-06-35): forbidden for a member before the Telegram check.
+    ("post_team_report", {"cycle": "current", "confirm": False}, "telegram_unavailable"),
+]
+
 # The cases that look a user up, for the missing-user precedence tests.
 LEAD_ONLY_MCP_USERS = [c for c in LEAD_ONLY_MCP if "{other}" in c[1].values()]
 
@@ -308,6 +315,26 @@ async def test_lead_is_allowed_on_mcp(as_user, lead, other, case):
     tool, args = case
     as_user(lead)
     await m.mcp.call_tool(tool, _fill(args, other.username))
+
+
+@pytest.mark.parametrize("case", LEAD_ONLY_MCP_UNCONFIGURED, ids=_mcp_id)
+async def test_member_is_forbidden_on_an_unconfigured_lead_tool(as_user, member, monkeypatch, case):
+    monkeypatch.setattr(settings, "TELEGRAM_BOT_TOKEN", "")
+    tool, args, _code = case
+    as_user(member)
+    with pytest.raises(Exception, match=re.escape("(code: forbidden)")):
+        await m.mcp.call_tool(tool, args)
+
+
+@pytest.mark.parametrize("case", LEAD_ONLY_MCP_UNCONFIGURED, ids=_mcp_id)
+async def test_lead_gets_the_configuration_code_on_an_unconfigured_lead_tool(
+    as_user, lead, monkeypatch, case
+):
+    monkeypatch.setattr(settings, "TELEGRAM_BOT_TOKEN", "")
+    tool, args, code = case
+    as_user(lead)
+    with pytest.raises(Exception, match=re.escape(f"(code: {code})")):
+        await m.mcp.call_tool(tool, args)
 
 
 async def test_mcp_set_user_role_returns_the_user_with_the_new_role(as_user, lead, other):
