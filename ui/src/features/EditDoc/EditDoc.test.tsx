@@ -617,7 +617,7 @@ describe('DocEditor edit', () => {
 
   it.each([
     ['invalid_doc_status', 'Status', 'ADRs need a status: proposed, accepted or superseded.'],
-    ['invalid_spec_labels', 'Spec labels (optional)', 'Spec labels look like spec:login, up to 10 per page.'],
+    ['invalid_spec_labels', 'Spec labels (optional)', 'Spec labels look like spec:login, up to 10 of them.'],
     ['invalid_doc_title', 'Title', 'Give the page a title, under 200 characters.'],
   ])('puts %s on its field', async (code, label, copy) => {
     routes[SAVE] = () => json(422, { detail: 'x', code })

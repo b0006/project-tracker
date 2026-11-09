@@ -93,7 +93,7 @@ const ERROR_COPY: Record<string, string> = {
   doc_path_taken: 'A page already has this path. Open it, or pick another path.',
   invalid_doc_status:
     'ADRs need a status: proposed, accepted or superseded. A superseded ADR needs the ADR that replaces it.',
-  invalid_spec_labels: 'Spec labels look like spec:login, up to 10 per page.',
+  invalid_spec_labels: 'Spec labels look like spec:login, up to 10 of them.',
   doc_too_long: 'This page is too long. Split it into smaller pages.',
   invalid_doc_title: 'Give the page a title, under 200 characters.',
   invalid_doc_visibility: 'Pick who can see the page: everyone or leads only.',
