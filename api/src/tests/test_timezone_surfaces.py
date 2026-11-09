@@ -3,18 +3,27 @@ registration, `create-user --timezone` and MCP `whoami`."""
 
 from __future__ import annotations
 
+import sqlite3
+from pathlib import Path
+
 import httpx
 import pytest
 from fastapi.routing import APIRoute, iter_route_contexts
 from httpx import AsyncClient
+from sqlalchemy import update
 
+from src import mcp_server as m
 from src.api.v1 import auth as auth_routes
 from src.api.v1.auth import limiter
 from src.core import timezones
 from src.core.config import settings
+from src.core.db import SessionLocal
 from src.integrations.github_client import GitHubClient
 from src.main import app
+from src.mcp_server.serializers import _user
+from src.models import User
 
+from .test_cli import _run
 from .test_register import ORG, REGISTER, TOKEN, FakeGitHub, _body
 
 ZONES = "/api/v1/meta/timezones"
@@ -83,3 +92,102 @@ async def test_a_user_with_a_pending_forced_change_can_read_the_zone_list(
     r = await client.get(ZONES, headers=pending_auth)
     assert r.status_code == 200, r.text
     assert len(r.json()["zones"]) == len(timezones.zone_names())
+
+
+# ── The lead's CLI: create-user --timezone (D-04) ────────────────────────────────────────────
+
+
+@pytest.fixture
+def cli_db(tmp_path: Path) -> Path:
+    r = _run(tmp_path, "-m", "alembic", "upgrade", "head")
+    assert r.returncode == 0, r.stdout + r.stderr
+    return tmp_path
+
+
+def _create(db: Path, *extra: str):
+    return _run(
+        db,
+        "-m",
+        "src.cli",
+        "create-user",
+        "--username",
+        "olya",
+        "--name",
+        "Olya",
+        "--role",
+        "member",
+        *extra,
+        env={"TEAM_TZ": "Europe/Moscow"},
+    )
+
+
+def _zone_row(db: Path, username: str) -> tuple | None:
+    with sqlite3.connect(db / "cli.db") as conn:
+        return conn.execute(
+            "SELECT timezone FROM users WHERE lower(username) = lower(?)", (username,)
+        ).fetchone()
+
+
+def test_create_user_with_a_zone_stores_it(cli_db: Path):
+    r = _create(cli_db, "--timezone", "Asia/Kolkata")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "Created user #" in r.stdout and "olya (member)" in r.stdout
+    assert "Temporary password (shown once): " in r.stdout
+    assert _zone_row(cli_db, "olya") == ("Asia/Kolkata",)
+
+
+@pytest.mark.parametrize("extra", [(), ("--timezone", "Europe/Moscow")])
+def test_create_user_without_a_zone_or_with_the_team_zone_stores_null(cli_db: Path, extra):
+    r = _create(cli_db, *extra)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert _zone_row(cli_db, "olya") == (None,)
+
+
+def test_create_user_with_a_junk_zone_fails_and_creates_nobody(cli_db: Path):
+    r = _create(cli_db, "--timezone", "junk")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "Pick a time zone from the list. (code: invalid_timezone)" in r.stderr
+    assert "Traceback" not in r.stderr
+    assert "Temporary password" not in r.stdout
+    assert _zone_row(cli_db, "olya") is None
+
+
+# ── MCP whoami: the caller's zone and the team zone (D-04) ───────────────────────────────────
+
+
+@pytest.fixture
+def as_user(monkeypatch: pytest.MonkeyPatch):
+    def _set(user):
+        monkeypatch.setattr("src.mcp_server.auth._token_user_id", lambda: user.id)
+
+    return _set
+
+
+async def _with_zone(user, zone: str):
+    async with SessionLocal() as db:
+        await db.execute(update(User).where(User.id == user.id).values(timezone=zone))
+        await db.commit()
+    user.timezone = zone
+    return user
+
+
+async def test_whoami_names_the_callers_zone_and_the_team_zone(as_user, mk_user):
+    nyc = await _with_zone(await mk_user("nyc", "New York"), "America/New_York")
+    plain = await mk_user("plain", "Plain")
+
+    as_user(nyc)
+    r = await m.whoami()
+    assert r["me"]["timezone"] == "America/New_York"
+    assert r["team_timezone"] == settings.TEAM_TZ
+
+    as_user(plain)
+    r = await m.whoami()
+    assert r["me"]["timezone"] == settings.TEAM_TZ
+    assert r["team_timezone"] == settings.TEAM_TZ
+    # Only `me` carries the zone: every other user object stays {id, username, name}.
+    assert all(set(u) == {"id", "username", "name"} for u in r["teammates"])
+
+
+async def test_other_tools_user_objects_carry_no_zone(mk_user):
+    nyc = await _with_zone(await mk_user("nyc", "New York"), "America/New_York")
+    assert set(_user(nyc)) == {"id", "username", "name"}
