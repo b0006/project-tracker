@@ -53,6 +53,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import select as io_select
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -519,6 +520,20 @@ _STDIN_HINT = (
     "Ctrl-D."
 )
 
+# How long a stdin that is not a terminal may stay silent before the hint is printed.
+_STDIN_HINT_AFTER_SECONDS = 2.0
+
+
+def _stdin_stays_silent(seconds: float) -> bool:
+    """True when nothing (not even the end of the input) can be read from stdin within `seconds`.
+    False at once when it can, and when stdin has no file descriptor `select` can wait on (a test
+    double; Windows, where `select` takes sockets only)."""
+    try:
+        ready, _, _ = io_select.select([sys.stdin], [], [], seconds)
+    except (OSError, TypeError, ValueError):
+        return False
+    return not ready
+
 
 def _read_tz_file(path: Path) -> tuple[object, int]:
     """The document and its size in bytes. `-` reads stdin, at most 2 MB plus one byte, so a
@@ -527,8 +542,11 @@ def _read_tz_file(path: Path) -> tuple[object, int]:
     JSON is `invalid_tz_file` (the parser's message only, never the file's text)."""
     cap = roadmap_service.MAX_DOCUMENT_BYTES
     if str(path) == "-":
-        if sys.stdin.isatty():
-            # IN-04: a forgotten `< file` (or `exec` without `-T`) would otherwise wait silently.
+        # IN-04: a forgotten `< file` would otherwise wait silently. On a terminal (`exec`
+        # without `-T`) the hint comes at once. Under `exec -T`, the documented form, stdin is a
+        # pipe even when the lead types the command, so it comes once that pipe has stayed silent
+        # for 2 s (R2 IN-01); a redirected file is readable at once and gets no hint.
+        if sys.stdin.isatty() or _stdin_stays_silent(_STDIN_HINT_AFTER_SECONDS):
             typer.echo(_STDIN_HINT, err=True)
         raw = sys.stdin.buffer.read(cap + 1)
         if len(raw) > cap:

@@ -1078,6 +1078,60 @@ def test_cli_stdin_from_a_terminal_prints_a_hint_first(monkeypatch, capsys, tty:
         assert captured.err == ""
 
 
+class _PipeStdin:
+    """A real pipe as stdin (not a terminal), as under `docker compose exec -T`."""
+
+    def __init__(self) -> None:
+        import os
+
+        self._read, self._write = os.pipe()
+        self.buffer = os.fdopen(self._read, "rb")
+
+    def fileno(self) -> int:
+        return self._read
+
+    def isatty(self) -> bool:
+        return False
+
+    def send_later(self, data: bytes, delay: float) -> None:
+        import os
+        import threading
+        import time
+
+        def write() -> None:
+            time.sleep(delay)
+            with os.fdopen(self._write, "wb") as w:
+                w.write(data)
+
+        threading.Thread(target=write, daemon=True).start()
+
+
+@pytest.mark.parametrize("delay", [0.0, 0.3])
+def test_cli_stdin_pipe_that_stays_silent_prints_the_hint(monkeypatch, capsys, delay: float):
+    """R2 IN-01: under `exec -T` stdin is a pipe, also when the lead forgot `< file`. A pipe with
+    the file in it reads silently; one that stays silent past the wait gets the hint on stderr,
+    then still reads what comes."""
+    import sys
+
+    from src import cli
+
+    stdin = _PipeStdin()
+    stdin.send_later(FIXTURE.read_bytes(), delay)
+    monkeypatch.setattr(sys, "stdin", stdin)
+    # The file arrives well inside a 1 s wait; the late one after a 0.1 s wait has run out.
+    monkeypatch.setattr(cli, "_STDIN_HINT_AFTER_SECONDS", 0.1 if delay else 1.0)
+    document, size = cli._read_tz_file(Path("-"))
+    assert size == FIXTURE.stat().st_size
+    assert len(document["tz_requirements"]) == 191
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    if delay:
+        assert "redirect it in" in captured.err and "< slack-analog-roadmap.json" in captured.err
+    else:
+        assert captured.err == ""
+    stdin.buffer.close()
+
+
 def test_cli_accepts_a_file_with_a_utf8_bom_as_rest_does(tmp_path: Path):
     """IN-03 (api-surface): a BOM-prefixed file (from a Windows editor) imports from a file and
     from stdin, as it does over REST."""
