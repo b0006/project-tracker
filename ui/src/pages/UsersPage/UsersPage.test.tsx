@@ -300,12 +300,12 @@ describe('UsersPage', () => {
     const boris = (over: Partial<User> = {}) =>
       user({ id: 2, name: 'Boris', username: 'boris', role: 'member', ...over })
 
-    it('Email follows Username, Telegram follows Email, and the table scrolls inside itself at 1300', () => {
+    it('Email follows Username, Telegram follows Email, and the table scrolls inside itself at 1340', () => {
       renderPage()
       const headers = screen.getAllByRole('columnheader').map((h) => h.textContent)
       expect(headers.indexOf('Email')).toBe(headers.indexOf('Username') + 1)
       expect(headers.indexOf('Telegram')).toBe(headers.indexOf('Email') + 1)
-      expect(screen.getByRole('table')).toHaveStyle({ width: '1300px' })
+      expect(screen.getByRole('table')).toHaveStyle({ width: '1340px' })
     })
 
     it('no email and no Telegram show a secondary dash in both columns', () => {
@@ -353,6 +353,66 @@ describe('UsersPage', () => {
       const telegramCell = cell(rowFor('Boris'), 'Telegram')
       expect(within(telegramCell).getByText('@evil/../x')).toBeInTheDocument()
       expect(within(telegramCell).queryByRole('link')).not.toBeInTheDocument()
+    })
+
+    // Phase 6 D-24 (gate amendment), D-31, T21: who the tracker's bot can reach.
+    const LINKED_TIP = "Gets Telegram messages from the tracker's bot."
+
+    it('a linked user with a handle shows the handle, then the neutral linked tag with its tooltip', async () => {
+      listState.data = [me, boris({ telegram_handle: 'ivan_petrov', telegram_linked: true })]
+      renderPage()
+      const telegramCell = cell(rowFor('Boris'), 'Telegram')
+      const link = within(telegramCell).getByRole('link', { name: '@ivan_petrov' })
+      const tag = within(telegramCell).getByText('linked').closest('.ant-tag') as HTMLElement
+      expect(tag).not.toBeNull()
+      expect(tag.className).not.toMatch(/ant-tag-(success|warning|error|processing|blue|green)/)
+      expect(tag.querySelector('.anticon-send')).not.toBeNull()
+      // The handle comes first, the tag after it, inside one wrapping Space.
+      expect(link.compareDocumentPosition(tag) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(telegramCell.querySelector('.ant-space')).not.toBeNull()
+      fireEvent.mouseEnter(tag)
+      expect(await screen.findByText(LINKED_TIP)).toBeInTheDocument()
+    })
+
+    it('a linked user without a handle shows only the tag, with no dash', () => {
+      listState.data = [me, boris({ telegram_handle: null, telegram_linked: true })]
+      renderPage()
+      const telegramCell = cell(rowFor('Boris'), 'Telegram')
+      expect(within(telegramCell).getByText('linked')).toBeInTheDocument()
+      expect(within(telegramCell).queryByText('—')).not.toBeInTheDocument()
+      expect(within(telegramCell).queryByRole('link')).not.toBeInTheDocument()
+    })
+
+    it('an unlinked user is unchanged: the handle or the dash, and no tag', () => {
+      listState.data = [
+        me,
+        boris({ telegram_handle: 'ivan_petrov', telegram_linked: false }),
+        user({ id: 3, name: 'Clara', username: 'clara', role: 'member', telegram_handle: null }),
+      ]
+      renderPage()
+      const borisCell = cell(rowFor('Boris'), 'Telegram')
+      expect(within(borisCell).getByRole('link', { name: '@ivan_petrov' })).toBeInTheDocument()
+      expect(within(borisCell).queryByText('linked')).not.toBeInTheDocument()
+      expect(borisCell.querySelector('.ant-space')).toBeNull()
+      const claraCell = cell(rowFor('Clara'), 'Telegram')
+      expect(within(claraCell).getByText('—')).toBeInTheDocument()
+      expect(within(claraCell).queryByText('linked')).not.toBeInTheDocument()
+    })
+
+    it('the linked tag also follows a handle that is text, not a link', () => {
+      listState.data = [me, boris({ telegram_handle: 'evil/../x', telegram_linked: true })]
+      renderPage()
+      const telegramCell = cell(rowFor('Boris'), 'Telegram')
+      expect(within(telegramCell).getByText('@evil/../x')).toBeInTheDocument()
+      expect(within(telegramCell).queryByRole('link')).not.toBeInTheDocument()
+      expect(within(telegramCell).getByText('linked')).toBeInTheDocument()
+    })
+
+    it('the Telegram column is 190 px wide', () => {
+      renderPage()
+      const cols = Array.from(document.querySelectorAll('colgroup col')) as HTMLElement[]
+      const headers = screen.getAllByRole('columnheader').map((h) => h.textContent)
+      expect(cols[headers.indexOf('Telegram')]).toHaveStyle({ width: '190px' })
     })
 
     it('a name with markup renders as literal text in the table (T-05.1-53)', () => {

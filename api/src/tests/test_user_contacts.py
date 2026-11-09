@@ -1,7 +1,8 @@
 """Email and Telegram on accounts (Phase 5.1, AUTH-PL-07, AUTH-PL-05 field rules): the lead sets
 them (unverified, no mail, D-02), the field rules and their codes (D-01), the password proof of a
-self email change (D-03), link cancellation on an email change (A3) and who sees the email
-(D-04)."""
+self email change (D-03), link cancellation on an email change (A3), who sees the email (D-04)
+and the Telegram `linked` flag (Phase 6, D-24 gate amendment, D-25): a boolean for everyone, the
+chat id never."""
 
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ from sqlalchemy import func, select, update
 from src.core.db import SessionLocal, get_db
 from src.main import app
 from src.models import AuthLink, OutboundEmail, User
+from src.schemas import UserResponse
 from src.services import auth_link_service, user_service
 
 
@@ -546,6 +548,105 @@ async def test_cancel_links_returns_the_count(member):
         )
         await db.commit()
     assert (count, again) == (2, 0)
+
+
+# ── Telegram linked (Phase 6, D-24 gate amendment, D-25) ───────────────────────
+
+CHAT_ID = 918273645
+
+
+async def _link_telegram(user_id: int, chat_id: int = CHAT_ID) -> None:
+    async with SessionLocal() as db:
+        user = await db.get(User, user_id)
+        user.telegram_chat_id = chat_id
+        user.telegram_username = "tg_linked_name"
+        user.telegram_linked_at = datetime.now(UTC)
+        await db.commit()
+
+
+def _assert_no_chat_id(text: str) -> None:
+    assert "telegram_chat_id" not in text
+    assert str(CHAT_ID) not in text
+
+
+async def test_users_and_me_carry_telegram_linked_and_never_the_chat_id(
+    client: AsyncClient, lead, lead_auth, member, member_auth, mk_user, login
+):
+    await _link_telegram(member.id)
+    other = await mk_user("other_tg", "Other")
+    other_auth = await login(client, other.username)
+
+    for auth in (lead_auth, member_auth, other_auth):
+        r = await client.get("/api/v1/users", headers=auth)
+        assert r.status_code == 200, r.text
+        rows = {u["id"]: u for u in r.json()}
+        assert rows[member.id]["telegram_linked"] is True
+        assert rows[lead.id]["telegram_linked"] is False
+        assert rows[other.id]["telegram_linked"] is False
+        _assert_no_chat_id(r.text)
+
+        r = await client.get(f"/api/v1/users/{member.id}", headers=auth)
+        assert r.status_code == 200, r.text
+        assert r.json()["telegram_linked"] is True
+        _assert_no_chat_id(r.text)
+
+    r = await client.get("/api/v1/auth/me", headers=member_auth)
+    assert r.status_code == 200, r.text
+    assert r.json()["telegram_linked"] is True
+    _assert_no_chat_id(r.text)
+    r = await client.get("/api/v1/auth/me", headers=other_auth)
+    assert r.json()["telegram_linked"] is False
+
+
+async def test_a_patched_user_keeps_telegram_linked_without_the_chat_id(
+    client: AsyncClient, lead_auth, member
+):
+    # PATCH builds its response from an already-shown UserResponse (the dict path).
+    await _link_telegram(member.id)
+    r = await _patch(client, lead_auth, member.id, name="Renamed")
+    assert r.status_code == 200, r.text
+    assert r.json()["telegram_linked"] is True
+    _assert_no_chat_id(r.text)
+
+
+async def test_the_orm_path_never_copies_the_chat_id(member):
+    await _link_telegram(member.id)
+    stored = await _db_user(member.id)
+    out = UserResponse.model_validate(stored)
+    assert out.telegram_linked is True
+    assert "telegram_chat_id" not in out.model_dump()
+    assert CHAT_ID not in out.model_dump().values()
+
+
+def test_the_dict_path_derives_telegram_linked_and_drops_the_chat_id():
+    base = {
+        "id": 7,
+        "username": "dict_user",
+        "name": "Dict",
+        "is_active": True,
+        "role": "member",
+        "must_change_password": False,
+    }
+    linked = UserResponse.model_validate({**base, "telegram_chat_id": CHAT_ID})
+    assert linked.telegram_linked is True
+    assert "telegram_chat_id" not in linked.model_dump()
+    unlinked = UserResponse.model_validate({**base, "telegram_chat_id": None})
+    assert unlinked.telegram_linked is False
+    # An already-shown response (no raw id keys) passes through as it is.
+    shown = UserResponse.model_validate({**base, "telegram_linked": True})
+    assert shown.telegram_linked is True
+    # Both raw ids together still derive both flags.
+    both = UserResponse.model_validate({**base, "github_user_id": 5, "telegram_chat_id": CHAT_ID})
+    assert (both.github_linked, both.telegram_linked) == (True, True)
+
+
+def test_the_contract_has_no_chat_id():
+    from pathlib import Path
+
+    spec = Path(__file__).resolve().parents[2] / "openapi.json"
+    text = spec.read_text()
+    assert "telegram_chat_id" not in text
+    assert '"telegram_linked"' in text
 
 
 # ── MCP stays unchanged (D-04) ─────────────────────────────────────────────────
