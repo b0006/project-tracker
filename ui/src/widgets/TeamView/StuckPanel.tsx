@@ -1,10 +1,5 @@
 import { Card, Empty, Flex, Tag, Tooltip, Typography, theme } from 'antd'
-import {
-  DailyBlockerTag,
-  blockerDayLabel,
-  showsAgeReason,
-  type StuckTicket,
-} from '@/entities/Team'
+import { blockerDayLabel, showsAgeReason, type StuckTicket } from '@/entities/Team'
 import type { TicketStatus } from '@/entities/Ticket'
 import { STATUS_COLOR } from '@/shared/lib/tickets/display'
 import { plural } from '@/shared/lib/plural'
@@ -42,8 +37,9 @@ const Assignees = ({ assignees }: Pick<StuckTicket, 'assignees'>) => {
  * with no status change for `stuckAfterDays` team days or more, and open tickets named as a
  * blocker in a daily since yesterday (5.4 D-14, U30), in the server's order. Each row's meta says
  * why by `reasons`: `No status change for N days` for the age reason (also when `reasons` is
- * absent: a server before 5.4) and `Blocker in {name}'s daily · today` with a `Daily blocker` tag
- * for the daily reason; a row can carry both. The panel lists tickets with their owners; it never
+ * absent: a server before 5.4) and `Blocker in {name}'s daily · today` for the daily reason; a row
+ * can carry both. The `Daily blocker` tag belongs to ticket rows on person cards and My work
+ * (UI-SPEC "Stuck feed"), so it is not repeated here next to the meta line. The panel lists tickets with their owners; it never
  * ranks or flags a person.
  */
 export const StuckPanel = ({ items, stuckAfterDays, today }: Props) => {
@@ -80,7 +76,6 @@ export const StuckPanel = ({ items, stuckAfterDays, today }: Props) => {
                         {t.status}
                       </Tag>
                       <Assignees assignees={t.assignees} />
-                      {blocker && <DailyBlockerTag name={blocker.user_name} when={when} />}
                       {showsAgeReason(t) && (
                         <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
                           {`No status change for ${plural(t.stuck_days, 'day')}`}

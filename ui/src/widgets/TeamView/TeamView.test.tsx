@@ -590,8 +590,8 @@ describe('StuckPanel', () => {
     const row = screen.getByRole('link', { name: 'Payments API' }).closest('div') as HTMLElement
     expect(within(row).getByText("Blocker in Olya's daily · today")).toBeInTheDocument()
     expect(within(row).queryByText(/No status change/)).not.toBeInTheDocument()
-    expect(within(row).getByRole('img', { name: "Named as a blocker in Olya's daily today" }))
-      .toHaveTextContent('Daily blocker')
+    // The meta line says it; the Daily blocker tag is for person cards and My work (UI-SPEC).
+    expect(within(row).queryByText('Daily blocker')).not.toBeInTheDocument()
   })
 
   it('keeps the age line and adds the blocker line when a row has both reasons', () => {
