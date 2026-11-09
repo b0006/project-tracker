@@ -71,7 +71,14 @@ export const MyWorkPage = () => {
   const { currentData: dashboard, isError: dashboardError } = useGetDashboardQuery()
   const reload = () => void refetch()
 
-  const thisWeek = <MyCycleTicketsPanel groups={work?.this_week} isError={isError} onReload={reload} />
+  const thisWeek = (
+    <MyCycleTicketsPanel
+      groups={work?.this_week}
+      isError={isError}
+      onReload={reload}
+      today={work?.today}
+    />
+  )
   const report = <ReportStatusCard report={work?.report} isError={isError} onReload={reload} />
   // Right after My report in both layouts (U27); its own `/daily/me` load and error, so a failed
   // daily never hides the rest of My work.

@@ -1,6 +1,6 @@
 import { Alert, Button, Card, Empty, Flex, Skeleton, Tag, Typography, theme } from 'antd'
 import { Link } from 'react-router-dom'
-import { StuckTag, type MyWorkGroup, type TeamTicket } from '@/entities/Team'
+import { StuckReasonTags, type MyWorkGroup, type TeamTicket } from '@/entities/Team'
 import { TicketKey, type TicketPriority } from '@/entities/Ticket'
 import { getRouteCycles, getRouteTicket } from '@/shared/const/router'
 import { PRIORITY_COLOR } from '@/shared/lib/tickets/display'
@@ -24,9 +24,18 @@ interface Props {
   /** The my-work request failed and there is nothing to show. */
   isError?: boolean
   onReload?: () => void
+  /** The server's team day (`MyWork.today`), for a daily blocker's `today` / `yesterday`. */
+  today?: string
 }
 
-const TicketRow = ({ ticket, done, first }: { ticket: TeamTicket; done: boolean; first: boolean }) => {
+interface RowProps {
+  ticket: TeamTicket
+  done: boolean
+  first: boolean
+  today?: string
+}
+
+const TicketRow = ({ ticket, done, first, today }: RowProps) => {
   const { token } = theme.useToken()
   return (
     <Flex
@@ -59,7 +68,7 @@ const TicketRow = ({ ticket, done, first }: { ticket: TeamTicket; done: boolean;
       >
         {ticket.priority}
       </Tag>
-      {ticket.stuck_days != null && <StuckTag days={ticket.stuck_days} />}
+      <StuckReasonTags ticket={ticket} today={today} />
     </Flex>
   )
 }
@@ -67,9 +76,11 @@ const TicketRow = ({ ticket, done, first }: { ticket: TeamTicket; done: boolean;
 /**
  * "This week" on My work (D-18, DASH-02, UI-SPEC "My work (/)"): my tickets in the active cycle,
  * grouped In progress → In review → Blocked → To do → Backlog → Done this week, each group only
- * when it has tickets and never with a count. Done rows are secondary; stuck rows carry the flag.
+ * when it has tickets and never with a count. Done rows are secondary; stuck rows carry the flag
+ * by the Team cards' `reasons` rule (5.4 D-14, U30): `Stuck · N days` for the age reason,
+ * the `DailyBlockerTag` when a recent daily named the ticket, both when both apply.
  */
-export const MyCycleTicketsPanel = ({ groups, isError, onReload }: Props) => {
+export const MyCycleTicketsPanel = ({ groups, isError, onReload, today }: Props) => {
   const { token } = theme.useToken()
 
   let body
@@ -112,7 +123,13 @@ export const MyCycleTicketsPanel = ({ groups, isError, onReload }: Props) => {
             </Text>
             <Flex vertical>
               {g.tickets.map((t, i) => (
-                <TicketRow key={t.id} ticket={t} done={g.status === 'DONE'} first={i === 0} />
+                <TicketRow
+                  key={t.id}
+                  ticket={t}
+                  done={g.status === 'DONE'}
+                  first={i === 0}
+                  today={today}
+                />
               ))}
             </Flex>
           </section>

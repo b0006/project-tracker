@@ -2,7 +2,7 @@ import type { CSSProperties, ReactNode } from 'react'
 import { Card, Flex, Tag, Typography, theme } from 'antd'
 import { DailyStatusLine } from '@/entities/Daily'
 import { CiTag, PrRow, PrStateTag, ReviewTag } from '@/entities/GitHub'
-import { StuckTag, type TeamDaily, type TeamPerson, type TeamTicket } from '@/entities/Team'
+import { StuckReasonTags, type TeamDaily, type TeamPerson, type TeamTicket } from '@/entities/Team'
 import { TicketKeyLinks } from '@/entities/Ticket'
 import { LimitOverrideTag, OverWipTag } from '@/entities/Wip'
 import { formatTeamDay } from '@/shared/lib/formatTeamDay'
@@ -58,7 +58,9 @@ const GROUPS = [
  * A Free person (nothing in progress or in review) gets a calm lime `Free` tag (being free is not a problem) and the
  * server's suggested next ticket. Take arrives through `renderTake`, which the page passes for
  * the current user's own card only: Take assigns the caller, so on someone else's card it would
- * assign me, not them (U12). Stuck is flagged on the ticket row, never on the person (D-15).
+ * assign me, not them (U12). Stuck is flagged on the ticket row, never on the person (D-15):
+ * `StuckReasonTags` shows `Stuck · N days` only for the age reason and the `DailyBlockerTag`
+ * when a recent daily named the ticket (5.4 D-14, U30, by `reasons`), on the suggestion too.
  * Open PRs (D-26, U10) come after Blocked, in the server's order, only when there are any: the
  * PRs hanging off this person's work, each with its tickets' keys and only the tags that need
  * action (`Changes requested`, `CI failing`). Never a count of them.
@@ -140,7 +142,7 @@ export const PersonCard = ({
                     key={t.id}
                     ticket={t}
                     first={i === 0}
-                    trailing={t.stuck_days != null ? <StuckTag days={t.stuck_days} /> : undefined}
+                    trailing={<StuckReasonTags ticket={t} today={today} />}
                   />
                 ))}
               </Flex>
@@ -184,7 +186,12 @@ export const PersonCard = ({
               <TeamTicketRow
                 ticket={person.suggested_next}
                 first
-                trailing={renderTake?.(person.suggested_next)}
+                trailing={
+                  <>
+                    <StuckReasonTags ticket={person.suggested_next} today={today} />
+                    {renderTake?.(person.suggested_next)}
+                  </>
+                }
               />
             </Flex>
           ) : (
