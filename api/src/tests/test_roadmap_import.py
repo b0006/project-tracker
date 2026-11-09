@@ -519,6 +519,58 @@ async def test_errors_are_capped_at_50(client: AsyncClient, lead_auth):
     assert all(e["path"].endswith(".area") for e in errors)
 
 
+def _pad_tickets(doc: dict, total: int) -> None:
+    """Add plain tickets to phase 6 and later until the file holds `total` tickets."""
+    template = doc["phases"][5]["tickets"][0]
+    have = len(_file_tickets(doc))
+    for i in range(total - have):
+        phase = doc["phases"][5 + i // 250]
+        phase["tickets"].append({**template, "title": f"Отступ {i}"})
+
+
+async def test_the_ticket_cap_is_500(client: AsyncClient, lead_auth):
+    """WR-05: the apply holds the write lock, so the file is capped well inside busy_timeout."""
+    from src.services import roadmap_service
+
+    assert roadmap_service.MAX_IMPORT_TICKETS == 500
+    doc = _doc()
+    _pad_tickets(doc, 500)
+    report = await _ok(client, lead_auth, doc)
+    assert report["tickets"]["create"] == 500
+
+    _pad_tickets(doc, 501)
+    r = await _import(client, lead_auth, doc)
+    assert r.status_code == 422, r.text
+    assert {"path": "phases", "message": "At most 500 tickets in one file."} in r.json()["errors"]
+
+
+@pytest.mark.parametrize("part", ["phases", "backlog"])
+async def test_phases_and_backlog_items_are_capped_at_100(
+    client: AsyncClient, lead_auth, part: str
+):
+    from src.schemas.roadmap_import import MAX_IMPORT_BACKLOG, MAX_IMPORT_PHASES
+
+    assert (MAX_IMPORT_PHASES, MAX_IMPORT_BACKLOG) == (100, 100)
+    doc = _doc()
+    if part == "phases":
+        template = {**doc["phases"][14], "depends_on": [], "blocks": [], "tickets": []}
+        extra = [{**template, "num": str(100 + i)} for i in range(100 - len(doc["phases"]))]
+    else:
+        template = doc["backlog"][0]
+        extra = [{**template, "num": f"999.{100 + i}"} for i in range(100 - len(doc["backlog"]))]
+    doc[part] += extra
+    report = await _ok(client, lead_auth, doc)
+    assert report["phases" if part == "phases" else "backlog"]["create"] == 100
+
+    doc[part].append({**extra[-1], "num": "200" if part == "phases" else "999.300"})
+    before = await _table_counts()
+    r = await _import(client, lead_auth, doc, apply=True)
+    assert r.status_code == 422, r.text
+    assert r.json()["code"] == "invalid_roadmap_file"
+    assert part in [e["path"] for e in r.json()["errors"]]
+    assert await _table_counts() == before
+
+
 async def test_errors_never_echo_the_document(client: AsyncClient, lead_auth):
     doc = _doc()
     ticket = doc["phases"][0]["tickets"][0]

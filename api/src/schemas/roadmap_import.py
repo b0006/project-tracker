@@ -20,6 +20,13 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr, WithJs
 
 _Text = Annotated[StrictStr, Field(max_length=64)]
 
+# WR-05: the apply is one BEGIN IMMEDIATE transaction that every other request waits on, so the
+# file is capped well inside the 5 s `busy_timeout` (the real file: 15 phases, 13 backlog items,
+# 118 tickets). `roadmap_service.MAX_IMPORT_TICKETS` caps the tickets of the whole file.
+MAX_IMPORT_PHASES = 100
+MAX_IMPORT_BACKLOG = 100
+MAX_PHASE_TICKETS = 300
+
 
 class RoadmapFileTicket(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -54,7 +61,7 @@ class RoadmapFilePhase(BaseModel):
         list[Annotated[StrictStr, Field(max_length=500)]], Field(max_length=20)
     ] = []
     optional: StrictBool = False
-    tickets: Annotated[list[RoadmapFileTicket], Field(max_length=300)] = []
+    tickets: Annotated[list[RoadmapFileTicket], Field(max_length=MAX_PHASE_TICKETS)] = []
 
 
 class RoadmapFileBacklogItem(BaseModel):
@@ -70,8 +77,8 @@ class RoadmapFile(BaseModel):
     # Top level only: `tz_requirements` (Phase 5.3) and any other key are dropped.
     model_config = ConfigDict(extra="ignore")
 
-    phases: Annotated[list[RoadmapFilePhase], Field(max_length=100)] = []
-    backlog: Annotated[list[RoadmapFileBacklogItem], Field(max_length=100)] = []
+    phases: Annotated[list[RoadmapFilePhase], Field(max_length=MAX_IMPORT_PHASES)] = []
+    backlog: Annotated[list[RoadmapFileBacklogItem], Field(max_length=MAX_IMPORT_BACKLOG)] = []
 
 
 class RoadmapImportRequest(BaseModel):

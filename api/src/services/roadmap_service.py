@@ -637,7 +637,10 @@ async def delete_phase(db: AsyncSession, *, actor: Actor, num: object) -> None:
 IMPORT_SOURCE = "slack-analog-roadmap"
 MAX_DOCUMENT_BYTES = 2 * 1024 * 1024
 MAX_IMPORT_ERRORS = 50
-MAX_IMPORT_TICKETS = 2000
+# WR-05: the whole apply holds the SQLite write lock, which other requests wait on for at most
+# `busy_timeout` (5 s): 500 tickets keep it well inside that (the real file has 118). The file
+# model (`schemas/roadmap_import.py`) caps the phases and backlog items, 100 each.
+MAX_IMPORT_TICKETS = 500
 MOSCOW_LABELS = ("must", "should", "could")
 SPLIT_LABEL = "split"
 # D-18: the tickets of phases whose number starts with 1-5 are TODO, every other one BACKLOG.
