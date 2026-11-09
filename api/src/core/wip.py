@@ -18,6 +18,10 @@ from dataclasses import dataclass
 PERSON_LIMIT_RANGE = (1, 5)
 BLOCKED_EXTRA_RANGE = (0, 3)
 REVIEW_LIMIT_RANGE = (1, 20)
+# At most this many personal limits in one settings PATCH: the team is nine people, so a longer
+# list is a client bug, and an unbounded one could pass SQLite's bound-parameter limit (a 500,
+# not a 422). `team_settings_service` enforces it; `schemas/wip.py` publishes it.
+MAX_OVERRIDES = 50
 
 # What counts toward a person's WIP (D-02), and what fills the team's review queue (D-03).
 WIP_STATUSES = ("IN_PROGRESS", "BLOCKED")

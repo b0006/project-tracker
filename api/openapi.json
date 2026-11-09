@@ -6190,6 +6190,7 @@
                   ]
                 },
                 "user_id": {
+                  "minimum": 1.0,
                   "type": "integer"
                 }
               },
@@ -6199,6 +6200,7 @@
               ],
               "type": "object"
             },
+            "maxItems": 50,
             "title": "Overrides",
             "type": "array"
           },

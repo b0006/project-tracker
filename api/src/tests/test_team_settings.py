@@ -427,6 +427,19 @@ async def test_too_many_overrides_in_one_change_is_invalid_input(client, alice, 
     assert await _history_count() == 0
 
 
+def test_the_published_patch_schema_states_the_override_bounds():
+    """R2 IN-05: the schema advertises what the service enforces (at most `MAX_OVERRIDES`
+    entries, a `user_id` of at least 1) and stays a closed object."""
+    from src.core.wip import MAX_OVERRIDES
+    from src.main import app
+
+    schema = app.openapi()["components"]["schemas"]["TeamSettingsPatch"]
+    assert schema["additionalProperties"] is False
+    overrides = schema["properties"]["overrides"]
+    assert overrides["maxItems"] == MAX_OVERRIDES == 50
+    assert overrides["items"]["properties"]["user_id"] == {"type": "integer", "minimum": 1}
+
+
 async def test_a_deactivated_users_override_is_hidden_ignored_and_can_be_cleared(
     client, alice, bob, lead_auth, member_auth
 ):

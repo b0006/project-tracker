@@ -22,7 +22,12 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema, model_validator
 
-from ..core.wip import BLOCKED_EXTRA_RANGE, PERSON_LIMIT_RANGE, REVIEW_LIMIT_RANGE
+from ..core.wip import (
+    BLOCKED_EXTRA_RANGE,
+    MAX_OVERRIDES,
+    PERSON_LIMIT_RANGE,
+    REVIEW_LIMIT_RANGE,
+)
 from .ticket import TicketResponse
 
 if TYPE_CHECKING:
@@ -220,12 +225,15 @@ _WIP_PATCH_SCHEMA = {
     },
     "additionalProperties": False,
 }
+# The bounds the service enforces, published only (the fields stay `Any`, so validation and
+# its order are unchanged): at most `MAX_OVERRIDES` entries, a `user_id` of at least 1.
 _OVERRIDES_PATCH_SCHEMA = {
     "type": "array",
+    "maxItems": MAX_OVERRIDES,
     "items": {
         "type": "object",
         "properties": {
-            "user_id": {"type": "integer"},
+            "user_id": {"type": "integer", "minimum": 1},
             "person_limit": _nullable_int(*PERSON_LIMIT_RANGE),
         },
         "required": ["user_id", "person_limit"],

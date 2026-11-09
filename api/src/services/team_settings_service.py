@@ -27,7 +27,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.config import settings
 from ..core.errors import ConflictError, UnprocessableError
-from ..core.wip import BLOCKED_EXTRA_RANGE, PERSON_LIMIT_RANGE, REVIEW_LIMIT_RANGE
+from ..core.wip import (
+    BLOCKED_EXTRA_RANGE,
+    MAX_OVERRIDES,
+    PERSON_LIMIT_RANGE,
+    REVIEW_LIMIT_RANGE,
+)
 from ..models import TeamSettings, TeamSettingsChange, TeamSettingsOverride, User
 from .authz import require_lead
 
@@ -36,9 +41,6 @@ SETTINGS_ID = 1
 OVERRIDE_FIELD_PREFIX = "override:"
 _OVERRIDE_KEYS = {"user_id", "person_limit"}
 _PATCH_KEYS = {"revision", "wip", "overrides"}
-# At most this many overrides per PATCH: the team is nine people, so a longer list is a client
-# bug, and an unbounded one could pass SQLite's bound-parameter limit (a 500, not a 422).
-MAX_OVERRIDES = 50
 # The largest SQLite INTEGER: a bigger `user_id` would make aiosqlite raise OverflowError on
 # bind (a 500), so it is refused as `invalid_wip_override` before any query.
 _MAX_USER_ID = 2**63 - 1
