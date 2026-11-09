@@ -384,6 +384,28 @@ class HistoryView:
     posts: tuple[PostView, ...]
 
 
+@dataclass(frozen=True)
+class PostStatusView:
+    """Whether and when one person posted on a day: no text, so the Team view stays light."""
+
+    posted_at: datetime  # the first save
+    on_time: bool  # the first save came before the day's due time (D-11)
+
+
+async def status_for_day(db: AsyncSession, *, day: date) -> dict[int, PostStatusView]:
+    """`{user_id: PostStatusView}` for everyone with a post on `day`, in one query on
+    `daily_posts`. The caller filters by its own roster (D-12: the Team view's daily line)."""
+    rows = (
+        await db.execute(
+            select(DailyPost.user_id, DailyPost.created_at).where(DailyPost.day == day)
+        )
+    ).all()
+    return {
+        user_id: PostStatusView(posted_at=created_at, on_time=_on_time(day, created_at))
+        for user_id, created_at in rows
+    }
+
+
 def _roster_order(u: User) -> tuple[str, str]:
     """Name order, the team views' roster order (copied, not imported: no service imports)."""
     return (u.name.casefold(), u.username.casefold())

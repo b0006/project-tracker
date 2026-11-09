@@ -1898,10 +1898,23 @@ export type TeamSettingsPatch = {
     review_limit?: number | null;
   };
 };
+export type TeamDaily = {
+  day: string;
+  due_at: string;
+  expected: number;
+  posted: number;
+  tz: string;
+};
+export type PersonDaily = {
+  on_time: boolean | null;
+  posted: boolean;
+  posted_at: string | null;
+};
 export type TeamPerson = {
   avatar_color: string | null;
   blocked: TeamTicket[];
   current: TeamTicket[];
+  daily: PersonDaily;
   free: boolean;
   id: number;
   in_review: TeamTicket[];
@@ -1932,6 +1945,7 @@ export type TeamWip = {
 export type TeamStatusResponse = {
   cycle: ReportCycleInfo;
   cycle_progress: CycleProgress;
+  daily: TeamDaily;
   people: TeamPerson[];
   prs_waiting_review?: TeamPr[];
   stuck: StuckTicket[];

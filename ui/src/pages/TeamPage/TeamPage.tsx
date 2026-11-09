@@ -1,5 +1,7 @@
 import { Alert, Button, Card, Col, Flex, Row, Skeleton, Typography } from 'antd'
+import { CarryOutOutlined } from '@ant-design/icons'
 import { useSelector } from 'react-redux'
+import { Link } from 'react-router-dom'
 import { formatCycleRange } from '@/entities/Cycle'
 import {
   CycleProgressCard,
@@ -17,6 +19,7 @@ import {
 } from '@/widgets/TeamView'
 import { TakeButton } from '@/features/TakeTicket'
 import { WipLimitsControl } from '@/features/EditWipLimits'
+import { getRouteDaily } from '@/shared/const/router'
 
 const { Title, Text } = Typography
 
@@ -29,6 +32,13 @@ const TitleRow = ({ status }: { status?: TeamStatus }) => (
       <Text type="secondary">
         {status.cycle.key} · {formatCycleRange(status.cycle.first_day, status.cycle.last_day)}
       </Text>
+    )}
+    {/* The one daily count, team level (D-12, U29); `daily` is optional-chained so a server
+        before 5.4 renders no link. */}
+    {status?.daily && (
+      <Link to={getRouteDaily()}>
+        <CarryOutOutlined /> Daily: {status.daily.posted} of {status.daily.expected} posted
+      </Link>
     )}
   </Flex>
 )
@@ -45,6 +55,8 @@ const SPECS_COL = { xs: 24, lg: 10 } as const
  * for review under them (Phase 4, U11), and each spec's progress. Under the title, the review
  * banner when the queue is full (5.4 D-07), then the WIP limits control (D-01d): the lead's card,
  * or one read-only line for members.
+ * The title row ends with the team's one daily count, **Daily: 6 of 9 posted**, a link to
+ * `/daily` (5.4 D-12, D-13).
  * The UI never sorts or groups people by activity, load or status, and shows no per-person
  * numbers. Three calls (Interaction Contract 4, 5.4 UI-SPEC §4): the team status (people, stuck,
  * cycle progress), spec progress and the team settings, each loading and failing on its own; a

@@ -6,7 +6,7 @@ Time is pinned with time-machine in every test (ADR 0013). Friday 2026-11-13 12:
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 import pytest
 import time_machine
@@ -15,7 +15,13 @@ from sqlalchemy import event, select
 from src import mcp_server as m
 from src.core.db import SessionLocal, engine
 from src.models import Cycle, Ticket
-from src.services import cycle_service, team_query_service, ticket_service
+from src.services import (
+    cycle_service,
+    daily_service,
+    team_query_service,
+    ticket_service,
+    user_service,
+)
 
 FRIDAY = datetime(2026, 11, 13, 12, tzinfo=UTC)
 PERSON_NUMBER_SUFFIXES = ("_count", "count", "score", "rank", "percent")
@@ -267,9 +273,11 @@ async def test_people_carry_no_counts_scores_ranks_or_percentages(client, alice,
         "suggested_next",
         "open_prs",
         "wip",  # the one per-person number, nested and only the WIP count (D-05)
+        "daily",  # today's daily: a flag and a time, no count (D-12)
     }
     assert body["people"][0]["open_prs"] == []
     assert set(body["people"][0]["wip"]) == {"count", "limit", "over"}
+    assert set(body["people"][0]["daily"]) == {"posted", "posted_at", "on_time"}
 
 
 # ── WIP state (FLOW-02; D-05) ────────────────────────────────────────────────
@@ -334,6 +342,69 @@ async def test_the_leads_stored_limits_show_on_team_status_and_my_work(
     }
 
 
+# ── Today's daily (FLOW-04; D-12) ─────────────────────────────────────────────
+
+
+async def _post_daily(user, at: datetime) -> None:
+    async with SessionLocal() as db:
+        await daily_service.save_my_post(
+            db, actor=user, progress="did UL work", blocker=None, help_=None, revision=None, now=at
+        )
+        await db.commit()
+
+
+async def test_team_status_says_who_posted_todays_daily(
+    client, lead, alice, bob, mk_user, login, as_user
+):
+    gone = await mk_user("gone", "Gone")
+    await _post_daily(bob, datetime(2026, 11, 12, 7, tzinfo=UTC))  # yesterday: not today's
+    await _post_daily(alice, datetime(2026, 11, 13, 7, 42, tzinfo=UTC))  # 10:42 Moscow
+    await _post_daily(gone, datetime(2026, 11, 13, 8, tzinfo=UTC))
+    async with SessionLocal() as db:
+        u = await db.get(type(gone), gone.id)
+        u.is_active = False  # deactivated after posting: not on the roster, not counted
+        await user_service.github_system_user(db)  # the system user: never counted
+        await db.commit()
+    with _travel(FRIDAY):
+        body = await _rest(client, login, lead, "/team/status")
+        as_user(bob)
+        mcp = await m.team_status()
+    assert body["daily"] == {
+        "day": "2026-11-13",
+        "tz": "Europe/Moscow",
+        "due_at": "2026-11-13T10:00:00Z",
+        "posted": 1,
+        "expected": 3,
+    }
+    rows = {p["username"]: p["daily"] for p in body["people"]}
+    assert set(rows) == {"alice", "bob", "lead"}
+    assert rows["alice"] == {"posted": True, "posted_at": "2026-11-13T07:42:00Z", "on_time": True}
+    assert rows["bob"] == {"posted": False, "posted_at": None, "on_time": None}
+    assert rows["lead"] == {"posted": False, "posted_at": None, "on_time": None}
+    assert mcp["daily"] == body["daily"]
+    assert [p["daily"] for p in mcp["people"]] == [p["daily"] for p in body["people"]]
+
+
+async def test_a_post_after_the_due_time_is_posted_not_on_time(alice):
+    await _post_daily(alice, datetime(2026, 11, 13, 11, tzinfo=UTC))  # 14:00 Moscow
+    with _travel(FRIDAY):
+        status = await _status()
+    assert status.daily.posted == 1 and status.daily.expected == 1
+    assert status.daily.day == date(2026, 11, 13)
+    d = _person(status, alice).daily
+    assert d.posted is True and d.on_time is False
+    assert d.posted_at == datetime(2026, 11, 13, 11, tzinfo=UTC)
+
+
+async def test_the_daily_day_turns_at_midnight_team_time(alice):
+    await _post_daily(alice, datetime(2026, 11, 13, 7, tzinfo=UTC))
+    with _travel(datetime(2026, 11, 13, 21, tzinfo=UTC)):  # 00:00 Moscow, Saturday
+        status = await _status()
+    assert status.daily.day == date(2026, 11, 14)
+    assert status.daily.posted == 0
+    assert _person(status, alice).daily.posted is False
+
+
 # ── REST and MCP parity (DASH-06, edge row 20) ───────────────────────────────
 
 
@@ -374,5 +445,6 @@ async def test_nine_people_cost_a_handful_of_queries(mk_user):
     assert len(status.people) == 9
     selects = [s for s in statements if s.lstrip().upper().startswith("SELECT")]
     # 12 before Phase 5.4, plus the WIP snapshot's 4 (limits, overrides, counts, review queue;
-    # it reuses the roster): constant in the number of people, never one per person.
-    assert len(selects) <= 16, selects
+    # it reuses the roster) and today's daily posts (1, D-12): constant in the number of
+    # people, never one per person.
+    assert len(selects) <= 17, selects

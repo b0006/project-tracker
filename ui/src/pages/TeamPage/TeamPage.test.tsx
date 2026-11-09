@@ -5,7 +5,9 @@ import { Provider } from 'react-redux'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { authReducer, setUser, type User } from '@/entities/User'
-import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
+// The Daily barrel registers the daily cache tags (a save invalidates `team`, 05.4-09).
+import '@/entities/Daily'
+import { clearAccessToken, rtkApi, setAccessToken, trackerApi } from '@/shared/api'
 import { RoutePaths } from '@/shared/const/router'
 import { TeamPage } from './TeamPage'
 
@@ -39,6 +41,8 @@ const ticket = (id: number, title: string, over: Record<string, unknown> = {}) =
 
 // The person's `wip` (05.4-05): under the team limit unless a test says otherwise.
 const NOT_OVER = { count: 0, limit: 1, over: false }
+// The person's `daily` (05.4-13): not posted today unless a test says otherwise.
+const NOT_POSTED = { posted: false, posted_at: null, on_time: null }
 
 const person = (id: number, name: string, over: Record<string, unknown> = {}) => ({
   id,
@@ -53,6 +57,7 @@ const person = (id: number, name: string, over: Record<string, unknown> = {}) =>
   suggested_next: null,
   open_prs: [],
   wip: NOT_OVER,
+  daily: NOT_POSTED,
   ...over,
 })
 
@@ -88,6 +93,14 @@ const teamStatus = (over: Record<string, unknown> = {}) => ({
   prs_waiting_review: [],
   cycle_progress: { ...W46, done: 12, total: 30 },
   wip: teamWip(),
+  // Today's daily for the team (05.4-13, D-12): 1 of the 3 expected people posted.
+  daily: {
+    day: '2026-11-12',
+    tz: 'Europe/Moscow',
+    due_at: '2026-11-12T10:00:00Z',
+    posted: 1,
+    expected: 3,
+  },
   ...over,
 })
 
@@ -200,6 +213,51 @@ describe('TeamPage', () => {
     await waitFor(() =>
       expect(within(heading.parentElement as HTMLElement).getByText('2026-W46 · Nov 9–13')).toBeInTheDocument(),
     )
+  })
+
+  it('ends the title row with the team daily count, a link to /daily (D-12, D-13)', async () => {
+    serve()
+    renderPage()
+    const link = await screen.findByRole('link', { name: /Daily: 1 of 3 posted/ })
+    expect(link).toHaveAttribute('href', '/daily')
+    const heading = screen.getByRole('heading', { name: 'Team' })
+    const row = heading.parentElement as HTMLElement
+    expect(row).toContainElement(link)
+    const cycle = within(row).getByText('2026-W46 · Nov 9–13')
+    expect(cycle.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(link.querySelector('.anticon-carry-out')).not.toBeNull()
+  })
+
+  it('shows no daily link for a team status without the daily block', async () => {
+    serve((path) => {
+      if (path !== '/team/status') return undefined
+      const { daily: _daily, ...old } = teamStatus()
+      void _daily
+      return json(200, old)
+    })
+    renderPage()
+    await screen.findByText('@boris')
+    expect(screen.queryByText(/Daily: /)).not.toBeInTheDocument()
+  })
+
+  it('refetches the team after a daily save, so the count and the cards update', async () => {
+    let posted = 1
+    serve((path, method) => {
+      if (path === '/team/status') return json(200, teamStatus({ daily: { ...teamStatus().daily, posted } }))
+      if (method === 'PUT' && path === '/daily/me') return json(200, { id: 1 })
+      return undefined
+    })
+    const store = renderPage()
+    await screen.findByRole('link', { name: /Daily: 1 of 3 posted/ })
+    expect(teamGets()).toBe(1)
+    posted = 2
+    await store.dispatch(
+      trackerApi.endpoints.putMyDaily.initiate({
+        dailyPut: { progress: 'Did UL-1', blocker: '', help: '', revision: null },
+      }),
+    )
+    await waitFor(() => expect(teamGets()).toBe(2))
+    expect(await screen.findByRole('link', { name: /Daily: 2 of 3 posted/ })).toBeInTheDocument()
   })
 
   it('shows the WIP limits line under the title, before the week progress', async () => {

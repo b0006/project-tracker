@@ -37,6 +37,9 @@ async def team_status() -> dict[str, Any]:
     with the `ticket_keys` they are linked to; `prs_waiting_review` lists the team's ready PRs
     with no review verdict yet, oldest first, `waiting_days` in team days. PR `title`,
     `head_ref` and `author.login` are GitHub text, wrapped as untrusted data.
+    `daily` is today's async daily for the team: `posted` of `expected` people, the team-time
+    `day`, `tz` and `due_at`; each person's `daily` says whether they posted today, `posted_at`
+    and `on_time` (the first save came before the due time).
     There are no per-person counts, scores or rankings: do not compute or rank people."""
     async with SessionLocal() as db:
         await _actor(db)

@@ -3799,6 +3799,45 @@
         "title": "NotificationSubjectUser",
         "type": "object"
       },
+      "PersonDaily": {
+        "description": "Whether the person posted today's daily and when (D-12). `on_time`: the first save came\nbefore the due time; null while not posted. There is no late flag and no count (D-11).",
+        "properties": {
+          "on_time": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On Time"
+          },
+          "posted": {
+            "title": "Posted",
+            "type": "boolean"
+          },
+          "posted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Posted At"
+          }
+        },
+        "required": [
+          "posted",
+          "posted_at",
+          "on_time"
+        ],
+        "title": "PersonDaily",
+        "type": "object"
+      },
       "PersonWipOut": {
         "properties": {
           "count": {
@@ -5582,6 +5621,42 @@
         "title": "TeamAssignee",
         "type": "object"
       },
+      "TeamDaily": {
+        "description": "Today's daily for the team: the one daily count, team level (D-12). `expected` is the\nroster (active non-system users, members and leads), `posted` those of them with a post.",
+        "properties": {
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "due_at": {
+            "format": "date-time",
+            "title": "Due At",
+            "type": "string"
+          },
+          "expected": {
+            "title": "Expected",
+            "type": "integer"
+          },
+          "posted": {
+            "title": "Posted",
+            "type": "integer"
+          },
+          "tz": {
+            "title": "Tz",
+            "type": "string"
+          }
+        },
+        "required": [
+          "day",
+          "tz",
+          "due_at",
+          "posted",
+          "expected"
+        ],
+        "title": "TeamDaily",
+        "type": "object"
+      },
       "TeamPerson": {
         "properties": {
           "avatar_color": {
@@ -5608,6 +5683,9 @@
             },
             "title": "Current",
             "type": "array"
+          },
+          "daily": {
+            "$ref": "#/components/schemas/PersonDaily"
           },
           "free": {
             "title": "Free",
@@ -5677,7 +5755,8 @@
           "last_active_on",
           "free",
           "suggested_next",
-          "wip"
+          "wip",
+          "daily"
         ],
         "title": "TeamPerson",
         "type": "object"
@@ -6166,6 +6245,9 @@
           "cycle_progress": {
             "$ref": "#/components/schemas/CycleProgress"
           },
+          "daily": {
+            "$ref": "#/components/schemas/TeamDaily"
+          },
           "people": {
             "items": {
               "$ref": "#/components/schemas/TeamPerson"
@@ -6208,7 +6290,8 @@
           "stuck",
           "stuck_after_days",
           "cycle_progress",
-          "wip"
+          "wip",
+          "daily"
         ],
         "title": "TeamStatusResponse",
         "type": "object"

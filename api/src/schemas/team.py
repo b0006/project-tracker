@@ -5,6 +5,7 @@ REST returns these models and MCP returns their JSON dump (plus its own extra ke
 surfaces carry the same fields and values (DASH-06). No person carries a count, score, percentage
 or ranking (D-14): a person is their tickets, their last active day and whether they are free.
 The one exception is their WIP against their limit, nested under `wip` (Phase 5.4 D-05).
+Today's daily is a flag and a time per person (`daily`), the one count team level (D-12).
 Stuck is a flag on tickets only (`stuck_days`), never on a person (D-15). Phase 4 fills the PR
 slots from stored `ticket_git_links` snapshots (D-26): a person's `open_prs`, the team's
 `prs_waiting_review` and My work's `reviews` are lists of `TeamPr` rows on work; still no
@@ -30,9 +31,11 @@ if TYPE_CHECKING:
     from ..services.team_query_service import (
         CycleRef,
         MyWork,
+        PersonDailyView,
         PersonRow,
         SpecRow,
         StuckRow,
+        TeamDailyView,
         TeamStatus,
         TicketRow,
     )
@@ -52,6 +55,26 @@ class TeamTicket(BaseModel):
     stuck_days: int | None
 
 
+class PersonDaily(BaseModel):
+    """Whether the person posted today's daily and when (D-12). `on_time`: the first save came
+    before the due time; null while not posted. There is no late flag and no count (D-11)."""
+
+    posted: bool
+    posted_at: datetime | None
+    on_time: bool | None
+
+
+class TeamDaily(BaseModel):
+    """Today's daily for the team: the one daily count, team level (D-12). `expected` is the
+    roster (active non-system users, members and leads), `posted` those of them with a post."""
+
+    day: date  # the TEAM_TZ day
+    tz: str
+    due_at: datetime  # DAILY_DUE_TIME on `day` in `tz`, as a UTC instant
+    posted: int
+    expected: int
+
+
 class TeamPerson(BaseModel):
     id: int
     username: str
@@ -65,6 +88,7 @@ class TeamPerson(BaseModel):
     suggested_next: TeamTicket | None
     open_prs: list[TeamPr] = []  # their open ready and draft PRs as author (D-26)
     wip: PersonWipState  # the one per-person number, nested: IN_PROGRESS + BLOCKED (D-05)
+    daily: PersonDaily  # today's daily posted or not, and when (D-12)
 
 
 class TeamAssignee(BaseModel):
@@ -103,6 +127,7 @@ class TeamStatusResponse(BaseModel):
     prs_waiting_review: list[TeamPr] = []  # ready, review_required, oldest ready first
     cycle_progress: CycleProgress
     wip: TeamWip  # the effective limits and the team's review queue (D-05)
+    daily: TeamDaily  # today's daily: posted of expected (D-12)
 
 
 class SpecDocRef(BaseModel):
@@ -209,6 +234,14 @@ def team_cycle(ref: CycleRef) -> ReportCycleInfo:
     return ReportCycleInfo(key=ref.key, first_day=ref.first_day, last_day=ref.last_day)
 
 
+def person_daily(d: PersonDailyView) -> PersonDaily:
+    return PersonDaily(posted=d.posted, posted_at=d.posted_at, on_time=d.on_time)
+
+
+def team_daily(d: TeamDailyView) -> TeamDaily:
+    return TeamDaily(day=d.day, tz=d.tz, due_at=d.due_at, posted=d.posted, expected=d.expected)
+
+
 def team_person(p: PersonRow) -> TeamPerson:
     return TeamPerson(
         id=p.user.id,
@@ -223,6 +256,7 @@ def team_person(p: PersonRow) -> TeamPerson:
         suggested_next=team_ticket(p.suggested_next) if p.suggested_next else None,
         open_prs=[team_pr(r) for r in p.open_prs],
         wip=person_wip_state(p.wip),
+        daily=person_daily(p.daily),
     )
 
 
@@ -254,6 +288,7 @@ def team_status_response(ts: TeamStatus) -> TeamStatusResponse:
         prs_waiting_review=[team_pr(r) for r in ts.prs_waiting_review],
         cycle_progress=cycle_progress(ts.cycle_progress),
         wip=team_wip(ts.wip),
+        daily=team_daily(ts.daily),
     )
 
 

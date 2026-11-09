@@ -29,7 +29,14 @@ from ..core.cycle_calendar import first_last_day
 from ..core.ticket_keys import format_ticket_key
 from ..core.wip import PersonWip
 from ..models import ActivityEvent, Cycle, DocPage, Notification, Ticket, TicketAssignee, User
-from . import cycle_service, docs_service, github_service, report_service, wip_service
+from . import (
+    cycle_service,
+    daily_service,
+    docs_service,
+    github_service,
+    report_service,
+    wip_service,
+)
 from .authz import Actor
 from .github_service import TeamPrRow
 
@@ -98,6 +105,29 @@ class CycleRef:
     last_day: date
 
 
+@dataclass(frozen=True)
+class PersonDailyView:
+    """Whether the person posted today's daily, and when (D-12). No count, no streak."""
+
+    posted: bool
+    posted_at: datetime | None  # the first save, None while not posted
+    on_time: bool | None  # before the due time; None while not posted (never "late", D-11)
+
+
+@dataclass(frozen=True)
+class TeamDailyView:
+    """Today's daily for the whole team: the one daily count, team level (D-12)."""
+
+    day: date
+    tz: str
+    due_at: datetime
+    posted: int  # people of the roster with a post today
+    expected: int  # the roster: active non-system users, members and leads
+
+
+_NOT_POSTED = PersonDailyView(posted=False, posted_at=None, on_time=None)
+
+
 @dataclass
 class PersonRow:
     user: User
@@ -108,6 +138,7 @@ class PersonRow:
     free: bool
     suggested_next: TicketRow | None
     wip: PersonWip  # their WIP against their limit, the one per-person number (D-05)
+    daily: PersonDailyView = _NOT_POSTED  # today's daily posted or not, and when (D-12)
     open_prs: list[TeamPrRow] = field(default_factory=list)  # as author (D-26)
 
 
@@ -163,6 +194,7 @@ class TeamStatus:
     stuck_after_days: int
     cycle_progress: CycleProgress
     wip: wip_service.TeamWipView  # the effective limits and the review queue (D-05)
+    daily: TeamDailyView  # today's daily: posted of expected, the due time (D-12)
     prs_waiting_review: list[TeamPrRow] = field(default_factory=list)  # D-26
 
 
@@ -367,12 +399,19 @@ async def spec_progress(db: AsyncSession, *, actor: Actor) -> list[SpecRow]:
 # ── Team status (D-14, DASH-01, DASH-05) ─────────────────────────────────────
 
 
+def _person_daily(post: daily_service.PostStatusView | None) -> PersonDailyView:
+    if post is None:
+        return _NOT_POSTED
+    return PersonDailyView(posted=True, posted_at=post.posted_at, on_time=post.on_time)
+
+
 async def team_status(db: AsyncSession, *, now: datetime | None = None) -> TeamStatus:
     """Who runs what this week: every active user (members and leads) in name order, with their
     in-progress, in-review and blocked tickets, the day they were last active, and, for a free
     person (nothing in progress or in review), a suggested unassigned ticket of the week. Also the
     team-wide stuck list (oldest status change first, then id), the week's progress, each
-    person's open PRs and the ready PRs waiting for a review (D-26; one query each)."""
+    person's open PRs and the ready PRs waiting for a review (D-26; one query each), and today's
+    daily: who posted and when, plus the team's posted of expected (D-12; one query)."""
     now = _now(now)
     active = await cycle_service.ensure_current(db, now)
     users = await _active_users(db)
@@ -384,6 +423,8 @@ async def team_status(db: AsyncSession, *, now: datetime | None = None) -> TeamS
     stuck = _stuck_from(last_moves, working, today)
     open_prs = await github_service.open_prs_by_user(db, users)
     wip = await wip_service.snapshot(db, roster=users)  # one snapshot for the whole view
+    daily_day = daily_service.team_day(now)  # today in TEAM_TZ, the same day as `today`
+    posts = await daily_service.status_for_day(db, day=daily_day)  # one query
 
     by_user: dict[int, dict[str, list[TicketRow]]] = {
         u.id: {s: [] for s in ACTIVE_STATUSES} for u in users
@@ -414,6 +455,7 @@ async def team_status(db: AsyncSession, *, now: datetime | None = None) -> TeamS
                 free=free,
                 suggested_next=suggested,
                 wip=wip_service.person_wip(wip, u.id),
+                daily=_person_daily(posts.get(u.id)),
                 open_prs=open_prs.get(u.id, []),
             )
         )
@@ -442,6 +484,13 @@ async def team_status(db: AsyncSession, *, now: datetime | None = None) -> TeamS
         stuck_after_days=settings.STUCK_AFTER_DAYS,
         cycle_progress=await cycle_progress(db, active),
         wip=wip_service.team_wip(wip),
+        daily=TeamDailyView(
+            day=daily_day,
+            tz=settings.TEAM_TZ,
+            due_at=daily_service.due_at(daily_day),
+            posted=sum(1 for u in users if u.id in posts),
+            expected=len(users),
+        ),
         prs_waiting_review=await github_service.prs_waiting_review(db, today=today),
     )
 
