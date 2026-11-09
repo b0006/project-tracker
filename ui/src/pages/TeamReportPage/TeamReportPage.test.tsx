@@ -560,6 +560,26 @@ describe('TeamReportPage: Post to team chat', () => {
     expect(copyButton()).toHaveClass('ant-btn-primary')
   })
 
+  it('a chat title with markup is literal text in the Posted line; no img element', async () => {
+    const MARKUP = '<img src=x onerror=alert(1)>'
+    serve((path, { method }) => {
+      if (path === '/telegram/team-chat') return json(200, { ...CHAT, chat_title: MARKUP })
+      if (path === '/reports/team/telegram' && method === 'POST') {
+        return json(200, { ...POST_PREVIEW, chat_title: MARKUP, posted: { posted_at: '2026-11-13T13:05:00Z', posted_by: 'Lead' } })
+      }
+      return undefined
+    })
+    renderAt()
+    fireEvent.click(await postButton())
+    expect(
+      await screen.findByText(
+        (_, el) => el?.tagName === 'SPAN' && (el.textContent ?? '').startsWith(`Posted to ${MARKUP} at `),
+      ),
+    ).toBeInTheDocument()
+    expect(screen.getAllByText(MARKUP, { selector: 'strong' }).length).toBeGreaterThan(0)
+    expect(document.querySelector('img')).toBeNull()
+  })
+
   it('Telegram off: no Post button, Copy primary', async () => {
     serve((path) =>
       path === '/telegram/team-chat' ? json(200, { ...CHAT, enabled: false, bound: false }) : undefined,

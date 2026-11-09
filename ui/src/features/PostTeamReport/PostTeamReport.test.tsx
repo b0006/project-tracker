@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TeamTelegramPost } from '@/entities/Report'
 import { authReducer } from '@/entities/User'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
+import { formatTimestamp } from '@/shared/lib/formatTimestamp'
 import { PostTeamReportButton } from './PostTeamReportButton'
 
 // A real store and the real generated endpoint (with the entity's cache rule) over a fetch stub:
@@ -151,5 +152,228 @@ describe('PostTeamReportButton', () => {
     expect(onPosted.mock.calls[0][0]).toBe(TITLE)
     expect(Number.isNaN(Date.parse(onPosted.mock.calls[0][1] as string))).toBe(false)
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+})
+
+const toasts = () => document.querySelector('.ant-message')
+const expectToast = (text: string) => waitFor(() => expect(toasts()).toHaveTextContent(text))
+const okButton = (name: string | RegExp) => screen.getByRole('button', { name })
+const wrapper = () => postButton().parentElement as HTMLElement
+const POSTED_AT = '2026-11-13T13:05:00Z'
+
+describe('PostTeamReportButton: when it shows and why it is disabled', () => {
+  it('is not rendered with Telegram off, nor while the team chat status is unknown', () => {
+    renderButton({ teamChat: { ...BOUND, enabled: false, bound: false } })
+    expect(screen.queryByRole('button', { name: /Post to team chat/ })).toBeNull()
+    renderButton({ teamChat: undefined })
+    expect(screen.queryByRole('button', { name: /Post to team chat/ })).toBeNull()
+  })
+
+  it.each([
+    ['no team chat', { teamChat: { ...BOUND, bound: false, chat_title: null } }, 'Connect the team chat first.'],
+    ['a broken chat', { teamChat: { ...BOUND, broken: true } }, 'Connect the team chat again first.'],
+    ['nothing submitted', { empty: true }, 'Nothing to post yet.'],
+  ] as const)('%s: disabled, and the keyboard reaches the reason', async (_, over, reason) => {
+    renderButton({ ...over, primary: false })
+    expect(postButton()).toBeDisabled()
+    // T23: the wrapper is focusable, and focusing it shows the tooltip.
+    expect(wrapper()).toHaveAttribute('tabindex', '0')
+    fireEvent.focus(wrapper())
+    expect(await screen.findByText(reason)).toBeInTheDocument()
+    fireEvent.click(postButton())
+    expect(posts()).toHaveLength(0)
+  })
+
+  it('an enabled button is a plain tab stop: the wrapper is not focusable', () => {
+    renderButton()
+    expect(postButton()).toBeEnabled()
+    expect(wrapper()).not.toHaveAttribute('tabindex')
+  })
+})
+
+describe('PostTeamReportButton: the preview', () => {
+  it('one part: no part label and OK reads Post report', async () => {
+    onPost = (body) => (body?.confirm ? undefined : json(200, preview({ parts: [{ text: PART_1, chars: 87 }] })))
+    renderButton()
+    fireEvent.click(postButton())
+    const modal = within(await dialog())
+    expect(modal.getByText('This is exactly what the chat gets, in 1 message.')).toBeInTheDocument()
+    expect(modal.queryByText(/^Message 1 of/)).toBeNull()
+    expect(modal.getByRole('button', { name: 'Post report' })).toBeEnabled()
+  })
+
+  it('five parts: labelled with en-US counts, Post 5 messages, all in one scroll container', async () => {
+    const chars = [3912, 4096, 1000, 12, 2500]
+    const parts = chars.map((c, i) => ({ text: `part ${i + 1}`, chars: c }))
+    onPost = (body) => (body?.confirm ? undefined : json(200, preview({ parts })))
+    renderButton()
+    fireEvent.click(postButton())
+    const modal = within(await dialog())
+    expect(modal.getByText('This is exactly what the chat gets, in 5 messages.')).toBeInTheDocument()
+    expect(modal.getByText('Message 1 of 5 · 3,912 characters')).toBeInTheDocument()
+    expect(modal.getByText('Message 2 of 5 · 4,096 characters')).toBeInTheDocument()
+    expect(modal.getByText('Message 3 of 5 · 1,000 characters')).toBeInTheDocument()
+    expect(modal.getByText('Message 4 of 5 · 12 characters')).toBeInTheDocument()
+    expect(modal.getByText('Message 5 of 5 · 2,500 characters')).toBeInTheDocument()
+    expect(modal.getByRole('button', { name: 'Post 5 messages' })).toBeEnabled()
+    const scroll = screen.getByTestId('post-preview-parts')
+    expect(scroll).toHaveStyle({ maxHeight: '60vh', overflow: 'auto' })
+    for (let i = 1; i <= 5; i++) {
+      const block = within(scroll).getByText(`part ${i}`)
+      // No nested scrolls: the parts themselves are not capped.
+      expect(block.style.maxHeight).toBe('')
+    }
+  })
+
+  it('6 of 8 submitted: says who is left out', async () => {
+    onPost = (body) => (body?.confirm ? undefined : json(200, preview({ submitted: 6, expected: 8 })))
+    renderButton()
+    fireEvent.click(postButton())
+    const modal = within(await dialog())
+    expect(modal.getByText('6 of 8 submitted. Posting now leaves the others out.')).toBeInTheDocument()
+  })
+
+  it('a preview the server says is posted: the Alert with who and when, OK disabled, the Posted line', async () => {
+    onPost = (body) =>
+      body?.confirm ? undefined : json(200, preview({ posted: { posted_at: POSTED_AT, posted_by: 'Anna Lead' } }))
+    const { onPosted } = renderButton()
+    fireEvent.click(postButton())
+    const modal = within(await dialog())
+    expect(modal.getByText(`This exact report is already in ${TITLE}.`)).toBeInTheDocument()
+    expect(
+      modal.getByText(`Posted at ${formatTimestamp(POSTED_AT)} by Anna Lead. Nothing has changed since.`),
+    ).toBeInTheDocument()
+    expect(modal.getByRole('button', { name: 'Post 2 messages' })).toBeDisabled()
+    expect(onPosted).toHaveBeenCalledWith(TITLE, POSTED_AT)
+  })
+
+  it('a network error on the preview toasts and opens no modal', async () => {
+    onPost = () => {
+      throw new TypeError('Failed to fetch')
+    }
+    renderButton()
+    fireEvent.click(postButton())
+    await expectToast("Couldn't load the preview. Check your connection and try again.")
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(postButton()).toBeEnabled()
+  })
+
+  it('a double press on Post asks for one preview', async () => {
+    renderButton()
+    fireEvent.click(postButton())
+    fireEvent.click(postButton())
+    await dialog()
+    expect(posts()).toHaveLength(1)
+  })
+})
+
+describe('PostTeamReportButton: the confirm', () => {
+  it('a double click on OK sends one confirm', async () => {
+    renderButton()
+    fireEvent.click(postButton())
+    await dialog()
+    const ok = okButton('Post 2 messages')
+    fireEvent.click(ok)
+    fireEvent.click(ok)
+    await expectToast(`Report sent to ${TITLE}. It arrives in a few seconds.`)
+    expect(confirms()).toHaveLength(1)
+  })
+
+  it('409 already_posted keeps the modal open with the Alert from the error and OK disabled', async () => {
+    onPost = (body) =>
+      body?.confirm
+        ? json(409, {
+            detail: 'Already posted.',
+            code: 'already_posted',
+            posted_at: POSTED_AT,
+            posted_by: 'Anna Lead',
+          })
+        : undefined
+    const { onPosted } = renderButton()
+    fireEvent.click(postButton())
+    await dialog()
+    fireEvent.click(okButton('Post 2 messages'))
+    const modal = within(screen.getByRole('dialog'))
+    expect(await modal.findByText(`This exact report is already in ${TITLE}.`)).toBeInTheDocument()
+    expect(
+      modal.getByText(`Posted at ${formatTimestamp(POSTED_AT)} by Anna Lead. Nothing has changed since.`),
+    ).toBeInTheDocument()
+    await waitFor(() => expect(modal.getByRole('button', { name: 'Post 2 messages' })).toBeDisabled())
+    expect(onPosted).toHaveBeenCalledWith(TITLE, POSTED_AT)
+    expect(screen.queryByText(`Report sent to ${TITLE}. It arrives in a few seconds.`)).toBeNull()
+  })
+
+  it.each([
+    ['team_chat_not_bound', 409, 'Connect the team chat first.', true],
+    ['telegram_unavailable', 503, "Telegram isn't available on this server right now. Try again later.", true],
+    [
+      'nothing_to_post',
+      422,
+      "Nobody has submitted a report for this week yet, so there's nothing to post.",
+      false,
+    ],
+  ] as const)('%s on confirm closes the modal with its toast', async (code, status, copy, refetch) => {
+    onPost = (body) => (body?.confirm ? json(status, { detail: 'refused', code }) : undefined)
+    const { onPosted, onTeamChatChanged } = renderButton()
+    fireEvent.click(postButton())
+    await dialog()
+    fireEvent.click(okButton('Post 2 messages'))
+    await expectToast(copy)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(onTeamChatChanged).toHaveBeenCalledTimes(refetch ? 1 : 0)
+    expect(onPosted).not.toHaveBeenCalled()
+  })
+
+  // AntD 6 ignores Esc, the mask and Cancel while `confirmLoading` is set, so the confirm's own
+  // end decides (Contract 4: "the confirm's own end applies").
+  it('Esc while the confirm is on the wire changes nothing; the post lands, closes and is reported', async () => {
+    let answer: (r: Response) => void = () => {}
+    onPost = (body) =>
+      body?.confirm ? new Promise<Response>((resolve) => (answer = resolve)) : undefined
+    const { onPosted } = renderButton()
+    fireEvent.click(postButton())
+    await dialog()
+    fireEvent.click(okButton('Post 2 messages'))
+    await waitFor(() => expect(confirms()).toHaveLength(1))
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape', code: 'Escape', keyCode: 27 })
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    answer(json(200, preview({ applied: true, queued: 2 })))
+    await expectToast(`Report sent to ${TITLE}. It arrives in a few seconds.`)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(onPosted).toHaveBeenCalledTimes(1)
+    expect(confirms()).toHaveLength(1)
+  })
+})
+
+describe('PostTeamReportButton: untrusted text', () => {
+  const MARKUP = '<img src=x onerror=alert(1)>'
+
+  it('a chat title with markup is literal text in the title, the Alert and the toast', async () => {
+    const next: { confirm?: Response } = {}
+    onPost = (body) => {
+      if (!body?.confirm) {
+        return json(200, preview({ chat_title: MARKUP, posted: null, parts: [{ text: MARKUP, chars: 28 }] }))
+      }
+      return next.confirm ?? json(200, preview({ chat_title: MARKUP, applied: true, queued: 1 }))
+    }
+    renderButton({ teamChat: { ...BOUND, chat_title: MARKUP } })
+    fireEvent.click(postButton())
+    const modal = within(await dialog())
+    expect(modal.getByText(`Post the ${CYCLE} report to ${MARKUP}?`)).toBeInTheDocument()
+    expect(document.querySelector('img')).toBeNull()
+
+    fireEvent.click(okButton('Post report'))
+    await expectToast(`Report sent to ${MARKUP}. It arrives in a few seconds.`)
+    expect(document.querySelector('img')).toBeNull()
+
+    // The Already posted Alert, from a 409.
+    next.confirm = json(409, { detail: 'x', code: 'already_posted', posted_at: POSTED_AT, posted_by: MARKUP })
+    fireEvent.click(postButton())
+    await waitFor(() => expect(posts().filter((r) => !r.body?.confirm)).toHaveLength(2))
+    const again = within(await dialog())
+    fireEvent.click(again.getByRole('button', { name: 'Post report' }))
+    expect(await again.findByText(`This exact report is already in ${MARKUP}.`)).toBeInTheDocument()
+    expect(again.getByText(new RegExp(`by ${MARKUP.replace(/[()]/g, '\\$&')}\\.`))).toBeInTheDocument()
+    expect(document.querySelector('img')).toBeNull()
   })
 })
