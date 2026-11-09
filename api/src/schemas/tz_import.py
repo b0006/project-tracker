@@ -76,8 +76,8 @@ class TzImportItemCounts(BaseModel):
 class TzImportItemRow(BaseModel):
     code: str
     action: Literal["create", "unchanged", "differs"]
-    # For `differs`: where the stored item and the file disagree, from `text`, `section`,
-    # `optional` and `spec_line`. Empty otherwise.
+    # For `differs`: where the stored item and the file disagree, from `text`, `optional` and
+    # `spec_line` (never `section`: it is the code's middle, so it cannot differ). Empty otherwise.
     fields: list[str]
 
 

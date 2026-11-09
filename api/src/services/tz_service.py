@@ -470,10 +470,10 @@ def _check_items(parsed: TzFile) -> tuple[list[_FileItem], list[dict[str, str]]]
 
 def _differs(stored: TzItem, item: _FileItem) -> list[str]:
     fields = []
+    # No `section`: both sides are always `section_of(code)` for the matched code (the file's is
+    # checked against it, and only the importer writes a stored one), so it can never differ.
     if stored.text != item.text:
         fields.append("text")
-    if stored.section != item.section:
-        fields.append("section")
     if bool(stored.optional) != item.optional:
         fields.append("optional")
     if stored.spec_line != item.spec_line:
