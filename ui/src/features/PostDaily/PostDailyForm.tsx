@@ -179,6 +179,8 @@ const DailyFields = ({ daily, refetch }: FieldsProps) => {
   const [reloading, setReloading] = useState(false)
   const [putMyDaily, { isLoading: saving }] = usePutMyDailyMutation()
   const inFlight = useRef(false)
+  // The same, for render: a refetch that lands mid-save may already carry the save's own revision.
+  const [submitting, setSubmitting] = useState(false)
   const fieldRefs = useRef<Partial<Record<Field, TextAreaRef | null>>>({})
   const [now, setNow] = useState(() => Date.now())
   // The latest refetch for the timer, which must not restart on every render.
@@ -222,10 +224,12 @@ const DailyFields = ({ daily, refetch }: FieldsProps) => {
         // An earlier stale Alert (a revision-null answer before this reload) no longer holds.
         setProblem((p) => (p?.code === 'stale_daily' ? null : p))
       }
-    } else if ((daily.post?.revision ?? null) !== (post?.revision ?? null)) {
+    } else if (!submitting && (daily.post?.revision ?? null) !== (post?.revision ?? null)) {
       // Same day, but the server moved on under typed text (a post appeared or changed
       // elsewhere). Compared with the form's own post, so the refetch after our own save
-      // (same revision) never trips it. The text stays; the stale Alert offers the way out.
+      // (same revision) never trips it, and never while a save is in flight: a refetch landing
+      // then may carry that save's revision before its answer does. The text stays; the stale
+      // Alert offers the way out (a real change elsewhere is refused by the save itself).
       setProblem({ code: 'stale_daily' })
     }
   }
@@ -249,6 +253,7 @@ const DailyFields = ({ daily, refetch }: FieldsProps) => {
       return
     }
     inFlight.current = true
+    setSubmitting(true)
     const wasPosted = post !== null
     try {
       // Right before the save, the team clock: if the day turned since the form loaded, refetch
@@ -270,6 +275,8 @@ const DailyFields = ({ daily, refetch }: FieldsProps) => {
       setPost(saved)
       setValues(valuesOf(saved))
       setRolledOver(null)
+      // A saved post is the latest: no stale Alert outlives it.
+      setProblem(null)
       // Focus stays where it was (the button, after a click).
       message.success(wasPosted ? 'Daily saved.' : 'Daily posted.')
     } catch (e) {
@@ -316,6 +323,7 @@ const DailyFields = ({ daily, refetch }: FieldsProps) => {
       }
     } finally {
       inFlight.current = false
+      setSubmitting(false)
     }
   }
 

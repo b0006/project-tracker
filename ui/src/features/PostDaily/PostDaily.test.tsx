@@ -404,6 +404,52 @@ describe('PostDailyForm: save problems keep the text', () => {
     expect(screen.queryByText('Reload the page and save again.')).not.toBeInTheDocument()
   })
 
+  it("ignores a refetch that lands mid-save with the save's own revision", async () => {
+    let release: (() => void) | undefined
+    const { store } = renderForm(
+      [myDaily(post()), myDaily(post({ help: 'b', revision: 4 }))],
+      [
+        () =>
+          new Promise<Response>((resolve) => {
+            release = () => resolve(json(200, post({ help: 'b', revision: 4 })))
+          }),
+      ],
+    )
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Help' }), {
+      target: { value: 'b' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save daily' }))
+    await waitFor(() => expect(release).toBeDefined())
+    // The window regains focus: the GET answers after the PUT committed, before its answer.
+    act(() => {
+      store.dispatch(rtkApi.internalActions.onFocus())
+    })
+    await waitFor(() => expect(gets()).toHaveLength(2))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(screen.queryByText(STALE)).not.toBeInTheDocument()
+    release?.()
+    expect(await screen.findByText('Daily saved.')).toBeInTheDocument()
+    await new Promise((r) => setTimeout(r, 50))
+    expect(screen.queryByText(STALE)).not.toBeInTheDocument()
+  })
+
+  it('clears a stale Alert once a save succeeds', async () => {
+    const { store } = renderForm(
+      [myDaily(post()), myDaily(post({ progress: 'Из MCP', revision: 5 }))],
+      [post({ help: 'c', revision: 6 })],
+    )
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Help' }), {
+      target: { value: 'c' },
+    })
+    act(() => {
+      store.dispatch(rtkApi.internalActions.onFocus())
+    })
+    expect(await screen.findByText(STALE)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Save daily' }))
+    expect(await screen.findByText('Daily saved.')).toBeInTheDocument()
+    expect(screen.queryByText(STALE)).not.toBeInTheDocument()
+  })
+
   it('shows no stale Alert when the refetch after its own save lands under new typing', async () => {
     renderForm(
       [myDaily(post()), myDaily(post({ help: 'b', revision: 4 }))],
