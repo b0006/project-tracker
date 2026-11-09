@@ -1460,6 +1460,7 @@ export type TelegramPartPreview = {
   text: string;
 };
 export type PostedInfo = {
+  chat_title?: string | null;
   posted_at: string;
   posted_by: string | null;
 };
@@ -1472,10 +1473,13 @@ export type TeamTelegramPostResponse = {
   posted?: PostedInfo | null;
   queued?: number;
   submitted: number;
+  text_sha256: string;
+  unknown_parts?: number[];
 };
 export type TeamTelegramPostRequest = {
   confirm?: boolean;
   cycle?: string;
+  text_sha256?: string | null;
 };
 export type ReportSaveRequest = {
   done: string;

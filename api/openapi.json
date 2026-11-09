@@ -3230,8 +3230,19 @@
         "type": "object"
       },
       "PostedInfo": {
-        "description": "This exact text was already posted for the week: when, and by whom (a display name).",
+        "description": "This exact text was already posted for the week to the current team chat binding: when,\nby whom (a display name) and the title of the chat it went to.",
         "properties": {
+          "chat_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chat Title"
+          },
           "posted_at": {
             "format": "date-time",
             "title": "Posted At",
@@ -4557,7 +4568,7 @@
         "type": "object"
       },
       "TeamTelegramPostRequest": {
-        "description": "Post the team report to the team Telegram chat (D-20): a preview unless `confirm`.",
+        "description": "Post the team report to the team Telegram chat (D-20): a preview unless `confirm`. A\nconfirm sends back the preview's `text_sha256` and `cycle_key` (as `cycle`): 422\n`text_sha256_required` without it, 409 `report_changed` when the report changed since.",
         "properties": {
           "confirm": {
             "default": false,
@@ -4569,13 +4580,25 @@
             "maxLength": 16,
             "title": "Cycle",
             "type": "string"
+          },
+          "text_sha256": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text Sha256"
           }
         },
         "title": "TeamTelegramPostRequest",
         "type": "object"
       },
       "TeamTelegramPostResponse": {
-        "description": "The preview (`applied` false, nothing written) or the confirm (`queued` messages). `posted`\nis set when this exact text is already posted for the week (then a confirm is 409\n`already_posted`). Never a chat or topic id (D-25).",
+        "description": "The preview (`applied` false, nothing written) or the confirm (`queued` messages).\n`text_sha256` fingerprints the previewed text; the confirm must send it back. `posted` is set\nwhen this exact text is already posted for the week to the current binding (then a confirm\nis 409 `already_posted`). `unknown_parts` lists the parts (1-based) that may or may not have\narrived: they are never sent again. Never a chat or topic id (D-25).",
         "properties": {
           "applied": {
             "title": "Applied",
@@ -4626,12 +4649,25 @@
           "submitted": {
             "title": "Submitted",
             "type": "integer"
+          },
+          "text_sha256": {
+            "title": "Text Sha256",
+            "type": "string"
+          },
+          "unknown_parts": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Unknown Parts",
+            "type": "array"
           }
         },
         "required": [
           "applied",
           "cycle_key",
           "chat_title",
+          "text_sha256",
           "submitted",
           "expected"
         ],
@@ -8368,7 +8404,7 @@
     },
     "/reports/team/telegram": {
       "post": {
-        "description": "Lead only: preview the team report as the exact messages the team chat will get\n(`confirm=false`, nothing written), or queue them (`confirm=true`); the worker posts them in\norder. The same text again for the week is 409 `already_posted` (with `posted_at` and\n`posted_by`); 409 `team_chat_not_bound`, 422 `nothing_to_post`, 503 `telegram_unavailable`.",
+        "description": "Lead only: preview the team report as the exact messages the team chat will get\n(`confirm=false`, nothing written), or queue them (`confirm=true` with the preview's\n`text_sha256` and its `cycle_key` as `cycle`); the worker posts them in order. The same text\nagain for the week to the same chat is 409 `already_posted` (with `posted_at`, `posted_by`\nand `chat_title`); 409 `report_changed` (with the current `text_sha256`) when the report\nchanged since the preview, 409 `team_chat_broken` while the bot can't post to the chat,\n409 `team_chat_not_bound`, 422 `text_sha256_required`, 422 `nothing_to_post`, 503\n`telegram_unavailable`.",
         "operationId": "post_team_report_telegram",
         "requestBody": {
           "content": {
@@ -8735,7 +8771,7 @@
     },
     "/telegram/link": {
       "delete": {
-        "description": "Disconnect the caller's Telegram (idempotent). The profile Telegram handle is kept.",
+        "description": "Disconnect the caller's Telegram (idempotent). An unused Connect link dies too; the\nprofile Telegram handle is kept.",
         "operationId": "delete_telegram_link",
         "responses": {
           "204": {
