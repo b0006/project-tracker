@@ -198,3 +198,51 @@ UI lane (`ui/src/**` except the generated client). One commit per finding; every
 - The UI now always sends `text_sha256` with the post confirm and re-fetches the preview on `report_changed`.
 - Settings and the team-chat modal drop a one-time link after its 30 minutes and offer **Get a new link**.
 - Development Redux DevTools also redact `url`, `startgroup_url` and `command`.
+
+## Fixer C notes
+
+Deploy + docs lane (deploy/, .env.example, CLAUDE.md, CHANGELOG.md, docs/, _docs/, the 06-15 checklist, `api/src/tests/test_deploy_worker.py`). One commit per finding; nothing renumbered, no tool count or cap changed (still 30 here; 33 under 36 after the merge). No `ui/src/**` file touched; `docAnchor.cases.json` needed no change (no heading added or renamed in a bundled doc).
+
+### Findings
+
+| Finding | Status | Commit |
+|---|---|---|
+| deploy HI-01 GitHub token recipe without RELEASE | fixed (every README block that runs compose `up`/`run` exports RELEASE and checks `${RELEASE:?}` first; `$DC` is defined only on the checked line, so a bare `$DC up` without a release is "command not found"; the GitHub, Resend and Telegram pipes and a new self-contained "Off" recipe check RELEASE before touching the env file; rollback refuses an empty `OLD`) | e9cb10f |
+| HI-01 compose `${RELEASE:?}` guard | **not added**, per the rule: `backup.sh` (cron) and remote-install's own `$DC logs`/`$DC exec` run without RELEASE and would break; documented in the runbook | e9cb10f |
+| deploy WR-01 RELEASE checked after the env-file edit | fixed (same commit) | e9cb10f |
+| deploy WR-02 newline glue | fixed (remote-install's `tail -c 1` guard before every append) | 41f38a3 |
+| deploy WR-03 "Off … sends nothing old" | fixed (runbook states Fixer A's expiry: DMs due > 6 h, team parts due > 24 h fail `expired`; the night hold never expires a DM) | 6458931 |
+| deploy WR-04 leak check | fixed (the secret part goes from the env file into a `mktemp` file and `grep -cF -f` counts it in worker, api and migrate logs, never on argv or screen; `bot[redacted]` counted separately as "the backstop fired, find the log line", not "rotate") | e954375 |
+| deploy WR-05 malformed key stops the stack | fixed, docs side (the key-change recipes run `migrate python -c "import src.core.config" &&` before the recreate; table and `.env.example` state blank = default, quiet hours blank = off, the ranges and `22-08` format) | 4836217 |
+| deploy WR-06 api holds the token | fixed, docs side (`.env.example`, runbook key row, ARCHITECTURE security bullet; ADR 0022 accepted risk + follow-up; core IN-06 deferred) | 0e41197 |
+| deploy WR-07 channel branch | fixed (runbook: check the chat type first, channels never bind, bind the discussion group; the refused-bind INFO line with a table of the five reasons; what no line means) | f1492b8, 9c294e0 |
+| deploy WR-08 main took 0016/0022/the cap | fixed (06-15 checklist: this lane becomes 0017 / ADR 0023 / MCP 33 under 36; Lane B's legitimate references listed and protected; the "must print nothing" grep replaced by a per-hit review; MCP step rewritten against main's ADR 0022 incl. running main's `test_mcp_setup_doc.py`; round 1 additions; UAT steps 4, 6, 7 updated) | 89f9105, a970dfc |
+| deploy WR-09 telegram-test and quiet hours | fixed, docs side (runbook quotes the CLI's three answers; ARCHITECTURE known gap removed) | 7b877ba, cf13137 |
+| deploy WR-10 docs overstate the secrets test | fixed (ARCHITECTURE, ADR 0022, CLAUDE.md describe the filter on root handlers and httpx/httpcore loggers and the pinned + unpinned runs) | ad949c8 |
+| deploy IN-01 token shape, key file mode | fixed (`[0-9]{5,}:[A-Za-z0-9_-]{30,}` on the box; `stat -f %Lp` = 600 on the Mac, if/else so a paste never closes the terminal) | 94f0233 |
+| deploy IN-02 `bash -x` traces secrets | fixed (xtrace off over the env-file checks, restored after; header warning) | 83e61b2 |
+| deploy IN-03 transitive client import | docs (rule 26, CLAUDE.md invariant); test was Fixer A's | 5943897 |
+| deploy IN-04 ADR title YAML, index "next number" | fixed (inner colon dropped, not quoted: `strip_front_matter` keeps quotes; 8 words; index says "one above the last row") | 19d4ad6 |
+| deploy IN-05 "Settings → Telegram" copy | Fixer A (d2b2769); ARCHITECTURE quotes it | cf13137 |
+| deploy IN-06 CHANGELOG `linked` wording | fixed | dff7f63 |
+| deploy IN-07 A11 probe procedure | fixed (runbook "The A11 probe": dev token, three `sendMessage` probes that print only Telegram's answers, how to read them) | 1c10b99 |
+| deploy IN-08 / ui IN-05 Cloudflare beacon | recorded as an open lead step (turn off Web Analytics automatic setup for `ulbi.soadap.com` only, then check no `csp violation` line) | a9fbe7c |
+| deploy IN-09 two unused tuning keys | kept as settings with Fixer A's blank-is-default handling; documented with ranges | 4836217 |
+| Fixer A behaviour, setting, log, code and contract changes | documented: ARCHITECTURE (components, data model, flows 20-22, security, known gaps), ADR 0022, CLAUDE.md, CHANGELOG, MIGRATIONS (0016 columns; the stale "next: `0016`" in Naming now `0017`), MCP-SETUP (Russian: `text_sha256` on `post_team_report`, required with `confirm=true`, `report_changed`, `team_chat_broken`, `text_sha256_required`, `unknown_parts`), runbook (posting behaviour and the new log lines) | cf13137, 45c98e5, 4435527, baa3505, 5c4615b, 8c47beb, cbdf469 |
+| Fixer B UI changes (Get a new link, `posted.chat_title`, `unknown_parts` note, `report_changed` toast) | documented in ARCHITECTURE flow 22, CHANGELOG and the runbook | cf13137, baa3505, cbdf469 |
+
+### Tests added (`api/src/tests/test_deploy_worker.py`: 57 → 93 collected cases, +36)
+
+- README scan: every fenced block that runs compose `up`/`run` sets and checks RELEASE first (fails on the pre-fix README: 15 failures); `$DC=` only on a line that checked RELEASE; the GitHub recipe checks RELEASE before `sed -i`.
+- The box shell's two lines run for real, as a script and pasted into an interactive bash: without a release `$DC` stays unset.
+- The four env-editing pipe recipes run for real (stub `docker`, temp env and release files, a GNU `sed -i` shim on BSD): no release → nothing changed, no docker call; with one → the line replaced, `up --no-build --force-recreate api worker` and `restart ui` with that RELEASE; no final newline → no glued line; six refused token shapes; the key file mode check.
+- The leak check runs on stub logs: counts `worker: 2, api: 0, migrate: 0, redacted: 1`, the secret never printed, the temp file removed.
+- The key-change recipes load the settings before the recreate.
+- remote-install.sh: xtrace off over the env-file checks (static) and a `bash -x` run of that region that traces none of the three secrets (fails without the guard).
+
+### Verification (this worktree)
+
+- Full api suite: **3246 passed, 3 deselected** (baseline 3210; +36, all in `test_deploy_worker.py`), 5 min 2 s; includes `test_doc_outline` (links and anchors of every bundled doc) and `test_mcp_setup_doc`.
+- `uvx ruff@0.17.2 check .` clean; `format --check .` clean (242 files).
+- `bash -n deploy/scripts/remote-install.sh` ok; every changed README bash block passes `bash -n` (the only failures are the pre-existing `<placeholder>` lines).
+- `npm --prefix ui test -- --run src/shared/lib/docAnchor`: 1 file, 73 passed.
