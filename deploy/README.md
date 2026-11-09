@@ -256,7 +256,15 @@ $DC up -d --no-build --force-recreate api worker && $DC restart ui
 **Checks after the token is in:**
 
 - `$DC logs worker 2>&1 | grep "telegram: on"` finds the start line.
-- `$DC logs worker 2>&1 | grep -c "api.telegram.org/bot"` prints `0`: the worker never logs a request URL (the token is in it). Anything else is a bug; rotate the token (below).
+- **The token is in no log.** In the box shell, count the token's secret part (after the colon) in the worker, api and migrate logs, without ever printing it. The pattern goes from the env file into a root-only temp file (`mktemp` makes it 0600) and `grep -F -f` reads it from there, so the secret is never on a command line, in a process list or on the screen. Matching the secret part catches the whole token, the bare secret and any URL or path that carries it, with or without the `api.telegram.org` host:
+  ```bash
+  unset DC; export RELEASE="$(sed -n 's/^RELEASE=//p' /etc/ulbi-tracker/release.env)"
+  : "${RELEASE:?release.env names no release, stop}"; DC="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file /etc/ulbi-tracker/ulbi-tracker.env"
+  k=$(mktemp); sed -n 's/^TELEGRAM_BOT_TOKEN=[^:]*://p' /etc/ulbi-tracker/ulbi-tracker.env | tail -n 1 | tr -d '\r"' > "$k"
+  if [ "$(tr -d '\n' < "$k" | wc -c)" -ge 30 ]; then for c in worker api migrate; do printf '%s: ' "$c"; $DC logs --no-color "$c" 2>&1 | grep -cF -f "$k"; done; else echo "no token in the env file"; fi; rm -f "$k"
+  printf 'redacted: '; $DC logs --no-color worker api 2>&1 | grep -c 'bot\[redacted\]'
+  ```
+  Every count must be `0`. A count above 0 on the first three lines means the token reached a log: rotate it (below) and find the code that logged it. A `redacted:` count above 0 means the `TokenRedactingFilter` backstop fired: some code logged a Bot API URL, the token itself was replaced by `[redacted]`, so no rotation is needed, but find and fix that log line. The logs cover what Docker keeps (3 files of 10 MB per container).
 - The lead's `/github` Status card shows the Telegram line: "Telegram: on. N linked, team chat connected / not connected. …" (counts only). "Telegram: off …" means the token is missing; "N messages failed in the last 24 h" means look at the worker log.
 - Settings → Telegram shows **Connect Telegram** (a minute after the first start the worker has cached the bot name; before that Connect answers "Telegram isn't ready yet").
 

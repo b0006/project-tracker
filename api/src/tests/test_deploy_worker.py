@@ -816,3 +816,59 @@ def test_the_telegram_pipe_refuses_a_token_file_that_is_not_mode_600():
     check = block.index('if [ "$(stat -f %Lp ~/.ulbi/telegram-key)" = 600 ]; then')
     assert check < block.index("tr -d '[:space:]' < ~/.ulbi/telegram-key")
     assert 'else echo "First: chmod 600 ~/.ulbi/telegram-key"; fi' in block
+
+
+def _leak_check_block() -> str:
+    [block] = [b for b in _readme_blocks() if "grep -cF -f" in b]
+    return block
+
+
+def test_the_leak_check_counts_the_secret_from_a_temp_file_never_from_argv():
+    """WR-04: `grep -c "api.telegram.org/bot"` missed a token logged without the host and
+    flagged `bot[redacted]` (the backstop working) as a leak; it also read only the worker."""
+    block = _leak_check_block()
+    assert "api.telegram.org/bot" not in block
+    assert "for c in worker api migrate" in block and 'grep -cF -f "$k"' in block
+    assert 'rm -f "$k"' in block and "bot\\[redacted\\]" in block
+    assert "echo $" not in block and "$(cat" not in block  # nothing prints the pattern
+
+
+@needs_tools
+@pytest.mark.parametrize("quoted", [False, True], ids=["plain", "quoted"])
+def test_the_leak_check_finds_a_bare_secret_and_never_prints_it(tmp_path: Path, quoted: bool):
+    secret = FAKE_TG_TOKEN.split(":", 1)[1]
+    logs = {
+        "worker": f"telegram: on\nhttpx: GET /bot{FAKE_TG_TOKEN}/getMe\nsome {secret} text\n",
+        "api": "INFO GET /api/v1/health 200\nHTTP Request: POST https://x/bot[redacted]/getMe\n",
+        "migrate": "INFO  [alembic] upgrade\n",
+    }
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name, text in logs.items():
+        (tmp_path / f"{name}.log").write_text(text, encoding="utf-8")
+    docker = bin_dir / "docker"
+    docker.write_text(
+        "#!/bin/sh\n"
+        '[ -n "$RELEASE" ] || exit 9\n'
+        'for a; do last="$a"; done\n'
+        f'case "$*" in *" logs --no-color worker api") cat "{tmp_path}/worker.log" '
+        f'"{tmp_path}/api.log" ;;\n'
+        f'  *" logs --no-color "*) cat "{tmp_path}/$last.log" ;; esac\n',
+        encoding="utf-8",
+    )
+    docker.chmod(0o755)
+    env_file, rel = tmp_path / "ulbi-tracker.env", tmp_path / "release.env"
+    value = f'"{FAKE_TG_TOKEN}"' if quoted else FAKE_TG_TOKEN
+    env_file.write_text(f"JWT_SECRET=x\nTELEGRAM_BOT_TOKEN={value}\n", encoding="utf-8")
+    rel.write_text("RELEASE=20261109-120000-abc1234\n", encoding="utf-8")
+    script = _leak_check_block().replace(BOX_ENV, str(env_file)).replace(BOX_RELEASE, str(rel))
+    r = subprocess.run(
+        ["bash", "-c", script],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env={"PATH": f"{bin_dir}:/usr/bin:/bin", "TMPDIR": str(tmp_path)},
+    )
+    assert r.stdout.splitlines() == ["worker: 2", "api: 0", "migrate: 0", "redacted: 1"], r
+    assert secret not in r.stdout + r.stderr
+    assert not [p for p in tmp_path.iterdir() if p.name.startswith("tmp")]  # temp file gone
