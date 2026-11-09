@@ -35,6 +35,7 @@ The first run writes the env file, starts the stack, installs the edge site and 
 ## Notes
 
 - MCP URL: use `/mcp/` with the trailing slash. `/mcp` answers 307 to `/mcp/`.
+- **Cloudflare Web Analytics stays off for `ulbi.soadap.com` (lead, once; open).** With Web Analytics' automatic setup on, Cloudflare injects its beacon (`static.cloudflareinsights.com`) into every proxied HTML page. Since Phase 6 the CSP blocks it (its timing report keeps the URL fragment, which carries sign-in link tokens), so every SPA load then POSTs a violation to `/api/v1/csp-report` and the api logs `csp violation`: noise that buries real violations and spends the per-IP report limit. The lead turns it off in the Cloudflare dashboard, for this hostname only (Web Analytics → the `ulbi.soadap.com` site → turn off automatic setup, or remove the site; check that no other `soadap.com` site's setting changes). Check afterwards: load the site once, then `ssh root@164.90.135.230 'docker logs --since 5m ulbi-tracker-api-1 2>&1 | grep -c "csp violation"'` prints `0`. Record the date here when it is done.
 - The 401 advertises `/.well-known/oauth-protected-resource/mcp`, but the SDK serves it under `/mcp/.well-known/…`, so the advertised path is 404. This is harmless: auth is a personal token, not OAuth, and the client configs send the `Authorization` header.
 
 ## Day to day
