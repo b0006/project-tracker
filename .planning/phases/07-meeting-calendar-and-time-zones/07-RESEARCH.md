@@ -690,7 +690,9 @@ Numbered corrections to D-01..D-40 (decisions are not edited; the planner adopts
 | A21 | DM and MCP wording stays English like every existing DM (`REASON_WORDS`); the Docs note is Russian (D-31). | Q5 | Mixed-language DMs |
 | A22 | **D-16:** `from`/`to` accept UTC ISO instants or plain dates; a plain date means midnight in the viewer's effective zone. | Pattern 3 | Off-by-one-day windows for non-MSK users |
 
-## Open Questions
+## Open Questions (RESOLVED)
+
+All three are settled by the 07-CONTEXT.md "Research Gate" (A12 edge request + accepted risk, A3 lead-only, A7 columns).
 
 1. **Edge log redaction for `/api/v1/calendar/`** — the shared edge belongs to the droplet's edge owner (the lead). What we know: our site file cannot change the global log filter. Recommendation: one line in the deploy runbook asking the edge owner to add the path, and accept the risk until then (A12).
 2. **1:1 notes visibility** (A3) — lead-only private notes vs team-visible. Recommendation: lead-only, hidden path for members.
