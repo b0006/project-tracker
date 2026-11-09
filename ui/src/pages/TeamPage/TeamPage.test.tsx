@@ -218,7 +218,8 @@ describe('TeamPage', () => {
   it('ends the title row with the team daily count, a link to /daily (D-12, D-13)', async () => {
     serve()
     renderPage()
-    const link = await screen.findByRole('link', { name: /Daily: 1 of 3 posted/ })
+    // The icon is aria-hidden (UI-SPEC §12), so the link's name is the words alone.
+    const link = await screen.findByRole('link', { name: 'Daily: 1 of 3 posted' })
     expect(link).toHaveAttribute('href', '/daily')
     const heading = screen.getByRole('heading', { name: 'Team' })
     const row = heading.parentElement as HTMLElement

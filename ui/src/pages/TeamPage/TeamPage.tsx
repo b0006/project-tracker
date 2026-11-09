@@ -37,7 +37,7 @@ const TitleRow = ({ status }: { status?: TeamStatus }) => (
         before 5.4 renders no link. */}
     {status?.daily && (
       <Link to={getRouteDaily()}>
-        <CarryOutOutlined /> Daily: {status.daily.posted} of {status.daily.expected} posted
+        <CarryOutOutlined aria-hidden /> Daily: {status.daily.posted} of {status.daily.expected} posted
       </Link>
     )}
   </Flex>
