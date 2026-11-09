@@ -89,6 +89,8 @@ const member = {
   avatar_color: null,
 } as User
 
+const lead = { ...member, id: 1, username: 'lead', name: 'Lead', role: 'lead' } as User
+
 const fetchMock = vi.fn()
 const requests: string[] = []
 // Answers the last 'held' GET /phases/{num} (a reply the test releases when it wants).
@@ -136,7 +138,7 @@ const renderPage = (url: string, replies: Reply | Reply[] = phase()) => {
     if (path === '/users') return json(200, [])
     return json(404, { detail: 'nope', code: 'not_found' })
   })
-  const view = render(
+  const tree = () => (
     <Provider store={store}>
       <MemoryRouter initialEntries={[url]}>
         <App>
@@ -146,9 +148,16 @@ const renderPage = (url: string, replies: Reply | Reply[] = phase()) => {
           </Routes>
         </App>
       </MemoryRouter>
-    </Provider>,
+    </Provider>
   )
-  return Object.assign(view, { store })
+  const view = render(tree())
+  // A new mount of the page against the same store (the cache entry survives the unmount for
+  // `keepUnusedDataFor`), as when the user navigates away and back.
+  const remount = () => {
+    view.unmount()
+    return render(tree())
+  }
+  return Object.assign(view, { store, remount })
 }
 
 const phaseRequests = () => requests.filter((p) => p.startsWith('/phases'))
@@ -270,6 +279,32 @@ describe('PhasePage', () => {
     await waitFor(() => expect(heading()).not.toBeNull())
     expect(screen.queryByText('No phase 5')).toBeNull()
     expect(phaseRequests()).toHaveLength(4)
+  })
+
+  it('shows the 404 on a remount while the cached error is still the 404', async () => {
+    // The lead's view, so the status Select and Edit phase would show with the stale phase.
+    const { store, remount } = renderPage('/roadmap/5', [phase(), 404, 'held'])
+    store.dispatch(setUser(lead))
+    const heading = () => screen.queryByRole('heading', { level: 3, name: '5 · Каналы и сообщения' })
+    await waitFor(() => expect(heading()).not.toBeNull())
+    expect(screen.getByRole('combobox')).toBeInTheDocument()
+    store.dispatch(rtkApi.util.invalidateTags([{ type: 'Phase', id: '5' }]))
+    expect(await screen.findByText('No phase 5')).toBeInTheDocument()
+
+    // A focus refetch starts and does not answer; the user leaves and comes back meanwhile. The
+    // new mount has no memory of the 404, but the cache still holds it as its last error, next to
+    // the old phase, while the request runs.
+    store.dispatch(rtkApi.util.invalidateTags([{ type: 'Phase', id: '5' }]))
+    await waitFor(() => expect(phaseRequests()).toHaveLength(3))
+    remount()
+    expect(screen.getByText('No phase 5')).toBeInTheDocument()
+    expect(heading()).toBeNull()
+    expect(screen.queryByRole('combobox')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Edit phase' })).toBeNull()
+    await new Promise((r) => setTimeout(r, 20))
+    expect(screen.getByText('No phase 5')).toBeInTheDocument()
+    expect(heading()).toBeNull()
+    expect(document.title).toBe('Before')
   })
 
   it('keeps the cached phase with a warning when a refetch fails for another reason', async () => {
