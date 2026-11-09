@@ -161,7 +161,8 @@ export const WipLimitsControl = ({ people }: Props) => {
 interface LeadCardProps {
   settings: TeamSettings
   people: Person[]
-  reload: () => PromiseLike<{ data?: TeamSettings }>
+  /** RTK Query's `refetch`: on a failed read its answer still carries the last good `data`. */
+  reload: () => PromiseLike<{ data?: TeamSettings; isSuccess: boolean; error?: unknown }>
 }
 
 const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
@@ -241,11 +242,15 @@ const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
     setRowErrors({})
   }
 
+  // Only a successful read replaces the form: a failed one still carries the cached `data` (the
+  // answer the server just refused), so the staged values and the stale alert stay.
   const reloadLimits = async () => {
     const r = await reload()
-    if (r.data) {
+    if (r.isSuccess && r.data) {
       adopt(r.data)
       setStale(false)
+    } else {
+      message.error(errorMessage(getErrorCode(r.error)))
     }
   }
 

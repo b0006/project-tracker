@@ -305,6 +305,32 @@ describe('WipLimitsControl', () => {
     expect(saveButton()).toBeDisabled()
   })
 
+  it('keeps the staged values and the stale alert when Reload limits fails', async () => {
+    let failGet = false
+    serve((path, method) => {
+      if (path !== '/team/settings') return undefined
+      if (method === 'PATCH') {
+        return json(409, { detail: 'stale', code: 'stale_settings', revision: 2 })
+      }
+      return failGet ? json(500, { detail: 'boom' }) : json(200, settings())
+    })
+    renderControl('lead')
+    await screen.findByLabelText('Per person')
+    type('Review queue', '8')
+    failGet = true
+    fireEvent.click(saveButton())
+    const stale = 'Someone changed the limits. Reload to see the latest.'
+    expect(await screen.findByText(stale)).toBeInTheDocument()
+
+    const before = settingsGets()
+    fireEvent.click(screen.getByRole('button', { name: 'Reload limits' }))
+    await waitFor(() => expect(settingsGets()).toBeGreaterThan(before))
+    expect(await screen.findByText('Something went wrong. Try again.')).toBeInTheDocument()
+    expect(screen.getByText(stale)).toBeInTheDocument()
+    expect(screen.getByLabelText('Review queue')).toHaveValue('8')
+    expect(saveButton()).toBeEnabled()
+  })
+
   it('puts invalid_wip_limit under the field it names, with the client range', async () => {
     serve((path, method) =>
       path === '/team/settings' && method === 'PATCH'
