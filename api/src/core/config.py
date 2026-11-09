@@ -161,6 +161,9 @@ class Settings(BaseSettings):
     # Team days a ticket named in a daily's Blocker field stays flagged on the team views
     # (D-14): today plus the previous team days, so 2 = today and yesterday. Computed on read.
     DAILY_BLOCKER_WINDOW_DAYS: int = Field(2, ge=1, le=14)
+    # The worker's weekday `daily_reminder` bell notice at `DAILY_DUE_TIME` for members with no
+    # post that day (D-16): the lead switches the 13:00 bell off without a UI.
+    DAILY_REMINDER_ENABLED: bool = True
 
     # --- Background worker (`python -m src.worker`, D-02) ---
     # Seconds between ticks: short enough that the week closes and the inbox drains promptly,

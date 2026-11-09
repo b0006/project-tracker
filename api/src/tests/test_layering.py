@@ -132,10 +132,15 @@ def test_the_writer_rule_sees_the_notice_writer():
     assert not _constructs(tree, {"ActivityEvent"})
 
 
-# The CHECK that lets a notice have no ticket event (model, migration 0015, and through
-# `create_all` the test DB that conftest builds).
+# The CHECK that lets a notice have no ticket event (model, the flow migration `*_daily.py`, and
+# through `create_all` the test DB that conftest builds). Found by its slug, so the D-27 renumber
+# touches only the migration file.
 _EVENTLESS_CHECK = "ck_notifications_event_or_reminder"
-MIGRATION_0015 = SRC.parent / "alembic" / "versions" / "0015_signin.py"
+
+
+def _flow_migration_path() -> Path:
+    (path,) = sorted((SRC.parent / "alembic" / "versions").glob("*_daily.py"))
+    return path
 
 
 def _model_check_text() -> str:
@@ -151,21 +156,22 @@ def _model_check_text() -> str:
 
 
 def test_eventless_reasons_mirror_the_notifications_check():
-    """D-21, T-05.1-48: `notify_user` accepts exactly the reasons the DB lets through without an
-    event, so neither can drift: a reason the service sends but the CHECK refuses would fail at
-    flush, and a reason the CHECK allows but the service refuses is a hole for hand-written rows."""
+    """D-21, D-16, T-05.1-48: `notify_user` accepts exactly the reasons the DB lets through
+    without an event, so neither can drift: a reason the service sends but the CHECK refuses would
+    fail at flush, and a reason the CHECK allows but the service refuses is a hole for
+    hand-written rows."""
     from src.services.notification_service import EVENTLESS_REASONS
 
     reasons = set(re.findall(r"'([^']*)'", _model_check_text()))
     assert reasons == set(EVENTLESS_REASONS)
-    assert reasons == {"report_reminder", "member_joined"}
+    assert reasons == {"report_reminder", "member_joined", "daily_reminder"}
 
 
-def test_the_model_check_is_the_migration_0015_check():
-    """The model (and so the conftest `create_all` schema) carries migration 0015's CHECK text."""
-    spec = importlib.util.spec_from_file_location("migration_0015", MIGRATION_0015)
+def test_the_model_check_is_the_flow_migration_check():
+    """The model (and so the conftest `create_all` schema) carries the flow migration's CHECK."""
+    spec = importlib.util.spec_from_file_location("flow_migration", _flow_migration_path())
     assert spec is not None and spec.loader is not None
     migration = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(migration)
     assert migration._NOTIFICATIONS_CHECK == _EVENTLESS_CHECK
-    assert _model_check_text() == migration._CHECK_0015
+    assert _model_check_text() == migration._CHECK_DAILY

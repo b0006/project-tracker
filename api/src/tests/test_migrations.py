@@ -1344,15 +1344,65 @@ _INSERT_DAILY_TICKET = (
 )
 
 
+_FLOW_NOTE_COLUMNS = "id, user_id, event_id, reason, link, subject_user_id, read_at, created_at"
+
+
+def _notification_fks(db: Path) -> set[tuple]:
+    """(table, from, to, on_delete) of each notifications FK. A set: the batch rebuild may
+    write the FKs in another order (the subprocess's hash seed), which changes the PRAGMA ids."""
+    return {(r[2], r[3], r[4], r[6]) for r in _q(db, "PRAGMA foreign_key_list(notifications)")}
+
+
+def _seed_flow_notifications(db: Path) -> None:
+    """A ticket notification, a report reminder and a member_joined notice (users 1 and 2)."""
+    _exec(
+        db,
+        (_INSERT_USER, ("zed", "Zed")),
+        (
+            "INSERT INTO activity_events (ticket_id, actor_id, kind, payload_json, created_at) "
+            "VALUES (1, 1, 'CREATE', '{}', datetime('now'))",
+            (),
+        ),
+        (_INSERT_NOTE, (2, 1, "assigned")),
+        ("UPDATE notifications SET read_at = datetime('now') WHERE user_id = 2", ()),
+        (_INSERT_EVENTLESS, (2, "report_reminder", "/report", None)),
+        (_INSERT_EVENTLESS, (1, "member_joined", "/users?user=2", 2)),
+    )
+
+
 def test_flow_migration_upgrade_keeps_rows_and_adds_the_flow_schema(db: Path):
     _ok(db, "upgrade", FLOW_PREV)
     _exec(db, (_INSERT_USER, ("andrew", "Andrew")), (_INSERT_TICKET, ("Kept ticket",)))
+    _seed_flow_notifications(db)
     before = _q(db, "SELECT id, title, body_md, area, status, reporter_id FROM tickets")
+    notes = _q(db, f"SELECT {_FLOW_NOTE_COLUMNS} FROM notifications ORDER BY id")
+    fks = _notification_fks(db)
     triggers = _names(db, "trigger")
 
     _ok(db, "upgrade", HEAD)
 
     assert _version(db) == HEAD
+    # notifications is rebuilt for the widened CHECK (D-16): every row, column, index and FK
+    # cascade survives.
+    assert _q(db, f"SELECT {_FLOW_NOTE_COLUMNS} FROM notifications ORDER BY id") == notes
+    assert "subject_user_id" in _columns(db, "notifications")
+    assert _names(db, "index") >= NOTIFICATION_INDEXES
+    assert (
+        _notification_fks(db)
+        == fks
+        == {
+            ("users", "user_id", "id", "CASCADE"),
+            ("activity_events", "event_id", "id", "CASCADE"),
+            ("users", "subject_user_id", "id", "SET NULL"),
+        }
+    )
+    # The third event-less reason is accepted; any other reason still needs an event.
+    _exec(db, (_INSERT_EVENTLESS, (2, "daily_reminder", "/daily", None)))
+    assert _q(
+        db, "SELECT user_id, event_id, link FROM notifications WHERE reason = 'daily_reminder'"
+    ) == [(2, None, "/daily")]
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        _exec(db, (_INSERT_EVENTLESS, (2, "watching", None, None)))
     assert _q(db, "SELECT id, title, body_md, area, status, reporter_id FROM tickets") == before
     assert _names(db, "trigger") == triggers | FLOW_TRIGGERS
     assert _names(db, "trigger") >= ALL_TRIGGERS | APPEND_ONLY_TRIGGERS | DOCS_TRIGGERS
@@ -1423,6 +1473,12 @@ def test_flow_migration_upgrade_keeps_rows_and_adds_the_flow_schema(db: Path):
     finally:
         con.close()
     assert _q(db, "SELECT post_id, ticket_id, section FROM daily_post_tickets") == [(1, 2, "help")]
+    # The rebuilt notifications keep their cascade: the ticket's event and its notice went too.
+    assert _q(db, "SELECT reason FROM notifications ORDER BY id") == [
+        ("report_reminder",),
+        ("member_joined",),
+        ("daily_reminder",),
+    ]
     assert _q(db, "SELECT id, day FROM daily_posts ORDER BY id") == [
         (1, "2026-11-10"),
         (2, "2026-11-11"),
@@ -1440,6 +1496,8 @@ def test_flow_migration_downgrade_drops_only_the_flow_schema(db: Path):
         (_INSERT_DAILY, ("2026-11-10",)),
         (_INSERT_DAILY_TICKET, (1, 1, "blocker")),
     )
+    _seed_flow_notifications(db)
+    _exec(db, (_INSERT_EVENTLESS, (2, "daily_reminder", "/daily", None)))
     triggers = _names(db, "trigger")
 
     _ok(db, "downgrade", FLOW_PREV)
@@ -1451,6 +1509,16 @@ def test_flow_migration_downgrade_drops_only_the_flow_schema(db: Path):
     assert _names(db, "trigger") == triggers - FLOW_TRIGGERS
     assert _q(db, "SELECT id, title FROM tickets") == [(1, "Kept ticket")]
     assert _q(db, "SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH 'Kept'") == [(1,)]
+    # Only the daily_reminder rows go; the previous CHECK is back and refuses a new one.
+    assert _q(db, "SELECT user_id, event_id, reason, link FROM notifications ORDER BY id") == [
+        (2, 1, "assigned", None),
+        (2, None, "report_reminder", "/report"),
+        (1, None, "member_joined", "/users?user=2"),
+    ]
+    assert "subject_user_id" in _columns(db, "notifications")
+    assert _names(db, "index") >= NOTIFICATION_INDEXES
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        _exec(db, (_INSERT_EVENTLESS, (2, "daily_reminder", "/daily", None)))
 
     _ok(db, "upgrade", HEAD)
     assert _version(db) == HEAD

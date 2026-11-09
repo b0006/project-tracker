@@ -26,10 +26,18 @@ D-01, D-01a, D-01b, D-01c, D-08 and D-27.
   re-parsing (ix_daily_post_tickets_ticket_section). Both FKs ON DELETE CASCADE: deleting a
   ticket removes its link rows and keeps the post, whose key then reads as plain text.
 
-This file is the whole Phase 5.4 schema: a later plan of the phase widens the notifications
-CHECK in this same unreleased file, and only the D-27 rebase renumbers
-it. It never rebuilds `tickets` or `comments` (no batch mode anywhere), so their FTS triggers
-survive.
+- notifications: the same-named CHECK ck_notifications_event_or_reminder is widened to
+  `event_id IS NOT NULL OR reason IN ('report_reminder', 'member_joined', 'daily_reminder')`: the
+  13:00 bell reminder for a member who has not posted today's daily is the third event-less reason
+  (D-16). The table is rebuilt in batch mode the way 0015 did (allowed there only, as in 0012 and
+  0015: no FTS, no triggers, nothing references it), which needs foreign keys off, as
+  `alembic/env.py` runs them. Every row, `subject_user_id`, the three ix_notifications_* indexes
+  and the FK cascades survive. The downgrade deletes the `daily_reminder` rows first and restores
+  the previous CHECK.
+
+This file is the whole Phase 5.4 schema, and only the D-27 rebase renumbers it. `notifications` is
+the only table it rebuilds: it never rebuilds `tickets` or `comments` (no batch mode on them), so
+their FTS triggers survive.
 
 Timestamps are DateTime(timezone=True); the models wrap them in UTCDateTime. No app import.
 
@@ -50,6 +58,28 @@ revision: str = "0017"
 down_revision: str | None = "0016"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
+
+_NOTIFICATIONS_CHECK = "ck_notifications_event_or_reminder"
+# _CHECK_PREV must equal the CHECK text at the down revision, and _CHECK_DAILY must keep every
+# reason it has.
+_CHECK_PREV = "event_id IS NOT NULL OR reason IN ('report_reminder', 'member_joined')"
+_CHECK_DAILY = (
+    "event_id IS NOT NULL OR reason IN ('report_reminder', 'member_joined', 'daily_reminder')"
+)
+# D-27: once rebased onto Phase 6 (which makes notifications AUTOINCREMENT for its Telegram
+# watermark) set this to {"sqlite_autoincrement": True}; a batch rebuild without it silently drops
+# AUTOINCREMENT (RESEARCH Pitfall 1).
+_NOTIFICATIONS_TABLE_KWARGS: dict = {}
+
+
+def _rebuild_notifications(check: str) -> None:
+    """Rebuild `notifications` (the 0015 way) with the event-or-reminder CHECK set to `check`.
+    Rows, columns, indexes and FK cascades survive; the CHECK keeps its name."""
+    with op.batch_alter_table(
+        "notifications", recreate="always", table_kwargs=_NOTIFICATIONS_TABLE_KWARGS
+    ) as b:
+        b.drop_constraint(_NOTIFICATIONS_CHECK, type_="check")
+        b.create_check_constraint(_NOTIFICATIONS_CHECK, check)
 
 
 def upgrade() -> None:
@@ -149,9 +179,13 @@ def upgrade() -> None:
     op.create_index(
         "ix_daily_post_tickets_ticket_section", "daily_post_tickets", ["ticket_id", "section"]
     )
+    # Existing rows survive the rebuild (0015 precedent); the CHECK keeps its name.
+    _rebuild_notifications(_CHECK_DAILY)
 
 
 def downgrade() -> None:
+    op.execute("DELETE FROM notifications WHERE reason = 'daily_reminder'")
+    _rebuild_notifications(_CHECK_PREV)
     op.drop_index("ix_daily_post_tickets_ticket_section", table_name="daily_post_tickets")
     op.drop_table("daily_post_tickets")
     op.drop_index("ix_daily_posts_day", table_name="daily_posts")

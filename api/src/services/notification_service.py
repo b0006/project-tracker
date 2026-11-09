@@ -3,13 +3,16 @@
 This module and `services/event_logger.py` are the only places that construct `Notification` rows
 (`test_layering.py` enforces it). `log_event` stays ticket-only: every ticket change still fans out
 through it. `notify_user` writes a single notice with no event behind it and a `link` the bell
-opens instead. Two event-less reasons exist:
+opens instead. Three event-less reasons exist:
 
 - `report_reminder`: the Friday report reminder (link `/report`);
 - `member_joined`: the leads' notice that someone registered themselves (link `/users?user=<id>`,
-  with `subject_user_id` naming who), sent by `notify_leads_member_joined`.
+  with `subject_user_id` naming who), sent by `notify_leads_member_joined`;
+- `daily_reminder`: the 13:00 `TEAM_TZ` weekday nudge to a member with no daily post that day
+  (link `/daily`, D-16), sent by the worker's `daily_reminder` job.
 
-The `notifications` CHECK (migration 0014) allows a NULL `event_id` only for these two reasons;
+The `notifications` CHECK (the flow migration `*_daily.py`) allows a NULL `event_id` only for
+these three reasons;
 `notify_user` refuses any other reason with `ValueError` first, so app code never trips the CHECK.
 Flush only: the caller (a REST handler, MCP tool, CLI command or the worker job) commits.
 """
@@ -23,10 +26,12 @@ from ..models import Notification, User
 
 REPORT_REMINDER = "report_reminder"
 MEMBER_JOINED = "member_joined"
+DAILY_REMINDER = "daily_reminder"
 
 # The reasons a notice without a ticket event may carry. Mirrors the CHECK
-# ck_notifications_event_or_reminder in migration 0014 (`test_layering.py` locks the two together).
-EVENTLESS_REASONS = frozenset({REPORT_REMINDER, MEMBER_JOINED})
+# ck_notifications_event_or_reminder in the flow migration `*_daily.py` (`test_layering.py` locks
+# the two together).
+EVENTLESS_REASONS = frozenset({REPORT_REMINDER, MEMBER_JOINED, DAILY_REMINDER})
 
 
 async def notify_user(

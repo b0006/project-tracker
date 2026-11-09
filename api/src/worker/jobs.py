@@ -1,6 +1,6 @@
 """The scheduled jobs' bodies (D-05, D-06, D-09, D-22, D-23).
 
-DB jobs (`friday_drafts`, `prune`) run inside the scheduler's claim transaction and only flush;
+DB jobs (`friday_drafts`, `daily_reminder`, `prune`) run inside the scheduler's claim transaction and only flush;
 `scheduler.run_due` commits the claim and the work together, or rolls both back.
 
 Network jobs (`github_reconcile`, `github_delivery_sweep`) get the session factory instead: the
@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,6 +22,7 @@ from ..integrations.github_client import GitHubClient
 from ..models import (
     AuthLink,
     Cycle,
+    DailyPost,
     GithubDelivery,
     OutboundEmail,
     ScheduledRun,
@@ -29,7 +30,7 @@ from ..models import (
 )
 from ..services import notification_service, report_service
 from ..services.authz import SYSTEM
-from ..services.notification_service import REPORT_REMINDER
+from ..services.notification_service import DAILY_REMINDER, REPORT_REMINDER
 from . import runners
 from .runners import SessionFactory
 
@@ -74,6 +75,22 @@ async def friday_drafts(db: AsyncSession, *, cycle: Cycle, now: datetime) -> Non
             continue
         await notification_service.notify_user(
             db, user_id=user.id, reason=REPORT_REMINDER, link=link
+        )
+
+
+async def daily_reminder(db: AsyncSession, *, day: date, now: datetime) -> None:
+    """A weekday once `DAILY_DUE_TIME` has passed (D-16): one `daily_reminder` bell notice (link
+    `/daily`) for each active roster member with no daily post on `day`. Leads are never reminded,
+    and neither is the built-in GitHub account. A post saved later keeps the notice. Flush only."""
+    posted = set(
+        (await db.execute(select(DailyPost.user_id).where(DailyPost.day == day))).scalars().all()
+    )
+    for user in await report_service._active_users(db, "member"):
+        # Belt and braces: the roster already leaves the system user out (D-18).
+        if user.is_system or user.id in posted:
+            continue
+        await notification_service.notify_user(
+            db, user_id=user.id, reason=DAILY_REMINDER, link="/daily"
         )
 
 

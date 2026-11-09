@@ -15,6 +15,7 @@ import pytest
 import time_machine
 from sqlalchemy import select, text
 
+from src.core.config import settings
 from src.core.db import SessionLocal
 from src.models import Cycle, Notification, ScheduledRun, User, WeeklyReport
 from src.services import cycle_service, report_service, user_service
@@ -28,6 +29,13 @@ JUST_BEFORE = datetime(2026, 11, 13, 11, 59, 59, tzinfo=UTC)  # Friday 14:59:59 
 FRIDAY_DUE = datetime(2026, 11, 13, 12, tzinfo=UTC)  # Friday 15:00:00 MSK
 FRIDAY_LATER = datetime(2026, 11, 13, 12, 30, tzinfo=UTC)
 MONDAY_W47 = datetime(2026, 11, 16, 7, tzinfo=UTC)  # 10:00 MSK
+
+
+@pytest.fixture(autouse=True)
+def _no_daily_reminder(monkeypatch):
+    """Friday 15:00 is past 13:00 too: the daily reminder (tested in `test_daily_reminder.py`)
+    would add its own bell notices beside the report reminders these tests count."""
+    monkeypatch.setattr(settings, "DAILY_REMINDER_ENABLED", False)
 
 
 async def _run(now: datetime) -> list[scheduler.RunOutcome]:

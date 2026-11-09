@@ -21,7 +21,9 @@ Reclaims and retries count as attempts, so a job that keeps crashing the worker 
 three. While a network job runs, `keepalive` (the loop's heartbeat writer) is called every
 `KEEPALIVE_SECONDS`, so a 10-minute nightly reconcile does not make the worker look dead.
 
-Jobs: `friday_drafts` (period = cycle key), `prune` (period = `TEAM_TZ` date),
+Jobs: `friday_drafts` (period = cycle key), `daily_reminder` (period = today's `TEAM_TZ` date on
+a weekday once `DAILY_DUE_TIME` has passed, never another day, and none while
+`DAILY_REMINDER_ENABLED` is off), `prune` (period = `TEAM_TZ` date),
 `github_reconcile` (period = `TEAM_TZ` date, due from 03:00, only with a token) and
 `github_delivery_sweep` (period = UTC half-hour like `2026-11-08T03:30Z`, only with a token,
 `GITHUB_HOOK_ID` and `GITHUB_HOOK_SCOPE`) and `docs_sync` (period = the docs bundle key,
@@ -32,7 +34,8 @@ pages' sections from their current versions, so an outline change reaches them t
 
 Catch-up: `friday_drafts` is due for the active cycle from its Friday 15:00 `TEAM_TZ` and for
 the previous week's cycle (an existing row, never created), so a worker that was down on Friday
-runs the job once on Monday. Older weeks are never caught up.
+runs the job once on Monday. Older weeks are never caught up. `daily_reminder` catches up only
+within the same team day: a run on a later day never reminds for an earlier one (stale period).
 
 Only UTC instants are bound in WHERE clauses; `now` always comes from the caller.
 """
@@ -140,6 +143,25 @@ async def _run_friday(db: AsyncSession, *, period_key: str, now: datetime) -> No
     await jobs.friday_drafts(db, cycle=cycle, now=now)
 
 
+async def _daily_reminder_keys(_db: AsyncSession, now: datetime) -> list[str]:
+    """Today's `TEAM_TZ` date on weekdays once `DAILY_DUE_TIME` has passed (D-16); never another
+    day, so a worker that was down overnight never reminds for yesterday (stale period). Nothing
+    while `DAILY_REMINDER_ENABLED` is off."""
+    if not settings.DAILY_REMINDER_ENABLED:
+        return []
+    local = now.astimezone(cycle_service._tz())
+    if local.weekday() >= 5 or local.time() < settings.daily_due_time:
+        return []
+    return [local.date().isoformat()]
+
+
+async def _run_daily_reminder(db: AsyncSession, *, period_key: str, now: datetime) -> None:
+    today = now.astimezone(cycle_service._tz()).date()
+    if period_key != today.isoformat():  # a stale period does nothing
+        return
+    await jobs.daily_reminder(db, day=today, now=now)
+
+
 async def _today_key(_db: AsyncSession, now: datetime) -> list[str]:
     """One period per `TEAM_TZ` day (`2026-11-13`), due at any time of that day."""
     return [now.astimezone(cycle_service._tz()).date().isoformat()]
@@ -212,6 +234,9 @@ async def _run_docs_sync(db: AsyncSession, *, period_key: str, now: datetime) ->
 JOBS: dict[str, Job] = {
     "friday_drafts": Job(
         name="friday_drafts", kind="db", run=_run_friday, periods=_friday_period_keys
+    ),
+    "daily_reminder": Job(
+        name="daily_reminder", kind="db", run=_run_daily_reminder, periods=_daily_reminder_keys
     ),
     "prune": Job(name="prune", kind="db", run=_run_prune, periods=_today_key),
     "github_reconcile": Job(
