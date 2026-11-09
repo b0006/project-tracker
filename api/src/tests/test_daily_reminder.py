@@ -115,7 +115,8 @@ async def test_never_at_the_weekend(alice, now):
 async def test_switched_off_sends_nothing(alice, monkeypatch):
     monkeypatch.setattr(settings, "DAILY_REMINDER_ENABLED", False)
     afternoon = datetime(2026, 11, 10, 12, tzinfo=UTC)  # Tuesday 15:00 Moscow
-    assert await _keys(afternoon) == []
+    # The off switch is the job's `enabled`, which `run_due` checks before the periods.
+    assert scheduler.JOBS["daily_reminder"].enabled(None) is False
     assert await _run(afternoon) == []
     assert await _reminders() == []
 

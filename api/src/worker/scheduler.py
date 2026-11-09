@@ -22,8 +22,8 @@ three. While a network job runs, `keepalive` (the loop's heartbeat writer) is ca
 `KEEPALIVE_SECONDS`, so a 10-minute nightly reconcile does not make the worker look dead.
 
 Jobs: `friday_drafts` (period = cycle key), `daily_reminder` (period = today's `TEAM_TZ` date on
-a weekday once `DAILY_DUE_TIME` has passed, never another day, and none while
-`DAILY_REMINDER_ENABLED` is off), `prune` (period = `TEAM_TZ` date),
+a weekday once `DAILY_DUE_TIME` has passed, never another day; not run at all while
+`DAILY_REMINDER_ENABLED` is off, through its `enabled`), `prune` (period = `TEAM_TZ` date),
 `github_reconcile` (period = `TEAM_TZ` date, due from 03:00, only with a token) and
 `github_delivery_sweep` (period = UTC half-hour like `2026-11-08T03:30Z`, only with a token,
 `GITHUB_HOOK_ID` and `GITHUB_HOOK_SCOPE`) and `docs_sync` (period = the docs bundle key,
@@ -146,10 +146,8 @@ async def _run_friday(db: AsyncSession, *, period_key: str, now: datetime) -> No
 
 async def _daily_reminder_keys(_db: AsyncSession, now: datetime) -> list[str]:
     """Today's `TEAM_TZ` date on weekdays once `DAILY_DUE_TIME` has passed (D-16); never another
-    day, so a worker that was down overnight never reminds for yesterday (stale period). Nothing
-    while `DAILY_REMINDER_ENABLED` is off."""
-    if not settings.DAILY_REMINDER_ENABLED:
-        return []
+    day, so a worker that was down overnight never reminds for yesterday (stale period). The
+    off switch is the job's `enabled` (`_daily_reminder_on`), which `run_due` checks first."""
     local = now.astimezone(cycle_service._tz())
     if local.weekday() >= 5 or local.time() < settings.daily_due_time:
         return []
@@ -197,6 +195,8 @@ def _has_hook(client: Any) -> bool:
 
 
 def _daily_reminder_on(_client: Any) -> bool:
+    """The one runtime check of `DAILY_REMINDER_ENABLED` (`run_due` skips the job when it is
+    off). `github_service._off_reason` reads the same setting only to label the jobs view."""
     return settings.DAILY_REMINDER_ENABLED
 
 
