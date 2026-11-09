@@ -194,11 +194,21 @@ describe('WipHistoryPopover', () => {
     openHistory()
     const dialog = await screen.findByRole('dialog', { name: 'WIP limit history' })
     await waitFor(() => expect(dialog).toHaveFocus())
+    const focus = vi.spyOn(link, 'focus')
     // A click on the page background: focus drops to <body> as the panel hides.
     fireEvent.mouseDown(document.body)
     dialog.blur()
     await waitFor(() => expect(link).toHaveAttribute('aria-expanded', 'false'))
     await waitFor(() => expect(link).toHaveFocus())
+    // R3 IN-04: without scrolling the page back to the link.
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true })
+  })
+
+  it('is aria-modal while open, since Tab stays inside it (R3 IN-04)', async () => {
+    renderPopover([change(1, 'wip_review_limit', 5, 6)])
+    openHistory()
+    const dialog = await screen.findByRole('dialog', { name: 'WIP limit history' })
+    expect(dialog).toHaveAttribute('aria-modal', 'true')
   })
 
   it('leaves focus on another control an outside click focused', async () => {

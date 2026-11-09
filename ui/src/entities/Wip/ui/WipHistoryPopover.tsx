@@ -75,14 +75,19 @@ interface Props {
  * (`min(400px, 100vw - 32px)` wide, 320px tall with its own scroll). Names are React text only.
  * Focus (UI-SPEC §12): the panel takes it on open; Tab and Shift+Tab stay inside it while it is
  * open (the content is a portal at the end of <body>, so the browser's Tab order would leave the
- * page); Esc, an outside click and a second click on the link close it, and focus goes back to
- * the link unless the click put it on another control.
+ * page), so it is `aria-modal` while open; Esc, an outside click and a second click on the link
+ * close it, and focus goes back to the link (without scrolling the page) unless the click put it
+ * on another control.
  */
 export const WipHistoryPopover = ({ history, trigger = 'History' }: Props) => {
   const screens = Grid.useBreakpoint()
   const [open, setOpen] = useState(false)
   const link = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
+  // The focus check after a close; cleared if the popover unmounts first.
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(closeTimer.current), [])
+  const focusLink = () => link.current?.focus({ preventScroll: true })
 
   // The content is a portal at the end of <body>: focus it on open, so a keyboard user lands in
   // it and can scroll it with the arrow keys (UI-SPEC §12).
@@ -97,7 +102,7 @@ export const WipHistoryPopover = ({ history, trigger = 'History' }: Props) => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setOpen(false)
-        link.current?.focus()
+        focusLink()
         return
       }
       const box = panel.current
@@ -124,10 +129,11 @@ export const WipHistoryPopover = ({ history, trigger = 'History' }: Props) => {
   const onOpenChange = (next: boolean) => {
     setOpen(next)
     if (next) return
-    setTimeout(() => {
+    clearTimeout(closeTimer.current)
+    closeTimer.current = setTimeout(() => {
       const active = document.activeElement
       const lost = !active || active === document.body || panel.current?.contains(active)
-      if (lost) link.current?.focus()
+      if (lost) focusLink()
     }, 0)
   }
 
@@ -135,6 +141,8 @@ export const WipHistoryPopover = ({ history, trigger = 'History' }: Props) => {
     <div
       ref={panel}
       role="dialog"
+      // Tab stays inside while it is open (the trap above), so it behaves modally.
+      aria-modal="true"
       aria-label="WIP limit history"
       tabIndex={-1}
       style={{
