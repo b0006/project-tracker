@@ -76,12 +76,13 @@ export const getRoutePhase = (num: string) => `${RoutePaths.roadmap}/${encodeURI
 // The ТЗ coverage page (05.3, D-13), for everyone, with its URL state: the scope (`all`; absent =
 // required) and the Items filters. Built through URLSearchParams, so every value is encoded and
 // can never add parameters (CR-UI-01); only the values given are set, booleans as `1`. The page
-// still validates every param it reads.
+// still validates every param it reads. `status` is one of the four ТЗ statuses (a literal union:
+// `shared` imports no entity), so a typo is a type error, not a link to the unfiltered list.
 export const getRouteTz = (
   params: {
     scope?: 'all'
     section?: string
-    status?: string
+    status?: 'NOT_STARTED' | 'IN_PROGRESS' | 'DONE' | 'DROPPED'
     uncovered?: boolean
     differs?: boolean
     q?: string
