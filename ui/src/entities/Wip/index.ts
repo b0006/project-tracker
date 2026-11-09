@@ -23,3 +23,4 @@ export {
 } from './model/limits'
 export { wipLimitsSentence } from './lib/wipLimitsSentence'
 export { WipHistoryPopover } from './ui/WipHistoryPopover'
+export { ReviewQueueAlert } from './ui/ReviewQueueAlert'

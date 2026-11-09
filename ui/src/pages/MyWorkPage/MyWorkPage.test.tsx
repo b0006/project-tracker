@@ -43,6 +43,17 @@ const ticket = (id: number, title: string, over: Record<string, unknown> = {}) =
   ...over,
 })
 
+// `/me/work` `wip` (05.4-05): the env defaults, nobody over, the review queue below its limit.
+const LIMITS = { person: 1, blocked_extra: 1, person_with_blocked: 2, review: 5 }
+const wip = (
+  me: Partial<{ count: number; limit: number; over: boolean }> = {},
+  review: Partial<{ count: number; limit: number; full: boolean; over: boolean }> = {},
+) => ({
+  limits: LIMITS,
+  me: { count: 1, limit: 1, over: false, ...me },
+  review: { count: 2, limit: 5, full: false, over: false, ...review },
+})
+
 const myWork = (over: Record<string, unknown> = {}) => ({
   today: '2026-11-12',
   cycle: W46,
@@ -56,6 +67,7 @@ const myWork = (over: Record<string, unknown> = {}) => ({
   reviews: [],
   report: { status: 'not_started', cycle_key: '2026-W46', updated_at: null, submitted_at: null },
   cycle_progress: { ...W46, done: 12, total: 30 },
+  wip: wip(),
   ...over,
 })
 
@@ -471,5 +483,33 @@ describe('MyWorkPage: refetch on focus', () => {
     await waitFor(() => expect(workGets()).toBe(1))
     store.dispatch(rtkApi.internalActions.onFocus())
     await waitFor(() => expect(workGets()).toBe(2))
+  })
+})
+
+describe('MyWorkPage: WIP banners (D-07, UI-SPEC §9, U8, U9)', () => {
+  const serveWip = (w: ReturnType<typeof wip>) =>
+    serve((path) => (path === '/me/work' ? json(200, myWork({ wip: w })) : undefined))
+
+  it('says the review queue is full right under the title, with a link to the queue', async () => {
+    serveWip(wip({}, { count: 5, full: true }))
+    renderPage()
+    const banner = await screen.findByText('Review queue is full (5/5). Review first.')
+    const alert = banner.closest('.ant-alert') as HTMLElement
+    expect(alert).toHaveClass('ant-alert-warning')
+    expect(within(alert).getByRole('link', { name: 'Open review queue' })).toHaveAttribute(
+      'href',
+      '/active?status=IN_REVIEW',
+    )
+    // Right under the title row: the alert follows the row that holds the heading.
+    const titleRow = screen.getByRole('heading', { name: 'My work' }).closest('.ant-flex')
+      ?.parentElement as HTMLElement
+    expect(titleRow.nextElementSibling).toBe(alert)
+  })
+
+  it('shows no banner while the review queue is below its limit', async () => {
+    serveWip(wip())
+    renderPage()
+    await screen.findByText('Login page')
+    expect(screen.queryByText(/Review queue/)).not.toBeInTheDocument()
   })
 })

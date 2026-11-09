@@ -6,6 +6,7 @@ import { formatCycleRange } from '@/entities/Cycle'
 import { useGetDashboardQuery } from '@/entities/Dashboard'
 import { CycleProgressCard, useGetMyWorkQuery, type MyWork } from '@/entities/Team'
 import { selectUser } from '@/entities/User'
+import { ReviewQueueAlert } from '@/entities/Wip'
 import {
   MyCycleTicketsPanel,
   ReportStatusCard,
@@ -102,6 +103,9 @@ export const MyWorkPage = () => {
   return (
     <Flex vertical gap={16}>
       <TitleRow work={work} />
+      {/* Right under the title (UI-SPEC §9): the review queue first. Soft, never blocking (D-07).
+          `wip` is optional-chained so a response from a server before 5.4 renders no banner. */}
+      {work?.wip?.review && <ReviewQueueAlert review={work.wip.review} />}
       {stacked ? (
         <Flex vertical gap={16}>
           {report}

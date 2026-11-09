@@ -1,12 +1,18 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
+import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { authReducer } from '@/entities/User'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
-import { WipHistoryPopover, wipLimitsSentence, type TeamSettingsChange } from '.'
+import {
+  ReviewQueueAlert,
+  WipHistoryPopover,
+  wipLimitsSentence,
+  type TeamSettingsChange,
+} from '.'
 
 // AntD measures some components; jsdom has no ResizeObserver.
 class NoopResizeObserver {
@@ -167,5 +173,43 @@ describe('WipHistoryPopover', () => {
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
     await waitFor(() => expect(link).toHaveAttribute('aria-expanded', 'false'))
     expect(link).toHaveFocus()
+  })
+})
+
+describe('ReviewQueueAlert (D-07, UI-SPEC U8, U9)', () => {
+  const renderAlert = (count: number, limit = 5) =>
+    render(
+      <MemoryRouter>
+        <ReviewQueueAlert review={{ count, limit, full: count >= limit, over: count > limit }} />
+      </MemoryRouter>,
+    )
+
+  it('says nothing while the queue is below its limit', () => {
+    renderAlert(4)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Review queue/)).not.toBeInTheDocument()
+  })
+
+  it('says the queue is full at its limit, as a warning', () => {
+    renderAlert(5)
+    const alert = screen.getByRole('alert')
+    expect(alert).toHaveClass('ant-alert-warning')
+    expect(within(alert).getByText('Review queue is full (5/5). Review first.')).toBeInTheDocument()
+  })
+
+  it('says the queue is over its limit past it', () => {
+    renderAlert(6)
+    expect(
+      screen.getByText('Review queue is over its limit (6/5). Review first.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Review queue is full/)).not.toBeInTheDocument()
+  })
+
+  it('links to the In review list on the Active page', () => {
+    renderAlert(5)
+    expect(screen.getByRole('link', { name: 'Open review queue' })).toHaveAttribute(
+      'href',
+      '/active?status=IN_REVIEW',
+    )
   })
 })
