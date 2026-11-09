@@ -266,3 +266,207 @@ describe('EditTicketTz: linking (D-10, D-14, U17-U20, Contract 6)', () => {
     ])
   })
 })
+
+type Answer = Response | Promise<Response>
+
+describe('EditTicketTz: unlink, the cap, every state and every failure (D-10, D-14)', () => {
+  const fetchMock = vi.fn()
+  let server: ReturnType<typeof withLinks>
+  let patches: { tz_refs: string[] }[]
+  let ticketGets: number
+  let itemGets: number
+  // What the next PATCH and GET /tz/items answer; null = the default behaviour.
+  let patchAnswer: ((body: { tz_refs: string[] }) => Answer) | null
+  let itemsAnswer: (() => Answer) | null
+
+  beforeEach(() => {
+    server = withLinks([])
+    patches = []
+    ticketGets = 0
+    itemGets = 0
+    patchAnswer = null
+    itemsAnswer = null
+    fetchMock.mockReset()
+    fetchMock.mockImplementation(async (input: unknown) => {
+      const req = input as Request
+      const path = new URL(urlOf(input)).pathname.replace(/^\/api\/v1/, '')
+      if (req.method === 'PATCH' && path === '/tickets/42') {
+        const body = (await req.json()) as { tz_refs: string[] }
+        patches.push(body)
+        if (patchAnswer) return patchAnswer(body)
+        server = withLinks(body.tz_refs)
+        return json(200, server)
+      }
+      if (path === '/tickets/42') {
+        ticketGets += 1
+        return json(200, server)
+      }
+      if (path === '/tz/items') {
+        itemGets += 1
+        return itemsAnswer ? itemsAnswer() : json(200, { items: ITEMS })
+      }
+      return json(200, [])
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    setAccessToken(freshToken())
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    clearAccessToken()
+  })
+
+  const toasts = () =>
+    Array.from(document.querySelectorAll('.ant-message-notice')).map((n) => n.textContent)
+
+  it('unlinks one item: the whole list without it, with no confirm and no toast', async () => {
+    server = withLinks(['TZ-CHAT-03', 'TZ-FE-01'])
+    renderCard()
+    const unlink = await screen.findByRole('button', { name: 'Unlink TZ-CHAT-03' })
+    expect(unlink).toHaveAttribute('title', 'Unlink TZ-CHAT-03')
+    fireEvent.click(unlink)
+    await waitFor(() => expect(patches).toEqual([{ tz_refs: ['TZ-FE-01'] }]))
+    await waitFor(() =>
+      expect(screen.queryByRole('link', { name: 'TZ-CHAT-03' })).not.toBeInTheDocument(),
+    )
+    expect(screen.getByRole('link', { name: 'TZ-FE-01' })).toBeInTheDocument()
+    expect(document.querySelector('.ant-modal')).toBeNull()
+    expect(toasts()).toEqual([])
+  })
+
+  it('unlinking the last item sends [] and shows the no-links line', async () => {
+    server = withLinks(['TZ-CHAT-03'])
+    renderCard()
+    fireEvent.click(await screen.findByRole('button', { name: 'Unlink TZ-CHAT-03' }))
+    await waitFor(() => expect(patches).toEqual([{ tz_refs: [] }]))
+    expect(await screen.findByText('No ТЗ items linked yet.')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'View all on the ТЗ page' })).not.toBeInTheDocument()
+  })
+
+  it('at 30 links the picker is disabled and says why', async () => {
+    const codes = Array.from({ length: 30 }, (_, i) => `TZ-BE-${String(i + 1).padStart(2, '0')}`)
+    server = withLinks(codes)
+    renderCard()
+    expect(await screen.findByText('A ticket can link up to 30 ТЗ items.')).toBeInTheDocument()
+    await waitFor(() => expect(itemGets).toBeGreaterThan(0))
+    await waitFor(() => expect(picker()).toBeDisabled())
+    expect(document.querySelector('.ant-card-head-title')?.textContent).toBe('ТЗ30')
+  })
+
+  it('under 30 links there is no cap line', async () => {
+    server = withLinks(['TZ-CHAT-03'])
+    renderCard()
+    await screen.findByRole('link', { name: 'TZ-CHAT-03' })
+    await waitFor(() => expect(picker()).not.toBeDisabled())
+    expect(screen.queryByText('A ticket can link up to 30 ТЗ items.')).not.toBeInTheDocument()
+  })
+
+  it('while the options load the picker is loading and disabled, and the rows render', async () => {
+    server = withLinks(['TZ-CHAT-03'])
+    itemsAnswer = () => new Promise<Response>(() => {})
+    renderCard()
+    expect(await screen.findByRole('link', { name: 'TZ-CHAT-03' })).toBeInTheDocument()
+    expect(screen.getByText('Создание каналов и личных сообщений')).toBeInTheDocument()
+    expect(picker()).toBeDisabled()
+    expect(picker().closest('.ant-select')).toHaveClass('ant-select-loading')
+  })
+
+  it('when the options fail the picker is disabled and Reload ТЗ items refetches them', async () => {
+    server = withLinks(['TZ-CHAT-03'])
+    itemsAnswer = () => json(500, { detail: 'boom' })
+    renderCard()
+    const reload = await screen.findByRole('button', { name: 'Reload ТЗ items' })
+    expect(picker()).toBeDisabled()
+    expect(screen.getByText("Couldn't load ТЗ items")).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'TZ-CHAT-03' })).toBeInTheDocument()
+    const before = itemGets
+    itemsAnswer = null
+    fireEvent.click(reload)
+    await waitFor(() => expect(itemGets).toBeGreaterThan(before))
+    await waitFor(() => expect(picker()).not.toBeDisabled())
+    expect(screen.queryByRole('button', { name: 'Reload ТЗ items' })).not.toBeInTheDocument()
+  })
+
+  it('before any ТЗ import the card says so and has no picker', async () => {
+    itemsAnswer = () => json(200, { items: [] })
+    renderCard()
+    expect(
+      await screen.findByText('No ТЗ items yet. Your lead imports them on the ТЗ page.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: 'Link a ТЗ item' })).not.toBeInTheDocument()
+  })
+
+  it('while a PATCH runs the picker and every unlink button are disabled, the picker loading', async () => {
+    server = withLinks(['TZ-CHAT-03', 'TZ-FE-01'])
+    patchAnswer = () => new Promise<Response>(() => {})
+    renderCard()
+    fireEvent.click(await screen.findByRole('button', { name: 'Unlink TZ-CHAT-03' }))
+    await waitFor(() => expect(patches).toHaveLength(1))
+    await waitFor(() => expect(picker()).toBeDisabled())
+    expect(picker().closest('.ant-select')).toHaveClass('ant-select-loading')
+    expect(screen.getByRole('button', { name: 'Unlink TZ-CHAT-03' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Unlink TZ-FE-01' })).toBeDisabled()
+  })
+
+  it('unknown_tz_items toasts its line and the codes, then the ticket refetches', async () => {
+    patchAnswer = () =>
+      json(422, { detail: 'x', code: 'unknown_tz_items', codes: ['TZ-ZZ-01'] })
+    renderCard()
+    await screen.findByText('No ТЗ items linked yet.')
+    const gets = ticketGets
+    await pick('TZ-CHAT-03')
+    await waitFor(() =>
+      expect(toasts()).toEqual([
+        "Some of these ТЗ items aren't in the tracker. Reload the page and try again. TZ-ZZ-01",
+      ]),
+    )
+    await waitFor(() => expect(ticketGets).toBeGreaterThan(gets))
+    expect(screen.getByText('No ТЗ items linked yet.')).toBeInTheDocument()
+  })
+
+  it('unknown_tz_items with malformed codes toasts the line alone', async () => {
+    patchAnswer = () =>
+      json(422, { detail: 'x', code: 'unknown_tz_items', codes: [1, '<b>x</b>'] })
+    renderCard()
+    await pick('TZ-CHAT-03')
+    await waitFor(() =>
+      expect(toasts()).toEqual([
+        "Some of these ТЗ items aren't in the tracker. Reload the page and try again.",
+      ]),
+    )
+  })
+
+  it.each([
+    ['invalid_tz_refs', 422, 'A ticket can link up to 30 ТЗ items.'],
+    ['invalid_tz_code', 422, 'ТЗ codes look like TZ-CHAT-03.'],
+    [undefined, 500, 'Update failed'],
+  ])('a %s failure toasts its line and refetches the ticket', async (code, status, line) => {
+    patchAnswer = () => json(status, code ? { detail: 'x', code } : { detail: 'boom' })
+    renderCard()
+    await screen.findByText('No ТЗ items linked yet.')
+    const gets = ticketGets
+    await pick('TZ-CHAT-03')
+    await waitFor(() => expect(toasts()).toEqual([line]))
+    await waitFor(() => expect(ticketGets).toBeGreaterThan(gets))
+  })
+
+  it('renders markup in item texts, labels and error codes as text (T-05.3-28)', async () => {
+    const markup = '<img src=x onerror=alert(1)>'
+    server = withLinks([])
+    server = {
+      ...server,
+      tz_refs: ['TZ-CHAT-09'],
+      tz_items: [{ code: 'TZ-CHAT-09', section: 'CHAT', text: markup, status: 'NOT_STARTED' }],
+    }
+    itemsAnswer = () => json(200, { items: [...ITEMS, tzRow('TZ-FE-02', markup)] })
+    patchAnswer = () => json(422, { detail: 'x', code: 'unknown_tz_items', codes: [markup] })
+    renderCard()
+    const list = await screen.findByRole('list', { name: 'Linked ТЗ items' })
+    expect(within(list).getByText(markup)).toBeInTheDocument()
+    await openPicker()
+    await waitFor(() => expect(optionTexts()).toContain(`TZ-FE-02 · ${markup}`))
+    await pick('TZ-FE-02')
+    await waitFor(() => expect(toasts()[0]).toContain(markup))
+    expect(document.querySelector('img')).toBeNull()
+  })
+})
