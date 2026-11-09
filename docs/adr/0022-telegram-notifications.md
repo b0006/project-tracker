@@ -57,5 +57,5 @@ deciders: Andrew (lead), Claude
 - Cap `httpx` below 1.0 in `api/pyproject.toml` (`httpx>=0.28.0,<1`) and re-lock; the 1.0 pre-releases are an incompatible rewrite (A20, deferred: no lock change in this phase).
 - Posting to a Telegram channel (bot as admin, `channel_post` updates).
 - Give the token to the worker only: a worker-only env file (for example `/etc/ulbi-tracker/telegram.env`, root 0600, piped by the same recipe) or a non-secret "enabled" flag the worker publishes in `telegram_state` for the api (deploy review WR-06, core IN-06; deferred).
-- The UTF-16 budget probe (A11): post one part of about 4000 Cyrillic characters through the dev bot and record the result; `TELEGRAM_TEXT_BUDGET` is a setting if the budget must shrink.
+- The UTF-16 budget probe (A11): three `sendMessage` calls through the dev bot (4000 and 4097 Cyrillic characters, 2049 emoji) and the result recorded; the procedure is in `deploy/README.md` "Telegram" ("The A11 probe"). `TELEGRAM_TEXT_BUDGET` is a setting if the budget must shrink.
 - Parts queued before a team-chat unbind go to the next chat bound; failing them on unbind would be a `telegram_service.unbind_team_chat` change. See [ARCHITECTURE.md](../ARCHITECTURE.md) "Known gaps".

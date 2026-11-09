@@ -226,6 +226,29 @@ help - What this bot does
 
 `bindchat` stays off the list: the team-chat modal gives the lead the exact command. **For local runs create a separate dev bot** in BotFather and put its token only in your local `api/.env`. Never run anything with the production token on a laptop: a second poller makes `getUpdates` answer 409 and the two take each other's updates.
 
+**The A11 probe (once, on the dev bot).** The team report is cut at `TELEGRAM_TEXT_BUDGET` (4000) UTF-16 units of visible text, on the assumption that Telegram's 4096 limit counts characters, not bytes (ADR 0022 follow-ups). Check it once with the dev bot, never the production one:
+
+1. Put the dev bot's token in your local `api/.env` as `TELEGRAM_BOT_TOKEN=` and stop any local worker (it would take the updates the probe reads).
+2. In Telegram, send the dev bot any message from your own account, so it has a chat with you.
+3. From `api/`, run the probe. It sends three messages to that chat in HTML mode, the way the worker sends a team part, and prints only Telegram's answer for each (the token stays in the URL, and nothing prints a URL):
+   ```bash
+   .venv/bin/python - <<'EOF'
+   import logging, httpx
+   from src.core.config import settings as s
+   logging.getLogger("httpx").setLevel(logging.WARNING)
+   base = f"{s.TELEGRAM_API_BASE}/bot{s.TELEGRAM_BOT_TOKEN}"
+   try:
+       chat = httpx.post(f"{base}/getUpdates", json={"timeout": 0}).json()["result"][-1]["message"]["chat"]["id"]
+       for name, text in [("4000 Cyrillic", "<b>Я</b>" + "Я" * 3999), ("4097 Cyrillic", "Я" * 4097), ("2049 emoji", "😀" * 2049)]:
+           r = httpx.post(f"{base}/sendMessage", json={"chat_id": chat, "text": text, "parse_mode": "HTML"}).json()
+           print(name, "->", "ok" if r.get("ok") else r.get("description"))
+   except Exception as e:
+       print("probe failed:", type(e).__name__)
+   EOF
+   ```
+4. Read the answers. Expected: `4000 Cyrillic -> ok` and `4097 Cyrillic -> Bad Request: message is too long` (the limit counts characters of the visible text, not UTF-8 bytes, and not the `<b>` tags). `2049 emoji` is 4098 UTF-16 units but 2049 characters: `too long` means Telegram counts UTF-16 units (what the splitter assumes), `ok` means it counts code points (the budget is then merely cautious). Change nothing in either case. Only if `4000 Cyrillic` is refused set `TELEGRAM_TEXT_BUDGET` lower on the box (for example `2000`, then the key-change recipe below) and record it in ADR 0022.
+5. Record the result in the phase's UAT notes, and remove the dev token from `api/.env` if you do not need it any more.
+
 **Keys in `/etc/ulbi-tracker/ulbi-tracker.env`** (names only; never print, paste or commit a value):
 
 | Key | Default | What it does |
