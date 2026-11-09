@@ -14,7 +14,7 @@ This document covers:
 
 SkuTickr uses **Alembic** (the SQLAlchemy migration tool) against a single-file SQLite database. Every schema change is a numbered Python file under [`api/alembic/versions/`](../api/alembic/versions/).
 
-Seventeen migrations exist today (`0001`..`0017`); the next one is `0018_<slug>.py`:
+Eighteen migrations exist today (`0001`..`0018`); the next one is `0019_<slug>.py`:
 
 | ID | What it does |
 |---|---|
@@ -35,6 +35,7 @@ Seventeen migrations exist today (`0001`..`0017`); the next one is `0018_<slug>.
 | `0015_signin` | The whole Phase 5.1 schema: `users.email`, `email_verified_at`, `telegram_handle` and `self_registered_at` (plain `add_column`, unique `lower()` indexes `uq_users_email_lower` and `uq_users_telegram_lower`), the new tables `auth_links` and `outbound_emails` with their CHECKs, and a second batch-mode rebuild of `notifications` (`subject_user_id`, FK SET NULL, and the CHECK `ck_notifications_event_or_reminder` widened to `member_joined`). The downgrade deletes the `member_joined` rows first. |
 | `0016_roadmap` | The Phase 5.2 roadmap schema: `phases` (CHECK `ck_phases_status`, unique `uq_phases_num`), `phase_links` (both FKs CASCADE, CHECK `ck_phase_links_not_self`), `phase_imports` (`phase_id` SET NULL, unique `uq_phase_imports_source_key`), `ticket_imports` (`ticket_id` SET NULL, unique `uq_ticket_imports_source_key`) and `tickets.phase_id` (raw `ALTER TABLE … ADD COLUMN … REFERENCES` with no ON DELETE, plus `ix_tickets_phase_id`; no rebuild, so the FTS triggers survive). The downgrade drops the column in place and the tables in reverse. |
 | `0017_telegram` | The whole Phase 6 schema (ADR 0023): `users.telegram_chat_id` (BigInteger, unique where set, `uq_users_telegram_chat_id`), `telegram_username`, `telegram_linked_at` and `telegram_notify` (NOT NULL, server default true), all plain `add_column`; the new tables `telegram_link_tokens` (hashed single-use link tokens), `telegram_state` (one row, CHECK `id = 1`; `team_binding_gen` INTEGER NOT NULL DEFAULT 0, the team-chat binding generation) and `outbound_telegram` (the Telegram outbox, unique `dedupe_key`, index on `(status, not_before)`; `binding_gen` INTEGER NULL and `chat_title` VARCHAR(255) NULL record which binding and chat a team-report part was confirmed for); a third batch-mode rebuild of `notifications` with SQLite `AUTOINCREMENT` (the 0015 CHECK, the indexes and the cascades unchanged), so a deleted top id is never reused; and the seeded state row with `notify_watermark = COALESCE(MAX(notifications.id), 0)`, so turning Telegram on never replays history. The downgrade drops the tables and columns and rebuilds `notifications` without AUTOINCREMENT, keeping every row and id. Amended in place during the Phase 6 code review (the three binding columns), before any release ran it. |
+| `0018_tz_coverage` | The Phase 5.3 ТЗ schema, three created tables only: `tz_items` (CHECK `ck_tz_items_status`, unique `uq_tz_items_code`, AUTOINCREMENT so an id is never reused under a provenance row), `ticket_tz_links` (PK `(ticket_id, tz_item_id)`, both FKs CASCADE, index `ix_ticket_tz_links_tz_item_id`) and `tz_link_imports` (PK `(ticket_import_id, tz_item_id)`, both FKs CASCADE). No change to `tickets` and no batch mode, so the FTS triggers are untouched. The downgrade drops the three tables in reverse. |
 
 ### Where Alembic tracks state
 
@@ -126,7 +127,7 @@ def upgrade() -> None:
 
 ### Naming
 
-`NNNN_short_description.py` where `NNNN` is the next 4-digit id (next: `0018`; ADR 0008). The `revision` string inside the file should match (`revision: str = "0004"`), and `down_revision` points at the previous one (`down_revision = "0003"`).
+`NNNN_short_description.py` where `NNNN` is the next 4-digit id (next: `0019`; ADR 0008). The `revision` string inside the file should match (`revision: str = "0004"`), and `down_revision` points at the previous one (`down_revision = "0003"`).
 
 ### Rollback
 
