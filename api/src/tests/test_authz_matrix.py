@@ -116,6 +116,17 @@ LEAD_ONLY_REST_BY_ID: list[tuple[str, str, dict | None, str]] = [
     # ТЗ coverage (Phase 5.3, D-05): a lead sets an item's status. A literal, well-formed missing
     # code, like the phase rows above.
     ("PATCH", "/api/v1/tz/items/TZ-ZZ-99", {"status": "DONE"}, "not_found"),
+    # The meeting calendar (Phase 7, D-08, D-32): edit, cancel, skip or move, and restore a
+    # missing meeting. A member is refused before the meeting is looked up.
+    ("PATCH", "/api/v1/meetings/999999", {"revision": 1, "title": "x"}, "not_found"),
+    ("POST", "/api/v1/meetings/999999/cancel", {}, "not_found"),
+    (
+        "PUT",
+        "/api/v1/meetings/999999/occurrences/2030-01-02/exception",
+        {"action": "skip"},
+        "not_found",
+    ),
+    ("DELETE", "/api/v1/meetings/999999/occurrences/2030-01-02/exception", None, "not_found"),
 ]
 
 # Lead-only routes that need server configuration the test env does not have: a member gets 403
