@@ -1506,6 +1506,122 @@ def test_0017_downgrade_restores_0016(db: Path):
     assert _version(db) == HEAD
     assert _q(db, "SELECT notify_watermark FROM telegram_state") == [(_max_note_id(db),)]
     assert _q(db, "SELECT DISTINCT telegram_chat_id, telegram_notify FROM users") == [(None, 1)]
+# ── ТЗ coverage: tz_items, ticket_tz_links, tz_link_imports (5.3) ────────────
+
+TZ_TABLES = {"tz_items", "ticket_tz_links", "tz_link_imports"}
+TZ_INDEXES = {"ix_ticket_tz_links_tz_item_id"}
+_INSERT_TZ_ITEM = (
+    "INSERT INTO tz_items (code, section, text, created_at, updated_at) "
+    "VALUES (?, 'CHAT', 'Создание каналов', datetime('now'), datetime('now'))"
+)
+_INSERT_TZ_LINK = (
+    "INSERT INTO ticket_tz_links (ticket_id, tz_item_id, created_at) VALUES (?, ?, datetime('now'))"
+)
+
+
+def test_tz_migration_upgrade_keeps_tickets_and_triggers(db: Path):
+    _ok(db, "upgrade", PREV_HEAD)
+    _exec(db, (_INSERT_USER, ("andrew", "Andrew")), (_INSERT_TICKET, ("Kept ticket",)))
+    before = _q(db, "SELECT id, title, body_md, area, status, reporter_id FROM tickets")
+    columns = _columns(db, "tickets")
+    triggers = _names(db, "trigger")
+
+    _ok(db, "upgrade", HEAD)
+
+    assert _version(db) == HEAD
+    assert _q(db, "SELECT id, title, body_md, area, status, reporter_id FROM tickets") == before
+    assert _columns(db, "tickets") == columns
+    assert _names(db, "trigger") == triggers
+    assert _names(db, "trigger") >= ALL_TRIGGERS
+    assert _names(db, "table") >= TZ_TABLES
+    assert _names(db, "index") >= TZ_INDEXES
+    assert _q(db, "SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH 'Kept'") == [(1,)]
+    # The triggers still fire: a ticket written after the upgrade is searchable.
+    _exec(db, (_INSERT_TICKET, ("Fresh tz ticket",)))
+    assert _q(db, "SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH 'Fresh'") == [(2,)]
+
+    _exec(db, (_INSERT_TZ_ITEM, ("TZ-CHAT-01",)), (_INSERT_TZ_ITEM, ("TZ-CHAT-02",)))
+    assert _q(db, "SELECT code, status, optional, spec_line FROM tz_items ORDER BY id") == [
+        ("TZ-CHAT-01", "NOT_STARTED", 0, None),
+        ("TZ-CHAT-02", "NOT_STARTED", 0, None),
+    ]
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        _exec(
+            db,
+            (
+                "INSERT INTO tz_items (code, section, text, status, created_at, updated_at) "
+                "VALUES ('TZ-CHAT-09', 'CHAT', 't', 'VERIFYING', datetime('now'), datetime('now'))",
+                (),
+            ),
+        )
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+        _exec(db, (_INSERT_TZ_ITEM, ("TZ-CHAT-01",)))
+    table_sql = dict(_q(db, "SELECT name, sql FROM sqlite_master WHERE type = 'table'"))
+    assert "AUTOINCREMENT" in table_sql["tz_items"]
+
+    # Links: both tickets link item 1, ticket 2 links item 2; deleting ticket 1 drops its link.
+    _exec(db, (_INSERT_TZ_LINK, (1, 1)), (_INSERT_TZ_LINK, (2, 1)), (_INSERT_TZ_LINK, (2, 2)))
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+        _exec(db, (_INSERT_TZ_LINK, (1, 1)))
+    _exec(db, (_INSERT_IMPORT, ("1:kept ticket",)))
+    _exec(
+        db,
+        (
+            "INSERT INTO tz_link_imports (ticket_import_id, tz_item_id, imported_at) "
+            "VALUES (1, 1, datetime('now'))",
+            (),
+        ),
+    )
+    _exec(
+        db,
+        ("PRAGMA foreign_keys=ON", ()),
+        ("DELETE FROM tickets WHERE id = 1", ()),
+    )
+    assert _q(db, "SELECT ticket_id, tz_item_id FROM ticket_tz_links ORDER BY 1, 2") == [
+        (2, 1),
+        (2, 2),
+    ]
+    # The import record survives the ticket (ticket_imports.ticket_id is SET NULL) ...
+    assert _q(db, "SELECT ticket_import_id, tz_item_id FROM tz_link_imports") == [(1, 1)]
+    # ... and deleting the item drops its links and its import records.
+    _exec(db, ("PRAGMA foreign_keys=ON", ()), ("DELETE FROM tz_items WHERE id = 1", ()))
+    assert _q(db, "SELECT ticket_id, tz_item_id FROM ticket_tz_links") == [(2, 2)]
+    assert _q(db, "SELECT * FROM tz_link_imports") == []
+
+
+def test_tz_migration_downgrade_drops_only_the_tz_schema(db: Path):
+    _ok(db, "upgrade", HEAD)
+    _exec(
+        db,
+        (_INSERT_USER, ("andrew", "Andrew")),
+        (_INSERT_TICKET, ("Kept ticket",)),
+        (_INSERT_TZ_ITEM, ("TZ-CHAT-01",)),
+        (_INSERT_TZ_LINK, (1, 1)),
+    )
+    tables = _names(db, "table")
+    indexes = _names(db, "index")
+    columns = _columns(db, "tickets")
+    triggers = _names(db, "trigger")
+
+    _ok(db, "downgrade", PREV_HEAD)
+
+    assert _version(db) == PREV_HEAD
+    assert _names(db, "table") == tables - TZ_TABLES
+    # The tables' own sqlite_autoindex_* (their primary and unique keys) go with them.
+    autoindexes = {
+        i for i in indexes if i.startswith(("sqlite_autoindex_tz_", "sqlite_autoindex_ticket_tz_"))
+    }
+    assert _names(db, "index") == indexes - TZ_INDEXES - autoindexes
+    assert _columns(db, "tickets") == columns
+    assert _names(db, "trigger") == triggers
+    assert _names(db, "table") >= ROADMAP_TABLES
+    assert _q(db, "SELECT id, title FROM tickets") == [(1, "Kept ticket")]
+    assert _q(db, "SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH 'Kept'") == [(1,)]
+
+    _ok(db, "upgrade", HEAD)
+    assert _version(db) == HEAD
+    assert _names(db, "table") >= TZ_TABLES
+    assert _q(db, "SELECT count(*) FROM tz_items") == [(0,)]
 
 
 def test_check_and_single_head(db: Path):
