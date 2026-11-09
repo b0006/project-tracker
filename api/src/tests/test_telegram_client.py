@@ -151,3 +151,34 @@ async def test_transport_errors_split_into_safe_retry_and_ambiguous(exc, outcome
         await client.aclose()
     assert (result.outcome, result.error) == (outcome, error)
     assert FAKE_TOKEN not in repr(result)
+
+
+async def test_an_answer_that_cannot_be_decoded_is_ambiguous_not_a_raise():
+    """core WR-02: a 200 labelled gzip whose body is not gzip raises `httpx.DecodingError` inside
+    httpx. The request went out, so the message may be in the chat: `ambiguous`, never a raise."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, headers={"content-encoding": "gzip"}, content=b"this is not gzip at all"
+        )
+
+    client = _client(handler)
+    try:
+        result = await client.call("sendMessage", {"chat_id": 1, "text": "hi"})
+    finally:
+        await client.aclose()
+    assert (result.outcome, result.error) == ("ambiguous", "decode")
+    assert FAKE_TOKEN not in repr(result)
+
+
+async def test_an_unknown_exception_in_the_transport_is_ambiguous_not_a_raise():
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise RuntimeError(f"something odd at {request.url}")
+
+    client = _client(handler)
+    try:
+        result = await client.call("sendMessage", {"chat_id": 1, "text": "hi"})
+    finally:
+        await client.aclose()
+    assert (result.outcome, result.error) == ("ambiguous", "client")
+    assert FAKE_TOKEN not in repr(result)

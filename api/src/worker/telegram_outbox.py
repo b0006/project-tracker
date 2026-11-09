@@ -12,7 +12,7 @@ transactions (CLAUDE.md "no network call inside a transaction"):
    plain snapshot and commits;
 2. with no session open, the rows go out as one digest (`telegram_format.digest`, D-10, A12):
    `sendMessage` with `parse_mode` HTML and link previews off, cut off after `TIMEOUT_SECONDS`
-   as a whole (a cut is a `retry`);
+   as a whole (a cut is `ambiguous`: the request has usually been written by then);
 3. session 2 records the outcome (`record_dm`) and commits.
 
 Before any claim, `recover_expired_leases` puts the DM rows of a worker that died mid-send back to
@@ -118,15 +118,19 @@ def _team_message(part: telegram_outbox_service.TeamPartClaim) -> dict[str, obje
 
 
 async def _send(client: TelegramClient, message: dict[str, object]) -> TgResult:
-    """One `sendMessage`, cut off after `SEND_TIMEOUT_SECONDS` as a whole (a cut is a `retry`);
-    any other exception is a `retry` carrying the class name only."""
+    """One `sendMessage`, cut off after `SEND_TIMEOUT_SECONDS` as a whole. httpx's own timeout
+    applies to each phase on its own, so by the time the whole-call cut fires the request has
+    usually been written: the cut is `ambiguous` (outbox WR-01: a team part fails
+    `unknown_outcome` instead of going out twice; a DM is retried once). Any other exception
+    (the client never raises, this is the last guard) is `ambiguous` too, carrying the class
+    name only."""
     try:
         async with asyncio.timeout(SEND_TIMEOUT_SECONDS):
             return await client.call("sendMessage", message)
     except TimeoutError:
-        return TgResult("retry", "timeout")
+        return TgResult("ambiguous", "timeout")
     except Exception as exc:  # never let one message stop the step; the class name only
-        return TgResult("retry", type(exc).__name__[:64])
+        return TgResult("ambiguous", type(exc).__name__[:64])
 
 
 def _hold(result: TgResult, now: datetime) -> bool:

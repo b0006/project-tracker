@@ -698,7 +698,7 @@ async def test_a_set_stop_ends_the_send_step_between_units(client, lead, member,
     assert sorted(r.status for r in await dm_rows()) == ["pending", "sent"]
 
 
-async def test_a_hanging_call_is_cut_at_10_seconds_and_recorded_as_retry(
+async def test_a_hanging_call_is_cut_at_10_seconds_and_recorded_as_ambiguous(
     client, lead, member, login, monkeypatch: pytest.MonkeyPatch
 ):
     assert tg_outbox.SEND_TIMEOUT_SECONDS == 10.0
@@ -720,5 +720,7 @@ async def test_a_hanging_call_is_cut_at_10_seconds_and_recorded_as_retry(
     )
     assert sent == 0
     (row,) = await dm_rows()
+    # outbox WR-01: the whole-call cut is ambiguous (the request was probably written); a DM is
+    # still retried after the backoff.
     assert (row.status, row.attempts, row.last_error) == ("pending", 1, "timeout")
     assert row.not_before == NOW + telegram_outbox_service.BACKOFF[0]

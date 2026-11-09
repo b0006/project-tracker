@@ -9,9 +9,9 @@ The bot token is part of the URL path, so URLs are never logged: the `httpx` and
 loggers are pinned to WARNING here (httpx logs every request URL at INFO), nothing of a request
 or an httpx exception travels on, and `repr(client)` does not show the token.
 
-A call never raises for an HTTP answer: `call` returns a `TgResult` whose `error` is a short code
-built from the status (`http_429`) or the transport phase (`connect`, `read`, `transport`), never
-Telegram's `description`. Classification (`classify`, Bot API envelope and `ResponseParameters`):
+A call never raises: `call` returns a `TgResult` whose `error` is a short code built from the
+status (`http_429`) or the transport phase (`connect`, `read`, `transport`, `decode`, `client`),
+never Telegram's `description` or an exception's text. Classification (`classify`, Bot API envelope and `ResponseParameters`):
 
 - `ok`: the JSON says `"ok": true`; `result` carries the parsed `result`;
 - `migrated`: `parameters.migrate_to_chat_id` is an int (a group became a supergroup);
@@ -26,6 +26,8 @@ Transport errors (A7): a connect-phase failure (`ConnectError`, `ConnectTimeout`
 never reached Telegram and is `retry`; a failure after the request went out (`ReadTimeout`,
 `WriteTimeout`, `RemoteProtocolError`, `ReadError`) is `ambiguous`, because `sendMessage` has no
 idempotency key and the message may have been delivered; any other `TransportError` is `retry`.
+Any other `httpx.HTTPError` (a `DecodingError`: an answer came back but could not be read) is
+`ambiguous` `decode`, and any other exception `ambiguous` `client` (core WR-02).
 
 Use `TelegramClient.maybe(settings)`: it yields `None` without `TELEGRAM_BOT_TOKEN`.
 
@@ -253,4 +255,13 @@ class TelegramClient:
         except httpx.TransportError:
             # Nothing of the httpx exception travels on: it names the request, and so the token.
             return TgResult("retry", "transport")
+        except httpx.HTTPError:
+            # The request went out and an answer came back that could not be read (e.g. a
+            # `DecodingError` on a corrupt `Content-Encoding`): the message may have been
+            # delivered (core WR-02).
+            return TgResult("ambiguous", "decode")
+        except Exception:
+            # Anything else (an exception this code does not know): `call` never raises, and
+            # nothing proves the request did not go out, so it counts as ambiguous.
+            return TgResult("ambiguous", "client")
         return classify(response)

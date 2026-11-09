@@ -9,6 +9,7 @@ Wednesday of 2026-W46 (`test_telegram_outbox.NOW`); REST calls run inside `_trav
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -399,6 +400,28 @@ async def test_a_read_timeout_fails_the_posting_as_unknown_outcome_with_no_retry
     assert (await _state()).team_last_error is None  # the chat is fine; the lead decides
     preview = (await post(client, three_parts, at=T0 + timedelta(hours=1))).json()
     assert preview["posted"] is None  # so the lead may post it again
+
+
+async def test_a_whole_send_cut_on_a_part_is_unknown_outcome_not_a_resend(
+    three_parts, client, monkeypatch: pytest.MonkeyPatch
+):
+    """outbox WR-01: connect + write + read can pass the 10 s whole-call cap while each phase
+    stays under httpx's own limit; by then the part was written, so it is never resent."""
+    monkeypatch.setattr(tg_outbox, "SEND_TIMEOUT_SECONDS", 0.05)
+    await post(client, three_parts, confirm=True)
+
+    class Hanging:
+        async def call(self, method, payload, **kwargs):
+            await asyncio.sleep(5)
+
+    await tg_outbox.send_step(
+        SessionLocal, client=Hanging(), now=T0, stop=asyncio.Event(), deadline=1e12
+    )
+    assert await _statuses() == [
+        (1, "failed", "unknown_outcome"),
+        (2, "failed", "previous_part_failed"),
+        (3, "failed", "previous_part_failed"),
+    ]
 
 
 async def test_a_team_part_whose_lease_expired_fails_as_unknown_outcome(three_parts, client):
