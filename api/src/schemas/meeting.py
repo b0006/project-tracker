@@ -23,6 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field
 if TYPE_CHECKING:
     from ..services.meeting_service import (
         AttendeeView,
+        EditResult,
         OccurrenceDetailView,
         OccurrenceView,
         PersonView,
@@ -50,6 +51,24 @@ class MeetingCreate(BaseModel):
     call_url: str | None = Field(None, max_length=2000)
     agenda_md: str | None = Field(None, max_length=20_000)
     doc_path: str | None = Field(None, max_length=400)
+
+
+class MeetingPatch(MeetingCreate):
+    """`PATCH /meetings/{id}` (lead only): the `revision` you loaded (422 `revision_required`
+    without it, 409 `stale_meeting` with the current `revision` when it is old) and any of the
+    create fields. A left-out field is kept; an explicit null clears `until_date`, `call_url`
+    and `doc_path`, and `agenda_md: ""` clears the agenda. The edit applies to every occurrence
+    of the series; a skip or a move of one occurrence is the exception route."""
+
+    revision: int | None = None
+
+
+class Orphaned(BaseModel):
+    """How many stored answers and one-off changes (skips, moves) this edit hides: their dates
+    were series dates before the edit and are not after it. They are kept, inactive."""
+
+    rsvps: int
+    exceptions: int
 
 
 class ExceptionPut(BaseModel):
@@ -152,6 +171,13 @@ class MeetingSeries(BaseModel):
     next_occurrences: list[MeetingOccurrence]
 
 
+class MeetingEditResult(BaseModel):
+    """`PATCH /meetings/{id}`: the series after the edit and what the edit orphaned."""
+
+    meeting: MeetingSeries
+    orphaned: Orphaned
+
+
 def _person(view: PersonView) -> MeetingPerson:
     return MeetingPerson(
         id=view.id, username=view.username, name=view.name, avatar_color=view.avatar_color
@@ -229,4 +255,11 @@ def series_out(view: SeriesView) -> MeetingSeries:
         created_at=view.created_at,
         updated_at=view.updated_at,
         next_occurrences=[occurrence_out(o) for o in view.next_occurrences],
+    )
+
+
+def edit_result_out(result: EditResult) -> MeetingEditResult:
+    return MeetingEditResult(
+        meeting=series_out(result.series),
+        orphaned=Orphaned(rsvps=result.orphaned_rsvps, exceptions=result.orphaned_exceptions),
     )

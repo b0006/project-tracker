@@ -406,6 +406,17 @@ const injectedRtkApi = api
         query: (queryArg) => ({ url: `/meetings/${queryArg.meetingId}` }),
         providesTags: ["meetings"],
       }),
+      updateMeeting: build.mutation<
+        UpdateMeetingApiResponse,
+        UpdateMeetingApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/meetings/${queryArg.meetingId}`,
+          method: "PATCH",
+          body: queryArg.meetingPatch,
+        }),
+        invalidatesTags: ["meetings"],
+      }),
       getMeetingOccurrence: build.query<
         GetMeetingOccurrenceApiResponse,
         GetMeetingOccurrenceApiArg
@@ -1022,6 +1033,12 @@ export type GetMeetingApiResponse =
   /** status 200 Successful Response */ MeetingSeries;
 export type GetMeetingApiArg = {
   meetingId: number;
+};
+export type UpdateMeetingApiResponse =
+  /** status 200 Successful Response */ MeetingEditResult;
+export type UpdateMeetingApiArg = {
+  meetingId: number;
+  meetingPatch: MeetingPatch;
 };
 export type GetMeetingOccurrenceApiResponse =
   /** status 200 Successful Response */ MeetingOccurrenceDetail;
@@ -1945,6 +1962,31 @@ export type MeetingCreate = {
   /** YYYY-MM-DD, inclusive */
   until_date?: string | null;
 };
+export type Orphaned = {
+  exceptions: number;
+  rsvps: number;
+};
+export type MeetingEditResult = {
+  meeting: MeetingSeries;
+  orphaned: Orphaned;
+};
+export type MeetingPatch = {
+  agenda_md?: string | null;
+  attendee_ids?: number[] | null;
+  audience?: string | null;
+  call_url?: string | null;
+  doc_path?: string | null;
+  duration_min?: number | null;
+  kind?: string | null;
+  recurrence?: string | null;
+  revision?: number | null;
+  /** YYYY-MM-DDTHH:MM in `tz` */
+  start_local?: string | null;
+  title?: string | null;
+  tz?: string | null;
+  /** YYYY-MM-DD, inclusive */
+  until_date?: string | null;
+};
 export type OccurrenceAttendee = {
   reason: string | null;
   response: string | null;
@@ -2749,6 +2791,7 @@ export const {
   useCreateMeetingMutation,
   useGetMeetingQuery,
   useLazyGetMeetingQuery,
+  useUpdateMeetingMutation,
   useGetMeetingOccurrenceQuery,
   useLazyGetMeetingOccurrenceQuery,
   useDeleteMeetingExceptionMutation,

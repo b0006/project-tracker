@@ -3660,6 +3660,23 @@
         "title": "MeetingCreate",
         "type": "object"
       },
+      "MeetingEditResult": {
+        "description": "`PATCH /meetings/{id}`: the series after the edit and what the edit orphaned.",
+        "properties": {
+          "meeting": {
+            "$ref": "#/components/schemas/MeetingSeries"
+          },
+          "orphaned": {
+            "$ref": "#/components/schemas/Orphaned"
+          }
+        },
+        "required": [
+          "meeting",
+          "orphaned"
+        ],
+        "title": "MeetingEditResult",
+        "type": "object"
+      },
       "MeetingOccurrence": {
         "description": "One occurrence the caller may see. `status`: scheduled | moved | skipped (leads only) |\ncancelled (the series was cancelled; shown for 7 days after). `moved_from` is the original\nUTC start of a moved occurrence. `notes_path` / `doc_path` are null when the caller cannot\nsee that Docs page.",
         "properties": {
@@ -3996,6 +4013,173 @@
           "attendees"
         ],
         "title": "MeetingOccurrenceDetail",
+        "type": "object"
+      },
+      "MeetingPatch": {
+        "additionalProperties": false,
+        "description": "`PATCH /meetings/{id}` (lead only): the `revision` you loaded (422 `revision_required`\nwithout it, 409 `stale_meeting` with the current `revision` when it is old) and any of the\ncreate fields. A left-out field is kept; an explicit null clears `until_date`, `call_url`\nand `doc_path`, and `agenda_md: \"\"` clears the agenda. The edit applies to every occurrence\nof the series; a skip or a move of one occurrence is the exception route.",
+        "properties": {
+          "agenda_md": {
+            "anyOf": [
+              {
+                "maxLength": 20000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agenda Md"
+          },
+          "attendee_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "maxItems": 200,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attendee Ids"
+          },
+          "audience": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audience"
+          },
+          "call_url": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Call Url"
+          },
+          "doc_path": {
+            "anyOf": [
+              {
+                "maxLength": 400,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doc Path"
+          },
+          "duration_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Min"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "recurrence": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recurrence"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
+          "start_local": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "YYYY-MM-DDTHH:MM in `tz`",
+            "title": "Start Local"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "tz": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tz"
+          },
+          "until_date": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "YYYY-MM-DD, inclusive",
+            "title": "Until Date"
+          }
+        },
+        "title": "MeetingPatch",
         "type": "object"
       },
       "MeetingPerson": {
@@ -4645,6 +4829,25 @@
           "reason"
         ],
         "title": "OccurrenceAttendee",
+        "type": "object"
+      },
+      "Orphaned": {
+        "description": "How many stored answers and one-off changes (skips, moves) this edit hides: their dates\nwere series dates before the edit and are not after it. They are kept, inactive.",
+        "properties": {
+          "exceptions": {
+            "title": "Exceptions",
+            "type": "integer"
+          },
+          "rsvps": {
+            "title": "Rsvps",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rsvps",
+          "exceptions"
+        ],
+        "title": "Orphaned",
         "type": "object"
       },
       "PersonDaily": {
@@ -12339,6 +12542,62 @@
           }
         ],
         "summary": "Get Meeting",
+        "tags": [
+          "meetings"
+        ]
+      },
+      "patch": {
+        "description": "Edit the whole series (lead only) with the `revision` you loaded. Answers the series and\n`orphaned {rsvps, exceptions}`: the stored answers and skips or moves whose dates the new\nstart, zone, recurrence or end date no longer has (kept, not shown). 422\n`revision_required` and the create codes; 409 `stale_meeting` (body `revision`),\n`meeting_cancelled`.",
+        "operationId": "update_meeting",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "meeting_id",
+            "required": true,
+            "schema": {
+              "title": "Meeting Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeetingPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingEditResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Meeting",
         "tags": [
           "meetings"
         ]

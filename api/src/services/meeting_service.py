@@ -406,20 +406,74 @@ async def _doc_path(db: AsyncSession, actor: Actor, raw: object) -> str | None:
     return path
 
 
-async def _check_fields(db: AsyncSession, *, actor: Actor, data: Mapping[str, Any]) -> _Fields:
-    """The create body, checked in the D-10 order, each field with its D-35 code."""
-    title = _title(data.get("title"))
-    kind = _kind(data.get("kind"))
-    zone = data.get("tz")
-    tz = _zone_of(actor) if zone is None else timezones.normalise_zone(zone)
-    start_local = _start_local(data.get("start_local"))
-    duration = _duration(data.get("duration_min"))
-    rule = _recurrence(data.get("recurrence"))
-    until = _until(data.get("until_date"), rule=rule, first=date.fromisoformat(start_local[:10]))
-    audience, ids = await _attendees(db, data.get("audience"), data.get("attendee_ids"))
-    call_url = _call_url(data.get("call_url"))
-    agenda = _agenda(data.get("agenda_md"))
-    doc_path = await _doc_path(db, actor, data.get("doc_path"))
+async def _validate_fields(
+    db: AsyncSession,
+    *,
+    actor: Actor,
+    data: Mapping[str, Any],
+    current: _Fields | None = None,
+) -> _Fields:
+    """The fields of a create (`current` None: every field checked, a left-out one takes its
+    default) or of an edit (`current` the stored fields: only the keys present in `data` are
+    checked, the rest kept as stored, so a field nobody touched is never refused). In the D-10
+    order, each field with its D-35 code. In an edit an explicit null clears `until_date`,
+    `call_url` and `doc_path` (and `""` the agenda); a null where a value is required is that
+    field's code. The end date is re-checked whenever the start, the recurrence or the end date
+    is sent; the people whenever the audience or the people are sent."""
+
+    def sent(name: str) -> bool:
+        return current is None or name in data
+
+    title = _title(data.get("title")) if sent("title") else current.title
+    kind = _kind(data.get("kind")) if sent("kind") else current.kind
+    if current is None:
+        zone = data.get("tz")
+        tz = _zone_of(actor) if zone is None else timezones.normalise_zone(zone)
+    else:
+        tz = timezones.normalise_zone(data["tz"]) if "tz" in data else current.tz
+    start_local = (
+        _start_local(data.get("start_local")) if sent("start_local") else current.start_local
+    )
+    duration = _duration(data.get("duration_min")) if sent("duration_min") else current.duration_min
+    if current is None:
+        rule = _recurrence(data.get("recurrence"))
+    elif "recurrence" in data:
+        if data["recurrence"] is None:
+            raise _invalid_recurrence("Pick once, weekly or biweekly.")
+        rule = _recurrence(data["recurrence"])
+    else:
+        rule = current.recurrence
+    first = date.fromisoformat(start_local[:10])
+    if current is None:
+        until = _until(data.get("until_date"), rule=rule, first=first)
+    elif any(name in data for name in ("until_date", "recurrence", "start_local")):
+        if "until_date" in data:
+            raw_until = data["until_date"]
+        else:
+            raw_until = current.until_date.isoformat() if current.until_date else None
+        until = _until(raw_until, rule=rule, first=first)
+    else:
+        until = current.until_date
+    if current is None:
+        audience, ids = await _attendees(db, data.get("audience"), data.get("attendee_ids"))
+    elif "audience" in data or "attendee_ids" in data:
+        if "audience" in data and data["audience"] is None:
+            raise _invalid_attendees("Pick team or selected people.")
+        audience_raw = data.get("audience", current.audience)
+        if "attendee_ids" in data:
+            audience, ids = await _attendees(db, audience_raw, data["attendee_ids"])
+        elif audience_raw == current.audience:
+            audience, ids = current.audience, current.attendee_ids
+        else:
+            # A new audience without a list: `team` needs none, `selected` must name people.
+            audience, ids = await _attendees(db, audience_raw, ())
+    else:
+        audience, ids = current.audience, current.attendee_ids
+    call_url = _call_url(data.get("call_url")) if sent("call_url") else current.call_url
+    agenda = _agenda(data.get("agenda_md")) if sent("agenda_md") else current.agenda_md
+    doc_path = (
+        await _doc_path(db, actor, data.get("doc_path")) if sent("doc_path") else current.doc_path
+    )
     return _Fields(
         title=title,
         kind=kind,
@@ -443,7 +497,7 @@ async def create_meeting(
     `create` row in `meeting_changes` (D-11), then flush. `data` is the request body's fields
     (`MeetingCreate`); `tz` left out is the lead's own effective zone."""
     require_lead(actor)
-    fields = await _check_fields(db, actor=actor, data=data)
+    fields = await _validate_fields(db, actor=actor, data=data)
     at = _at(now)
     actor_id = _actor_id(actor)
     if actor_id is None:
@@ -1155,3 +1209,164 @@ async def clear_exception(
     )
     await db.flush()
     return await get_occurrence(db, actor=actor, meeting_id=meeting.id, date_raw=date_raw)
+
+
+# ── Edit the series (D-10, D-11, D-12, A17) ──────────────────────────────────
+
+# The fields an edit may change, in the D-10 order (the `edit` row's payload order).
+EDITABLE = (
+    "title",
+    "kind",
+    "tz",
+    "start_local",
+    "duration_min",
+    "recurrence",
+    "until_date",
+    "audience",
+    "attendee_ids",
+    "call_url",
+    "agenda_md",
+    "doc_path",
+)
+
+
+@dataclass(frozen=True)
+class EditResult:
+    """An edit's answer: the series after it and how many stored RSVPs and exceptions this
+    edit newly orphaned (their dates were series dates before and are not after, D-12)."""
+
+    series: SeriesView
+    orphaned_rsvps: int
+    orphaned_exceptions: int
+
+
+def _check_meeting_revision(meeting: Meeting, revision: object) -> None:
+    if revision is None:
+        raise UnprocessableError("revision_required", "Send the revision you loaded.")
+    if isinstance(revision, bool) or revision != meeting.revision:
+        raise ConflictError(
+            "stale_meeting",
+            "Someone else changed this meeting. Reload it and try again.",
+            extra={"revision": meeting.revision},
+        )
+
+
+async def _listed_ids(db: AsyncSession, meeting_id: int) -> tuple[int, ...]:
+    rows = await db.execute(
+        select(MeetingAttendee.user_id).where(MeetingAttendee.meeting_id == meeting_id)
+    )
+    return tuple(sorted(rows.scalars()))
+
+
+async def _stored_fields(db: AsyncSession, meeting: Meeting) -> _Fields:
+    return _Fields(
+        title=meeting.title,
+        kind=meeting.kind,
+        tz=meeting.tz,
+        start_local=meeting.start_local,
+        duration_min=meeting.duration_min,
+        recurrence=meeting.recurrence,
+        until_date=meeting.until_date,
+        audience=meeting.audience,
+        attendee_ids=await _listed_ids(db, meeting.id),
+        call_url=meeting.call_url,
+        agenda_md=meeting.agenda_md,
+        doc_path=meeting.doc_path,
+    )
+
+
+def _payload_value(value: object) -> object:
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, tuple):
+        return list(value)
+    return value
+
+
+async def _orphaned(
+    db: AsyncSession, model: type[MeetingRsvp] | type[MeetingException], meeting_id: int, old, new
+) -> int:
+    """The stored rows of `model` whose date the old rule has and the new one does not."""
+    days = (
+        await db.execute(select(model.occurrence_date).where(model.meeting_id == meeting_id))
+    ).scalars()
+    return sum(
+        1
+        for d in days
+        if recurrence.is_original_date(old, d) and not recurrence.is_original_date(new, d)
+    )
+
+
+async def update_meeting(
+    db: AsyncSession,
+    *,
+    actor: Actor,
+    meeting_id: int,
+    changes: Mapping[str, Any],
+    now: datetime | None = None,
+) -> EditResult:
+    """Edit the whole series (lead only, D-08, D-12) with the loaded `revision` (422
+    `revision_required`, 409 `stale_meeting` with the current `revision`). `changes` holds only
+    the keys the client sent (`model_dump(exclude_unset=True)`), so a left-out field is kept and
+    an explicit null clears it. A change bumps the revision once, records `updated_by` and one
+    `edit` row with each changed field as `[before, after]`; an edit that changes nothing writes
+    nothing. Re-keyed RSVPs and exceptions are kept, inactive, and counted (D-12, A17)."""
+    require_lead(actor)
+    meeting = await _visible_meeting(db, actor, meeting_id)
+    _not_cancelled(meeting)
+    _check_meeting_revision(meeting, changes.get("revision"))
+    data = {k: v for k, v in changes.items() if k in EDITABLE}
+    before = await _stored_fields(db, meeting)
+    after = await _validate_fields(db, actor=actor, data=data, current=before)
+    diff = {
+        name: [_payload_value(getattr(before, name)), _payload_value(getattr(after, name))]
+        for name in EDITABLE
+        if getattr(before, name) != getattr(after, name)
+    }
+    if not diff:
+        return EditResult(
+            series=await series_view(db, actor=actor, meeting=meeting, now=now),
+            orphaned_rsvps=0,
+            orphaned_exceptions=0,
+        )
+
+    at = _at(now)
+    actor_id = _actor_id(actor)
+    old_rule = rule_of(meeting)
+    for name in EDITABLE:
+        if name != "attendee_ids":
+            setattr(meeting, name, getattr(after, name))
+    meeting.revision += 1
+    meeting.updated_at = at
+    meeting.updated_by = actor_id
+    if "attendee_ids" in diff:
+        for row in (
+            await db.execute(
+                select(MeetingAttendee).where(MeetingAttendee.meeting_id == meeting.id)
+            )
+        ).scalars():
+            await db.delete(row)
+        await db.flush()
+        db.add_all(
+            MeetingAttendee(meeting_id=meeting.id, user_id=uid) for uid in after.attendee_ids
+        )
+    new_rule = rule_of(meeting)
+    rsvps = exceptions = 0
+    if new_rule != old_rule:
+        rsvps = await _orphaned(db, MeetingRsvp, meeting.id, old_rule, new_rule)
+        exceptions = await _orphaned(db, MeetingException, meeting.id, old_rule, new_rule)
+    _record(
+        db,
+        meeting=meeting,
+        actor_id=actor_id,
+        kind="edit",
+        day=None,
+        payload={"fields": diff},
+        at=at,
+    )
+    await db.flush()
+    return EditResult(
+        series=await series_view(db, actor=actor, meeting=meeting, now=now),
+        orphaned_rsvps=rsvps,
+        orphaned_exceptions=exceptions,
+    )

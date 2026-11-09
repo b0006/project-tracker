@@ -22,9 +22,12 @@ from ...models import User
 from ...schemas.meeting import (
     ExceptionPut,
     MeetingCreate,
+    MeetingEditResult,
     MeetingOccurrence,
     MeetingOccurrenceDetail,
+    MeetingPatch,
     MeetingSeries,
+    edit_result_out,
     occurrence_detail_out,
     occurrence_out,
     series_out,
@@ -80,6 +83,28 @@ async def get_meeting(
     not see is 404 `not_found`, like one that does not exist."""
     view = await meeting_service.get_series(db, actor=current_user, meeting_id=meeting_id)
     return series_out(view)
+
+
+@router.patch("/meetings/{meeting_id}", response_model=MeetingEditResult)
+async def update_meeting(
+    meeting_id: int,
+    body: MeetingPatch,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> MeetingEditResult:
+    """Edit the whole series (lead only) with the `revision` you loaded. Answers the series and
+    `orphaned {rsvps, exceptions}`: the stored answers and skips or moves whose dates the new
+    start, zone, recurrence or end date no longer has (kept, not shown). 422
+    `revision_required` and the create codes; 409 `stale_meeting` (body `revision`),
+    `meeting_cancelled`."""
+    result = await meeting_service.update_meeting(
+        db,
+        actor=current_user,
+        meeting_id=meeting_id,
+        changes=body.model_dump(exclude_unset=True),
+    )
+    await db.commit()
+    return edit_result_out(result)
 
 
 @router.get(
