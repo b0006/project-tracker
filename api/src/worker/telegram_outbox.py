@@ -28,6 +28,11 @@ Before any claim, `recover_expired_leases` puts the rows of a worker that died m
 - `retry`, `ambiguous` (a read timeout after the request went out: retried for DMs, a rare
   duplicate accepted) and `conflict` back off (30 s, 2 min, 10 min, 30 min, then `failed`).
 
+Each unit first tries a team report part (`claim_next_team_part`: the next part in order, at
+least `TEAM_PART_GAP` after the last one, to the team chat and topic the state names at the
+claim, never held by quiet hours, D-10, D-11), then a DM chat. A part is sent alone, with
+`message_thread_id` when the team chat is a forum topic, and recorded by `record_team_part`.
+
 Every outcome that describes Telegram ends the step: the next chats would only burn attempts.
 At most `TELEGRAM_SENDS_PER_TICK` messages a tick; nothing is claimed once `stop` is set or the
 step's deadline passed, and while `_hold_until` is in the future the step sends nothing.
@@ -57,6 +62,9 @@ TOKEN_HOLD = timedelta(minutes=5)
 TOKEN_WARNING_EVERY = timedelta(hours=1)
 # The outcomes that are about one chat only: the step goes on to the next chat.
 _NEXT_CHAT = frozenset({"ok", "permanent", "migrated", "forbidden"})
+# The outcomes of a team part after which the step goes on: about this posting or this chat
+# (`migrated` sends the part again at once, to the new chat id).
+_NEXT_TEAM_UNIT = frozenset({"ok", "permanent", "migrated", "forbidden", "ambiguous"})
 
 # Process state (A13), reset by a restart: the provider-wide hold of a 429 or a 401, and when the
 # rejected-token WARNING was last logged.
@@ -97,6 +105,45 @@ def _message(claim: telegram_outbox_service.DmClaim) -> dict[str, object]:
     }
 
 
+def _team_message(part: telegram_outbox_service.TeamPartClaim) -> dict[str, object]:
+    message: dict[str, object] = {
+        "chat_id": part.chat_id,
+        "text": part.body,
+        "parse_mode": "HTML",
+        "link_preview_options": {"is_disabled": True},
+    }
+    if part.thread_id is not None:
+        message["message_thread_id"] = part.thread_id
+    return message
+
+
+async def _send(client: TelegramClient, message: dict[str, object]) -> TgResult:
+    """One `sendMessage`, cut off after `SEND_TIMEOUT_SECONDS` as a whole (a cut is a `retry`);
+    any other exception is a `retry` carrying the class name only."""
+    try:
+        async with asyncio.timeout(SEND_TIMEOUT_SECONDS):
+            return await client.call("sendMessage", message)
+    except TimeoutError:
+        return TgResult("retry", "timeout")
+    except Exception as exc:  # never let one message stop the step; the class name only
+        return TgResult("retry", type(exc).__name__[:64])
+
+
+def _hold(result: TgResult, now: datetime) -> bool:
+    """Arm the provider-wide hold for a 429 or a rejected token; True when the step must end."""
+    global _hold_until
+    if result.outcome == "throttled":
+        wait = result.retry_after or telegram_outbox_service.THROTTLE_WAIT_SECONDS
+        _hold_until = now + timedelta(seconds=max(wait, 1))
+        log.info("telegram: throttled (%s); the outbox waits %s s", result.error, wait)
+        return True
+    if result.outcome == "hold":
+        _hold_until = now + TOKEN_HOLD
+        _log_token_rejected(now, result.error)
+        return True
+    return False
+
+
 async def send_step(
     session_factory: SessionFactory,
     *,
@@ -109,7 +156,6 @@ async def send_step(
     the clock of `worker.telegram` (`_clock`), the step's shared budget."""
     from . import telegram as tg_worker  # the shared clock seam; imported late (it imports us)
 
-    global _hold_until
     async with session_factory() as db:  # rows of a worker that died mid-send (A8)
         recovered = await telegram_outbox_service.recover_expired_leases(db, now=now)
         await db.commit()
@@ -124,6 +170,31 @@ async def send_step(
         if tg_worker._clock() >= deadline:
             log.info("telegram: step deadline reached; DMs wait for the next tick")
             break
+        async with session_factory() as db:  # [txn 1] a team report part first (D-10)
+            part = await telegram_outbox_service.claim_next_team_part(db, now=now)
+            await db.commit()
+        if part is not None:
+            result = await _send(client, _team_message(part))  # [no txn]
+            async with session_factory() as db:  # [txn 2] record
+                await telegram_outbox_service.record_team_part(db, part, result, now=now)
+                await db.commit()
+            outcome = result.outcome
+            if outcome == "ok":
+                sent += 1
+                log.info("telegram: team report part %s/%s sent", part.part, part.parts)
+                continue
+            if _hold(result, now):
+                break
+            log.warning(
+                "telegram: team report part %s/%s not sent: %s (%s)",
+                part.part,
+                part.parts,
+                result.error,
+                outcome,
+            )
+            if outcome not in _NEXT_TEAM_UNIT:
+                break
+            continue
         async with session_factory() as db:  # [txn 1] claim with a lease
             claim = await telegram_outbox_service.claim_next_dm(db, now=now)
             await db.commit()
@@ -132,14 +203,7 @@ async def send_step(
         if not claim.bodies:
             result = TgResult("permanent", "empty")
         else:
-            # [no txn] the network call
-            try:
-                async with asyncio.timeout(SEND_TIMEOUT_SECONDS):
-                    result = await client.call("sendMessage", _message(claim))
-            except TimeoutError:
-                result = TgResult("retry", "timeout")
-            except Exception as exc:  # never let one chat stop the step; the class name only
-                result = TgResult("retry", type(exc).__name__[:64])
+            result = await _send(client, _message(claim))  # [no txn] the network call
         async with session_factory() as db:  # [txn 2] record
             await telegram_outbox_service.record_dm(db, claim, result, now=now)
             await db.commit()
@@ -148,14 +212,7 @@ async def send_step(
             sent += 1
             log.info("telegram: DM to user %s sent (%s rows)", claim.user_id, len(claim.row_ids))
             continue
-        if outcome == "throttled":
-            wait = result.retry_after or telegram_outbox_service.THROTTLE_WAIT_SECONDS
-            _hold_until = now + timedelta(seconds=max(wait, 1))
-            log.info("telegram: throttled (%s); the outbox waits %s s", result.error, wait)
-            break
-        if outcome == "hold":
-            _hold_until = now + TOKEN_HOLD
-            _log_token_rejected(now, result.error)
+        if _hold(result, now):
             break
         if outcome == "forbidden":
             log.warning(

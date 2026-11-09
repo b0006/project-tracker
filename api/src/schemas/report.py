@@ -118,3 +118,39 @@ class CreateDraftsRequest(BaseModel):
 
 class CreateDraftsResponse(BaseModel):
     created: int
+
+
+class TeamTelegramPostRequest(BaseModel):
+    """Post the team report to the team Telegram chat (D-20): a preview unless `confirm`."""
+
+    cycle: str = Field("current", max_length=16)  # current | previous | 2026-W45
+    confirm: bool = False
+
+
+class TelegramPartPreview(BaseModel):
+    """One message as Telegram will show it, and its length in UTF-16 units."""
+
+    text: str
+    chars: int
+
+
+class PostedInfo(BaseModel):
+    """This exact text was already posted for the week: when, and by whom (a display name)."""
+
+    posted_at: datetime
+    posted_by: str | None
+
+
+class TeamTelegramPostResponse(BaseModel):
+    """The preview (`applied` false, nothing written) or the confirm (`queued` messages). `posted`
+    is set when this exact text is already posted for the week (then a confirm is 409
+    `already_posted`). Never a chat or topic id (D-25)."""
+
+    applied: bool
+    cycle_key: str
+    chat_title: str | None
+    parts: list[TelegramPartPreview] = []
+    submitted: int
+    expected: int
+    posted: PostedInfo | None = None
+    queued: int = 0

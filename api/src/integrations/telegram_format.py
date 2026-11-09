@@ -22,6 +22,22 @@ Lengths are measured on the visible text in UTF-16 code units (`u16`, F29, A11),
   the rest is counted in "…and N more in the tracker", linked to the tracker.
 - `cut_words(text, limit)`: the comment excerpt of a mention (300 characters, cut on a word
   boundary with an ellipsis).
+
+The team report (D-21, A9, A10, A11):
+
+- `split_report(header, blocks, budget)`: the structured report (`report_service.TeamReport`'s
+  `header` and member `blocks`, never a re-parse of `team_text`) as parts of `Line`s. Each part
+  fits `budget` visible UTF-16 units with room kept for the "(K/N)" line. Splits fall on
+  member-block boundaries first (a blank line between blocks, as in `team_text`), then on line
+  boundaries, then inside an over-long line (`cut_line`). The header, each block's first line
+  (the member) and the three section heads are bold.
+- `cut_line(line, room)`: a line longer than `room` as pieces of at most `room` units, cut at the
+  last space past half the room, else at a code point (a Python string never splits a surrogate
+  pair).
+- `render(parts)`: each part as a `RenderedPart`: `plain`, the text exactly as Telegram shows it,
+  and `html`, the message to send (every line escaped, bold lines in `<b>`). Parts after the
+  first start with "(K/N)". The cuts are made on plain lines before escaping, so no tag or
+  entity is ever cut.
 """
 
 from __future__ import annotations
@@ -29,6 +45,15 @@ from __future__ import annotations
 import html
 import re
 from dataclasses import dataclass
+
+# The team report's section heads (`core.report_format`), bold in the post. Repeated here, not
+# imported: this module imports nothing from the app.
+HEAD_DONE = "Что сделано:"
+HEAD_PLANNED = "Что планируем:"
+HEAD_PROBLEMS = "Сложности:"
+SECTION_HEADS = frozenset({HEAD_DONE, HEAD_PLANNED, HEAD_PROBLEMS})
+# The numbering line a part may carry, at its longest, plus its newline: kept free in every part.
+_PREFIX_ROOM = "(99/99)\n"
 
 # The lines one digest shows at most (D-10).
 DIGEST_MAX_LINES = 10
@@ -164,3 +189,119 @@ def digest(lines: list[str], *, base_url: str, budget: int) -> str:
             break
         shown.append(line)
     return _assemble(header, shown, total - len(shown), base_url)
+
+
+# ── the team report (D-21, A9..A11) ──────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class Line:
+    """One line of a team report part; `bold` lines are wrapped in `<b>`."""
+
+    text: str
+    bold: bool = False
+
+
+@dataclass(frozen=True)
+class RenderedPart:
+    """One message of the team report: `plain` is what Telegram shows, `html` what is sent."""
+
+    plain: str
+    html: str
+
+
+def _size(lines: list[Line]) -> int:
+    """The visible UTF-16 length of `lines` joined by newlines."""
+    return sum(u16(line.text) for line in lines) + max(len(lines) - 1, 0)
+
+
+def _longest_prefix(text: str, room: int) -> int:
+    """The most code points of `text` whose UTF-16 length is at most `room` (at least one)."""
+    used = 0
+    for i, ch in enumerate(text):
+        used += 2 if ord(ch) > 0xFFFF else 1
+        if used > room:
+            return max(i, 1)
+    return len(text)
+
+
+def cut_line(line: Line, room: int) -> list[Line]:
+    """`line` as pieces of at most `room` UTF-16 units each (A10): each cut is at the last space
+    past half of the longest prefix that fits, dropping that space; with no such space, at the
+    code point where the room ends. Pieces keep the line's `bold`. A line that fits is itself."""
+    pieces: list[Line] = []
+    rest = line.text
+    while u16(rest) > room:
+        n = _longest_prefix(rest, room)
+        space = rest.rfind(" ", 0, n + 1)
+        if space > n // 2 and rest[:space].rstrip():
+            head, rest = rest[:space].rstrip(), rest[space + 1 :]
+        else:
+            head, rest = rest[:n], rest[n:]
+        pieces.append(Line(head, line.bold))
+    if rest or not pieces:
+        pieces.append(Line(rest, line.bold))
+    return pieces
+
+
+def _block_lines(block: str) -> list[Line]:
+    return [
+        Line(text, bold=(i == 0 and bool(text)) or text in SECTION_HEADS)
+        for i, text in enumerate(block.split("\n"))
+    ]
+
+
+def split_report(header: str, blocks: list[str], budget: int) -> list[list[Line]]:
+    """The team report as parts of lines, each within `budget` visible UTF-16 units once its
+    "(K/N)" line is added (D-21, A9..A11). No blocks, no parts. A part never starts or ends with
+    a blank line."""
+    if not blocks:
+        return []
+    room = budget - u16(_PREFIX_ROOM)
+    units = [[Line(header, bold=True)]] + [_block_lines(b) for b in blocks]
+    parts: list[list[Line]] = []
+    cur: list[Line] = []
+
+    def flush() -> None:
+        nonlocal cur
+        while cur and not cur[-1].text.strip():
+            cur.pop()
+        while cur and not cur[0].text.strip():
+            cur.pop(0)
+        if cur:
+            parts.append(cur)
+        cur = []
+
+    for unit in units:
+        # 1. Member-block boundaries: the block joins the part after a blank line if it fits.
+        sep = [Line("")] if cur else []
+        if _size(cur + sep + unit) <= room:
+            cur = cur + sep + unit
+            continue
+        flush()
+        if _size(unit) <= room:
+            cur = list(unit)
+            continue
+        # 2. Line boundaries, and 3. inside a line that alone is over the room.
+        for line in unit:
+            for piece in cut_line(line, room):
+                if cur and _size([*cur, piece]) > room:
+                    flush()
+                cur.append(piece)
+    flush()
+    return parts
+
+
+def render(parts: list[list[Line]]) -> list[RenderedPart]:
+    """Each part as its plain text and its HTML; parts after the first start with "(K/N)"."""
+    n = len(parts)
+    out: list[RenderedPart] = []
+    for k, lines in enumerate(parts, 1):
+        shown = ([Line(f"({k}/{n})")] if k > 1 else []) + lines
+        plain = "\n".join(line.text for line in shown)
+        markup = "\n".join(
+            f"<b>{esc(line.text)}</b>" if line.bold and line.text else esc(line.text)
+            for line in shown
+        )
+        out.append(RenderedPart(plain=plain, html=markup))
+    return out

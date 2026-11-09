@@ -3225,6 +3225,33 @@
         "title": "PlanResponse",
         "type": "object"
       },
+      "PostedInfo": {
+        "description": "This exact text was already posted for the week: when, and by whom (a display name).",
+        "properties": {
+          "posted_at": {
+            "format": "date-time",
+            "title": "Posted At",
+            "type": "string"
+          },
+          "posted_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Posted By"
+          }
+        },
+        "required": [
+          "posted_at",
+          "posted_by"
+        ],
+        "title": "PostedInfo",
+        "type": "object"
+      },
       "PrSummary": {
         "description": "The most advanced driving PR of a ticket (merged > open ready > draft > closed), on every\nREST ticket row. `count` is the number of driving PRs; revert and linked-only PRs are not\ncounted, so a ticket with only those has `pr: null`.",
         "properties": {
@@ -4525,6 +4552,88 @@
         "title": "TeamStatusResponse",
         "type": "object"
       },
+      "TeamTelegramPostRequest": {
+        "description": "Post the team report to the team Telegram chat (D-20): a preview unless `confirm`.",
+        "properties": {
+          "confirm": {
+            "default": false,
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "cycle": {
+            "default": "current",
+            "maxLength": 16,
+            "title": "Cycle",
+            "type": "string"
+          }
+        },
+        "title": "TeamTelegramPostRequest",
+        "type": "object"
+      },
+      "TeamTelegramPostResponse": {
+        "description": "The preview (`applied` false, nothing written) or the confirm (`queued` messages). `posted`\nis set when this exact text is already posted for the week (then a confirm is 409\n`already_posted`). Never a chat or topic id (D-25).",
+        "properties": {
+          "applied": {
+            "title": "Applied",
+            "type": "boolean"
+          },
+          "chat_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chat Title"
+          },
+          "cycle_key": {
+            "title": "Cycle Key",
+            "type": "string"
+          },
+          "expected": {
+            "title": "Expected",
+            "type": "integer"
+          },
+          "parts": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/TelegramPartPreview"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
+          "posted": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PostedInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "queued": {
+            "default": 0,
+            "title": "Queued",
+            "type": "integer"
+          },
+          "submitted": {
+            "title": "Submitted",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "applied",
+          "cycle_key",
+          "chat_title",
+          "submitted",
+          "expected"
+        ],
+        "title": "TeamTelegramPostResponse",
+        "type": "object"
+      },
       "TeamTicket": {
         "description": "A ticket row on a person card. `stuck_days` is set only when the ticket is stuck.",
         "properties": {
@@ -4691,6 +4800,25 @@
           "enabled"
         ],
         "title": "TelegramNotifyRequest",
+        "type": "object"
+      },
+      "TelegramPartPreview": {
+        "description": "One message as Telegram will show it, and its length in UTF-16 units.",
+        "properties": {
+          "chars": {
+            "title": "Chars",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "chars"
+        ],
+        "title": "TelegramPartPreview",
         "type": "object"
       },
       "TemporaryPasswordResponse": {
@@ -8088,7 +8216,7 @@
     },
     "/reports/team": {
       "get": {
-        "description": "Lead only: who on the roster submitted for the week, who is missing (and whether they have\na draft), and the channel text built from the stored submissions. The tracker never posts it;\nthe lead copies it into «Еженедельные отчёты».",
+        "description": "Lead only: who on the roster submitted for the week, who is missing (and whether they have\na draft), and the channel text built from the stored submissions. The lead copies it into\n«Еженедельные отчёты», or posts it to the team chat with `POST /reports/team/telegram`.",
         "operationId": "get_team_report",
         "parameters": [
           {
@@ -8180,6 +8308,53 @@
           }
         ],
         "summary": "Create Missing Drafts",
+        "tags": [
+          "reports"
+        ]
+      }
+    },
+    "/reports/team/telegram": {
+      "post": {
+        "description": "Lead only: preview the team report as the exact messages the team chat will get\n(`confirm=false`, nothing written), or queue them (`confirm=true`); the worker posts them in\norder. The same text again for the week is 409 `already_posted` (with `posted_at` and\n`posted_by`); 409 `team_chat_not_bound`, 422 `nothing_to_post`, 503 `telegram_unavailable`.",
+        "operationId": "post_team_report_telegram",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeamTelegramPostRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamTelegramPostResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Post Team Report Telegram",
         "tags": [
           "reports"
         ]

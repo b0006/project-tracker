@@ -44,7 +44,8 @@ Services only flush: the worker commits.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import hashlib
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, time, timedelta
 from typing import Protocol
 from zoneinfo import ZoneInfo
@@ -54,10 +55,13 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.config import settings
+from ..core.errors import ConflictError, ServiceUnavailableError, UnprocessableError
 from ..core.ticket_keys import format_ticket_key
-from ..integrations.telegram_format import DmInput, cut_words, dm_line
+from ..integrations import telegram_format
+from ..integrations.telegram_format import DmInput, cut_words, dm_line, u16
 from ..models import ActivityEvent, Comment, Notification, OutboundTelegram, Ticket, User
-from . import telegram_service
+from . import report_service, telegram_service
+from .authz import Actor, require_lead
 
 # The reasons a DM is sent for (D-06). `watching` and `member_joined` stay bell-only.
 TELEGRAM_REASONS = frozenset(
@@ -86,6 +90,8 @@ CLAIM_MAX_ROWS = 200
 GITHUB_ACTOR_NAME = "GitHub"
 # `last_error` holds a short code only.
 _ERROR_MAX = 64
+# Team report parts go out in order, at least this far apart (D-10: a group takes 20 a minute).
+TEAM_PART_GAP = timedelta(seconds=3)
 
 
 def wants_dm(note: Notification, event: ActivityEvent | None) -> bool:
@@ -455,4 +461,272 @@ async def record_dm(db: AsyncSession, claim: DmClaim, result: SendResult, *, now
         # Only the chat this digest went to: a user who re-linked meanwhile keeps the new one.
         if user is not None and user.telegram_chat_id == claim.chat_id:
             await telegram_service.unlink_user(db, user_id=user.id, now=now, reason="blocked")
+    await db.flush()
+
+
+# ── the team report (D-10, D-11, D-20, D-21, D-23; A7, A8, A9, A15, A23) ──────
+
+
+@dataclass(frozen=True)
+class TeamPartPreview:
+    """One message as Telegram will show it, with its visible UTF-16 length."""
+
+    text: str
+    chars: int
+
+
+@dataclass(frozen=True)
+class PostedInfo:
+    """When this exact text was posted for the cycle, and the poster's display name."""
+
+    posted_at: datetime
+    posted_by: str | None
+
+
+@dataclass(frozen=True)
+class TeamPostView:
+    """The preview (`applied` false: nothing written) or the confirm (`queued` parts). Never a
+    chat or topic id (D-25)."""
+
+    applied: bool
+    cycle_key: str
+    chat_title: str | None
+    submitted: int
+    expected: int
+    parts: list[TeamPartPreview] = field(default_factory=list)
+    posted: PostedInfo | None = None
+    queued: int = 0
+
+
+def team_post_key(cycle_key: str, team_text: str) -> str:
+    """`r:<cycle>:<sha256 of the text>`: one posting of one text for one cycle (D-20)."""
+    return f"r:{cycle_key}:{hashlib.sha256(team_text.encode()).hexdigest()}"
+
+
+async def _posting_rows(db: AsyncSession, post_key: str) -> list[OutboundTelegram]:
+    return list(
+        (
+            await db.execute(
+                select(OutboundTelegram)
+                .where(
+                    (OutboundTelegram.kind == "team_report")
+                    & (OutboundTelegram.post_key == post_key)
+                )
+                .order_by(OutboundTelegram.part, OutboundTelegram.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+
+async def _posted_info(db: AsyncSession, rows: list[OutboundTelegram]) -> PostedInfo | None:
+    """The posting's time (its first part's `created_at`) and poster, or None when there is no
+    posting or a part of it failed (then the lead may post it again, A15)."""
+    if not rows or any(r.status == "failed" for r in rows):
+        return None
+    first = rows[0]
+    poster = None if first.posted_by is None else await db.get(User, first.posted_by)
+    return PostedInfo(
+        posted_at=_aware(first.created_at), posted_by=None if poster is None else poster.name
+    )
+
+
+async def post_team_report(
+    db: AsyncSession,
+    *,
+    actor: Actor,
+    cycle_ref: str = "current",
+    confirm: bool = False,
+    now: datetime | None = None,
+) -> TeamPostView:
+    """Preview or post the team report to the bound team chat (D-20, D-21, D-23). Lead only,
+    checked first. Then 503 `telegram_unavailable` without a bot token, 409
+    `team_chat_not_bound` without a team chat and 422 `nothing_to_post` when nobody submitted.
+
+    The text is exactly `report_service.team_report`'s `team_text`, split by
+    `telegram_format.split_report` from its `header` and `blocks` (A9). The preview writes
+    nothing and says, in `posted`, when this exact text was already posted for the cycle. The
+    confirm queues one `team_report` row per part (`dedupe_key` `post_key:K`, due now: quiet
+    hours never apply, D-11). Posting nothing but the lead's confirm ever queues (D-23). Only
+    flushes."""
+    require_lead(actor)
+    now = now or datetime.now(UTC)
+    if not telegram_service.telegram_enabled():
+        raise ServiceUnavailableError(
+            "telegram_unavailable", "Telegram isn't set up on this server yet."
+        )
+    row = await telegram_service.state(db)
+    if row.team_chat_id is None:
+        raise ConflictError("team_chat_not_bound", "Connect the team chat first.")
+    team = await report_service.team_report(db, actor=actor, cycle_ref=cycle_ref, now=now)
+    if not team.blocks:
+        raise UnprocessableError(
+            "nothing_to_post",
+            "Nobody has submitted a report for this week yet, so there's nothing to post.",
+        )
+    rendered = telegram_format.render(
+        telegram_format.split_report(team.header, team.blocks, budget=settings.TELEGRAM_TEXT_BUDGET)
+    )
+    post_key = team_post_key(team.cycle.key, team.team_text)
+    existing = await _posting_rows(db, post_key)
+    posted = await _posted_info(db, existing)
+    view = TeamPostView(
+        applied=False,
+        cycle_key=team.cycle.key,
+        chat_title=row.team_chat_title,
+        submitted=team.submitted,
+        expected=team.expected,
+        parts=[TeamPartPreview(text=p.plain, chars=u16(p.plain)) for p in rendered],
+        posted=posted,
+    )
+    if not confirm:
+        return view
+    poster = actor.id if isinstance(actor, User) else None
+    for k, part in enumerate(rendered, 1):
+        await db.execute(
+            sqlite_insert(OutboundTelegram)
+            .values(
+                kind="team_report",
+                dedupe_key=f"{post_key}:{k}",
+                post_key=post_key,
+                body_html=part.html,
+                part=k,
+                parts=len(rendered),
+                status="pending",
+                attempts=0,
+                not_before=now,
+                created_at=now,
+                posted_by=poster,
+                cycle_key=team.cycle.key,
+            )
+            .on_conflict_do_nothing(index_elements=["dedupe_key"])
+        )
+    await db.flush()
+    posted = await _posted_info(db, await _posting_rows(db, post_key))
+    return TeamPostView(
+        applied=True,
+        cycle_key=view.cycle_key,
+        chat_title=view.chat_title,
+        submitted=view.submitted,
+        expected=view.expected,
+        parts=view.parts,
+        posted=posted,
+        queued=len(rendered),
+    )
+
+
+@dataclass(frozen=True)
+class TeamPartClaim:
+    """Plain values of one claimed team report part, safe with no session open. The chat and the
+    topic are the binding's at the moment of the claim."""
+
+    row_id: int
+    post_key: str
+    part: int
+    parts: int
+    chat_id: int
+    thread_id: int | None
+    body: str
+
+
+async def _last_team_sent(db: AsyncSession) -> datetime | None:
+    value = (
+        await db.execute(
+            select(func.max(OutboundTelegram.sent_at)).where(
+                (OutboundTelegram.kind == "team_report") & (OutboundTelegram.status == "sent")
+            )
+        )
+    ).scalar_one_or_none()
+    return _aware(value) if value is not None else None
+
+
+async def _earlier_parts_sent(db: AsyncSession, row: OutboundTelegram) -> bool:
+    waiting = (
+        await db.execute(
+            select(func.count(OutboundTelegram.id)).where(
+                (OutboundTelegram.kind == "team_report")
+                & (OutboundTelegram.post_key == row.post_key)
+                & (OutboundTelegram.part < row.part)
+                & (OutboundTelegram.status != "sent")
+            )
+        )
+    ).scalar_one()
+    return waiting == 0
+
+
+async def claim_next_team_part(db: AsyncSession, *, now: datetime) -> TeamPartClaim | None:
+    """Claim the next team report part (D-10, D-11): the lowest due `pending` part, oldest
+    posting first, whose earlier parts are all `sent`, and only once the last sent part is
+    `TEAM_PART_GAP` old. Quiet hours never apply (the lead pressed the button). Nothing is
+    claimed while the team chat is unbound or broken (`team_last_error`): the parts wait for the
+    lead to bind it again. The chat and topic ids are read from the state now, never stored on a
+    row. None when nothing is due. Only flushes."""
+    state_row = await telegram_service.state(db)
+    if state_row.team_chat_id is None or state_row.team_last_error is not None:
+        return None
+    last = await _last_team_sent(db)
+    if last is not None and now - last < TEAM_PART_GAP:
+        return None
+    candidates = (
+        (
+            await db.execute(
+                select(OutboundTelegram)
+                .where(
+                    (OutboundTelegram.kind == "team_report")
+                    & (OutboundTelegram.status == "pending")
+                    & (OutboundTelegram.not_before <= now)
+                )
+                .order_by(OutboundTelegram.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for row in candidates:
+        if not row.body_html or row.post_key is None or row.part is None:
+            continue
+        if not await _earlier_parts_sent(db, row):
+            continue
+        row.status = "sending"
+        row.lease_until = now + CLAIM_LEASE
+        row.attempts += 1
+        await db.flush()
+        return TeamPartClaim(
+            row_id=row.id,
+            post_key=row.post_key,
+            part=row.part,
+            parts=row.parts or 1,
+            chat_id=state_row.team_chat_id,
+            thread_id=state_row.team_thread_id,
+            body=row.body_html,
+        )
+    return None
+
+
+async def record_team_part(
+    db: AsyncSession, claim: TeamPartClaim, result: SendResult, *, now: datetime
+) -> None:
+    """Record the outcome of one team report part. `ok`: `sent`, the body nulled. Anything else
+    backs off like a DM and is `failed` at `MAX_ATTEMPTS`. Only a row still `sending` is
+    touched. Only flushes."""
+    row = await db.get(OutboundTelegram, claim.row_id)
+    if row is None or row.status != "sending":
+        return
+    outcome = result.outcome
+    error = (result.error or outcome)[:_ERROR_MAX]
+    row.lease_until = None
+    if outcome == "ok":
+        row.status = "sent"
+        row.sent_at = now
+        row.body_html = None
+        row.last_error = None
+    elif row.attempts >= MAX_ATTEMPTS:
+        row.status = "failed"
+        row.body_html = None
+        row.last_error = error
+    else:
+        row.status = "pending"
+        row.not_before = now + BACKOFF[min(row.attempts, len(BACKOFF)) - 1]
+        row.last_error = error
     await db.flush()

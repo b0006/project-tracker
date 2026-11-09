@@ -86,6 +86,8 @@ LEAD_ONLY_REST_BY_ID: list[tuple[str, str, dict | None, str]] = [
 LEAD_ONLY_REST_UNCONFIGURED: list[tuple[str, str, dict | None, str]] = [
     # Telegram is off in the tests (no bot token): the team-chat token is 503 for a lead.
     ("POST", "/api/v1/telegram/team-chat/token", None, "telegram_unavailable"),
+    # Posting the team report (D-20, T-06-30): 403 for a member before the Telegram check.
+    ("POST", "/api/v1/reports/team/telegram", {"cycle": "current"}, "telegram_unavailable"),
 ]
 
 # (tool name, arguments). `{other}` is replaced by the other member's username.

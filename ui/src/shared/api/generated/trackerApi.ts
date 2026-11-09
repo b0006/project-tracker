@@ -372,6 +372,17 @@ const injectedRtkApi = api
         }),
         invalidatesTags: ["reports"],
       }),
+      postTeamReportTelegram: build.mutation<
+        PostTeamReportTelegramApiResponse,
+        PostTeamReportTelegramApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/reports/team/telegram`,
+          method: "POST",
+          body: queryArg.teamTelegramPostRequest,
+        }),
+        invalidatesTags: ["reports"],
+      }),
       saveReport: build.mutation<SaveReportApiResponse, SaveReportApiArg>({
         query: (queryArg) => ({
           url: `/reports/${queryArg.reportId}`,
@@ -764,6 +775,11 @@ export type CreateMissingDraftsApiResponse =
   /** status 200 Successful Response */ CreateDraftsResponse;
 export type CreateMissingDraftsApiArg = {
   createDraftsRequest: CreateDraftsRequest;
+};
+export type PostTeamReportTelegramApiResponse =
+  /** status 200 Successful Response */ TeamTelegramPostResponse;
+export type PostTeamReportTelegramApiArg = {
+  teamTelegramPostRequest: TeamTelegramPostRequest;
 };
 export type SaveReportApiResponse =
   /** status 200 Successful Response */ ReportResponse;
@@ -1429,6 +1445,28 @@ export type CreateDraftsResponse = {
 export type CreateDraftsRequest = {
   cycle?: string;
 };
+export type TelegramPartPreview = {
+  chars: number;
+  text: string;
+};
+export type PostedInfo = {
+  posted_at: string;
+  posted_by: string | null;
+};
+export type TeamTelegramPostResponse = {
+  applied: boolean;
+  chat_title: string | null;
+  cycle_key: string;
+  expected: number;
+  parts?: TelegramPartPreview[];
+  posted?: PostedInfo | null;
+  queued?: number;
+  submitted: number;
+};
+export type TeamTelegramPostRequest = {
+  confirm?: boolean;
+  cycle?: string;
+};
 export type ReportSaveRequest = {
   done: string;
   planned: string;
@@ -1706,6 +1744,7 @@ export const {
   useGetTeamReportQuery,
   useLazyGetTeamReportQuery,
   useCreateMissingDraftsMutation,
+  usePostTeamReportTelegramMutation,
   useSaveReportMutation,
   useRegenerateReportMutation,
   useSubmitReportMutation,
