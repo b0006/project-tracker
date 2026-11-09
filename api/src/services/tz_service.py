@@ -504,7 +504,8 @@ def _spec_ordered(items: list[_FileItem]) -> list[_FileItem]:
 # ref) and resolved against the stored codes plus the codes this file creates (an unknown code is
 # a warning naming the ticket and the code). Then, for each (ticket, item):
 # - a `tz_link_imports` row and the link → `already`;
-# - the row and no link → `skipped_removed`, never re-added (someone removed it);
+# - the row (of any import row on that ticket) and no link → `skipped_removed`, never re-added
+#   (someone removed it);
 # - no row and the link (someone linked it by hand) → `already`, and the row is recorded;
 # - neither → `add`, and the row is recorded.
 # A ticket the adds would take over `MAX_TZ_REFS` links gets only as many as fit, in the file's
@@ -593,14 +594,24 @@ async def import_tz(
         .all()
     )
 
+    # Per ticket, not per `ticket_imports` row: nothing makes `ticket_imports.ticket_id` unique,
+    # so two rows may name one ticket. Their adds merge into one list (one `update_ticket`, one
+    # `TZ_CHANGE`), an earlier row's adds count as linked and against the room of a later one,
+    # and a link removed after any row recorded it is never put back by another row.
+    ticket_of = {import_id: ticket_id for import_id, ticket_id, _ in imports}
+    recorded_on_ticket = {
+        (ticket_of[import_id], code) for import_id, code in recorded if import_id in ticket_of
+    }
     add = already = 0
     link_skips: list[TzImportLinkSkip] = []
+    skipped_pairs: set[tuple[int, str]] = set()
     warnings: list[str] = []
     to_link: dict[int, list[str]] = {}  # ticket id → codes to add, in the file's order
     to_record: list[tuple[int, str]] = []  # (ticket_imports.id, code)
     for import_id, ticket_id, refs in imports:
         key = format_ticket_key(ticket_id)
-        linked = set(current.get(ticket_id, []))
+        pending = to_link.setdefault(ticket_id, [])
+        linked = set(current.get(ticket_id, [])) | set(pending)
         codes: list[str] = []
         malformed = 0
         unknown: list[str] = []
@@ -632,8 +643,10 @@ async def import_tz(
                 already += 1
                 if not has_row:
                     to_record.append((import_id, code))
-            elif has_row:
-                skipped.append(code)
+            elif (ticket_id, code) in recorded_on_ticket:
+                if (ticket_id, code) not in skipped_pairs:
+                    skipped_pairs.add((ticket_id, code))
+                    skipped.append(code)
             else:
                 adds.append(code)
         room = max(0, MAX_TZ_REFS - len(linked))
@@ -649,8 +662,9 @@ async def import_tz(
         )
         if adds:
             add += len(adds)
-            to_link[ticket_id] = adds
+            pending.extend(adds)
             to_record.extend((import_id, c) for c in adds)
+    to_link = {ticket_id: adds for ticket_id, adds in to_link.items() if adds}
 
     if apply:
         now = datetime.now(UTC)

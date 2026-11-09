@@ -24,6 +24,7 @@ from sqlalchemy import select, text
 
 from src.core.db import SessionLocal
 from src.models import ActivityEvent, Ticket, TicketImport, TicketTzLink, TzItem, TzLinkImport
+from src.services import roadmap_service
 
 from .test_roadmap_import import _ok as _roadmap_ok
 
@@ -467,6 +468,102 @@ async def test_a_ticket_near_the_30_link_cap_gets_what_fits(client: AsyncClient,
             ).scalars()
         )
     assert recorded == set(added)  # the left-out ones can be added once there is room
+
+
+async def _second_import_row(ticket_id: int, refs: list[str]) -> int:
+    """A second `ticket_imports` row on a ticket that already has one (nothing makes
+    `ticket_imports.ticket_id` unique); returns its id."""
+    async with SessionLocal() as db:
+        row = TicketImport(
+            ticket_id=ticket_id,
+            source=roadmap_service.IMPORT_SOURCE,
+            source_key=f"second-row-{ticket_id}",
+            tz_refs=refs,
+        )
+        db.add(row)
+        await db.commit()
+        return row.id
+
+
+async def _recorded_for(import_id: int) -> set[str]:
+    async with SessionLocal() as db:
+        return set(
+            (
+                await db.execute(
+                    select(TzItem.code)
+                    .join(TzLinkImport, TzLinkImport.tz_item_id == TzItem.id)
+                    .where(TzLinkImport.ticket_import_id == import_id)
+                )
+            ).scalars()
+        )
+
+
+async def test_two_import_rows_on_one_ticket_merge_their_links(client: AsyncClient, lead_auth):
+    """WR-01: the adds of two `ticket_imports` rows on one ticket merge into one write (one
+    `TZ_CHANGE`); neither row's links are lost or later reported as removed."""
+    doc = _tz_doc()
+    await _tz_ok(client, lead_auth, doc, apply=True)  # the items, no links yet
+    await _import_roadmap(client, lead_auth)
+    first_import, ticket_id, _, refs = next(
+        r for r in await _imported_tickets() if 2 <= len(r[3]) <= 5
+    )
+    extra = [i["id"] for i in doc["tz_requirements"] if i["id"] not in refs][:3]
+    second_import = await _second_import_row(ticket_id, [refs[0], *extra])
+    pairs = len(_expected_pairs(doc))
+
+    report = await _tz_ok(client, lead_auth, doc, apply=True)
+    # refs[0] is added by the first row and is already there for the second.
+    assert report["links"] == {"add": pairs + len(extra), "already": 1, "skipped_removed": 0}
+    assert report["tickets_touched"] == _tickets_with_refs(doc)
+    assert await _links_of(ticket_id) == set(refs) | set(extra)
+    assert len(await _tz_events(ticket_id)) == 1
+    assert await _recorded_for(first_import) == set(refs)
+    assert await _recorded_for(second_import) == {refs[0], *extra}
+
+    again = await _tz_ok(client, lead_auth, doc, apply=True)
+    assert again["links"] == {"add": 0, "already": pairs + len(extra) + 1, "skipped_removed": 0}
+    assert again["tickets_touched"] == 0
+    assert again["link_skips"] == []
+    assert await _links_of(ticket_id) == set(refs) | set(extra)
+
+
+async def test_two_import_rows_on_one_ticket_share_the_30_link_room(client: AsyncClient, lead_auth):
+    """WR-01: the first row's adds count against the second row's room, so the merged write never
+    goes over 30 links (it would abort the whole apply with `invalid_tz_refs`)."""
+    doc = _tz_doc()
+    await _tz_ok(client, lead_auth, doc, apply=True)
+    await _import_roadmap(client, lead_auth)
+    _, ticket_id, _, refs = next(r for r in await _imported_tickets() if len(r[3]) == 10)
+    extra = [i["id"] for i in doc["tz_requirements"] if i["id"] not in refs][:25]
+    second_import = await _second_import_row(ticket_id, extra)
+
+    report = await _tz_ok(client, lead_auth, doc, apply=True)
+    linked = await _links_of(ticket_id)
+    assert len(linked) == 30
+    assert linked == set(refs) | set(extra[:20])
+    warning = next(w for w in report["warnings"] if w.startswith(f"UL-{ticket_id}:"))
+    assert all(code in warning for code in extra[20:])
+    assert await _recorded_for(second_import) == set(extra[:20])
+
+
+async def test_a_link_removed_after_one_row_recorded_it_is_not_put_back_by_another(
+    client: AsyncClient, lead_auth, member_auth
+):
+    """WR-01: a link the first row recorded and a teammate removed stays removed, even when a
+    second row on the same ticket names the same code."""
+    doc = _tz_doc()
+    await _both_imported(client, lead_auth)
+    _, ticket_id, _, refs = next(r for r in await _imported_tickets() if len(r[3]) >= 2)
+    key = f"UL-{ticket_id}"
+    removed, kept = refs[0], refs[1:]
+    r = await client.patch(f"{BASE}/tickets/{key}", json={"tz_refs": kept}, headers=member_auth)
+    assert r.status_code == 200, r.text
+    await _second_import_row(ticket_id, [removed])
+
+    report = await _tz_ok(client, lead_auth, doc, apply=True)
+    assert report["link_skips"] == [{"ticket_key": key, "code": removed}]
+    assert report["links"]["add"] == 0 and report["links"]["skipped_removed"] == 1
+    assert await _links_of(ticket_id) == set(kept)
 
 
 def _one(**fields) -> dict:
