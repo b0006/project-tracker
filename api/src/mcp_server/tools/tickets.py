@@ -27,6 +27,8 @@ from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
+from ...core import timezones
+from ...core.config import settings
 from ...core.db import SessionLocal
 from ...core.enums import AREAS, PRIORITIES, STATUSES, TYPES, VIEWS
 from ...core.errors import NotFoundError, UnprocessableError
@@ -150,7 +152,9 @@ def _limit(n: int) -> int:
 @mcp_adapter
 async def whoami() -> dict[str, Any]:
     """Who you are acting as, the active teammates, the current weekly cycle, and the valid
-    values for status, area, type and priority. Call this first if unsure about any value."""
+    values for status, area, type and priority. Call this first if unsure about any value.
+    `me.timezone` is your IANA time zone and `team_timezone` the team's, which cycles, days and
+    deadlines use."""
     async with SessionLocal() as db:
         me = await _actor(db)
         users = (
@@ -168,7 +172,9 @@ async def whoami() -> dict[str, Any]:
         await db.commit()  # persist any lazy close (ADR 0014)
         window = cycle_dict(current, is_current=True, is_next=False)
         return {
-            "me": _user(me),
+            # Only `me` carries a zone (D-04); `_user` stays {id, username, name} elsewhere.
+            "me": {**_user(me), "timezone": timezones.effective(me.timezone)[0]},
+            "team_timezone": settings.TEAM_TZ,
             "teammates": [_user(u) for u in users],
             "statuses": STATUSES,
             "areas": AREAS,

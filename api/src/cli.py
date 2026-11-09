@@ -101,10 +101,13 @@ def _print_temp(temp: str) -> None:
     typer.echo("They must change it when they first sign in.")
 
 
-async def _create_user(username: str, name: str, role: str) -> tuple[User, str]:
+async def _create_user(
+    username: str, name: str, role: str, timezone: str | None = None
+) -> tuple[User, str]:
     async with SessionLocal() as db:
+        # The zone is checked in the service (422 `invalid_timezone`) before the hash and insert.
         user, temp = await user_service.create_user(
-            db, actor=SYSTEM, username=username, name=name, role=role
+            db, actor=SYSTEM, username=username, name=name, role=role, timezone=timezone
         )
         await db.commit()
         await db.refresh(user)
@@ -129,10 +132,14 @@ def create_user(
     username: str = typer.Option(..., "--username", "-u"),
     name: str = typer.Option(..., "--name", "-n"),
     role: str = typer.Option("member", "--role", "-r", help="lead or member"),
+    timezone: str | None = typer.Option(
+        None, "--timezone", help="IANA zone, e.g. Europe/Berlin; default: the team zone"
+    ),
 ) -> None:
-    """Create an account and print a one-time temporary password."""
+    """Create an account and print a one-time temporary password. `--timezone` sets the user's
+    zone (Phase 7, D-04); the team zone itself, like no flag, keeps the team default."""
     try:
-        user, temp = asyncio.run(_create_user(username, name, role))
+        user, temp = asyncio.run(_create_user(username, name, role, timezone))
     except AppError as e:
         raise _fail(e) from None
     typer.echo(f"Created user #{user.id}: {user.username} ({user.role})")
