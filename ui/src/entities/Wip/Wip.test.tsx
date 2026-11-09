@@ -187,6 +187,50 @@ describe('WipHistoryPopover', () => {
     await waitFor(() => expect(link).toHaveAttribute('aria-expanded', 'false'))
     expect(link).toHaveFocus()
   })
+
+  it('gives focus back to the History link when an outside click closes it', async () => {
+    renderPopover([change(1, 'wip_review_limit', 5, 6)])
+    const link = screen.getByRole('button', { name: 'History' })
+    openHistory()
+    const dialog = await screen.findByRole('dialog', { name: 'WIP limit history' })
+    await waitFor(() => expect(dialog).toHaveFocus())
+    // A click on the page background: focus drops to <body> as the panel hides.
+    fireEvent.mouseDown(document.body)
+    dialog.blur()
+    await waitFor(() => expect(link).toHaveAttribute('aria-expanded', 'false'))
+    await waitFor(() => expect(link).toHaveFocus())
+  })
+
+  it('leaves focus on another control an outside click focused', async () => {
+    render(
+      <>
+        <button type="button">Elsewhere</button>
+      </>,
+    )
+    renderPopover([change(1, 'wip_review_limit', 5, 6)])
+    const other = screen.getByRole('button', { name: 'Elsewhere' })
+    const link = screen.getByRole('button', { name: 'History' })
+    openHistory()
+    const dialog = await screen.findByRole('dialog', { name: 'WIP limit history' })
+    await waitFor(() => expect(dialog).toHaveFocus())
+    fireEvent.mouseDown(other)
+    other.focus()
+    await waitFor(() => expect(link).toHaveAttribute('aria-expanded', 'false'))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(other).toHaveFocus()
+  })
+
+  it('keeps Tab and Shift+Tab inside the open panel', async () => {
+    renderPopover([change(1, 'wip_review_limit', 5, 6)])
+    openHistory()
+    const dialog = await screen.findByRole('dialog', { name: 'WIP limit history' })
+    await waitFor(() => expect(dialog).toHaveFocus())
+    expect(fireEvent.keyDown(dialog, { key: 'Tab' })).toBe(false)
+    expect(dialog).toHaveFocus()
+    expect(fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true })).toBe(false)
+    expect(dialog).toHaveFocus()
+    expect(screen.getByRole('button', { name: 'History' })).toHaveAttribute('aria-expanded', 'true')
+  })
 })
 
 describe('ReviewQueueAlert (D-07, UI-SPEC U8, U9)', () => {

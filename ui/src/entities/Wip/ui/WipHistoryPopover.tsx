@@ -17,6 +17,8 @@ const TEAM_FIELD: Record<string, string> = {
 
 const OVERRIDE_PREFIX = 'override:'
 
+const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])'
+
 /**
  * One history row as a sentence (UI-SPEC "History row"): `Andrew changed review queue 5 → 7`.
  * A null value is the env default on a team field and "none" on a personal limit.
@@ -71,7 +73,10 @@ interface Props {
  * Who changed which WIP limit and when (D-01b, UI-SPEC U40), for leads and members alike: a
  * **History** link that opens a click Popover. The content stays inside a 320px viewport
  * (`min(400px, 100vw - 32px)` wide, 320px tall with its own scroll). Names are React text only.
- * Esc closes it and gives focus back to the link.
+ * Focus (UI-SPEC §12): the panel takes it on open; Tab and Shift+Tab stay inside it while it is
+ * open (the content is a portal at the end of <body>, so the browser's Tab order would leave the
+ * page); Esc, an outside click and a second click on the link close it, and focus goes back to
+ * the link unless the click put it on another control.
  */
 export const WipHistoryPopover = ({ history, trigger = 'History' }: Props) => {
   const screens = Grid.useBreakpoint()
@@ -90,13 +95,41 @@ export const WipHistoryPopover = ({ history, trigger = 'History' }: Props) => {
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      setOpen(false)
-      link.current?.focus()
+      if (e.key === 'Escape') {
+        setOpen(false)
+        link.current?.focus()
+        return
+      }
+      const box = panel.current
+      if (e.key !== 'Tab' || !box || !box.contains(document.activeElement)) return
+      // Cycle through what the panel can focus (today only the panel itself).
+      const stops = [
+        box,
+        ...Array.from(box.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+          (el) => !el.hasAttribute('disabled'),
+        ),
+      ]
+      const at = stops.indexOf(document.activeElement as HTMLElement)
+      const next = (at + (e.shiftKey ? -1 : 1) + stops.length) % stops.length
+      e.preventDefault()
+      stops[next].focus()
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   }, [open])
+
+  // AntD closes on the outside mousedown, before the browser moves focus: look once it has. Focus
+  // left in the hidden panel, or dropped to <body>, goes back to the link; a control the click
+  // focused keeps it.
+  const onOpenChange = (next: boolean) => {
+    setOpen(next)
+    if (next) return
+    setTimeout(() => {
+      const active = document.activeElement
+      const lost = !active || active === document.body || panel.current?.contains(active)
+      if (lost) link.current?.focus()
+    }, 0)
+  }
 
   const content = (
     <div
@@ -120,7 +153,7 @@ export const WipHistoryPopover = ({ history, trigger = 'History' }: Props) => {
   )
 
   return (
-    <Popover trigger="click" open={open} onOpenChange={setOpen} content={content}>
+    <Popover trigger="click" open={open} onOpenChange={onOpenChange} content={content}>
       <Button
         ref={link}
         type="link"
