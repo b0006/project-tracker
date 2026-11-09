@@ -306,4 +306,4 @@ Backend fixes for review round 2 landed on `lane-a/6-telegram` (worktree `~/work
 - Alembic on a temp DB (scratchpad, no `.env`): `upgrade head` 0001→0016, `alembic check` "No new upgrade operations detected", `heads` = `0016 (head)`.
 - Load test `pytest -m load -q src/tests/load`: 3 passed (28 s).
 - Contract: re-export + codegen after the last backend commit leaves no diff.
-- `npm --prefix ui run build` (tsc -b + vite) passed, with Fixer C2's in-flight UI edits in the tree at the time (before fe9cbb5 landed).
+- `npm --prefix ui run build` (tsc -b + vite) passed, twice: after 7225f02 and again at c38161d, with Fixer C2's UI commits (fe9cbb5 sends `binding_gen` and handles `team_chat_changed`) in the tree.
