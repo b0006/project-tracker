@@ -24,7 +24,13 @@ the REST handler owns the transaction.
   unlinks, `my_chat_member` `kicked` (the user blocked the bot) unlinks with no reply, and a bare
   `/start`, `/help` or any other text gets one fixed help reply that never echoes the input. It
   returns the replies the worker sends after the commit, at most one per chat per batch. Replies
-  are plain text (no `parse_mode`), so a display name needs no escaping.
+  are plain text (no `parse_mode`), so a display name needs no escaping. Groups and supergroups
+  (D-17..D-19): `/start@bot TOKEN`, `/bindchat@bot TOKEN` or a bare `/bindchat TOKEN` binds the
+  team chat for the token's lead; every failed check is silent in the group, and any other group
+  text is dropped unread (D-18). A channel never binds (A26).
+- `team_chat_status`, `create_team_chat_token`, `unbind_team_chat` (REST, lead only,
+  `require_lead` first): the binding as the lead sees it (no ids), the `startgroup` link and the
+  `/bindchat@bot` command, and Disconnect.
 
 Only the bind checks decide; every failed check gets the same "expired" reply, so the bot is no
 oracle on which check failed (D-15). Update text is never logged or echoed.
@@ -50,6 +56,7 @@ from ..core.errors import RateLimitedError, ServiceUnavailableError
 from ..core.security import hash_secret
 from ..models import Notification, TelegramLinkToken, TelegramState, User
 from ..models.telegram import TELEGRAM_LINK_PURPOSES
+from .authz import Actor, require_lead
 
 log = logging.getLogger("tracker.telegram")
 
@@ -80,6 +87,14 @@ HELP_TEXT = (
 _START_RE = re.compile(r"^/start(?:@(\w+))?(?:\s+([A-Za-z0-9_-]{1,64}))?\s*$")
 # `/stop` with an optional `@bot` suffix and nothing after it.
 _STOP_RE = re.compile(r"^/stop(?:@(\w+))?\s*$")
+# The team-chat bind in a group (D-17, A3): `/start@bot TOKEN` (what the `startgroup` link
+# posts), `/bindchat@bot TOKEN` (the command the lead types) or a bare `/bindchat TOKEN`.
+_GROUP_BIND_RE = re.compile(r"^/(start|bindchat)(?:@(\w+))?\s+([A-Za-z0-9_-]{1,64})\s*$")
+_GROUP_TYPES = frozenset({"group", "supergroup"})
+
+TEAM_BOUND_TEXT = "This chat will receive the team's Friday report."
+# `telegram_state.team_last_error` when the bot left or was removed from the team chat (D-19).
+BOT_REMOVED = "bot_removed"
 
 
 def telegram_enabled() -> bool:
@@ -295,6 +310,108 @@ async def set_notify(db: AsyncSession, *, actor: User, enabled: bool) -> None:
     await db.flush()
 
 
+# ── the team chat (lead only, D-17..D-19, D-24) ──────────────────────────────
+
+
+@dataclass(frozen=True)
+class TeamChatView:
+    """The team chat binding as the lead sees it. Never a chat or topic id (D-25)."""
+
+    enabled: bool
+    bound: bool
+    chat_title: str | None
+    thread: bool
+    bound_by: str | None
+    bound_at: datetime | None
+    broken: bool
+    last_error: str | None
+
+
+async def team_chat_status(db: AsyncSession, *, actor: Actor) -> TeamChatView:
+    """The team chat binding (D-19, D-24). `bound_by` is the binding lead's display name (None
+    once that account is gone); `broken` is `team_last_error is not None`. Lead only, checked
+    first. Only flushes (the state row may be created)."""
+    require_lead(actor)
+    row = await state(db)
+    binder = None if row.team_bound_by is None else await db.get(User, row.team_bound_by)
+    return TeamChatView(
+        enabled=telegram_enabled(),
+        bound=row.team_chat_id is not None,
+        chat_title=row.team_chat_title,
+        thread=row.team_thread_id is not None,
+        bound_by=None if binder is None else binder.name,
+        bound_at=row.team_bound_at,
+        broken=row.team_last_error is not None,
+        last_error=row.team_last_error,
+    )
+
+
+@dataclass(frozen=True)
+class TeamChatToken:
+    """The raw token lives only in these two strings, returned once and never logged."""
+
+    startgroup_url: str
+    command: str
+    expires_at: datetime
+
+    def __repr__(self) -> str:  # never the token
+        return f"TeamChatToken(expires_at={self.expires_at.isoformat()})"
+
+
+async def create_team_chat_token(db: AsyncSession, *, actor: User, now: datetime) -> TeamChatToken:
+    """A one-time `team_chat` token for the lead (D-17, A3): the `startgroup` deep link and the
+    `/bindchat@<bot> <token>` command (privacy mode only shows the bot commands addressed to it,
+    Pitfall 4). Lead only, checked before anything else; then 503 `telegram_unavailable` without
+    a bot token or a cached bot name, and 429 `rate_limited` above `LINK_TOKENS_PER_HOUR` team
+    tokens in the last hour (counted in the DB, like the user links). A new token supersedes the
+    lead's older unused one. Only flushes."""
+    require_lead(actor)
+    if not telegram_enabled():
+        raise ServiceUnavailableError(
+            "telegram_unavailable", "Telegram isn't set up on this server yet."
+        )
+    row = await state(db)
+    if not row.bot_username:
+        raise ServiceUnavailableError(
+            "telegram_unavailable", "Telegram isn't ready yet. Try again in a minute."
+        )
+    issued_last_hour = await _tokens_since(
+        db, user_id=actor.id, purpose="team_chat", since=now - timedelta(hours=1)
+    )
+    if issued_last_hour >= LINK_TOKENS_PER_HOUR:
+        raise RateLimitedError(
+            "rate_limited", "Too many team chat links in an hour. Wait a while and try again."
+        )
+    issued = await issue_link_token(db, user=actor, purpose="team_chat", now=now)
+    bot = row.bot_username
+    return TeamChatToken(
+        startgroup_url=f"https://t.me/{bot}?startgroup={issued.token}",
+        command=f"/bindchat@{bot} {issued.token}",
+        expires_at=issued.expires_at,
+    )
+
+
+def _clear_team_chat(row: TelegramState) -> None:
+    row.team_chat_id = None
+    row.team_thread_id = None
+    row.team_chat_title = None
+    row.team_bound_by = None
+    row.team_bound_at = None
+    row.team_last_error = None
+
+
+async def unbind_team_chat(db: AsyncSession, *, actor: Actor) -> None:
+    """Disconnect the team chat (D-19): clears the binding and its broken marker. Idempotent.
+    Lead only, checked first. Only flushes."""
+    require_lead(actor)
+    row = await state(db)
+    was_bound = row.team_chat_id is not None
+    _clear_team_chat(row)
+    await db.flush()
+    if was_bound:
+        log.info("telegram: team chat unbound")
+
+
 async def supersede_tokens(db: AsyncSession, *, user_id: int, now: datetime) -> None:
     """Supersede every unused Telegram token of `user_id`, both purposes (A21): deactivation
     calls it, so a reactivation never revives a token issued before it. Only flushes."""
@@ -472,9 +589,76 @@ _PRIVATE_COMMANDS: tuple[tuple[re.Pattern[str], PrivateHandler], ...] = (
 )
 
 
-async def _on_message(db: AsyncSession, msg: TgMessage, *, now: datetime) -> Reply | None:
-    if msg.chat.type != "private" or msg.from_ is None or msg.text is None:
+async def _bind_team_chat(
+    db: AsyncSession, *, msg: TgMessage, sender: TgUser, token: str, now: datetime
+) -> Reply | None:
+    """A bind command in a group or supergroup (D-17, A4, A24). Binds only when the token is a
+    live `team_chat` token whose user is still an active, non-system lead and the sender is that
+    lead's own linked Telegram account (a lead posting as an anonymous admin has a fake `from`
+    and fails here, Pitfall 16). Every failed check returns None: no reply in the group, so the
+    bot is no oracle on which check failed. Only flushes."""
+    if msg.chat.type not in _GROUP_TYPES or sender.is_bot:
         return None
+    found = (
+        await db.execute(
+            select(TelegramLinkToken, User)
+            .join(User, User.id == TelegramLinkToken.user_id)
+            .where(
+                TelegramLinkToken.token_hash == hash_secret(token),
+                TelegramLinkToken.purpose == "team_chat",
+                TelegramLinkToken.used_at.is_(None),
+                TelegramLinkToken.superseded_at.is_(None),
+                TelegramLinkToken.expires_at > now,
+                User.is_active.is_(True),
+                User.is_system.is_(False),
+                User.role == "lead",
+                User.telegram_chat_id == sender.id,
+            )
+        )
+    ).first()
+    if found is None:
+        return None
+    link, lead = found
+    row = await state(db)
+    row.team_chat_id = msg.chat.id
+    # Only a forum topic is a thread to post into; a reply thread is not (A4, Pitfall 5).
+    row.team_thread_id = msg.message_thread_id if msg.is_topic_message else None
+    row.team_chat_title = msg.chat.title[:255] if msg.chat.title else None
+    row.team_bound_by = lead.id
+    row.team_bound_at = now
+    row.team_last_error = None
+    link.used_at = now
+    await _supersede(db, user_id=lead.id, purpose="team_chat", now=now, keep_id=link.id)
+    await db.flush()
+    log.info("telegram: team chat bound by user %s", lead.id)
+    return Reply(msg.chat.id, TEAM_BOUND_TEXT, thread_id=row.team_thread_id)
+
+
+async def _on_group_message(
+    db: AsyncSession, msg: TgMessage, *, bot_username: str | None, now: datetime
+) -> Reply | None:
+    """A message in a group or supergroup. Only a bind command addressed to this bot (or to no
+    bot) is acted on; any other text is dropped unread: never stored, logged or answered
+    (D-18)."""
+    if msg.from_ is None or msg.text is None:
+        return None
+    match = _GROUP_BIND_RE.match(msg.text.strip())
+    if match is None:
+        return None
+    addressed_to = match.group(2)
+    if addressed_to is not None and (
+        not bot_username or addressed_to.casefold() != bot_username.casefold()
+    ):
+        return None  # a command for another bot
+    return await _bind_team_chat(db, msg=msg, sender=msg.from_, token=match.group(3), now=now)
+
+
+async def _on_message(db: AsyncSession, msg: TgMessage, *, now: datetime) -> Reply | None:
+    if msg.chat.type in _GROUP_TYPES:
+        row = await state(db)
+        return await _on_group_message(db, msg, bot_username=row.bot_username, now=now)
+    if msg.chat.type != "private" or msg.from_ is None or msg.text is None:
+        return None  # a channel (A26, deferred) or a message with no sender or text
     text = msg.text.strip()
     for pattern, handler in _PRIVATE_COMMANDS:
         match = pattern.match(text)

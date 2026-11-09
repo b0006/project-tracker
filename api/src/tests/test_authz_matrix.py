@@ -12,6 +12,7 @@ import pytest
 from httpx import AsyncClient
 
 from src import mcp_server as m
+from src.core.config import settings
 from src.core.db import SessionLocal
 from src.models import User
 
@@ -50,6 +51,9 @@ LEAD_ONLY_REST: list[tuple[str, str, dict | None]] = [
         "/api/v1/docs/pages",
         {"path": "product/authz-check", "title": "Authz check", "body_md": "x"},
     ),
+    # The Telegram team chat (Phase 6 D-19, D-24): reading and clearing the binding.
+    ("GET", "/api/v1/telegram/team-chat", None),
+    ("DELETE", "/api/v1/telegram/team-chat", None),
 ]
 
 # Lead-only writes on a row id, called with MISSING_ID so nothing can be written: a member gets
@@ -75,6 +79,13 @@ LEAD_ONLY_REST_BY_ID: list[tuple[str, str, dict | None, str]] = [
     ),
     ("POST", "/api/v1/docs/pages/{id}/archive", None, "not_found"),
     ("POST", "/api/v1/docs/pages/{id}/unarchive", None, "not_found"),
+]
+
+# Lead-only routes that need server configuration the test env does not have: a member gets 403
+# `forbidden`, a lead the listed configuration `code`, which proves authorization runs first.
+LEAD_ONLY_REST_UNCONFIGURED: list[tuple[str, str, dict | None, str]] = [
+    # Telegram is off in the tests (no bot token): the team-chat token is 503 for a lead.
+    ("POST", "/api/v1/telegram/team-chat/token", None, "telegram_unavailable"),
 ]
 
 # (tool name, arguments). `{other}` is replaced by the other member's username.
@@ -167,6 +178,28 @@ async def test_missing_row_is_404_for_a_lead_and_403_for_a_member(
     assert r.json()["code"] == "forbidden"
     r = await client.request(method, url, json=body, headers=lead_auth)
     assert r.status_code == 404, r.text
+    assert r.json()["code"] == code
+
+
+@pytest.mark.parametrize("case", LEAD_ONLY_REST_UNCONFIGURED, ids=lambda c: f"{c[0]} {c[1]}")
+async def test_member_is_forbidden_on_an_unconfigured_lead_route(
+    client: AsyncClient, member_auth, monkeypatch, case
+):
+    monkeypatch.setattr(settings, "TELEGRAM_BOT_TOKEN", "")
+    method, path, body, _code = case
+    r = await client.request(method, path, json=body, headers=member_auth)
+    assert r.status_code == 403, r.text
+    assert r.json()["code"] == "forbidden"
+
+
+@pytest.mark.parametrize("case", LEAD_ONLY_REST_UNCONFIGURED, ids=lambda c: f"{c[0]} {c[1]}")
+async def test_lead_gets_the_configuration_code_on_an_unconfigured_lead_route(
+    client: AsyncClient, lead_auth, monkeypatch, case
+):
+    monkeypatch.setattr(settings, "TELEGRAM_BOT_TOKEN", "")
+    method, path, body, code = case
+    r = await client.request(method, path, json=body, headers=lead_auth)
+    assert r.status_code != 403, r.text
     assert r.json()["code"] == code
 
 

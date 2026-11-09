@@ -4099,6 +4099,109 @@
         "title": "TeamAssignee",
         "type": "object"
       },
+      "TeamChatResponse": {
+        "description": "The team chat binding, lead only (D-19, D-24, D-25). `enabled` is false when the server\nhas no bot token. `bound_by` is the binding lead's display name. `thread` says the reports go\ninto a forum topic. `broken` is true once posting stopped working (for example the bot was\nremoved from the chat, `last_error` `bot_removed`); the binding is kept so the lead sees\nwhy. No Telegram id of any kind.",
+        "properties": {
+          "bound": {
+            "title": "Bound",
+            "type": "boolean"
+          },
+          "bound_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bound At"
+          },
+          "bound_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bound By"
+          },
+          "broken": {
+            "title": "Broken",
+            "type": "boolean"
+          },
+          "chat_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chat Title"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "thread": {
+            "title": "Thread",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "bound",
+          "chat_title",
+          "thread",
+          "bound_by",
+          "bound_at",
+          "broken",
+          "last_error"
+        ],
+        "title": "TeamChatResponse",
+        "type": "object"
+      },
+      "TeamChatTokenResponse": {
+        "description": "One single-use team-chat token, valid 30 minutes (D-17, A3), in its two forms:\n`startgroup_url` (`https://t.me/<bot>?startgroup=<token>`: Telegram lets the lead pick the\ngroup and adds the bot) and `command` (`/bindchat@<bot> <token>`, typed in the group or a\nforum topic). Issuing again supersedes the older unused one.",
+        "properties": {
+          "command": {
+            "title": "Command",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "startgroup_url": {
+            "title": "Startgroup Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "startgroup_url",
+          "command",
+          "expires_at"
+        ],
+        "title": "TeamChatTokenResponse",
+        "type": "object"
+      },
       "TeamPerson": {
         "properties": {
           "avatar_color": {
@@ -8516,6 +8619,78 @@
           }
         ],
         "summary": "Set Telegram Notify",
+        "tags": [
+          "telegram"
+        ]
+      }
+    },
+    "/telegram/team-chat": {
+      "delete": {
+        "description": "Disconnect the team chat (lead only, idempotent).",
+        "operationId": "delete_team_chat",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Team Chat",
+        "tags": [
+          "telegram"
+        ]
+      },
+      "get": {
+        "description": "The team chat binding (lead only): whether one is bound, its title, whether reports go to\na forum topic, who bound it and when, and whether it is broken (`last_error`, e.g.\n`bot_removed`). Never a chat or topic id.",
+        "operationId": "get_team_chat",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamChatResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Team Chat",
+        "tags": [
+          "telegram"
+        ]
+      }
+    },
+    "/telegram/team-chat/token": {
+      "post": {
+        "description": "A one-time team-chat token (lead only), valid 30 minutes, as the `startgroup` link and as\nthe `/bindchat@<bot> <token>` command; issuing again supersedes the older unused one. The\nworker binds the chat when the lead's own linked Telegram sends it in a group or a forum\ntopic. 503 `telegram_unavailable` when Telegram is off or not ready; 429 `rate_limited`\nafter 10 in an hour.",
+        "operationId": "create_team_chat_token",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamChatTokenResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Team Chat Token",
         "tags": [
           "telegram"
         ]

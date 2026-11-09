@@ -447,6 +447,24 @@ const injectedRtkApi = api
         }),
         invalidatesTags: ["telegram"],
       }),
+      deleteTeamChat: build.mutation<
+        DeleteTeamChatApiResponse,
+        DeleteTeamChatApiArg
+      >({
+        query: () => ({ url: `/telegram/team-chat`, method: "DELETE" }),
+        invalidatesTags: ["telegram"],
+      }),
+      getTeamChat: build.query<GetTeamChatApiResponse, GetTeamChatApiArg>({
+        query: () => ({ url: `/telegram/team-chat` }),
+        providesTags: ["telegram"],
+      }),
+      createTeamChatToken: build.mutation<
+        CreateTeamChatTokenApiResponse,
+        CreateTeamChatTokenApiArg
+      >({
+        query: () => ({ url: `/telegram/team-chat/token`, method: "POST" }),
+        invalidatesTags: ["telegram"],
+      }),
       getTicketDevelopment: build.query<
         GetTicketDevelopmentApiResponse,
         GetTicketDevelopmentApiArg
@@ -787,6 +805,14 @@ export type SetTelegramNotifyApiResponse =
 export type SetTelegramNotifyApiArg = {
   telegramNotifyRequest: TelegramNotifyRequest;
 };
+export type DeleteTeamChatApiResponse = unknown;
+export type DeleteTeamChatApiArg = void;
+export type GetTeamChatApiResponse =
+  /** status 200 Successful Response */ TeamChatResponse;
+export type GetTeamChatApiArg = void;
+export type CreateTeamChatTokenApiResponse =
+  /** status 200 Successful Response */ TeamChatTokenResponse;
+export type CreateTeamChatTokenApiArg = void;
 export type GetTicketDevelopmentApiResponse =
   /** status 200 Successful Response */ DevelopmentResponse;
 export type GetTicketDevelopmentApiArg = {
@@ -1515,6 +1541,21 @@ export type TelegramMeResponse = {
 export type TelegramNotifyRequest = {
   enabled: boolean;
 };
+export type TeamChatResponse = {
+  bound: boolean;
+  bound_at: string | null;
+  bound_by: string | null;
+  broken: boolean;
+  chat_title: string | null;
+  enabled: boolean;
+  last_error: string | null;
+  thread: boolean;
+};
+export type TeamChatTokenResponse = {
+  command: string;
+  expires_at: string;
+  startgroup_url: string;
+};
 export type DevBranch = {
   author: GitAuthor;
   drives: boolean;
@@ -1679,6 +1720,10 @@ export const {
   useGetTelegramMeQuery,
   useLazyGetTelegramMeQuery,
   useSetTelegramNotifyMutation,
+  useDeleteTeamChatMutation,
+  useGetTeamChatQuery,
+  useLazyGetTeamChatQuery,
+  useCreateTeamChatTokenMutation,
   useGetTicketDevelopmentQuery,
   useLazyGetTicketDevelopmentQuery,
   useTakeTicketMutation,
