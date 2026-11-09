@@ -643,6 +643,9 @@ def test_the_box_shell_defines_dc_with_a_release(tmp_path: Path):
     assert dc.startswith("docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/")
 
 
+RECIPE_PATH = "/usr/bin:/bin"
+
+
 def _shims(tmp_path: Path) -> tuple[Path, Path]:
     """A `docker` that records its arguments and RELEASE, and on BSD a `sed` that takes GNU
     `sed -i EXPR FILE` (the box has GNU sed; the recipes are what is under test)."""
@@ -655,10 +658,18 @@ def _shims(tmp_path: Path) -> tuple[Path, Path]:
         encoding="utf-8",
     )
     docker.chmod(0o755)
-    gnu = subprocess.run(["sed", "--version"], capture_output=True, text=True).returncode == 0
+    # Probe the sed the recipes will run (`_run_pipe` puts only the shims and /usr/bin:/bin on
+    # PATH), not the runner's: a Mac with Homebrew's gnubin sed first on PATH still runs BSD
+    # /usr/bin/sed in the recipe (R2-IN-03).
+    gnu = (
+        subprocess.run(
+            ["sed", "--version"], capture_output=True, text=True, env={"PATH": RECIPE_PATH}
+        ).returncode
+        == 0
+    )
     if not gnu:
         sed = bin_dir / "sed"
-        real = shutil.which("sed")
+        real = shutil.which("sed", path=RECIPE_PATH)
         sed.write_text(
             f'#!/bin/sh\nif [ "$1" = "-i" ]; then shift; exec {real} -i "" "$@"; fi\n'
             f'exec {real} "$@"\n',
@@ -701,7 +712,7 @@ def _run_pipe(tmp_path: Path, remote: str, stdin: str | None, *, release: str, e
         capture_output=True,
         text=True,
         timeout=30,
-        env={"PATH": f"{bin_dir}:/usr/bin:/bin"},
+        env={"PATH": f"{bin_dir}:{RECIPE_PATH}"},
     )
     calls = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
     return r, env_file, calls
