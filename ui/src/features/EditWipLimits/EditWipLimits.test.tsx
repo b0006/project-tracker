@@ -428,6 +428,35 @@ describe('WipLimitsControl', () => {
     expect(screen.getByRole('button', { name: 'Add override' })).toBeDisabled()
   })
 
+  it('never lets an older cached answer replace the one a save returned', async () => {
+    // The read keeps answering revision 1 (a lagging read) after the PATCH saved revision 2.
+    serve((path, method) =>
+      path === '/team/settings' && method === 'PATCH'
+        ? json(
+            200,
+            settings({
+              wip: { ...DEFAULTS, review_limit: 7 },
+              overridden: { person_limit: false, blocked_extra: false, review_limit: true },
+              revision: 2,
+            }),
+          )
+        : undefined,
+    )
+    renderControl('lead')
+    await screen.findByLabelText('Review queue')
+    type('Review queue', '7')
+    fireEvent.click(saveButton())
+    expect(await screen.findByText('WIP limits saved.')).toBeInTheDocument()
+    await waitFor(() => expect(settingsGets()).toBeGreaterThanOrEqual(2))
+    await new Promise((r) => setTimeout(r, 50))
+
+    expect(screen.getByLabelText('Review queue')).toHaveValue('7')
+    expect(screen.getByTestId('wip-helper-review_limit')).toHaveTextContent(
+      'Default 5 · Reset to default',
+    )
+    expect(saveButton()).toBeDisabled()
+  })
+
   it('caps the prefilled personal limit at 5', async () => {
     serve(undefined, settings({ wip: { ...DEFAULTS, person_limit: 5 } }))
     renderControl('lead')
