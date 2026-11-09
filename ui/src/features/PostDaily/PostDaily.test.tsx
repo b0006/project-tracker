@@ -416,7 +416,7 @@ describe('PostDailyForm: save problems keep the text', () => {
     expect(field('Help')).toHaveValue('Нужен ревьюер')
   })
 
-  it('shows the stale Alert as soon as a refetch brings a post that appeared while you typed', async () => {
+  it('leaves typed text alone when a refetch brings a post from elsewhere; the save shows the Alert', async () => {
     const { store } = renderForm(
       [myDaily(null), myDaily(post({ progress: 'Из MCP', revision: 1 }))],
       [error(422, 'revision_required')],
@@ -427,10 +427,13 @@ describe('PostDailyForm: save problems keep the text', () => {
     act(() => {
       store.dispatch(rtkApi.internalActions.onFocus())
     })
-    expect(await screen.findByText(STALE)).toBeInTheDocument()
+    await waitFor(() => expect(gets()).toHaveLength(2))
+    await new Promise((r) => setTimeout(r, 50))
+    // Nothing guessed on the client: the text, the button and no Alert.
     expect(field('Progress')).toHaveValue('Моё')
-    // Posting anyway (no revision: the form never loaded that post) answers revision_required,
-    // and the same Alert stays, the text with it.
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    // Posting (no revision: the form never loaded that post) answers revision_required, and the
+    // stale Alert shows with the text kept.
     fireEvent.click(screen.getByRole('button', { name: 'Post daily' }))
     await waitFor(() => expect(puts()).toHaveLength(1))
     expect(puts()[0].body).not.toHaveProperty('revision')
@@ -469,18 +472,16 @@ describe('PostDailyForm: save problems keep the text', () => {
   })
 
   it('clears a stale Alert once a save succeeds', async () => {
-    const { store } = renderForm(
-      [myDaily(post()), myDaily(post({ progress: 'Из MCP', revision: 5 }))],
-      [post({ help: 'c', revision: 6 })],
+    renderForm(
+      [myDaily(post())],
+      [error(409, 'stale_daily', { revision: 5 }), post({ help: 'c', revision: 6 })],
     )
     fireEvent.change(await screen.findByRole('textbox', { name: 'Help' }), {
       target: { value: 'c' },
     })
-    act(() => {
-      store.dispatch(rtkApi.internalActions.onFocus())
-    })
-    expect(await screen.findByText(STALE)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Save daily' }))
+    expect(await screen.findByText(STALE)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Save daily$/ }))
     expect(await screen.findByText('Daily saved.')).toBeInTheDocument()
     expect(screen.queryByText(STALE)).not.toBeInTheDocument()
   })
@@ -561,23 +562,6 @@ describe('PostDailyForm: reloading refreshes every daily read', () => {
     await waitFor(() => expect(historyGets()).toHaveLength(2))
     await new Promise((r) => setTimeout(r, 50))
     expect(gets()).toHaveLength(2)
-  })
-
-  it('refetches the day view too when the team day turns before a save', async () => {
-    const nextDay = myDaily(null, { day: '2026-11-12', due_at: '2026-11-12T10:00:00Z' })
-    const { store } = renderForm([myDaily(post()), nextDay])
-    act(() => {
-      store.dispatch(trackerApi.endpoints.getDailyDay.initiate({}))
-    })
-    await waitFor(() => expect(dayViewGets()).toHaveLength(1))
-    fireEvent.change(await screen.findByRole('textbox', { name: 'Help' }), {
-      target: { value: 'x' },
-    })
-    vi.setSystemTime(new Date('2026-11-11T21:30:00Z'))
-    fireEvent.click(screen.getByRole('button', { name: 'Save daily' }))
-    expect(await screen.findByText('A new day started.')).toBeInTheDocument()
-    await waitFor(() => expect(dayViewGets()).toHaveLength(2))
-    expect(puts()).toHaveLength(0)
   })
 })
 
@@ -675,34 +659,15 @@ describe('PostDailyForm: saving, keyboard and loading', () => {
   })
 })
 
-describe('PostDailyForm: the day rolls over while the form is open', () => {
-  const nextDay = myDaily(null, { day: '2026-11-12', due_at: '2026-11-12T10:00:00Z' })
+const NEW_DAY = 'A new day started. The daily you were editing is from an earlier day.'
 
-  it('keeps dirty text, drops the loaded revision and says a new day started', async () => {
-    const { store } = renderForm(
-      [myDaily(post()), nextDay],
-      [post({ day: '2026-11-12', progress: 'Моё', revision: 1 })],
-    )
-    fireEvent.change(await screen.findByRole('textbox', { name: 'Progress' }), {
-      target: { value: 'Моё' },
-    })
-    vi.setSystemTime(new Date('2026-11-11T21:30:00Z'))
-    act(() => {
-      store.dispatch(rtkApi.internalActions.onFocus())
-    })
-    const started = await screen.findByText('A new day started.')
-    // The bold first sentence is the Alert title, the rest its description.
-    expect(started.closest('[role="alert"]')).toHaveTextContent(
-      "A new day started.Posting now saves this text as today's daily (Thu, Nov 12).",
-    )
-    expect(started.closest('.ant-alert-info')).not.toBeNull()
-    expect(field('Progress')).toHaveValue('Моё')
-    fireEvent.click(screen.getByRole('button', { name: 'Post daily' }))
-    expect(await screen.findByText('Daily posted.')).toBeInTheDocument()
-    expect(puts()).toHaveLength(1)
-    expect(puts()[0].body).toEqual({ progress: 'Моё', blocker: '', help: '' })
-    expect(puts()[0].body).not.toHaveProperty('day')
-    expect(screen.queryByText(/A new day started/)).not.toBeInTheDocument()
+describe('PostDailyForm: the day turns while the form is open (U20)', () => {
+  const nextDay = myDaily(null, { day: '2026-11-12', due_at: '2026-11-12T10:00:00Z' })
+  // 00:30 Moscow on Thursday, Nov 12.
+  const afterMidnight = new Date('2026-11-11T21:30:00Z')
+
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, 'clipboard')
   })
 
   it('re-initialises silently when the form is not dirty', async () => {
@@ -715,43 +680,100 @@ describe('PostDailyForm: the day rolls over while the form is open', () => {
     })
     await waitFor(() => expect(field('Progress')).toHaveValue(''))
     expect(screen.getByRole('button', { name: 'Post daily' })).toBeEnabled()
-    expect(screen.queryByText(/A new day started/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
-  it('shows only the stale Alert when the new day already has a post, never a promise to post', async () => {
-    const posted = post({ day: '2026-11-12', progress: 'Из MCP', revision: 1 })
+  it('saves an edit at once after midnight; the refusal shows the new-day Alert, text kept', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
     const { store } = renderForm(
-      [myDaily(post()), myDaily(posted, { day: '2026-11-12', due_at: '2026-11-12T10:00:00Z' })],
-      [error(422, 'revision_required')],
+      [myDaily(post()), nextDay],
+      [
+        error(409, 'stale_daily', { revision: null }),
+        post({ day: '2026-11-12', help: 'Нужен ревьюер', revision: 4 }),
+      ],
+    )
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Help' }), {
+      target: { value: 'Нужен ревьюер' },
+    })
+    vi.setSystemTime(afterMidnight)
+    // A refetch brings the new day under typed text: nothing changes on screen.
+    act(() => {
+      store.dispatch(rtkApi.internalActions.onFocus())
+    })
+    await waitFor(() => expect(gets()).toHaveLength(2))
+    expect(field('Help')).toHaveValue('Нужен ревьюер')
+    expect(screen.getByRole('button', { name: 'Save daily' })).toBeEnabled()
+
+    // No check before the save: the PUT goes with the loaded revision, the server answers.
+    fireEvent.click(screen.getByRole('button', { name: 'Save daily' }))
+    const title = await screen.findByText(NEW_DAY)
+    expect(puts()).toHaveLength(1)
+    expect((puts()[0].body as Record<string, unknown>).revision).toBe(3)
+    const alert = title.closest('[role="alert"]') as HTMLElement
+    expect(alert.closest('.ant-alert-warning')).not.toBeNull()
+    expect(alert).toHaveTextContent("Copy your text, then reload to post it as today's daily.")
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    expect(screen.queryByText(/changed somewhere else/)).not.toBeInTheDocument()
+    expect(screen.queryByText('Daily saved.')).not.toBeInTheDocument()
+    expect(field('Help')).toHaveValue('Нужен ревьюер')
+
+    fireEvent.click(within(alert).getByRole('button', { name: 'Copy my text' }))
+    expect(await screen.findByText('Copied your text.')).toBeInTheDocument()
+    expect(writeText).toHaveBeenCalledWith(
+      'Progress: Прогресс: UL-41 на ревью\nBlocker: \nHelp: Нужен ревьюер',
+    )
+    // Reload daily loads today's (empty) daily; the next save is a first post, no revision.
+    fireEvent.click(within(alert).getByRole('button', { name: 'Reload daily' }))
+    await waitFor(() => expect(field('Help')).toHaveValue(''))
+    expect(screen.queryByText(NEW_DAY)).not.toBeInTheDocument()
+    fireEvent.change(field('Help'), { target: { value: 'Нужен ревьюер' } })
+    fireEvent.click(screen.getByRole('button', { name: /Post daily$/ }))
+    await waitFor(() => expect(puts()).toHaveLength(2))
+    expect(puts()[1].body).not.toHaveProperty('revision')
+  })
+
+  it('posts a first post typed before midnight as the new day and names that day', async () => {
+    const { store } = renderForm(
+      [myDaily(null), nextDay],
+      [
+        post({
+          day: '2026-11-12',
+          progress: 'Моё',
+          revision: 4,
+          posted_at: '2026-11-11T21:30:00Z',
+          updated_at: '2026-11-11T21:30:00Z',
+        }),
+      ],
     )
     fireEvent.change(await screen.findByRole('textbox', { name: 'Progress' }), {
       target: { value: 'Моё' },
     })
-    vi.setSystemTime(new Date('2026-11-11T21:30:00Z'))
+    vi.setSystemTime(afterMidnight)
     act(() => {
       store.dispatch(rtkApi.internalActions.onFocus())
     })
-    const title = "A new day started, and today's daily was already posted elsewhere."
-    const alert = (await screen.findByText(title)).closest('[role="alert"]') as HTMLElement
-    expect(alert.closest('.ant-alert-warning')).not.toBeNull()
-    expect(within(alert).getByRole('button', { name: 'Copy my text' })).toBeInTheDocument()
-    expect(within(alert).getByRole('button', { name: 'Reload daily' })).toBeInTheDocument()
-    expect(screen.getAllByRole('alert')).toHaveLength(1)
-    expect(screen.queryByText('A new day started.')).not.toBeInTheDocument()
-    expect(screen.queryByText(/Posting now saves/)).not.toBeInTheDocument()
-    expect(field('Progress')).toHaveValue('Моё')
-
-    // Posting anyway is refused (revision_required): the same Alert stays, the text with it.
+    await waitFor(() => expect(gets()).toHaveLength(2))
     fireEvent.click(screen.getByRole('button', { name: 'Post daily' }))
-    await waitFor(() => expect(puts()).toHaveLength(1))
-    expect(await screen.findByText(title)).toBeInTheDocument()
-    expect(screen.queryByText(/Posting now saves/)).not.toBeInTheDocument()
-    expect(field('Progress')).toHaveValue('Моё')
+    expect(await screen.findByText('Daily posted.')).toBeInTheDocument()
+    expect(puts()[0].body).toEqual({ progress: 'Моё', blocker: '', help: '' })
+    expect(
+      await screen.findByText('Posted for Thu, Nov 12 at 00:30 · editable until midnight'),
+    ).toBeInTheDocument()
+    // The refetch after the save keeps the line.
+    await waitFor(() => expect(gets()).toHaveLength(3))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(screen.getByText(/^Posted for Thu, Nov 12 at 00:30/)).toBeInTheDocument()
+  })
 
-    // Reload daily loads today's post; its revision goes with the next save.
-    fireEvent.click(screen.getByRole('button', { name: 'Reload daily' }))
-    await waitFor(() => expect(field('Progress')).toHaveValue('Из MCP'))
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  it('says Posted with no day when the save lands on the loaded day', async () => {
+    renderForm([myDaily(null)], [post({ progress: 'Моё', revision: 1 })])
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Progress' }), {
+      target: { value: 'Моё' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Post daily' }))
+    expect(await screen.findByText('Posted 10:42 · editable until midnight')).toBeInTheDocument()
+    expect(screen.queryByText(/Posted for/)).not.toBeInTheDocument()
   })
 })
 
@@ -759,6 +781,7 @@ describe('PostDailyForm: the team clock, without window focus (U20)', () => {
   const nextDay = myDaily(null, { day: '2026-11-12', due_at: '2026-11-12T10:00:00Z' })
   // 00:30 Moscow on Thursday, Nov 12.
   const afterMidnight = new Date('2026-11-11T21:30:00Z')
+  const dayViewGets = () => requests.filter((r) => r.method === 'GET' && r.path === '/daily')
 
   // The form's one-minute tick, caught so a test can step it. Faking setInterval itself would
   // also stop Testing Library's own polling in findBy/waitFor.
@@ -779,33 +802,52 @@ describe('PostDailyForm: the team clock, without window focus (U20)', () => {
   afterEach(() => {
     vi.restoreAllMocks()
   })
-  const tickingClock = (at: Date) => vi.setSystemTime(at)
   const advanceAMinute = () =>
     act(() => {
       tick?.()
     })
 
-  it('turns the day once a minute, keeps the text and posts it as the new day', async () => {
-    tickingClock(new Date('2026-11-11T08:00:00Z'))
-    renderForm(
-      [myDaily(post()), nextDay],
-      [post({ day: '2026-11-12', progress: 'Моё', revision: 1 })],
-    )
+  it('refetches the form and the day view once when the local team day changes', async () => {
+    const { store } = renderForm([myDaily(post()), nextDay])
+    act(() => {
+      store.dispatch(trackerApi.endpoints.getDailyDay.initiate({}))
+    })
+    await waitFor(() => expect(dayViewGets()).toHaveLength(1))
     fireEvent.change(await screen.findByRole('textbox', { name: 'Progress' }), {
       target: { value: 'Моё' },
     })
+    // Ticks on the same local day ask nothing.
+    for (let i = 0; i < 3; i += 1) advanceAMinute()
+    await new Promise((r) => setTimeout(r, 50))
+    expect(gets()).toHaveLength(1)
+
     vi.setSystemTime(afterMidnight)
     advanceAMinute()
-    expect(await screen.findByText('A new day started.')).toBeInTheDocument()
-    expect(gets()).toHaveLength(2)
+    await waitFor(() => expect(gets()).toHaveLength(2))
+    await waitFor(() => expect(dayViewGets()).toHaveLength(2))
     expect(field('Progress')).toHaveValue('Моё')
-    fireEvent.click(screen.getByRole('button', { name: 'Post daily' }))
-    expect(await screen.findByText('Daily posted.')).toBeInTheDocument()
-    expect(puts()[0].body).toEqual({ progress: 'Моё', blocker: '', help: '' })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    // Edge-triggered: later ticks on the new day ask nothing more.
+    for (let i = 0; i < 5; i += 1) advanceAMinute()
+    await new Promise((r) => setTimeout(r, 50))
+    expect(gets()).toHaveLength(2)
+    expect(dayViewGets()).toHaveLength(2)
+    expect(puts()).toHaveLength(0)
+  })
+
+  it('re-initialises a clean form on the new day at the tick', async () => {
+    renderForm([myDaily(post()), nextDay])
+    expect(await screen.findByRole('textbox', { name: 'Progress' })).toHaveValue(
+      'Прогресс: UL-41 на ревью',
+    )
+    vi.setSystemTime(afterMidnight)
+    advanceAMinute()
+    await waitFor(() => expect(field('Progress')).toHaveValue(''))
+    expect(screen.getByRole('button', { name: 'Post daily' })).toBeEnabled()
   })
 
   it('turns the due line to warning text on the tick, with no refetch', async () => {
-    tickingClock(new Date('2026-11-11T09:59:00Z'))
+    vi.setSystemTime(new Date('2026-11-11T09:59:00Z'))
     renderForm([myDaily(null)])
     expect(await screen.findByText('Due 13:00.')).toBeInTheDocument()
     vi.setSystemTime(new Date('2026-11-11T10:01:00Z'))
@@ -816,105 +858,29 @@ describe('PostDailyForm: the team clock, without window focus (U20)', () => {
     expect(gets()).toHaveLength(1)
   })
 
-  it('asks once per local team day when the device clock disagrees with the server', async () => {
+  it('asks once per local day change when the device clock disagrees with the server', async () => {
     // The device clock says Thursday morning; the server is still on Wednesday.
-    tickingClock(new Date('2026-11-12T06:00:00Z'))
+    vi.setSystemTime(new Date('2026-11-12T06:00:00Z'))
     renderForm([myDaily(post())], [post({ help: 'x', revision: 4 })])
     expect(await screen.findByRole('textbox', { name: 'Help' })).toBeInTheDocument()
-    // The load itself was the answer for Thursday: no tick asks again.
+    // The local day has not changed since the load: no tick asks.
     for (let i = 0; i < 5; i += 1) advanceAMinute()
     await new Promise((r) => setTimeout(r, 50))
     expect(gets()).toHaveLength(1)
-    // Nor does the save.
+    // Nor does the save, which goes at once.
     fireEvent.change(field('Help'), { target: { value: 'x' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save daily' }))
     expect(await screen.findByText('Daily saved.')).toBeInTheDocument()
     expect(puts()).toHaveLength(1)
+    await waitFor(() => expect(gets()).toHaveLength(2))
     const afterSave = gets().length
 
-    // The local day turns again (Friday): one check, answered Wednesday, then quiet.
+    // The local day changes again (Friday): one refetch, then quiet.
     vi.setSystemTime(new Date('2026-11-13T06:00:00Z'))
     advanceAMinute()
     await waitFor(() => expect(gets()).toHaveLength(afterSave + 1))
     for (let i = 0; i < 5; i += 1) advanceAMinute()
     await new Promise((r) => setTimeout(r, 50))
     expect(gets()).toHaveLength(afterSave + 1)
-  })
-
-  it('checks the team day right before the save: refetches instead of saving yesterday', async () => {
-    renderForm([myDaily(post()), nextDay], [post({ day: '2026-11-12', revision: 1 })])
-    fireEvent.change(await screen.findByRole('textbox', { name: 'Help' }), {
-      target: { value: 'Нужен ревьюер' },
-    })
-    vi.setSystemTime(afterMidnight)
-    fireEvent.click(screen.getByRole('button', { name: 'Save daily' }))
-    expect(await screen.findByText('A new day started.')).toBeInTheDocument()
-    expect(puts()).toHaveLength(0)
-    expect(field('Help')).toHaveValue('Нужен ревьюер')
-    // Now it is today's first post: no revision.
-    fireEvent.click(screen.getByRole('button', { name: 'Post daily' }))
-    await waitFor(() => expect(puts()).toHaveLength(1))
-    expect(puts()[0].body).not.toHaveProperty('revision')
-  })
-
-  it("reads the server's 409 stale_daily with revision null as a new day, never silently", async () => {
-    // The browser clock is still on Wednesday; the server has already turned.
-    renderForm(
-      [myDaily(post()), nextDay],
-      [error(409, 'stale_daily', { revision: null }), post({ day: '2026-11-12', revision: 1 })],
-    )
-    fireEvent.change(await screen.findByRole('textbox', { name: 'Help' }), {
-      target: { value: 'Нужен ревьюер' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'Save daily' }))
-    const started = await screen.findByText('A new day started.')
-    await waitFor(() =>
-      expect(started.closest('[role="alert"]')).toHaveTextContent('(Thu, Nov 12)'),
-    )
-    expect(screen.queryByText(/changed somewhere else/)).not.toBeInTheDocument()
-    expect(screen.queryByText('Daily saved.')).not.toBeInTheDocument()
-    expect(field('Help')).toHaveValue('Нужен ревьюер')
-    fireEvent.click(screen.getByRole('button', { name: /Post daily$/ }))
-    await waitFor(() => expect(puts()).toHaveLength(2))
-    expect(puts()[1].body).not.toHaveProperty('revision')
-  })
-
-  it('says a new day started at once on revision null when the team clock is past the loaded day', async () => {
-    // The clock turned between the pre-save check's reload and the answer.
-    let release: (() => void) | undefined
-    renderForm(
-      [myDaily(post()), nextDay],
-      [
-        () =>
-          new Promise<Response>((resolve) => {
-            release = () => resolve(json(409, { detail: 'x', code: 'stale_daily', revision: null }))
-          }),
-      ],
-    )
-    fireEvent.change(await screen.findByRole('textbox', { name: 'Help' }), {
-      target: { value: 'Нужен ревьюер' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'Save daily' }))
-    await waitFor(() => expect(release).toBeDefined())
-    vi.setSystemTime(afterMidnight)
-    release?.()
-    const started = await screen.findByText('A new day started.')
-    expect(started.closest('[role="alert"]')).toHaveTextContent('(Thu, Nov 12)')
-    expect(screen.queryByText(/changed somewhere else/)).not.toBeInTheDocument()
-    expect(field('Help')).toHaveValue('Нужен ревьюер')
-  })
-
-  it('shows the stale Alert on revision null when the reload answers the same day', async () => {
-    // Same team day on both clocks, and the loaded post is gone: no new day to announce.
-    renderForm([myDaily(post()), myDaily(null)], [error(409, 'stale_daily', { revision: null })])
-    fireEvent.change(await screen.findByRole('textbox', { name: 'Help' }), {
-      target: { value: 'Нужен ревьюер' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'Save daily' }))
-    expect(await screen.findByText(/changed somewhere else/)).toBeInTheDocument()
-    expect(gets()).toHaveLength(2)
-    expect(screen.queryByText(/A new day started/)).not.toBeInTheDocument()
-    expect(field('Help')).toHaveValue('Нужен ревьюер')
-    expect(screen.getByRole('button', { name: /Post daily$/ })).toBeEnabled()
   })
 })

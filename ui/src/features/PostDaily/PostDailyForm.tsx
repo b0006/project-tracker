@@ -93,14 +93,14 @@ const holdsAnyKey = (text: string, keys: Set<string>) =>
 const UNKNOWN_KEYS_LINE =
   "Some ticket keys in your daily don't exist. Fix or remove them, then post again."
 
-// The stale Alert after a day turn onto a day that already has a post (UI-SPEC U20).
-const NEW_DAY_POSTED_TITLE = "A new day started, and today's daily was already posted elsewhere."
-const NEW_DAY_POSTED_LINE = "Copy your text, then reload to edit today's daily."
+// The stale Alert's copy when the edited post is an earlier day's (UI-SPEC U20).
+const NEW_DAY_TITLE = 'A new day started. The daily you were editing is from an earlier day.'
+const NEW_DAY_LINE = "Copy your text, then reload to post it as today's daily."
 
 /**
- * `stale_daily` with `revision: null`: the save carried a revision, and today has no post to edit.
- * The server's message says whether a new team day started; the form never reads it and picks its
- * own copy from what it knows (the day it loaded against the team clock, then the reload's day).
+ * `stale_daily` with `revision: null`: the save carried the loaded post's revision and today has no
+ * post, so the loaded post is an earlier day's (the team day turned). The form never reads the
+ * server's message.
  */
 const isNewDay = (error: unknown) => {
   const extra = getErrorExtra(error)
@@ -112,23 +112,26 @@ type Problem =
   | { code: 'daily_empty' }
   | { code: 'daily_too_long'; field: Field | null }
   | { code: 'unknown_ticket_keys'; keys: string[] }
-  // `newDay`: the team day turned and the new day already has a post (written elsewhere), so
-  // the Alert says a new day started instead of the info Alert's promise that cannot hold.
-  | { code: 'stale_daily'; newDay?: boolean }
+  // `stale_daily` and `revision_required` both land here; `newDay` picks the new-day copy.
+  | { code: 'stale_daily'; newDay: boolean }
 
 /**
  * The line over the fields (D-11, UI-SPEC "Saved state" / "Not posted"), every time in team time:
- * "Posted 10:42 · editable until midnight" (+ " · edited 11:05"), or, with no post, "Due 13:00."
+ * "Posted 10:42 · editable until midnight" (+ " · edited 11:05"; "Posted for Thu, Nov 12 at 00:30"
+ * when a save landed on another day than the form had loaded), or, with no post, "Due 13:00."
  * before the due time and "Not posted yet · due 13:00" after it. Only a weekday past the due time
  * turns warning; nothing ever calls a post overdue.
  */
 const StatusLine = ({
   daily,
   post,
+  otherDay,
   now,
 }: {
   daily: MyDailyResponse
   post: DailyPost | null
+  /** The post was saved for another day than the form had loaded (the team day turned). */
+  otherDay: boolean
   /** The clock the form ticks once a minute, so the due line turns without a refetch. */
   now: number
 }) => {
@@ -139,7 +142,10 @@ const StatusLine = ({
     const edited = new Date(post.updated_at).getTime() !== new Date(post.posted_at).getTime()
     return (
       <Text type="secondary" style={style}>
-        Posted {at(post.posted_at)} · editable until midnight
+        {otherDay
+          ? `Posted for ${formatDayShort(post.day)} at ${at(post.posted_at)}`
+          : `Posted ${at(post.posted_at)}`}{' '}
+        · editable until midnight
         {edited ? ` · edited ${at(post.updated_at)}` : ''}
       </Text>
     )
@@ -164,8 +170,8 @@ interface FieldsProps {
   /** The latest `GET /daily/me` answer (refetched on focus and after every save). */
   daily: MyDailyResponse
   /**
-   * Reloads every daily read (the `Daily` tag: this form, the day view, a history) and answers
-   * this form's fresh `GET /daily/me` (Reload daily, a new team day).
+   * Reloads the daily reads (this form, and the day view and a history by their feed tag) and
+   * answers this form's fresh `GET /daily/me` (Reload daily, a new local team day).
    */
   reload: () => Promise<MyDailyResponse>
   /** The form is mounted but hidden (a past day, a history): no clock, no shortcut. */
@@ -174,13 +180,12 @@ interface FieldsProps {
 
 /**
  * The fields, initialised from `GET /daily/me` and re-initialised from each save's answer. A later
- * refetch re-initialises a clean form silently; it never touches typed text. When it brings a new
- * team day while the form is dirty, the text stays, the loaded revision is dropped and an info
- * Alert says where the text goes (U20): the server decides the day, the form never sends one.
- * The day is not left to window focus: once a minute, and right before every save, the form
- * compares the team day (in the server's `tz`) with the loaded one and refetches when it turned.
- * It asks once per local team day: a device clock on the wrong date disagrees with every answer,
- * so after the server has answered for this local day the form waits for the next one.
+ * refetch re-initialises a clean form silently; it never touches typed text (nor the loaded post,
+ * whose revision goes with the next save). The server guards every edit: a revision that is not
+ * today's post's is 409 `stale_daily` (revisions are monotonic across a person's days), so an
+ * edit never lands on the wrong day, and a first post (no revision) goes to the server's today,
+ * which the saved line then names when it differs from the day the form had loaded. The clock
+ * only renders the lines and, when the local team day changes, refetches the daily reads once.
  */
 const DailyFields = ({ daily, reload: reloadDaily, hidden }: FieldsProps) => {
   const { message } = App.useApp()
@@ -188,40 +193,27 @@ const DailyFields = ({ daily, reload: reloadDaily, hidden }: FieldsProps) => {
   const screens = Grid.useBreakpoint()
   const baseId = useId()
   const [seen, setSeen] = useState(daily)
+  // The day of the answer the fields were last initialised from.
+  const [loadedDay, setLoadedDay] = useState(daily.day)
   const [post, setPost] = useState<DailyPost | null>(daily.post)
   const [values, setValues] = useState<Values>(() => valuesOf(daily.post))
   const [problem, setProblem] = useState<Problem | null>(null)
-  const [rolledOver, setRolledOver] = useState<string | null>(null)
+  // A saved post's day when the save landed on another day than the form had loaded.
+  const [postedFor, setPostedFor] = useState<string | null>(null)
   const [reloading, setReloading] = useState(false)
   const [putMyDaily, { isLoading: saving }] = usePutMyDailyMutation()
   const inFlight = useRef(false)
-  // The same, for render: a refetch that lands mid-save may already carry the save's own revision.
-  const [submitting, setSubmitting] = useState(false)
   const fieldRefs = useRef<Partial<Record<Field, TextAreaRef | null>>>({})
-  // The team clock, once a minute (the due line, and a day that turned); stopped while hidden.
-  // The local team day the server last answered at. An answer whose day differs from it means
-  // the device clock disagrees with the server's: asking again before the local day changes
-  // would get the same answer (every minute, forever).
-  const answeredAt = useRef<string | null>(null)
-  useEffect(() => {
-    answeredAt.current = teamToday(daily.tz)
-  }, [daily])
-  /** The local team day when it says the day turned and the server was not asked yet. */
-  const turnedDay = (): string | null => {
-    const local = teamToday(daily.tz)
-    return local !== daily.day && local !== answeredAt.current ? local : null
-  }
+  // The team clock, once a minute (the due line); stopped while hidden. A change of the local team
+  // day refetches the daily reads once (edge-triggered: a device clock on the wrong date asks once
+  // per local day, never every minute); the answer lands through the refetch rule below.
+  const [mountDay] = useState(() => teamToday(daily.tz))
+  const lastDay = useRef(mountDay)
   const now = useMinuteClock(!hidden, () => {
-    // Team midnight passed: reload, and the new day lands through the branch below (U20). The
-    // same answer is kept by structural sharing, so the mark is set here too, not only above.
-    const local = turnedDay()
-    if (local === null) return
-    void reloadDaily().then(
-      () => {
-        answeredAt.current = local
-      },
-      () => undefined,
-    )
+    const local = teamToday(daily.tz)
+    if (local === lastDay.current) return
+    lastDay.current = local
+    void reloadDaily().catch(() => undefined)
   })
   // Dirty against what the server holds: the loaded or last saved post (empty with none).
   const dirty = !sameValues(values, valuesOf(post))
@@ -229,36 +221,15 @@ const DailyFields = ({ daily, reload: reloadDaily, hidden }: FieldsProps) => {
   const adopt = (next: MyDailyResponse) => {
     setPost(next.post)
     setValues(valuesOf(next.post))
-    setRolledOver(null)
+    setLoadedDay(next.day)
     setProblem(null)
   }
 
-  // A refetch answered (React's "adjust state when a prop changes" pattern, no effect).
+  // A refetch answered (React's "adjust state when a prop changes" pattern, no effect). Under
+  // typed text nothing changes: a save the server refuses shows the stale Alert.
   if (daily !== seen) {
     setSeen(daily)
-    if (!dirty && !saving) {
-      adopt(daily)
-    } else if (daily.day !== seen.day) {
-      // A new day under typed text: keep it, forget yesterday's post and its revision.
-      setPost(null)
-      if (daily.post) {
-        // Today already has a post (from another tab or the AI client): posting would fail, so
-        // only the stale Alert shows (Copy my text, Reload daily), never "Posting now saves".
-        setRolledOver(null)
-        setProblem({ code: 'stale_daily', newDay: true })
-      } else {
-        setRolledOver(daily.day)
-        // An earlier stale Alert (a revision-null answer before this reload) no longer holds.
-        setProblem((p) => (p?.code === 'stale_daily' ? null : p))
-      }
-    } else if (!submitting && (daily.post?.revision ?? null) !== (post?.revision ?? null)) {
-      // Same day, but the server moved on under typed text (a post appeared or changed
-      // elsewhere). Compared with the form's own post, so the refetch after our own save
-      // (same revision) never trips it, and never while a save is in flight: a refetch landing
-      // then may carry that save's revision before its answer does. The text stays; the stale
-      // Alert offers the way out (a real change elsewhere is refused by the save itself).
-      setProblem({ code: 'stale_daily' })
-    }
+    if (!dirty && !saving) adopt(daily)
   }
 
   const focusField = (field: Field) => fieldRefs.current[field]?.focus()
@@ -271,8 +242,6 @@ const DailyFields = ({ daily, reload: reloadDaily, hidden }: FieldsProps) => {
   const submit = async () => {
     // One request at a time; Save daily with nothing changed does nothing (the button is off).
     if (inFlight.current || (post !== null && !dirty)) return
-    // A stale Alert the save answers with again keeps its copy (a new day already posted).
-    const stale = problem?.code === 'stale_daily' ? problem : { code: 'stale_daily' as const }
     setProblem(null)
     if (SECTIONS.every((s) => values[s.field].trim() === '')) {
       setProblem({ code: 'daily_empty' })
@@ -280,22 +249,8 @@ const DailyFields = ({ daily, reload: reloadDaily, hidden }: FieldsProps) => {
       return
     }
     inFlight.current = true
-    setSubmitting(true)
     const wasPosted = post !== null
     try {
-      // Right before the save, the team clock: if the day turned since the form loaded, refetch
-      // instead of saving, so the "A new day started." Alert shows and the next click posts the
-      // text as today's daily. When the server still answers the same day, it decides: save.
-      const local = turnedDay()
-      if (local !== null) {
-        try {
-          const fresh = await reloadDaily()
-          answeredAt.current = local
-          if (fresh.day !== daily.day) return
-        } catch {
-          // No answer: send the save; the server's stale_daily answer covers a new day.
-        }
-      }
       // The three texts and, once a post exists, its revision. Never a day or a user: the server
       // decides today's day and writes only the caller's own post (D-10).
       const saved = await putMyDaily({
@@ -303,7 +258,7 @@ const DailyFields = ({ daily, reload: reloadDaily, hidden }: FieldsProps) => {
       }).unwrap()
       setPost(saved)
       setValues(valuesOf(saved))
-      setRolledOver(null)
+      setPostedFor(saved.day !== loadedDay ? saved.day : null)
       // A saved post is the latest: no stale Alert outlives it.
       setProblem(null)
       // Focus stays where it was (the button, after a click).
@@ -324,35 +279,17 @@ const DailyFields = ({ daily, reload: reloadDaily, hidden }: FieldsProps) => {
         const unknown = keySet(keys)
         const first = SECTIONS.find((s) => holdsAnyKey(values[s.field], unknown))
         if (first) focusField(first.field)
-      } else if (code === 'stale_daily' && isNewDay(e)) {
-        // No post today to edit: keep the text and drop the loaded post. A team clock past the
-        // loaded day means a new day: say so at once. Otherwise the reload decides: a new day
-        // lands through the rollover branch above (with the stale Alert if it already has a
-        // post); the same day gets the stale Alert, with Reload daily.
-        setPost(null)
-        const next = teamToday(daily.tz)
-        if (next > daily.day) {
-          setRolledOver(next)
-          void reloadDaily().catch(() => undefined)
-        } else {
-          try {
-            const fresh = await reloadDaily()
-            if (fresh.day === daily.day) setProblem(stale)
-          } catch {
-            setProblem(stale)
-          }
-        }
       } else if (code === 'stale_daily' || code === 'revision_required') {
-        // `revision_required`: the form sent no revision but today already has a post, written
-        // somewhere else meanwhile. The same Alert as a stale revision, so the text is not lost.
-        setProblem(stale)
+        // The one Alert, the text kept. `revision_required`: the form sent no revision but today
+        // already has a post, written somewhere else meanwhile. `revision: null`: the loaded post
+        // is an earlier day's.
+        setProblem({ code: 'stale_daily', newDay: code === 'stale_daily' && isNewDay(e) })
       } else {
         // Network and the rest: the shared line as a toast, the text kept.
         message.error(errorMessage(code))
       }
     } finally {
       inFlight.current = false
-      setSubmitting(false)
     }
   }
 
@@ -390,7 +327,12 @@ const DailyFields = ({ daily, reload: reloadDaily, hidden }: FieldsProps) => {
 
   return (
     <Flex vertical gap={16}>
-      <StatusLine daily={daily} post={post} now={now} />
+      <StatusLine
+        daily={daily}
+        post={post}
+        otherDay={post !== null && post.day === postedFor}
+        now={now}
+      />
       {SECTIONS.map((s) => {
         const headingId = `${baseId}-${s.field}-title`
         const helperId = `${baseId}-${s.field}-helper`
@@ -444,23 +386,12 @@ const DailyFields = ({ daily, reload: reloadDaily, hidden }: FieldsProps) => {
           </Flex>
         )
       })}
-      {/* One Alert at a time: the stale one wins, it carries the way out. */}
-      {rolledOver !== null && problem?.code !== 'stale_daily' && (
-        <Alert
-          type="info"
-          showIcon
-          title="A new day started."
-          description={`Posting now saves this text as today's daily (${formatDayShort(
-            rolledOver,
-          )}).`}
-        />
-      )}
       {problem?.code === 'stale_daily' && (
         <Alert
           type="warning"
           showIcon
-          title={problem.newDay ? NEW_DAY_POSTED_TITLE : errorMessage('stale_daily')}
-          description={problem.newDay ? NEW_DAY_POSTED_LINE : undefined}
+          title={problem.newDay ? NEW_DAY_TITLE : errorMessage('stale_daily')}
+          description={problem.newDay ? NEW_DAY_LINE : undefined}
           action={
             <Flex gap={8} wrap>
               <Button size="small" onClick={() => void copyText()}>
@@ -528,7 +459,7 @@ const DailyFields = ({ daily, reload: reloadDaily, hidden }: FieldsProps) => {
  */
 export const PostDailyForm = ({ hidden = false }: { hidden?: boolean }) => {
   const dispatch = useAppDispatch()
-  // Refetched on focus too; the form's own clock catches a day that turns without one (U20).
+  // Refetched on focus too; the form's own clock refetches once when the local day changes (U20).
   // Hidden (a past day or a history: the page keeps the form mounted so typed text survives), the
   // form adds no focus or reconnect refetch to those views; back on today it has both again.
   const { data, isError, refetch } = useGetMyDailyQuery(undefined, {
