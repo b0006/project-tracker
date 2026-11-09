@@ -159,7 +159,16 @@ async def test_tracer_lead_previews_then_applies_the_real_file(
         assert (await db.execute(select(func.count()).select_from(Notification))).scalar_one() == 0
         assert all(t.reporter_id == lead.id for t in tickets)
         kinds = (await db.execute(select(ActivityEvent.kind).distinct())).scalars().all()
-        assert set(kinds) == {"CREATE"}
+        # WR-03: each ticket's history names the phase it was created in.
+        assert set(kinds) == {"CREATE", "PHASE_CHANGE"}
+        phase_events = list(
+            (
+                await db.execute(select(ActivityEvent).where(ActivityEvent.kind == "PHASE_CHANGE"))
+            ).scalars()
+        )
+        assert len(phase_events) == 118
+        assert all(e.payload_json["from"] is None for e in phase_events)
+        assert all(e.actor_id == lead.id for e in phase_events)
 
         phases = {p.num: p for p in (await db.execute(select(Phase))).scalars()}
         imports = {i.source_key: i for i in (await db.execute(select(TicketImport))).scalars()}

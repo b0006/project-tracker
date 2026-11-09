@@ -160,8 +160,15 @@ async def test_create_takes_a_phase_id(client: AsyncClient, lead_auth, member_au
     assert t["phase"] == {"id": phase["id"], "num": "5.2", "title": PHASE_52["title"]}
     r = await client.get(f"{BASE}/phases/5.2", headers=member_auth)
     assert [x["key"] for x in r.json()["tickets"]] == [t["key"]]
-    # The CREATE event is unchanged; creating in a phase is no phase move.
-    assert await _events(client, member_auth, t["key"]) == []
+    # WR-03: one PHASE_CHANGE {from: null, to} right after the unchanged CREATE, so the history
+    # names the phase the ticket started in.
+    r = await client.get(f"{BASE}/tickets/{t['key']}/events", headers=member_auth)
+    assert [(e["kind"], e["payload_json"]) for e in r.json()] == [
+        ("CREATE", {"title": "Phase probe", "assignees": []}),
+        ("PHASE_CHANGE", {"from": None, "to": "5.2"}),
+    ]
+    loose = await _ticket(client, member_auth, title="No phase")
+    assert await _events(client, member_auth, loose["key"]) == []
 
     r = await client.post(
         f"{BASE}/tickets",
@@ -172,7 +179,7 @@ async def test_create_takes_a_phase_id(client: AsyncClient, lead_auth, member_au
     assert r.json()["code"] == "unknown_phases"
     assert r.json()["ids"] == [999999]
     async with SessionLocal() as db:
-        assert (await db.execute(select(func.count()).select_from(Ticket))).scalar_one() == 1
+        assert (await db.execute(select(func.count()).select_from(Ticket))).scalar_one() == 2
 
 
 async def test_bulk_patch_moves_each_ticket_with_one_event_each(
@@ -354,6 +361,8 @@ async def test_mcp_create_ticket_in_a_phase(client: AsyncClient, lead_auth, memb
     as_user(member)
     t = await m.create_ticket(title="Born in 5.2", area="BACKEND", phase="5.2")
     assert t["phase"] == "5.2"
+    events = await _events(client, lead_auth, t["key"])
+    assert [e["payload_json"] for e in events] == [{"from": None, "to": "5.2"}]
     loose = await m.create_ticket(title="Born loose", area="BACKEND")
     assert loose["phase"] is None
     r = await client.get(f"{BASE}/phases/5.2", headers=lead_auth)

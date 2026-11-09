@@ -16,6 +16,8 @@ free its key for the next one.
 A ticket's roadmap phase (`phase_id`, Phase 5.2 D-05) is an ordinary field any member who may edit
 the ticket may set or clear, but it is not in the generic field loop: every real move writes one
 `PHASE_CHANGE` event `{from, to}` with phase numbers (not ids), with the ordinary edit audience.
+A ticket created in a phase writes one `PHASE_CHANGE {from: null, to: <num>}` right after its
+`CREATE`, with the same audience (so the actor alone, as in the roadmap import, notifies nobody).
 A phase id that names no phase is 422 `unknown_phases` before anything is written.
 """
 
@@ -183,6 +185,14 @@ async def create_ticket(
         kind="CREATE",
         payload={"title": title, "assignees": deduped},
     )
+    if phase_id is not None:  # WR-03: the history names the phase the ticket started in
+        await log_event(
+            db,
+            ticket=ticket,
+            actor_id=actor.id,
+            kind="PHASE_CHANGE",
+            payload={"from": None, "to": await _phase_num_of(db, phase_id)},
+        )
     if status == "IN_PROGRESS":  # D-22: started work joins the active cycle
         from . import cycle_service
 
