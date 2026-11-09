@@ -10,11 +10,12 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime
 
+import pytest
 import time_machine
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from src.core.db import SessionLocal
-from src.models import MeetingChange, MeetingException
+from src.models import DocPage, Meeting, MeetingChange, MeetingException, MeetingRsvp, User
 
 NOV_9 = datetime(2026, 11, 9, 9, 0, tzinfo=UTC)  # a Monday, 12:00 Moscow
 
@@ -131,3 +132,306 @@ async def test_tracer_lead_moves_one_occurrence_attendees_see_it_moved(client, l
         "was": "move",
     }
     assert await _count(MeetingException) == 0
+
+
+# ── Edit the series: revision, diff, re-key `orphaned` (D-10, D-11, D-12, A17) ───────────────
+
+
+async def _patch(client, auth, meeting: dict, body: dict, *, at: datetime = NOV_9):
+    return await _call(client, "PATCH", auth, f"/meetings/{meeting['id']}", json=body, at=at)
+
+
+async def _stored(meeting_id: int) -> Meeting:
+    async with SessionLocal() as db:
+        return (await db.execute(select(Meeting).where(Meeting.id == meeting_id))).scalar_one()
+
+
+async def test_an_edit_needs_the_loaded_revision(client, lead, login):
+    (lead_auth,) = await _auths(client, login, lead)
+    meeting = await _make(client, lead_auth)
+
+    r = await _patch(client, lead_auth, meeting, {"title": "Sync"})
+    assert r.status_code == 422, r.text
+    assert r.json()["code"] == "revision_required"
+
+    r = await _patch(client, lead_auth, meeting, {"revision": 1, "title": "Sync"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["meeting"]["title"] == "Sync"
+    assert body["meeting"]["revision"] == 2
+    assert body["orphaned"] == {"rsvps": 0, "exceptions": 0}
+    stored = await _stored(meeting["id"])
+    assert stored.updated_by == lead.id
+    assert stored.revision == 2
+
+    r = await _patch(client, lead_auth, meeting, {"revision": 1, "title": "Other"})
+    assert r.status_code == 409, r.text
+    assert r.json()["code"] == "stale_meeting"
+    assert r.json()["revision"] == 2
+
+    changes = await _changes(meeting["id"])
+    assert [c.kind for c in changes] == ["create", "edit"]
+    assert changes[1].actor_id == lead.id
+    assert changes[1].occurrence_date is None
+    assert changes[1].payload_json == {"fields": {"title": ["Thursday sync", "Sync"]}}
+    assert (await _stored(meeting["id"])).title == "Sync"
+
+
+async def test_an_edit_that_changes_nothing_writes_nothing(client, lead, login):
+    (lead_auth,) = await _auths(client, login, lead)
+    meeting = await _make(client, lead_auth)
+    r = await _patch(
+        client,
+        lead_auth,
+        meeting,
+        {
+            "revision": 1,
+            "title": "  Thursday sync ",
+            "start_local": "2026-11-05T20:00",
+            "tz": "Europe/Moscow",
+            "audience": "team",
+            "until_date": None,
+            "call_url": "",
+            "agenda_md": None,
+        },
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["meeting"]["revision"] == 1
+    assert r.json()["orphaned"] == {"rsvps": 0, "exceptions": 0}
+    assert [c.kind for c in await _changes(meeting["id"])] == ["create"]
+
+
+@pytest.mark.parametrize(
+    ("changes", "code", "extra"),
+    [
+        ({"title": "   "}, "invalid_meeting_title", None),
+        ({"title": None}, "invalid_meeting_title", None),
+        ({"kind": "party"}, "invalid_meeting_kind", None),
+        ({"kind": None}, "invalid_meeting_kind", None),
+        ({"tz": "Mars/Base"}, "invalid_timezone", None),
+        ({"tz": None}, "invalid_timezone", None),
+        ({"start_local": "2026-11-05 20:00"}, "invalid_input", {"field": "start_local"}),
+        ({"start_local": None}, "invalid_input", {"field": "start_local"}),
+        ({"duration_min": 4}, "invalid_meeting_duration", None),
+        ({"duration_min": None}, "invalid_meeting_duration", None),
+        ({"recurrence": "monthly"}, "invalid_recurrence", None),
+        ({"recurrence": None}, "invalid_recurrence", None),
+        ({"until_date": "2026-11-01"}, "invalid_recurrence", None),
+        ({"until_date": "2026-13-01"}, "invalid_recurrence", None),
+        ({"recurrence": "once", "until_date": "2026-12-01"}, "invalid_recurrence", None),
+        (
+            {"start_local": "2026-12-10T20:00", "until_date": "2026-12-01"},
+            "invalid_recurrence",
+            None,
+        ),
+        ({"audience": "selected"}, "invalid_attendees", {"ids": []}),
+        ({"audience": None}, "invalid_attendees", {"ids": []}),
+        ({"attendee_ids": [1]}, "invalid_attendees", {"ids": []}),
+        (
+            {"audience": "selected", "attendee_ids": [999999]},
+            "invalid_attendees",
+            {"ids": [999999]},
+        ),
+        ({"call_url": "http://meet.example.com/x"}, "invalid_call_url", None),
+        ({"agenda_md": "x" * 10_001}, "meeting_too_long", {"field": "agenda_md"}),
+        ({"doc_path": "meetings/missing"}, "unknown_doc", None),
+    ],
+)
+async def test_an_edit_checks_each_field_it_sends(client, lead, login, changes, code, extra):
+    (lead_auth,) = await _auths(client, login, lead)
+    meeting = await _make(client, lead_auth)
+    r = await _patch(client, lead_auth, meeting, {"revision": 1, **changes})
+    assert r.status_code == 422, r.text
+    assert r.json()["code"] == code
+    for key, value in (extra or {}).items():
+        assert r.json()[key] == value
+    assert (await _stored(meeting["id"])).revision == 1
+    assert [c.kind for c in await _changes(meeting["id"])] == ["create"]
+
+
+async def test_an_unchanged_field_is_not_checked_again(client, lead, alice, bob, login):
+    """A person who left the team since stays listed: a title edit is not refused for them."""
+    (lead_auth,) = await _auths(client, login, lead)
+    meeting = await _make(
+        client,
+        lead_auth,
+        THURSDAY_SYNC | {"audience": "selected", "attendee_ids": [alice.id, bob.id]},
+    )
+    async with SessionLocal() as db:
+        await db.execute(update(User).where(User.id == bob.id).values(is_active=False))
+        await db.commit()
+    r = await _patch(client, lead_auth, meeting, {"revision": 1, "title": "Sync"})
+    assert r.status_code == 200, r.text
+
+
+async def test_null_and_empty_clear_the_optional_fields(client, lead, login):
+    async with SessionLocal() as db:
+        db.add(DocPage(path="meetings/sync", title="Sync", source="team", visibility="team"))
+        await db.commit()
+    (lead_auth,) = await _auths(client, login, lead)
+    meeting = await _make(
+        client,
+        lead_auth,
+        THURSDAY_SYNC
+        | {
+            "until_date": "2026-12-31",
+            "call_url": "https://meet.example.com/x",
+            "agenda_md": "1. Demo",
+            "doc_path": "meetings/sync",
+        },
+    )
+    r = await _patch(
+        client,
+        lead_auth,
+        meeting,
+        {"revision": 1, "until_date": None, "call_url": None, "doc_path": None, "agenda_md": ""},
+    )
+    assert r.status_code == 200, r.text
+    series = r.json()["meeting"]
+    assert series["until_date"] is None
+    assert series["call_url"] is None
+    assert series["doc_path"] is None
+    assert series["agenda_md"] == ""
+    assert series["revision"] == 2
+    changes = await _changes(meeting["id"])
+    assert changes[-1].payload_json == {
+        "fields": {
+            "until_date": ["2026-12-31", None],
+            "call_url": ["https://meet.example.com/x", None],
+            "agenda_md": ["1. Demo", ""],
+            "doc_path": ["meetings/sync", None],
+        }
+    }
+
+
+async def test_the_audience_change_records_both_lists(client, lead, alice, bob, login):
+    (lead_auth,) = await _auths(client, login, lead)
+    meeting = await _make(client, lead_auth)
+    r = await _patch(
+        client,
+        lead_auth,
+        meeting,
+        {"revision": 1, "audience": "selected", "attendee_ids": [bob.id, alice.id]},
+    )
+    assert r.status_code == 200, r.text
+    assert [p["id"] for p in r.json()["meeting"]["attendees"]] == [alice.id, bob.id]
+    r = await _patch(client, lead_auth, meeting, {"revision": 2, "attendee_ids": [alice.id]})
+    assert r.status_code == 200, r.text
+    assert [p["id"] for p in r.json()["meeting"]["attendees"]] == [alice.id]
+    r = await _patch(client, lead_auth, meeting, {"revision": 3, "audience": "team"})
+    assert r.status_code == 200, r.text
+    assert r.json()["meeting"]["attendees"] == []
+    assert r.json()["meeting"]["revision"] == 4
+
+    edits = [c.payload_json for c in await _changes(meeting["id"]) if c.kind == "edit"]
+    assert edits == [
+        {
+            "fields": {
+                "audience": ["team", "selected"],
+                "attendee_ids": [[], sorted([alice.id, bob.id])],
+            }
+        },
+        {"fields": {"attendee_ids": [sorted([alice.id, bob.id]), [alice.id]]}},
+        {"fields": {"audience": ["selected", "team"], "attendee_ids": [[alice.id], []]}},
+    ]
+
+
+async def _answers_and_a_skip(meeting: dict, lead, alice, bob) -> None:
+    """RSVPs on 11-12 and 11-19 and a skip on 11-26 of the Thursday series."""
+    async with SessionLocal() as db:
+        db.add_all(
+            [
+                MeetingRsvp(
+                    meeting_id=meeting["id"],
+                    occurrence_date=date(2026, 11, 12),
+                    user_id=alice.id,
+                    response="going",
+                    updated_at=NOV_9,
+                ),
+                MeetingRsvp(
+                    meeting_id=meeting["id"],
+                    occurrence_date=date(2026, 11, 19),
+                    user_id=bob.id,
+                    response="cant",
+                    updated_at=NOV_9,
+                ),
+                MeetingException(
+                    meeting_id=meeting["id"],
+                    occurrence_date=date(2026, 11, 26),
+                    action="skip",
+                    created_by=lead.id,
+                    created_at=NOV_9,
+                ),
+            ]
+        )
+        await db.commit()
+
+
+@pytest.mark.parametrize(
+    ("changes", "orphaned"),
+    [
+        # Fridays: every stored date is no longer a series date.
+        ({"start_local": "2026-11-06T20:00"}, {"rsvps": 2, "exceptions": 1}),
+        # The same instant seen from Vladivostok is a Friday there (A17).
+        (
+            {"tz": "Asia/Vladivostok", "start_local": "2026-11-06T03:00"},
+            {"rsvps": 2, "exceptions": 1},
+        ),
+        # Every two weeks from 11-05: 11-19 is a series date, 11-12 and 11-26 are not.
+        ({"recurrence": "biweekly"}, {"rsvps": 1, "exceptions": 1}),
+        # The series ends on 11-12: 11-19 and 11-26 are after it.
+        ({"until_date": "2026-11-12"}, {"rsvps": 1, "exceptions": 1}),
+        # The time of day or the zone alone keeps every date key.
+        ({"start_local": "2026-11-05T21:00"}, {"rsvps": 0, "exceptions": 0}),
+        ({"tz": "Europe/Berlin"}, {"rsvps": 0, "exceptions": 0}),
+    ],
+)
+async def test_a_re_key_counts_what_it_hides(client, lead, alice, bob, login, changes, orphaned):
+    (lead_auth,) = await _auths(client, login, lead)
+    meeting = await _make(client, lead_auth)
+    await _answers_and_a_skip(meeting, lead, alice, bob)
+    r = await _patch(client, lead_auth, meeting, {"revision": 1, **changes})
+    assert r.status_code == 200, r.text
+    assert r.json()["orphaned"] == orphaned
+    assert r.json()["meeting"]["revision"] == 2
+    # Kept, never deleted (D-12): only inactive.
+    assert await _count(MeetingRsvp) == 2
+    assert await _count(MeetingException) == 1
+
+
+async def test_a_re_keyed_series_hides_the_old_answers_and_skips(client, lead, alice, bob, login):
+    lead_auth, alice_auth = await _auths(client, login, lead, alice)
+    meeting = await _make(client, lead_auth)
+    await _answers_and_a_skip(meeting, lead, alice, bob)
+    r = await _patch(client, lead_auth, meeting, {"revision": 1, "start_local": "2026-11-06T20:00"})
+    assert r.status_code == 200, r.text
+    rows = (
+        await _call(
+            client,
+            "GET",
+            alice_auth,
+            "/meetings",
+            params={"from": "2026-11-09", "to": "2026-11-30"},
+        )
+    ).json()
+    assert [(row["occurrence_date"], row["status"]) for row in rows] == [
+        ("2026-11-13", "scheduled"),
+        ("2026-11-20", "scheduled"),
+        ("2026-11-27", "scheduled"),
+    ]
+    assert {row["my_rsvp"] for row in rows} == {None}
+    assert {row["rsvp_counts"]["none"] for row in rows} == {3}
+    assert (
+        await _call(client, "GET", alice_auth, f"/meetings/{meeting['id']}/occurrences/2026-11-12")
+    ).status_code == 404
+
+
+async def test_a_member_never_edits_a_meeting(client, lead, alice, login):
+    lead_auth, alice_auth = await _auths(client, login, lead, alice)
+    meeting = await _make(client, lead_auth)
+    for body in ({"revision": 1, "title": "Mine"}, {"title": ""}, {"revision": 9}):
+        r = await _patch(client, alice_auth, meeting, body)
+        assert r.status_code == 403, r.text
+        assert r.json()["code"] == "forbidden"
+    assert (await _stored(meeting["id"])).title == "Thursday sync"
+    assert [c.kind for c in await _changes(meeting["id"])] == ["create"]
