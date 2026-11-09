@@ -1335,6 +1335,13 @@ _INSERT_OVERRIDE = (
     "INSERT INTO team_settings_overrides (user_id, wip_person_limit, updated_at) "
     "VALUES (1, ?, datetime('now'))"
 )
+_INSERT_DAILY = (
+    "INSERT INTO daily_posts (user_id, day, created_at, updated_at) "
+    "VALUES (1, ?, datetime('now'), datetime('now'))"
+)
+_INSERT_DAILY_TICKET = (
+    "INSERT INTO daily_post_tickets (post_id, ticket_id, section) VALUES (?, ?, ?)"
+)
 
 
 def test_flow_migration_upgrade_keeps_rows_and_adds_the_flow_schema(db: Path):
@@ -1391,6 +1398,36 @@ def test_flow_migration_upgrade_keeps_rows_and_adds_the_flow_schema(db: Path):
     table_sql = dict(_q(db, "SELECT name, sql FROM sqlite_master WHERE type = 'table'"))
     assert "AUTOINCREMENT" in table_sql["team_settings_changes"]
 
+    # The daily: one post per person per day, a known section, links that die with the ticket.
+    assert "AUTOINCREMENT" in table_sql["daily_posts"]
+    _exec(db, (_INSERT_DAILY, ("2026-11-10",)))
+    assert _q(db, "SELECT progress_md, blocker_md, help_md, revision FROM daily_posts") == [
+        ("", "", "", 1)
+    ]
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+        _exec(db, (_INSERT_DAILY, ("2026-11-10",)))
+    _exec(db, (_INSERT_DAILY, ("2026-11-11",)))
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        _exec(db, (_INSERT_DAILY_TICKET, (1, 1, "other")))
+    _exec(
+        db,
+        (_INSERT_DAILY_TICKET, (1, 1, "progress")),
+        (_INSERT_DAILY_TICKET, (1, 1, "blocker")),
+        (_INSERT_DAILY_TICKET, (1, 2, "help")),
+    )
+    con = sqlite3.connect(db)
+    try:
+        con.execute("PRAGMA foreign_keys=ON")
+        con.execute("DELETE FROM tickets WHERE id = 1")
+        con.commit()
+    finally:
+        con.close()
+    assert _q(db, "SELECT post_id, ticket_id, section FROM daily_post_tickets") == [(1, 2, "help")]
+    assert _q(db, "SELECT id, day FROM daily_posts ORDER BY id") == [
+        (1, "2026-11-10"),
+        (2, "2026-11-11"),
+    ]
+
 
 def test_flow_migration_downgrade_drops_only_the_flow_schema(db: Path):
     _ok(db, "upgrade", HEAD)
@@ -1400,6 +1437,8 @@ def test_flow_migration_downgrade_drops_only_the_flow_schema(db: Path):
         (_INSERT_TICKET, ("Kept ticket",)),
         (_INSERT_OVERRIDE, (2,)),
         (_INSERT_CHANGE, ()),
+        (_INSERT_DAILY, ("2026-11-10",)),
+        (_INSERT_DAILY_TICKET, (1, 1, "blocker")),
     )
     triggers = _names(db, "trigger")
 
@@ -1407,6 +1446,7 @@ def test_flow_migration_downgrade_drops_only_the_flow_schema(db: Path):
 
     assert _version(db) == FLOW_PREV
     assert not FLOW_TABLES & _names(db, "table")
+    assert not {"daily_posts", "daily_post_tickets"} & _names(db, "table")
     assert not FLOW_INDEXES & _names(db, "index")
     assert _names(db, "trigger") == triggers - FLOW_TRIGGERS
     assert _q(db, "SELECT id, title FROM tickets") == [(1, "Kept ticket")]
@@ -1416,6 +1456,7 @@ def test_flow_migration_downgrade_drops_only_the_flow_schema(db: Path):
     assert _version(db) == HEAD
     assert _names(db, "trigger") == triggers
     assert _q(db, "SELECT id, revision FROM team_settings") == [(1, 1)]
+    assert _q(db, "SELECT COUNT(*) FROM daily_posts") == [(0,)]
 
 
 def test_check_and_single_head(db: Path):

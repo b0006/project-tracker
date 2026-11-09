@@ -7,17 +7,17 @@ block, because a JWT minted at real time is wrong inside it. Moscow is UTC+3 all
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 
 import pytest
 import time_machine
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from src.core.config import Settings, settings
 from src.core.db import SessionLocal
 from src.core.errors import ForbiddenError, UnprocessableError
-from src.models import DailyPost, DailyPostTicket
+from src.models import DailyPost, DailyPostTicket, User
 from src.services import daily_service, user_service
 
 TUESDAY = date(2026, 11, 10)
@@ -409,3 +409,202 @@ async def test_the_system_user_cannot_post(_truncate):
             await daily_service.save_my_post(
                 db, actor=system, progress="x", blocker=None, help_=None, revision=None
             )
+
+
+# ── The team's day and a person's history (Task 3) ───────────────────────────
+
+
+async def _post_on(user: User, day: date, text: str) -> None:
+    """A post saved at 09:00 Moscow (06:00 UTC) on `day`, through the service."""
+    async with SessionLocal() as db:
+        await daily_service.save_my_post(
+            db,
+            actor=user,
+            progress=text,
+            blocker=None,
+            help_=None,
+            revision=None,
+            now=datetime(day.year, day.month, day.day, 6, tzinfo=UTC),
+        )
+        await db.commit()
+
+
+async def _deactivate(user: User) -> None:
+    async with SessionLocal() as db:
+        await db.execute(update(User).where(User.id == user.id).values(is_active=False))
+        await db.commit()
+
+
+async def _system_user() -> User:
+    async with SessionLocal() as db:
+        system = await user_service.github_system_user(db)
+        await db.commit()
+        return system
+
+
+async def test_the_day_view_lists_every_active_person_with_their_post(
+    client, lead, alice, bob, carol, login
+):
+    await _post_on(carol, TUESDAY, "Carol before she left")
+    await _deactivate(carol)
+    await _system_user()
+    await _post_on(lead, TUESDAY, "Lead's day")
+    with _travel(TUESDAY_1042):
+        auth = await login(client, alice.username)
+        await _put(client, auth, progress="Alice's day")
+
+        r = await client.get("/api/v1/daily", headers=auth)
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["day"] == body["today"] == TUESDAY.isoformat()
+        assert body["tz"] == "Europe/Moscow"
+        assert body["due_at"] == "2026-11-10T10:00:00Z"
+        assert (body["posted"], body["expected"]) == (2, 3)
+        people = body["people"]
+        assert [p["user"]["username"] for p in people] == ["alice", "bob", "lead"]
+        assert people[0]["post"]["progress"] == "Alice's day"
+        assert people[1]["post"] is None
+        assert people[2]["post"]["progress"] == "Lead's day"
+        assert people[2]["post"]["on_time"] is True
+
+        today = await client.get("/api/v1/daily", params={"day": "today"}, headers=auth)
+        assert today.status_code == 200 and today.json() == body
+
+
+async def test_a_past_day_shows_that_days_posts(client, alice, bob, login):
+    monday = date(2026, 11, 9)
+    await _post_on(alice, monday, "Monday work")
+    await _post_on(alice, TUESDAY, "Tuesday work")
+    with _travel(TUESDAY_1042):
+        auth = await login(client, bob.username)
+        r = await client.get("/api/v1/daily", params={"day": "2026-11-09"}, headers=auth)
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["day"] == "2026-11-09" and body["today"] == TUESDAY.isoformat()
+        assert body["due_at"] == "2026-11-09T10:00:00Z"
+        assert (body["posted"], body["expected"]) == (1, 2)
+        assert [
+            (p["user"]["username"], p["post"] and p["post"]["progress"]) for p in body["people"]
+        ] == [
+            ("alice", "Monday work"),
+            ("bob", None),
+        ]
+
+
+@pytest.mark.parametrize(
+    "day", ["2026-11-11", "2027-01-01", "2026-13-01", "20261110", "x", "2026-11-1", " 2026-11-10"]
+)
+async def test_a_future_or_malformed_day_is_invalid(client, alice, login, day):
+    with _travel(TUESDAY_1042):
+        auth = await login(client, alice.username)
+        r = await client.get("/api/v1/daily", params={"day": day}, headers=auth)
+        assert r.status_code == 422, r.text
+        assert r.json()["code"] == "invalid_day"
+
+
+def _days_back(n: int) -> date:
+    return TUESDAY - timedelta(days=n)
+
+
+async def test_history_pages_a_persons_dailies_by_day(client, alice, bob, login):
+    for back in range(0, 20, 2):  # 10 posts over the last 20 days
+        await _post_on(alice, _days_back(back), f"Day -{back}")
+    await _post_on(bob, TUESDAY, "Bob's")
+    with _travel(TUESDAY_1042):
+        auth = await login(client, bob.username)
+        r = await client.get(
+            "/api/v1/daily/history", params={"user": str(alice.id), "limit": 14}, headers=auth
+        )
+        assert r.status_code == 200, r.text
+        page = r.json()
+        assert page["user"]["id"] == alice.id
+        assert page["from_day"] == _days_back(13).isoformat()
+        assert page["to_day"] == TUESDAY.isoformat()
+        assert page["older"] is True
+        assert [p["progress"] for p in page["posts"]] == [f"Day -{b}" for b in range(0, 13, 2)]
+        assert {p["user"]["id"] for p in page["posts"]} == {alice.id}
+
+        r = await client.get(
+            "/api/v1/daily/history",
+            params={"user": str(alice.id), "limit": 14, "before": page["from_day"]},
+            headers=auth,
+        )
+        assert r.status_code == 200, r.text
+        older = r.json()
+        assert older["from_day"] == _days_back(27).isoformat()
+        assert older["to_day"] == _days_back(14).isoformat()
+        assert older["older"] is False
+        assert [p["progress"] for p in older["posts"]] == ["Day -14", "Day -16", "Day -18"]
+
+        default = (
+            await client.get("/api/v1/daily/history", params={"user": str(alice.id)}, headers=auth)
+        ).json()
+        assert default == page  # limit 14, before tomorrow by default
+
+
+async def test_history_of_me_and_of_the_team(client, alice, bob, lead, login):
+    for user in (bob, alice):
+        await _post_on(user, TUESDAY, f"{user.username} today")
+        await _post_on(user, _days_back(2), f"{user.username} on Sunday")
+    await _post_on(lead, _days_back(5), "Lead, last week")
+    with _travel(TUESDAY_1042):
+        auth = await login(client, alice.username)
+        mine = (
+            await client.get("/api/v1/daily/history", params={"user": "me"}, headers=auth)
+        ).json()
+        assert mine["user"]["username"] == "alice"
+        assert [p["progress"] for p in mine["posts"]] == ["alice today", "alice on Sunday"]
+        assert mine["older"] is False
+
+        team = await client.get("/api/v1/daily/history", params={"limit": 3}, headers=auth)
+        assert team.status_code == 200, team.text
+        body = team.json()
+        assert body["user"] is None
+        assert (body["from_day"], body["to_day"]) == (
+            _days_back(2).isoformat(),
+            TUESDAY.isoformat(),
+        )
+        assert [p["progress"] for p in body["posts"]] == [
+            "alice today",
+            "bob today",
+            "alice on Sunday",
+            "bob on Sunday",
+        ]
+        assert body["older"] is True  # the lead's post from last week
+
+
+async def test_history_refuses_bad_paging_and_unknown_people(client, alice, carol, login):
+    await _post_on(carol, _days_back(1), "Carol's last day")
+    await _deactivate(carol)
+    system = await _system_user()
+    with _travel(TUESDAY_1042):
+        auth = await login(client, alice.username)
+        for limit in (0, 32):
+            r = await client.get("/api/v1/daily/history", params={"limit": limit}, headers=auth)
+            assert r.status_code == 422, r.text
+        for user in (str(system.id), "99999", "alice", "-1"):
+            r = await client.get("/api/v1/daily/history", params={"user": user}, headers=auth)
+            assert r.status_code == 404, r.text
+            assert r.json()["code"] == "not_found"
+        for before in ("2026-13-01", "yesterday", "2026-11-12"):
+            r = await client.get("/api/v1/daily/history", params={"before": before}, headers=auth)
+            assert r.status_code == 422, r.text
+            assert r.json()["code"] == "invalid_day"
+
+        r = await client.get("/api/v1/daily/history", params={"user": str(carol.id)}, headers=auth)
+        assert r.status_code == 200, r.text
+        assert [p["progress"] for p in r.json()["posts"]] == ["Carol's last day"]
+
+
+async def test_a_deleted_ticket_leaves_the_post_and_drops_its_link(client, alice, lead, login):
+    with _travel(TUESDAY_1042):
+        auth = await login(client, alice.username)
+        tid = await _ticket(client, auth, "Doomed")
+        await _put(client, auth, blocker=f"UL-{tid} is stuck")
+        lead_auth = await login(client, lead.username)
+        r = await client.delete(f"/api/v1/tickets/UL-{tid}", headers=lead_auth)
+        assert r.status_code in (200, 204), r.text
+        me = (await client.get("/api/v1/daily/me", headers=auth)).json()
+        assert me["post"]["blocker"] == f"UL-{tid} is stuck"
+        assert me["post"]["tickets"] == []
+    assert await _links() == []
