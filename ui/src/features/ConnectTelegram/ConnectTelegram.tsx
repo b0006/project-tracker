@@ -151,6 +151,9 @@ export const ConnectTelegram = () => {
   const pending = flow.phase === 'waiting' || flow.phase === 'timedOut' || flow.phase === 'expired'
   if (pending && me?.linked) setFlow({ phase: 'connected' })
   else if (pending && me && !me.enabled) setFlow({ phase: 'idle' })
+  // A later Disconnect (or /stop) leaves `connected`, so the live region stops saying "Telegram
+  // connected" over a not-linked card (review round 1 IN-02).
+  else if (flow.phase === 'connected' && me && !me.linked) setFlow({ phase: 'idle' })
 
   useEffect(() => {
     if (flow.phase !== 'connected') return

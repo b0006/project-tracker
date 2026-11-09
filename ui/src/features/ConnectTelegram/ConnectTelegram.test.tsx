@@ -629,6 +629,21 @@ describe('ConnectTelegram: linked, the switch, Disconnect and the handle hint', 
     await waitFor(() => expect(connect).toHaveFocus())
   })
 
+  it('a Disconnect after connecting here clears "Telegram connected" from the live region', async () => {
+    useFakeTimers()
+    renderCard()
+    await waitingFor()
+    me = LINKED
+    await act(() => vi.advanceTimersByTimeAsync(WAIT_POLL_MS))
+    await findSwitch()
+    expect(liveRegion()).toHaveTextContent('Telegram connected')
+
+    fireEvent.click(screen.getByRole('button', { name: /Disconnect/ }))
+    fireEvent.click(within(await screen.findByRole('tooltip')).getByRole('button', { name: 'Disconnect' }))
+    await connectButton()
+    await waitFor(() => expect(liveRegion()).toBeEmptyDOMElement())
+  })
+
   it('a link removed from Telegram (/stop, blocked bot) shows plain not-linked on the next load (T8)', async () => {
     me = { ...NOT_LINKED, telegram_username: null }
     renderCard()

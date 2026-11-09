@@ -182,6 +182,7 @@ export const TeamChatLine = ({ teamChat }: { teamChat: TeamChatQuery }) => {
         mode={modal.mode}
         boundBefore={modal.boundBefore}
         openedAt={modal.openedAt}
+        chatConnected={!!chat?.bound && !chat.broken}
         onClose={closeModal}
       />
     </>

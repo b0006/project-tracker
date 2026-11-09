@@ -71,6 +71,12 @@ interface Props {
    * since then decides whether a token is asked for (review round 1 IN-04).
    */
   openedAt: number
+  /**
+   * The page's team chat is bound and the bot can post to it. The "Team chat connected" live
+   * region beside the closed modal holds only while this is true, so a later Disconnect clears it
+   * (review round 1 IN-02).
+   */
+  chatConnected: boolean
   onClose: () => void
 }
 
@@ -87,7 +93,14 @@ const isNewBinding = (chat: TeamChat | undefined, boundBefore: string | null) =>
  * by `TeamChatLine`; it shares the page's `GET /telegram/team-chat` cache entry, so the line turns
  * to the new chat as soon as the modal sees it.
  */
-export const ConnectTeamChatModal = ({ open, mode, boundBefore, openedAt, onClose }: Props) => {
+export const ConnectTeamChatModal = ({
+  open,
+  mode,
+  boundBefore,
+  openedAt,
+  chatConnected,
+  onClose,
+}: Props) => {
   const { message } = App.useApp()
   const { token } = theme.useToken()
   const navigate = useNavigate()
@@ -415,7 +428,8 @@ export const ConnectTeamChatModal = ({ open, mode, boundBefore, openedAt, onClos
     body = <Skeleton active paragraph={{ rows: 2 }} />
   }
 
-  const connected = flow.phase === 'bound' || (flow.phase === 'idle' && !!flow.connected)
+  const connected =
+    flow.phase === 'bound' || (flow.phase === 'idle' && !!flow.connected && chatConnected)
 
   return (
     <>

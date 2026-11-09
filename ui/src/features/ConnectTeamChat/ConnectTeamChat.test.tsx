@@ -364,6 +364,23 @@ describe('ConnectTeamChat: the Team chat line', () => {
     expect(chatGets().length).toBeGreaterThan(before)
   })
 
+  it('a Disconnect after connecting here clears "Team chat connected" from the live region', async () => {
+    useFakeTimers()
+    renderLine()
+    await waitingModal()
+    chat = BOUND
+    await act(() => vi.advanceTimersByTimeAsync(TEAM_WAIT_POLL_MS))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await expectAnnounced('Team chat connected')
+
+    fireEvent.click(await screen.findByRole('button', { name: /Disconnect/ }))
+    fireEvent.click(within(await screen.findByRole('tooltip')).getByRole('button', { name: 'Disconnect' }))
+    await expectToast('Team chat disconnected')
+    await waitFor(() =>
+      expect(liveRegions().map((el) => el.textContent)).not.toContain('Team chat connected'),
+    )
+  })
+
   it('"Keep it" sends nothing and keeps the chat', async () => {
     chat = BOUND
     renderLine()
