@@ -1258,6 +1258,12 @@ def test_roadmap_migration_upgrade_keeps_tickets_and_triggers(db: Path):
         ("1", 1),
         ("2", None),
     ]
+    # IN-01 (round 2): AUTOINCREMENT, so the deleted phase's id 2 is never handed out again.
+    _exec(db, (_INSERT_PHASE, ("3", "TODO")))
+    assert _q(db, "SELECT id FROM phases WHERE num = '3'") == [(3,)]
+    table_sql = dict(_q(db, "SELECT name, sql FROM sqlite_master WHERE type = 'table'"))
+    assert "AUTOINCREMENT" in table_sql["phases"]
+    assert "AUTOINCREMENT" in table_sql["phase_imports"]
 
 
 def test_roadmap_migration_downgrade_drops_only_the_roadmap_schema(db: Path):

@@ -198,6 +198,8 @@ async def _truncate(_init_db):
         await conn.execute(sa_text("DELETE FROM comments_fts"))
         await conn.execute(sa_text("DELETE FROM doc_sections_fts"))
         await conn.execute(sa_text("DELETE FROM doc_sections_stem_fts"))
+        # The AUTOINCREMENT tables (phases, phase_imports) keep their counters here.
+        await conn.execute(sa_text("DELETE FROM sqlite_sequence"))
         await conn.execute(sa_text("PRAGMA foreign_keys=ON"))
     yield
 

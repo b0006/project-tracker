@@ -609,8 +609,12 @@ async def update_phase(db: AsyncSession, *, actor: Actor, num: object, patch: di
 
 # Order: role (403), number (422 `invalid_phase_num`, 404 `not_found`), tickets (409
 # `phase_has_tickets` with `count`, any status: a ticket never loses its phase), delete. The links
-# in both directions go with the phase: the FKs cascade, and they are deleted explicitly too so the
-# result never depends on the connection's `foreign_keys` setting. No soft archive (D-08).
+# in both directions go with the phase: the FKs cascade, and they are deleted explicitly too, so
+# the links never depend on the connection's `foreign_keys` setting. The importer's record of the
+# phase (`phase_imports.phase_id`) is cleared only by its ON DELETE SET NULL, which needs
+# `foreign_keys=ON` (every app engine sets it, `core/db.py`); phase ids are AUTOINCREMENT and
+# never reused, so even a stale record could not come to name another phase. No soft archive
+# (D-08).
 async def delete_phase(db: AsyncSession, *, actor: Actor, num: object) -> None:
     """A lead deletes a phase no ticket references (D-08). Only flushes."""
     require_lead(actor)

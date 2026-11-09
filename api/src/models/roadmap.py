@@ -72,6 +72,8 @@ class Phase(Base):
     __table_args__ = (
         CheckConstraint("status IN ('TODO', 'IN_PROGRESS', 'DONE')", name="ck_phases_status"),
         UniqueConstraint("num", name="uq_phases_num"),
+        # Ids are never reused (0016), so an import record never names a later phase.
+        {"sqlite_autoincrement": True},
     )
 
 
@@ -111,6 +113,7 @@ class PhaseImport(Base):
     __table_args__ = (
         UniqueConstraint("source", "source_key", name="uq_phase_imports_source_key"),
         Index("ix_phase_imports_phase_id", "phase_id"),
+        {"sqlite_autoincrement": True},
     )
 
 

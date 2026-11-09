@@ -16,6 +16,8 @@ D-01, D-04, D-05, D-07, and D-17 as amended by the CONTEXT gate log (review WR-0
   source_key) (uq_phase_imports_source_key), where `source_key` is the file's phase number.
   `phase_id` is ON DELETE SET NULL, so a phase the lead deleted is never recreated, and a phase
   the lead renumbered is still found under its new number.
+- phases and phase_imports are AUTOINCREMENT (review round 2 IN-01): an id is never reused, so a
+  `phase_imports` row can never come to point at an unrelated phase created after a delete.
 - ticket_imports: one row per ticket the roadmap importer created, unique by (source, source_key)
   (uq_ticket_imports_source_key), so a re-import is idempotent (D-17). `ticket_id` is ON DELETE
   SET NULL: the provenance row outlives a deleted ticket.
@@ -73,6 +75,7 @@ def upgrade() -> None:
         sa.Column("updated_by", sa.Integer(), sa.ForeignKey("users.id"), nullable=True),
         sa.CheckConstraint("status IN ('TODO', 'IN_PROGRESS', 'DONE')", name="ck_phases_status"),
         sa.UniqueConstraint("num", name="uq_phases_num"),
+        sqlite_autoincrement=True,
     )
     op.create_table(
         "phase_links",
@@ -105,6 +108,7 @@ def upgrade() -> None:
         sa.Column("imported_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("imported_by", sa.Integer(), sa.ForeignKey("users.id"), nullable=True),
         sa.UniqueConstraint("source", "source_key", name="uq_phase_imports_source_key"),
+        sqlite_autoincrement=True,
     )
     op.create_index("ix_phase_imports_phase_id", "phase_imports", ["phase_id"])
     op.create_table(
