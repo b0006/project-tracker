@@ -134,12 +134,13 @@ describe('Sidebar', () => {
     expect(selected).toHaveLength(1)
   })
 
-  it('orders the whole menu for a lead (Phase 4 order)', () => {
+  it('orders the whole menu for a lead: Daily right after Team (UI-SPEC U2)', () => {
     renderAs('lead')
     const labels = screen.getAllByRole('menuitem').map((el) => el.textContent)
     expect(labels).toEqual([
       'My work',
       'Team',
+      'Daily',
       'Report',
       'Board',
       'Cycles',
@@ -155,12 +156,13 @@ describe('Sidebar', () => {
     ])
   })
 
-  it('orders the whole menu for a member: Roadmap and Docs follow Archive, no lead items', () => {
+  it('orders the whole menu for a member: Daily after Team, Roadmap and Docs after Archive, no lead items', () => {
     renderAs('member')
     const labels = screen.getAllByRole('menuitem').map((el) => el.textContent)
     expect(labels).toEqual([
       'My work',
       'Team',
+      'Daily',
       'Report',
       'Board',
       'Cycles',
@@ -183,6 +185,26 @@ describe('Sidebar', () => {
       expect(docs?.querySelector('.anticon-read')).not.toBeNull()
     },
   )
+
+  it.each(['/daily', '/daily?day=2026-11-10', '/daily?user=12'])(
+    'lights Daily (CarryOutOutlined) on %s, and only Daily',
+    (path) => {
+      renderAs('member', path)
+      const items = screen.getAllByRole('menuitem')
+      const daily = items.find((el) => el.textContent === 'Daily')
+      expect(daily).toHaveClass('ant-menu-item-selected')
+      expect(daily?.querySelector('.anticon-carry-out')).not.toBeNull()
+      const selected = items.filter((el) => el.classList.contains('ant-menu-item-selected'))
+      expect(selected).toHaveLength(1)
+    },
+  )
+
+  it('goes to /daily from the Daily item', () => {
+    renderAs('lead', '/team')
+    const daily = screen.getAllByRole('menuitem').find((el) => el.textContent === 'Daily')
+    fireEvent.click(daily!)
+    expect(screen.getByLabelText('location')).toHaveTextContent('/daily')
+  })
 
   it.each(['/roadmap', '/roadmap/5.2'])('lights Roadmap (NodeIndexOutlined) on %s', (path) => {
     renderAs('member', path)
