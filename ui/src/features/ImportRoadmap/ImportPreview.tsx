@@ -1,11 +1,12 @@
 import { Fragment, type ReactNode } from 'react'
 import { Alert, Collapse, Flex, Result, Typography, theme } from 'antd'
+import { ExclamationCircleOutlined } from '@ant-design/icons'
 import { Link } from 'react-router-dom'
 import type { ImportReport } from '@/entities/Phase'
 import { TicketKey, parseTicketRef } from '@/entities/Ticket'
 import { getRouteTicket } from '@/shared/const/router'
 import { plural } from '@/shared/lib/plural'
-import { fieldWord, isNothingNew } from './importReport'
+import { MAX_PROBLEMS, fieldWord, isNothingNew, type ImportProblem } from './importReport'
 
 const { Text } = Typography
 
@@ -214,5 +215,52 @@ export const ImportResult = ({ report, onNavigate }: ResultProps) => {
         </Flex>
       }
     />
+  )
+}
+
+/**
+ * `invalid_roadmap_file` (D-16): the static line, then each problem the server found as React
+ * text (path in code, message in small text) inside a focusable box with its own scroll.
+ */
+export const ImportProblems = ({ problems }: { problems: ImportProblem[] }) => {
+  const { token } = theme.useToken()
+  return (
+    <Flex vertical gap={8}>
+      <Alert
+        type="error"
+        showIcon
+        title="This file doesn't match the roadmap format."
+        description="Fix these problems in the file and choose it again."
+      />
+      {problems.length > 0 && (
+        <div
+          role="region"
+          aria-label="Problems in the file"
+          tabIndex={0}
+          style={{ maxHeight: 240, overflow: 'auto' }}
+        >
+          <Flex vertical gap={8}>
+            {problems.map((p, i) => (
+              <Flex key={i} gap={8} align="baseline">
+                <ExclamationCircleOutlined aria-hidden style={{ color: token.colorError }} />
+                <div style={{ minWidth: 0 }}>
+                  <Text code style={{ wordBreak: 'break-all' }}>
+                    {p.path}
+                  </Text>
+                  <div style={{ fontSize: token.fontSizeSM, overflowWrap: 'anywhere' }}>
+                    {p.message}
+                  </div>
+                </div>
+              </Flex>
+            ))}
+          </Flex>
+        </div>
+      )}
+      {problems.length >= MAX_PROBLEMS && (
+        <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
+          Showing the first 50 problems.
+        </Text>
+      )}
+    </Flex>
   )
 }

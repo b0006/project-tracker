@@ -23,3 +23,31 @@ const FIELD_WORD: Record<string, string> = {
 
 export const fieldWord = (field: string) =>
   Object.hasOwn(FIELD_WORD, field) ? FIELD_WORD[field] : field
+
+/** One problem the server found in the file (`invalid_roadmap_file`, `extra.errors`). */
+export interface ImportProblem {
+  path: string
+  message: string
+}
+
+// The server sends at most this many problems (05.2-04, `MAX_IMPORT_ERRORS`).
+export const MAX_PROBLEMS = 50
+
+/**
+ * The problems of an `invalid_roadmap_file` body. The value is untrusted (ADR 0015's additive
+ * field): only entries whose path and message are both strings are kept, the rest are dropped.
+ */
+export const problemList = (errors: unknown): ImportProblem[] =>
+  Array.isArray(errors)
+    ? errors.filter(
+        (e): e is ImportProblem =>
+          typeof e === 'object' &&
+          e !== null &&
+          typeof (e as Record<string, unknown>).path === 'string' &&
+          typeof (e as Record<string, unknown>).message === 'string',
+      )
+    : []
+
+/** A parsed file is a roadmap candidate only when its top level is a JSON object. */
+export const isJsonObject = (v: unknown): v is object =>
+  typeof v === 'object' && v !== null && !Array.isArray(v)

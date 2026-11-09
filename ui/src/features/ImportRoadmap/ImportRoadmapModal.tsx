@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react'
-import { Button, Flex, Modal, Skeleton, Typography, Upload, theme } from 'antd'
+import { Alert, Button, Flex, Modal, Skeleton, Typography, Upload, theme } from 'antd'
 import { ImportOutlined, InboxOutlined } from '@ant-design/icons'
 import { useImportRoadmapMutation, type ImportReport } from '@/entities/Phase'
-import { ImportPreview, ImportResult } from './ImportPreview'
-import { isNothingNew } from './importReport'
+import { GENERIC_ERROR, errorMessage, getErrorCode, getErrorExtra } from '@/shared/api'
+import { ImportPreview, ImportProblems, ImportResult } from './ImportPreview'
+import { isJsonObject, isNothingNew, problemList, type ImportProblem } from './importReport'
 
 const { Text, Paragraph } = Typography
 
@@ -15,11 +16,30 @@ const MAX_FILE_BYTES = 2_097_152
  * never written to storage (T-05.2-32), and Apply sends the very document the preview checked.
  */
 type Step =
-  | { kind: 'pick' }
+  // `problem`: why the last file was refused before (or, for 413, by) the server.
+  | { kind: 'pick'; problem?: FileProblem }
   | { kind: 'checking'; filename: string }
-  | { kind: 'preview'; filename: string; document: object; report: ImportReport }
+  // `applyFailed`: the last Apply failed for a reason other than the file; nothing was written.
+  | {
+      kind: 'preview'
+      filename: string
+      document: object
+      report: ImportReport
+      applyFailed?: boolean
+    }
   | { kind: 'applying'; filename: string; document: object; report: ImportReport }
   | { kind: 'result'; report: ImportReport }
+  // `invalid_roadmap_file` on the preview or the apply, with the server's problems.
+  | { kind: 'invalid'; problems: ImportProblem[] }
+  // The preview failed for another reason; `code` picks the line.
+  | { kind: 'checkFailed'; code: string | undefined }
+
+type FileProblem = 'too_large' | 'invalid_json'
+
+const FILE_PROBLEM_COPY: Record<FileProblem, string> = {
+  too_large: 'This file is larger than 2 MB. Pick the roadmap .json file.',
+  invalid_json: "This file isn't valid JSON. Pick the roadmap .json file.",
+}
 
 const PICK: Step = { kind: 'pick' }
 
@@ -64,22 +84,39 @@ export const ImportRoadmapModal = ({ open, onClose }: ImportRoadmapModalProps) =
   const preview = async (file: File) => {
     const mine = ++run.current
     const filename = file.name
-    if (file.size > MAX_FILE_BYTES) return
-    let document: object
-    try {
-      document = JSON.parse(await file.text()) as object
-    } catch {
+    // Checked before the file is read, so a huge file never reaches memory (T-05.2-31).
+    if (file.size > MAX_FILE_BYTES) {
+      setStep({ kind: 'pick', problem: 'too_large' })
       return
     }
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(await file.text())
+    } catch {
+      parsed = undefined
+    }
     if (mine !== run.current) return
+    if (!isJsonObject(parsed)) {
+      setStep({ kind: 'pick', problem: 'invalid_json' })
+      return
+    }
+    const document = parsed
     setStep({ kind: 'checking', filename })
     try {
       const report = await importRoadmap({
         roadmapImportRequest: { document, apply: false },
       }).unwrap()
       if (mine === run.current) setStep({ kind: 'preview', filename, document, report })
-    } catch {
-      if (mine === run.current) setStep(PICK)
+    } catch (e) {
+      if (mine !== run.current) return
+      const code = getErrorCode(e)
+      if (code === 'invalid_roadmap_file') {
+        setStep({ kind: 'invalid', problems: problemList(getErrorExtra(e).errors) })
+      } else if (code === 'payload_too_large') {
+        setStep({ kind: 'pick', problem: 'too_large' })
+      } else {
+        setStep({ kind: 'checkFailed', code })
+      }
     }
   }
 
@@ -93,8 +130,14 @@ export const ImportRoadmapModal = ({ open, onClose }: ImportRoadmapModalProps) =
         roadmapImportRequest: { document, apply: true },
       }).unwrap()
       if (mine === run.current) setStep({ kind: 'result', report: result })
-    } catch {
-      if (mine === run.current) setStep({ kind: 'preview', filename, document, report })
+    } catch (e) {
+      if (mine !== run.current) return
+      // The import is one transaction: a failed apply wrote nothing (05.2-04).
+      if (getErrorCode(e) === 'invalid_roadmap_file') {
+        setStep({ kind: 'invalid', problems: problemList(getErrorExtra(e).errors) })
+      } else {
+        setStep({ kind: 'preview', filename, document, report, applyFailed: true })
+      }
     }
   }
 
@@ -103,6 +146,7 @@ export const ImportRoadmapModal = ({ open, onClose }: ImportRoadmapModalProps) =
   if (step.kind === 'pick') {
     body = (
       <Flex vertical gap={16}>
+        {step.problem && <Alert type="error" showIcon title={FILE_PROBLEM_COPY[step.problem]} />}
         <Paragraph style={{ margin: 0 }}>
           Load phases, backlog items and tickets from a roadmap file, like
           slack-analog-roadmap.json. Nothing changes until you apply. Phases and tickets that
@@ -139,7 +183,19 @@ export const ImportRoadmapModal = ({ open, onClose }: ImportRoadmapModalProps) =
     )
     footer = <Button onClick={close}>Cancel import</Button>
   } else if (step.kind === 'preview' || step.kind === 'applying') {
-    body = <ImportPreview report={step.report} filename={step.filename} />
+    body = (
+      <Flex vertical gap={16}>
+        {step.kind === 'preview' && step.applyFailed && (
+          <Alert
+            type="error"
+            showIcon
+            title="Couldn't apply the import."
+            description="Nothing was changed. Check your connection and try again."
+          />
+        )}
+        <ImportPreview report={step.report} filename={step.filename} />
+      </Flex>
+    )
     footer = (
       <Flex justify="flex-end" gap={8} wrap>
         <Button type="text" disabled={applying} onClick={close}>
@@ -156,6 +212,31 @@ export const ImportRoadmapModal = ({ open, onClose }: ImportRoadmapModalProps) =
         >
           Apply import
         </Button>
+      </Flex>
+    )
+  } else if (step.kind === 'invalid' || step.kind === 'checkFailed') {
+    if (step.kind === 'invalid') {
+      body = <ImportProblems problems={step.problems} />
+    } else {
+      const copy = errorMessage(step.code)
+      body =
+        copy === GENERIC_ERROR ? (
+          <Alert
+            type="error"
+            showIcon
+            title="Couldn't check the file."
+            description="Check your connection and try again."
+          />
+        ) : (
+          <Alert type="error" showIcon title={copy} />
+        )
+    }
+    footer = (
+      <Flex justify="flex-end" gap={8} wrap>
+        <Button type="text" onClick={close}>
+          Cancel import
+        </Button>
+        <Button onClick={chooseAnother}>Choose another file</Button>
       </Flex>
     )
   } else {

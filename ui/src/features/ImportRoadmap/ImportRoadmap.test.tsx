@@ -627,7 +627,9 @@ describe('ImportRoadmap: a failed apply', () => {
       within(dialog).getByText('Nothing was changed. Check your connection and try again.'),
     ).toBeInTheDocument()
     expect(line('Tickets: 118 to create (44 as TODO, 74 as BACKLOG)')).not.toBeNull()
-    const again = within(dialog).getByRole('button', { name: 'Apply import' })
+    // The loading icon's leave motion never ends in jsdom, so it stays in the button's name.
+    const again = within(dialog).getByRole('button', { name: /Apply import/ })
+    expect(again).not.toHaveClass('ant-btn-loading')
     expect(again).toBeEnabled()
     fireEvent.click(again)
     expect(await within(dialog).findByText('Roadmap imported')).toBeInTheDocument()
