@@ -85,9 +85,8 @@ async def daily_reminder(db: AsyncSession, *, day: date, now: datetime) -> None:
     posted = set(
         (await db.execute(select(DailyPost.user_id).where(DailyPost.day == day))).scalars().all()
     )
-    for user in await report_service.active_roster(db, "member"):
-        # Belt and braces: the roster already leaves the system user out (D-18).
-        if user.is_system or user.id in posted:
+    for user in await report_service.active_roster(db, "member"):  # never the system user
+        if user.id in posted:
             continue
         await notification_service.notify_user(
             db, user_id=user.id, reason=DAILY_REMINDER, link="/daily"
