@@ -1032,3 +1032,17 @@ def test_cli_refuses_a_missing_or_non_json_file(tmp_path: Path):
     assert r.returncode == 1, r.stdout + r.stderr
     assert "(code: invalid_roadmap_file)" in r.stderr
     assert "{not json" not in r.stderr
+
+
+def test_cli_refuses_an_oversize_or_too_deep_file_without_a_traceback(tmp_path: Path):
+    """IN-05: the size is checked before the file is read; a RecursionError is a clean error."""
+    db = _cli_db(tmp_path)
+    big = db / "big.json"
+    big.write_bytes(b'{"phases": [], "pad": "' + b"x" * 2_097_152 + b'"}')
+    deep = db / "deep.json"
+    deep.write_bytes(b"[" * 100_000 + b"]" * 100_000)
+    for path, code in ((big, "payload_too_large"), (deep, "invalid_roadmap_file")):
+        r = _import_cli(db, "--file", str(path), "--as", "boss")
+        assert r.returncode == 1, r.stdout + r.stderr
+        assert f"(code: {code})" in r.stderr
+        assert "Traceback" not in r.stderr

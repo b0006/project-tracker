@@ -50,6 +50,7 @@ from .core.errors import (
     ConflictError,
     ForbiddenError,
     NotFoundError,
+    PayloadTooLargeError,
     UnprocessableError,
 )
 from .core.security import generate_api_token, hash_password
@@ -316,16 +317,27 @@ _IMPORT_PROBLEMS_SHOWN = 10
 
 
 def _read_roadmap_file(path: Path) -> tuple[object, int]:
-    """The document and its size in bytes. A missing or unreadable file is `not_found`; text that
-    is not JSON is `invalid_roadmap_file` (the parser's message only, never the file's text)."""
+    """The document and its size in bytes. A missing or unreadable file is `not_found`; a file
+    over the 2 MB cap is `payload_too_large` before it is read; text that is not JSON, or JSON
+    nested too deep for the parser, is `invalid_roadmap_file` (the parser's message only, never
+    the file's text)."""
     try:
+        if path.stat().st_size > roadmap_service.MAX_DOCUMENT_BYTES:
+            raise PayloadTooLargeError(
+                "payload_too_large", "The roadmap file is over 2 MB (2,097,152 bytes)."
+            )
         raw = path.read_bytes()
     except OSError:
         raise NotFoundError("not_found", f"Can't read the file {str(path)!r}.") from None
     try:
         return json.loads(raw.decode("utf-8")), len(raw)
-    except (UnicodeDecodeError, json.JSONDecodeError) as e:
-        reason = e.msg if isinstance(e, json.JSONDecodeError) else "not UTF-8"
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as e:
+        if isinstance(e, json.JSONDecodeError):
+            reason = e.msg
+        elif isinstance(e, RecursionError):
+            reason = "nested too deep"
+        else:
+            reason = "not UTF-8"
         raise UnprocessableError(
             "invalid_roadmap_file", f"The file is not JSON ({reason})."
         ) from None
