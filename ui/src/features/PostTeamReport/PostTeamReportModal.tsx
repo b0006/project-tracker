@@ -32,7 +32,11 @@ const postedDescription = ({ posted_at, posted_by }: PostedBy): string => {
 }
 
 /** The codes after which the Team chat line may be out of date, so the page refetches it. */
-const TEAM_CHAT_CODES: ReadonlySet<string> = new Set(['team_chat_not_bound', 'telegram_unavailable'])
+const TEAM_CHAT_CODES: ReadonlySet<string> = new Set([
+  'team_chat_not_bound',
+  'team_chat_broken',
+  'telegram_unavailable',
+])
 
 interface Props {
   open: boolean
@@ -45,8 +49,13 @@ interface Props {
   onClose: () => void
   /** A post went out (or the server says this exact text already did): the page's Posted line. */
   onPosted: (chatTitle: string | null, at: string) => void
-  /** The team chat status may have changed (the chat was unbound, Telegram went away). */
+  /** The team chat status may have changed (the chat was unbound or broke, Telegram went away). */
   onTeamChatChanged: () => void
+  /**
+   * 409 `report_changed`: the text the server would post is not the text previewed (someone
+   * submitted meanwhile). The opener fetches a new preview into this modal (review round 1 WR-03).
+   */
+  onReportChanged: () => void
 }
 
 /** The chat title as people wrote it, or a plain noun when the server has none. */
@@ -63,6 +72,7 @@ export const PostTeamReportModal = ({
   onClose,
   onPosted,
   onTeamChatChanged,
+  onReportChanged,
 }: Props) => {
   const { message } = App.useApp()
   const { token } = theme.useToken()
@@ -102,6 +112,12 @@ export const PostTeamReportModal = ({
         const info = postedFromError(e)
         setConflict(info)
         if (info.posted_at) onPosted(preview.chat_title, info.posted_at)
+        return
+      }
+      if (code === 'report_changed') {
+        // The modal stays open: the new preview replaces this one, and the lead reviews again.
+        message.warning(errorMessage(code))
+        onReportChanged()
         return
       }
       onClose()

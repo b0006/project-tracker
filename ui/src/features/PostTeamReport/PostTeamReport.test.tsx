@@ -339,6 +339,12 @@ describe('PostTeamReportButton: the confirm', () => {
     ['team_chat_not_bound', 409, 'Connect the team chat first.', true],
     ['telegram_unavailable', 503, "Telegram isn't available on this server right now. Try again later.", true],
     [
+      'team_chat_broken',
+      409,
+      "The bot can't post to the team chat anymore. Connect the team chat again first.",
+      true,
+    ],
+    [
       'nothing_to_post',
       422,
       "Nobody has submitted a report for this week yet, so there's nothing to post.",
@@ -354,6 +360,51 @@ describe('PostTeamReportButton: the confirm', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(onTeamChatChanged).toHaveBeenCalledTimes(refetch ? 1 : 0)
     expect(onPosted).not.toHaveBeenCalled()
+  })
+
+  it('409 report_changed keeps the modal open with a fresh preview of the same week to review', async () => {
+    const PART_3 = '(3/3)\nОля (@olya)\nЧто сделано:\n- UL-9'
+    let previews = 0
+    let changed = true
+    onPost = (body) => {
+      if (body?.confirm) {
+        if (!changed) return undefined
+        changed = false
+        return json(409, { detail: 'The report changed.', code: 'report_changed' })
+      }
+      previews += 1
+      if (previews === 1) return undefined
+      return json(
+        200,
+        preview({
+          parts: [
+            { text: PART_1, chars: 3912 },
+            { text: PART_2, chars: 41 },
+            { text: PART_3, chars: 30 },
+          ],
+        }),
+      )
+    }
+    const { onPosted, update } = renderButton()
+    fireEvent.click(postButton())
+    await dialog()
+    update({ cycleKey: '2026-W47' })
+    fireEvent.click(okButton('Post 2 messages'))
+    await expectToast('The report changed since the preview. Review it again.')
+
+    const modal = within(screen.getByRole('dialog'))
+    const ok = await modal.findByRole('button', { name: 'Post 3 messages' })
+    expect(modal.getByText('Message 3 of 3 · 30 characters')).toBeInTheDocument()
+    // The refresh names the week the modal showed, not the page's new one.
+    expect(posts().filter((r) => !r.body?.confirm).map((r) => r.body)).toEqual([
+      { cycle: CYCLE },
+      { cycle: CYCLE },
+    ])
+    expect(onPosted).not.toHaveBeenCalled()
+
+    fireEvent.click(ok)
+    await expectToast(`Report sent to ${TITLE}. It arrives in a few seconds.`)
+    expect(confirms()).toHaveLength(2)
   })
 
   // AntD 6 ignores Esc, the mask and Cancel while `confirmLoading` is set, so the confirm's own

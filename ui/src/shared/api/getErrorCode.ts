@@ -109,6 +109,11 @@ const ERROR_COPY: Record<string, string> = {
   already_posted: 'This exact report is already in the team chat.',
   // Posting a team report nobody has submitted to yet.
   nothing_to_post: "Nobody has submitted a report for this week yet, so there's nothing to post.",
+  // Posting while the bound team chat is broken (the bot was removed or lost access; review
+  // round 1 HI-02).
+  team_chat_broken: "The bot can't post to the team chat anymore. Connect the team chat again first.",
+  // The confirm's text no longer matches the preview's `text_sha256` (review round 1 WR-03).
+  report_changed: 'The report changed since the preview. Review it again.',
   // The server's generic 422 for a request body or parameter it can't read.
   invalid_input: "Some of the values sent aren't valid. Check them and try again.",
 }

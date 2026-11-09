@@ -279,6 +279,8 @@ Card title: **Telegram**.
 | Success: toast | Report sent to {chat_title}. It arrives in a few seconds. Then the page shows the Posted line |
 | `team_chat_not_bound` on confirm | The modal closes. Toast: Connect the team chat first. The team-chat status refetches |
 | `nothing_to_post` | The modal closes. Toast: Nobody has submitted a report for this week yet, so there's nothing to post. |
+| `team_chat_broken` on confirm (review round 1 HI-02) | The modal closes. Toast: The bot can't post to the team chat anymore. Connect the team chat again first. The team-chat status refetches (the line shows the broken Alert) |
+| `report_changed` on confirm (review round 1 WR-03) | The modal stays open. Toast (warning): The report changed since the preview. Review it again. The preview of the same week is fetched again and replaces the parts; OK posts only after a new press |
 | `telegram_unavailable` | The modal closes. Toast: Telegram isn't available on this server right now. Try again later. |
 | Network error on the preview | Toast: Couldn't load the preview. Check your connection and try again. The modal does not open |
 
@@ -317,6 +319,8 @@ Each code that reaches the UI gets exactly one static line here. The per-surface
 | `team_chat_not_bound` | Connect the team chat first. |
 | `already_posted` | This exact report is already in the team chat. |
 | `nothing_to_post` | Nobody has submitted a report for this week yet, so there's nothing to post. |
+| `team_chat_broken` | The bot can't post to the team chat anymore. Connect the team chat again first. |
+| `report_changed` | The report changed since the preview. Review it again. |
 | `rate_limited` | Unchanged (Too many attempts. Wait a few minutes and try again.) |
 
 ---

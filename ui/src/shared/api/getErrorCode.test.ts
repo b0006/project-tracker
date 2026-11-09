@@ -77,6 +77,8 @@ const COPY: Record<string, string> = {
   team_chat_not_bound: 'Connect the team chat first.',
   already_posted: 'This exact report is already in the team chat.',
   nothing_to_post: "Nobody has submitted a report for this week yet, so there's nothing to post.",
+  team_chat_broken: "The bot can't post to the team chat anymore. Connect the team chat again first.",
+  report_changed: 'The report changed since the preview. Review it again.',
 }
 
 describe('getErrorCode', () => {
@@ -155,6 +157,8 @@ describe('getErrorCode', () => {
       [409, 'team_chat_not_bound'],
       [409, 'already_posted'],
       [409, 'nothing_to_post'],
+      [409, 'team_chat_broken'],
+      [409, 'report_changed'],
     ] as const) {
       expect(getErrorCode({ status, data: { detail: 'x', code } })).toBe(code)
     }

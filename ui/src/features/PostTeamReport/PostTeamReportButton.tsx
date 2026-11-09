@@ -61,22 +61,28 @@ export const PostTeamReportButton = ({
   if (!teamChat?.enabled) return null
   const reason = disabledReason(teamChat, empty)
 
-  const start = async () => {
+  // `cycle` is the page's week for a new preview; a refresh after 409 `report_changed` names the
+  // week the open modal shows, so the lead keeps reviewing the same week (WR-02, WR-03).
+  const start = async (cycle: string = cycleKey) => {
     if (inFlight.current) return
     inFlight.current = true
     setLoading(true)
     try {
-      const data = await previewReport({ teamTelegramPostRequest: { cycle: cycleKey } }).unwrap()
+      const data = await previewReport({ teamTelegramPostRequest: { cycle } }).unwrap()
       setPreview((p) => ({ round: (p?.round ?? 0) + 1, data }))
       setOpen(true)
       // After a reload the server still knows this exact text went out (T15).
       if (data.posted) onPosted(data.chat_title, data.posted.posted_at)
     } catch (e: unknown) {
+      // A refresh that fails leaves no stale preview open to post from.
+      setOpen(false)
       const code = getErrorCode(e)
       const copy = errorMessage(code)
       // A mapped refusal says what is wrong; anything else is a preview that didn't load.
       message.error(copy === GENERIC_ERROR || code === 'network_error' ? PREVIEW_FAILED : copy)
-      if (code === 'team_chat_not_bound' || code === 'telegram_unavailable') onTeamChatChanged()
+      if (code === 'team_chat_not_bound' || code === 'team_chat_broken' || code === 'telegram_unavailable') {
+        onTeamChatChanged()
+      }
     } finally {
       inFlight.current = false
       setLoading(false)
@@ -118,6 +124,7 @@ export const PostTeamReportButton = ({
           onClose={() => setOpen(false)}
           onPosted={onPosted}
           onTeamChatChanged={onTeamChatChanged}
+          onReportChanged={() => void start(preview.data.cycle_key)}
         />
       )}
     </>
