@@ -152,3 +152,34 @@ describe('describeEvent: GitHub (D-17, U28)', () => {
   })
 })
 
+
+describe('describeEvent: PHASE_CHANGE (D-05, U28)', () => {
+  it('reads a move into a phase', () => {
+    expect(describeEvent(event('PHASE_CHANGE', { from: null, to: '5' }), nameOf)).toEqual({
+      actor: 'Lena',
+      summary: 'moved it to phase 5',
+    })
+  })
+
+  it('reads a move between phases with their numbers as typed', () => {
+    expect(summary('PHASE_CHANGE', { from: '4', to: '5' })).toBe(
+      'moved it from phase 4 to phase 5',
+    )
+    expect(summary('PHASE_CHANGE', { from: '5.9', to: '999.10' })).toBe(
+      'moved it from phase 5.9 to phase 999.10',
+    )
+  })
+
+  it('reads a move out of a phase', () => {
+    expect(summary('PHASE_CHANGE', { from: '5', to: null })).toBe('removed it from phase 5')
+  })
+
+  it('falls back to a plain arrow for an empty or malformed payload', () => {
+    expect(summary('PHASE_CHANGE', {})).toBe('phase none → none')
+    expect(summary('PHASE_CHANGE', { from: '', to: 5 })).toBe('phase none → none')
+  })
+
+  it('has its own fallback kind word', () => {
+    expect(KIND_LABEL.PHASE_CHANGE).toBe('phase change')
+  })
+})

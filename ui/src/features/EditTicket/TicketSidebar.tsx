@@ -2,6 +2,8 @@ import type { ReactNode } from 'react'
 import { App, Button, Card, Select, Space, Tag, Typography, theme } from 'antd'
 import { EyeOutlined } from '@ant-design/icons'
 import { useSelector } from 'react-redux'
+import { Link } from 'react-router-dom'
+import { isBacklogNum, sortByNum, useListPhasesQuery, type PhaseRow } from '@/entities/Phase'
 import {
   AREAS,
   PRIORITIES,
@@ -19,9 +21,59 @@ import {
 } from '@/entities/Ticket'
 import { selectUser } from '@/entities/User'
 import { GENERIC_ERROR, errorMessage, getErrorCode } from '@/shared/api'
+import { getRoutePhase } from '@/shared/const/router'
 import { useUsersById } from '@/shared/lib/tickets/useUsersById'
 
 const { Text } = Typography
+
+// The Phase Select's value for "no phase" (phase ids are positive integers, so it never collides).
+const NO_PHASE = 'none'
+type PhaseValue = number | typeof NO_PHASE
+
+// An option, or a group (Phases, Backlog) holding options.
+interface PhaseOption {
+  value?: PhaseValue
+  label: string
+  title: string
+  done?: boolean
+  options?: PhaseOption[]
+}
+
+/** `5 · Theme` for a numbered phase, `999.4 · Title` for a backlog item (UI-SPEC U25). */
+const phaseOption = (p: PhaseRow): PhaseOption => ({
+  value: p.id,
+  label: `${p.num} · ${!p.is_backlog && p.theme ? p.theme : p.title}`,
+  title: p.title,
+  done: p.status === 'DONE',
+})
+
+/**
+ * None, then the Phases group (number order) and the Backlog group (999.x order; D-11). The
+ * ticket's own phase is added when the list doesn't hold it yet (loading, or a phase created a
+ * moment ago), so the Select shows a name instead of a bare id.
+ */
+const phaseOptions = (phases: readonly PhaseRow[], current: Ticket['phase']): PhaseOption[] => {
+  const sorted = sortByNum(phases)
+  const rows = sorted.map((p) => ({ num: p.num, option: phaseOption(p) }))
+  if (current && !rows.some((r) => r.option.value === current.id)) {
+    rows.push({
+      num: current.num,
+      option: {
+        value: current.id,
+        label: `${current.num} · ${current.title}`,
+        title: current.title,
+        done: false,
+      },
+    })
+  }
+  const numbered = rows.filter((r) => !isBacklogNum(r.num)).map((r) => r.option)
+  const backlog = rows.filter((r) => isBacklogNum(r.num)).map((r) => r.option)
+  return [
+    { value: NO_PHASE, label: 'None', title: 'None', done: false },
+    ...(numbered.length ? [{ label: 'Phases', title: 'Phases', options: numbered }] : []),
+    ...(backlog.length ? [{ label: 'Backlog', title: 'Backlog', options: backlog }] : []),
+  ]
+}
 
 interface Props {
   ticket: Ticket
@@ -43,14 +95,32 @@ export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
   const [unwatch] = useUnwatchTicketMutation()
   const { data: watchers = [] } = useListWatchersQuery(ticket.id)
 
+  // Every active user may set a ticket's phase (D-05), so the options load for everyone; the list
+  // is cached across tickets ('PhaseList') and refreshed by any phase or ticket write.
+  const {
+    data: phaseList,
+    isLoading: phasesLoading,
+    isError: phasesFailed,
+    refetch: refetchPhases,
+  } = useListPhasesQuery({ view: 'all' })
+  const phasesError = phasesFailed && !phaseList
+
   const amWatching = me ? watchers.includes(me.id) : false
 
   const updatePatch = async (body: Record<string, unknown>) => {
     try {
       await patch({ id: ticket.id, patch: body }).unwrap()
     } catch (e) {
+      const code = getErrorCode(e)
+      if (code === 'unknown_phases') {
+        // The phase was deleted meanwhile. The code's own line names Depends on, which is wrong
+        // here; the ticket gets the not-found line and fresh options instead.
+        message.error(errorMessage('not_found'))
+        void refetchPhases()
+        return
+      }
       // A code with its own copy (for example `invalid_labels`, WR-R2-01) says what to change.
-      const copy = errorMessage(getErrorCode(e))
+      const copy = errorMessage(code)
       message.error(copy === GENERIC_ERROR ? 'Update failed' : copy)
     }
   }
@@ -133,6 +203,44 @@ export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
             <div>{cycleSlot}</div>
           </div>
         )}
+        <div>
+          <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>Phase</Text>
+          <Select<PhaseValue, PhaseOption>
+            aria-label="Phase"
+            value={phasesError ? undefined : (ticket.phase?.id ?? NO_PHASE)}
+            showSearch
+            optionFilterProp="label"
+            style={{ width: '100%' }}
+            loading={phasesLoading}
+            disabled={phasesLoading || phasesError}
+            placeholder={phasesError ? "Couldn't load phases" : undefined}
+            options={phasesError ? [] : phaseOptions(phaseList?.phases ?? [], ticket.phase)}
+            optionRender={(o) => (
+              <>
+                {o.label}
+                {o.data.done && (
+                  <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
+                    {' · Done'}
+                  </Text>
+                )}
+              </>
+            )}
+            onChange={(v) => updatePatch({ phase_id: v === NO_PHASE ? null : v })}
+          />
+          {phasesError && (
+            <Button type="link" size="small" onClick={() => void refetchPhases()}>
+              Reload phases
+            </Button>
+          )}
+          {/* From the ticket's own phase, so the link is there before the options load. */}
+          {ticket.phase && (
+            <div>
+              <Link to={getRoutePhase(ticket.phase.num)} style={{ fontSize: token.fontSizeSM }}>
+                View phase {ticket.phase.num}
+              </Link>
+            </div>
+          )}
+        </div>
         <div>
           <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>Reporter</Text>
           <div>{nameOf(ticket.reporter_id)}</div>

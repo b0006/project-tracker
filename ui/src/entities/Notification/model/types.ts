@@ -6,6 +6,7 @@ export type EventKind =
   // payload {change: linked | revert_linked | unlinked | review_changed | ci_changed |
   // linked_manually, kind: pr | branch, repo, pr, ref, title, review, ci, source} (D-17)
   | 'GIT_LINK'
+  | 'PHASE_CHANGE'   // payload {from, to}: the phase numbers at the time ('5.2'), null for none (D-05)
 
 export interface ActivityEvent {
   id: number

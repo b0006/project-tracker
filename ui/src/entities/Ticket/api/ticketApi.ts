@@ -40,7 +40,9 @@ export const ticketApi = rtkApi.injectEndpoints({
     // Creating or moving a ticket into IN_PROGRESS adds it to the active week (auto-add), so the
     // ticket writes also invalidate the generated 'cycles' queries. Every ticket write can also
     // change the team views (who runs what, Free, stuck flags, progress), so they invalidate the
-    // generated 'team' queries too (UI2-CR-01).
+    // generated 'team' queries too (UI2-CR-01). A phase's progress counts its tickets by status,
+    // and a ticket can move between phases, so every ticket write also refreshes the roadmap
+    // overview, the phase lists and every cached phase ('Roadmap', 'PhaseList', 'Phase'; D-06).
     createTicket: b.mutation<Ticket, TicketCreateBody>({
       query: (body) => ({ url: '/tickets', method: 'POST', body }),
       invalidatesTags: [
@@ -48,6 +50,9 @@ export const ticketApi = rtkApi.injectEndpoints({
         { type: 'Dashboard', id: 'ME' },
         'cycles',
         'team',
+        'Roadmap',
+        'PhaseList',
+        'Phase',
       ],
     }),
     patchTicket: b.mutation<Ticket, { id: number; patch: TicketPatchBody }>({
@@ -59,6 +64,9 @@ export const ticketApi = rtkApi.injectEndpoints({
         { type: 'Notification', id: 'LIST' },
         'cycles',
         'team',
+        'Roadmap',
+        'PhaseList',
+        'Phase',
       ],
     }),
     // A deleted ticket also leaves its cycle, the Unassigned card and the dashboard (WR-UI-06).
@@ -70,6 +78,9 @@ export const ticketApi = rtkApi.injectEndpoints({
         { type: 'Dashboard', id: 'ME' },
         'cycles',
         'team',
+        'Roadmap',
+        'PhaseList',
+        'Phase',
       ],
     }),
     bulkPatchTickets: b.mutation<BulkPatchResponse, BulkPatchItem[]>({
@@ -79,6 +90,9 @@ export const ticketApi = rtkApi.injectEndpoints({
         { type: 'Dashboard', id: 'ME' },
         'cycles',
         'team',
+        'Roadmap',
+        'PhaseList',
+        'Phase',
       ],
     }),
     watchTicket: b.mutation<void, number>({
