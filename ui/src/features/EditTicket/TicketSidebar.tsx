@@ -20,6 +20,7 @@ import {
   type TicketType,
 } from '@/entities/Ticket'
 import { selectUser } from '@/entities/User'
+import { toastWithWipWarnings, wipWarningLines } from '@/entities/Wip'
 import { GENERIC_ERROR, errorMessage, getErrorCode } from '@/shared/api'
 import { getRoutePhase } from '@/shared/const/router'
 import { useUsersById } from '@/shared/lib/tickets/useUsersById'
@@ -89,7 +90,7 @@ export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
   const { message } = App.useApp()
   const { token } = theme.useToken()
   const me = useSelector(selectUser)
-  const { users, nameOf } = useUsersById()
+  const { users, nameOf, byId } = useUsersById()
   const [patch] = usePatchTicketMutation()
   const [watch] = useWatchTicketMutation()
   const [unwatch] = useUnwatchTicketMutation()
@@ -107,9 +108,16 @@ export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
 
   const amWatching = me ? watchers.includes(me.id) : false
 
-  const updatePatch = async (body: Record<string, unknown>) => {
+  // `wipLine` is set for the status and assignee changes: a PATCH that puts someone over a WIP
+  // limit answers `wip_warnings`, and the toast then reads that line first, then one line per
+  // warning (D-06, D-07, UI-SPEC §3). Without warnings these saves stay silent, as before. The
+  // change is saved either way; nothing is reverted or disabled.
+  const updatePatch = async (body: Record<string, unknown>, wipLine?: string) => {
     try {
-      await patch({ id: ticket.id, patch: body }).unwrap()
+      const res = await patch({ id: ticket.id, patch: body }).unwrap()
+      if (wipLine === undefined) return
+      const lines = wipWarningLines(res.wip_warnings ?? [], me?.id, (id) => byId.get(id)?.name)
+      if (lines.length > 0) toastWithWipWarnings(message, wipLine, lines)
     } catch (e) {
       const code = getErrorCode(e)
       if (code === 'unknown_phases') {
@@ -153,7 +161,9 @@ export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
             value={ticket.status}
             style={{ width: '100%' }}
             options={STATUSES.map((s) => ({ label: s, value: s }))}
-            onChange={(v) => updatePatch({ status: v as TicketStatus })}
+            onChange={(v) =>
+              updatePatch({ status: v as TicketStatus }, `${ticket.key} → ${v}. Saved.`)
+            }
           />
         </div>
         <div>
@@ -194,7 +204,7 @@ export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
             style={{ width: '100%' }}
             placeholder="Unassigned"
             options={users.map((u) => ({ label: u.name, value: u.id }))}
-            onChange={(v) => updatePatch({ assignees: v })}
+            onChange={(v) => updatePatch({ assignees: v }, `${ticket.key}: assignees saved.`)}
           />
         </div>
         {cycleSlot && (
