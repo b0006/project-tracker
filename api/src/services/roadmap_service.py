@@ -365,6 +365,8 @@ def _validate_fields(fields: dict[str, Any], *, backlog: bool) -> dict[str, Any]
                 f"Write the title as «Theme — a, b, c», at most {MAX_TITLE} characters.",
             )
         title = title.strip()
+        if not title:  # a backlog title is free text, but never blank (its parse checks nothing)
+            raise UnprocessableError("invalid_phase_title", "A phase needs a title.")
         parse_title(title, backlog=backlog)
         out["title"] = title
     if "goal" in fields:

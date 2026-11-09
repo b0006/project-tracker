@@ -199,6 +199,20 @@ async def test_a_backlog_phase_stays_todo(client: AsyncClient, lead_auth):
     assert r.json()["title"] == "Офлайн-режим"
 
 
+async def test_a_backlog_title_is_never_blank(client: AsyncClient, lead_auth):
+    """WR-02: free text, but not empty, whether edited or brought in by a renumber."""
+    await _create(client, lead_auth, num="999.4", title="PWA", area="FRONTEND")
+    r = await _patch(client, lead_auth, "999.4", title="   ", revision=1)
+    assert r.status_code == 422, r.text
+    assert r.json()["code"] == "invalid_phase_title"
+    await _create(client, lead_auth, **PHASE_1)
+    r = await _patch(client, lead_auth, "1", num="999.5", title="", revision=1)
+    assert r.status_code == 422, r.text
+    assert r.json()["code"] == "invalid_phase_title"
+    assert (await _stored("999.4")).title == "PWA"
+    assert (await _stored("1")).revision == 1
+
+
 async def test_done_with_open_tickets_is_allowed_and_never_automatic(
     client: AsyncClient, lead_auth
 ):

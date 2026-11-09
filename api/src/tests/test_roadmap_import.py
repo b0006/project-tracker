@@ -424,6 +424,8 @@ def _mutate(path: str):
             p0["tickets"][1]["title"] = "  " + t0["title"].upper().replace(" ", "   ") + " "
         elif path == "extra-key":
             p0["foo"] = "bar"
+        elif path == "blank-backlog-title":
+            doc["backlog"][0]["title"] = "   "
 
     return apply
 
@@ -441,6 +443,7 @@ INVALID = [
     ("loop", "phases[0].depends_on"),
     ("duplicate-ticket", "phases[0].tickets[1].title"),
     ("extra-key", "phases[0].foo"),
+    ("blank-backlog-title", "backlog[0].title"),
 ]
 
 

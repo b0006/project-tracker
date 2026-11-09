@@ -86,6 +86,9 @@ INVALID_BODIES: list[tuple[dict, str, str | None]] = [
     ({"title": _title(201)}, "invalid_phase_title", None),
     ({"title": "Без разделителя"}, "invalid_phase_title", None),
     ({"title": "Тема - дефис"}, "invalid_phase_title", None),
+    # WR-02: a backlog title is free text, but never blank.
+    ({"num": "999.1", "title": "   "}, "invalid_phase_title", None),
+    ({"num": "999.1", "title": ""}, "invalid_phase_title", None),
     ({"goal": "g" * 4001}, "invalid_phase", "goal"),
     ({"success_criteria": [f"c{i}" for i in range(21)]}, "invalid_phase", "success_criteria"),
     ({"success_criteria": ["c" * 501]}, "invalid_phase", "success_criteria"),
