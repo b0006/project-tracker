@@ -181,6 +181,45 @@ describe('Markdown ticketHashRefs', () => {
   })
 })
 
+describe('Markdown linkableTicketIds', () => {
+  const renderLinkable = (md: string, ids?: ReadonlySet<number>, hashRefs = true) =>
+    render(
+      <MemoryRouter>
+        <Markdown ticketHashRefs={hashRefs} linkableTicketIds={ids}>
+          {md}
+        </Markdown>
+      </MemoryRouter>,
+    )
+
+  it('links only the refs in the set and leaves the others as text', () => {
+    renderLinkable('UL-1 and UL-2', new Set([1]))
+    const links = screen.getAllByRole('link')
+    expect(links).toHaveLength(1)
+    expect(links[0]).toHaveAttribute('href', '/tickets/UL-1')
+    expect(screen.getByText(/and UL-2/)).toBeInTheDocument()
+  })
+
+  it('links every ref without the prop, as before', () => {
+    renderLinkable('UL-1 and UL-2')
+    expect(screen.getByRole('link', { name: 'UL-1' })).toHaveAttribute('href', '/tickets/UL-1')
+    expect(screen.getByRole('link', { name: 'UL-2' })).toHaveAttribute('href', '/tickets/UL-2')
+  })
+
+  it('applies the set inside list items too', () => {
+    renderLinkable('- UL-1\n- UL-9', new Set([1]))
+    expect(screen.getAllByRole('link')).toHaveLength(1)
+    expect(screen.getByText('UL-9')).toBeInTheDocument()
+  })
+
+  it('keeps "PR #23" as text with ticketHashRefs false, even when 23 is linkable', () => {
+    renderLinkable('PR #23 на ревью, UL-23', new Set([23]), false)
+    const links = screen.getAllByRole('link')
+    expect(links).toHaveLength(1)
+    expect(links[0]).toHaveAttribute('href', '/tickets/UL-23')
+    expect(screen.getByText(/PR #23 на ревью/)).toBeInTheDocument()
+  })
+})
+
 describe('Markdown images', () => {
   it('renders an external image as an "Image: alt" link in a new tab, never an img', () => {
     const { container } = renderMd('![logo](https://example.com/a.png)')

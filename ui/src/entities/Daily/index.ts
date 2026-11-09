@@ -18,4 +18,10 @@ export type {
   DailyDayResponse,
   DailyHistoryResponse,
 } from '@/shared/api'
-export { formatDayShort, formatTeamTime, isAfterDueOnWeekday, teamZoneLabel } from './lib/teamTime'
+export {
+  formatDayShort,
+  formatTeamTime,
+  isAfterDueOnWeekday,
+  teamZoneLabel,
+} from './lib/teamTime'
+export { DailyPostBody } from './ui/DailyPostBody'

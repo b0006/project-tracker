@@ -20,6 +20,10 @@ interface Props {
   renderHeadingLink?: (anchor: string, text: string) => ReactNode
   /** `#42` autolinks to UL-42 (default). Docs mode passes false: `#` numbers are common there. */
   ticketHashRefs?: boolean
+  /** When given, only a ticket ref whose id is in the set becomes a link; any other stays plain
+   * text (D-09: a daily links only the keys the server resolved, so a deleted ticket's key is
+   * text). Pass a memoised set: it is part of the context value. Absent: every ref links. */
+  linkableTicketIds?: ReadonlySet<number>
 }
 
 type Token = ReturnType<typeof theme.useToken>['token']
@@ -115,6 +119,7 @@ interface MdContextValue {
   token: Token
   docs: boolean
   ticketRe: RegExp
+  linkableTicketIds?: ReadonlySet<number>
   headingStyle: ReturnType<typeof headingStyles>
   renderHeadingLink?: (anchor: string, text: string) => ReactNode
   /** This instance's footnotes label id (remark-rehype gives every instance the same one). */
@@ -208,20 +213,20 @@ const MdLink = (props: Props_<'a'>) => {
 }
 
 const MdParagraph = ({ children: inner }: Props_<'p'>) => {
-  const { ticketRe } = useMd()
+  const { ticketRe, linkableTicketIds } = useMd()
   return (
     <p style={{ margin: '0 0 8px 0', overflowWrap: 'anywhere' }}>
-      {autolinkTickets(inner, ticketRe)}
+      {autolinkTickets(inner, ticketRe, linkableTicketIds)}
     </p>
   )
 }
 
 const MdListItem = ({ id, className, children: inner }: Props_<'li'>) => {
-  const { ticketRe } = useMd()
+  const { ticketRe, linkableTicketIds } = useMd()
   // `id` is a footnote definition's target; `className` marks task list items.
   return (
     <li id={id} className={className} style={{ overflowWrap: 'anywhere' }}>
-      {autolinkTickets(inner, ticketRe)}
+      {autolinkTickets(inner, ticketRe, linkableTicketIds)}
     </li>
   )
 }
@@ -396,13 +401,14 @@ const REMARK: PluggableList = [remarkGfm]
  * (an image opens in a new tab, another file downloads); other paths on this origin (`/api`,
  * `/mcp`) are plain same-tab links, other http(s) and mailto links open in a new tab; external
  * images render as links because the CSP allows only same-origin images. Wide code blocks and
- * tables scroll inside their own box.
+ * tables scroll inside their own box. With `linkableTicketIds`, only the refs in that set link.
  */
 export const Markdown = ({
   children,
   headingIds = false,
   renderHeadingLink,
   ticketHashRefs = true,
+  linkableTicketIds,
 }: Props) => {
   const { token } = theme.useToken()
   const ticketRe = ticketHashRefs ? TICKET_RE : TICKET_KEY_RE
@@ -417,11 +423,12 @@ export const Markdown = ({
       token,
       docs: headingIds,
       ticketRe,
+      linkableTicketIds,
       headingStyle: headingStyles(token),
       renderHeadingLink,
       footnoteLabelId: `${CLOBBER_PREFIX}${prefix}footnote-label`,
     }),
-    [token, headingIds, ticketRe, renderHeadingLink, prefix],
+    [token, headingIds, ticketRe, linkableTicketIds, renderHeadingLink, prefix],
   )
   if (!children) return <span style={{ color: token.colorTextTertiary }}>—</span>
 
@@ -445,10 +452,14 @@ export const Markdown = ({
  * Walks the React children produced by react-markdown and, in any string leaf,
  * replaces tokens like `#42` or `ul-42` with <Link to="/tickets/UL-42">UL-42</Link> (D-27).
  */
-function autolinkTickets(children: React.ReactNode, re: RegExp): React.ReactNode {
-  if (typeof children === 'string') return replaceTicketRefs(children, re)
+function autolinkTickets(
+  children: React.ReactNode,
+  re: RegExp,
+  linkable?: ReadonlySet<number>,
+): React.ReactNode {
+  if (typeof children === 'string') return replaceTicketRefs(children, re, linkable)
   if (Array.isArray(children)) return children.map((c, i) => (
-    <span key={i}>{typeof c === 'string' ? replaceTicketRefs(c, re) : c}</span>
+    <span key={i}>{typeof c === 'string' ? replaceTicketRefs(c, re, linkable) : c}</span>
   ))
   return children
 }
@@ -460,13 +471,18 @@ const TICKET_RE = /(?<![\w#-])(?:UL-|#)([0-9]+)(?!\w)/gi
 // Docs mode (`ticketHashRefs` false): only the unambiguous `UL-n` form (UI-SPEC U21).
 const TICKET_KEY_RE = /(?<![\w#-])UL-([0-9]+)(?!\w)/gi
 
-function replaceTicketRefs(text: string, re: RegExp): React.ReactNode {
+// With `linkable`, a ref whose id is not in it stays plain text (D-09, `linkableTicketIds`).
+function replaceTicketRefs(
+  text: string,
+  re: RegExp,
+  linkable?: ReadonlySet<number>,
+): React.ReactNode {
   const parts: React.ReactNode[] = []
   let last = 0
   for (const m of text.matchAll(re)) {
     const idx = m.index ?? 0
     const id = parseTicketRef(m[1])
-    if (id === null) continue
+    if (id === null || (linkable && !linkable.has(id))) continue
     if (idx > last) parts.push(text.slice(last, idx))
     parts.push(
       <Link key={`${idx}-${id}`} to={getRouteTicket(id)}>

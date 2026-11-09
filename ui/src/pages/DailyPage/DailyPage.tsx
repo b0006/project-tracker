@@ -6,6 +6,7 @@ import {
   useGetMyDailyQuery,
 } from '@/entities/Daily'
 import { PostDailyForm } from '@/features/PostDaily'
+import { DailyDayView } from '@/widgets/DailyFeed'
 import { APP_NAME } from '@/shared/const/app'
 import { useDocumentTitle } from '@/shared/lib/hooks'
 
@@ -13,8 +14,8 @@ const { Title, Text } = Typography
 
 /**
  * The async daily (D-13; UI-SPEC "Daily page (/daily)", Interaction Contract 6): today's form for
- * everyone. The team's posts and the day navigator fill the slot under the form in 05.4-11, the
- * person history in 05.4-12.
+ * everyone, and under it (24px) the team's posts for the day with who has not posted (05.4-11).
+ * The person history arrives in 05.4-12.
  */
 export const DailyPage = () => {
   useDocumentTitle(`Daily · ${APP_NAME}`)
@@ -43,6 +44,7 @@ export const DailyPage = () => {
         </Text>
       </div>
       <PostDailyForm />
+      <DailyDayView />
     </Flex>
   )
 }

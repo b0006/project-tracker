@@ -4,7 +4,7 @@ import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { DailyPost, MyDailyResponse } from '@/entities/Daily'
+import type { DailyDayResponse, DailyPost, MyDailyResponse } from '@/entities/Daily'
 import { authReducer, setUser, type User } from '@/entities/User'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { DailyPage } from './DailyPage'
@@ -57,6 +57,27 @@ const myDaily = (p: DailyPost | null): MyDailyResponse => ({
   post: p,
 })
 
+const dayView = (over: Partial<DailyDayResponse> = {}): DailyDayResponse => ({
+  day: '2026-11-09',
+  today: '2026-11-09',
+  tz: 'Europe/Moscow',
+  due_at: '2026-11-09T10:00:00Z',
+  posted: 1,
+  expected: 2,
+  people: [
+    {
+      user: { id: 5, username: 'olya', name: 'Olya', avatar_color: null },
+      post: post({
+        id: 8,
+        user: { id: 5, username: 'olya', name: 'Olya', avatar_color: null },
+        progress: 'Ревью UL-41',
+      }),
+    },
+    { user: { id: 4, username: 'max', name: 'Max', avatar_color: null }, post: null },
+  ],
+  ...over,
+})
+
 const fetchMock = vi.fn()
 const requests: { method: string; path: string; body: unknown }[] = []
 
@@ -72,8 +93,12 @@ afterEach(() => {
   clearAccessToken()
 })
 
-// `GET /daily/me` answers `loaded`; `PUT /daily/me` answers `saved`.
-const renderPage = (loaded: MyDailyResponse, saved: DailyPost = post()) => {
+// `GET /daily/me` answers `loaded`; `PUT /daily/me` answers `saved`; `GET /daily` answers `day`.
+const renderPage = (
+  loaded: MyDailyResponse,
+  saved: DailyPost = post(),
+  day: DailyDayResponse = dayView(),
+) => {
   const store = configureStore({
     reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
     middleware: (gDM) => gDM().concat(rtkApi.middleware),
@@ -86,6 +111,7 @@ const renderPage = (loaded: MyDailyResponse, saved: DailyPost = post()) => {
     requests.push({ method: req.method, path, body: text ? JSON.parse(text) : null })
     if (path === '/daily/me' && req.method === 'GET') return json(200, loaded)
     if (path === '/daily/me' && req.method === 'PUT') return json(200, saved)
+    if (path === '/daily' && req.method === 'GET') return json(200, day)
     return json(404, { detail: 'nope', code: 'not_found' })
   })
   return render(
@@ -156,6 +182,19 @@ describe('DailyPage', () => {
     // Re-initialised from the answer: the post exists now. (The loading icon's leave motion can
     // still hold its "loading" label, hence the pattern.)
     expect(await screen.findByRole('button', { name: /Save daily$/ })).toBeInTheDocument()
+  })
+
+  it('shows the team day under the form: heading, count, posts and who has not posted', async () => {
+    renderPage(myDaily(null))
+    expect(await screen.findByRole('heading', { level: 5, name: 'Today' })).toBeInTheDocument()
+    expect(screen.getByText('1 of 2 posted')).toBeInTheDocument()
+    const list = screen.getByRole('list', { name: 'Dailies for Today' })
+    expect(screen.getByRole('article', { name: 'Olya' })).toBeInTheDocument()
+    expect(screen.getByText('Not posted yet')).toBeInTheDocument()
+    // The form comes first, the day view under it.
+    const form = screen.getByText('Your daily')
+    expect(form.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(requests.map((r) => r.path)).toContain('/daily')
   })
 
   it("saves today's loaded post with its revision and says Daily saved.", async () => {
