@@ -50,7 +50,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 5: Team Docs and Architecture Space** - A Docs section with the pattern library, architecture and ADRs, lead-edited versioned pages, `get_conventions` over MCP, and product architecture linked to `spec:*` labels (completed 2026-11-08)
 - [x] **Phase 5.1: Sign-in and Registration** (INSERTED) - Username/email + password sign-in with an email-link alternative that also replaces forgot-password (Resend), and self-registration at the fixed link `/group12`, gated by GitHub org membership, with email confirmation (active at once, the leads notified)
 - [x] **Phase 5.2: Roadmap** (INSERTED) - Phases with dependencies and a 999.x backlog, tickets assigned to phases, a lead-edited Roadmap page, MCP roadmap tools, and an importer for the Slack-analog roadmap
-- [ ] **Phase 5.3: ТЗ Coverage** (INSERTED) - ТЗ items with stable IDs imported from the spec, statuses with suggestions from linked tickets, ticket ↔ ТЗ links and a coverage page
+- [x] **Phase 5.3: ТЗ Coverage** (INSERTED) - ТЗ items with stable IDs imported from the spec, statuses with suggestions from linked tickets, ticket ↔ ТЗ links and a coverage page
 - [ ] **Phase 5.4: WIP Limits and Async Daily** (INSERTED) - Soft WIP warnings (never blocking) and an async Progress / Blocker / Help daily that feeds stuck flags and the Friday report
 - [x] **Phase 6: Telegram Notifications** - Deep-link account linking, "needs you" DMs, and one-click posting of the team report to the chat, never breaking the bell (completed 2026-11-09)
 
@@ -569,7 +569,7 @@ Plans:
 **Notes**:
 
 - Lane B, after 5.2.
-- On main 2026-11-09 after Phase 6; deploy, live UAT (05.3-UAT.md) and the production ТЗ import wait for the combined release after 5.4.
+- On main 2026-11-09 after Phase 6; shipped in the combined release 20261109-121112-4eefeb88 (6 + 5.3 + 5.4). UAT 10/10 (05.3-UAT.md, local dev DB with the real file on the released code; two issues found and fixed in 27859b17, which ships with the next deploy). Production ТЗ import pending the lead (the agent's ssh run was refused by the permission classifier).
 
 ### Phase 5.4: WIP Limits and Async Daily (INSERTED)
 
@@ -676,6 +676,6 @@ Phases 1 → 5 executed in order. After Phase 5, lanes: Lane A 5.1 → 6 (its ow
 | 5. Team Docs and Architecture Space | 14/14 | Complete    | 2026-11-08 |
 | 5.1. Sign-in and Registration | 21/21 | Complete    | 2026-11-08 |
 | 5.2. Roadmap | 11/11 | Complete    | 2026-11-09 |
-| 5.3. ТЗ Coverage | 9/9 | On main, deploy pending | - |
+| 5.3. ТЗ Coverage | 9/9 | Complete    | 2026-11-09 |
 | 5.4. WIP Limits and Async Daily | 19/19 | On main, deploy pending | - |
 | 6. Telegram Notifications | 15/15 | Complete    | 2026-11-09 |

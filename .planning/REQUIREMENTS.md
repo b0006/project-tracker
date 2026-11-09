@@ -144,11 +144,11 @@ Cross-cutting rule for every requirement:
 
 ### ТЗ Coverage (Phase 5.3)
 
-- [ ] **TZ-01**: ТЗ items have stable IDs `TZ-<SECTION>-<nn>`, the original Russian text, a section and a required/optional flag, imported from `tz_requirements` (191 items).
-- [ ] **TZ-02**: Each item has a status (not started / in progress / done / dropped) set by the lead, with a suggestion from its linked tickets.
-- [ ] **TZ-03**: Tickets link to ТЗ items (`tz_refs`).
-- [ ] **TZ-04**: A ТЗ page shows per-section and overall coverage % and an "uncovered" list.
-- [ ] **TZ-05**: MCP `tz_coverage` returns the coverage data.
+- [x] **TZ-01**: ТЗ items have stable IDs `TZ-<SECTION>-<nn>`, the original Russian text, a section and a required/optional flag, imported from `tz_requirements` (191 items).
+- [x] **TZ-02**: Each item has a status (not started / in progress / done / dropped) set by the lead, with a suggestion from its linked tickets.
+- [x] **TZ-03**: Tickets link to ТЗ items (`tz_refs`).
+- [x] **TZ-04**: A ТЗ page shows per-section and overall coverage % and an "uncovered" list.
+- [x] **TZ-05**: MCP `tz_coverage` returns the coverage data.
 
 ### Flow (Phase 5.4)
 
@@ -297,11 +297,11 @@ Which phases cover which requirements. Updated during roadmap creation.
 | RMAP-03 | Phase 5.2 | Complete |
 | RMAP-04 | Phase 5.2 | Complete |
 | RMAP-05 | Phase 5.2 | Complete |
-| TZ-01 | Phase 5.3 | Pending |
-| TZ-02 | Phase 5.3 | Pending |
-| TZ-03 | Phase 5.3 | Pending |
-| TZ-04 | Phase 5.3 | Pending |
-| TZ-05 | Phase 5.3 | Pending |
+| TZ-01 | Phase 5.3 | Complete |
+| TZ-02 | Phase 5.3 | Complete |
+| TZ-03 | Phase 5.3 | Complete |
+| TZ-04 | Phase 5.3 | Complete |
+| TZ-05 | Phase 5.3 | Complete |
 | FLOW-01 | Phase 5.4 | Pending |
 | FLOW-02 | Phase 5.4 | Pending |
 | FLOW-03 | Phase 5.4 | Pending |
