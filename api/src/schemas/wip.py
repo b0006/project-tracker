@@ -6,10 +6,12 @@ number. `people` lists every active non-system person (0 included); the board na
 ones that are `over` (D-05). Soft limits: nothing here ever blocks a write.
 
 The settings PATCH body is loose on purpose (the roadmap's `PhaseNumInput` precedent): every
-field takes any JSON value and a non-object body is wrapped into an object, so a member is
-refused with 403 before any 422, and `team_settings_service` checks each value with
-`type(v) is int` (no strict int type here: it would answer 422 before the role check, and a
-plain `int` would turn `true` into 1).
+field takes any JSON value and a non-object body is wrapped into an object, so for any body that
+parses as JSON a member is refused with 403 before any 422, and `team_settings_service` checks
+each value with `type(v) is int` (no strict int type here: it would answer 422 before the role
+check, and a plain `int` would turn `true` into 1). An empty body or malformed JSON is still 422
+from FastAPI before the role check (`body: Field required`, `json_invalid`); nothing of the
+settings is revealed by it.
 """
 
 from __future__ import annotations
@@ -246,17 +248,19 @@ class TeamSettingsPatch(BaseModel):
     """Send the `revision` you loaded. In `wip`, a field set to null goes back to the env
     default and an absent one stays as it is; in `overrides`, `person_limit` null removes that
     person's override. Any other top-level key is 422 `invalid_input` (a typo never saves
-    nothing silently). Loose like `PhaseNumInput`: a member gets 403 before any 422, and
-    `team_settings_service` checks `type(v) is int` (so `true`, `1.0` and `"2"` are refused)
-    and refuses the unknown keys this model lets through."""
+    nothing silently). Loose like `PhaseNumInput`: for any body that parses as JSON a member
+    gets 403 before any 422 (an empty body or malformed JSON is 422 from the framework first),
+    and `team_settings_service` checks `type(v) is int` (so `true`, `1.0` and `"2"` are
+    refused) and refuses the unknown keys this model lets through."""
 
     model_config = ConfigDict(extra="allow", json_schema_extra=_closed_object)
 
     @model_validator(mode="before")
     @classmethod
     def _any_json_body(cls, data: Any) -> Any:
-        """A body that is not an object (`[1]`, `"x"`, `null`) becomes one unknown key, so it
-        reaches the service and a member still gets 403 before the lead's 422 (D-18)."""
+        """A JSON body that is not an object (`[1]`, `"x"`, `null`) becomes one unknown key, so
+        it reaches the service and a member still gets 403 before the lead's 422 (D-18). An
+        empty body or malformed JSON never gets here: FastAPI answers 422 first."""
         return data if isinstance(data, dict) else {NOT_AN_OBJECT_KEY: True}
 
     revision: Annotated[Any, WithJsonSchema({"type": "integer"})] = None

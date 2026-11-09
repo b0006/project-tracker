@@ -8,7 +8,8 @@ numbers follow at once.
 
 Reads are for any active user. The one write, `update_settings`, is lead-only: `require_lead`
 is its first statement, before the revision or any value is looked at (D-18), so a member
-learns only "forbidden". The request body is loose (`schemas/wip.TeamSettingsPatch`) and every
+learns only "forbidden" (for any body that parses as JSON: an empty body or malformed JSON is
+422 from FastAPI before this runs). The request body is loose (`schemas/wip.TeamSettingsPatch`) and every
 value is checked here with `type(v) is int`, so `true`, `1.0` and `"2"` are refused.
 
 Services flush, the adapter commits. Settings changes are not ticket events: no `log_event`,

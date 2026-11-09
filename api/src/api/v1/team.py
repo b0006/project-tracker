@@ -108,8 +108,9 @@ async def patch_team_settings(
     db: AsyncSession = Depends(get_db),
 ) -> TeamSettingsResponse:
     """A lead changes the WIP limits with the `revision` they loaded: only the fields sent change,
-    null goes back to the env default (`wip`) or removes a personal limit (`overrides`). A member
-    is 403 `forbidden` before any check of the body. Then, in order: a key other than
+    null goes back to the env default (`wip`) or removes a personal limit (`overrides`). For any
+    body that parses as JSON a member is 403 `forbidden` before any check of it (an empty body
+    or malformed JSON is 422 from the framework first). Then, in order: a key other than
     `revision`, `wip` and `overrides` (or a body that is not an object) is 422 `invalid_input`;
     no `revision` is 422 `revision_required`, an old one 409 `stale_settings` (body adds the
     current `revision`); a bad shape or more than 50 overrides is 422 `invalid_input`; a bad
