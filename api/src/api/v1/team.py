@@ -1,10 +1,12 @@
 """/api/v1 team views — who runs what this week, what is stuck, the week's and each spec's
-progress, and my work (D-13..D-19).
+progress, my work (D-13..D-19), and the soft WIP limits (Phase 5.4, D-05).
 
 Every handler calls `team_query_service` (the same functions as the MCP tools, so both surfaces
 return the same data) and commits, GETs included: the service runs `cycle_service.ensure_current`,
-which may close a due cycle (ADR 0014). Everyone sees the team view by design; nothing here
-carries a per-person number (D-14); `/me/work` is the caller's own data only.
+which may close a due cycle (ADR 0014). Everyone sees the team view by design; the one
+per-person number the team views carry is the WIP count against its limit (`GET /wip`, D-05),
+otherwise nothing here carries a per-person number (D-14); `/me/work` is the caller's own data
+only. The WIP limits only warn: no route here refuses anything because of them.
 
 The handler names drive the generated hook names (`useTeamStatusQuery`, …); keep them distinct
 from the hand-written RTK endpoints. The service module is imported whole so a handler name never
@@ -19,9 +21,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ...core.db import get_db
 from ...core.deps import get_current_user
 from ...models import User
-from ...schemas import MyWorkResponse, SpecProgressResponse, TeamStatusResponse
+from ...schemas import MyWorkResponse, SpecProgressResponse, TeamStatusResponse, WipResponse
 from ...schemas.team import my_work_response, spec_progress_response, team_status_response
-from ...services import cycle_service, team_query_service
+from ...schemas.wip import wip_response
+from ...services import cycle_service, team_query_service, wip_service
 
 router = APIRouter()
 
@@ -62,3 +65,15 @@ async def get_my_work(
     work = await team_query_service.my_work(db, actor=current_user)
     await db.commit()  # persist any lazy close (ADR 0014)
     return my_work_response(work)
+
+
+@router.get("/wip", response_model=WipResponse)
+async def get_wip(
+    _: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> WipResponse:
+    """The board's WIP read: the effective limits, the team's review queue against its limit
+    (`full` at it, `over` past it) and every active person's WIP against theirs. Cheap: two
+    grouped counts and the roster. Read-only and no `ensure_current`, so no commit is needed
+    (no lazy close)."""
+    return wip_response(await wip_service.snapshot(db))

@@ -557,6 +557,10 @@ const injectedRtkApi = api
         }),
         invalidatesTags: ["users"],
       }),
+      getWip: build.query<GetWipApiResponse, GetWipApiArg>({
+        query: () => ({ url: `/wip` }),
+        providesTags: ["team"],
+      }),
     }),
     overrideExisting: false,
   });
@@ -892,6 +896,9 @@ export type SetUserRoleApiArg = {
   userId: number;
   roleChangeRequest: RoleChangeRequest;
 };
+export type GetWipApiResponse =
+  /** status 200 Successful Response */ WipResponse;
+export type GetWipApiArg = void;
 export type UserResponse = {
   avatar_color?: string | null;
   email?: string | null;
@@ -1795,6 +1802,29 @@ export type LoginLinkResponse = {
 export type RoleChangeRequest = {
   role: "lead" | "member";
 };
+export type WipLimits = {
+  blocked_extra: number;
+  person: number;
+  person_with_blocked: number;
+  review: number;
+};
+export type PersonWipOut = {
+  count: number;
+  limit: number;
+  over: boolean;
+  user_id: number;
+};
+export type ReviewWipOut = {
+  count: number;
+  full: boolean;
+  limit: number;
+  over: boolean;
+};
+export type WipResponse = {
+  limits: WipLimits;
+  people: PersonWipOut[];
+  review: ReviewWipOut;
+};
 export const {
   useChangePasswordMutation,
   useRequestEmailLinkMutation,
@@ -1890,4 +1920,6 @@ export const {
   useReactivateUserMutation,
   useResetPasswordMutation,
   useSetUserRoleMutation,
+  useGetWipQuery,
+  useLazyGetWipQuery,
 } = injectedRtkApi;

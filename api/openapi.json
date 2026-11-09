@@ -3436,6 +3436,34 @@
         "title": "NotificationSubjectUser",
         "type": "object"
       },
+      "PersonWipOut": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "over": {
+            "title": "Over",
+            "type": "boolean"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user_id",
+          "count",
+          "limit",
+          "over"
+        ],
+        "title": "PersonWipOut",
+        "type": "object"
+      },
       "PhaseCreate": {
         "description": "A new phase. `num` is a string like \"5.2\"; `depends_on` lists phase numbers that exist\nalready. Limits (422 with a code, checked after the role check): title at most 200\ncharacters and «Theme — a, b, c» unless the number is 999.x (`invalid_phase_title`); goal and\nnotes at most 4000, at most 20 success criteria of at most 500, schedule at most 100, area one\nof the ticket areas, status TODO, IN_PROGRESS or DONE, a 999.x phase always TODO\n(`invalid_phase`, `field` names the field); at most 10 spec labels like spec:login\n(`invalid_spec_labels`).",
         "properties": {
@@ -4800,6 +4828,34 @@
           "held"
         ],
         "title": "ResyncResponse",
+        "type": "object"
+      },
+      "ReviewWipOut": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "full": {
+            "title": "Full",
+            "type": "boolean"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "over": {
+            "title": "Over",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "count",
+          "limit",
+          "full",
+          "over"
+        ],
+        "title": "ReviewWipOut",
         "type": "object"
       },
       "RoadmapCounts": {
@@ -6496,6 +6552,58 @@
           "message"
         ],
         "title": "VerifyResendAccepted",
+        "type": "object"
+      },
+      "WipLimits": {
+        "properties": {
+          "blocked_extra": {
+            "title": "Blocked Extra",
+            "type": "integer"
+          },
+          "person": {
+            "title": "Person",
+            "type": "integer"
+          },
+          "person_with_blocked": {
+            "title": "Person With Blocked",
+            "type": "integer"
+          },
+          "review": {
+            "title": "Review",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "person",
+          "blocked_extra",
+          "person_with_blocked",
+          "review"
+        ],
+        "title": "WipLimits",
+        "type": "object"
+      },
+      "WipResponse": {
+        "properties": {
+          "limits": {
+            "$ref": "#/components/schemas/WipLimits"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/PersonWipOut"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "review": {
+            "$ref": "#/components/schemas/ReviewWipOut"
+          }
+        },
+        "required": [
+          "limits",
+          "review",
+          "people"
+        ],
+        "title": "WipResponse",
         "type": "object"
       },
       "WorkerHealth": {
@@ -11099,6 +11207,33 @@
         "summary": "Set User Role",
         "tags": [
           "users"
+        ]
+      }
+    },
+    "/wip": {
+      "get": {
+        "description": "The board's WIP read: the effective limits, the team's review queue against its limit\n(`full` at it, `over` past it) and every active person's WIP against theirs. Cheap: two\ngrouped counts and the roster. Read-only and no `ensure_current`, so no commit is needed\n(no lazy close).",
+        "operationId": "get_wip",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WipResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Wip",
+        "tags": [
+          "team"
         ]
       }
     }

@@ -16,6 +16,8 @@ from zoneinfo import ZoneInfo
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from .wip import BLOCKED_EXTRA_RANGE, PERSON_LIMIT_RANGE, REVIEW_LIMIT_RANGE
+
 # Development-only signing key. Anyone who reads this repo can forge tokens signed with it.
 DEV_JWT_SECRET = "dev-insecure-change-me"
 _MIN_PROD_SECRET_LEN = 32
@@ -137,6 +139,16 @@ class Settings(BaseSettings):
     # Team days without a status change after which an open ticket counts as stuck (D-15).
     # A deploy setting, never UI surface.
     STUCK_AFTER_DAYS: int = Field(3, ge=1, le=60)
+
+    # --- Soft WIP limits (Phase 5.4, D-01): they only warn, never block ---
+    # The env defaults; from 05.4-03 on the lead can change them at runtime (D-01a). The ranges
+    # live in `core/wip.py`, so startup refuses exactly what the runtime control refuses.
+    # Tickets one person may hold in IN_PROGRESS plus BLOCKED.
+    WIP_PERSON_LIMIT: int = Field(1, ge=PERSON_LIMIT_RANGE[0], le=PERSON_LIMIT_RANGE[1])
+    # One more slot while at least one of the person's tickets is BLOCKED.
+    WIP_BLOCKED_EXTRA: int = Field(1, ge=BLOCKED_EXTRA_RANGE[0], le=BLOCKED_EXTRA_RANGE[1])
+    # IN_REVIEW tickets team-wide before the queue is full ("review first").
+    WIP_REVIEW_LIMIT: int = Field(5, ge=REVIEW_LIMIT_RANGE[0], le=REVIEW_LIMIT_RANGE[1])
 
     # --- Background worker (`python -m src.worker`, D-02) ---
     # Seconds between ticks: short enough that the week closes and the inbox drains promptly,

@@ -168,6 +168,7 @@ from .user import (
     UserPatchRequest,
     UserPatchResponse,
 )
+from .wip import PersonWipOut, ReviewWipOut, WipLimits, WipResponse
 
 __all__ = [
     "ApiTokenCreateRequest",
@@ -251,6 +252,7 @@ __all__ = [
     "MyWorkResponse",
     "NotificationResponse",
     "NotificationSubjectUser",
+    "PersonWipOut",
     "PhaseCreate",
     "PhaseDetail",
     "PhaseLinkRef",
@@ -278,6 +280,7 @@ __all__ = [
     "ResyncMove",
     "ResyncRequest",
     "ResyncResponse",
+    "ReviewWipOut",
     "RoadmapCounts",
     "RoadmapFile",
     "RoadmapFileBacklogItem",
@@ -316,6 +319,8 @@ __all__ = [
     "VerifyEmailRequest",
     "VerifyEmailResponse",
     "VerifyResendAccepted",
+    "WipLimits",
+    "WipResponse",
     "WorkerHealth",
     "phase_detail",
     "phase_row",
