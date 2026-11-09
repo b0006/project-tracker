@@ -38,11 +38,12 @@ from ...schemas import (
     ResyncMove,
     ResyncRequest,
     ResyncResponse,
+    TelegramOutboxStatus,
     UnmappedAccountRow,
     UnmappedSuggestion,
     UserResponse,
 )
-from ...services import email_service, github_service, ticket_service
+from ...services import email_service, github_service, telegram_service, ticket_service
 from ...worker import health, runners, scheduler
 
 router = APIRouter()
@@ -119,8 +120,10 @@ async def get_github_status(
     it never ran), whether the webhook secret, the token and the delivery sweep are configured
     (booleans only, never the values), the inbox counts, the newest delivery, the number of
     unmapped GitHub accounts, and the mail outbox (`email`, D-13): the backend the worker sends
-    with, the messages waiting, and those sent and failed in the last 24 hours. Counts only:
-    never the Resend key, an address or a body."""
+    with, the messages waiting, and those sent and failed in the last 24 hours; and Telegram
+    (`telegram`, D-24): whether it is on, whether a working team chat is bound, the same three
+    outbox counts and how many people are linked. Counts only: never the Resend key, the bot
+    token, an address, a chat id, a username or a body."""
     # The heartbeat is a small local file; the adapter reads it so the service never touches
     # the worker package.
     beat = health.read_heartbeat(settings.WORKER_HEARTBEAT_PATH)
@@ -128,6 +131,8 @@ async def get_github_status(
     # `github_service.status` runs `require_lead` first, so a member never reaches the counts.
     view = await github_service.status(db, actor=me, heartbeat=beat, now=now)
     counts = await email_service.outbox_counts(db, now=now)
+    # Also after the lead check above: `status_counts` does not check the actor itself.
+    tg = await telegram_service.status_counts(db, now=now)
     await db.commit()
     return GithubStatusResponse(
         org=view.org,
@@ -143,6 +148,14 @@ async def get_github_status(
             pending=counts.pending,
             sent_24h=counts.sent_24h,
             failed_24h=counts.failed_24h,
+        ),
+        telegram=TelegramOutboxStatus(
+            enabled=tg.enabled,
+            team_chat_bound=tg.team_chat_bound,
+            pending=tg.pending,
+            sent_24h=tg.sent_24h,
+            failed_24h=tg.failed_24h,
+            linked_users=tg.linked_users,
         ),
     )
 

@@ -3,8 +3,10 @@
 `GET /github/status`: the worker heartbeat age (the REST adapter reads the heartbeat file, the
 service never touches the worker), the webhook / token / sweep configuration as booleans only,
 the inbox counts, the newest delivery and the undismissed unmapped count, plus the mail outbox
-(`email`, 05.1 D-13): the backend name and counts only. Lead only, `require_lead` first in the
-service, before any count is read.
+(`email`, 05.1 D-13): the backend name and counts only, and Telegram (`telegram`, Phase 6 D-24,
+D-31): on or off, a working team chat or not, the outbox counts and how many people are linked,
+never a token, a chat id, a username or a body. Lead only, `require_lead` first in the service,
+before any count is read.
 """
 
 from __future__ import annotations
@@ -18,8 +20,15 @@ from httpx import AsyncClient
 from src.core.config import settings
 from src.core.db import SessionLocal
 from src.core.errors import ForbiddenError
-from src.models import GithubDelivery, GithubUnmappedAccount, OutboundEmail, ScheduledRun, User
-from src.services import email_service, github_service
+from src.models import (
+    GithubDelivery,
+    GithubUnmappedAccount,
+    OutboundEmail,
+    OutboundTelegram,
+    ScheduledRun,
+    User,
+)
+from src.services import email_service, github_service, telegram_service, user_service
 from src.worker import health
 
 URL = "/api/v1/github/status"
@@ -152,6 +161,14 @@ async def test_nothing_configured_and_no_heartbeat(client: AsyncClient, lead_aut
         "unmapped_count": 0,
         "last_delivery": None,
         "email": {"backend": "console", "pending": 0, "sent_24h": 0, "failed_24h": 0},
+        "telegram": {
+            "enabled": False,
+            "team_chat_bound": False,
+            "pending": 0,
+            "sent_24h": 0,
+            "failed_24h": 0,
+            "linked_users": 0,
+        },
     }
 
 
@@ -311,6 +328,162 @@ async def test_a_member_is_refused_before_any_outbox_count(
         raise AssertionError("outbox_counts ran before the lead check")
 
     monkeypatch.setattr(email_service, "outbox_counts", _must_not_run)
+    r = await client.get(URL, headers=member_auth)
+    assert (r.status_code, r.json()["code"]) == (403, "forbidden")
+
+
+# ── Telegram (Phase 6, D-24, D-25, D-31) ─────────────────────────────────────────────────────
+
+# Throwaway values; the tests assert none of them leaves the server (T-06-39).
+TG_TOKEN = "123456789:statusTestBotTokenNotReal0123456789"
+TEAM_CHAT_ID = -1009876543210
+MEMBER_CHAT_ID = 777000111
+TG_BODY = "status-test telegram body"
+
+
+@pytest.fixture
+def telegram_off(monkeypatch):
+    monkeypatch.setattr(settings, "TELEGRAM_BOT_TOKEN", "")
+
+
+@pytest.fixture
+def telegram_on(monkeypatch):
+    monkeypatch.setattr(settings, "TELEGRAM_BOT_TOKEN", TG_TOKEN)
+
+
+async def _tg_row(*, status: str, at: datetime, user_id: int | None = None) -> None:
+    """One `dm` outbox row created at `at` (and sent then, when `sent`)."""
+    async with SessionLocal() as db:
+        db.add(
+            OutboundTelegram(
+                kind="dm",
+                user_id=user_id,
+                dedupe_key=f"status-test-{next(_n)}",
+                body_html=TG_BODY,
+                status=status,
+                attempts=0 if status == "pending" else 1,
+                not_before=at,
+                last_error="http_400" if status == "failed" else None,
+                created_at=at,
+                sent_at=at if status == "sent" else None,
+            )
+        )
+        await db.commit()
+
+
+async def _tg_link(user_id: int, chat_id: int) -> None:
+    async with SessionLocal() as db:
+        u = await db.get(User, user_id)
+        u.telegram_chat_id = chat_id
+        u.telegram_username = f"tg_status_{user_id}"
+        u.telegram_linked_at = NOW
+        await db.commit()
+
+
+async def _bind_team_chat(*, broken: bool = False) -> None:
+    async with SessionLocal() as db:
+        row = await telegram_service.state(db)
+        row.team_chat_id = TEAM_CHAT_ID
+        row.team_chat_title = "Status test team chat"
+        row.team_bound_at = NOW
+        row.team_last_error = telegram_service.BOT_REMOVED if broken else None
+        await db.commit()
+
+
+async def _system_user_with_a_chat() -> None:
+    """The built-in `github` account, given a chat id it never has in practice, so the test
+    proves `is_system` filters the count."""
+    async with SessionLocal() as db:
+        github = await user_service.github_system_user(db)
+        github.telegram_chat_id = MEMBER_CHAT_ID + 2
+        await db.commit()
+
+
+def _chat_keys(value) -> list[str]:
+    """Every key anywhere in the JSON that names a chat."""
+    found: list[str] = []
+    if isinstance(value, dict):
+        for k, v in value.items():
+            if "chat" in k.lower():
+                found.append(k)
+            found += _chat_keys(v)
+    elif isinstance(value, list):
+        for v in value:
+            found += _chat_keys(v)
+    return found
+
+
+@pytest.mark.usefixtures("telegram_off")
+async def test_telegram_is_off_by_default_with_zero_counts(
+    client: AsyncClient, lead_auth, heartbeat_path
+):
+    r = await client.get(URL, headers=lead_auth)
+    assert r.status_code == 200, r.text
+    assert r.json()["telegram"] == {
+        "enabled": False,
+        "team_chat_bound": False,
+        "pending": 0,
+        "sent_24h": 0,
+        "failed_24h": 0,
+        "linked_users": 0,
+    }
+
+
+@pytest.mark.usefixtures("telegram_on")
+async def test_telegram_counts_match_and_no_chat_id_token_username_or_body_leaves(
+    client: AsyncClient, lead_auth, lead: User, member: User, mk_user, heartbeat_path
+):
+    now = datetime.now(UTC)
+    await _bind_team_chat()
+    await _tg_link(member.id, MEMBER_CHAT_ID)
+    # Neither counts as linked: a deactivated user and the system account.
+    gone = await mk_user("gone_tg", "Gone")
+    await _tg_link(gone.id, MEMBER_CHAT_ID + 1)
+    async with SessionLocal() as db:
+        (await db.get(User, gone.id)).is_active = False
+        await db.commit()
+    await _system_user_with_a_chat()
+
+    await _tg_row(status="pending", at=now, user_id=member.id)
+    await _tg_row(status="sending", at=now - timedelta(minutes=1), user_id=member.id)
+    await _tg_row(status="sent", at=now - timedelta(hours=1), user_id=member.id)
+    await _tg_row(status="sent", at=now - timedelta(hours=30))  # older than 24 h
+    await _tg_row(status="failed", at=now - timedelta(hours=2), user_id=member.id)
+    await _tg_row(status="failed", at=now - timedelta(hours=30))  # older than 24 h
+    await _tg_row(status="skipped", at=now)  # neither waiting, sent nor failed
+
+    r = await client.get(URL, headers=lead_auth)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["telegram"] == {
+        "enabled": True,
+        "team_chat_bound": True,
+        "pending": 2,
+        "sent_24h": 1,
+        "failed_24h": 1,
+        "linked_users": 1,
+    }
+    assert _chat_keys(body) == ["team_chat_bound"]
+    for value in (TG_TOKEN, str(TEAM_CHAT_ID), str(MEMBER_CHAT_ID), TG_BODY, "tg_status_"):
+        assert value not in r.text
+    assert "Status test team chat" not in r.text
+
+
+@pytest.mark.usefixtures("telegram_on")
+async def test_a_broken_team_chat_is_not_bound(client: AsyncClient, lead_auth, heartbeat_path):
+    await _bind_team_chat(broken=True)
+    tg = (await client.get(URL, headers=lead_auth)).json()["telegram"]
+    assert (tg["enabled"], tg["team_chat_bound"]) == (True, False)
+
+
+@pytest.mark.usefixtures("telegram_on")
+async def test_a_member_is_refused_before_any_telegram_count(
+    client: AsyncClient, member_auth, heartbeat_path, monkeypatch
+):
+    async def _must_not_run(*_args, **_kwargs):
+        raise AssertionError("status_counts ran before the lead check")
+
+    monkeypatch.setattr(telegram_service, "status_counts", _must_not_run)
     r = await client.get(URL, headers=member_auth)
     assert (r.status_code, r.json()["code"]) == (403, "forbidden")
 

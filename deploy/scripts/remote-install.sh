@@ -2,6 +2,8 @@
 # Remote half of deploy.sh. Runs as root on the droplet from the shipped release:
 #   remote-install.sh <release> <public-host>
 # Changes nothing host-wide (no ufw, sshd, Docker daemon or prune changes).
+# Never run it with `bash -x` to debug: the env-file checks would trace secrets (they switch
+# xtrace off for themselves, see "no xtrace" below; keep it that way).
 set -euo pipefail
 REL="${1:?release}"; PUBLIC_HOST="${2:?public host}"
 BASE=/opt/ulbi-tracker; RDIR="$BASE/releases/$REL"
@@ -42,6 +44,12 @@ ENVF
   chmod 600 "$ENV_FILE"
 fi
 [ "$(stat -c '%a %U' "$ENV_FILE")" = "600 root" ] || die "$ENV_FILE must be root 0600"
+
+# --- no xtrace over the env-file checks (deploy review IN-02) -----------------------------
+# Do not debug this script with `bash -x`: the blocks below read the webhook secret, the Resend
+# key and the Telegram token into variables, and xtrace would print every assignment. Tracing is
+# switched off here (silently) and switched back on after the last check if it was on.
+{ xtrace_was="$-"; set +x; } 2>/dev/null
 
 # --- github env keys (Phase 4, D-24): added once, never rotated, never printed ------
 # A key that is already there (even empty) is kept byte for byte: rotating the webhook secret
@@ -127,6 +135,35 @@ if [ "$rs_set" -eq 0 ]; then
 fi
 unset rs_set
 # --- end resend key check -------------------------------------------------------------
+# --- telegram token check (Phase 6, D-26): warn, never fail, never print
+# Without TELEGRAM_BOT_TOKEN the worker skips every Telegram step and the api starts anyway
+# (TG-04: Telegram is never a dependency), so a missing token only warns. The value is read the
+# way the resend check above reads its key (last line wins, CR and surrounding quotes stripped,
+# a value that is only a comment or an unquoted " #" comment dropped), tested for emptiness and
+# dropped. It is never logged (D-13), and nothing is written to the env file: the token is piped
+# in from the lead's token file on the box.
+tg_value="$(sed -n 's/^TELEGRAM_BOT_TOKEN=//p' "$ENV_FILE" | tail -n 1)"
+tg_value="${tg_value%$'\r'}"
+tg_value="${tg_value#"${tg_value%%[![:space:]]*}"}"
+case "$tg_value" in '#'*) tg_value="" ;; esac
+tg_quote="${tg_value:0:1}"
+if [ "$tg_quote" = '"' ] || [ "$tg_quote" = "'" ]; then
+  tg_value="${tg_value:1}"
+  tg_value="${tg_value%%"$tg_quote"*}"
+else
+  tg_value="${tg_value%% #*}"
+  tg_value="${tg_value%"${tg_value##*[![:space:]]}"}"
+fi
+tg_set=0
+[ -z "$tg_value" ] || tg_set=1
+unset tg_value tg_quote
+if [ "$tg_set" -eq 0 ]; then
+  log "WARNING: TELEGRAM_BOT_TOKEN is not set in $ENV_FILE: Telegram messages and team-chat posting stay off until it is (deploy/README.md \"Telegram\")."
+fi
+unset tg_set
+# --- end telegram token check -----------------------------------------------------------
+case "$xtrace_was" in *x*) set -x ;; esac
+unset xtrace_was
 [ "$(stat -c '%a %U' "$ENV_FILE")" = "600 root" ] || die "$ENV_FILE must be root 0600"
 mkdir -p "$DATA/attachments" "$DATA/backups" "$BASE/releases"
 chmod 700 /var/lib/ulbi-tracker "$DATA"

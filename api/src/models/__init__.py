@@ -17,8 +17,10 @@ from .revoked_refresh_token import RevokedRefreshToken
 from .roadmap import Phase, PhaseImport, PhaseLink, TicketImport
 from .scheduled_run import ScheduledRun
 from .team_settings import TeamSettings, TeamSettingsChange, TeamSettingsOverride
+from .telegram import OutboundTelegram, TelegramLinkToken, TelegramState
 from .ticket import Ticket, TicketAssignee
 from .ticket_key_watermark import TicketKeyWatermark
+from .tz import TicketTzLink, TzItem, TzLinkImport
 from .user import User
 from .watcher import Watcher
 
@@ -41,6 +43,7 @@ __all__ = [
     "GithubUnmappedAccount",
     "Notification",
     "OutboundEmail",
+    "OutboundTelegram",
     "Phase",
     "PhaseImport",
     "PhaseLink",
@@ -49,11 +52,16 @@ __all__ = [
     "TeamSettings",
     "TeamSettingsChange",
     "TeamSettingsOverride",
+    "TelegramLinkToken",
+    "TelegramState",
     "Ticket",
     "TicketAssignee",
     "TicketGitLink",
     "TicketImport",
     "TicketKeyWatermark",
+    "TicketTzLink",
+    "TzItem",
+    "TzLinkImport",
     "User",
     "Watcher",
     "WeeklyReport",

@@ -33,6 +33,33 @@ describe('Redux DevTools (WR-UI-05)', () => {
     expect(JSON.stringify(options.stateSanitizer!(state, 0))).not.toContain('skut_raw')
   })
 
+  it('redacts the Telegram deep link, startgroup link and /bindchat command (review round 1 WR-05)', () => {
+    const options = devToolsOptions(true)
+    if (!options) throw new Error('expected DevTools options in development')
+    const LINK = 'https://t.me/ulbi12_bot?start=k3Y9tOkEn'
+    const GROUP = 'https://t.me/ulbi12_bot?startgroup=tEaMcHaT'
+    const COMMAND = '/bindchat@ulbi12_bot tEaMcHaT'
+    const link = {
+      type: 'api/executeMutation/fulfilled',
+      payload: { url: LINK, expires_at: '2026-11-08T12:30:00Z' },
+      meta: { arg: { endpointName: 'createTelegramLink', originalArgs: undefined } },
+    }
+    const chat = {
+      type: 'api/executeMutation/fulfilled',
+      payload: { startgroup_url: GROUP, command: COMMAND, expires_at: '2026-11-08T12:30:00Z' },
+      meta: { arg: { endpointName: 'createTeamChatToken', originalArgs: undefined } },
+    }
+    for (const action of [link, chat]) {
+      const dump = JSON.stringify(options.actionSanitizer!(action, 0))
+      for (const secret of ['k3Y9tOkEn', 'tEaMcHaT', 't.me/']) expect(dump).not.toContain(secret)
+      expect(dump).toContain('2026-11-08T12:30:00Z')
+    }
+    // The snapshot taken before `req.reset()` drops the mutation result.
+    const state = { api: { mutations: { r1: { data: chat.payload }, r2: { data: link.payload } } } }
+    const snapshot = JSON.stringify(options.stateSanitizer!(state, 0))
+    for (const secret of ['k3Y9tOkEn', 'tEaMcHaT', 't.me/']) expect(snapshot).not.toContain(secret)
+  })
+
   it('leaves primitives and non-plain objects alone', () => {
     const err = new Error('x')
     expect(redactSecrets(err)).toBe(err)

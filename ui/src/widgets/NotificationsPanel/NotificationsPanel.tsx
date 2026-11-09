@@ -1,5 +1,13 @@
 import { Button, Drawer, Empty, Flex, Spin, Tag, Typography, theme } from 'antd'
-import { CarryOutOutlined, CheckOutlined, FileTextOutlined, UserAddOutlined } from '@ant-design/icons'
+import {
+  CarryOutOutlined,
+  CheckOutlined,
+  EyeOutlined,
+  FileTextOutlined,
+  UserAddOutlined,
+  WarningOutlined,
+} from '@ant-design/icons'
+import type { ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   describeEvent,
@@ -8,6 +16,7 @@ import {
   useMarkReadMutation,
   type ActivityEvent,
   type Notification,
+  type NotificationReason,
   type NotificationSubjectUser,
 } from '@/entities/Notification'
 import { formatTicketKey } from '@/entities/Ticket'
@@ -53,6 +62,14 @@ const joinedTextOf = (s: NotificationSubjectUser) =>
 // A `daily_reminder` opens today's Daily page: the server link is used only when it is exactly
 // `/daily`, anything else (another path, an absolute URL) still opens `/daily` (T-05.4-46).
 const dailyLinkOf = (n: Notification) => (n.link === getRouteDaily() ? n.link : getRouteDaily())
+
+// The neutral reason tag of a ticket row (UI-SPEC Bell, T18, T19), between the key tag and the
+// actor. Only these reasons get one; every other reason renders exactly as before.
+const REASON_TAG: Partial<Record<NotificationReason, { icon: ReactNode; text: string }>> = {
+  blocked_on_you: { icon: <WarningOutlined />, text: 'Blocked on you' },
+  review_requested: { icon: <EyeOutlined />, text: 'Review requested' },
+}
+const reasonTagOf = (n: Notification) => (n.reason ? REASON_TAG[n.reason] : undefined)
 
 const targetOf = (n: Notification) => {
   if (n.event) return getRouteTicket(keyOf(n.event))
@@ -108,6 +125,7 @@ export const NotificationsPanel = ({ open, onClose }: Props) => {
             // the shared describeEvent summary. The excerpt is people-written text: React text only.
             const isMention = event != null && n.reason === 'mention'
             const excerpt = isMention ? String(event.payload_json.excerpt ?? '') : ''
+            const reasonTag = event ? reasonTagOf(n) : undefined
             return (
               <Flex
                 key={n.id}
@@ -133,6 +151,7 @@ export const NotificationsPanel = ({ open, onClose }: Props) => {
                 {event && described ? (
                   <span>
                     <Tag color="blue">{keyOf(event)}</Tag>
+                    {reasonTag && <Tag icon={reasonTag.icon}>{reasonTag.text}</Tag>}
                     <Text strong>{described.actor}</Text>{' '}
                     <Text>{isMention ? 'mentioned you' : described.summary}</Text>
                   </span>

@@ -12,9 +12,12 @@ import re
 import sqlite3
 import subprocess
 import sys
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
+from sqlalchemy import select
 
 from src.core.security import TEMP_PASSWORD_ALPHABET, hash_api_token, verify_password
 
@@ -32,22 +35,31 @@ def _env(tmp_path: Path) -> dict[str, str]:
         "ATTACHMENTS_DIR": str(tmp_path / "attachments"),
         # Explicitly empty: a developer's api/.env must never send a CLI test to GitHub.
         "GITHUB_TOKEN": "",
+        # The same for Telegram: the CLI only queues rows, but a test never inherits a real token.
+        "TELEGRAM_BOT_TOKEN": "",
     }
 
 
-def _run(tmp_path: Path, *args: str) -> subprocess.CompletedProcess[str]:
+def _run(
+    tmp_path: Path,
+    *args: str,
+    env: dict[str, str] | None = None,
+    input: str | None = None,
+) -> subprocess.CompletedProcess[str]:
+    """`input` is fed to the process's stdin (import-tz --file -); None leaves stdin alone."""
     return subprocess.run(
         [sys.executable, *args],
         cwd=API_ROOT,
-        env=_env(tmp_path),
+        env={**_env(tmp_path), **(env or {})},
         capture_output=True,
         text=True,
         timeout=120,
+        input=input,
     )
 
 
-def _cli(tmp_path: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return _run(tmp_path, "-m", "src.cli", *args)
+def _cli(tmp_path: Path, *args: str, input: str | None = None) -> subprocess.CompletedProcess[str]:
+    return _run(tmp_path, "-m", "src.cli", *args, input=input)
 
 
 def _temp_from(stdout: str) -> str:
@@ -270,3 +282,232 @@ def test_create_api_token_refuses_pending_unknown_and_system_accounts(db: Path):
     r = _cli(db, "create-api-token", "-u", "github", "-n", "smoke")
     assert r.returncode == 1 and ("system_user" in r.stderr or "not_found" in r.stderr)
     assert _cli(db, "revoke-api-token", "--id", "999").returncode == 1
+
+
+# ── telegram-test (A31): one test DM to a linked account, CLI only ──────────
+
+TG_TOKEN = "123456:TEST_ONLY_not_a_real_token_xxxxxxxxxxxx"
+TG_CHAT = 987654321
+TG_QUEUED = "Queued a Telegram test message for {u}. The worker sends it within a few seconds.\n"
+
+
+def _msk_hour(offset: int = 0) -> int:
+    return (datetime.now(ZoneInfo("Europe/Moscow")).hour + offset) % 24
+
+
+def _tg(
+    tmp_path: Path, *args: str, token: str = TG_TOKEN, quiet: str | None = None
+) -> subprocess.CompletedProcess[str]:
+    """Run the CLI with Telegram on. `quiet` is TELEGRAM_QUIET_HOURS; by default a window that
+    does not hold the current Moscow hour, so the run never depends on the time of day."""
+    if quiet is None:
+        quiet = f"{_msk_hour(2)}-{_msk_hour(3)}"
+    return _run(
+        tmp_path,
+        "-m",
+        "src.cli",
+        *args,
+        env={
+            "TELEGRAM_BOT_TOKEN": token,
+            "TELEGRAM_QUIET_HOURS": quiet,
+            "TEAM_TZ": "Europe/Moscow",
+        },
+    )
+
+
+def _sql(tmp_path: Path, sql: str, *params) -> list[tuple]:
+    with sqlite3.connect(tmp_path / "cli.db") as conn:
+        return conn.execute(sql, params).fetchall()
+
+
+def _link_row(tmp_path: Path, username: str, chat_id: int, **cols) -> None:
+    fields = {"telegram_chat_id": chat_id, "telegram_notify": 1, **cols}
+    sets = ", ".join(f"{k} = ?" for k in fields)
+    _sql(
+        tmp_path,
+        f"UPDATE users SET {sets} WHERE lower(username) = lower(?)",
+        *fields.values(),
+        username,
+    )
+
+
+def _outbound(tmp_path: Path) -> list[tuple]:
+    return _sql(
+        tmp_path,
+        "SELECT kind, user_id, notification_id, dedupe_key, body_html, status, attempts "
+        "FROM outbound_telegram ORDER BY id",
+    )
+
+
+def _no_secrets(r: subprocess.CompletedProcess[str], *chat_ids: int) -> None:
+    out = r.stdout + r.stderr
+    assert TG_TOKEN not in out
+    for chat_id in chat_ids:
+        assert str(chat_id) not in out
+
+
+def test_telegram_test_queues_one_plain_dm_for_a_linked_member(db: Path):
+    assert _cli(db, "create-user", "-u", "mira", "-n", "Mira").returncode == 0
+    _activate(db, "mira")
+    _link_row(db, "mira", TG_CHAT)
+    r = _tg(db, "telegram-test", "--username", "MIRA")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert r.stdout == TG_QUEUED.format(u="mira")
+    _no_secrets(r, TG_CHAT)
+    (row,) = _outbound(db)
+    kind, user_id, notification_id, dedupe_key, body, status, attempts = row
+    assert (kind, user_id, notification_id, status, attempts) == (
+        "dm",
+        _row(db, "mira")[0],
+        None,
+        "pending",
+        0,
+    )
+    assert re.fullmatch(r"t:[0-9a-f]{32}", dedupe_key), dedupe_key
+    assert body == "Test message from Ulbi Tracker. Telegram notifications work."
+    assert _sql(db, "SELECT count(*) FROM notifications") == [(0,)]  # no bell notice
+
+    # Every run is a new message (a random dedupe key), never folded into the last one.
+    assert _tg(db, "telegram-test", "-u", "mira").returncode == 0
+    keys = [r[3] for r in _outbound(db)]
+    assert len(keys) == 2 and keys[0] != keys[1]
+
+
+def test_telegram_test_inside_the_quiet_hours_says_when_the_message_goes(db: Path):
+    """deploy WR-09: inside the quiet hours the message waits; the CLI says so and names the
+    window (its label) and the time it goes out, instead of "within a few seconds"."""
+    assert _cli(db, "create-user", "-u", "mira", "-n", "Mira").returncode == 0
+    _activate(db, "mira")
+    _link_row(db, "mira", TG_CHAT)
+    start, end = _msk_hour(0), _msk_hour(2)
+    if datetime.now(ZoneInfo("Europe/Moscow")).minute == 59:
+        start = _msk_hour(1)  # never on the edge of the window
+    r = _tg(db, "telegram-test", "-u", "mira", quiet=f"{start}-{end}")
+    assert r.returncode == 0, r.stdout + r.stderr
+    label = f"{start:02d}:00\u2013{end:02d}:00 Moscow time"
+    assert r.stdout == (
+        f"Queued a Telegram test message for mira. Quiet hours are on ({label}): the message "
+        f"waits until they end and goes out at {end:02d}:00.\n"
+    )
+    _no_secrets(r, TG_CHAT)
+    assert len(_outbound(db)) == 1
+
+
+def test_telegram_test_within_a_minute_of_the_last_dm_says_when_it_goes(db: Path):
+    assert _cli(db, "create-user", "-u", "mira", "-n", "Mira").returncode == 0
+    _activate(db, "mira")
+    _link_row(db, "mira", TG_CHAT)
+    (uid,) = _row(db, "mira")[:1]
+    sent = datetime.now(UTC).replace(microsecond=0)
+    _sql(
+        db,
+        "INSERT INTO outbound_telegram (kind, user_id, dedupe_key, status, attempts, not_before, "
+        "created_at, sent_at) VALUES ('dm', ?, 'n:1', 'sent', 1, ?, ?, ?)",
+        uid,
+        *[sent.strftime("%Y-%m-%d %H:%M:%S.%f")] * 3,
+    )
+    r = _tg(db, "telegram-test", "-u", "mira")
+    assert r.returncode == 0, r.stdout + r.stderr
+    at = (sent + timedelta(seconds=60)).astimezone(ZoneInfo("Europe/Moscow")).strftime("%H:%M")
+    assert r.stdout == (
+        f"Queued a Telegram test message for mira. At most one message a minute: it goes out "
+        f"at {at}.\n"
+    )
+
+
+def test_telegram_test_refuses_accounts_that_cannot_get_dms(db: Path):
+    for username in ("nolink", "gone", "quiet"):
+        assert _cli(db, "create-user", "-u", username, "-n", username.title()).returncode == 0
+        _activate(db, username)
+    _link_row(db, "gone", TG_CHAT, is_active=0)
+    _link_row(db, "quiet", TG_CHAT + 1, telegram_notify=0)
+    _link_row(db, "github", TG_CHAT + 2)
+    for username, code in (
+        ("nobody", "not_found"),
+        ("nolink", "telegram_not_linked"),
+        ("gone", "account_deactivated"),
+        ("quiet", "telegram_dms_off"),
+        ("github", "system_user"),
+    ):
+        r = _tg(db, "telegram-test", "-u", username)
+        assert r.returncode == 1, (username, r.stdout, r.stderr)
+        assert f"(code: {code})" in r.stderr, (username, r.stderr)
+        assert len(r.stderr.strip().splitlines()) == 1, r.stderr
+        assert r.stdout == ""
+        _no_secrets(r, TG_CHAT, TG_CHAT + 1, TG_CHAT + 2)
+    assert _outbound(db) == []
+
+
+def test_telegram_test_with_telegram_off_queues_nothing(db: Path):
+    assert _cli(db, "create-user", "-u", "mira", "-n", "Mira").returncode == 0
+    _activate(db, "mira")
+    _link_row(db, "mira", TG_CHAT)
+    r = _tg(db, "telegram-test", "-u", "mira", token="")
+    assert r.returncode == 1
+    assert r.stderr.strip() == "error: Telegram is off: set TELEGRAM_BOT_TOKEN first"
+    assert _outbound(db) == []
+
+
+async def test_telegram_test_dm_reaches_the_chat_on_the_next_worker_tick(
+    monkeypatch, tmp_path, member
+):
+    """In process, on the test DB: the queued row is an ordinary DM row for the sender."""
+    from src.core.config import settings
+    from src.core.db import SessionLocal
+    from src.models import Notification, OutboundTelegram, User
+    from src.services import telegram_outbox_service
+    from src.worker import telegram as tg_worker
+    from src.worker import telegram_outbox as tg_outbox
+
+    from .telegram_helpers import FAKE_TOKEN, FakeBotApi
+    from .test_telegram_outbox import MEMBER_CHAT, NOW, link, seed_state, tick
+
+    monkeypatch.setattr(tg_worker, "_webhook_cleared", False)
+    monkeypatch.setattr(tg_worker, "_getme_at", None)
+    monkeypatch.setattr(tg_outbox, "_hold_until", None)
+    monkeypatch.setattr(settings, "WORKER_HEARTBEAT_PATH", str(tmp_path / "worker.heartbeat"))
+    monkeypatch.setattr(settings, "TELEGRAM_BOT_TOKEN", FAKE_TOKEN)
+    await seed_state()
+    await link(member, MEMBER_CHAT)
+    async with SessionLocal() as db:
+        user = await db.get(User, member.id)
+        await telegram_outbox_service.queue_test_dm(db, user=user, now=NOW)
+        await db.commit()
+
+    api = FakeBotApi()
+    await tick(api, now=NOW)
+
+    (msg,) = api.sent_to(MEMBER_CHAT)
+    assert msg["text"] == "Test message from Ulbi Tracker. Telegram notifications work."
+    async with SessionLocal() as db:
+        (row,) = (await db.execute(select(OutboundTelegram))).scalars().all()
+        assert (row.status, row.notification_id, row.body_html) == ("sent", None, None)
+        assert (await db.execute(select(Notification.id))).first() is None
+
+
+@pytest.mark.parametrize(
+    ("now_msk", "due_msk", "reason"),
+    [
+        # R2-IN-09: the last DM went at 21:59; the interval pushes the test into the quiet
+        # hours, so it goes at 09:00 because of them, not because of the interval.
+        ("2026-11-11 21:59:30", "2026-11-12 09:00:00", "Quiet hours are on"),
+        ("2026-11-11 23:10:00", "2026-11-12 09:00:00", "Quiet hours are on"),
+        ("2026-11-11 12:00:00", "2026-11-11 12:00:40", "At most one message a minute"),
+        ("2026-11-11 08:59:30", "2026-11-11 09:00:10", "At most one message a minute"),
+    ],
+)
+def test_telegram_test_names_the_reason_the_message_waits(
+    now_msk, due_msk, reason, monkeypatch: pytest.MonkeyPatch
+):
+    from src import cli
+    from src.core.config import settings
+
+    monkeypatch.setattr(settings, "TELEGRAM_QUIET_HOURS", "22-09")
+    monkeypatch.setattr(settings, "TEAM_TZ", "Europe/Moscow")
+    msk = ZoneInfo("Europe/Moscow")
+    now, due = (
+        datetime.fromisoformat(v).replace(tzinfo=msk).astimezone(UTC) for v in (now_msk, due_msk)
+    )
+    message = cli._telegram_test_message("mira", now, due)
+    assert reason in message, message
+    assert due.astimezone(msk).strftime("%H:%M") in message

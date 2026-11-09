@@ -1,0 +1,235 @@
+import { useMemo, type ReactNode } from 'react'
+import { App, Button, Card, Flex, Grid, Select, Space, Typography, theme } from 'antd'
+import { CloseOutlined, FileDoneOutlined } from '@ant-design/icons'
+import { Link } from 'react-router-dom'
+import { usePatchTicketMutation, type Ticket, type TicketTzItem } from '@/entities/Ticket'
+import { TzCode, TzStatusTag, useListTzItemsQuery } from '@/entities/TzItem'
+import { GENERIC_ERROR, errorMessage, getErrorCode, getErrorExtra } from '@/shared/api'
+import { getRouteTz } from '@/shared/const/router'
+import { buildTzOptions, matchTzOption, type TzOption, type TzOptionGroup } from './tzOptions'
+
+const { Text } = Typography
+
+// The server's cap on a ticket's ТЗ links (`tz_refs` holds at most 30 codes, D-10; more is 422
+// `invalid_tz_refs`). The picker stops here instead of sending a list the server refuses.
+const MAX_TZ_REFS = 30
+
+const isStringList = (v: unknown): v is string[] =>
+  Array.isArray(v) && v.every((c) => typeof c === 'string')
+
+/**
+ * The toast for a failed PATCH (UI-SPEC "Ticket page ТЗ card" Error): the code's one static line,
+ * and for `unknown_tz_items` the codes the server named beside it, as React text (T-05.3-28). A
+ * code without a line reads Update failed, as in the sidebar.
+ */
+const patchErrorContent = (error: unknown): ReactNode => {
+  const code = getErrorCode(error)
+  const line = errorMessage(code)
+  if (line === GENERIC_ERROR) return 'Update failed'
+  const { codes } = getErrorExtra(error)
+  if (code === 'unknown_tz_items' && isStringList(codes) && codes.length > 0) {
+    return (
+      <>
+        {line} {codes.join(', ')}
+      </>
+    )
+  }
+  return line
+}
+
+interface RowProps {
+  item: TicketTzItem
+  disabled: boolean
+  compact: boolean
+  onUnlink: (code: string) => void
+}
+
+/**
+ * One linked item (U19): the code (a link to its `/tz?item=` view), the status and, at the right,
+ * the unlink button; then the text in a 3-line clamp with the full text as its title.
+ */
+const TzRow = ({ item, disabled, compact, onUnlink }: RowProps) => (
+  <li>
+    <Flex vertical gap={4}>
+      <Flex gap={8} align="flex-start" justify="space-between">
+        <Flex wrap gap={4} align="center" style={{ minWidth: 0 }}>
+          <TzCode code={item.code} to={getRouteTz({ item: item.code })} />
+          <TzStatusTag status={item.status} />
+        </Flex>
+        <Button
+          type="text"
+          // Small from md; the default 32px target below it (UI-SPEC 320px rules).
+          size={compact ? 'small' : 'middle'}
+          icon={<CloseOutlined aria-hidden />}
+          aria-label={`Unlink ${item.code}`}
+          title={`Unlink ${item.code}`}
+          disabled={disabled}
+          onClick={() => onUnlink(item.code)}
+          style={{ flex: 'none' }}
+        />
+      </Flex>
+      <div
+        lang="ru"
+        title={item.text}
+        style={{
+          display: '-webkit-box',
+          WebkitLineClamp: 3,
+          WebkitBoxOrient: 'vertical',
+          overflow: 'hidden',
+          overflowWrap: 'anywhere',
+        }}
+      >
+        {item.text}
+      </div>
+    </Flex>
+  </li>
+)
+
+interface Props {
+  ticket: Ticket
+}
+
+/**
+ * The ticket page ТЗ card (D-14, UI-SPEC "Ticket page ТЗ card", U17-U21, Contract 6): the items
+ * the ticket implements, then a search picker that links one more per pick. Every active user who
+ * may edit the ticket edits its links (D-10: an ordinary ticket field). The rows come from the
+ * ticket's own `tz_items`, in the server's (spec) order, so they render before the options load.
+ * Each change PATCHes the whole `tz_refs` list built from the cached ticket; the PATCH answer is
+ * written into that cache (entities/Ticket), so a quick second pick builds on the first, and every
+ * control is disabled while a PATCH runs. A failed PATCH still invalidates the ticket, so the
+ * refetch shows the server's list.
+ */
+export const EditTicketTz = ({ ticket }: Props) => {
+  const { message } = App.useApp()
+  const { token } = theme.useToken()
+  const screens = Grid.useBreakpoint()
+  const [patch, { isLoading: saving }] = usePatchTicketMutation()
+  const {
+    data,
+    isLoading: optionsLoading,
+    isError: optionsFailed,
+    refetch: refetchOptions,
+  } = useListTzItemsQuery({ scope: 'all' })
+  const optionsError = optionsFailed && !data
+  const allItems = useMemo(() => (Array.isArray(data?.items) ? data.items : null), [data])
+  // The options answered and there is nothing to link: no ТЗ has been imported yet.
+  const noTz = allItems !== null && allItems.length === 0
+
+  const items = useMemo(() => ticket.tz_items ?? [], [ticket.tz_items])
+  const refs = useMemo(() => ticket.tz_refs ?? items.map((i) => i.code), [ticket.tz_refs, items])
+  const options = useMemo(() => buildTzOptions(allItems ?? [], new Set(refs)), [allItems, refs])
+  const atCap = refs.length >= MAX_TZ_REFS
+
+  const send = async (tzRefs: string[]) => {
+    try {
+      await patch({ id: ticket.id, patch: { tz_refs: tzRefs } }).unwrap()
+    } catch (e) {
+      message.error(patchErrorContent(e))
+    }
+  }
+  const link = (code: string) => {
+    if (!refs.includes(code)) void send([...refs, code])
+  }
+  const unlink = (code: string) => void send(refs.filter((c) => c !== code))
+
+  const small = { fontSize: token.fontSizeSM }
+  const count = items.length
+  return (
+    <Card
+      size="small"
+      title={
+        <Space size={8}>
+          <FileDoneOutlined aria-hidden />
+          ТЗ
+          {count > 0 && (
+            <Text type="secondary" style={{ fontSize: token.fontSize }}>
+              {count}
+            </Text>
+          )}
+        </Space>
+      }
+    >
+      <Flex vertical gap={8}>
+        {count > 0 && (
+          <ul
+            aria-label="Linked ТЗ items"
+            style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 8 }}
+          >
+            {items.map((item) => (
+              <TzRow
+                key={item.code}
+                item={item}
+                disabled={saving}
+                compact={Boolean(screens.md)}
+                onUnlink={unlink}
+              />
+            ))}
+          </ul>
+        )}
+        {noTz ? (
+          <Text type="secondary" style={small}>
+            No ТЗ items yet. Your lead imports them on the ТЗ page.
+          </Text>
+        ) : (
+          <>
+            {count === 0 && (
+              <Text type="secondary" style={small}>
+                No ТЗ items linked yet.
+              </Text>
+            )}
+            <div>
+              <Select<string | null, TzOption | TzOptionGroup>
+                aria-label="Link a ТЗ item"
+                placeholder={optionsError ? "Couldn't load ТЗ items" : 'Link a ТЗ item…'}
+                value={null}
+                showSearch={{ filterOption: matchTzOption }}
+                options={optionsError ? [] : options}
+                notFoundContent="No ТЗ item matches."
+                loading={optionsLoading || saving}
+                disabled={optionsLoading || optionsError || saving || atCap}
+                // Wider than the ~300px column, never wider than the screen (UI-SPEC 320px).
+                popupMatchSelectWidth={false}
+                styles={{ popup: { root: { maxWidth: 'min(480px, calc(100vw - 32px))' } } }}
+                style={{ width: '100%' }}
+                optionRender={(o) => (
+                  <span
+                    lang="ru"
+                    title={typeof o.data.title === 'string' ? o.data.title : undefined}
+                    style={{
+                      display: 'block',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {o.label}
+                  </span>
+                )}
+                onChange={(code) => {
+                  if (typeof code === 'string' && code) link(code)
+                }}
+              />
+              {optionsError && (
+                <Button type="link" size="small" onClick={() => void refetchOptions()}>
+                  Reload ТЗ items
+                </Button>
+              )}
+              {atCap && (
+                <div>
+                  <Text type="secondary" style={small}>
+                    A ticket can link up to 30 ТЗ items.
+                  </Text>
+                </div>
+              )}
+            </div>
+          </>
+        )}
+        {count > 0 && (
+          <Link to={getRouteTz()} style={small}>
+            View all on the ТЗ page
+          </Link>
+        )}
+      </Flex>
+    </Card>
+  )
+}

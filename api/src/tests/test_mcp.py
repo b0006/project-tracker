@@ -291,8 +291,8 @@ CYCLE_TOOLS = {
 }
 USER_TOOLS = {"set_user_role", "set_user_active"}
 # Phase 3 (D-23 as amended by the research gate): the member's Friday report loop, and the lead's
-# read-only team report.
-REPORT_TOOLS = {"draft_weekly_report", "submit_weekly_report", "team_report"}
+# read-only team report. Phase 6 (D-22): the lead's confirmed post to the team Telegram chat.
+REPORT_TOOLS = {"draft_weekly_report", "submit_weekly_report", "team_report", "post_team_report"}
 # Phase 3 (D-13, D-19): the team read model; my_work is extended, not added.
 TEAM_TOOLS = {"team_status", "spec_progress"}
 # Phase 4 (D-25, D-29): a ticket's development status and the confirmed manual PR link.
@@ -301,6 +301,8 @@ GITHUB_TOOLS = {"ticket_dev_status", "link_pr"}
 DOC_TOOLS = {"list_docs", "get_doc", "get_conventions", "save_doc"}
 # Phase 5.2 (D-13, D-14): the read-only roadmap tools; phases are written in the web app only.
 ROADMAP_TOOLS = {"roadmap", "list_phases", "get_phase"}
+# Phase 5.3 (D-09, ADR 0022's 5.3 slot): the read-only ТЗ coverage; links ride on the ticket tools.
+TZ_TOOLS = {"tz_coverage"}
 # Phase 5.4 (D-17): the async daily, posted with a preview first and read for the team's day.
 DAILY_TOOLS = {"post_daily", "team_daily"}
 ALL_TOOLS = (
@@ -312,6 +314,7 @@ ALL_TOOLS = (
     | GITHUB_TOOLS
     | DOC_TOOLS
     | ROADMAP_TOOLS
+    | TZ_TOOLS
     | DAILY_TOOLS
 )
 TOOLS_TAKING_A_TICKET = {
@@ -330,10 +333,13 @@ async def test_tool_names_are_exactly_the_locked_set_and_never_handle_passwords(
     through an AI provider). D-24 capped the flat tools at 25 (reached by Phase 4, D-29); ADR 0019
     (docs/adr/0019-mcp-tool-budget-30.md, D-12) raised the cap to 30 for the docs tools and leaves
     one slot for Phase 6. ADR 0022 (docs/adr/0022-mcp-tool-budget-36.md, 5.2 D-14) raised the cap
-    to 36 and allocated the slots per phase; ADR 0023 (docs/adr/0023-soft-wip-limits-async-daily.md)
-    fills Phase 5.4's two slots. A new tool means updating this set and that budget on purpose."""
+    to 36 and allocated the slots per phase; Phase 6 took its slot for post_team_report (D-22),
+    5.3 (D-09) took one for `tz_coverage`, and ADR 0024 (docs/adr/0024-soft-wip-limits-async-daily.md)
+    fills Phase 5.4's two slots: 36 of 36, the cap. A new tool means updating this set and that
+    budget on purpose (a new ADR)."""
     names = {t.name for t in await m.mcp.list_tools()}
     assert names == ALL_TOOLS
+    assert len(names) == 36
     assert len(names) <= 36
     assert not any("create_user" in n or "reset_password" in n for n in names)
 

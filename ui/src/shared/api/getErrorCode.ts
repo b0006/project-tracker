@@ -100,6 +100,29 @@ const ERROR_COPY: Record<string, string> = {
   invalid_change_note: 'Keep the change note under 200 characters.',
   // Doc comments (05-11): an empty or over-long body (the server's 1..100,000 after trimming).
   invalid_comment: 'A comment needs some text, up to 100,000 characters.',
+  // Telegram (Phase 6, D-25). One line per code; the surfaces add no detail of their own.
+  // No bot token, or the bot name is not cached yet: linking and posting wait (503, D-26).
+  telegram_unavailable: "Telegram isn't available on this server right now. Try again later.",
+  // Posting the team report before the lead bound the team chat (or after it broke).
+  team_chat_not_bound: 'Connect the team chat first.',
+  // The identical team report text was already posted for this week (D-24).
+  already_posted: 'This exact report is already in the team chat.',
+  // Posting a team report nobody has submitted to yet.
+  nothing_to_post: "Nobody has submitted a report for this week yet, so there's nothing to post.",
+  // Posting while the bound team chat is broken (the bot was removed or lost access; review
+  // round 1 HI-02).
+  team_chat_broken: "The bot can't post to the team chat anymore. Connect the team chat again first.",
+  // The confirm's text no longer matches the preview's `text_sha256` (review round 1 WR-03).
+  report_changed: 'The report changed since the preview. Review it again.',
+  // A confirm without the preview's `text_sha256` (an old client, or a script that skipped the
+  // preview).
+  text_sha256_required: 'Preview the report first, then post it.',
+  // The team chat was connected again (maybe to another chat) since the preview: the confirm's
+  // `binding_gen` is not the current one (review round 2 WR-01).
+  team_chat_changed: 'The team chat changed since the preview. Review it again.',
+  // A confirm without the preview's `binding_gen` (an old client, or a script that skipped the
+  // preview).
+  binding_gen_required: 'Preview the report first, then post it.',
   // Roadmap (Phase 5.2, UI-SPEC "Error code → copy map additions"). Details the body adds
   // (`path`, `nums`, `count`, `errors`, `revision`) come from getErrorExtra and render beside the
   // line as React text, never interpolated into it (U27).
@@ -119,6 +142,13 @@ const ERROR_COPY: Record<string, string> = {
   revision_required: 'Reload the page and save again.',
   invalid_roadmap_file:
     "This file doesn't match the roadmap format. Fix the problems listed and try again.",
+  // ТЗ (Phase 5.3, UI-SPEC "Error code → copy map additions"). Details the body adds (`codes`,
+  // `errors`) come from getErrorExtra and render beside the line as React text, never
+  // interpolated into it.
+  invalid_tz_code: 'ТЗ codes look like TZ-CHAT-03.',
+  unknown_tz_items: "Some of these ТЗ items aren't in the tracker. Reload the page and try again.",
+  invalid_tz_refs: 'A ticket can link up to 30 ТЗ items.',
+  invalid_tz_file: "This file doesn't match the ТЗ format. Fix the problems listed and try again.",
   // The shared PayloadTooLargeError, not a roadmap code: the 2 MB roadmap line lives in
   // features/ImportRoadmap, which branches on this code itself.
   payload_too_large: 'This file is too large to upload.',

@@ -14,9 +14,13 @@ USERNAME_RE = r"^\S+$"
 # so a call site that forgets the viewer leaks nothing (T-05.1-12).
 SHOW_CONTACT: dict[str, bool] = {"show_contact": True}
 
-# ORM attributes never copied as-is: the bound GitHub id is never exposed (T-04-19), the email
-# only with SHOW_CONTACT, and the verification time only as the `email_verified` flag.
+# ORM attributes never copied as-is: the bound GitHub id and the Telegram chat id are never
+# exposed (T-04-19, Phase 6 D-25; neither is a model field), the email only with SHOW_CONTACT,
+# and the verification time only as the `email_verified` flag.
 _NOT_COPIED = frozenset({"email", "email_verified"})
+
+# Raw ids a dict may carry, each dropped and turned into its `*_linked` flag.
+_LINKED_FROM = {"github_user_id": "github_linked", "telegram_chat_id": "telegram_linked"}
 
 
 class UserResponse(BaseModel):
@@ -40,26 +44,34 @@ class UserResponse(BaseModel):
     email_verified: bool | None = None
     telegram_handle: str | None = None
     self_registered_at: datetime | None = None
+    # Whether the tracker's bot can message this user (Phase 6, D-24 gate amendment): the user
+    # connected Telegram in Settings. A boolean for everyone; the chat id is never exposed (D-25).
+    telegram_linked: bool = False
 
     model_config = {"from_attributes": True}
 
     @model_validator(mode="before")
     @classmethod
     def _derived(cls, data: Any, info: ValidationInfo) -> Any:
-        """From an ORM user: derive `github_linked` from the bound id and drop the id itself, and
-        fill `email` / `email_verified` only under the SHOW_CONTACT context (D-04). A dict (built
-        by our own code from an already-shown response) passes through."""
+        """From an ORM user: derive `github_linked` and `telegram_linked` from the bound ids and
+        never copy the ids themselves, and fill `email` / `email_verified` only under the
+        SHOW_CONTACT context (D-04). A dict (built by our own code from an already-shown
+        response) passes through, except that a raw id key is dropped and becomes its flag."""
         if isinstance(data, dict):
-            if "github_user_id" not in data:
+            if not any(key in data for key in _LINKED_FROM):
                 return data
-            out = {k: v for k, v in data.items() if k != "github_user_id"}
-            return {**out, "github_linked": data["github_user_id"] is not None}
+            out = {k: v for k, v in data.items() if k not in _LINKED_FROM}
+            for key, flag in _LINKED_FROM.items():
+                if key in data:
+                    out[flag] = data[key] is not None
+            return out
         fields = {
             name: getattr(data, name)
             for name in cls.model_fields
             if name not in _NOT_COPIED and hasattr(data, name)
         }
-        fields["github_linked"] = getattr(data, "github_user_id", None) is not None
+        for key, flag in _LINKED_FROM.items():
+            fields[flag] = getattr(data, key, None) is not None
         if info.context and info.context.get("show_contact"):
             fields["email"] = getattr(data, "email", None)
             fields["email_verified"] = getattr(data, "email_verified_at", None) is not None

@@ -159,6 +159,10 @@ def _validation_code(errs: list[dict]) -> str:
         # (`items.3.labels`). A null or a non-list stays `invalid_input`.
         if "labels" in loc[1:] and err.get("type") in ("too_long", "value_error"):
             return "invalid_labels"
+        # A ТЗ refs list over the schema's hard cap (Phase 5.3 D-10), anywhere it appears; a null
+        # stays `invalid_input` (optional, not nullable).
+        if "tz_refs" in loc[1:] and err.get("type") == "too_long":
+            return "invalid_tz_refs"
     return "invalid_input"
 
 
@@ -194,11 +198,13 @@ def _openapi() -> dict:
     if app.openapi_schema is None:
         schema = _default_openapi()
         comps = schema.get("components", {}).get("schemas", {})
-        # Bodies a handler reads by hand (the roadmap import, WR-04) keep their typed component.
-        from .api.v1.roadmap import openapi_components
+        # Bodies a handler reads by hand (the roadmap and ТЗ imports, WR-04) keep their typed
+        # components.
+        from .api.v1 import roadmap, tz
 
-        for name, component in openapi_components().items():
-            comps.setdefault(name, component)
+        for module in (roadmap, tz):
+            for name, component in module.openapi_components().items():
+                comps.setdefault(name, component)
         if "HTTPValidationError" in comps:
             comps["HTTPValidationError"] = {
                 "title": "HTTPValidationError",

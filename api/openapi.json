@@ -292,6 +292,15 @@
           "type": {
             "title": "Type",
             "type": "string"
+          },
+          "tz_refs": {
+            "description": "ТЗ item codes like TZ-CHAT-03 (any case; duplicates merged), at most 30. The whole list replaces the ticket's links. 422 `invalid_tz_code` for a value that is not a code, `unknown_tz_items` (with `codes`) for codes no item has, `invalid_tz_refs` for too many.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Tz Refs",
+            "type": "array"
           }
         },
         "required": [
@@ -2758,7 +2767,7 @@
         "type": "object"
       },
       "GithubStatusResponse": {
-        "description": "`GET /github/status` (lead only). Configuration is booleans only: never the webhook\nsecret, the token, the hook id or a file path. `sweep_configured` needs the token, the hook\nid and the hook scope (D-23). `last_delivery` is the newest inbox row, a ping included.\n`email` is the mail outbox (05.1, D-13): the backend name and counts only.",
+        "description": "`GET /github/status` (lead only). Configuration is booleans only: never the webhook\nsecret, the token, the hook id or a file path. `sweep_configured` needs the token, the hook\nid and the hook scope (D-23). `last_delivery` is the newest inbox row, a ping included.\n`email` is the mail outbox (05.1, D-13): the backend name and counts only. `telegram` is the\nTelegram outbox and linking (D-24): counts and booleans only.",
         "properties": {
           "email": {
             "$ref": "#/components/schemas/EmailOutboxStatus"
@@ -2783,6 +2792,9 @@
           "sweep_configured": {
             "title": "Sweep Configured",
             "type": "boolean"
+          },
+          "telegram": {
+            "$ref": "#/components/schemas/TelegramOutboxStatus"
           },
           "token_configured": {
             "title": "Token Configured",
@@ -2809,7 +2821,8 @@
           "queue",
           "unmapped_count",
           "last_delivery",
-          "email"
+          "email",
+          "telegram"
         ],
         "title": "GithubStatusResponse",
         "type": "object"
@@ -4737,6 +4750,44 @@
         "title": "PlanResponse",
         "type": "object"
       },
+      "PostedInfo": {
+        "description": "This exact text was already posted for the week to the current team chat binding: when,\nby whom (a display name) and the title of the chat it went to.",
+        "properties": {
+          "chat_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chat Title"
+          },
+          "posted_at": {
+            "format": "date-time",
+            "title": "Posted At",
+            "type": "string"
+          },
+          "posted_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Posted By"
+          }
+        },
+        "required": [
+          "posted_at",
+          "posted_by"
+        ],
+        "title": "PostedInfo",
+        "type": "object"
+      },
       "PrSummary": {
         "description": "The most advanced driving PR of a ticket (merged > open ready > draft > closed), on every\nREST ticket row. `count` is the number of driving PRs; revert and linked-only PRs are not\ncounted, so a ticket with only those has `pr: null`.",
         "properties": {
@@ -4800,6 +4851,35 @@
           "failed"
         ],
         "title": "QueueCounts",
+        "type": "object"
+      },
+      "QuietHours": {
+        "description": "The DM quiet window in `TEAM_TZ` (A19): `start`/`end` as `HH:MM`, the zone name, and a\ndisplay `label` such as \"22:00–09:00 Moscow time\" (an en dash), which the Settings copy\ninterpolates.",
+        "properties": {
+          "end": {
+            "title": "End",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          },
+          "tz": {
+            "title": "Tz",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "tz",
+          "label"
+        ],
+        "title": "QuietHours",
         "type": "object"
       },
       "RefreshResponse": {
@@ -5724,6 +5804,109 @@
         "title": "TeamAssignee",
         "type": "object"
       },
+      "TeamChatResponse": {
+        "description": "The team chat binding, lead only (D-19, D-24, D-25). `enabled` is false when the server\nhas no bot token. `bound_by` is the binding lead's display name. `thread` says the reports go\ninto a forum topic. `broken` is true once posting stopped working (for example the bot was\nremoved from the chat, `last_error` `bot_removed`); the binding is kept so the lead sees\nwhy. No Telegram id of any kind.",
+        "properties": {
+          "bound": {
+            "title": "Bound",
+            "type": "boolean"
+          },
+          "bound_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bound At"
+          },
+          "bound_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bound By"
+          },
+          "broken": {
+            "title": "Broken",
+            "type": "boolean"
+          },
+          "chat_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chat Title"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "thread": {
+            "title": "Thread",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "bound",
+          "chat_title",
+          "thread",
+          "bound_by",
+          "bound_at",
+          "broken",
+          "last_error"
+        ],
+        "title": "TeamChatResponse",
+        "type": "object"
+      },
+      "TeamChatTokenResponse": {
+        "description": "One single-use team-chat token, valid 30 minutes (D-17, A3), in its two forms:\n`startgroup_url` (`https://t.me/<bot>?startgroup=<token>`: Telegram lets the lead pick the\ngroup and adds the bot) and `command` (`/bindchat@<bot> <token>`, typed in the group or a\nforum topic). Issuing again supersedes the older unused one.",
+        "properties": {
+          "command": {
+            "title": "Command",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "startgroup_url": {
+            "title": "Startgroup Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "startgroup_url",
+          "command",
+          "expires_at"
+        ],
+        "title": "TeamChatTokenResponse",
+        "type": "object"
+      },
       "TeamDaily": {
         "description": "Today's daily for the team: the one daily count, team level (D-12). `expected` is the\nroster (active non-system users, members and leads), `posted` those of them with a post.",
         "properties": {
@@ -6402,6 +6585,130 @@
         "title": "TeamStatusResponse",
         "type": "object"
       },
+      "TeamTelegramPostRequest": {
+        "description": "Post the team report to the team Telegram chat (D-20): a preview unless `confirm`. A\nconfirm sends back the preview's `text_sha256`, `binding_gen` and `cycle_key` (as `cycle`):\n422 `text_sha256_required` or `binding_gen_required` without them, 409 `team_chat_changed`\nwhen the team chat was bound again since, 409 `report_changed` when the report changed\nsince.",
+        "properties": {
+          "binding_gen": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Binding Gen"
+          },
+          "confirm": {
+            "default": false,
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "cycle": {
+            "default": "current",
+            "maxLength": 16,
+            "title": "Cycle",
+            "type": "string"
+          },
+          "text_sha256": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text Sha256"
+          }
+        },
+        "title": "TeamTelegramPostRequest",
+        "type": "object"
+      },
+      "TeamTelegramPostResponse": {
+        "description": "The preview (`applied` false, nothing written) or the confirm (`queued` messages).\n`text_sha256` fingerprints the previewed text and `binding_gen` the previewed team chat\nbinding (it changes whenever the team chat is bound again); the confirm must send both back.\n`posted` is set\nwhen this exact text is already posted for the week to the current binding (then a confirm\nis 409 `already_posted`). `unknown_parts` lists the parts (1-based) that may or may not have\narrived: they are never sent again. Never a chat or topic id (D-25).",
+        "properties": {
+          "applied": {
+            "title": "Applied",
+            "type": "boolean"
+          },
+          "binding_gen": {
+            "title": "Binding Gen",
+            "type": "integer"
+          },
+          "chat_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chat Title"
+          },
+          "cycle_key": {
+            "title": "Cycle Key",
+            "type": "string"
+          },
+          "expected": {
+            "title": "Expected",
+            "type": "integer"
+          },
+          "parts": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/TelegramPartPreview"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
+          "posted": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PostedInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "queued": {
+            "default": 0,
+            "title": "Queued",
+            "type": "integer"
+          },
+          "submitted": {
+            "title": "Submitted",
+            "type": "integer"
+          },
+          "text_sha256": {
+            "title": "Text Sha256",
+            "type": "string"
+          },
+          "unknown_parts": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Unknown Parts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "applied",
+          "cycle_key",
+          "chat_title",
+          "text_sha256",
+          "binding_gen",
+          "submitted",
+          "expected"
+        ],
+        "title": "TeamTelegramPostResponse",
+        "type": "object"
+      },
       "TeamTicket": {
         "description": "A ticket row on a person card or in My work. `stuck_days` is set only when the ticket is\nstuck by age. `reasons` says why it is flagged: `age` and/or `daily_blocker` (named in a\nrecent daily's Blocker field, then `daily_blocker` names who and when; D-14).",
         "properties": {
@@ -6484,6 +6791,186 @@
           "review"
         ],
         "title": "TeamWip",
+        "type": "object"
+      },
+      "TelegramLinkResponse": {
+        "description": "`https://t.me/<bot>?start=<token>`: single use, 30 minutes (D-02).",
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "expires_at"
+        ],
+        "title": "TelegramLinkResponse",
+        "type": "object"
+      },
+      "TelegramMeResponse": {
+        "description": "`enabled` is false when the server has no bot token (D-26). `bot_username` is the name the\nworker cached from `getMe` (null until then). `handle_mismatch` is a neutral hint: the bound\nTelegram username differs from the profile `telegram_handle` (D-01). `quiet_hours` is null\nwhen quiet hours are off.",
+        "properties": {
+          "bot_username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bot Username"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "handle_mismatch": {
+            "title": "Handle Mismatch",
+            "type": "boolean"
+          },
+          "linked": {
+            "title": "Linked",
+            "type": "boolean"
+          },
+          "linked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Linked At"
+          },
+          "notify": {
+            "title": "Notify",
+            "type": "boolean"
+          },
+          "quiet_hours": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuietHours"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "telegram_handle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Telegram Handle"
+          },
+          "telegram_username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Telegram Username"
+          }
+        },
+        "required": [
+          "enabled",
+          "bot_username",
+          "linked",
+          "telegram_username",
+          "linked_at",
+          "notify",
+          "handle_mismatch",
+          "telegram_handle",
+          "quiet_hours"
+        ],
+        "title": "TelegramMeResponse",
+        "type": "object"
+      },
+      "TelegramNotifyRequest": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "TelegramNotifyRequest",
+        "type": "object"
+      },
+      "TelegramOutboxStatus": {
+        "description": "Telegram as of the response (D-24, D-31): counts and booleans only, never the bot token,\na chat id, a username or a message body (D-25). `enabled` is whether the server has a bot\ntoken; `team_chat_bound` is a bound team chat that is not broken; `pending` is every row\nstill waiting; `sent_24h` and `failed_24h` cover the last 24 hours; `linked_users` counts\nthe active people (never the system account) whose Telegram is connected.",
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "failed_24h": {
+            "title": "Failed 24H",
+            "type": "integer"
+          },
+          "linked_users": {
+            "title": "Linked Users",
+            "type": "integer"
+          },
+          "pending": {
+            "title": "Pending",
+            "type": "integer"
+          },
+          "sent_24h": {
+            "title": "Sent 24H",
+            "type": "integer"
+          },
+          "team_chat_bound": {
+            "title": "Team Chat Bound",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "team_chat_bound",
+          "pending",
+          "sent_24h",
+          "failed_24h",
+          "linked_users"
+        ],
+        "title": "TelegramOutboxStatus",
+        "type": "object"
+      },
+      "TelegramPartPreview": {
+        "description": "One message as Telegram will show it, and its length in UTF-16 units.",
+        "properties": {
+          "chars": {
+            "title": "Chars",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "chars"
+        ],
+        "title": "TelegramPartPreview",
         "type": "object"
       },
       "TemporaryPasswordResponse": {
@@ -6585,6 +7072,15 @@
             "default": "TASK",
             "title": "Type",
             "type": "string"
+          },
+          "tz_refs": {
+            "description": "ТЗ item codes like TZ-CHAT-03 (any case; duplicates merged), at most 30. The whole list replaces the ticket's links. 422 `invalid_tz_code` for a value that is not a code, `unknown_tz_items` (with `codes`) for codes no item has, `invalid_tz_refs` for too many.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Tz Refs",
+            "type": "array"
           }
         },
         "required": [
@@ -6693,6 +7189,15 @@
           "type": {
             "title": "Type",
             "type": "string"
+          },
+          "tz_refs": {
+            "description": "ТЗ item codes like TZ-CHAT-03 (any case; duplicates merged), at most 30. The whole list replaces the ticket's links. 422 `invalid_tz_code` for a value that is not a code, `unknown_tz_items` (with `codes`) for codes no item has, `invalid_tz_refs` for too many.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Tz Refs",
+            "type": "array"
           }
         },
         "title": "TicketPatch",
@@ -6850,6 +7355,22 @@
             "title": "Type",
             "type": "string"
           },
+          "tz_items": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/TicketTzItem"
+            },
+            "title": "Tz Items",
+            "type": "array"
+          },
+          "tz_refs": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Tz Refs",
+            "type": "array"
+          },
           "updated_at": {
             "format": "date-time",
             "title": "Updated At",
@@ -6875,6 +7396,35 @@
           "branch_name"
         ],
         "title": "TicketResponse",
+        "type": "object"
+      },
+      "TicketTzItem": {
+        "description": "A ТЗ item the ticket implements (Phase 5.3 D-10). Defined here, not in `schemas/tz.py`, so\nthe import runs one way, as for `PhaseRef`. `status` is the item's lead-set status.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "section": {
+            "title": "Section",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "section",
+          "text",
+          "status"
+        ],
+        "title": "TicketTzItem",
         "type": "object"
       },
       "TicketWriteResponse": {
@@ -7012,6 +7562,22 @@
             "title": "Type",
             "type": "string"
           },
+          "tz_items": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/TicketTzItem"
+            },
+            "title": "Tz Items",
+            "type": "array"
+          },
+          "tz_refs": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Tz Refs",
+            "type": "array"
+          },
           "updated_at": {
             "format": "date-time",
             "title": "Updated At",
@@ -7044,6 +7610,517 @@
           "branch_name"
         ],
         "title": "TicketWriteResponse",
+        "type": "object"
+      },
+      "TzCounts": {
+        "description": "Coverage of a set of items in scope (D-07). `total` leaves DROPPED items out; `by_status`\ncounts all four; `linked` counts non-dropped items with a linked ticket that is not WONTFIX;\n`done_pct` and `linked_pct` are floor(100 * DONE / total) and floor(100 * linked / total),\n0 when total is 0.",
+        "properties": {
+          "by_status": {
+            "$ref": "#/components/schemas/TzStatusCounts"
+          },
+          "done_pct": {
+            "title": "Done Pct",
+            "type": "integer"
+          },
+          "dropped": {
+            "title": "Dropped",
+            "type": "integer"
+          },
+          "linked": {
+            "title": "Linked",
+            "type": "integer"
+          },
+          "linked_pct": {
+            "title": "Linked Pct",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "by_status",
+          "dropped",
+          "linked",
+          "done_pct",
+          "linked_pct"
+        ],
+        "title": "TzCounts",
+        "type": "object"
+      },
+      "TzImportItemCounts": {
+        "properties": {
+          "create": {
+            "title": "Create",
+            "type": "integer"
+          },
+          "differs": {
+            "title": "Differs",
+            "type": "integer"
+          },
+          "unchanged": {
+            "title": "Unchanged",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "create",
+          "unchanged",
+          "differs"
+        ],
+        "title": "TzImportItemCounts",
+        "type": "object"
+      },
+      "TzImportItemRow": {
+        "properties": {
+          "action": {
+            "enum": [
+              "create",
+              "unchanged",
+              "differs"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Fields",
+            "type": "array"
+          }
+        },
+        "required": [
+          "code",
+          "action",
+          "fields"
+        ],
+        "title": "TzImportItemRow",
+        "type": "object"
+      },
+      "TzImportLinkCounts": {
+        "properties": {
+          "add": {
+            "title": "Add",
+            "type": "integer"
+          },
+          "already": {
+            "title": "Already",
+            "type": "integer"
+          },
+          "skipped_removed": {
+            "title": "Skipped Removed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "add",
+          "already",
+          "skipped_removed"
+        ],
+        "title": "TzImportLinkCounts",
+        "type": "object"
+      },
+      "TzImportLinkSkip": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "ticket_key": {
+            "title": "Ticket Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket_key",
+          "code"
+        ],
+        "title": "TzImportLinkSkip",
+        "type": "object"
+      },
+      "TzImportReport": {
+        "properties": {
+          "applied": {
+            "title": "Applied",
+            "type": "boolean"
+          },
+          "item_rows": {
+            "items": {
+              "$ref": "#/components/schemas/TzImportItemRow"
+            },
+            "title": "Item Rows",
+            "type": "array"
+          },
+          "items": {
+            "$ref": "#/components/schemas/TzImportItemCounts"
+          },
+          "link_skips": {
+            "items": {
+              "$ref": "#/components/schemas/TzImportLinkSkip"
+            },
+            "title": "Link Skips",
+            "type": "array"
+          },
+          "links": {
+            "$ref": "#/components/schemas/TzImportLinkCounts"
+          },
+          "tickets_touched": {
+            "title": "Tickets Touched",
+            "type": "integer"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "applied",
+          "items",
+          "item_rows",
+          "links",
+          "link_skips",
+          "tickets_touched",
+          "warnings"
+        ],
+        "title": "TzImportReport",
+        "type": "object"
+      },
+      "TzImportRequest": {
+        "description": "D-11: the same body previews (`apply: false`, writes nothing) and applies.\n\n`document` takes any JSON value here. The REST handler reads the body itself after\n`require_lead`, refuses a body over 2 MB (plus a small envelope) before parsing it (413\n`payload_too_large`) and a body that is not JSON or nests too deep (422 `invalid_tz_file`);\nthe strict `TzFile` validation (422 `invalid_tz_file`) and the 2 MB cap on the document\nitself run in the service, so a member gets 403 first, whatever the body.",
+        "properties": {
+          "apply": {
+            "default": false,
+            "title": "Apply",
+            "type": "boolean"
+          },
+          "document": {
+            "title": "Document",
+            "type": "object"
+          }
+        },
+        "required": [
+          "document"
+        ],
+        "title": "TzImportRequest",
+        "type": "object"
+      },
+      "TzItemList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TzItemRow"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "TzItemList",
+        "type": "object"
+      },
+      "TzItemPatch": {
+        "description": "A lead sets one item's status: NOT_STARTED, IN_PROGRESS, DONE or DROPPED.",
+        "properties": {
+          "status": {
+            "enum": [
+              "NOT_STARTED",
+              "IN_PROGRESS",
+              "DONE",
+              "DROPPED"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "TzItemPatch",
+        "type": "object"
+      },
+      "TzItemRow": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "optional": {
+            "title": "Optional",
+            "type": "boolean"
+          },
+          "required": {
+            "title": "Required",
+            "type": "boolean"
+          },
+          "section": {
+            "title": "Section",
+            "type": "string"
+          },
+          "section_title": {
+            "title": "Section Title",
+            "type": "string"
+          },
+          "spec_line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spec Line"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "status_set_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Set At"
+          },
+          "suggested_status": {
+            "title": "Suggested Status",
+            "type": "string"
+          },
+          "suggestion_differs": {
+            "title": "Suggestion Differs",
+            "type": "boolean"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "tickets": {
+            "items": {
+              "$ref": "#/components/schemas/TzTicketRef"
+            },
+            "title": "Tickets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "code",
+          "section",
+          "section_title",
+          "text",
+          "optional",
+          "required",
+          "spec_line",
+          "status",
+          "suggested_status",
+          "suggestion_differs",
+          "status_set_at",
+          "tickets"
+        ],
+        "title": "TzItemRow",
+        "type": "object"
+      },
+      "TzOverview": {
+        "properties": {
+          "differs_count": {
+            "title": "Differs Count",
+            "type": "integer"
+          },
+          "overall": {
+            "$ref": "#/components/schemas/TzCounts"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/TzSectionRow"
+            },
+            "title": "Sections",
+            "type": "array"
+          },
+          "uncovered": {
+            "items": {
+              "$ref": "#/components/schemas/TzUncoveredRow"
+            },
+            "title": "Uncovered",
+            "type": "array"
+          }
+        },
+        "required": [
+          "scope",
+          "overall",
+          "sections",
+          "uncovered",
+          "differs_count"
+        ],
+        "title": "TzOverview",
+        "type": "object"
+      },
+      "TzSectionRow": {
+        "description": "One section with its counts in scope; `item_count` and `optional_count` cover every item\nof the section whatever the scope.",
+        "properties": {
+          "by_status": {
+            "$ref": "#/components/schemas/TzStatusCounts"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "done_pct": {
+            "title": "Done Pct",
+            "type": "integer"
+          },
+          "dropped": {
+            "title": "Dropped",
+            "type": "integer"
+          },
+          "item_count": {
+            "title": "Item Count",
+            "type": "integer"
+          },
+          "linked": {
+            "title": "Linked",
+            "type": "integer"
+          },
+          "linked_pct": {
+            "title": "Linked Pct",
+            "type": "integer"
+          },
+          "optional_count": {
+            "title": "Optional Count",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "by_status",
+          "dropped",
+          "linked",
+          "done_pct",
+          "linked_pct",
+          "code",
+          "title",
+          "item_count",
+          "optional_count"
+        ],
+        "title": "TzSectionRow",
+        "type": "object"
+      },
+      "TzStatusCounts": {
+        "properties": {
+          "DONE": {
+            "title": "Done",
+            "type": "integer"
+          },
+          "DROPPED": {
+            "title": "Dropped",
+            "type": "integer"
+          },
+          "IN_PROGRESS": {
+            "title": "In Progress",
+            "type": "integer"
+          },
+          "NOT_STARTED": {
+            "title": "Not Started",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "NOT_STARTED",
+          "IN_PROGRESS",
+          "DONE",
+          "DROPPED"
+        ],
+        "title": "TzStatusCounts",
+        "type": "object"
+      },
+      "TzTicketRef": {
+        "description": "A ticket linked to the item.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "title",
+          "status"
+        ],
+        "title": "TzTicketRef",
+        "type": "object"
+      },
+      "TzUncoveredRow": {
+        "description": "A non-dropped item in scope with no linked ticket that is not WONTFIX.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "optional": {
+            "title": "Optional",
+            "type": "boolean"
+          },
+          "section": {
+            "title": "Section",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "section",
+          "text",
+          "optional",
+          "status"
+        ],
+        "title": "TzUncoveredRow",
         "type": "object"
       },
       "UnassignedResponse": {
@@ -7436,6 +8513,11 @@
             ],
             "title": "Telegram Handle"
           },
+          "telegram_linked": {
+            "default": false,
+            "title": "Telegram Linked",
+            "type": "boolean"
+          },
           "username": {
             "title": "Username",
             "type": "string"
@@ -7563,6 +8645,11 @@
               }
             ],
             "title": "Telegram Handle"
+          },
+          "telegram_linked": {
+            "default": false,
+            "title": "Telegram Linked",
+            "type": "boolean"
           },
           "username": {
             "title": "Username",
@@ -9975,7 +11062,7 @@
     },
     "/github/status": {
       "get": {
-        "description": "Lead only (D-07). Whether the worker is alive (heartbeat age in whole seconds, null when\nit never ran), whether the webhook secret, the token and the delivery sweep are configured\n(booleans only, never the values), the inbox counts, the newest delivery, the number of\nunmapped GitHub accounts, and the mail outbox (`email`, D-13): the backend the worker sends\nwith, the messages waiting, and those sent and failed in the last 24 hours. Counts only:\nnever the Resend key, an address or a body.",
+        "description": "Lead only (D-07). Whether the worker is alive (heartbeat age in whole seconds, null when\nit never ran), whether the webhook secret, the token and the delivery sweep are configured\n(booleans only, never the values), the inbox counts, the newest delivery, the number of\nunmapped GitHub accounts, and the mail outbox (`email`, D-13): the backend the worker sends\nwith, the messages waiting, and those sent and failed in the last 24 hours; and Telegram\n(`telegram`, D-24): whether it is on, whether a working team chat is bound, the same three\noutbox counts and how many people are linked. Counts only: never the Resend key, the bot\ntoken, an address, a chat id, a username or a body.",
         "operationId": "get_github_status",
         "responses": {
           "200": {
@@ -10703,7 +11790,7 @@
     },
     "/reports/team": {
       "get": {
-        "description": "Lead only: who on the roster submitted for the week, who is missing (and whether they have\na draft), and the channel text built from the stored submissions. The tracker never posts it;\nthe lead copies it into «Еженедельные отчёты».",
+        "description": "Lead only: who on the roster submitted for the week, who is missing (and whether they have\na draft), and the channel text built from the stored submissions. The lead copies it into\n«Еженедельные отчёты», or posts it to the team chat with `POST /reports/team/telegram`.",
         "operationId": "get_team_report",
         "parameters": [
           {
@@ -10795,6 +11882,53 @@
           }
         ],
         "summary": "Create Missing Drafts",
+        "tags": [
+          "reports"
+        ]
+      }
+    },
+    "/reports/team/telegram": {
+      "post": {
+        "description": "Lead only: preview the team report as the exact messages the team chat will get\n(`confirm=false`, nothing written), or queue them (`confirm=true` with the preview's\n`text_sha256`, its `binding_gen` and its `cycle_key` as `cycle`); the worker posts them in\norder. The same text again for the week to the same chat is 409 `already_posted` (with\n`posted_at`, `posted_by` and `chat_title`); 409 `team_chat_changed` (with the current\n`binding_gen`) when the team chat was bound again since the preview, 409 `report_changed`\n(with the current `text_sha256`) when the report changed since the preview, 409\n`team_chat_broken` while the bot can't post to the chat, 409 `team_chat_not_bound`, 422\n`text_sha256_required`, 422 `binding_gen_required`, 422 `nothing_to_post`, 503\n`telegram_unavailable`.",
+        "operationId": "post_team_report_telegram",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeamTelegramPostRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamTelegramPostResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Post Team Report Telegram",
         "tags": [
           "reports"
         ]
@@ -11263,6 +12397,197 @@
         "summary": "Team Status",
         "tags": [
           "team"
+        ]
+      }
+    },
+    "/telegram/link": {
+      "delete": {
+        "description": "Disconnect the caller's Telegram (idempotent). An unused Connect link dies too; the\nprofile Telegram handle is kept.",
+        "operationId": "delete_telegram_link",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Telegram Link",
+        "tags": [
+          "telegram"
+        ]
+      },
+      "post": {
+        "description": "A one-time `https://t.me/<bot>?start=<token>` link, valid 30 minutes; issuing again\nsupersedes the older unused one. 503 `telegram_unavailable` when Telegram is off or not\nready; 429 `rate_limited` after 10 links in an hour.",
+        "operationId": "create_telegram_link",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramLinkResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Telegram Link",
+        "tags": [
+          "telegram"
+        ]
+      }
+    },
+    "/telegram/me": {
+      "get": {
+        "description": "The caller's own Telegram state: whether Telegram is on, the bot's name, whether the\ncaller is linked (and as whom, since when), the DM switch, the handle-mismatch hint and the\nquiet hours. Never a chat id.",
+        "operationId": "get_telegram_me",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramMeResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Telegram Me",
+        "tags": [
+          "telegram"
+        ]
+      }
+    },
+    "/telegram/notify": {
+      "put": {
+        "description": "Turn the caller's Telegram DMs on or off; the bell is unchanged either way. Returns the\nnew view.",
+        "operationId": "set_telegram_notify",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TelegramNotifyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramMeResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Set Telegram Notify",
+        "tags": [
+          "telegram"
+        ]
+      }
+    },
+    "/telegram/team-chat": {
+      "delete": {
+        "description": "Disconnect the team chat (lead only, idempotent).",
+        "operationId": "delete_team_chat",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Team Chat",
+        "tags": [
+          "telegram"
+        ]
+      },
+      "get": {
+        "description": "The team chat binding (lead only): whether one is bound, its title, whether reports go to\na forum topic, who bound it and when, and whether it is broken (`last_error`, e.g.\n`bot_removed`). Never a chat or topic id.",
+        "operationId": "get_team_chat",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamChatResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Team Chat",
+        "tags": [
+          "telegram"
+        ]
+      }
+    },
+    "/telegram/team-chat/token": {
+      "post": {
+        "description": "A one-time team-chat token (lead only), valid 30 minutes, as the `startgroup` link and as\nthe `/bindchat@<bot> <token>` command; issuing again supersedes the older unused one. The\nworker binds the chat when the lead's own linked Telegram sends it in a group or a forum\ntopic. 503 `telegram_unavailable` when Telegram is off or not ready; 429 `rate_limited`\nafter 10 in an hour.",
+        "operationId": "create_team_chat_token",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamChatTokenResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Team Chat Token",
+        "tags": [
+          "telegram"
         ]
       }
     },
@@ -12236,6 +13561,342 @@
         "summary": "List Watchers",
         "tags": [
           "tickets"
+        ]
+      }
+    },
+    "/tz": {
+      "get": {
+        "description": "Coverage overall and per section, the uncovered items and how many items' status differs\nfrom the suggestion. `scope=required` (the default) leaves optional items out.",
+        "operationId": "get_tz_overview",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "default": "required",
+              "enum": [
+                "required",
+                "all"
+              ],
+              "title": "Scope",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TzOverview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Tz Overview",
+        "tags": [
+          "tz"
+        ]
+      }
+    },
+    "/tz/import": {
+      "post": {
+        "description": "A lead loads the ТЗ from the roadmap file (TZ-01, TZ-03): `apply: false` previews and\nwrites nothing, `apply: true` creates the missing items and links the imported tickets to\ntheir `tz_refs` in one transaction and answers the same report. Create-only and idempotent:\nan existing item is never changed and a link someone removed is never put back; nobody is\nnotified. A member is 403 `forbidden` before the body is read; a request over 2 MB plus 4 KB\nfor the envelope is 413 `payload_too_large` before it is parsed, as is a document over 2 MB\nmeasured as compact JSON; a body that is not JSON, or a document that does not match the\nformat, is 422 `invalid_tz_file` (body adds `errors`: [{path, message}], at most 50).",
+        "operationId": "import_tz",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TzImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TzImportReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Import Tz",
+        "tags": [
+          "tz"
+        ]
+      }
+    },
+    "/tz/items": {
+      "get": {
+        "description": "Every matching item in spec order, unpaged, with its status, the suggestion and its linked\ntickets. A malformed section is 422 `invalid_input`; an unknown one matches nothing.",
+        "operationId": "list_tz_items",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "default": "required",
+              "enum": [
+                "required",
+                "all"
+              ],
+              "title": "Scope",
+              "type": "string"
+            }
+          },
+          {
+            "description": "A section code like CHAT, any case",
+            "in": "query",
+            "name": "section",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A section code like CHAT, any case",
+              "title": "Section"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "NOT_STARTED",
+                    "IN_PROGRESS",
+                    "DONE",
+                    "DROPPED"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "uncovered",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Uncovered",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "differs",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Differs",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Matches the code or the text, any case",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Matches the code or the text, any case",
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TzItemList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Tz Items",
+        "tags": [
+          "tz"
+        ]
+      }
+    },
+    "/tz/items/{code}": {
+      "get": {
+        "description": "One item. A malformed code is 422 `invalid_tz_code`, an unknown one 404 `not_found`.",
+        "operationId": "get_tz_item",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TzItemRow"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Tz Item",
+        "tags": [
+          "tz"
+        ]
+      },
+      "patch": {
+        "description": "A lead sets one item's status. A member is 403 `forbidden` for any JSON body, before the\nbody is validated and before the code is parsed or looked up (a body that is not JSON at all\nis 422 `invalid_input` before authentication, as on every route); then a malformed code is\n422 `invalid_tz_code`, an unknown one 404 `not_found`, a status outside NOT_STARTED,\nIN_PROGRESS, DONE and DROPPED 422 `invalid_input`. Sending the status the item already has\nchanges nothing.",
+        "operationId": "update_tz_item",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TzItemPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TzItemRow"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Tz Item",
+        "tags": [
+          "tz"
         ]
       }
     },

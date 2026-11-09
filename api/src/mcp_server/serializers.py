@@ -249,7 +249,12 @@ def _ticket_full(
     reporter: User | None,
     info: TicketCycleInfo | None = None,
     phase: str | _Unset | None = _UNSET,
+    tz_items: list[Any] | _Unset = _UNSET,
 ) -> dict[str, Any]:
+    """`_ticket_brief` plus the full fields. `tz_items` (Phase 5.3 D-10, the ticket's
+    `tz_service.TicketTzView`s in spec order) adds `tz_refs` (the codes, plain: server-validated
+    ASCII) and `tz_items` (`code`, `section`, `status` plain, `text` wrapped by `untrusted()`);
+    left out, the result has neither key. List rows (`_ticket_brief`) never carry them."""
     d = _ticket_brief(t, info, phase=phase)
     d.update(
         {
@@ -262,6 +267,17 @@ def _ticket_full(
             "closed_at": t.closed_at.isoformat() if t.closed_at else None,
         }
     )
+    if not isinstance(tz_items, _Unset):
+        d["tz_refs"] = [item.code for item in tz_items]
+        d["tz_items"] = [
+            {
+                "code": item.code,
+                "section": item.section,
+                "status": item.status,
+                "text": untrusted(item.text),
+            }
+            for item in tz_items
+        ]
     return d
 
 

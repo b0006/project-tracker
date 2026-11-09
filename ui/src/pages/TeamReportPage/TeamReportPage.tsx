@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react'
-import { Alert, Button, Card, Empty, Flex, Grid, Skeleton, Typography, theme } from 'antd'
+import { useCallback, useState, type ReactNode } from 'react'
+import { Alert, Button, Card, Empty, Flex, Grid, Skeleton, Space, Typography, theme } from 'antd'
 import { CheckCircleOutlined } from '@ant-design/icons'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { formatCycleRange } from '@/entities/Cycle'
@@ -10,11 +10,15 @@ import {
   type ReportWeek,
   type TeamReport,
 } from '@/entities/Report'
+import { useGetTeamChatQuery } from '@/entities/Telegram'
 import { ReportWeekSelector } from '@/widgets/ReportWeekSelector'
+import { TeamChatLine } from '@/features/ConnectTeamChat'
 import { CopyTeamReportButton } from '@/features/CopyTeamReport'
 import { CreateMissingDraftsButton } from '@/features/GenerateDrafts'
+import { PostTeamReportButton } from '@/features/PostTeamReport'
 import { errorMessage, getErrorCode } from '@/shared/api'
 import { getRouteReport, getRouteTeamReport } from '@/shared/const/router'
+import { formatTimestamp } from '@/shared/lib/formatTimestamp'
 import { plural } from '@/shared/lib/plural'
 import { ChannelText } from '@/shared/ui/ChannelText'
 import { UserAvatar } from '@/shared/ui/UserAvatar'
@@ -127,6 +131,33 @@ export const TeamReportPage = () => {
   return <TeamWeekView key={ref} cycleRef={ref} />
 }
 
+/** Where and when the report went (T15): this visit's confirm, or the server's `posted`. */
+interface Posted {
+  chatTitle: string | null
+  at: string
+}
+
+/** The line under the Team chat line after a post (UI-SPEC "Posted"). The title is React text. */
+const PostedLine = ({ posted }: { posted: Posted }) => {
+  const { token } = theme.useToken()
+  return (
+    <Space size={8} align="start">
+      <CheckCircleOutlined aria-hidden style={{ color: token.colorSuccess }} />
+      <Text style={{ overflowWrap: 'anywhere' }}>
+        Posted to{' '}
+        {posted.chatTitle ? (
+          <Text strong style={{ overflowWrap: 'anywhere' }}>
+            {posted.chatTitle}
+          </Text>
+        ) : (
+          'the team chat'
+        )}{' '}
+        at {formatTimestamp(posted.at)}. If more people submit, you can post the updated report.
+      </Text>
+    </Space>
+  )
+}
+
 const TeamWeekView = ({ cycleRef }: { cycleRef: string }) => {
   const navigate = useNavigate()
   const screens = Grid.useBreakpoint()
@@ -137,6 +168,14 @@ const TeamWeekView = ({ cycleRef }: { cycleRef: string }) => {
     { cycle: cycleRef },
     { refetchOnFocus: true, refetchOnReconnect: true, refetchOnMountOrArgChange: true },
   )
+  // The team chat is read once here and passed down (UI-SPEC Contract 3, 4). Its loading or
+  // failure never holds up the card or Copy: the line alone shows it.
+  const teamChat = useGetTeamChatQuery(undefined, { refetchOnFocus: true })
+  // The Posted line lives for this week's view (the view is keyed by the week).
+  const [posted, setPosted] = useState<Posted | null>(null)
+  const onPosted = useCallback((chatTitle: string | null, at: string) => setPosted({ chatTitle, at }), [])
+  const { refetch: refetchTeamChat } = teamChat
+  const onTeamChatChanged = useCallback(() => void refetchTeamChat(), [refetchTeamChat])
   const week: ReportWeek =
     team?.week ?? (cycleRef === 'current' ? 'current' : cycleRef === 'previous' ? 'previous' : 'past')
   const code = isError && !team ? getErrorCode(error) : null
@@ -194,7 +233,38 @@ const TeamWeekView = ({ cycleRef }: { cycleRef: string }) => {
     )
   } else {
     const empty = team.team_text === ''
-    const copy = <CopyTeamReportButton text={team.team_text} disabled={empty} />
+    const chat = teamChat.data
+    // T11: Post is the card's one primary once it can post; otherwise Copy stays primary.
+    const postable = !!chat?.enabled && chat.bound && !chat.broken
+    // Below sm the buttons stack full width, primary first (UI-SPEC Responsive layout).
+    const phone = !screens.sm
+    const post = (
+      <PostTeamReportButton
+        key="post"
+        cycleKey={team.cycle.key}
+        empty={empty}
+        teamChat={chat}
+        primary={postable}
+        block={phone}
+        onPosted={onPosted}
+        onTeamChatChanged={onTeamChatChanged}
+      />
+    )
+    const copyButton = (
+      <CopyTeamReportButton
+        key="copy"
+        text={team.team_text}
+        disabled={empty}
+        type={postable ? 'default' : 'primary'}
+        block={phone}
+      />
+    )
+    const buttons = phone && !postable ? [copyButton, post] : [post, copyButton]
+    const actions = (
+      <Flex vertical={phone} wrap={!phone} gap={8}>
+        {buttons}
+      </Flex>
+    )
     const lacksDraft = team.missing.some((m) => !m.has_draft)
     body = (
       <>
@@ -209,9 +279,11 @@ const TeamWeekView = ({ cycleRef }: { cycleRef: string }) => {
         >
           <Submissions team={team} />
         </Card>
-        <Card title="Channel text" extra={screens.md ? copy : undefined}>
+        <Card title="Channel text" extra={screens.md ? actions : undefined}>
           <Flex vertical gap={16}>
-            {!screens.md && <div>{copy}</div>}
+            <TeamChatLine teamChat={teamChat} />
+            {posted && <PostedLine posted={posted} />}
+            {!screens.md && actions}
             <Text type="secondary">
               {HELPER}
               {team.missing.length > 0 &&

@@ -1,19 +1,19 @@
 ---
 gsd_state_version: "1.0"
-current_phase: "5.2"
-current_phase_name: Roadmap
+current_phase: "6"
+current_phase_name: Telegram Notifications
 status: executing
-stopped_at: Phase 5.2 plans 05.2-01..10 complete on lane-b/5.2-roadmap (rebased onto main 840f6a0 after the 5.1 merge; migration 0016_roadmap, ADR 0022); next 05.2-11
-last_updated: "2026-11-09T01:00:00.000Z"
+stopped_at: Phase 6 and Phase 5.3 on main (migrations 0017 telegram, 0018 tz_coverage; ADR 0023; MCP 34/36); deploy, live UAT and the production ТЗ import deferred to one release after 5.4 lands (lead's plan). Phase 5.4 (Lane C) in flight on its own branch
+last_updated: "2026-11-09T06:30:00.000Z"
 last_activity: 2026-11-09
-last_activity_desc: Lane B rebased onto main 840f6a0 (Phase 5.1 merged) and renumbered — migration 0015_roadmap → 0016_roadmap, ADR 0021 → 0022
+last_activity_desc: Phase 5.3 (ТЗ Coverage) on main after Phase 6; deploy deferred to the combined release
 state_head: 3c300b5bf0eb2dbeeb07a407540a008e651b43af
 progress:
   total_phases: 10
-  completed_phases: 6
-  total_plans: 93
-  completed_plans: 92
-  percent: 60
+  completed_phases: 7
+  total_plans: 108
+  completed_plans: 108
+  percent: 70
 ---
 
 # Project State
@@ -23,14 +23,35 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 
 **Core value:** The board must reflect reality with near-zero effort, so the lead can run the team and produce the Friday report «Что сделано / Что планируем / Сложности» without chasing anyone or clicking through Jira-style ceremony.
-**Current focus:** Phase 5.2 — Roadmap (Lane B, executing on branch `lane-b/5.2-roadmap`, 10 of 11 plans complete). Phase 5.1 (Lane A) is complete and deployed; Lane A continues with Phase 6 (Telegram) after 5.2–5.4 per the lanes plan.
+**Current focus:** Phases 6 (Telegram Notifications, Lane A) and 5.3 (ТЗ Coverage, Lane B) are on main; their deploy, live UAT and the production ТЗ import wait for the combined release after Phase 5.4 (WIP Limits and Async Daily, Lane C) lands. Phase 5.2 (Roadmap) is complete and live.
 
 ## Current Position
 
-Phase: 5.2 (Roadmap) — EXECUTING on `lane-b/5.2-roadmap` (Lane B)
-Plan: 10 of 11 complete (next: 05.2-11, docs close-out)
-Status: Executing — rebased onto main 840f6a0 after the Phase 5.1 merge and renumbered (migration `0016_roadmap` on `0015_signin`, ADR 0022 tool budget 36; MCP 32 tools); not merged, not deployed
-Last activity: 2026-11-09 — Lane B rebase onto 840f6a0 and renumber (CONTEXT gate log)
+Phase: 6 (Telegram Notifications) — on main; deploy + live UAT deferred to the combined release (Lane A)
+Plan: 15/15 executed
+Status: Merged, awaiting the combined deploy
+Last activity: 2026-11-09 — Phase 6 merged after Phase 5.2
+In flight: Phase 5.3 (ТЗ Coverage, Lane B) and Phase 5.4 (WIP Limits and Async Daily, Lane C), each on its own branch; they merge after Phase 6, one at a time.
+
+Phase 5.3 (on main 2026-11-09 after Phase 6; deploy deferred to the combined release; live UAT in 05.3-UAT.md after that):
+- 9 plans / 5 waves on `lane-b/5.3-tz`; merged with main after Phase 6: migration `0017_tz_coverage` → `0018_tz_coverage` (tz_items, ticket_tz_links, tz_link_imports; create_table only, tickets untouched), no new ADR (ADR 0022 slot), MCP 34 of 36 (+ `tz_coverage`; `tz_refs`/`tz_items` on the ticket tools); ARCHITECTURE flow 24, rules 29–30
+- code review: R1 3C/10W → R2 0C/3W → R3 0C/1W, all fixed (incl. the pre-existing sidebar Assignees/Labels quick-pick loss); security 36/36 closed, threats_open 0 (5 accepted); verification human_needed 148/153 (10 items in 05.3-UAT.md)
+- tests on main after the merge: api 3954 (+3 load), ui 2273
+- **After the combined deploy (lead or main session):** production ТЗ import via the CLI in the api container (`deploy/README.md` "ТЗ import", `RELEASE` exported): preview → `--apply` (expect 191 items, 283 links, 110 tickets) → preview again (all unchanged); then live UAT
+
+Phase 6 (on main 2026-11-09; deploy deferred: the lead merges 6, 5.3 and 5.4, then deploys once; live UAT in 06-UAT.md after that):
+- 15 plans / 8 waves on `lane-a/6-telegram`; merged with main after 5.2: migration `0016_telegram` → `0017_telegram` (users Telegram columns, `telegram_link_tokens`, `telegram_state`, `outbound_telegram`, `notifications` rebuilt with AUTOINCREMENT), ADR 0022 → ADR 0023 (Telegram notifications from the bell over long polling), MCP 33 of 36 (+ `post_team_report`)
+- code review: R1 0C/7H/26W → R2 0C/0H/6W → R3 0C/0H/0W/6I, all H/W fixed; security 44/44 closed, threats_open 0 (10 accepted risks); verification human_needed 127/131 (4 visual + live items in 06-UAT.md)
+- also: CSP `script-src 'self'` only (Cloudflare RUM beacon blocked, 5.1 UAT #6)
+- production bot @ulbi12_bot (privacy mode on); token file `~/.ulbi/telegram-key` → box env `TELEGRAM_BOT_TOKEN`
+
+
+Phase 5.2 (complete, on main 6e58ab4; deployed 2026-11-09, current release 20261109-002254-6e58ab4 incl. fix a9903ce):
+- 11 plans / 11 waves on `lane-b/5.2-roadmap`; migration `0016_roadmap` (phases, phase_links, phase_imports, ticket_imports, tickets.phase_id), ADR 0022 (MCP cap 36; 32 used: + roadmap, list_phases, get_phase)
+- code review: R1 0C/16W → R2 1C/7W → R3 0C/0W, all fixed; security 40/40 closed, threats_open 0; verification 9/9
+- UAT 8/8 locally on the real file (dev DB, 320 px); bug found + fixed: import result lost when the first import fills an empty roadmap (a9903ce)
+- tests: api 3035 (+3 load), ui 1885
+- **Lead-pending (05.2-UAT.md "Pending the lead"):** (1) ~~deploy main to ship a9903ce~~ done — release 20261109-002254-6e58ab4; (2) ~~production roadmap import~~ done 2026-11-09 via CLI `--as soadap`: created UL-3..UL-120 (15 phases, 13 backlog, 23 dependencies, 118 tickets: 44 TODO / 74 BACKLOG), re-preview all unchanged, D-18a verified on production; (3) 2-minute live look (lead). The agent's deploy and ssh import were refused by the permission classifier; it has no production sign-in.
 
 Phase 5.1 (complete, on main; deployed 2026-11-08, release 20261108-173128-123fd1e):
 - Phase 5.1 complete — main at the 5.1 merge, CI green, deployed, alembic 0015, Resend domain verified, the lead signed in by email link on production; UAT 6/9 pass, 1 non-blocking issue (RUM beacon keeps the fragment in the navigation timing entry → CSP follow-up), 2 skipped (phone OTP, two-tab banner)
@@ -46,7 +67,7 @@ Phase 5 (complete, on main):
 - deployed release 20261108-133559-24c5743 (alembic 0014, MCP 29 tools)
 - D-20 seed pages created in production (8 pages, temporary token revoked)
 
-Progress: [██████░░░░] 60% (6/10 phases incl. inserted 5.1–5.4 complete; Phase 5: 14/14 plans, deployed; Phase 5.1: 21/21 plans, deployed 2026-11-08)
+Progress: [███████░░░] 70% (7/10 phases incl. inserted 5.1–5.4 complete; Phase 5.2: 11/11 plans, deployed 2026-11-09)
 
 ## Execution Lanes (after Phase 5)
 
@@ -54,7 +75,8 @@ Decided 2026-11-08 (lead): phases 5.1–5.4 inserted (5.1 = sign-in and registra
 
 - **Lane A:** 5.1 → 6, in its own worktree branch, in parallel with Lane B.
 - **Lane B:** 5.2 → 5.3 → 5.4, after Phase 5, each on its own branch (`lane-b/5.2-roadmap` in `~/worktrees/ulbi-tracker-lane-b`), merged to `main` one at a time.
-  - 5.2 Roadmap: planned 2026-11-08 (11 plans / 11 waves, checker passed r2; UI-SPEC approved); executing on `lane-b/5.2-roadmap`, rebased on main after the 5.1 merge (840f6a0). Migration `0016_roadmap`, tool-budget ADR 0022 (cap 36).
+  - 5.2 Roadmap: complete 2026-11-09 (merged a8bbb62 + fix/close-out, deployed 20261108-234046-a8bbb62). Production import pending the lead.
+  - 5.3 ТЗ Coverage: next.
 - Merges and deploys go one at a time, coordinated by the main session.
 
 ## Performance Metrics

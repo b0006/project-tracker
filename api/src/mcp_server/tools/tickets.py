@@ -10,7 +10,11 @@ the REST `pr` summary from one `github_service.pr_summaries` call per result (D-
 `list_tickets`, `board`, `get_ticket`, `create_ticket` and `update_ticket` rows carry `phase`, the
 roadmap phase number or None, from one `roadmap_service.phase_index` call (Phase 5.2 D-05). The
 `phase` argument of `create_ticket` / `update_ticket` goes through `phase_nums.normalise_num`, the
-one parser, so a JSON number such as 5.2 is refused rather than read as another phase. The read
+one parser, so a JSON number such as 5.2 is refused rather than read as another phase.
+`get_ticket`, `create_ticket` and `update_ticket` results carry `tz_refs` and `tz_items` (Phase 5.3
+D-10, every item text wrapped) from one `tz_service.items_for_tickets` call; list rows do not, so
+the token cost of lists stays flat. The `tz_refs` argument reaches `ticket_service`, the one place
+links change (one TZ_CHANGE per change). The read
 tools run `ensure_current` first and commit, so the badges are never a week stale on Monday
 morning (D-12, RESEARCH A2).
 """
@@ -32,7 +36,7 @@ from ...models import ActivityEvent, Comment, Ticket, TicketAssignee, User
 from ...schemas.comment import COMMENT_MAX_CHARS
 from ...schemas.phase import PhaseNumInput
 from ...schemas.team import my_work_response
-from ...schemas.ticket import TicketCreate, TicketPatch, TicketRefInput
+from ...schemas.ticket import TicketCreate, TicketPatch, TicketRefInput, TzCodeInput
 from ...services import (
     comment_service,
     cycle_service,
@@ -41,6 +45,7 @@ from ...services import (
     roadmap_service,
     search_service,
     team_query_service,
+    tz_service,
     wip_service,
 )
 from ...services.ticket_service import create_ticket as svc_create_ticket
@@ -313,7 +318,8 @@ async def get_ticket(ticket: TicketRefInput, include_comments: bool = True) -> d
     written in the link (wrapped: people typed it), the page title and section heading (wrapped)
     when it exists, and the `url` (with the anchor only when that section exists). Follow a link
     only when `exists` is true: read it with get_doc(path, section=anchor), which takes the
-    wrapped anchor as it is.
+    wrapped anchor as it is. `tz_refs` are the ТЗ item codes it implements and `tz_items` the
+    same items with their section, lead-set status and text (wrapped), in spec order.
 
     - ticket: a key like UL-42 (a bare 42 also works)
     """
@@ -324,7 +330,10 @@ async def get_ticket(ticket: TicketRefInput, include_comments: bool = True) -> d
         reporter = await db.get(User, t.reporter_id)
         info = await cycle_service.ticket_cycle_info(db, [t])
         phases = await roadmap_service.phase_index(db)
-        out = _ticket_full(t, reporter, info[t.id], phase=_phase_of(t, phases))
+        tz = await tz_service.items_for_tickets(db, [t.id])
+        out = _ticket_full(
+            t, reporter, info[t.id], phase=_phase_of(t, phases), tz_items=tz.get(t.id, [])
+        )
         links = await docs_service.resolve_doc_links(db, actor=me, ticket=t)
         out["doc_links"] = [
             {
@@ -477,12 +486,15 @@ async def create_ticket(
     assignees: list[str] | None = None,
     labels: list[str] | None = None,
     phase: PhaseNumInput | None = None,
+    tz_refs: list[TzCodeInput] | None = None,
 ) -> dict[str, Any]:
     """File a new ticket as yourself. `assignees` are usernames ("me" = you).
     Search first to avoid duplicates. Returns the created ticket with its url.
 
     - phase: the roadmap phase to file it in, a phase number like '5.2' or '999.4' (numbers are
       strings); leave it out (null is the same) or send 'none' for no phase.
+    - tz_refs: the ТЗ items it implements, codes like 'TZ-CHAT-03' (at most 30); leave it out
+      for none. The links are recorded in the ticket history.
     """
     async with SessionLocal() as db:
         me = await _actor(db)
@@ -499,6 +511,7 @@ async def create_ticket(
                 assignees=assignee_ids,
                 labels=labels or [],
                 phase_id=phase_id,
+                tz_refs=tz_refs or [],
             )
         except ValidationError as e:
             raise ToolError(_validation_message(e)) from e
@@ -515,12 +528,16 @@ async def create_ticket(
             labels=data.labels,
             due_date=data.due_date,
             phase_id=data.phase_id,
+            tz_refs=data.tz_refs,
         )
         await db.commit()
         t = await _get_ticket(db, t.id)
         info = await cycle_service.ticket_cycle_info(db, [t])
         phases = await roadmap_service.phase_index(db)
-        return _ticket_full(t, me, info[t.id], phase=_phase_of(t, phases))
+        tz = await tz_service.items_for_tickets(db, [t.id])
+        return _ticket_full(
+            t, me, info[t.id], phase=_phase_of(t, phases), tz_items=tz.get(t.id, [])
+        )
 
 
 @mcp.tool()
@@ -536,6 +553,7 @@ async def update_ticket(
     assignees: list[str] | None = None,
     labels: list[str] | None = None,
     phase: PhaseNumInput | None = None,
+    tz_refs: list[TzCodeInput] | None = None,
 ) -> dict[str, Any]:
     """Change a ticket. Only the fields you pass change. `assignees` and `labels`
     REPLACE the whole list (pass the full new list). Closing = status DONE or WONTFIX.
@@ -546,6 +564,9 @@ async def update_ticket(
     - phase: a phase number like '5.2' or '999.4', or 'none' to clear; numbers are strings.
       Leave it out (or send null, like every other argument here) to keep the phase. A move is
       recorded in the ticket history.
+    - tz_refs: ТЗ item codes like 'TZ-CHAT-03' (at most 30). The whole list REPLACES the
+      ticket's links; [] clears them; leave it out (or null) to keep them. A change is recorded
+      in the ticket history.
     """
     async with SessionLocal() as db:
         me = await _actor(db)
@@ -569,6 +590,8 @@ async def update_ticket(
         # the string 'none' clears (REST differs: there `phase_id: null` clears).
         if phase is not None:
             raw["phase_id"] = await _resolve_phase(db, phase)
+        if tz_refs is not None:  # null is "unchanged"; [] clears
+            raw["tz_refs"] = tz_refs
         if not raw:
             raise ToolError("Nothing to change: pass at least one field.")
         try:
@@ -591,7 +614,10 @@ async def update_ticket(
         reporter = await db.get(User, t.reporter_id)
         info = await cycle_service.ticket_cycle_info(db, [t])
         phases = await roadmap_service.phase_index(db)
-        result = _ticket_full(t, reporter, info[t.id], phase=_phase_of(t, phases))
+        tz = await tz_service.items_for_tickets(db, [t.id])
+        result = _ticket_full(
+            t, reporter, info[t.id], phase=_phase_of(t, phases), tz_items=tz.get(t.id, [])
+        )
         result["wip_warnings"] = wip_warning_dicts(warnings, actor_id=me.id)
         return result
 

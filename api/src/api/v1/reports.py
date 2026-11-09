@@ -28,6 +28,7 @@ from ...schemas import (
     DailyHintOut,
     GithubHint,
     MissingMember,
+    PostedInfo,
     ReportCycleInfo,
     ReportRegenerateRequest,
     ReportResponse,
@@ -36,9 +37,12 @@ from ...schemas import (
     ReportSubmitRequest,
     ReportSubmitResponse,
     TeamReportResponse,
+    TeamTelegramPostRequest,
+    TeamTelegramPostResponse,
+    TelegramPartPreview,
     TicketRef,
 )
-from ...services import report_service
+from ...services import report_service, telegram_outbox_service
 
 router = APIRouter()
 
@@ -126,8 +130,8 @@ async def get_team_report(
     db: AsyncSession = Depends(get_db),
 ) -> TeamReportResponse:
     """Lead only: who on the roster submitted for the week, who is missing (and whether they have
-    a draft), and the channel text built from the stored submissions. The tracker never posts it;
-    the lead copies it into «Еженедельные отчёты»."""
+    a draft), and the channel text built from the stored submissions. The lead copies it into
+    «Еженедельные отчёты», or posts it to the team chat with `POST /reports/team/telegram`."""
     team = await report_service.team_report(db, actor=me, cycle_ref=cycle)
     await db.commit()  # any lazy close (ADR 0014)
     return team_to_response(team)
@@ -144,6 +148,58 @@ async def create_missing_drafts(
     created = await report_service.create_missing_drafts(db, actor=me, cycle_ref=data.cycle)
     await db.commit()
     return CreateDraftsResponse(created=created)
+
+
+def team_post_to_response(view: telegram_outbox_service.TeamPostView) -> TeamTelegramPostResponse:
+    return TeamTelegramPostResponse(
+        applied=view.applied,
+        cycle_key=view.cycle_key,
+        chat_title=view.chat_title,
+        text_sha256=view.text_sha256,
+        binding_gen=view.binding_gen,
+        parts=[TelegramPartPreview(text=p.text, chars=p.chars) for p in view.parts],
+        submitted=view.submitted,
+        expected=view.expected,
+        posted=(
+            PostedInfo(
+                posted_at=view.posted.posted_at,
+                posted_by=view.posted.posted_by,
+                chat_title=view.posted.chat_title,
+            )
+            if view.posted is not None
+            else None
+        ),
+        queued=view.queued,
+        unknown_parts=view.unknown_parts,
+    )
+
+
+@router.post("/reports/team/telegram", response_model=TeamTelegramPostResponse)
+async def post_team_report_telegram(
+    data: TeamTelegramPostRequest,
+    me: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> TeamTelegramPostResponse:
+    """Lead only: preview the team report as the exact messages the team chat will get
+    (`confirm=false`, nothing written), or queue them (`confirm=true` with the preview's
+    `text_sha256`, its `binding_gen` and its `cycle_key` as `cycle`); the worker posts them in
+    order. The same text again for the week to the same chat is 409 `already_posted` (with
+    `posted_at`, `posted_by` and `chat_title`); 409 `team_chat_changed` (with the current
+    `binding_gen`) when the team chat was bound again since the preview, 409 `report_changed`
+    (with the current `text_sha256`) when the report changed since the preview, 409
+    `team_chat_broken` while the bot can't post to the chat, 409 `team_chat_not_bound`, 422
+    `text_sha256_required`, 422 `binding_gen_required`, 422 `nothing_to_post`, 503
+    `telegram_unavailable`."""
+    view = await telegram_outbox_service.post_team_report(
+        db,
+        actor=me,
+        cycle_ref=data.cycle,
+        confirm=data.confirm,
+        text_sha256=data.text_sha256,
+        binding_gen=data.binding_gen,
+    )
+    await db.commit()  # the queued parts, and any lazy close (ADR 0014)
+    return team_post_to_response(view)
 
 
 @router.get("/reports/me", response_model=ReportResponse)

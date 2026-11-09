@@ -2,7 +2,7 @@
 
 Each ADR records a deviation from `docs/pattern-library/` (or another decision worth keeping), in the pattern library §11 template: front matter `id`, `title`, `status`, `date`, `deciders`, then Context, Options considered, Decision, Consequences, Follow-ups. One page at most, title under 10 words.
 
-New deviations take the **next number** (`0024-…`). Never reuse or renumber. To replace a decision, add a new ADR and set the old one's status to `superseded by NNNN`. The architecture overview is [`../ARCHITECTURE.md`](../ARCHITECTURE.md).
+New deviations take the **next free number**: one above the last row of the table below. Never reuse or renumber. To replace a decision, add a new ADR and set the old one's status to `superseded by NNNN`. The architecture overview is [`../ARCHITECTURE.md`](../ARCHITECTURE.md).
 
 | # | Title | Status | Link |
 |---|---|---|---|
@@ -28,4 +28,5 @@ New deviations take the **next number** (`0024-…`). Never reuse or renumber. T
 | 0020 | Features may import the MarkdownEditor feature | accepted | [0020](0020-features-may-import-markdown-editor.md) |
 | 0021 | Self-registration at /group12 and email-link sign-in | accepted | [0021](0021-self-registration-and-email-link-sign-in.md) |
 | 0022 | MCP tool budget raised to 36 and allocated per phase | accepted | [0022](0022-mcp-tool-budget-36.md) |
-| 0023 | Soft WIP limits, async daily and their two MCP tools | accepted | [0023](0023-soft-wip-limits-async-daily.md) |
+| 0023 | Telegram notifications from the bell over long polling | accepted | [0023](0023-telegram-notifications.md) |
+| 0024 | Soft WIP limits, async daily and their two MCP tools | accepted | [0024](0024-soft-wip-limits-async-daily.md) |

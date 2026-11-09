@@ -643,6 +643,9 @@ async def delete_phase(db: AsyncSession, *, actor: Actor, num: object) -> None:
 
 IMPORT_SOURCE = "slack-analog-roadmap"
 MAX_DOCUMENT_BYTES = 2 * 1024 * 1024
+# The cap as every 413 names it (both importers, both REST adapters and the CLI): "2 MB (2,097,152
+# bytes)", built from the number so the wording never drifts from the real cap.
+DOCUMENT_CAP_TEXT = f"{MAX_DOCUMENT_BYTES // (1024 * 1024)} MB ({MAX_DOCUMENT_BYTES:,} bytes)"
 MAX_IMPORT_ERRORS = 50
 # WR-05: the whole apply holds the SQLite write lock, which other requests wait on for at most
 # `busy_timeout` (5 s): 500 tickets keep it well inside that (the real file has 118). The file
@@ -663,7 +666,8 @@ _SENTENCE_END = (".", "!", "?", "…")
 _WORD_TRAIL = ".,;:!?…"  # punctuation a first word may carry («Работает?»)
 # A key of the document may be echoed in an error path only when it is a plain identifier.
 _SAFE_KEY = re.compile(r"[A-Za-z0-9_-]{1,64}")
-_INVALID_FILE_DETAIL = "This file doesn't match the roadmap format."
+# The 422 `invalid_roadmap_file` detail; the REST adapter uses it for a body that is not JSON.
+INVALID_FILE_DETAIL = "This file doesn't match the roadmap format."
 _PHASE_COMPARE = (
     "title",
     "area",
@@ -715,7 +719,7 @@ def _error_path(loc: tuple | list) -> str:
 
 def _invalid_file(errors: list[dict[str, str]]) -> UnprocessableError:
     return UnprocessableError(
-        "invalid_roadmap_file", _INVALID_FILE_DETAIL, extra={"errors": errors[:MAX_IMPORT_ERRORS]}
+        "invalid_roadmap_file", INVALID_FILE_DETAIL, extra={"errors": errors[:MAX_IMPORT_ERRORS]}
     )
 
 
@@ -1043,9 +1047,7 @@ async def import_roadmap(
         size = len(dumped.encode())
         measured = "The roadmap document, as compact JSON,"
     if size > MAX_DOCUMENT_BYTES:
-        raise PayloadTooLargeError(
-            "payload_too_large", f"{measured} is over 2 MB (2,097,152 bytes)."
-        )
+        raise PayloadTooLargeError("payload_too_large", f"{measured} is over {DOCUMENT_CAP_TEXT}.")
     try:
         parsed = RoadmapFile.model_validate(document)
     except PydanticValidationError as e:

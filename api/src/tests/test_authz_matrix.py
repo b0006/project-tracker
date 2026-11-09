@@ -12,6 +12,7 @@ import pytest
 from httpx import AsyncClient
 
 from src import mcp_server as m
+from src.core.config import settings
 from src.core.db import SessionLocal
 from src.models import User
 
@@ -50,12 +51,24 @@ LEAD_ONLY_REST: list[tuple[str, str, dict | None]] = [
         "/api/v1/docs/pages",
         {"path": "product/authz-check", "title": "Authz check", "body_md": "x"},
     ),
+    # The Telegram team chat (Phase 6 D-19, D-24): reading and clearing the binding.
+    ("GET", "/api/v1/telegram/team-chat", None),
+    ("DELETE", "/api/v1/telegram/team-chat", None),
     # The roadmap (D-08, D-21): adding a phase is lead-only.
     ("POST", "/api/v1/phases", {"num": "1", "title": "Тема — a, b", "area": "BACKEND"}),
     # The roadmap import (D-15): the lead case previews an empty roadmap and writes nothing.
     ("POST", "/api/v1/roadmap/import", {"document": {"phases": [], "backlog": []}, "apply": False}),
     # The lead's runtime WIP limits (5.4 D-18): the lead case is a no-op PATCH (nothing written).
     ("PATCH", "/api/v1/team/settings", {"revision": 1}),
+    # The ТЗ import (D-11, D-16): the lead case is a valid one-item preview and writes nothing.
+    (
+        "POST",
+        "/api/v1/tz/import",
+        {
+            "document": {"tz_requirements": [{"id": "TZ-ZZ-01", "section": "ZZ", "text": "x"}]},
+            "apply": False,
+        },
+    ),
 ]
 
 # Lead-only writes on a row id, called with MISSING_ID so nothing can be written: a member gets
@@ -85,6 +98,18 @@ LEAD_ONLY_REST_BY_ID: list[tuple[str, str, dict | None, str]] = [
     # well-formed missing number, because MISSING_ID (999999) is not a valid phase number.
     ("PATCH", "/api/v1/phases/9.9", {"title": "X — y", "revision": 1}, "not_found"),
     ("DELETE", "/api/v1/phases/9.9", None, "not_found"),
+    # ТЗ coverage (Phase 5.3, D-05): a lead sets an item's status. A literal, well-formed missing
+    # code, like the phase rows above.
+    ("PATCH", "/api/v1/tz/items/TZ-ZZ-99", {"status": "DONE"}, "not_found"),
+]
+
+# Lead-only routes that need server configuration the test env does not have: a member gets 403
+# `forbidden`, a lead the listed configuration `code`, which proves authorization runs first.
+LEAD_ONLY_REST_UNCONFIGURED: list[tuple[str, str, dict | None, str]] = [
+    # Telegram is off in the tests (no bot token): the team-chat token is 503 for a lead.
+    ("POST", "/api/v1/telegram/team-chat/token", None, "telegram_unavailable"),
+    # Posting the team report (D-20, T-06-30): 403 for a member before the Telegram check.
+    ("POST", "/api/v1/reports/team/telegram", {"cycle": "current"}, "telegram_unavailable"),
 ]
 
 # (tool name, arguments). `{other}` is replaced by the other member's username.
@@ -97,6 +122,13 @@ LEAD_ONLY_MCP: list[tuple[str, dict]] = [
     ("team_report", {"cycle": "current"}),
     # A preview of a new team page (D-11): the lead case succeeds and writes nothing.
     ("save_doc", {"path": "product/authz-mcp", "title": "X", "body_md": "y", "confirm": False}),
+]
+
+# Lead-only tools that need server configuration the test env does not have (no bot token): a
+# member gets `forbidden`, a lead the listed configuration code, the same codes as REST (D-25).
+LEAD_ONLY_MCP_UNCONFIGURED: list[tuple[str, dict, str]] = [
+    # Posting the team report (D-22, T-06-35): forbidden for a member before the Telegram check.
+    ("post_team_report", {"cycle": "current", "confirm": False}, "telegram_unavailable"),
 ]
 
 # The cases that look a user up, for the missing-user precedence tests.
@@ -177,6 +209,28 @@ async def test_missing_row_is_404_for_a_lead_and_403_for_a_member(
     assert r.json()["code"] == "forbidden"
     r = await client.request(method, url, json=body, headers=lead_auth)
     assert r.status_code == 404, r.text
+    assert r.json()["code"] == code
+
+
+@pytest.mark.parametrize("case", LEAD_ONLY_REST_UNCONFIGURED, ids=lambda c: f"{c[0]} {c[1]}")
+async def test_member_is_forbidden_on_an_unconfigured_lead_route(
+    client: AsyncClient, member_auth, monkeypatch, case
+):
+    monkeypatch.setattr(settings, "TELEGRAM_BOT_TOKEN", "")
+    method, path, body, _code = case
+    r = await client.request(method, path, json=body, headers=member_auth)
+    assert r.status_code == 403, r.text
+    assert r.json()["code"] == "forbidden"
+
+
+@pytest.mark.parametrize("case", LEAD_ONLY_REST_UNCONFIGURED, ids=lambda c: f"{c[0]} {c[1]}")
+async def test_lead_gets_the_configuration_code_on_an_unconfigured_lead_route(
+    client: AsyncClient, lead_auth, monkeypatch, case
+):
+    monkeypatch.setattr(settings, "TELEGRAM_BOT_TOKEN", "")
+    method, path, body, code = case
+    r = await client.request(method, path, json=body, headers=lead_auth)
+    assert r.status_code != 403, r.text
     assert r.json()["code"] == code
 
 
@@ -283,6 +337,26 @@ async def test_lead_is_allowed_on_mcp(as_user, lead, other, case):
     tool, args = case
     as_user(lead)
     await m.mcp.call_tool(tool, _fill(args, other.username))
+
+
+@pytest.mark.parametrize("case", LEAD_ONLY_MCP_UNCONFIGURED, ids=_mcp_id)
+async def test_member_is_forbidden_on_an_unconfigured_lead_tool(as_user, member, monkeypatch, case):
+    monkeypatch.setattr(settings, "TELEGRAM_BOT_TOKEN", "")
+    tool, args, _code = case
+    as_user(member)
+    with pytest.raises(Exception, match=re.escape("(code: forbidden)")):
+        await m.mcp.call_tool(tool, args)
+
+
+@pytest.mark.parametrize("case", LEAD_ONLY_MCP_UNCONFIGURED, ids=_mcp_id)
+async def test_lead_gets_the_configuration_code_on_an_unconfigured_lead_tool(
+    as_user, lead, monkeypatch, case
+):
+    monkeypatch.setattr(settings, "TELEGRAM_BOT_TOKEN", "")
+    tool, args, code = case
+    as_user(lead)
+    with pytest.raises(Exception, match=re.escape(f"(code: {code})")):
+        await m.mcp.call_tool(tool, args)
 
 
 async def test_mcp_set_user_role_returns_the_user_with_the_new_role(as_user, lead, other):

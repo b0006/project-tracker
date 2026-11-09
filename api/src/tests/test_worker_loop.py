@@ -29,7 +29,10 @@ from src.models import (
     Cycle,
     GithubDelivery,
     OutboundEmail,
+    OutboundTelegram,
     ScheduledRun,
+    TelegramLinkToken,
+    TelegramState,
     Ticket,
     User,
 )
@@ -447,3 +450,73 @@ async def test_prune_drops_week_old_links_and_finished_mail(alice):
             ("m-3", "sent"),
             ("m-4", "failed"),
         ]
+
+
+async def test_prune_drops_week_old_telegram_tokens_and_finished_rows(alice):
+    """Phase 6 (D-02, D-04, T-06-14): link tokens older than a week go, used or not; sent, failed
+    and skipped outbound rows older than a week go; pending and sending rows stay whatever their
+    age (they still have work to do), and the worker-state row is never touched."""
+    now = datetime(2026, 11, 13, 9, tzinfo=UTC)
+    old = now - timedelta(days=8)
+    young = now - timedelta(days=6)
+    async with SessionLocal() as db:
+        for i, (created, used) in enumerate([(old, False), (old, True), (young, False)]):
+            db.add(
+                TelegramLinkToken(
+                    user_id=alice.id,
+                    purpose="user_link",
+                    token_hash=f"{i:064d}",
+                    created_at=created,
+                    expires_at=created + timedelta(minutes=30),
+                    used_at=created + timedelta(minutes=1) if used else None,
+                )
+            )
+        for i, (status, created) in enumerate(
+            [
+                ("sent", old),
+                ("failed", old),
+                ("skipped", old),
+                ("pending", old),
+                ("sending", old),
+                ("sent", young),
+            ]
+        ):
+            db.add(
+                OutboundTelegram(
+                    kind="dm",
+                    user_id=alice.id,
+                    dedupe_key=f"tg-prune-{i}",
+                    status=status,
+                    created_at=created,
+                    not_before=created,
+                )
+            )
+        db.add(
+            TelegramState(
+                id=1, update_offset=42, last_update_at=old, notify_watermark=7, team_bound_at=old
+            )
+        )
+        await db.commit()
+
+    with _travel(now):
+        outcomes = await scheduler.run_due(SessionLocal, now=now, stop=asyncio.Event())
+    assert ("prune", "2026-11-13", "done") in [(o.job, o.period_key, o.status) for o in outcomes]
+
+    async with SessionLocal() as db:
+        tokens = (await db.execute(select(TelegramLinkToken.created_at))).scalars().all()
+        assert tokens == [young]
+        rows = (
+            await db.execute(
+                select(OutboundTelegram.dedupe_key, OutboundTelegram.status).order_by(
+                    OutboundTelegram.id
+                )
+            )
+        ).all()
+        assert [tuple(r) for r in rows] == [
+            ("tg-prune-3", "pending"),
+            ("tg-prune-4", "sending"),
+            ("tg-prune-5", "sent"),
+        ]
+        state = (await db.execute(select(TelegramState))).scalar_one()
+        assert (state.update_offset, state.last_update_at, state.notify_watermark) == (42, old, 7)
+        assert state.team_bound_at == old

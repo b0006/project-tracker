@@ -39,6 +39,7 @@ AUTO_APPROVE_OK = {
     "list_phases",
     "get_phase",
     "team_daily",  # read-only (5.4 D-17)
+    "tz_coverage",  # read-only (5.3 D-09)
 }
 
 _ARRAY_RE = re.compile(r'"(?:autoApprove|alwaysAllow)"\s*:\s*(\[[^\]]*\])')

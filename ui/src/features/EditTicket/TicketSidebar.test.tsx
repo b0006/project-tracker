@@ -1,11 +1,11 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PhaseRow } from '@/entities/Phase'
-import type { Ticket } from '@/entities/Ticket'
+import { useGetTicketQuery, type Ticket } from '@/entities/Ticket'
 import { authReducer, setUser, type User } from '@/entities/User'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { TicketSidebar } from './TicketSidebar'
@@ -418,5 +418,206 @@ describe('TicketSidebar: the WIP warning toast (D-06, D-07, UI-SPEC §3, U6, U7)
     await new Promise((r) => setTimeout(r, 50))
     expect(document.querySelector('.ant-message-notice')).toBeNull()
     expect(screen.queryByText(/WIP warning/)).toBeNull()
+  })
+})
+
+// The page's wiring: the sidebar gets the cached ticket, which each PATCH answer replaces.
+const CachedSidebar = () => {
+  const { currentData } = useGetTicketQuery(42)
+  return currentData ? <TicketSidebar ticket={currentData} /> : null
+}
+
+describe('TicketSidebar: Assignees and Labels keep a quick second pick (R2 WR-03, R3 IN-01)', () => {
+  let server: Ticket
+  let releases: (() => void)[]
+  let holdPatches: boolean
+  let ticketGets: number
+
+  const renderCached = () => {
+    const store = configureStore({
+      reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
+      middleware: (gDM) => gDM().concat(rtkApi.middleware),
+    })
+    store.dispatch(
+      setUser({
+        id: 4,
+        username: 'member',
+        name: 'Max',
+        role: 'member',
+        is_active: true,
+        must_change_password: false,
+        avatar_color: null,
+      } as User),
+    )
+    fetchMock.mockImplementation(async (input: unknown) => {
+      const req = input as Request
+      const path = new URL(req.url).pathname.replace(/^\/api\/v1/, '')
+      if (path === '/tickets/42' && req.method === 'PATCH') {
+        const body = (await req.clone().json()) as Partial<Ticket>
+        patches.push(body)
+        // The server refuses a label over 50 characters, and then changes nothing.
+        const refused = body.labels?.some((l) => l.length > 50) ?? false
+        if (!refused) server = { ...server, ...body }
+        const answer = server
+        // Each answer waits for its release, as on a slow link.
+        if (holdPatches) await new Promise<void>((r) => releases.push(r))
+        if (refused) return json(422, { detail: 'no', code: 'invalid_labels' })
+        return json(200, answer)
+      }
+      if (path === '/tickets/42') {
+        ticketGets += 1
+        return json(200, server)
+      }
+      if (path === '/phases') return json(200, { phases: PHASES })
+      if (path === '/tickets/42/watchers') return json(200, [])
+      if (path === '/users') {
+        return json(200, [
+          { id: 7, username: 'alice', name: 'Alice', role: 'member', is_active: true },
+          { id: 8, username: 'bob', name: 'Bob', role: 'member', is_active: true },
+        ])
+      }
+      return json(404, { detail: 'nope', code: 'not_found' })
+    })
+    return render(
+      <Provider store={store}>
+        <MemoryRouter>
+          <App>
+            <CachedSidebar />
+          </App>
+        </MemoryRouter>
+      </Provider>,
+    )
+  }
+
+  beforeEach(() => {
+    server = { ...TICKET, assignees: [], labels: [] }
+    releases = []
+    holdPatches = true
+    ticketGets = 0
+  })
+
+  afterEach(() => {
+    releases.forEach((r) => r())
+  })
+
+  // The field is busy while its Select shows its own list; once that goes, the Select shows the
+  // cached ticket in the same render.
+  const settled = async (name: string) => {
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name }).closest('[aria-busy="true"]')).toBeNull(),
+    )
+    await act(async () => {})
+  }
+
+  const shown = (name: string) =>
+    Array.from(
+      screen
+        .getByRole('combobox', { name })
+        .closest('.ant-select')
+        ?.querySelectorAll('.ant-select-selection-item-content') ?? [],
+    ).map((el) => el.textContent)
+
+  it('a second assignee picked while the first PATCH runs is sent with the first', async () => {
+    renderCached()
+    const assignees = await screen.findByRole('combobox', { name: 'Assignees' })
+    fireEvent.mouseDown(assignees)
+    const option = async (name: string) => {
+      let found: Element | undefined
+      await waitFor(() => {
+        found = Array.from(document.querySelectorAll('.ant-select-item-option')).find(
+          (o) => o.textContent === name,
+        )
+        expect(found).toBeDefined()
+      })
+      return found as HTMLElement
+    }
+    fireEvent.click(await option('Alice'))
+    await waitFor(() => expect(patches).toEqual([{ assignees: [7] }]))
+    expect(shown('Assignees')).toEqual(['Alice'])
+    // The first answer has not come back; the dropdown is still open. The second pick shows at
+    // once and waits for the first PATCH: one PATCH runs at a time.
+    fireEvent.click(await option('Bob'))
+    await waitFor(() => expect(shown('Assignees')).toEqual(['Alice', 'Bob']))
+    expect(patches).toHaveLength(1)
+    expect(assignees.closest('[aria-busy="true"]')).not.toBeNull()
+
+    // The first answer lands; the second pick goes out, built on the first.
+    holdPatches = false
+    await act(async () => {
+      releases[0]()
+    })
+    await waitFor(() => expect(patches).toHaveLength(2))
+    expect(patches[1]).toEqual({ assignees: [7, 8] })
+    await waitFor(() => expect(shown('Assignees')).toEqual(['Alice', 'Bob']))
+    // The Select is back on the cached ticket (its own list goes a macrotask after the last
+    // answer), and that holds both.
+    await settled('Assignees')
+    expect(shown('Assignees')).toEqual(['Alice', 'Bob'])
+    expect(server.assignees).toEqual([7, 8])
+  })
+
+  it('a second label typed while the first PATCH runs is sent with the first', async () => {
+    renderCached()
+    const labels = await screen.findByRole('combobox', { name: 'Labels' })
+    fireEvent.change(labels, { target: { value: 'bug,' } })
+    await waitFor(() => expect(patches).toEqual([{ labels: ['bug'] }]))
+    expect(shown('Labels')).toEqual(['bug'])
+    fireEvent.change(labels, { target: { value: 'ui,' } })
+    await waitFor(() => expect(shown('Labels')).toEqual(['bug', 'ui']))
+    expect(patches).toHaveLength(1)
+    holdPatches = false
+    releases.forEach((r) => r())
+    await waitFor(() => expect(patches).toHaveLength(2))
+    expect(patches[1]).toEqual({ labels: ['bug', 'ui'] })
+    await waitFor(() => expect(server.labels).toEqual(['bug', 'ui']))
+    await settled('Labels')
+    expect(shown('Labels')).toEqual(['bug', 'ui'])
+  })
+
+  const LONG = 'x'.repeat(51)
+
+  it("a refused pick toasts why, and the Select shows the server's list again", async () => {
+    server = { ...server, labels: ['bug'] }
+    renderCached()
+    const labels = await screen.findByRole('combobox', { name: 'Labels' })
+    await waitFor(() => expect(shown('Labels')).toEqual(['bug']))
+    const gets = ticketGets
+    fireEvent.change(labels, { target: { value: `${LONG},` } })
+    await waitFor(() => expect(patches).toEqual([{ labels: ['bug', LONG] }]))
+    expect(shown('Labels')).toEqual(['bug', LONG])
+    holdPatches = false
+    releases.forEach((r) => r())
+    expect(
+      await screen.findByText('A ticket can have at most 20 labels, each up to 50 characters long.'),
+    ).toBeInTheDocument()
+    // The own list goes; the failure's refetch brings the server's ticket, which is unchanged.
+    await waitFor(() => expect(ticketGets).toBe(gets + 1))
+    await settled('Labels')
+    expect(shown('Labels')).toEqual(['bug'])
+    expect(patches).toHaveLength(1)
+    expect(server.labels).toEqual(['bug'])
+  })
+
+  it('a valid pick made while a refused one runs goes through without the refused entry', async () => {
+    renderCached()
+    const labels = await screen.findByRole('combobox', { name: 'Labels' })
+    fireEvent.change(labels, { target: { value: `${LONG},` } })
+    await waitFor(() => expect(patches).toEqual([{ labels: [LONG] }]))
+    // A valid label while the refused PATCH runs: it waits, shown on top of the first.
+    fireEvent.change(labels, { target: { value: 'ui,' } })
+    await waitFor(() => expect(shown('Labels')).toEqual([LONG, 'ui']))
+    expect(patches).toHaveLength(1)
+    // The first PATCH is refused: its label leaves the list, and the second pick goes out alone.
+    holdPatches = false
+    releases.forEach((r) => r())
+    expect(
+      await screen.findByText('A ticket can have at most 20 labels, each up to 50 characters long.'),
+    ).toBeInTheDocument()
+    await waitFor(() => expect(patches).toHaveLength(2))
+    expect(patches[1]).toEqual({ labels: ['ui'] })
+    await waitFor(() => expect(server.labels).toEqual(['ui']))
+    await settled('Labels')
+    expect(shown('Labels')).toEqual(['ui'])
+    expect(patches).toHaveLength(2)
   })
 })

@@ -1,5 +1,6 @@
 """Admin CLI: `python -m src.cli create-user | reset-password | login-link | set-role |
-create-api-token | revoke-api-token | github-reconcile | docs-sync | import-roadmap | seed`.
+create-api-token | revoke-api-token | github-reconcile | docs-sync | import-roadmap | import-tz |
+telegram-test | seed`.
 
 The operator (shell access on the box) acts as `SYSTEM`, which passes the lead checks in
 `user_service`. Passwords are never taken on the command line, where they would land in shell
@@ -31,14 +32,32 @@ ADR pages exist) changes nothing and exits 1 with the reason.
 local and dev use: production imports go over `POST /api/v1/roadmap/import`, since the file is not
 on the box. It acts as `SYSTEM` but credits every ticket to the `--as` user, who must be an active
 lead (the system user is refused by `is_system`); it previews unless `--apply` is given.
+
+`telegram-test` queues one fixed test DM for an account that linked its own Telegram (A31), so
+the operator can prove a live DM end to end without messaging anyone else. It goes through the
+real outbox (`telegram_outbox_service.queue_test_dm`) and the worker sends it; it is CLI only
+(no REST route, no MCP tool) and prints neither a chat id nor the token. The quiet hours and the
+one-a-minute interval apply, and the output says so: inside the quiet hours it names them (their
+label, e.g. "22:00-09:00 Moscow time") and the time the message goes out (deploy WR-09).
+
+`import-tz --file <F|-> --as <lead> [--apply]` runs the ТЗ importer (Phase 5.3, D-12) on the
+same roadmap file: it creates the missing ТЗ items and links the imported tickets to their
+`tz_refs`, create-only, crediting the links to the `--as` user (an active lead, never the system
+user) and notifying nobody. `--file -` reads the file from stdin (at most 2 MB), which is how
+production runs it, inside the api container with no API token (`compose exec -T api python -m
+src.cli import-tz --file - --as <lead> < slack-analog-roadmap.json`, `deploy/README.md`). It
+previews unless `--apply` is given.
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
-from datetime import UTC, datetime
+import select as io_select
+import sys
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import typer
 from sqlalchemy import func, select
@@ -56,7 +75,15 @@ from .core.errors import (
 from .core.security import generate_api_token, hash_password
 from .integrations.github_client import GitHubClient, GitHubError
 from .models import ApiToken, Ticket, User
-from .services import docs_service, roadmap_service, signin_service, user_service
+from .services import (
+    docs_service,
+    roadmap_service,
+    signin_service,
+    telegram_outbox_service,
+    telegram_service,
+    tz_service,
+    user_service,
+)
 from .services.authz import SYSTEM, is_lead
 from .services.ticket_service import create_ticket
 from .worker import runners
@@ -154,6 +181,58 @@ def login_link(
     typer.echo(
         f"One-time sign-in link for {user.username} (works once, for 24 hours; shown once): {url}"
     )
+
+
+async def _telegram_test(username: str) -> tuple[User, datetime, datetime]:
+    """Queue the test DM; returns the user, the time it was queued and when the worker may send
+    it (the quiet hours and the one-a-minute interval apply, deploy WR-09)."""
+    async with SessionLocal() as db:
+        # exclude_system=False: the service then refuses the GitHub account with `system_user`,
+        # which tells the operator why, where `not_found` would mislead.
+        found = await user_service.get_user_by_username_ci(db, username, exclude_system=False)
+        if found is None:
+            raise NotFoundError("not_found", f"No user named {username.strip()!r}.")
+        now = datetime.now(UTC)
+        await telegram_outbox_service.queue_test_dm(db, user=found, now=now)
+        due = await telegram_outbox_service.dm_not_before(db, user_id=found.id, now=now)
+        await db.commit()
+        return found, now, due
+
+
+def _telegram_test_message(username: str, now: datetime, due: datetime) -> str:
+    queued = f"Queued a Telegram test message for {username}."
+    if due <= now + timedelta(seconds=5):
+        return f"{queued} The worker sends it within a few seconds."
+    tz = ZoneInfo(settings.TEAM_TZ)
+    at = due.astimezone(tz).strftime("%H:%M")
+    quiet = telegram_service.quiet_hours_view()
+    # The quiet hours moved the send when `due` is the end of the window just before it, also
+    # when the one-a-minute interval is what pushed the send into the window (R2-IN-09).
+    window_end = telegram_outbox_service.quiet_end(
+        due - timedelta(microseconds=1), settings.TELEGRAM_QUIET_HOURS, tz
+    )
+    if quiet is not None and window_end == due:
+        return (
+            f"{queued} Quiet hours are on ({quiet.label}): the message waits until they end "
+            f"and goes out at {at}."
+        )
+    return f"{queued} At most one message a minute: it goes out at {at}."
+
+
+@app.command("telegram-test")
+def telegram_test(
+    username: str = typer.Option(..., "--username", "-u"),
+) -> None:
+    """Queue one Telegram test message for a teammate who linked their Telegram (any letter
+    case). The worker sends it; nothing else is written (no bell notice)."""
+    if not telegram_service.telegram_enabled():
+        typer.echo("error: Telegram is off: set TELEGRAM_BOT_TOKEN first", err=True)
+        raise typer.Exit(1)
+    try:
+        user, now, due = asyncio.run(_telegram_test(username))
+    except AppError as e:
+        raise _fail(e) from None
+    typer.echo(_telegram_test_message(user.username, now, due))
 
 
 async def _set_role(username: str, role: str) -> User:
@@ -327,14 +406,23 @@ def _read_roadmap_file(path: Path) -> tuple[object, int]:
         if path.stat().st_size > roadmap_service.MAX_DOCUMENT_BYTES:
             raise PayloadTooLargeError(
                 "payload_too_large",
-                "The file on disk is over 2 MB (2,097,152 bytes). The CLI counts the file as it "
-                "is, whitespace included: save it as compact JSON to bring it under the cap.",
+                f"The file on disk is over {roadmap_service.DOCUMENT_CAP_TEXT}. The CLI counts "
+                "the file as it is, whitespace included: save it as compact JSON to bring it "
+                "under the cap.",
             )
         raw = path.read_bytes()
     except OSError:
         raise NotFoundError("not_found", f"Can't read the file {str(path)!r}.") from None
+    return _json_of(raw, "invalid_roadmap_file"), len(raw)
+
+
+def _json_of(raw: bytes, code: str) -> object:
+    """The JSON document in `raw`: text that is not UTF-8 JSON, or JSON nested too deep for the
+    parser, is 422 `code` with the parser's message only, never the file's text. A leading UTF-8
+    BOM (Windows editors add one) is dropped, as REST's `json.loads(bytes)` does, so a file the
+    Import dialog accepts is accepted here too."""
     try:
-        return json.loads(raw.decode("utf-8")), len(raw)
+        return json.loads(raw.decode("utf-8-sig"))
     except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as e:
         if isinstance(e, json.JSONDecodeError):
             reason = e.msg
@@ -342,9 +430,18 @@ def _read_roadmap_file(path: Path) -> tuple[object, int]:
             reason = "nested too deep"
         else:
             reason = "not UTF-8"
-        raise UnprocessableError(
-            "invalid_roadmap_file", f"The file is not JSON ({reason})."
-        ) from None
+        raise UnprocessableError(code, f"The file is not JSON ({reason}).") from None
+
+
+def _import_failure(e: AppError, file_code: str) -> typer.Exit:
+    """The error line, then for a malformed file its first problems (at most 10)."""
+    failure = _fail(e)
+    problems = (e.extra.get("errors") or []) if e.code == file_code else []
+    for problem in problems[:_IMPORT_PROBLEMS_SHOWN]:
+        typer.echo(f"  {problem['path']}: {problem['message']}", err=True)
+    if len(problems) > _IMPORT_PROBLEMS_SHOWN:
+        typer.echo(f"  … and {len(problems) - _IMPORT_PROBLEMS_SHOWN} more", err=True)
+    return failure
 
 
 async def _import_roadmap(
@@ -412,14 +509,121 @@ def import_roadmap(
     try:
         report, username = asyncio.run(_import_roadmap(file, as_username, apply))
     except AppError as e:
-        failure = _fail(e)
-        problems = (e.extra.get("errors") or []) if e.code == "invalid_roadmap_file" else []
-        for problem in problems[:_IMPORT_PROBLEMS_SHOWN]:
-            typer.echo(f"  {problem['path']}: {problem['message']}", err=True)
-        if len(problems) > _IMPORT_PROBLEMS_SHOWN:
-            typer.echo(f"  … and {len(problems) - _IMPORT_PROBLEMS_SHOWN} more", err=True)
-        raise failure from None
+        raise _import_failure(e, "invalid_roadmap_file") from None
     for line in _import_lines(report, username):
+        typer.echo(line)
+
+
+# Ctrl-C, not Ctrl-D: under `exec -T` over ssh, Ctrl-D ends an empty input, and the import then
+# fails with `invalid_tz_file` (deploy/README.md "ТЗ import" says the same).
+_STDIN_HINT = (
+    "Reading the ТЗ file from stdin (--file -): redirect it in, e.g. "
+    "`... import-tz --file - --as <lead> < slack-analog-roadmap.json`. "
+    "If you forgot the redirect, press Ctrl-C and run it again with it."
+)
+
+# How long a stdin that is not a terminal may stay silent before the hint is printed.
+_STDIN_HINT_AFTER_SECONDS = 2.0
+
+
+def _stdin_stays_silent(seconds: float) -> bool:
+    """True when nothing (not even the end of the input) can be read from stdin within `seconds`.
+    False at once when it can, and when stdin has no file descriptor `select` can wait on (a test
+    double; Windows, where `select` takes sockets only)."""
+    try:
+        ready, _, _ = io_select.select([sys.stdin], [], [], seconds)
+    except (OSError, TypeError, ValueError):
+        return False
+    return not ready
+
+
+def _read_tz_file(path: Path) -> tuple[object, int]:
+    """The document and its size in bytes. `-` reads stdin, at most 2 MB plus one byte, so a
+    larger stream is `payload_too_large` without being held whole; a file is checked by its size
+    on disk before it is read (as `_read_roadmap_file`, whose wording it shares). Text that is not
+    JSON is `invalid_tz_file` (the parser's message only, never the file's text)."""
+    cap = roadmap_service.MAX_DOCUMENT_BYTES
+    if str(path) == "-":
+        # IN-04: a forgotten `< file` would otherwise wait silently. On a terminal (`exec`
+        # without `-T`) the hint comes at once. Under `exec -T`, the documented form, stdin is a
+        # pipe even when the lead types the command, so it comes once that pipe has stayed silent
+        # for 2 s (R2 IN-01); a redirected file is readable at once and gets no hint.
+        if sys.stdin.isatty() or _stdin_stays_silent(_STDIN_HINT_AFTER_SECONDS):
+            typer.echo(_STDIN_HINT, err=True)
+        raw = sys.stdin.buffer.read(cap + 1)
+        if len(raw) > cap:
+            raise PayloadTooLargeError(
+                "payload_too_large",
+                f"The input on stdin is over {roadmap_service.DOCUMENT_CAP_TEXT}. Send the file "
+                "as compact JSON.",
+            )
+    else:
+        try:
+            if path.stat().st_size > cap:
+                raise PayloadTooLargeError(
+                    "payload_too_large",
+                    f"The file on disk is over {roadmap_service.DOCUMENT_CAP_TEXT}. The CLI "
+                    "counts the file as it is, whitespace included: save it as compact JSON to "
+                    "bring it under the cap.",
+                )
+            raw = path.read_bytes()
+        except OSError:
+            raise NotFoundError("not_found", f"Can't read the file {str(path)!r}.") from None
+    return _json_of(raw, "invalid_tz_file"), len(raw)
+
+
+async def _import_tz(
+    path: Path, username: str, apply: bool
+) -> tuple[tz_service.TzImportReport, str]:
+    document, size = _read_tz_file(path)
+    async with SessionLocal() as db:
+        # exclude_system=False: the GitHub account is then refused with `system_user`, which says
+        # why, where `not_found` would mislead (as import-roadmap does).
+        user = await user_service.get_user_by_username_ci(db, username, exclude_system=False)
+        if user is None:
+            raise NotFoundError("not_found", f"No user named {username.strip()!r}.")
+        if user.is_system:
+            raise ConflictError("system_user", "The built-in GitHub account can't import.")
+        if not is_lead(user):
+            raise ForbiddenError("forbidden", f"{user.username} is not an active lead.")
+        report = await tz_service.import_tz(
+            db, actor=SYSTEM, document=document, apply=apply, lead=user, document_bytes=size
+        )
+        if apply:
+            await db.commit()
+        return report, user.username
+
+
+def _import_tz_lines(report: tz_service.TzImportReport, username: str) -> list[str]:
+    items, links = report.items, report.links
+    lines = [
+        f"import-tz ({'applied' if report.applied else 'preview'}, lead {username}):",
+        f"  items: {items.create} to create, {items.unchanged} unchanged, {items.differs} differ",
+        f"  links: {links.add} to add, {links.already} already linked, "
+        f"{links.skipped_removed} removed since (skipped)",
+        f"  tickets: {report.tickets_touched} get links",
+        f"  warnings: {len(report.warnings)}",
+        *(f"    {w}" for w in report.warnings),
+    ]
+    if not report.applied:
+        lines.append("Preview only: nothing was written. Run again with --apply to import.")
+    return lines
+
+
+@app.command("import-tz")
+def import_tz(
+    file: Path = typer.Option(..., "--file", "-f", help="the roadmap JSON file, or - for stdin"),
+    as_username: str = typer.Option(..., "--as", help="the active lead the links are credited to"),
+    apply: bool = typer.Option(False, "--apply", help="import and commit (default: preview)"),
+) -> None:
+    """Preview (default) or import the ТЗ items of the roadmap file as a lead, and link the
+    imported tickets to them. Production runs it inside the api container with the file on stdin
+    (--file -), so no API token is needed."""
+    try:
+        report, username = asyncio.run(_import_tz(file, as_username, apply))
+    except AppError as e:
+        raise _import_failure(e, "invalid_tz_file") from None
+    for line in _import_tz_lines(report, username):
         typer.echo(line)
 
 

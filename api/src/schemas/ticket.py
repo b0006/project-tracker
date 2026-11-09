@@ -29,6 +29,19 @@ _LABELS_DESCRIPTION = (
     "they break these limits, as long as the list gets no longer than 20 or than it already is."
 )
 
+# A ТЗ item code exactly as the client sent it (Phase 5.3 D-10), like `TicketRefInput`: the raw
+# value reaches `core/tz_codes.normalise_code` in `ticket_service`, so 42 or true is
+# `invalid_tz_code`, never coerced to a string. The JSON schema still says string.
+TzCodeInput = Annotated[Any, WithJsonSchema({"type": "string"})]
+# A loose hard cap against oversized requests (422 `invalid_tz_refs`, see `main.py`); the real
+# limit, 30 distinct codes after normalising, is `ticket_service._resolve_tz_refs`.
+TZ_REFS_HARD_MAX = 200
+_TZ_REFS_DESCRIPTION = (
+    "ТЗ item codes like TZ-CHAT-03 (any case; duplicates merged), at most 30. The whole list "
+    "replaces the ticket's links. 422 `invalid_tz_code` for a value that is not a code, "
+    "`unknown_tz_items` (with `codes`) for codes no item has, `invalid_tz_refs` for too many."
+)
+
 
 def _clean_labels(v: list[str]) -> list[str]:
     """Trim, drop blanks, dedupe (keeping order), then enforce the hard cap."""
@@ -103,6 +116,10 @@ class TicketCreate(TicketBase):
     # The roadmap phase the ticket starts in (Phase 5.2 D-05); 422 `unknown_phases` if none has
     # this id.
     phase_id: int | None = None
+    # The ТЗ items the ticket implements (Phase 5.3 D-10); one TZ_CHANGE after the CREATE.
+    tz_refs: list[TzCodeInput] = Field(
+        default_factory=list, max_length=TZ_REFS_HARD_MAX, description=_TZ_REFS_DESCRIPTION
+    )
 
 
 class TicketPatch(BaseModel):
@@ -126,6 +143,11 @@ class TicketPatch(BaseModel):
     # The roadmap phase (Phase 5.2 D-05): null takes the ticket out of its phase; an id no phase
     # has is 422 `unknown_phases` with `ids`.
     phase_id: int | None = None
+    # The ТЗ items (Phase 5.3 D-10): the whole list replaces the links, [] clears them, absent
+    # leaves them; optional but not nullable, like the fields above. One TZ_CHANGE per change.
+    tz_refs: list[TzCodeInput] = Field(
+        default=None, max_length=TZ_REFS_HARD_MAX, description=_TZ_REFS_DESCRIPTION
+    )
 
     @field_validator("area")
     @classmethod
@@ -186,6 +208,16 @@ class PhaseRef(BaseModel):
     title: str
 
 
+class TicketTzItem(BaseModel):
+    """A ТЗ item the ticket implements (Phase 5.3 D-10). Defined here, not in `schemas/tz.py`, so
+    the import runs one way, as for `PhaseRef`. `status` is the item's lead-set status."""
+
+    code: str
+    section: str
+    text: str
+    status: str
+
+
 class TicketResponse(BaseModel):
     id: int
     key: str  # `UL-{id}`, derived (D-01, D-03)
@@ -217,6 +249,12 @@ class TicketResponse(BaseModel):
     # The roadmap phase (Phase 5.2 D-05), or null. Its `num` is the current one, so a renumber
     # shows at once. One phase index query per response.
     phase: PhaseRef | None = None
+    # The ТЗ codes the ticket implements, in spec order (Phase 5.3 D-10), on every row; [] when
+    # none. One ticket_tz_links query per response.
+    tz_refs: list[str] = []
+    # The same items with their section, text and status, on single-ticket answers (GET, PATCH,
+    # create); list rows keep it empty.
+    tz_items: list[TicketTzItem] = []
 
 
 class TicketListResponse(BaseModel):

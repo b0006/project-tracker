@@ -155,11 +155,13 @@ export const rtkApi = createApi({
   // the generated docs tag; 'Doc' (one page, id = its path), 'DocTree', 'DocHistory' and
   // 'DocComments' are the per-surface tags `entities/Doc` provides. 'roadmap' is the generated
   // roadmap tag; 'Roadmap' (the overview), 'Phase' (one phase, id = its number) and 'PhaseList'
-  // (the phase lists) are the per-surface tags `entities/Phase` provides. 'Wip' (the WIP snapshot
-  // behind the board counters) and 'TeamSettings' (the runtime WIP limits, overrides and their
-  // history behind the Team page control) are provided by `entities/Wip`. 'daily' is the generated
-  // daily tag; 'Daily' (today's form, a day's posts and a history) is the per-surface tag
-  // `entities/Daily` provides.
+  // (the phase lists) are the per-surface tags `entities/Phase` provides. 'tz' is the generated
+  // ТЗ tag (nothing provides it); 'TzOverview' (the coverage overview) and 'TzItems' (the item
+  // lists and single items) are the per-surface tags `entities/TzItem` provides. 'Wip' (the WIP
+  // snapshot behind the board counters) and 'TeamSettings' (the runtime WIP limits, overrides and
+  // their history behind the Team page control) are provided by `entities/Wip`. 'daily' is the
+  // generated daily tag; 'Daily' (today's form, a day's posts and a history) is the per-surface
+  // tag `entities/Daily` provides.
   tagTypes: [
     'User',
     'Ticket',
@@ -189,6 +191,9 @@ export const rtkApi = createApi({
     'Roadmap',
     'Phase',
     'PhaseList',
+    'tz',
+    'TzOverview',
+    'TzItems',
     'Wip',
     'TeamSettings',
     'daily',

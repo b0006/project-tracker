@@ -5,7 +5,7 @@ import { Provider } from 'react-redux'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { authReducer, setUser, type User } from '@/entities/User'
-import type { PhaseRow, RoadmapResponse } from '@/entities/Phase'
+import type { ImportReport, PhaseRow, RoadmapResponse } from '@/entities/Phase'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { APP_NAME } from '@/shared/const/app'
 import { RoadmapOverview } from '@/widgets/RoadmapOverview'
@@ -111,13 +111,24 @@ const makeStore = (role: 'lead' | 'member' = 'member') => {
   return store
 }
 
-// `replies` answer GET /roadmap in turn; the last one repeats.
-const renderPage = (replies: Reply | Reply[] = roadmap(), role: 'lead' | 'member' = 'member') => {
+// `replies` answer GET /roadmap in turn; the last one repeats. `imports` answer
+// POST /roadmap/import the same way.
+const renderPage = (
+  replies: Reply | Reply[] = roadmap(),
+  role: 'lead' | 'member' = 'member',
+  imports: ImportReport[] = [],
+) => {
   const queue = Array.isArray(replies) ? [...replies] : [replies]
+  const importQueue = [...imports]
   const store = makeStore(role)
   fetchMock.mockImplementation(async (input: unknown) => {
-    const path = new URL((input as Request).url).pathname.replace(/^\/api\/v1/, '')
+    const req = input as Request
+    const path = new URL(req.url).pathname.replace(/^\/api\/v1/, '')
     requests.push(path)
+    if (path === '/roadmap/import' && req.method === 'POST' && importQueue.length > 0) {
+      const reply = importQueue.length > 1 ? importQueue.shift()! : importQueue[0]
+      return json(200, reply)
+    }
     if (path === '/roadmap') {
       const reply = queue.length > 1 ? queue.shift()! : queue[0]
       if (reply === 'pending') return new Promise<Response>(() => {})
@@ -358,6 +369,49 @@ describe('RoadmapPage: Import roadmap (lead, D-15)', () => {
       'Import roadmap',
       'New phase',
     ])
+  })
+
+  it('keeps the result open when the first import fills an empty roadmap', async () => {
+    const counts = (create = 0) => ({ create, unchanged: 0, differs: 0 })
+    const preview: ImportReport = {
+      applied: false,
+      phases: counts(2),
+      backlog: counts(0),
+      links_add: 0,
+      tickets: { create: 3, create_todo: 3, create_backlog: 0, exists: 0, deleted_skipped: 0 },
+      phase_rows: [],
+      ticket_rows: [],
+      warnings: [],
+      created_keys: null,
+    }
+    const applied: ImportReport = {
+      ...preview,
+      applied: true,
+      created_keys: { first: 'UL-1', last: 'UL-3' },
+    }
+    // Empty at first; the refetch after the apply returns the imported phases.
+    renderPage([EMPTY, roadmap()], 'lead', [preview, applied])
+    const empty = (await screen.findByText('No roadmap yet')).closest('.ant-empty') as HTMLElement
+    fireEvent.click(within(empty).getByRole('button', { name: /Import roadmap/ }))
+    const dialog = await screen.findByRole('dialog')
+
+    const content = JSON.stringify({ phases: [{ num: '1', title: 'Основа — вход' }], backlog: [] })
+    const file = new File([content], 'slack-analog-roadmap.json', { type: 'application/json' })
+    Object.defineProperty(file, 'text', { value: () => Promise.resolve(content) })
+    const input = dialog.querySelector('input[type="file"]') as HTMLInputElement
+    fireEvent.change(input, { target: { files: [file] } })
+    await within(dialog).findByText('Preview')
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply import' }))
+    // The apply invalidates the roadmap: the page leaves its empty state…
+    await waitFor(() => expect(screen.queryByText('No roadmap yet')).toBeNull())
+    await waitFor(() => expect(requests.filter((p) => p === '/roadmap')).toHaveLength(2))
+    // …and the dialog still shows the result with the created key range.
+    const open = await screen.findByRole('dialog')
+    expect(within(open).getByText('Roadmap imported')).toBeInTheDocument()
+    expect(within(open).getByRole('link', { name: 'UL-1' })).toHaveAttribute('href', '/tickets/UL-1')
+    expect(within(open).getByRole('link', { name: 'UL-3' })).toHaveAttribute('href', '/tickets/UL-3')
+    expect(within(open).getByRole('button', { name: 'Back to roadmap' })).toBeInTheDocument()
   })
 
   it('shows a member no Import roadmap, in the header or the empty state', async () => {

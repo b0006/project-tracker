@@ -21,6 +21,43 @@ function toQuery(params: TicketListParams): Record<string, string | number> {
   return out
 }
 
+/**
+ * What this client knows about its own writes to one ticket, per store (keyed by the store's
+ * dispatch, so test stores never share it): how many PATCHes started, the start number of the
+ * answer the cache holds, that answer, and when it arrived (on `clock`).
+ */
+interface TicketWrites {
+  started: number
+  writtenSeq: number
+  answer: Ticket | null
+  answerAt: number
+}
+
+/**
+ * One order for "a ticket read started" and "a PATCH answer arrived". A PATCH answer is stamped
+ * in `transformResponse`, before RTK Query dispatches its `fulfilled` action, so before that
+ * action's tag invalidation can start the refetch; a read is stamped when it starts. A read
+ * stamped after an answer was sent after the PATCH committed, so it read the server after it.
+ */
+let clock = 0
+const answeredAt = new WeakMap<Ticket, number>()
+
+const writesByStore = new WeakMap<object, Map<number, TicketWrites>>()
+
+const writesOf = (store: object, id: number): TicketWrites => {
+  let byId = writesByStore.get(store)
+  if (!byId) {
+    byId = new Map()
+    writesByStore.set(store, byId)
+  }
+  let writes = byId.get(id)
+  if (!writes) {
+    writes = { started: 0, writtenSeq: 0, answer: null, answerAt: 0 }
+    byId.set(id, writes)
+  }
+  return writes
+}
+
 export const ticketApi = rtkApi.injectEndpoints({
   endpoints: (b) => ({
     listTickets: b.query<TicketListResponse, TicketListParams>({
@@ -33,9 +70,43 @@ export const ticketApi = rtkApi.injectEndpoints({
             ]
           : [{ type: 'TicketList' as const, id: 'LIST' }],
     }),
+    // A read that was in flight when a PATCH answer for the same ticket arrived may have been
+    // read by the server before that PATCH, so it must not replace the answer: whole-list fields
+    // (ТЗ links, assignees) are edited from the cached ticket, and a stale list there would undo
+    // the last change on the next edit (ui-features CR-01). The answer goes back into the cache
+    // in the same microtask turn (no input can come in between). But that read may also have
+    // reached the server after the PATCH and hold a teammate's change, so a fresh read must
+    // follow. RTK's delayed invalidation does not promise one: a condition-refused query thunk
+    // (a hook subscribing to cached data) lowers its pending counter without having raised it, so
+    // the PATCH's invalidation can flush while this read is in flight, and its refetch of this
+    // entry is then refused (R3 WR-01). So the fresh read is started here, unless one is already
+    // running (RTK's own refetch, started when this read settled: newer than the answer too). A
+    // read that started after the answer arrived (that fresh read among them) is newer than the
+    // answer and stays, so a teammate's change it read is not dropped (R2 WR-01), and no loop
+    // follows: only an answer that arrives during a read starts another.
     getTicket: b.query<Ticket, number>({
       query: (id) => `/tickets/${id}`,
       providesTags: (_r, _e, id) => [{ type: 'Ticket', id }],
+      async onQueryStarted(id, { dispatch, getState, queryFulfilled }) {
+        const writes = writesOf(dispatch, id)
+        clock += 1
+        const startedAt = clock
+        try {
+          await queryFulfilled
+        } catch {
+          return
+        }
+        const { answer, answerAt } = writes
+        if (answer !== null && answerAt > startedAt) {
+          dispatch(ticketApi.util.updateQueryData('getTicket', id, () => answer))
+          // Settled and still cached: no read runs, and the entry was not dropped meanwhile.
+          if (ticketApi.endpoints.getTicket.select(id)(getState()).isSuccess) {
+            void dispatch(
+              ticketApi.endpoints.getTicket.initiate(id, { subscribe: false, forceRefetch: true }),
+            )
+          }
+        }
+      },
     }),
     // Creating or moving a ticket into IN_PROGRESS adds it to the active week (auto-add), so the
     // ticket writes also invalidate the generated 'cycles' queries. Every ticket write can also
@@ -43,6 +114,12 @@ export const ticketApi = rtkApi.injectEndpoints({
     // generated 'team' queries too (UI2-CR-01). A phase's progress counts its tickets by status,
     // and a ticket can move between phases, so every ticket write also refreshes the roadmap
     // overview, the phase lists and every cached phase ('Roadmap', 'PhaseList', 'Phase'; D-06).
+    // A ticket's status and its ТЗ links move the ТЗ suggestions and the coverage, so every ticket
+    // write also refreshes the ТЗ overview and item lists ('TzOverview', 'TzItems'; tag-type
+    // strings, so this entity imports no other; D-10, CONTEXT gate log i). A PATCH also refreshes
+    // the ticket's activity (`EVENTS-${id}`), so the timeline shows the change without a reload,
+    // and writes its answer into the cached ticket, so a quick second whole-list edit (Assignees,
+    // ТЗ links) builds on the first instead of the ticket the page had before it (Contract 6).
     // A ticket created in, moved through, assigned in or deleted from IN_PROGRESS / BLOCKED /
     // IN_REVIEW changes the WIP counts, so every write also invalidates 'Wip' (the board
     // counters, D-05, UI-SPEC U44).
@@ -56,18 +133,45 @@ export const ticketApi = rtkApi.injectEndpoints({
         'Roadmap',
         'PhaseList',
         'Phase',
+        'TzOverview',
+        'TzItems',
         'Wip',
       ],
     }),
-    // PATCH /tickets/{ref} answers the ticket plus the WIP limits it put someone over (D-06,
-    // 05.4-05); the write is saved either way. Hand-written, so the field is typed here.
+    // The answer goes into the cached ticket unless the answer of a PATCH started later (the
+    // ticket sidebar and the ТЗ card each have their own) is already there: an older answer may
+    // have been read before that later write, and a links-only change does not move `updated_at`,
+    // so start order is the only order the client has. PATCH /tickets/{ref} also answers the WIP
+    // limits it put someone over (D-06, 05.4-05); the write is saved either way. Hand-written, so
+    // the field is typed here.
     patchTicket: b.mutation<
       Ticket & { wip_warnings?: WipWarning[] },
       { id: number; patch: TicketPatchBody }
     >({
       query: ({ id, patch }) => ({ url: `/tickets/${id}`, method: 'PATCH', body: patch }),
+      transformResponse: (ticket: Ticket) => {
+        clock += 1
+        answeredAt.set(ticket, clock)
+        return ticket
+      },
+      async onQueryStarted({ id }, { dispatch, queryFulfilled }) {
+        const writes = writesOf(dispatch, id)
+        writes.started += 1
+        const mine = writes.started
+        try {
+          const { data } = await queryFulfilled
+          if (mine < writes.writtenSeq) return
+          writes.writtenSeq = mine
+          writes.answer = data
+          writes.answerAt = answeredAt.get(data) ?? clock
+          dispatch(ticketApi.util.updateQueryData('getTicket', id, () => data))
+        } catch {
+          // A failed PATCH writes nothing: the invalidation refetches the server's ticket.
+        }
+      },
       invalidatesTags: (_r, _e, { id }) => [
         { type: 'Ticket', id },
+        { type: 'Ticket', id: `EVENTS-${id}` },
         { type: 'TicketList', id: 'LIST' },
         { type: 'Dashboard', id: 'ME' },
         { type: 'Notification', id: 'LIST' },
@@ -76,6 +180,8 @@ export const ticketApi = rtkApi.injectEndpoints({
         'Roadmap',
         'PhaseList',
         'Phase',
+        'TzOverview',
+        'TzItems',
         'Wip',
       ],
     }),
@@ -91,6 +197,8 @@ export const ticketApi = rtkApi.injectEndpoints({
         'Roadmap',
         'PhaseList',
         'Phase',
+        'TzOverview',
+        'TzItems',
         'Wip',
       ],
     }),
@@ -105,6 +213,8 @@ export const ticketApi = rtkApi.injectEndpoints({
         'Roadmap',
         'PhaseList',
         'Phase',
+        'TzOverview',
+        'TzItems',
         'Wip',
       ],
     }),

@@ -8,6 +8,8 @@ export const addTagTypes = [
   "team",
   "roadmap",
   "reports",
+  "telegram",
+  "tz",
   "users",
 ] as const;
 const injectedRtkApi = api
@@ -446,6 +448,17 @@ const injectedRtkApi = api
         }),
         invalidatesTags: ["reports"],
       }),
+      postTeamReportTelegram: build.mutation<
+        PostTeamReportTelegramApiResponse,
+        PostTeamReportTelegramApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/reports/team/telegram`,
+          method: "POST",
+          body: queryArg.teamTelegramPostRequest,
+        }),
+        invalidatesTags: ["reports"],
+      }),
       saveReport: build.mutation<SaveReportApiResponse, SaveReportApiArg>({
         query: (queryArg) => ({
           url: `/reports/${queryArg.reportId}`,
@@ -523,6 +536,55 @@ const injectedRtkApi = api
         query: () => ({ url: `/team/status` }),
         providesTags: ["team"],
       }),
+      deleteTelegramLink: build.mutation<
+        DeleteTelegramLinkApiResponse,
+        DeleteTelegramLinkApiArg
+      >({
+        query: () => ({ url: `/telegram/link`, method: "DELETE" }),
+        invalidatesTags: ["telegram"],
+      }),
+      createTelegramLink: build.mutation<
+        CreateTelegramLinkApiResponse,
+        CreateTelegramLinkApiArg
+      >({
+        query: () => ({ url: `/telegram/link`, method: "POST" }),
+        invalidatesTags: ["telegram"],
+      }),
+      getTelegramMe: build.query<GetTelegramMeApiResponse, GetTelegramMeApiArg>(
+        {
+          query: () => ({ url: `/telegram/me` }),
+          providesTags: ["telegram"],
+        },
+      ),
+      setTelegramNotify: build.mutation<
+        SetTelegramNotifyApiResponse,
+        SetTelegramNotifyApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/telegram/notify`,
+          method: "PUT",
+          body: queryArg.telegramNotifyRequest,
+        }),
+        invalidatesTags: ["telegram"],
+      }),
+      deleteTeamChat: build.mutation<
+        DeleteTeamChatApiResponse,
+        DeleteTeamChatApiArg
+      >({
+        query: () => ({ url: `/telegram/team-chat`, method: "DELETE" }),
+        invalidatesTags: ["telegram"],
+      }),
+      getTeamChat: build.query<GetTeamChatApiResponse, GetTeamChatApiArg>({
+        query: () => ({ url: `/telegram/team-chat` }),
+        providesTags: ["telegram"],
+      }),
+      createTeamChatToken: build.mutation<
+        CreateTeamChatTokenApiResponse,
+        CreateTeamChatTokenApiArg
+      >({
+        query: () => ({ url: `/telegram/team-chat/token`, method: "POST" }),
+        invalidatesTags: ["telegram"],
+      }),
       getTicketDevelopment: build.query<
         GetTicketDevelopmentApiResponse,
         GetTicketDevelopmentApiArg
@@ -539,6 +601,53 @@ const injectedRtkApi = api
         }),
         invalidatesTags: ["cycles"],
       }),
+      getTzOverview: build.query<GetTzOverviewApiResponse, GetTzOverviewApiArg>(
+        {
+          query: (queryArg) => ({
+            url: `/tz`,
+            params: {
+              scope: queryArg.scope,
+            },
+          }),
+          providesTags: ["tz"],
+        },
+      ),
+      importTz: build.mutation<ImportTzApiResponse, ImportTzApiArg>({
+        query: (queryArg) => ({
+          url: `/tz/import`,
+          method: "POST",
+          body: queryArg.tzImportRequest,
+        }),
+        invalidatesTags: ["tz"],
+      }),
+      listTzItems: build.query<ListTzItemsApiResponse, ListTzItemsApiArg>({
+        query: (queryArg) => ({
+          url: `/tz/items`,
+          params: {
+            scope: queryArg.scope,
+            section: queryArg.section,
+            status: queryArg.status,
+            uncovered: queryArg.uncovered,
+            differs: queryArg.differs,
+            q: queryArg.q,
+          },
+        }),
+        providesTags: ["tz"],
+      }),
+      getTzItem: build.query<GetTzItemApiResponse, GetTzItemApiArg>({
+        query: (queryArg) => ({ url: `/tz/items/${queryArg.code}` }),
+        providesTags: ["tz"],
+      }),
+      updateTzItem: build.mutation<UpdateTzItemApiResponse, UpdateTzItemApiArg>(
+        {
+          query: (queryArg) => ({
+            url: `/tz/items/${queryArg.code}`,
+            method: "PATCH",
+            body: queryArg.tzItemPatch,
+          }),
+          invalidatesTags: ["tz"],
+        },
+      ),
       listUsers: build.query<ListUsersApiResponse, ListUsersApiArg>({
         query: () => ({ url: `/users` }),
         providesTags: ["users"],
@@ -882,6 +991,11 @@ export type CreateMissingDraftsApiResponse =
 export type CreateMissingDraftsApiArg = {
   createDraftsRequest: CreateDraftsRequest;
 };
+export type PostTeamReportTelegramApiResponse =
+  /** status 200 Successful Response */ TeamTelegramPostResponse;
+export type PostTeamReportTelegramApiArg = {
+  teamTelegramPostRequest: TeamTelegramPostRequest;
+};
 export type SaveReportApiResponse =
   /** status 200 Successful Response */ ReportResponse;
 export type SaveReportApiArg = {
@@ -925,6 +1039,27 @@ export type PatchTeamSettingsApiArg = {
 export type TeamStatusApiResponse =
   /** status 200 Successful Response */ TeamStatusResponse;
 export type TeamStatusApiArg = void;
+export type DeleteTelegramLinkApiResponse = unknown;
+export type DeleteTelegramLinkApiArg = void;
+export type CreateTelegramLinkApiResponse =
+  /** status 200 Successful Response */ TelegramLinkResponse;
+export type CreateTelegramLinkApiArg = void;
+export type GetTelegramMeApiResponse =
+  /** status 200 Successful Response */ TelegramMeResponse;
+export type GetTelegramMeApiArg = void;
+export type SetTelegramNotifyApiResponse =
+  /** status 200 Successful Response */ TelegramMeResponse;
+export type SetTelegramNotifyApiArg = {
+  telegramNotifyRequest: TelegramNotifyRequest;
+};
+export type DeleteTeamChatApiResponse = unknown;
+export type DeleteTeamChatApiArg = void;
+export type GetTeamChatApiResponse =
+  /** status 200 Successful Response */ TeamChatResponse;
+export type GetTeamChatApiArg = void;
+export type CreateTeamChatTokenApiResponse =
+  /** status 200 Successful Response */ TeamChatTokenResponse;
+export type CreateTeamChatTokenApiArg = void;
 export type GetTicketDevelopmentApiResponse =
   /** status 200 Successful Response */ DevelopmentResponse;
 export type GetTicketDevelopmentApiArg = {
@@ -936,6 +1071,39 @@ export type TakeTicketApiResponse =
 export type TakeTicketApiArg = {
   /** Ticket key like UL-42, or the bare number */
   ticketRef: string;
+};
+export type GetTzOverviewApiResponse =
+  /** status 200 Successful Response */ TzOverview;
+export type GetTzOverviewApiArg = {
+  scope?: "required" | "all";
+};
+export type ImportTzApiResponse =
+  /** status 200 Successful Response */ TzImportReport;
+export type ImportTzApiArg = {
+  tzImportRequest: TzImportRequest;
+};
+export type ListTzItemsApiResponse =
+  /** status 200 Successful Response */ TzItemList;
+export type ListTzItemsApiArg = {
+  scope?: "required" | "all";
+  /** A section code like CHAT, any case */
+  section?: string | null;
+  status?: ("NOT_STARTED" | "IN_PROGRESS" | "DONE" | "DROPPED") | null;
+  uncovered?: boolean;
+  differs?: boolean;
+  /** Matches the code or the text, any case */
+  q?: string | null;
+};
+export type GetTzItemApiResponse =
+  /** status 200 Successful Response */ TzItemRow;
+export type GetTzItemApiArg = {
+  code: string;
+};
+export type UpdateTzItemApiResponse =
+  /** status 200 Successful Response */ TzItemRow;
+export type UpdateTzItemApiArg = {
+  code: string;
+  tzItemPatch: TzItemPatch;
 };
 export type ListUsersApiResponse =
   /** status 200 Successful Response */ UserResponse[];
@@ -997,6 +1165,7 @@ export type UserResponse = {
   role: string;
   self_registered_at?: string | null;
   telegram_handle?: string | null;
+  telegram_linked?: boolean;
   username: string;
 };
 export type LoginResponse = {
@@ -1108,6 +1277,12 @@ export type PrSummary = {
   review: "none" | "review_required" | "approved" | "changes_requested";
   state: "open" | "draft" | "merged" | "closed";
 };
+export type TicketTzItem = {
+  code: string;
+  section: string;
+  status: string;
+  text: string;
+};
 export type TicketResponse = {
   added_mid_cycle?: boolean;
   area: string;
@@ -1130,6 +1305,8 @@ export type TicketResponse = {
   status: string;
   title: string;
   type: string;
+  tz_items?: TicketTzItem[];
+  tz_refs?: string[];
   updated_at: string;
 };
 export type CycleDetailResponse = {
@@ -1448,6 +1625,14 @@ export type QueueCounts = {
   failed: number;
   pending: number;
 };
+export type TelegramOutboxStatus = {
+  enabled: boolean;
+  failed_24h: number;
+  linked_users: number;
+  pending: number;
+  sent_24h: number;
+  team_chat_bound: boolean;
+};
 export type WorkerHealth = {
   age_seconds: number | null;
   last_tick_ok: boolean | null;
@@ -1458,6 +1643,7 @@ export type GithubStatusResponse = {
   org: string;
   queue: QueueCounts;
   sweep_configured: boolean;
+  telegram: TelegramOutboxStatus;
   token_configured: boolean;
   unmapped_count: number;
   webhook_configured: boolean;
@@ -1733,6 +1919,34 @@ export type CreateDraftsResponse = {
 export type CreateDraftsRequest = {
   cycle?: string;
 };
+export type TelegramPartPreview = {
+  chars: number;
+  text: string;
+};
+export type PostedInfo = {
+  chat_title?: string | null;
+  posted_at: string;
+  posted_by: string | null;
+};
+export type TeamTelegramPostResponse = {
+  applied: boolean;
+  binding_gen: number;
+  chat_title: string | null;
+  cycle_key: string;
+  expected: number;
+  parts?: TelegramPartPreview[];
+  posted?: PostedInfo | null;
+  queued?: number;
+  submitted: number;
+  text_sha256: string;
+  unknown_parts?: number[];
+};
+export type TeamTelegramPostRequest = {
+  binding_gen?: number | null;
+  confirm?: boolean;
+  cycle?: string;
+  text_sha256?: string | null;
+};
 export type ReportSaveRequest = {
   done: string;
   planned: string;
@@ -1968,6 +2182,45 @@ export type TeamStatusResponse = {
   today: string;
   wip: TeamWip;
 };
+export type TelegramLinkResponse = {
+  expires_at: string;
+  url: string;
+};
+export type QuietHours = {
+  end: string;
+  label: string;
+  start: string;
+  tz: string;
+};
+export type TelegramMeResponse = {
+  bot_username: string | null;
+  enabled: boolean;
+  handle_mismatch: boolean;
+  linked: boolean;
+  linked_at: string | null;
+  notify: boolean;
+  quiet_hours: QuietHours | null;
+  telegram_handle: string | null;
+  telegram_username: string | null;
+};
+export type TelegramNotifyRequest = {
+  enabled: boolean;
+};
+export type TeamChatResponse = {
+  bound: boolean;
+  bound_at: string | null;
+  bound_by: string | null;
+  broken: boolean;
+  chat_title: string | null;
+  enabled: boolean;
+  last_error: string | null;
+  thread: boolean;
+};
+export type TeamChatTokenResponse = {
+  command: string;
+  expires_at: string;
+  startgroup_url: string;
+};
 export type DevBranch = {
   author: GitAuthor;
   drives: boolean;
@@ -2034,8 +2287,108 @@ export type TicketWriteResponse = {
   status: string;
   title: string;
   type: string;
+  tz_items?: TicketTzItem[];
+  tz_refs?: string[];
   updated_at: string;
   wip_warnings?: WipWarning[];
+};
+export type TzStatusCounts = {
+  DONE: number;
+  DROPPED: number;
+  IN_PROGRESS: number;
+  NOT_STARTED: number;
+};
+export type TzCounts = {
+  by_status: TzStatusCounts;
+  done_pct: number;
+  dropped: number;
+  linked: number;
+  linked_pct: number;
+  total: number;
+};
+export type TzSectionRow = {
+  by_status: TzStatusCounts;
+  code: string;
+  done_pct: number;
+  dropped: number;
+  item_count: number;
+  linked: number;
+  linked_pct: number;
+  optional_count: number;
+  title: string;
+  total: number;
+};
+export type TzUncoveredRow = {
+  code: string;
+  optional: boolean;
+  section: string;
+  status: string;
+  text: string;
+};
+export type TzOverview = {
+  differs_count: number;
+  overall: TzCounts;
+  scope: string;
+  sections: TzSectionRow[];
+  uncovered: TzUncoveredRow[];
+};
+export type TzImportItemRow = {
+  action: "create" | "unchanged" | "differs";
+  code: string;
+  fields: string[];
+};
+export type TzImportItemCounts = {
+  create: number;
+  differs: number;
+  unchanged: number;
+};
+export type TzImportLinkSkip = {
+  code: string;
+  ticket_key: string;
+};
+export type TzImportLinkCounts = {
+  add: number;
+  already: number;
+  skipped_removed: number;
+};
+export type TzImportReport = {
+  applied: boolean;
+  item_rows: TzImportItemRow[];
+  items: TzImportItemCounts;
+  link_skips: TzImportLinkSkip[];
+  links: TzImportLinkCounts;
+  tickets_touched: number;
+  warnings: string[];
+};
+export type TzImportRequest = {
+  apply?: boolean;
+  document: object;
+};
+export type TzTicketRef = {
+  id: number;
+  key: string;
+  status: string;
+  title: string;
+};
+export type TzItemRow = {
+  code: string;
+  optional: boolean;
+  required: boolean;
+  section: string;
+  section_title: string;
+  spec_line: number | null;
+  status: string;
+  status_set_at: string | null;
+  suggested_status: string;
+  suggestion_differs: boolean;
+  text: string;
+  tickets: TzTicketRef[];
+};
+export type TzItemList = {
+  items: TzItemRow[];
+};
+export type TzItemPatch = {
+  status: "NOT_STARTED" | "IN_PROGRESS" | "DONE" | "DROPPED";
 };
 export type InviteResult = {
   reason?: string | null;
@@ -2069,6 +2422,7 @@ export type UserPatchResponse = {
   role: string;
   self_registered_at?: string | null;
   telegram_handle?: string | null;
+  telegram_linked?: boolean;
   username: string;
 };
 export type UserPatchRequest = {
@@ -2175,6 +2529,7 @@ export const {
   useGetTeamReportQuery,
   useLazyGetTeamReportQuery,
   useCreateMissingDraftsMutation,
+  usePostTeamReportTelegramMutation,
   useSaveReportMutation,
   useRegenerateReportMutation,
   useSubmitReportMutation,
@@ -2190,9 +2545,26 @@ export const {
   usePatchTeamSettingsMutation,
   useTeamStatusQuery,
   useLazyTeamStatusQuery,
+  useDeleteTelegramLinkMutation,
+  useCreateTelegramLinkMutation,
+  useGetTelegramMeQuery,
+  useLazyGetTelegramMeQuery,
+  useSetTelegramNotifyMutation,
+  useDeleteTeamChatMutation,
+  useGetTeamChatQuery,
+  useLazyGetTeamChatQuery,
+  useCreateTeamChatTokenMutation,
   useGetTicketDevelopmentQuery,
   useLazyGetTicketDevelopmentQuery,
   useTakeTicketMutation,
+  useGetTzOverviewQuery,
+  useLazyGetTzOverviewQuery,
+  useImportTzMutation,
+  useListTzItemsQuery,
+  useLazyListTzItemsQuery,
+  useGetTzItemQuery,
+  useLazyGetTzItemQuery,
+  useUpdateTzItemMutation,
   useListUsersQuery,
   useLazyListUsersQuery,
   useCreateUserMutation,

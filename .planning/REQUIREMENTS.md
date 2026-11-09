@@ -136,11 +136,11 @@ Cross-cutting rule for every requirement:
 
 ### Roadmap (Phase 5.2)
 
-- [ ] **RMAP-01**: Phases have a number (decimals allowed), a title "Theme — a, b, c", an area, a goal, success criteria, a status and `depends_on` / `blocks`; a 999.x backlog holds unscheduled work.
-- [ ] **RMAP-02**: Tickets can be assigned to a phase; a phase shows its tickets and progress.
-- [ ] **RMAP-03**: A lead-edited Roadmap page shows counts by status, open phases with dependencies and recently closed phases (modelled on project.affini.us).
-- [ ] **RMAP-04**: MCP `roadmap`, `list_phases` and `get_phase` return the same data.
-- [ ] **RMAP-05**: An idempotent importer loads `ulbitv/reports/slack-analog-roadmap.json` (15 phases, 118 tickets, 13 backlog).
+- [x] **RMAP-01**: Phases have a number (decimals allowed), a title "Theme — a, b, c", an area, a goal, success criteria, a status and `depends_on` / `blocks`; a 999.x backlog holds unscheduled work.
+- [x] **RMAP-02**: Tickets can be assigned to a phase; a phase shows its tickets and progress.
+- [x] **RMAP-03**: A lead-edited Roadmap page shows counts by status, open phases with dependencies and recently closed phases (modelled on project.affini.us).
+- [x] **RMAP-04**: MCP `roadmap`, `list_phases` and `get_phase` return the same data.
+- [x] **RMAP-05**: An idempotent importer loads `ulbitv/reports/slack-analog-roadmap.json` (15 phases, 118 tickets, 13 backlog).
 
 ### ТЗ Coverage (Phase 5.3)
 
@@ -160,7 +160,7 @@ Cross-cutting rule for every requirement:
 
 ### MCP & API
 
-- [x] **MCP-01**: Every v1 feature is available as REST endpoints and as flat, verb-named MCP tools (about 20–25 in total). Tools take human keys: `UL-42`, usernames, `2026-W46`, `spec:auth`. (Phase 5: 29 tools; ADR 0019 raised the cap to 30. Phase 5.2: 32 tools; ADR 0022 raised the cap to 36.)
+- [x] **MCP-01**: Every v1 feature is available as REST endpoints and as flat, verb-named MCP tools (about 20–25 in total). Tools take human keys: `UL-42`, usernames, `2026-W46`, `spec:auth`. (Phase 5: 29 tools; ADR 0019 raised the cap to 30. Phase 5.2: 32 tools; ADR 0022 raised the cap to 36. Phase 6: 33 tools (`post_team_report`, ADR 0023). Phase 5.3: 34 tools (under ADR 0022's cap of 36).)
 - [x] **MCP-02**: Bulk or irreversible MCP actions (plan cycle, close cycle, submit report, post report) require a preview or an explicit confirm step.
 - [x] **MCP-03**: Untrusted text (ticket bodies, PR titles, comments) is clearly delimited as data in MCP results. The MCP setup guide documents all tools.
 
@@ -292,11 +292,11 @@ Which phases cover which requirements. Updated during roadmap creation.
 | AUTH-PL-05 | Phase 5.1 | Complete |
 | AUTH-PL-06 | Phase 5.1 | Complete |
 | AUTH-PL-07 | Phase 5.1 | Complete |
-| RMAP-01 | Phase 5.2 | Pending |
-| RMAP-02 | Phase 5.2 | Pending |
-| RMAP-03 | Phase 5.2 | Pending |
-| RMAP-04 | Phase 5.2 | Pending |
-| RMAP-05 | Phase 5.2 | Pending |
+| RMAP-01 | Phase 5.2 | Complete |
+| RMAP-02 | Phase 5.2 | Complete |
+| RMAP-03 | Phase 5.2 | Complete |
+| RMAP-04 | Phase 5.2 | Complete |
+| RMAP-05 | Phase 5.2 | Complete |
 | TZ-01 | Phase 5.3 | Pending |
 | TZ-02 | Phase 5.3 | Pending |
 | TZ-03 | Phase 5.3 | Pending |

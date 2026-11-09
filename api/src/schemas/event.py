@@ -40,8 +40,8 @@ class NotificationResponse(BaseModel):
     # NULL for a notice with no ticket event behind it (`report_reminder`, D-06; `member_joined`,
     # D-21; `daily_reminder`, Phase 5.4 D-16); such a row carries `link` instead of `event`.
     event_id: int | None
-    # Why this user got it (D-21): mention | review_requested | assigned | watching |
-    # report_reminder | member_joined | daily_reminder.
+    # Why this user got it (D-21): mention | review_requested | blocked_on_you | assigned |
+    # watching | report_reminder | member_joined | daily_reminder.
     reason: str = "watching"
     read_at: datetime | None
     created_at: datetime

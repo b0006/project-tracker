@@ -49,7 +49,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 4: GitHub Automation and Background Worker** - One worker container, a scheduled Friday draft, a verified org webhook that drives ticket status from `UL-n`, a Development panel, and GitHub facts in the dashboard and report (completed 2026-11-08)
 - [x] **Phase 5: Team Docs and Architecture Space** - A Docs section with the pattern library, architecture and ADRs, lead-edited versioned pages, `get_conventions` over MCP, and product architecture linked to `spec:*` labels (completed 2026-11-08)
 - [x] **Phase 5.1: Sign-in and Registration** (INSERTED) - Username/email + password sign-in with an email-link alternative that also replaces forgot-password (Resend), and self-registration at the fixed link `/group12`, gated by GitHub org membership, with email confirmation (active at once, the leads notified)
-- [ ] **Phase 5.2: Roadmap** (INSERTED) - Phases with dependencies and a 999.x backlog, tickets assigned to phases, a lead-edited Roadmap page, MCP roadmap tools, and an importer for the Slack-analog roadmap
+- [x] **Phase 5.2: Roadmap** (INSERTED) - Phases with dependencies and a 999.x backlog, tickets assigned to phases, a lead-edited Roadmap page, MCP roadmap tools, and an importer for the Slack-analog roadmap
 - [ ] **Phase 5.3: ТЗ Coverage** (INSERTED) - ТЗ items with stable IDs imported from the spec, statuses with suggestions from linked tickets, ticket ↔ ТЗ links and a coverage page
 - [ ] **Phase 5.4: WIP Limits and Async Daily** (INSERTED) - Soft WIP warnings (never blocking) and an async Progress / Blocker / Help daily that feeds stuck flags and the Friday report
 - [ ] **Phase 6: Telegram Notifications** - Deep-link account linking, "needs you" DMs, and one-click posting of the team report to the chat, never breaking the bell
@@ -504,7 +504,21 @@ Plans:
   4. MCP has `roadmap`, `list_phases` and `get_phase`.
   5. An importer loads `ulbitv/reports/slack-analog-roadmap.json` (15 phases, 118 tickets, 13 backlog items) idempotently.
 
-**Plans**: TBD
+**Plans**: 11 plans (11 waves, executed serially on `lane-b/5.2-roadmap`)
+
+- [x] 05.2-01-PLAN.md — tracer: migration 0016, models, `phase_nums`, read model, GET /roadmap, GET/POST /phases
+- [x] 05.2-02-PLAN.md — lead edits: PATCH with revision / `stale_phase`, renumber, loop check, DELETE with `phase_has_tickets`
+- [x] 05.2-03-PLAN.md — tickets in phases: `phase_id`, `PHASE_CHANGE`, `?phase=`, MCP `phase` argument
+- [x] 05.2-04-PLAN.md — importer: strict model, preview/apply, `POST /roadmap/import`, CLI `import-roadmap --as`, D-18a test on the real file
+- [x] 05.2-05-PLAN.md — UI tracer: `entities/Phase`, lazy RoadmapPage, tiles and open phases
+- [x] 05.2-06-PLAN.md — sidebar item, readiness / blocks / progress, recently closed, backlog
+- [x] 05.2-07-PLAN.md — PhasePage and PhaseDetail, lead status Select and Delete, error copy
+- [x] 05.2-08-PLAN.md — the lead's phase editor
+- [x] 05.2-09-PLAN.md — ticket Phase field, PHASE_CHANGE activity line, Import roadmap dialog
+- [x] 05.2-10-PLAN.md — MCP `roadmap` / `list_phases` / `get_phase`, name lock, MCP-SETUP, ADR 0022
+- [x] 05.2-11-PLAN.md — ARCHITECTURE, CLAUDE.md, MIGRATIONS, CHANGELOG, MCP-01 note, rebase/renumber list
+
+**Completed:** 2026-11-09 — merged to main and deployed (release 20261108-234046-a8bbb62, alembic 0016); 3 code-review rounds (R3 0 critical / 0 warning); security 40/40, threats_open 0; verification 9/9; UAT 8/8 locally on the real file (one bug found and fixed in a9903ce). Lead-pending: deploy the fix, production import, live look (05.2-UAT.md).
 **UI hint**: yes
 **Notes**:
 
@@ -524,11 +538,38 @@ Plans:
   4. A ТЗ page shows coverage per section and overall (%), and an "uncovered" list.
   5. MCP `tz_coverage` returns the same data.
 
-**Plans**: TBD
+**Plans:** 9/9 plans executed in 5 waves (sequential on `lane-b/5.3-tz`; merged with main after Phase 6 as migration 0018, no new ADR, MCP 34/36)
+
+Plans:
+**Wave 1**
+
+- [x] 05.3-01-PLAN.md — migration 0018 (tz_items, ticket_tz_links, tz_link_imports), the code and section rules, the `tz_service` read model and the lead's status over REST (tracer)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
+- [x] 05.3-02-PLAN.md — `tz_refs` on ticket create/patch/bulk and the MCP ticket tools, one `TZ_CHANGE` per change, `tz_items` on ticket answers
+- [x] 05.3-03-PLAN.md — MCP `tz_coverage` (read-only), the name lock, the Russian guide, the server instructions
+- [x] 05.3-04-PLAN.md — the `/tz` page: sidebar item, tiles, Sections, Uncovered, the Required / All switch, page states
+
+**Wave 3** *(blocked on Wave 2 completion)*
+
+- [x] 05.3-05-PLAN.md — the importer: `POST /tz/import`, the shared body reader, CLI `import-tz --file <path|-> --as <lead> [--apply]`
+- [x] 05.3-06-PLAN.md — the Items card with URL filters and `?item=`, the lead's status Select and Accept suggestion
+- [x] 05.3-07-PLAN.md — the ticket page ТЗ card, the `TZ_CHANGE` activity line, the error copy, the ticket cache tags
+
+**Wave 4** *(blocked on Wave 3 completion)*
+
+- [x] 05.3-08-PLAN.md — the lead's Import ТЗ dialog
+
+**Wave 5** *(blocked on Wave 4 completion)*
+
+- [x] 05.3-09-PLAN.md — docs close-out (ARCHITECTURE flow, CLAUDE.md, MIGRATIONS, CHANGELOG, MCP-01 note, the production `import-tz` command in deploy/README.md)
+
 **UI hint**: yes
 **Notes**:
 
 - Lane B, after 5.2.
+- On main 2026-11-09 after Phase 6; deploy, live UAT (05.3-UAT.md) and the production ТЗ import wait for the combined release after 5.4.
 
 ### Phase 5.4: WIP Limits and Async Daily (INSERTED)
 
@@ -563,9 +604,26 @@ Plans:
   3. The lead previews the team Friday report and posts it to the team chat with one click, from the UI or with an explicit confirm over MCP. A long report arrives as cleanly split messages.
   4. If Telegram is unreachable or a user has blocked the bot, every tracker action still succeeds and the in-app bell still receives every notification.
 
-**Plans**: TBD
+**Plans:** 15/15 plans executed in 8 waves (sequential on `lane-a/6-telegram`; merged with main as migration 0017, ADR 0023, MCP 33/36)
+
+Plans:
+- [x] 06-01-PLAN.md — schema: migration 0016→0017 (users columns, `telegram_link_tokens`, `telegram_state`, `outbound_telegram`, `notifications` AUTOINCREMENT), models, settings
+- [x] 06-02-PLAN.md — tracer: `TelegramClient`, the worker poll step, `/start TOKEN` binds on the next tick
+- [x] 06-03-PLAN.md — `blocked_on_you` on the GitHub assignee notices, the `review_requested` producer, bell tags
+- [x] 06-04-PLAN.md — production guard on `TELEGRAM_API_BASE`, warn-only token check on deploy, env example, prune
+- [x] 06-05-PLAN.md — `/telegram/me`, link, unlink, notify; `/stop`, help, blocked bot, 409, idle offset reset
+- [x] 06-06-PLAN.md — Settings → Telegram card
+- [x] 06-07-PLAN.md — fan-out from the bell (A1 filter), formatter, digest sender
+- [x] 06-08-PLAN.md — team-chat binding (startgroup, `/bindchat@bot`, topics, supergroup migration, broken state)
+- [x] 06-09-PLAN.md — quiet hours, interval, every send outcome, leases; TG-04 isolation and token-leak suites
+- [x] 06-10-PLAN.md — Team chat line and Connect modal (UI)
+- [x] 06-11-PLAN.md — report splitter, `POST /reports/team/telegram` preview/confirm, team-report sender
+- [x] 06-12-PLAN.md — MCP `post_team_report`, Russian MCP guide, CLI `telegram-test`
+- [x] 06-13-PLAN.md — Post to team chat button and preview modal
+- [x] 06-14-PLAN.md — `/github` Telegram line, `telegram_linked` on users
+- [x] 06-15-PLAN.md — ADR, ARCHITECTURE, CLAUDE.md, MIGRATIONS, CHANGELOG, runbook "Telegram"; merge and UAT checklists
 **UI hint**: no
-**Research flag**: yes. Run `/gsd-plan-phase 6 --research-phase` to settle:
+**Research flag**: settled in `06-RESEARCH.md`. The questions were:
 
 - whether «Еженедельные отчёты» is a group, a supergroup topic or a channel (thread id or admin rights);
 - group privacy mode;
@@ -583,7 +641,7 @@ Plans:
 ## Progress
 
 **Execution Order:**
-Phases 1 → 5 executed in order. After Phase 5, two lanes: Lane A 5.1 → 6 (its own worktree branch, in parallel); Lane B 5.2 → 5.3 → 5.4 (on `main`). Merges and deploys go one at a time, coordinated by the main session.
+Phases 1 → 5 executed in order. After Phase 5, lanes: Lane A 5.1 → 6 (its own worktree branch, in parallel); Lane B 5.2 → 5.3; Lane C 5.4. Merges and deploys go one at a time, coordinated by the main session (order: 5.1, 5.2, 6, then 5.3 and 5.4; 6, 5.3 and 5.4 ship in one deploy).
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
@@ -593,7 +651,7 @@ Phases 1 → 5 executed in order. After Phase 5, two lanes: Lane A 5.1 → 6 (it
 | 4. GitHub Automation and Background Worker | 24/24 | Complete    | 2026-11-08 |
 | 5. Team Docs and Architecture Space | 14/14 | Complete    | 2026-11-08 |
 | 5.1. Sign-in and Registration | 21/21 | Complete    | 2026-11-08 |
-| 5.2. Roadmap | 0/TBD | Not started | - |
-| 5.3. ТЗ Coverage | 0/TBD | Not started | - |
+| 5.2. Roadmap | 11/11 | Complete    | 2026-11-09 |
+| 5.3. ТЗ Coverage | 9/9 | On main, deploy pending | - |
 | 5.4. WIP Limits and Async Daily | 0/TBD | Not started | - |
-| 6. Telegram Notifications | 0/TBD | Not started | - |
+| 6. Telegram Notifications | 15/15 | On main, deploy pending | - |

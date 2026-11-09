@@ -1,0 +1,16 @@
+/* Section titles are buttons drawn in text colors (UI-SPEC Color: accent 3, the 5.2 U7 rule), so
+   the underline is the cue on hover and keyboard focus. Inline styles cannot express :hover. */
+.tz-section-title {
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  text-decoration: none;
+}
+.tz-section-title:hover,
+.tz-section-title:focus-visible {
+  text-decoration: underline;
+}

@@ -674,6 +674,10 @@ class TeamReport:
     expected: int
     missing: list[MissingRow]
     team_text: str
+    # The structured text (A9): `team_text` is `render_team_text(header, blocks)`, and the
+    # Telegram splitter takes these two, never a re-parse of `team_text`.
+    header: str = ""
+    blocks: list[str] = field(default_factory=list)
 
 
 def _roster_order(user: User) -> tuple[str, int]:
@@ -734,9 +738,8 @@ async def team_report(
     ]
     blocks = [latest[u.id].rendered_text for u in roster + leads if u.id in latest]
     first_day, last_day = first_last_day(cycle.iso_year, cycle.iso_week)
-    team_text = report_format.render_team_text(
-        report_format.team_header(cycle.key, first_day, last_day), blocks
-    )
+    header = report_format.team_header(cycle.key, first_day, last_day)
+    team_text = report_format.render_team_text(header, blocks)
     return TeamReport(
         cycle=cycle,
         week=week,
@@ -745,6 +748,8 @@ async def team_report(
         expected=len(roster),
         missing=missing,
         team_text=team_text,
+        header=header,
+        blocks=blocks,
     )
 
 

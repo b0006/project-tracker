@@ -14,17 +14,14 @@ numbers (`/phases/5.2`, `/phases/999.10`) route as they are.
 
 from __future__ import annotations
 
-import json
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Path, Query, Request, Response, status
-from fastapi.exceptions import RequestValidationError
-from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...core.db import get_db
 from ...core.deps import get_current_user
-from ...core.errors import ForbiddenError, PayloadTooLargeError, UnprocessableError
+from ...core.errors import ForbiddenError
 from ...models import User
 from ...schemas import (
     ImportReport,
@@ -40,6 +37,7 @@ from ...schemas import (
 )
 from ...services import cycle_service, roadmap_service
 from ...services.authz import require_lead
+from . import import_body
 from .ticket_responses import tickets_to_responses
 
 router = APIRouter()
@@ -142,71 +140,27 @@ async def delete_phase(
 
 
 # The import body is read by hand (WR-04), so a member is refused before anything is read and a
-# large body is refused before it is held in memory or parsed: `Content-Length` first, then a
-# running count while streaming. The cap is the 2 MB file cap plus a little room for the
-# `{"document": …, "apply": …}` envelope; the service then measures the document itself against
-# the 2 MB cap (IN-04), so only the file counts there.
-MAX_IMPORT_REQUEST_BYTES = roadmap_service.MAX_DOCUMENT_BYTES + 4096
-# The real file nests 5 levels deep; anything far deeper is refused before any recursive walk.
-MAX_IMPORT_JSON_DEPTH = 32
-# IN-02 (round 2): this cap measures the request as sent (pretty-printed or not), so it says so;
-# the service's own message is about the document.
-_TOO_LARGE = (
-    f"The request is over {MAX_IMPORT_REQUEST_BYTES:,} bytes: the 2 MB roadmap file cap "
-    "(2,097,152 bytes) plus 4 KB for the request envelope. Send the file as compact JSON."
-)
-
-
-def _not_json(message: str) -> UnprocessableError:
-    return UnprocessableError(
-        "invalid_roadmap_file",
-        "This file doesn't match the roadmap format.",
-        extra={"errors": [{"path": "document", "message": message}]},
-    )
+# large body is refused before it is held in memory or parsed; the reader, its request cap and
+# its 413 wording are shared with the ТЗ import (`import_body.py`).
+_TOO_LARGE = import_body.request_too_large_detail("roadmap file cap")
 
 
 async def _read_import_body(request: Request) -> bytes:
-    declared = request.headers.get("content-length")
-    if declared is not None and declared.isdigit() and int(declared) > MAX_IMPORT_REQUEST_BYTES:
-        raise PayloadTooLargeError("payload_too_large", _TOO_LARGE)
-    buf = bytearray()
-    async for chunk in request.stream():
-        buf.extend(chunk)
-        if len(buf) > MAX_IMPORT_REQUEST_BYTES:
-            raise PayloadTooLargeError("payload_too_large", _TOO_LARGE)
-    return bytes(buf)
-
-
-def _too_deep(value: Any) -> bool:
-    """True when `value` nests deeper than `MAX_IMPORT_JSON_DEPTH` (an iterative walk)."""
-    stack = [(value, 1)]
-    while stack:
-        item, depth = stack.pop()
-        if depth > MAX_IMPORT_JSON_DEPTH:
-            return True
-        if isinstance(item, dict):
-            stack.extend((v, depth + 1) for v in item.values())
-        elif isinstance(item, list):
-            stack.extend((v, depth + 1) for v in item)
-    return False
+    return await import_body.read_capped_body(
+        request, max_bytes=import_body.MAX_IMPORT_REQUEST_BYTES, too_large_detail=_TOO_LARGE
+    )
 
 
 def _parse_import_body(raw: bytes) -> RoadmapImportRequest:
     """The request body as `RoadmapImportRequest`: not JSON, or nested too deep, is 422
     `invalid_roadmap_file`; a body without `document`, or a non-boolean `apply`, is 422
     `invalid_input` as FastAPI would answer."""
-    try:
-        body = json.loads(raw)
-    except (ValueError, RecursionError):  # bad JSON, bad UTF-8, or nesting the parser refuses
-        raise _not_json("The request body is not JSON.") from None
-    if _too_deep(body):
-        raise _not_json(f"The JSON nests deeper than {MAX_IMPORT_JSON_DEPTH} levels.")
-    try:
-        return RoadmapImportRequest.model_validate(body)
-    except ValidationError as e:
-        raise RequestValidationError(
-            [{**err, "loc": ("body", *err["loc"])} for err in e.errors(include_input=False)]
-        ) from None
+    return import_body.parse_import_envelope(
+        raw,
+        RoadmapImportRequest,
+        code="invalid_roadmap_file",
+        detail=roadmap_service.INVALID_FILE_DETAIL,
+    )
 
 
 @router.post(

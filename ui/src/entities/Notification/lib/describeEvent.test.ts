@@ -132,6 +132,9 @@ describe('describeEvent: GitHub (D-17, U28)', () => {
     [{ change: 'ci_changed', kind: 'pr', pr: 12, ci: 'success' }, 'PR #12: CI passed'],
     [{ change: 'ci_changed', kind: 'pr', pr: 12, ci: 'pending' }, 'PR #12: CI running'],
     [{ change: 'linked_manually', kind: 'pr', pr: 12 }, 'linked PR #12 by hand'],
+    // Phase 6 D-07: a PR review request to the mapped reviewer.
+    [{ change: 'review_requested', kind: 'pr', pr: 12 }, 'PR #12: review requested'],
+    [{ change: 'review_requested', kind: 'pr' }, 'GitHub update'],
     [{ change: 'something_new', kind: 'pr', pr: 12 }, 'GitHub update'],
     [{ change: 'ci_changed', kind: 'pr', pr: 12, ci: 'weird' }, 'GitHub update'],
     [{ change: 'linked', kind: 'pr' }, 'GitHub update'],
@@ -181,5 +184,66 @@ describe('describeEvent: PHASE_CHANGE (D-05, U28)', () => {
 
   it('has its own fallback kind word', () => {
     expect(KIND_LABEL.PHASE_CHANGE).toBe('phase change')
+  })
+})
+
+describe('describeEvent: TZ_CHANGE (D-10, U21)', () => {
+  it('reads one link, credited to the actor', () => {
+    expect(describeEvent(event('TZ_CHANGE', { added: ['TZ-CHAT-03'], removed: [] }), nameOf)).toEqual({
+      actor: 'Lena',
+      summary: 'linked TZ-CHAT-03',
+    })
+  })
+
+  it('reads two links, an unlink, and both at once', () => {
+    expect(summary('TZ_CHANGE', { added: ['TZ-CHAT-03', 'TZ-CHAT-04'], removed: [] })).toBe(
+      'linked TZ-CHAT-03, TZ-CHAT-04',
+    )
+    expect(summary('TZ_CHANGE', { added: [], removed: ['TZ-CHAT-05'] })).toBe(
+      'unlinked TZ-CHAT-05',
+    )
+    expect(summary('TZ_CHANGE', { added: ['TZ-CHAT-03'], removed: ['TZ-CHAT-05'] })).toBe(
+      'linked TZ-CHAT-03 and unlinked TZ-CHAT-05',
+    )
+  })
+
+  it('shows the first 3 codes on a side, then "and {m} more"', () => {
+    const added = ['TZ-BE-01', 'TZ-BE-02', 'TZ-BE-03', 'TZ-BE-04', 'TZ-BE-05', 'TZ-BE-06', 'TZ-BE-07']
+    expect(summary('TZ_CHANGE', { added, removed: [] })).toBe(
+      'linked TZ-BE-01, TZ-BE-02, TZ-BE-03 and 4 more',
+    )
+    expect(summary('TZ_CHANGE', { added: [], removed: added.slice(0, 3) })).toBe(
+      'unlinked TZ-BE-01, TZ-BE-02, TZ-BE-03',
+    )
+  })
+
+  it('joins two sides with "; " when one is cut short, so there is only one "and" a side', () => {
+    const many = ['TZ-BE-01', 'TZ-BE-02', 'TZ-BE-03', 'TZ-BE-04', 'TZ-BE-05', 'TZ-BE-06', 'TZ-BE-07']
+    expect(summary('TZ_CHANGE', { added: many, removed: ['TZ-BE-09'] })).toBe(
+      'linked TZ-BE-01, TZ-BE-02, TZ-BE-03 and 4 more; unlinked TZ-BE-09',
+    )
+    expect(summary('TZ_CHANGE', { added: ['TZ-BE-09'], removed: many.slice(0, 5) })).toBe(
+      'linked TZ-BE-09; unlinked TZ-BE-01, TZ-BE-02, TZ-BE-03 and 2 more',
+    )
+    // Three codes on each side are shown in full: one "and" between the sides.
+    expect(summary('TZ_CHANGE', { added: many.slice(0, 3), removed: ['TZ-BE-09'] })).toBe(
+      'linked TZ-BE-01, TZ-BE-02, TZ-BE-03 and unlinked TZ-BE-09',
+    )
+  })
+
+  it('falls back to the kind word for an empty or malformed payload', () => {
+    expect(summary('TZ_CHANGE', {})).toBe('ТЗ links')
+    expect(summary('TZ_CHANGE', { added: [], removed: [] })).toBe('ТЗ links')
+    expect(summary('TZ_CHANGE', { added: 'TZ-CHAT-03', removed: [] })).toBe('ТЗ links')
+    expect(summary('TZ_CHANGE', { added: [3], removed: [] })).toBe('ТЗ links')
+  })
+
+  it('a markup code stays a plain string (rendered as React text)', () => {
+    const code = '<img src=x onerror=alert(1)>'
+    expect(summary('TZ_CHANGE', { added: [code], removed: [] })).toBe(`linked ${code}`)
+  })
+
+  it('has its own fallback kind word', () => {
+    expect(KIND_LABEL.TZ_CHANGE).toBe('ТЗ links')
   })
 })

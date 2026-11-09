@@ -925,7 +925,7 @@ async def test_an_oversize_body_is_413_before_it_is_parsed(client: AsyncClient, 
         headers={**lead_auth, "Content-Type": "application/json"},
     )
     assert r.status_code == 413, r.text
-    assert route.MAX_IMPORT_REQUEST_BYTES < 2_097_152 + 8192
+    assert route.import_body.MAX_IMPORT_REQUEST_BYTES < 2_097_152 + 8192
 
 
 async def test_a_lead_whose_row_is_gone_after_the_upload_is_403(
@@ -999,6 +999,21 @@ async def test_a_body_without_document_or_with_a_bad_apply_is_invalid_input(
     assert r.status_code == 422, r.text
     assert r.json()["code"] == "invalid_input"
     assert r.json()["errors"][0]["loc"][0] == "body"
+
+
+@pytest.mark.parametrize("apply", ["yes", "true", "on", "1", 1])
+async def test_an_apply_that_is_not_a_json_boolean_is_refused_and_writes_nothing(
+    client: AsyncClient, lead_auth, apply
+):
+    """WR-01 (5.3 api-surface): `apply` is strict, so a lax `"yes"` or `1` is 422
+    `invalid_input`, never an apply of the real file."""
+    before = await _table_counts()
+    r = await client.post(
+        f"{BASE}/roadmap/import", json={"document": _doc(), "apply": apply}, headers=lead_auth
+    )
+    assert r.status_code == 422, r.text
+    assert r.json()["code"] == "invalid_input"
+    assert await _table_counts() == before
 
 
 def test_the_openapi_contract_still_types_the_import_body():
@@ -1191,6 +1206,16 @@ def test_cli_refuses_a_missing_or_non_json_file(tmp_path: Path):
     assert r.returncode == 1, r.stdout + r.stderr
     assert "(code: invalid_roadmap_file)" in r.stderr
     assert "{not json" not in r.stderr
+
+
+def test_cli_accepts_a_file_with_a_utf8_bom(tmp_path: Path):
+    """IN-03 (5.3 api-surface): a BOM-prefixed file imports, as it does over REST."""
+    db = _cli_db(tmp_path)
+    bom = db / "bom.json"
+    bom.write_bytes(b"\xef\xbb\xbf" + FIXTURE.read_bytes())
+    r = _import_cli(db, "--file", str(bom), "--as", "boss")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "Preview only" in r.stdout
 
 
 def test_cli_refuses_an_oversize_or_too_deep_file_without_a_traceback(tmp_path: Path):

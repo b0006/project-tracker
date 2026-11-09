@@ -6,14 +6,20 @@
 - the MCP package never imports the REST layer (`src.api` or a relative `..api`); both adapters
   call the same services instead;
 - only `event_logger` and `notification_service` build `Notification` rows, and the event-less
-  reasons `notify_user` accepts are exactly the ones the notifications CHECK allows (D-21).
+  reasons `notify_user` accepts are exactly the ones the notifications CHECK allows (D-21);
+- only the worker imports the Telegram client (`integrations.telegram_client`, TG-04), the two
+  bell writers import nothing Telegram (D-05), and `integrations.telegram_format` is pure.
+- only `ticket_service` writes `ticket_tz_links` (Phase 5.3).
 """
 
 from __future__ import annotations
 
 import ast
 import importlib.util
+import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -80,6 +86,111 @@ def test_mcp_never_imports_the_rest_layer(path: Path):
 
 # Every non-test module of the app, for the event/notification writer rule below.
 APP_FILES = sorted(p for p in SRC.rglob("*.py") if "tests" not in p.relative_to(SRC).parts)
+
+
+def _imported_modules(tree: ast.AST, path: Path) -> list[tuple[int, list[str]]]:
+    """(line, module path relative to `src/`) of every import in `tree`, relative ones resolved;
+    `from pkg import name` also yields `pkg.name` (it may be a module). Imports from outside the
+    app keep their full dotted path."""
+    package = list(path.relative_to(SRC).parent.parts)
+    found: list[tuple[int, list[str]]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                parts = alias.name.split(".")
+                found.append((node.lineno, parts[1:] if parts[0] == "src" else ["<ext>", *parts]))
+        elif isinstance(node, ast.ImportFrom):
+            module = node.module.split(".") if node.module else []
+            if node.level == 0:
+                if module[:1] != ["src"]:
+                    found.append((node.lineno, ["<ext>", *module]))
+                    continue
+                base = module[1:]
+            else:
+                base = [*package[: len(package) - (node.level - 1)], *module]
+            found.append((node.lineno, base))
+            found.extend((node.lineno, [*base, a.name]) for a in node.names)
+    return found
+
+
+TELEGRAM_CLIENT = ["integrations", "telegram_client"]
+
+
+@pytest.mark.parametrize("path", APP_FILES, ids=_rel)
+def test_only_the_worker_imports_the_telegram_client(path: Path):
+    """TG-04 layering: the Bot API client (and with it the token) lives only in the worker; a
+    request path, a service or MCP can never call Telegram."""
+    rel = path.relative_to(SRC).parts
+    if rel[:1] == ("worker",) or list(rel) == ["integrations", "telegram_client.py"]:
+        return
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    bad = [line for line, mod in _imported_modules(tree, path) if mod[:2] == TELEGRAM_CLIENT]
+    assert not bad, f"{_rel(path)} imports integrations.telegram_client at lines {bad}"
+
+
+def test_the_api_processes_never_load_the_telegram_client_even_transitively():
+    """deploy IN-03: the api imports a few worker modules (runners, scheduler, health, jobs), so
+    the per-file rule above cannot see a client import that arrives through one of them. Load
+    every api entry point in a fresh interpreter and check the client module never loaded."""
+    probe = (
+        "import sys\n"
+        "import src.main, src.mcp_server.server, src.cli\n"
+        "loaded = sorted(m for m in sys.modules if m.startswith('src.'))\n"
+        "assert 'src.integrations.telegram_client' not in sys.modules, loaded\n"
+        "assert 'src.worker.telegram' not in sys.modules, loaded\n"
+        "assert 'src.worker.telegram_outbox' not in sys.modules, loaded\n"
+        "print('ok')\n"
+    )
+    r = subprocess.run(
+        [sys.executable, "-c", probe],
+        cwd=SRC.parent,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        env={**os.environ, "TELEGRAM_BOT_TOKEN": ""},
+    )
+    assert r.returncode == 0 and r.stdout.strip() == "ok", r.stderr[-2000:]
+
+
+def test_the_telegram_client_rule_sees_the_worker():
+    users = [
+        p
+        for p in APP_FILES
+        if any(
+            mod[:2] == TELEGRAM_CLIENT
+            for _, mod in _imported_modules(ast.parse(p.read_text(encoding="utf-8")), p)
+        )
+    ]
+    assert users, "nothing imports telegram_client: the rule checks nothing"
+    assert all(p.relative_to(SRC).parts[0] == "worker" for p in users)
+    assert SRC / "worker" / "loop.py" in users
+
+
+@pytest.mark.parametrize("name", ["event_logger.py", "notification_service.py"])
+def test_the_bell_writers_import_nothing_telegram(name: str):
+    """D-05: the bell is the source and knows nothing of Telegram; the fan-out reads it."""
+    path = SRC / "services" / name
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    bad = [
+        (line, ".".join(mod))
+        for line, mod in _imported_modules(tree, path)
+        if any("telegram" in part for part in mod)
+    ]
+    assert not bad, f"services/{name} imports Telegram modules: {bad}"
+
+
+def test_telegram_format_is_pure():
+    """`integrations/telegram_format.py` imports nothing from the app (only the stdlib)."""
+    path = SRC / "integrations" / "telegram_format.py"
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    mods = _imported_modules(tree, path)
+    assert mods, "telegram_format imports nothing at all: the rule checks nothing"
+    bad = [(line, ".".join(mod)) for line, mod in mods if mod[:1] != ["<ext>"]]
+    assert not bad, f"telegram_format imports from the app: {bad}"
+    allowed = {"__future__", "html", "re", "dataclasses"}
+    assert {mod[1] for _, mod in mods} <= allowed
+
+
 WRITER = SRC / "services" / "event_logger.py"
 # The one other Notification writer: event-less bell notices such as the report reminder (D-06).
 # It may build Notification rows only, never ActivityEvent rows.
@@ -175,3 +286,128 @@ def test_the_model_check_is_the_flow_migration_check():
     spec.loader.exec_module(migration)
     assert migration._NOTIFICATIONS_CHECK == _EVENTLESS_CHECK
     assert _model_check_text() == migration._CHECK_DAILY
+
+
+# ── ТЗ links: only `ticket_service` writes `ticket_tz_links` (Phase 5.3, IN-07) ──
+
+TZ_LINK_WRITER = SRC / "services" / "ticket_service.py"
+_SQL_WRITE = re.compile(
+    r"\b(insert\s+(or\s+\w+\s+)?into|replace\s+into|delete\s+from|update)\s+\"?ticket_tz_links\b",
+    re.IGNORECASE,
+)
+
+
+_TZ_LINK = ("TicketTzLink", "ticket_tz_links")
+_WRITE_WORDS = ("insert", "update", "delete")
+
+
+def _mentions_tz_link(node: ast.AST) -> bool:
+    text = ast.unparse(node)
+    return any(word in text for word in _TZ_LINK)
+
+
+def _tz_link_writes(tree: ast.AST) -> list[int]:
+    """Line numbers that write `ticket_tz_links`:
+    - a `TicketTzLink(...)` row;
+    - a call whose name has insert, update or delete in it (`insert`, an aliased
+      `sqlite_insert`, `bulk_insert_mappings`, ...) with `TicketTzLink` or its table in an
+      argument or in the receiver (`TicketTzLink.__table__.delete()`);
+    - in a module that names `TicketTzLink` at all, a session's `delete(obj)` (`await
+      db.delete(link)`), since the object's type is not visible here (R2 IN-04);
+    - a SQL string that names the table after INSERT INTO, REPLACE INTO, DELETE FROM or UPDATE.
+    """
+    lines = _constructs(tree, {"TicketTzLink"})
+    names_the_model = any(
+        (isinstance(node, ast.Name) and node.id == "TicketTzLink")
+        or (isinstance(node, ast.alias) and node.name == "TicketTzLink")
+        for node in ast.walk(tree)
+    )
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            f = node.func
+            name = (
+                f.id
+                if isinstance(f, ast.Name)
+                else f.attr
+                if isinstance(f, ast.Attribute)
+                else None
+            )
+            if name is None or not any(word in name.lower() for word in _WRITE_WORDS):
+                continue
+            receiver = f.value if isinstance(f, ast.Attribute) else None
+            on_the_model = any(
+                _mentions_tz_link(a) for a in [*node.args, *(k.value for k in node.keywords)]
+            ) or (receiver is not None and _mentions_tz_link(receiver))
+            session_delete = (
+                names_the_model
+                and name == "delete"
+                and receiver is not None
+                and len(node.args) == 1
+                and not node.keywords
+            )
+            if on_the_model or session_delete:
+                lines.append(node.lineno)
+        elif (
+            isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and _SQL_WRITE.search(node.value)
+        ):
+            lines.append(node.lineno)
+    return sorted(set(lines))
+
+
+_TZ_LINK_WRITE_FORMS = {
+    "row": "db.add(TicketTzLink(ticket_id=1, tz_item_id=2))",
+    "insert": "await db.execute(insert(TicketTzLink).values(ticket_id=1))",
+    "aliased-insert": (
+        "from sqlalchemy.dialects.sqlite import insert as sqlite_insert\n"
+        "await db.execute(sqlite_insert(TicketTzLink).values(ticket_id=1))"
+    ),
+    "update": "await db.execute(sa.update(TicketTzLink).values(tz_item_id=3))",
+    "delete": "await db.execute(delete(TicketTzLink).where(TicketTzLink.ticket_id == 1))",
+    "table-insert": "await db.execute(TicketTzLink.__table__.insert().values(ticket_id=1))",
+    "table-delete": "await db.execute(TicketTzLink.__table__.delete())",
+    "bulk": "db.bulk_insert_mappings(TicketTzLink, [{'ticket_id': 1}])",
+    "session-delete": (
+        "from ..models import TicketTzLink\n"
+        "link = await db.get(TicketTzLink, (1, 2))\n"
+        "await db.delete(link)"
+    ),
+    "sql": "await db.execute(text('DELETE FROM ticket_tz_links WHERE ticket_id = 1'))",
+}
+
+
+@pytest.mark.parametrize("source", _TZ_LINK_WRITE_FORMS.values(), ids=_TZ_LINK_WRITE_FORMS)
+def test_the_tz_link_rule_catches_every_write_form(source: str):
+    """R2 IN-04: each form of a `ticket_tz_links` write the codebase uses elsewhere is caught."""
+    assert _tz_link_writes(ast.parse(source)), source
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "await db.execute(select(TicketTzLink.tz_item_id).where(TicketTzLink.ticket_id == 1))",
+        "await db.delete(ticket)",  # a module that never names TicketTzLink
+        "await ticket_service.update_ticket(db, actor=a, ticket=t, patch={'tz_refs': refs})",
+    ],
+    ids=["read", "other-delete", "through-ticket-service"],
+)
+def test_the_tz_link_rule_lets_reads_and_other_writes_pass(source: str):
+    assert not _tz_link_writes(ast.parse(source)), source
+
+
+@pytest.mark.parametrize("path", APP_FILES, ids=_rel)
+def test_only_ticket_service_writes_tz_links(path: Path):
+    """CLAUDE.md invariant (ТЗ): links change only through `ticket_service` (`create_ticket` /
+    `update_ticket` with `tz_refs`), which logs exactly one `TZ_CHANGE` per change; nothing else
+    writes `ticket_tz_links`, the importer included (it calls `update_ticket`)."""
+    if path == TZ_LINK_WRITER:
+        return
+    bad = _tz_link_writes(ast.parse(path.read_text(encoding="utf-8")))
+    assert not bad, f"{_rel(path)} writes ticket_tz_links at lines {bad}"
+
+
+def test_the_tz_link_rule_sees_the_writer():
+    assert TZ_LINK_WRITER in APP_FILES
+    lines = _tz_link_writes(ast.parse(TZ_LINK_WRITER.read_text(encoding="utf-8")))
+    assert len(lines) >= 2, "ticket_service no longer builds or deletes TicketTzLink rows"

@@ -378,6 +378,26 @@ def reviewer_entries(
     ]
 
 
+def new_reviewers(reviewers: Iterable[ActorRef], previous: Iterable[Any]) -> list[ActorRef]:
+    """The snapshot's requested reviewers who are not in the stored `requested_reviewers_json`
+    (the same numeric id, else the same login ignoring case, is already requested), in the
+    snapshot's order. Bots are left out. Pure; the `review_requested` diff (A16)."""
+    ids: set[Any] = set()
+    logins: set[str] = set()
+    for entry in previous:
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("id") is not None:
+            ids.add(entry["id"])
+        if isinstance(entry.get("login"), str):
+            logins.add(entry["login"].lower())
+    return [
+        r
+        for r in reviewers
+        if not r.is_bot and r.github_id not in ids and r.login.lower() not in logins
+    ]
+
+
 def _iso(value: datetime | None) -> str | None:
     return value.astimezone(UTC).isoformat() if value is not None else None
 
@@ -499,20 +519,30 @@ async def _git_link_event(
     actor: Actor,
     payload: dict[str, Any],
     notify_assignees: bool = False,
+    recipients: dict[int, str] | None = None,
 ) -> None:
-    """One GIT_LINK event. `notify_assignees` sends it to the ticket's assignees only (reason
-    `watching`, the actor excluded); otherwise nobody is notified (D-17)."""
+    """One GIT_LINK event, written through `log_event` (the only Notification writer).
+
+    `notify_assignees` sends it to the ticket's assignees only, reason `blocked_on_you`: every
+    such caller is a D-17 notice (CI turning `failure`, a review turning `changes_requested`),
+    D-07. `recipients` (`{user_id: reason}`) sends it to exactly those people instead (the
+    `review_requested` producer). Otherwise nobody is notified. The actor is always excluded.
+    """
     ticket = await db.get(Ticket, ticket_id)
     if ticket is None:
         return
-    only = {u.id: "watching" for u in ticket.assignees or []} if notify_assignees else None
+    only: dict[int, str] | None = None
+    if recipients is not None:
+        only = dict(recipients)
+    elif notify_assignees:
+        only = {u.id: "blocked_on_you" for u in ticket.assignees or []}
     await log_event(
         db,
         ticket=ticket,
         actor_id=actor.id if isinstance(actor, User) else None,
         kind="GIT_LINK",
         payload={k: v for k, v in payload.items() if v is not None},
-        notify=notify_assignees,
+        notify=only is not None,
         only_recipients=only,
     )
 
@@ -566,6 +596,11 @@ async def apply_pr_snapshot(
 ) -> dict[int, bool]:
     """Upsert the PR's link on every existing ticket it names, delete the rows of tickets it no
     longer names, write the GIT_LINK events, then recompute those tickets.
+
+    A reviewer this snapshot requests who is not in the ticket's stored (or sibling's)
+    `requested_reviewers_json` is newly asked: while the PR is open, each linked ticket gets one
+    `review_requested` GIT_LINK to the mapped teammates among them (D-07, A16, A17), so a replay
+    or an equal-second redelivery stays silent and a request recovered by reconcile notifies.
 
     `source` labels a link created now (`webhook`, or `reconcile` for a refetch; an existing
     row keeps its first source). `event_extra` is merged into every STATUS_CHANGE this causes
@@ -634,6 +669,7 @@ async def apply_pr_snapshot(
     new_links: list[int] = []
     seed: list[CiFact] | None = None  # CI already received for the new head, read once (WR-01)
     ci_seeded: list[tuple[int, str]] = []
+    requested: dict[int, list[ActorRef]] = {}  # reviewers this snapshot newly asks, per ticket
     for ticket_id in sorted(tickets):
         prev = by_ticket.get(ticket_id)
         drives = ticket_id in drive
@@ -683,6 +719,13 @@ async def apply_pr_snapshot(
                 ci_state = ci_state_for(checks)
         if ci_state != base_ci:
             ci_seeded.append((ticket_id, ci_state))
+
+        asked = new_reviewers(
+            snap.requested_reviewers,
+            (base.requested_reviewers_json or []) if base is not None else [],
+        )
+        if asked:
+            requested[ticket_id] = asked
 
         values: dict[str, Any] = {
             "ticket_id": ticket_id,
@@ -767,6 +810,8 @@ async def apply_pr_snapshot(
             payload={"change": "ci_changed", **base_payload, "ci": ci_state},
             notify_assignees=ci_state == "failure",
         )
+    if requested and snap.state == "open":  # A17: a closed or merged PR asks nobody
+        await _review_requested_events(db, requested, actor=actor, payload=base_payload)
 
     extra = {
         "source": "github",
@@ -780,6 +825,45 @@ async def apply_pr_snapshot(
         db, [*applied, *(r.ticket_id for r in gone)], actor=actor, extra=extra, closed_now=applied
     )
     return applied
+
+
+async def _review_requested_events(
+    db: AsyncSession,
+    requested: dict[int, list[ActorRef]],
+    *,
+    actor: Actor,
+    payload: dict[str, Any],
+) -> None:
+    """One `review_requested` GIT_LINK per ticket, to the newly requested reviewers who are
+    active teammates and nobody else (D-07, A16). Reviewers are mapped read-only with the
+    `_authors` rule (`_match_accounts`): never `resolve_actor`, so a reviewer's login can
+    neither bind an id nor queue an unmapped account (T-06-05). The system user, deactivated
+    users and unmapped accounts are skipped; team requests never reach `requested_reviewers`.
+    A ticket whose only mapped reviewer is the actor (the PR author) gets no event."""
+    refs = list(
+        {(r.github_id, r.login.lower()): r for rs in requested.values() for r in rs}.values()
+    )
+    users = await _match_accounts(db, [(r.github_id, r.login) for r in refs])
+    mapped = {
+        (r.github_id, r.login.lower()): u.id
+        for r, u in zip(refs, users, strict=True)
+        if u is not None and u.is_active
+    }
+    actor_id = actor.id if isinstance(actor, User) else None
+    for ticket_id in sorted(requested):
+        recipients = {
+            uid: "review_requested"
+            for r in requested[ticket_id]
+            if (uid := mapped.get((r.github_id, r.login.lower()))) is not None and uid != actor_id
+        }
+        if recipients:
+            await _git_link_event(
+                db,
+                ticket_id,
+                actor=actor,
+                payload={"change": "review_requested", **payload},
+                recipients=recipients,
+            )
 
 
 # ── Manual links (MCP `link_pr`, D-25) ───────────────────────────────────────────────────────
@@ -1565,12 +1649,16 @@ def branch_url(repo: str, ref: str) -> str:
     return f"{_GITHUB}/{quote(repo, safe='/')}/tree/{quote(ref, safe='/')}"
 
 
-async def _authors(db: AsyncSession, links: Sequence[TicketGitLink]) -> dict[int, GitAuthor]:
-    """The mapped teammate behind each link's GitHub account, in one users query: a user whose
-    bound `github_user_id` is the account's id, else one whose `github_login` matches
-    case-insensitively and is not bound to another id. The system user is never matched."""
-    ids = {link.author_github_id for link in links if link.author_github_id is not None}
-    logins = {link.author_login.lower() for link in links if link.author_login}
+async def _match_accounts(
+    db: AsyncSession, accounts: Sequence[tuple[int | None, str | None]]
+) -> list[User | None]:
+    """The mapped teammate behind each GitHub account `(numeric id, login)`, in one users query
+    and in the input order: a user whose bound `github_user_id` is the account's id, else one
+    whose `github_login` matches case-insensitively and is not bound to another id. The system
+    user is never matched. Read-only: binds nothing and captures nothing (unlike
+    `resolve_actor`). Inactive users are matched; callers that must skip them do."""
+    ids = {gid for gid, _ in accounts if gid is not None}
+    logins = {login.lower() for _, login in accounts if login}
     users: list[User] = []
     if ids or logins:
         conditions = []
@@ -1588,9 +1676,8 @@ async def _authors(db: AsyncSession, links: Sequence[TicketGitLink]) -> dict[int
         if u.github_login:
             by_login.setdefault(u.github_login.lower(), u)
 
-    out: dict[int, GitAuthor] = {}
-    for link in links:
-        gid, login = link.author_github_id, link.author_login
+    out: list[User | None] = []
+    for gid, login in accounts:
         user = by_id.get(gid) if gid is not None else None
         if user is None and login:
             held = by_login.get(login.lower())
@@ -1598,12 +1685,23 @@ async def _authors(db: AsyncSession, links: Sequence[TicketGitLink]) -> dict[int
                 held.github_user_id is None or gid is None or held.github_user_id == gid
             ):
                 user = held
-        out[link.id] = GitAuthor(
-            login=login,
+        out.append(user)
+    return out
+
+
+async def _authors(db: AsyncSession, links: Sequence[TicketGitLink]) -> dict[int, GitAuthor]:
+    """The mapped teammate behind each link's GitHub account (`_match_accounts`)."""
+    users = await _match_accounts(
+        db, [(link.author_github_id, link.author_login) for link in links]
+    )
+    return {
+        link.id: GitAuthor(
+            login=link.author_login,
             user_id=user.id if user is not None else None,
             name=user.name if user is not None else None,
         )
-    return out
+        for link, user in zip(links, users, strict=True)
+    }
 
 
 async def development(db: AsyncSession, ticket: Ticket) -> DevelopmentView:

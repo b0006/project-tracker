@@ -13,15 +13,19 @@ class Notification(Base):
     # A NULL event is a server notice with no ticket behind it. Three event-less reasons exist:
     # the Friday report reminder (D-06 as amended, migration 0012), `member_joined`, the leads'
     # bell notice that someone registered themselves (D-21, migration 0015), and
-    # `daily_reminder`, the 13:00 nudge to post today's daily (D-16, the flow migration
+    # `daily_reminder`, the 13:00 nudge to post today's daily (Phase 5.4 D-16, the flow migration
     # `*_daily.py`). `notification_service.notify_user` refuses any other reason, so app code can
     # never trip this. Name and text must match the flow migration's `_CHECK_DAILY` exactly.
+    # AUTOINCREMENT (Phase 6, A2, migration 0017): ids are never reused, even after the top row is
+    # deleted, so the Telegram fan-out watermark over notifications.id is exact (the flow
+    # migration's rebuild keeps it).
     __table_args__ = (
         CheckConstraint(
             "event_id IS NOT NULL OR reason IN ('report_reminder', 'member_joined', "
             "'daily_reminder')",
             name="ck_notifications_event_or_reminder",
         ),
+        {"sqlite_autoincrement": True},
     )
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)

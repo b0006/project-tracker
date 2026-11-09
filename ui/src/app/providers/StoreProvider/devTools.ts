@@ -3,7 +3,10 @@ import type { DevToolsEnhancerOptions } from '@reduxjs/toolkit'
 // Fields that carry a secret anywhere in an action or in the state tree: RTK Query thunk actions
 // keep the request in `meta.arg.originalArgs` and the response in `payload`, so the login and
 // change-password passwords, the temporary passwords and the access / API tokens would all be
-// recorded in the DevTools history otherwise.
+// recorded in the DevTools history otherwise. The Telegram one-time credentials ride in `url`
+// (`POST /telegram/link`: `t.me/<bot>?start=<token>`), `startgroup_url` and `command`
+// (`/bindchat <token>`, `POST /telegram/team-chat/token`); a plain `url` elsewhere (a PR link) is
+// redacted too, which costs a development tool nothing (review round 1 WR-05).
 const SECRET_KEYS = new Set([
   'password',
   'current_password',
@@ -11,6 +14,9 @@ const SECRET_KEYS = new Set([
   'temporary_password',
   'access_token',
   'token',
+  'url',
+  'startgroup_url',
+  'command',
 ])
 
 export const REDACTED = '[redacted]'

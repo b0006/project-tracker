@@ -96,7 +96,7 @@
   },
   {
     "name": "docs/ARCHITECTURE.md",
-    "markdown": "# Architecture: Project Tracker\n\n## Components\n\n## Data model\n\n## Request flows\n\n### 1. UI → nginx → REST (with the forced-change gate and the `tv` check)\n\n### 2. REST mutation → service → `log_event`\n\n### 3. MCP → `ApiTokenVerifier` → `_actor` → tool → service\n\n### 4. Attachment upload and download\n\n### 5. CSP report\n\n### 6. GitHub webhook → inbox → worker → recompute\n\n### 7. Lazy cycle lifecycle\n\n### 8. Planning, taking and auto-add\n\n### 9. Friday report\n\n### 10. Team status and my work\n\n### 11. Scheduled jobs\n\n### 12. Resync and the delivery sweep\n\n### 13. Friday reminder\n\n### 14. Docs sync\n\n### 15. Reading, searching and linking docs\n\n### 16. Sign-in by password or email link\n\n### 17. Mail outbox\n\n### 18. Registration at `/group12` and email confirmation\n\n### 19. The lead's one-time sign-in link\n\n### 20. Roadmap import\n\n### 21. WIP limits and warnings\n\n### 22. Async daily, stuck feed, report hints and the reminder\n\n## Deploy topology\n\n## Rules every phase keeps\n\n## Security model\n\n## Known gaps\n\n## Deviations\n",
+    "markdown": "# Architecture: Project Tracker\n\n## Components\n\n## Data model\n\n## Request flows\n\n### 1. UI → nginx → REST (with the forced-change gate and the `tv` check)\n\n### 2. REST mutation → service → `log_event`\n\n### 3. MCP → `ApiTokenVerifier` → `_actor` → tool → service\n\n### 4. Attachment upload and download\n\n### 5. CSP report\n\n### 6. GitHub webhook → inbox → worker → recompute\n\n### 7. Lazy cycle lifecycle\n\n### 8. Planning, taking and auto-add\n\n### 9. Friday report\n\n### 10. Team status and my work\n\n### 11. Scheduled jobs\n\n### 12. Resync and the delivery sweep\n\n### 13. Friday reminder\n\n### 14. Docs sync\n\n### 15. Reading, searching and linking docs\n\n### 16. Sign-in by password or email link\n\n### 17. Mail outbox\n\n### 18. Registration at `/group12` and email confirmation\n\n### 19. The lead's one-time sign-in link\n\n### 20. Roadmap import\n\n### 21. Telegram linking\n\n### 22. Telegram DMs from the bell\n\n### 23. Posting the team report to Telegram\n\n### 24. ТЗ import and coverage\n\n### 25. WIP limits and warnings\n\n### 26. Async daily, stuck feed, report hints and the reminder\n\n## Deploy topology\n\n## Rules every phase keeps\n\n## Security model\n\n## Known gaps\n\n## Deviations\n",
     "anchors": [
       "architecture-project-tracker",
       "components",
@@ -122,8 +122,12 @@
       "18-registration-at-group12-and-email-confirmation",
       "19-the-leads-one-time-sign-in-link",
       "20-roadmap-import",
-      "21-wip-limits-and-warnings",
-      "22-async-daily-stuck-feed-report-hints-and-the-reminder",
+      "21-telegram-linking",
+      "22-telegram-dms-from-the-bell",
+      "23-posting-the-team-report-to-telegram",
+      "24-тз-import-and-coverage",
+      "25-wip-limits-and-warnings",
+      "26-async-daily-stuck-feed-report-hints-and-the-reminder",
       "deploy-topology",
       "rules-every-phase-keeps",
       "security-model",
@@ -133,7 +137,7 @@
   },
   {
     "name": "_docs/MCP-SETUP.md",
-    "markdown": "# Подключение трекера к AI-ассистенту (MCP)\n\n## 1. Получите личный токен\n\n## 2. Выберите клиент\n\n### Cline (VS Code)\n\n### Roo Code / Kilo Code (VS Code)\n\n### OpenCode (терминал)\n\n### Zed\n\n### Claude Code (только для тех, у кого есть легальный доступ)\n\n### SourceCraft Code Assistant / GigaCode\n\n## 3. Проверка\n\n## Ключи задач\n\n## Циклы\n\n## GitHub\n\n## Документация\n\n## Роадмап\n\n## Дейли\n\n## Инструменты\n\n### Чтение (можно автоподтверждать)\n\n### Изменения (подтверждайте вручную)\n\n## Предпросмотр и подтверждение\n\n## Пятничный отчёт\n\n## Недоверенный текст\n\n## Примеры запросов\n\n## Правила\n",
+    "markdown": "# Подключение трекера к AI-ассистенту (MCP)\n\n## 1. Получите личный токен\n\n## 2. Выберите клиент\n\n### Cline (VS Code)\n\n### Roo Code / Kilo Code (VS Code)\n\n### OpenCode (терминал)\n\n### Zed\n\n### Claude Code (только для тех, у кого есть легальный доступ)\n\n### SourceCraft Code Assistant / GigaCode\n\n## 3. Проверка\n\n## Ключи задач\n\n## Циклы\n\n## GitHub\n\n## Документация\n\n## Роадмап\n\n## ТЗ\n\n## Дейли\n\n## Инструменты\n\n### Чтение (можно автоподтверждать)\n\n### Изменения (подтверждайте вручную)\n\n## Предпросмотр и подтверждение\n\n## Пятничный отчёт\n\n## Недоверенный текст\n\n## Примеры запросов\n\n## Правила\n",
     "anchors": [
       "подключение-трекера-к-ai-ассистенту-mcp",
       "1-получите-личный-токен",
@@ -150,6 +154,7 @@
       "github",
       "документация",
       "роадмап",
+      "тз",
       "дейли",
       "инструменты",
       "чтение-можно-автоподтверждать",
@@ -404,7 +409,18 @@
     ]
   },
   {
-    "name": "docs/adr/0023-soft-wip-limits-async-daily.md",
+    "name": "docs/adr/0023-telegram-notifications.md",
+    "markdown": "## Context\n\n## Options considered\n\n## Decision\n\n## Consequences\n\n## Follow-ups\n",
+    "anchors": [
+      "context",
+      "options-considered",
+      "decision",
+      "consequences",
+      "follow-ups"
+    ]
+  },
+  {
+    "name": "docs/adr/0024-soft-wip-limits-async-daily.md",
     "markdown": "## Context\n\n## Options considered\n\n## Decision\n\n## Consequences\n\n## Follow-ups\n",
     "anchors": [
       "context",

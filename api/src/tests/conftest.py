@@ -185,6 +185,10 @@ async def _truncate(_init_db):
             "attachments",
             "comments",
             "ticket_assignees",
+            # Phase 5.3: the ТЗ links reference tickets, ticket_imports and tz_items, so they go
+            # first; tz_items goes after phases and before users (status_set_by, created_by).
+            "tz_link_imports",
+            "ticket_tz_links",
             "ticket_imports",  # Phase 5.2: before tickets (FK ON DELETE SET NULL)
             "tickets",
             # Phase 5.2: after tickets (tickets.phase_id references phases), edges and the
@@ -192,12 +196,16 @@ async def _truncate(_init_db):
             "phase_imports",
             "phase_links",
             "phases",
+            "tz_items",
             "ticket_key_watermark",  # CR-GAP-01: the next create re-seeds it from MAX(tickets.id)
             "cycles",
             "api_tokens",
             "revoked_refresh_tokens",
             "auth_links",  # Phase 5.1: sign-in links and the mail outbox, before users
             "outbound_emails",
+            "outbound_telegram",  # Phase 6: the Telegram outbox, tokens and state, before users
+            "telegram_link_tokens",
+            "telegram_state",
             # Phase 5.4: the lead's WIP settings, history and overrides, before users (FKs).
             "team_settings_changes",
             "team_settings_overrides",
@@ -213,7 +221,7 @@ async def _truncate(_init_db):
         await conn.execute(sa_text("DELETE FROM comments_fts"))
         await conn.execute(sa_text("DELETE FROM doc_sections_fts"))
         await conn.execute(sa_text("DELETE FROM doc_sections_stem_fts"))
-        # The AUTOINCREMENT tables (phases, phase_imports) keep their counters here.
+        # The AUTOINCREMENT tables (phases, phase_imports, tz_items) keep their counters here.
         await conn.execute(sa_text("DELETE FROM sqlite_sequence"))
         await conn.execute(sa_text("PRAGMA foreign_keys=ON"))
     yield

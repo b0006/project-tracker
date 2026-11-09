@@ -9,12 +9,13 @@ env.py, the CLI and the MCP server alike. Development, CI and the OpenAPI export
 from __future__ import annotations
 
 import re
-from datetime import time
+from datetime import time, timedelta
 from pathlib import Path
 from typing import Literal, Self
 from zoneinfo import ZoneInfo
 
 from pydantic import Field, field_validator, model_validator
+from pydantic_core import PydanticUseDefault
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from .wip import BLOCKED_EXTRA_RANGE, PERSON_LIMIT_RANGE, REVIEW_LIMIT_RANGE
@@ -28,6 +29,14 @@ _HOOK_REPO_SCOPE_RE = re.compile(r"repo:[A-Za-z0-9-]{1,39}/(?!\.\.?$)[A-Za-z0-9.
 _HOOK_ID_RE = re.compile(r"[0-9]{1,20}")
 # A 24-hour wall-clock time, two digits each: `13:00`, `09:30`, `00:00` to `23:59`.
 _HH_MM_RE = re.compile(r"([01][0-9]|2[0-3]):[0-5][0-9]")
+# `H-H` or `HH-HH` start and end hours of the Telegram quiet window in TEAM_TZ (Phase 6, D-11).
+_QUIET_HOURS_RE = re.compile(r"([0-9]{1,2})-([0-9]{1,2})")
+# The only Bot API root production may use (A27): the token travels in the request path.
+_TELEGRAM_API_BASE = "https://api.telegram.org"
+# The mail outbox and the Telegram step budgets together at most (outbox WR-07): the mail step
+# may overrun its deadline by one 10 s send, and inbox, cycle, the jobs' start and the 5 s tick
+# sleep come on top, all under the 60 s heartbeat (`worker/health.py`).
+STEP_BUDGETS_MAX_SECONDS = 40.0
 
 
 class Settings(BaseSettings):
@@ -214,8 +223,36 @@ class Settings(BaseSettings):
     EMAIL_LOGIN_LINK_RESERVE: int = Field(20, ge=0, le=10000)
     # Wall time one outbox drain may take in all (WR-02): no new row is claimed past it, so a
     # slow provider cannot push the tick past the 60 s heartbeat. Each send is also cut off at
-    # the Resend client's 10 s timeout as a whole, not per connect/read phase.
-    OUTBOX_STEP_DEADLINE_SECONDS: float = Field(20.0, gt=0, le=55)
+    # the Resend client's 10 s timeout as a whole, not per connect/read phase. At most 28: with
+    # the Telegram step's 12 s minimum it must stay within STEP_BUDGETS_MAX_SECONDS (the sum rule
+    # below, which holds with Telegram off too; R2-IN-02).
+    OUTBOX_STEP_DEADLINE_SECONDS: float = Field(20.0, gt=0, le=28)
+
+    # --- Telegram (Phase 6, D-26) ---
+    # The bot token from @BotFather. Optional: without it the worker skips every Telegram step
+    # (the fan-out still advances its watermark, so turning it on later replays nothing) and
+    # production starts anyway. It travels only in the request path of the worker's Bot API
+    # client and is never logged, stored or echoed (no validator message includes it).
+    TELEGRAM_BOT_TOKEN: str = ""
+    # Bot API root: the test seam (the fake Bot API in tests). Production refuses any other root
+    # (A27, `_production_guard`): the token is part of every request path.
+    TELEGRAM_API_BASE: str = _TELEGRAM_API_BASE
+    # Quiet window for DMs in TEAM_TZ as start-end hours (`22-09`, across midnight); a DM due
+    # inside it waits for the window's end (D-11). Empty turns quiet hours off.
+    TELEGRAM_QUIET_HOURS: str = "22-09"
+    # A chat gets at most one DM (a digest) per this many seconds (D-10).
+    TELEGRAM_DM_MIN_INTERVAL_SECONDS: int = Field(60, ge=1, le=3600)
+    # Bell notices older than this at fan-out never become DMs, so an outage floods nobody (A28:
+    # seconds or ISO 8601 in the env).
+    TELEGRAM_DM_MAX_AGE: timedelta = timedelta(hours=6)
+    # Messages the Telegram outbox sends per worker tick at most (D-09).
+    TELEGRAM_SENDS_PER_TICK: int = Field(10, ge=1, le=50)
+    # Wall time the Telegram steps (poll and sends together, A22) may take per tick. The sender
+    # claims a message only while a whole 10 s send still fits, hence at least 12. Together with
+    # OUTBOX_STEP_DEADLINE_SECONDS it must stay within STEP_BUDGETS_MAX_SECONDS (outbox WR-07).
+    TELEGRAM_STEP_DEADLINE_SECONDS: float = Field(15.0, ge=12, le=28)
+    # Visible-text budget of one message in UTF-16 units, under Telegram's 4096 (A11).
+    TELEGRAM_TEXT_BUDGET: int = Field(4000, ge=500, le=4096)
 
     @field_validator("EMAIL_BACKEND", mode="before")
     @classmethod
@@ -248,6 +285,57 @@ class Settings(BaseSettings):
             raise ValueError("GITHUB_HOOK_SCOPE must be empty, 'org' or 'repo:<owner>/<name>'")
         return value
 
+    @field_validator(
+        "TELEGRAM_API_BASE",
+        "TELEGRAM_DM_MIN_INTERVAL_SECONDS",
+        "TELEGRAM_DM_MAX_AGE",
+        "TELEGRAM_SENDS_PER_TICK",
+        "TELEGRAM_STEP_DEADLINE_SECONDS",
+        "TELEGRAM_TEXT_BUDGET",
+        mode="before",
+    )
+    @classmethod
+    def _blank_telegram_key_is_default(cls, value: object) -> object:
+        # deploy WR-05: `KEY=` (uncommented from .env.example as written) means "the default", so
+        # a blank line in the env file never stops the stack. `TELEGRAM_QUIET_HOURS=` keeps its
+        # documented meaning (quiet hours off), and `TELEGRAM_BOT_TOKEN=` means Telegram off.
+        if isinstance(value, str) and not value.strip():
+            raise PydanticUseDefault()
+        return value
+
+    @field_validator("TELEGRAM_DM_MAX_AGE", mode="before")
+    @classmethod
+    def _max_age_seconds(cls, value: object) -> object:
+        # pydantic parses a timedelta string only as ISO 8601 (`PT6H`); the env also takes plain
+        # seconds (`21600`, A28).
+        if isinstance(value, str) and value.strip().isascii() and value.strip().isdigit():
+            return int(value.strip())
+        return value
+
+    @field_validator("TELEGRAM_DM_MAX_AGE")
+    @classmethod
+    def _max_age_positive(cls, value: timedelta) -> timedelta:
+        # Zero or less would silently turn every DM away at fan-out.
+        if value <= timedelta(0):
+            raise ValueError("TELEGRAM_DM_MAX_AGE must be a positive duration")
+        return value
+
+    @field_validator("TELEGRAM_QUIET_HOURS")
+    @classmethod
+    def _quiet_hours_shape(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            return value
+        match = _QUIET_HOURS_RE.fullmatch(value)
+        if match:
+            start, end = int(match.group(1)), int(match.group(2))
+            if start <= 23 and end <= 23 and start != end:
+                return value
+        raise ValueError(
+            "TELEGRAM_QUIET_HOURS must look like 22-09 (start and end hours 0-23, different), "
+            "or be empty to turn quiet hours off"
+        )
+
     @model_validator(mode="after")
     def _production_guard(self) -> Self:
         # Never include the secret (or its length) in the message.
@@ -275,6 +363,32 @@ class Settings(BaseSettings):
                 "EMAIL_BACKEND=console is refused when ENVIRONMENT=production: "
                 "it would log sign-in links"
             )
+        # The bot token sits in every Bot API request path, so production may only ever talk to
+        # Telegram itself (A27): the base is a test seam, never a box setting. The message names
+        # the setting only, never the token or the refused base. A missing TELEGRAM_BOT_TOKEN
+        # stays allowed: Telegram is optional and never a dependency (TG-04, D-26).
+        if (
+            self.ENVIRONMENT == "production"
+            and self.TELEGRAM_API_BASE.rstrip("/") != _TELEGRAM_API_BASE
+        ):
+            raise ValueError(
+                "TELEGRAM_API_BASE must be https://api.telegram.org when ENVIRONMENT=production"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _step_budgets_fit_the_heartbeat(self) -> Self:
+        # outbox WR-07: the mail outbox can overrun its deadline by one 10 s send and the
+        # Telegram step finishes inside its own; with inbox, cycle, the jobs' start and the 5 s
+        # sleep on top, the two budgets must leave room under the 60 s heartbeat.
+        if (
+            self.OUTBOX_STEP_DEADLINE_SECONDS + self.TELEGRAM_STEP_DEADLINE_SECONDS
+            > STEP_BUDGETS_MAX_SECONDS
+        ):
+            raise ValueError(
+                "OUTBOX_STEP_DEADLINE_SECONDS plus TELEGRAM_STEP_DEADLINE_SECONDS must be at most "
+                f"{STEP_BUDGETS_MAX_SECONDS:g} (the worker heartbeat goes stale after 60 s)"
+            )
         return self
 
     @model_validator(mode="after")
@@ -301,6 +415,11 @@ class Settings(BaseSettings):
     @property
     def database_url(self) -> str:
         return self.DATABASE_URL
+
+    @property
+    def telegram_enabled(self) -> bool:
+        """Telegram is on when a bot token is set (D-26); a missing token is never refused."""
+        return bool(self.TELEGRAM_BOT_TOKEN.strip())
 
     @property
     def email_backend(self) -> Literal["resend", "console", "disabled"]:

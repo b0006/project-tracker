@@ -24,6 +24,7 @@ export const KIND_LABEL: Record<string, string> = {
   CYCLE_CHANGE: 'cycle change',
   GIT_LINK: 'GitHub update',
   PHASE_CHANGE: 'phase change',
+  TZ_CHANGE: 'ТЗ links',
 }
 
 export const SYSTEM_ACTOR = 'Tracker'
@@ -54,6 +55,37 @@ const describePhaseChange = (p: Record<string, unknown>): string => {
   if (from && to) return `moved it from phase ${from} to phase ${to}`
   if (from && !to) return `removed it from phase ${from}`
   return `phase ${keyOrNone(p.from)} → ${keyOrNone(p.to)}`
+}
+
+// More codes than this on one side read "and {m} more" (UI-SPEC U21).
+const TZ_CODES_SHOWN = 3
+
+const stringList = (v: unknown): string[] | null =>
+  Array.isArray(v) && v.every((c) => typeof c === 'string' && c) ? (v as string[]) : null
+
+/** `TZ-CHAT-03, TZ-CHAT-04` or `TZ-BE-01, TZ-BE-02, TZ-BE-03 and 4 more`. */
+const tzCodeList = (codes: string[]): string => {
+  const shown = codes.slice(0, TZ_CODES_SHOWN).join(', ')
+  const rest = codes.length - TZ_CODES_SHOWN
+  return rest > 0 ? `${shown} and ${rest} more` : shown
+}
+
+/**
+ * A change of the ticket's ТЗ links (D-10, U21): `linked …`, `unlinked …` or both. Import-made
+ * links read the same. Both sides join with ` and `, or with `; ` when a side is cut short, so
+ * the sentence never has two "and"s (`linked A, B, C and 4 more; unlinked D`). An empty or
+ * malformed payload reads the kind word.
+ */
+const describeTzChange = (p: Record<string, unknown>): string => {
+  const added = stringList(p.added ?? [])
+  const removed = stringList(p.removed ?? [])
+  if (!added || !removed || added.length + removed.length === 0) return KIND_LABEL.TZ_CHANGE
+  const parts = [
+    ...(added.length ? [`linked ${tzCodeList(added)}`] : []),
+    ...(removed.length ? [`unlinked ${tzCodeList(removed)}`] : []),
+  ]
+  const cut = added.length > TZ_CODES_SHOWN || removed.length > TZ_CODES_SHOWN
+  return parts.join(cut ? '; ' : ' and ')
 }
 
 /** `· from PR #12` / `· from branch feat/UL-42-login` on a GitHub-driven move. */
@@ -92,6 +124,9 @@ const describeGitLink = (p: Record<string, unknown>): string => {
       return subject ? `unlinked ${subject}` : fallback
     case 'linked_manually':
       return pr ? `linked PR #${pr} by hand` : fallback
+    case 'review_requested':
+      // Phase 6 D-07: GitHub asked the notified teammate to review this PR.
+      return pr ? `PR #${pr}: review requested` : fallback
     case 'review_changed': {
       const word = REVIEW_WORD[String(p.review)]
       return pr && word ? `PR #${pr}: ${word}` : fallback
@@ -126,6 +161,7 @@ const describeSummary = (e: ActivityEvent): string => {
     case 'CYCLE_CHANGE': return describeCycleChange(p)
     case 'GIT_LINK': return describeGitLink(p)
     case 'PHASE_CHANGE': return describePhaseChange(p)
+    case 'TZ_CHANGE': return describeTzChange(p)
     default: return KIND_LABEL[e.kind] ?? String(e.kind).toLowerCase().replace(/_/g, ' ')
   }
 }

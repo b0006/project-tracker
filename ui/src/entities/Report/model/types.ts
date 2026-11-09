@@ -10,6 +10,10 @@ export type {
   ReportCycleInfo,
   TeamReportResponse as TeamReport,
   MissingMember,
+  // Posting the team report to the team chat (POST /reports/team/telegram): the preview or the
+  // confirm, with the server's split parts; `posted` names who posted this exact text and when.
+  TeamTelegramPostResponse as TeamTelegramPost,
+  PostedInfo as TeamTelegramPostedInfo,
 } from '@/shared/api'
 
 /** Where a report stands (D-08); the values `ReportResponse.status` carries. */

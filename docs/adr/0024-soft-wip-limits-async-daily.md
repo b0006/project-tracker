@@ -1,5 +1,5 @@
 ---
-id: 0023
+id: 0024
 title: Soft WIP limits, async daily and their two MCP tools
 status: accepted
 date: 2026-11-09
@@ -34,7 +34,7 @@ deciders: Andrew (lead), Claude
 **Harder:**
 - A soft rule is only as good as the team's attention: nothing stops a person from ignoring the warning.
 - Stuck flags from dailies are derived on every read, so they cost a query on each team view.
-- The MCP surface is full once Phases 5.3 and 6 are merged: a new tool needs a new ADR.
+- The MCP surface is full (36 of 36) now that Phases 5.3 and 6 are merged: a new tool needs a new ADR.
 
 **Revisit when:** the team asks for a hard limit, or the daily needs comments, reactions or reminders beyond the bell.
 

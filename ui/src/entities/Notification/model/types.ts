@@ -4,9 +4,11 @@ export type EventKind =
   | 'ATTACHMENT_ADD' | 'ATTACHMENT_DELETE' | 'CLOSE' | 'REOPEN' | 'WATCH' | 'UNWATCH'
   | 'CYCLE_CHANGE'   // payload {from, to, reason: plan | auto_add | carry_over} (D-13)
   // payload {change: linked | revert_linked | unlinked | review_changed | ci_changed |
-  // linked_manually, kind: pr | branch, repo, pr, ref, title, review, ci, source} (D-17)
+  // linked_manually | review_requested, kind: pr | branch, repo, pr, ref, title, review, ci,
+  // source} (D-17; review_requested: Phase 6 D-07)
   | 'GIT_LINK'
   | 'PHASE_CHANGE'   // payload {from, to}: the phase numbers at the time ('5.2'), null for none (D-05)
+  | 'TZ_CHANGE'   // payload {added, removed}: ТЗ codes (D-10)
 
 export interface ActivityEvent {
   id: number
@@ -18,13 +20,16 @@ export interface ActivityEvent {
   created_at: string
 }
 
-// Why this user got the notification (D-21): mention > review_requested > assigned > watching.
+// Why this user got the notification (D-21): mention > review_requested > blocked_on_you >
+// assigned > watching. `blocked_on_you` (Phase 6 D-07) is a GitHub notice to the assignees (CI
+// failing, changes requested); `review_requested` is a PR review request to the mapped reviewer.
 // `report_reminder` (D-06) is the Friday notice with no ticket event behind it; `member_joined`
 // (D-21, D-32) is the leads' notice that someone registered themselves; `daily_reminder` (D-16)
 // is the 13:00 weekday nudge to a member who has not posted today's daily.
 export type NotificationReason =
   | 'mention'
   | 'review_requested'
+  | 'blocked_on_you'
   | 'assigned'
   | 'watching'
   | 'report_reminder'

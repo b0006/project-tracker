@@ -72,6 +72,16 @@ const COPY: Record<string, string> = {
   invalid_doc_title: 'Give the page a title, under 200 characters.',
   invalid_doc_visibility: 'Pick who can see the page: everyone or leads only.',
   invalid_change_note: 'Keep the change note under 200 characters.',
+  // Telegram (Phase 6, UI-SPEC "Error code → copy map additions").
+  telegram_unavailable: "Telegram isn't available on this server right now. Try again later.",
+  team_chat_not_bound: 'Connect the team chat first.',
+  already_posted: 'This exact report is already in the team chat.',
+  nothing_to_post: "Nobody has submitted a report for this week yet, so there's nothing to post.",
+  team_chat_broken: "The bot can't post to the team chat anymore. Connect the team chat again first.",
+  report_changed: 'The report changed since the preview. Review it again.',
+  text_sha256_required: 'Preview the report first, then post it.',
+  team_chat_changed: 'The team chat changed since the preview. Review it again.',
+  binding_gen_required: 'Preview the report first, then post it.',
   // Roadmap (Phase 5.2, UI-SPEC "Error code → copy map additions"): one static line per code.
   invalid_phase_num:
     'Phase numbers are digits separated by dots, like 5, 5.2 or 999.4, with no leading zeros.',
@@ -87,6 +97,11 @@ const COPY: Record<string, string> = {
   revision_required: 'Reload the page and save again.',
   invalid_roadmap_file:
     "This file doesn't match the roadmap format. Fix the problems listed and try again.",
+  // ТЗ (Phase 5.3, UI-SPEC "Error code → copy map additions").
+  invalid_tz_code: 'ТЗ codes look like TZ-CHAT-03.',
+  unknown_tz_items: "Some of these ТЗ items aren't in the tracker. Reload the page and try again.",
+  invalid_tz_refs: 'A ticket can link up to 30 ТЗ items.',
+  invalid_tz_file: "This file doesn't match the ТЗ format. Fix the problems listed and try again.",
   payload_too_large: 'This file is too large to upload.',
   // Runtime WIP limits (Phase 5.4, 05.4-04).
   stale_settings: 'Someone changed the limits. Reload to see the latest.',
@@ -169,6 +184,22 @@ describe('getErrorCode', () => {
     expect(getErrorCode(v422('telegram_handle'))).toBe('telegram_invalid')
     expect(getErrorCode(v422('github_login'))).toBe('github_login_invalid')
     expect(getErrorCode(v422('password'))).toBe('password_too_short')
+  })
+
+  it('reads the Telegram codes from {detail, code} bodies (D-25)', () => {
+    for (const [status, code] of [
+      [503, 'telegram_unavailable'],
+      [409, 'team_chat_not_bound'],
+      [409, 'already_posted'],
+      [409, 'nothing_to_post'],
+      [409, 'team_chat_broken'],
+      [409, 'report_changed'],
+      [422, 'text_sha256_required'],
+      [409, 'team_chat_changed'],
+      [422, 'binding_gen_required'],
+    ] as const) {
+      expect(getErrorCode({ status, data: { detail: 'x', code } })).toBe(code)
+    }
   })
 
   it('reads the phase 5.1 codes from {detail, code} bodies', () => {

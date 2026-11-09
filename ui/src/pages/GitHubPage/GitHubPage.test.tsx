@@ -38,6 +38,15 @@ const freshToken = () => {
 
 const RECEIVED_AT = '2026-11-08T13:20:00Z'
 
+const TELEGRAM_ON = {
+  enabled: true,
+  team_chat_bound: true,
+  pending: 1,
+  sent_24h: 4,
+  failed_24h: 0,
+  linked_users: 3,
+}
+
 const status = (over: Record<string, unknown> = {}) => ({
   org: 'ulbi-project-group-12',
   webhook_configured: true,
@@ -48,6 +57,7 @@ const status = (over: Record<string, unknown> = {}) => ({
   unmapped_count: 0,
   last_delivery: { event: 'pull_request', action: 'opened', received_at: RECEIVED_AT },
   email: { backend: 'resend', pending: 1, sent_24h: 3, failed_24h: 0 },
+  telegram: TELEGRAM_ON,
   ...over,
 })
 
@@ -171,6 +181,8 @@ const jobRow = (name: string) =>
 const workerLine = () => screen.getByText(/^Worker:/).parentElement as HTMLElement
 /** The visible Email line (icon + words), 05.1 U33. */
 const emailLine = () => screen.getByText(/^Email:/).parentElement as HTMLElement
+/** The visible Telegram line (icon + words), Phase 6 D-31. */
+const telegramLine = () => screen.getByText(/^Telegram:/).parentElement as HTMLElement
 /** The hidden live region that announces the worker state only (ui2 WR-03). */
 const workerLive = () => document.querySelector('[data-visually-hidden][aria-live]') as HTMLElement
 
@@ -490,6 +502,91 @@ describe('GitHubPage: Status card', () => {
           'Email: 2 messages failed in the last 24 h. Check the worker logs. (3 waiting, 5 sent.)',
         ),
       ).toBeInTheDocument()
+    })
+  })
+
+  describe('the Telegram line in each state (Phase 6 D-24, D-31, T20)', () => {
+    const token = theme.getDesignToken()
+    const telegramIcon = () => telegramLine().querySelector('.anticon-send') as HTMLElement
+    const ON_COPY =
+      'Telegram: on. 3 people linked, team chat connected. 1 waiting, 4 sent in the last 24 h.'
+
+    it('says Telegram is on with people linked, the team chat and the 24 h counts, in the success color', async () => {
+      serve()
+      renderPage()
+      expect(await within(card('Status')).findByText(ON_COPY)).toBeInTheDocument()
+      expect(telegramIcon()).toHaveAttribute('aria-hidden', 'true')
+      expect(telegramIcon()).toHaveStyle({ color: token.colorSuccess })
+    })
+
+    it('comes right after the Email line', async () => {
+      serve()
+      renderPage()
+      await screen.findByText(ON_COPY)
+      expect(emailLine().nextElementSibling).toBe(telegramLine())
+    })
+
+    it('says the team chat is not connected and uses one person for one', async () => {
+      serveStatus({ telegram: { ...TELEGRAM_ON, team_chat_bound: false, linked_users: 1 } })
+      renderPage()
+      expect(
+        await screen.findByText(
+          'Telegram: on. 1 person linked, team chat not connected. 1 waiting, 4 sent in the last 24 h.',
+        ),
+      ).toBeInTheDocument()
+    })
+
+    it('uses people for zero linked', async () => {
+      serveStatus({
+        telegram: { ...TELEGRAM_ON, team_chat_bound: false, linked_users: 0, pending: 0, sent_24h: 0 },
+      })
+      renderPage()
+      expect(
+        await screen.findByText(
+          'Telegram: on. 0 people linked, team chat not connected. 0 waiting, 0 sent in the last 24 h.',
+        ),
+      ).toBeInTheDocument()
+    })
+
+    it('says Telegram is off without a bot token, in the secondary color, whatever the counts', async () => {
+      serveStatus({ telegram: { ...TELEGRAM_ON, enabled: false, failed_24h: 2 } })
+      renderPage()
+      expect(
+        await screen.findByText(
+          'Telegram: off. Telegram messages and team-chat posting wait until TELEGRAM_BOT_TOKEN is set on the server.',
+        ),
+      ).toBeInTheDocument()
+      expect(telegramIcon()).toHaveStyle({ color: token.colorTextSecondary })
+      expect(screen.queryByText(/^Telegram: \d+ messages? failed/)).toBeNull()
+    })
+
+    it('names one failed message with the counts and people linked, in the error color', async () => {
+      serveStatus({ telegram: { ...TELEGRAM_ON, failed_24h: 1, linked_users: 1 } })
+      renderPage()
+      expect(
+        await screen.findByText(
+          'Telegram: 1 message failed in the last 24 h. Check the worker logs. (1 waiting, 4 sent, 1 person linked.)',
+        ),
+      ).toBeInTheDocument()
+      expect(telegramIcon()).toHaveStyle({ color: token.colorError })
+      expect(screen.queryByText(/^Telegram: on\./)).toBeNull()
+    })
+
+    it('pluralises two failed messages', async () => {
+      serveStatus({ telegram: { ...TELEGRAM_ON, failed_24h: 2, pending: 0, sent_24h: 5 } })
+      renderPage()
+      expect(
+        await screen.findByText(
+          'Telegram: 2 messages failed in the last 24 h. Check the worker logs. (0 waiting, 5 sent, 3 people linked.)',
+        ),
+      ).toBeInTheDocument()
+    })
+
+    it('is not part of the live region', async () => {
+      serve()
+      renderPage()
+      await screen.findByText(ON_COPY)
+      expect(workerLive().textContent).not.toMatch(/Telegram/)
     })
   })
 

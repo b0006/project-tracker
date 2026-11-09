@@ -171,6 +171,56 @@ describe('NotificationsPanel', () => {
     renderPanel()
     expect(await screen.findByText('PR #12: CI failing')).toBeInTheDocument()
     await waitFor(() => expect(screen.getByText('GitHub')).toBeInTheDocument())
+    // A watching row carries no reason tag: only the key tag (UI-SPEC Bell).
+    expect(screen.queryByText('Blocked on you')).not.toBeInTheDocument()
+    expect(screen.queryByText('Review requested')).not.toBeInTheDocument()
+    expect(document.querySelectorAll('.ant-tag')).toHaveLength(1)
+  })
+})
+
+describe('NotificationsPanel: GitHub reason tags (Phase 6 D-07, T18, T19)', () => {
+  const gitLink = (id: number, ticketId: number, payload: Record<string, unknown>) => ({
+    id,
+    ticket_id: ticketId,
+    ticket_key: `UL-${ticketId}`,
+    actor_id: 99,
+    kind: 'GIT_LINK',
+    payload_json: { kind: 'pr', source: 'github', ...payload },
+    created_at: '2026-11-09T10:00:00Z',
+  })
+
+  it('a blocked_on_you row shows the key tag, a neutral "Blocked on you" tag and the summary', async () => {
+    NOTIFICATIONS = [note(30, 'blocked_on_you', gitLink(30, 42, { change: 'ci_changed', pr: 12, ci: 'failure' }))]
+    renderPanel()
+    expect(await screen.findByText('PR #12: CI failing')).toBeInTheDocument()
+    const key = screen.getByText('UL-42').closest('.ant-tag')
+    const reason = screen.getByText('Blocked on you').closest('.ant-tag')
+    expect(key).not.toBeNull()
+    expect(reason).not.toBeNull()
+    // Neutral (no color preset), with the WarningOutlined icon, right after the key tag.
+    expect(reason?.className).not.toMatch(/ant-tag-(blue|red|orange|gold|green)/)
+    expect(reason?.querySelector('.anticon-warning')).not.toBeNull()
+    expect(key?.nextElementSibling).toBe(reason)
+    await waitFor(() => expect(screen.getByText('GitHub')).toBeInTheDocument())
+  })
+
+  it('a review_requested row shows a neutral "Review requested" tag and "PR #12: review requested"', async () => {
+    NOTIFICATIONS = [note(32, 'review_requested', gitLink(32, 43, { change: 'review_requested', pr: 12 }))]
+    renderPanel()
+    expect(await screen.findByText('PR #12: review requested')).toBeInTheDocument()
+    const key = screen.getByText('UL-43').closest('.ant-tag')
+    const reason = screen.getByText('Review requested').closest('.ant-tag')
+    expect(reason).not.toBeNull()
+    expect(reason?.querySelector('.anticon-eye')).not.toBeNull()
+    expect(key?.nextElementSibling).toBe(reason)
+    expect(screen.queryByText('Blocked on you')).not.toBeInTheDocument()
+  })
+
+  it('the click target of a tagged row stays the ticket', async () => {
+    NOTIFICATIONS = [note(31, 'blocked_on_you', gitLink(31, 42, { change: 'review_changed', pr: 12, review: 'changes_requested' }))]
+    renderPanel()
+    fireEvent.click(await screen.findByText('Blocked on you'))
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/tickets/UL-42'))
   })
 })
 

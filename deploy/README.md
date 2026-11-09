@@ -9,7 +9,7 @@ browser / MCP client --https--> Cloudflare (proxied) --https--> edge (caddy, /sr
 
 ulbi-tracker-migrate-1  one-shot `alembic upgrade head`, runs on every deploy before api and worker start
                         (remote-install.sh first runs it on its own, while the old release still serves)
-ulbi-tracker-worker-1   background worker: GitHub inbox, mail outbox, weekly cycle, Friday drafts (same image, same DB)
+ulbi-tracker-worker-1   background worker: GitHub inbox, mail outbox, Telegram, weekly cycle, Friday drafts (same image, same DB)
 ```
 
 | What | Where |
@@ -35,6 +35,7 @@ The first run writes the env file, starts the stack, installs the edge site and 
 ## Notes
 
 - MCP URL: use `/mcp/` with the trailing slash. `/mcp` answers 307 to `/mcp/`.
+- **Cloudflare Web Analytics stays off for `ulbi.soadap.com` (lead, once; open).** With Web Analytics' automatic setup on, Cloudflare injects its beacon (`static.cloudflareinsights.com`) into every proxied HTML page. Since Phase 6 the CSP blocks it (its timing report keeps the URL fragment, which carries sign-in link tokens), so every SPA load then POSTs a violation to `/api/v1/csp-report` and the api logs `csp violation`: noise that buries real violations and spends the per-IP report limit. The lead turns it off in the Cloudflare dashboard, for this hostname only (Web Analytics → the `ulbi.soadap.com` site → turn off automatic setup, or remove the site; check that no other `soadap.com` site's setting changes). Check afterwards: load the site once, then `ssh root@164.90.135.230 'docker logs --since 5m ulbi-tracker-api-1 2>&1 | grep -c "csp violation"'` prints `0`. Record the date here when it is done.
 - The 401 advertises `/.well-known/oauth-protected-resource/mcp`, but the SDK serves it under `/mcp/.well-known/…`, so the advertised path is 404. This is harmless: auth is a personal token, not OAuth, and the client configs send the `Authorization` header.
 
 ## Day to day
@@ -45,6 +46,34 @@ The first run writes the env file, starts the stack, installs the edge site and 
   `docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file /etc/ulbi-tracker/ulbi-tracker.env exec api python -m src.cli create-user -u <login> -n "<Name>" --role member` (prints a one-time temporary password; `reset-password -u <login>` issues a new one). For an operational smoke test without anyone's password, `create-api-token -u <login> -n <label>` prints a `skut_` token once (only its hash is stored); revoke it afterwards with `revoke-api-token --id <n>`
 - Backups: `/etc/cron.d/ulbi-tracker-backup` runs at 04:40. It makes a SQLite online backup and an attachments tarball, and keeps 14 days in `/var/lib/ulbi-tracker/data/backups`.
 - Pre-deploy snapshots: before the migration (the one-shot `migrate` service, `alembic upgrade head`), `remote-install.sh` writes `/var/lib/ulbi-tracker/data/backups/pre-deploy-<release>.sqlite`. It uses the SQLite online backup in a throwaway container from the new api image, checks integrity, and keeps the last 5. The deploy log prints the alembic revision of each snapshot. If the snapshot fails, the deploy stops before anything changed.
+- ТЗ import: see "ТЗ import" below.
+
+### ТЗ import
+
+The lead can import the ТЗ from the ТЗ page (**Import ТЗ**), or from a shell with the CLI. The CLI runs inside the api container and reads the roadmap file from stdin (`--file -`), so the file never has to be copied to the box and no API token is needed. `exec -T` turns off the TTY, so stdin reaches the command. **`RELEASE` must be exported first**, as for every compose command on the box (see the warning in "Email"): without it compose falls back to an older image tag. Replace `<lead>` with the lead's username (any letter case; it must be an active lead, never the `github` account).
+
+On the box, with the file in the current directory:
+
+```bash
+export RELEASE="$(sed -n 's/^RELEASE=//p' /etc/ulbi-tracker/release.env)"
+docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file /etc/ulbi-tracker/ulbi-tracker.env exec -T api python -m src.cli import-tz --file - --as <lead> < slack-analog-roadmap.json
+```
+
+From the lead's machine, in the folder that holds the file (the repo copy is `api/src/tests/fixtures/slack-analog-roadmap.json`), the same two commands over ssh, with the file piped in after the quote:
+
+```bash
+ssh root@164.90.135.230 'export RELEASE="$(sed -n "s/^RELEASE=//p" /etc/ulbi-tracker/release.env)"; docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file /etc/ulbi-tracker/ulbi-tracker.env exec -T api python -m src.cli import-tz --file - --as <lead>' < slack-analog-roadmap.json
+```
+
+Don't forget the `< slack-analog-roadmap.json` at the end: without it the command waits for input. After 2 seconds without any it says so on stderr ("Reading the ТЗ file from stdin ... If you forgot the redirect, press Ctrl-C and run it again with it."); press Ctrl-C and run it again with the redirect. Don't press Ctrl-D: it ends the empty input, and the import fails with `invalid_tz_file`.
+
+Run it three times, in this order:
+
+1. **Preview** (the commands above): prints the items to create, the links to add and the warnings, and writes nothing.
+2. **Apply:** the same command with `--apply` after `--as <lead>`. It writes everything in one transaction and notifies nobody.
+3. **Preview again:** every item should read unchanged and every link already linked (`0 to create`, `0 to add`).
+
+What to expect for the current file after the roadmap import: 191 items in 16 sections (8 optional), all Not started, and one link for every (ticket, ref) pair of the imported roadmap tickets, 283 links on 110 tickets; the ТЗ page then reads Covered 0 %, Planned 100 % and nothing uncovered. Run before the roadmap import, it creates the 191 items with no links: run it again after the roadmap import to add them. The import only creates, so running it again is always safe: a status or text the lead changed stays, and a link someone removed is not put back. A malformed file prints its first 10 problems and changes nothing.
 
 ## Worker and migrations
 
@@ -52,19 +81,22 @@ The api image runs three ways (`deploy/compose.yml`):
 
 - **`migrate`** runs `alembic upgrade head` and exits. The api and the worker start only after it exits 0 (`service_completed_successfully`). Compose v5.6.1 stops the old api, worker and ui *before* it starts `migrate` inside `up`, so `remote-install.sh` does not let `up` do the migration: after the snapshot it runs `compose run --rm --no-deps migrate` on its own, **while the old release keeps serving**. If that fails, the script prints the last 60 lines of its output and stops; nothing was replaced and the old release keeps running (on whatever revisions did apply: each revision is its own transaction). After it exited 0 the script switches `current` and `release.env` to the new release (see "Deploy checks, in order") and, still with the old containers serving, runs `compose run --rm --no-deps migrate python -m src.cli docs-sync` (this release's image and docs bundle): the docs sync runs on **every** deploy, so a release whose bundle key already has a `done` `docs_sync` run (a redeploy after a rollback) still gets its docs back. It is idempotent (unchanged pages get no version) and also rebuilds the team pages' sections; a broken bundle prints the reason and stops the deploy before `up`, with the old containers still serving and "release <rel> is current" in the error (so a later `$DC up` starts the new release, whose `migrate` matches the schema, never the old one). Only after both exit 0 does `up -d --remove-orphans` replace the containers: a few seconds without the api, and `up`'s own `migrate` re-runs as a no-op (its log: `docker logs ulbi-tracker-migrate-1`). Because the old release runs on the new schema until then, every migration must work with the previous release's code (`_docs/MIGRATIONS.md`).
 - **`api`** is uvicorn with one process. It no longer migrates on start.
-- **`worker`** (`python -m src.worker`) is the background loop: it drains the GitHub delivery inbox, closes due weeks and carries tickets over, writes the Friday drafts at 15:00 Moscow time with a bell reminder, puts a bell reminder in front of members who have not posted their daily by 13:00 Moscow time on weekdays, sends queued mail (see "Email"), prunes old inbox rows, links and mail and, with `GITHUB_TOKEN`, runs the nightly reconcile and the 30-minute delivery sweep. There is **exactly one worker**: the scheduler and the inbox assume a single consumer, so never `--scale worker=2`.
+- **`worker`** (`python -m src.worker`) is the background loop: it drains the GitHub delivery inbox, closes due weeks and carries tickets over, writes the Friday drafts at 15:00 Moscow time with a bell reminder, puts a bell reminder in front of members who have not posted their daily by 13:00 Moscow time on weekdays, sends queued mail (see "Email"), polls the Telegram bot and sends Telegram messages (see "Telegram"; the only Telegram poller), prunes old inbox rows, links, mail and Telegram rows and, with `GITHUB_TOKEN`, runs the nightly reconcile and the 30-minute delivery sweep. There is **exactly one worker**: the scheduler and the inbox assume a single consumer, so never `--scale worker=2`.
 
-The `$DC` commands in this section and the next assume these two lines (the image tag is the current release):
+**The box shell.** Every `$DC` recipe in this file runs in a root shell on the box (`ssh root@164.90.135.230`) that first ran these two lines. They export `RELEASE`, the image tag of the current release, from `release.env`, and they define `$DC` only on the line that checked it:
 
 ```bash
-DC="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file /etc/ulbi-tracker/ulbi-tracker.env"
-export RELEASE="$(sed -n 's/^RELEASE=//p' /etc/ulbi-tracker/release.env)"
+unset DC; export RELEASE="$(sed -n 's/^RELEASE=//p' /etc/ulbi-tracker/release.env)"
+: "${RELEASE:?release.env names no release, stop}"; DC="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file /etc/ulbi-tracker/ulbi-tracker.env"
 $DC ps                                   # api and worker "healthy", migrate "Exited (0)"
 $DC logs --tail 100 worker               # one line per job run; failures with their error
 $DC exec worker python -m src.worker.health && echo alive   # exit 0 = heartbeat under 60 s old
 $DC restart worker                       # finishes its current unit of work, exits 0, starts again
-$DC up -d --force-recreate api && $DC restart ui   # new env for the api: always restart the ui too
+$DC run --rm --no-deps -T migrate python -c "import src.core.config" && $DC up -d --no-build --force-recreate api worker && $DC restart ui   # after an env edit
 ```
+
+- **After any hand edit of the env file, use the last line.** It loads the settings from the edited file in a throwaway `migrate` container while the running api and worker keep serving, and recreates them (then restarts the ui) only if the settings load. A malformed value, for example a `GITHUB_HOOK_ID` that is not a number, prints the setting's name and changes nothing; a recreate without the check would swap a healthy api for one that cannot start, and stop migrate, api and worker on the next deploy.
+- **`RELEASE` first, always.** Compose names the images `ulbi-tracker-api:${RELEASE:-latest}`. Without `RELEASE`, a `$DC up` or `$DC run` starts `ulbi-tracker-api:latest`, an older image the deploy keeps, whose `migrate` cannot find the current revision: migrate, api and worker stay down and every `/api` request is 502 (this happened once, on the 5.1 deploy, for about 3 minutes). The two lines above guard against it. When `release.env` is missing or names no release, `${RELEASE:?}` stops the second line, `$DC` stays unset, and a later `$DC up …` fails as `up: command not found` instead of starting the old image. The pipe recipes below (tokens and keys) check `RELEASE` the same way before they touch the env file. `deploy/compose.yml` itself keeps the `:-latest` fallback, because `backup.sh` (the nightly cron) and the deploy's own `$DC logs` and `$DC exec` calls run without `RELEASE`; `test_deploy_worker.py` checks that every README recipe that runs `up` or `run` sets it first.
 
 - **Recreated the api? Restart the ui.** nginx in the ui container resolves `api` once, when it starts (`proxy_pass http://api:8100`, no resolver). A recreated api container can come back with another address on the project network, and nginx keeps sending `/api` and `/mcp` to the old one: every request is 502 until the ui restarts (reproduced locally with Compose v5.6.1). So every recipe here that recreates `api` ends with `$DC restart ui`. A full deploy needs nothing extra: it replaces the ui after the api every time.
 
@@ -90,7 +122,7 @@ Optional keys in `/etc/ulbi-tracker/ulbi-tracker.env` (names and defaults only).
 
 GitHub moves tickets by sending webhook deliveries to `https://ulbi.soadap.com/api/v1/github/webhook`. The receiver trusts only the HMAC signature made with `GITHUB_WEBHOOK_SECRET`. Without that key it answers every request 503 (off); with it, an unsigned or wrongly signed request is 401. Every deploy refuses an empty or shorter-than-32 value in the env file before it changes anything, and checks the result through nginx: an unsigned POST must answer 401 (a 503 stops the deploy as "GITHUB_WEBHOOK_SECRET missing"). Turning the receiver off on the box is therefore not a deployable state; to stop deliveries, disable the hook on GitHub instead.
 
-**The secret** is `GITHUB_WEBHOOK_SECRET` in `/etc/ulbi-tracker/ulbi-tracker.env`. The first deploy after Phase 4 generates it on the box (`openssl rand -hex 32`) and logs only "added GITHUB_WEBHOOK_SECRET". No deploy ever changes it once it is there, because a new value would silently break the hook. Never print it, paste it into chat or commit it. To rotate it on purpose, edit the env file, run `$DC up -d --force-recreate api && $DC restart ui` and set the new value on the hook the same way as below.
+**The secret** is `GITHUB_WEBHOOK_SECRET` in `/etc/ulbi-tracker/ulbi-tracker.env`. The first deploy after Phase 4 generates it on the box (`openssl rand -hex 32`) and logs only "added GITHUB_WEBHOOK_SECRET". No deploy ever changes it once it is there, because a new value would silently break the hook. Never print it, paste it into chat or commit it. To rotate it on purpose, edit the env file, run the box shell's env-edit line (the last line of the block in "Worker and migrations": settings check, then the recreate) and set the new value on the hook the same way as below.
 
 **Live check done (2026-11-08).** The whole path was verified in production with a repo hook on the private sandbox `ulbi-project-group-12/tracker-webhook-sandbox` and two temporary tickets (push, draft, ready, multi-PR, merge, close, revert, BLOCKED, failing CI, redelivery, forged signature, unmapped → mapped). Afterwards the tickets were deleted (so real tickets start at UL-3), the sandbox hook and branches were deleted and the sandbox repo was **archived**. Since 2026-11-08 the **org hook** below is live (id `708979257`, ping 202). If you ever reuse a sandbox repo, delete its old `UL-*` branches first: a delivery from them moves the real tickets with those keys.
 
@@ -127,7 +159,7 @@ print(r.status_code, r.json().get("id"))
 EOF
 ```
 
-Then set `GITHUB_HOOK_ID=<the printed id>` in the env file and run `$DC up -d --no-build --force-recreate api worker && $DC restart ui`. Check the ping (it must show `ping 202`):
+Then set `GITHUB_HOOK_ID=<the printed id>` in the env file and run the box shell's env-edit line (the last line of the block in "Worker and migrations": a malformed id prints the setting's name and changes nothing). Check the ping (it must show `ping 202`):
 
 ```bash
 ssh root@164.90.135.230 'docker exec -i ulbi-tracker-api-1 python -' <<'EOF'
@@ -143,7 +175,7 @@ Without a server token, the `gh` route works for the webhook alone. It needs `gh
 
 If a repo hook also exists, delete it so each event does not arrive twice (a duplicate delivery is harmless, it is just noise). The server env has `GITHUB_HOOK_SCOPE=org` and `GITHUB_HOOK_ID=708979257` for the delivery sweep.
 
-**Optional `GITHUB_TOKEN`.** The core (webhook → ticket status) needs only the secret. A token lets **Resync** (one ticket or all) refetch PRs and branches from GitHub (without one it only recomputes from what the webhooks stored), and turns on the nightly reconcile, the delivery sweep and the org invite when a lead records a teammate's GitHub handle. Use a **fine-grained personal access token** with resource owner = the org `ulbi-project-group-12`, and add it to the env file by hand as `GITHUB_TOKEN=` (then `$DC up -d --force-recreate api worker && $DC restart ui`). Permissions:
+**Optional `GITHUB_TOKEN`.** The core (webhook → ticket status) needs only the secret. A token lets **Resync** (one ticket or all) refetch PRs and branches from GitHub (without one it only recomputes from what the webhooks stored), and turns on the nightly reconcile, the delivery sweep and the org invite when a lead records a teammate's GitHub handle. Use a **fine-grained personal access token** with resource owner = the org `ulbi-project-group-12`, and add it to the env file by hand as `GITHUB_TOKEN=` (then the box shell's env-edit line, the last line of the block in "Worker and migrations"), or use the pipe recipe below. Permissions:
 
 | Permission | Access | For |
 |---|---|---|
@@ -158,12 +190,12 @@ Check suites may not be readable with a fine-grained token (GitHub does not list
 **Installed 2026-11-08.** To install or rotate the token without it ever being shown, copy it, then run this on the Mac. It refuses anything that is not a `github_pat_` token and replaces the old line:
 
 ```bash
-pbpaste | tr -d '[:space:]' | ssh root@164.90.135.230 'set -e; f=/etc/ulbi-tracker/ulbi-tracker.env; t=$(cat); case "$t" in github_pat_*) ;; *) echo "Clipboard is not a fine-grained token"; exit 1;; esac; sed -i "/^GITHUB_TOKEN=/d" "$f"; printf "GITHUB_TOKEN=%s\n" "$t" >> "$f"; DC="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file $f"; $DC up -d --no-build --force-recreate api worker && $DC restart ui && echo "Token installed, services restarted"'
+pbpaste | tr -d '[:space:]' | ssh root@164.90.135.230 'set -e; export RELEASE=$(sed -n "s/^RELEASE=//p" /etc/ulbi-tracker/release.env); : "${RELEASE:?release.env names no release; nothing was changed}"; f=/etc/ulbi-tracker/ulbi-tracker.env; t=$(cat); case "$t" in github_pat_*) ;; *) echo "Clipboard is not a fine-grained token"; exit 1;; esac; sed -i "/^GITHUB_TOKEN=/d" "$f"; [ -z "$(tail -c 1 "$f")" ] || printf "\n" >> "$f"; printf "GITHUB_TOKEN=%s\n" "$t" >> "$f"; DC="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file $f"; $DC up -d --no-build --force-recreate api worker && $DC restart ui && echo "Token installed, services restarted"'
 ```
 
 When the token expires, the sweep, the nightly reconcile and invites stop (the `/github` page shows the job errors); the webhook itself keeps working.
 
-**Delivery sweep.** With a token, also set `GITHUB_HOOK_ID=<the hook's numeric id>` and `GITHUB_HOOK_SCOPE=repo:<owner>/<name>` (a repo hook) or `GITHUB_HOOK_SCOPE=org` (the org hook of `GITHUB_ORG`). Every 30 minutes the worker then asks GitHub for that hook's failed deliveries of the last 3 days and requests a redelivery of the ones it never stored. Without both keys the sweep is off and missed deliveries come back only through **Resync**. The api refuses to start when either key has the wrong shape.
+**Delivery sweep.** With a token, also set `GITHUB_HOOK_ID=<the hook's numeric id>` and `GITHUB_HOOK_SCOPE=repo:<owner>/<name>` (a repo hook) or `GITHUB_HOOK_SCOPE=org` (the org hook of `GITHUB_ORG`). Every 30 minutes the worker then asks GitHub for that hook's failed deliveries of the last 3 days and requests a redelivery of the ones it never stored. Without both keys the sweep is off and missed deliveries come back only through **Resync**. The api refuses to start when either key has the wrong shape, so after setting them run the box shell's env-edit line, which catches that before it recreates anything.
 
 **Cloudflare.** GitHub's deliveries reach the origin through Cloudflare unchallenged today (Free plan, no custom WAF rules), so no rule is needed. Keep **Bot Fight Mode off**: on the Free plan a skip rule cannot exempt a path from it, and it would challenge GitHub. If a ping ever shows a Cloudflare challenge page instead of 202, add a WAF custom rule that skips only the path `/api/v1/github/webhook` (POST), nothing broader.
 
@@ -190,13 +222,15 @@ curl -s -X POST https://api.resend.com/api-keys \
     -H 'Content-Type: application/json' \
     -d "{\"name\":\"ulbi-tracker-box\",\"permission\":\"sending_access\",\"domain_id\":\"$DOMAIN_ID\"}" \
   | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"], end="")' \
-  | ssh root@164.90.135.230 'set -e; f=/etc/ulbi-tracker/ulbi-tracker.env; t=$(cat); case "$t" in re_*) ;; *) echo "Not a Resend key"; exit 1;; esac; sed -i "/^RESEND_API_KEY=/d" "$f"; printf "RESEND_API_KEY=%s\n" "$t" >> "$f"; export RELEASE=$(sed -n "s/^RELEASE=//p" /etc/ulbi-tracker/release.env); DC="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file $f"; $DC up -d --no-build --force-recreate api worker && $DC restart ui && echo "Key installed, services restarted"'
+  | ssh root@164.90.135.230 'set -e; export RELEASE=$(sed -n "s/^RELEASE=//p" /etc/ulbi-tracker/release.env); : "${RELEASE:?release.env names no release; nothing was changed}"; f=/etc/ulbi-tracker/ulbi-tracker.env; t=$(cat); case "$t" in re_*) ;; *) echo "Not a Resend key"; exit 1;; esac; sed -i "/^RESEND_API_KEY=/d" "$f"; [ -z "$(tail -c 1 "$f")" ] || printf "\n" >> "$f"; printf "RESEND_API_KEY=%s\n" "$t" >> "$f"; DC="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file $f"; $DC up -d --no-build --force-recreate api worker && $DC restart ui && echo "Key installed, services restarted"'
 ```
 
-If minting is not possible, pipe the file key the same way (`tr -d '[:space:]' < ~/.ulbi/resend-api-key | ssh …`, the same remote command) and note it here. After any change to these keys, the api (options, the outbox counts) and the worker (the sender) need the new env, and the ui must follow a recreated api (see "Worker and migrations"). **`RELEASE` must be exported first** (`export RELEASE="$(sed -n 's/^RELEASE=//p' /etc/ulbi-tracker/release.env)"`): without it compose falls back to `ulbi-tracker-api:latest`, an older image whose `migrate` cannot find the current revision, so the api and the worker stay down (this happened once, on the 5.1 deploy, for about 3 minutes):
+If minting is not possible, pipe the file key the same way (`tr -d '[:space:]' < ~/.ulbi/resend-api-key | ssh …`, the same remote command) and note it here. After any change to these keys, the api (options, the outbox counts) and the worker (the sender) need the new env, and the ui must follow a recreated api (see "Worker and migrations"). Run it in the box shell, whose two lines export and check `RELEASE` first (see "`RELEASE` first, always"); the settings check before the recreate is the same as in "Telegram":
 
 ```bash
-$DC up -d --no-build --force-recreate api worker && $DC restart ui
+unset DC; export RELEASE="$(sed -n 's/^RELEASE=//p' /etc/ulbi-tracker/release.env)"
+: "${RELEASE:?release.env names no release, stop}"; DC="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file /etc/ulbi-tracker/ulbi-tracker.env"
+$DC run --rm --no-deps -T migrate python -c "import src.core.config" && $DC up -d --no-build --force-recreate api worker && $DC restart ui
 ```
 
 **Domain and DNS (once, before the first send).**
@@ -221,14 +255,157 @@ $DC up -d --no-build --force-recreate api worker && $DC restart ui
 - Test mail goes only to the lead's own address (put it on the lead's account first). Check SPF and DKIM `pass` in the message headers.
 - Create no teammate accounts and send nothing to teammates: they register themselves.
 
+## Telegram
+
+Telegram is an optional add-on channel ([ADR 0023](../docs/adr/0023-telegram-notifications.md)): linked teammates get a Telegram message for the bell notices that need them (assigned, mentioned, review requested, blocked on you, the Friday reminder), and the lead posts the Friday team report to the team chat. The bell stays the guaranteed channel. Only the worker talks to Telegram, by long polling (`getUpdates` once per tick, never a webhook) and `sendMessage`, from the droplet straight to `api.telegram.org`. The api never calls Telegram: it queues rows in `outbound_telegram` and builds the `t.me` links from the bot username the worker cached.
+
+**The bot.** Production is **@ulbi12_bot** ("Ulbi Project Team 12 Bot"), created in BotFather by the lead, with groups allowed (`/setjoingroups` enabled). Keep **group privacy mode on** (BotFather `/setprivacy` → Enable, the default): the bot then sees only commands addressed to it, never the team's conversation, and every command the tracker needs works under it. If someone turns it off the worker logs `telegram: privacy mode is off for the bot`; turn it back on. Set the command list once with BotFather `/setcommands`:
+
+```
+start - Connect this chat to your tracker account
+stop - Disconnect this chat
+help - What this bot does
+```
+
+`bindchat` stays off the list: the team-chat modal gives the lead the exact command. **For local runs create a separate dev bot** in BotFather and put its token only in your local `api/.env`. Never run anything with the production token on a laptop: a second poller makes `getUpdates` answer 409 and the two take each other's updates.
+
+**The A11 probe (once, on the dev bot).** The team report is cut at `TELEGRAM_TEXT_BUDGET` (4000) UTF-16 units of visible text, on the assumption that Telegram's 4096 limit counts characters, not bytes (ADR 0023 follow-ups). Check it once with the dev bot, never the production one:
+
+1. Put the dev bot's token in your local `api/.env` as `TELEGRAM_BOT_TOKEN=` and stop any local worker (it would take the updates the probe reads).
+2. In Telegram, send the dev bot any message from your own account, so it has a chat with you.
+3. From `api/`, run the probe. It sends three messages to that chat in HTML mode, the way the worker sends a team part, and prints only Telegram's answer for each (the token stays in the URL, and nothing prints a URL):
+   ```bash
+   .venv/bin/python - <<'EOF'
+   import logging, httpx
+   from src.core.config import settings as s
+   logging.getLogger("httpx").setLevel(logging.WARNING)
+   base = f"{s.TELEGRAM_API_BASE}/bot{s.TELEGRAM_BOT_TOKEN}"
+   try:
+       chat = httpx.post(f"{base}/getUpdates", json={"timeout": 0}).json()["result"][-1]["message"]["chat"]["id"]
+       for name, text in [("4000 Cyrillic", "<b>Я</b>" + "Я" * 3999), ("4097 Cyrillic", "Я" * 4097), ("2049 emoji", "😀" * 2049)]:
+           r = httpx.post(f"{base}/sendMessage", json={"chat_id": chat, "text": text, "parse_mode": "HTML"}).json()
+           print(name, "->", "ok" if r.get("ok") else r.get("description"))
+   except Exception as e:
+       print("probe failed:", type(e).__name__)
+   EOF
+   ```
+4. Read the answers. Expected: `4000 Cyrillic -> ok` and `4097 Cyrillic -> Bad Request: message is too long` (the limit counts characters of the visible text, not UTF-8 bytes, and not the `<b>` tags). `2049 emoji` is 4098 UTF-16 units but 2049 characters: `too long` means Telegram counts UTF-16 units (what the splitter assumes), `ok` means it counts code points (the budget is then merely cautious). Change nothing in either case. Only if `4000 Cyrillic` is refused set `TELEGRAM_TEXT_BUDGET` lower on the box (for example `2000`, then the key-change recipe below) and record it in ADR 0023.
+5. Record the result in the phase's UAT notes, and remove the dev token from `api/.env` if you do not need it any more.
+
+**Keys in `/etc/ulbi-tracker/ulbi-tracker.env`** (names only; never print, paste or commit a value):
+
+| Key | Default | What it does |
+|---|---|---|
+| `TELEGRAM_BOT_TOKEN` | empty | Turns Telegram on. Without it the worker makes no Telegram request (`telegram: off (no TELEGRAM_BOT_TOKEN)` in its log), Settings says "Telegram isn't set up on this server yet", the Post button is hidden, and `remote-install.sh` logs `WARNING: TELEGRAM_BOT_TOKEN is not set …` and still deploys; it never writes or prints the token. Compose gives this env file to migrate, the api and the worker alike, so all three containers hold the token: only the worker calls Telegram, the api only checks that the key is set. Treat `docker inspect` output of any of them as secret. |
+| `TELEGRAM_API_BASE` | `https://api.telegram.org` | The test seam. **Never set it on the box:** production refuses to start with any other value (`TELEGRAM_API_BASE must be https://api.telegram.org when ENVIRONMENT=production`). |
+| `TELEGRAM_QUIET_HOURS` | `22-09` | Whole hours in `TEAM_TZ` (Moscow) when DMs wait for the morning, written `start-end` (`22-08`, never `22:00-08:00`). An empty value (`TELEGRAM_QUIET_HOURS=`) turns the quiet hours **off**. The team report is never held. |
+| `TELEGRAM_DM_MIN_INTERVAL_SECONDS` | `60` | At most one DM per chat in this window (1..3600); the rest join the next digest. |
+| `TELEGRAM_DM_MAX_AGE` | 6 h | Bell notices older than this are not sent, and a queued DM that has been due for longer than this fails `expired` (so an outage, or turning Telegram back on, never floods anyone). Seconds or ISO 8601. |
+| `TELEGRAM_SENDS_PER_TICK`, `TELEGRAM_STEP_DEADLINE_SECONDS`, `TELEGRAM_TEXT_BUDGET` | `10`, `15`, `4000` | Sends per tick (1..50), the Telegram step's time budget per tick (12..28 s: a send needs 10 s; with `OUTBOX_STEP_DEADLINE_SECONDS`, default 20 and at most 28, at most 40 s together, because the worker heartbeat goes stale after 60 s), and the message size in UTF-16 units (500..4096). Leave them unset. |
+
+**A blank value means the default.** `KEY=` with nothing after it gives the default for every key above except two: `TELEGRAM_QUIET_HOURS=` turns the quiet hours off, and `TELEGRAM_BOT_TOKEN=` turns Telegram off. A **malformed** value (`TELEGRAM_QUIET_HOURS=22:00-08:00`, a budget of `5000`, a deadline of `30`) is still refused at start: migrate, the api and the worker exit and the site answers 502. The error names the setting, never its value. So check the env file before you recreate (below).
+
+**The token reaches the box piped, never echoed.** The lead keeps the production token in `~/.ulbi/telegram-key` on the Mac (one line, mode 600, outside the repo). Pipe it into the env file the same way as the Resend key, so it is never on a command line, in a process list or in a terminal. The Mac side refuses a token file that is not mode 600 (`chmod 600 ~/.ulbi/telegram-key`); the remote side checks `RELEASE`, then the token's shape (digits, a colon, 30 or more of `A-Z a-z 0-9 _ -`: two tokens glued together during a rotation, or a value with `"`, `'`, `#` or `$` that Compose would strip or expand, is refused), replaces the line and recreates the api and the worker (the ui follows a recreated api, see "Worker and migrations"):
+
+```bash
+if [ "$(stat -f %Lp ~/.ulbi/telegram-key)" = 600 ]; then tr -d '[:space:]' < ~/.ulbi/telegram-key \
+  | ssh root@164.90.135.230 'set -e; export RELEASE=$(sed -n "s/^RELEASE=//p" /etc/ulbi-tracker/release.env); : "${RELEASE:?release.env names no release; nothing was changed}"; f=/etc/ulbi-tracker/ulbi-tracker.env; t=$(cat); printf %s "$t" | grep -Eqx "[0-9]{5,}:[A-Za-z0-9_-]{30,}" || { echo "Not a bot token"; exit 1; }; sed -i "/^TELEGRAM_BOT_TOKEN=/d" "$f"; [ -z "$(tail -c 1 "$f")" ] || printf "\n" >> "$f"; printf "TELEGRAM_BOT_TOKEN=%s\n" "$t" >> "$f"; DC="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file $f"; $DC up -d --no-build --force-recreate api worker && $DC restart ui && echo "Token installed, services restarted"'
+else echo "First: chmod 600 ~/.ulbi/telegram-key"; fi
+```
+
+After any later change to the Telegram keys, recreate the same two services in the box shell. The first command loads the settings from the edited env file in a throwaway container while the running api and worker keep serving; only if they load does the recreate run (a refused value prints the setting's name and changes nothing):
+
+```bash
+unset DC; export RELEASE="$(sed -n 's/^RELEASE=//p' /etc/ulbi-tracker/release.env)"
+: "${RELEASE:?release.env names no release, stop}"; DC="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file /etc/ulbi-tracker/ulbi-tracker.env"
+$DC run --rm --no-deps -T migrate python -c "import src.core.config" && $DC up -d --no-build --force-recreate api worker && $DC restart ui
+```
+
+**Checks after the token is in:**
+
+- `$DC logs worker 2>&1 | grep "telegram: on"` finds the start line.
+- **The token is in no log.** In the box shell, count the token's secret part (after the colon) in the worker, api and migrate logs, without ever printing it. The pattern goes from the env file into a root-only temp file (`mktemp` makes it 0600) and `grep -F -f` reads it from there, so the secret is never on a command line, in a process list or on the screen. Matching the secret part catches the whole token, the bare secret and any URL or path that carries it, with or without the `api.telegram.org` host. Run it in **bash** (the box's root shell): it reads docker's exit status through `PIPESTATUS`, which zsh spells differently, so under zsh a failed `logs` call would read as a pass:
+  ```bash
+  DCL="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file /etc/ulbi-tracker/ulbi-tracker.env"
+  k=$(mktemp); sed -n 's/^TELEGRAM_BOT_TOKEN=[^:]*://p' /etc/ulbi-tracker/ulbi-tracker.env | tail -n 1 | tr -d '\r"' > "$k"
+  if [ "$(tr -d '\n' < "$k" | wc -c)" -ge 30 ]; then for c in worker api migrate; do if n=$($DCL logs --no-color "$c" 2>&1 | grep -cF -f "$k"; exit "${PIPESTATUS[0]}"); then printf '%s: %s\n' "$c" "$n"; else printf '%s: LOGS FAILED (not a pass)\n' "$c"; fi; done; else echo "no token in the env file"; fi; rm -f "$k"
+  if n=$($DCL logs --no-color worker api 2>&1 | grep -c 'bot\[redacted\]'; exit "${PIPESTATUS[0]}"); then printf 'redacted: %s\n' "$n"; else printf 'redacted: LOGS FAILED (not a pass)\n'; fi
+  ```
+  `logs` needs no release, so the block does not read `release.env`, and each count comes from Docker's own exit status: when `docker compose logs` fails (a broken `current` symlink, the Docker daemon, a typo), the line says `LOGS FAILED (not a pass)` instead of counting the error text as `0`. Fix that first and run the check again. Every count must be `0`. A count above 0 on the first three lines means the token reached a log: rotate it (below) and find the code that logged it. A `redacted:` count above 0 means the `TokenRedactingFilter` backstop fired: some code logged a Bot API URL, the token itself was replaced by `[redacted]`, so no rotation is needed, but find and fix that log line. The logs cover what Docker keeps (3 files of 10 MB per container).
+- The lead's `/github` Status card shows the Telegram line: "Telegram: on. N linked, team chat connected / not connected. …" (counts only). "Telegram: off …" means the token is missing; "N messages failed in the last 24 h" means look at the worker log.
+- Settings → Telegram shows **Connect Telegram** (a minute after the first start the worker has cached the bot name; before that Connect answers "Telegram isn't ready yet").
+
+**Link the lead's own Telegram first.** Settings → Telegram → **Connect Telegram** → **Open Telegram** → **Start** in the bot chat. The card turns to "Connected as @…" within a few seconds, and the bot replies "Connected to Ulbi Tracker as …". The link works once, for 30 minutes; after that the card offers **Get a new link**. Then send yourself one test message:
+
+```bash
+unset DC; export RELEASE="$(sed -n 's/^RELEASE=//p' /etc/ulbi-tracker/release.env)"
+: "${RELEASE:?release.env names no release, stop}"; DC="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file /etc/ulbi-tracker/ulbi-tracker.env"
+$DC exec api python -m src.cli telegram-test --username <your username>
+```
+
+It queues one fixed DM through the real outbox (no bell notice). It refuses an unknown name (`not_found`), the GitHub account (`system_user`), a deactivated account (`account_deactivated`), an account that has not linked Telegram (`telegram_not_linked`) or has messages off (`telegram_dms_off`), and exits 1 while Telegram is off. It follows the normal DM rules (the quiet hours and at most one DM a minute), and the CLI says when it goes out:
+
+- `Queued a Telegram test message for <u>. The worker sends it within a few seconds.`: due now.
+- `… Quiet hours are on (22:00–09:00 Moscow time): the message waits until they end and goes out at 09:00.`: the send falls in the quiet hours: it is night in Moscow, or the one-a-minute interval after a message a moment ago pushed it past 22:00 (a test at 21:59:30 after a DM at 21:59). Nothing is wrong with the token or the link. Run it in the daytime if you need it now.
+- `… At most one message a minute: it goes out at HH:MM.`: you had a DM in the last minute.
+
+**Bind the team chat** (lead, once). Your own Telegram must be linked first (above); the bot checks that the bind comes from it.
+
+**First check what «Еженедельные отчёты» is.** Open the chat's info page in Telegram: a group lists **members**, a channel lists **subscribers**. The bot binds a group, a supergroup or a forum topic, **never a channel**: Telegram's `startgroup` picker does not offer channels, and a command posted in a channel never reaches the bot (the worker does not take channel posts), so nothing happens anywhere, not even a log line. If it is a channel, bind its linked discussion group (the channel's settings → Discussion) or a separate group for the reports, and post there; posting to a channel itself is deferred ([ADR 0023](../docs/adr/0023-telegram-notifications.md) follow-ups). Record which it was (research A26).
+
+On `/report/team` press **Connect team chat**; the modal holds a one-time token (30 minutes, single use) in two forms:
+
+1. **Add the bot to a chat** (the `https://t.me/ulbi12_bot?startgroup=<token>` link): pick «Еженедельные отчёты»; Telegram adds the bot and posts `/start@ulbi12_bot <token>` there for you.
+2. Or add the bot yourself and send the copied command **`/bindchat@ulbi12_bot <token>`** in the chat, or inside the forum topic the reports should go to.
+
+Send it **as yourself, not as an anonymous admin**: an anonymous admin's message carries a placeholder sender, so the bind fails. The bot answers "This chat will receive the team's Friday report." and the modal closes. A failed bind answers nothing in the chat, by design (no oracle for whoever else is in the group). The worker logs one INFO line per refused bind instead, with a reason code and the chat type only (no id, token or text): `telegram: team-chat bind refused: <reason> (<chat type>)`. Look for it in the box shell with `$DC logs --since 15m worker 2>&1 | grep "bind refused"`:
+
+| Reason | What happened | What to do |
+|---|---|---|
+| `not_a_group` | The command came from a chat that is neither a group nor a supergroup (a channel). Rare: the worker does not take channel posts, so most channel attempts leave no line at all. (In the bot's private chat `/bindchat` just gets the help text.) | Bind a group (see above). |
+| `anonymous_sender` | Sent as an anonymous admin, or on behalf of a channel (`sender_chat`). | Turn off "Remain anonymous" for yourself, or send it from your own account. |
+| `dead_token` | The token was used, expired (30 minutes), replaced by a newer one, or mistyped. | Press **Connect team chat** again for a new token. |
+| `not_lead` | The token's issuer is no longer an active lead. | A current lead connects the chat. |
+| `sender_mismatch` | Sent from a Telegram account other than the one linked to the lead who pressed **Connect team chat**. | Send it from the linked account, or link this one in Settings first. |
+
+No line at all means the command never reached the bot: it was posted in a channel, addressed to another bot, or sent while the worker was down for more than a day (Telegram keeps updates for 24 hours). Press **Connect team chat** again for a new token. A group that Telegram upgrades to a supergroup keeps its binding. If the bot is removed from the chat, or the chat refuses a message (403, or "chat not found"), the Team chat line turns to "broken" until you bind again, and **Post** answers "Connect the team chat again first." (`team_chat_broken`). **Disconnect** on the Team chat line unbinds. Binding again (even the same chat) or disconnecting cancels the report messages still waiting (`chat_changed`), so a post never lands in a chat it was not confirmed for.
+
+**Posting:** **Post to team chat** on `/report/team` (or the MCP tool `post_team_report`, which previews unless `confirm=true` and then needs the preview's `text_sha256` and `binding_gen`) shows the exact messages, and **Post** sends them, 3 s apart, one post at a time, in the order they were confirmed (a re-post waits behind a post already on its way). If a teammate submitted after the preview, Post is refused with "The report changed since the preview. Review it again." (`report_changed`) and the preview refreshes. If the team chat was connected again after the preview (another lead, or another tab), Post is refused with "The team chat changed since the preview. Review it again." (`team_chat_changed`) and the refreshed preview names the chat it would now go to. The same text twice for a week to the same chat is refused; only the lead ever posts. After a failed post, posting again resends only the messages that surely did not arrive; one that may already be in the chat (a timeout after it was sent) is named in the modal and never sent twice, so check the chat. When only such messages are missing, Post is refused as "may already be in" the chat; to post the whole report again, connect the team chat again first (a new binding is a new posting). Messages still waiting after 24 hours (Telegram off or down) are dropped (`expired`); post again if it still matters.
+
+**What an operator sees when something is wrong:**
+
+- `telegram: getUpdates conflict (another poller or a webhook)` (a WARNING at most hourly): a **second poller** uses the token, such as a laptop on the production token or a second worker. Stop it. A webhook someone set is cleared by the worker on start and after every 409.
+- `telegram: getMe refused the bot token (http_401)` and `telegram: bot token rejected (http_401); DMs wait 5 minutes`: the token was revoked or mistyped. Messages are held (bodies kept, no attempt spent) until a good token is installed. The hold does not stop the clock: when sending resumes, a DM that has been due for longer than `TELEGRAM_DM_MAX_AGE` (6 h) fails `expired`, and so does a team-report part due for longer than 24 h, with the rest of its posting (as under **Off** below).
+- `telegram: throttled (http_429); the outbox waits N s`: Telegram's rate limit; the outbox resumes on its own.
+- `telegram: DM to user N refused (http_403): the user is unlinked` (or `(chat_not_found)`): that person blocked the bot or their chat is gone; they connect again from Settings.
+- `telegram: N team report parts failed: <code>` (INFO): waiting report messages were cancelled because the team chat was rebound or disconnected (`chat_changed`), the bot was removed (`bot_removed`) or the chat refused a part (`http_403`, `chat_not_found`). Post again once the chat is bound.
+- `telegram: team report part K/N not sent: <code> (<outcome>)`: one report message failed. `unknown_outcome` means it may be in the chat (it is never resent); `too_many_migrations` means Telegram kept moving the group (bind it again).
+- `telegram: step deadline reached; messages wait for the next tick` (INFO): the Telegram step used its time budget; the rest goes out on the next tick (5 s later). Seen on every tick means a slow Telegram or too large `TELEGRAM_SENDS_PER_TICK`.
+- `telegram: update <id> skipped: <Class>` or `telegram: notice <id> not fanned out: <Class>` (WARNING): one Telegram update or one bell notice could not be applied and was skipped (a bug); the others went on. The bell notice itself is unchanged.
+- `telegram: sendMessage raised <Class>` (WARNING): the send crashed in the client; the message counts as `ambiguous` and is retried once.
+- `telegram: DM to user <id> not rendered: <Class>` (WARNING): the worker could not build that user's message; their queued notices fail `render` (nothing was sent, the bell still has them) and the other chats go on. A bug to report with the class name; no body is logged.
+- `telegram: team-chat bind refused: <reason> (<chat type>)` (INFO): a team-chat bind was refused; the table under "Bind the team chat" says why and what to do.
+- `telegram <poll|fanout|send> failed: <ExceptionClass>`: a Telegram step failed and was skipped; the rest of the worker carried on.
+
+**Turn it off or rotate the token.**
+
+- **Off:** from the Mac, in one self-contained command that checks `RELEASE` before it touches the env file:
+  ```bash
+  ssh root@164.90.135.230 'set -e; export RELEASE=$(sed -n "s/^RELEASE=//p" /etc/ulbi-tracker/release.env); : "${RELEASE:?release.env names no release; nothing was changed}"; f=/etc/ulbi-tracker/ulbi-tracker.env; sed -i "/^TELEGRAM_BOT_TOKEN=/d" "$f"; DC="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file $f"; $DC up -d --no-build --force-recreate api worker && $DC restart ui && echo "Telegram off, services restarted"'
+  ```
+  Bindings are kept and new bell notices are not queued for Telegram (the fan-out moves its watermark past them). Messages that were already queued stay in the outbox, and on the way back nothing old goes out: at claim, a DM that has been due for longer than `TELEGRAM_DM_MAX_AGE` (6 h) fails `expired`, and a team-report part due for longer than 24 h fails `expired` with the rest of its posting (press **Post to team chat** again if it still matters). A DM held for the night is due at 09:00, so the night hold never expires it. So after a break of more than a day, turning Telegram on sends nothing that was queued before; after a short one, the queued messages go out as usual.
+- **Rotate:** BotFather `/revoke` for @ulbi12_bot gives a new token and kills the old one at once. Put the new one in `~/.ulbi/telegram-key` (mode 600) and run the pipe recipe above. Links and the team chat survive, and queued messages wait (401 hold) until the new token is in. The hold does not stop the clock: when sending resumes, a DM that has been due for longer than `TELEGRAM_DM_MAX_AGE` (6 h) fails `expired`, and so does a team-report part due for longer than 24 h, with the rest of its posting (as under **Off** above); press **Post to team chat** again if the report still matters.
+
+**Russia:** Telegram works for the team (the lead checked). The bot's traffic goes from the droplet to Telegram, not through Cloudflare, so the throttling in "Russia" below does not apply to it; `t.me` links open in the Telegram app. If Telegram fails for someone, the bell still has every notice.
+
 ## Rollback and removal
 
 - **Previous release** (`<older>` is a directory under `/opt/ulbi-tracker/releases`):
   ```bash
   OLD=<older>
-  docker stop ulbi-tracker-worker-1   # first: the newer worker must not keep running its code on the old release
+  : "${OLD:?set OLD to an older release}" && docker stop ulbi-tracker-worker-1   # first: the newer worker must not keep running its code on the old release
   cd "/opt/ulbi-tracker/releases/$OLD" \
-    && RELEASE="$OLD" docker compose -p ulbi-tracker -f deploy/compose.yml \
+    && RELEASE="${OLD:?set OLD to an older release}" docker compose -p ulbi-tracker -f deploy/compose.yml \
          --env-file /etc/ulbi-tracker/ulbi-tracker.env up -d --build --remove-orphans \
     && ln -sfn "/opt/ulbi-tracker/releases/$OLD" /opt/ulbi-tracker/current \
     && echo "RELEASE=$OLD" >/etc/ulbi-tracker/release.env

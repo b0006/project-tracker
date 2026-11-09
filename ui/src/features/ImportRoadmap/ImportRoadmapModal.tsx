@@ -289,18 +289,32 @@ export const ImportRoadmapModal = ({ open, onClose }: ImportRoadmapModalProps) =
   )
 }
 
+export interface ImportRoadmapButtonProps {
+  primary?: boolean
+  /**
+   * When given, the button only calls it and renders no Modal: the caller owns one
+   * `ImportRoadmapModal`, so the dialog outlives a trigger that unmounts (the empty roadmap's
+   * button goes away once the first import fills it). Without it, the button keeps its own Modal.
+   */
+  onOpen?: () => void
+}
+
 /** The lead's trigger: default in the overview header, primary in the empty roadmap (UI-SPEC). */
-export const ImportRoadmapButton = ({ primary = false }: { primary?: boolean }) => {
+export const ImportRoadmapButton = ({ primary = false, onOpen }: ImportRoadmapButtonProps) => {
   const [open, setOpen] = useState(false)
+  const button = (
+    <Button
+      type={primary ? 'primary' : 'default'}
+      icon={<ImportOutlined />}
+      onClick={() => (onOpen ? onOpen() : setOpen(true))}
+    >
+      Import roadmap
+    </Button>
+  )
+  if (onOpen) return button
   return (
     <>
-      <Button
-        type={primary ? 'primary' : 'default'}
-        icon={<ImportOutlined />}
-        onClick={() => setOpen(true)}
-      >
-        Import roadmap
-      </Button>
+      {button}
       <ImportRoadmapModal open={open} onClose={() => setOpen(false)} />
     </>
   )

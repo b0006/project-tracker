@@ -9,6 +9,16 @@ import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { RoutePaths } from '@/shared/const/router'
 import { TeamReportPage } from './TeamReportPage'
 
+// The Team chat line has its own tests (features/ConnectTeamChat); here only its place and the
+// state of the query the page hands it.
+vi.mock('@/features/ConnectTeamChat', () => ({
+  TeamChatLine: ({ teamChat }: { teamChat: { data?: unknown; isError: boolean } }) => (
+    <div data-testid="team-chat-line">
+      {teamChat.data ? 'team chat loaded' : teamChat.isError ? 'team chat failed' : 'team chat loading'}
+    </div>
+  ),
+}))
+
 // AntD's Select and Typography measure themselves; jsdom has no ResizeObserver.
 class NoopResizeObserver {
   observe() {}
@@ -64,7 +74,7 @@ const team = (over: Record<string, unknown> = {}) => ({
 type Handler = (
   path: string,
   init: { method: string; body: Record<string, unknown> | undefined; search: string },
-) => Response | undefined
+) => Response | Promise<Response> | undefined
 
 const fetchMock = vi.fn()
 const requests: { method: string; path: string; search: string; body: unknown }[] = []
@@ -295,6 +305,60 @@ describe('TeamReportPage: states', () => {
   })
 })
 
+describe('TeamReportPage: the Team chat line', () => {
+  const channelCardBody = async () => {
+    const title = await screen.findByText('Channel text')
+    return title.closest('.ant-card')?.querySelector('.ant-card-body') as HTMLElement
+  }
+
+  it('sits first in the Channel text card and gets the loaded team chat', async () => {
+    serve((path) =>
+      path === '/telegram/team-chat'
+        ? json(200, {
+            enabled: true,
+            bound: false,
+            chat_title: null,
+            thread: false,
+            bound_by: null,
+            bound_at: null,
+            broken: false,
+            last_error: null,
+          })
+        : undefined,
+    )
+    renderAt()
+    expect(await screen.findByText('team chat loaded')).toBeInTheDocument()
+    const body = await channelCardBody()
+    expect(body.firstElementChild?.firstElementChild).toBe(screen.getByTestId('team-chat-line'))
+    expect(requests.filter((r) => r.path === '/telegram/team-chat')).toHaveLength(1)
+  })
+
+  it('while the team chat loads, the card and Copy render as before', async () => {
+    serve((path) => (path === '/telegram/team-chat' ? new Promise<Response>(() => {}) : undefined))
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    stubClipboard(writeText)
+    renderAt()
+    expect(await screen.findByText('6/8 submitted')).toBeInTheDocument()
+    expect(screen.getByTestId('team-chat-line')).toHaveTextContent('team chat loading')
+    expect(channelText()).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /Copy team report/ }))
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(TEAM_TEXT))
+  })
+
+  it('a failed team chat status leaves the card and Copy working', async () => {
+    serve((path) =>
+      path === '/telegram/team-chat' ? json(500, { detail: 'boom', code: 'internal' }) : undefined,
+    )
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    stubClipboard(writeText)
+    renderAt()
+    expect(await screen.findByText('team chat failed')).toBeInTheDocument()
+    expect(channelText()).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /Copy team report/ }))
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(TEAM_TEXT))
+  })
+})
+
 describe('TeamReportPage: Create missing drafts', () => {
   it('creates the drafts, toasts and the rows switch to Draft started after the refetch', async () => {
     let created = false
@@ -398,5 +462,163 @@ describe('TeamReportPage: refetch on focus', () => {
     await waitFor(() => expect(teamGets()).toHaveLength(1))
     store.dispatch(rtkApi.internalActions.onFocus())
     await waitFor(() => expect(teamGets()).toHaveLength(2))
+  })
+})
+
+describe('TeamReportPage: Post to team chat', () => {
+  const CHAT = {
+    enabled: true,
+    bound: true,
+    chat_title: 'Еженедельные отчёты',
+    thread: false,
+    bound_by: 'Lead',
+    bound_at: '2026-11-06T13:20:00Z',
+    broken: false,
+    last_error: null,
+  }
+  const POST_PREVIEW = {
+    applied: false,
+    cycle_key: '2026-W46',
+    chat_title: 'Еженедельные отчёты',
+    text_sha256: 'c'.repeat(64),
+    binding_gen: 3,
+    parts: [{ text: TEAM_TEXT, chars: TEAM_TEXT.length }],
+    submitted: 6,
+    expected: 8,
+    posted: null,
+    queued: 0,
+  }
+  const telegramPosts = () =>
+    requests.filter((r) => r.method === 'POST' && r.path === '/reports/team/telegram')
+  const postButton = () => screen.findByRole('button', { name: /Post to team chat/ })
+  const copyButton = () => screen.getByRole('button', { name: /Copy team report/ })
+  const postedLine = () =>
+    screen.findByText(
+      (_, el) =>
+        el?.tagName === 'SPAN' &&
+        /^Posted to Еженедельные отчёты at .+\. If more people submit, you can post the updated report\.$/.test(
+          el.textContent ?? '',
+        ),
+    )
+
+  it('a bound chat makes Post the primary and Copy default; the post shows the Posted line', async () => {
+    serve((path, { method, body }) => {
+      if (path === '/telegram/team-chat') return json(200, CHAT)
+      if (path === '/reports/team/telegram' && method === 'POST') {
+        return json(200, body?.confirm ? { ...POST_PREVIEW, applied: true, queued: 1 } : POST_PREVIEW)
+      }
+      return undefined
+    })
+    renderAt()
+    const post = await postButton()
+    expect(post).toHaveClass('ant-btn-primary')
+    expect(copyButton()).not.toHaveClass('ant-btn-primary')
+    // Phone layout in jsdom (no breakpoint matches): stacked, block, primary first.
+    expect(post).toHaveClass('ant-btn-block')
+    expect(copyButton()).toHaveClass('ant-btn-block')
+    expect(post.compareDocumentPosition(copyButton()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+    fireEvent.click(post)
+    // The page names the week by its key, never current / previous.
+    await waitFor(() => expect(telegramPosts()[0]?.body).toEqual({ cycle: '2026-W46' }))
+    expect(await screen.findByText('6 of 8 submitted. Posting now leaves the others out.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Post report' }))
+    expect(await postedLine()).toBeInTheDocument()
+    expect(telegramPosts()[1].body).toEqual({
+      cycle: '2026-W46',
+      text_sha256: 'c'.repeat(64),
+      binding_gen: 3,
+      confirm: true,
+    })
+    // The confirm refetches the team chat status (Contract 1: TeamChat invalidated).
+    await waitFor(() =>
+      expect(requests.filter((r) => r.path === '/telegram/team-chat').length).toBeGreaterThanOrEqual(2),
+    )
+  })
+
+  it('a preview reporting the text as posted shows the Posted line after a reload', async () => {
+    serve((path, { method }) => {
+      if (path === '/telegram/team-chat') return json(200, CHAT)
+      if (path === '/reports/team/telegram' && method === 'POST') {
+        return json(200, {
+          ...POST_PREVIEW,
+          posted: { posted_at: '2026-11-13T13:05:00Z', posted_by: 'Lead', chat_title: 'Еженедельные отчёты' },
+        })
+      }
+      return undefined
+    })
+    renderAt()
+    fireEvent.click(await postButton())
+    expect(await screen.findByText('This exact report is already in Еженедельные отчёты.')).toBeInTheDocument()
+    expect(await postedLine()).toBeInTheDocument()
+  })
+
+  it("after Change, the Posted line from the server names the earlier post's chat, not the new one", async () => {
+    serve((path, { method }) => {
+      if (path === '/telegram/team-chat') return json(200, { ...CHAT, chat_title: 'Новый чат' })
+      if (path === '/reports/team/telegram' && method === 'POST') {
+        return json(200, {
+          ...POST_PREVIEW,
+          chat_title: 'Новый чат',
+          posted: { posted_at: '2026-11-13T13:05:00Z', posted_by: 'Lead', chat_title: 'Еженедельные отчёты' },
+        })
+      }
+      return undefined
+    })
+    renderAt()
+    fireEvent.click(await postButton())
+    expect(await postedLine()).toBeInTheDocument()
+    expect(screen.queryByText(/^Posted to Новый чат/)).toBeNull()
+  })
+
+  it('without a bound chat Copy stays primary, first, and Post is disabled after it', async () => {
+    serve((path) => (path === '/telegram/team-chat' ? json(200, { ...CHAT, bound: false, chat_title: null }) : undefined))
+    renderAt()
+    const post = await postButton()
+    expect(post).toBeDisabled()
+    expect(post).not.toHaveClass('ant-btn-primary')
+    expect(copyButton()).toHaveClass('ant-btn-primary')
+    expect(copyButton().compareDocumentPosition(post) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('a broken chat leaves Copy primary', async () => {
+    serve((path) => (path === '/telegram/team-chat' ? json(200, { ...CHAT, broken: true }) : undefined))
+    renderAt()
+    expect(await postButton()).toBeDisabled()
+    expect(copyButton()).toHaveClass('ant-btn-primary')
+  })
+
+  it('a chat title with markup is literal text in the Posted line; no img element', async () => {
+    const MARKUP = '<img src=x onerror=alert(1)>'
+    serve((path, { method }) => {
+      if (path === '/telegram/team-chat') return json(200, { ...CHAT, chat_title: MARKUP })
+      if (path === '/reports/team/telegram' && method === 'POST') {
+        return json(200, {
+          ...POST_PREVIEW,
+          chat_title: MARKUP,
+          posted: { posted_at: '2026-11-13T13:05:00Z', posted_by: 'Lead', chat_title: MARKUP },
+        })
+      }
+      return undefined
+    })
+    renderAt()
+    fireEvent.click(await postButton())
+    expect(
+      await screen.findByText(
+        (_, el) => el?.tagName === 'SPAN' && (el.textContent ?? '').startsWith(`Posted to ${MARKUP} at `),
+      ),
+    ).toBeInTheDocument()
+    expect(screen.getAllByText(MARKUP, { selector: 'strong' }).length).toBeGreaterThan(0)
+    expect(document.querySelector('img')).toBeNull()
+  })
+
+  it('Telegram off: no Post button, Copy primary', async () => {
+    serve((path) =>
+      path === '/telegram/team-chat' ? json(200, { ...CHAT, enabled: false, bound: false }) : undefined,
+    )
+    renderAt()
+    expect(await screen.findByText('team chat loaded')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Post to team chat/ })).toBeNull()
+    expect(copyButton()).toHaveClass('ant-btn-primary')
   })
 })

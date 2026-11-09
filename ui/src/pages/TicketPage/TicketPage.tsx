@@ -10,6 +10,7 @@ import {
   useListTicketAttachmentsQuery,
 } from '@/entities/Ticket'
 import { TicketSidebar, TitleAndBody } from '@/features/EditTicket'
+import { EditTicketTz } from '@/features/EditTicketTz'
 import { CopyBranchButton } from '@/features/CopyBranch'
 import { TakeButton } from '@/features/TakeTicket'
 import { CommentsFeed } from '@/widgets/CommentsFeed'
@@ -40,9 +41,21 @@ export const TicketPage = () => {
   const skip = id === null
   const ticketId = id ?? 0
   // currentData, not data: data keeps the previous ticket while the next one loads, which would
-  // rewrite the URL to the wrong key.
-  const { currentData: data, isFetching, error } = useGetTicketQuery(ticketId, { skip })
-  const { data: events = [] } = useListEventsQuery(ticketId, { skip })
+  // rewrite the URL to the wrong key. Refetched on focus and reconnect: most of the team edits
+  // tickets over MCP, and whole-list fields (ТЗ links, assignees) are sent from this copy, so a
+  // tab left open must not send back a list a teammate has changed since (ui-features WR-01).
+  const { currentData: data, isFetching, error } = useGetTicketQuery(ticketId, {
+    skip,
+    refetchOnFocus: true,
+    refetchOnReconnect: true,
+  })
+  // The timeline refetches with it, so a teammate's change the card now shows has its Activity
+  // line too (R2 IN-03).
+  const { data: events = [] } = useListEventsQuery(ticketId, {
+    skip,
+    refetchOnFocus: true,
+    refetchOnReconnect: true,
+  })
   const { data: attachments = [], refetch: refetchAttachments } = useListTicketAttachmentsQuery(
     ticketId, { skip },
   )
@@ -118,6 +131,9 @@ export const TicketPage = () => {
               ) : undefined
             }
           />
+          {/* A separate feature under the sidebar, before Docs (D-14, U18): EditTicket stays free
+              of it. Always shown, even with no links, since it is where links are made. */}
+          <EditTicketTz ticket={data} />
           <TicketDocLinks links={data.doc_links ?? []} />
           <Card size="small" title="Activity">
             <ActivityTimeline events={events} />
