@@ -32,8 +32,9 @@ D-01, D-01a, D-01b, D-01c, D-08 and D-27.
   (D-16). The table is rebuilt in batch mode the way 0015 did (allowed there only, as in 0012 and
   0015: no FTS, no triggers, nothing references it), which needs foreign keys off, as
   `alembic/env.py` runs them. Every row, `subject_user_id`, the three ix_notifications_* indexes
-  and the FK cascades survive. The downgrade deletes the `daily_reminder` rows first and restores
-  the previous CHECK.
+  and the FK cascades survive, and (D-27) so do an AUTOINCREMENT flag and its `sqlite_sequence`
+  high-water mark. The downgrade deletes the `daily_reminder` rows first and restores the
+  previous CHECK.
 
 This file is the whole Phase 5.4 schema, and only the D-27 rebase renumbers it. `notifications` is
 the only table it rebuilds: it never rebuilds `tickets` or `comments` (no batch mode on them), so
@@ -66,20 +67,55 @@ _CHECK_PREV = "event_id IS NOT NULL OR reason IN ('report_reminder', 'member_joi
 _CHECK_DAILY = (
     "event_id IS NOT NULL OR reason IN ('report_reminder', 'member_joined', 'daily_reminder')"
 )
-# D-27: once rebased onto Phase 6 (which makes notifications AUTOINCREMENT for its Telegram
-# watermark) set this to {"sqlite_autoincrement": True}; a batch rebuild without it silently drops
-# AUTOINCREMENT (RESEARCH Pitfall 1).
+# D-27: Phase 6 makes notifications AUTOINCREMENT (its Telegram watermark). A batch rebuild
+# silently drops AUTOINCREMENT unless told (RESEARCH Pitfall 1), and its drop-and-rename resets
+# the `sqlite_sequence` mark to max(id), so a deleted top row's id would be handed out again.
+# `_rebuild_notifications` keeps both from the live table by itself; it may stay {} at the
+# rebase ({"sqlite_autoincrement": True} is harmless), and anything set here is added.
 _NOTIFICATIONS_TABLE_KWARGS: dict = {}
+
+
+def _notifications_sequence(bind: sa.engine.Connection) -> int | None:
+    """The `sqlite_sequence` mark of `notifications`, or None (no such table, or no row)."""
+    has_sequence = bind.execute(
+        sa.text("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sqlite_sequence'")
+    ).first()
+    if has_sequence is None:
+        return None
+    return bind.execute(
+        sa.text("SELECT seq FROM sqlite_sequence WHERE name = 'notifications'")
+    ).scalar()
 
 
 def _rebuild_notifications(check: str) -> None:
     """Rebuild `notifications` (the 0015 way) with the event-or-reminder CHECK set to `check`.
-    Rows, columns, indexes and FK cascades survive; the CHECK keeps its name."""
-    with op.batch_alter_table(
-        "notifications", recreate="always", table_kwargs=_NOTIFICATIONS_TABLE_KWARGS
-    ) as b:
+    Rows, columns, indexes and FK cascades survive; the CHECK keeps its name. D-27: an
+    AUTOINCREMENT table stays AUTOINCREMENT, and its `sqlite_sequence` mark ends at
+    max(saved, current), so no id is ever reused."""
+    bind = op.get_bind()
+    ddl = bind.execute(
+        sa.text("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'notifications'")
+    ).scalar()
+    table_kwargs = dict(_NOTIFICATIONS_TABLE_KWARGS)
+    if "AUTOINCREMENT" in (ddl or "").upper():
+        table_kwargs["sqlite_autoincrement"] = True
+    saved = _notifications_sequence(bind)
+    with op.batch_alter_table("notifications", recreate="always", table_kwargs=table_kwargs) as b:
         b.drop_constraint(_NOTIFICATIONS_CHECK, type_="check")
         b.create_check_constraint(_NOTIFICATIONS_CHECK, check)
+    if saved is None:
+        return
+    current = _notifications_sequence(bind)
+    if current is None:
+        bind.execute(
+            sa.text("INSERT INTO sqlite_sequence (name, seq) VALUES ('notifications', :seq)"),
+            {"seq": saved},
+        )
+    elif current < saved:
+        bind.execute(
+            sa.text("UPDATE sqlite_sequence SET seq = :seq WHERE name = 'notifications'"),
+            {"seq": saved},
+        )
 
 
 def upgrade() -> None:

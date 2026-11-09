@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -1380,10 +1381,10 @@ def _autoincrement(db: Path, table: str) -> tuple[bool, int | None]:
 
 
 def _assert_notifications_autoincrement_kept(db: Path, before: tuple[bool, int | None]) -> None:
-    """D-27: the batch rebuild of `notifications` keeps whatever AUTOINCREMENT it had. On this
-    branch it has none; once rebased onto Phase 6 (AUTOINCREMENT for the Telegram watermark)
-    this fails unless `_NOTIFICATIONS_TABLE_KWARGS` in the flow migration is
-    `{"sqlite_autoincrement": True}`, so the rebase cannot silently drop it."""
+    """D-27: the batch rebuild of `notifications` keeps whatever AUTOINCREMENT it had, and its
+    `sqlite_sequence` high-water mark. The flow tests make the table AUTOINCREMENT at the
+    previous revision (`_make_notifications_autoincrement`, the shape Phase 6 leaves it in) and
+    delete the top row, so the mark is above `max(id)` and a reset to `max(id)` shows."""
     after = _autoincrement(db, "notifications")
     assert after[0] == before[0], "the notifications rebuild changed its AUTOINCREMENT flag"
     if before[0] and before[1] is not None:
@@ -1391,10 +1392,61 @@ def _assert_notifications_autoincrement_kept(db: Path, before: tuple[bool, int |
         assert after[1] is not None and after[1] >= before[1]
 
 
+def _make_notifications_autoincrement(db: Path) -> None:
+    """Rebuild `notifications` as AUTOINCREMENT, as Phase 6 (the Telegram watermark) leaves it
+    before the D-27 rebase: the same DDL with `id … PRIMARY KEY AUTOINCREMENT`, rows and indexes
+    copied. Plain sqlite3, foreign keys off (the default)."""
+    ((sql,),) = _q(
+        db, "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'notifications'"
+    )
+    assert "AUTOINCREMENT" not in sql.upper()
+    indexes = [
+        r[0]
+        for r in _q(
+            db,
+            "SELECT sql FROM sqlite_master "
+            "WHERE type = 'index' AND tbl_name = 'notifications' AND sql IS NOT NULL",
+        )
+    ]
+    new_sql = sql.replace('"notifications"', "_ai_notifications", 1)
+    new_sql = re.sub(
+        r"\bid INTEGER NOT NULL,",
+        "id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,",
+        new_sql,
+        count=1,
+    )
+    new_sql = new_sql.replace("PRIMARY KEY (id),", "", 1)
+    assert "AUTOINCREMENT" in new_sql and "PRIMARY KEY (id)" not in new_sql
+    con = sqlite3.connect(db)
+    try:
+        con.execute(new_sql)
+        con.execute("INSERT INTO _ai_notifications SELECT * FROM notifications")
+        con.execute("DROP TABLE notifications")
+        con.execute("ALTER TABLE _ai_notifications RENAME TO notifications")
+        for index_sql in indexes:
+            con.execute(index_sql)
+        con.commit()
+    finally:
+        con.close()
+    assert _autoincrement(db, "notifications")[0]
+
+
+def _next_notification_id(db: Path) -> int:
+    """Insert one event-less notice and return the id SQLite gave it."""
+    _exec(db, (_INSERT_EVENTLESS, (1, "report_reminder", "/report", None)))
+    return _q(db, "SELECT MAX(id) FROM notifications")[0][0]
+
+
 def test_flow_migration_upgrade_keeps_rows_and_adds_the_flow_schema(db: Path):
     _ok(db, "upgrade", FLOW_PREV)
+    _make_notifications_autoincrement(db)
     _exec(db, (_INSERT_USER, ("andrew", "Andrew")), (_INSERT_TICKET, ("Kept ticket",)))
     _seed_flow_notifications(db)
+    # Ids 1..5, then the top row goes (as an FK cascade does): the mark (5) is above max(id) (4).
+    _exec(db, (_INSERT_EVENTLESS, (1, "report_reminder", "/report", None)))
+    _exec(db, (_INSERT_EVENTLESS, (1, "report_reminder", "/report", None)))
+    _exec(db, ("DELETE FROM notifications WHERE id = 5", ()))
+    assert _autoincrement(db, "notifications") == (True, 5)
     before = _q(db, "SELECT id, title, body_md, area, status, reporter_id FROM tickets")
     notes = _q(db, f"SELECT {_FLOW_NOTE_COLUMNS} FROM notifications ORDER BY id")
     fks = _notification_fks(db)
@@ -1419,11 +1471,12 @@ def test_flow_migration_upgrade_keeps_rows_and_adds_the_flow_schema(db: Path):
             ("users", "subject_user_id", "id", "SET NULL"),
         }
     )
-    # The third event-less reason is accepted; any other reason still needs an event.
+    # The third event-less reason is accepted; any other reason still needs an event. D-27: it
+    # gets id 6, not the deleted 5 (the rebuild kept the high-water mark).
     _exec(db, (_INSERT_EVENTLESS, (2, "daily_reminder", "/daily", None)))
     assert _q(
-        db, "SELECT user_id, event_id, link FROM notifications WHERE reason = 'daily_reminder'"
-    ) == [(2, None, "/daily")]
+        db, "SELECT id, user_id, event_id, link FROM notifications WHERE reason = 'daily_reminder'"
+    ) == [(6, 2, None, "/daily")]
     with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
         _exec(db, (_INSERT_EVENTLESS, (2, "watching", None, None)))
     assert _q(db, "SELECT id, title, body_md, area, status, reporter_id FROM tickets") == before
@@ -1497,10 +1550,11 @@ def test_flow_migration_upgrade_keeps_rows_and_adds_the_flow_schema(db: Path):
         con.close()
     assert _q(db, "SELECT post_id, ticket_id, section FROM daily_post_tickets") == [(1, 2, "help")]
     # The rebuilt notifications keep their cascade: the ticket's event and its notice went too.
-    assert _q(db, "SELECT reason FROM notifications ORDER BY id") == [
-        ("report_reminder",),
-        ("member_joined",),
-        ("daily_reminder",),
+    assert _q(db, "SELECT id, reason FROM notifications ORDER BY id") == [
+        (2, "report_reminder"),
+        (3, "member_joined"),
+        (4, "report_reminder"),
+        (6, "daily_reminder"),
     ]
     assert _q(db, "SELECT id, day FROM daily_posts ORDER BY id") == [
         (1, "2026-11-10"),
@@ -1509,6 +1563,8 @@ def test_flow_migration_upgrade_keeps_rows_and_adds_the_flow_schema(db: Path):
 
 
 def test_flow_migration_downgrade_drops_only_the_flow_schema(db: Path):
+    _ok(db, "upgrade", FLOW_PREV)
+    _make_notifications_autoincrement(db)
     _ok(db, "upgrade", HEAD)
     _exec(
         db,
@@ -1521,8 +1577,13 @@ def test_flow_migration_downgrade_drops_only_the_flow_schema(db: Path):
     )
     _seed_flow_notifications(db)
     _exec(db, (_INSERT_EVENTLESS, (2, "daily_reminder", "/daily", None)))
+    # Ids 1..5 (4 is the daily_reminder the downgrade deletes), then the top row goes: the mark
+    # (5) is above max(id) (4).
+    _exec(db, (_INSERT_EVENTLESS, (1, "report_reminder", "/report", None)))
+    _exec(db, ("DELETE FROM notifications WHERE id = 5", ()))
     triggers = _names(db, "trigger")
     autoincrement = _autoincrement(db, "notifications")
+    assert autoincrement == (True, 5)
 
     _ok(db, "downgrade", FLOW_PREV)
 
@@ -1544,10 +1605,14 @@ def test_flow_migration_downgrade_drops_only_the_flow_schema(db: Path):
     assert _names(db, "index") >= NOTIFICATION_INDEXES
     with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
         _exec(db, (_INSERT_EVENTLESS, (2, "daily_reminder", "/daily", None)))
+    # D-27: the next id is 6, neither the deleted daily_reminder's 4 nor the deleted top row's 5.
+    assert _next_notification_id(db) == 6
 
     _ok(db, "upgrade", HEAD)
     assert _version(db) == HEAD
     _assert_notifications_autoincrement_kept(db, autoincrement)
+    _exec(db, ("DELETE FROM notifications WHERE id = 6", ()))
+    assert _next_notification_id(db) == 7
     assert _names(db, "trigger") == triggers
     assert _q(db, "SELECT id, revision FROM team_settings") == [(1, 1)]
     assert _q(db, "SELECT COUNT(*) FROM daily_posts") == [(0,)]
