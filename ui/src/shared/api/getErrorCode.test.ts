@@ -92,6 +92,13 @@ const COPY: Record<string, string> = {
   stale_settings: 'Someone changed the limits. Reload to see the latest.',
   invalid_wip_limit: 'WIP limits are whole numbers within the allowed range.',
   invalid_wip_override: "That person can't get a personal limit. Pick an active teammate.",
+  // Async daily (Phase 5.4, 05.4-10). `unknown_ticket_keys` keeps the report's line above; the
+  // daily form shows its own local line.
+  stale_daily:
+    'Your daily changed somewhere else, for example in another tab or your AI client. Reload it to see the latest version.',
+  daily_empty: 'Write at least one of Progress, Blocker or Help.',
+  daily_too_long: 'Each section of a daily can have up to 2,000 characters.',
+  invalid_day: 'Pick a day up to today, like 2026-11-10.',
 }
 
 describe('getErrorCode', () => {
@@ -264,5 +271,29 @@ describe('getErrorExtra', () => {
     expect(getErrorExtra({ status: 500, data: 'Internal Server Error' })).toEqual({})
     expect(getErrorExtra({ status: 409, data: ['count', 2] })).toEqual({})
     expect(getErrorExtra({ status: 409, data: { detail: 'x', code: 'stale_phase' } })).toEqual({})
+  })
+})
+
+describe('daily codes', () => {
+  it('reads the daily codes and their details from {detail, code} bodies', () => {
+    const stale = { status: 409, data: { detail: 'x', code: 'stale_daily', revision: 5 } }
+    expect(getErrorCode(stale)).toBe('stale_daily')
+    expect(getErrorExtra(stale)).toEqual({ revision: 5 })
+    const tooLong = { status: 422, data: { detail: 'x', code: 'daily_too_long', field: 'blocker' } }
+    expect(getErrorCode(tooLong)).toBe('daily_too_long')
+    expect(getErrorExtra(tooLong)).toEqual({ field: 'blocker' })
+    for (const code of ['daily_empty', 'invalid_day', 'revision_required']) {
+      expect(getErrorCode({ status: 422, data: { detail: 'x', code } })).toBe(code)
+    }
+    const keys = {
+      status: 422,
+      data: { detail: 'x', code: 'unknown_ticket_keys', keys: ['UL-999'] },
+    }
+    expect(getErrorKeys(keys)).toEqual(['UL-999'])
+  })
+
+  it('never puts the field or the keys into the copy', () => {
+    expect(errorMessage('daily_too_long')).not.toContain('blocker')
+    expect(errorMessage('unknown_ticket_keys')).not.toContain('UL-')
   })
 })

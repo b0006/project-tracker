@@ -1,5 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -62,6 +62,8 @@ const myDaily = (p: DailyPost | null, over: Partial<MyDailyResponse> = {}): MyDa
 })
 
 type Answer = { status: number; body: unknown }
+/** A PUT answer the test releases itself. */
+type Deferred = () => Promise<Response>
 
 const fetchMock = vi.fn()
 const requests: { method: string; path: string; body: unknown }[] = []
@@ -86,7 +88,10 @@ afterEach(() => {
  * `GET /daily/me` answers each of `loads` in turn (the last one repeats); `PUT /daily/me` answers
  * each of `saves` in turn (the last one repeats).
  */
-const renderForm = (loads: MyDailyResponse[] | Answer, saves: (DailyPost | Answer)[] = []) => {
+const renderForm = (
+  loads: MyDailyResponse[] | Answer,
+  saves: (DailyPost | Answer | Deferred)[] = [],
+) => {
   const store = configureStore({
     reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
     middleware: (gDM) => gDM().concat(rtkApi.middleware),
@@ -108,6 +113,7 @@ const renderForm = (loads: MyDailyResponse[] | Answer, saves: (DailyPost | Answe
     if (path === '/daily/me' && req.method === 'PUT') {
       const answer = saves[Math.min(putCount, saves.length - 1)]
       putCount += 1
+      if (typeof answer === 'function') return answer()
       if (answer && 'status' in answer && 'body' in answer) return json(answer.status, answer.body)
       return json(200, answer)
     }
@@ -197,5 +203,294 @@ describe('PostDailyForm: times and the saved state', () => {
     await screen.findByRole('textbox', { name: 'Progress' })
     expect(screen.getByRole('button', { name: 'Post daily' })).toBeEnabled()
     await waitFor(() => expect(gets()).toHaveLength(1))
+  })
+})
+
+const error = (status: number, code: string, extra: Record<string, unknown> = {}): Answer => ({
+  status,
+  body: { detail: 'server words', code, ...extra },
+})
+
+const field = (name: 'Progress' | 'Blocker' | 'Help') => screen.getByRole('textbox', { name })
+
+/** A viewport `width` px wide: answers AntD's min-width / max-width breakpoint queries. */
+const viewport = (width: number) => {
+  vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => {
+    const min = /min-width:\s*(\d+)px/.exec(query)
+    const max = /max-width:\s*(\d+)px/.exec(query)
+    const matches = (!min || width >= Number(min[1])) && (!max || width <= Number(max[1]))
+    return {
+      matches,
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    } as MediaQueryList
+  })
+}
+
+describe('PostDailyForm: save problems keep the text', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    Reflect.deleteProperty(navigator, 'clipboard')
+  })
+
+  it('checks all-blank before any request and focuses Progress', async () => {
+    renderForm([myDaily(null)])
+    await screen.findByRole('textbox', { name: 'Progress' })
+    fireEvent.change(field('Help'), { target: { value: '   ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Post daily' }))
+    const line = await screen.findByRole('alert')
+    expect(line).toHaveTextContent('Write at least one of Progress, Blocker or Help.')
+    expect(puts()).toHaveLength(0)
+    expect(field('Progress')).toHaveFocus()
+    expect(field('Help')).toHaveValue('   ')
+  })
+
+  it('shows the same line for a 422 daily_empty', async () => {
+    renderForm([myDaily(null)], [error(422, 'daily_empty')])
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Blocker' }), {
+      target: { value: 'x' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Post daily' }))
+    expect(
+      await screen.findByText('Write at least one of Progress, Blocker or Help.'),
+    ).toBeInTheDocument()
+    expect(puts()).toHaveLength(1)
+    await waitFor(() => expect(field('Progress')).toHaveFocus())
+    expect(field('Blocker')).toHaveValue('x')
+  })
+
+  it('sends an over-long section, then shows daily_too_long under that field', async () => {
+    const long = 'я'.repeat(2001)
+    renderForm([myDaily(null)], [error(422, 'daily_too_long', { field: 'blocker' })])
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Blocker' }), {
+      target: { value: long },
+    })
+    // The counter is red past 2,000 (AntD's out-of-range state) and nothing blocks the request.
+    const counter = screen.getByText('2,001 / 2,000')
+    expect(counter.closest('.ant-input-out-of-range')).not.toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Post daily' }))
+    const line = await screen.findByText('Each section of a daily can have up to 2,000 characters.')
+    expect(puts()).toHaveLength(1)
+    expect((puts()[0].body as Record<string, string>).blocker).toBe(long)
+    expect(field('Blocker')).toHaveAccessibleDescription(
+      expect.stringContaining('Each section of a daily can have up to 2,000 characters.'),
+    )
+    expect(field('Blocker')).toHaveAttribute('aria-invalid', 'true')
+    expect(field('Progress')).not.toHaveAttribute('aria-invalid')
+    expect(line).toHaveAttribute('role', 'alert')
+    await waitFor(() => expect(field('Blocker')).toHaveFocus())
+    expect(field('Blocker')).toHaveValue(long)
+  })
+
+  it('lists unknown ticket keys as chips and marks the fields that hold them', async () => {
+    renderForm(
+      [myDaily(null)],
+      [error(422, 'unknown_ticket_keys', { keys: ['UL-999'] })],
+    )
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Progress' }), {
+      target: { value: 'Сделал UL-41' },
+    })
+    fireEvent.change(field('Help'), { target: { value: 'Нужна помощь с ul-999' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Post daily' }))
+    const title = await screen.findByText(
+      "Some ticket keys in your daily don't exist. Fix or remove them, then post again.",
+    )
+    const alert = title.closest('[role="alert"]') as HTMLElement
+    expect(alert).not.toBeNull()
+    expect(within(alert).getByText('UL-999').closest('code')).not.toBeNull()
+    // The report's shared line is not used on the daily form.
+    expect(screen.queryByText(/in your report/)).not.toBeInTheDocument()
+    expect(field('Help')).toHaveAttribute('aria-invalid', 'true')
+    expect(field('Help').closest('.ant-input-status-error, .ant-input-affix-wrapper-status-error'))
+      .not.toBeNull()
+    expect(field('Progress')).not.toHaveAttribute('aria-invalid')
+    await waitFor(() => expect(field('Help')).toHaveFocus())
+  })
+
+  it('offers Copy my text and Reload daily on a 409 stale_daily', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    renderForm(
+      [myDaily(post()), myDaily(post({ progress: 'Из MCP', blocker: 'Жду', revision: 5 }))],
+      [error(409, 'stale_daily', { revision: 5 })],
+    )
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Blocker' }), {
+      target: { value: 'Мой блокер' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save daily' }))
+    expect(
+      await screen.findByText(
+        'Your daily changed somewhere else, for example in another tab or your AI client. Reload it to see the latest version.',
+      ),
+    ).toBeInTheDocument()
+    expect(field('Blocker')).toHaveValue('Мой блокер')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy my text' }))
+    expect(await screen.findByText('Copied your text.')).toBeInTheDocument()
+    expect(writeText).toHaveBeenCalledWith(
+      'Progress: Прогресс: UL-41 на ревью\nBlocker: Мой блокер\nHelp: ',
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reload daily' }))
+    await waitFor(() => expect(field('Progress')).toHaveValue('Из MCP'))
+    expect(field('Blocker')).toHaveValue('Жду')
+    expect(screen.queryByText(/changed somewhere else/)).not.toBeInTheDocument()
+    // The next save carries the reloaded revision.
+    fireEvent.change(field('Help'), { target: { value: 'Спасибо' } })
+    fireEvent.click(screen.getByRole('button', { name: /Save daily$/ }))
+    await waitFor(() => expect(puts()).toHaveLength(2))
+    expect((puts()[1].body as Record<string, unknown>).revision).toBe(5)
+  })
+
+  it('shows the existing toast for a 422 revision_required', async () => {
+    renderForm([myDaily(post())], [error(422, 'revision_required')])
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Help' }), {
+      target: { value: 'Нужен ревьюер' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save daily' }))
+    expect(await screen.findByText('Reload the page and save again.')).toBeInTheDocument()
+    expect(field('Help')).toHaveValue('Нужен ревьюер')
+  })
+})
+
+describe('PostDailyForm: saving, keyboard and loading', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('makes the fields read-only while saving and ignores a second submit', async () => {
+    let release: (r: Response) => void = () => {}
+    const held: Deferred = () =>
+      new Promise<Response>((resolve) => {
+        release = resolve
+      })
+    renderForm([myDaily(null)], [held])
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Progress' }), {
+      target: { value: 'Сделал UL-41' },
+    })
+    fireEvent.keyDown(field('Progress'), { key: 'Enter', ctrlKey: true })
+    await waitFor(() => expect(puts()).toHaveLength(1))
+    await waitFor(() => expect(field('Progress')).toHaveAttribute('readonly'))
+    expect(field('Blocker')).toHaveAttribute('readonly')
+    expect(screen.getByRole('button', { name: /Post daily/ })).toHaveClass('ant-btn-loading')
+    fireEvent.keyDown(field('Blocker'), { key: 'Enter', ctrlKey: true })
+    fireEvent.click(screen.getByRole('button', { name: /Post daily/ }))
+    await act(async () => {
+      release(json(200, post({ progress: 'Сделал UL-41', revision: 1 })))
+    })
+    expect(await screen.findByText('Daily posted.')).toBeInTheDocument()
+    expect(puts()).toHaveLength(1)
+    expect(field('Progress')).not.toHaveAttribute('readonly')
+  })
+
+  it('submits with Ctrl+Enter and with Cmd+Enter from any field', async () => {
+    renderForm(
+      [myDaily(null)],
+      [post({ progress: 'a', revision: 1 }), post({ progress: 'a', help: 'b', revision: 2 })],
+    )
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Progress' }), {
+      target: { value: 'a' },
+    })
+    // A plain Enter is a new line, not a submit.
+    fireEvent.keyDown(field('Progress'), { key: 'Enter' })
+    expect(puts()).toHaveLength(0)
+    fireEvent.keyDown(field('Progress'), { key: 'Enter', ctrlKey: true })
+    expect(await screen.findByText('Daily posted.')).toBeInTheDocument()
+    expect(puts()).toHaveLength(1)
+    fireEvent.change(field('Help'), { target: { value: 'b' } })
+    fireEvent.keyDown(field('Help'), { key: 'Enter', metaKey: true })
+    expect(await screen.findByText('Daily saved.')).toBeInTheDocument()
+    expect(puts()).toHaveLength(2)
+  })
+
+  it('keeps focus on the button after a successful save', async () => {
+    renderForm([myDaily(post())], [post({ help: 'b', revision: 4 })])
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Help' }), {
+      target: { value: 'b' },
+    })
+    const save = screen.getByRole('button', { name: 'Save daily' })
+    save.focus()
+    fireEvent.click(save)
+    expect(await screen.findByText('Daily saved.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Save daily$/ })).toHaveFocus()
+  })
+
+  it('shows the shortcut hint from md only', async () => {
+    viewport(1024)
+    const { unmount } = renderForm([myDaily(null)])
+    expect(await screen.findByText('Ctrl+Enter to post (⌘+Enter on a Mac)')).toBeInTheDocument()
+    unmount()
+    viewport(375)
+    renderForm([myDaily(null)])
+    await screen.findByRole('textbox', { name: 'Progress' })
+    expect(screen.queryByText('Ctrl+Enter to post (⌘+Enter on a Mac)')).not.toBeInTheDocument()
+  })
+
+  it('shows a 4-row skeleton while GET /daily/me loads', async () => {
+    const { container } = renderForm([myDaily(null)])
+    expect(container.querySelectorAll('.ant-skeleton-paragraph > li')).toHaveLength(4)
+    await screen.findByRole('textbox', { name: 'Progress' })
+    expect(container.querySelector('.ant-skeleton')).toBeNull()
+  })
+
+  it('hides the form on a load error and offers Reload your daily', async () => {
+    renderForm(error(500, 'boom'))
+    expect(await screen.findByText("Couldn't load your daily.")).toBeInTheDocument()
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /daily$/ })).toHaveTextContent('Reload your daily')
+    // The server is back: Reload brings the form.
+    fetchMock.mockImplementation(async () => json(200, myDaily(post())))
+    fireEvent.click(screen.getByRole('button', { name: 'Reload your daily' }))
+    expect(await screen.findByRole('textbox', { name: 'Progress' })).toHaveValue(
+      'Прогресс: UL-41 на ревью',
+    )
+  })
+})
+
+describe('PostDailyForm: the day rolls over while the form is open', () => {
+  const nextDay = myDaily(null, { day: '2026-11-12', due_at: '2026-11-12T10:00:00Z' })
+
+  it('keeps dirty text, drops the loaded revision and says a new day started', async () => {
+    const { store } = renderForm(
+      [myDaily(post()), nextDay],
+      [post({ day: '2026-11-12', progress: 'Моё', revision: 1 })],
+    )
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Progress' }), {
+      target: { value: 'Моё' },
+    })
+    vi.setSystemTime(new Date('2026-11-11T21:30:00Z'))
+    act(() => {
+      store.dispatch(rtkApi.internalActions.onFocus())
+    })
+    expect(
+      await screen.findByText(
+        "A new day started. Posting now saves this text as today's daily (Thu, Nov 12).",
+      ),
+    ).toBeInTheDocument()
+    expect(field('Progress')).toHaveValue('Моё')
+    fireEvent.click(screen.getByRole('button', { name: 'Post daily' }))
+    expect(await screen.findByText('Daily posted.')).toBeInTheDocument()
+    expect(puts()).toHaveLength(1)
+    expect(puts()[0].body).toEqual({ progress: 'Моё', blocker: '', help: '' })
+    expect(puts()[0].body).not.toHaveProperty('day')
+    expect(screen.queryByText(/A new day started/)).not.toBeInTheDocument()
+  })
+
+  it('re-initialises silently when the form is not dirty', async () => {
+    const { store } = renderForm([myDaily(post()), nextDay])
+    expect(await screen.findByRole('textbox', { name: 'Progress' })).toHaveValue(
+      'Прогресс: UL-41 на ревью',
+    )
+    act(() => {
+      store.dispatch(rtkApi.internalActions.onFocus())
+    })
+    await waitFor(() => expect(field('Progress')).toHaveValue(''))
+    expect(screen.getByRole('button', { name: 'Post daily' })).toBeEnabled()
+    expect(screen.queryByText(/A new day started/)).not.toBeInTheDocument()
   })
 })
