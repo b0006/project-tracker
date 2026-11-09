@@ -725,6 +725,30 @@ describe('PhaseEditor: edit', () => {
     expect(writes[0].body).toEqual({ num: '999.20', status: 'TODO', revision: 7 })
   })
 
+  it('keeps the status when the number passes through 999.x and comes back', async () => {
+    renderEdit(detail({ status: 'DONE', closed_at: '2026-11-05T10:00:00Z' }), {
+      write: { status: 200, body: detail({ status: 'DONE', goal: 'New goal', revision: 8 }) },
+    })
+    const dialog = await openEdit()
+    // "999" alone is already a backlog number while "9990" is being typed.
+    type('Number', '999')
+    expect(
+      await within(dialog).findByText('Status: To do (backlog items stay To do).'),
+    ).toBeInTheDocument()
+    type('Number', '999.20')
+    type('Number', '5')
+    const status = (await within(dialog).findByLabelText('Status')).closest(
+      '.ant-select',
+    ) as HTMLElement
+    expect(within(status).getByText('Done')).toBeInTheDocument()
+    type('Goal', 'New goal')
+    save(dialog)
+    expect(await screen.findByText('Saved phase 5.')).toBeInTheDocument()
+    expect(writes).toEqual([
+      { method: 'PATCH', path: '/phases/5', body: { goal: 'New goal', revision: 7 } },
+    ])
+  })
+
   it('puts phase_num_taken on Number and clears it when the number changes', async () => {
     renderEdit(detail(), {
       write: { status: 409, body: { detail: 'x', code: 'phase_num_taken' } },

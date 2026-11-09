@@ -140,8 +140,11 @@ const EditorDrawer = ({ mode, phase, phases: seed = [], open, onClose }: Props) 
 
   /**
    * The number decides the fields (U17): crossing into 999.x prefills Title with the composed
-   * title and sets To do; crossing out of it prefills Theme with the old title. Typed text is
-   * kept: a prefill only fills an empty field.
+   * title; crossing out of it prefills Theme with the old title. Typed text is kept: a prefill
+   * only fills an empty field. The status is never written here: the body already sends To do
+   * for a 999.x number (`toCreateBody`), and the Status field is hidden there, so the stored
+   * status comes back when the number leaves 999.x. Overwriting it would reopen a Done phase
+   * whose number only passed through 999 while being typed.
    */
   const onNumChange = (num: string) => {
     const next = isBacklogNum(num.trim())
@@ -150,7 +153,7 @@ const EditorDrawer = ({ mode, phase, phases: seed = [], open, onClose }: Props) 
     const v = readValues()
     if (next) {
       const composed = v.scope.trim() ? composeTitle(v.theme, v.scope) : v.theme.trim()
-      form.setFieldsValue({ status: 'TODO', title: v.title.trim() ? v.title : composed })
+      form.setFieldsValue({ title: v.title.trim() ? v.title : composed })
       setNotice('backlog')
     } else if (!v.theme.trim() && v.title.trim()) {
       form.setFieldsValue({ theme: v.title.trim() })
