@@ -9,6 +9,7 @@ env.py, the CLI and the MCP server alike. Development, CI and the OpenAPI export
 from __future__ import annotations
 
 import re
+from datetime import time
 from pathlib import Path
 from typing import Literal, Self
 from zoneinfo import ZoneInfo
@@ -25,6 +26,8 @@ _MIN_PROD_SECRET_LEN = 32
 # client checks them; ASCII digits only for the hook id.
 _HOOK_REPO_SCOPE_RE = re.compile(r"repo:[A-Za-z0-9-]{1,39}/(?!\.\.?$)[A-Za-z0-9._-]{1,100}")
 _HOOK_ID_RE = re.compile(r"[0-9]{1,20}")
+# A 24-hour wall-clock time, two digits each: `13:00`, `09:30`, `00:00` to `23:59`.
+_HH_MM_RE = re.compile(r"([01][0-9]|2[0-3]):[0-5][0-9]")
 
 
 class Settings(BaseSettings):
@@ -150,6 +153,12 @@ class Settings(BaseSettings):
     # IN_REVIEW tickets team-wide before the queue is full ("review first").
     WIP_REVIEW_LIMIT: int = Field(5, ge=REVIEW_LIMIT_RANGE[0], le=REVIEW_LIMIT_RANGE[1])
 
+    # --- Async daily (Phase 5.4, D-11) ---
+    # The `TEAM_TZ` wall-clock time a day's daily is due by (HH:MM). A post saved later is
+    # accepted and never labelled late; `on_time` is derived from the first save. A deploy
+    # setting, never UI surface.
+    DAILY_DUE_TIME: str = "13:00"
+
     # --- Background worker (`python -m src.worker`, D-02) ---
     # Seconds between ticks: short enough that the week closes and the inbox drains promptly,
     # long enough to stay idle on a 9-person team. The load test uses 0.2.
@@ -210,6 +219,13 @@ class Settings(BaseSettings):
             return None
         return value.strip() if isinstance(value, str) else value
 
+    @field_validator("DAILY_DUE_TIME")
+    @classmethod
+    def _daily_due_time_is_hh_mm(cls, value: str) -> str:
+        if not _HH_MM_RE.fullmatch(value):
+            raise ValueError("DAILY_DUE_TIME must be HH:MM")
+        return value
+
     @field_validator("GITHUB_HOOK_ID")
     @classmethod
     def _hook_id_is_digits(cls, value: str) -> str:
@@ -269,6 +285,12 @@ class Settings(BaseSettings):
         except (KeyError, ValueError, OSError):  # ZoneInfoNotFoundError is a KeyError
             raise ValueError("TEAM_TZ must be an IANA time zone name") from None
         return self
+
+    @property
+    def daily_due_time(self) -> time:
+        """`DAILY_DUE_TIME` as a wall-clock time (in `TEAM_TZ`)."""
+        hours, minutes = self.DAILY_DUE_TIME.split(":")
+        return time(int(hours), int(minutes))
 
     @property
     def database_url(self) -> str:

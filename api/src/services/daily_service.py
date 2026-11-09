@@ -23,7 +23,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core import report_format
 from ..core.config import settings
-from ..core.ticket_keys import format_ticket_key
+from ..core.errors import ConflictError, ForbiddenError, UnprocessableError
+from ..core.ticket_keys import _MAX_ID, format_ticket_key
 from ..models import DailyPost, DailyPostTicket, Ticket, User
 
 SECTIONS = ("progress", "blocker", "help")
@@ -45,6 +46,17 @@ def _at(now: datetime | None) -> datetime:
 def team_day(now: datetime | None = None) -> date:
     """The `TEAM_TZ` calendar day of `now` (default: the server's now)."""
     return _at(now).astimezone(_tz()).date()
+
+
+def due_at(day: date) -> datetime:
+    """The UTC instant `DAILY_DUE_TIME` falls on `day` in `TEAM_TZ` (D-11)."""
+    return datetime.combine(day, settings.daily_due_time, tzinfo=_tz()).astimezone(UTC)
+
+
+def _on_time(day: date, posted_at: datetime) -> bool:
+    """Derived on read, never stored: the first save came before that day's due time. A later
+    post is simply not on time; nothing calls it late."""
+    return posted_at < due_at(day)
 
 
 # ── Views ────────────────────────────────────────────────────────────────────
@@ -78,6 +90,7 @@ class PostView:
     revision: int | None  # None only in a preview of a post that does not exist yet
     posted_at: datetime  # the first save
     updated_at: datetime  # the last save
+    on_time: bool  # the first save came before the day's due time (D-11)
     tickets: tuple[PostTicketView, ...]
 
 
@@ -85,6 +98,7 @@ class PostView:
 class MyDailyView:
     day: date
     tz: str
+    due_at: datetime  # today's DAILY_DUE_TIME in TEAM_TZ, as a UTC instant
     revision: int | None  # today's post's revision, None while there is none
     post: PostView | None
 
@@ -164,6 +178,7 @@ async def _post_views(db: AsyncSession, rows: Sequence[DailyPost]) -> list[PostV
             revision=r.revision,
             posted_at=r.created_at,
             updated_at=r.updated_at,
+            on_time=_on_time(r.day, r.created_at),
             tickets=tickets.get(r.id, ()),
         )
         for r in rows
@@ -171,13 +186,15 @@ async def _post_views(db: AsyncSession, rows: Sequence[DailyPost]) -> list[PostV
 
 
 async def my_post(db: AsyncSession, *, actor: User, now: datetime | None = None) -> MyDailyView:
-    """Today's own post (or None) with what the form needs: the day, the zone and the revision."""
+    """Today's own post (or None) with what the form needs: the day, the zone, the due time and
+    the revision."""
     day = team_day(now)
     row = await _own_row(db, actor.id, day)
     post = (await _post_views(db, [row]))[0] if row is not None else None
     return MyDailyView(
         day=day,
         tz=settings.TEAM_TZ,
+        due_at=due_at(day),
         revision=row.revision if row is not None else None,
         post=post,
     )
@@ -186,8 +203,59 @@ async def my_post(db: AsyncSession, *, actor: User, now: datetime | None = None)
 # ── Write ────────────────────────────────────────────────────────────────────
 
 
-def _section_ids(texts: dict[str, str]) -> dict[str, list[int]]:
-    return {name: report_format.find_ticket_keys(texts[name]) for name in SECTIONS}
+async def _validate(
+    db: AsyncSession, texts: dict[str, str]
+) -> tuple[dict[str, list[int]], dict[int, tuple[str, str]]]:
+    """`validate_post` plus the (title, status) of every ticket the text names."""
+    for name in SECTIONS:
+        if len(texts[name]) > MAX_SECTION:
+            raise UnprocessableError(
+                "daily_too_long",
+                f"Each section of a daily can have up to {MAX_SECTION} characters ({name}).",
+                extra={"field": name},
+            )
+    if not any(texts[name].strip() for name in SECTIONS):
+        raise UnprocessableError("daily_empty", "Write at least one of Progress, Blocker or Help.")
+    ids = report_format.find_ticket_keys(*(texts[name] for name in SECTIONS))
+    queryable = [i for i in ids if 1 <= i <= _MAX_ID]  # larger ids can never exist
+    found: dict[int, tuple[str, str]] = {}
+    if queryable:
+        rows = await db.execute(
+            select(Ticket.id, Ticket.title, Ticket.status).where(Ticket.id.in_(queryable))
+        )
+        found = {tid: (title, status) for tid, title, status in rows.tuples()}
+    unknown = [format_ticket_key(i) for i in ids if i not in found]
+    if unknown:
+        raise UnprocessableError(
+            "unknown_ticket_keys",
+            f"Unknown ticket keys: {', '.join(unknown)}.",
+            extra={"keys": unknown},
+        )
+    links = {name: report_format.find_ticket_keys(texts[name]) for name in SECTIONS}
+    return links, found
+
+
+async def validate_post(
+    db: AsyncSession, *, progress: str, blocker: str, help_: str
+) -> dict[str, list[int]]:
+    """The one content check for every surface, preview and save (D-08, D-09): each section at
+    most `MAX_SECTION` characters (422 `daily_too_long`, `extra.field`), then at least one
+    non-blank section (422 `daily_empty`), then every `UL-n` key names an existing ticket (422
+    `unknown_ticket_keys`, the report's contract: the keys once each in first-appearance order,
+    a key beyond any possible id reported, never a 500). Returns the ticket ids per section."""
+    links, _ = await _validate(db, {"progress": progress, "blocker": blocker, "help": help_})
+    return links
+
+
+def _check_revision(row: DailyPost, revision: int | None) -> None:
+    if revision is None:
+        raise UnprocessableError("revision_required", "Send the revision you loaded.")
+    if revision != row.revision:
+        raise ConflictError(
+            "stale_daily",
+            "Your daily changed somewhere else. Reload it.",
+            extra={"revision": row.revision},
+        )
 
 
 async def save_my_post(
@@ -201,12 +269,55 @@ async def save_my_post(
     now: datetime | None = None,
     apply: bool = True,
 ) -> PostView:
-    """Create or edit the actor's post for today (`TEAM_TZ`), rewrite its ticket links, flush."""
+    """Create or edit the actor's post for today (`TEAM_TZ`, D-10), rewrite its ticket links and
+    flush. A section passed as None keeps today's current text ("" when there is no post).
+
+    Order: the content checks (`validate_post`), then the revision: with no post today the save
+    creates it (revision 1) whatever revision is sent; editing needs the loaded revision (422
+    `revision_required`, 409 `stale_daily` with the current `revision`). `apply=False` runs the
+    content checks only, writes nothing and returns the would-be post with today's current
+    revision (None while there is no post), so a caller can preview and then confirm with it."""
+    if actor.is_system:  # belt and braces: the system user never signs in
+        raise ForbiddenError("forbidden", "This account can't post a daily.")
     at = _at(now)
     day = team_day(at)
     row = await _own_row(db, actor.id, day)
-    texts = {"progress": progress or "", "blocker": blocker or "", "help": help_ or ""}
-    links = _section_ids(texts)
+    current = {
+        "progress": row.progress_md if row is not None else "",
+        "blocker": row.blocker_md if row is not None else "",
+        "help": row.help_md if row is not None else "",
+    }
+    given = {"progress": progress, "blocker": blocker, "help": help_}
+    texts = {name: given[name] if given[name] is not None else current[name] for name in SECTIONS}
+    links, found = await _validate(db, texts)
+
+    if not apply:
+        posted_at = row.created_at if row is not None else at
+        return PostView(
+            id=row.id if row is not None else None,
+            user=_user_view(actor),
+            day=day,
+            progress=texts["progress"],
+            blocker=texts["blocker"],
+            help=texts["help"],
+            revision=row.revision if row is not None else None,
+            posted_at=posted_at,
+            updated_at=at,
+            on_time=_on_time(day, posted_at),
+            tickets=_ordered(
+                [
+                    PostTicketView(
+                        id=tid,
+                        key=format_ticket_key(tid),
+                        title=found[tid][0],
+                        status=found[tid][1],
+                        section=name,
+                    )
+                    for name in SECTIONS
+                    for tid in links[name]
+                ]
+            ),
+        )
 
     if row is None:
         row = DailyPost(
@@ -221,6 +332,7 @@ async def save_my_post(
         )
         db.add(row)
     else:
+        _check_revision(row, revision)
         row.progress_md = texts["progress"]
         row.blocker_md = texts["blocker"]
         row.help_md = texts["help"]
@@ -230,9 +342,9 @@ async def save_my_post(
 
     await db.execute(delete(DailyPostTicket).where(DailyPostTicket.post_id == row.id))
     db.add_all(
-        DailyPostTicket(post_id=row.id, ticket_id=ticket_id, section=name)
+        DailyPostTicket(post_id=row.id, ticket_id=tid, section=name)
         for name in SECTIONS
-        for ticket_id in links[name]
+        for tid in links[name]
     )
     await db.flush()
     return (await _post_views(db, [row]))[0]

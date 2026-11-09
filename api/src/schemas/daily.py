@@ -45,17 +45,19 @@ class DailyPost(BaseModel):
     blocker: str
     help: str
     revision: int
-    posted_at: datetime
-    updated_at: datetime
+    posted_at: datetime  # the first save
+    updated_at: datetime  # the last save
+    on_time: bool  # the first save came before the day's due time; never shown as "late"
     tickets: list[DailyPostTicket]
 
 
 class MyDailyResponse(BaseModel):
-    """`GET /daily/me`: today's own post or null, with the day, the team zone and the revision
-    the form sends back (null while there is no post)."""
+    """`GET /daily/me`: today's own post or null, with the day, the team zone, when it is due
+    and the revision the form sends back (null while there is no post)."""
 
     day: date
     tz: str
+    due_at: datetime  # today's DAILY_DUE_TIME (TEAM_TZ) as a UTC instant
     revision: int | None
     post: DailyPost | None
 
@@ -90,6 +92,7 @@ def daily_post(post: PostView) -> DailyPost:
         revision=post.revision,
         posted_at=post.posted_at,
         updated_at=post.updated_at,
+        on_time=post.on_time,
         tickets=[
             DailyPostTicket(id=t.id, key=t.key, title=t.title, status=t.status, section=t.section)
             for t in post.tickets
@@ -101,6 +104,7 @@ def my_daily_response(view: MyDailyView) -> MyDailyResponse:
     return MyDailyResponse(
         day=view.day,
         tz=view.tz,
+        due_at=view.due_at,
         revision=view.revision,
         post=daily_post(view.post) if view.post is not None else None,
     )
