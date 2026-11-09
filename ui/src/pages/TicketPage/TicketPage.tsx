@@ -49,7 +49,13 @@ export const TicketPage = () => {
     refetchOnFocus: true,
     refetchOnReconnect: true,
   })
-  const { data: events = [] } = useListEventsQuery(ticketId, { skip })
+  // The timeline refetches with it, so a teammate's change the card now shows has its Activity
+  // line too (R2 IN-03).
+  const { data: events = [] } = useListEventsQuery(ticketId, {
+    skip,
+    refetchOnFocus: true,
+    refetchOnReconnect: true,
+  })
   const { data: attachments = [], refetch: refetchAttachments } = useListTicketAttachmentsQuery(
     ticketId, { skip },
   )

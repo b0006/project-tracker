@@ -565,6 +565,7 @@ describe('TicketPage: the ТЗ card (D-10, D-14, U18, U21)', () => {
       status: 'NOT_STARTED',
     })
     let server: Record<string, unknown> = { ...TICKET, tz_refs: [], tz_items: [] }
+    let events: unknown[] = []
     let gets = 0
     const patches: unknown[] = []
     fetchMock.mockImplementation(async (input: unknown) => {
@@ -584,6 +585,7 @@ describe('TicketPage: the ТЗ card (D-10, D-14, U18, U21)', () => {
         gets += 1
         return json(200, server)
       }
+      if (path === '/tickets/42/events') return json(200, events)
       if (path === '/tz/items') return json(200, { items: [TZ_ITEM, TZ_04] })
       if (path === '/users') return json(200, USERS)
       return json(200, [])
@@ -593,12 +595,25 @@ describe('TicketPage: the ТЗ card (D-10, D-14, U18, U21)', () => {
     await waitFor(() => expect(tzPicker).not.toBeDisabled())
     // A teammate's AI client links TZ-CHAT-04 over MCP while the page sits in another tab.
     server = { ...server, tz_refs: ['TZ-CHAT-04'], tz_items: [row(TZ_04)] }
+    events = [
+      {
+        id: 9,
+        ticket_id: 42,
+        ticket_key: 'UL-42',
+        actor_id: 2,
+        kind: 'TZ_CHANGE',
+        payload_json: { added: ['TZ-CHAT-04'], removed: [] },
+        created_at: '2026-11-09T10:00:00Z',
+      },
+    ]
     const before = gets
     act(() => {
       window.dispatchEvent(new Event('focus'))
     })
     await waitFor(() => expect(gets).toBeGreaterThan(before))
     expect(await screen.findByRole('link', { name: 'TZ-CHAT-04' })).toBeInTheDocument()
+    // The Activity card refetches too, so the change has its line (R2 IN-03).
+    expect(await screen.findByText('linked TZ-CHAT-04')).toBeInTheDocument()
     fireEvent.mouseDown(tzPicker)
     let option: Element | undefined
     await waitFor(() => {
