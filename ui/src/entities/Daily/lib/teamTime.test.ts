@@ -37,6 +37,12 @@ describe('formatTeamTime', () => {
     expect(formatTeamTime('2026-11-10T07:42:00Z', '')).toBe('07:42')
     expect(formatTeamTime('not a time', 'Europe/Moscow')).toBe('not a time')
   })
+
+  it('falls back to the browser zone, never throws, for a zone Intl rejects', () => {
+    process.env.TZ = 'UTC'
+    expect(() => formatTeamTime('2026-11-10T07:42:00Z', 'Mars/Olympus_Mons')).not.toThrow()
+    expect(formatTeamTime('2026-11-10T07:42:00Z', 'Mars/Olympus_Mons')).toBe('07:42')
+  })
 })
 
 describe('teamZoneLabel', () => {

@@ -5,20 +5,25 @@
  * library: `Intl` only.
  */
 
+const TIME_PARTS = { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } as const
+
 /**
  * The `HH:mm` (24-hour) of a server timestamp in the team's zone, e.g. `10:42` for
  * `2026-11-10T07:42:00Z` in `Europe/Moscow`. With no zone the browser's is used (an old server
- * without `tz`). An unparseable value comes back unchanged.
+ * without `tz`), and the same for a zone this browser's `Intl` does not know (a mistyped
+ * `TEAM_TZ`, an old ICU): it runs in render on the Daily page, the Team cards and My work, so it
+ * never throws. An unparseable value comes back unchanged.
  */
 export const formatTeamTime = (iso: string, tz?: string): string => {
   const at = new Date(iso)
   if (Number.isNaN(at.getTime())) return iso
-  return new Intl.DateTimeFormat('en-US', {
-    timeZone: tz || undefined,
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).format(at)
+  try {
+    return new Intl.DateTimeFormat('en-US', { ...TIME_PARTS, timeZone: tz || undefined }).format(
+      at,
+    )
+  } catch {
+    return new Intl.DateTimeFormat('en-US', TIME_PARTS).format(at)
+  }
 }
 
 const DAY_PARTS = { year: 'numeric', month: '2-digit', day: '2-digit' } as const
