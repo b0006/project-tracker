@@ -34,6 +34,12 @@ HISTORY_LIMIT = 20
 SETTINGS_ID = 1
 OVERRIDE_FIELD_PREFIX = "override:"
 _OVERRIDE_KEYS = {"user_id", "person_limit"}
+# At most this many overrides per PATCH: the team is nine people, so a longer list is a client
+# bug, and an unbounded one could pass SQLite's bound-parameter limit (a 500, not a 422).
+MAX_OVERRIDES = 50
+# The largest SQLite INTEGER: a bigger `user_id` would make aiosqlite raise OverflowError on
+# bind (a 500), so it is refused as `invalid_wip_override` before any query.
+_MAX_USER_ID = 2**63 - 1
 
 # The PATCH `wip` key → (the column, its inclusive range). The column name is also the
 # history row's `field`.
@@ -217,6 +223,11 @@ def _strict_int(value: object) -> bool:
     return type(value) is int
 
 
+def _valid_user_id(value: object) -> bool:
+    """A strict int that can be a user id: positive and inside SQLite's INTEGER range."""
+    return type(value) is int and 1 <= value <= _MAX_USER_ID
+
+
 def _check_revision(revision: object, current: int) -> None:
     if revision is None:
         raise UnprocessableError("revision_required", "Send the revision you loaded.")
@@ -250,6 +261,10 @@ def _shape(patch: dict) -> tuple[dict, list[dict]]:
         raise UnprocessableError(
             "invalid_input", "overrides is a list of {user_id, person_limit} objects."
         )
+    if len(overrides) > MAX_OVERRIDES:
+        raise UnprocessableError(
+            "invalid_input", f"Send at most {MAX_OVERRIDES} overrides in one change."
+        )
     return wip, overrides
 
 
@@ -272,11 +287,11 @@ def _refuse_override(user_id: object) -> None:
 
 
 async def _check_overrides(db: AsyncSession, overrides: list[dict]) -> None:
-    """Each `user_id` a strict int, once per PATCH, naming an existing non-system user who is
+    """Each `user_id` a strict int from 1 to SQLite's INTEGER maximum, once per PATCH, naming an existing non-system user who is
     active when a limit is set (any existing non-system user when it is cleared, so a cleanup is
     never refused, RESEARCH A5); each `person_limit` null or a strict int in the per-person
     range (D-01c)."""
-    ids = {item["user_id"] for item in overrides if _strict_int(item["user_id"])}
+    ids = {item["user_id"] for item in overrides if _valid_user_id(item["user_id"])}
     users: dict[int, User] = {}
     if ids:
         rows = (await db.execute(select(User).where(User.id.in_(ids)))).scalars().all()
@@ -285,7 +300,7 @@ async def _check_overrides(db: AsyncSession, overrides: list[dict]) -> None:
     seen: set[int] = set()
     for item in overrides:
         user_id, limit = item["user_id"], item["person_limit"]
-        if not _strict_int(user_id) or user_id in seen:
+        if not _valid_user_id(user_id) or user_id in seen:
             _refuse_override(user_id)
         seen.add(user_id)
         user = users.get(user_id)

@@ -354,6 +354,30 @@ async def test_an_override_for_someone_who_cannot_have_one_is_refused(
     assert await _history_count() == 0
 
 
+@pytest.mark.parametrize("user_id", [10**30, 2**63, -(2**63) - 1, 0, -1])
+async def test_an_override_user_id_outside_the_id_range_is_refused_not_a_500(
+    client, lead_auth, user_id
+):
+    _refused(
+        await _patch(
+            client,
+            lead_auth,
+            {"revision": 1, "overrides": [{"user_id": user_id, "person_limit": 2}]},
+        ),
+        422,
+        "invalid_wip_override",
+    )
+    assert await _history_count() == 0
+
+
+async def test_too_many_overrides_in_one_change_is_invalid_input(client, alice, lead_auth):
+    many = [{"user_id": alice.id + i, "person_limit": 2} for i in range(51)]
+    _refused(
+        await _patch(client, lead_auth, {"revision": 1, "overrides": many}), 422, "invalid_input"
+    )
+    assert await _history_count() == 0
+
+
 async def test_a_deactivated_users_override_is_hidden_ignored_and_can_be_cleared(
     client, alice, bob, lead_auth, member_auth
 ):
