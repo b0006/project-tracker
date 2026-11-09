@@ -2,6 +2,7 @@ export type {
   Ticket,
   TicketDocLink,
   TicketPhaseRef,
+  TicketTzItem,
   TicketArea,
   TicketStatus,
   TicketPriority,

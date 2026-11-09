@@ -186,3 +186,50 @@ describe('describeEvent: PHASE_CHANGE (D-05, U28)', () => {
     expect(KIND_LABEL.PHASE_CHANGE).toBe('phase change')
   })
 })
+
+describe('describeEvent: TZ_CHANGE (D-10, U21)', () => {
+  it('reads one link, credited to the actor', () => {
+    expect(describeEvent(event('TZ_CHANGE', { added: ['TZ-CHAT-03'], removed: [] }), nameOf)).toEqual({
+      actor: 'Lena',
+      summary: 'linked TZ-CHAT-03',
+    })
+  })
+
+  it('reads two links, an unlink, and both at once', () => {
+    expect(summary('TZ_CHANGE', { added: ['TZ-CHAT-03', 'TZ-CHAT-04'], removed: [] })).toBe(
+      'linked TZ-CHAT-03, TZ-CHAT-04',
+    )
+    expect(summary('TZ_CHANGE', { added: [], removed: ['TZ-CHAT-05'] })).toBe(
+      'unlinked TZ-CHAT-05',
+    )
+    expect(summary('TZ_CHANGE', { added: ['TZ-CHAT-03'], removed: ['TZ-CHAT-05'] })).toBe(
+      'linked TZ-CHAT-03 and unlinked TZ-CHAT-05',
+    )
+  })
+
+  it('shows the first 3 codes on a side, then "and {m} more"', () => {
+    const added = ['TZ-BE-01', 'TZ-BE-02', 'TZ-BE-03', 'TZ-BE-04', 'TZ-BE-05', 'TZ-BE-06', 'TZ-BE-07']
+    expect(summary('TZ_CHANGE', { added, removed: [] })).toBe(
+      'linked TZ-BE-01, TZ-BE-02, TZ-BE-03 and 4 more',
+    )
+    expect(summary('TZ_CHANGE', { added: [], removed: added.slice(0, 3) })).toBe(
+      'unlinked TZ-BE-01, TZ-BE-02, TZ-BE-03',
+    )
+  })
+
+  it('falls back to the kind word for an empty or malformed payload', () => {
+    expect(summary('TZ_CHANGE', {})).toBe('ТЗ links')
+    expect(summary('TZ_CHANGE', { added: [], removed: [] })).toBe('ТЗ links')
+    expect(summary('TZ_CHANGE', { added: 'TZ-CHAT-03', removed: [] })).toBe('ТЗ links')
+    expect(summary('TZ_CHANGE', { added: [3], removed: [] })).toBe('ТЗ links')
+  })
+
+  it('a markup code stays a plain string (rendered as React text)', () => {
+    const code = '<img src=x onerror=alert(1)>'
+    expect(summary('TZ_CHANGE', { added: [code], removed: [] })).toBe(`linked ${code}`)
+  })
+
+  it('has its own fallback kind word', () => {
+    expect(KIND_LABEL.TZ_CHANGE).toBe('ТЗ links')
+  })
+})

@@ -10,6 +10,7 @@ import {
   useListTicketAttachmentsQuery,
 } from '@/entities/Ticket'
 import { TicketSidebar, TitleAndBody } from '@/features/EditTicket'
+import { EditTicketTz } from '@/features/EditTicketTz'
 import { CopyBranchButton } from '@/features/CopyBranch'
 import { TakeButton } from '@/features/TakeTicket'
 import { CommentsFeed } from '@/widgets/CommentsFeed'
@@ -118,6 +119,9 @@ export const TicketPage = () => {
               ) : undefined
             }
           />
+          {/* A separate feature under the sidebar, before Docs (D-14, U18): EditTicket stays free
+              of it. Always shown, even with no links, since it is where links are made. */}
+          <EditTicketTz ticket={data} />
           <TicketDocLinks links={data.doc_links ?? []} />
           <Card size="small" title="Activity">
             <ActivityTimeline events={events} />

@@ -36,6 +36,20 @@ export interface Ticket {
   // The roadmap phase the ticket is in (D-05), null when none. Mirrors the generated
   // `TicketResponse.phase` (`PhaseRef`); the number is the phase's current one.
   phase?: TicketPhaseRef | null
+  // The ТЗ codes the ticket implements (D-10), in spec order. Mirrors the generated
+  // `TicketResponse.tz_refs`.
+  tz_refs?: string[]
+  // The same items with their text and status, in spec order, for the ticket page ТЗ card
+  // (D-14). Mirrors the generated `TicketResponse.tz_items` (`TicketTzItem`).
+  tz_items?: TicketTzItem[]
+}
+
+// A ТЗ item as a ticket carries it (D-10). Mirrors the generated `TicketTzItem`.
+export interface TicketTzItem {
+  code: string      // TZ-CHAT-03
+  section: string   // CHAT
+  text: string      // Russian, as stored; render as React text
+  status: string    // NOT_STARTED | IN_PROGRESS | DONE | DROPPED
 }
 
 // A ticket's phase as the ticket rows carry it (D-05). Mirrors the generated `PhaseRef`.
@@ -94,6 +108,9 @@ export interface TicketCreateBody {
   // The phase to create the ticket in (D-05; logs one PHASE_CHANGE {from: null, to}). Mirrors the
   // OpenAPI `TicketCreate.phase_id`; an id that no phase has is 422 `unknown_phases`.
   phase_id?: number | null
+  // The ТЗ codes to link (D-10; logs one TZ_CHANGE). Mirrors the OpenAPI `TicketCreate.tz_refs`;
+  // the create form draws no control for it (UI-SPEC U22).
+  tz_refs?: string[]
 }
 
 export interface TicketPatchBody {
@@ -109,6 +126,9 @@ export interface TicketPatchBody {
   // The phase id, null to take the ticket out of its phase (D-05). Mirrors the OpenAPI
   // `TicketPatch.phase_id`; an id that no phase has is 422 `unknown_phases`.
   phase_id?: number | null
+  // The whole list of ТЗ codes, `[]` to clear (D-10). Mirrors the OpenAPI `TicketPatch.tz_refs`;
+  // 422 `invalid_tz_code`, `unknown_tz_items` (`codes`) or `invalid_tz_refs` (over 30).
+  tz_refs?: string[]
 }
 
 export interface BulkPatchItem extends TicketPatchBody {

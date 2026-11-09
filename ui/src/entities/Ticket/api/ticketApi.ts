@@ -43,6 +43,12 @@ export const ticketApi = rtkApi.injectEndpoints({
     // generated 'team' queries too (UI2-CR-01). A phase's progress counts its tickets by status,
     // and a ticket can move between phases, so every ticket write also refreshes the roadmap
     // overview, the phase lists and every cached phase ('Roadmap', 'PhaseList', 'Phase'; D-06).
+    // A ticket's status and its ТЗ links move the ТЗ suggestions and the coverage, so every ticket
+    // write also refreshes the ТЗ overview and item lists ('TzOverview', 'TzItems'; tag-type
+    // strings, so this entity imports no other; D-10, CONTEXT gate log i). A PATCH also refreshes
+    // the ticket's activity (`EVENTS-${id}`), so the timeline shows the change without a reload,
+    // and writes its answer into the cached ticket, so a quick second whole-list edit (Assignees,
+    // ТЗ links) builds on the first instead of the ticket the page had before it (Contract 6).
     createTicket: b.mutation<Ticket, TicketCreateBody>({
       query: (body) => ({ url: '/tickets', method: 'POST', body }),
       invalidatesTags: [
@@ -53,12 +59,23 @@ export const ticketApi = rtkApi.injectEndpoints({
         'Roadmap',
         'PhaseList',
         'Phase',
+        'TzOverview',
+        'TzItems',
       ],
     }),
     patchTicket: b.mutation<Ticket, { id: number; patch: TicketPatchBody }>({
       query: ({ id, patch }) => ({ url: `/tickets/${id}`, method: 'PATCH', body: patch }),
+      async onQueryStarted({ id }, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled
+          dispatch(ticketApi.util.updateQueryData('getTicket', id, () => data))
+        } catch {
+          // A failed PATCH writes nothing: the invalidation refetches the server's ticket.
+        }
+      },
       invalidatesTags: (_r, _e, { id }) => [
         { type: 'Ticket', id },
+        { type: 'Ticket', id: `EVENTS-${id}` },
         { type: 'TicketList', id: 'LIST' },
         { type: 'Dashboard', id: 'ME' },
         { type: 'Notification', id: 'LIST' },
@@ -67,6 +84,8 @@ export const ticketApi = rtkApi.injectEndpoints({
         'Roadmap',
         'PhaseList',
         'Phase',
+        'TzOverview',
+        'TzItems',
       ],
     }),
     // A deleted ticket also leaves its cycle, the Unassigned card and the dashboard (WR-UI-06).
@@ -81,6 +100,8 @@ export const ticketApi = rtkApi.injectEndpoints({
         'Roadmap',
         'PhaseList',
         'Phase',
+        'TzOverview',
+        'TzItems',
       ],
     }),
     bulkPatchTickets: b.mutation<BulkPatchResponse, BulkPatchItem[]>({
@@ -93,6 +114,8 @@ export const ticketApi = rtkApi.injectEndpoints({
         'Roadmap',
         'PhaseList',
         'Phase',
+        'TzOverview',
+        'TzItems',
       ],
     }),
     watchTicket: b.mutation<void, number>({

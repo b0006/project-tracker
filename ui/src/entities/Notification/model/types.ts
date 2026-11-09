@@ -8,6 +8,7 @@ export type EventKind =
   // source} (D-17; review_requested: Phase 6 D-07)
   | 'GIT_LINK'
   | 'PHASE_CHANGE'   // payload {from, to}: the phase numbers at the time ('5.2'), null for none (D-05)
+  | 'TZ_CHANGE'   // payload {added, removed}: ТЗ codes (D-10)
 
 export interface ActivityEvent {
   id: number

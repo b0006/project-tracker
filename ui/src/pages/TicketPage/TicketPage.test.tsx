@@ -431,3 +431,118 @@ describe('TicketPage: label errors (WR-R2-01)', () => {
     expect(screen.queryByText('Update failed')).not.toBeInTheDocument()
   })
 })
+
+describe('TicketPage: the ТЗ card (D-10, D-14, U18, U21)', () => {
+  const fetchMock = vi.fn()
+
+  beforeEach(() => {
+    fetchMock.mockReset()
+    vi.stubGlobal('fetch', fetchMock)
+    setAccessToken(freshToken())
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    clearAccessToken()
+  })
+
+  const TZ_ITEM = {
+    code: 'TZ-CHAT-03',
+    optional: false,
+    required: true,
+    section: 'CHAT',
+    section_title: 'Чат',
+    spec_line: null,
+    status: 'NOT_STARTED',
+    status_set_at: null,
+    suggested_status: 'NOT_STARTED',
+    suggestion_differs: false,
+    text: 'Создание каналов и личных сообщений',
+    tickets: [],
+  }
+
+  it('sits under the sidebar, before Docs and Activity', async () => {
+    fetchMock.mockImplementation(async (input: unknown) => {
+      const path = new URL(urlOf(input)).pathname.replace(/^\/api\/v1/, '')
+      if (path === '/tickets/42') {
+        return json(200, {
+          ...TICKET,
+          tz_refs: [],
+          tz_items: [],
+          doc_links: [
+            { path: 'tracker/a', anchor: null, page_title: 'A', section_heading: null, exists: true },
+          ],
+        })
+      }
+      if (path === '/tz/items') return json(200, { items: [TZ_ITEM] })
+      return json(200, [])
+    })
+    renderAt('/tickets/UL-42', 'member')
+    expect(await screen.findByText('No ТЗ items linked yet.')).toBeInTheDocument()
+    const titles = Array.from(document.querySelectorAll('.ant-card-head-title')).map(
+      (el) => el.textContent,
+    )
+    expect(titles.indexOf('ТЗ')).toBeGreaterThanOrEqual(0)
+    expect(titles.indexOf('ТЗ')).toBeLessThan(titles.indexOf('Docs'))
+    expect(titles.indexOf('Docs')).toBeLessThan(titles.indexOf('Activity'))
+    // Under the sidebar: after its Phase field.
+    const phase = screen.getByRole('combobox', { name: 'Phase' })
+    const tzPicker = screen.getByRole('combobox', { name: 'Link a ТЗ item' })
+    expect(phase.compareDocumentPosition(tzPicker) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('a member links TZ-CHAT-03: one PATCH, the row from the answer, "linked TZ-CHAT-03" in Activity', async () => {
+    let server: Record<string, unknown> = { ...TICKET, tz_refs: [], tz_items: [] }
+    let events: unknown[] = []
+    const patches: unknown[] = []
+    fetchMock.mockImplementation(async (input: unknown) => {
+      const req = input as Request
+      const path = new URL(urlOf(input)).pathname.replace(/^\/api\/v1/, '')
+      if (req.method === 'PATCH' && path === '/tickets/42') {
+        const body = (await req.json()) as { tz_refs: string[] }
+        patches.push(body)
+        server = {
+          ...server,
+          tz_refs: body.tz_refs,
+          tz_items: [{ code: 'TZ-CHAT-03', section: 'CHAT', text: TZ_ITEM.text, status: 'NOT_STARTED' }],
+        }
+        events = [
+          {
+            id: 9,
+            ticket_id: 42,
+            ticket_key: 'UL-42',
+            actor_id: 2,
+            kind: 'TZ_CHANGE',
+            payload_json: { added: ['TZ-CHAT-03'], removed: [] },
+            created_at: '2026-11-09T10:00:00Z',
+          },
+        ]
+        return json(200, server)
+      }
+      if (path === '/tickets/42') return json(200, server)
+      if (path === '/tickets/42/events') return json(200, events)
+      if (path === '/tz/items') return json(200, { items: [TZ_ITEM] })
+      if (path === '/users') return json(200, USERS)
+      return json(200, [])
+    })
+    renderAt('/tickets/UL-42', 'member')
+    const tzPicker = await screen.findByRole('combobox', { name: 'Link a ТЗ item' })
+    await waitFor(() => expect(tzPicker).not.toBeDisabled())
+    fireEvent.mouseDown(tzPicker)
+    let option: Element | undefined
+    await waitFor(() => {
+      option = Array.from(document.querySelectorAll('.ant-select-item-option')).find((o) =>
+        o.textContent?.startsWith('TZ-CHAT-03 · '),
+      )
+      expect(option).toBeDefined()
+    })
+    fireEvent.click(option as HTMLElement)
+    await waitFor(() => expect(patches).toEqual([{ tz_refs: ['TZ-CHAT-03'] }]))
+    expect(await screen.findByRole('link', { name: 'TZ-CHAT-03' })).toHaveAttribute(
+      'href',
+      '/tz?item=TZ-CHAT-03',
+    )
+    // The PATCH refreshes the ticket's activity tag, so the line shows without a reload.
+    expect(await screen.findByText('linked TZ-CHAT-03')).toBeInTheDocument()
+  })
+})
