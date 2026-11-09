@@ -15,6 +15,8 @@ const GENERATED_TAGS = [
   'telegram',
   'tz',
   'daily',
+  'meta',
+  'meetings',
 ]
 
 /** @type {import('@rtk-query/codegen-openapi').ConfigFile} */
@@ -26,7 +28,8 @@ const config = {
   exportName: 'trackerApi',
   hooks: { queries: true, lazyQueries: true, mutations: true },
   tag: true,
-  // Only the auth, users, cycles, reports, team, github, docs, roadmap, telegram, tz and daily tags.
+  // Only the auth, users, cycles, reports, team, github, docs, roadmap, telegram, tz, daily, meta
+  // and meetings tags.
   // Other endpoints are still hand-written per entity (D-33), and generating them would collide
   // with those names. The api-tokens router has its own tag. Cycle handler names (getCycle,
   // listCycles, cycleHistory, closeCycle) and report
@@ -48,7 +51,9 @@ const config = {
   // 05.3-05's importTz) collide with no hand-written endpoint either; 'tz' joins addTagTypes the
   // same way (05.3-01). The daily handler names (getMyDaily, putMyDaily, getDailyDay,
   // getDailyHistory) collide with no hand-written endpoint either; 'daily' joins addTagTypes on
-  // its own (05.4-09).
+  // its own (05.4-09). The meta handler name (listTimezones → useListTimezonesQuery, Phase 7
+  // 07-02) collides with no hand-written endpoint; 'meta' joins addTagTypes on its own, and
+  // 'meetings' is listed ahead of the meeting routes (07-06).
   filterEndpoints: (_name, def) =>
     (def.operation.tags ?? []).some((t) => GENERATED_TAGS.includes(t)),
 }

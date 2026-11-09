@@ -14,6 +14,7 @@ from . import (
     github_webhook,
     health,
     labels,
+    meta,
     notifications,
     reports,
     roadmap,
@@ -56,6 +57,8 @@ router.include_router(roadmap.router, tags=["roadmap"])
 router.include_router(daily.router, tags=["daily"])
 # No prefix: the paths carry /tz and /tz/items (Phase 5.3, ТЗ coverage).
 router.include_router(tz.router, tags=["tz"])
+# Public, no session and no DB: the zone list the /group12 page reads before sign-in (Phase 7, A14).
+router.include_router(meta.router, prefix="/meta", tags=["meta"])
 router.include_router(health.router, tags=["health"])
 router.include_router(csp_report.router, tags=["csp"])
 # Public, HMAC-verified GitHub receiver (D-08); hidden from the schema like csp-report.

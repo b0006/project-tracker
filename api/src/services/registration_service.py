@@ -4,7 +4,7 @@
 The order is fixed (D-28), and the adapter (`POST /auth/register`) runs it step by step:
 
 1. `validate`: the body's rules with no DB (username, name, email, Telegram, GitHub handle,
-   password). A refusal here never reaches GitHub.
+   password, and the optional time zone of Phase 7). A refusal here never reaches GitHub.
 2. `hash_password`: Argon2 in a worker thread, before any transaction (WR-09).
 3. `check_github`: `GET /users/{login}` for the numeric id and the canonical login, then the
    strict members call. It runs with **no DB session open** (the network rule): the adapter's
@@ -36,6 +36,7 @@ from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..core import timezones
 from ..core.config import settings
 from ..core.errors import (
     BadRequestError,
@@ -66,7 +67,8 @@ GITHUB_ACCOUNT_TAKEN = (
 
 @dataclass(frozen=True)
 class RegistrationInput:
-    """The body after the D-19 rules: every value cleaned, nothing looked up yet."""
+    """The body after the D-19 rules: every value cleaned, nothing looked up yet. `timezone` is
+    what `users.timezone` stores (`timezones.stored`: None for the team default)."""
 
     github_login: str
     username: str
@@ -74,6 +76,7 @@ class RegistrationInput:
     email: str
     password: str
     telegram_handle: str
+    timezone: str | None = None
 
 
 @dataclass(frozen=True)
@@ -86,6 +89,7 @@ class PreparedRegistration:
     email: str
     telegram_handle: str
     password_hash: str
+    timezone: str | None = None
 
 
 @dataclass(frozen=True)
@@ -111,8 +115,9 @@ def _taken() -> ConflictError:
 def validate(data: RegisterRequest) -> RegistrationInput:
     """The body's rules with no DB (D-28 step 1). Raises 400 `username_invalid`,
     `email_invalid`, `telegram_invalid`, `password_too_short`, `password_matches_username`,
-    409 `username_taken` for a reserved name, 422 `github_login_invalid`, and 422
-    `invalid_input` for a blank name."""
+    409 `username_taken` for a reserved name, 422 `github_login_invalid`, 422 `invalid_input`
+    for a blank name, and 422 `invalid_timezone` (extra `field: "timezone"`) for a zone outside
+    the accepted set (Phase 7, D-02, D-03: before Argon2 and before GitHub)."""
     username = user_service.validate_new_username(data.username)
     name = data.name.strip()
     if not name:
@@ -127,6 +132,7 @@ def validate(data: RegisterRequest) -> RegistrationInput:
     if github_login is None:
         raise UnprocessableError("github_login_invalid", user_service._GITHUB_LOGIN_INVALID)
     user_service.check_password_rules(username, data.password)
+    zone = timezones.stored(data.timezone)
     return RegistrationInput(
         github_login=github_login,
         username=username,
@@ -134,6 +140,7 @@ def validate(data: RegisterRequest) -> RegistrationInput:
         email=email,
         password=data.password,
         telegram_handle=telegram,
+        timezone=zone,
     )
 
 
@@ -146,6 +153,7 @@ async def hash_password(inp: RegistrationInput) -> PreparedRegistration:
         email=inp.email,
         telegram_handle=inp.telegram_handle,
         password_hash=await user_service._hash(inp.password),
+        timezone=inp.timezone,
     )
 
 
@@ -231,6 +239,7 @@ async def create_member(
         github_login=identity.login,
         github_user_id=identity.id,
         self_registered_at=now,
+        timezone=prepared.timezone,
     )
     try:
         # A savepoint, never db.rollback() (WR-13, see user_service.create_user).

@@ -4907,7 +4907,7 @@
       },
       "RegisterRequest": {
         "additionalProperties": false,
-        "description": "`POST /auth/register` from the `/group12` page (D-28). Every field is required; the caps\nhere are loose bounds, and `registration_service.validate` applies the real rules so the\nclient gets `username_invalid`, `email_invalid`, `telegram_invalid`, `github_login_invalid`,\n`password_too_short` or `password_matches_username`. Unknown keys are refused (422): there\nis no `role`, a registered account is always a member (T-05.1-56).",
+        "description": "`POST /auth/register` from the `/group12` page (D-28). Every field but `timezone` is\nrequired; the caps here are loose bounds, and `registration_service.validate` applies the\nreal rules so the client gets `username_invalid`, `email_invalid`, `telegram_invalid`,\n`github_login_invalid`, `password_too_short`, `password_matches_username` or\n`invalid_timezone`. Unknown keys are refused (422): there\nis no `role`, a registered account is always a member (T-05.1-56).",
         "properties": {
           "email": {
             "maxLength": 320,
@@ -4935,6 +4935,18 @@
             "maxLength": 40,
             "title": "Telegram Handle",
             "type": "string"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
           },
           "username": {
             "maxLength": 64,
@@ -7610,6 +7622,47 @@
           "branch_name"
         ],
         "title": "TicketWriteResponse",
+        "type": "object"
+      },
+      "TimezoneListResponse": {
+        "description": "The zones the server accepts (`core.timezones.zone_names()`, sorted) and the team zone.\n\nThe offsets are advisory, computed at the time of the request: the browser computes its own\nwith `Intl` and uses these only as a fallback, so a cached copy across a DST change is\nharmless.",
+        "properties": {
+          "team_timezone": {
+            "title": "Team Timezone",
+            "type": "string"
+          },
+          "zones": {
+            "items": {
+              "$ref": "#/components/schemas/TimezoneOption"
+            },
+            "title": "Zones",
+            "type": "array"
+          }
+        },
+        "required": [
+          "team_timezone",
+          "zones"
+        ],
+        "title": "TimezoneListResponse",
+        "type": "object"
+      },
+      "TimezoneOption": {
+        "description": "One accepted IANA name and its UTC offset in minutes at the time of the request.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "utc_offset_minutes": {
+            "title": "Utc Offset Minutes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "utc_offset_minutes"
+        ],
+        "title": "TimezoneOption",
         "type": "object"
       },
       "TzCounts": {
@@ -11326,6 +11379,28 @@
         "summary": "Get My Work",
         "tags": [
           "team"
+        ]
+      }
+    },
+    "/meta/timezones": {
+      "get": {
+        "description": "Every zone the server accepts, sorted, with its UTC offset now, and the team zone.\nPublic: the registration page lists the zones before sign-in (A14).",
+        "operationId": "list_timezones",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimezoneListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Timezones",
+        "tags": [
+          "meta"
         ]
       }
     },

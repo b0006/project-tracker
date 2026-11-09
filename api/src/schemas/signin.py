@@ -63,10 +63,11 @@ class LoginLinkResponse(BaseModel):
 
 
 class RegisterRequest(BaseModel):
-    """`POST /auth/register` from the `/group12` page (D-28). Every field is required; the caps
-    here are loose bounds, and `registration_service.validate` applies the real rules so the
-    client gets `username_invalid`, `email_invalid`, `telegram_invalid`, `github_login_invalid`,
-    `password_too_short` or `password_matches_username`. Unknown keys are refused (422): there
+    """`POST /auth/register` from the `/group12` page (D-28). Every field but `timezone` is
+    required; the caps here are loose bounds, and `registration_service.validate` applies the
+    real rules so the client gets `username_invalid`, `email_invalid`, `telegram_invalid`,
+    `github_login_invalid`, `password_too_short`, `password_matches_username` or
+    `invalid_timezone`. Unknown keys are refused (422): there
     is no `role`, a registered account is always a member (T-05.1-56)."""
 
     model_config = {"extra": "forbid"}
@@ -77,3 +78,6 @@ class RegisterRequest(BaseModel):
     email: str = Field(max_length=320)
     password: str = Field(min_length=1, max_length=200)
     telegram_handle: str = Field(max_length=40)
+    # Optional (Phase 7, D-02, D-03): an IANA name from `GET /meta/timezones`; absent or null
+    # means the team default. `registration_service.validate` checks it (422 `invalid_timezone`).
+    timezone: str | None = Field(default=None, max_length=200)

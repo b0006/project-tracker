@@ -6,6 +6,7 @@ export const addTagTypes = [
   "docs",
   "github",
   "team",
+  "meta",
   "roadmap",
   "reports",
   "telegram",
@@ -379,6 +380,12 @@ const injectedRtkApi = api
         query: () => ({ url: `/me/work` }),
         providesTags: ["team"],
       }),
+      listTimezones: build.query<ListTimezonesApiResponse, ListTimezonesApiArg>(
+        {
+          query: () => ({ url: `/meta/timezones` }),
+          providesTags: ["meta"],
+        },
+      ),
       listPhases: build.query<ListPhasesApiResponse, ListPhasesApiArg>({
         query: (queryArg) => ({
           url: `/phases`,
@@ -942,6 +949,9 @@ export type MapUnmappedAccountApiArg = {
 export type GetMyWorkApiResponse =
   /** status 200 Successful Response */ MyWorkResponse;
 export type GetMyWorkApiArg = void;
+export type ListTimezonesApiResponse =
+  /** status 200 Successful Response */ TimezoneListResponse;
+export type ListTimezonesApiArg = void;
 export type ListPhasesApiResponse =
   /** status 200 Successful Response */ PhaseListResponse;
 export type ListPhasesApiArg = {
@@ -1225,6 +1235,7 @@ export type RegisterRequest = {
   name: string;
   password: string;
   telegram_handle: string;
+  timezone?: string | null;
   username: string;
 };
 export type VerifyEmailResponse = {
@@ -1770,6 +1781,14 @@ export type MyWorkResponse = {
   today: string;
   waiting_on_you: MentionRow[];
   wip: MyWip;
+};
+export type TimezoneOption = {
+  name: string;
+  utc_offset_minutes: number;
+};
+export type TimezoneListResponse = {
+  team_timezone: string;
+  zones: TimezoneOption[];
 };
 export type PhaseLinkRef = {
   num: string;
@@ -2522,6 +2541,8 @@ export const {
   useMapUnmappedAccountMutation,
   useGetMyWorkQuery,
   useLazyGetMyWorkQuery,
+  useListTimezonesQuery,
+  useLazyListTimezonesQuery,
   useListPhasesQuery,
   useLazyListPhasesQuery,
   useCreatePhaseMutation,

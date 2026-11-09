@@ -509,6 +509,42 @@ async def test_every_field_is_required(client: AsyncClient, github: FakeGitHub, 
     assert github.requests == []
 
 
+# ── The time zone (Phase 7, D-02, D-03) ──────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("extra", [{}, {"timezone": None}, {"timezone": "Europe/Moscow"}])
+async def test_no_zone_or_the_team_zone_registers_on_the_team_default(
+    client: AsyncClient, github: FakeGitHub, lead, monkeypatch: pytest.MonkeyPatch, extra
+):
+    monkeypatch.setattr(settings, "TEAM_TZ", "Europe/Moscow")
+    r = await client.post(REGISTER, json=_body(**extra))
+    assert r.status_code == 201, r.text
+    [user] = await _users(username="ivan")
+    assert user.timezone is None  # NULL: the team default, moves with TEAM_TZ
+    assert r.json()["user"]["timezone"] == "Europe/Moscow"
+    assert r.json()["user"]["timezone_is_default"] is True
+
+
+@pytest.mark.parametrize("zone", ["UTC+3", "europe/berlin", " Europe/Berlin", "Etc/GMT-3", ""])
+async def test_an_invalid_zone_is_refused_before_argon2_and_github(
+    client: AsyncClient, github: FakeGitHub, lead, monkeypatch: pytest.MonkeyPatch, zone
+):
+    hashed: list[str] = []
+
+    async def counting_hash(plain: str) -> str:
+        hashed.append("x")
+        return "never-stored"
+
+    monkeypatch.setattr(user_service, "_hash", counting_hash)
+    r = await client.post(REGISTER, json=_body(timezone=zone))
+    # The detail never echoes the value.
+    _assert_error(r, 422, "invalid_timezone", "Pick a time zone from the list.")
+    assert r.json()["field"] == "timezone"
+    assert github.requests == []
+    assert hashed == []
+    await _assert_nothing_written()
+
+
 # ── The network rule: no transaction while GitHub or Argon2 runs (T-05.1-61) ───────────────
 
 
