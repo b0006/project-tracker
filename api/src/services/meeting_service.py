@@ -37,7 +37,7 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from ..core import recurrence, timezones
 from ..core.config import settings
-from ..core.errors import NotFoundError, UnprocessableError
+from ..core.errors import ConflictError, NotFoundError, UnprocessableError
 from ..models import (
     DocPage,
     Meeting,
@@ -891,3 +891,267 @@ async def get_occurrence(
         cancelled_by=people.get(meeting.cancelled_by) if meeting.cancelled_by else None,
         attendees=tuple(attendees),
     )
+
+
+# ── Occurrence exceptions: skip, move, restore (D-14) ────────────────────────
+#
+# The order of checks of every lead write (RESEARCH Pattern 3): `require_lead(actor)` → load
+# (404) → a cancelled series (409 `meeting_cancelled`; restoring is allowed) → the occurrence
+# (422 `unknown_occurrence`, 409 `occurrence_past`) → the body (422) → write plus one
+# `meeting_changes` row in the same flush. An exception takes no revision: its key is the
+# occurrence.
+
+EXCEPTION_ACTIONS = recurrence.EXCEPTION_ACTIONS
+
+
+def _iso(instant: datetime) -> str:
+    """A UTC instant as `YYYY-MM-DDTHH:MM:SSZ` (the `meeting_changes` payload form)."""
+    return instant.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _not_cancelled(meeting: Meeting) -> None:
+    if meeting.cancelled_at is not None:
+        raise ConflictError(
+            "meeting_cancelled", "This meeting was cancelled, so it can no longer be changed."
+        )
+
+
+def _unknown_occurrence() -> UnprocessableError:
+    return UnprocessableError("unknown_occurrence", "The meeting has no occurrence on that date.")
+
+
+def _invalid_move(detail: str) -> UnprocessableError:
+    return UnprocessableError("invalid_occurrence_move", detail)
+
+
+async def _exception_row(db: AsyncSession, meeting_id: int, day: date) -> MeetingException | None:
+    return (
+        await db.execute(
+            select(MeetingException).where(
+                MeetingException.meeting_id == meeting_id,
+                MeetingException.occurrence_date == day,
+            )
+        )
+    ).scalar_one_or_none()
+
+
+async def _current_occurrence(
+    db: AsyncSession, meeting: Meeting, date_raw: str, at: datetime
+) -> tuple[date, recurrence.Occurrence, list[recurrence.ExceptionRule]]:
+    """The occurrence keyed `date_raw` as it stands (after any exception): 422
+    `unknown_occurrence` for a malformed date or one the series does not have, 409
+    `occurrence_past` once its current start is not in the future."""
+    day = _occurrence_date(date_raw)
+    if day is None:
+        raise _unknown_occurrence()
+    exceptions = (await _exceptions(db, [meeting.id]))[meeting.id]
+    occ = recurrence.occurrence_on(rule_of(meeting), exceptions, day)
+    if occ is None:
+        raise _unknown_occurrence()
+    if occ.start <= at:
+        raise ConflictError(
+            "occurrence_past", "This occurrence has already started, so it can't be changed."
+        )
+    return day, occ, exceptions
+
+
+def _record(
+    db: AsyncSession,
+    *,
+    meeting: Meeting,
+    actor_id: int | None,
+    kind: str,
+    day: date | None,
+    payload: dict[str, Any],
+    at: datetime,
+) -> None:
+    db.add(
+        MeetingChange(
+            meeting_id=meeting.id,
+            actor_id=actor_id,
+            kind=kind,
+            occurrence_date=day,
+            payload_json=payload,
+            created_at=at,
+        )
+    )
+
+
+def _collides(
+    meeting: Meeting,
+    exceptions: Sequence[recurrence.ExceptionRule],
+    day: date,
+    new_start: datetime,
+) -> bool:
+    """True when another non-skipped occurrence of the series starts at `new_start`."""
+    others = [ex for ex in exceptions if ex.occurrence_date != day]
+    window = recurrence.expand(
+        rule_of(meeting),
+        others,
+        start=new_start - timedelta(days=1),
+        end=new_start + timedelta(days=1),
+    )
+    return any(o.occurrence_date != day and o.start == new_start for o in window)
+
+
+async def set_exception(
+    db: AsyncSession,
+    *,
+    actor: Actor,
+    meeting_id: int,
+    date_raw: str,
+    action: object,
+    start_local: object = None,
+    duration_min: object = None,
+    now: datetime | None = None,
+) -> OccurrenceDetailView:
+    """Skip one occurrence or move it to a new wall time in the meeting's zone (lead only,
+    D-14), keyed by its original local date. A move may land on another date, must start in
+    the future and must not start when another occurrence does (422 `invalid_occurrence_move`);
+    a move back to the original start and duration removes the exception instead (a `restore`
+    row). Repeating the stored exception writes nothing. Answers the occurrence as the lead
+    sees it."""
+    require_lead(actor)
+    meeting = await _visible_meeting(db, actor, meeting_id)
+    _not_cancelled(meeting)
+    at = _at(now)
+    day, occ, exceptions = await _current_occurrence(db, meeting, date_raw, at)
+    if action not in EXCEPTION_ACTIONS:
+        raise _invalid_move("Pick skip or move.")
+    actor_id = _actor_id(actor)
+    if actor_id is None:  # the CLI's SystemActor: an exception row needs a lead as its author
+        raise UnprocessableError("invalid_input", "An exception needs a lead as its author.")
+    row = await _exception_row(db, meeting.id, day)
+    current_minutes = int((occ.end - occ.start).total_seconds() // 60)
+
+    if action == "skip":
+        if start_local is not None or duration_min is not None:
+            raise _invalid_move("A skip takes no new start or duration.")
+        if row is None or row.action != "skip":
+            if row is None:
+                row = MeetingException(meeting_id=meeting.id, occurrence_date=day)
+                db.add(row)
+            row.action, row.start_local, row.duration_min = "skip", None, None
+            row.created_by, row.created_at = actor_id, at
+            _record(
+                db,
+                meeting=meeting,
+                actor_id=actor_id,
+                kind="skip",
+                day=day,
+                payload={
+                    "from_start": _iso(occ.start),
+                    "to_start": None,
+                    "duration_min": current_minutes,
+                },
+                at=at,
+            )
+            await db.flush()
+        return await get_occurrence(db, actor=actor, meeting_id=meeting.id, date_raw=date_raw)
+
+    try:
+        local = recurrence.parse_local(start_local)  # type: ignore[arg-type]
+    except ValueError:
+        raise _invalid_move(
+            "Give the new start as YYYY-MM-DDTHH:MM in the meeting's zone."
+        ) from None
+    if not MIN_DATE <= local.date() <= MAX_DATE:
+        raise _invalid_move("Give the new start as YYYY-MM-DDTHH:MM in the meeting's zone.")
+    new_start = recurrence.to_utc(local, meeting.tz)
+    if new_start <= at:
+        raise _invalid_move("The new start is in the past.")
+    minutes = None if duration_min is None else _duration(duration_min)
+    if _collides(meeting, exceptions, day, new_start):
+        raise _invalid_move("Another occurrence of this meeting starts at that time.")
+
+    effective_minutes = minutes if minutes is not None else meeting.duration_min
+    if new_start == occ.original_start and effective_minutes == meeting.duration_min:
+        # Back where it was: the occurrence is no longer an exception.
+        if row is not None:
+            was = row.action
+            await db.delete(row)
+            _record(
+                db,
+                meeting=meeting,
+                actor_id=actor_id,
+                kind="restore",
+                day=day,
+                payload={
+                    "from_start": _iso(occ.start),
+                    "to_start": _iso(occ.original_start),
+                    "was": was,
+                },
+                at=at,
+            )
+            await db.flush()
+        return await get_occurrence(db, actor=actor, meeting_id=meeting.id, date_raw=date_raw)
+
+    stored_local = recurrence.format_local(local)
+    same = (
+        row is not None
+        and row.action == "move"
+        and row.start_local == stored_local
+        and row.duration_min == minutes
+    )
+    if not same:
+        if row is None:
+            row = MeetingException(meeting_id=meeting.id, occurrence_date=day)
+            db.add(row)
+        row.action, row.start_local, row.duration_min = "move", stored_local, minutes
+        row.created_by, row.created_at = actor_id, at
+        _record(
+            db,
+            meeting=meeting,
+            actor_id=actor_id,
+            kind="move",
+            day=day,
+            payload={
+                "from_start": _iso(occ.start),
+                "to_start": _iso(new_start),
+                "duration_min": effective_minutes,
+            },
+            at=at,
+        )
+        await db.flush()
+    return await get_occurrence(db, actor=actor, meeting_id=meeting.id, date_raw=date_raw)
+
+
+async def clear_exception(
+    db: AsyncSession,
+    *,
+    actor: Actor,
+    meeting_id: int,
+    date_raw: str,
+    now: datetime | None = None,
+) -> OccurrenceDetailView:
+    """Restore one occurrence to the series' time (lead only, D-14): delete its skip or move
+    and record one `restore` row. Allowed on a cancelled series (D-35). Nothing to restore is
+    404 `not_found`; an occurrence whose current start is not in the future is 409
+    `occurrence_past`."""
+    require_lead(actor)
+    meeting = await _visible_meeting(db, actor, meeting_id)
+    at = _at(now)
+    day = _occurrence_date(date_raw)
+    if day is None or not recurrence.is_original_date(rule_of(meeting), day):
+        raise _unknown_occurrence()
+    row = await _exception_row(db, meeting.id, day)
+    if row is None:
+        raise NotFoundError("not_found", "This occurrence has no skip or move to undo.")
+    day, occ, _ = await _current_occurrence(db, meeting, date_raw, at)
+    was = row.action
+    await db.delete(row)
+    _record(
+        db,
+        meeting=meeting,
+        actor_id=_actor_id(actor),
+        kind="restore",
+        day=day,
+        payload={
+            "from_start": _iso(occ.start),
+            "to_start": _iso(occ.original_start),
+            "was": was,
+        },
+        at=at,
+    )
+    await db.flush()
+    return await get_occurrence(db, actor=actor, meeting_id=meeting.id, date_raw=date_raw)

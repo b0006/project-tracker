@@ -2695,6 +2695,51 @@
         "title": "EventResponse",
         "type": "object"
       },
+      "ExceptionPut": {
+        "additionalProperties": false,
+        "description": "`PUT /meetings/{id}/occurrences/{date}/exception` (lead only): `action` `skip` or `move`.\nA move takes `start_local` (`YYYY-MM-DDTHH:MM` in the meeting's zone; it may fall on another\ndate) and optionally `duration_min` (5 to 480; left out keeps the series' duration). Any\nother key is 422 `invalid_input`; the rules and their codes live in `meeting_service`.",
+        "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "skip | move",
+            "title": "Action"
+          },
+          "duration_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Min"
+          },
+          "start_local": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "YYYY-MM-DDTHH:MM in `tz`",
+            "title": "Start Local"
+          }
+        },
+        "title": "ExceptionPut",
+        "type": "object"
+      },
       "GitAuthor": {
         "description": "The GitHub account behind a PR or a push. `user_id` and `name` are the mapped teammate\n(bound numeric id first, else a case-insensitive login match), or null when unmapped.",
         "properties": {
@@ -12351,6 +12396,128 @@
           }
         ],
         "summary": "Get Meeting Occurrence",
+        "tags": [
+          "meetings"
+        ]
+      }
+    },
+    "/meetings/{meeting_id}/occurrences/{occurrence_date}/exception": {
+      "delete": {
+        "description": "Undo a skip or a move (lead only; also on a cancelled meeting). Answers the restored\noccurrence. 404 `not_found` when there is nothing to undo; 409 `occurrence_past`.",
+        "operationId": "delete_meeting_exception",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "meeting_id",
+            "required": true,
+            "schema": {
+              "title": "Meeting Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "occurrence_date",
+            "required": true,
+            "schema": {
+              "title": "Occurrence Date",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingOccurrenceDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Meeting Exception",
+        "tags": [
+          "meetings"
+        ]
+      },
+      "put": {
+        "description": "Skip one occurrence or move it to a new start in the meeting's zone (lead only),\nkeyed by its original date. Answers the occurrence. 422 `unknown_occurrence` (not a date of\nthe series), `invalid_occurrence_move`, `invalid_meeting_duration`; 409 `occurrence_past`,\n`meeting_cancelled`.",
+        "operationId": "put_meeting_exception",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "meeting_id",
+            "required": true,
+            "schema": {
+              "title": "Meeting Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "occurrence_date",
+            "required": true,
+            "schema": {
+              "title": "Occurrence Date",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExceptionPut"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingOccurrenceDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Meeting Exception",
         "tags": [
           "meetings"
         ]

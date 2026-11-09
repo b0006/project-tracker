@@ -52,6 +52,19 @@ class MeetingCreate(BaseModel):
     doc_path: str | None = Field(None, max_length=400)
 
 
+class ExceptionPut(BaseModel):
+    """`PUT /meetings/{id}/occurrences/{date}/exception` (lead only): `action` `skip` or `move`.
+    A move takes `start_local` (`YYYY-MM-DDTHH:MM` in the meeting's zone; it may fall on another
+    date) and optionally `duration_min` (5 to 480; left out keeps the series' duration). Any
+    other key is 422 `invalid_input`; the rules and their codes live in `meeting_service`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    action: str | None = Field(None, max_length=50, description="skip | move")
+    start_local: str | None = Field(None, max_length=50, description="YYYY-MM-DDTHH:MM in `tz`")
+    duration_min: int | None = None
+
+
 class MeetingPerson(BaseModel):
     id: int
     username: str

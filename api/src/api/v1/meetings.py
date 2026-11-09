@@ -20,6 +20,7 @@ from ...core.db import get_db
 from ...core.deps import get_current_user
 from ...models import User
 from ...schemas.meeting import (
+    ExceptionPut,
     MeetingCreate,
     MeetingOccurrence,
     MeetingOccurrenceDetail,
@@ -97,4 +98,51 @@ async def get_meeting_occurrence(
     view = await meeting_service.get_occurrence(
         db, actor=current_user, meeting_id=meeting_id, date_raw=occurrence_date
     )
+    return occurrence_detail_out(view)
+
+
+@router.put(
+    "/meetings/{meeting_id}/occurrences/{occurrence_date}/exception",
+    response_model=MeetingOccurrenceDetail,
+)
+async def put_meeting_exception(
+    meeting_id: int,
+    occurrence_date: str,
+    body: ExceptionPut,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> MeetingOccurrenceDetail:
+    """Skip one occurrence or move it to a new start in the meeting's zone (lead only),
+    keyed by its original date. Answers the occurrence. 422 `unknown_occurrence` (not a date of
+    the series), `invalid_occurrence_move`, `invalid_meeting_duration`; 409 `occurrence_past`,
+    `meeting_cancelled`."""
+    view = await meeting_service.set_exception(
+        db,
+        actor=current_user,
+        meeting_id=meeting_id,
+        date_raw=occurrence_date,
+        action=body.action,
+        start_local=body.start_local,
+        duration_min=body.duration_min,
+    )
+    await db.commit()
+    return occurrence_detail_out(view)
+
+
+@router.delete(
+    "/meetings/{meeting_id}/occurrences/{occurrence_date}/exception",
+    response_model=MeetingOccurrenceDetail,
+)
+async def delete_meeting_exception(
+    meeting_id: int,
+    occurrence_date: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> MeetingOccurrenceDetail:
+    """Undo a skip or a move (lead only; also on a cancelled meeting). Answers the restored
+    occurrence. 404 `not_found` when there is nothing to undo; 409 `occurrence_past`."""
+    view = await meeting_service.clear_exception(
+        db, actor=current_user, meeting_id=meeting_id, date_raw=occurrence_date
+    )
+    await db.commit()
     return occurrence_detail_out(view)

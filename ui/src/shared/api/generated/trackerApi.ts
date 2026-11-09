@@ -415,6 +415,27 @@ const injectedRtkApi = api
         }),
         providesTags: ["meetings"],
       }),
+      deleteMeetingException: build.mutation<
+        DeleteMeetingExceptionApiResponse,
+        DeleteMeetingExceptionApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/meetings/${queryArg.meetingId}/occurrences/${queryArg.occurrenceDate}/exception`,
+          method: "DELETE",
+        }),
+        invalidatesTags: ["meetings"],
+      }),
+      putMeetingException: build.mutation<
+        PutMeetingExceptionApiResponse,
+        PutMeetingExceptionApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/meetings/${queryArg.meetingId}/occurrences/${queryArg.occurrenceDate}/exception`,
+          method: "PUT",
+          body: queryArg.exceptionPut,
+        }),
+        invalidatesTags: ["meetings"],
+      }),
       listTimezones: build.query<ListTimezonesApiResponse, ListTimezonesApiArg>(
         {
           query: () => ({ url: `/meta/timezones` }),
@@ -1007,6 +1028,19 @@ export type GetMeetingOccurrenceApiResponse =
 export type GetMeetingOccurrenceApiArg = {
   meetingId: number;
   occurrenceDate: string;
+};
+export type DeleteMeetingExceptionApiResponse =
+  /** status 200 Successful Response */ MeetingOccurrenceDetail;
+export type DeleteMeetingExceptionApiArg = {
+  meetingId: number;
+  occurrenceDate: string;
+};
+export type PutMeetingExceptionApiResponse =
+  /** status 200 Successful Response */ MeetingOccurrenceDetail;
+export type PutMeetingExceptionApiArg = {
+  meetingId: number;
+  occurrenceDate: string;
+  exceptionPut: ExceptionPut;
 };
 export type ListTimezonesApiResponse =
   /** status 200 Successful Response */ TimezoneListResponse;
@@ -1944,6 +1978,13 @@ export type MeetingOccurrenceDetail = {
   tz: string;
   until_date: string | null;
 };
+export type ExceptionPut = {
+  /** skip | move */
+  action?: string | null;
+  duration_min?: number | null;
+  /** YYYY-MM-DDTHH:MM in `tz` */
+  start_local?: string | null;
+};
 export type TimezoneOption = {
   name: string;
   utc_offset_minutes: number;
@@ -2710,6 +2751,8 @@ export const {
   useLazyGetMeetingQuery,
   useGetMeetingOccurrenceQuery,
   useLazyGetMeetingOccurrenceQuery,
+  useDeleteMeetingExceptionMutation,
+  usePutMeetingExceptionMutation,
   useListTimezonesQuery,
   useLazyListTimezonesQuery,
   useListPhasesQuery,
