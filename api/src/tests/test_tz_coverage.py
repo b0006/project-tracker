@@ -8,6 +8,7 @@ tests by direct inserts (the importer is 05.3-05, the ticket field 05.3-02).
 from __future__ import annotations
 
 from httpx import AsyncClient
+from sqlalchemy import select
 
 from src.core.db import SessionLocal
 from src.models import TzItem
@@ -32,6 +33,11 @@ async def _seed_items(rows: list[dict]) -> None:
                 )
             )
         await db.commit()
+
+
+async def _item(code: str) -> TzItem:
+    async with SessionLocal() as db:
+        return (await db.execute(select(TzItem).where(TzItem.code == code))).scalar_one()
 
 
 # ── Task 1: the tracer ───────────────────────────────────────────────────────
@@ -94,3 +100,100 @@ async def test_tracer_lead_sets_a_status_and_a_member_reads_the_coverage(
     )
     assert r.status_code == 403, r.text
     assert r.json()["code"] == "forbidden"
+
+
+# ── Task 2: a status write is refused with the right code in the right order ─
+
+
+# Bodies and paths that fail for a lead, each with the lead's code; a member is 403 on all of them.
+INVALID_PATCHES: list[tuple[str, object, int, str]] = [
+    ("chat", "DONE", 422, "invalid_tz_code"),
+    ("TZ-ZZ-99", "DONE", 404, "not_found"),
+    ("TZ-CHAT-03", "VERIFYING", 422, "invalid_input"),
+    ("TZ-CHAT-03", 5, 422, "invalid_input"),
+    ("TZ-CHAT-03", None, 422, "invalid_input"),
+    ("TZ-CHAT-03", ["DONE"], 422, "invalid_input"),
+    ("TZ-CHAT-03", "done", 422, "invalid_input"),
+]
+
+
+async def test_a_members_status_write_is_forbidden_before_any_check(
+    client: AsyncClient, member_auth
+):
+    await _seed_items([{"code": "TZ-CHAT-03", "spec_line": 44}])
+    for code, status, _, _ in INVALID_PATCHES:
+        r = await client.patch(
+            f"{BASE}/tz/items/{code}", json={"status": status}, headers=member_auth
+        )
+        assert r.status_code == 403, (code, status, r.text)
+        assert r.json()["code"] == "forbidden"
+    item = await _item("TZ-CHAT-03")
+    assert item.status == "NOT_STARTED" and item.status_set_by is None
+
+
+async def test_a_leads_status_write_checks_code_then_existence_then_status(
+    client: AsyncClient, lead_auth
+):
+    await _seed_items([{"code": "TZ-CHAT-03", "spec_line": 44}])
+    for code, status, http, err in INVALID_PATCHES:
+        r = await client.patch(
+            f"{BASE}/tz/items/{code}", json={"status": status}, headers=lead_auth
+        )
+        assert r.status_code == http, (code, status, r.text)
+        assert r.json()["code"] == err
+    # A malformed code that is also given a bad status is still a code error first.
+    r = await client.patch(f"{BASE}/tz/items/chat", json={"status": 5}, headers=lead_auth)
+    assert (r.status_code, r.json()["code"]) == (422, "invalid_tz_code")
+    r = await client.patch(f"{BASE}/tz/items/TZ-ZZ-99", json={"status": 5}, headers=lead_auth)
+    assert (r.status_code, r.json()["code"]) == (404, "not_found")
+    item = await _item("TZ-CHAT-03")
+    assert item.status == "NOT_STARTED" and item.status_set_at is None
+
+
+async def test_a_lead_writes_any_case_of_the_code_and_the_same_status_writes_nothing(
+    client: AsyncClient, lead, lead_auth, mk_user
+):
+    await _seed_items([{"code": "TZ-CHAT-03", "spec_line": 44}])
+    r = await client.patch(
+        f"{BASE}/tz/items/%20tz-chat-03%20", json={"status": "DONE"}, headers=lead_auth
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["code"] == "TZ-CHAT-03" and r.json()["status"] == "DONE"
+    first = await _item("TZ-CHAT-03")
+    assert first.status_set_by == lead.id
+    assert first.status_set_at is not None
+
+    r = await client.patch(
+        f"{BASE}/tz/items/TZ-CHAT-03", json={"status": "DONE"}, headers=lead_auth
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "DONE"
+    again = await _item("TZ-CHAT-03")
+    assert (again.status_set_by, again.status_set_at, again.updated_at) == (
+        first.status_set_by,
+        first.status_set_at,
+        first.updated_at,
+    )
+
+    # Last write wins: another lead changes it and is recorded.
+    other = await mk_user("lead2", "Lead Two", role="lead")
+    r = await client.post(
+        f"{BASE}/auth/login", json={"username": "lead2", "password": "pw-12345678"}
+    )
+    other_auth = {"Authorization": f"Bearer {r.json()['access_token']}"}
+    r = await client.patch(
+        f"{BASE}/tz/items/TZ-CHAT-03", json={"status": "DROPPED"}, headers=other_auth
+    )
+    assert r.status_code == 200, r.text
+    latest = await _item("TZ-CHAT-03")
+    assert latest.status == "DROPPED"
+    assert latest.status_set_by == other.id
+    assert latest.status_set_at >= first.status_set_at
+    assert latest.updated_at >= first.updated_at
+
+
+async def test_the_status_body_must_carry_a_status(client: AsyncClient, lead_auth):
+    await _seed_items([{"code": "TZ-CHAT-03"}])
+    r = await client.patch(f"{BASE}/tz/items/TZ-CHAT-03", json={}, headers=lead_auth)
+    assert r.status_code == 422
+    assert r.json()["code"] == "invalid_input"

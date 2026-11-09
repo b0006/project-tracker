@@ -57,7 +57,8 @@ Do not rename them. Codes in use:
   order, e.g. ["5", "6", "5"]); invalid_spec_labels also covers phase spec labels;
   invalid_roadmap_file (a roadmap import document that does not match the file format; the REST
   body adds `errors`, a list of at most 50 `{path, message}` such as `phases[3].area`, which
-  never echo document text)
+  never echo document text); invalid_tz_code (a ТЗ item code that is not `TZ-<SECTION>-<nn>`
+  in ASCII, see `core/tz_codes.normalise_code`; the detail never echoes the value)
 
 `extra` (ADR 0015) carries additive fields for one error, such as `keys`. The REST handler merges
 it into the body without ever overriding `detail` or `code`; MCP shows only `detail`, so anything

@@ -87,6 +87,9 @@ LEAD_ONLY_REST_BY_ID: list[tuple[str, str, dict | None, str]] = [
     # well-formed missing number, because MISSING_ID (999999) is not a valid phase number.
     ("PATCH", "/api/v1/phases/9.9", {"title": "X — y", "revision": 1}, "not_found"),
     ("DELETE", "/api/v1/phases/9.9", None, "not_found"),
+    # ТЗ coverage (Phase 5.3, D-05): a lead sets an item's status. A literal, well-formed missing
+    # code, like the phase rows above.
+    ("PATCH", "/api/v1/tz/items/TZ-ZZ-99", {"status": "DONE"}, "not_found"),
 ]
 
 # Lead-only routes that need server configuration the test env does not have: a member gets 403
