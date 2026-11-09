@@ -829,6 +829,21 @@ describe('TzPage: Items states', () => {
     await waitFor(() => expect(busy).toHaveAttribute('aria-busy', 'true'))
     expect(busy.style.opacity).toBe('0.6')
     expect(within(busy).getByText('TZ-CHAT-01', { selector: 'code' })).toBeInTheDocument()
+    // The old count is not this filter's: the title stays bare until the answer lands.
+    expect(document.getElementById('tz-items-heading')).toHaveTextContent(/^Items$/)
+  })
+
+  it("while the next filter loads after an empty answer, shows the skeleton, not the old 'No items match'", async () => {
+    renderPage(overview(), { items: [[], 'pending'], url: '/tz?status=DROPPED' })
+    expect(await screen.findByText('No items match these filters.')).toBeInTheDocument()
+    expect(document.getElementById('tz-items-heading')).toHaveTextContent(/^Items0$/)
+    const empty = screen.getByText('No items match these filters.').closest('.ant-empty') as HTMLElement
+    fireEvent.click(within(empty).getByRole('button', { name: 'Clear filters' }))
+    await waitFor(() => expect(itemsRequests()).toHaveLength(2))
+    await waitFor(() => expect(screen.queryByText('No items match these filters.')).toBeNull())
+    const card = document.getElementById('tz-items') as HTMLElement
+    expect(card.querySelector('.ant-skeleton')).not.toBeNull()
+    expect(document.getElementById('tz-items-heading')).toHaveTextContent(/^Items$/)
   })
 
   it('shows Couldn\'t load the ТЗ items. in the card, and Reload items fetches again', async () => {

@@ -353,10 +353,13 @@ export const ItemsCard = ({
   if (item !== null) {
     body = <SingleItem target={item} isLead={isLead} onShowAllItems={onShowAllItems} />
   } else {
+    // `data` may still be the previous filters' answer while this one loads (`busy`): its rows
+    // stay, dimmed and busy, but its count and its "nothing matches" are not this filter's.
+    const busy = isFetching && currentData === undefined
     let list
     if (isError && !currentData) {
       list = <LoadError onReload={() => void refetch()} />
-    } else if (!data) {
+    } else if (!data || (busy && data.items.length === 0)) {
       list = <Skeleton active paragraph={{ rows: 8 }} />
     } else if (data.items.length === 0) {
       count = 0
@@ -366,9 +369,8 @@ export const ItemsCard = ({
         </Empty>
       )
     } else {
-      count = data.items.length
-      // The previous filters' rows stay, dimmed and busy, until this filter's answer lands.
-      const busy = isFetching && currentData === undefined
+      // The title counts the rows the current filters return: bare while they load.
+      count = busy ? undefined : data.items.length
       list = <ItemList items={data.items} isLead={isLead} busy={busy} />
     }
     body = (
