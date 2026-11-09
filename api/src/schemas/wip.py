@@ -13,16 +13,18 @@ would answer 422 before the role check, and a plain `int` would turn `true` into
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import datetime
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
-from pydantic import BaseModel, WithJsonSchema
+from pydantic import BaseModel, Field, WithJsonSchema
 
 from ..core.wip import BLOCKED_EXTRA_RANGE, PERSON_LIMIT_RANGE, REVIEW_LIMIT_RANGE
+from .ticket import TicketResponse
 
 if TYPE_CHECKING:
     from ..services.team_settings_service import SettingsView, UserRefView, WipValuesView
-    from ..services.wip_service import WipSnapshot
+    from ..services.wip_service import WipSnapshot, WipWarningView
 
 
 class WipLimits(BaseModel):
@@ -74,6 +76,36 @@ def wip_response(snapshot: WipSnapshot) -> WipResponse:
             for p in snapshot.people
         ],
     )
+
+
+# ── Write-time warnings (D-06) ──
+
+
+class WipWarning(BaseModel):
+    """One WIP warning a write earned. `person`: `user_id` / `name` are now over their limit;
+    `review`: the team's review queue is now over its limit (count > limit). A warning never
+    blocks: the change it describes is already saved."""
+
+    kind: Literal["person", "review"]
+    user_id: int | None = None
+    name: str | None = None
+    count: int
+    limit: int
+
+
+class TicketWriteResponse(TicketResponse):
+    """The normal ticket response plus `wip_warnings` (D-06). Additive: old clients ignore it.
+    Only `PATCH /tickets/{ref}` and `POST /tickets/{ref}/take` answer with it; an empty list
+    when the write put nobody over."""
+
+    wip_warnings: list[WipWarning] = Field(default_factory=list)
+
+
+def wip_warnings_out(views: Iterable[WipWarningView]) -> list[WipWarning]:
+    return [
+        WipWarning(kind=w.kind, user_id=w.user_id, name=w.name, count=w.count, limit=w.limit)
+        for w in views
+    ]
 
 
 # ── The lead's runtime settings: GET / PATCH /team/settings (D-01a..D-01c) ──

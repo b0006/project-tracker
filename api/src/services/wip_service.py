@@ -142,3 +142,118 @@ async def snapshot(db: AsyncSession) -> WipSnapshot:
         )
     review = review_state(await _review_count(db), limits.review)
     return WipSnapshot(limits=limits, review=review, people=people)
+
+
+# ── Write-time warnings (D-06): after a take, a move or an assignment ──
+
+
+@dataclass(frozen=True)
+class WipWarningView:
+    kind: str  # "person" or "review"
+    user_id: int | None  # person warnings only
+    name: str | None  # person warnings only, plain like every team tool
+    count: int
+    limit: int
+
+
+async def ticket_state(db: AsyncSession, ticket_id: int) -> tuple[str, set[int]] | None:
+    """`(status, assignee ids)` of a ticket read by query (never the relationship, which the REST
+    handler refreshes only after the commit), or None when there is no such ticket. The adapters
+    call it before a write and pass it to `warnings_after`."""
+    status = (
+        await db.execute(select(Ticket.status).where(Ticket.id == ticket_id))
+    ).scalar_one_or_none()
+    if status is None:
+        return None
+    ids = (
+        (
+            await db.execute(
+                select(TicketAssignee.user_id).where(TicketAssignee.ticket_id == ticket_id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return status, set(ids)
+
+
+async def warnings_after(
+    db: AsyncSession,
+    *,
+    actor: User,
+    ticket_id: int,
+    before_status: str,
+    before_assignee_ids: set[int],
+    take: bool = False,
+) -> list[WipWarningView]:
+    """The WIP warnings one write earned, read from the flushed state before the commit (D-06).
+
+    Called only by the REST take / PATCH adapters and the MCP `take_ticket` / `update_ticket`
+    tools, never by `ticket_service`, so GitHub and worker moves never warn. It only reads: a
+    warning never refuses or rolls back the change it describes.
+
+    Person candidates: on a take, the actor (taking is starting, RESEARCH A1); on a move into
+    IN_PROGRESS or BLOCKED, every current assignee; when assignees are added to an IN_PROGRESS
+    or BLOCKED ticket, the added ones. Only the active non-system candidates who are now over
+    their effective limit warn. Order: the actor first, then roster order, then the review
+    warning (a move into IN_REVIEW that put the queue over its limit, count > limit).
+    """
+    if await ticket_state(db, ticket_id) is None:
+        return []
+
+    candidates: set[int] = set()
+    if take:
+        candidates.add(actor.id)
+
+    warnings: list[WipWarningView] = []
+    if candidates:
+        limits = await effective_limits(db)
+        personal = await person_limits(db)
+        counts = await _person_counts(db)
+        people = (
+            (
+                await db.execute(
+                    select(User).where(
+                        User.id.in_(candidates),
+                        User.is_active.is_(True),
+                        User.is_system.is_(False),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        ordered = sorted(
+            people, key=lambda u: (u.id != actor.id, u.name.casefold(), u.username.casefold())
+        )
+        for user in ordered:
+            in_progress, blocked = counts.get(user.id, (0, 0))
+            state = person_state(
+                in_progress,
+                blocked,
+                person_limit=personal.get(user.id, limits.person),
+                blocked_extra=limits.blocked_extra,
+            )
+            if state.over:
+                warnings.append(
+                    WipWarningView(
+                        kind="person",
+                        user_id=user.id,
+                        name=user.name,
+                        count=state.count,
+                        limit=state.limit,
+                    )
+                )
+    return warnings
+
+
+def warning_message(w: WipWarningView, *, actor_id: int) -> str:
+    """The plain D-06 line an MCP client reads for one warning."""
+    if w.kind == "review":
+        return f"WIP warning: review queue is over its limit ({w.count}/{w.limit}). Review first."
+    if w.user_id == actor_id:
+        return (
+            f"WIP warning: you now have {w.count} tickets in progress (limit {w.limit}). "
+            "Finish or move one before starting another."
+        )
+    return f"WIP warning: {w.name} now has {w.count} tickets in progress (limit {w.limit})."

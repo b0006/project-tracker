@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ...core.cycle_calendar import first_last_day
 from ...core.db import get_db
 from ...core.deps import get_current_user
+from ...core.ticket_keys import parse_ticket_ref
 from ...models import User
 from ...schemas import (
     CloseCycleRequest,
@@ -32,10 +33,11 @@ from ...schemas import (
     PlanItem,
     PlanRequest,
     PlanResponse,
-    TicketResponse,
+    TicketWriteResponse,
     UnassignedResponse,
 )
-from ...services import cycle_service
+from ...schemas.wip import wip_warnings_out
+from ...services import cycle_service, wip_service
 from .ticket_responses import ticket_response, tickets_to_responses
 
 router = APIRouter()
@@ -110,18 +112,29 @@ async def cycle_unassigned(
     return UnassignedResponse(cycle=cycle_to_response(view), items=items)
 
 
-@router.post("/tickets/{ticket_ref}/take", response_model=TicketResponse)
+@router.post("/tickets/{ticket_ref}/take", response_model=TicketWriteResponse)
 async def take_ticket(
     ticket_ref: str = _TICKET_REF,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
-) -> TicketResponse:
+) -> TicketWriteResponse:
     """Assign yourself to a ticket nobody owns (D-20). Already yours: no change. Someone else's:
-    409 `already_taken`; a closed ticket: 409 `ticket_closed`. The status is left alone."""
+    409 `already_taken`; a closed ticket: 409 `ticket_closed`. The status is left alone.
+    `wip_warnings` says when you are now over your WIP limit (D-06); the take is saved anyway."""
+    before = await wip_service.ticket_state(db, parse_ticket_ref(ticket_ref))
     ticket = await cycle_service.take_ticket(db, actor=current_user, ref=ticket_ref)
+    before_status, before_ids = before if before else (ticket.status, set())
+    warnings = await wip_service.warnings_after(
+        db,
+        actor=current_user,
+        ticket_id=ticket.id,
+        before_status=before_status,
+        before_assignee_ids=before_ids,
+        take=True,
+    )
     response = await ticket_response(db, ticket)
     await db.commit()
-    return response
+    return TicketWriteResponse(**response.model_dump(), wip_warnings=wip_warnings_out(warnings))
 
 
 def _history_row(r: cycle_service.HistoryRow) -> CycleHistoryRow:

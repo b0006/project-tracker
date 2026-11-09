@@ -177,9 +177,11 @@ from .wip import (
     TeamSettingsPatch,
     TeamSettingsResponse,
     TeamSettingsWip,
+    TicketWriteResponse,
     UserRef,
     WipLimits,
     WipResponse,
+    WipWarning,
 )
 
 __all__ = [
@@ -325,6 +327,7 @@ __all__ = [
     "TicketPatch",
     "TicketRef",
     "TicketResponse",
+    "TicketWriteResponse",
     "UnassignedResponse",
     "UnmappedAccountRow",
     "UnmappedSuggestion",
@@ -340,6 +343,7 @@ __all__ = [
     "VerifyResendAccepted",
     "WipLimits",
     "WipResponse",
+    "WipWarning",
     "WorkerHealth",
     "phase_detail",
     "phase_row",

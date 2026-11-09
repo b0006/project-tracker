@@ -873,7 +873,7 @@ export type GetTicketDevelopmentApiArg = {
   ticketRef: string;
 };
 export type TakeTicketApiResponse =
-  /** status 200 Successful Response */ TicketResponse;
+  /** status 200 Successful Response */ TicketWriteResponse;
 export type TakeTicketApiArg = {
   /** Ticket key like UL-42, or the bare number */
   ticketRef: string;
@@ -1828,6 +1828,38 @@ export type DevelopmentResponse = {
   branches: DevBranch[];
   pull_requests: DevPullRequest[];
   ticket_key: string;
+};
+export type WipWarning = {
+  count: number;
+  kind: "person" | "review";
+  limit: number;
+  name?: string | null;
+  user_id?: number | null;
+};
+export type TicketWriteResponse = {
+  added_mid_cycle?: boolean;
+  area: string;
+  assignees: number[];
+  body_md: string;
+  branch_name: string;
+  carry_count?: number;
+  closed_at: string | null;
+  created_at: string;
+  cycle_key?: string | null;
+  doc_links?: DocLink[];
+  due_date: string | null;
+  id: number;
+  key: string;
+  labels: string[];
+  phase?: PhaseRef | null;
+  pr?: PrSummary | null;
+  priority: string;
+  reporter_id: number;
+  status: string;
+  title: string;
+  type: string;
+  updated_at: string;
+  wip_warnings?: WipWarning[];
 };
 export type InviteResult = {
   reason?: string | null;

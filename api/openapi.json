@@ -6255,6 +6255,175 @@
         "title": "TicketResponse",
         "type": "object"
       },
+      "TicketWriteResponse": {
+        "description": "The normal ticket response plus `wip_warnings` (D-06). Additive: old clients ignore it.\nOnly `PATCH /tickets/{ref}` and `POST /tickets/{ref}/take` answer with it; an empty list\nwhen the write put nobody over.",
+        "properties": {
+          "added_mid_cycle": {
+            "default": false,
+            "title": "Added Mid Cycle",
+            "type": "boolean"
+          },
+          "area": {
+            "title": "Area",
+            "type": "string"
+          },
+          "assignees": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Assignees",
+            "type": "array"
+          },
+          "body_md": {
+            "title": "Body Md",
+            "type": "string"
+          },
+          "branch_name": {
+            "title": "Branch Name",
+            "type": "string"
+          },
+          "carry_count": {
+            "default": 0,
+            "title": "Carry Count",
+            "type": "integer"
+          },
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "cycle_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cycle Key"
+          },
+          "doc_links": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DocLink"
+            },
+            "title": "Doc Links",
+            "type": "array"
+          },
+          "due_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Date"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "phase": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PhaseRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pr": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PrSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "priority": {
+            "title": "Priority",
+            "type": "string"
+          },
+          "reporter_id": {
+            "title": "Reporter Id",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "wip_warnings": {
+            "items": {
+              "$ref": "#/components/schemas/WipWarning"
+            },
+            "title": "Wip Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "title",
+          "body_md",
+          "area",
+          "status",
+          "priority",
+          "type",
+          "assignees",
+          "reporter_id",
+          "labels",
+          "due_date",
+          "created_at",
+          "updated_at",
+          "closed_at",
+          "branch_name"
+        ],
+        "title": "TicketWriteResponse",
+        "type": "object"
+      },
       "UnassignedResponse": {
         "description": "D-21: open tickets of the cycle that nobody owns yet; anyone may take one.",
         "properties": {
@@ -6922,6 +7091,56 @@
           "people"
         ],
         "title": "WipResponse",
+        "type": "object"
+      },
+      "WipWarning": {
+        "description": "One WIP warning a write earned. `person`: `user_id` / `name` are now over their limit;\n`review`: the team's review queue is now over its limit (count > limit). A warning never\nblocks: the change it describes is already saved.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "person",
+              "review"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          }
+        },
+        "required": [
+          "kind",
+          "count",
+          "limit"
+        ],
+        "title": "WipWarning",
         "type": "object"
       },
       "WorkerHealth": {
@@ -10998,7 +11217,7 @@
     },
     "/tickets/{ticket_ref}/take": {
       "post": {
-        "description": "Assign yourself to a ticket nobody owns (D-20). Already yours: no change. Someone else's:\n409 `already_taken`; a closed ticket: 409 `ticket_closed`. The status is left alone.",
+        "description": "Assign yourself to a ticket nobody owns (D-20). Already yours: no change. Someone else's:\n409 `already_taken`; a closed ticket: 409 `ticket_closed`. The status is left alone.\n`wip_warnings` says when you are now over your WIP limit (D-06); the take is saved anyway.",
         "operationId": "take_ticket",
         "parameters": [
           {
@@ -11018,7 +11237,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TicketResponse"
+                  "$ref": "#/components/schemas/TicketWriteResponse"
                 }
               }
             },

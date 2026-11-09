@@ -16,11 +16,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from ...core.db import SessionLocal
+from ...core.ticket_keys import parse_ticket_ref
 from ...models import Ticket, User
 from ...schemas.ticket import TicketRefInput
-from ...services import cycle_service
+from ...services import cycle_service, wip_service
 from ..auth import _actor
-from ..serializers import _ticket_brief, _ticket_full, cycle_dict
+from ..serializers import _ticket_brief, _ticket_full, cycle_dict, wip_warning_dicts
 from ..server import mcp, mcp_adapter
 
 
@@ -130,12 +131,24 @@ async def take_ticket(ticket: TicketRefInput) -> dict[str, Any]:
     """Assign yourself to a ticket nobody owns. Already yours: no change. Someone else's:
     already_taken. A closed ticket: ticket_closed. The status stays as it is; you also start
     watching the ticket. Find free tickets with cycle_status (its `unassigned` list).
+    `wip_warnings` (always present, empty when none) says, with a plain `message`, when you are
+    now over your WIP limit; the take is saved anyway.
 
     - ticket: a key like UL-42 (a bare 42 also works)
     """
     async with SessionLocal() as db:
         me = await _actor(db)
+        before = await wip_service.ticket_state(db, parse_ticket_ref(ticket))
         taken = await cycle_service.take_ticket(db, actor=me, ref=ticket)
+        before_status, before_ids = before if before else (taken.status, set())
+        warnings = await wip_service.warnings_after(
+            db,
+            actor=me,
+            ticket_id=taken.id,
+            before_status=before_status,
+            before_assignee_ids=before_ids,
+            take=True,
+        )
         await db.commit()
         t = (
             await db.execute(
@@ -143,7 +156,9 @@ async def take_ticket(ticket: TicketRefInput) -> dict[str, Any]:
             )
         ).scalar_one()
         info = await cycle_service.ticket_cycle_info(db, [t])
-        return _ticket_full(t, await db.get(User, t.reporter_id), info[t.id])
+        result = _ticket_full(t, await db.get(User, t.reporter_id), info[t.id])
+        result["wip_warnings"] = wip_warning_dicts(warnings, actor_id=me.id)
+        return result
 
 
 @mcp.tool(annotations=ToolAnnotations(idempotent_hint=True))

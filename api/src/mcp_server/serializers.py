@@ -22,6 +22,7 @@ from ..core.config import settings
 from ..core.cycle_calendar import first_last_day
 from ..core.ticket_keys import branch_name, format_ticket_key
 from ..models import Cycle, Ticket, User
+from ..services.wip_service import WipWarningView, warning_message
 
 if TYPE_CHECKING:
     from ..schemas import PrSummary
@@ -272,3 +273,20 @@ def cycle_dict(c: Cycle, *, is_current: bool, is_next: bool) -> dict[str, Any]:
 
 def _validation_message(e: ValidationError) -> str:
     return "; ".join(f"{'.'.join(str(p) for p in err['loc'])}: {err['msg']}" for err in e.errors())
+
+
+def wip_warning_dicts(warnings: list[WipWarningView], *, actor_id: int) -> list[dict[str, Any]]:
+    """`wip_warnings` of `take_ticket` / `update_ticket` (D-06): the REST fields plus the plain
+    `message` line. Always a list (empty when the write put nobody over), so a client can rely
+    on the key. Names stay plain, as on the other team tools."""
+    return [
+        {
+            "kind": w.kind,
+            "user_id": w.user_id,
+            "name": w.name,
+            "count": w.count,
+            "limit": w.limit,
+            "message": warning_message(w, actor_id=actor_id),
+        }
+        for w in warnings
+    ]
