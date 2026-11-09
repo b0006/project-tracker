@@ -341,14 +341,24 @@ async def test_mcp_update_ticket_sets_and_clears_the_phase(
     ]
 
 
+# Phase "5" is seeded, so a coercion of the int 5 (or of True to 1) would succeed visibly (WR-04).
 @pytest.mark.parametrize(
     ("value", "code"),
-    [("7.7", "unknown_phases"), (5.2, "invalid_phase_num"), ("5.02", "invalid_phase_num")],
+    [
+        ("7.7", "unknown_phases"),
+        (5.2, "invalid_phase_num"),
+        ("5.02", "invalid_phase_num"),
+        (5, "invalid_phase_num"),
+        (True, "invalid_phase_num"),
+        ("999", "invalid_phase_num"),
+        ("", "invalid_phase_num"),
+    ],
 )
 async def test_mcp_update_ticket_refuses_a_bad_phase(
     client: AsyncClient, lead_auth, member, as_user, value, code
 ):
     await _phase(client, lead_auth, **PHASE_52)
+    await _phase(client, lead_auth, num="5", title="Каналы — каналы", area="FULLSTACK")
     as_user(member)
     t = await m.create_ticket(title="MCP phase probe", area="BACKEND")
     with pytest.raises(m.ToolError, match=re.escape(f"(code: {code})")):
@@ -400,17 +410,20 @@ async def test_mcp_ticket_rows_carry_the_phase_and_search_rows_do_not(
     assert all("phase" not in row for row in hits)
 
 
+@pytest.mark.parametrize("value", [5.2, 5, True], ids=["float", "int", "bool"])
 @pytest.mark.parametrize("tool", ["create_ticket", "update_ticket"])
 async def test_mcp_phase_as_a_json_number_is_refused_over_the_protocol(
-    client: AsyncClient, lead_auth, member, as_user, tool
+    client: AsyncClient, lead_auth, member, as_user, tool, value
 ):
-    """Through the SDK's own argument validation too: 5.2 must never reach the parser as 5.2."""
+    """Through the SDK's own argument validation too: a JSON number or boolean never reaches the
+    parser as a phase, even with phase "5" there to be found by a coercion (WR-04)."""
     await _phase(client, lead_auth, **PHASE_52)
+    await _phase(client, lead_auth, num="5", title="Каналы — каналы", area="FULLSTACK")
     as_user(member)
     t = await m.create_ticket(title="MCP phase probe", area="BACKEND")
     args = {"ticket": t["key"]} if tool == "update_ticket" else {"title": "X", "area": "QA"}
     with pytest.raises(Exception, match=re.escape("(code: invalid_phase_num)")):
-        await m.mcp.call_tool(tool, {**args, "phase": 5.2})
+        await m.mcp.call_tool(tool, {**args, "phase": value})
     assert await _phase_events(t["id"]) == []
     async with SessionLocal() as db:
         assert (await db.execute(select(func.count()).select_from(Ticket))).scalar_one() == 1

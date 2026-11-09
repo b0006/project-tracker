@@ -294,9 +294,18 @@ async def test_get_phase_returns_the_phase_and_key_first_ticket_rows(
     assert await _writes() == before
 
 
+# Phase "5" is seeded, so a coercion of the int 5 (or of True to 1) would open it visibly (WR-04).
 @pytest.mark.parametrize(
     ("phase", "code"),
-    [("9.9", "not_found"), ("5.02", "invalid_phase_num"), (5.2, "invalid_phase_num")],
+    [
+        ("9.9", "not_found"),
+        ("5.02", "invalid_phase_num"),
+        (5.2, "invalid_phase_num"),
+        (5, "invalid_phase_num"),
+        (True, "invalid_phase_num"),
+        ("999", "invalid_phase_num"),
+        ("", "invalid_phase_num"),
+    ],
 )
 async def test_get_phase_error_codes(as_user, client: AsyncClient, lead_auth, member, phase, code):
     await _phase(client, lead_auth, num="5", title="Каналы — каналы", area="FULLSTACK")
