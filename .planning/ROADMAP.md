@@ -538,7 +538,7 @@ Plans:
 **Requirements**: FLOW-01, FLOW-02, FLOW-03, FLOW-04, FLOW-05
 **Success Criteria** (what must be TRUE):
 
-  1. WIP limits are soft and never block: 1 IN_PROGRESS per person (2 when one of them is BLOCKED) and at most 5 IN_REVIEW for the team, configured by env with no settings UI.
+  1. WIP limits are soft and never block: 1 IN_PROGRESS per person (2 when one of them is BLOCKED) and at most 5 IN_REVIEW for the team. Env sets the defaults; the lead adjusts them at runtime from the Team page or REST, and every change is attributed and kept in history.
   2. Over the limit, the board column counter turns red, take/move show a warning, and My work and Team say "review queue full, review first".
   3. Each member posts an async daily — Progress / Blocker / Help, with `UL-n` links — by 13:00 `TEAM_TZ`.
   4. The Team page shows who has posted today.

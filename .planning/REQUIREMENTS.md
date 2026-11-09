@@ -152,7 +152,7 @@ Cross-cutting rule for every requirement:
 
 ### Flow (Phase 5.4)
 
-- [ ] **FLOW-01**: Soft WIP limits, never blocking: 1 IN_PROGRESS per person (2 if one is BLOCKED) and at most 5 IN_REVIEW per team, set by env with no settings UI.
+- [ ] **FLOW-01**: Soft WIP limits, never blocking: 1 IN_PROGRESS per person (2 if one is BLOCKED) and at most 5 IN_REVIEW per team. Env sets the defaults; the lead adjusts them at runtime (REST and a compact Team page control, optional per-person override), every change attributed and kept in history.
 - [ ] **FLOW-02**: Over a limit: a red column counter, a warning on take/move, and "review queue full, review first" on My work and Team.
 - [ ] **FLOW-03**: An async daily form (Progress / Blocker / Help, with `UL-n` links) is posted by 13:00 `TEAM_TZ`.
 - [ ] **FLOW-04**: The Team page shows who has posted today's daily.
