@@ -1,0 +1,116 @@
+import { useRef, useState } from 'react'
+import { App, Button, Tooltip } from 'antd'
+import { SendOutlined } from '@ant-design/icons'
+import { usePostTeamReportTelegramMutation, type TeamTelegramPost } from '@/entities/Report'
+import type { TeamChat } from '@/entities/Telegram'
+import { GENERIC_ERROR, errorMessage, getErrorCode } from '@/shared/api'
+import { PostTeamReportModal } from './PostTeamReportModal'
+
+const PREVIEW_FAILED = "Couldn't load the preview. Check your connection and try again."
+
+/** The parts of `GET /telegram/team-chat` the button reads; the page passes its one read. */
+export type PostTeamChatState = Pick<TeamChat, 'enabled' | 'bound' | 'broken' | 'chat_title'>
+
+interface Props {
+  /** `team.cycle.key`, never `current` / `previous`: the preview and the confirm name one week. */
+  cycleKey: string
+  /** `team_text` is empty: nobody submitted, nothing to post. */
+  empty: boolean
+  /** The page's team chat status; `undefined` while it loads or after it failed. */
+  teamChat: PostTeamChatState | undefined
+  /** The card's one primary (T11): Telegram on and the team chat bound and not broken. */
+  primary: boolean
+  /** Full width, for the stacked phone layout. */
+  block?: boolean
+  onPosted: (chatTitle: string | null, at: string) => void
+  onTeamChatChanged: () => void
+}
+
+/** Why Post can't go now (T12), or undefined when it can. */
+const disabledReason = (teamChat: PostTeamChatState, empty: boolean): string | undefined => {
+  if (!teamChat.bound) return 'Connect the team chat first.'
+  if (teamChat.broken) return 'Connect the team chat again first.'
+  if (empty) return 'Nothing to post yet.'
+  return undefined
+}
+
+/**
+ * **Post to team chat** on the Team report (UI-SPEC "Post to team chat", Contract 4, D-30):
+ * asks the server for the preview (`{cycle}`, nothing is written), then opens the modal with the
+ * exact parts. Not rendered while the team chat status is unknown or Telegram is off (D-26):
+ * the Team chat line explains that. Disabled, with the reason, when it can't post.
+ */
+export const PostTeamReportButton = ({
+  cycleKey,
+  empty,
+  teamChat,
+  primary,
+  block = false,
+  onPosted,
+  onTeamChatChanged,
+}: Props) => {
+  const { message } = App.useApp()
+  const [previewReport] = usePostTeamReportTelegramMutation()
+  const inFlight = useRef(false)
+  const [loading, setLoading] = useState(false)
+  const [open, setOpen] = useState(false)
+  // Kept after closing so the modal keeps its content while it animates out. `round` gives each
+  // preview a fresh modal, so nothing from the last one carries over.
+  const [preview, setPreview] = useState<{ round: number; data: TeamTelegramPost } | null>(null)
+
+  if (!teamChat?.enabled) return null
+  const reason = disabledReason(teamChat, empty)
+
+  const start = async () => {
+    if (inFlight.current) return
+    inFlight.current = true
+    setLoading(true)
+    try {
+      const data = await previewReport({ teamTelegramPostRequest: { cycle: cycleKey } }).unwrap()
+      setPreview((p) => ({ round: (p?.round ?? 0) + 1, data }))
+      setOpen(true)
+      // After a reload the server still knows this exact text went out (T15).
+      if (data.posted) onPosted(data.chat_title, data.posted.posted_at)
+    } catch (e: unknown) {
+      const code = getErrorCode(e)
+      const copy = errorMessage(code)
+      // A mapped refusal says what is wrong; anything else is a preview that didn't load.
+      message.error(copy === GENERIC_ERROR || code === 'network_error' ? PREVIEW_FAILED : copy)
+      if (code === 'team_chat_not_bound' || code === 'telegram_unavailable') onTeamChatChanged()
+    } finally {
+      inFlight.current = false
+      setLoading(false)
+    }
+  }
+
+  return (
+    <>
+      {/* A disabled button gets no pointer events, so the tooltip hangs on a wrapper. */}
+      <Tooltip title={reason}>
+        <span style={{ display: block ? 'block' : 'inline-block' }}>
+          <Button
+            type={primary ? 'primary' : 'default'}
+            block={block}
+            icon={<SendOutlined />}
+            loading={loading}
+            disabled={reason !== undefined}
+            onClick={() => void start()}
+          >
+            Post to team chat
+          </Button>
+        </span>
+      </Tooltip>
+      {preview && (
+        <PostTeamReportModal
+          key={preview.round}
+          open={open}
+          cycleKey={cycleKey}
+          preview={preview.data}
+          onClose={() => setOpen(false)}
+          onPosted={onPosted}
+          onTeamChatChanged={onTeamChatChanged}
+        />
+      )}
+    </>
+  )
+}

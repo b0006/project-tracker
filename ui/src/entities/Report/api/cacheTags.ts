@@ -11,8 +11,13 @@ import { trackerApi } from '@/shared/api'
 // - regenerate rewrites the draft, so the report refetches;
 // - creating the missing drafts refetches the team report (its rows switch to Draft started);
 // - the applied submit, regenerate and created drafts also invalidate 'team', so the My work
-//   report card (`/me/work`) shows the new status.
-trackerApi.enhanceEndpoints({
+//   report card (`/me/work`) shows the new status;
+// - posting the team report to Telegram (`confirm: false`) is a preview and writes nothing. A
+//   confirmed post refetches only the team chat status (`TeamChat`, Contract 1), so a chat that
+//   broke or a new last error shows on the Team chat line. The report itself does not change.
+const enhanced = trackerApi.enhanceEndpoints({ addTagTypes: ['TeamChat'] })
+
+enhanced.enhanceEndpoints({
   endpoints: {
     saveReport: {
       invalidatesTags: [],
@@ -35,5 +40,8 @@ trackerApi.enhanceEndpoints({
     submitReport: { invalidatesTags: (result) => (result?.applied ? ['reports', 'team'] : []) },
     regenerateReport: { invalidatesTags: ['reports', 'team'] },
     createMissingDrafts: { invalidatesTags: ['reports', 'team'] },
+    postTeamReportTelegram: {
+      invalidatesTags: (result) => (result?.applied ? ['TeamChat'] : []),
+    },
   },
 })

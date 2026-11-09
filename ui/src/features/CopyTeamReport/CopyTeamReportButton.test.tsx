@@ -62,4 +62,31 @@ describe('CopyTeamReportButton', () => {
     fireEvent.mouseEnter(button().parentElement as HTMLElement)
     expect(await screen.findByText('Nothing to copy yet.')).toBeInTheDocument()
   })
+
+  it('is primary by default and default when asked (T11: Post to team chat takes the accent)', () => {
+    const { unmount } = render(
+      <App>
+        <CopyTeamReportButton text={TEXT} />
+      </App>,
+    )
+    expect(button()).toHaveClass('ant-btn-primary')
+    unmount()
+    render(
+      <App>
+        <CopyTeamReportButton text={TEXT} type="default" />
+      </App>,
+    )
+    expect(button()).not.toHaveClass('ant-btn-primary')
+    expect(button()).toHaveClass('ant-btn-default')
+  })
+
+  it('goes full width with block', () => {
+    render(
+      <App>
+        <CopyTeamReportButton text={TEXT} block />
+      </App>,
+    )
+    expect(button()).toHaveClass('ant-btn-block')
+    expect(button().parentElement).toHaveStyle({ display: 'block' })
+  })
 })
