@@ -561,6 +561,15 @@ describe('ImportRoadmap: bad files (D-16, UI-SPEC errors)', () => {
     expect(within(dialog).queryByText('Showing the first 50 problems.')).toBeNull()
   })
 
+  it('counts the first-50 line on what the server sent, before dropping malformed entries', async () => {
+    renderImport([invalidFile([...problems(49), { path: 7, message: 'not a string path' }])])
+    const dialog = await openModal()
+    pick(dialog, fileOf('slack-analog-roadmap.json', JSON.stringify(DOCUMENT)))
+    const box = await within(dialog).findByRole('region', { name: 'Problems in the file' })
+    expect(within(box).getAllByText(/^phases\[\d+\]\.area$/)).toHaveLength(49)
+    expect(within(dialog).getByText('Showing the first 50 problems.')).toBeInTheDocument()
+  })
+
   it('drops malformed problem entries instead of rendering them', async () => {
     renderImport([
       invalidFile([

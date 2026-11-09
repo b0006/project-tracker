@@ -6,7 +6,7 @@ import type { ImportReport } from '@/entities/Phase'
 import { TicketKey, parseTicketRef } from '@/entities/Ticket'
 import { getRouteTicket } from '@/shared/const/router'
 import { plural } from '@/shared/lib/plural'
-import { MAX_PROBLEMS, fieldWord, isNothingNew, type ImportProblem } from './importReport'
+import { fieldWord, isNothingNew, type ImportProblem } from './importReport'
 
 const { Text } = Typography
 
@@ -222,7 +222,14 @@ export const ImportResult = ({ report, onNavigate }: ResultProps) => {
  * `invalid_roadmap_file` (D-16): the static line, then each problem the server found as React
  * text (path in code, message in small text) inside a focusable box with its own scroll.
  */
-export const ImportProblems = ({ problems }: { problems: ImportProblem[] }) => {
+export const ImportProblems = ({
+  problems,
+  truncated,
+}: {
+  problems: ImportProblem[]
+  /** The server sent its maximum, counted before malformed entries were dropped. */
+  truncated: boolean
+}) => {
   const { token } = theme.useToken()
   return (
     <Flex vertical gap={8}>
@@ -256,7 +263,7 @@ export const ImportProblems = ({ problems }: { problems: ImportProblem[] }) => {
           </Flex>
         </div>
       )}
-      {problems.length >= MAX_PROBLEMS && (
+      {truncated && (
         <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
           Showing the first 50 problems.
         </Text>

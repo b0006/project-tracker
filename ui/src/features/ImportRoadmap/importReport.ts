@@ -48,6 +48,13 @@ export const problemList = (errors: unknown): ImportProblem[] =>
       )
     : []
 
+/**
+ * True when the server may have cut the list: it sends at most `MAX_PROBLEMS`. Counted on the raw
+ * list, before `problemList` drops malformed entries.
+ */
+export const problemsTruncated = (errors: unknown): boolean =>
+  Array.isArray(errors) && errors.length >= MAX_PROBLEMS
+
 /** A parsed file is a roadmap candidate only when its top level is a JSON object. */
 export const isJsonObject = (v: unknown): v is object =>
   typeof v === 'object' && v !== null && !Array.isArray(v)

@@ -4,7 +4,13 @@ import { ImportOutlined, InboxOutlined } from '@ant-design/icons'
 import { useImportRoadmapMutation, type ImportReport } from '@/entities/Phase'
 import { GENERIC_ERROR, errorMessage, getErrorCode, getErrorExtra } from '@/shared/api'
 import { ImportPreview, ImportProblems, ImportResult } from './ImportPreview'
-import { isJsonObject, isNothingNew, problemList, type ImportProblem } from './importReport'
+import {
+  isJsonObject,
+  isNothingNew,
+  problemList,
+  problemsTruncated,
+  type ImportProblem,
+} from './importReport'
 
 const { Text, Paragraph } = Typography
 
@@ -30,7 +36,7 @@ type Step =
   | { kind: 'applying'; filename: string; document: object; report: ImportReport }
   | { kind: 'result'; report: ImportReport }
   // `invalid_roadmap_file` on the preview or the apply, with the server's problems.
-  | { kind: 'invalid'; problems: ImportProblem[] }
+  | { kind: 'invalid'; problems: ImportProblem[]; truncated: boolean }
   // The preview failed for another reason; `code` picks the line.
   | { kind: 'checkFailed'; code: string | undefined }
 
@@ -42,6 +48,12 @@ const FILE_PROBLEM_COPY: Record<FileProblem, string> = {
 }
 
 const PICK: Step = { kind: 'pick' }
+
+/** The `invalid_roadmap_file` step from the error body's `errors` (untrusted). */
+const invalidStep = (error: unknown): Step => {
+  const { errors } = getErrorExtra(error)
+  return { kind: 'invalid', problems: problemList(errors), truncated: problemsTruncated(errors) }
+}
 
 export interface ImportRoadmapModalProps {
   open: boolean
@@ -111,7 +123,7 @@ export const ImportRoadmapModal = ({ open, onClose }: ImportRoadmapModalProps) =
       if (mine !== run.current) return
       const code = getErrorCode(e)
       if (code === 'invalid_roadmap_file') {
-        setStep({ kind: 'invalid', problems: problemList(getErrorExtra(e).errors) })
+        setStep(invalidStep(e))
       } else if (code === 'payload_too_large') {
         setStep({ kind: 'pick', problem: 'too_large' })
       } else {
@@ -134,7 +146,7 @@ export const ImportRoadmapModal = ({ open, onClose }: ImportRoadmapModalProps) =
       if (mine !== run.current) return
       // The import is one transaction: a failed apply wrote nothing (05.2-04).
       if (getErrorCode(e) === 'invalid_roadmap_file') {
-        setStep({ kind: 'invalid', problems: problemList(getErrorExtra(e).errors) })
+        setStep(invalidStep(e))
       } else {
         setStep({ kind: 'preview', filename, document, report, applyFailed: true })
       }
@@ -216,7 +228,7 @@ export const ImportRoadmapModal = ({ open, onClose }: ImportRoadmapModalProps) =
     )
   } else if (step.kind === 'invalid' || step.kind === 'checkFailed') {
     if (step.kind === 'invalid') {
-      body = <ImportProblems problems={step.problems} />
+      body = <ImportProblems problems={step.problems} truncated={step.truncated} />
     } else {
       const copy = errorMessage(step.code)
       body =
