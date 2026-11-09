@@ -2,6 +2,8 @@
 # Remote half of deploy.sh. Runs as root on the droplet from the shipped release:
 #   remote-install.sh <release> <public-host>
 # Changes nothing host-wide (no ufw, sshd, Docker daemon or prune changes).
+# Never run it with `bash -x` to debug: the env-file checks would trace secrets (they switch
+# xtrace off for themselves, see "no xtrace" below; keep it that way).
 set -euo pipefail
 REL="${1:?release}"; PUBLIC_HOST="${2:?public host}"
 BASE=/opt/ulbi-tracker; RDIR="$BASE/releases/$REL"
@@ -42,6 +44,12 @@ ENVF
   chmod 600 "$ENV_FILE"
 fi
 [ "$(stat -c '%a %U' "$ENV_FILE")" = "600 root" ] || die "$ENV_FILE must be root 0600"
+
+# --- no xtrace over the env-file checks (deploy review IN-02) -----------------------------
+# Do not debug this script with `bash -x`: the blocks below read the webhook secret, the Resend
+# key and the Telegram token into variables, and xtrace would print every assignment. Tracing is
+# switched off here (silently) and switched back on after the last check if it was on.
+{ xtrace_was="$-"; set +x; } 2>/dev/null
 
 # --- github env keys (Phase 4, D-24): added once, never rotated, never printed ------
 # A key that is already there (even empty) is kept byte for byte: rotating the webhook secret
@@ -154,6 +162,8 @@ if [ "$tg_set" -eq 0 ]; then
 fi
 unset tg_set
 # --- end telegram token check -----------------------------------------------------------
+case "$xtrace_was" in *x*) set -x ;; esac
+unset xtrace_was
 [ "$(stat -c '%a %U' "$ENV_FILE")" = "600 root" ] || die "$ENV_FILE must be root 0600"
 mkdir -p "$DATA/attachments" "$DATA/backups" "$BASE/releases"
 chmod 700 /var/lib/ulbi-tracker "$DATA"

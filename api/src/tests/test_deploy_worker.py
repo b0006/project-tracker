@@ -883,3 +883,42 @@ def test_the_key_change_recipes_load_the_settings_before_they_recreate():
     assert len(blocks) == 2, blocks
     for block in blocks:
         assert check + "$DC up -d --no-build --force-recreate api worker" in block, block
+
+
+XTRACE_OFF = '{ xtrace_was="$-"; set +x; } 2>/dev/null'
+XTRACE_BACK = 'case "$xtrace_was" in *x*) set -x ;; esac'
+
+
+def test_xtrace_is_off_over_every_env_file_check():
+    """IN-02: `bash -x remote-install.sh` is the obvious way to debug a failed deploy, and xtrace
+    printed `+ tg_value=123456:AA…` for each assignment."""
+    text = _script()
+    off, back = text.index(XTRACE_OFF), text.index(XTRACE_BACK)
+    assert text.count(XTRACE_OFF) == 1 and text.count(XTRACE_BACK) == 1
+    assert off < text.index(START) < text.index(TELEGRAM_END) < back < text.index("$DC build")
+    assert "bash -x" in text[: text.index("set -euo pipefail")]
+
+
+@needs_tools
+def test_bash_x_never_traces_a_secret(tmp_path: Path):
+    text = _script()
+    region = text[text.index(XTRACE_OFF) : text.index(XTRACE_BACK) + len(XTRACE_BACK)]
+    env_file = tmp_path / "ulbi-tracker.env"
+    env_file.write_text(
+        f"JWT_SECRET=x\nRESEND_API_KEY=re_test_only_value\nTELEGRAM_BOT_TOKEN={FAKE_TG_TOKEN}\n",
+        encoding="utf-8",
+    )
+    harness = (
+        "set -euo pipefail\n"
+        "log() { printf 'remote: %s\\n' \"$*\"; }\n"
+        "die() { printf 'remote: ERROR: %s\\n' \"$*\" >&2; exit 1; }\n"
+        f'ENV_FILE="{env_file}"\n' + region + "\necho TRACE-BACK-ON\n"
+    )
+    r = subprocess.run(["bash", "-x", "-c", harness], capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr
+    [generated] = _lines(env_file, "GITHUB_WEBHOOK_SECRET")
+    secret = generated.split("=", 1)[1]
+    out = r.stdout + r.stderr
+    for value in (secret, "re_test_only_value", FAKE_TG_TOKEN, "test-only-not-a-real-bot-token"):
+        assert value not in out, value
+    assert "+ echo TRACE-BACK-ON" in r.stderr  # tracing is back on after the checks
