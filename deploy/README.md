@@ -293,7 +293,7 @@ Send it **as yourself, not as an anonymous admin**: an anonymous admin's message
 
 | Reason | What happened | What to do |
 |---|---|---|
-| `not_a_group` | The command came from a private chat. | Send it in the group. |
+| `not_a_group` | The command came from a chat that is neither a group nor a supergroup (a channel). Rare: the worker does not take channel posts, so most channel attempts leave no line at all. (In the bot's private chat `/bindchat` just gets the help text.) | Bind a group (see above). |
 | `anonymous_sender` | Sent as an anonymous admin, or on behalf of a channel (`sender_chat`). | Turn off "Remain anonymous" for yourself, or send it from your own account. |
 | `dead_token` | The token was used, expired (30 minutes), replaced by a newer one, or mistyped. | Press **Connect team chat** again for a new token. |
 | `not_lead` | The token's issuer is no longer an active lead. | A current lead connects the chat. |
