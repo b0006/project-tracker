@@ -213,3 +213,127 @@ describe('ItemsCard: rows', () => {
     expect(document.querySelector('table')).toBeNull()
   })
 })
+
+describe('ItemsCard: the suggestion line', () => {
+  const differs = itemRow({ suggested_status: 'IN_PROGRESS', suggestion_differs: true })
+
+  it('shows Tickets suggest with the suggested tag; the lead also gets Accept suggestion', async () => {
+    renderCard([[differs]], { isLead: true })
+    await list()
+    const row = screen.getByText('Tickets suggest').closest('li') as HTMLElement
+    const line = screen.getByText('Tickets suggest').parentElement as HTMLElement
+    expect(within(line).getByText('In progress')).toBeInTheDocument()
+    expect(line.querySelector('.anticon-bulb')).not.toBeNull()
+    expect(
+      within(row).getByRole('button', { name: 'Accept suggestion for TZ-CHAT-03: In progress' }),
+    ).toBeInTheDocument()
+  })
+
+  it('shows a member the line without Accept', async () => {
+    renderCard([[differs]])
+    await list()
+    expect(screen.getByText('Tickets suggest')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Accept suggestion/ })).toBeNull()
+  })
+
+  it.each([
+    ['a matching suggestion', itemRow({ suggested_status: 'NOT_STARTED' })],
+    ['a dropped item', itemRow({ status: 'DROPPED', suggested_status: 'IN_PROGRESS' })],
+  ])('has no line for %s (the server flag only)', async (_, row) => {
+    renderCard([[row]], { isLead: true })
+    await list()
+    expect(screen.queryByText('Tickets suggest')).toBeNull()
+    expect(screen.queryByRole('button', { name: /Accept suggestion/ })).toBeNull()
+  })
+
+  it('shows Dropped on a dropped item', async () => {
+    renderCard([[itemRow({ status: 'DROPPED', suggested_status: 'DONE' })]])
+    await list()
+    expect(screen.getByText('Dropped')).toBeInTheDocument()
+  })
+})
+
+describe('ItemsCard: a WONTFIX ticket', () => {
+  it('keeps its key link and adds a WONTFIX tag after it', async () => {
+    renderCard([
+      [
+        itemRow({
+          tickets: [
+            { id: 5, key: 'UL-5', title: 'Old idea', status: 'WONTFIX' },
+            { id: 9, key: 'UL-9', title: 'New idea', status: 'TODO' },
+          ],
+        }),
+      ],
+    ])
+    await list()
+    const key = screen.getByRole('link', { name: 'UL-5' })
+    const tag = screen.getByText('WONTFIX')
+    expect(tag.closest('.ant-tag')).not.toBeNull()
+    expect(key.compareDocumentPosition(tag) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(
+      tag.compareDocumentPosition(screen.getByRole('link', { name: 'UL-9' })) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(screen.getAllByText('WONTFIX')).toHaveLength(1)
+  })
+})
+
+describe('ItemsCard: the lead hint', () => {
+  it('says how many statuses differ, and Review them asks for them', async () => {
+    const onReviewDiffers = vi.fn()
+    renderCard([ROWS], { isLead: true, differsCount: 3, onReviewDiffers })
+    const alert = (await screen.findByText('3 statuses differ from what the tickets suggest.'))
+      .closest('.ant-alert') as HTMLElement
+    expect(alert).toHaveClass('ant-alert-info')
+    // Above the list.
+    expect(
+      alert.compareDocumentPosition(await list()) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    within(alert).getByRole('button', { name: 'Review them' }).click()
+    expect(onReviewDiffers).toHaveBeenCalledTimes(1)
+  })
+
+  it('says 1 status differs for one', async () => {
+    renderCard([ROWS], { isLead: true, differsCount: 1, onReviewDiffers: vi.fn() })
+    expect(
+      await screen.findByText('1 status differs from what the tickets suggest.'),
+    ).toBeInTheDocument()
+  })
+
+  it.each([
+    ['a lead with none', true, 0],
+    ['a member', false, 3],
+  ])('is absent for %s', async (_, isLead, differsCount) => {
+    renderCard([ROWS], { isLead, differsCount, onReviewDiffers: vi.fn() })
+    await list()
+    expect(screen.queryByText(/from what the tickets suggest/)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Review them' })).toBeNull()
+  })
+})
+
+describe('ItemsCard: untrusted text', () => {
+  const markup = '<img src=x onerror=alert(1)>'
+  const row = itemRow({
+    text: markup,
+    tickets: [{ id: 4, key: 'UL-4', title: markup, status: 'TODO' }],
+  })
+
+  it('renders markup in an item text and a ticket title as literal text in a row', async () => {
+    renderCard([[row]])
+    await list()
+    expect(screen.getByText(markup)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'UL-4' })).toHaveAttribute(
+      'title',
+      `UL-4 · ${markup} · TODO`,
+    )
+    expect(document.querySelector('img')).toBeNull()
+  })
+
+  it('and in the single-item view', async () => {
+    fetchMock.mockReset()
+    renderCard([[row]], { item: { raw: 'TZ-CHAT-03', code: 'TZ-CHAT-03' } })
+    fetchMock.mockImplementation(async () => json(200, row))
+    expect(await screen.findByText(markup)).toBeInTheDocument()
+    expect(document.querySelector('img')).toBeNull()
+  })
+})

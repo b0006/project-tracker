@@ -799,3 +799,69 @@ describe('TzPage: jumps into Items', () => {
     expect(screen.queryByRole('button', { name: /^Show all \d+ uncovered items$/ })).toBeNull()
   })
 })
+
+describe('TzPage: the lead hint and the member view', () => {
+  let scroll: ReturnType<typeof vi.fn>
+
+  beforeEach(() => {
+    scroll = vi.fn()
+    Element.prototype.scrollIntoView = scroll as unknown as Element['scrollIntoView']
+  })
+
+  afterEach(() => {
+    Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
+  })
+
+  const differs = itemRow({ suggested_status: 'IN_PROGRESS', suggestion_differs: true })
+
+  it('lead: Review them sets differs=1, asks for those items and scrolls to Items', async () => {
+    renderPage(overview({ differs_count: 3 }), { role: 'lead', items: [ROWS, [differs]] })
+    const review = await screen.findByRole('button', { name: 'Review them' })
+    expect(screen.getByText('3 statuses differ from what the tickets suggest.')).toBeInTheDocument()
+    fireEvent.click(review)
+    expect(urlParams().get('differs')).toBe('1')
+    expect(screen.getByRole('checkbox', { name: 'Suggestion differs' })).toBeChecked()
+    expect(scroll.mock.contexts).toContain(document.getElementById('tz-items'))
+    await waitFor(() => expect(itemsRequests()).toContain('/tz/items?scope=required&differs=true'))
+    expect(await screen.findByText('Tickets suggest')).toBeInTheDocument()
+  })
+
+  it('lead: Accept suggestion on the row PATCHes it, and with Suggestion differs on it leaves the list', async () => {
+    renderPage(overview({ differs_count: 1 }), {
+      role: 'lead',
+      url: '/tz?differs=1',
+      items: [[differs], []],
+      item: { 'TZ-CHAT-03': differs },
+    })
+    const row = await itemLi('TZ-CHAT-03')
+    fireEvent.click(
+      within(row).getByRole('button', { name: 'Accept suggestion for TZ-CHAT-03: In progress' }),
+    )
+    await waitFor(() => expect(writes).toHaveLength(1))
+    expect(writes[0].body).toEqual({ status: 'IN_PROGRESS' })
+    expect(await screen.findByText('TZ-CHAT-03 is now In progress.')).toBeInTheDocument()
+    expect(await screen.findByText('No items match these filters.')).toBeInTheDocument()
+  })
+
+  it('member: no Select, no Accept and no hint anywhere; the suggestion line and tags stay', async () => {
+    renderPage(overview({ differs_count: 3 }), { items: [[differs]] })
+    const row = await itemLi('TZ-CHAT-03')
+    expect(within(row).getByText('Tickets suggest')).toBeInTheDocument()
+    expect(within(row).getByText('Not started')).toBeInTheDocument()
+    expect(within(row).getByText('In progress')).toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: /^Status of / })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Accept suggestion/ })).toBeNull()
+    expect(screen.queryByText(/from what the tickets suggest/)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Review them' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Import ТЗ/ })).toBeNull()
+  })
+
+  it('renders markup in an item text and a ticket title as text in the list and the single view', async () => {
+    const markup = '<img src=x onerror=alert(1)>'
+    const row = itemRow({ text: markup, tickets: [{ id: 4, key: 'UL-4', title: markup, status: 'TODO' }] })
+    renderPage(overview(), { items: [[row]], item: { 'TZ-CHAT-03': row } })
+    await itemLi('TZ-CHAT-03')
+    expect(screen.getByText(markup)).toBeInTheDocument()
+    expect(document.querySelector('img')).toBeNull()
+  })
+})

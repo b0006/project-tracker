@@ -1,12 +1,13 @@
 import { configureStore } from '@reduxjs/toolkit'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { useState } from 'react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { authReducer, setUser, type User } from '@/entities/User'
 import { useGetTzItemQuery, type TzItemRow } from '@/entities/TzItem'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
-import { TzStatusSelect } from './index'
+import { AcceptSuggestionButton, TzStatusSelect } from './index'
 
 // AntD's Select and Tooltip measure themselves; jsdom has no ResizeObserver.
 class NoopResizeObserver {
@@ -70,13 +71,16 @@ afterEach(() => {
   clearAccessToken()
 })
 
-// Reads `currentData` like the Items card's single view: the row the server has now.
+// Reads `currentData` like the Items card's single view: the row the server has now. The pending
+// state is shared through the parent, as on an item row.
 const Harness = ({ code }: { code: string }) => {
   const { currentData: item } = useGetTzItemQuery({ code })
+  const [pending, setPending] = useState(false)
   if (!item) return null
   return (
     <>
-      <TzStatusSelect item={item} />
+      <TzStatusSelect item={item} disabled={pending} onPendingChange={setPending} />
+      <AcceptSuggestionButton item={item} disabled={pending} onPendingChange={setPending} />
       <output aria-label="server status">{item.status}</output>
     </>
   )
@@ -180,5 +184,68 @@ describe('TzStatusSelect', () => {
     expect(shownStatus()).toBe('Done')
     expect(selectRoot().querySelector('.ant-select-arrow-loading, .anticon-loading')).not.toBeNull()
     expect(screen.getByRole('status', { name: 'server status' })).toHaveTextContent('NOT_STARTED')
+  })
+})
+
+describe('TzStatusSelect: a failed change', () => {
+  it.each([
+    [403, 'forbidden', 'Only a lead can do that.'],
+    [404, 'not_found', "That ТЗ item doesn't exist anymore. Reload the page."],
+    [500, 'internal_error', "Couldn't change the status. Try again."],
+  ])('a %i %s toasts its line and shows the server status again', async (status, code, line) => {
+    renderHarness(itemRow(), { status, body: { detail: 'no', code } })
+    await pickStatus('Done')
+    expect(await screen.findByText(line)).toBeInTheDocument()
+    await waitFor(() => expect(shownStatus()).toBe('Not started'))
+    expect(selectRoot()).not.toHaveClass('ant-select-disabled')
+  })
+})
+
+const differing = (over: Partial<TzItemRow> = {}) =>
+  itemRow({ suggested_status: 'IN_PROGRESS', suggestion_differs: true, ...over })
+
+describe('AcceptSuggestionButton', () => {
+  const accept = () =>
+    screen.findByRole('button', { name: 'Accept suggestion for TZ-CHAT-03: In progress' })
+
+  it('is absent when the suggestion does not differ', async () => {
+    renderHarness(itemRow({ suggested_status: 'IN_PROGRESS' }))
+    await statusSelect()
+    expect(screen.queryByRole('button', { name: /Accept suggestion/ })).toBeNull()
+  })
+
+  it('names the code and the word, PATCHes the suggested status and toasts it', async () => {
+    renderHarness([differing(), differing({ status: 'IN_PROGRESS', suggestion_differs: false })])
+    const button = await accept()
+    expect(button).toHaveTextContent('Accept suggestion')
+    fireEvent.click(button)
+    await waitFor(() => expect(writes).toHaveLength(1))
+    expect(writes[0]).toEqual({
+      method: 'PATCH',
+      path: '/tz/items/TZ-CHAT-03',
+      body: { status: 'IN_PROGRESS' },
+    })
+    expect(await screen.findByText('TZ-CHAT-03 is now In progress.')).toBeInTheDocument()
+    // The refetched row no longer differs: the button goes.
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Accept suggestion/ })).toBeNull())
+    expect(shownStatus()).toBe('In progress')
+  })
+
+  it('shows loading and disables the Select while the PATCH runs', async () => {
+    renderHarness(differing(), 'pending')
+    fireEvent.click(await accept())
+    await waitFor(() => expect(writes).toHaveLength(1))
+    await waitFor(() => expect(selectRoot()).toHaveClass('ant-select-disabled'))
+    expect(await accept()).toHaveClass('ant-btn-loading')
+  })
+
+  it('a failed Accept toasts the line and leaves the status as it was', async () => {
+    renderHarness(differing(), { status: 404, body: { detail: 'no', code: 'not_found' } })
+    fireEvent.click(await accept())
+    expect(
+      await screen.findByText("That ТЗ item doesn't exist anymore. Reload the page."),
+    ).toBeInTheDocument()
+    await waitFor(() => expect(selectRoot()).not.toHaveClass('ant-select-disabled'))
+    expect(shownStatus()).toBe('Not started')
   })
 })
