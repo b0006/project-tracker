@@ -12,6 +12,14 @@ import { ConnectTelegram, WAIT_POLL_MS, WAIT_WINDOW_MS } from './ConnectTelegram
 // A real store and the real generated endpoints (with the entity's cache tags) over a fetch
 // stub: polling, the cache and the one-time link are exercised as they run in the app.
 
+// AntD's Popconfirm measures itself; jsdom has no ResizeObserver.
+class NoopResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+globalThis.ResizeObserver ??= NoopResizeObserver as unknown as typeof ResizeObserver
+
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
@@ -499,7 +507,8 @@ describe('ConnectTelegram: linked, the switch, Disconnect and the handle hint', 
     fireEvent.click(sw)
     await expectToast("Couldn't save. Check your connection and try again.")
     expect(sw).toBeChecked()
-    expect(sw).not.toHaveClass('ant-switch-loading')
+    await waitFor(() => expect(sw).not.toHaveClass('ant-switch-loading'))
+    expect(sw).toBeChecked()
   })
 
   it('a failed save with a known code toasts its copy', async () => {
@@ -519,7 +528,7 @@ describe('ConnectTelegram: linked, the switch, Disconnect and the handle hint', 
     const hint = await screen.findByText(
       'Your profile says @ivan_old, but Telegram says @ivan_tg. If your username changed, update it in Profile above.',
     )
-    expect(hint.closest('span')?.parentElement?.querySelector('.anticon-info-circle')).toBeTruthy()
+    expect(hint.closest('.ant-space')?.querySelector('.anticon-info-circle')).toBeTruthy()
   })
 
   it('no hint without handle_mismatch', async () => {

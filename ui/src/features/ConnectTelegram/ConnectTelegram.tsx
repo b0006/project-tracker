@@ -1,12 +1,33 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { Alert, App, Button, Flex, Grid, Skeleton, Space, Spin, Switch, Typography, theme } from 'antd'
-import { CheckCircleOutlined, CopyOutlined, SendOutlined } from '@ant-design/icons'
+import {
+  Alert,
+  App,
+  Button,
+  Flex,
+  Grid,
+  Popconfirm,
+  Skeleton,
+  Space,
+  Spin,
+  Switch,
+  Typography,
+  theme,
+} from 'antd'
+import {
+  CheckCircleOutlined,
+  CopyOutlined,
+  DisconnectOutlined,
+  InfoCircleOutlined,
+  SendOutlined,
+} from '@ant-design/icons'
 import {
   useCreateTelegramLinkMutation,
+  useDeleteTelegramLinkMutation,
   useGetTelegramMeQuery,
+  useSetTelegramNotifyMutation,
   type TelegramMe,
 } from '@/entities/Telegram'
-import { errorMessage, getErrorCode } from '@/shared/api'
+import { errorMessage, GENERIC_ERROR, getErrorCode } from '@/shared/api'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
 import { VisuallyHidden } from '@/shared/ui/VisuallyHidden'
 
@@ -19,6 +40,8 @@ export const WAIT_WINDOW_MS = 120_000
 
 // The literal is only the fallback for a `me` without `quiet_hours` (UI-SPEC Copywriting, A19).
 const QUIET_FALLBACK_BETWEEN = '22:00 and 09:00 Moscow time'
+const QUIET_FALLBACK_FROM_TO = 'from 22:00 to 09:00 Moscow time'
+const SAVE_FAILED = "Couldn't save. Check your connection and try again."
 
 /** The one-time deep link, held in component state only (UI-SPEC "Secrets in the browser"). */
 interface DeepLink {
@@ -80,8 +103,12 @@ export const ConnectTelegram = () => {
     refetchOnFocus: true,
   })
   const [createLink] = useCreateTelegramLinkMutation()
+  const [setNotify, { isLoading: savingNotify }] = useSetTelegramNotifyMutation()
+  const [deleteLink] = useDeleteTelegramLinkMutation()
 
   const newTabId = useId()
+  const switchLabelId = useId()
+  const switchHelpId = useId()
   const openRef = useRef<HTMLAnchorElement | HTMLButtonElement>(null)
   const connectRef = useRef<HTMLButtonElement | HTMLAnchorElement>(null)
   const switchRef = useRef<HTMLButtonElement>(null)
@@ -153,6 +180,28 @@ export const ConnectTelegram = () => {
     setFlow({ phase: 'idle' })
   }
 
+  const saveNotify = async (enabled: boolean) => {
+    try {
+      await setNotify({ telegramNotifyRequest: { enabled } }).unwrap()
+      message.success(enabled ? 'Telegram messages on' : 'Telegram messages off')
+    } catch (e: unknown) {
+      const code = getErrorCode(e)
+      const copy = errorMessage(code)
+      message.error(copy === GENERIC_ERROR ? SAVE_FAILED : copy)
+    }
+  }
+
+  // The Popconfirm's OK stays loading until this settles; `me` refetches through the tag.
+  const disconnect = async () => {
+    try {
+      await deleteLink().unwrap()
+      pendingFocus.current = 'connect'
+      message.success('Telegram disconnected')
+    } catch (e: unknown) {
+      message.error(errorMessage(getErrorCode(e)))
+    }
+  }
+
   const copyLink = async (url: string) => {
     try {
       await navigator.clipboard.writeText(url)
@@ -183,27 +232,78 @@ export const ConnectTelegram = () => {
     )
   } else if (!me.enabled) {
     // D-26: no bot token on the server. The bell is untouched, so there is nothing to do here.
-    body = <Text type="secondary">Telegram isn't set up on this server yet. Notifications stay in the bell.</Text>
+    body = (
+      <Text type="secondary">
+        Telegram isn't set up on this server yet. Notifications stay in the bell.
+      </Text>
+    )
   } else if (me.linked) {
     body = (
       <Flex vertical gap={16}>
-        <Space size={4} align="start">
-          <CheckCircleOutlined aria-hidden style={{ color: token.colorSuccess }} />
-          <Text style={{ overflowWrap: 'anywhere' }}>
-            {me.telegram_username ? (
-              <>
-                Connected as <Text strong>{at(me.telegram_username)}</Text>
-              </>
-            ) : (
-              'Connected'
-            )}
-            {me.linked_at ? ` since ${formatTimestamp(me.linked_at)}.` : '.'}
-          </Text>
-        </Space>
-        <Flex align="center" gap={8}>
-          <Switch ref={switchRef} checked={me.notify} />
-          <Text>Send me Telegram messages</Text>
+        <Flex vertical gap={8}>
+          <Space size={4} align="start">
+            <CheckCircleOutlined aria-hidden style={{ color: token.colorSuccess }} />
+            <Text style={{ overflowWrap: 'anywhere' }}>
+              {me.telegram_username ? (
+                <>
+                  Connected as <Text strong>{at(me.telegram_username)}</Text>
+                </>
+              ) : (
+                'Connected'
+              )}
+              {me.linked_at ? ` since ${formatTimestamp(me.linked_at)}.` : '.'}
+            </Text>
+          </Space>
+          {/* D-01, T9: a neutral hint, never a block. The handle is the saved one from `me`, not
+              whatever is typed in the Profile card above. */}
+          {me.handle_mismatch && me.telegram_handle && me.telegram_username && (
+            <Space size={4} align="start">
+              <InfoCircleOutlined
+                aria-hidden
+                style={{ fontSize: token.fontSizeSM, color: token.colorTextSecondary }}
+              />
+              <Text type="secondary" style={{ fontSize: token.fontSizeSM, overflowWrap: 'anywhere' }}>
+                {`Your profile says ${at(me.telegram_handle)}, but Telegram says ${at(me.telegram_username)}. If your username changed, update it in Profile above.`}
+              </Text>
+            </Space>
+          )}
         </Flex>
+        <Flex vertical gap={8}>
+          <Flex align="center" gap={8}>
+            {/* Never optimistic (T10): it shows the saved value until the PUT answers. */}
+            <Switch
+              ref={switchRef}
+              checked={me.notify}
+              loading={savingNotify}
+              aria-labelledby={switchLabelId}
+              aria-describedby={switchHelpId}
+              onChange={(enabled) => void saveNotify(enabled)}
+            />
+            <Text id={switchLabelId}>Send me Telegram messages</Text>
+          </Flex>
+          <Text id={switchHelpId} type="secondary" style={{ fontSize: token.fontSizeSM }}>
+            {me.notify
+              ? `For assignments, mentions, review requests, blocked PRs and the Friday reminder. Quiet ${
+                  me.quiet_hours?.label ?? QUIET_FALLBACK_FROM_TO
+                }.`
+              : 'Telegram messages are off. You still get everything in the bell.'}
+          </Text>
+        </Flex>
+        <div>
+          <Popconfirm
+            trigger="click"
+            title="Disconnect Telegram?"
+            description="You'll stop getting Telegram messages. The bell keeps everything, and you can connect again any time."
+            okText="Disconnect"
+            cancelText="Keep connected"
+            okButtonProps={{ danger: true }}
+            onConfirm={disconnect}
+          >
+            <Button danger icon={<DisconnectOutlined />}>
+              Disconnect
+            </Button>
+          </Popconfirm>
+        </div>
       </Flex>
     )
   } else if (flow.phase === 'waiting' || flow.phase === 'timedOut') {
