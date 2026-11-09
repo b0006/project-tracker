@@ -33,6 +33,7 @@ from .authz import require_lead
 HISTORY_LIMIT = 20
 SETTINGS_ID = 1
 OVERRIDE_FIELD_PREFIX = "override:"
+_OVERRIDE_KEYS = {"user_id", "person_limit"}
 
 # The PATCH `wip` key → (the column, its inclusive range). The column name is also the
 # history row's `field`.
@@ -211,9 +212,16 @@ async def get_settings(db: AsyncSession) -> SettingsView:
     )
 
 
+def _strict_int(value: object) -> bool:
+    """A JSON whole number: `true` (a bool, which subclasses int), `1.0` and `"2"` are not."""
+    return type(value) is int
+
+
 def _check_revision(revision: object, current: int) -> None:
     if revision is None:
         raise UnprocessableError("revision_required", "Send the revision you loaded.")
+    if not _strict_int(revision):
+        raise UnprocessableError("invalid_input", "revision is a whole number.")
     if revision != current:
         raise ConflictError(
             "stale_settings",
@@ -222,27 +230,119 @@ def _check_revision(revision: object, current: int) -> None:
         )
 
 
+def _shape(patch: dict) -> tuple[dict, list[dict]]:
+    """`wip` an object with only the three known keys, `overrides` a list of
+    `{user_id, person_limit}` objects; absent or null is "nothing to change"."""
+    wip = patch.get("wip")
+    if wip is None:
+        wip = {}
+    if not isinstance(wip, dict) or not set(wip) <= set(_WIP_FIELDS):
+        raise UnprocessableError(
+            "invalid_input",
+            "wip is an object with person_limit, blocked_extra and review_limit only.",
+        )
+    overrides = patch.get("overrides")
+    if overrides is None:
+        overrides = []
+    if not isinstance(overrides, list) or not all(
+        isinstance(item, dict) and set(item) == _OVERRIDE_KEYS for item in overrides
+    ):
+        raise UnprocessableError(
+            "invalid_input", "overrides is a list of {user_id, person_limit} objects."
+        )
+    return wip, overrides
+
+
+def _check_limit(field: str, value: object, lo: int, hi: int) -> None:
+    if value is None or (_strict_int(value) and lo <= value <= hi):
+        return
+    raise UnprocessableError(
+        "invalid_wip_limit",
+        f"{field} is a whole number from {lo} to {hi}.",
+        extra={"field": field, "min": lo, "max": hi},
+    )
+
+
+def _refuse_override(user_id: object) -> None:
+    raise UnprocessableError(
+        "invalid_wip_override",
+        f"User {user_id} can't get a personal WIP limit.",
+        extra={"user_id": user_id},
+    )
+
+
+async def _check_overrides(db: AsyncSession, overrides: list[dict]) -> None:
+    """Each `user_id` a strict int, once per PATCH, naming an existing non-system user who is
+    active when a limit is set (any existing non-system user when it is cleared, so a cleanup is
+    never refused, RESEARCH A5); each `person_limit` null or a strict int in the per-person
+    range (D-01c)."""
+    ids = {item["user_id"] for item in overrides if _strict_int(item["user_id"])}
+    users: dict[int, User] = {}
+    if ids:
+        rows = (await db.execute(select(User).where(User.id.in_(ids)))).scalars().all()
+        users = {u.id: u for u in rows}
+    lo, hi = PERSON_LIMIT_RANGE
+    seen: set[int] = set()
+    for item in overrides:
+        user_id, limit = item["user_id"], item["person_limit"]
+        if not _strict_int(user_id) or user_id in seen:
+            _refuse_override(user_id)
+        seen.add(user_id)
+        user = users.get(user_id)
+        if user is None or user.is_system or (limit is not None and not user.is_active):
+            _refuse_override(user_id)
+        if limit is not None and not (_strict_int(limit) and lo <= limit <= hi):
+            raise UnprocessableError(
+                "invalid_wip_limit",
+                f"The personal limit of user {user_id} is a whole number from {lo} to {hi}.",
+                extra={"field": "override", "user_id": user_id, "min": lo, "max": hi},
+            )
+
+
 async def update_settings(db: AsyncSession, *, actor: User, patch: dict) -> SettingsView:
-    """A lead changes the team limits with the `revision` they loaded. A value set to null goes
-    back to the env default. A patch that changes nothing writes nothing and keeps the revision;
-    an effective one writes one history row per changed field and bumps the revision once.
-    Only flushes."""
+    """A lead changes the WIP limits with the `revision` they loaded (D-01a..D-01c). In `wip` a
+    value set to null goes back to the env default; in `overrides` a null `person_limit`
+    removes that person's limit. The order (RESEARCH Q7): role, revision, shapes, values, then
+    the diff. A patch that changes nothing writes nothing and keeps the revision; an effective
+    one writes one history row per changed field and bumps the revision once. Only flushes."""
     require_lead(actor)
     row = await _row(db)
     current = row.revision if row is not None else 1
     _check_revision(patch.get("revision"), current)
-    wip = patch.get("wip") or {}
+    wip, overrides = _shape(patch)
+    for key, value in wip.items():
+        _check_limit(key, value, *_WIP_FIELDS[key][1])
+    await _check_overrides(db, overrides)
 
     team_changes: list[tuple[str, int | None, int | None]] = []
     for key, (column, _) in _WIP_FIELDS.items():
         if key not in wip:
             continue
         old = getattr(row, column) if row is not None else None
-        new = wip[key]
-        if new != old:
-            team_changes.append((column, old, new))
+        if wip[key] != old:
+            team_changes.append((column, old, wip[key]))
 
-    if not team_changes:
+    stored: dict[int, TeamSettingsOverride] = {}
+    if overrides:
+        ids = [item["user_id"] for item in overrides]
+        stored = {
+            o.user_id: o
+            for o in (
+                await db.execute(
+                    select(TeamSettingsOverride).where(TeamSettingsOverride.user_id.in_(ids))
+                )
+            )
+            .scalars()
+            .all()
+        }
+    override_changes: list[tuple[int, int | None, int | None]] = []
+    for item in overrides:
+        existing = stored.get(item["user_id"])
+        old = existing.wip_person_limit if existing is not None else None
+        if item["person_limit"] != old:
+            override_changes.append((item["user_id"], old, item["person_limit"]))
+
+    if not team_changes and not override_changes:
         return await get_settings(db)
 
     now = datetime.now(UTC)
@@ -254,6 +354,30 @@ async def update_settings(db: AsyncSession, *, actor: User, patch: dict) -> Sett
         db.add(
             TeamSettingsChange(
                 field=column, old_value=old, new_value=new, changed_by=actor.id, changed_at=now
+            )
+        )
+    for user_id, old, new in override_changes:
+        existing = stored.get(user_id)
+        if new is None:
+            assert existing is not None  # old != new, so a row exists
+            await db.delete(existing)
+        elif existing is None:
+            db.add(
+                TeamSettingsOverride(
+                    user_id=user_id, wip_person_limit=new, updated_at=now, updated_by=actor.id
+                )
+            )
+        else:
+            existing.wip_person_limit = new
+            existing.updated_at = now
+            existing.updated_by = actor.id
+        db.add(
+            TeamSettingsChange(
+                field=f"{OVERRIDE_FIELD_PREFIX}{user_id}",
+                old_value=old,
+                new_value=new,
+                changed_by=actor.id,
+                changed_at=now,
             )
         )
     row.revision = current + 1

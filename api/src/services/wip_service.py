@@ -2,7 +2,9 @@
 
 Read-only and flush-free: nothing here writes, so the callers (`GET /wip`, and from later plans
 the team views and the ticket-write warnings) need no commit for it. The rule itself lives in
-`core/wip.py`; this module only loads the counts and the effective limits and runs them through it.
+`core/wip.py`; this module only loads the counts and the effective limits (the env defaults
+under the lead's stored values and personal overrides, written by `team_settings_service`) and
+runs them through it.
 
 It imports only `core`, `models` and `sqlalchemy` at module top, so `team_query_service` and the
 ticket adapters can import it without an import cycle.
@@ -28,7 +30,7 @@ from ..core.wip import (
     person_state,
     review_state,
 )
-from ..models import Ticket, TicketAssignee, User
+from ..models import TeamSettings, TeamSettingsOverride, Ticket, TicketAssignee, User
 
 
 @dataclass(frozen=True)
@@ -47,14 +49,30 @@ class WipSnapshot:
 
 
 async def effective_limits(db: AsyncSession) -> Limits:
-    """The limits every WIP surface reports (D-01). Here the env defaults; 05.4-03 layers the
-    lead's stored settings behind this same function, so its callers never change (`db` is
-    already taken for that)."""
+    """The team limits every WIP surface reports (D-01): the lead's stored value where there is
+    one (`team_settings`, 05.4-03), else the env default. A missing row (a `create_all` DB) or a
+    NULL column is the env default."""
+    row = await db.get(TeamSettings, 1)
+
+    def pick(stored: int | None, default: int) -> int:
+        return stored if stored is not None else default
+
     return Limits(
-        person=settings.WIP_PERSON_LIMIT,
-        blocked_extra=settings.WIP_BLOCKED_EXTRA,
-        review=settings.WIP_REVIEW_LIMIT,
+        person=pick(row.wip_person_limit if row else None, settings.WIP_PERSON_LIMIT),
+        blocked_extra=pick(row.wip_blocked_extra if row else None, settings.WIP_BLOCKED_EXTRA),
+        review=pick(row.wip_review_limit if row else None, settings.WIP_REVIEW_LIMIT),
     )
+
+
+async def person_limits(db: AsyncSession) -> dict[int, int]:
+    """`{user_id: personal limit}` for the active non-system users with an override (D-01c).
+    A deactivated user's stored override is ignored. One statement."""
+    rows = await db.execute(
+        select(TeamSettingsOverride.user_id, TeamSettingsOverride.wip_person_limit)
+        .join(User, User.id == TeamSettingsOverride.user_id)
+        .where(User.is_active.is_(True), User.is_system.is_(False))
+    )
+    return {user_id: limit for user_id, limit in rows.all()}
 
 
 async def _person_counts(db: AsyncSession) -> dict[int, tuple[int, int]]:
@@ -103,15 +121,21 @@ async def _roster(db: AsyncSession) -> list[User]:
 
 
 async def snapshot(db: AsyncSession) -> WipSnapshot:
-    """The review queue against its limit and every active person's WIP against theirs. A person
-    with no tickets is 0 against their limit, never over."""
+    """The review queue against its limit and every active person's WIP against theirs (their
+    personal limit where the lead set one). A person with no tickets is 0 against their limit,
+    never over."""
     limits = await effective_limits(db)
+    personal = await person_limits(db)
     counts = await _person_counts(db)
     people: list[PersonWipRow] = []
     for user in await _roster(db):
         in_progress, blocked = counts.get(user.id, (0, 0))
+        # A personal limit replaces the team's per-person limit; the BLOCKED extra still adds.
         state = person_state(
-            in_progress, blocked, person_limit=limits.person, blocked_extra=limits.blocked_extra
+            in_progress,
+            blocked,
+            person_limit=personal.get(user.id, limits.person),
+            blocked_extra=limits.blocked_extra,
         )
         people.append(
             PersonWipRow(user_id=user.id, count=state.count, limit=state.limit, over=state.over)

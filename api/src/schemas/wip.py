@@ -7,8 +7,8 @@ ones that are `over` (D-05). Soft limits: nothing here ever blocks a write.
 
 The settings PATCH body is loose on purpose (the roadmap's `PhaseNumInput` precedent): every
 field takes any JSON value, so a member is refused with 403 before any 422, and
-`team_settings_service` checks each value with `type(v) is int` (no `StrictInt` here: it would
-answer 422 before the role check, and a plain `int` would turn `true` into 1).
+`team_settings_service` checks each value with `type(v) is int` (no strict int type here: it
+would answer 422 before the role check, and a plain `int` would turn `true` into 1).
 """
 
 from __future__ import annotations
