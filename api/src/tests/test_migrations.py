@@ -2142,3 +2142,37 @@ def test_calendar_migration_creates_and_drops_the_meeting_tables(db: Path):
     assert _version(db) == HEAD
     assert _names(db, "table") == tables | CAL_TABLES
     assert _names(db, "trigger") == triggers | CAL_TRIGGERS
+
+
+_MEETING_PREFS = ("meeting_remind_24h", "meeting_remind_15m", "meeting_15m_quiet_bypass")
+
+
+def test_calendar_migration_adds_and_drops_the_meeting_prefs(db: Path):
+    _ok(db, "upgrade", CAL_PREV)
+    _exec(db, (_INSERT_USER, ("andrew", "Andrew")), (_INSERT_TICKET, ("Kept ticket",)))
+    assert all(_users_column(db, c) is None for c in _MEETING_PREFS)
+
+    _ok(db, "upgrade", HEAD)
+
+    for column in _MEETING_PREFS:
+        col = _users_column(db, column)
+        assert col is not None, column
+        # (cid, name, type, notnull, dflt_value, pk): BOOLEAN NOT NULL DEFAULT true.
+        assert (col[2], col[3]) == ("BOOLEAN", 1), column
+        assert col[4] in ("1", "true", "'1'"), col
+    # The row that existed before the upgrade has every switch on.
+    assert _q(db, f"SELECT {', '.join(_MEETING_PREFS)} FROM users WHERE username = 'andrew'") == [
+        (1, 1, 1)
+    ]
+    assert _q(db, "SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH 'Kept'") == [(1,)]
+    _exec(db, ("UPDATE users SET meeting_remind_15m = 0 WHERE username = 'andrew'", ()))
+
+    _ok(db, "downgrade", CAL_PREV)
+
+    assert all(_users_column(db, c) is None for c in _MEETING_PREFS)
+    assert _q(db, "SELECT count(*) FROM users WHERE username = 'andrew'") == [(1,)]
+
+    _ok(db, "upgrade", HEAD)
+    assert _q(db, f"SELECT {', '.join(_MEETING_PREFS)} FROM users WHERE username = 'andrew'") == [
+        (1, 1, 1)
+    ]

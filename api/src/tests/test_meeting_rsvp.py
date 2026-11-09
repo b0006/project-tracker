@@ -394,3 +394,79 @@ async def test_nobody_answers_for_someone_else(client, lead, alice, bob, login):
     )
     _expect(r, 422, "invalid_input")
     assert await _rsvp_changes(meeting["id"]) == []
+
+
+# ── The per-user reminder switches (D-23, U41) ───────────────────────────────────────────────
+
+DEFAULT_PREFS = {
+    "remind_24h": True,
+    "remind_15m": True,
+    "quiet_bypass": True,
+    "quiet_hours": "22-09",
+}
+
+
+async def test_a_fresh_user_has_every_reminder_on(client, alice, login, monkeypatch):
+    monkeypatch.setattr("src.core.config.settings.TELEGRAM_QUIET_HOURS", "22-09")
+    (auth,) = await _auths(client, login, alice)
+    r = await _call(client, "GET", auth, "/meetings/prefs")
+    assert r.status_code == 200, r.text
+    assert r.json() == DEFAULT_PREFS
+
+    monkeypatch.setattr("src.core.config.settings.TELEGRAM_QUIET_HOURS", "")
+    r = await _call(client, "GET", auth, "/meetings/prefs")
+    assert r.json()["quiet_hours"] is None
+
+
+async def test_a_user_turns_one_reminder_off(client, alice, bob, login, monkeypatch):
+    monkeypatch.setattr("src.core.config.settings.TELEGRAM_QUIET_HOURS", "22-09")
+    alice_auth, bob_auth = await _auths(client, login, alice, bob)
+    r = await _call(client, "PUT", alice_auth, "/meetings/prefs", json={"remind_15m": False})
+    assert r.status_code == 200, r.text
+    assert r.json() == dict(DEFAULT_PREFS, remind_15m=False)
+    r = await _call(
+        client,
+        "PUT",
+        alice_auth,
+        "/meetings/prefs",
+        json={"remind_24h": False, "quiet_bypass": False},
+    )
+    assert r.json() == dict(DEFAULT_PREFS, remind_24h=False, remind_15m=False, quiet_bypass=False)
+    r = await _call(client, "GET", alice_auth, "/meetings/prefs")
+    assert r.json() == dict(DEFAULT_PREFS, remind_24h=False, remind_15m=False, quiet_bypass=False)
+    # Only the caller's own switches change.
+    assert (await _call(client, "GET", bob_auth, "/meetings/prefs")).json() == DEFAULT_PREFS
+
+
+@pytest.mark.parametrize(
+    "body",
+    [{}, {"remind_24h": "no"}, {"remind_24h": 1}, {"remind_15m": None}, {"other": True}, []],
+)
+async def test_a_prefs_change_outside_the_rules_is_invalid_input(client, alice, login, body):
+    (auth,) = await _auths(client, login, alice)
+    r = await _call(client, "PUT", auth, "/meetings/prefs", json=body)
+    assert r.status_code == 422, r.text
+    assert r.json()["code"] == "invalid_input"
+    r = await _call(client, "GET", auth, "/meetings/prefs")
+    assert [r.json()[k] for k in ("remind_24h", "remind_15m", "quiet_bypass")] == [True] * 3
+
+
+async def test_auth_me_carries_the_prefs_and_other_rows_do_not(client, lead, alice, login):
+    lead_auth, alice_auth = await _auths(client, login, lead, alice)
+    r = await _call(client, "PUT", alice_auth, "/meetings/prefs", json={"remind_24h": False})
+    assert r.status_code == 200, r.text
+    prefs = r.json()
+    me = (await _call(client, "GET", alice_auth, "/auth/me")).json()
+    assert me["meeting_prefs"] == prefs
+    rows = (await _call(client, "GET", lead_auth, "/users")).json()
+    rows = rows["items"] if isinstance(rows, dict) else rows
+    assert rows and all(row["meeting_prefs"] is None for row in rows)
+
+
+async def test_prefs_is_never_read_as_a_meeting_id(client, lead, login):
+    (auth,) = await _auths(client, login, lead)
+    await _make(client, auth)
+    for method, body in (("GET", None), ("PUT", {"remind_24h": True})):
+        r = await _call(client, method, auth, "/meetings/prefs", **({"json": body} if body else {}))
+        assert r.status_code == 200, r.text
+        assert set(r.json()) == set(DEFAULT_PREFS)
