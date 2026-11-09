@@ -19,12 +19,14 @@ interface Props {
  * label, Next day (disabled on today) and Back to today (only off today). Below `md` it wraps:
  * Previous · Next on one row, the date input full width on the next.
  *
- * The date input keeps its own draft. A change commits it at once when it is a complete, real
- * day from `MIN_DAY` to today, so a day picked from the native calendar opens right away (focus
- * stays on the input there, so no blur would come). The partial years a native input emits while
- * you type (`0002`, `0020`, `0202` on the way to 2026) are all before `MIN_DAY`, so none of them
- * navigates. Blur and Enter commit too, and put a draft that is not such a day back to the day on
- * screen, with no message. Each commit is a push (the page's), so Back works. Every move starts
+ * The date input keeps its own draft. A change from a pointer pick (the native calendar, a phone's
+ * picker: no keydown since the last pointer press) commits at once when it is a complete, real day
+ * from `MIN_DAY` to today, since focus stays on the input there and no blur would come. Keyboard
+ * edits (any keydown since the last pointer press: arrow steps, typed digits) commit only on blur
+ * or Enter, so holding ArrowDown or typing `1` then `0` in the month pushes no day per step. The
+ * partial years a native input emits while you type are all before `MIN_DAY` anyway. Blur and
+ * Enter put a draft that is not such a day back to the day on screen, with no message. Each
+ * commit is one push (the page's), so Back works. Every move starts
  * from the day last sent, not only the one on screen: the page's navigation may land after the
  * next event, so a typed day, then blur and Previous day, pushes the typed day once and then the
  * day before it.
@@ -40,6 +42,9 @@ export const DayNavigator = ({ day, today, onChange }: Props) => {
     setShown(day)
     setDraft(day)
   }
+
+  // A keydown came since the last pointer press: changes wait for blur or Enter.
+  const keyed = useRef(false)
 
   // The day last sent to the page, until it is the day on screen.
   const sent = useRef<string | null>(null)
@@ -97,13 +102,17 @@ export const DayNavigator = ({ day, today, onChange }: Props) => {
         value={draft}
         min={MIN_DAY}
         max={today}
+        onPointerDown={() => {
+          keyed.current = false
+        }}
         onChange={(e) => {
           const value = e.target.value
           setDraft(value)
-          go(value)
+          if (!keyed.current) go(value)
         }}
         onBlur={commit}
         onKeyDown={(e) => {
+          keyed.current = true
           if (e.key === 'Enter') commit()
         }}
       />

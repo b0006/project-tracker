@@ -470,6 +470,45 @@ describe('DayNavigator', () => {
     expect(onChange).not.toHaveBeenCalled()
   })
 
+  it('waits for blur after keyboard steps: ArrowDown then three changes push nothing, blur once', () => {
+    const onChange = renderNav('2026-11-10')
+    const input = screen.getByLabelText('Day')
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
+    for (const value of ['2026-11-09', '2026-11-08', '2026-11-07']) {
+      fireEvent.change(input, { target: { value } })
+    }
+    expect(onChange).not.toHaveBeenCalled()
+    fireEvent.blur(input)
+    expect(onChange.mock.calls).toEqual([['2026-11-07']])
+  })
+
+  it('commits typed digits on Enter only, once, with no push for the days on the way', () => {
+    const onChange = renderNav('2026-11-10')
+    const input = screen.getByLabelText('Day')
+    fireEvent.keyDown(input, { key: '1' })
+    fireEvent.change(input, { target: { value: '2026-01-05' } })
+    fireEvent.keyDown(input, { key: '0' })
+    fireEvent.change(input, { target: { value: '2026-10-05' } })
+    expect(onChange).not.toHaveBeenCalled()
+    fireEvent.keyDown(input, { key: 'Enter' })
+    fireEvent.blur(input)
+    expect(onChange.mock.calls).toEqual([['2026-10-05']])
+  })
+
+  it('opens a pointer pick at once again after keyboard edits', () => {
+    const onChange = renderNav('2026-11-10')
+    const input = screen.getByLabelText('Day')
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
+    fireEvent.change(input, { target: { value: '2026-11-09' } })
+    expect(onChange).not.toHaveBeenCalled()
+    // A press on the input (its calendar button), then a day picked in the native calendar.
+    fireEvent.pointerDown(input)
+    fireEvent.change(input, { target: { value: '2026-11-02' } })
+    expect(onChange.mock.calls).toEqual([['2026-11-02']])
+    fireEvent.blur(input)
+    expect(onChange).toHaveBeenCalledTimes(1)
+  })
+
   it('moves from the day last sent when the page has not put it on screen yet', () => {
     // The page's navigation may land after the next event: `day` is still the old one here.
     const onChange = renderNav('2026-11-10')
