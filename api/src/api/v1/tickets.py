@@ -258,7 +258,8 @@ async def patch_ticket(
         await _validate_assignees(db, patch["assignees"] or [])
 
     before = await wip_service.ticket_state(db, ticket.id)
-    before_status, before_ids = before if before else (ticket.status, set())
+    assert before is not None  # the ticket was just loaded in this same transaction
+    before_status, before_ids = before
     await update_ticket(db, actor=current_user, ticket=ticket, patch=patch)
     warnings = await wip_service.warnings_after(
         db,

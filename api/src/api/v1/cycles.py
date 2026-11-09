@@ -123,7 +123,8 @@ async def take_ticket(
     `wip_warnings` says when you are now over your WIP limit (D-06); the take is saved anyway."""
     before = await wip_service.ticket_state(db, parse_ticket_ref(ticket_ref))
     ticket = await cycle_service.take_ticket(db, actor=current_user, ref=ticket_ref)
-    before_status, before_ids = before if before else (ticket.status, set())
+    assert before is not None  # take_ticket raised 404 for a missing ticket
+    before_status, before_ids = before
     warnings = await wip_service.warnings_after(
         db,
         actor=current_user,

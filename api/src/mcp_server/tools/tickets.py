@@ -576,7 +576,8 @@ async def update_ticket(
         except ValidationError as e:
             raise ToolError(_validation_message(e)) from e
         before = await wip_service.ticket_state(db, t.id)
-        before_status, before_ids = before if before else (t.status, set())
+        assert before is not None  # the ticket was just loaded in this same transaction
+        before_status, before_ids = before
         await svc_update_ticket(db, actor=me, ticket=t, patch=patch)
         warnings = await wip_service.warnings_after(
             db,

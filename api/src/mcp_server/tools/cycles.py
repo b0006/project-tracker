@@ -140,7 +140,8 @@ async def take_ticket(ticket: TicketRefInput) -> dict[str, Any]:
         me = await _actor(db)
         before = await wip_service.ticket_state(db, parse_ticket_ref(ticket))
         taken = await cycle_service.take_ticket(db, actor=me, ref=ticket)
-        before_status, before_ids = before if before else (taken.status, set())
+        assert before is not None  # take_ticket raised 404 for a missing ticket
+        before_status, before_ids = before
         warnings = await wip_service.warnings_after(
             db,
             actor=me,
