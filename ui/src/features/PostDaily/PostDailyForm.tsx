@@ -206,9 +206,10 @@ const DailyFields = ({ daily, reload: reloadDaily, hidden }: FieldsProps) => {
   const fieldRefs = useRef<Partial<Record<Field, TextAreaRef | null>>>({})
   // The team clock, once a minute (the due line); stopped while hidden. A change of the local team
   // day refetches the daily reads once (edge-triggered: a device clock on the wrong date asks once
-  // per local day, never every minute); the answer lands through the refetch rule below.
-  const [mountDay] = useState(() => teamToday(daily.tz))
-  const lastDay = useRef(mountDay)
+  // per local day, never every minute); the answer lands through the refetch rule below. It starts
+  // from the loaded answer's day, not the device's day at mount: a cached answer from before
+  // midnight (kept alive by My work) is refetched on the first tick (R4 WR-01).
+  const lastDay = useRef(daily.day)
   const now = useMinuteClock(!hidden, () => {
     const local = teamToday(daily.tz)
     if (local === lastDay.current) return

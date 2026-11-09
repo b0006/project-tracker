@@ -863,16 +863,18 @@ describe('PostDailyForm: the team clock, without window focus (U20)', () => {
     vi.setSystemTime(new Date('2026-11-12T06:00:00Z'))
     renderForm([myDaily(post())], [post({ help: 'x', revision: 4 })])
     expect(await screen.findByRole('textbox', { name: 'Help' })).toBeInTheDocument()
-    // The local day has not changed since the load: no tick asks.
+    // The loaded answer's day (Wednesday) differs from the local team day (Thursday): the first
+    // tick asks once (R4 WR-01), then the clock stays quiet while the local day holds.
+    await waitFor(() => expect(gets()).toHaveLength(2))
     for (let i = 0; i < 5; i += 1) advanceAMinute()
     await new Promise((r) => setTimeout(r, 50))
-    expect(gets()).toHaveLength(1)
-    // Nor does the save, which goes at once.
+    expect(gets()).toHaveLength(2)
+    // The save goes at once, with no extra check before it.
     fireEvent.change(field('Help'), { target: { value: 'x' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save daily' }))
     expect(await screen.findByText('Daily saved.')).toBeInTheDocument()
     expect(puts()).toHaveLength(1)
-    await waitFor(() => expect(gets()).toHaveLength(2))
+    await waitFor(() => expect(gets()).toHaveLength(3))
     const afterSave = gets().length
 
     // The local day changes again (Friday): one refetch, then quiet.
