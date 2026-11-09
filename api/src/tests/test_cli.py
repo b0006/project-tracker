@@ -41,8 +41,12 @@ def _env(tmp_path: Path) -> dict[str, str]:
 
 
 def _run(
-    tmp_path: Path, *args: str, env: dict[str, str] | None = None
+    tmp_path: Path,
+    *args: str,
+    env: dict[str, str] | None = None,
+    input: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
+    """`input` is fed to the process's stdin (import-tz --file -); None leaves stdin alone."""
     return subprocess.run(
         [sys.executable, *args],
         cwd=API_ROOT,
@@ -50,11 +54,12 @@ def _run(
         capture_output=True,
         text=True,
         timeout=120,
+        input=input,
     )
 
 
-def _cli(tmp_path: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return _run(tmp_path, "-m", "src.cli", *args)
+def _cli(tmp_path: Path, *args: str, input: str | None = None) -> subprocess.CompletedProcess[str]:
+    return _run(tmp_path, "-m", "src.cli", *args, input=input)
 
 
 def _temp_from(stdout: str) -> str:

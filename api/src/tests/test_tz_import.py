@@ -800,3 +800,153 @@ async def test_nobody_is_told_assigned_or_moved_even_with_watchers(
     assert after["ticket_assignees"] == before["ticket_assignees"]
     assert after["cycle_tickets"] == before["cycle_tickets"]
     assert await _ticket_snapshot() == tickets
+
+
+# ── Task 3: the CLI `import-tz` (a file or stdin, as an active lead) ─────────
+
+
+def _tz_cli_db(tmp_path: Path) -> Path:
+    """A CLI DB with boss (lead), exlead (deactivated lead) and worker (member), and the roadmap
+    imported by boss."""
+    from .test_cli import _cli
+    from .test_roadmap_import import _cli_db
+
+    db = _cli_db(tmp_path)
+    r = _cli(db, "import-roadmap", "--file", str(FIXTURE), "--as", "boss", "--apply")
+    assert r.returncode == 0, r.stdout + r.stderr
+    return db
+
+
+def _tz_cli(tmp_path: Path, *args: str, input: str | None = None):
+    from .test_cli import _cli
+
+    return _cli(tmp_path, "import-tz", *args, input=input)
+
+
+def _tz_cli_counts(tmp_path: Path) -> dict[str, int]:
+    from .test_roadmap_import import _sql
+
+    return {
+        table: _sql(tmp_path, f"SELECT COUNT(*) FROM {table}")[0][0]
+        for table in (
+            "tz_items",
+            "ticket_tz_links",
+            "tz_link_imports",
+            "activity_events",
+            "notifications",
+        )
+    }
+
+
+def test_cli_previews_then_applies_as_the_lead(tmp_path: Path):
+    doc = _tz_doc()
+    pairs, touched = len(_expected_pairs(doc)), _tickets_with_refs(doc)
+    db = _tz_cli_db(tmp_path)
+    before = _tz_cli_counts(db)
+
+    r = _tz_cli(db, "--file", str(FIXTURE), "--as", "boss")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "items: 191 to create, 0 unchanged, 0 differ" in r.stdout
+    assert f"links: {pairs} to add, 0 already linked, 0 removed since (skipped)" in r.stdout
+    assert f"tickets: {touched} get links" in r.stdout
+    assert "warnings: 0" in r.stdout
+    assert "--apply" in r.stdout
+    assert _tz_cli_counts(db) == before
+
+    r = _tz_cli(db, "--file", str(FIXTURE), "--as", "BOSS", "--apply")  # any letter case
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "import-tz (applied, lead boss)" in r.stdout
+    counts = _tz_cli_counts(db)
+    assert (counts["tz_items"], counts["ticket_tz_links"], counts["tz_link_imports"]) == (
+        191,
+        pairs,
+        pairs,
+    )
+    assert counts["activity_events"] == before["activity_events"] + touched
+    assert counts["notifications"] == before["notifications"]
+
+    r = _tz_cli(db, "--file", str(FIXTURE), "--as", "boss", "--apply")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "items: 0 to create, 191 unchanged" in r.stdout
+    assert f"links: 0 to add, {pairs} already linked" in r.stdout
+    assert "tickets: 0 get links" in r.stdout
+    assert _tz_cli_counts(db) == counts
+
+
+def test_cli_reads_the_file_from_stdin(tmp_path: Path):
+    from .test_cli import _cli, _run
+
+    doc = _tz_doc()
+    db = _tz_cli_db(tmp_path)
+    before = _tz_cli_counts(db)
+    r = _tz_cli(db, "--file", "-", "--as", "boss", input=FIXTURE.read_text(encoding="utf-8"))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "items: 191 to create" in r.stdout
+    assert f"links: {len(_expected_pairs(doc))} to add" in r.stdout
+    assert f"tickets: {_tickets_with_refs(doc)} get links" in r.stdout
+    assert _tz_cli_counts(db) == before
+
+    r = _tz_cli(db, "--file", "-", "--as", "boss", "--apply", input="x" * 2_097_153)
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "(code: payload_too_large)" in r.stderr
+    assert "Traceback" not in r.stderr
+    assert _tz_cli_counts(db) == before
+    # The helpers still run without stdin for every other caller.
+    assert _run(db, "-c", "print('ok')").stdout.strip() == "ok"
+    assert _cli(db, "import-tz", "--help").returncode == 0
+
+
+def test_cli_refuses_anyone_but_an_active_lead(tmp_path: Path):
+    import re
+
+    db = _tz_cli_db(tmp_path)
+    before = _tz_cli_counts(db)
+    for username, code in (
+        ("nobody", "not_found"),
+        ("exlead", "forbidden"),
+        ("worker", "forbidden"),
+        ("github", "system_user"),
+        ("GitHub", "system_user"),
+    ):
+        r = _tz_cli(db, "--file", str(FIXTURE), "--as", username, "--apply")
+        assert r.returncode == 1, username + r.stdout + r.stderr
+        assert re.search(rf"^error: .+ \(code: {code}\)$", r.stderr, re.MULTILINE), r.stderr
+        assert "Traceback" not in r.stderr
+        assert _tz_cli_counts(db) == before
+
+
+def test_cli_lists_the_first_ten_problems_of_a_malformed_file(tmp_path: Path):
+    db = _tz_cli_db(tmp_path)
+    doc = _tz_doc()
+    for item in doc["tz_requirements"][:60]:
+        item["id"] = "chat"
+    bad = db / "bad.json"
+    bad.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+    before = _tz_cli_counts(db)
+    r = _tz_cli(db, "--file", str(bad), "--as", "boss", "--apply")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "(code: invalid_tz_file)" in r.stderr
+    problems = [line for line in r.stderr.splitlines() if line.startswith("  tz_requirements[")]
+    assert len(problems) == 10
+    assert problems[0] == "  tz_requirements[0].id: ТЗ codes look like TZ-CHAT-03."
+    assert "… and 40 more" in r.stderr
+    assert _tz_cli_counts(db) == before
+
+
+def test_cli_refuses_a_missing_non_json_or_oversize_file(tmp_path: Path):
+    db = _tz_cli_db(tmp_path)
+    r = _tz_cli(db, "--file", str(db / "missing.json"), "--as", "boss")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "(code: not_found)" in r.stderr
+    junk = db / "junk.json"
+    junk.write_text("{not json", encoding="utf-8")
+    r = _tz_cli(db, "--file", str(junk), "--as", "boss")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "(code: invalid_tz_file)" in r.stderr
+    assert "{not json" not in r.stderr
+    big = db / "big.json"
+    big.write_bytes(b'{"tz_requirements": [], "pad": "' + b"x" * 2_097_152 + b'"}')
+    r = _tz_cli(db, "--file", str(big), "--as", "boss")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "(code: payload_too_large)" in r.stderr
+    assert "Traceback" not in r.stderr
