@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { formatDayShort, formatTeamTime, isAfterDueOnWeekday, teamZoneLabel } from './teamTime'
+import {
+  formatDayShort,
+  formatTeamTime,
+  isAfterDueOnWeekday,
+  isDay,
+  shiftDay,
+  teamZoneLabel,
+} from './teamTime'
 
 const ORIGINAL_TZ = process.env.TZ
 
@@ -80,5 +87,31 @@ describe('isAfterDueOnWeekday', () => {
   it('is false for a malformed day or due time', () => {
     expect(isAfterDueOnWeekday('soon', due, new Date('2026-11-11T15:00:00Z'))).toBe(false)
     expect(isAfterDueOnWeekday('2026-11-11', 'x', new Date('2026-11-11T15:00:00Z'))).toBe(false)
+  })
+})
+
+describe('isDay', () => {
+  it('accepts a strict YYYY-MM-DD that is a real date', () => {
+    expect(isDay('2026-11-10')).toBe(true)
+    expect(isDay('2028-02-29')).toBe(true)
+  })
+
+  it.each(['2026-13-40', '2026-02-30', 'x', '', '2026-1-5', '2026-11-10T00:00', ' 2026-11-10'])(
+    'rejects %j',
+    (value) => {
+      expect(isDay(value)).toBe(false)
+    },
+  )
+})
+
+describe('shiftDay', () => {
+  it('moves by calendar days across months and years', () => {
+    expect(shiftDay('2026-11-10', -1)).toBe('2026-11-09')
+    expect(shiftDay('2026-11-30', 1)).toBe('2026-12-01')
+    expect(shiftDay('2026-01-01', -1)).toBe('2025-12-31')
+  })
+
+  it('returns a malformed day unchanged', () => {
+    expect(shiftDay('x', 1)).toBe('x')
   })
 })

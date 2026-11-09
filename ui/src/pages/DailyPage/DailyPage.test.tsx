@@ -2,7 +2,7 @@ import { configureStore } from '@reduxjs/toolkit'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DailyDayResponse, DailyPost, MyDailyResponse } from '@/entities/Daily'
 import { authReducer, setUser, type User } from '@/entities/User'
@@ -79,7 +79,7 @@ const dayView = (over: Partial<DailyDayResponse> = {}): DailyDayResponse => ({
 })
 
 const fetchMock = vi.fn()
-const requests: { method: string; path: string; body: unknown }[] = []
+const requests: { method: string; path: string; search: string; body: unknown }[] = []
 
 beforeEach(() => {
   fetchMock.mockReset()
@@ -93,11 +93,22 @@ afterEach(() => {
   clearAccessToken()
 })
 
-// `GET /daily/me` answers `loaded`; `PUT /daily/me` answers `saved`; `GET /daily` answers `day`.
+// Where the router is, and whether it got there by a push or a replace.
+const LocationProbe = () => {
+  const location = useLocation()
+  const type = useNavigationType()
+  return <output data-testid="location">{`${type} ${location.search}`}</output>
+}
+
+const location = () => screen.getByTestId('location').textContent
+
+// `GET /daily/me` answers `loaded`; `PUT /daily/me` answers `saved`; `GET /daily` answers `day`
+// (a function of the `day` query value, `null` when absent).
 const renderPage = (
   loaded: MyDailyResponse,
   saved: DailyPost = post(),
-  day: DailyDayResponse = dayView(),
+  day: DailyDayResponse | ((asked: string | null) => DailyDayResponse) = dayView(),
+  entry = '/daily',
 ) => {
   const store = configureStore({
     reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
@@ -106,20 +117,31 @@ const renderPage = (
   store.dispatch(setUser(member))
   fetchMock.mockImplementation(async (input: unknown) => {
     const req = input as Request
-    const path = new URL(req.url).pathname.replace(/^\/api\/v1/, '')
+    const url = new URL(req.url)
+    const path = url.pathname.replace(/^\/api\/v1/, '')
     const text = req.method === 'GET' ? '' : await req.text()
-    requests.push({ method: req.method, path, body: text ? JSON.parse(text) : null })
+    requests.push({ method: req.method, path, search: url.search, body: text ? JSON.parse(text) : null })
     if (path === '/daily/me' && req.method === 'GET') return json(200, loaded)
     if (path === '/daily/me' && req.method === 'PUT') return json(200, saved)
-    if (path === '/daily' && req.method === 'GET') return json(200, day)
+    if (path === '/daily' && req.method === 'GET') {
+      return json(200, typeof day === 'function' ? day(url.searchParams.get('day')) : day)
+    }
     return json(404, { detail: 'nope', code: 'not_found' })
   })
   return render(
     <Provider store={store}>
-      <MemoryRouter initialEntries={['/daily']}>
+      <MemoryRouter initialEntries={[entry]}>
         <App>
           <Routes>
-            <Route path="/daily" element={<DailyPage />} />
+            <Route
+              path="/daily"
+              element={
+                <>
+                  <DailyPage />
+                  <LocationProbe />
+                </>
+              }
+            />
           </Routes>
         </App>
       </MemoryRouter>
@@ -213,5 +235,74 @@ describe('DailyPage', () => {
       help: '',
       revision: 3,
     })
+  })
+})
+
+// Yesterday (Sun, Nov 8) for the past-day tests: Max posted, Olya did not.
+const pastDay = (asked: string | null) =>
+  asked === '2026-11-08'
+    ? dayView({
+        day: '2026-11-08',
+        posted: 1,
+        people: [
+          { user: { id: 4, username: 'max', name: 'Max', avatar_color: null }, post: post({ day: '2026-11-08' }) },
+          { user: { id: 5, username: 'olya', name: 'Olya', avatar_color: null }, post: null },
+        ],
+      })
+    : dayView()
+
+const dayRequests = () => requests.filter((r) => r.path === '/daily').map((r) => r.search)
+
+describe('DailyPage: days', () => {
+  it('Previous day pushes ?day=, says Yesterday, hides the form and shows your post read-only', async () => {
+    renderPage(myDaily(null), post(), pastDay)
+    expect(await screen.findByRole('textbox', { name: 'Progress' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Next day/ })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Back to today' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Previous day/ }))
+    expect(location()).toBe('PUSH ?day=2026-11-08')
+    expect(await screen.findByRole('heading', { level: 5, name: 'Yesterday' })).toBeInTheDocument()
+    expect(screen.queryByText('Your daily')).not.toBeInTheDocument()
+    expect(screen.queryByRole('textbox', { name: 'Progress' })).not.toBeInTheDocument()
+    const mine = screen.getByRole('article', { name: 'Max' })
+    expect(mine).toHaveTextContent('You')
+    expect(screen.queryByRole('button', { name: /Save daily|Post daily/ })).not.toBeInTheDocument()
+    expect(screen.getByText('No post that day')).toBeInTheDocument()
+    expect(dayRequests()).toContain('?day=2026-11-08')
+  })
+
+  it('Back to today drops ?day= and brings the form back', async () => {
+    renderPage(myDaily(null), post(), pastDay, '/daily?day=2026-11-08')
+    expect(await screen.findByRole('heading', { level: 5, name: 'Yesterday' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Back to today' }))
+    expect(location()).toBe('PUSH ')
+    expect(await screen.findByRole('heading', { level: 5, name: 'Today' })).toBeInTheDocument()
+    expect(await screen.findByRole('textbox', { name: 'Progress' })).toBeInTheDocument()
+  })
+
+  it('the date input pushes the picked day, so Back works', async () => {
+    renderPage(myDaily(null), post(), pastDay)
+    const input = await screen.findByLabelText('Day')
+    expect(input).toHaveAttribute('max', '2026-11-09')
+    fireEvent.change(input, { target: { value: '2026-11-08' } })
+    expect(location()).toBe('PUSH ?day=2026-11-08')
+  })
+
+  it.each(['2026-13-40', 'x', '2026-11-20'])(
+    'replaces ?day=%s with today and never asks the server for it',
+    async (bad) => {
+      renderPage(myDaily(null), post(), pastDay, `/daily?day=${bad}`)
+      await waitFor(() => expect(location()).toBe('REPLACE '))
+      expect(await screen.findByRole('heading', { level: 5, name: 'Today' })).toBeInTheDocument()
+      expect(dayRequests()).not.toContain(`?day=${bad}`)
+      expect(dayRequests().every((q) => q === '')).toBe(true)
+    },
+  )
+
+  it("treats ?day= of today as today: the form shows", async () => {
+    renderPage(myDaily(null), post(), pastDay, '/daily?day=2026-11-09')
+    expect(await screen.findByRole('textbox', { name: 'Progress' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 5, name: 'Today' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Next day/ })).toBeDisabled()
   })
 })

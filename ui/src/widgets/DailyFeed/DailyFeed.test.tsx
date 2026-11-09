@@ -1,5 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -8,6 +8,7 @@ import type { DailyDayResponse, DailyPost, DailyUser } from '@/entities/Daily'
 import { authReducer, setUser, type User } from '@/entities/User'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { DailyDayView } from './DailyDayView'
+import { DayNavigator } from './DayNavigator'
 
 class NoopResizeObserver {
   observe() {}
@@ -95,13 +96,18 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.useRealTimers()
   clearAccessToken()
 })
 
 type Answer = { status: number; body: unknown }
 
 /** `GET /daily` answers each item of `answers` in turn (the last one repeats). */
-const renderView = (answers: Answer[] | DailyDayResponse, props: { day?: string } = {}) => {
+const renderView = (
+  answers: Answer[] | DailyDayResponse,
+  props: { day?: string } = {},
+  entry = '/daily',
+) => {
   const queue = Array.isArray(answers) ? [...answers] : [{ status: 200, body: answers }]
   const store = configureStore({
     reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
@@ -121,7 +127,7 @@ const renderView = (answers: Answer[] | DailyDayResponse, props: { day?: string 
   })
   const view = render(
     <Provider store={store}>
-      <MemoryRouter initialEntries={['/daily']}>
+      <MemoryRouter initialEntries={[entry]}>
         <App>
           <Routes>
             <Route path="/daily" element={<DailyDayView {...props} />} />
@@ -241,5 +247,190 @@ describe('DailyDayView: the team day', () => {
     renderView(dayResponse({ day: '2026-11-09' }), { day: '2026-11-09' })
     expect(await screen.findByRole('heading', { level: 5, name: 'Yesterday' })).toBeInTheDocument()
     expect(requests).toContain('/daily?day=2026-11-09')
+  })
+})
+
+const PAST = { day: '2026-11-10', today: '2026-11-12' }
+
+describe('DailyDayView: empty, past and error states', () => {
+  it('says no dailies yet today, with the post-yours line', async () => {
+    renderView(
+      dayResponse({
+        posted: 0,
+        people: [
+          { user: MAX, post: null },
+          { user: IVAN, post: null },
+        ],
+      }),
+    )
+    expect(await screen.findByText('No dailies yet today')).toBeInTheDocument()
+    expect(
+      screen.getByText("Post yours above. Teammates' posts show up here as they come in."),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('list')).not.toBeInTheDocument()
+    expect(screen.getByText('Not posted yet')).toBeInTheDocument()
+  })
+
+  it('says no dailies on a past day, and titles the missing card No post that day', async () => {
+    renderView(dayResponse({ ...PAST, posted: 0, people: [{ user: IVAN, post: null }] }), {
+      day: PAST.day,
+    })
+    expect(await screen.findByText('No dailies on Tue, Nov 10.')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 5, name: 'Tue, Nov 10' })).toBeInTheDocument()
+    expect(screen.getByText('No post that day')).toBeInTheDocument()
+    expect(screen.queryByText('Not posted yet')).not.toBeInTheDocument()
+    expect(screen.queryByText('No dailies yet today')).not.toBeInTheDocument()
+  })
+
+  it('shows a past day read-only: your own post is a card with nothing to edit', async () => {
+    renderView(dayResponse(PAST), { day: PAST.day })
+    const mine = await screen.findByRole('article', { name: 'Max' })
+    expect(within(mine).getByText('You')).toBeInTheDocument()
+    expect(within(mine).queryByRole('button')).not.toBeInTheDocument()
+    expect(within(mine).queryByRole('textbox')).not.toBeInTheDocument()
+  })
+
+  it('says Everyone has posted. instead of the Not posted card', async () => {
+    renderView(
+      dayResponse({
+        posted: 2,
+        expected: 2,
+        people: [
+          { user: OLYA, post: post(OLYA, { progress: 'A' }) },
+          { user: MAX, post: post(MAX, { progress: 'B' }) },
+        ],
+      }),
+    )
+    expect(await screen.findByText('Everyone has posted.')).toBeInTheDocument()
+    expect(screen.queryByText('Not posted yet')).not.toBeInTheDocument()
+  })
+
+  it("says Couldn't load the dailies. and Reload dailies loads them", async () => {
+    renderView([
+      { status: 500, body: { detail: 'boom' } },
+      { status: 200, body: dayResponse() },
+    ])
+    expect(await screen.findByText("Couldn't load the dailies.")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Reload dailies' }))
+    expect(await screen.findAllByRole('article')).toHaveLength(2)
+    expect(screen.queryByText("Couldn't load the dailies.")).not.toBeInTheDocument()
+  })
+
+  it("keeps the posts when a refetch fails and says Couldn't refresh the dailies.", async () => {
+    const { store } = renderView([
+      { status: 200, body: dayResponse() },
+      { status: 500, body: { detail: 'boom' } },
+    ])
+    expect(await screen.findAllByRole('article')).toHaveLength(2)
+    store.dispatch(rtkApi.internalActions.onFocus())
+    expect(await screen.findByText("Couldn't refresh the dailies.")).toBeInTheDocument()
+    expect(screen.getAllByRole('article')).toHaveLength(2)
+    expect(screen.getByRole('button', { name: 'Reload dailies' })).toBeInTheDocument()
+  })
+
+  it('shows the invalid_day line for a 422 invalid_day', async () => {
+    renderView([{ status: 422, body: { detail: 'bad day', code: 'invalid_day' } }], {
+      day: '2026-11-10',
+    })
+    expect(await screen.findByText('Pick a day up to today, like 2026-11-10.')).toBeInTheDocument()
+  })
+})
+
+describe('DailyDayView: not posted tone and deep links', () => {
+  const notPostedName = async (name: string) =>
+    (await screen.findByText('Not posted yet'))
+      .closest('.ant-card')!
+      .querySelector(`a[href="/daily?user=${name === 'Ivan' ? 6 : 4}"]`)!
+      .closest('.ant-typography') as HTMLElement
+
+  it('shows the not-posted names in warning text after the due time on a weekday', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-11-10T11:00:00Z'))
+    renderView(dayResponse())
+    expect(await notPostedName('Ivan')).toHaveClass('ant-typography-warning')
+    expect(screen.queryByText(/late/i)).not.toBeInTheDocument()
+  })
+
+  it('keeps them secondary before the due time', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-11-10T09:00:00Z'))
+    renderView(dayResponse())
+    const name = await notPostedName('Ivan')
+    expect(name).toHaveClass('ant-typography-secondary')
+    expect(name).not.toHaveClass('ant-typography-warning')
+  })
+
+  it('keeps them secondary at the weekend, even past the due time', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-11-14T15:00:00Z'))
+    renderView(
+      dayResponse({ day: '2026-11-14', today: '2026-11-14', due_at: '2026-11-14T10:00:00Z' }),
+    )
+    const name = await notPostedName('Ivan')
+    expect(name).toHaveClass('ant-typography-secondary')
+    expect(name).not.toHaveClass('ant-typography-warning')
+  })
+
+  it('scrolls the #daily-{id} post into view and focuses it once loaded', async () => {
+    const scroll = vi.fn()
+    const original = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = scroll
+    try {
+      renderView(dayResponse(), {}, '/daily#daily-4')
+      const mine = await screen.findByRole('article', { name: 'Max' })
+      await waitFor(() => expect(mine).toHaveFocus())
+      expect(mine).toHaveAttribute('tabindex', '-1')
+      expect(scroll).toHaveBeenCalledTimes(1)
+    } finally {
+      Element.prototype.scrollIntoView = original
+    }
+  })
+
+  it('ignores a hash that is not a post id', async () => {
+    renderView(dayResponse(), {}, '/daily#daily-4x')
+    await screen.findAllByRole('article')
+    expect(document.body).toHaveFocus()
+  })
+})
+
+describe('DayNavigator', () => {
+  const renderNav = (day: string, today = '2026-11-10') => {
+    const onChange = vi.fn()
+    render(<DayNavigator day={day} today={today} onChange={onChange} />)
+    return onChange
+  }
+
+  it('on today: Next day disabled, no Back to today, Previous day goes to yesterday', () => {
+    const onChange = renderNav('2026-11-10')
+    expect(screen.getByRole('button', { name: /Next day/ })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Back to today' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Previous day/ }))
+    expect(onChange).toHaveBeenCalledWith('2026-11-09')
+  })
+
+  it('off today: Next day and Back to today move forward', () => {
+    const onChange = renderNav('2026-11-08')
+    fireEvent.click(screen.getByRole('button', { name: /Next day/ }))
+    expect(onChange).toHaveBeenLastCalledWith('2026-11-09')
+    fireEvent.click(screen.getByRole('button', { name: 'Back to today' }))
+    expect(onChange).toHaveBeenLastCalledWith('2026-11-10')
+  })
+
+  it('has a date input labelled Day with max = today that picks a day', () => {
+    const onChange = renderNav('2026-11-10')
+    const input = screen.getByLabelText('Day')
+    expect(input).toHaveAttribute('type', 'date')
+    expect(input).toHaveAttribute('max', '2026-11-10')
+    expect(input).toHaveValue('2026-11-10')
+    fireEvent.change(input, { target: { value: '2026-11-03' } })
+    expect(onChange).toHaveBeenCalledWith('2026-11-03')
+  })
+
+  it('ignores a cleared or future date in the input', () => {
+    const onChange = renderNav('2026-11-10')
+    const input = screen.getByLabelText('Day')
+    fireEvent.change(input, { target: { value: '' } })
+    fireEvent.change(input, { target: { value: '2026-11-11' } })
+    expect(onChange).not.toHaveBeenCalled()
   })
 })
