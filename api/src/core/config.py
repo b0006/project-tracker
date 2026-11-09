@@ -15,6 +15,7 @@ from typing import Literal, Self
 from zoneinfo import ZoneInfo
 
 from pydantic import Field, field_validator, model_validator
+from pydantic_core import PydanticUseDefault
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Development-only signing key. Anyone who reads this repo can forge tokens signed with it.
@@ -247,6 +248,24 @@ class Settings(BaseSettings):
         value = value.strip()
         if value and value != "org" and not _HOOK_REPO_SCOPE_RE.fullmatch(value):
             raise ValueError("GITHUB_HOOK_SCOPE must be empty, 'org' or 'repo:<owner>/<name>'")
+        return value
+
+    @field_validator(
+        "TELEGRAM_API_BASE",
+        "TELEGRAM_DM_MIN_INTERVAL_SECONDS",
+        "TELEGRAM_DM_MAX_AGE",
+        "TELEGRAM_SENDS_PER_TICK",
+        "TELEGRAM_STEP_DEADLINE_SECONDS",
+        "TELEGRAM_TEXT_BUDGET",
+        mode="before",
+    )
+    @classmethod
+    def _blank_telegram_key_is_default(cls, value: object) -> object:
+        # deploy WR-05: `KEY=` (uncommented from .env.example as written) means "the default", so
+        # a blank line in the env file never stops the stack. `TELEGRAM_QUIET_HOURS=` keeps its
+        # documented meaning (quiet hours off), and `TELEGRAM_BOT_TOKEN=` means Telegram off.
+        if isinstance(value, str) and not value.strip():
+            raise PydanticUseDefault()
         return value
 
     @field_validator("TELEGRAM_DM_MAX_AGE", mode="before")

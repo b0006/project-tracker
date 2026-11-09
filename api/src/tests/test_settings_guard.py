@@ -354,3 +354,48 @@ def test_step_budgets_above_the_heartbeat_room_refuse_to_start(tmp_path):
         tmp_path, TELEGRAM_STEP_DEADLINE_SECONDS="25", OUTBOX_STEP_DEADLINE_SECONDS="15"
     )
     assert r.returncode == 0, r.stderr
+
+
+# ── a blank optional Telegram key is its default (deploy WR-05, IN-09) ─────────────────────
+
+_BLANKABLE_TELEGRAM_KEYS = (
+    "TELEGRAM_API_BASE",
+    "TELEGRAM_DM_MIN_INTERVAL_SECONDS",
+    "TELEGRAM_DM_MAX_AGE",
+    "TELEGRAM_SENDS_PER_TICK",
+    "TELEGRAM_STEP_DEADLINE_SECONDS",
+    "TELEGRAM_TEXT_BUDGET",
+)
+_PRINT_TUNING = (
+    "from src.core.config import settings as s; "
+    "print(s.TELEGRAM_API_BASE, s.TELEGRAM_DM_MIN_INTERVAL_SECONDS, "
+    "int(s.TELEGRAM_DM_MAX_AGE.total_seconds()), s.TELEGRAM_SENDS_PER_TICK, "
+    "s.TELEGRAM_STEP_DEADLINE_SECONDS, s.TELEGRAM_TEXT_BUDGET, repr(s.TELEGRAM_QUIET_HOURS))"
+)
+
+
+def test_blank_telegram_tuning_keys_take_their_defaults_in_production(tmp_path):
+    """`KEY=` uncommented from .env.example as written never stops the stack."""
+    blanks = {key: "" for key in _BLANKABLE_TELEGRAM_KEYS} | {"TELEGRAM_QUIET_HOURS": "  "}
+    r = _run(
+        ["-c", _PRINT_TUNING],
+        tmp_path,
+        ENVIRONMENT="production",
+        JWT_SECRET=LONG_SECRET,
+        TELEGRAM_BOT_TOKEN=FAKE_BOT_TOKEN,
+        **blanks,
+    )
+    assert r.returncode == 0, r.stderr
+    # A blank TELEGRAM_QUIET_HOURS keeps its documented meaning: quiet hours off.
+    assert r.stdout.split() == [
+        "https://api.telegram.org",
+        "60",
+        "21600",
+        "10",
+        "15.0",
+        "4000",
+        "''",
+    ]
+    for key in _BLANKABLE_TELEGRAM_KEYS:  # each one alone, with spaces
+        r = _run(["-c", _PRINT_TUNING], tmp_path, **{key: "   "})
+        assert r.returncode == 0, (key, r.stderr)
