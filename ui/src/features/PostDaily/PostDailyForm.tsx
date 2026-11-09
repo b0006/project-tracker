@@ -4,6 +4,7 @@ import type { TextAreaRef } from 'antd/es/input/TextArea'
 import {
   formatDayShort,
   formatTeamTime,
+  invalidateDailyReads,
   isAfterDueOnWeekday,
   teamToday,
   useGetMyDailyQuery,
@@ -12,6 +13,7 @@ import {
   type MyDailyResponse,
 } from '@/entities/Daily'
 import { errorMessage, getErrorCode, getErrorExtra, getErrorKeys } from '@/shared/api'
+import { useAppDispatch } from '@/shared/lib/hooks'
 
 const { Title, Text } = Typography
 
@@ -160,8 +162,11 @@ const StatusLine = ({
 interface FieldsProps {
   /** The latest `GET /daily/me` answer (refetched on focus and after every save). */
   daily: MyDailyResponse
-  /** Refetches `GET /daily/me` (Reload daily). */
-  refetch: () => Promise<MyDailyResponse>
+  /**
+   * Reloads every daily read (the `Daily` tag: this form, the day view, a history) and answers
+   * this form's fresh `GET /daily/me` (Reload daily, a new team day).
+   */
+  reload: () => Promise<MyDailyResponse>
 }
 
 /** How often the form checks the team clock (the due line, and a day that turned). */
@@ -175,7 +180,7 @@ const TICK_MS = 60_000
  * The day is not left to window focus: once a minute, and right before every save, the form
  * compares the team day (in the server's `tz`) with the loaded one and refetches when it turned.
  */
-const DailyFields = ({ daily, refetch }: FieldsProps) => {
+const DailyFields = ({ daily, reload: reloadDaily }: FieldsProps) => {
   const { message } = App.useApp()
   const { token } = theme.useToken()
   const screens = Grid.useBreakpoint()
@@ -192,16 +197,16 @@ const DailyFields = ({ daily, refetch }: FieldsProps) => {
   const [submitting, setSubmitting] = useState(false)
   const fieldRefs = useRef<Partial<Record<Field, TextAreaRef | null>>>({})
   const [now, setNow] = useState(() => Date.now())
-  // The latest refetch for the timer, which must not restart on every render.
-  const refetchRef = useRef(refetch)
+  // The latest reload for the timer, which must not restart on every render.
+  const reloadRef = useRef(reloadDaily)
   useEffect(() => {
-    refetchRef.current = refetch
+    reloadRef.current = reloadDaily
   })
   useEffect(() => {
     const id = setInterval(() => {
       setNow(Date.now())
       // Team midnight passed: refetch, and the new day lands through the branch below (U20).
-      if (teamToday(daily.tz) !== daily.day) void refetchRef.current().catch(() => undefined)
+      if (teamToday(daily.tz) !== daily.day) void reloadRef.current().catch(() => undefined)
     }, TICK_MS)
     return () => clearInterval(id)
   }, [daily.day, daily.tz])
@@ -270,7 +275,7 @@ const DailyFields = ({ daily, refetch }: FieldsProps) => {
       // text as today's daily. When the server still answers the same day, it decides: save.
       if (teamToday(daily.tz) !== daily.day) {
         try {
-          const fresh = await refetch()
+          const fresh = await reloadDaily()
           if (fresh.day !== daily.day) return
         } catch {
           // No answer: send the save; the server's stale_daily answer covers a new day.
@@ -313,10 +318,10 @@ const DailyFields = ({ daily, refetch }: FieldsProps) => {
         const next = teamToday(daily.tz)
         if (next > daily.day) {
           setRolledOver(next)
-          void refetch().catch(() => undefined)
+          void reloadDaily().catch(() => undefined)
         } else {
           try {
-            const fresh = await refetch()
+            const fresh = await reloadDaily()
             if (fresh.day === daily.day) setProblem(stale)
           } catch {
             setProblem(stale)
@@ -350,7 +355,7 @@ const DailyFields = ({ daily, refetch }: FieldsProps) => {
   const reload = async () => {
     setReloading(true)
     try {
-      const fresh = await refetch()
+      const fresh = await reloadDaily()
       setSeen(fresh)
       adopt(fresh)
     } catch (e) {
@@ -507,15 +512,21 @@ const DailyFields = ({ daily, refetch }: FieldsProps) => {
  */
 export const PostDailyForm = () => {
   // Refetched on focus too; the form's own clock catches a day that turns without one (U20).
+  const dispatch = useAppDispatch()
   const { data, isError, refetch } = useGetMyDailyQuery(undefined, {
     refetchOnFocus: true,
     refetchOnReconnect: true,
   })
+  // The tag refetches this form's query too; `refetch()` then waits for that same request.
+  const reload = () => {
+    dispatch(invalidateDailyReads())
+    return refetch().unwrap()
+  }
   return (
     <Card title="Your daily" style={{ maxWidth: 880 }}>
       {/* No form without the loaded post, so a save can never overwrite text it did not show. */}
       {data ? (
-        <DailyFields daily={data} refetch={() => refetch().unwrap()} />
+        <DailyFields daily={data} reload={reload} />
       ) : isError ? (
         <Alert
           type="error"

@@ -10,7 +10,8 @@ import { trackerApi } from '@/shared/api'
 //   posts. Those reads arrive in 05.4-13, 05.4-14 and 05.4-16 on the existing `team` and `reports`
 //   tags. Only a successful save does: a refused one (`daily_empty`, `unknown_ticket_keys`,
 //   `daily_too_long`, `stale_daily`) changed nothing, and the form reloads by itself where it
-//   needs to (Reload daily, a new day).
+//   needs to (Reload daily, a new day) through `invalidateDailyReads`, so the day view and a
+//   history refresh with it.
 trackerApi.enhanceEndpoints({
   endpoints: {
     getMyDaily: {
@@ -27,3 +28,10 @@ trackerApi.enhanceEndpoints({
     },
   },
 })
+
+/**
+ * The action that refetches every daily read on screen (the `Daily` tag: today's form, the day
+ * view, a history). The daily form dispatches it on Reload daily and on a new team day, where no
+ * save invalidated anything (a refused save changes nothing, so it invalidates nothing).
+ */
+export const invalidateDailyReads = () => trackerApi.util.invalidateTags(['Daily'])

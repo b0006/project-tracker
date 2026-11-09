@@ -5,7 +5,7 @@ import { Provider } from 'react-redux'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DailyPost, MyDailyResponse } from '@/entities/Daily'
 import { authReducer, setUser, type User } from '@/entities/User'
-import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
+import { clearAccessToken, rtkApi, setAccessToken, trackerApi } from '@/shared/api'
 import { PostDailyForm } from './PostDailyForm'
 
 class NoopResizeObserver {
@@ -500,6 +500,48 @@ describe('PostDailyForm: save problems keep the text', () => {
     await new Promise((r) => setTimeout(r, 50))
     expect(screen.queryByText(STALE)).not.toBeInTheDocument()
     expect(field('Help')).toHaveValue('bc')
+  })
+})
+
+describe('PostDailyForm: reloading refreshes every daily read', () => {
+  const dayViewGets = () => requests.filter((r) => r.method === 'GET' && r.path === '/daily')
+
+  it('refetches the day view too on Reload daily', async () => {
+    const { store } = renderForm(
+      [myDaily(post()), myDaily(post({ progress: 'Из MCP', revision: 5 }))],
+      [error(409, 'stale_daily', { revision: 5 })],
+    )
+    // The day view under the form (the Daily page's `GET /daily`).
+    act(() => {
+      store.dispatch(trackerApi.endpoints.getDailyDay.initiate({}))
+    })
+    await waitFor(() => expect(dayViewGets()).toHaveLength(1))
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Help' }), {
+      target: { value: 'x' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save daily' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Reload daily' }))
+    await waitFor(() => expect(field('Progress')).toHaveValue('Из MCP'))
+    await waitFor(() => expect(dayViewGets()).toHaveLength(2))
+    // One `GET /daily/me` for the reload: the tag's refetch and the form's are the same request.
+    expect(gets()).toHaveLength(2)
+  })
+
+  it('refetches the day view too when the team day turns before a save', async () => {
+    const nextDay = myDaily(null, { day: '2026-11-12', due_at: '2026-11-12T10:00:00Z' })
+    const { store } = renderForm([myDaily(post()), nextDay])
+    act(() => {
+      store.dispatch(trackerApi.endpoints.getDailyDay.initiate({}))
+    })
+    await waitFor(() => expect(dayViewGets()).toHaveLength(1))
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Help' }), {
+      target: { value: 'x' },
+    })
+    vi.setSystemTime(new Date('2026-11-11T21:30:00Z'))
+    fireEvent.click(screen.getByRole('button', { name: 'Save daily' }))
+    expect(await screen.findByText('A new day started.')).toBeInTheDocument()
+    await waitFor(() => expect(dayViewGets()).toHaveLength(2))
+    expect(puts()).toHaveLength(0)
   })
 })
 
