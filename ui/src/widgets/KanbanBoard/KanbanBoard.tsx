@@ -1,4 +1,6 @@
 import { App, Card, Dropdown, Select, Space, Tag, Tooltip, Typography, theme } from 'antd'
+import type { GlobalToken } from 'antd'
+import { WarningOutlined } from '@ant-design/icons'
 import { Link } from 'react-router-dom'
 import {
   DndContext,
@@ -28,6 +30,7 @@ import { useGetWipQuery, type Wip } from '@/entities/Wip'
 import { errorMessage, getErrorCode } from '@/shared/api'
 import { getRouteTicket } from '@/shared/const/router'
 import { PRIORITY_COLOR, STATUS_COLOR, TYPE_COLOR } from '@/shared/lib/tickets/display'
+import { plural } from '@/shared/lib/plural'
 import { useThemeContext } from '@/shared/lib/theme'
 import { useUsersById } from '@/shared/lib/tickets/useUsersById'
 import { UserAvatar } from '@/shared/ui/UserAvatar'
@@ -161,35 +164,107 @@ interface ColumnCounterProps {
   visible: number
   /** The `GET /wip` snapshot; undefined while it loads or when it failed (plain counts then). */
   wip: Wip | undefined
+  /** A roster name by user id; undefined for someone not on the roster. */
+  nameOf: (id: number) => string | undefined
 }
 
-// The counter next to a column's status tag (D-05, UI-SPEC §2). In review reads the server's
-// team-wide queue against its limit; every other header (and every header while /wip is missing)
-// shows the plain visible count. Only a counter with a tooltip is focusable; its aria-label carries
-// the tooltip's meaning, since role="img" makes screen readers read the label (the StuckTag pattern).
-function ColumnCounter({ status, visible, wip }: ColumnCounterProps) {
-  if (status === 'IN_REVIEW' && wip) {
-    const { count, limit } = wip.review
-    return (
-      <Tooltip title={`Review queue: ${count} of ${limit}.`} trigger={['hover', 'focus', 'click']}>
-        <span role="img" tabIndex={0} aria-label={`In review: ${count} of ${limit}.`}>
-          <Text type="secondary">{`${count} / ${limit}`}</Text>
-        </span>
-      </Tooltip>
-    )
+interface CounterState {
+  text: string
+  color: string
+  warn: boolean
+  /** Tooltip lines; the accessible name is the same sentences after the column label. */
+  lines: string[]
+  label: string
+}
+
+// The In review state (D-03, D-05): the team-wide queue against its limit, never the filtered
+// card count. Full (exactly at the limit) and over read differently: warning text, then red plus
+// an icon. A board that shows fewer cards than the queue says why.
+function reviewState(review: Wip['review'], visible: number, token: GlobalToken): CounterState {
+  const { count, limit } = review
+  let line = `Review queue: ${count} of ${limit}.`
+  let color = token.colorTextSecondary
+  let state = ''
+  if (review.over) {
+    line = `Review queue is over its limit (${count}/${limit}). Review first.`
+    color = token.colorError
+    state = ', over the limit'
+  } else if (review.full) {
+    line = `Review queue is full (${count}/${limit}). Review before starting new work.`
+    color = token.colorWarningText
+    state = ', full'
   }
-  return <Text type="secondary">{visible}</Text>
+  const extra =
+    visible < count ? [`Team-wide count. This board shows ${visible} with your filters.`] : []
+  return {
+    text: `${count} / ${limit}`,
+    color,
+    warn: review.over,
+    lines: [line, ...extra],
+    label: [`In review: ${count} of ${limit}${state}.`, ...extra].join(' '),
+  }
+}
+
+// The In progress state (D-05, U4): the visible card count, plus a warning naming only the
+// people over their limit, in the server's roster order. Nobody under the limit is named.
+function progressState(
+  people: Wip['people'],
+  visible: number,
+  nameOf: ColumnCounterProps['nameOf'],
+  token: GlobalToken,
+): CounterState | null {
+  const over = people.filter((p) => p.over)
+  if (over.length === 0) return null
+  const names = over.map((p) => `${nameOf(p.user_id) ?? 'a teammate'} ${p.count}/${p.limit}`)
+  const line = `Over WIP: ${names.join(', ')}.`
+  return {
+    text: String(visible),
+    color: token.colorError,
+    warn: true,
+    lines: [line],
+    label: `In progress: ${plural(visible, 'ticket')}. ${line}`,
+  }
+}
+
+// The counter next to a column's status tag (D-05, UI-SPEC §2). TODO and BLOCKED, and every
+// header while /wip is missing, show the plain visible count. Only a counter with a tooltip is
+// focusable; the tooltip opens on hover, focus and tap, and its meaning is in the aria-label
+// (role="img", the StuckTag pattern, so screen readers read the label). Icons are aria-hidden;
+// names render as React text only.
+function ColumnCounter({ status, visible, wip, nameOf }: ColumnCounterProps) {
+  const { token } = theme.useToken()
+  const state =
+    wip && status === 'IN_REVIEW'
+      ? reviewState(wip.review, visible, token)
+      : wip && status === 'IN_PROGRESS'
+        ? progressState(wip.people, visible, nameOf, token)
+        : null
+  if (!state) return <Text type="secondary">{visible}</Text>
+  return (
+    <Tooltip
+      title={state.lines.map((l) => <div key={l}>{l}</div>)}
+      trigger={['hover', 'focus', 'click']}
+    >
+      <span role="img" tabIndex={0} aria-label={state.label}>
+        <Space size={4}>
+          <Text style={{ color: state.color }}>{state.text}</Text>
+          {state.warn && <WarningOutlined aria-hidden="true" style={{ color: token.colorError }} />}
+        </Space>
+      </span>
+    </Tooltip>
+  )
 }
 
 interface ColumnProps {
   status: TicketStatus
   items: Ticket[]
   wip: Wip | undefined
+  nameOf: ColumnCounterProps['nameOf']
   columnHeaderBg: string
   children: React.ReactNode
 }
 
-function Column({ status, items, wip, columnHeaderBg, children }: ColumnProps) {
+function Column({ status, items, wip, nameOf, columnHeaderBg, children }: ColumnProps) {
   const { token } = theme.useToken()
   const { setNodeRef, isOver } = useDroppable({
     id: `column-${status}`,
@@ -211,7 +286,7 @@ function Column({ status, items, wip, columnHeaderBg, children }: ColumnProps) {
       <div style={{ padding: '8px 12px', background: columnHeaderBg, borderRadius: 6, marginBottom: 8 }}>
         <Space wrap size={4}>
           <Tag color={STATUS_COLOR[status]}>{status}</Tag>
-          <ColumnCounter status={status} visible={items.length} wip={wip} />
+          <ColumnCounter status={status} visible={items.length} wip={wip} nameOf={nameOf} />
         </Space>
       </div>
       <div ref={setNodeRef} style={dropStyle}>
@@ -229,7 +304,8 @@ export const KanbanBoard = ({ tickets }: Props) => {
   const [patchTicket] = usePatchTicketMutation()
   const { isDarkMode } = useThemeContext()
   const { data: me } = useMeQuery()
-  const { nameOf, colorOf } = useUsersById()
+  const { nameOf, colorOf, byId } = useUsersById()
+  const rosterName = (id: number) => byId.get(id)?.name
   const { current: currentCycle } = useCycleLabels()
   // The WIP snapshot drives the In progress / In review counters. Loading or failed reads as
   // undefined, so the headers fall back to the plain counts and the board shows no error.
@@ -306,6 +382,7 @@ export const KanbanBoard = ({ tickets }: Props) => {
             status={status}
             items={items}
             wip={status === 'IN_REVIEW' || status === 'IN_PROGRESS' ? wip : undefined}
+            nameOf={rosterName}
             columnHeaderBg={columnHeaderBg}
           >
             {items.map((t) => {
