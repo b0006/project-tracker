@@ -1,2 +1,55 @@
 BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//ulbi-project-group-12//tracker//EN
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:ulbi group 12
+REFRESH-INTERVAL;VALUE=DURATION:PT1H
+X-PUBLISHED-TTL:PT1H
+BEGIN:VEVENT
+UID:meeting-12-2026-11-12@ulbi.soadap.com
+DTSTAMP:20261109T101500Z
+DTSTART:20261112T170000Z
+DTEND:20261112T180000Z
+SEQUENCE:0
+SUMMARY:Еженедельный созвон группы 12: планир
+ ование недели\, разбор блокеров и демо го
+ товых задач
+DESCRIPTION:Повестка\n1. Статус по задачам\; кто 
+ что делает\, где застрял\n2. Демо: доска (http
+ s://ulbi.soadap.com/tickets?cycle=current)\, UL-42\n3. Вопросы\, е
+ сли есть\n\nПуть: C:\\work\\notes\n\nhttps://ulbi.soadap.com/me
+ etings?occ=12:2026-11-12
+URL:https://meet.example.com/abc-defg-hij
+LOCATION:https://meet.example.com/abc-defg-hij
+STATUS:CONFIRMED
+END:VEVENT
+BEGIN:VEVENT
+UID:meeting-12-2026-11-19@ulbi.soadap.com
+DTSTAMP:20261110T083000Z
+DTSTART:20261120T170000Z
+DTEND:20261120T180000Z
+SEQUENCE:2
+SUMMARY:Еженедельный созвон группы 12: планир
+ ование недели\, разбор блокеров и демо го
+ товых задач
+DESCRIPTION:Повестка\n1. Статус по задачам\; кто 
+ что делает\, где застрял\n2. Демо: доска (http
+ s://ulbi.soadap.com/tickets?cycle=current)\, UL-42\n3. Вопросы\, е
+ сли есть\n\nПуть: C:\\work\\notes\n\nhttps://ulbi.soadap.com/me
+ etings?occ=12:2026-11-19
+URL:https://meet.example.com/abc-defg-hij
+LOCATION:https://meet.example.com/abc-defg-hij
+STATUS:CONFIRMED
+END:VEVENT
+BEGIN:VEVENT
+UID:meeting-7-2026-11-13@ulbi.soadap.com
+DTSTAMP:20261109T101500Z
+DTSTART:20261113T160000Z
+DTEND:20261113T164500Z
+SEQUENCE:1
+SUMMARY:Cancelled: Retro
+DESCRIPTION:https://ulbi.soadap.com/meetings?occ=7:2026-11-13
+STATUS:CANCELLED
+END:VEVENT
 END:VCALENDAR

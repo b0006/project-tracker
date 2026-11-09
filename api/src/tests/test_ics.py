@@ -385,7 +385,7 @@ def test_fold(line: str) -> None:
 
 def test_fold_fills_lines_to_the_limit() -> None:
     physical = fold("SUMMARY:" + "x" * 200).split("\r\n")
-    assert [len(p) for p in physical] == [75, 75, 75, 2]
+    assert [len(p) for p in physical] == [75, 75, 60]  # 75 + 74 + 59 = 208
 
 
 # --- Plain text from Markdown --------------------------------------------------------------------
