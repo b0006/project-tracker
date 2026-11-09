@@ -161,6 +161,9 @@ describe('EditTicketTz: linking (D-10, D-14, U17-U20, Contract 6)', () => {
   let holdRenames: boolean
   let getReleases: (() => void)[]
   let renameReleases: (() => void)[]
+  // A teammate's write that lands on the server after the next PATCH commits, before the read
+  // that follows it.
+  let teammateAfterPatch: ((s: ReturnType<typeof withLinks>) => ReturnType<typeof withLinks>) | null
 
   const held = (releases: (() => void)[]) =>
     new Promise<void>((r) => {
@@ -175,6 +178,7 @@ describe('EditTicketTz: linking (D-10, D-14, U17-U20, Contract 6)', () => {
     holdRenames = false
     getReleases = []
     renameReleases = []
+    teammateAfterPatch = null
     fetchMock.mockReset()
     fetchMock.mockImplementation(async (input: unknown) => {
       const req = input as Request
@@ -186,6 +190,10 @@ describe('EditTicketTz: linking (D-10, D-14, U17-U20, Contract 6)', () => {
         if (body.tz_refs) server = { ...withLinks(body.tz_refs), title: server.title }
         if (body.title) server = { ...server, title: body.title }
         const answer = server
+        if (teammateAfterPatch) {
+          server = teammateAfterPatch(server)
+          teammateAfterPatch = null
+        }
         if (body.title && holdRenames) await held(renameReleases)
         return json(200, answer)
       }
@@ -260,6 +268,30 @@ describe('EditTicketTz: linking (D-10, D-14, U17-U20, Contract 6)', () => {
       '/tz',
     )
     expect(document.querySelector('.ant-message-notice')).toBeNull()
+  })
+
+  it("keeps the PATCH's own refetch when it read a teammate's change made after the PATCH (R2 WR-01)", async () => {
+    renderCard()
+    await screen.findByText('No ТЗ items linked yet.')
+    const gets = ticketGets
+    // A teammate links TZ-CHAT-04 over MCP right after this PATCH commits.
+    teammateAfterPatch = (s) => ({
+      ...withLinks([...s.tz_refs, 'TZ-CHAT-04']),
+      title: s.title,
+    })
+    await pick('TZ-CHAT-03')
+    await waitFor(() => expect(patches).toEqual([{ tz_refs: ['TZ-CHAT-03'] }]))
+    // The refetch the PATCH starts reads both links, and the card keeps them: the PATCH answer
+    // (one link) arrived before that read started, so it is older and does not go back.
+    await waitFor(() => expect(ticketGets).toBe(gets + 1))
+    await waitFor(() => expect(linked()).toEqual(['TZ-CHAT-03', 'TZ-CHAT-04']))
+    await act(async () => {})
+    expect(linked()).toEqual(['TZ-CHAT-03', 'TZ-CHAT-04'])
+    expect(ticketGets).toBe(gets + 1)
+    // So the next pick sends the teammate's link along instead of undoing it.
+    await pick('TZ-FE-01')
+    await waitFor(() => expect(patches).toHaveLength(2))
+    expect(patches[1]).toEqual({ tz_refs: ['TZ-CHAT-03', 'TZ-CHAT-04', 'TZ-FE-01'] })
   })
 
   it('a quick second pick, then a stale ticket refetch landing, then a third pick keeps all three (T-05.3-30)', async () => {

@@ -24,14 +24,23 @@ function toQuery(params: TicketListParams): Record<string, string | number> {
 /**
  * What this client knows about its own writes to one ticket, per store (keyed by the store's
  * dispatch, so test stores never share it): how many PATCHes started, the start number of the
- * answer the cache holds, how many answers were written, and the last one.
+ * answer the cache holds, that answer, and when it arrived (on `clock`).
  */
 interface TicketWrites {
   started: number
   writtenSeq: number
-  answers: number
   answer: Ticket | null
+  answerAt: number
 }
+
+/**
+ * One order for "a ticket read started" and "a PATCH answer arrived". A PATCH answer is stamped
+ * in `transformResponse`, before RTK Query dispatches its `fulfilled` action, so before that
+ * action's tag invalidation can start the refetch; a read is stamped when it starts. A read
+ * stamped after an answer was sent after the PATCH committed, so it read the server after it.
+ */
+let clock = 0
+const answeredAt = new WeakMap<Ticket, number>()
 
 const writesByStore = new WeakMap<object, Map<number, TicketWrites>>()
 
@@ -43,7 +52,7 @@ const writesOf = (store: object, id: number): TicketWrites => {
   }
   let writes = byId.get(id)
   if (!writes) {
-    writes = { started: 0, writtenSeq: 0, answers: 0, answer: null }
+    writes = { started: 0, writtenSeq: 0, answer: null, answerAt: 0 }
     byId.set(id, writes)
   }
   return writes
@@ -66,20 +75,23 @@ export const ticketApi = rtkApi.injectEndpoints({
     // (ТЗ links, assignees) are edited from the cached ticket, and a stale list there would undo
     // the last change on the next edit (ui-features CR-01). The answer goes back into the cache
     // in the same microtask turn (no input can come in between), and the PATCH's own invalidation,
-    // delayed until this read settled, then refetches the server's ticket.
+    // delayed until this read settled, then refetches the server's ticket. A read that started
+    // after the answer arrived (the PATCH's own refetch among them) is newer than the answer and
+    // stays, so a teammate's change it read is not dropped (R2 WR-01).
     getTicket: b.query<Ticket, number>({
       query: (id) => `/tickets/${id}`,
       providesTags: (_r, _e, id) => [{ type: 'Ticket', id }],
       async onQueryStarted(id, { dispatch, queryFulfilled }) {
         const writes = writesOf(dispatch, id)
-        const answersBefore = writes.answers
+        clock += 1
+        const startedAt = clock
         try {
           await queryFulfilled
         } catch {
           return
         }
-        const { answer } = writes
-        if (writes.answers !== answersBefore && answer !== null) {
+        const { answer, answerAt } = writes
+        if (answer !== null && answerAt > startedAt) {
           dispatch(ticketApi.util.updateQueryData('getTicket', id, () => answer))
         }
       },
@@ -116,6 +128,11 @@ export const ticketApi = rtkApi.injectEndpoints({
     // so start order is the only order the client has.
     patchTicket: b.mutation<Ticket, { id: number; patch: TicketPatchBody }>({
       query: ({ id, patch }) => ({ url: `/tickets/${id}`, method: 'PATCH', body: patch }),
+      transformResponse: (ticket: Ticket) => {
+        clock += 1
+        answeredAt.set(ticket, clock)
+        return ticket
+      },
       async onQueryStarted({ id }, { dispatch, queryFulfilled }) {
         const writes = writesOf(dispatch, id)
         writes.started += 1
@@ -124,8 +141,8 @@ export const ticketApi = rtkApi.injectEndpoints({
           const { data } = await queryFulfilled
           if (mine < writes.writtenSeq) return
           writes.writtenSeq = mine
-          writes.answers += 1
           writes.answer = data
+          writes.answerAt = answeredAt.get(data) ?? clock
           dispatch(ticketApi.util.updateQueryData('getTicket', id, () => data))
         } catch {
           // A failed PATCH writes nothing: the invalidation refetches the server's ticket.
