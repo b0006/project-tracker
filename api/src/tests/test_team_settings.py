@@ -6,7 +6,8 @@ them.
 from __future__ import annotations
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
+from sqlalchemy.exc import IntegrityError
 
 from src.core.db import SessionLocal
 from src.models import TeamSettingsChange, TeamSettingsOverride, User
@@ -389,3 +390,20 @@ async def test_history_keeps_the_last_twenty_newest_first_for_everyone(
     assert ids == sorted(ids, reverse=True)
     assert history[0]["new_value"] == 2  # the 22nd change: 1 + 21 % 20
     assert (await _settings(client, member_auth))["history"] == history
+
+
+# ── Task 3: the history is append-only on the test DB too (conftest mirrors the triggers) ──
+
+
+@pytest.mark.parametrize(
+    "sql",
+    ["UPDATE team_settings_changes SET new_value = 1", "DELETE FROM team_settings_changes"],
+)
+async def test_the_history_can_never_be_edited_or_deleted(client, lead_auth, sql):
+    await _ok(client, lead_auth, {"revision": 1, "wip": {"review_limit": 7}})
+    async with SessionLocal() as db:
+        with pytest.raises(IntegrityError, match="append-only"):
+            await db.execute(text(sql))
+        await db.rollback()
+    body = await _settings(client, lead_auth)
+    assert [(h["field"], h["new_value"]) for h in body["history"]] == [("wip_review_limit", 7)]

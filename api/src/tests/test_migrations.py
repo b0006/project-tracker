@@ -1311,6 +1311,103 @@ def test_roadmap_migration_downgrade_drops_only_the_roadmap_schema(db: Path):
     assert "phase_id" in _columns(db, "tickets")
 
 
+# ── Flow (5.4): the lead's WIP settings, overrides and their append-only history ─────
+# These tests use only HEAD and FLOW_PREV (read from `*_daily.py`); the later 5.4 plans extend
+# them and the three sets below in the same file.
+
+FLOW_TABLES = {"team_settings", "team_settings_overrides", "team_settings_changes"}
+FLOW_INDEXES = {"ix_team_settings_changes_changed_at"}
+_INSERT_CHANGE = (
+    "INSERT INTO team_settings_changes (field, old_value, new_value, changed_by, changed_at) "
+    "VALUES ('wip_review_limit', NULL, 7, 1, datetime('now'))"
+)
+_INSERT_OVERRIDE = (
+    "INSERT INTO team_settings_overrides (user_id, wip_person_limit, updated_at) "
+    "VALUES (1, ?, datetime('now'))"
+)
+
+
+def test_flow_migration_upgrade_keeps_rows_and_adds_the_flow_schema(db: Path):
+    _ok(db, "upgrade", FLOW_PREV)
+    _exec(db, (_INSERT_USER, ("andrew", "Andrew")), (_INSERT_TICKET, ("Kept ticket",)))
+    before = _q(db, "SELECT id, title, body_md, area, status, reporter_id FROM tickets")
+    triggers = _names(db, "trigger")
+
+    _ok(db, "upgrade", HEAD)
+
+    assert _version(db) == HEAD
+    assert _q(db, "SELECT id, title, body_md, area, status, reporter_id FROM tickets") == before
+    assert _names(db, "trigger") == triggers | FLOW_TRIGGERS
+    assert _names(db, "trigger") >= ALL_TRIGGERS | APPEND_ONLY_TRIGGERS | DOCS_TRIGGERS
+    assert _names(db, "table") >= FLOW_TABLES
+    assert _names(db, "index") >= FLOW_INDEXES
+    assert _q(db, "SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH 'Kept'") == [(1,)]
+    # The FTS triggers still fire: a ticket written after the upgrade is searchable.
+    _exec(db, (_INSERT_TICKET, ("Fresh flow ticket",)))
+    assert _q(db, "SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH 'Fresh'") == [(2,)]
+
+    # The one seeded row: every limit NULL (the env default), revision 1.
+    assert _q(
+        db,
+        "SELECT id, wip_person_limit, wip_blocked_extra, wip_review_limit, revision "
+        "FROM team_settings",
+    ) == [(1, None, None, None, 1)]
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        _exec(db, ("INSERT INTO team_settings (id, revision) VALUES (2, 1)", ()))
+    for column, bad in (
+        ("wip_person_limit", 6),
+        ("wip_person_limit", 0),
+        ("wip_blocked_extra", 4),
+        ("wip_blocked_extra", -1),
+        ("wip_review_limit", 21),
+        ("wip_review_limit", 0),
+    ):
+        with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+            _exec(db, (f"UPDATE team_settings SET {column} = ?", (bad,)))
+    _exec(db, ("UPDATE team_settings SET wip_person_limit = 5, wip_review_limit = 20", ()))
+    for bad in (0, 6):
+        with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+            _exec(db, (_INSERT_OVERRIDE, (bad,)))
+    _exec(db, (_INSERT_OVERRIDE, (3,)))
+
+    _exec(db, (_INSERT_CHANGE, ()))
+    with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+        _exec(db, ("UPDATE team_settings_changes SET new_value = 1", ()))
+    with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+        _exec(db, ("DELETE FROM team_settings_changes", ()))
+    assert _q(db, "SELECT field, old_value, new_value FROM team_settings_changes") == [
+        ("wip_review_limit", None, 7)
+    ]
+    table_sql = dict(_q(db, "SELECT name, sql FROM sqlite_master WHERE type = 'table'"))
+    assert "AUTOINCREMENT" in table_sql["team_settings_changes"]
+
+
+def test_flow_migration_downgrade_drops_only_the_flow_schema(db: Path):
+    _ok(db, "upgrade", HEAD)
+    _exec(
+        db,
+        (_INSERT_USER, ("andrew", "Andrew")),
+        (_INSERT_TICKET, ("Kept ticket",)),
+        (_INSERT_OVERRIDE, (2,)),
+        (_INSERT_CHANGE, ()),
+    )
+    triggers = _names(db, "trigger")
+
+    _ok(db, "downgrade", FLOW_PREV)
+
+    assert _version(db) == FLOW_PREV
+    assert not FLOW_TABLES & _names(db, "table")
+    assert not FLOW_INDEXES & _names(db, "index")
+    assert _names(db, "trigger") == triggers - FLOW_TRIGGERS
+    assert _q(db, "SELECT id, title FROM tickets") == [(1, "Kept ticket")]
+    assert _q(db, "SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH 'Kept'") == [(1,)]
+
+    _ok(db, "upgrade", HEAD)
+    assert _version(db) == HEAD
+    assert _names(db, "trigger") == triggers
+    assert _q(db, "SELECT id, revision FROM team_settings") == [(1, 1)]
+
+
 def test_check_and_single_head(db: Path):
     _ok(db, "upgrade", "head")
     r = _ok(db, "check")
