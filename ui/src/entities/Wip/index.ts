@@ -24,3 +24,5 @@ export {
 export { wipLimitsSentence } from './lib/wipLimitsSentence'
 export { WipHistoryPopover } from './ui/WipHistoryPopover'
 export { ReviewQueueAlert } from './ui/ReviewQueueAlert'
+export { OverWipTag } from './ui/OverWipTag'
+export { LimitOverrideTag } from './ui/LimitOverrideTag'

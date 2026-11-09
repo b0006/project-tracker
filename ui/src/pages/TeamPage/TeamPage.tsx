@@ -8,7 +8,7 @@ import {
   type TeamTicket,
 } from '@/entities/Team'
 import { selectUser } from '@/entities/User'
-import { ReviewQueueAlert } from '@/entities/Wip'
+import { ReviewQueueAlert, useGetTeamSettingsQuery } from '@/entities/Wip'
 import {
   PersonCard,
   SpecProgressPanel,
@@ -64,6 +64,15 @@ export const TeamPage = () => {
   // Take assigns the caller, so only my own card gets the button (U12). A successful take
   // invalidates the 'team' tag; a conflict refetches before the warning shows.
   const renderTake = (t: TeamTicket) => <TakeButton ticket={t} size="small" onConflict={refetch} />
+  // The limit N marker (D-01c): the same GET /team/settings cache entry WipLimitsControl reads, so
+  // RTK sends one request. Loading or failed settings mean no markers; the cards still render.
+  const { data: settings } = useGetTeamSettingsQuery()
+  const overrides = new Map((settings?.overrides ?? []).map((o) => [o.user_id, o.person_limit]))
+  const teamLimit = settings?.wip.person_limit
+  const personalLimitOf = (userId: number) => {
+    const limit = overrides.get(userId)
+    return limit != null && teamLimit != null ? { limit, teamLimit } : undefined
+  }
 
   let teamPart
   let stuckPart
@@ -117,6 +126,7 @@ export const TeamPage = () => {
                   today={status.today}
                   isMe={isMe}
                   renderTake={isMe ? renderTake : undefined}
+                  personalLimit={personalLimitOf(person.id)}
                 />
               </Col>
             )

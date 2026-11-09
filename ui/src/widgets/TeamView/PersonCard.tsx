@@ -3,6 +3,7 @@ import { Card, Flex, Tag, Typography, theme } from 'antd'
 import { CiTag, PrRow, PrStateTag, ReviewTag } from '@/entities/GitHub'
 import { StuckTag, type TeamPerson, type TeamTicket } from '@/entities/Team'
 import { TicketKeyLinks } from '@/entities/Ticket'
+import { LimitOverrideTag, OverWipTag } from '@/entities/Wip'
 import { formatTeamDay } from '@/shared/lib/formatTeamDay'
 import { UserAvatar } from '@/shared/ui/UserAvatar'
 import { TeamTicketRow } from './TeamTicketRow'
@@ -16,6 +17,11 @@ interface Props {
   isMe: boolean
   /** The page passes a Take button for the current user's own card only (U12). */
   renderTake?: (ticket: TeamTicket) => ReactNode
+  /**
+   * The person's personal WIP limit when a lead set one (D-01c), with the team per-person limit
+   * for the tooltip. The page maps `GET /team/settings` overrides by user id; absent → no marker.
+   */
+  personalLimit?: { limit: number; teamLimit: number }
 }
 
 const ELLIPSIS: CSSProperties = {
@@ -50,8 +56,11 @@ const GROUPS = [
  * Open PRs (D-26, U10) come after Blocked, in the server's order, only when there are any: the
  * PRs hanging off this person's work, each with its tickets' keys and only the tags that need
  * action (`Changes requested`, `CI failing`). Never a count of them.
+ * After You / Free, the name row carries `Over WIP · n/m` while the person is over their WIP limit
+ * and `limit N` when a lead set them a personal limit (Phase 5.4 D-07, D-01c, U10). Neither stops
+ * anything: Take stays as it is.
  */
-export const PersonCard = ({ person, today, isMe, renderTake }: Props) => {
+export const PersonCard = ({ person, today, isMe, renderTake, personalLimit }: Props) => {
   const { token } = theme.useToken()
   const label: CSSProperties = { fontSize: token.fontSizeSM }
   const openPrs = person.open_prs ?? []
@@ -63,7 +72,10 @@ export const PersonCard = ({ person, today, isMe, renderTake }: Props) => {
           <Flex align="center" gap={8} style={{ flex: '1 1 160px', minWidth: 0 }}>
             <UserAvatar name={person.name} color={person.avatar_color} />
             <Flex vertical style={{ minWidth: 0 }}>
-              <Flex align="center" gap={4} style={{ minWidth: 0 }}>
+              {/* The tags wrap under a long name, which ellipsizes (UI-SPEC §4). Over WIP shows only
+                  while over, so nobody within the limit gets a count (D-07); `wip` is
+                  optional-chained for a server before 5.4. */}
+              <Flex align="center" gap={4} wrap style={{ minWidth: 0 }}>
                 <Text strong title={person.name} style={ELLIPSIS}>
                   {person.name}
                 </Text>
@@ -72,6 +84,10 @@ export const PersonCard = ({ person, today, isMe, renderTake }: Props) => {
                   <Tag color="lime" variant="outlined" style={{ marginInlineEnd: 0 }}>
                     Free
                   </Tag>
+                )}
+                {person.wip?.over && <OverWipTag count={person.wip.count} limit={person.wip.limit} />}
+                {personalLimit && (
+                  <LimitOverrideTag limit={personalLimit.limit} teamLimit={personalLimit.teamLimit} />
                 )}
               </Flex>
               <Text type="secondary" title={`@${person.username}`} style={ELLIPSIS}>
