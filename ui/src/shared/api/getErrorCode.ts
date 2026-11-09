@@ -168,6 +168,8 @@ const ERROR_COPY: Record<string, string> = {
   daily_empty: 'Write at least one of Progress, Blocker or Help.',
   daily_too_long: 'Each section of a daily can have up to 2,000 characters.',
   invalid_day: 'Pick a day up to today, like 2026-11-10.',
+  // Time zones (Phase 7, D-35). Shown under the zone field of the form that sent it.
+  invalid_timezone: 'Pick a time zone from the list.',
 }
 
 // Field name in a 422 `loc` → the domain code the service would have returned for it.
@@ -176,6 +178,8 @@ const VALIDATION_FIELD_CODE: Record<string, string> = {
   email: 'email_invalid',
   telegram_handle: 'telegram_invalid',
   github_login: 'github_login_invalid',
+  // A schema 422 on the registration or profile body's zone reads like the service's code.
+  timezone: 'invalid_timezone',
 }
 
 // The new-password fields (change password, registration and login bodies): a length 422 says
