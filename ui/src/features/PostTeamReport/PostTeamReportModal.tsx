@@ -103,6 +103,10 @@ export const PostTeamReportModal = ({
   const [confirming, setConfirming] = useState(false)
   // A confirm answered 409 already_posted: the modal stays open with the Alert (Contract 4).
   const [conflict, setConflict] = useState<PostedBy | null>(null)
+  // A confirm answered 409 report_changed and the new preview is on its way: this preview's
+  // fingerprint is known stale, so OK stays off until the re-keyed modal replaces this one
+  // (review round 2 IN-04). A failed refresh closes the modal instead.
+  const [refreshing, setRefreshing] = useState(false)
 
   const parts = preview.parts ?? []
   const n = parts.length
@@ -113,7 +117,7 @@ export const PostTeamReportModal = ({
   // `confirmLoading` keeps OK loading until the confirm lands (a plain Modal ignores what onOk
   // returns); the ref above stops a second press before that renders.
   const confirm = async () => {
-    if (inFlight.current || posted || n === 0) return
+    if (inFlight.current || refreshing || posted || n === 0) return
     inFlight.current = true
     setConfirming(true)
     try {
@@ -145,6 +149,7 @@ export const PostTeamReportModal = ({
       if (code === 'report_changed') {
         // The modal stays open: the new preview replaces this one, and the lead reviews again.
         message.warning(errorMessage(code))
+        setRefreshing(true)
         onReportChanged()
         return
       }
@@ -168,7 +173,7 @@ export const PostTeamReportModal = ({
       }
       okText={n > 1 ? `Post ${n} messages` : 'Post report'}
       cancelText="Cancel"
-      okButtonProps={{ disabled: posted !== null || n === 0 }}
+      okButtonProps={{ disabled: refreshing || posted !== null || n === 0 }}
       confirmLoading={confirming}
       onOk={confirm}
       // AntD 6 ignores Esc, the mask and Cancel while confirmLoading is set: the confirm's own end

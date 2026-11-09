@@ -471,6 +471,36 @@ describe('PostTeamReportButton: the confirm', () => {
     expect(confirms().map((r) => r.body?.text_sha256)).toEqual([SHA, 'b'.repeat(64)])
   })
 
+  it('after 409 report_changed, OK stays off until the new preview replaces the stale one', async () => {
+    let refresh: (r: Response) => void = () => {}
+    let previews = 0
+    onPost = (body) => {
+      if (body?.confirm) return json(409, { detail: 'The report changed.', code: 'report_changed' })
+      previews += 1
+      if (previews === 1) return undefined
+      return new Promise<Response>((resolve) => (refresh = resolve))
+    }
+    renderButton()
+    fireEvent.click(postButton())
+    await dialog()
+    fireEvent.click(okButton('Post 2 messages'))
+    await expectToast('The report changed since the preview. Review it again.')
+    await waitFor(() => expect(posts().filter((r) => !r.body?.confirm)).toHaveLength(2))
+
+    // The stale preview's OK is off while the refresh is on the wire: no second 409.
+    const stale = within(screen.getByRole('dialog')).getByRole('button', { name: 'Post 2 messages' })
+    await waitFor(() => expect(stale).toBeDisabled())
+    fireEvent.click(stale)
+    expect(confirms()).toHaveLength(1)
+
+    refresh(json(200, preview({ text_sha256: 'b'.repeat(64) })))
+    // The re-keyed modal is a new one, with a live OK (the stale button is gone with the old one).
+    await waitFor(() =>
+      expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Post 2 messages' })).toBeEnabled(),
+    )
+    expect(stale).not.toBeInTheDocument()
+  })
+
   // AntD 6 ignores Esc, the mask and Cancel while `confirmLoading` is set, so the confirm's own
   // end decides (Contract 4: "the confirm's own end applies").
   it('Esc while the confirm is on the wire changes nothing; the post lands, closes and is reported', async () => {
