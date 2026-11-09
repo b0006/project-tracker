@@ -382,6 +382,9 @@ describe('PersonCard: the daily line (D-11, D-13, UI-SPEC U11)', () => {
     const check = line.querySelector('.anticon-check-circle') as HTMLElement
     expect(check).not.toBeNull()
     expect(check).toHaveStyle({ color: token.colorSuccess })
+    // Hidden from screen readers (UI-SPEC §12): the line reads "Daily · posted 10:42".
+    expect(check).toHaveAttribute('aria-hidden', 'true')
+    expect(within(line).queryByRole('img')).not.toBeInTheDocument()
     expect(line).toHaveStyle({ fontSize: `${token.fontSizeSM}px` })
   })
 

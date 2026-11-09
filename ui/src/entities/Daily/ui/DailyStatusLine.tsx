@@ -34,7 +34,7 @@ export const DailyStatusLine = ({ userId, daily, tz, day, dueAt }: Props) => {
   if (daily.posted && daily.posted_at) {
     return (
       <Text data-daily-line="posted" style={{ ...base, color: token.colorText }}>
-        <CheckCircleFilled style={{ color: token.colorSuccess }} /> Daily ·{' '}
+        <CheckCircleFilled aria-hidden style={{ color: token.colorSuccess }} /> Daily ·{' '}
         <Link to={`${getRouteDaily()}#daily-${userId}`}>
           posted {formatTeamTime(daily.posted_at, tz)}
         </Link>

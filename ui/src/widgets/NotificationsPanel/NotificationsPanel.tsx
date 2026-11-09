@@ -154,7 +154,7 @@ export const NotificationsPanel = ({ open, onClose }: Props) => {
                 ) : n.reason === 'daily_reminder' ? (
                   // The 13:00 daily reminder (D-16, U32): a Daily tag, and the click opens /daily.
                   <span>
-                    <Tag icon={<CarryOutOutlined />}>Daily</Tag>
+                    <Tag icon={<CarryOutOutlined aria-hidden />}>Daily</Tag>
                     <Text>{DAILY_REMINDER_TEXT}</Text>
                   </span>
                 ) : (

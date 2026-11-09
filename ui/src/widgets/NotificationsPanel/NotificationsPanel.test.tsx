@@ -351,7 +351,11 @@ describe('NotificationsPanel: the 13:00 daily reminder (D-16, U32)', () => {
     renderPanel()
     const sentence = await screen.findByText(DAILY_TEXT)
     expect(screen.getByText('Daily').closest('.ant-tag')).not.toBeNull()
-    expect(screen.getByRole('img', { name: 'carry-out' })).toBeInTheDocument()
+    // The icon is there but hidden from screen readers (UI-SPEC §12).
+    const icon = document.querySelector('.anticon-carry-out') as HTMLElement
+    expect(icon).not.toBeNull()
+    expect(icon).toHaveAttribute('aria-hidden', 'true')
+    expect(screen.queryByRole('img', { name: 'carry-out' })).not.toBeInTheDocument()
     // The ticket row is unchanged next to it.
     expect(screen.getByText('added it to 2026-W46')).toBeInTheDocument()
 
