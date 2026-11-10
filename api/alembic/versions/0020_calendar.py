@@ -32,6 +32,11 @@ D-01, D-36 (CONTEXT of Phase 7).
   (user_id, meeting_id, occurrence_date, kind, variant) is new (uq_meeting_notices_key, INSERT
   … ON CONFLICT DO NOTHING in the job's transaction); `prune` drops rows older than 30 days
   (ix_meeting_notices_created_at). AUTOINCREMENT; both FKs cascade.
+- outbound_telegram.expires_at and outbound_telegram.quiet_bypass (D-22, D-24, A7): a meeting
+  DM's row carries the occurrence's start as `expires_at` (UTC, NULL = no expiry; the claim
+  fails a pending row `expired` once it passed) and `quiet_bypass` (BOOLEAN NOT NULL DEFAULT
+  false, so queued rows keep the quiet hours) for the 15-minute reminder that may cross the
+  quiet hours. Plain in-place ADD COLUMN, no rebuild.
 - notifications (D-21): rebuilt once, last in `upgrade()` and first in `downgrade()`: the
   event-or-reminder CHECK gains the five meeting reasons (`_CHECK_CALENDAR`), plus nullable
   `meeting_id` (fk_notifications_meeting_id_meetings, ON DELETE SET NULL) and `payload_json`.
@@ -245,6 +250,25 @@ def _meeting_prefs_down() -> None:
         op.drop_column("users", column)
 
 
+# --- outbound_telegram meeting DM columns (D-22, D-24, A7) -------------------------------
+
+
+def _telegram_columns_up() -> None:
+    # outbound_telegram is not an FTS table: plain in-place ADD COLUMN, no batch rebuild.
+    op.add_column(
+        "outbound_telegram", sa.Column("expires_at", sa.DateTime(timezone=True), nullable=True)
+    )
+    op.add_column(
+        "outbound_telegram",
+        sa.Column("quiet_bypass", sa.Boolean(), nullable=False, server_default=sa.false()),
+    )
+
+
+def _telegram_columns_down() -> None:
+    op.drop_column("outbound_telegram", "quiet_bypass")
+    op.drop_column("outbound_telegram", "expires_at")
+
+
 # --- the meeting_notify job's cursors and ledger (D-20, A4, A5) ----------------------------
 
 
@@ -402,6 +426,7 @@ def upgrade() -> None:
     _meetings_up()
     _meeting_prefs_up()
     _notify_tables_up()
+    _telegram_columns_up()
     # Last: the FK needs `meetings`. Later sections go before this line.
     _notifications_up()
 
@@ -409,6 +434,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     # First: the FK names `meetings`. Later sections go after this line.
     _notifications_down()
+    _telegram_columns_down()
     _notify_tables_down()
     _meeting_prefs_down()
     _meetings_down()

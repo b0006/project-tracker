@@ -20,6 +20,12 @@ becomes a DM when:
   `expired`, and so does a team part due for more than `TEAM_PART_MAX_AGE` (24 h), so turning
   Telegram back on sends nothing old (deploy WR-03).
 
+Meeting notices (Phase 7, D-22, D-24, A7): a meeting DM's row carries `expires_at`, the
+occurrence's start. A notice whose start has passed is not queued, and the claim fails a pending
+row `expired` once its start has come. The 15-minute reminder of a user with
+`meeting_15m_quiet_bypass` on is queued with `quiet_bypass`: due as soon as the interval allows,
+and the claim sends it during the quiet window while that user's other due rows stay held.
+
 A new row is due at `dm_not_before`: now, or the user's last sent DM plus
 `TELEGRAM_DM_MIN_INTERVAL_SECONDS` (D-10), moved to the end of the quiet hours
 (`TELEGRAM_QUIET_HOURS` in `TEAM_TZ`, `quiet_end`) when it falls inside them (D-11). So notices
@@ -350,15 +356,33 @@ async def _last_dm_sent(db: AsyncSession, user_id: int) -> datetime | None:
     return _aware(value) if value is not None else None
 
 
-async def dm_not_before(db: AsyncSession, *, user_id: int, now: datetime) -> datetime:
-    """When a DM to `user_id` may go out at the earliest: `now`, or the user's last sent DM
-    plus `TELEGRAM_DM_MIN_INTERVAL_SECONDS` (D-10), and if that instant falls inside the quiet
-    hours, the window's end (D-11). Rows that wait join the next digest."""
+async def dm_interval_due(db: AsyncSession, *, user_id: int, now: datetime) -> datetime:
+    """`now`, or the user's last sent DM plus `TELEGRAM_DM_MIN_INTERVAL_SECONDS` (D-10): when a
+    DM may go out by the interval alone. A `quiet_bypass` row (D-24) is due then."""
     due = now
     last = await _last_dm_sent(db, user_id)
     if last is not None:
         due = max(due, last + timedelta(seconds=settings.TELEGRAM_DM_MIN_INTERVAL_SECONDS))
+    return due
+
+
+async def dm_not_before(db: AsyncSession, *, user_id: int, now: datetime) -> datetime:
+    """When a DM to `user_id` may go out at the earliest: `dm_interval_due`, and if that instant
+    falls inside the quiet hours, the window's end (D-11). Rows that wait join the next
+    digest."""
+    due = await dm_interval_due(db, user_id=user_id, now=now)
     return _quiet_end(due) or due
+
+
+def quiet_bypass(note: Notification, user: User) -> bool:
+    """The 15-minute meeting reminder of a user who let it through the quiet hours (D-24,
+    `users.meeting_15m_quiet_bypass`, D-23). Only that reminder: no other notice ever does."""
+    payload = note.payload_json if isinstance(note.payload_json, dict) else {}
+    return (
+        note.reason == "meeting_reminder"
+        and payload.get("lead") == "15m"
+        and bool(user.meeting_15m_quiet_bypass)
+    )
 
 
 async def fanout(db: AsyncSession, *, now: datetime, enabled: bool) -> int:
@@ -415,10 +439,21 @@ async def _fan_out_one(
     """The `dm` row for one notice, when it is one (1), else 0. Only flushes."""
     if not (wants_dm(note, event) and may_get_dms(user) and _aware(note.created_at) > oldest):
         return 0
+    # A meeting DM expires at the occurrence's start (D-22, A7): one whose start has passed is
+    # never queued, and the claim fails a queued one once it has.
+    expires_at = meeting_start(note) if note.reason in MEETING_REASONS else None
+    if expires_at is not None and expires_at <= now:
+        return 0
+    bypass = quiet_bypass(note, user)
     item = await dm_input(db, note, event, now=now)
     body = dm_line(item, base_url=settings.PUBLIC_UI_URL)
-    if user.id not in due_at:
-        due_at[user.id] = await dm_not_before(db, user_id=user.id, now=now)
+    if bypass:
+        # D-24: due as soon as the interval allows, never moved to the quiet end.
+        not_before = await dm_interval_due(db, user_id=user.id, now=now)
+    else:
+        if user.id not in due_at:
+            due_at[user.id] = await dm_not_before(db, user_id=user.id, now=now)
+        not_before = due_at[user.id]
     result = await db.execute(
         sqlite_insert(OutboundTelegram)
         .values(
@@ -429,8 +464,10 @@ async def _fan_out_one(
             body_html=body,
             status="pending",
             attempts=0,
-            not_before=due_at[user.id],
+            not_before=not_before,
             created_at=now,
+            expires_at=expires_at,
+            quiet_bypass=bypass,
         )
         .on_conflict_do_nothing(index_elements=["dedupe_key"])
     )
@@ -487,10 +524,19 @@ async def _skip_pending(db: AsyncSession, user_id: int | None, *, error: str) ->
 async def _expire_dms(db: AsyncSession, *, now: datetime) -> None:
     """Due `dm` rows that became due more than `TELEGRAM_DM_MAX_AGE` ago fail `expired`, body
     nulled (deploy WR-03): after Telegram was off or down for hours, nothing old is sent. A row
-    held for the night is due at the window's end, so the hold itself never expires it."""
+    held for the night is due at the window's end, so the hold itself never expires it. A
+    pending meeting DM whose `expires_at` (the occurrence's start) has come fails `expired` too,
+    due or still held (D-22, A7): nothing about a call that already started is sent."""
+    stale = _due_dm(now) & (OutboundTelegram.not_before < now - settings.TELEGRAM_DM_MAX_AGE)
+    started = (
+        (OutboundTelegram.kind == "dm")
+        & (OutboundTelegram.status == "pending")
+        & OutboundTelegram.expires_at.is_not(None)
+        & (OutboundTelegram.expires_at <= now)
+    )
     await db.execute(
         update(OutboundTelegram)
-        .where(_due_dm(now) & (OutboundTelegram.not_before < now - settings.TELEGRAM_DM_MAX_AGE))
+        .where(stale | started)
         .values(status="failed", body_html=None, lease_until=None, last_error=EXPIRED)
     )
 
@@ -516,21 +562,40 @@ async def claim_next_dm(db: AsyncSession, *, now: datetime) -> DmClaim | None:
             continue
         assert user is not None and user.telegram_chat_id is not None
         # Re-check the interval and the quiet hours (D-10, D-11): a retry or a row queued
-        # before the last DM went out may be due now but must still wait.
-        hold = await dm_not_before(db, user_id=user.id, now=now)
-        if hold > now:
+        # before the last DM went out may be due now but must still wait. The two holds are
+        # apart (D-24): a `quiet_bypass` row waits for the interval only, so when only the
+        # quiet window holds, that user's due bypass rows go alone (one digest of those) and
+        # the rest wait for the window's end.
+        mine = _due_dm(now) & (OutboundTelegram.user_id == user.id)
+        interval_due = await dm_interval_due(db, user_id=user.id, now=now)
+        quiet = _quiet_end(interval_due)
+        hold = quiet or interval_due
+        if interval_due > now:
             await db.execute(
                 update(OutboundTelegram)
-                .where(_due_dm(now) & (OutboundTelegram.user_id == user.id))
+                .where(mine & OutboundTelegram.quiet_bypass.is_(True))
+                .values(not_before=interval_due)
+            )
+            await db.execute(
+                update(OutboundTelegram)
+                .where(mine & OutboundTelegram.quiet_bypass.is_(False))
                 .values(not_before=hold)
             )
             await db.flush()
             continue
+        if quiet is not None:
+            await db.execute(
+                update(OutboundTelegram)
+                .where(mine & OutboundTelegram.quiet_bypass.is_(False))
+                .values(not_before=quiet)
+            )
+            await db.flush()
+            mine = mine & OutboundTelegram.quiet_bypass.is_(True)
         rows = (
             (
                 await db.execute(
                     select(OutboundTelegram)
-                    .where(_due_dm(now) & (OutboundTelegram.user_id == user.id))
+                    .where(mine)
                     .order_by(OutboundTelegram.id)
                     .limit(CLAIM_MAX_ROWS)
                 )
@@ -538,6 +603,8 @@ async def claim_next_dm(db: AsyncSession, *, now: datetime) -> DmClaim | None:
             .scalars()
             .all()
         )
+        if not rows:
+            continue
         for row in rows:
             row.status = "sending"
             row.lease_until = now + CLAIM_LEASE

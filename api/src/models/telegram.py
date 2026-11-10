@@ -19,6 +19,7 @@ state row at claim time) and never leave the server. A `dm` body is nulled at it
 outcome; a team part keeps its body until it is sent, so a re-post re-sends the stored split
 (outbox WR-04). `last_error` is a short code, never a token or a response body.
 `notification_id` is a plain integer with no FK (A2: nothing references notifications).
+Migration 0020 adds `expires_at` and `quiet_bypass` for the meeting DMs (Phase 7, D-22, D-24).
 
 Every timestamp is `UTCDateTime`. Constraint and index names match migration 0017 exactly, so
 `alembic check` stays clean.
@@ -30,6 +31,7 @@ from datetime import UTC, datetime
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     ForeignKey,
     Index,
@@ -37,6 +39,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -146,6 +149,14 @@ class OutboundTelegram(Base):
     # (outbox HI-02); a part of another generation is never sent.
     binding_gen: Mapped[int | None] = mapped_column(Integer, nullable=True)
     chat_title: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # A meeting DM (Phase 7, D-22, A7): never sent at or after this instant, the occurrence's
+    # start (the claim fails it `expired`); NULL = no expiry (every other row).
+    expires_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    # The 15-minute meeting reminder of a user with `meeting_15m_quiet_bypass` on (D-24): the
+    # quiet hours do not hold it (the per-chat interval still does).
+    quiet_bypass: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
 
     __table_args__ = (
         CheckConstraint("kind IN ('dm', 'team_report')", name="ck_outbound_telegram_kind"),
