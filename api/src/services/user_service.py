@@ -360,7 +360,8 @@ async def reset_password(db: AsyncSession, *, actor: Actor, user_id: int) -> tup
     The Telegram binding goes too (core HI-01): the user's unused Telegram tokens of both
     purposes are superseded and the bound chat is unlinked (`reason` `reset`), so whoever held
     the account keeps no DM channel, no pending bind and, for a lead, no lead-grade Telegram
-    identity that could bind the team chat. The user connects Telegram again from Settings."""
+    identity that could bind the team chat. The user connects Telegram again from Settings. The
+    calendar feed is deleted (D-26), so its URL stays dead after the user sets a password."""
     require_lead(actor)
     target = await db.get(User, user_id)
     if target is None:
@@ -385,6 +386,11 @@ async def reset_password(db: AsyncSession, *, actor: Actor, user_id: int) -> tup
     # A reset evicts whoever had the account: no Telegram channel or pending bind survives it.
     await telegram_service.supersede_tokens(db, user_id=target.id, now=now)
     await telegram_service.unlink_user(db, user_id=target.id, now=now, reason="reset")
+    # D-26: the calendar feed URL is a credential too; it dies with the reset and is not
+    # restored when the user sets a password (they create a new link in Settings).
+    from . import calendar_feed_service  # here: it loads meeting_service, kept off this import
+
+    await calendar_feed_service.revoke_for_user(db, user_id=target.id)
     # A team chat this account bound stays bound (R2-IN-08, a decision): it is the team's chat,
     # not the account's; every lead sees its title on the Team chat line, and a post needs a
     # confirm that names it, so a chat an intruder bound is seen and disconnected, not posted to.
@@ -414,8 +420,8 @@ async def _ensure_not_last_active_lead(db: AsyncSession, target: User) -> None:
 async def deactivate_user(db: AsyncSession, *, actor: Actor, user_id: int) -> User:
     """Lead-only. Blocks sign-in, JWTs (token_version bump) and API tokens (is_active), and keeps
     every row the user ever touched. Cancels the user's unused `login`, `lead_login` and
-    `verify_email` links (CR-01) and supersedes their unused Telegram tokens (A21), so a
-    reactivation never revives a link issued before it."""
+    `verify_email` links (CR-01), supersedes their unused Telegram tokens (A21) and deletes their
+    calendar feed (D-26), so a reactivation never revives a link issued before it."""
     require_lead(actor)
     target = await db.get(User, user_id)
     if target is None:
@@ -431,6 +437,10 @@ async def deactivate_user(db: AsyncSession, *, actor: Actor, user_id: int) -> Us
     # A21: the unused Telegram link and team-chat tokens die too. The binding itself is kept;
     # the fan-out and the sender skip inactive users.
     await telegram_service.supersede_tokens(db, user_id=target.id, now=now)
+    # D-26: the calendar feed is deleted, so a reactivation does not revive its URL.
+    from . import calendar_feed_service  # here: it loads meeting_service, kept off this import
+
+    await calendar_feed_service.revoke_for_user(db, user_id=target.id)
     await db.flush()
     return target
 
