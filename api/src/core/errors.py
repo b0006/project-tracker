@@ -16,7 +16,12 @@ Do not rename them. Codes in use:
   current one), phase_num_taken (a roadmap phase created with a number another phase holds),
   stale_phase (a phase edited with an old `revision`; the REST body adds `revision`, the current
   one), phase_has_tickets (a phase deleted while tickets still reference it; the REST body adds
-  `count`)
+  `count`); the meeting codes of `meeting_service` (D-35): stale_meeting (a meeting edited with
+  an old `revision`; the REST body adds `revision`, the current one), meeting_cancelled (a write
+  on a cancelled series other than a restore), occurrence_past (an exception for an occurrence
+  that has started, or an answer for one that has ended), not_an_attendee (a lead who sees a
+  meeting answers for it without being invited), notes_template_missing (Create notes while the
+  Docs page `meetings/template` is missing)
 - 400: username_invalid, invalid_current_password, password_too_short, password_matches_username,
   password_reused, cannot_deactivate_self, cannot_reset_self, role_invalid, invalid_delivery (a
   signed GitHub webhook without valid X-GitHub-Delivery / X-GitHub-Event headers or without a
@@ -75,8 +80,12 @@ Do not rename them. Codes in use:
   invited; the REST body adds `ids`, the refused ids, empty for a count or shape error),
   invalid_call_url (not an https:// link with a host, over 500 characters, or with whitespace or
   control characters), meeting_too_long (the agenda over 10,000 characters; the REST body adds
-  `field`), unknown_doc (a `doc_path` naming no Docs page the organizer can see); a malformed
-  `start_local` is invalid_input with `field: "start_local"`
+  `field`), unknown_doc (a `doc_path` naming no Docs page the organizer can see),
+  unknown_occurrence (a date that is not one of the meeting's occurrences),
+  invalid_occurrence_move (a move into the past or onto another occurrence's start),
+  invalid_rsvp (an answer that is not going / maybe / cant, or a reason that is not text or over
+  300 characters), and revision_required also for a meeting edit without its `revision`; a
+  malformed `start_local` is invalid_input with `field: "start_local"`
 
 `extra` (ADR 0015) carries additive fields for one error, such as `keys`. The REST handler merges
 it into the body without ever overriding `detail` or `code`; MCP shows only `detail`, so anything

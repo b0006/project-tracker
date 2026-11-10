@@ -81,7 +81,7 @@ The api image runs three ways (`deploy/compose.yml`):
 
 - **`migrate`** runs `alembic upgrade head` and exits. The api and the worker start only after it exits 0 (`service_completed_successfully`). Compose v5.6.1 stops the old api, worker and ui *before* it starts `migrate` inside `up`, so `remote-install.sh` does not let `up` do the migration: after the snapshot it runs `compose run --rm --no-deps migrate` on its own, **while the old release keeps serving**. If that fails, the script prints the last 60 lines of its output and stops; nothing was replaced and the old release keeps running (on whatever revisions did apply: each revision is its own transaction). After it exited 0 the script switches `current` and `release.env` to the new release (see "Deploy checks, in order") and, still with the old containers serving, runs `compose run --rm --no-deps migrate python -m src.cli docs-sync` (this release's image and docs bundle): the docs sync runs on **every** deploy, so a release whose bundle key already has a `done` `docs_sync` run (a redeploy after a rollback) still gets its docs back. It is idempotent (unchanged pages get no version) and also rebuilds the team pages' sections; a broken bundle prints the reason and stops the deploy before `up`, with the old containers still serving and "release <rel> is current" in the error (so a later `$DC up` starts the new release, whose `migrate` matches the schema, never the old one). Only after both exit 0 does `up -d --remove-orphans` replace the containers: a few seconds without the api, and `up`'s own `migrate` re-runs as a no-op (its log: `docker logs ulbi-tracker-migrate-1`). Because the old release runs on the new schema until then, every migration must work with the previous release's code (`_docs/MIGRATIONS.md`).
 - **`api`** is uvicorn with one process. It no longer migrates on start.
-- **`worker`** (`python -m src.worker`) is the background loop: it drains the GitHub delivery inbox, closes due weeks and carries tickets over, writes the Friday drafts at 15:00 Moscow time with a bell reminder, puts a bell reminder in front of members who have not posted their daily by 13:00 Moscow time on weekdays, sends queued mail (see "Email"), polls the Telegram bot and sends Telegram messages (see "Telegram"; the only Telegram poller), prunes old inbox rows, links, mail and Telegram rows and, with `GITHUB_TOKEN`, runs the nightly reconcile and the 30-minute delivery sweep. There is **exactly one worker**: the scheduler and the inbox assume a single consumer, so never `--scale worker=2`.
+- **`worker`** (`python -m src.worker`) is the background loop: it drains the GitHub delivery inbox, closes due weeks and carries tickets over, writes the Friday drafts at 15:00 Moscow time with a bell reminder, puts a bell reminder in front of members who have not posted their daily by 13:00 Moscow time on weekdays, every minute sends the meeting notices and reminders to the bell (see "Meetings"), sends queued mail (see "Email"), polls the Telegram bot and sends Telegram messages (see "Telegram"; the only Telegram poller), prunes old inbox rows, links, mail and Telegram rows and, with `GITHUB_TOKEN`, runs the nightly reconcile and the 30-minute delivery sweep. There is **exactly one worker**: the scheduler and the inbox assume a single consumer, so never `--scale worker=2`.
 
 **The box shell.** Every `$DC` recipe in this file runs in a root shell on the box (`ssh root@164.90.135.230`) that first ran these two lines. They export `RELEASE`, the image tag of the current release, from `release.env`, and they define `$DC` only on the line that checked it:
 
@@ -117,6 +117,30 @@ Optional keys in `/etc/ulbi-tracker/ulbi-tracker.env` (names and defaults only).
 | `DAILY_DUE_TIME` | `13:00` | The Moscow (`TEAM_TZ`) time a day's daily is due by, and when the reminder runs (HH:MM). Leave it unset. |
 | `DAILY_BLOCKER_WINDOW_DAYS` | `2` | Team days a ticket named in a daily's Blocker stays flagged as stuck (1-14; 2 = today and yesterday). Leave it unset. |
 | `DAILY_REMINDER_ENABLED` | `true` | `false` switches the weekday daily reminder bell off (`/system/jobs` then shows the job as off, `turned_off`). |
+
+## Meetings
+
+Phase 7 adds the meeting calendar (`/meetings`), per-person time zones, the bell and Telegram meeting notices and a calendar subscription per person. It needs no new secret.
+
+Optional keys in `/etc/ulbi-tracker/ulbi-tracker.env` (names and defaults only). Leave them all unset; a change needs the new env in the api and the worker (the last line of the box shell recipe in "Worker and migrations").
+
+| Key | Default | What it does |
+|---|---|---|
+| `CALENDAR_FEED_RATE_LIMIT` | `60/hour` | Requests to the public calendar feed (`/api/v1/calendar/<token>.ics`) per client address. Google fetches every subscriber's feed from shared addresses, so this is far above real use. Leave it unset. |
+| `CALENDAR_FEED_TOKEN_RATE_LIMIT` | `30/hour` | Requests per feed link (keyed by a hash of the link, never the link itself), so a leaked link cannot be polled faster than a calendar app would. Leave it unset. |
+| `MEETING_NOTIFY_ENABLED` | `true` | `false` switches the worker's minute `meeting_notify` job off: no meeting notices or reminders in the bell (and so none in Telegram); `/system/jobs` then shows the job as off, `turned_off`. |
+
+**After the deploy, once:** in the box shell (the two lines in "Worker and migrations"), run
+
+```bash
+$DC exec api python -m src.cli meetings-doc-note --as <lead>
+```
+
+Replace `<lead>` with an active lead's username. It adds the short «Созвоны» note at the top of the production Docs page `meetings` (pointing the team at `/meetings`, where times show in each reader's zone) and creates the page `meetings/template` when it is missing, so a lead's **Create notes** works; both are new versions attributed to that lead. Run it again and it changes nothing. It refuses, and changes nothing, when the page `meetings` does not exist ("The Docs page 'meetings' does not exist. Create it first, then run this again."): create the page in Docs first, then run it again.
+
+**Ask the edge owner** (the lead, who owns the shared Caddy edge) to add `/api/v1/calendar/` to the edge's access-log redaction, next to the `/mcp/t/` rule it already has: a calendar feed link carries its token in the path. Never edit the edge from this repo (box contract). Inside this repo the path is already kept out of the logs: the api's access log drops it and the ui's nginx serves it with `access_log off`. Until the edge drops it too, a link can appear in the edge's access log; this is an accepted risk (a person can regenerate or revoke their link in Settings → Meetings, and a lead password reset revokes it).
+
+**Calendar apps refresh on their own schedule.** The feed asks for an hourly refresh, but Google Calendar can take hours to a day to show a new, moved or cancelled meeting. The tracker, the bell and Telegram are always current.
 
 ## GitHub
 

@@ -14,7 +14,7 @@ This document covers:
 
 SkuTickr uses **Alembic** (the SQLAlchemy migration tool) against a single-file SQLite database. Every schema change is a numbered Python file under [`api/alembic/versions/`](../api/alembic/versions/).
 
-Nineteen migrations exist today (`0001`..`0019`); the next one is `0020_<slug>.py`:
+Twenty migrations exist today (`0001`..`0020`); the next one is `0021_<slug>.py`:
 
 | ID | What it does |
 |---|---|
@@ -37,6 +37,7 @@ Nineteen migrations exist today (`0001`..`0019`); the next one is `0020_<slug>.p
 | `0017_telegram` | The whole Phase 6 schema (ADR 0023): `users.telegram_chat_id` (BigInteger, unique where set, `uq_users_telegram_chat_id`), `telegram_username`, `telegram_linked_at` and `telegram_notify` (NOT NULL, server default true), all plain `add_column`; the new tables `telegram_link_tokens` (hashed single-use link tokens), `telegram_state` (one row, CHECK `id = 1`; `team_binding_gen` INTEGER NOT NULL DEFAULT 0, the team-chat binding generation) and `outbound_telegram` (the Telegram outbox, unique `dedupe_key`, index on `(status, not_before)`; `binding_gen` INTEGER NULL and `chat_title` VARCHAR(255) NULL record which binding and chat a team-report part was confirmed for); a third batch-mode rebuild of `notifications` with SQLite `AUTOINCREMENT` (the 0015 CHECK, the indexes and the cascades unchanged), so a deleted top id is never reused; and the seeded state row with `notify_watermark = COALESCE(MAX(notifications.id), 0)`, so turning Telegram on never replays history. The downgrade drops the tables and columns and rebuilds `notifications` without AUTOINCREMENT, keeping every row and id. Amended in place during the Phase 6 code review (the three binding columns), before any release ran it. |
 | `0018_tz_coverage` | The Phase 5.3 ТЗ schema, three created tables only: `tz_items` (CHECK `ck_tz_items_status`, unique `uq_tz_items_code`, AUTOINCREMENT so an id is never reused under a provenance row), `ticket_tz_links` (PK `(ticket_id, tz_item_id)`, both FKs CASCADE, index `ix_ticket_tz_links_tz_item_id`) and `tz_link_imports` (PK `(ticket_import_id, tz_item_id)`, both FKs CASCADE). No change to `tickets` and no batch mode, so the FTS triggers are untouched. The downgrade drops the three tables in reverse. |
 | `0019_daily` | The Phase 5.4 schema, new tables only (no rebuild of `tickets` or `comments`): `team_settings` (one row, CHECKs for the WIP ranges), `team_settings_overrides`, `team_settings_changes` (append-only triggers `team_settings_changes_no_update` / `_no_delete`), `daily_posts` (unique per user and day) and `daily_post_tickets` (both FKs CASCADE); and a third batch-mode rebuild of `notifications`, that table only, so the CHECK `ck_notifications_event_or_reminder` also allows `daily_reminder`. The downgrade deletes the `daily_reminder` notices first, then narrows the CHECK back. |
+| `0020_calendar` | The Phase 7 schema: `users.timezone` (VARCHAR(64) NULL, NULL = the team default) and the reminder switches `meeting_remind_24h`, `meeting_remind_15m` and `meeting_15m_quiet_bypass` (BOOLEAN NOT NULL, server default true), all plain `add_column`; the new tables `meetings` (AUTOINCREMENT, CHECKs for the title, kind, recurrence, audience and duration), `meeting_attendees`, `meeting_exceptions`, `meeting_rsvps`, `meeting_occurrence_notes` (unique `doc_path`), `meeting_changes` (AUTOINCREMENT, append-only triggers `meeting_changes_no_update` / `_no_delete`), `meeting_notify_cursors`, `meeting_notices` (the notices' dedupe ledger, unique `(user_id, meeting_id, occurrence_date, kind, variant)`) and `calendar_feeds` (unique `token_sha256`); `outbound_telegram.expires_at` (NULL) and `outbound_telegram.quiet_bypass` (BOOLEAN NOT NULL, server default false), plain `add_column` with no rebuild; and one more batch-mode rebuild of `notifications`, that table only: the CHECK `ck_notifications_event_or_reminder` gains the five meeting reasons, plus nullable `meeting_id` (FK ON DELETE SET NULL) and `payload_json`, keeping `AUTOINCREMENT` and its `sqlite_sequence` mark. No change to `tickets` or `comments`. Deploy-safe with the 0019 release's code (new tables, nullable or defaulted columns, a wider CHECK). The downgrade deletes the five meeting reasons' notices first, then restores 0019's CHECK text exactly and drops the rest in reverse. |
 
 ### Where Alembic tracks state
 
@@ -128,7 +129,7 @@ def upgrade() -> None:
 
 ### Naming
 
-`NNNN_short_description.py` where `NNNN` is the next 4-digit id (next: `0020`; ADR 0008). The `revision` string inside the file should match (`revision: str = "0004"`), and `down_revision` points at the previous one (`down_revision = "0003"`).
+`NNNN_short_description.py` where `NNNN` is the next 4-digit id (next: `0021`; ADR 0008). The `revision` string inside the file should match (`revision: str = "0004"`), and `down_revision` points at the previous one (`down_revision = "0003"`).
 
 ### Rollback
 
