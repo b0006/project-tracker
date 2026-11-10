@@ -2197,6 +2197,43 @@ def test_calendar_migration_adds_and_drops_the_meeting_prefs(db: Path):
     ]
 
 
+# outbound_telegram.expires_at and quiet_bypass (07-13, D-22, D-24, A7): a plain ADD COLUMN, no
+# rebuild (only `notifications` is rebuilt in 0020).
+_TG_CALENDAR_COLUMNS = ("expires_at", "quiet_bypass")
+
+
+def _outbound_column(db: Path, column: str) -> tuple | None:
+    rows = [r for r in _q(db, "PRAGMA table_info(outbound_telegram)") if r[1] == column]
+    return rows[0] if rows else None
+
+
+def test_calendar_migration_adds_and_drops_the_outbound_telegram_columns(db: Path):
+    _ok(db, "upgrade", CAL_PREV)
+    _exec(db, (_INSERT_TG_OUTBOX, ("dm", "n:1")))
+    assert all(_outbound_column(db, c) is None for c in _TG_CALENDAR_COLUMNS)
+    before = _columns(db, "outbound_telegram")
+
+    _ok(db, "upgrade", HEAD)
+
+    expires = _outbound_column(db, "expires_at")
+    bypass = _outbound_column(db, "quiet_bypass")
+    assert expires is not None and (expires[2], expires[3]) == ("DATETIME", 0)
+    assert bypass is not None and (bypass[2], bypass[3]) == ("BOOLEAN", 1)
+    assert bypass[4] in ("0", "false", "'0'"), bypass
+    assert _columns(db, "outbound_telegram") == before | set(_TG_CALENDAR_COLUMNS)
+    # The row queued before the upgrade: no expiry, no bypass.
+    assert _q(db, "SELECT dedupe_key, expires_at, quiet_bypass FROM outbound_telegram") == [
+        ("n:1", None, 0)
+    ]
+
+    _ok(db, "downgrade", CAL_PREV)
+
+    assert _columns(db, "outbound_telegram") == before
+    assert _q(db, "SELECT dedupe_key FROM outbound_telegram") == [("n:1",)]
+    _ok(db, "upgrade", HEAD)
+    assert _columns(db, "outbound_telegram") == before | set(_TG_CALENDAR_COLUMNS)
+
+
 # The notifications rebuild (07-10, D-21, D-36): the CHECK gains the five meeting reasons, and
 # the table gains meeting_id (FK meetings ON DELETE SET NULL) and payload_json, in one batch of
 # `notifications` only.

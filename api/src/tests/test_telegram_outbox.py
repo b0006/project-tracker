@@ -14,6 +14,7 @@ import asyncio
 import logging
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -25,7 +26,12 @@ from src.core.config import settings
 from src.core.db import SessionLocal
 from src.integrations.telegram_client import TelegramClient
 from src.models import Notification, OutboundTelegram, User
-from src.services import telegram_outbox_service, telegram_service
+from src.services import (
+    meeting_service,
+    notification_service,
+    telegram_outbox_service,
+    telegram_service,
+)
 from src.services.telegram_outbox_service import quiet_end
 from src.worker import loop
 from src.worker import telegram as tg_worker
@@ -96,6 +102,78 @@ async def dm_rows() -> list[OutboundTelegram]:
             .scalars()
             .all()
         )
+
+
+# ── Meeting notices (Phase 7; shared with test_telegram_fanout and the isolation and secrets
+# tests): a meeting through `meeting_service` and a notice as the `meeting_notify` job writes it.
+
+# The weekly Thursday 20:00 Moscow retro: 17:00Z, first on Thursday 2026-11-12.
+RETRO_START = datetime(2026, 11, 12, 17, 0, tzinfo=UTC)
+RETRO_CALL = 'https://meet.example.com/retro?x=1&y="2"'
+RETRO: dict[str, Any] = {
+    "title": "Retro <b>&</b>",
+    "kind": "retro",
+    "tz": "Europe/Moscow",
+    "start_local": "2026-11-12T20:00",
+    "duration_min": 60,
+    "recurrence": "weekly",
+    "audience": "team",
+    "call_url": RETRO_CALL,
+}
+
+
+async def new_meeting(lead: User, **overrides: Any) -> int:
+    async with SessionLocal() as db:
+        actor = await db.get(User, lead.id)
+        with _travel(NOW):
+            meeting = await meeting_service.create_meeting(
+                db, actor=actor, data={**RETRO, **overrides}, now=NOW
+            )
+        await db.commit()
+        return meeting.id
+
+
+async def set_zone(user: User, zone: str | None) -> None:
+    async with SessionLocal() as db:
+        (await db.get(User, user.id)).timezone = zone
+        await db.commit()
+
+
+def occ_link(meeting_id: int, day: str = "2026-11-12") -> str:
+    return f"/meetings?occ={meeting_id}:{day}"
+
+
+async def meeting_notice(
+    user: User,
+    meeting_id: int | None,
+    kind: str,
+    *,
+    at: datetime,
+    start: datetime | None = RETRO_START,
+    subject_user_id: int | None = None,
+    **payload: Any,
+) -> int:
+    """One meeting notice as the `meeting_notify` job writes it (07-11, 07-12 payload keys)."""
+    body: dict[str, Any] = {
+        "scope": "occurrence",
+        "occurrence_date": "2026-11-12",
+        "start": start.strftime("%Y-%m-%dT%H:%M:%SZ") if start is not None else None,
+        "title": RETRO["title"],
+        **payload,
+    }
+    async with SessionLocal() as db:
+        with _travel(at):
+            note = await notification_service.notify_user(
+                db,
+                user_id=user.id,
+                reason=kind,
+                link=occ_link(meeting_id or 0),
+                meeting_id=meeting_id,
+                subject_user_id=subject_user_id,
+                payload=body,
+            )
+        await db.commit()
+        return note.id
 
 
 async def test_tracer_assignment_becomes_a_dm(client, lead, member, login):
@@ -362,6 +440,221 @@ async def test_interval_and_quiet_hours_are_rechecked_at_claim(
     async with SessionLocal() as db:
         row = await db.get(OutboundTelegram, waiting.id)
         assert (row.status, row.not_before, row.attempts) == ("pending", msk(12, 9), 0)
+
+
+# ── Meeting DMs: the 15-minute quiet-hours bypass and the start-time expiry (D-22, D-24, A7) ─
+
+# A late retro: Thursday 12 November 23:45 Moscow time (20:45Z), its 15-minute reminder at
+# 23:30, inside the 22-09 quiet hours.
+LATE_START = msk(12, 23, 45)
+LATE_NIGHT = msk(12, 23, 30)
+
+
+@pytest.fixture
+def _night(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "TELEGRAM_QUIET_HOURS", "22-09")
+    monkeypatch.setattr(settings, "TELEGRAM_DM_MIN_INTERVAL_SECONDS", 60)
+    # The notices here are written through `notify_user`; the jobs have their own tests.
+    monkeypatch.setattr(settings, "MEETING_NOTIFY_ENABLED", False)
+    monkeypatch.setattr(settings, "DAILY_REMINDER_ENABLED", False)
+
+
+async def _bypass(user: User, on: bool) -> None:
+    async with SessionLocal() as db:
+        (await db.get(User, user.id)).meeting_15m_quiet_bypass = on
+        await db.commit()
+
+
+async def _late_reminder(lead: User, member: User, *, lead_time: str = "15m") -> int:
+    meeting_id = await new_meeting(lead, start_local="2026-11-12T23:45")
+    return await meeting_notice(
+        member, meeting_id, "meeting_reminder", at=LATE_NIGHT, start=LATE_START, lead=lead_time
+    )
+
+
+async def _fanout(now: datetime) -> int:
+    async with SessionLocal() as db:
+        with _travel(now):
+            written = await telegram_outbox_service.fanout(db, now=now, enabled=True)
+        await db.commit()
+    return written
+
+
+async def _row_of(notification_id: int) -> OutboundTelegram:
+    async with SessionLocal() as db:
+        return (
+            await db.execute(
+                select(OutboundTelegram).where(OutboundTelegram.notification_id == notification_id)
+            )
+        ).scalar_one()
+
+
+async def _force_due(row_id: int, at: datetime) -> None:
+    async with SessionLocal() as db:
+        await db.execute(
+            update(OutboundTelegram).where(OutboundTelegram.id == row_id).values(not_before=at)
+        )
+        await db.commit()
+
+
+@pytest.mark.usefixtures("_night")
+async def test_the_15_minute_reminder_crosses_quiet_hours_and_the_rest_waits_for_morning(
+    client, lead, member, login
+):
+    await seed_state()
+    await link(member, MEMBER_CHAT)
+    with _travel(LATE_NIGHT):
+        auth = await login(client, lead.username)
+    await _new_ticket(client, auth, assignees=[member.id], at=LATE_NIGHT, title="night work")
+    reminder = await _late_reminder(lead, member)
+
+    assert await _fanout(LATE_NIGHT) == 2
+    assigned, bypass = await dm_rows()
+    assert (bypass.notification_id, bypass.quiet_bypass) == (reminder, True)
+    assert bypass.not_before == LATE_NIGHT  # due at once, no quiet end
+    assert bypass.expires_at == LATE_START
+    assert (assigned.quiet_bypass, assigned.expires_at) == (False, None)
+    assert assigned.not_before == msk(13, 9)
+    # The assigned row is due too (a retry, say): the claim still holds it for the morning.
+    await _force_due(assigned.id, LATE_NIGHT)
+
+    api = FakeBotApi()
+    assert (await tick(api, now=LATE_NIGHT)).ok is True
+
+    (msg,) = api.sent_to(MEMBER_CHAT)  # the reminder alone, not a digest
+    assert msg["text"].startswith(
+        "<b>Reminder</b> · Retro &lt;b&gt;&amp;&lt;/b&gt; · in 15 minutes"
+    )
+    assert "Assigned to you" not in msg["text"]
+    async with SessionLocal() as db:
+        held = await db.get(OutboundTelegram, assigned.id)
+        sent = await db.get(OutboundTelegram, bypass.id)
+        assert (held.status, held.not_before, held.attempts) == ("pending", msk(13, 9), 0)
+        assert sent.status == "sent"
+
+    await tick(api, now=msk(13, 9))
+    assert len(api.sent_to(MEMBER_CHAT)) == 2
+    assert api.sent_to(MEMBER_CHAT)[1]["text"].startswith("<b>Assigned to you</b>")
+
+
+@pytest.mark.usefixtures("_night")
+async def test_the_interval_still_holds_a_bypass_row(lead, member):
+    await seed_state()
+    await link(member, MEMBER_CHAT)
+    async with SessionLocal() as db:  # a DM went out 30 s ago
+        db.add(
+            OutboundTelegram(
+                kind="dm",
+                user_id=member.id,
+                dedupe_key="n:earlier",
+                status="sent",
+                attempts=1,
+                not_before=LATE_NIGHT - timedelta(seconds=40),
+                created_at=LATE_NIGHT - timedelta(seconds=40),
+                sent_at=LATE_NIGHT - timedelta(seconds=30),
+            )
+        )
+        await db.commit()
+    reminder = await _late_reminder(lead, member)
+
+    await _fanout(LATE_NIGHT)
+    row = await _row_of(reminder)
+    assert (row.quiet_bypass, row.not_before) == (True, LATE_NIGHT + timedelta(seconds=30))
+
+    # Forced due now, the claim holds it for the interval only, never to the quiet end.
+    await _force_due(row.id, LATE_NIGHT)
+    api = FakeBotApi()
+    await tick(api, now=LATE_NIGHT)
+    assert api.sent_to(MEMBER_CHAT) == []
+    held = await _row_of(reminder)
+    assert (held.status, held.not_before) == ("pending", LATE_NIGHT + timedelta(seconds=30))
+
+    await tick(api, now=LATE_NIGHT + timedelta(seconds=30))
+    assert len(api.sent_to(MEMBER_CHAT)) == 1
+    assert (await _row_of(reminder)).status == "sent"
+
+
+@pytest.mark.usefixtures("_night")
+async def test_with_the_bypass_off_the_reminder_waits_for_morning_then_expires(lead, member):
+    await seed_state()
+    await link(member, MEMBER_CHAT)
+    await _bypass(member, False)
+    reminder = await _late_reminder(lead, member)
+
+    api = FakeBotApi()
+    await tick(api, now=LATE_NIGHT)
+    row = await _row_of(reminder)
+    assert (row.quiet_bypass, row.not_before, row.expires_at) == (False, msk(13, 9), LATE_START)
+    assert api.sent_to(MEMBER_CHAT) == []
+
+    await tick(api, now=msk(13, 9))
+    assert api.sent_to(MEMBER_CHAT) == []
+    row = await _row_of(reminder)
+    assert (row.status, row.last_error, row.body_html) == ("failed", "expired", None)
+
+
+@pytest.mark.usefixtures("_night")
+async def test_only_a_15_minute_reminder_bypasses_the_quiet_hours(lead, member):
+    await seed_state()
+    await link(member, MEMBER_CHAT)
+    day_before = await _late_reminder(lead, member, lead_time="24h")
+    meeting_id = (await _row_of_notice(day_before)).meeting_id
+    created = await meeting_notice(
+        member, meeting_id, "meeting_created", at=LATE_NIGHT, start=LATE_START
+    )
+
+    await _fanout(LATE_NIGHT)
+    for notice in (day_before, created):
+        row = await _row_of(notice)
+        assert (row.quiet_bypass, row.not_before, row.expires_at) == (
+            False,
+            msk(13, 9),
+            LATE_START,
+        )
+
+
+async def _row_of_notice(notification_id: int) -> Notification:
+    async with SessionLocal() as db:
+        return await db.get(Notification, notification_id)
+
+
+async def test_a_pending_meeting_row_expires_at_its_start_and_other_rows_stay(
+    client, lead, member, login, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(settings, "TELEGRAM_QUIET_HOURS", "")
+    monkeypatch.setattr(settings, "MEETING_NOTIFY_ENABLED", False)
+    await seed_state()
+    await link(member, MEMBER_CHAT)
+    with _travel(NOW):
+        auth = await login(client, lead.username)
+    meeting_id = await new_meeting(lead)
+    start = NOW + timedelta(minutes=10)
+    note = await meeting_notice(member, meeting_id, "meeting_created", at=NOW, start=start)
+    await _new_ticket(client, auth, assignees=[member.id], at=NOW, title="work")
+    await _fanout(NOW)
+    meeting_row = await _row_of(note)
+    (other,) = [r for r in await dm_rows() if r.id != meeting_row.id]
+    assert (meeting_row.expires_at, other.expires_at) == (start, None)
+    # Both wait (an interval hold, say) past the meeting's start.
+    async with SessionLocal() as db:
+        await db.execute(update(OutboundTelegram).values(not_before=start + timedelta(hours=1)))
+        await db.commit()
+
+    async with SessionLocal() as db:
+        claim = await telegram_outbox_service.claim_next_dm(db, now=start - timedelta(seconds=1))
+        assert claim is None
+        await db.commit()
+    assert (await _row_of(note)).status == "pending"  # a second before the start
+
+    async with SessionLocal() as db:  # at the start
+        assert await telegram_outbox_service.claim_next_dm(db, now=start) is None
+        await db.commit()
+    expired = await _row_of(note)
+    assert (expired.status, expired.last_error, expired.body_html) == ("failed", "expired", None)
+    async with SessionLocal() as db:
+        kept = await db.get(OutboundTelegram, other.id)
+        assert (kept.status, kept.last_error) == ("pending", None)
+        assert kept.body_html
 
 
 # ── Every Bot API answer has its own outcome (D-09, D-12, A7, A8, A13, A25) ─────────────────

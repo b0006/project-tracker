@@ -7,7 +7,8 @@ the queued mail were processed, and the heartbeat) must equal the snapshot with 
 
 The scenario: over REST the lead creates a ticket assigned to the linked member, the member
 comments mentioning the lead, the lead moves the ticket to IN_PROGRESS; a signed GitHub delivery
-is stored and a mail is queued; then two worker ticks. Every Telegram client runs on the fake Bot
+is stored and a mail is queued; the member gets a meeting reminder (Phase 7, D-22, D-33); then
+two worker ticks. Every Telegram client runs on the fake Bot
 API (`httpx.MockTransport`); no test reaches the network.
 """
 
@@ -41,6 +42,8 @@ from .test_telegram_outbox import (  # noqa: F401  (_fresh_process_state is an a
     NOW,
     _fresh_process_state,
     link,
+    meeting_notice,
+    new_meeting,
     seed_state,
 )
 
@@ -56,6 +59,8 @@ def _scenario_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     # The development mail backend: the outbox "sends" by logging, so a drained mail shows.
     monkeypatch.setattr(settings, "EMAIL_BACKEND", "console")
     monkeypatch.setattr(settings, "RESEND_API_KEY", "")
+    # The scenario writes its meeting notice itself (Phase 7); the job has its own tests.
+    monkeypatch.setattr(settings, "MEETING_NOTIFY_ENABLED", False)
 
 
 def _always(code: int, description: str, **parameters) -> Callable[[], httpx.Response]:
@@ -163,6 +168,8 @@ async def _scenario(client, login, lead: User, member: User, api: FakeBotApi | N
         )
         await db.commit()
         mail_id = mail.id
+    meeting_id = await new_meeting(lead)
+    await meeting_notice(member, meeting_id, "meeting_reminder", at=NOW, lead="24h")
 
     ticks = [await _tick(api, now=NOW), await _tick(api, now=NOW + timedelta(seconds=5))]
 
@@ -171,9 +178,14 @@ async def _scenario(client, login, lead: User, member: User, api: FakeBotApi | N
             return None
         return value.replace(f"UL-{ticket_id}", "UL-T").replace(str(comment_id), "C")
 
+    def link_of(note: Notification) -> str | None:
+        if note.meeting_id is not None:
+            return note.link.replace(f"occ={meeting_id}:", "occ=M:")
+        return norm(note.link)
+
     async with SessionLocal() as db:
         bell = sorted(
-            (user.username, note.reason, kind, norm(note.link))
+            (user.username, note.reason, kind, link_of(note))
             for note, kind, user in (
                 await db.execute(
                     select(Notification, ActivityEvent.kind, User)
@@ -210,6 +222,7 @@ EXPECTED_BELL = [
     ("member", "assigned", "CREATE", None),
     ("member", "assigned", "STATUS_CHANGE", None),
     ("member", "assigned", "STATUS_CHANGE", None),
+    ("member", "meeting_reminder", None, "/meetings?occ=M:2026-11-12"),
 ]
 
 

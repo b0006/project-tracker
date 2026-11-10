@@ -17,8 +17,7 @@ from __future__ import annotations
 
 import re
 import uuid
-from datetime import UTC, datetime, timedelta
-from typing import Any
+from datetime import timedelta
 
 import pytest
 from httpx import AsyncClient
@@ -30,7 +29,6 @@ from src.integrations.telegram_format import cut_words
 from src.models import ActivityEvent, Notification, OutboundTelegram, TelegramState, User
 from src.services import (
     cycle_service,
-    meeting_service,
     notification_service,
     telegram_outbox_service,
     user_service,
@@ -50,10 +48,15 @@ from .test_reports import _travel
 from .test_telegram_outbox import (  # noqa: F401  (_fresh_process_state is an autouse fixture)
     BASE,
     NOW,
+    RETRO_START,
     _fresh_process_state,
     dm_rows,
     link,
+    meeting_notice,
+    new_meeting,
+    occ_link,
     seed_state,
+    set_zone,
     tick,
 )
 
@@ -556,74 +559,6 @@ async def test_a_notice_that_cannot_be_rendered_is_skipped_and_the_rest_flow(
 
 # ── Meeting notices (Phase 7, CAL-05; D-07, D-22, A21) ──────────────────────────────────────
 
-# The weekly Thursday 20:00 Moscow retro: 17:00Z, first on Thursday 2026-11-12.
-RETRO_START = datetime(2026, 11, 12, 17, 0, tzinfo=UTC)
-RETRO_CALL = 'https://meet.example.com/retro?x=1&y="2"'
-RETRO: dict[str, Any] = {
-    "title": "Retro <b>&</b>",
-    "kind": "retro",
-    "tz": "Europe/Moscow",
-    "start_local": "2026-11-12T20:00",
-    "duration_min": 60,
-    "recurrence": "weekly",
-    "audience": "team",
-    "call_url": RETRO_CALL,
-}
-
-
-async def new_meeting(lead: User, **overrides: Any) -> int:
-    async with SessionLocal() as db:
-        actor = await db.get(User, lead.id)
-        with _travel(NOW):
-            meeting = await meeting_service.create_meeting(
-                db, actor=actor, data={**RETRO, **overrides}, now=NOW
-            )
-        await db.commit()
-        return meeting.id
-
-
-async def set_zone(user: User, zone: str | None) -> None:
-    async with SessionLocal() as db:
-        (await db.get(User, user.id)).timezone = zone
-        await db.commit()
-
-
-def occ_link(meeting_id: int, day: str = "2026-11-12") -> str:
-    return f"/meetings?occ={meeting_id}:{day}"
-
-
-async def meeting_notice(
-    user: User,
-    meeting_id: int | None,
-    kind: str,
-    *,
-    at: datetime,
-    start: datetime | None = RETRO_START,
-    subject_user_id: int | None = None,
-    **payload: Any,
-) -> int:
-    """One meeting notice as the `meeting_notify` job writes it (07-11, 07-12 payload keys)."""
-    body: dict[str, Any] = {
-        "scope": "occurrence",
-        "occurrence_date": "2026-11-12",
-        "start": start.strftime("%Y-%m-%dT%H:%M:%SZ") if start is not None else None,
-        "title": RETRO["title"],
-        **payload,
-    }
-    async with SessionLocal() as db:
-        with _travel(at):
-            note = await notification_service.notify_user(
-                db,
-                user_id=user.id,
-                reason=kind,
-                link=occ_link(meeting_id or 0),
-                meeting_id=meeting_id,
-                subject_user_id=subject_user_id,
-                payload=body,
-            )
-        await db.commit()
-        return note.id
-
 
 def test_the_dm_set_holds_exactly_the_five_meeting_reasons():
     assert telegram_outbox_service.MEETING_REASONS == notification_service.MEETING_REASONS
@@ -795,3 +730,33 @@ async def test_a_notice_whose_meeting_is_gone_has_no_title_and_no_link(member):
     await tick(api)
 
     assert _only_text(api, MEMBER_CHAT) == ("<b>New meeting</b> · A meeting · Thu 12 Nov 22:00")
+
+
+async def test_a_meeting_notice_whose_start_has_passed_gets_no_row(lead, member):
+    await link(member, MEMBER_CHAT)
+    meeting_id = await new_meeting(lead)
+    await meeting_notice(member, meeting_id, "meeting_created", at=NOW, start=NOW)
+    await meeting_notice(
+        member, meeting_id, "meeting_changed", at=NOW, start=NOW - timedelta(minutes=1)
+    )
+    later = await meeting_notice(
+        member, meeting_id, "meeting_cancelled", at=NOW, start=NOW + timedelta(minutes=1)
+    )
+
+    api = FakeBotApi()
+    await tick(api)
+
+    (row,) = await dm_rows()
+    assert (row.notification_id, row.expires_at) == (later, NOW + timedelta(minutes=1))
+    assert await watermark() == await top_notice()
+
+
+async def test_a_ticket_dm_row_has_no_expiry_and_no_bypass(client, lead, member, login):
+    await link(member, MEMBER_CHAT)
+    auth = await sign_in(client, login, lead)
+    await new_ticket(client, auth, assignees=[member.id])
+
+    await tick(FakeBotApi())
+
+    (row,) = await dm_rows()
+    assert (row.expires_at, row.quiet_bypass) == (None, False)

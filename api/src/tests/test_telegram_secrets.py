@@ -34,9 +34,15 @@ from src.worker import loop
 from .telegram_helpers import FAKE_TOKEN, FakeBotApi, err, private_text, tg_client
 from .test_reports import _travel
 from .test_telegram_outbox import (  # noqa: F401  (_fresh_process_state is an autouse fixture)
+    LATE_NIGHT,
+    LATE_START,
     NOW,
     _fresh_process_state,
     dm_rows,
+    link,
+    meeting_notice,
+    msk,
+    new_meeting,
     seed_state,
     tick,
 )
@@ -185,6 +191,49 @@ async def test_the_team_post_flow_never_logs_the_token(
     assert len(api.sent_to(TEAM_CHAT)) == 2
     assert [r.status for r in await team_rows()] == ["sent"]
     _assert_no_token(debug_logs)
+    _assert_httpx_logged_redacted(debug_logs)
+
+
+# A chat id no port, id or timestamp of the run can contain by chance.
+MEETING_CHAT = 7_391_046_282
+
+
+async def test_the_meeting_dm_flow_never_logs_the_token_or_a_chat_id(
+    lead, member, debug_logs, monkeypatch: pytest.MonkeyPatch
+):
+    """Phase 7 (D-22, D-24; T-07-44): the fan-out, the claim and the send of meeting DMs, the
+    15-minute reminder through the quiet hours, then a 500 and a read timeout."""
+    monkeypatch.setattr(settings, "TELEGRAM_BOT_TOKEN", FAKE_TOKEN)
+    monkeypatch.setattr(settings, "TELEGRAM_QUIET_HOURS", "22-09")
+    monkeypatch.setattr(settings, "MEETING_NOTIFY_ENABLED", False)
+    monkeypatch.setattr(settings, "DAILY_REMINDER_ENABLED", False)
+    await seed_state()
+    await link(member, MEETING_CHAT)
+    meeting_id = await new_meeting(lead, start_local="2026-11-12T23:45")
+    api = FakeBotApi()
+    # The night: the 15-minute reminder goes through the quiet hours; a move notice is held.
+    await meeting_notice(
+        member, meeting_id, "meeting_reminder", at=LATE_NIGHT, start=LATE_START, lead="15m"
+    )
+    await meeting_notice(member, meeting_id, "meeting_changed", at=LATE_NIGHT, start=LATE_START)
+    assert (await tick(api, now=LATE_NIGHT)).ok is True
+    # The morning: the held row is past its start and fails expired at the claim. A new notice
+    # then meets a 500 and a read timeout.
+    day = msk(13, 12)
+    await meeting_notice(
+        member, meeting_id, "meeting_created", at=day, start=day + timedelta(days=6)
+    )
+    api.answers["sendMessage"].append(err(500, "Internal Server Error"))
+    assert (await tick(api, now=day)).ok is True
+    api.raises["sendMessage"].append(httpx.ReadTimeout)
+    assert (await tick(api, now=day + timedelta(minutes=1))).ok is True
+
+    assert len(api.sent_to(MEETING_CHAT)) == 3  # the reminder, then the 500, the read timeout
+    assert [r.last_error for r in await dm_rows()] == [None, "expired", "read"]
+    _assert_no_token(debug_logs)
+    for record in debug_logs.records:
+        for text in _texts(record):
+            assert str(MEETING_CHAT) not in text, record.name
     _assert_httpx_logged_redacted(debug_logs)
 
 
