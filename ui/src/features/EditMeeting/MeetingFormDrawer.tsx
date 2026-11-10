@@ -34,8 +34,6 @@ import { GENERIC_ERROR, errorMessage, getErrorCode, getErrorExtra } from '@/shar
 import {
   AGENDA_COUNTER_FROM,
   AGENDA_MAX,
-  DURATION_MAX,
-  DURATION_MIN,
   DURATION_PRESETS,
   KIND_OPTIONS,
   TIME_FIELDS,
@@ -457,7 +455,8 @@ const FormDrawer = ({ open, mode, meetingId, onClose, onSaved }: MeetingFormDraw
             </Form.Item>
             {duration === 'custom' && (
               <Form.Item label="Minutes" name="custom_min" rules={[rule('custom_min')]}>
-                <InputNumber min={DURATION_MIN} max={DURATION_MAX} precision={0} suffix="min" />
+                {/* No min/max: an out-of-range value stays visible with the range line (U23). */}
+                <InputNumber precision={0} suffix="min" />
               </Form.Item>
             )}
           </Flex>

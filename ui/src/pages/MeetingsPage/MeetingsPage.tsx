@@ -202,14 +202,8 @@ export const MeetingsPage = () => {
 
   const parsedOcc = fix === null ? parseOcc(params.get('occ')) : null
   const openOcc = parsedOcc === 'invalid' ? null : parsedOcc
-  /**
-   * Close the Drawer (Contract 1): a Drawer opened from a row goes back in history, so Back never
-   * reopens it; a deep-linked one replaces `occ` away. Focus returns to the title link that opened
-   * it, else (a deep link) to the active tab.
-   */
-  const closeDrawer = () => {
-    if ((state as { fromList?: boolean } | null)?.fromList) navigate(-1)
-    else navigate(withParams({ occ: null }), { replace: true })
+  /** Focus back on the title link that opened the Drawer, else (a deep link) the active tab. */
+  const returnFocus = () => {
     const opener = openerRef.current
     openerRef.current = null
     window.setTimeout(() => {
@@ -219,6 +213,29 @@ export const MeetingsPage = () => {
           : tabsRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
       target?.focus()
     }, 0)
+  }
+  /**
+   * Close the Drawer (Contract 1): a Drawer opened from a row goes back in history, so Back never
+   * reopens it; a deep-linked one replaces `occ` away. Focus returns to the title link that opened
+   * it, else (a deep link) to the active tab.
+   */
+  const closeDrawer = (refocus = true) => {
+    if ((state as { fromList?: boolean } | null)?.fromList) navigate(-1)
+    else navigate(withParams({ occ: null }), { replace: true })
+    if (refocus) returnFocus()
+  }
+  /**
+   * **Edit series** (Contract 5): the Drawer closes the same way, then the form opens in edit mode
+   * (it takes focus); focus goes back to the opener when the form closes.
+   */
+  const editSeries = (meetingId: number) => {
+    closeDrawer(false)
+    openForm({ open: true, mode: 'edit', meetingId })
+  }
+  const closeForm = () => {
+    const handedOff = lastForm.mode === 'edit'
+    setMeetingForm({ open: false })
+    if (handedOff) returnFocus()
   }
 
   const newMeetingButton = (
@@ -302,17 +319,18 @@ export const MeetingsPage = () => {
       <OccurrenceDrawer
         occ={openOcc}
         open={openOcc !== null}
-        onClose={closeDrawer}
+        onClose={() => closeDrawer()}
         isLead={isLead}
         viewerZone={viewerZone}
         now={now}
+        onEditSeries={isLead ? editSeries : undefined}
       />
       {isLead && (
         <MeetingFormDrawer
           open={meetingForm.open}
           mode={lastForm.mode}
           meetingId={lastForm.mode === 'edit' ? lastForm.meetingId : undefined}
-          onClose={() => setMeetingForm({ open: false })}
+          onClose={closeForm}
         />
       )}
     </Flex>

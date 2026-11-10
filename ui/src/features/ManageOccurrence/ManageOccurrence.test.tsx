@@ -139,7 +139,8 @@ const manage = (
     />,
   )
 
-const button = (name: string) => screen.getByRole('button', { name })
+/** The first button with this name (the Manage one; a closing confirm may repeat a label). */
+const button = (name: string) => screen.getAllByRole('button', { name })[0]
 const labels = () => screen.getAllByRole('button').map((b) => b.textContent)
 const dialog = () => screen.getByRole('dialog')
 const field = (label: string) => within(dialog()).getByLabelText(label)
@@ -212,7 +213,8 @@ describe('ManageOccurrence: Skip, Restore and Cancel', () => {
     fireEvent.click(button('Skip this occurrence'))
     fireEvent.click(await confirmButton('Skip occurrence'))
     expect(await screen.findByText("This meeting is already over, so it can't be changed.")).toBeInTheDocument()
-    await waitFor(() => expect(screen.queryByText('Skip Weekly sync on Thu 12 Nov?')).toBeNull())
+    // onOk resolved, so the confirm closed (a rejected one would keep it open).
+    await waitFor(() => expect(screen.queryAllByRole('button', { name: 'Skip occurrence' })).toHaveLength(0))
     expect(
       dispatch.mock.calls.some(([action]) => (action as { type?: string }).type?.includes('invalidateTags')),
     ).toBe(true)
@@ -379,8 +381,9 @@ describe('CreateNotesButton', () => {
       r.method === 'POST' ? json(200, { created: true, notes_path: 'meetings/2026-11-12-sync' }) : null
     renderWith(<CreateNotesButton occurrence={occurrence()} />)
     expect(screen.getByText('Makes a Docs page for this meeting from the notes template.')).toBeInTheDocument()
-    fireEvent.click(button('Create notes'))
-    fireEvent.click(button('Create notes'))
+    const create = button('Create notes')
+    fireEvent.click(create)
+    fireEvent.click(create)
     expect(await screen.findByText('Notes page meetings/2026-11-12-sync is ready.')).toBeInTheDocument()
     expect(writes()).toEqual([{ method: 'POST', path: '/meetings/3/occurrences/2026-11-12/notes', body: null }])
   })

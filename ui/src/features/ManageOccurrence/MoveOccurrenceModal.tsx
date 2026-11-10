@@ -1,0 +1,219 @@
+import { useRef, useState } from 'react'
+import { useDispatch } from 'react-redux'
+import { App, Button, Flex, Form, Input, InputNumber, Modal, Select, Typography, theme } from 'antd'
+import {
+  formatDuration,
+  formatMeetingDate,
+  MEETING_DURATIONS,
+  refreshOccurrence,
+  usePutMeetingExceptionMutation,
+  type MeetingOccurrenceDetail,
+} from '@/entities/Meeting'
+import { errorMessage, getErrorCode } from '@/shared/api'
+import { formatClock, teamZoneLabel, wallParts } from '@/shared/lib/timeZone'
+import { movePreview, REFRESH_CODES } from './lib/occurrenceActions'
+
+const { Text } = Typography
+
+type DurationChoice = number | 'custom'
+
+interface MoveValues {
+  date: string
+  time: string
+  duration: DurationChoice
+  custom_min: number | null
+}
+
+const DURATION_OPTIONS = [
+  ...MEETING_DURATIONS.map((value) => ({ value, label: formatDuration(value) })),
+  { value: 'custom', label: 'Custom…' },
+]
+
+const COPY = {
+  dateRequired: 'Pick a date.',
+  timeRequired: 'Pick a start time.',
+  durationRange: 'Use 5 to 480 minutes.',
+}
+
+const minutesOf = (v: MoveValues): number | null => (v.duration === 'custom' ? v.custom_min : v.duration)
+
+const checkMove = (v: MoveValues): Partial<Record<keyof MoveValues, string>> => {
+  const errors: Partial<Record<keyof MoveValues, string>> = {}
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v.date)) errors.date = COPY.dateRequired
+  if (!/^\d{2}:\d{2}$/.test(v.time)) errors.time = COPY.timeRequired
+  const m = minutesOf(v)
+  if (m === null || !Number.isInteger(m) || m < 5 || m > 480) {
+    errors[v.duration === 'custom' ? 'custom_min' : 'duration'] = COPY.durationRange
+  }
+  return errors
+}
+
+export interface MoveOccurrenceModalProps {
+  occurrence: MeetingOccurrenceDetail
+  viewerZone: string
+  now: number
+  onClose: () => void
+}
+
+/**
+ * **Move this occurrence** (D-14, U28; UI-SPEC "Move this occurrence"): mounted while open,
+ * prefilled with the occurrence's current wall date and time in the meeting's zone and its
+ * length. **Move occurrence** sends `PUT …/exception {action: 'move', start_local, duration_min}`
+ * (the wall time as typed, never UTC); **Keep current time** closes with nothing sent.
+ * `invalid_occurrence_move` lands under Start time; a schedule that moved under the lead
+ * (`occurrence_past`, `meeting_cancelled`, `unknown_occurrence`) closes with the toast and a
+ * refetch.
+ */
+export const MoveOccurrenceModal = ({ occurrence: occ, viewerZone, now, onClose }: MoveOccurrenceModalProps) => {
+  const { message } = App.useApp()
+  const { token } = theme.useToken()
+  const dispatch = useDispatch()
+  const [form] = Form.useForm<MoveValues>()
+  const [put, { isLoading }] = usePutMeetingExceptionMutation()
+  const busy = useRef(false)
+  const [initial] = useState<MoveValues>(() => {
+    const wall = wallParts(Date.parse(occ.start), occ.tz)
+    const preset = MEETING_DURATIONS.includes(occ.duration_min)
+    return {
+      date: wall.date,
+      time: wall.time,
+      duration: preset ? occ.duration_min : 'custom',
+      custom_min: preset ? null : occ.duration_min,
+    }
+  })
+  const date = Form.useWatch('date', form) ?? initial.date
+  const time = Form.useWatch('time', form) ?? initial.time
+  const duration = Form.useWatch('duration', form) ?? initial.duration
+  const readValues = (): MoveValues => ({ ...initial, ...form.getFieldsValue(true) })
+  const rule = (field: keyof MoveValues) => ({
+    validator: async () => {
+      const text = checkMove(readValues())[field]
+      if (text) throw new Error(text)
+    },
+  })
+
+  const close = () => {
+    if (busy.current || isLoading) return
+    onClose()
+  }
+
+  const submit = async () => {
+    if (busy.current || isLoading) return
+    busy.current = true
+    try {
+      try {
+        await form.validateFields()
+      } catch {
+        return
+      }
+      const values = readValues()
+      const errors = checkMove(values)
+      if (Object.keys(errors).length > 0) {
+        form.setFields(
+          Object.entries(errors).map(([name, text]) => ({ name: name as keyof MoveValues, errors: [text] })),
+        )
+        return
+      }
+      try {
+        const moved = await put({
+          meetingId: occ.meeting_id,
+          occurrenceDate: occ.occurrence_date,
+          exceptionPut: {
+            action: 'move',
+            start_local: `${values.date}T${values.time}`,
+            duration_min: minutesOf(values),
+          },
+        }).unwrap()
+        const when = `${formatMeetingDate(moved.start, viewerZone, now)} ${formatClock(
+          new Date(moved.start),
+          viewerZone,
+        )}`
+        message.success(`Moved to ${when}. Attendees get a notice in a minute.`)
+        busy.current = false
+        onClose()
+      } catch (error) {
+        const code = getErrorCode(error)
+        if (code === 'invalid_occurrence_move') {
+          form.setFields([{ name: 'time', errors: [errorMessage(code)] }])
+          return
+        }
+        message.error(errorMessage(code))
+        if (REFRESH_CODES.has(code ?? '')) {
+          dispatch(refreshOccurrence(occ.meeting_id, occ.occurrence_date))
+          busy.current = false
+          onClose()
+        }
+      }
+    } finally {
+      busy.current = false
+    }
+  }
+
+  return (
+    <Modal
+      open
+      title={
+        <span style={{ overflowWrap: 'anywhere' }}>
+          {`Move ${occ.title} on ${formatMeetingDate(occ.start, viewerZone, now)}`}
+        </span>
+      }
+      onCancel={close}
+      closable={!isLoading}
+      keyboard={!isLoading}
+      mask={{ closable: !isLoading }}
+      footer={
+        <Flex gap={8} justify="flex-end" wrap>
+          <Button onClick={close} disabled={isLoading}>
+            Keep current time
+          </Button>
+          <Button type="primary" loading={isLoading} onClick={() => void submit()}>
+            Move occurrence
+          </Button>
+        </Flex>
+      }
+    >
+      <Flex vertical gap={16} style={{ minWidth: 0 }}>
+        <Text type="secondary">Only this one moves. Attendees get a notice.</Text>
+        <Form form={form} layout="vertical" requiredMark={false} initialValues={initial}>
+          <Flex gap={16} wrap style={{ minWidth: 0 }}>
+            <Form.Item label="Date" name="date" rules={[rule('date')]}>
+              <Input type="date" />
+            </Form.Item>
+            <Form.Item
+              label="Start time"
+              name="time"
+              rules={[rule('time')]}
+              extra={`In ${teamZoneLabel(occ.tz)} time`}
+            >
+              <Input type="time" />
+            </Form.Item>
+          </Flex>
+          <Flex gap={16} wrap align="flex-start">
+            <Form.Item label="Duration" name="duration" rules={[rule('duration')]} style={{ minWidth: 160 }}>
+              <Select options={DURATION_OPTIONS} />
+            </Form.Item>
+            {duration === 'custom' && (
+              <Form.Item label="Minutes" name="custom_min" rules={[rule('custom_min')]}>
+                {/* No min/max: an out-of-range value stays visible with the range line (U23). */}
+                <InputNumber precision={0} suffix="min" />
+              </Form.Item>
+            )}
+          </Flex>
+          <div
+            data-testid="move-preview"
+            aria-live="polite"
+            style={{
+              fontSize: token.fontSizeSM,
+              background: token.colorFillQuaternary,
+              borderRadius: token.borderRadius,
+              padding: '8px 12px',
+              overflowWrap: 'anywhere',
+            }}
+          >
+            {movePreview({ date, time }, occ.tz, viewerZone, now)}
+          </div>
+        </Form>
+      </Flex>
+    </Modal>
+  )
+}

@@ -27,6 +27,13 @@ import {
   type OccurrenceAttendee,
 } from '@/entities/Meeting'
 import { selectUser } from '@/entities/User'
+import {
+  canChangeOccurrence,
+  CreateNotesButton,
+  isCancelledSeries,
+  ManageOccurrence,
+  RestoreOccurrenceButton,
+} from '@/features/ManageOccurrence'
 import { answerView, MeetingAnswer } from '@/features/RsvpMeeting'
 import { getRouteDoc } from '@/shared/const/router'
 import { formatClock, wallParts } from '@/shared/lib/timeZone'
@@ -131,10 +138,11 @@ interface BodyProps {
   isLead: boolean
   viewerZone: string
   now: number
+  onEditSeries?: (meetingId: number) => void
 }
 
 /** The loaded occurrence, in the UI-SPEC section order (Contract 5). */
-const OccurrenceBody = ({ occ, isLead, viewerZone, now }: BodyProps) => {
+const OccurrenceBody = ({ occ, isLead, viewerZone, now, onEditSeries }: BodyProps) => {
   const { token } = theme.useToken()
   const { message } = App.useApp()
   const me = useSelector(selectUser)
@@ -208,6 +216,11 @@ const OccurrenceBody = ({ occ, isLead, viewerZone, now }: BodyProps) => {
             showIcon
             title="This occurrence is skipped."
             description="Attendees don't see it, and calendars show it as cancelled."
+            action={
+              canChangeOccurrence(occ, now) ? (
+                <RestoreOccurrenceButton occurrence={occ} size="small" />
+              ) : undefined
+            }
           />
         )}
         {occ.status === 'cancelled' && (
@@ -265,6 +278,8 @@ const OccurrenceBody = ({ occ, isLead, viewerZone, now }: BodyProps) => {
           <RouterLink to={getRouteDoc(occ.notes_path)} style={WRAP}>
             <FileTextOutlined aria-hidden /> {occ.notes_path}
           </RouterLink>
+        ) : isLead ? (
+          <CreateNotesButton occurrence={occ} />
         ) : (
           <Text type="secondary" style={small}>
             No notes yet.
@@ -287,6 +302,17 @@ const OccurrenceBody = ({ occ, isLead, viewerZone, now }: BodyProps) => {
           <WhosComing attendees={occ.attendees} />
         </Section>
       )}
+
+      {isLead && !isCancelledSeries(occ) && (
+        <Section title="Manage">
+          <ManageOccurrence
+            occurrence={occ}
+            viewerZone={viewerZone}
+            now={now}
+            onEditSeries={onEditSeries}
+          />
+        </Section>
+      )}
     </Flex>
   )
 }
@@ -300,9 +326,19 @@ const isNotFound = (error: unknown): boolean =>
  * the right, 480px from `sm` and full width below, destroyed when hidden. Loading is a 6-row
  * skeleton; a load error the reload Alert; a 404 (a meeting the viewer may not see, or a date the
  * series does not have) the Result with **Back to meetings**, never a toast, so a stale bell link
- * explains itself. The lead's Manage section and Create notes arrive with 07-18.
+ * explains itself. For a lead (07-18): the Manage section last (`features/ManageOccurrence`),
+ * **Create notes** in Notes when there are none, and **Restore this occurrence** in the skipped
+ * Alert; **Edit series** goes up through `onEditSeries` (the page owns the form).
  */
-export const OccurrenceDrawer = ({ occ, open, onClose, isLead, viewerZone, now }: OccurrenceDrawerProps) => {
+export const OccurrenceDrawer = ({
+  occ,
+  open,
+  onClose,
+  isLead,
+  viewerZone,
+  now,
+  onEditSeries,
+}: OccurrenceDrawerProps) => {
   const screens = Grid.useBreakpoint()
   const { currentData, error, isError, isFetching, refetch } = useGetMeetingOccurrenceQuery(
     occ ?? { meetingId: 0, occurrenceDate: '' },
@@ -311,7 +347,15 @@ export const OccurrenceDrawer = ({ occ, open, onClose, isLead, viewerZone, now }
 
   let body: ReactNode
   if (currentData) {
-    body = <OccurrenceBody occ={currentData} isLead={isLead} viewerZone={viewerZone} now={now} />
+    body = (
+      <OccurrenceBody
+        occ={currentData}
+        isLead={isLead}
+        viewerZone={viewerZone}
+        now={now}
+        onEditSeries={onEditSeries}
+      />
+    )
   } else if (isError && isNotFound(error)) {
     body = (
       <Result
