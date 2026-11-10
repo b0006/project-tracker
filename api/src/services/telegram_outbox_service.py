@@ -69,7 +69,7 @@ import hashlib
 import logging
 import uuid
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Protocol
 from zoneinfo import ZoneInfo
 
@@ -77,7 +77,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..core import meeting_time, timezones
+from ..core import meeting_time, recurrence, timezones
 from ..core.config import settings
 from ..core.errors import ConflictError, ServiceUnavailableError, UnprocessableError
 from ..core.ticket_keys import format_ticket_key
@@ -87,6 +87,7 @@ from ..models import (
     ActivityEvent,
     Comment,
     Meeting,
+    MeetingRsvp,
     Notification,
     OutboundTelegram,
     Ticket,
@@ -150,6 +151,10 @@ TEAM_PART_GAP = timedelta(seconds=3)
 TEAM_PART_MAX_AGE = timedelta(hours=24)
 # `last_error` of a row that waited too long to be sent.
 EXPIRED = "expired"
+# A queued meeting DM whose notice no longer holds at claim (R1 WR-02): the series was cancelled,
+# the occurrence skipped or moved since, the reader taken off it, or (a reminder) they answered
+# can't. It fails with this error instead of sending stale text with a Join link.
+MEETING_CHANGED = "meeting_changed"
 # `last_error` of a team part (A7, A8): the parts after a failed one, and a part that may or may
 # not have arrived (a read timeout after the send, or a worker that died mid-send).
 PREVIOUS_PART_FAILED = "previous_part_failed"
@@ -551,12 +556,121 @@ async def _expire_dms(db: AsyncSession, *, now: datetime) -> None:
     )
 
 
+# The meeting notices a queued DM is re-checked for at claim (R1 WR-02). A `meeting_cancelled`
+# notice (a series cancel, a skip, a removal) carries no Join and stays true enough to send: a
+# restore after it is its own `meeting_changed` notice, queued behind it.
+_RECHECKED_REASONS = frozenset({"meeting_created", "meeting_changed", "meeting_reminder"})
+
+
+def _payload_day(payload: dict) -> date | None:
+    raw = payload.get("occurrence_date")
+    try:
+        return date.fromisoformat(raw) if isinstance(raw, str) else None
+    except ValueError:
+        return None
+
+
+def _meeting_dm_stale(
+    note: Notification,
+    meeting: Meeting,
+    *,
+    attendees: set[int],
+    exceptions: list[recurrence.ExceptionRule],
+    answers: dict[tuple[int, date, int], str],
+) -> bool:
+    """Whether a queued meeting DM no longer tells the truth (R1 WR-02, D-25)."""
+    payload = note.payload_json if isinstance(note.payload_json, dict) else {}
+    day = _payload_day(payload)
+    if day is None:
+        return True
+    if meeting.cancelled_at is not None:
+        return True
+    occ = recurrence.occurrence_on(meeting_service.rule_of(meeting), exceptions, day)
+    if occ is None or occ.status == "skipped":
+        return True
+    if note.reason == "meeting_rsvp":
+        return False  # the organizer still hears who can't make an occurrence that is on
+    if note.user_id not in attendees:
+        return True
+    if meeting_start(note) != occ.start:  # moved, or the series retimed, since the notice
+        return True
+    return note.reason == "meeting_reminder" and answers.get((meeting.id, day, note.user_id)) == (
+        "cant"
+    )
+
+
+async def _stale_meeting_dms(db: AsyncSession, *, now: datetime) -> None:
+    """Fail the due meeting DMs whose notice no longer holds (R1 WR-02): a DM is rendered at
+    fan-out and may be held for the night, so at claim its meeting is read again (the series
+    cancelled, the occurrence skipped or moved, the reader no longer an attendee, a reminder
+    after a can't; an RSVP alert whose series is cancelled or occurrence skipped).
+    Such a row fails `meeting_changed`, body nulled. A batched read of the meetings involved; a
+    notice with no meeting (gone) is left to the renderer, which shows no title and no Join."""
+    rows = (
+        await db.execute(
+            select(OutboundTelegram.id, Notification)
+            .join(Notification, Notification.id == OutboundTelegram.notification_id)
+            .where(
+                _due_dm(now),
+                Notification.reason.in_(_RECHECKED_REASONS | {"meeting_rsvp"}),
+                Notification.meeting_id.is_not(None),
+            )
+        )
+    ).all()
+    if not rows:
+        return
+    ids = sorted({note.meeting_id for _, note in rows})
+    meetings = {
+        m.id: m for m in (await db.execute(select(Meeting).where(Meeting.id.in_(ids)))).scalars()
+    }
+    attendees = await meeting_service.current_attendees(db, list(meetings.values()))
+    exceptions = await meeting_service.exception_rules(db, list(meetings))
+    answers = {
+        (mid, day, uid): response
+        for mid, day, uid, response in await db.execute(
+            select(
+                MeetingRsvp.meeting_id,
+                MeetingRsvp.occurrence_date,
+                MeetingRsvp.user_id,
+                MeetingRsvp.response,
+            ).where(MeetingRsvp.meeting_id.in_(list(meetings)))
+        )
+    }
+    stale: list[int] = []
+    for row_id, note in rows:
+        meeting = meetings.get(note.meeting_id)
+        if meeting is None:
+            continue
+        try:
+            gone = _meeting_dm_stale(
+                note,
+                meeting,
+                attendees=attendees.get(meeting.id, set()),
+                exceptions=exceptions.get(meeting.id, []),
+                answers=answers,
+            )
+        except Exception as exc:  # a meeting that can no longer be expanded: send nothing
+            log.warning("telegram: meeting dm %s not re-checked: %s", row_id, type(exc).__name__)
+            gone = True
+        if gone:
+            stale.append(row_id)
+    if stale:
+        await db.execute(
+            update(OutboundTelegram)
+            .where(OutboundTelegram.id.in_(stale))
+            .values(status="failed", body_html=None, lease_until=None, last_error=MEETING_CHANGED)
+        )
+        await db.flush()
+
+
 async def claim_next_dm(db: AsyncSession, *, now: datetime) -> DmClaim | None:
     """Claim the due `dm` rows of the user with the oldest due row: `sending`, a lease, one more
     attempt. Rows that have been due longer than `TELEGRAM_DM_MAX_AGE` fail `expired` first
-    (deploy WR-03). A user who may no longer get DMs has their pending rows `skipped` (Pitfall
-    19) and the search goes on. None when nothing is due. Only flushes."""
+    (deploy WR-03), and due meeting DMs whose notice no longer holds fail `meeting_changed` (R1
+    WR-02). A user who may no longer get DMs has their pending rows `skipped` (Pitfall 19) and
+    the search goes on. None when nothing is due. Only flushes."""
     await _expire_dms(db, now=now)
+    await _stale_meeting_dms(db, now=now)
     while True:
         first = (
             await db.execute(

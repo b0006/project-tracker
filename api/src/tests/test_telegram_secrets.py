@@ -221,7 +221,12 @@ async def test_the_meeting_dm_flow_never_logs_the_token_or_a_chat_id(
     # then meets a 500 and a read timeout.
     day = msk(13, 12)
     await meeting_notice(
-        member, meeting_id, "meeting_created", at=day, start=day + timedelta(days=6)
+        member,
+        meeting_id,
+        "meeting_created",
+        at=day,
+        start=LATE_START + timedelta(days=7),
+        occurrence_date="2026-11-19",
     )
     api.answers["sendMessage"].append(err(500, "Internal Server Error"))
     assert (await tick(api, now=day)).ok is True

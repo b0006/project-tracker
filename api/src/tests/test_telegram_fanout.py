@@ -29,6 +29,7 @@ from src.integrations.telegram_format import cut_words
 from src.models import ActivityEvent, Notification, OutboundTelegram, TelegramState, User
 from src.services import (
     cycle_service,
+    meeting_service,
     notification_service,
     telegram_outbox_service,
     user_service,
@@ -589,6 +590,23 @@ async def test_tracer_meeting_reminder_becomes_a_dm_in_the_recipient_zone(lead, 
     assert await watermark() == await top_notice()
 
 
+async def move_occurrence(lead: User, meeting_id: int, day: str, start_local: str) -> None:
+    """Move one occurrence as the lead did before the notice (the claim re-reads it, R1 WR-02)."""
+    async with SessionLocal() as db:
+        actor = await db.get(User, lead.id)
+        with _travel(NOW):
+            await meeting_service.set_exception(
+                db,
+                actor=actor,
+                meeting_id=meeting_id,
+                date_raw=day,
+                action="move",
+                start_local=start_local,
+                now=NOW,
+            )
+        await db.commit()
+
+
 def _only_text(api: FakeBotApi, chat: int) -> str:
     (text,) = texts(api, chat)
     return text
@@ -650,6 +668,133 @@ async def test_a_meeting_back_on_after_a_skip_is_never_worded_moved(lead, member
     assert _only_text(api, MEMBER_CHAT).startswith(f"<b>{words}</b> · Retro")
 
 
+async def _queue_only(now) -> None:
+    """The fan-out alone (no send): the DM row waits `pending`, as one held for the night."""
+    async with SessionLocal() as db:
+        await telegram_outbox_service.fanout(db, now=now, enabled=True)
+        await db.commit()
+
+
+async def _as(user: User, fn, /, **kwargs) -> None:
+    async with SessionLocal() as db:
+        actor = await db.get(User, user.id)
+        with _travel(NOW):
+            await fn(db, actor=actor, now=NOW, **kwargs)
+        await db.commit()
+
+
+async def _stale_by(change: str, lead: User, member: User, meeting_id: int) -> None:
+    day = {"meeting_id": meeting_id, "date_raw": "2026-11-12"}
+    if change == "cancel":
+        await _as(lead, meeting_service.cancel_meeting, meeting_id=meeting_id)
+    elif change == "skip":
+        await _as(lead, meeting_service.set_exception, action="skip", **day)
+    elif change == "move":
+        await _as(
+            lead,
+            meeting_service.set_exception,
+            action="move",
+            start_local="2026-11-12T21:30",
+            **day,
+        )
+    elif change == "retime":
+        async with SessionLocal() as db:
+            from src.models import Meeting
+
+            revision = (await db.get(Meeting, meeting_id)).revision
+        await _as(
+            lead,
+            meeting_service.update_meeting,
+            meeting_id=meeting_id,
+            changes={"revision": revision, "start_local": "2026-11-12T19:00"},
+        )
+    elif change == "removed":
+        async with SessionLocal() as db:
+            from src.models import Meeting
+
+            revision = (await db.get(Meeting, meeting_id)).revision
+        await _as(
+            lead,
+            meeting_service.update_meeting,
+            meeting_id=meeting_id,
+            changes={"revision": revision, "attendee_ids": [lead.id]},
+        )
+    elif change == "cant":
+        await _as(member, meeting_service.set_rsvp, response="cant", **day)
+
+
+@pytest.mark.parametrize(
+    ("reason", "change"),
+    [
+        ("meeting_reminder", "cancel"),
+        ("meeting_reminder", "skip"),
+        ("meeting_reminder", "move"),
+        ("meeting_reminder", "retime"),
+        ("meeting_reminder", "removed"),
+        ("meeting_reminder", "cant"),
+        ("meeting_created", "cancel"),
+        ("meeting_changed", "move"),
+        ("meeting_changed", "removed"),
+        ("meeting_rsvp", "skip"),
+    ],
+)
+async def test_a_queued_meeting_dm_that_no_longer_holds_fails_at_claim(
+    lead, member, reason, change
+):
+    """R1 WR-02: a meeting DM is rendered at fan-out and may wait (the quiet hours); the claim
+    reads the meeting again and fails the row `meeting_changed`, body nulled, instead of sending
+    the old time and a Join link."""
+    await link(member, MEMBER_CHAT)
+    await link(lead, LEAD_CHAT)
+    meeting_id = await new_meeting(lead, audience="selected", attendee_ids=[member.id, lead.id])
+    to = lead if reason == "meeting_rsvp" else member
+    extra = {"lead": "24h"} if reason == "meeting_reminder" else {}
+    if reason == "meeting_rsvp":
+        extra = {"response": "cant", "reason": None}
+    await meeting_notice(
+        to, meeting_id, reason, at=NOW, subject_user_id=member.id, old_start=None, **extra
+    )
+    await _queue_only(NOW)
+    await _stale_by(change, lead, member, meeting_id)
+
+    api = FakeBotApi()
+    await tick(api, now=NOW + timedelta(minutes=1))
+
+    assert api.bodies("sendMessage") == []
+    (row,) = [r for r in await dm_rows() if r.user_id == to.id]
+    assert (row.status, row.last_error, row.body_html) == ("failed", "meeting_changed", None)
+
+
+async def test_a_queued_meeting_dm_that_still_holds_is_sent(lead, member):
+    """R1 WR-02, the control: an answer of going, a cosmetic edit and another occurrence's skip
+    change nothing about this reminder."""
+    await link(member, MEMBER_CHAT)
+    meeting_id = await new_meeting(lead)
+    await meeting_notice(member, meeting_id, "meeting_reminder", at=NOW, lead="24h")
+    await _queue_only(NOW)
+    await _as(
+        member,
+        meeting_service.set_rsvp,
+        meeting_id=meeting_id,
+        date_raw="2026-11-12",
+        response="going",
+    )
+    await _as(
+        lead,
+        meeting_service.set_exception,
+        meeting_id=meeting_id,
+        date_raw="2026-11-19",
+        action="skip",
+    )
+
+    api = FakeBotApi()
+    await tick(api, now=NOW + timedelta(minutes=1))
+
+    assert _only_text(api, MEMBER_CHAT).startswith("<b>Reminder</b> · Retro")
+    (row,) = await dm_rows()
+    assert (row.status, row.last_error) == ("sent", None)
+
+
 async def test_a_meeting_notice_older_than_the_max_age_gets_no_row(lead, member):
     await link(member, MEMBER_CHAT)
     meeting_id = await new_meeting(lead)
@@ -667,6 +812,7 @@ async def test_a_moved_occurrence_reads_its_new_time(lead, member):
     await link(member, MEMBER_CHAT)
     meeting_id = await new_meeting(lead)
     new_start = RETRO_START + timedelta(hours=1, minutes=30)  # 21:30 Moscow time
+    await move_occurrence(lead, meeting_id, "2026-11-12", "2026-11-12T21:30")  # R1 WR-02: real
     await meeting_notice(
         member,
         meeting_id,
