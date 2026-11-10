@@ -900,6 +900,59 @@ async def test_one_list_holds_at_most_the_occurrence_cap(
     assert "DTSTART:20261110T170000Z" in text and "DTSTART:20261124T170000Z" not in text
 
 
+async def test_past_the_cap_the_occurrences_nearest_to_now_are_kept(
+    client, lead, alice, login, monkeypatch
+):
+    """R2 IN-06: a cut list or feed keeps every occurrence not over yet first (earliest first),
+    then the most recent past ones, in start order: a calendar app treats an event that drops
+    off the feed as deleted, so a cut never drops a coming call for an older one."""
+    from src.services import calendar_feed_service, meeting_service
+
+    monkeypatch.setattr(meeting_service, "OCCURRENCES_MAX", 3)
+    lead_auth, alice_auth = await _auths(client, login, lead, alice)
+    await _make(client, lead_auth, THURSDAY_SYNC)
+    await _make(client, lead_auth, {**THURSDAY_SYNC, "start_local": "2026-11-10T20:00"})
+    # Fri 20 Nov: Tue 10, Thu 12, Tue 17 and Thu 19 are over; Tue 24 and Thu 26 are ahead.
+    nov_20 = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
+    with _travel(nov_20):
+        alice_auth = await login(client, alice.username)
+    window = {"from": "2026-11-09", "to": "2026-11-30"}
+    rows = (await _get(client, alice_auth, "/meetings", at=nov_20, **window)).json()
+    assert [r["occurrence_date"] for r in rows] == ["2026-11-19", "2026-11-24", "2026-11-26"]
+
+    async with SessionLocal() as db:
+        from src.services.calendar_feed_service import FeedData, FeedMeeting
+
+        meetings = (await db.execute(select(Meeting).order_by(Meeting.id))).scalars().all()
+        data = FeedData(
+            window_start=NOV_9,
+            window_end=datetime(2026, 11, 30, tzinfo=UTC),
+            now=nov_20,
+            ui_url="https://tracker.example",
+            meetings=tuple(
+                FeedMeeting(
+                    id=m.id,
+                    title=m.title,
+                    agenda_md="",
+                    call_url=None,
+                    rule=meeting_service.rule_of(m),
+                    exceptions=(),
+                    cancelled_at=None,
+                    created_at=m.created_at,
+                    changes=(),
+                )
+                for m in meetings
+            ),
+        )
+    text = calendar_feed_service.render_feed(data)
+    starts = [line for line in text.split("\r\n") if line.startswith("DTSTART:")]
+    assert starts == [
+        "DTSTART:20261119T170000Z",
+        "DTSTART:20261124T170000Z",
+        "DTSTART:20261126T170000Z",
+    ]
+
+
 async def _list_queries(client, auth) -> int:
     count = 0
 

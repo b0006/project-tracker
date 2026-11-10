@@ -916,3 +916,32 @@ async def test_prune_drops_old_minute_runs_and_old_ledger_rows_only(lead, alice)
         ]
         variants = await db.execute(select(MeetingNotice.variant))
         assert sorted(variants.scalars()) == ["ahead", "new"]
+
+
+def test_a_series_notice_names_the_next_call_however_many_are_in_progress():
+    """R2 IN-06: moves can stack overlapping occurrences (the collision check refuses only an
+    identical start, a call lasts up to 8 hours). With five in progress the series' notices
+    still name the first occurrence not started, so a cancel is never announced to nobody."""
+    from src.core import recurrence
+
+    rule = recurrence.SeriesRule(
+        start_local=datetime(2026, 11, 12, 20, 0),
+        tz="Europe/Moscow",
+        duration_min=480,
+        recurrence="weekly",
+    )
+    stacked = [
+        recurrence.ExceptionRule(
+            occurrence_date=NOV_12 + timedelta(weeks=i),
+            action="move",
+            start_local=datetime(2026, 12, 1, 10, 0) + timedelta(minutes=30 * i),
+        )
+        for i in range(5)
+    ]
+    now = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+    nxt = meeting_notify_service._next_occurrence(rule, stacked, now)
+    assert nxt is not None
+    assert (nxt.occurrence_date, nxt.start) == (
+        date(2026, 12, 17),
+        datetime(2026, 12, 17, 17, 0, tzinfo=UTC),
+    )

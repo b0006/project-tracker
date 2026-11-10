@@ -25,7 +25,7 @@ from __future__ import annotations
 import logging
 import re
 import unicodedata
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
@@ -880,7 +880,7 @@ async def list_occurrences(
     now: datetime | None = None,
 ) -> list[OccurrenceView]:
     """Every occurrence the actor may see in the window (`parse_window`), sorted by start, then
-    meeting id, at most `OCCURRENCES_MAX` (the earliest). Skipped occurrences only for leads; a
+    meeting id, at most `OCCURRENCES_MAX` (`cap_occurrences`: the nearest to now). Skipped occurrences only for leads; a
     cancelled series only within `CANCELLED_SHOWN` of its cancel, with status `cancelled`. Meetings, exceptions, attendees,
     RSVPs and notes load in one batched query each (no N+1)."""
     at = _at(now)
@@ -913,19 +913,28 @@ async def list_occurrences(
         ):
             found.append((meeting, occ))
     found.sort(key=lambda item: (item[1].start, item[0].id))
-    found = cap_occurrences(found, "list")
+    found = cap_occurrences(found, "list", now=at, end_of=lambda item: item[1].end)
     ctx = await _context(db, actor, meetings, (occ.occurrence_date for _, occ in found))
     views = [_occurrence_view(m, occ, actor, ctx) for m, occ in found]
     views.sort(key=lambda v: (v.start, v.meeting_id))
     return views
 
 
-def cap_occurrences(found: list, where: str) -> list:
-    """`found` (sorted by start) cut to `OCCURRENCES_MAX`, the earliest kept (R1 IN-04)."""
+def cap_occurrences[T](
+    found: list[T], where: str, *, now: datetime, end_of: Callable[[T], datetime]
+) -> list[T]:
+    """`found` (sorted by start) cut to `OCCURRENCES_MAX` (R1 IN-04), keeping the ones nearest to
+    `now` (R2 IN-06): every occurrence not over yet first, earliest first, then the most recent
+    past ones; the order stays by start. A calendar app treats an event that drops off the feed
+    as deleted, so a cut never drops a coming call for an older one."""
     if len(found) <= OCCURRENCES_MAX:
         return found
     log.warning("meetings: %s held %d occurrences, cut to %d", where, len(found), OCCURRENCES_MAX)
-    return found[:OCCURRENCES_MAX]
+    ahead = [i for i, item in enumerate(found) if end_of(item) > now]
+    past = [i for i, item in enumerate(found) if end_of(item) <= now]
+    room = max(0, OCCURRENCES_MAX - len(ahead))
+    keep = set(ahead[:OCCURRENCES_MAX]) | set(past[len(past) - room :] if room else ())
+    return [item for i, item in enumerate(found) if i in keep]
 
 
 async def series_view(

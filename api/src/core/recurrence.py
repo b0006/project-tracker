@@ -262,6 +262,46 @@ def _last_instant(rule: SeriesRule, exceptions: Sequence[ExceptionRule]) -> date
     return max(instants)
 
 
+# How far `first_starting_after` looks past `after` (or past the series' first start, for a
+# series that begins later): a little over a year (R2 IN-06).
+FIRST_AFTER_HORIZON = timedelta(days=400)
+
+
+def first_starting_after(
+    rule: SeriesRule,
+    exceptions: Sequence[ExceptionRule],
+    *,
+    after: datetime,
+    horizon: timedelta = FIRST_AFTER_HORIZON,
+) -> Occurrence | None:
+    """The first occurrence that is not skipped and starts after `after` (R2 IN-06), however
+    many are in progress at `after` (moves can stack overlapping ones). Found one window at a
+    time from `after` (or the series' first start, whichever is later) for at most `horizon`,
+    never past the series' end or the last representable window; None when there is none."""
+    active = _active_exceptions(rule, exceptions)
+    earliest = [to_utc(rule.start_local, rule.tz)]
+    earliest += [
+        to_utc(ex.start_local, rule.tz)
+        for ex in active.values()
+        if ex.action == "move" and ex.start_local is not None
+    ]
+    cursor = max(after, min(earliest) - _PAD)
+    if cursor >= _CEILING:  # nothing representable is left (R1 WR-02)
+        return None
+    stop = cursor + min(horizon, _CEILING - cursor)
+    last = _last_instant(rule, exceptions)
+    if last is not None:
+        stop = min(stop, last)
+    while cursor < stop:
+        window_end = min(cursor + MAX_WINDOW, stop)
+        # Sorted by start: anything only in a later window starts after this one's end.
+        for occ in expand(rule, exceptions, start=cursor, end=window_end):
+            if occ.start > after:
+                return occ
+        cursor = window_end
+    return None
+
+
 def next_occurrences(
     rule: SeriesRule,
     exceptions: Sequence[ExceptionRule],

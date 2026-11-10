@@ -152,6 +152,9 @@ class FeedData:
     window_end: datetime
     ui_url: str
     meetings: tuple[FeedMeeting, ...]
+    # The fetch's instant: past the occurrence cap the feed keeps the calls nearest to it (R2
+    # IN-06). None keeps the earliest (every occurrence counts as not over yet).
+    now: datetime | None = None
 
 
 def _well_formed(raw: object) -> bool:
@@ -218,6 +221,7 @@ async def load_feed(
     return FeedData(
         window_start=start,
         window_end=end,
+        now=at,
         ui_url=settings.PUBLIC_UI_URL.rstrip("/"),
         meetings=tuple(
             FeedMeeting(
@@ -270,7 +274,7 @@ def _cancelled(meeting: FeedMeeting, occ: recurrence.Occurrence) -> bool:
 def render_feed(data: FeedData) -> str:
     """The whole calendar of a loaded feed (pure): one event per occurrence overlapping the
     window, skipped ones included as cancelled, sorted by start, then meeting id, at most
-    `meeting_service.OCCURRENCES_MAX` (the earliest)."""
+    `meeting_service.OCCURRENCES_MAX` (the ones nearest to `data.now`, coming calls first)."""
     found: list[tuple[datetime, int, ics.IcsEvent]] = []
     for meeting in data.meetings:
         agenda = ics.plain_text(meeting.agenda_md, ics.DESCRIPTION_MAX)  # once, not per occurrence
@@ -295,5 +299,10 @@ def render_feed(data: FeedData) -> str:
             )
             found.append((occ.start, meeting.id, event))
     found.sort(key=lambda item: (item[0], item[1]))
-    found = meeting_service.cap_occurrences(found, "feed")  # the earliest kept (R1 IN-04)
+    found = meeting_service.cap_occurrences(  # the nearest to now kept (R2 IN-06)
+        found,
+        "feed",
+        now=data.now or data.window_start,
+        end_of=lambda item: item[2].end,
+    )
     return ics.render_calendar(event for _, _, event in found)

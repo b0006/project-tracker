@@ -20,6 +20,7 @@ from src.core.recurrence import (
     Occurrence,
     SeriesRule,
     expand,
+    first_starting_after,
     format_local,
     is_original_date,
     next_occurrences,
@@ -588,3 +589,52 @@ def test_next_occurrences_of_a_series_at_the_end_of_time_never_overflow():
     )
     after = datetime(9998, 12, 1, tzinfo=UTC)
     assert next_occurrences(rule, [], after=after, count=10) == []
+
+
+# R2 IN-06: the first occurrence not started yet, however many are in progress.
+
+
+def _stacked(count: int) -> list[ExceptionRule]:
+    """`count` weekly Thursdays from 12 Nov moved onto Tue 1 Dec, 30 minutes apart from 10:00
+    Moscow, each 8 hours long: all of them in progress at 12:00Z that day."""
+    return [
+        ExceptionRule(
+            occurrence_date=date(2026, 11, 12) + timedelta(weeks=i),
+            action="move",
+            start_local=datetime(2026, 12, 1, 10, 0) + timedelta(minutes=30 * i),
+        )
+        for i in range(count)
+    ]
+
+
+def test_first_starting_after_skips_every_occurrence_in_progress():
+    rule = _rule("2026-11-12T20:00", "Europe/Moscow", duration_min=480)
+    now = _utc(2026, 12, 1, 12, 0)
+    for stacked in (0, 1, 4, 5, 8):
+        exceptions = _stacked(stacked)
+        found = first_starting_after(rule, exceptions, after=now)
+        # The first Thursday not moved away, at its own 20:00 Moscow time.
+        first_kept = date(2026, 11, 12) + timedelta(weeks=stacked)
+        while first_kept < date(2026, 12, 3):
+            first_kept += timedelta(weeks=1)
+        assert found is not None and found.occurrence_date == first_kept, stacked
+        assert found.start == to_utc(datetime.combine(first_kept, datetime.min.time()), "UTC") + (
+            timedelta(hours=17)
+        )
+
+
+def test_first_starting_after_jumps_to_a_far_series_and_stops_at_its_end():
+    later = _rule("2029-03-01T09:00", "Europe/Moscow", "once")
+    found = first_starting_after(later, [], after=_utc(2026, 11, 9))
+    assert found is not None and found.occurrence_date == date(2029, 3, 1)
+    over = _rule("2026-11-12T20:00", "Europe/Moscow", until=date(2026, 11, 19))
+    assert first_starting_after(over, [], after=_utc(2026, 11, 20)) is None
+    skipped = [ExceptionRule(occurrence_date=date(2026, 11, 19), action="skip")]
+    assert first_starting_after(over, skipped, after=_utc(2026, 11, 13)) is None
+    end_of_time = SeriesRule(
+        start_local=datetime(9999, 1, 1, 20, 0),
+        tz="Europe/Moscow",
+        duration_min=60,
+        recurrence="weekly",
+    )
+    assert first_starting_after(end_of_time, [], after=_utc(9998, 12, 1)) is None
