@@ -86,6 +86,7 @@ async def test_tracer_ai_client_reads_upcoming_meetings_in_own_zone(as_user, lea
     assert row["start_utc"] == "2026-11-12T17:00:00+00:00"
     assert row["end_utc"] == "2026-11-12T18:00:00+00:00"
     assert row["status"] == "scheduled"
+    assert row["series_cancelled"] is False
     assert row["kind"] == "sync"
     assert _wrapped(row["title"]) == "Thursday sync"
     assert _wrapped(row["agenda"]) == "Demo the board"
@@ -212,6 +213,25 @@ async def test_skipped_and_cancelled_occurrences_are_not_listed(as_user, lead, a
         assert [(x["meeting_id"], x["occurrence_date"], x["status"]) for x in r["meetings"]] == [
             (weekly, "2026-11-19", "moved")
         ], who.username
+
+
+async def test_a_call_under_way_when_its_series_was_cancelled_says_so(as_user, lead, alice):
+    """R3 IN-02: the call that started before the cancel keeps `scheduled` (it was held), so the
+    row carries `series_cancelled` like REST; an AI client never reads the series as alive."""
+    meeting_id = await _meeting(lead, start_local="2026-11-09T11:30")  # Mon 08:30Z, for an hour
+    during = datetime(2026, 11, 9, 9, 0, tzinfo=UTC)
+    async with SessionLocal() as db:
+        actor = await db.get(User, lead.id)
+        with _travel(during):
+            await meeting_service.cancel_meeting(db, actor=actor, meeting_id=meeting_id, now=during)
+        await db.commit()
+    as_user(alice)
+    with _travel(during):
+        r = await m.upcoming_meetings()
+    assert [
+        (x["meeting_id"], x["occurrence_date"], x["status"], x["series_cancelled"])
+        for x in r["meetings"]
+    ] == [(meeting_id, "2026-11-09", "scheduled", True)]
 
 
 async def test_a_pending_forced_change_is_refused_like_every_tool(as_user, pending_user):

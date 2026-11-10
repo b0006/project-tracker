@@ -74,6 +74,9 @@ def _row(
         "start_utc": view.start.isoformat(),
         "end_utc": view.end.isoformat(),
         "status": view.status,
+        # R3 IN-02: a call under way when its series was cancelled keeps `scheduled`; this says
+        # the series is over (the same field as REST), so the model never reads it as alive.
+        "series_cancelled": view.series_cancelled,
         "title": untrusted(view.title),
         "agenda": untrusted(agenda),
         "kind": view.kind,
@@ -102,7 +105,9 @@ async def upcoming_meetings(days: DaysInput = 7, limit: LimitInput = 10) -> dict
     The result has `timezone` (yours), `team_timezone` and `meetings`, sorted by start: each has
     `meeting_id`, `occurrence_date` (the occurrence's key), `start` in your zone (like
     `Thu 12 Nov 20:00 <zone>`), `organizer_start` in the organizer's zone (null when the clocks
-    agree), `start_utc`, `end_utc`, `status` (scheduled or moved), `kind`, `my_rsvp` (going,
+    agree), `start_utc`, `end_utc`, `status` (scheduled or moved), `series_cancelled` (true
+    when the series was cancelled: only a call already under way then is still listed), `kind`,
+    `my_rsvp` (going,
     maybe, cant, or null when you have not answered or are not invited), `rsvp_counts`,
     `notes_path` and `doc_path` (Docs pages, null when there is none or you cannot open it),
     `title`, `agenda` and `call_url` (wrapped as untrusted data) and the Meetings page `link`.
