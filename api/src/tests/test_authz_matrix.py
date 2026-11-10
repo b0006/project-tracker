@@ -127,6 +127,8 @@ LEAD_ONLY_REST_BY_ID: list[tuple[str, str, dict | None, str]] = [
         "not_found",
     ),
     ("DELETE", "/api/v1/meetings/999999/occurrences/2030-01-02/exception", None, "not_found"),
+    # Create notes (07-09, D-19): the member is refused before the meeting is looked up.
+    ("POST", "/api/v1/meetings/999999/occurrences/2030-01-02/notes", {}, "not_found"),
 ]
 
 # Lead-only routes that need server configuration the test env does not have: a member gets 403

@@ -7,8 +7,12 @@ the same 404 `not_found` body as a never-created id on the series, the occurrenc
 PUT and DELETE. The lead-only page's path is null for her on the team meeting (A20). bob sees
 the 1:1 everywhere; the lead sees both meetings and both `doc_path`s (D-09, D-32).
 
-A new meeting read path gets a case here (later plans add MCP, the ICS feed, the bell and the
-notes), like `test_docs_visibility.py` for Docs.
+The notes (07-09): the 1:1's notes page is lead-only (A3), so its `notes_path` is null for every
+non-lead on every read, bob (the attendee) included, and the page itself answers him and alice
+like a page that does not exist; creating notes is lead-only, refused before any lookup.
+
+A new meeting read path gets a case here (later plans add MCP, the ICS feed and the bell), like
+`test_docs_visibility.py` for Docs.
 """
 
 from __future__ import annotations
@@ -187,3 +191,52 @@ async def test_the_member_answer_on_the_hidden_meeting_writes_nothing(client, hi
         client, "GET", hidden["lead"], f"/meetings/{hidden['one_on_one']}/occurrences/{DAY}"
     )
     assert r.json()["rsvp_counts"] == {"going": 0, "maybe": 0, "cant": 0, "none": 2}
+
+
+NOTES = "meetings/2026-11-12-one-on-one-bob"
+
+
+async def _with_notes(client, lead, hidden) -> None:
+    async with SessionLocal() as db:
+        actor = await db.get(User, lead.id)
+        await docs_service.create_page(
+            db, actor=actor, path="meetings/template", title="Template", body_md="# Notes\n"
+        )
+        await db.commit()
+    r = await _call(
+        client, "POST", hidden["lead"], f"/meetings/{hidden['one_on_one']}/occurrences/{DAY}/notes"
+    )
+    assert r.status_code == 200, r.text
+    assert r.json() == {"notes_path": NOTES, "created": True}
+
+
+async def test_a_lead_only_notes_path_is_null_for_every_non_lead(client, lead, hidden):
+    await _with_notes(client, lead, hidden)
+    meeting = hidden["one_on_one"]
+    bob = hidden["bob"]
+    assert (await _listed(client, bob))[meeting]["notes_path"] is None
+    r = await _call(client, "GET", bob, f"/meetings/{meeting}/occurrences/{DAY}")
+    assert r.status_code == 200, r.text
+    assert r.json()["notes_path"] is None
+    r = await _call(client, "GET", bob, f"/meetings/{meeting}")
+    assert all(o["notes_path"] is None for o in r.json()["next_occurrences"])
+    for who in ("alice", "bob"):
+        page = await _call(client, "GET", hidden[who], f"/docs/pages/by-path/{NOTES}")
+        missing = await _call(client, "GET", hidden[who], "/docs/pages/by-path/meetings/nope")
+        assert page.status_code == 404, page.text
+        assert page.json() == missing.json()
+
+    assert (await _listed(client, hidden["lead"]))[meeting]["notes_path"] == NOTES
+    r = await _call(client, "GET", hidden["lead"], f"/meetings/{meeting}/occurrences/{DAY}")
+    assert r.json()["notes_path"] == NOTES
+
+
+async def test_a_member_creating_notes_on_the_hidden_meeting_learns_nothing(client, hidden):
+    hidden_r = await _call(
+        client, "POST", hidden["alice"], f"/meetings/{hidden['one_on_one']}/occurrences/{DAY}/notes"
+    )
+    missing_r = await _call(
+        client, "POST", hidden["alice"], f"/meetings/{MISSING_ID}/occurrences/{DAY}/notes"
+    )
+    assert hidden_r.status_code == 403, hidden_r.text
+    assert hidden_r.json() == missing_r.json()

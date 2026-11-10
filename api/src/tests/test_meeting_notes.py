@@ -11,13 +11,16 @@ Moscow is UTC+3 all year, so a weekly Thursday 20:00 Moscow sync is 17:00Z every
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
+import pytest
 import time_machine
+from sqlalchemy import func, select
 
+from src.core import doc_outline
 from src.core.db import SessionLocal
-from src.models import User
-from src.services import docs_service
+from src.models import DocPage, DocPageVersion, Meeting, MeetingChange, MeetingOccurrenceNote, User
+from src.services import docs_service, meeting_service
 
 NOV_9 = datetime(2026, 11, 9, 9, 0, tzinfo=UTC)  # a Monday, 12:00 Moscow
 API = "/api/v1"
@@ -106,3 +109,262 @@ async def test_tracer_lead_creates_notes_and_both_link(client, lead, alice, logi
     r = await _call(client, "GET", alice_auth, f"/meetings/{meeting['id']}/occurrences/{DAY}")
     assert r.status_code == 200, r.text
     assert r.json()["notes_path"] == "meetings/2026-11-12-sync"
+
+
+# ── Idempotency, refusals, the path rule and 1:1 privacy (D-08, D-19, D-35, A2, A3) ──────────
+
+
+async def _count(model, *where) -> int:
+    async with SessionLocal() as db:
+        return (
+            await db.execute(select(func.count()).select_from(model).where(*where))
+        ).scalar_one()
+
+
+async def _notes_changes(meeting_id: int) -> list[MeetingChange]:
+    async with SessionLocal() as db:
+        rows = await db.execute(
+            select(MeetingChange)
+            .where(MeetingChange.meeting_id == meeting_id, MeetingChange.kind == "notes")
+            .order_by(MeetingChange.id)
+        )
+        return list(rows.scalars())
+
+
+async def _versions(path: str) -> int:
+    async with SessionLocal() as db:
+        page_id = (await db.execute(select(DocPage.id).where(DocPage.path == path))).scalar_one()
+        return (
+            await db.execute(
+                select(func.count())
+                .select_from(DocPageVersion)
+                .where(DocPageVersion.page_id == page_id)
+            )
+        ).scalar_one()
+
+
+async def test_a_second_press_answers_the_same_page_and_changes_nothing(client, lead, login):
+    (lead_auth,) = await _auths(client, login, lead)
+    await _template(lead)
+    meeting = await _make(client, lead_auth)
+    first = await _call(client, "POST", lead_auth, _notes(meeting))
+    assert first.status_code == 200, first.text
+
+    again = await _call(client, "POST", lead_auth, _notes(meeting))
+    assert again.status_code == 200, again.text
+    assert again.json() == {"notes_path": "meetings/2026-11-12-sync", "created": False}
+    assert await _versions("meetings/2026-11-12-sync") == 1
+    assert (
+        await _count(MeetingOccurrenceNote, MeetingOccurrenceNote.meeting_id == meeting["id"]) == 1
+    )
+    changes = await _notes_changes(meeting["id"])
+    assert [(c.occurrence_date.isoformat(), c.payload_json, c.actor_id) for c in changes] == [
+        (DAY, {"doc_path": "meetings/2026-11-12-sync", "created": True}, lead.id)
+    ]
+
+
+async def test_a_page_already_at_the_path_is_linked_not_overwritten(client, lead, login):
+    (lead_auth,) = await _auths(client, login, lead)
+    await _template(lead)
+    hand_made = "# My own notes\n\nWritten by hand.\n"
+    await _page(lead, "meetings/2026-11-19-sync", hand_made, title="Hand-made")
+    meeting = await _make(client, lead_auth)
+
+    r = await _call(client, "POST", lead_auth, _notes(meeting, "2026-11-19"))
+    assert r.status_code == 200, r.text
+    assert r.json() == {"notes_path": "meetings/2026-11-19-sync", "created": False}
+    page = (await _doc(client, lead_auth, "meetings/2026-11-19-sync")).json()
+    assert (page["body_md"], page["title"], page["version"]) == (hand_made, "Hand-made", 1)
+    r = await _call(client, "GET", lead_auth, f"/meetings/{meeting['id']}/occurrences/2026-11-19")
+    assert r.json()["notes_path"] == "meetings/2026-11-19-sync"
+    changes = await _notes_changes(meeting["id"])
+    assert [c.payload_json for c in changes] == [
+        {"doc_path": "meetings/2026-11-19-sync", "created": False}
+    ]
+
+
+async def test_no_template_is_notes_template_missing_and_writes_nothing(client, lead, login):
+    (lead_auth,) = await _auths(client, login, lead)
+    meeting = await _make(client, lead_auth)
+
+    r = await _call(client, "POST", lead_auth, _notes(meeting))
+    assert r.status_code == 409, r.text
+    assert r.json()["code"] == "notes_template_missing"
+    assert await _count(DocPage) == 0
+    assert await _count(MeetingOccurrenceNote) == 0
+    assert await _notes_changes(meeting["id"]) == []
+
+
+async def test_a_member_is_refused_before_any_lookup(client, lead, alice, login):
+    lead_auth, alice_auth = await _auths(client, login, lead, alice)
+    await _template(lead)
+    meeting = await _make(client, lead_auth)
+    for path in (_notes(meeting), _notes(999_999), _notes(meeting, "not-a-date")):
+        r = await _call(client, "POST", alice_auth, path)
+        assert r.status_code == 403, r.text
+        assert r.json()["code"] == "forbidden"
+    assert await _count(DocPage) == 1  # the template only
+    assert await _count(MeetingOccurrenceNote) == 0
+
+    r = await _call(client, "POST", lead_auth, _notes(999_999))
+    assert r.status_code == 404, r.text
+    assert r.json()["code"] == "not_found"
+
+
+@pytest.mark.parametrize("day", ["2026-11-13", "2026-11-05x", "2026-02-30", "2026-10-29"])
+async def test_only_a_date_of_the_series_takes_notes(client, lead, login, day):
+    (lead_auth,) = await _auths(client, login, lead)
+    await _template(lead)
+    meeting = await _make(client, lead_auth)
+    r = await _call(client, "POST", lead_auth, _notes(meeting, day))
+    assert r.status_code == 422, r.text
+    assert r.json()["code"] == "unknown_occurrence"
+    assert await _count(MeetingOccurrenceNote) == 0
+
+
+async def test_a_cancelled_series_still_takes_notes(client, lead, login):
+    (lead_auth,) = await _auths(client, login, lead)
+    await _template(lead)
+    meeting = await _make(client, lead_auth)
+    r = await _call(client, "POST", lead_auth, f"/meetings/{meeting['id']}/cancel", json={})
+    assert r.status_code == 200, r.text
+    r = await _call(client, "POST", lead_auth, _notes(meeting, "2026-11-05"))
+    assert r.status_code == 200, r.text
+    assert r.json() == {"notes_path": "meetings/2026-11-05-sync", "created": True}
+
+
+def _one_on_one(*ids: int) -> dict:
+    return dict(
+        THURSDAY_SYNC,
+        title="1:1",
+        kind="one_on_one",
+        audience="selected",
+        attendee_ids=list(ids),
+    )
+
+
+async def test_1_1_notes_name_the_attendee_and_stay_the_leads(client, mk_user, bob, login):
+    andrew = await mk_user("andrew", "Andrew", role="lead")
+    olya = await mk_user("Olya.K_2", "Olya")
+    andrew_auth, olya_auth, bob_auth = await _auths(client, login, andrew, olya, bob)
+    await _template(andrew)
+    with_olya = await _make(client, andrew_auth, _one_on_one(andrew.id, olya.id))
+    with_bob = await _make(client, andrew_auth, _one_on_one(andrew.id, bob.id))
+
+    r = await _call(client, "POST", andrew_auth, _notes(with_olya))
+    assert r.status_code == 200, r.text
+    assert r.json() == {"notes_path": "meetings/2026-11-12-one-on-one-olya-k-2", "created": True}
+    r = await _call(client, "POST", andrew_auth, _notes(with_bob))
+    assert r.json()["notes_path"] == "meetings/2026-11-12-one-on-one-bob"
+
+    for meeting, path, member_auth in (
+        (with_olya, "meetings/2026-11-12-one-on-one-olya-k-2", olya_auth),
+        (with_bob, "meetings/2026-11-12-one-on-one-bob", bob_auth),
+    ):
+        page = await _doc(client, andrew_auth, path)
+        assert page.json()["visibility"] == "lead"
+        occ = f"/meetings/{meeting['id']}/occurrences/{DAY}"
+        r = await _call(client, "GET", member_auth, occ)
+        assert r.status_code == 200, r.text
+        assert r.json()["notes_path"] is None
+        r = await _doc(client, member_auth, path)
+        assert r.status_code == 404, r.text
+        assert r.json()["code"] == "not_found"
+        r = await _call(client, "GET", andrew_auth, occ)
+        assert r.json()["notes_path"] == path
+
+
+async def test_two_meetings_on_one_date_get_two_pages(client, lead, login):
+    (lead_auth,) = await _auths(client, login, lead)
+    await _template(lead)
+    first = await _make(client, lead_auth)
+    second = await _make(client, lead_auth, dict(THURSDAY_SYNC, start_local="2026-11-05T10:00"))
+
+    r = await _call(client, "POST", lead_auth, _notes(first))
+    assert r.json() == {"notes_path": "meetings/2026-11-12-sync", "created": True}
+    r = await _call(client, "POST", lead_auth, _notes(second))
+    assert r.status_code == 200, r.text
+    assert r.json() == {"notes_path": f"meetings/2026-11-12-sync-{second['id']}", "created": True}
+    page = (await _doc(client, lead_auth, f"meetings/2026-11-12-sync-{second['id']}")).json()
+    assert page["body_md"].splitlines()[0].endswith(f"(/meetings?occ={second['id']}:{DAY})")
+    assert (await _doc(client, lead_auth, "meetings/2026-11-12-sync")).json()["version"] == 1
+
+
+async def test_a_long_1_1_path_is_cut_to_a_valid_path(client, lead, mk_user, login):
+    people = [await mk_user(f"{c}" * 32, c.upper()) for c in "abcdefg"]
+    (lead_auth,) = await _auths(client, login, lead)
+    await _template(lead)
+    meeting = await _make(client, lead_auth, _one_on_one(lead.id, *(p.id for p in people)))
+
+    r = await _call(client, "POST", lead_auth, _notes(meeting))
+    assert r.status_code == 200, r.text
+    path = r.json()["notes_path"]
+    assert len(path) <= doc_outline.PATH_MAX
+    assert path.startswith(f"meetings/{DAY}-one-on-one-{'a' * 32}-{'b' * 32}")
+    assert not path.endswith("-")
+    assert doc_outline.is_valid_path(path)
+    assert (await _doc(client, lead_auth, path)).status_code == 200
+
+
+def test_the_collision_suffix_survives_the_cut():
+    meeting = Meeting(id=4242, kind="one_on_one", organizer_id=1)
+    names = [c * 32 for c in "abcdefg"]
+    base = meeting_service.notes_path_for(meeting, date(2026, 11, 12), names, set())
+    assert len(base) == doc_outline.PATH_MAX
+    taken = meeting_service.notes_path_for(meeting, date(2026, 11, 12), names, {base})
+    assert taken.endswith("-4242")
+    assert len(taken) <= doc_outline.PATH_MAX
+    assert doc_outline.is_valid_path(taken)
+    assert taken != base
+
+
+@pytest.mark.parametrize(
+    ("kind", "names", "expected"),
+    [
+        ("sync", ["ignored"], "meetings/2026-11-12-sync"),
+        ("retro", [], "meetings/2026-11-12-retro"),
+        ("one_on_one", [], "meetings/2026-11-12-one-on-one"),
+        (
+            "one_on_one",
+            ["Zed", "__", "Olya.K_2", "anna--B"],
+            "meetings/2026-11-12-one-on-one-anna-b-olya-k-2-zed",
+        ),
+    ],
+)
+def test_the_path_rule(kind, names, expected):
+    meeting = Meeting(id=7, kind=kind, organizer_id=1)
+    assert meeting_service.notes_path_for(meeting, date(2026, 11, 12), names, set()) == expected
+
+
+def test_a_cut_never_leaves_a_trailing_dash():
+    meeting = Meeting(id=7, kind="one_on_one", organizer_id=1)
+    names = [c * 32 for c in "abcde"] + ["zzz", "zzzz"]  # the cut at 200 lands on a '-'
+    path = meeting_service.notes_path_for(meeting, date(2026, 11, 12), names, set())
+    assert path.endswith("-zzz")
+    assert len(path) == doc_outline.PATH_MAX - 1
+
+
+@pytest.mark.parametrize(
+    ("template", "expected"),
+    [
+        ("# Meeting\n\n## Agenda\n", "# Sync · 2026-11-12\n\n## Agenda\n"),
+        ("Intro\n# Meeting\n# Second\n", "Intro\n# Sync · 2026-11-12\n# Second\n"),
+        ("## Agenda\n\n-\n", "# Sync · 2026-11-12\n\n## Agenda\n\n-\n"),
+        ("", "# Sync · 2026-11-12\n"),
+    ],
+)
+def test_the_template_heading_carries_the_title_and_date(template, expected):
+    meeting = Meeting(id=3, title="Sync", kind="sync")
+    body = meeting_service.notes_body(meeting, date(2026, 11, 12), template)
+    backlink, blank, rest = body.split("\n", 2)
+    assert backlink == "[Sync on 2026-11-12 in the tracker](/meetings?occ=3:2026-11-12)"
+    assert blank == ""
+    assert rest == expected
+
+
+def test_a_title_with_brackets_keeps_the_backlink_a_link():
+    meeting = Meeting(id=3, title="Demo [beta] \\ v2", kind="demo")
+    body = meeting_service.notes_body(meeting, date(2026, 11, 12), "")
+    assert body.splitlines()[0] == (
+        "[Demo \\[beta\\] \\\\ v2 on 2026-11-12 in the tracker](/meetings?occ=3:2026-11-12)"
+    )
