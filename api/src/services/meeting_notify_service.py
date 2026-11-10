@@ -216,11 +216,20 @@ async def _advance(db: AsyncSession, meeting_id: int, last_id: int) -> None:
     )
 
 
+# How many occurrences `next_occurrences` is asked for so the first one that has not started is
+# among them: it lists those that END after `now`, so the ones in progress come first (a move
+# can make two overlap).
+_IN_PROGRESS_SLACK = 4
+
+
 def _next_occurrence(
     rule: recurrence.SeriesRule, exceptions: list[recurrence.ExceptionRule], now: datetime
 ) -> recurrence.Occurrence | None:
-    found = recurrence.next_occurrences(rule, exceptions, after=now, count=1)
-    return found[0] if found else None
+    """The first occurrence that has not started yet (R1 WR-01): a series notice (create, time
+    edit, cancel, invite) names it, never one in progress, whose start has passed, so its
+    Telegram DM (which expires at the start) is still queued and the bell opens the next call."""
+    found = recurrence.next_occurrences(rule, exceptions, after=now, count=_IN_PROGRESS_SLACK)
+    return next((occ for occ in found if occ.start > now), None)
 
 
 def _payload(
@@ -438,7 +447,7 @@ def _plan_burst(
         lost = [
             occ
             for occ in recurrence.expand(rule, exceptions, start=now, end=now + REMOVED_HORIZON)
-            if occ.end > now
+            if occ.start > now  # not one in progress (R1 WR-01)
         ]
         if lost:
             payload = _payload(

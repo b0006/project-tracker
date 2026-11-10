@@ -407,6 +407,46 @@ async def test_a_restore_on_a_cancelled_series_announces_nothing(lead, alice):
     assert cursor.last_change_id == last
 
 
+async def test_series_notices_during_a_call_name_the_next_occurrence_not_the_one_on(
+    lead, alice, bob
+):
+    """R1 WR-01: a series cancel, time edit or removal made during the 17:00-18:00Z call names
+    the next week's occurrence, whose start is ahead, so its Telegram DM (expiring at the start)
+    is still queued; the call in progress is never the anchor."""
+    from src.services import telegram_outbox_service as tos
+
+    during = datetime(2026, 11, 12, 17, 10, tzinfo=UTC)
+    run_at = during + timedelta(seconds=61)
+
+    retimed = await _announced(lead, audience="selected", attendee_ids=[alice.id, bob.id])
+    cancelled = await _announced(lead)
+    mark = await _last_note_id()
+    # 19:00 Moscow today has passed too, so the new rule's next call is next week's.
+    await _edit(lead, retimed, during, start_local="2026-11-12T19:00", attendee_ids=[alice.id])
+    await _cancel(lead, cancelled, during)
+    await _notify(run_at)
+    notes = await _since(mark)
+    assert sorted(
+        (n.meeting_id, n.user_id, n.reason, n.payload_json["scope"]) for n in notes
+    ) == sorted(
+        [
+            (retimed, alice.id, MEETING_CHANGED, "series"),
+            (retimed, bob.id, MEETING_CANCELLED, "removed"),
+            (cancelled, alice.id, MEETING_CANCELLED, "series"),
+            (cancelled, bob.id, MEETING_CANCELLED, "series"),
+        ]
+    )
+    for n in notes:
+        assert n.payload_json["occurrence_date"] == "2026-11-19"
+        assert n.link.endswith(":2026-11-19")
+        assert tos.meeting_start(n) > run_at  # the DM is queued, not dropped as expired
+    (removal,) = [n for n in notes if n.payload_json["scope"] == "removed"]
+    assert removal.payload_json["lost_dates"] == ["2026-11-19", "2026-11-26"]  # not the 12th
+    (retime,) = [n for n in notes if n.reason == MEETING_CHANGED]
+    assert retime.payload_json["start"] == "2026-11-19T16:00:00Z"
+    assert retime.payload_json["old_start"] == "2026-11-19T17:00:00Z"
+
+
 async def test_a_cancel_wins_its_burst_and_is_the_only_notice(lead, alice, bob):
     meeting_id = await _announced(lead)
     mark = await _last_note_id()
