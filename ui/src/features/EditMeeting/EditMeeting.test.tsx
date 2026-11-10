@@ -269,6 +269,8 @@ describe('meetingForm: previewLine (D-17, U24)', () => {
     ['no date', { date: '' }, 'Pick a date and a start time to see when it happens.'],
     // R1 IN-03: a series that is over says so instead of listing nothing.
     ['an end already behind', { date: '2026-09-03', until_date: '2026-10-01' }, 'Every Thu 20:00 MSK · until Thu 1 Oct (ended)'],
+    // R2 IN-05: an Ends before the first date is the field's error, not a series that ended.
+    ['an end before the first date', { date: '2026-11-19', until_date: '2026-11-12' }, 'Every Thu 20:00 MSK · until Thu 12 Nov'],
     ['no time', { time: '' }, 'Pick a date and a start time to see when it happens.'],
   ])('%s', (_name, over, line) => {
     expect(previewLine(weekly(over), moscow)).toBe(line)

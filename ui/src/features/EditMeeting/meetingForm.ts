@@ -367,8 +367,11 @@ export const previewLine = (
     const parts = [v.recurrence === 'weekly' ? `Every ${where}` : `Every 2 weeks on ${where}`]
     if (next.length === 2) parts.push(`next: ${day(next[0])}, ${day(next[1])}`)
     if (next.length === 1) parts.push(`next: ${day(next[0])} (last one)`)
-    // A series whose last date is behind it says so (R1 IN-03).
-    if (until !== null && next.length === 0) parts.push(`until ${day(until)} (ended)`)
+    // A series whose last date is behind it says so (R1 IN-03); an Ends before the first date is
+    // the field's error, not a series that ended (R2 IN-05).
+    if (until !== null && next.length === 0) {
+      parts.push(until >= v.date ? `until ${day(until)} (ended)` : `until ${day(until)}`)
+    }
     if (until !== null && next.length === 2) parts.push(`until ${day(until)}`)
     main = parts.join(' · ')
   }
