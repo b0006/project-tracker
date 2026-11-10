@@ -196,3 +196,14 @@ This is older than R3, but it contradicts the WR-03 runbook line "one bad meetin
 _Reviewed: 2026-11-10_
 _Reviewer: Claude (gsd-code-reviewer)_
 _Depth: deep_
+
+## Disposition (orchestrator, 2026-11-10)
+
+- WR-01 FIXED in 7a0e27c7: a plain restore onto a slot another occurrence has taken is 422 `invalid_occurrence_move` `collision` (both the move and the skip case; test fails without the fix).
+- IN-02 FIXED in ca26a846: a refused Restore toasts "Another occurrence now starts at that time, so this one can't be restored. Move it instead." and refetches (UI-SPEC row updated).
+- IN-05 FIXED in ca26a846: the unknown-zone Alert says the preview shows the time as typed.
+- IN-01 ACCEPT: the end-of-title trim difference (server `strip()` vs JS `trim()`) only affects U+001C..U+001F/U+0085 at a title's ends; the client refuses, the user retypes.
+- IN-03 ACCEPT: exception rows are written only through `meeting_service` (validated), never by hand; the runbook says never to edit meeting tables by hand.
+- IN-04 ACCEPT: the trade-off R3 chose (a single poison meeting is logged, the run stays `done`).
+
+**Code review closed:** R1 1C/25W → R2 0C/9W (2 High) → R3 0C/3H/3M → R4 0C/0H/1M (fixed). No Critical or High open.
