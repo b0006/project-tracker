@@ -548,6 +548,17 @@ async def test_a_newly_invited_person_gets_one_created_notice(lead, alice, bob, 
     )
 
 
+async def test_a_switch_from_selected_to_team_announces_only_the_newcomers(lead, alice, bob, carol):
+    """From the R1 api-notify probe: widening a `selected` meeting to the team tells only the
+    people who were not invited before; the listed ones hear nothing new."""
+    meeting_id = await _announced(lead, audience="selected", attendee_ids=[alice.id, bob.id])
+    mark = await _last_note_id()
+    await _edit(lead, meeting_id, T1, audience="team")
+    await _notify(T1 + timedelta(seconds=61))
+    notes = await _since(mark)
+    assert [(n.user_id, n.reason) for n in notes] == [(carol.id, MEETING_CREATED)]
+
+
 async def test_a_removed_person_gets_one_cancelled_notice_listing_the_lost_dates(lead, alice, bob):
     meeting_id = await _announced(lead, audience="selected", attendee_ids=[alice.id, bob.id])
     mark = await _last_note_id()
