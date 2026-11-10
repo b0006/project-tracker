@@ -1,0 +1,122 @@
+import { useId, useState } from 'react'
+import { Alert, App, Button, Flex, Skeleton, Switch, Typography, theme } from 'antd'
+import { useGetMeetingPrefsQuery, usePutMeetingPrefsMutation } from '@/entities/Meeting'
+import { errorMessage, GENERIC_ERROR, getErrorCode } from '@/shared/api'
+
+const { Text } = Typography
+
+type PrefKey = 'remind_24h' | 'remind_15m' | 'quiet_bypass'
+
+const SAVE_FAILED = "Couldn't save. Check your connection and try again."
+
+// UI-SPEC "Settings → Meetings": the label and the on / off toast of each switch.
+const LABEL: Record<PrefKey, string> = {
+  remind_24h: 'Remind me a day before',
+  remind_15m: 'Remind me 15 minutes before',
+  quiet_bypass: 'Send the 15-minute reminder during quiet hours',
+}
+const SAVED: Record<PrefKey, string> = {
+  remind_24h: 'Day-before reminders',
+  remind_15m: '15-minute reminders',
+  quiet_bypass: 'Quiet-hours bypass',
+}
+
+/**
+ * The bypass helper (U41). The quiet hours come from the server (`quiet_hours`, e.g. `22-09` in
+ * team time); null means Telegram has no quiet hours, so the sentence names no times. Only the
+ * 15-minute reminder comes through them, and the one-message-a-minute pace still applies (07-13).
+ */
+const bypassHelper = (remind15m: boolean, quietHours: string | null) => {
+  if (!remind15m) return 'Turn on the 15-minute reminder to use this.'
+  const hours = quietHours ? ` (${quietHours})` : ''
+  return `Telegram messages wait during quiet hours${hours}. With this on, the 15-minute reminder still arrives.`
+}
+
+/**
+ * Settings → Meetings → Reminders (D-23, U33, U40, U41; Interaction Contract 9): the three
+ * switches from `GET /meetings/prefs`. Each saves on toggle with `PUT /meetings/prefs` carrying
+ * only its own key, shows `loading` while in flight and is never optimistic: it keeps the saved
+ * value until the server answers, the `MeetingPrefs` tag then refetches it, and a failure leaves it
+ * there with a toast. The bypass is disabled while the 15-minute reminder is off (its saved value
+ * is kept). Rendered by `pages/SettingsPage` inside the Meetings card.
+ */
+export const EditMeetingPrefs = () => {
+  const { message } = App.useApp()
+  const { token } = theme.useToken()
+  const { data: prefs, isError, isFetching, refetch } = useGetMeetingPrefsQuery()
+  const [putPrefs] = usePutMeetingPrefsMutation()
+  const [saving, setSaving] = useState<Partial<Record<PrefKey, boolean>>>({})
+  const ids = {
+    remind_24h: useId(),
+    remind_15m: useId(),
+    quiet_bypass: useId(),
+  }
+  const helperId = useId()
+  const introId = useId()
+
+  if (!prefs) {
+    return isError ? (
+      <Alert
+        type="error"
+        showIcon
+        title="Couldn't load your meeting settings."
+        description="Check your connection and try again."
+        action={
+          <Button size="small" loading={isFetching} onClick={() => void refetch()}>
+            Reload meeting settings
+          </Button>
+        }
+      />
+    ) : (
+      <Skeleton active paragraph={{ rows: 3 }} />
+    )
+  }
+
+  const save = async (key: PrefKey, value: boolean) => {
+    setSaving((s) => ({ ...s, [key]: true }))
+    try {
+      await putPrefs({ meetingPrefsPut: { [key]: value } }).unwrap()
+      message.success(`${SAVED[key]} ${value ? 'on' : 'off'}`)
+    } catch (e: unknown) {
+      const copy = errorMessage(getErrorCode(e))
+      message.error(copy === GENERIC_ERROR ? SAVE_FAILED : copy)
+    } finally {
+      setSaving((s) => ({ ...s, [key]: false }))
+    }
+  }
+
+  const row = (key: PrefKey, opts: { disabled?: boolean; describedBy?: string } = {}) => (
+    <Flex align="center" gap={8}>
+      <Switch
+        checked={prefs[key]}
+        loading={!!saving[key]}
+        disabled={opts.disabled}
+        aria-labelledby={ids[key]}
+        aria-describedby={opts.describedBy}
+        onChange={(value) => void save(key, value)}
+      />
+      <Text id={ids[key]} style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+        {LABEL[key]}
+      </Text>
+    </Flex>
+  )
+
+  return (
+    <Flex vertical gap={16}>
+      <Flex vertical gap={4}>
+        <Text strong>Reminders</Text>
+        <Text id={introId} type="secondary">
+          {"Reminders arrive in the bell, and in Telegram when it's connected. Notices about new, moved and cancelled meetings always arrive."}
+        </Text>
+      </Flex>
+      {row('remind_24h', { describedBy: introId })}
+      {row('remind_15m', { describedBy: introId })}
+      <Flex vertical gap={4}>
+        {row('quiet_bypass', { disabled: !prefs.remind_15m, describedBy: helperId })}
+        <Text id={helperId} type="secondary" style={{ fontSize: token.fontSizeSM }}>
+          {bypassHelper(prefs.remind_15m, prefs.quiet_hours)}
+        </Text>
+      </Flex>
+    </Flex>
+  )
+}

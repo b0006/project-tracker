@@ -1,5 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
-import { Alert, App, Button, Card, ColorPicker, Form, Input, Space, Table, Tag, Typography, theme } from 'antd'
+import {
+  Alert,
+  App,
+  Button,
+  Card,
+  ColorPicker,
+  Divider,
+  Form,
+  Input,
+  Space,
+  Table,
+  Tag,
+  Typography,
+  theme,
+} from 'antd'
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons'
 import type { Color } from 'antd/es/color-picker'
 import type { InputRef, RefSelectProps, TableColumnsType } from 'antd'
@@ -25,6 +39,8 @@ import {
 import { IssueApiTokenModal } from '@/features/ApiTokens'
 import { ChangePasswordForm } from '@/features/ChangePassword'
 import { ConnectTelegram } from '@/features/ConnectTelegram'
+import { EditMeetingPrefs } from '@/features/EditMeetingPrefs'
+import { SubscribeCalendar } from '@/features/SubscribeCalendar'
 import {
   CONTACT_FIELD_OF_CODE,
   contactPatch,
@@ -86,6 +102,16 @@ export const SettingsPage = () => {
     if (landedOnTelegram.current || !hasMe || location.hash !== '#telegram') return
     landedOnTelegram.current = true
     telegramCardRef.current?.scrollIntoView({ block: 'start' })
+  }, [hasMe, location.hash])
+
+  // /settings#meetings (Phase 7 UI-SPEC Contract 9): the Meetings card, the same once-per-visit
+  // scroll below the fixed header. Nothing to focus: the card loads its own settings.
+  const meetingsCardRef = useRef<HTMLDivElement>(null)
+  const landedOnMeetings = useRef(false)
+  useEffect(() => {
+    if (landedOnMeetings.current || !hasMe || location.hash !== '#meetings') return
+    landedOnMeetings.current = true
+    meetingsCardRef.current?.scrollIntoView({ block: 'start' })
   }, [hasMe, location.hash])
 
   // /settings#timezone (UI-SPEC Contract 3, U46): the Profile card's zone field, scrolled in below
@@ -371,6 +397,19 @@ export const SettingsPage = () => {
         style={{ scrollMarginTop: HEADER_HEIGHT + token.margin }}
       >
         <ConnectTelegram />
+      </Card>
+
+      {/* id="meetings": the /settings#meetings target (D-17, D-23, D-26, U33): the reminder
+          switches, then the calendar subscription. */}
+      <Card
+        id="meetings"
+        ref={meetingsCardRef}
+        title="Meetings"
+        style={{ scrollMarginTop: HEADER_HEIGHT + token.margin }}
+      >
+        <EditMeetingPrefs />
+        <Divider />
+        <SubscribeCalendar />
       </Card>
 
       {/* id="password": the /settings#password target of the link-session banner (U32). */}

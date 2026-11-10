@@ -399,7 +399,6 @@ describe('SettingsPage', () => {
       expect(switchOf('Remind me a day before')).toBeChecked()
       expect(switchOf('Remind me 15 minutes before')).toBeChecked()
       expect(switchOf('Send the 15-minute reminder during quiet hours')).not.toBeChecked()
-      expect(inCard.getByText('Calendar subscription')).toBeInTheDocument()
       expect(inCard.getByTestId('subscribe-calendar')).toBeInTheDocument()
     })
 

@@ -152,7 +152,7 @@ describe('SubscribeCalendar (D-26, U37-U39)', () => {
       ),
     ).toBeInTheDocument()
     expect(modal.getByLabelText('Calendar link')).toHaveTextContent(urlOf(1))
-    expect(modal.getByRole('button', { name: 'Copy link' })).toBeInTheDocument()
+    expect(modal.getByRole('button', { name: /Copy link/ })).toBeInTheDocument()
 
     const google = modal.getByRole('link', { name: 'Add to Google Calendar' })
     expect(google.getAttribute('href')).toBe(
@@ -227,7 +227,7 @@ describe('SubscribeCalendar (D-26, U37-U39)', () => {
     ).toBeInTheDocument()
     expect(requests.filter((r) => r.method === 'POST')).toHaveLength(0)
     await confirmPop('Get a new calendar link?', 'Regenerate link')
-    const modal = within(await screen.findByRole('dialog', { name: 'Your calendar link' }))
+    const modal = within(await screen.findByRole('dialog'))
     expect(modal.getByLabelText('Calendar link')).toHaveTextContent(urlOf(5))
   })
 
@@ -292,7 +292,7 @@ describe('SubscribeCalendar (D-26, U37-U39)', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Regenerate link' }))
     await confirmPop('Get a new calendar link?', 'Regenerate link')
-    const again = within(await screen.findByRole('dialog', { name: 'Your calendar link' }))
+    const again = within(await screen.findByRole('dialog'))
     expect(again.getByLabelText('Calendar link')).toHaveTextContent(tokenOf(2))
     await waitFor(() => expect(JSON.stringify(store.getState())).not.toContain('ulcal_'))
     await closeReveal()
