@@ -74,7 +74,13 @@ export const MeetingRow = ({ occurrence: occ, viewerZone, now, href, onOpen, act
   )
 
   return (
-    <Flex vertical gap={8} style={{ padding: token.padding, minWidth: 0 }} data-meeting-row="">
+    <Flex
+      vertical
+      gap={8}
+      style={{ padding: token.padding, minWidth: 0 }}
+      data-meeting-row=""
+      data-past={past ? '' : undefined}
+    >
       <Flex align="center" gap={8} wrap style={{ minWidth: 0 }}>
         <span data-time-line="" style={{ fontVariantNumeric: 'tabular-nums', minWidth: 0 }}>
           <span style={NOWRAP}>

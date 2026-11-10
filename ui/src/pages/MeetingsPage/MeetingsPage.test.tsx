@@ -316,11 +316,24 @@ describe('MeetingsPage: Agenda', () => {
 })
 
 describe('MeetingsPage: ?week and the navigator', () => {
-  it('?week=2026-11-11 is replaced by its Monday before the list request', async () => {
+  it('?week=2026-11-18 (a Wednesday) is replaced by its Monday before the list request', async () => {
     freeze(WED)
-    renderPage(member('Europe/Moscow'), [], '/meetings?week=2026-11-11')
-    await waitFor(() => expect(location()).toBe('REPLACE ?week=2026-11-09'))
+    renderPage(member('Europe/Moscow'), [], '/meetings?week=2026-11-18')
+    await waitFor(() => expect(location()).toBe('REPLACE ?week=2026-11-16'))
+    expect(await screen.findByText('16–22 Nov')).toBeInTheDocument()
     await screen.findByText('No meetings this week.')
+    // Only next week's range, Monday 16 Nov 00:00 → Monday 23 Nov 00:00 in Moscow: no request
+    // for this week (the fallback) or for the Wednesday went out first.
+    expect(listRequests().map((r) => [r.params.get('from'), r.params.get('to')])).toEqual([
+      ['2026-11-15T21:00:00.000Z', '2026-11-22T21:00:00.000Z'],
+    ])
+  })
+
+  it('a clean ?week asks for exactly that week', async () => {
+    freeze(WED)
+    renderPage(member('Europe/Moscow'), [], '/meetings?week=2026-11-09')
+    await screen.findByText('No meetings this week.')
+    expect(location()).toBe('POP ?week=2026-11-09')
     expect(listRequests().map((r) => [r.params.get('from'), r.params.get('to')])).toEqual([
       [MOSCOW_WEEK.from, MOSCOW_WEEK.to],
     ])
@@ -467,6 +480,7 @@ describe('MeetingsPage: row states', () => {
     const join = () => within(row()).queryByRole('link', { name: /^Join/ })
     expect(join()).toHaveTextContent(/^Join$/)
     expect(join()).not.toHaveClass('ant-btn-primary')
+    expect(row()).not.toHaveAttribute('data-past')
 
     act(() => vi.advanceTimersByTime(60_000)) // start − 15 min
     expect(join()).toHaveTextContent('Join now')
@@ -477,7 +491,10 @@ describe('MeetingsPage: row states', () => {
     expect(within(row()).getByText('Now').closest('.ant-tag')).toHaveClass('ant-tag-success')
     expect(join()).toHaveTextContent('Join now')
 
+    expect(row()).not.toHaveAttribute('data-past')
+
     act(() => vi.advanceTimersByTime(60 * 60_000)) // the end
+    expect(row()).toHaveAttribute('data-past')
     expect(join()).toBeNull()
     expect(within(row()).queryByText('Now')).toBeNull()
     expect(listRequests()).toHaveLength(1)

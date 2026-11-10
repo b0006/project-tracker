@@ -1,7 +1,8 @@
-import { useEffect, type ReactNode } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useEffect, useState, type ReactNode } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useSelector } from 'react-redux'
 import { Alert, Button, Flex, Skeleton, Tabs, Typography } from 'antd'
+import { CloseOutlined, GlobalOutlined } from '@ant-design/icons'
 import { useMinuteClock } from '@/entities/Daily'
 import {
   agendaRange,
@@ -16,9 +17,14 @@ import {
 import { selectIsLead, selectUser } from '@/entities/User'
 import { AgendaList, WeekList, WeekNavigator } from '@/widgets/MeetingList'
 import { APP_NAME } from '@/shared/const/app'
-import { getRouteMeetings } from '@/shared/const/router'
+import { getRouteMeetings, getRouteSettings } from '@/shared/const/router'
 import { useDocumentTitle } from '@/shared/lib/hooks'
-import { browserZone, teamZoneLabel, zoneOffsetLabel } from '@/shared/lib/timeZone'
+import {
+  browserZone,
+  teamZoneLabel,
+  zoneOffsetLabel,
+  zoneOffsetMinutes,
+} from '@/shared/lib/timeZone'
 
 const { Title, Text } = Typography
 
@@ -45,6 +51,36 @@ const normalisedSearch = (params: URLSearchParams): string | null => {
   const before = params.toString()
   const after = next.toString()
   return before === after ? null : after
+}
+
+/**
+ * The device-zone hint (U47; UI-SPEC "Meetings page"): an info Alert only while the browser's
+ * current offset differs from the profile zone's (offsets, not names, so Minsk on a Moscow profile
+ * stays quiet), with **Change in Settings** to the Profile card's zone field. Closable for the
+ * visit: closed, it stays gone until the page is left.
+ */
+const DeviceZoneHint = ({ profileZone, now }: { profileZone: string; now: number }) => {
+  const [closed, setClosed] = useState(false)
+  const device = browserZone()
+  if (closed || !device || zoneOffsetMinutes(device, now) === zoneOffsetMinutes(profileZone, now)) {
+    return null
+  }
+  return (
+    <Alert
+      type="info"
+      showIcon
+      icon={<GlobalOutlined aria-hidden />}
+      title={`Your device is set to ${device} (${zoneOffsetLabel(device, now)}).`}
+      description={`Times here use your profile zone, ${profileZone}.`}
+      action={<Link to={getRouteSettings('timezone')}>Change in Settings</Link>}
+      // An object `closable` needs its `closeIcon` to render the button at all (antd 6).
+      closable={{
+        closeIcon: <CloseOutlined aria-hidden />,
+        'aria-label': 'Close',
+        onClose: () => setClosed(true),
+      }}
+    />
+  )
 }
 
 interface TabProps {
@@ -171,6 +207,7 @@ export const MeetingsPage = () => {
           </Text>
         </Flex>
       </Flex>
+      <DeviceZoneHint profileZone={viewerZone} now={now} />
       <Tabs
         activeKey={view}
         onChange={(key) => navigate(withParams({ view: key === 'agenda' ? 'agenda' : null }))}
