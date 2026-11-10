@@ -39,6 +39,10 @@ public_router = APIRouter()
 FEED_SCOPE = "calendar-feed"
 FEED_TOKEN_SCOPE = "calendar-feed-token"
 ICS_MEDIA_TYPE = "text/calendar; charset=utf-8"
+# Every feed answer, the 404 and the 429 included (R1 IN-03): a later "cache everything" edge
+# rule must never keep a revoked token's 404 or a rate-limit answer per URL.
+NO_STORE = {"Cache-Control": "private, no-store"}
+FEED_PATH_PREFIX = "/api/v1/calendar/"
 
 
 @router.post("/calendar/feed", status_code=201, response_model=CalendarFeedCreated)
@@ -104,9 +108,8 @@ async def calendar_feed_ics(
     # (Pitfall 9).
     await db.commit()
     if data is None:
-        return Response(status_code=404)  # the same empty 404 for every failure (no oracle)
+        # The same empty 404 for every failure (no oracle).
+        return Response(status_code=404, headers=NO_STORE)
     return Response(
-        calendar_feed_service.render_feed(data),
-        media_type=ICS_MEDIA_TYPE,
-        headers={"Cache-Control": "private, no-store"},
+        calendar_feed_service.render_feed(data), media_type=ICS_MEDIA_TYPE, headers=NO_STORE
     )

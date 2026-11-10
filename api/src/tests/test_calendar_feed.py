@@ -173,7 +173,7 @@ def _assert_bare_404(r) -> None:
     assert r.status_code == 404
     assert r.content == b""
     assert "content-type" not in r.headers
-    assert "cache-control" not in r.headers
+    assert r.headers["cache-control"] == "private, no-store"  # R1 IN-03
 
 
 async def test_every_failing_token_answers_the_same_empty_404(client, feed, alice, mk_user):
@@ -241,6 +241,7 @@ async def test_one_token_is_limited_to_30_fetches_an_hour(client, feed):
         r = await _fetch(client, feed["path"])  # the 31st
         assert r.status_code == 429
         assert r.json()["code"] == "rate_limited"
+        assert r.headers["cache-control"] == "private, no-store"  # R1 IN-03
         # An hour later the token works again.
         assert (
             await _fetch(client, feed["path"], NOV_9 + timedelta(minutes=61))

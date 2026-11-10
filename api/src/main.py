@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from slowapi.errors import RateLimitExceeded
 
+from .api.v1 import calendar_feed
 from .api.v1 import router as api_v1_router
 from .api.v1.auth import limiter
 from .core.config import settings
@@ -120,11 +121,15 @@ app.state.limiter = limiter
 
 
 @app.exception_handler(RateLimitExceeded)
-async def rate_limit_handler(_request: Request, exc: RateLimitExceeded):
+async def rate_limit_handler(request: Request, exc: RateLimitExceeded):
+    # The calendar feed's 429 is never cached either (R1 IN-03). The path is only compared,
+    # never logged: it carries the feed token.
+    feed = request.url.path.startswith(calendar_feed.FEED_PATH_PREFIX)
     return JSONResponse(
         status_code=status.HTTP_429_TOO_MANY_REQUESTS,
         # `code` joins the `{detail, code}` envelope every other error has (A11, additive).
         content={"detail": f"Rate limit exceeded: {exc.detail}", "code": "rate_limited"},
+        headers=calendar_feed.NO_STORE if feed else None,
     )
 
 
