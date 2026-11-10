@@ -204,7 +204,7 @@ status: complete
   - A missing page prints the plain sentence on stderr and exits 1.
   - `seed` calls `ensure_docs_pages(actor=SYSTEM, create_schedule_page=True)`.
 - **Tests:**
-  - `test_meeting_notes.py`: 25 functions, 31 cases.
+  - `test_meeting_notes.py`: 22 functions, 31 cases.
   - `test_meetings_visibility.py`: 2 new functions.
   - One new authz by-id row.
 
@@ -330,7 +330,7 @@ See `key-decisions` in the frontmatter. The ones later plans depend on:
   - there is no `DocPage(` or `DocPageVersion(` in `meeting_service.py`;
   - `one-on-one` is the slug;
   - the `/notes", {}` row is in `test_authz_matrix.py`;
-  - `def test_` count in `test_meeting_notes.py`: 25 (8 or more needed);
+  - `def test_` count in `test_meeting_notes.py`: 22 (8 or more needed);
   - `@app.command("meetings-doc-note")` is present, and `ensure_docs_pages` appears in the command and in `_seed`;
   - the Russian note is in the service.
 - **Prohibitions:**
