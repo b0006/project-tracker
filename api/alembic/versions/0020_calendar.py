@@ -19,6 +19,9 @@ D-01, D-36 (CONTEXT of Phase 7).
   `start_local`, a skip has none (ck_meeting_exceptions_move_start).
 - meeting_rsvps (D-18) and meeting_occurrence_notes (D-19): keyed by the original local date,
   so they survive a move. A notes page path is linked to one occurrence only (UNIQUE).
+- users.meeting_remind_24h, users.meeting_remind_15m, users.meeting_15m_quiet_bypass (D-23):
+  the per-user reminder switches, BOOLEAN NOT NULL DEFAULT true, so existing rows get every
+  reminder (and the 15-minute one through quiet hours). Plain ADD COLUMN with a server default.
 - meeting_changes (D-11, A6): the append-only history of every meeting write and the notices'
   source. AUTOINCREMENT; UPDATE and DELETE are refused by the two triggers below (the 0019
   form, mirrored in `tests/conftest.py`). Its FK to meetings has no ON DELETE.
@@ -211,11 +214,31 @@ def _meetings_down() -> None:
     op.drop_table("meetings")
 
 
+# --- users meeting reminder switches (D-23) ---------------------------------------------------
+
+_MEETING_PREFS = ("meeting_remind_24h", "meeting_remind_15m", "meeting_15m_quiet_bypass")
+
+
+def _meeting_prefs_up() -> None:
+    # users is not an FTS table: plain in-place ADD COLUMN (the 0017 telegram_notify form).
+    for column in _MEETING_PREFS:
+        op.add_column(
+            "users", sa.Column(column, sa.Boolean(), nullable=False, server_default=sa.true())
+        )
+
+
+def _meeting_prefs_down() -> None:
+    for column in reversed(_MEETING_PREFS):
+        op.drop_column("users", column)
+
+
 def upgrade() -> None:
     _users_timezone_up()
     _meetings_up()
+    _meeting_prefs_up()
 
 
 def downgrade() -> None:
+    _meeting_prefs_down()
     _meetings_down()
     _users_timezone_down()

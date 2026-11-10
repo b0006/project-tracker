@@ -4217,6 +4217,83 @@
         "title": "MeetingPerson",
         "type": "object"
       },
+      "MeetingPrefs": {
+        "description": "Your meeting reminder switches (D-23): the reminder a day before and 15 minutes before\n(each off on every channel, the bell and Telegram), and whether the 15-minute one reaches\nyou through the Telegram quiet hours. `quiet_hours` is the team's quiet window (`22-09` in\nthe team zone), null when quiet hours are off. Change notices are not switchable.",
+        "properties": {
+          "quiet_bypass": {
+            "title": "Quiet Bypass",
+            "type": "boolean"
+          },
+          "quiet_hours": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quiet Hours"
+          },
+          "remind_15m": {
+            "title": "Remind 15M",
+            "type": "boolean"
+          },
+          "remind_24h": {
+            "title": "Remind 24H",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "remind_24h",
+          "remind_15m",
+          "quiet_bypass",
+          "quiet_hours"
+        ],
+        "title": "MeetingPrefs",
+        "type": "object"
+      },
+      "MeetingPrefsPut": {
+        "additionalProperties": false,
+        "description": "`PUT /meetings/prefs`: any of the three switches as true or false; the others are kept.\nAn empty body, a non-boolean or any other key is 422 `invalid_input`.",
+        "properties": {
+          "quiet_bypass": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quiet Bypass"
+          },
+          "remind_15m": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remind 15M"
+          },
+          "remind_24h": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remind 24H"
+          }
+        },
+        "title": "MeetingPrefsPut",
+        "type": "object"
+      },
       "MeetingSeries": {
         "description": "A series: its fields, the selected people (empty for `team`), the organizer, the\n`revision` an edit sends back and the next 10 occurrences from now.",
         "properties": {
@@ -9569,6 +9646,16 @@
             "title": "Is Active",
             "type": "boolean"
           },
+          "meeting_prefs": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MeetingPrefs"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "must_change_password": {
             "title": "Must Change Password",
             "type": "boolean"
@@ -9711,6 +9798,16 @@
           "is_active": {
             "title": "Is Active",
             "type": "boolean"
+          },
+          "meeting_prefs": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MeetingPrefs"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "must_change_password": {
             "title": "Must Change Password",
@@ -12527,6 +12624,78 @@
           }
         ],
         "summary": "Create Meeting",
+        "tags": [
+          "meetings"
+        ]
+      }
+    },
+    "/meetings/prefs": {
+      "get": {
+        "description": "Your meeting reminder switches (the day-before and 15-minute reminders, and whether the\n15-minute one reaches you through the Telegram quiet hours) and the team's `quiet_hours`\n(null when quiet hours are off). Also in `/auth/me` as `meeting_prefs`.",
+        "operationId": "get_meeting_prefs",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingPrefs"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Meeting Prefs",
+        "tags": [
+          "meetings"
+        ]
+      },
+      "put": {
+        "description": "Change any of your own reminder switches; the others are kept. An empty body or a value\nthat is not true or false is 422 `invalid_input`.",
+        "operationId": "put_meeting_prefs",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeetingPrefsPut"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingPrefs"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Meeting Prefs",
         "tags": [
           "meetings"
         ]

@@ -6,6 +6,7 @@ from typing import Any
 from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
 
 from ..core import timezones
+from .meeting import MeetingPrefs, prefs_out
 
 # Loose rule — any non-blank, no-whitespace identifier. Previously enforced an email shape
 # (`foo@bar`); relaxed per product decision so usernames like "claude" or "qa" are fine too.
@@ -20,7 +21,9 @@ SHOW_CONTACT: dict[str, bool] = {"show_contact": True}
 # exposed (T-04-19, Phase 6 D-25; neither is a model field), the email only with SHOW_CONTACT,
 # and the verification time only as the `email_verified` flag. The nullable `timezone` column is
 # never copied raw either: every read carries the effective zone (`core.timezones.effective`).
-_NOT_COPIED = frozenset({"email", "email_verified", "timezone", "timezone_is_default"})
+_NOT_COPIED = frozenset(
+    {"email", "email_verified", "timezone", "timezone_is_default", "meeting_prefs"}
+)
 
 # Raw ids a dict may carry, each dropped and turned into its `*_linked` flag.
 _LINKED_FROM = {"github_user_id": "github_linked", "telegram_chat_id": "telegram_linked"}
@@ -56,6 +59,9 @@ class UserResponse(BaseModel):
     # what time it is for someone.
     timezone: str
     timezone_is_default: bool
+    # The caller's meeting reminder switches (Phase 7, D-23): set only on the caller's own view
+    # (`self_view`: `/auth/me` and every `LoginResponse`), null on every other user row.
+    meeting_prefs: MeetingPrefs | None = None
 
     model_config = {"from_attributes": True}
 
@@ -100,8 +106,12 @@ class UserResponse(BaseModel):
 
 def self_view(user: Any) -> UserResponse:
     """The caller's own `UserResponse`, with their email (D-04): `/auth/me` and every
-    `LoginResponse`."""
-    return UserResponse.model_validate(user, context=SHOW_CONTACT)
+    `LoginResponse`, with their meeting reminder switches (D-23)."""
+    from ..services import meeting_service  # here: schemas import services for types only
+
+    out = UserResponse.model_validate(user, context=SHOW_CONTACT)
+    out.meeting_prefs = prefs_out(meeting_service.get_prefs(user))
+    return out
 
 
 class LoginRequest(BaseModel):

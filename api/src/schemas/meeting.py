@@ -18,12 +18,13 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import TYPE_CHECKING
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 if TYPE_CHECKING:
     from ..services.meeting_service import (
         AttendeeView,
         EditResult,
+        MeetingPrefsView,
         OccurrenceDetailView,
         OccurrenceView,
         PersonView,
@@ -94,6 +95,29 @@ class RsvpPut(BaseModel):
 
     response: str | None = Field(None, max_length=50, description="going | maybe | cant")
     reason: str | None = Field(None, max_length=1000)
+
+
+class MeetingPrefs(BaseModel):
+    """Your meeting reminder switches (D-23): the reminder a day before and 15 minutes before
+    (each off on every channel, the bell and Telegram), and whether the 15-minute one reaches
+    you through the Telegram quiet hours. `quiet_hours` is the team's quiet window (`22-09` in
+    the team zone), null when quiet hours are off. Change notices are not switchable."""
+
+    remind_24h: bool
+    remind_15m: bool
+    quiet_bypass: bool
+    quiet_hours: str | None
+
+
+class MeetingPrefsPut(BaseModel):
+    """`PUT /meetings/prefs`: any of the three switches as true or false; the others are kept.
+    An empty body, a non-boolean or any other key is 422 `invalid_input`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    remind_24h: StrictBool | None = None
+    remind_15m: StrictBool | None = None
+    quiet_bypass: StrictBool | None = None
 
 
 class MeetingPerson(BaseModel):
@@ -274,4 +298,13 @@ def edit_result_out(result: EditResult) -> MeetingEditResult:
     return MeetingEditResult(
         meeting=series_out(result.series),
         orphaned=Orphaned(rsvps=result.orphaned_rsvps, exceptions=result.orphaned_exceptions),
+    )
+
+
+def prefs_out(view: MeetingPrefsView) -> MeetingPrefs:
+    return MeetingPrefs(
+        remind_24h=view.remind_24h,
+        remind_15m=view.remind_15m,
+        quiet_bypass=view.quiet_bypass,
+        quiet_hours=view.quiet_hours,
     )

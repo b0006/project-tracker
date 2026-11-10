@@ -1566,3 +1566,57 @@ async def clear_rsvp(
         )
         await db.flush()
     return await get_occurrence(db, actor=actor, meeting_id=meeting.id, date_raw=day.isoformat())
+
+
+# ── The per-user reminder switches (D-23, U41) ───────────────────────────────
+#
+# Own only: the caller reads and writes their own switches (no user id in a path or body). The
+# notify job (07-12) and Telegram (07-13) read the same three columns. Change notices are not
+# switchable, so there is no switch for them.
+
+# Each switch as the API names it, and its `users` column.
+PREF_COLUMNS = {
+    "remind_24h": "meeting_remind_24h",
+    "remind_15m": "meeting_remind_15m",
+    "quiet_bypass": "meeting_15m_quiet_bypass",
+}
+
+
+@dataclass(frozen=True)
+class MeetingPrefsView:
+    remind_24h: bool
+    remind_15m: bool
+    quiet_bypass: bool
+    quiet_hours: str | None  # the Telegram quiet window (`22-09`), None when quiet hours are off
+
+
+def get_prefs(actor: User) -> MeetingPrefsView:
+    """The actor's reminder switches and the team's quiet window (U41: the Settings copy never
+    hard-codes it). `TELEGRAM_QUIET_HOURS` blank means quiet hours off (None)."""
+    return MeetingPrefsView(
+        remind_24h=bool(actor.meeting_remind_24h),
+        remind_15m=bool(actor.meeting_remind_15m),
+        quiet_bypass=bool(actor.meeting_15m_quiet_bypass),
+        quiet_hours=settings.TELEGRAM_QUIET_HOURS.strip() or None,
+    )
+
+
+async def set_prefs(
+    db: AsyncSession, *, actor: Actor, changes: Mapping[str, object]
+) -> MeetingPrefsView:
+    """Save the switches named in `changes` (the others are kept). No switch named, an unknown
+    key or a value that is not a boolean is 422 `invalid_input`; the CLI has no switches."""
+    if isinstance(actor, SystemActor):
+        raise UnprocessableError("invalid_input", "The CLI has no meeting reminders.")
+    unknown = sorted(k for k in changes if k not in PREF_COLUMNS)
+    if unknown:
+        raise UnprocessableError("invalid_input", f"Unknown switch: {', '.join(unknown)}.")
+    if not changes:
+        raise UnprocessableError("invalid_input", "Name at least one switch to change.")
+    for key, value in changes.items():
+        if not isinstance(value, bool):
+            raise UnprocessableError("invalid_input", f"{key} must be true or false.")
+    for key, value in changes.items():
+        setattr(actor, PREF_COLUMNS[key], value)
+    await db.flush()
+    return get_prefs(actor)

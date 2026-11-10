@@ -402,6 +402,24 @@ const injectedRtkApi = api
         }),
         invalidatesTags: ["meetings"],
       }),
+      getMeetingPrefs: build.query<
+        GetMeetingPrefsApiResponse,
+        GetMeetingPrefsApiArg
+      >({
+        query: () => ({ url: `/meetings/prefs` }),
+        providesTags: ["meetings"],
+      }),
+      putMeetingPrefs: build.mutation<
+        PutMeetingPrefsApiResponse,
+        PutMeetingPrefsApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/meetings/prefs`,
+          method: "PUT",
+          body: queryArg.meetingPrefsPut,
+        }),
+        invalidatesTags: ["meetings"],
+      }),
       getMeeting: build.query<GetMeetingApiResponse, GetMeetingApiArg>({
         query: (queryArg) => ({ url: `/meetings/${queryArg.meetingId}` }),
         providesTags: ["meetings"],
@@ -1060,6 +1078,14 @@ export type CreateMeetingApiResponse =
 export type CreateMeetingApiArg = {
   meetingCreate: MeetingCreate;
 };
+export type GetMeetingPrefsApiResponse =
+  /** status 200 Successful Response */ MeetingPrefs;
+export type GetMeetingPrefsApiArg = void;
+export type PutMeetingPrefsApiResponse =
+  /** status 200 Successful Response */ MeetingPrefs;
+export type PutMeetingPrefsApiArg = {
+  meetingPrefsPut: MeetingPrefsPut;
+};
 export type GetMeetingApiResponse =
   /** status 200 Successful Response */ MeetingSeries;
 export type GetMeetingApiArg = {
@@ -1321,6 +1347,12 @@ export type SetUserRoleApiArg = {
 export type GetWipApiResponse =
   /** status 200 Successful Response */ WipResponse;
 export type GetWipApiArg = void;
+export type MeetingPrefs = {
+  quiet_bypass: boolean;
+  quiet_hours: string | null;
+  remind_15m: boolean;
+  remind_24h: boolean;
+};
 export type UserResponse = {
   avatar_color?: string | null;
   email?: string | null;
@@ -1329,6 +1361,7 @@ export type UserResponse = {
   github_login?: string | null;
   id: number;
   is_active: boolean;
+  meeting_prefs?: MeetingPrefs | null;
   must_change_password: boolean;
   name: string;
   role: string;
@@ -2010,6 +2043,11 @@ export type MeetingCreate = {
   tz?: string | null;
   /** YYYY-MM-DD, inclusive */
   until_date?: string | null;
+};
+export type MeetingPrefsPut = {
+  quiet_bypass?: boolean | null;
+  remind_15m?: boolean | null;
+  remind_24h?: boolean | null;
 };
 export type Orphaned = {
   exceptions: number;
@@ -2737,6 +2775,7 @@ export type UserPatchResponse = {
   id: number;
   invite?: InviteResult | null;
   is_active: boolean;
+  meeting_prefs?: MeetingPrefs | null;
   must_change_password: boolean;
   name: string;
   role: string;
@@ -2843,6 +2882,9 @@ export const {
   useListMeetingsQuery,
   useLazyListMeetingsQuery,
   useCreateMeetingMutation,
+  useGetMeetingPrefsQuery,
+  useLazyGetMeetingPrefsQuery,
+  usePutMeetingPrefsMutation,
   useGetMeetingQuery,
   useLazyGetMeetingQuery,
   useUpdateMeetingMutation,

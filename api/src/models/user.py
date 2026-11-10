@@ -76,8 +76,22 @@ class User(Base, TimestampMixin):
     # (`settings.TEAM_TZ`). Written only through `core.timezones.stored` and read only through
     # `core.timezones.effective`, never raw (a name a tzdata update dropped reads as the default).
     timezone: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # The meeting reminder switches (Phase 7, D-23, migration 0020): the 24-hour and the
+    # 15-minute reminder (each off on every channel, the bell and Telegram), and whether the
+    # 15-minute one goes out through the Telegram quiet hours. Change notices (created, moved,
+    # cancelled) are not switchable. Read and written through `meeting_service.get_prefs` /
+    # `set_prefs`.
+    meeting_remind_24h: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
+    )
+    meeting_remind_15m: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
+    )
+    meeting_15m_quiet_bypass: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
+    )
 
-    # Must match migrations 0006, 0012, 0015 and 0017 exactly.
+    # Must match migrations 0006, 0012, 0015, 0017 and 0020 exactly.
     __table_args__ = (
         CheckConstraint("role IN ('lead', 'member')", name="ck_users_role"),
         Index("uq_users_username_lower", text("lower(username)"), unique=True),

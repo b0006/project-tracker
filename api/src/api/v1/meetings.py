@@ -10,7 +10,8 @@ the service only flushes.
 
 The handler names drive the generated hook names (`useCreateMeetingMutation`,
 `useListMeetingsQuery`, …). The service module is imported whole so a handler name never
-shadows a service function. Later plans add `/meetings/prefs` before the id routes.
+shadows a service function. `/meetings/prefs` is declared before every `/meetings/{meeting_id}`
+route, so `prefs` is never parsed as a meeting id.
 """
 
 from __future__ import annotations
@@ -28,11 +29,14 @@ from ...schemas.meeting import (
     MeetingOccurrence,
     MeetingOccurrenceDetail,
     MeetingPatch,
+    MeetingPrefs,
+    MeetingPrefsPut,
     MeetingSeries,
     RsvpPut,
     edit_result_out,
     occurrence_detail_out,
     occurrence_out,
+    prefs_out,
     series_out,
 )
 from ...services import meeting_service
@@ -74,6 +78,32 @@ async def list_meetings(
         db, actor=current_user, from_raw=from_, to_raw=to
     )
     return [occurrence_out(v) for v in views]
+
+
+# Declared before every `/meetings/{meeting_id}` route: `prefs` is never read as an id.
+@router.get("/meetings/prefs", response_model=MeetingPrefs)
+async def get_meeting_prefs(
+    current_user: User = Depends(get_current_user),
+) -> MeetingPrefs:
+    """Your meeting reminder switches (the day-before and 15-minute reminders, and whether the
+    15-minute one reaches you through the Telegram quiet hours) and the team's `quiet_hours`
+    (null when quiet hours are off). Also in `/auth/me` as `meeting_prefs`."""
+    return prefs_out(meeting_service.get_prefs(current_user))
+
+
+@router.put("/meetings/prefs", response_model=MeetingPrefs)
+async def put_meeting_prefs(
+    body: MeetingPrefsPut,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> MeetingPrefs:
+    """Change any of your own reminder switches; the others are kept. An empty body or a value
+    that is not true or false is 422 `invalid_input`."""
+    view = await meeting_service.set_prefs(
+        db, actor=current_user, changes=body.model_dump(exclude_unset=True)
+    )
+    await db.commit()
+    return prefs_out(view)
 
 
 @router.get("/meetings/{meeting_id}", response_model=MeetingSeries)
