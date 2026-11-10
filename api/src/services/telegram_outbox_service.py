@@ -577,6 +577,7 @@ def _meeting_dm_stale(
     attendees: set[int],
     exceptions: list[recurrence.ExceptionRule],
     answers: dict[tuple[int, date, int], str],
+    now: datetime,
 ) -> bool:
     """Whether a queued meeting DM no longer tells the truth (R1 WR-02, D-25).
 
@@ -584,8 +585,10 @@ def _meeting_dm_stale(
     time change) is about the series, not about the occurrence it names as "the next call"
     (R2 WR-02): it is stale only when the series is cancelled or the reader is no longer
     invited, so a skip or a move of that next occurrence never swallows the invite or the new
-    time (the skip or move has its own notice). Occurrence notices and reminders keep the
-    occurrence check."""
+    time (the skip or move has its own notice). It is also stale once that named call has
+    started at its current time (R3 WR-04): moved earlier while the DM was held, the call has
+    taken place, and the DM would print a time and a Join for a call that is over or under way.
+    Occurrence notices and reminders keep the occurrence check."""
     payload = note.payload_json if isinstance(note.payload_json, dict) else {}
     day = _payload_day(payload)
     if day is None:
@@ -595,7 +598,10 @@ def _meeting_dm_stale(
     if note.reason == "meeting_created" or (
         note.reason == "meeting_changed" and payload.get("scope") == "series"
     ):
-        return note.user_id not in attendees
+        if note.user_id not in attendees:
+            return True
+        named = recurrence.occurrence_on(meeting_service.rule_of(meeting), exceptions, day)
+        return named is not None and named.status != "skipped" and named.start <= now
     occ = recurrence.occurrence_on(meeting_service.rule_of(meeting), exceptions, day)
     if occ is None or occ.status == "skipped":
         return True
@@ -615,7 +621,8 @@ async def _stale_meeting_dms(db: AsyncSession, *, now: datetime) -> None:
     fan-out and may be held for the night, so at claim its meeting is read again (the series
     cancelled, the occurrence skipped or moved, the reader no longer an attendee, a reminder
     after a can't; an RSVP alert whose series is cancelled or occurrence skipped; a series
-    notice only for a cancel or the reader taken off, R2 WR-02).
+    notice only for a cancel, the reader taken off, or its named call already started at its
+    current time, R2 WR-02, R3 WR-04).
     Such a row fails `meeting_changed`, body nulled. A batched read of the meetings involved; a
     notice with no meeting (gone) is left to the renderer, which shows no title and no Join."""
     rows = (
@@ -660,6 +667,7 @@ async def _stale_meeting_dms(db: AsyncSession, *, now: datetime) -> None:
                 attendees=attendees.get(meeting.id, set()),
                 exceptions=exceptions.get(meeting.id, []),
                 answers=answers,
+                now=now,
             )
         except Exception as exc:  # a meeting that can no longer be expanded: send nothing
             log.warning("telegram: meeting dm %s not re-checked: %s", row_id, type(exc).__name__)

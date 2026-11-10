@@ -845,6 +845,46 @@ async def test_a_queued_series_dm_is_rechecked_against_the_series_not_its_next_c
         assert (row.status, row.last_error, row.body_html) == ("failed", "meeting_changed", None)
 
 
+@pytest.mark.parametrize(
+    ("reason", "moved_to", "claim_at", "sent"),
+    [
+        # Moved earlier (Wed 14:00 Moscow, 11:00Z) and already started at the claim: failed.
+        ("meeting_created", "2026-11-11T14:00", NOW + timedelta(hours=2, minutes=30), False),
+        ("meeting_changed", "2026-11-11T14:00", NOW + timedelta(hours=2, minutes=30), False),
+        # Moved earlier but not started yet at the claim: still sent.
+        ("meeting_created", "2026-11-11T14:00", NOW + timedelta(hours=1), True),
+        # Moved later: sent (R2 WR-02).
+        ("meeting_created", "2026-11-12T21:30", NOW + timedelta(hours=2, minutes=30), True),
+    ],
+)
+async def test_a_series_dm_whose_named_call_already_started_is_dropped(
+    lead, member, reason, moved_to, claim_at, sent
+):
+    """R3 WR-04: a series notice held in the outbox names "the next call"; moved earlier and
+    already under way (or over) at the claim, the DM would print a past time and a Join, so it
+    fails `meeting_changed`. The move has its own notice."""
+    await link(member, MEMBER_CHAT)
+    meeting_id = await new_meeting(lead, audience="selected", attendee_ids=[member.id, lead.id])
+    extra = (
+        {"change": "retimed", "old_start": "2026-11-12T16:00:00Z"}
+        if reason == "meeting_changed"
+        else {"old_start": None}
+    )
+    await meeting_notice(member, meeting_id, reason, at=NOW, scope="series", **extra)
+    await _queue_only(NOW)
+    await move_occurrence(lead, meeting_id, "2026-11-12", moved_to)
+
+    api = FakeBotApi()
+    await tick(api, now=claim_at)
+
+    (row,) = [r for r in await dm_rows() if r.user_id == member.id]
+    if sent:
+        assert (row.status, row.last_error) == ("sent", None)
+    else:
+        assert api.bodies("sendMessage") == []
+        assert (row.status, row.last_error, row.body_html) == ("failed", "meeting_changed", None)
+
+
 async def test_a_meeting_notice_older_than_the_max_age_gets_no_row(lead, member):
     await link(member, MEMBER_CHAT)
     meeting_id = await new_meeting(lead)
