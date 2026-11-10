@@ -608,6 +608,14 @@ describe('MeetingsPage: the device zone hint (U47)', () => {
     await waitFor(() => expect(screen.queryByText(/Your device is set to/)).toBeNull())
   })
 
+  it('a profile zone this browser cannot format: the subtitle names the zone the times use (R1 IN-03)', async () => {
+    freeze(WED)
+    renderPage(member('Mars/Olympus'), [occurrence()], '/meetings', 'Asia/Yekaterinburg')
+    await screen.findByRole('link', { name: 'Weekly sync' })
+    expect(screen.getByText('Times in your zone: Yekaterinburg (UTC+5)')).toBeInTheDocument()
+    expect(timeLines()).toEqual(['22:00–23:00 (your time) · 20:00 MSK'])
+  })
+
   it('Minsk on a Moscow profile (the same offset) gets no hint', async () => {
     freeze(WED)
     renderPage(member('Europe/Moscow'), [], '/meetings', 'Europe/Minsk')

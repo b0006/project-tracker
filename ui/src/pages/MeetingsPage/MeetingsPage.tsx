@@ -25,6 +25,7 @@ import { getRouteMeetings, getRouteSettings } from '@/shared/const/router'
 import { useDocumentTitle } from '@/shared/lib/hooks'
 import {
   browserZone,
+  canFormatZone,
   teamZoneLabel,
   zoneOffsetLabel,
   zoneOffsetMinutes,
@@ -164,6 +165,9 @@ export const MeetingsPage = () => {
   const now = useMinuteClock()
   const screens = Grid.useBreakpoint()
   const viewerZone = me?.timezone || browserZone() || 'UTC'
+  // The zone every time here is really in: a profile zone this browser cannot format falls back
+  // to the browser's (`safeZone`), so the subtitle names that one, not the profile's (R1 IN-03).
+  const shownZone = canFormatZone(viewerZone) ? viewerZone : browserZone() || 'UTC'
   const [meetingForm, setMeetingForm] = useState<FormState>({ open: false })
   // The last form opened stays mounted while it closes, so the Drawer animates out with its mode.
   const [lastForm, setLastForm] = useState<OpenForm>({ open: true, mode: 'create' })
@@ -320,7 +324,7 @@ export const MeetingsPage = () => {
             Meetings
           </Title>
           <Text type="secondary">
-            Times in your zone: {teamZoneLabel(viewerZone)} ({zoneOffsetLabel(viewerZone, now)})
+            Times in your zone: {teamZoneLabel(shownZone)} ({zoneOffsetLabel(shownZone, now)})
           </Text>
         </Flex>
         {isLead && newMeetingButton}
