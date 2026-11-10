@@ -727,6 +727,45 @@ async def test_a_cancel_keeps_the_occurrences_held_before_it(
     ]
 
 
+async def test_a_meeting_up_to_2100_reads_and_a_later_one_is_refused(client, lead, login):
+    """R1 WR-02: `MAX_DATE` is 2100-01-01, so the expansion past any accepted start stays far
+    from `datetime.max`: a weekly series and a move at the bound read back (200, never 500);
+    a start, an end date or a move after it is 422 with its code."""
+    (lead_auth,) = await _auths(client, login, lead)
+    body = {**THURSDAY_SYNC, "start_local": "2099-12-30T20:00", "until_date": "2100-01-01"}
+    meeting = await _make(client, lead_auth, body)
+    assert meeting["next_occurrences"][0]["start"] == "2099-12-30T17:00:00Z"
+    assert (await _get(client, lead_auth, f"/meetings/{meeting['id']}")).status_code == 200
+    with _travel(NOV_9):
+        r = await client.put(
+            f"/api/v1/meetings/{meeting['id']}/occurrences/2099-12-30/exception",
+            json={"action": "move", "start_local": "2100-01-01T20:00"},
+            headers=lead_auth,
+        )
+    assert r.status_code == 200, r.text
+    assert (await _get(client, lead_auth, f"/meetings/{meeting['id']}")).status_code == 200
+
+    for field, value, code in (
+        ("start_local", "2100-01-02T20:00", "invalid_input"),
+        ("start_local", "9999-01-01T20:00", "invalid_input"),
+        ("until_date", "2100-01-02", "invalid_recurrence"),
+    ):
+        with _travel(NOV_9):
+            r = await client.post(
+                "/api/v1/meetings", json={**THURSDAY_SYNC, field: value}, headers=lead_auth
+            )
+        assert (r.status_code, r.json()["code"]) == (422, code), (field, value)
+    with _travel(NOV_9):
+        r = await client.put(
+            f"/api/v1/meetings/{meeting['id']}/occurrences/2099-12-30/exception",
+            json={"action": "move", "start_local": "9998-12-31T20:00"},
+            headers=lead_auth,
+        )
+    assert (r.status_code, r.json()["code"]) == (422, "invalid_occurrence_move")
+    r = await _get(client, lead_auth, "/meetings", **{"from": "2100-01-02"})
+    assert (r.status_code, r.json()["code"]) == (422, "invalid_range")
+
+
 async def _list_queries(client, auth) -> int:
     count = 0
 

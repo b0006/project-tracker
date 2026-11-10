@@ -68,7 +68,8 @@ _DEFAULT_BACK_DAYS = 1
 _DEFAULT_SPAN_DAYS = 16
 
 # Dates a query or a body may name: strict `YYYY-MM-DD` (ASCII digits, then `fromisoformat`),
-# bounded far from `date.min` / `date.max` so every zone shift stays representable.
+# from 2000 to 2100 (R1 WR-02): far beyond any real meeting and far below `datetime.max`, so
+# the 366-day expansion windows past any accepted start stay representable.
 _DATE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", re.ASCII)
 # An instant in a query: `YYYY-MM-DDTHH:MM[:SS[.ffffff]]` followed by `Z` or `±HH:MM`.
 _INSTANT_RE = re.compile(
@@ -77,7 +78,7 @@ _INSTANT_RE = re.compile(
     re.ASCII,
 )
 MIN_DATE = date(2000, 1, 1)
-MAX_DATE = date(9999, 1, 1)
+MAX_DATE = date(2100, 1, 1)
 
 
 # ── Views ────────────────────────────────────────────────────────────────────
@@ -559,7 +560,7 @@ def _invalid_range(detail: str) -> UnprocessableError:
 
 def _bounded(d: date) -> date:
     if not MIN_DATE <= d <= MAX_DATE:
-        raise _invalid_range("Pick dates between 2000 and 9999.")
+        raise _invalid_range("Pick dates between 2000 and 2100.")
     return d
 
 

@@ -558,3 +558,33 @@ def test_next_occurrences_finds_a_move_past_the_series_end() -> None:
     assert [(o.occurrence_date, o.start) for o in got] == [
         (date(2026, 11, 19), _utc(2028, 1, 5, 17))
     ]
+
+
+# R1 WR-02: no window the expansion is asked for overflows `datetime`.
+
+
+def test_a_window_too_close_to_the_end_of_time_is_invalid_range():
+    rule = SeriesRule(
+        start_local=datetime(9999, 1, 1, 20, 0),
+        tz="Europe/Moscow",
+        duration_min=60,
+        recurrence="weekly",
+    )
+    end = datetime(9999, 12, 31, tzinfo=UTC)
+    with pytest.raises(UnprocessableError) as caught:
+        expand(rule, [], start=end - timedelta(days=30), end=end)
+    assert caught.value.code == "invalid_range"
+    early = datetime(1, 1, 2, tzinfo=UTC)
+    with pytest.raises(UnprocessableError):
+        expand(rule, [], start=early, end=early + timedelta(days=1))
+
+
+def test_next_occurrences_of_a_series_at_the_end_of_time_never_overflow():
+    rule = SeriesRule(
+        start_local=datetime(9999, 1, 1, 20, 0),
+        tz="Europe/Moscow",
+        duration_min=60,
+        recurrence="weekly",
+    )
+    after = datetime(9998, 12, 1, tzinfo=UTC)
+    assert next_occurrences(rule, [], after=after, count=10) == []

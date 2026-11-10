@@ -23,8 +23,9 @@ inactive (D-12): it is ignored, never an error.
 A window is a UTC instant range; an occurrence is inside it when it overlaps (`end > start` of
 the window and `start < end` of the window), so a meeting in progress is inside a window that
 starts now and one that only touches an edge is not. `expand` refuses (422 `invalid_range`) an
-empty window, one longer than `MAX_WINDOW` and one that would yield more than `MAX_OCCURRENCES`;
-it never iterates from the series start (`original_dates` jumps to the window, T-07-12).
+empty window, one longer than `MAX_WINDOW`, one too close to `datetime.min` / `datetime.max` and
+one that would yield more than `MAX_OCCURRENCES`; it never iterates from the series start
+(`original_dates` jumps to the window, T-07-12).
 """
 
 from __future__ import annotations
@@ -47,6 +48,11 @@ LOCAL_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$", re.ASCII)
 # UTC offsets reach ±14 h, so the local dates of a UTC window are widened by a day on each side
 # (plus the duration's whole days on the left, so a long meeting in progress is still seen).
 _PAD = timedelta(days=1)
+# The window ends the expansion can always represent (R1 WR-02): far enough from `datetime.min`
+# and `datetime.max` for the pads, a zone shift and one more `MAX_WINDOW`. A window past them is
+# 422 `invalid_range`, never an `OverflowError`.
+_FLOOR = datetime.min.replace(tzinfo=UTC) + MAX_WINDOW + 3 * _PAD
+_CEILING = datetime.max.replace(tzinfo=UTC) - MAX_WINDOW - 3 * _PAD
 
 
 @dataclass(frozen=True)
@@ -203,6 +209,8 @@ def expand(
         raise _invalid_range("The range is empty.")
     if end - start > MAX_WINDOW:
         raise _invalid_range("The range is longer than 366 days.")
+    if start < _FLOOR or end > _CEILING:
+        raise _invalid_range("The range is too far from today.")
     _check_recurrence(rule)
 
     zone = ZoneInfo(rule.tz)
@@ -262,7 +270,8 @@ def next_occurrences(
     count: int,
 ) -> list[Occurrence]:
     """The first `count` occurrences (at most `MAX_OCCURRENCES`) that are not skipped and end
-    after `after`, sorted by start, found one 366-day window at a time."""
+    after `after`, sorted by start, found one 366-day window at a time and never past the last
+    representable window (`_CEILING`)."""
     if count <= 0:
         return []
     count = min(count, MAX_OCCURRENCES)
@@ -278,7 +287,9 @@ def next_occurrences(
     last = _last_instant(rule, exceptions)
     found: dict[date, Occurrence] = {}
     while last is None or cursor < last:
-        window_end = cursor + MAX_WINDOW
+        if cursor >= _CEILING:  # nothing representable is left (R1 WR-02)
+            break
+        window_end = min(cursor + MAX_WINDOW, _CEILING)
         for occ in expand(rule, exceptions, start=cursor, end=window_end):
             if occ.end > after:
                 found.setdefault(occ.occurrence_date, occ)
