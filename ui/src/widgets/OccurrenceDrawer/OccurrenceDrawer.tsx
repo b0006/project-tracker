@@ -1,20 +1,354 @@
+import { useId, type CSSProperties, type ReactNode } from 'react'
+import { useSelector } from 'react-redux'
+import { Link as RouterLink } from 'react-router-dom'
+import { Alert, App, Button, Drawer, Flex, Grid, Result, Skeleton, Typography, theme } from 'antd'
+import {
+  CheckCircleOutlined,
+  CloseCircleOutlined,
+  CopyOutlined,
+  FileTextOutlined,
+  MinusCircleOutlined,
+  QuestionCircleOutlined,
+  ReadOutlined,
+} from '@ant-design/icons'
+import {
+  describeRepeat,
+  formatMeetingDate,
+  formatMeetingTime,
+  isInProgress,
+  isOffStatus,
+  isPastOccurrence,
+  isSafeCallUrl,
+  JoinButton,
+  KindTag,
+  MeetingStatusTag,
+  useGetMeetingOccurrenceQuery,
+  type MeetingOccurrenceDetail,
+  type OccurrenceAttendee,
+} from '@/entities/Meeting'
+import { selectUser } from '@/entities/User'
+import { answerView, MeetingAnswer } from '@/features/RsvpMeeting'
+import { getRouteDoc } from '@/shared/const/router'
+import { formatClock, wallParts } from '@/shared/lib/timeZone'
+import { Markdown } from '@/shared/ui/Markdown'
+import { UserAvatar } from '@/shared/ui/UserAvatar'
+
+const { Text } = Typography
+
+const WRAP: CSSProperties = { overflowWrap: 'anywhere', minWidth: 0 }
+const NOWRAP: CSSProperties = { whiteSpace: 'nowrap' }
+
 export interface OccurrenceKey {
   meetingId: number
+  /** The occurrence's original local date (`YYYY-MM-DD`). */
   occurrenceDate: string
 }
 
 export interface OccurrenceDrawerProps {
+  /** The occurrence in `?occ` (already validated by the page), or null. */
   occ: OccurrenceKey | null
   open: boolean
+  /** Close: the page goes back or removes `occ`, and returns focus. */
   onClose: () => void
   isLead: boolean
+  /** The viewer's effective zone (`me.timezone`). */
   viewerZone: string
+  /** The page's minute clock. */
   now: number
+  /** **Edit series** goes up to the page, which owns the form (07-18; FSD). */
   onEditSeries?: (meetingId: number) => void
 }
 
-// RED stub (07-17 Task 2): the Drawer arrives with the GREEN commit.
-export const OccurrenceDrawer = (props: OccurrenceDrawerProps) => {
-  void props
-  return null
+/** A Drawer section (`section aria-labelledby` its `Text strong` heading; Contract 12). */
+const Section = ({ title, children }: { title: string; children: ReactNode }) => {
+  const id = useId()
+  return (
+    <section aria-labelledby={id} style={{ minWidth: 0 }}>
+      <Flex vertical gap={8} style={{ minWidth: 0 }}>
+        <Text strong id={id}>
+          {title}
+        </Text>
+        {children}
+      </Flex>
+    </section>
+  )
+}
+
+const GROUPS: { key: string | null; label: string; icon: ReactNode }[] = [
+  { key: 'going', label: 'Going', icon: <CheckCircleOutlined aria-hidden /> },
+  { key: 'maybe', label: 'Maybe', icon: <QuestionCircleOutlined aria-hidden /> },
+  { key: 'cant', label: "Can't", icon: <CloseCircleOutlined aria-hidden /> },
+  { key: null, label: 'No answer', icon: <MinusCircleOutlined aria-hidden /> },
+]
+
+/**
+ * **Who's coming** (D-16, D-17): Going, Maybe, Can't and No answer, each with its icon and count
+ * heading; an empty group is not rendered. Each person: avatar and name, and for Can't (and Maybe,
+ * when given) the reason under the name. Names and reasons are React text and wrap anywhere.
+ */
+const WhosComing = ({ attendees }: { attendees: OccurrenceAttendee[] }) => {
+  const { token } = theme.useToken()
+  return (
+    <Flex vertical gap={16} style={{ minWidth: 0 }}>
+      {GROUPS.map((group) => {
+        const people = attendees.filter((a) => (a.response ?? null) === group.key)
+        if (people.length === 0) return null
+        return (
+          <Flex key={group.label} vertical gap={8} style={{ minWidth: 0 }}>
+            <Flex align="center" gap={8}>
+              {group.icon}
+              <Text>{`${group.label} · ${people.length}`}</Text>
+            </Flex>
+            {people.map((a) => (
+              <Flex key={a.user.id} align="flex-start" gap={8} style={{ minWidth: 0 }}>
+                <UserAvatar name={a.user.name} color={a.user.avatar_color} size="small" />
+                <Flex vertical style={{ minWidth: 0 }}>
+                  <Text style={WRAP}>{a.user.name}</Text>
+                  {a.reason && (a.response === 'cant' || a.response === 'maybe') && (
+                    <Text type="secondary" style={{ ...WRAP, fontSize: token.fontSizeSM }}>
+                      {a.reason}
+                    </Text>
+                  )}
+                </Flex>
+              </Flex>
+            ))}
+          </Flex>
+        )
+      })}
+    </Flex>
+  )
+}
+
+/** The series fields of the repeat line: a moved occurrence's own start is not the series'. */
+const repeatSource = (occ: MeetingOccurrenceDetail) => {
+  if (!occ.moved_from) return occ
+  const original = wallParts(Date.parse(occ.moved_from), occ.tz)
+  return { ...occ, start_local: `${original.date}T${original.time}` }
+}
+
+interface BodyProps {
+  occ: MeetingOccurrenceDetail
+  isLead: boolean
+  viewerZone: string
+  now: number
+}
+
+/** The loaded occurrence, in the UI-SPEC section order (Contract 5). */
+const OccurrenceBody = ({ occ, isLead, viewerZone, now }: BodyProps) => {
+  const { token } = theme.useToken()
+  const { message } = App.useApp()
+  const me = useSelector(selectUser)
+  const small: CSSProperties = { fontSize: token.fontSizeSM }
+  const off = isOffStatus(occ.status)
+  const past = isPastOccurrence(occ, now)
+  const time = formatMeetingTime(occ.start, {
+    viewerZone,
+    organizerZone: occ.tz,
+    endIso: occ.end,
+    range: true,
+  })
+  const myReason = occ.attendees.find((a) => a.user.id === me?.id)?.reason ?? null
+  const showJoin = !past && !off && isSafeCallUrl(occ.call_url)
+  const answer = answerView(occ, isLead, now)
+
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(occ.call_url ?? '')
+      message.success('Call link copied.')
+    } catch {
+      message.error("Couldn't copy. Open the meeting and copy the link from the browser.")
+    }
+  }
+
+  return (
+    <Flex vertical gap={24} style={{ minWidth: 0 }}>
+      <Flex vertical gap={8} style={{ minWidth: 0 }}>
+        <Flex align="center" gap={8} wrap>
+          <KindTag kind={occ.kind} />
+          <MeetingStatusTag
+            status={occ.status}
+            inProgress={!off && isInProgress(occ, now)}
+            movedFrom={occ.moved_from}
+            viewerZone={viewerZone}
+            now={now}
+          />
+        </Flex>
+        <Text strong>{formatMeetingDate(occ.start, viewerZone, now)}</Text>
+        <span data-time-line="" style={{ fontVariantNumeric: 'tabular-nums', minWidth: 0 }}>
+          <span style={NOWRAP}>
+            <Text>{time.when}</Text>
+            {time.hint && <Text> (your time)</Text>}
+          </span>
+          {time.hint && (
+            <>
+              {' '}
+              <Text type="secondary" style={NOWRAP}>
+                · {time.hint}
+              </Text>
+            </>
+          )}
+        </span>
+        <Text type="secondary" style={small}>
+          {describeRepeat(repeatSource(occ), now)}
+        </Text>
+        <Text type="secondary" style={{ ...small, ...WRAP }}>
+          Organized by {occ.organizer.name}
+        </Text>
+        {occ.status === 'moved' && occ.moved_from && (
+          <Text type="secondary" style={small}>
+            {`Moved from ${formatMeetingDate(occ.moved_from, viewerZone, now)} ${formatClock(
+              new Date(occ.moved_from),
+              viewerZone,
+            )}.`}
+          </Text>
+        )}
+        {occ.status === 'skipped' && isLead && (
+          <Alert
+            type="info"
+            showIcon
+            title="This occurrence is skipped."
+            description="Attendees don't see it, and calendars show it as cancelled."
+          />
+        )}
+        {occ.status === 'cancelled' && (
+          <Alert
+            type="info"
+            showIcon
+            title="This meeting is cancelled."
+            description={
+              occ.cancelled_at
+                ? `Cancelled on ${formatMeetingDate(occ.cancelled_at, viewerZone, now)}${
+                    occ.cancelled_by ? ` by ${occ.cancelled_by.name}` : ''
+                  }. Nothing else is planned for it.`
+                : 'Nothing else is planned for it.'
+            }
+          />
+        )}
+      </Flex>
+
+      {showJoin && (
+        <Flex align="center" gap={8} wrap>
+          <JoinButton url={occ.call_url} start={occ.start} end={occ.end} now={now} />
+          <Button type="link" icon={<CopyOutlined aria-hidden />} onClick={() => void copyLink()}>
+            Copy link
+          </Button>
+        </Flex>
+      )}
+
+      {answer !== 'none' && (
+        <Section title="Your answer">
+          <MeetingAnswer
+            occurrence={occ}
+            isLead={isLead}
+            viewerZone={viewerZone}
+            now={now}
+            reason={myReason}
+            showExtras
+          />
+        </Section>
+      )}
+
+      <Section title="Agenda">
+        {occ.agenda_md.trim() ? (
+          <div style={WRAP}>
+            <Markdown ticketHashRefs={false}>{occ.agenda_md}</Markdown>
+          </div>
+        ) : (
+          <Text type="secondary" style={small}>
+            No agenda.
+          </Text>
+        )}
+      </Section>
+
+      <Section title="Notes">
+        {occ.notes_path ? (
+          <RouterLink to={getRouteDoc(occ.notes_path)} style={WRAP}>
+            <FileTextOutlined aria-hidden /> {occ.notes_path}
+          </RouterLink>
+        ) : (
+          <Text type="secondary" style={small}>
+            No notes yet.
+          </Text>
+        )}
+        {occ.doc_path && (
+          <Flex vertical style={{ minWidth: 0 }}>
+            <RouterLink to={getRouteDoc(occ.doc_path)} style={WRAP}>
+              <ReadOutlined aria-hidden /> {occ.doc_path}
+            </RouterLink>
+            <Text type="secondary" style={small}>
+              Meeting page
+            </Text>
+          </Flex>
+        )}
+      </Section>
+
+      {occ.attendees.length > 0 && (
+        <Section title="Who's coming">
+          <WhosComing attendees={occ.attendees} />
+        </Section>
+      )}
+    </Flex>
+  )
+}
+
+const isNotFound = (error: unknown): boolean =>
+  typeof error === 'object' && error !== null && (error as { status?: unknown }).status === 404
+
+/**
+ * The occurrence Drawer (D-16, D-17, D-18, U11, U49, U50; UI-SPEC "Occurrence Drawer",
+ * Interaction Contract 5): `GET /meetings/{id}/occurrences/{date}` for the `occ` in the URL, on
+ * the right, 480px from `sm` and full width below, destroyed when hidden. Loading is a 6-row
+ * skeleton; a load error the reload Alert; a 404 (a meeting the viewer may not see, or a date the
+ * series does not have) the Result with **Back to meetings**, never a toast, so a stale bell link
+ * explains itself. The lead's Manage section and Create notes arrive with 07-18.
+ */
+export const OccurrenceDrawer = ({ occ, open, onClose, isLead, viewerZone, now }: OccurrenceDrawerProps) => {
+  const screens = Grid.useBreakpoint()
+  const { currentData, error, isError, isFetching, refetch } = useGetMeetingOccurrenceQuery(
+    occ ?? { meetingId: 0, occurrenceDate: '' },
+    { skip: !occ || !open },
+  )
+
+  let body: ReactNode
+  if (currentData) {
+    body = <OccurrenceBody occ={currentData} isLead={isLead} viewerZone={viewerZone} now={now} />
+  } else if (isError && isNotFound(error)) {
+    body = (
+      <Result
+        status="404"
+        title="This meeting isn't available."
+        subTitle="It may have been moved to another date, or you're not invited."
+        extra={<Button onClick={onClose}>Back to meetings</Button>}
+      />
+    )
+  } else if (isError) {
+    body = (
+      <Alert
+        type="error"
+        showIcon
+        title="Couldn't load this meeting."
+        description="Check your connection and try again."
+        action={
+          <Button size="small" loading={isFetching} onClick={() => void refetch()}>
+            Reload meeting
+          </Button>
+        }
+      />
+    )
+  } else {
+    body = <Skeleton active paragraph={{ rows: 6 }} />
+  }
+
+  return (
+    <Drawer
+      placement="right"
+      size={screens.sm === false ? '100%' : 480}
+      open={open}
+      onClose={onClose}
+      destroyOnHidden
+      title={currentData ? <span style={WRAP}>{currentData.title}</span> : undefined}
+    >
+      {body}
+    </Drawer>
+  )
 }

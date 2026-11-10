@@ -585,7 +585,13 @@ describe('MeetingsPage: the occurrence Drawer (?occ, U10, U11)', () => {
     await within(dialog).findByText('Organized by Lead')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
     await waitFor(() => expect(location()).toBe('REPLACE ?week=2026-11-09'))
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Week' })))
+    // AntD adds a polite live copy of the label inside a focused tab, so match the element.
+    await waitFor(() => {
+      const active = document.activeElement
+      expect(active?.getAttribute('role')).toBe('tab')
+      expect(active?.getAttribute('aria-selected')).toBe('true')
+      expect(active?.getAttribute('aria-controls')).toMatch(/week$/)
+    })
   })
 
   it('closing a Drawer opened from a row goes back in history, and focus returns to the title link', async () => {

@@ -1,5 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useSelector } from 'react-redux'
 import { Alert, Button, Flex, Grid, Skeleton, Tabs, Typography } from 'antd'
 import { CloseOutlined, GlobalOutlined } from '@ant-design/icons'
@@ -17,6 +17,7 @@ import {
 import { selectIsLead, selectUser } from '@/entities/User'
 import { answerView, MeetingAnswer } from '@/features/RsvpMeeting'
 import { AgendaList, WeekList, WeekNavigator } from '@/widgets/MeetingList'
+import { OccurrenceDrawer, type OccurrenceKey } from '@/widgets/OccurrenceDrawer'
 import { APP_NAME } from '@/shared/const/app'
 import { getRouteMeetings, getRouteSettings } from '@/shared/const/router'
 import { useDocumentTitle } from '@/shared/lib/hooks'
@@ -34,11 +35,24 @@ const LEAD_EMPTY = "Plan the team's sync, retro or a 1:1, and everyone sees it i
 
 type View = 'week' | 'agenda'
 
+/** `?occ=<meeting_id>:<YYYY-MM-DD>` (Contract 1; T-07-57): the shape, then a real date. */
+const OCC_RE = /^\d{1,18}:\d{4}-\d{2}-\d{2}$/
+
+/** The occurrence in `?occ`, `null` when there is none, `'invalid'` for a malformed value. */
+const parseOcc = (raw: string | null): OccurrenceKey | 'invalid' | null => {
+  if (raw === null) return null
+  if (!OCC_RE.test(raw)) return 'invalid'
+  const [id, date] = raw.split(':')
+  if (!isDayKey(date)) return 'invalid'
+  return { meetingId: Number(id), occurrenceDate: date }
+}
+
 /**
- * The URL after normalising `view` and `week` (U10, Contract 1; T-07-55), or `null` when it is
- * already clean: an unknown `view` is dropped; a `week` that is not a real `YYYY-MM-DD` is dropped
- * and a real date that is not a Monday becomes its Monday. Applied with `replace`, before any
- * list request.
+ * The URL after normalising `view`, `week` and `occ` (U10, Contract 1; T-07-55, T-07-57), or
+ * `null` when it is already clean: an unknown `view` is dropped; a `week` that is not a real
+ * `YYYY-MM-DD` is dropped and a real date that is not a Monday becomes its Monday; a malformed or
+ * impossible `occ` is dropped (the Drawer does not open). Applied with `replace`, before any
+ * request.
  */
 const normalisedSearch = (params: URLSearchParams): string | null => {
   const next = new URLSearchParams(params)
@@ -49,6 +63,7 @@ const normalisedSearch = (params: URLSearchParams): string | null => {
     if (!isDayKey(week)) next.delete('week')
     else if (mondayOf(week, null) !== week) next.set('week', mondayOf(week, null))
   }
+  if (parseOcc(params.get('occ')) === 'invalid') next.delete('occ')
   const before = params.toString()
   const after = next.toString()
   return before === after ? null : after
@@ -134,6 +149,7 @@ export const MeetingsPage = () => {
   const navigate = useNavigate()
   const pathname = getRouteMeetings()
   const [params] = useSearchParams()
+  const { state } = useLocation()
   const me = useSelector(selectUser)
   const isLead = useSelector(selectIsLead)
   const now = useMinuteClock()
@@ -164,8 +180,34 @@ export const MeetingsPage = () => {
   const goWeek = (to: string) => navigate(withParams({ week: to === thisMonday ? null : to }))
   const occKey = (occ: MeetingOccurrence) => `${occ.meeting_id}:${occ.occurrence_date}`
   const hrefOf = (occ: MeetingOccurrence) => withParams({ occ: occKey(occ) })
-  const onOpen = (occ: MeetingOccurrence) =>
+  // The title link that opened the Drawer, for the focus return (Contract 12).
+  const openerRef = useRef<HTMLElement | null>(null)
+  const tabsRef = useRef<HTMLDivElement | null>(null)
+  const onOpen = (occ: MeetingOccurrence, link: HTMLElement) => {
+    openerRef.current = link
     navigate(withParams({ occ: occKey(occ) }), { state: { fromList: true } })
+  }
+
+  const parsedOcc = fix === null ? parseOcc(params.get('occ')) : null
+  const openOcc = parsedOcc === 'invalid' ? null : parsedOcc
+  /**
+   * Close the Drawer (Contract 1): a Drawer opened from a row goes back in history, so Back never
+   * reopens it; a deep-linked one replaces `occ` away. Focus returns to the title link that opened
+   * it, else (a deep link) to the active tab.
+   */
+  const closeDrawer = () => {
+    if ((state as { fromList?: boolean } | null)?.fromList) navigate(-1)
+    else navigate(withParams({ occ: null }), { replace: true })
+    const opener = openerRef.current
+    openerRef.current = null
+    window.setTimeout(() => {
+      const target =
+        opener?.isConnected === true
+          ? opener
+          : tabsRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+      target?.focus()
+    }, 0)
+  }
 
   const listProps = {
     viewerZone,
@@ -223,6 +265,7 @@ export const MeetingsPage = () => {
         </Flex>
       </Flex>
       <DeviceZoneHint profileZone={viewerZone} now={now} />
+      <div ref={tabsRef} style={{ minWidth: 0 }}>
       <Tabs
         activeKey={view}
         onChange={(key) => navigate(withParams({ view: key === 'agenda' ? 'agenda' : null }))}
@@ -230,6 +273,15 @@ export const MeetingsPage = () => {
           { key: 'week', label: 'Week', children: view === 'week' ? weekTab : null },
           { key: 'agenda', label: 'Agenda', children: view === 'agenda' ? agendaTab : null },
         ]}
+      />
+      </div>
+      <OccurrenceDrawer
+        occ={openOcc}
+        open={openOcc !== null}
+        onClose={closeDrawer}
+        isLead={isLead}
+        viewerZone={viewerZone}
+        now={now}
       />
     </Flex>
   )

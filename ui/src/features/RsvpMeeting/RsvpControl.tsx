@@ -41,6 +41,8 @@ export interface RsvpControlProps {
   reason?: string | null
   /** `small` in rows from `md`, the default size elsewhere. */
   size?: 'small' | 'middle'
+  /** The Drawer's extras under the group: the saved reason shown back. */
+  showExtras?: boolean
 }
 
 /**
@@ -59,8 +61,10 @@ export const RsvpControl = ({
   answer,
   reason = null,
   size,
+  showExtras = false,
 }: RsvpControlProps) => {
   const { message } = App.useApp()
+  const { token } = theme.useToken()
   const [putRsvp] = usePutMeetingRsvpMutation()
   // The choice on screen while a request runs (`value: null` is a clear).
   const [pending, setPending] = useState<{ value: string | null } | null>(null)
@@ -96,7 +100,7 @@ export const RsvpControl = ({
 
   const shown = pending ? pending.value : saved.answer
 
-  return (
+  const group = (
     <Radio.Group
       optionType="button"
       buttonStyle="solid"
@@ -111,6 +115,17 @@ export const RsvpControl = ({
         { label: "Can't", value: 'cant' },
       ]}
     />
+  )
+  if (!showExtras) return group
+  return (
+    <Flex vertical gap={4} style={{ minWidth: 0 }}>
+      {group}
+      {saved.reason && (saved.answer === 'cant' || saved.answer === 'maybe') && (
+        <Text type="secondary" style={{ fontSize: token.fontSizeSM, overflowWrap: 'anywhere' }}>
+          Your reason: {saved.reason}
+        </Text>
+      )}
+    </Flex>
   )
 }
 
@@ -129,6 +144,8 @@ export interface MeetingAnswerProps {
   now: number
   reason?: string | null
   size?: 'small' | 'middle'
+  /** The Drawer: the extras under the group. */
+  showExtras?: boolean
 }
 
 /**
@@ -137,7 +154,15 @@ export interface MeetingAnswerProps {
  * lead who is not an attendee; on a past occurrence the past wording when they answered; else the
  * answer group. Rows and the Drawer both use it.
  */
-export const MeetingAnswer = ({ occurrence: occ, isLead, viewerZone, now, reason, size }: MeetingAnswerProps) => {
+export const MeetingAnswer = ({
+  occurrence: occ,
+  isLead,
+  viewerZone,
+  now,
+  reason,
+  size,
+  showExtras,
+}: MeetingAnswerProps) => {
   const { token } = theme.useToken()
   const small = { fontSize: token.fontSizeSM }
   const view = answerView(occ, isLead, now)
@@ -150,16 +175,15 @@ export const MeetingAnswer = ({ occurrence: occ, isLead, viewerZone, now, reason
     )
   }
   return (
-    <Flex vertical gap={4} style={{ minWidth: 0 }}>
-      <RsvpControl
-        meetingId={occ.meeting_id}
-        occurrenceDate={occ.occurrence_date}
-        title={occ.title}
-        dateLabel={formatMeetingDate(occ.start, viewerZone, now)}
-        answer={occ.my_rsvp}
-        reason={reason}
-        size={size}
-      />
-    </Flex>
+    <RsvpControl
+      meetingId={occ.meeting_id}
+      occurrenceDate={occ.occurrence_date}
+      title={occ.title}
+      dateLabel={formatMeetingDate(occ.start, viewerZone, now)}
+      answer={occ.my_rsvp}
+      reason={reason}
+      size={size}
+      showExtras={showExtras}
+    />
   )
 }
