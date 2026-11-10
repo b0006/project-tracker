@@ -12,7 +12,7 @@ import {
   type MeetingOccurrence,
 } from '@/entities/Meeting'
 import { selectIsLead, selectUser } from '@/entities/User'
-import { answerView, MeetingAnswer } from '@/features/RsvpMeeting'
+import { MeetingAnswer } from '@/features/RsvpMeeting'
 import { getRouteMeetings } from '@/shared/const/router'
 import { browserZone } from '@/shared/lib/timeZone'
 
@@ -66,7 +66,8 @@ const UpcomingRow = ({ occ, viewerZone, now, isLead, small }: RowProps) => {
     relative: true,
     now,
   })
-  const answer = answerView(occ, isLead, now) !== 'none' && (
+  // `MeetingAnswer` renders nothing where there is nothing to answer (R1 IN-08).
+  const answer = (
     <MeetingAnswer
       occurrence={occ}
       isLead={isLead}
