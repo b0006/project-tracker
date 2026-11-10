@@ -1,5 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter } from 'react-router-dom'
@@ -162,9 +162,18 @@ describe('ManageOccurrence: what the lead sees', () => {
     expect(button('Cancel meeting')).toHaveClass('ant-btn-dangerous')
   })
 
-  it('a skipped or moved occurrence shows Restore instead of Skip', () => {
+  it('a skipped occurrence shows Restore instead of Skip; a moved one shows Restore and Skip (R2 WR-04)', () => {
     manage(occurrence({ status: 'skipped' }))
     expect(labels()).toEqual(['Edit series', 'Move this occurrence', 'Restore this occurrence', 'Cancel meeting'])
+    cleanup()
+    manage(occurrence({ status: 'moved', moved_from: '2026-11-11T17:00:00Z' }))
+    expect(labels()).toEqual([
+      'Edit series',
+      'Move this occurrence',
+      'Restore this occurrence',
+      'Skip this occurrence',
+      'Cancel meeting',
+    ])
   })
 
   it('a started or past occurrence has no Move, Skip or Restore', () => {
@@ -174,10 +183,14 @@ describe('ManageOccurrence: what the lead sees', () => {
     expect(labels()).toEqual(['Edit series', 'Cancel meeting'])
   })
 
-  it('a moved occurrence whose original start has passed offers Move but no Restore (409 occurrence_past, R1)', () => {
+  it('a moved occurrence whose original start has passed offers Move and Skip but no Restore (R1, R2 WR-04)', async () => {
     // Moved from Mon 9 Nov 08:00Z (passed at NOW, 09:00Z) to Thu 12 Nov.
     manage(occurrence({ status: 'moved', moved_from: '2026-11-09T08:00:00Z' }))
-    expect(labels()).toEqual(['Edit series', 'Move this occurrence', 'Cancel meeting'])
+    expect(labels()).toEqual(['Edit series', 'Move this occurrence', 'Skip this occurrence', 'Cancel meeting'])
+    fireEvent.click(button('Skip this occurrence'))
+    fireEvent.click(await confirmButton('Skip occurrence'))
+    await waitFor(() => expect(writes()).toHaveLength(1))
+    expect(writes()[0].body).toEqual({ action: 'skip' })
   })
 
   it('a cancelled series shows nothing here', () => {

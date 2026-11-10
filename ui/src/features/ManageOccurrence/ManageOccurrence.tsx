@@ -140,8 +140,9 @@ export interface ManageOccurrenceProps {
 /**
  * The lead's **Manage** buttons in the occurrence Drawer (D-08, D-14, D-17; UI-SPEC "Occurrence
  * Drawer", "Lead action copy", Interaction Contract 5, U26-U30): **Edit series**, **Move this
- * occurrence** (the Move modal), **Skip this occurrence** (a danger confirm) or, on a skipped or
- * moved one, **Restore this occurrence**, and **Cancel meeting** (a danger confirm). Move, Skip
+ * occurrence** (the Move modal), **Restore this occurrence** on a skipped or moved one (while its
+ * original start is ahead), **Skip this occurrence** (a danger confirm) on any one not skipped, a
+ * moved one included (R2 WR-04), and **Cancel meeting** (a danger confirm). Move, Skip
  * and Restore are not rendered once the occurrence has started; a cancelled series renders
  * nothing here. Each confirm's `onOk` awaits its write and always resolves (a failure toasts).
  * Stacked `block` below `sm`, a wrapping row from `sm`. The Drawer renders this for leads only;
@@ -212,14 +213,15 @@ export const ManageOccurrence = ({ occurrence: occ, viewerZone, now, onEditSerie
             Move this occurrence
           </Button>
         )}
-        {changeable &&
-          (changed ? (
-            canRestoreOccurrence(occ, now) && <RestoreOccurrenceButton occurrence={occ} block={block} />
-          ) : (
-            <Button icon={<StopOutlined aria-hidden />} danger block={block} onClick={skip}>
-              Skip this occurrence
-            </Button>
-          ))}
+        {changeable && changed && canRestoreOccurrence(occ, now) && (
+          <RestoreOccurrenceButton occurrence={occ} block={block} />
+        )}
+        {/* A moved occurrence can still be skipped (R2 WR-04): the server records `was: move`. */}
+        {changeable && occ.status !== 'skipped' && (
+          <Button icon={<StopOutlined aria-hidden />} danger block={block} onClick={skip}>
+            Skip this occurrence
+          </Button>
+        )}
         <Button icon={<StopOutlined aria-hidden />} danger block={block} onClick={cancel}>
           Cancel meeting
         </Button>
