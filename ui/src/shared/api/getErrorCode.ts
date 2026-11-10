@@ -173,7 +173,8 @@ const ERROR_COPY: Record<string, string> = {
   // Phase 7: meetings (D-35, U52; UI-SPEC "Error code → copy map additions"). One static line per
   // code; the meeting form shows the field codes under their fields (Contract 6), the rest toast.
   // `revision_required` and `not_found` keep their lines above.
-  invalid_meeting_title: 'Give the meeting a title of up to 120 characters.',
+  // The fallback for both causes; the form words `extra.reason` (length | characters) itself.
+  invalid_meeting_title: 'Give the meeting a title of up to 120 characters, on one line, with no hidden characters.',
   invalid_meeting_kind: 'Pick a meeting type from the list.',
   invalid_meeting_duration: 'Use a length from 5 minutes to 8 hours.',
   invalid_recurrence:

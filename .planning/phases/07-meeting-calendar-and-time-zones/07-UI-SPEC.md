@@ -410,7 +410,7 @@ Lead action copy:
 |---------|------|
 | Title | **New meeting** / **Edit {title}** |
 | Footer | Create: **Discard draft** · **Create meeting** (primary). Edit: **Stop editing** · **Save changes** (primary) |
-| **Title** (`maxLength={120}`, `showCount`) | Placeholder: Weekly sync. Required: Give the meeting a title. |
+| **Title** (`maxLength={120}`, `showCount`) | Placeholder: Weekly sync. Required: Give the meeting a title. Too long: Give the meeting a title of up to 120 characters. Hidden character (the server's deny-list, checked before sending, R3 WR-05: a control or separator character, a bidi control, a zero-width space, a word joiner or a BOM; emoji flags, ZWJ/ZWNJ and the soft hyphen are fine): This title has a hidden character, often from pasted text. Retype the title to remove it. The server's `invalid_meeting_title` is worded by its `extra.reason`: `length` the too-long line, `characters` the hidden-character line, none the code's line below |
 | **Type** (Select) | The kind labels above. `extra`: Picking a type fills in the usual length and repeat while you haven't changed them. |
 | **Date** / **Start time** / **Time zone** (one row from `md`, stacked below) | Required: Pick a date. / Pick a start time. / Pick a time zone. Time zone `extra`: Defaults to your zone. The meeting keeps this wall time across daylight-saving changes. |
 | Date in the past (warning status, not an error) | That date has passed. The first meeting will be the next one after today. (Once: That time has passed. Attendees won't get reminders.) |
@@ -505,7 +505,7 @@ Each D-35 code that reaches the UI gets exactly one static line. The forms map f
 | Code | Copy |
 |------|------|
 | `invalid_timezone` | Pick a time zone from the list. |
-| `invalid_meeting_title` | Give the meeting a title of up to 120 characters. |
+| `invalid_meeting_title` | Give the meeting a title of up to 120 characters, on one line, with no hidden characters. (the fallback for both causes; the form words `extra.reason`, R3 WR-05) |
 | `invalid_meeting_kind` | Pick a meeting type from the list. |
 | `invalid_meeting_duration` | Use a length from 5 minutes to 8 hours. |
 | `invalid_recurrence` | Pick Once, Weekly or Every 2 weeks, with an end date on or after the first meeting. |
@@ -602,7 +602,7 @@ Each D-35 code that reaches the UI gets exactly one static line. The forms map f
 - **Type presets** (U22) apply only to fields the lead has not touched since opening: `sync` 1 h Weekly; `retro` 1 h 30 min Every 2 weeks; `demo` 1 h Once; `rehearsal` 1 h Once; `one_on_one` 15 min Once and Who's invited = Selected people with the lead prefilled; `intro` 30 min Once; `other` 1 h Once. From the team process doc §5.4.
 - **Date + time + zone** are sent as `start_local` (`YYYY-MM-DDTHH:mm`) and `tz`; the UI never converts them to UTC for the write.
 - **The preview line** is computed client-side from the form values: the next two local dates on or after today in the meeting's zone (`start date + k·7` or `k·14` days, stopping at Ends), in the meeting's zone label; it never calls the server. It updates on every change (debounced to the next render, not to time).
-- **Validation:** client rules mirror D-10 for early feedback (title 1–120 after trim, duration 5–480, Ends on or after Date, 1–50 people, `https://` and ≤ 500, agenda ≤ 10,000). Server codes map to fields: `invalid_meeting_title` → Title, `invalid_meeting_kind` → Type, `invalid_meeting_duration` → Duration, `invalid_recurrence` → Ends, `invalid_attendees` → People (the UI removes nobody by itself: the line under the field asks the lead to fix the pick; the extra `ids` are not shown), `invalid_call_url` → Call link, `meeting_too_long` → Agenda (by `extra.field`), `unknown_doc` → Meeting page, `invalid_timezone` → Time zone. Others toast.
+- **Validation:** client rules mirror D-10 for early feedback (title 1–120 after trim with no hidden character, duration 5–480, Ends on or after Date, 1–50 people, `https://` and ≤ 500, agenda ≤ 10,000). Server codes map to fields: `invalid_meeting_title` → Title, `invalid_meeting_kind` → Type, `invalid_meeting_duration` → Duration, `invalid_recurrence` → Ends, `invalid_attendees` → People (the UI removes nobody by itself: the line under the field asks the lead to fix the pick; the extra `ids` are not shown), `invalid_call_url` → Call link, `meeting_too_long` → Agenda (by `extra.field`), `unknown_doc` → Meeting page, `invalid_timezone` → Time zone. Others toast.
 - **Edit:** sends only the changed fields plus `revision`. The re-key Alert shows as soon as Date, Start time, Time zone or Repeat differs from the loaded series. After the PATCH, `orphaned` counts above zero give the info toast. `stale_meeting` keeps the Drawer open with the stale Alert; **Reload meeting** refetches the series and resets the form to it (after the Discard confirm if the form is dirty). A double submit is guarded by a ref.
 - **Close with changes** asks the Discard confirm; close without changes closes.
 - People options: active non-system users (`useListUsersQuery`, `is_active`, never `is_system`), name order.

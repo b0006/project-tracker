@@ -3,7 +3,7 @@ import { GENERIC_ERROR, errorMessage, getErrorCode, getErrorExtra, getErrorKeys 
 
 // Phase 7: meetings (D-35, UI-SPEC "Error code → copy map additions"), one line per code.
 const MEETING_COPY: Record<string, string> = {
-  invalid_meeting_title: 'Give the meeting a title of up to 120 characters.',
+  invalid_meeting_title: 'Give the meeting a title of up to 120 characters, on one line, with no hidden characters.',
   invalid_meeting_kind: 'Pick a meeting type from the list.',
   invalid_meeting_duration: 'Use a length from 5 minutes to 8 hours.',
   invalid_recurrence:

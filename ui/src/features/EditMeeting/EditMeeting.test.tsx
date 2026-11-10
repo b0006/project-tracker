@@ -350,6 +350,40 @@ describe('meetingForm: checks, patch bodies and the re-key rule', () => {
     expect(validateMeeting(weekly({ agenda_md: '🙂'.repeat(10_001) })).agenda_md).toBeDefined()
   })
 
+  it('a title with a hidden character is refused like the server does, emoji flags and soft hyphens are not (R3 WR-05)', () => {
+    const hidden = 'This title has a hidden character, often from pasted text. Retype the title to remove it.'
+    for (const ch of [
+      '\t',
+      '\u2028',
+      '\u061c',
+      '\u200b',
+      '\u200e',
+      '\u200f',
+      '\u202a',
+      '\u202e',
+      '\u2060',
+      '\u2064',
+      '\u2066',
+      '\u2069',
+      '\ufeff',
+      '\ud800',
+    ]) {
+      expect(validateMeeting(weekly({ title: `Sy${ch}nc` })).title).toBe(hidden)
+    }
+    const england = '\u{1f3f4}\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}'
+    for (const title of [
+      `Sync ${england}`,
+      'co\u00adop',
+      '\u{1f468}\u200d\u{1f469}\u200d\u{1f467} family',
+      '\u0915\u200c\u0937',
+      '\u2764\ufe0f',
+    ]) {
+      expect(validateMeeting(weekly({ title })).title).toBeUndefined()
+    }
+    // A BOM at either end is trimmed before sending, so only an inner one is refused.
+    expect(validateMeeting(weekly({ title: '\ufeffSync' })).title).toBeUndefined()
+  })
+
   it('toPatchBody sends only the changed fields plus the revision', () => {
     const loaded = formValuesOf(SERIES)
     expect(toPatchBody(loaded, SERIES)).toEqual({})
@@ -509,7 +543,14 @@ describe('MeetingFormDrawer: presets, preview and checks', () => {
   })
 
   it.each<[string, Record<string, unknown>, string, string]>([
-    ['invalid_meeting_title', {}, 'Title', 'Give the meeting a title of up to 120 characters.'],
+    ['invalid_meeting_title', {}, 'Title', 'Give the meeting a title of up to 120 characters, on one line, with no hidden characters.'],
+    ['invalid_meeting_title', { reason: 'length' }, 'Title', 'Give the meeting a title of up to 120 characters.'],
+    [
+      'invalid_meeting_title',
+      { reason: 'characters' },
+      'Title',
+      'This title has a hidden character, often from pasted text. Retype the title to remove it.',
+    ],
     ['invalid_meeting_kind', {}, 'Type', 'Pick a meeting type from the list.'],
     ['invalid_meeting_duration', {}, 'Duration', 'Use a length from 5 minutes to 8 hours.'],
     ['invalid_recurrence', {}, 'Ends', 'Pick Once, Weekly or Every 2 weeks, with an end date on or after the first meeting.'],

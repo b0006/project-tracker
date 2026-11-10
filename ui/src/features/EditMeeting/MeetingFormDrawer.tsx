@@ -35,6 +35,7 @@ import { codePointCount, codePointLength } from '@/shared/lib/codePoints'
 import {
   AGENDA_COUNTER_FROM,
   AGENDA_MAX,
+  COPY,
   DURATION_PRESETS,
   KIND_OPTIONS,
   TIME_FIELDS,
@@ -217,7 +218,11 @@ const FormDrawer = ({ open, mode, meetingId, onClose, onSaved }: MeetingFormDraw
         setStale(true)
         return
       case 'invalid_meeting_title':
-        return setError('title', line)
+        // Worded by the server's `extra.reason` (R3 WR-05); with none, the line covers both.
+        return setError(
+          'title',
+          extra.reason === 'length' ? COPY.titleTooLong : extra.reason === 'characters' ? COPY.titleHidden : line,
+        )
       case 'invalid_meeting_kind':
         return setError('kind', line)
       case 'invalid_meeting_duration':

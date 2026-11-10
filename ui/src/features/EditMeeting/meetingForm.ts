@@ -85,6 +85,7 @@ export const TYPE_PRESETS: Readonly<Record<string, TypePreset>> = {
 export const COPY = {
   titleRequired: 'Give the meeting a title.',
   titleTooLong: 'Give the meeting a title of up to 120 characters.',
+  titleHidden: 'This title has a hidden character, often from pasted text. Retype the title to remove it.',
   dateRequired: 'Pick a date.',
   timeRequired: 'Pick a start time.',
   tzRequired: 'Pick a time zone.',
@@ -131,6 +132,19 @@ export const durationFields = (
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const TIME_RE = /^\d{2}:\d{2}$/
 
+/**
+ * The server's title rule (R3 WR-05, `meeting_service._title`): a control or separator character
+ * (a tab, a newline, U+2028/U+2029), a lone surrogate, or one of the hidden characters it refuses:
+ * the bidi controls (U+061C, U+200E/U+200F, U+202A..U+202E, U+2066..U+2069), the zero-width space
+ * U+200B, the word joiners U+2060..U+2064 and the BOM U+FEFF. The zero-width joiner and
+ * non-joiner, the flag tag characters and the soft hyphen are allowed.
+ */
+const HIDDEN_IN_TITLE =
+  /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/u
+
+/** True when a title holds a character the server refuses as hidden (`reason: characters`). */
+export const hasHiddenCharacter = (title: string): boolean => HIDDEN_IN_TITLE.test(title)
+
 export const isRepeat = (recurrence: string): boolean =>
   recurrence === 'weekly' || recurrence === 'biweekly'
 
@@ -139,7 +153,8 @@ export const isCallUrl = (url: string): boolean =>
   codePointLength(url) <= CALL_URL_MAX && /^https:\/\/[^\s/?#]+/.test(url) && !/\s/.test(url)
 
 /**
- * The client checks (D-10), one line per field: title 1–120 after trimming, a date, a start time
+ * The client checks (D-10), one line per field: title 1–120 after trimming with no hidden
+ * character (R3 WR-05), a date, a start time
  * and a zone, a length of 5–480 minutes, an end on or after the first date, 1–50 people for
  * Selected, an `https://` call link up to 500 characters and an agenda up to 10,000. Lengths are
  * code points, as the server counts them (R1 IN-05).
@@ -149,6 +164,7 @@ export const validateMeeting = (v: MeetingFormValues): MeetingFieldErrors => {
   const title = v.title.trim()
   if (!title) errors.title = COPY.titleRequired
   else if (codePointLength(title) > TITLE_MAX) errors.title = COPY.titleTooLong
+  else if (hasHiddenCharacter(title)) errors.title = COPY.titleHidden
   if (!v.date || !DATE_RE.test(v.date)) errors.date = COPY.dateRequired
   if (!v.time || !TIME_RE.test(v.time)) errors.time = COPY.timeRequired
   if (!v.tz) errors.tz = COPY.tzRequired
