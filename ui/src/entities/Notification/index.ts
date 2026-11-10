@@ -4,6 +4,7 @@ export type {
   Notification,
   NotificationMeeting,
   NotificationMeetingPayload,
+  NotificationOccurrence,
   NotificationReason,
   NotificationSubjectUser,
 } from './model/types'

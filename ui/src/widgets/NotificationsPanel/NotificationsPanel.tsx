@@ -31,6 +31,8 @@ import {
   useMarkReadMutation,
   type ActivityEvent,
   type Notification,
+  type NotificationMeeting,
+  type NotificationMeetingPayload,
   type NotificationReason,
   type NotificationSubjectUser,
 } from '@/entities/Notification'
@@ -124,13 +126,33 @@ const isShown = (n: Notification) =>
   n.reason === 'daily_reminder' ||
   isMeetingReason(n.reason)
 
-// The bell's read shape names no end for the meeting (07-10: `meeting {id, title, call_url, tz,
-// recurrence}`), so the 15-minute reminder offers **Join** from the notice until an hour after the
-// start: the default meeting length. The page, the Drawer and My work keep the exact end.
-const BELL_JOIN_WINDOW_MS = 60 * 60_000
-
 const isInstant = (value: unknown): value is string =>
   typeof value === 'string' && !Number.isNaN(Date.parse(value))
+
+/**
+ * What a `meeting_changed` notice says happened: its payload's `change` (R1), else, on an older
+ * notice, a series scope is `retimed`, an occurrence with `old_start: null` is `back_on` (a restore
+ * after a skip, the server's rule) and the rest `moved`.
+ */
+const changeOf = (p: NotificationMeetingPayload): string => {
+  if (p.change === 'moved' || p.change === 'back_on' || p.change === 'retimed') return p.change
+  if (p.scope === 'series') return 'retimed'
+  return 'old_start' in p && p.old_start === null ? 'back_on' : 'moved'
+}
+
+/**
+ * The 15-minute reminder's **Join** stays while its call is still on (R1 WR-05): not for a series
+ * that is cancelled or an occurrence that is skipped, cancelled or moved since the reminder (the
+ * reminder's start is not the occurrence's now), and only until the occurrence's real end (else
+ * the start plus the series' length).
+ */
+const joinOpen = (meeting: NotificationMeeting, start: string, now: number): boolean => {
+  const occ = meeting.occurrence
+  if (!occ) return !meeting.cancelled && now < Date.parse(start) + meeting.duration_min * 60_000
+  if (occ.status === 'skipped' || occ.status === 'cancelled') return false
+  if (Date.parse(occ.start) !== Date.parse(start)) return false
+  return now < Date.parse(occ.end)
+}
 
 interface MeetingNotice {
   /** The Reminder tag (`meeting_reminder`), else the Meeting tag. */
@@ -188,9 +210,12 @@ const describeMeetingNotice = (n: Notification, viewerZone: string, now: number)
     }
     case 'meeting_changed': {
       if (!start) return { reminder, text: null }
-      if (p.scope === 'series') {
+      const change = changeOf(p)
+      if (change === 'retimed') {
         return line(<>{t} now starts at {weekday(start)} {clock(start)}, from {date(start)}.</>)
       }
+      // A skipped occurrence happening again did not move from anywhere (R1 api-notify WR-05).
+      if (change === 'back_on') return line(<>{t} is back on, {date(start)} {clock(start)}.</>)
       const from = dayOf(isInstant(p.old_start) ? p.old_start : null)
       if (!from) return { reminder, text: null }
       return line(<>{t} on {from} moved to {date(start)} {clock(start)}.</>)
@@ -205,7 +230,7 @@ const describeMeetingNotice = (n: Notification, viewerZone: string, now: number)
       if (!start) return { reminder, text: null }
       if (p.lead === '15m') {
         const url = n.meeting?.call_url
-        const open = now < Date.parse(start) + BELL_JOIN_WINDOW_MS
+        const open = n.meeting ? joinOpen(n.meeting, start, now) : false
         return { ...line(<>{t} in 15 minutes.</>), joinUrl: open && isSafeCallUrl(url) ? url : null }
       }
       const today = dayKeyOf(now, viewerZone)

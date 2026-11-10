@@ -52,6 +52,15 @@ export const MEETING_REASONS: readonly NotificationReason[] = [
   'meeting_rsvp',
 ]
 
+// The occurrence a meeting notice names, as it stands now (R1 WR-06, computed on read): a move,
+// skip or cancel since the notice shows here. Instants are UTC.
+export interface NotificationOccurrence {
+  /** `scheduled` | `moved` | `skipped` | `cancelled`. */
+  status: string
+  start: string
+  end: string
+}
+
 // The meeting a meeting notice is about (D-21); null when it is gone or the reader may no longer
 // see it (D-09). `call_url` is the live, visibility-filtered link; `tz` the organizer's zone.
 export interface NotificationMeeting {
@@ -61,6 +70,12 @@ export interface NotificationMeeting {
   tz: string
   /** `once` | `weekly` | `biweekly`. */
   recurrence: string
+  /** The series' length in minutes. */
+  duration_min: number
+  /** The series is cancelled (its occurrences held before the cancel keep their own status). */
+  cancelled: boolean
+  /** The occurrence the payload names, now; null when it names none or the date is gone. */
+  occurrence: NotificationOccurrence | null
 }
 
 // The meeting notice's details as the worker wrote them for this reader (07-11, 07-12). Instants
@@ -71,8 +86,14 @@ export interface NotificationMeetingPayload {
   /** The occurrence's original date in the organizer's zone, `YYYY-MM-DD`. */
   occurrence_date?: string
   start?: string
-  /** The time before a move; null for creates, cancels and restores. */
+  /** The time before a move; null for creates, cancels and restores (back on). */
   old_start?: string | null
+  /**
+   * `meeting_changed`: `moved` (one occurrence, from `old_start`), `back_on` (a skipped one happens
+   * again) or `retimed` (the series' time). Missing on notices written before R1: there an
+   * occurrence notice with `old_start: null` is back on.
+   */
+  change?: string
   /** A snapshot of the title when the notice was written. */
   title?: string
   recurrence?: string

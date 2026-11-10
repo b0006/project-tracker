@@ -485,11 +485,12 @@ All times are in the recipient's zone through the time display rule (weekday on;
 | `meeting_created` | Meeting (`CalendarOutlined`) | New meeting: **{title}**, {Thu 12 Nov 20:00}. Repeating: New meeting: **{title}**, every Thu at 20:00, first on Thu 12 Nov. (every 2 weeks: every 2 weeks on Thu at 20:00, …) |
 | `meeting_changed` (one occurrence) | Meeting | **{title}** on {Thu 12 Nov} moved to {Fri 13 Nov 20:00}. |
 | `meeting_changed` (series) | Meeting | **{title}** now starts at {Thu 20:00}, from {Thu 19 Nov}. |
+| `meeting_changed` (one occurrence back on after a skip: payload `change: "back_on"`, or on an older notice `old_start: null`) | Meeting | **{title}** is back on, {Thu 12 Nov 20:00}. |
 | `meeting_cancelled` (one occurrence) | Meeting | **{title}** on {Thu 12 Nov} is off. |
 | `meeting_cancelled` (series) | Meeting | **{title}** is cancelled. |
 | `meeting_cancelled` (removed from the attendees) | Meeting | You're no longer invited to **{title}**. |
 | `meeting_reminder` `lead: "24h"` | Reminder (`ClockCircleOutlined`) | **{title}** {tomorrow at 20:00} (relative: today at / tomorrow at / on Thu 12 Nov at) |
-| `meeting_reminder` `lead: "15m"` | Reminder | **{title}** in 15 minutes. Then, while the meeting has not ended and has a call link, a **Join** link button (outside the row's button, U34) |
+| `meeting_reminder` `lead: "15m"` | Reminder | **{title}** in 15 minutes. Then, while the meeting has not ended and has a call link, a **Join** link button (outside the row's button, U34). "Not ended" is `meeting.occurrence.end` (else the start plus `meeting.duration_min`); no Join when the occurrence is skipped or cancelled, has moved since the reminder, or (with no occurrence) the series is cancelled (R1 WR-05) |
 | `meeting_rsvp` | Meeting | **{name}** can't make **{title}** on {Thu 12 Nov}. The reason, when given, as the second line (12px secondary, ellipsis), like a mention excerpt |
 | Meeting gone (`meeting` null) | Meeting | A meeting notice. (opens `/meetings`) |
 

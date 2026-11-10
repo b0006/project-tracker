@@ -483,6 +483,9 @@ describe('NotificationsPanel: meeting notices in the reader\'s zone (D-21, U34-U
     call_url: 'https://meet.example.com/sync',
     tz: 'Europe/Moscow',
     recurrence: 'weekly',
+    duration_min: 60,
+    cancelled: false,
+    occurrence: null,
   }
   // Thu 12 Nov 2026 20:00 Moscow.
   const START = '2026-11-12T17:00:00Z'
@@ -575,6 +578,22 @@ describe('NotificationsPanel: meeting notices in the reader\'s zone (D-21, U34-U
     expect(await rowText('now starts')).toBe('MeetingWeekly sync now starts at Thu 20:00, from Thu 19 Nov.')
   })
 
+  it('meeting_changed back on: by its change, and an older notice with old_start null (R1 api-notify WR-05)', async () => {
+    NOTIFICATIONS = [
+      meetingNote(60, 'meeting_changed', occ({ change: 'back_on', old_start: null })),
+      // Written before R1: no `change`, an occurrence with `old_start: null` is a restore.
+      meetingNote(61, 'meeting_changed', occ({ occurrence_date: '2026-11-19', start: '2026-11-19T17:00:00Z', old_start: null }), {
+        link: '/meetings?occ=3:2026-11-19',
+      }),
+      // `change` wins over the shape: a moved notice still reads moved.
+      meetingNote(62, 'meeting_changed', occ({ change: 'moved', old_start: START, start: '2026-11-13T17:00:00Z' })),
+    ]
+    renderPanel('Europe/Moscow')
+    expect(await rowText('back on, Thu 12')).toBe('MeetingWeekly sync is back on, Thu 12 Nov 20:00.')
+    expect(await rowText('back on, Thu 19')).toBe('MeetingWeekly sync is back on, Thu 19 Nov 20:00.')
+    expect(await rowText('moved to')).toBe('MeetingWeekly sync on Thu 12 Nov moved to Fri 13 Nov 20:00.')
+  })
+
   it('meeting_cancelled: one occurrence, the series, and taken off the attendees', async () => {
     NOTIFICATIONS = [
       meetingNote(46, 'meeting_cancelled', occ()),
@@ -647,6 +666,47 @@ describe('NotificationsPanel: meeting notices in the reader\'s zone (D-21, U34-U
       renderPanel('Europe/Moscow')
       expect(await screen.findAllByText('in 15 minutes.', { exact: false })).toHaveLength(2)
       expect(screen.queryByRole('link', { name: /Join/ })).toBeNull()
+    })
+
+    const at = (iso: string, minutes: number) => new Date(Date.parse(iso) + minutes * 60_000).toISOString()
+    const withOcc = (occurrence: Record<string, unknown> | null, over: Record<string, unknown> = {}) =>
+      fifteen({ meeting: { ...SYNC, occurrence, ...over } })
+
+    it.each([
+      // [what, meeting fields, minutes after the start, Join shown]
+      ['a 90-minute retro, 75 minutes in', { status: 'scheduled', start: START, end: at(START, 90) }, 75, true],
+      ['a 15-minute 1:1, 30 minutes in', { status: 'scheduled', start: START, end: at(START, 15) }, 30, false],
+      ['a skipped occurrence, before the start', { status: 'skipped', start: START, end: at(START, 60) }, -10, false],
+      ['a cancelled occurrence, before the start', { status: 'cancelled', start: START, end: at(START, 60) }, -10, false],
+      ['an occurrence moved since the reminder', { status: 'moved', start: at(START, 120), end: at(START, 180) }, -10, false],
+      ['an occurrence moved before the reminder', { status: 'moved', start: START, end: at(START, 60) }, -10, true],
+    ])('Join follows the occurrence now: %s (R1 WR-05)', async (_what, occurrence, minutes, shown) => {
+      vi.setSystemTime(new Date(at(START, minutes)))
+      NOTIFICATIONS = [withOcc(occurrence)]
+      renderPanel('Europe/Moscow')
+      await screen.findByText('in 15 minutes.', { exact: false })
+      expect(screen.queryByRole('link', { name: /Join/ }) !== null).toBe(shown)
+    })
+
+    it('a call held when its series was cancelled keeps Join; a cancelled series with no occurrence has none (R1 WR-05)', async () => {
+      vi.setSystemTime(new Date(at(START, 10)))
+      NOTIFICATIONS = [withOcc({ status: 'scheduled', start: START, end: at(START, 60) }, { cancelled: true })]
+      const { unmount } = renderPanel('Europe/Moscow')
+      await screen.findByText('in 15 minutes.', { exact: false })
+      expect(screen.getByRole('link', { name: /Join/ })).toBeInTheDocument()
+      unmount()
+      NOTIFICATIONS = [withOcc(null, { cancelled: true })]
+      renderPanel('Europe/Moscow')
+      await screen.findByText('in 15 minutes.', { exact: false })
+      expect(screen.queryByRole('link', { name: /Join/ })).toBeNull()
+    })
+
+    it('with no occurrence, Join lasts the series length (90 minutes), not a fixed hour (R1 WR-05)', async () => {
+      vi.setSystemTime(new Date(at(START, 75)))
+      NOTIFICATIONS = [withOcc(null, { duration_min: 90 })]
+      renderPanel('Europe/Moscow')
+      await screen.findByText('in 15 minutes.', { exact: false })
+      expect(screen.getByRole('link', { name: /Join/ })).toBeInTheDocument()
     })
 
     it('no Join for an http link even before the start', async () => {
