@@ -189,7 +189,9 @@ const ERROR_COPY: Record<string, string> = {
   invalid_rsvp: "Pick Going, Maybe or Can't. A reason can have up to 300 characters.",
   stale_meeting: 'Someone else changed this meeting. Reload it to see their version.',
   meeting_cancelled: "This meeting is cancelled, so it can't be changed.",
-  occurrence_past: "This meeting is already over, so it can't be changed.",
+  // One line for a started call, an ended one and a Restore past its original start: the server
+  // does not tell them apart (R1 IN-04).
+  occurrence_past: "This meeting has started or its time has passed, so it can't be changed.",
   not_an_attendee: "You're not invited to this meeting, so you can't answer for it.",
   notes_template_missing:
     'The notes template (the Docs page meetings/template) is missing. Create it in Docs, then try again.',

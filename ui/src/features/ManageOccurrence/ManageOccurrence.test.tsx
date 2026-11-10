@@ -218,7 +218,7 @@ describe('ManageOccurrence: Skip, Restore and Cancel', () => {
     const { dispatch } = manage(occurrence())
     fireEvent.click(button('Skip this occurrence'))
     fireEvent.click(await confirmButton('Skip occurrence'))
-    expect(await screen.findByText("This meeting is already over, so it can't be changed.")).toBeInTheDocument()
+    expect(await screen.findByText("This meeting has started or its time has passed, so it can't be changed.")).toBeInTheDocument()
     // onOk resolved, so the confirm closed (a rejected one would keep it open).
     await waitFor(() => expect(screen.queryAllByRole('button', { name: 'Skip occurrence' })).toHaveLength(0))
     expect(
@@ -397,7 +397,7 @@ describe('MoveOccurrenceModal', () => {
   })
 
   it.each([
-    ['occurrence_past', "This meeting is already over, so it can't be changed."],
+    ['occurrence_past', "This meeting has started or its time has passed, so it can't be changed."],
     ['meeting_cancelled', "This meeting is cancelled, so it can't be changed."],
     ['unknown_occurrence', "That meeting doesn't happen on that date. Reload to see the current schedule."],
   ])('%s closes the modal with the toast and refetches', async (code, line) => {

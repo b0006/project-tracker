@@ -449,7 +449,7 @@ describe("RsvpMeeting: Can't, clear, failures and the keyboard", () => {
       json(409, { detail: 'raw', code: 'occurrence_past' }),
     )
     pointerClick(radio(group, 'Going'))
-    expect(await screen.findByText("This meeting is already over, so it can't be changed.")).toBeInTheDocument()
+    expect(await screen.findByText("This meeting has started or its time has passed, so it can't be changed.")).toBeInTheDocument()
     expect(radio(group, 'Maybe')).toBeChecked()
     expect(radio(group, 'Going')).not.toBeChecked()
   })

@@ -516,7 +516,7 @@ Each D-35 code that reaches the UI gets exactly one static line. The forms map f
 | `revision_required` | Unchanged (Reload the page and save again.) |
 | `stale_meeting` | Someone else changed this meeting. Reload it to see their version. |
 | `meeting_cancelled` | This meeting is cancelled, so it can't be changed. |
-| `occurrence_past` | This meeting is already over, so it can't be changed. |
+| `occurrence_past` | This meeting has started or its time has passed, so it can't be changed. (R1 IN-04: the server sends it for a started call, an ended one, and a Restore past the original start alike) |
 | `not_an_attendee` | You're not invited to this meeting, so you can't answer for it. |
 | `notes_template_missing` | The notes template (the Docs page meetings/template) is missing. Create it in Docs, then try again. |
 | `not_found` | Unchanged (We couldn't find that. It may have been deleted.) |
