@@ -3,7 +3,7 @@ gsd_state_version: "1.0"
 current_phase: "7"
 current_phase_name: Meeting Calendar and Time Zones
 status: complete
-stopped_at: Phase 7 complete on release 20261110-114314-6c1afadd (UAT 12 pass, 5 pending the lead)
+stopped_at: Phase 7 complete on release 20261110-114314-6c1afadd (UAT 12 pass, 5 skipped by the lead)
 last_updated: "2026-11-10T18:50:00.000Z"
 last_activity: 2026-11-10
 last_activity_desc: Phase 7 (Meeting Calendar and Time Zones) complete — deployed in release 20261110-114314-6c1afadd and verified (production public checks + signed-in walk-through on a local copy of the same commit)
@@ -23,18 +23,18 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 
 **Core value:** The board must reflect reality with near-zero effort, so the lead can run the team and produce the Friday report «Что сделано / Что планируем / Сложности» without chasing anyone or clicking through Jira-style ceremony.
-**Current focus:** Phase 7 (Meeting Calendar and Time Zones) is live on release 20261110-114314-6c1afadd: per-user time zones, the /meetings calendar with recurrence and RSVP, meeting notices and reminders over the bell and Telegram, the tokenized ICS feed and MCP `upcoming_meetings`. Lead-pending: the «Созвоны» doc note (box CLI), real calendar subscriptions, a Telegram meeting DM, the edge log redaction for `/api/v1/calendar/`.
+**Current focus:** Phase 7 (Meeting Calendar and Time Zones) is live on release 20261110-114314-6c1afadd: per-user time zones, the /meetings calendar with recurrence and RSVP, meeting notices and reminders over the bell and Telegram, the tokenized ICS feed and MCP `upcoming_meetings`. The lead skipped the five hands-on checks (the «Созвоны» doc note, real calendar subscriptions, a Telegram meeting DM, the AI client, the edge log redaction).
 
 ## Current Position
 
-Phase: 7 (Meeting Calendar and Time Zones) — complete 2026-11-10 (Lane 7): release 20261110-114314-6c1afadd (main 6c1afadd), UAT 12 pass / 5 pending the lead (07-UAT.md)
+Phase: 7 (Meeting Calendar and Time Zones) — complete 2026-11-10 (Lane 7): release 20261110-114314-6c1afadd (main 6c1afadd), UAT 12 pass / 5 skipped by the lead (07-UAT.md)
 
 Phase 7 (complete 2026-11-10):
 - 20 plans / 20 serial waves on `lane-7/calendar`; rebased onto main 38cfbc99 (no renumber needed): migration `0020_calendar` (users timezone + 3 meeting switches; meetings, meeting_attendees, meeting_exceptions, meeting_rsvps, meeting_occurrence_notes, append-only meeting_changes, meeting_notify_cursors, meeting_notices ledger, calendar_feeds; notifications rebuilt with the five meeting reasons, meeting_id, payload_json; outbound_telegram expires_at + quiet_bypass), ADR 0025 (MCP cap 37; + `upcoming_meetings`), MCP 37/37; ARCHITECTURE flows 27–29, rules 31–33
 - code review: R1 1C/25W → R2 0C/9W (2 High) → R3 0C/3H/3M → R4 0C/0H/1M, all fixed; security 88/88 closed (68 threats + 20 SC rows), threats_open 0, 7 accepted risks (AR-07: the shared Caddy edge still logs `/api/v1/calendar/` paths until its owner adds the redaction)
 - tests on main: api 5478 (+3 load), ui 3053; CI green on 6c1afadd
 - UAT (07-UAT.md): production public routes and /group12 at 320 px; the signed-in walk-through on a local copy of the same commit with seeded demo users (no production account): create a weekly sync, the display rule "11:00–12:00 (your time) · 20:00 MSK", RSVP with the kept reason, Drawer, Create notes, skip/restore, cancel, the minute job's notices (one per person, actor excluded, skip+restore coalesced), the ICS feed, Settings → Meetings, /github Meeting notices, 320 px
-- **Lead-pending:** run `$DC exec api python -m src.cli meetings-doc-note --as soadap` on the box (adds the «Созвоны» note, creates meetings/template; the agent's box shell is refused); subscribe a real Google/Apple/Outlook calendar; check a meeting Telegram DM and the 15-minute bypass on your own account; ask the AI client "what calls do I have this week?"; add `/api/v1/calendar/` to the edge's log redaction
+- **Skipped by the lead (2026-11-10), not done:** run `$DC exec api python -m src.cli meetings-doc-note --as soadap` on the box (adds the «Созвоны» note, creates meetings/template; the agent's box shell is refused); subscribe a real Google/Apple/Outlook calendar; check a meeting Telegram DM and the 15-minute bypass on your own account; ask the AI client "what calls do I have this week?"; add `/api/v1/calendar/` to the edge's log redaction
 - follow-up outside Phase 7: /settings scrolls sideways at 320 px (Avatar color, API tokens cards; pre-existing, also noted in Phase 6)
 
 Phase: 5.4 (WIP Limits and Async Daily) — complete 2026-11-09 (Lane C): release 20261109-121517-4eefeb88, live UAT 10/12 pass, 2 skipped (midnight, 2,000-char text; covered by tests)

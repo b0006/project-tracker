@@ -706,7 +706,7 @@ Plans:
 
 - Lane 7 (its own worktree branch `lane-7/calendar`), nominal migration 0020 and ADR 0025, renumbered at the merge if main moved.
 - `TZ-` is taken by the ТЗ items: the time-zone requirement prefix is `PROF-TZ-`.
-- Complete 2026-11-10: on main 6c1afadd, release 20261110-114314-6c1afadd; review R1–R4 (no Critical/High open), security 88/88, UAT 12 pass / 5 pending the lead (07-UAT.md).
+- Complete 2026-11-10: on main 6c1afadd, release 20261110-114314-6c1afadd; review R1–R4 (no Critical/High open), security 88/88, UAT 12 pass / 5 skipped by the lead (07-UAT.md).
 
 ## Progress
 

@@ -4,12 +4,12 @@ phase: 07-meeting-calendar-and-time-zones
 source: [07-01..07-20-SUMMARY.md, 07-REVIEW-FIX-api.md, 07-REVIEW-FIX-ui.md, 07-REVIEW-FIX-R2.md, 07-REVIEW-FIX-R3.md]
 release: 20261110-114314-6c1afadd
 started: 2026-11-10T17:45:00Z
-updated: 2026-11-10T18:45:00Z
+updated: 2026-11-10T19:40:00Z
 ---
 
 ## Current Test
 
-[testing complete — lead-hands items recorded as pending below]
+[testing complete — the five lead-hands items skipped by the lead, 2026-11-10]
 
 ## How this UAT was run
 
@@ -69,27 +69,27 @@ evidence: no side-scroll on `/meetings` Week and Agenda, the Drawer (full width 
 
 ### 12. «Созвоны» note (production box)
 expected: `$DC exec api python -m src.cli meetings-doc-note --as soadap` adds the note to Docs `meetings` and creates `meetings/template`; a second run changes nothing (verified locally by `seed`/tests).
-result: pending — the lead (box shell refused to this session)
+result: skipped — by the lead (2026-11-10); the lead (box shell refused to this session)
 
 ### 13. Real calendar clients
-result: pending — the lead (Google / Apple / Outlook subscription; Google refreshes in hours)
+result: skipped — by the lead (2026-11-10); the lead (Google / Apple / Outlook subscription; Google refreshes in hours)
 
 ### 14. Telegram meeting DM and the 15-minute bypass
-result: pending — the lead (only the lead's own Telegram; reminders need a meeting in the next 24 h)
+result: skipped — by the lead (2026-11-10); the lead (only the lead's own Telegram; reminders need a meeting in the next 24 h)
 
 ### 15. AI client `upcoming_meetings` / `whoami.timezone`
-result: pending — the lead (covered by tests through `mcp.call_tool`)
+result: skipped — by the lead (2026-11-10); the lead (covered by tests through `mcp.call_tool`)
 
 ### 16. Edge log redaction for `/api/v1/calendar/`
-result: pending — the lead as edge owner (accepted risk AR-07 until then)
+result: skipped — by the lead (2026-11-10); the lead as edge owner (accepted risk AR-07 until then)
 
 ## Summary
 
 total: 17
 passed: 12
 issues: 0
-pending: 5
-skipped: 0
+pending: 0
+skipped: 5
 
 ## Gaps
 
