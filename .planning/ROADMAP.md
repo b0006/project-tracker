@@ -53,7 +53,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 5.3: ТЗ Coverage** (INSERTED) - ТЗ items with stable IDs imported from the spec, statuses with suggestions from linked tickets, ticket ↔ ТЗ links and a coverage page
 - [x] **Phase 5.4: WIP Limits and Async Daily** (INSERTED) - Soft WIP warnings (never blocking) and an async Progress / Blocker / Help daily that feeds stuck flags and the Friday report
 - [x] **Phase 6: Telegram Notifications** - Deep-link account linking, "needs you" DMs, and one-click posting of the team report to the chat, never breaking the bell (completed 2026-11-09)
-- [ ] **Phase 7: Meeting Calendar and Time Zones** - Per-user IANA time zones, a lead-run meeting calendar with recurrence, RSVP, reminders over the bell and Telegram, an ICS subscription and MCP `upcoming_meetings`
+- [x] **Phase 7: Meeting Calendar and Time Zones** - Per-user IANA time zones, a lead-run meeting calendar with recurrence, RSVP, reminders over the bell and Telegram, an ICS subscription and MCP `upcoming_meetings`
 
 ## Phase Details
 
@@ -706,6 +706,7 @@ Plans:
 
 - Lane 7 (its own worktree branch `lane-7/calendar`), nominal migration 0020 and ADR 0025, renumbered at the merge if main moved.
 - `TZ-` is taken by the ТЗ items: the time-zone requirement prefix is `PROF-TZ-`.
+- Complete 2026-11-10: on main 6c1afadd, release 20261110-114314-6c1afadd; review R1–R4 (no Critical/High open), security 88/88, UAT 12 pass / 5 pending the lead (07-UAT.md).
 
 ## Progress
 
@@ -724,4 +725,4 @@ Phases 1 → 5 executed in order. After Phase 5, lanes: Lane A 5.1 → 6 (its ow
 | 5.3. ТЗ Coverage | 9/9 | Complete    | 2026-11-09 |
 | 5.4. WIP Limits and Async Daily | 19/19 | Complete    | 2026-11-09 |
 | 6. Telegram Notifications | 15/15 | Complete    | 2026-11-09 |
-| 7. Meeting Calendar and Time Zones | 20/20 | Reviewed and secured, merging | - |
+| 7. Meeting Calendar and Time Zones | 20/20 | Complete    | 2026-11-10 |

@@ -1,69 +1,96 @@
 ---
-status: testing
+status: complete
 phase: 07-meeting-calendar-and-time-zones
 source: [07-01..07-20-SUMMARY.md, 07-REVIEW-FIX-api.md, 07-REVIEW-FIX-ui.md, 07-REVIEW-FIX-R2.md, 07-REVIEW-FIX-R3.md]
 release: 20261110-114314-6c1afadd
 started: 2026-11-10T17:45:00Z
-updated: 2026-11-10T17:50:00Z
+updated: 2026-11-10T18:45:00Z
 ---
 
 ## Current Test
 
-number: 2
-name: Signed-in walk-through (lead)
-expected: |
-  The lead, signed in, sees /meetings (Week and Agenda), the New meeting form, the Drawer, RSVP, Settings → Meetings and the /github Meeting notices row, all usable at 320 px.
-awaiting: the lead signs in to the in-app browser
+[testing complete — lead-hands items recorded as pending below]
+
+## How this UAT was run
+
+- **Production** (release 20261110-114314-6c1afadd, main 6c1afadd): public routes with curl and the public `/group12` page in the in-app browser. No account was created on production and no production password was entered; the box shell is refused to this session ("Production Reads"), so box-side items go to the lead.
+- **Signed-in flows** (the lead asked for a fake lead so the walk-through needs no one's hands): run against a **local copy of the same commit** (api + the one worker + Vite UI on localhost, fresh SQLite migrated to 0020, `python -m src.cli seed` demo users, `admin` promoted to lead with `set-role`), in the in-app browser, desktop and 320 px. Nothing touched production; the local servers and the DB were thrown away afterwards.
 
 ## Tests
 
 ### 0. Deploy and cold start (main session)
 expected: migrate 0019 → 0020 exits 0; api, worker, ui healthy; key pages 200.
 result: pass
-source: main session report — release 20261110-114314-6c1afadd built from main 6c1afadd after CI green; migrate 0020 (calendar) exit 0; docs-sync 1 created / 2 updated; api, worker, ui healthy; worker logs `email backend: resend`, `telegram: on`; /meetings, /roadmap, /tz, /docs 200; beacon count 0. Note: `alembic` prints SAWarnings about skipped reflection of the expression-based `uq_users_*_lower` indexes (harmless, same as 0019).
+source: main session — migrate 0020 exit 0; docs-sync 1 created / 2 updated; api, worker, ui healthy; `email backend: resend`, `telegram: on`; /meetings, /roadmap, /tz, /docs 200; beacon 0. Note: alembic prints SAWarnings about skipped reflection of the expression-based `uq_users_*_lower` indexes (harmless, same as 0019).
 
-### 1. Public routes (automated, curl, 2026-11-10)
-expected: health 200; zone list public and cached; a bad feed token is an empty 404 with no-store (GET and HEAD); meetings need auth.
+### 1. Public routes (production, curl)
 result: pass
-evidence: `/api/v1/health` 200; `/api/v1/meta/timezones` 200, `Cache-Control: public, max-age=86400`, team `Europe/Moscow`, 519 zones incl. Europe/Moscow, Europe/Kyiv and Europe/Kiev; `/api/v1/calendar/ulcal_<random>.ics` → 404 with 0 bytes, HEAD → 404 `cache-control: private, no-store`; `/api/v1/meetings` without auth → 401.
+evidence: `/api/v1/health` 200; `/api/v1/meta/timezones` 200 `Cache-Control: public, max-age=86400`, team `Europe/Moscow`, 519 zones incl. Europe/Moscow, Europe/Kyiv, Europe/Kiev; a random `ulcal_` feed → 404 with 0 bytes, HEAD 404 `private, no-store`; `/api/v1/meetings` unauthenticated → 401.
 
-### 1b. /group12 time zone field at 320 px (in-app browser)
-expected: the Time zone field is prefilled from the browser's zone, explains team deadlines stay on Moscow time, the page does not scroll sideways, and the picker finds renamed cities.
+### 2. /group12 time zone field at 320 px (production)
 result: pass
-evidence: field reads "America/Chicago (UTC-6) — Meeting times and reminders use this zone. Team deadlines stay on Moscow time."; scrollWidth 320 = clientWidth 320; typing `kyiv` offers "Europe/Kiev (UTC+2)" (R1 ui-core WR-05 fix).
+evidence: prefilled "America/Chicago (UTC-6) — Meeting times and reminders use this zone. Team deadlines stay on Moscow time."; no side-scroll (scrollWidth 320); typing `kyiv` offers "Europe/Kiev (UTC+2)".
 
-### 2. Signed-in walk-through (lead)
-expected: /meetings Week and Agenda in the viewer's zone with the organizer hint; New meeting (a test meeting with only the lead as attendee); the Drawer with RSVP; Create notes; Settings → Meetings switches and the reveal-once calendar link; My work Upcoming meetings card; /github Scheduled jobs shows Meeting notices done; all at 320 px with no side-scroll.
-result: [pending — needs the lead signed in to the in-app browser]
+### 3. Lead creates a weekly meeting (local)
+result: pass
+evidence: `/meetings` empty state with New meeting; subtitle "Times in your zone: Moscow (UTC+3)" and the device-zone hint (device America/Chicago); choosing Type Sync fills 1 h + Weekly; zone defaults to Europe/Moscow; preview line "Every Thu 20:00 MSK · next: Thu 12 Nov, Thu 19 Nov"; Create meeting → the Week list shows Thu 12 Nov 20:00–21:00 Weekly sync, Sync tag, Join, Going / Maybe / Can't.
 
-### 3. «Созвоны» note (box shell)
-expected: `$DC exec api python -m src.cli meetings-doc-note --as soadap` adds the note at the top of Docs `meetings` and creates `meetings/template`; a second run changes nothing.
-result: [pending — the box shell is refused to this session (production reads); the lead runs it or approves it]
+### 4. RSVP and the reason (local)
+result: pass
+evidence: Can't opens "Can't make Weekly sync on Thu 12 Nov?" with "Keep my answer" / "Send answer"; Send → "1 can't · 2 no answer"; Going by mouse → "1 going · 2 no answer"; Can't "Dentist" → Maybe → Can't again reopens with "Dentist" (R1 WR-01 keep-reason, end to end); Going clears it. Observation: the very first click on Can't right after the form Drawer closed only focused the button (Space then committed); not reproducible afterwards.
 
-### 4. Real calendar clients (lead's hands)
-expected: Settings → Meetings → Subscribe; Google, Apple and Outlook show the meetings in the right local time; a moved occurrence moves and a cancelled one shows cancelled after the client refreshes (Google can take hours); a revoked link answers 404.
-result: [pending — lead]
+### 5. Occurrence Drawer, Create notes (local)
+result: pass
+evidence: `?occ=1:2026-11-12` Drawer shows kind, date, time, repeat line "Every Thu at 20:00 MSK · 1 h", organizer, Join, Copy link, your answer + reason, Agenda, Notes, Who's coming (Maybe · 1 Admin "Dentist"; No answer · 2), Manage (Edit series, Move, Skip, Cancel). Create notes → toast "Notes page meetings/2026-11-12-sync is ready.", the page exists under Созвоны with the backlink "Weekly sync on 2026-11-12 in the tracker" and the template headings.
 
-### 5. Telegram (lead only)
-expected: the lead (linked) gets a meeting DM in their own zone; with "15-minute reminder during quiet hours" on, the 15-minute reminder arrives during quiet hours; a DM still waiting at the start never arrives.
-result: [pending — lead]
+### 6. Display in another zone (local)
+result: pass
+evidence: Settings → Profile → "Use it" (America/Chicago) → "Profile updated"; `/meetings` subtitle "Times in your zone: Chicago (UTC-6)", row "11:00–12:00 (your time) · 20:00 MSK" (the brief's rule), device hint gone.
 
-### 6. AI client
-expected: MCP `whoami` shows `timezone`; `upcoming_meetings` answers "what calls do I have this week?" and is auto-approved.
-result: [pending — lead]
+### 7. Notices from the minute job (local)
+result: pass
+evidence: `meeting_notify` runs every minute (scheduled_runs `done` per UTC minute); create → exactly one `meeting_created` to each of the two teammates, none to the acting lead, after the 60 s debounce (RSVP/notes rows from the same meeting push the debounce); skip + restore within the minute → no notice (coalesced); series cancel → exactly one `meeting_cancelled` each; ledger variants `c6` / `c9`. Bell payload carries `meeting {title, call_url, tz, recurrence, duration_min, cancelled, occurrence {status,start,end}}` and no call link inside `payload`. Notes on a cancelled series → 409.
 
-### 7. Edge request (lead, edge owner)
-expected: `/api/v1/calendar/` added to the shared Caddy edge's access-log redaction next to `/mcp/t/`; until then accepted risk AR-07.
-result: [pending — lead]
+### 8. Skip / Restore (local)
+result: pass
+evidence: confirm "Skip Weekly sync on Thu 19 Nov? … you can restore it before it starts." with Keep it / Skip occurrence → "Occurrence skipped. Attendees get a notice in a minute.", Drawer "Skipped … This occurrence is skipped."; Restore → "Occurrence restored.".
+
+### 9. Settings → Meetings and the calendar feed (local)
+result: pass
+evidence: card with "Remind me a day before", "Remind me 15 minutes before", "Send the 15-minute reminder during quiet hours" (quiet hours 22-09 named); Subscribe → "Your calendar link" with Copy link (focused), Add to Google Calendar, Open in Apple Calendar, Outlook steps, "I've copied the link"; the link is gone from the DOM after close. The feed: 200 `text/calendar; charset=utf-8`, `private, no-store`, HEAD 200, CRLF, longest line 59 bytes, `X-WR-CALNAME:ulbi group 12`, `REFRESH-INTERVAL PT1H`, one VEVENT per occurrence (`UID:meeting-1-2026-11-12@ulbi.soadap.com`, `DTSTART:20261112T170000Z`, `SUMMARY`, `LOCATION` = call link, `STATUS:CONFIRMED`, `SEQUENCE:0`); no ATTENDEE / ORGANIZER / names / emails / reasons.
+
+### 10. /github Scheduled jobs (local)
+result: pass
+evidence: "Meeting notices — every minute: changes, reminders and can't alerts — Done 2026-11-10T18:37Z".
+
+### 11. 320 px (local)
+result: pass (Phase 7 surfaces)
+evidence: no side-scroll on `/meetings` Week and Agenda, the Drawer (full width 320), My work (Upcoming meetings card shown); Settings → Profile (zone) and Meetings cards fit (right edge 295). The Settings page as a whole scrolls to 432 px because of the older **Avatar color** ("Reset to auto") and **API tokens** cards — pre-existing, not Phase 7 (follow-up). The calendar reveal modal is 304 px wide.
+
+### 12. «Созвоны» note (production box)
+expected: `$DC exec api python -m src.cli meetings-doc-note --as soadap` adds the note to Docs `meetings` and creates `meetings/template`; a second run changes nothing (verified locally by `seed`/tests).
+result: pending — the lead (box shell refused to this session)
+
+### 13. Real calendar clients
+result: pending — the lead (Google / Apple / Outlook subscription; Google refreshes in hours)
+
+### 14. Telegram meeting DM and the 15-minute bypass
+result: pending — the lead (only the lead's own Telegram; reminders need a meeting in the next 24 h)
+
+### 15. AI client `upcoming_meetings` / `whoami.timezone`
+result: pending — the lead (covered by tests through `mcp.call_tool`)
+
+### 16. Edge log redaction for `/api/v1/calendar/`
+result: pending — the lead as edge owner (accepted risk AR-07 until then)
 
 ## Summary
 
-total: 9
-passed: 3
+total: 17
+passed: 12
 issues: 0
-pending: 6
+pending: 5
 skipped: 0
 
 ## Gaps
 
-none so far
+none in Phase 7. Follow-up outside the phase: the Settings page side-scrolls at 320 px because of the Avatar color and API tokens cards (pre-existing).

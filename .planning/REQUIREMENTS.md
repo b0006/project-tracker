@@ -160,15 +160,15 @@ Cross-cutting rule for every requirement:
 
 ### Time Zones and Meeting Calendar (Phase 7)
 
-- [ ] **PROF-TZ-01**: Every user has an IANA time zone (`users.timezone`, validated against `zoneinfo`), defaulting to `TEAM_TZ` (Europe/Moscow). It is set in the `/group12` registration form (a searchable picker prefilled from the browser's `Intl` zone), in Settings → Profile, and by the lead on the Users page.
-- [ ] **PROF-TZ-02**: The zone is exposed in `/auth/me` and MCP `whoami`. Meeting times always show in the viewer's zone with the organizer's zone as a hint ("Thu 20:00 (your time) · 20:00 MSK"). Team cycles, the Friday job and the daily deadline stay on `TEAM_TZ`; only display and personal reminders use the user's zone.
-- [ ] **CAL-01**: The lead creates, edits and cancels meetings (title; type `intro | sync | retro | demo | rehearsal | one_on_one | other`; start and duration in the organizer's zone; attendees = the whole team or selected people; a call link; a markdown agenda; an optional linked Docs page). Members see them and cannot create, edit or cancel them.
-- [ ] **CAL-02**: A meeting recurs once, weekly or biweekly, with an optional end date and exceptions that skip or move one occurrence. The rule is stored in the organizer's zone and expanded to UTC occurrences with `zoneinfo`, correct across DST changes in any zone.
-- [ ] **CAL-03**: A Calendar page (`/meetings`, week list and agenda list, usable at 320 px), an "Upcoming meetings" card on My work and the lead's meeting form. "Create notes" makes the Docs page `meetings/<date>-<type>` from `meetings/template`, and the meeting and the notes link to each other. The Docs «Созвоны» page links to `/meetings`.
-- [ ] **CAL-04**: Attendees RSVP per occurrence: going, maybe or can't, with an optional reason. The lead sees who is coming.
-- [ ] **CAL-05**: Meeting notices (created, moved, cancelled) and reminders 24 h and 15 min before reach the bell and, for linked users, a Telegram DM, from a worker job claimed in `scheduled_runs`: idle-safe, never double-sent, deduped per occurrence. Each reminder is switchable per user; quiet hours are respected, except that the 15-minute reminder may go through (a per-user setting).
-- [ ] **CAL-06**: Each user has a calendar subscription: an ICS feed at a secret tokenized URL (`/api/v1/calendar/<token>.ics`), revocable and regenerable in Settings, with UTC times, that works in Google, Apple and Outlook and carries nothing but the meetings.
-- [ ] **CAL-07**: MCP `upcoming_meetings` (read-only) returns the caller's next meetings in their zone; an ADR raises the MCP tool cap for it.
+- [x] **PROF-TZ-01**: Every user has an IANA time zone (`users.timezone`, validated against `zoneinfo`), defaulting to `TEAM_TZ` (Europe/Moscow). It is set in the `/group12` registration form (a searchable picker prefilled from the browser's `Intl` zone), in Settings → Profile, and by the lead on the Users page.
+- [x] **PROF-TZ-02**: The zone is exposed in `/auth/me` and MCP `whoami`. Meeting times always show in the viewer's zone with the organizer's zone as a hint ("Thu 20:00 (your time) · 20:00 MSK"). Team cycles, the Friday job and the daily deadline stay on `TEAM_TZ`; only display and personal reminders use the user's zone.
+- [x] **CAL-01**: The lead creates, edits and cancels meetings (title; type `intro | sync | retro | demo | rehearsal | one_on_one | other`; start and duration in the organizer's zone; attendees = the whole team or selected people; a call link; a markdown agenda; an optional linked Docs page). Members see them and cannot create, edit or cancel them.
+- [x] **CAL-02**: A meeting recurs once, weekly or biweekly, with an optional end date and exceptions that skip or move one occurrence. The rule is stored in the organizer's zone and expanded to UTC occurrences with `zoneinfo`, correct across DST changes in any zone.
+- [x] **CAL-03**: A Calendar page (`/meetings`, week list and agenda list, usable at 320 px), an "Upcoming meetings" card on My work and the lead's meeting form. "Create notes" makes the Docs page `meetings/<date>-<type>` from `meetings/template`, and the meeting and the notes link to each other. The Docs «Созвоны» page links to `/meetings`.
+- [x] **CAL-04**: Attendees RSVP per occurrence: going, maybe or can't, with an optional reason. The lead sees who is coming.
+- [x] **CAL-05**: Meeting notices (created, moved, cancelled) and reminders 24 h and 15 min before reach the bell and, for linked users, a Telegram DM, from a worker job claimed in `scheduled_runs`: idle-safe, never double-sent, deduped per occurrence. Each reminder is switchable per user; quiet hours are respected, except that the 15-minute reminder may go through (a per-user setting).
+- [x] **CAL-06**: Each user has a calendar subscription: an ICS feed at a secret tokenized URL (`/api/v1/calendar/<token>.ics`), revocable and regenerable in Settings, with UTC times, that works in Google, Apple and Outlook and carries nothing but the meetings.
+- [x] **CAL-07**: MCP `upcoming_meetings` (read-only) returns the caller's next meetings in their zone; an ADR raises the MCP tool cap for it.
 
 ### MCP & API
 
@@ -319,15 +319,15 @@ Which phases cover which requirements. Updated during roadmap creation.
 | FLOW-03 | Phase 5.4 | Complete |
 | FLOW-04 | Phase 5.4 | Complete |
 | FLOW-05 | Phase 5.4 | Complete |
-| PROF-TZ-01 | Phase 7 | Pending |
-| PROF-TZ-02 | Phase 7 | Pending |
-| CAL-01 | Phase 7 | Pending |
-| CAL-02 | Phase 7 | Pending |
-| CAL-03 | Phase 7 | Pending |
-| CAL-04 | Phase 7 | Pending |
-| CAL-05 | Phase 7 | Pending |
-| CAL-06 | Phase 7 | Pending |
-| CAL-07 | Phase 7 | Pending |
+| PROF-TZ-01 | Phase 7 | Complete |
+| PROF-TZ-02 | Phase 7 | Complete |
+| CAL-01 | Phase 7 | Complete |
+| CAL-02 | Phase 7 | Complete |
+| CAL-03 | Phase 7 | Complete |
+| CAL-04 | Phase 7 | Complete |
+| CAL-05 | Phase 7 | Complete |
+| CAL-06 | Phase 7 | Complete |
+| CAL-07 | Phase 7 | Complete |
 | PLAT-01 | Phase 1 | Complete |
 | PLAT-02 | Phase 1 | Complete |
 | PLAT-03 | Phase 1 | Complete |
