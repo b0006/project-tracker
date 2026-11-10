@@ -1,12 +1,12 @@
 import { rtkApi as api } from "../rtkApi";
 export const addTagTypes = [
   "auth",
+  "meetings",
   "cycles",
   "daily",
   "docs",
   "github",
   "team",
-  "meetings",
   "meta",
   "roadmap",
   "reports",
@@ -119,6 +119,27 @@ const injectedRtkApi = api
       >({
         query: () => ({ url: `/auth/verify-email/resend`, method: "POST" }),
         invalidatesTags: ["auth"],
+      }),
+      deleteCalendarFeed: build.mutation<
+        DeleteCalendarFeedApiResponse,
+        DeleteCalendarFeedApiArg
+      >({
+        query: () => ({ url: `/calendar/feed`, method: "DELETE" }),
+        invalidatesTags: ["meetings"],
+      }),
+      getCalendarFeed: build.query<
+        GetCalendarFeedApiResponse,
+        GetCalendarFeedApiArg
+      >({
+        query: () => ({ url: `/calendar/feed` }),
+        providesTags: ["meetings"],
+      }),
+      createCalendarFeed: build.mutation<
+        CreateCalendarFeedApiResponse,
+        CreateCalendarFeedApiArg
+      >({
+        query: () => ({ url: `/calendar/feed`, method: "POST" }),
+        invalidatesTags: ["meetings"],
       }),
       listCycles: build.query<ListCyclesApiResponse, ListCyclesApiArg>({
         query: (queryArg) => ({
@@ -913,6 +934,14 @@ export type VerifyEmailApiArg = {
 export type ResendVerificationApiResponse =
   /** status 202 Successful Response */ VerifyResendAccepted;
 export type ResendVerificationApiArg = void;
+export type DeleteCalendarFeedApiResponse = unknown;
+export type DeleteCalendarFeedApiArg = void;
+export type GetCalendarFeedApiResponse =
+  /** status 200 Successful Response */ CalendarFeedStatus;
+export type GetCalendarFeedApiArg = void;
+export type CreateCalendarFeedApiResponse =
+  /** status 201 Successful Response */ CalendarFeedCreated;
+export type CreateCalendarFeedApiArg = void;
 export type ListCyclesApiResponse =
   /** status 200 Successful Response */ CycleListResponse;
 export type ListCyclesApiArg = {
@@ -1454,6 +1483,16 @@ export type VerifyEmailRequest = {
 };
 export type VerifyResendAccepted = {
   message: string;
+};
+export type CalendarFeedStatus = {
+  active: boolean;
+  created_at: string | null;
+  last_fetched_at: string | null;
+};
+export type CalendarFeedCreated = {
+  created_at: string;
+  url: string;
+  webcal_url: string;
 };
 export type CycleResponse = {
   closed_at: string | null;
@@ -2850,6 +2889,10 @@ export const {
   useRegisterMutation,
   useVerifyEmailMutation,
   useResendVerificationMutation,
+  useDeleteCalendarFeedMutation,
+  useGetCalendarFeedQuery,
+  useLazyGetCalendarFeedQuery,
+  useCreateCalendarFeedMutation,
   useListCyclesQuery,
   useLazyListCyclesQuery,
   useGetCycleQuery,

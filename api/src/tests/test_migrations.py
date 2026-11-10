@@ -101,6 +101,8 @@ CAL_TABLES = {
     # 07-11: the meeting_notify job's per-meeting cursors and its dedupe ledger.
     "meeting_notify_cursors",
     "meeting_notices",
+    # 07-14: the calendar subscriptions (only the token's sha256).
+    "calendar_feeds",
 }
 
 
@@ -2148,6 +2150,21 @@ def test_calendar_migration_creates_and_drops_the_meeting_tables(db: Path):
     assert _q(db, "SELECT name FROM sqlite_sequence WHERE name = 'meeting_notices'") == [
         ("meeting_notices",)
     ]
+    # The calendar subscription (07-14, D-26): one row per user, a token hash used once.
+    feed = (
+        "INSERT INTO calendar_feeds (user_id, token_sha256, created_at)"
+        " VALUES (?, '" + "a" * 64 + "', '2026-10-10')"
+    )
+    _exec(db, (feed, (uid,)), (_INSERT_USER, ("bella", "Bella")))
+    assert _q(db, "SELECT last_fetched_at FROM calendar_feeds") == [(None,)]
+    other = _q(db, "SELECT id FROM users WHERE username = 'bella'")[0][0]
+    with pytest.raises(sqlite3.IntegrityError, match=r"calendar_feeds\.token_sha256"):
+        _exec(db, (feed, (other,)))
+    with pytest.raises(sqlite3.IntegrityError, match=r"calendar_feeds\.user_id"):
+        _exec(db, (feed.replace("a" * 64, "b" * 64), (uid,)))
+    assert "uq_calendar_feeds_token_sha256" in str(
+        _q(db, "SELECT sql FROM sqlite_master WHERE name = 'calendar_feeds'")
+    )
 
     _ok(db, "downgrade", CAL_PREV)
 

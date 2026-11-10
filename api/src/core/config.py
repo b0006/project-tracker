@@ -134,6 +134,13 @@ class Settings(BaseSettings):
     # before Argon2 and GitHub. Counted in slowapi's in-memory storage (one uvicorn worker), so an
     # api restart resets it (T-05.1-73, accepted).
     REGISTER_PER_LOGIN_RATE_LIMIT: str = "5/hour"
+    # GET/HEAD /calendar/{token}.ics (Phase 7, D-27) per client address: Google fetches every
+    # subscriber's feed from shared addresses every few hours, so this is far above real use and
+    # still stops a scan of guessed tokens from one address.
+    CALENDAR_FEED_RATE_LIMIT: str = "60/hour"
+    # The same route per token (keyed by a prefix of the token's sha256, never the token): a
+    # leaked URL cannot be polled faster than a calendar app would.
+    CALENDAR_FEED_TOKEN_RATE_LIMIT: str = "30/hour"
 
     # --- MCP (Model Context Protocol) endpoint at /mcp ---
     # Public URL of the API (issuer / resource URL the MCP auth metadata advertises).

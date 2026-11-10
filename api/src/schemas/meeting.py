@@ -130,6 +130,25 @@ class NotesResult(BaseModel):
     created: bool
 
 
+class CalendarFeedCreated(BaseModel):
+    """`POST /calendar/feed`: your calendar subscription URL, shown this once (only a hash of
+    its secret is kept, so it can never be shown again; regenerate to get a new one, which
+    stops the old URL at once). `webcal_url` is the same feed for apps that open `webcal://`."""
+
+    url: str
+    webcal_url: str
+    created_at: datetime
+
+
+class CalendarFeedStatus(BaseModel):
+    """`GET /calendar/feed`: whether you have a calendar subscription, since when, and when a
+    calendar app last fetched it (updated at most once an hour). Never the URL."""
+
+    active: bool
+    created_at: datetime | None
+    last_fetched_at: datetime | None
+
+
 class MeetingPerson(BaseModel):
     id: int
     username: str

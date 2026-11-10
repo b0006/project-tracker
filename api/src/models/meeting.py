@@ -232,3 +232,21 @@ class MeetingNotice(Base):
         Index("ix_meeting_notices_created_at", "created_at"),
         {"sqlite_autoincrement": True},
     )
+
+
+class CalendarFeed(Base):
+    """One user's calendar subscription (D-26, CAL-06). The `ulcal_` token is a read credential
+    shown once: only its sha256 is stored. A regenerate replaces the row; a revoke deletes it.
+    Only `calendar_feed_service` writes it."""
+
+    __tablename__ = "calendar_feeds"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    token_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=_utcnow)
+    # Touched at most once an hour (`calendar_feed_service.TOUCH_INTERVAL`), never per fetch.
+    last_fetched_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+
+    __table_args__ = (UniqueConstraint("token_sha256", name="uq_calendar_feeds_token_sha256"),)

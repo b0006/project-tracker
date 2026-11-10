@@ -11,6 +11,7 @@ from .doc import DocComment, DocPage, DocPageVersion, DocSection
 from .event import ActivityEvent
 from .github import GithubDelivery, GithubUnmappedAccount, TicketGitLink
 from .meeting import (
+    CalendarFeed,
     Meeting,
     MeetingAttendee,
     MeetingChange,
@@ -40,6 +41,7 @@ __all__ = [
     "Attachment",
     "AuthLink",
     "Base",
+    "CalendarFeed",
     "Comment",
     "Cycle",
     "CycleTicket",

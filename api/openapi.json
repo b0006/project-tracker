@@ -327,6 +327,71 @@
         "title": "BulkPatchRequest",
         "type": "object"
       },
+      "CalendarFeedCreated": {
+        "description": "`POST /calendar/feed`: your calendar subscription URL, shown this once (only a hash of\nits secret is kept, so it can never be shown again; regenerate to get a new one, which\nstops the old URL at once). `webcal_url` is the same feed for apps that open `webcal://`.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          },
+          "webcal_url": {
+            "title": "Webcal Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "webcal_url",
+          "created_at"
+        ],
+        "title": "CalendarFeedCreated",
+        "type": "object"
+      },
+      "CalendarFeedStatus": {
+        "description": "`GET /calendar/feed`: whether you have a calendar subscription, since when, and when a\ncalendar app last fetched it (updated at most once an hour). Never the URL.",
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "last_fetched_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Fetched At"
+          }
+        },
+        "required": [
+          "active",
+          "created_at",
+          "last_fetched_at"
+        ],
+        "title": "CalendarFeedStatus",
+        "type": "object"
+      },
       "ChangePasswordRequest": {
         "properties": {
           "current_password": {
@@ -10877,6 +10942,76 @@
         "summary": "Resend Verification",
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/calendar/feed": {
+      "delete": {
+        "description": "Revoke your calendar subscription: its URL answers 404 from now on.",
+        "operationId": "delete_calendar_feed",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Calendar Feed",
+        "tags": [
+          "meetings"
+        ]
+      },
+      "get": {
+        "description": "Whether you have a calendar subscription, since when and when it was last fetched.",
+        "operationId": "get_calendar_feed",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarFeedStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Calendar Feed",
+        "tags": [
+          "meetings"
+        ]
+      },
+      "post": {
+        "description": "Create your calendar subscription, or regenerate it (the old URL stops working at once).\nThe URL is shown only in this answer: the tracker keeps only a hash of its secret.",
+        "operationId": "create_calendar_feed",
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarFeedCreated"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Calendar Feed",
+        "tags": [
+          "meetings"
         ]
       }
     },

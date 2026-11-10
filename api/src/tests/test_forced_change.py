@@ -37,6 +37,8 @@ ALLOWED_FOR_PENDING = {
     ("POST", "/api/v1/auth/verify-email"),  # public: confirming an address needs no session (D-20)
     ("POST", "/api/v1/auth/register"),  # public: registration has no session yet (D-28)
     ("GET", "/api/v1/meta/timezones"),  # public: the registration page lists zones before sign-in
+    # public: calendar apps fetch with the token in the path, no session
+    ("GET", "/api/v1/calendar/{token}.ics"),
 }
 
 

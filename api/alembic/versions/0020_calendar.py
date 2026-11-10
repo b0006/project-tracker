@@ -37,6 +37,10 @@ D-01, D-36 (CONTEXT of Phase 7).
   fails a pending row `expired` once it passed) and `quiet_bypass` (BOOLEAN NOT NULL DEFAULT
   false, so queued rows keep the quiet hours) for the 15-minute reminder that may cross the
   quiet hours. Plain in-place ADD COLUMN, no rebuild.
+- calendar_feeds (D-26, CAL-06): one calendar subscription per user (`user_id` PK, FK users ON
+  DELETE CASCADE). Only the sha256 of the `ulcal_` token is stored (`token_sha256` VARCHAR(64),
+  uq_calendar_feeds_token_sha256, the lookup index); `last_fetched_at` is NULL until the first
+  fetch and touched at most once an hour.
 - notifications (D-21): rebuilt once, last in `upgrade()` and first in `downgrade()`: the
   event-or-reminder CHECK gains the five meeting reasons (`_CHECK_CALENDAR`), plus nullable
   `meeting_id` (fk_notifications_meeting_id_meetings, ON DELETE SET NULL) and `payload_json`.
@@ -318,6 +322,29 @@ def _notify_tables_down() -> None:
     op.drop_table("meeting_notify_cursors")
 
 
+# --- calendar_feeds: the calendar subscription (D-26, D-36) --------------------------------
+
+
+def _feeds_up() -> None:
+    op.create_table(
+        "calendar_feeds",
+        sa.Column(
+            "user_id",
+            sa.Integer(),
+            sa.ForeignKey("users.id", ondelete="CASCADE"),
+            primary_key=True,
+        ),
+        sa.Column("token_sha256", sa.String(length=64), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("last_fetched_at", sa.DateTime(timezone=True), nullable=True),
+        sa.UniqueConstraint("token_sha256", name="uq_calendar_feeds_token_sha256"),
+    )
+
+
+def _feeds_down() -> None:
+    op.drop_table("calendar_feeds")
+
+
 # --- notifications: the meeting notices (D-21, D-36) -----------------------------------------
 # One batch rebuild of `notifications` only (no FTS, no triggers, nothing references it; never
 # `tickets` or `comments`): the event-or-reminder CHECK gains the five meeting reasons, and the
@@ -427,6 +454,7 @@ def upgrade() -> None:
     _meeting_prefs_up()
     _notify_tables_up()
     _telegram_columns_up()
+    _feeds_up()
     # Last: the FK needs `meetings`. Later sections go before this line.
     _notifications_up()
 
@@ -434,6 +462,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     # First: the FK names `meetings`. Later sections go after this line.
     _notifications_down()
+    _feeds_down()
     _telegram_columns_down()
     _notify_tables_down()
     _meeting_prefs_down()
