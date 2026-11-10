@@ -619,6 +619,30 @@ async def test_a_started_occurrence_can_no_longer_change(client, lead, login):
     assert r.json()["status"] == "scheduled"
 
 
+async def test_a_move_whose_original_start_has_passed_cannot_be_restored(client, lead, login):
+    """R1 WR-03: moved from Thu 12 Nov to Sat 14 Nov; on Fri 13 Nov a restore would put a call
+    back at a start that has passed (a "held" call that never took place), so it is 409
+    `occurrence_past`, like the equivalent move back. Before the 12th it still restores."""
+    (lead_auth,) = await _auths(client, login, lead)
+    meeting = await _make(client, lead_auth)
+    move = {"action": "move", "start_local": "2026-11-14T20:00"}
+    assert (await _exception(client, lead_auth, meeting, "2026-11-12", move)).status_code == 200
+    friday = datetime(2026, 11, 13, 9, 0, tzinfo=UTC)
+    (friday_auth,) = await _auths(client, login, lead, at=friday)
+    path = _exception_path(meeting, "2026-11-12")
+    r = await _call(client, "DELETE", friday_auth, path, at=friday)
+    assert (r.status_code, r.json()["code"]) == (409, "occurrence_past")
+    back = {"action": "move", "start_local": "2026-11-12T20:00"}
+    r = await _exception(client, friday_auth, meeting, "2026-11-12", back, at=friday)
+    assert (r.status_code, r.json()["code"]) == (422, "invalid_occurrence_move")
+    assert await _count(MeetingException) == 1
+    assert [c.kind for c in await _changes(meeting["id"])] == ["create", "move"]
+
+    r = await _call(client, "DELETE", lead_auth, path)  # Monday the 9th: still ahead
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "scheduled"
+
+
 async def test_restore_needs_an_exception_on_a_series_date(client, lead, login):
     (lead_auth,) = await _auths(client, login, lead)
     meeting = await _make(client, lead_auth)

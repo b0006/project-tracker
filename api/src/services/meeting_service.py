@@ -1257,8 +1257,8 @@ async def clear_exception(
 ) -> OccurrenceDetailView:
     """Restore one occurrence to the series' time (lead only, D-14): delete its skip or move
     and record one `restore` row. Allowed on a cancelled series (D-35). Nothing to restore is
-    404 `not_found`; an occurrence whose current start is not in the future is 409
-    `occurrence_past`."""
+    404 `not_found`; an occurrence whose current start or original start is not in the future
+    is 409 `occurrence_past` (R1 WR-03)."""
     require_lead(actor)
     meeting = await _visible_meeting(db, actor, meeting_id)
     at = _at(now)
@@ -1269,6 +1269,13 @@ async def clear_exception(
     if row is None:
         raise NotFoundError("not_found", "This occurrence has no skip or move to undo.")
     day, occ, _ = await _current_occurrence(db, meeting, date_raw, at)
+    if occ.original_start <= at:
+        # R1 WR-03: a restore puts the occurrence back at its original start; once that has
+        # passed it would be a "held" call that never took place (a move there is refused too).
+        raise ConflictError(
+            "occurrence_past",
+            "The original time of this occurrence has passed, so it can't be restored.",
+        )
     was = row.action
     await db.delete(row)
     _record(
