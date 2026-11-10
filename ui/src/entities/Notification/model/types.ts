@@ -25,7 +25,9 @@ export interface ActivityEvent {
 // failing, changes requested); `review_requested` is a PR review request to the mapped reviewer.
 // `report_reminder` (D-06) is the Friday notice with no ticket event behind it; `member_joined`
 // (D-21, D-32) is the leads' notice that someone registered themselves; `daily_reminder` (D-16)
-// is the 13:00 weekday nudge to a member who has not posted today's daily.
+// is the 13:00 weekday nudge to a member who has not posted today's daily. The five meeting
+// reasons (Phase 7 D-21) are event-less too: the worker's `meeting_notify` job writes them with a
+// `meeting` and a `payload` (07-10..07-12).
 export type NotificationReason =
   | 'mention'
   | 'review_requested'
@@ -35,6 +37,53 @@ export type NotificationReason =
   | 'report_reminder'
   | 'member_joined'
   | 'daily_reminder'
+  | 'meeting_created'
+  | 'meeting_changed'
+  | 'meeting_cancelled'
+  | 'meeting_reminder'
+  | 'meeting_rsvp'
+
+/** The five meeting reasons (D-21), in the order of the UI-SPEC bell table. */
+export const MEETING_REASONS: readonly NotificationReason[] = [
+  'meeting_created',
+  'meeting_changed',
+  'meeting_cancelled',
+  'meeting_reminder',
+  'meeting_rsvp',
+]
+
+// The meeting a meeting notice is about (D-21); null when it is gone or the reader may no longer
+// see it (D-09). `call_url` is the live, visibility-filtered link; `tz` the organizer's zone.
+export interface NotificationMeeting {
+  id: number
+  title: string
+  call_url: string | null
+  tz: string
+  /** `once` | `weekly` | `biweekly`. */
+  recurrence: string
+}
+
+// The meeting notice's details as the worker wrote them for this reader (07-11, 07-12). Instants
+// are UTC `YYYY-MM-DDTHH:MM:SSZ`; every key may be missing on an older row, so readers check.
+export interface NotificationMeetingPayload {
+  /** `occurrence` | `series` | `removed` (taken off the attendees). */
+  scope?: string
+  /** The occurrence's original date in the organizer's zone, `YYYY-MM-DD`. */
+  occurrence_date?: string
+  start?: string
+  /** The time before a move; null for creates, cancels and restores. */
+  old_start?: string | null
+  /** A snapshot of the title when the notice was written. */
+  title?: string
+  recurrence?: string
+  /** `removed` only: the dates the reader no longer attends. */
+  lost_dates?: string[]
+  /** `meeting_reminder`: `24h` | `15m`. */
+  lead?: string
+  /** `meeting_rsvp`: the answer (`cant`) and its reason, if any. */
+  response?: string
+  reason?: string | null
+}
 
 // The account an event-less notice is about (`member_joined`: who registered).
 export interface NotificationSubjectUser {
@@ -53,6 +102,10 @@ export interface Notification {
   created_at: string
   event: ActivityEvent | null
   link?: string | null      // in-app path of an event-less notice (`/report?cycle=2026-W46`)
-  // Set for `member_joined`; null when that account is gone (and for every other reason).
+  // Set for `member_joined` and `meeting_rsvp` (who answered); null when that account is gone
+  // (and for every other reason).
   subject_user?: NotificationSubjectUser | null
+  // Set for the five meeting notices (D-21); null when the meeting is gone or hidden from the reader.
+  meeting?: NotificationMeeting | null
+  payload?: NotificationMeetingPayload | null
 }

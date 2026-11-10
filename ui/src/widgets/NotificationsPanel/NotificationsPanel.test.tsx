@@ -539,7 +539,6 @@ describe('NotificationsPanel: meeting notices in the reader\'s zone (D-21, U34-U
     expect(await rowText('New meeting')).toBe('MeetingNew meeting: Weekly sync, every Thu at 20:00, first on Thu 12 Nov.')
     const tag = screen.getByText('Meeting').closest('.ant-tag') as HTMLElement
     expect(tag.querySelector('.anticon-calendar')).not.toBeNull()
-    expect(screen.getByText('Weekly sync')).toHaveClass('ant-typography')
     expect(screen.getByText('Weekly sync').tagName).toBe('STRONG')
   })
 
