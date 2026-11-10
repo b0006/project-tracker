@@ -7,6 +7,7 @@ import {
   type MeetingOccurrence,
 } from '@/entities/Meeting'
 import { errorMessage, GENERIC_ERROR, getErrorCode } from '@/shared/api'
+import { codePointCount } from '@/shared/lib/codePoints'
 import { answerView, pastAnswerText, savedToast } from './lib/pastAnswer'
 
 const { Text } = Typography
@@ -14,7 +15,7 @@ const { Text } = Typography
 /** The toast of a failed save with no specific line (UI-SPEC "RSVP control"). */
 const SAVE_FAILED = "Couldn't save your answer. Check your connection and try again."
 
-/** At most this many characters in a reason (the server's `REASON_MAX`, D-18). */
+/** At most this many characters (code points) in a reason (the server's `REASON_MAX`, D-18). */
 const REASON_MAX = 300
 
 /** `errorMessage(code)`, or the RSVP fallback for a network failure or a code with no line. */
@@ -77,8 +78,7 @@ export const CantModal = ({ open, title, dateLabel, initialReason, onKeep, onSen
             autoFocus
             value={text}
             onChange={(e) => setText(e.target.value)}
-            maxLength={REASON_MAX}
-            showCount
+            count={codePointCount(REASON_MAX)}
             autoSize={{ minRows: 2, maxRows: 5 }}
             placeholder="For example: at work until 21:00"
           />

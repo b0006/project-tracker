@@ -360,7 +360,6 @@ describe("RsvpMeeting: Can't, clear, failures and the keyboard", () => {
     expect(writes()).toHaveLength(0)
     const field = within(dialog).getByLabelText('Let the organizer know why (optional)')
     expect(field).toHaveAttribute('placeholder', 'For example: at work until 21:00')
-    expect(field).toHaveAttribute('maxlength', '300')
     expect(within(dialog).getByText('0 / 300')).toBeInTheDocument()
     await waitFor(() => expect(document.activeElement).toBe(field))
 
@@ -369,6 +368,16 @@ describe("RsvpMeeting: Can't, clear, failures and the keyboard", () => {
     expect(await screen.findByText("Marked as can't make it")).toBeInTheDocument()
     expect(writes()).toEqual([{ method: 'PUT', path: RSVP, body: { response: 'cant', reason: 'at work' } }])
     expect(radio(group, "Can't")).toBeChecked()
+  })
+
+  it("the reason counts code points like the server: 300 emoji fit, the 301st is cut (R1 IN-05)", async () => {
+    const group = renderControl({ answer: null }, ok('cant'))
+    pointerClick(radio(group, "Can't"))
+    const dialog = await screen.findByRole('dialog')
+    const field = within(dialog).getByLabelText('Let the organizer know why (optional)')
+    fireEvent.change(field, { target: { value: '🙂'.repeat(301) } })
+    expect(field).toHaveValue('🙂'.repeat(300))
+    expect(within(dialog).getByText('300 / 300')).toBeInTheDocument()
   })
 
   it("Send answer with only spaces sends Can't and clears the reason", async () => {

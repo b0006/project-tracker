@@ -338,6 +338,16 @@ describe('meetingForm: checks, patch bodies and the re-key rule', () => {
     )
   })
 
+  it('counts code points like the server, so emoji are one character each (R1 IN-05)', () => {
+    // 120 emoji are 240 UTF-16 units: the server takes them.
+    expect(validateMeeting(weekly({ title: '🙂'.repeat(120) })).title).toBeUndefined()
+    expect(validateMeeting(weekly({ title: '🙂'.repeat(121) })).title).toBe(
+      'Give the meeting a title of up to 120 characters.',
+    )
+    expect(validateMeeting(weekly({ agenda_md: '🙂'.repeat(10_000) })).agenda_md).toBeUndefined()
+    expect(validateMeeting(weekly({ agenda_md: '🙂'.repeat(10_001) })).agenda_md).toBeDefined()
+  })
+
   it('toPatchBody sends only the changed fields plus the revision', () => {
     const loaded = formValuesOf(SERIES)
     expect(toPatchBody(loaded, SERIES)).toEqual({})
@@ -386,6 +396,15 @@ describe('meetingForm: checks, patch bodies and the re-key rule', () => {
 })
 
 describe('MeetingFormDrawer: presets, preview and checks', () => {
+  it('the Title field keeps 120 emoji and counts them as 120 (R1 IN-05)', async () => {
+    freeze('2026-11-09T09:00:00Z')
+    renderForm(lead('Europe/Moscow'))
+    await screen.findByText('New meeting')
+    type('Title', '🙂'.repeat(125))
+    expect(within(drawer()).getByLabelText('Title')).toHaveValue('🙂'.repeat(120))
+    expect(within(field('Title')).getByText('120 / 120')).toBeInTheDocument()
+  })
+
   it('the preview line is a polite live region that follows the fields', async () => {
     freeze('2026-11-09T09:00:00Z')
     renderForm(lead('Asia/Yekaterinburg'))

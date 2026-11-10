@@ -31,6 +31,7 @@ import { TimeZoneSelect } from '@/entities/TimeZone'
 import { selectUser, useListUsersQuery } from '@/entities/User'
 import { MarkdownEditor } from '@/features/MarkdownEditor'
 import { GENERIC_ERROR, errorMessage, getErrorCode, getErrorExtra } from '@/shared/api'
+import { codePointCount, codePointLength } from '@/shared/lib/codePoints'
 import {
   AGENDA_COUNTER_FROM,
   AGENDA_MAX,
@@ -400,8 +401,7 @@ const FormDrawer = ({ open, mode, meetingId, onClose, onSaved }: MeetingFormDraw
             <Input
               ref={titleRef}
               autoFocus
-              maxLength={TITLE_MAX}
-              showCount
+              count={codePointCount(TITLE_MAX)}
               placeholder="Weekly sync"
               autoComplete="off"
             />
@@ -538,9 +538,9 @@ const FormDrawer = ({ open, mode, meetingId, onClose, onSaved }: MeetingFormDraw
             name="agenda_md"
             rules={[rule('agenda_md')]}
             extra={
-              agenda.length >= AGENDA_COUNTER_FROM ? (
+              codePointLength(agenda) >= AGENDA_COUNTER_FROM ? (
                 <span data-testid="agenda-counter">
-                  {agenda.length.toLocaleString('en-US')} / {AGENDA_MAX.toLocaleString('en-US')}
+                  {codePointLength(agenda).toLocaleString('en-US')} / {AGENDA_MAX.toLocaleString('en-US')}
                 </span>
               ) : undefined
             }

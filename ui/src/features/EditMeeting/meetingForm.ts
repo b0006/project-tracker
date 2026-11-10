@@ -10,6 +10,7 @@ import {
   type MeetingPatch,
   type MeetingSeries,
 } from '@/entities/Meeting'
+import { codePointLength } from '@/shared/lib/codePoints'
 import { plural } from '@/shared/lib/plural'
 import { wallParts, wallToUtc, zoneLabel } from '@/shared/lib/timeZone'
 
@@ -135,18 +136,19 @@ export const isRepeat = (recurrence: string): boolean =>
 
 /** True for an `https://` link of at most 500 characters with no whitespace (the server's rule). */
 export const isCallUrl = (url: string): boolean =>
-  url.length <= CALL_URL_MAX && /^https:\/\/[^\s/?#]+/.test(url) && !/\s/.test(url)
+  codePointLength(url) <= CALL_URL_MAX && /^https:\/\/[^\s/?#]+/.test(url) && !/\s/.test(url)
 
 /**
  * The client checks (D-10), one line per field: title 1–120 after trimming, a date, a start time
  * and a zone, a length of 5–480 minutes, an end on or after the first date, 1–50 people for
- * Selected, an `https://` call link up to 500 characters and an agenda up to 10,000.
+ * Selected, an `https://` call link up to 500 characters and an agenda up to 10,000. Lengths are
+ * code points, as the server counts them (R1 IN-05).
  */
 export const validateMeeting = (v: MeetingFormValues): MeetingFieldErrors => {
   const errors: MeetingFieldErrors = {}
   const title = v.title.trim()
   if (!title) errors.title = COPY.titleRequired
-  else if (title.length > TITLE_MAX) errors.title = COPY.titleTooLong
+  else if (codePointLength(title) > TITLE_MAX) errors.title = COPY.titleTooLong
   if (!v.date || !DATE_RE.test(v.date)) errors.date = COPY.dateRequired
   if (!v.time || !TIME_RE.test(v.time)) errors.time = COPY.timeRequired
   if (!v.tz) errors.tz = COPY.tzRequired
@@ -168,7 +170,7 @@ export const validateMeeting = (v: MeetingFormValues): MeetingFieldErrors => {
   }
   const url = v.call_url.trim()
   if (url && !isCallUrl(url)) errors.call_url = COPY.callUrl
-  if (v.agenda_md.length > AGENDA_MAX) errors.agenda_md = COPY.agendaTooLong
+  if (codePointLength(v.agenda_md) > AGENDA_MAX) errors.agenda_md = COPY.agendaTooLong
   return errors
 }
 
