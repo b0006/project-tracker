@@ -475,6 +475,36 @@ describe('SettingsPage', () => {
       expect(quarter).not.toBeChecked()
     })
 
+    it("another switch's refetch landing mid-flight never flips the second switch back (R3 IN-05)", async () => {
+      const deferred = () => {
+        let resolve!: (v: unknown) => void
+        const done = new Promise((res) => {
+          resolve = res
+        })
+        return { resolve, done }
+      }
+      const first = deferred()
+      const second = deferred()
+      putPrefs
+        .mockReturnValueOnce({ unwrap: () => first.done })
+        .mockReturnValueOnce({ unwrap: () => second.done })
+      renderSettings()
+      const day = switchOf('Remind me a day before')
+      const quarter = switchOf('Remind me 15 minutes before')
+      fireEvent.click(day)
+      fireEvent.click(quarter)
+      // The first save's invalidation refetch is read before the second PUT commits: it has the
+      // day-before switch off and still the 15-minute one on.
+      prefsState = { ...prefsState, data: { ...PREFS, remind_24h: false } }
+      await act(async () => first.resolve({ ...PREFS, remind_24h: false }))
+      await waitFor(() => expect(toasts()).toContain('Day-before reminders off'))
+      await act(async () => second.resolve({ ...PREFS, remind_24h: false, remind_15m: false }))
+      await waitFor(() => expect(toasts()).toContain('15-minute reminders off'))
+      // Its own refetch has not landed: the answer shows, the older refetch does not undo it.
+      expect(quarter).not.toBeChecked()
+      expect(day).not.toBeChecked()
+    })
+
     it('a failed save leaves the switch at its saved value and toasts the fallback', async () => {
       const put = deferPut()
       renderSettings()

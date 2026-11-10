@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Alert, App, Button, Flex, Skeleton, Switch, Typography, theme } from 'antd'
 import { useGetMeetingPrefsQuery, usePutMeetingPrefsMutation } from '@/entities/Meeting'
 import { errorMessage, GENERIC_ERROR, getErrorCode, type MeetingPrefs } from '@/shared/api'
@@ -38,7 +38,8 @@ const bypassHelper = (remind15m: boolean, quietHours: string | null) => {
  * only its own key, shows `loading` while in flight and is never optimistic: it keeps the saved
  * value until the server answers, then shows the server's answer for that key (the PUT returns the
  * prefs) until the `MeetingPrefs` refetch lands, so a saved switch never flips back for a moment
- * (R1 IN-06), and only each switch's latest request counts (R2 IN-02); a failure leaves it there
+ * (R1 IN-06), even when another switch's refetch landed while it was in flight (R3 IN-05), and
+ * only each switch's latest request counts (R2 IN-02); a failure leaves it there
  * with a toast. The bypass is disabled while the 15-minute reminder is off (its saved value
  * is kept). Rendered by `pages/SettingsPage` inside the Meetings card.
  */
@@ -55,6 +56,12 @@ export const EditMeetingPrefs = () => {
     values: Partial<Record<PrefKey, boolean>>
   } | null>(null)
   const prefs = loaded && confirmed && confirmed.over === loaded ? { ...loaded, ...confirmed.values } : loaded
+  // The prefs on screen when an answer lands (R3 IN-05): another switch's refetch may have
+  // replaced the ones seen at the toggle, and an answer kept against those would never show.
+  const loadedRef = useRef(loaded)
+  useEffect(() => {
+    loadedRef.current = loaded
+  }, [loaded])
   const [saving, setSaving] = useState<Partial<Record<PrefKey, boolean>>>({})
   // The latest request per switch: an answer to an older one is ignored.
   const requests = useRef(0)
@@ -85,8 +92,6 @@ export const EditMeetingPrefs = () => {
     )
   }
 
-  // `prefs` is `loaded` or built on it, so `loaded` is set here (R2 IN-07).
-  const over = loaded as MeetingPrefs
   const save = async (key: PrefKey, value: boolean) => {
     const id = ++requests.current
     latest.current[key] = id
@@ -95,6 +100,9 @@ export const EditMeetingPrefs = () => {
     try {
       const answer = await putPrefs({ meetingPrefsPut: { [key]: value } }).unwrap()
       if (!current()) return
+      // Kept against the prefs loaded now, not at the toggle (R3 IN-05). `prefs` was set at the
+      // toggle, so `loaded` was too, and a query's data only changes to newer data (R2 IN-07).
+      const over = loadedRef.current as MeetingPrefs
       setConfirmed((c) => ({
         over,
         values: { ...(c && c.over === over ? c.values : {}), [key]: answer[key] },
