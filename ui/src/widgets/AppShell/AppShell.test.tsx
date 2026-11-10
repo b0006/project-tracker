@@ -124,7 +124,7 @@ describe('AppShell at phone width (below md, U27)', () => {
       return el as HTMLElement
     })
     const labels = within(drawer).getAllByRole('menuitem').map((el) => el.textContent)
-    expect(labels.slice(0, 5)).toEqual(['My work', 'Team', 'Daily', 'Report', 'Board'])
+    expect(labels.slice(0, 6)).toEqual(['My work', 'Team', 'Daily', 'Meetings', 'Report', 'Board'])
     // Members never get Users, in the Drawer either.
     expect(labels).not.toContain('Users')
   })
