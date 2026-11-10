@@ -53,6 +53,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 5.3: ТЗ Coverage** (INSERTED) - ТЗ items with stable IDs imported from the spec, statuses with suggestions from linked tickets, ticket ↔ ТЗ links and a coverage page
 - [x] **Phase 5.4: WIP Limits and Async Daily** (INSERTED) - Soft WIP warnings (never blocking) and an async Progress / Blocker / Help daily that feeds stuck flags and the Friday report
 - [x] **Phase 6: Telegram Notifications** - Deep-link account linking, "needs you" DMs, and one-click posting of the team report to the chat, never breaking the bell (completed 2026-11-09)
+- [ ] **Phase 7: Meeting Calendar and Time Zones** - Per-user IANA time zones, a lead-run meeting calendar with recurrence, RSVP, reminders over the bell and Telegram, an ICS subscription and MCP `upcoming_meetings`
 
 ## Phase Details
 
@@ -662,6 +663,50 @@ Plans:
 - The UI work is small: the Settings link status and a "Post to team chat" button.
 - Linking may use the Telegram @handle stored at registration (Phase 5.1) to recognise the user; there is no Telegram sign-in.
 
+### Phase 7: Meeting Calendar and Time Zones
+
+**Goal:** As a teammate spread across time zones, I want every team call (weekly sync, retro, demo, 1:1) in the tracker with its time shown in my own zone, a reminder before it and a calendar subscription, so that nobody misses a call or converts MSK times by hand.
+**Mode:** mvp
+**Depends on**: Phase 6
+**Requirements**: PROF-TZ-01, PROF-TZ-02, CAL-01, CAL-02, CAL-03, CAL-04, CAL-05, CAL-06, CAL-07
+**Success Criteria** (what must be TRUE):
+
+  1. Every user has a validated IANA time zone (default `TEAM_TZ`), set at `/group12` registration, in Settings → Profile or by the lead on the Users page, and returned by `/auth/me` and MCP `whoami`; team cycles, the Friday job and the daily deadline still run on `TEAM_TZ`.
+  2. The lead creates, edits and cancels one-off, weekly and biweekly meetings (with an end date and per-occurrence skip or move); a member cannot (authz matrix). Occurrences are correct in UTC across DST changes in non-MSK zones.
+  3. `/meetings` shows a week list and an agenda list in the viewer's zone with the organizer's zone as a hint, usable at 320 px; My work has an "Upcoming meetings" card; attendees RSVP going / maybe / can't with a reason and the lead sees who is coming; "Create notes" makes `meetings/<date>-<type>` from `meetings/template`, linked both ways.
+  4. Created / moved / cancelled notices and the 24 h and 15 min reminders reach the bell and linked Telegram DMs exactly once per occurrence, from a `scheduled_runs`-claimed worker job, each reminder switchable per user and respecting quiet hours (with the per-user 15-minute exception).
+  5. Each user subscribes to a revocable, regenerable tokenized ICS feed that imports into Google, Apple and Outlook; MCP `upcoming_meetings` returns the caller's next meetings in their zone (ADR raises the tool cap).
+
+**Plans:** 20/20 plans executed in 20 serial waves (one executor on `lane-7/calendar`)
+
+Plans:
+- [x] 07-01-PLAN.md — Add `users.timezone`, the pure zone rule `core/timezones.py`, the effective zone on every `UserResponse`, and the zone write through `user_service.update_profile` (self and lead…
+- [x] 07-02-PLAN.md — Add the public zone list `GET /meta/timezones`, the optional `timezone` on `/auth/register`, `--timezone` on `create-user`, and `timezone` / `team_timezone` on MCP `whoami`.
+- [x] 07-03-PLAN.md — Build the zone helpers (`shared/lib/timeZone.ts`), the picker entity (`entities/TimeZone`: list query with a one-hour cache, options rule, `TimeZoneSelect`, `TimeZoneNowLine`),…
+- [x] 07-04-PLAN.md — Add the Time zone field to the registration form and the lead's **Time zone** row action with its modal on the Users page.
+- [x] 07-05-PLAN.md — Write `core/recurrence.py` (expansion in the organizer's zone, exceptions, caps), `core/meeting_time.py` (English wall-time wording and the U3 zone label on the server) and `cor…
+- [x] 07-06-PLAN.md — Create the meeting schema (tables + append-only `meeting_changes`), the models, `meeting_service` (create, visibility, list, series, occurrence) and the REST routes under the `m…
+- [x] 07-07-PLAN.md — Add `update_meeting` (revision, diff, re-key `orphaned`), `cancel_meeting`, `set_exception` (skip/move) and `clear_exception` (restore) to `meeting_service`, with their routes,…
+- [x] 07-08-PLAN.md — Add RSVP (`set_rsvp`, `clear_rsvp`, `rsvp` change rows), the per-user reminder switches (three `users` columns, `GET`/`PUT /meetings/prefs`, `/auth/me` `meeting_prefs`) and the…
+- [x] 07-09-PLAN.md — Add `create_notes` (path rule, template, idempotency, visibility), its route and authz row, the `notes_path` sweep case, `ensure_docs_pages` behind the new CLI command `meetings…
+- [x] 07-10-PLAN.md — Widen the notifications CHECK and add `meeting_id` / `payload_json` in one rebuild inside `0020_calendar.py`, add the five meeting reasons and the new `notify_user` keyword argu…
+- [x] 07-11-PLAN.md — Add the ledger and per-meeting cursor tables, `meeting_notify_service` (change notices with debounce, coalescing, recipients and the ledger), the `meeting_notify` JOBS entry (mi…
+- [x] 07-12-PLAN.md — Add the reminder step (24 h and 15 min leads, catch-up, switches, can't, skips, moves) and the RSVP-alert step to `meeting_notify_service.run`, with their tests, the sweep's bel…
+- [x] 07-13-PLAN.md — Add the five reasons to `TELEGRAM_REASONS`, a meeting branch in `dm_input` / `DmInput` / `dm_line`, the two `outbound_telegram` columns, the start-time expiry and the 15-minute…
+- [x] 07-14-PLAN.md — Add `calendar_feeds`, `calendar_feed_service` (token create/regenerate/revoke/status, feed loading and rendering through `core/ics.py`), the management routes (tag `meetings`),…
+- [x] 07-15-PLAN.md — Add MCP `upcoming_meetings`, raise the MCP cap to 37 with ADR 0025 and its index row and anchor case, document the tool in `_docs/MCP-SETUP.md`, revoke the feed on a lead reset…
+- [x] 07-16-PLAN.md — Create `entities/Meeting` (re-exported endpoints, the time display rule and its helpers, the tag components), `widgets/MeetingList` (Week, Agenda, navigator, row) and `pages/Mee…
+- [x] 07-17-PLAN.md — Add the meeting cache tags, the RSVP feature (control, Can't modal, clear, edit reason), the occurrence Drawer (every member-facing section, the 404 result) with `?occ` deep lin…
+- [x] 07-18-PLAN.md — Add `wallToUtc` to the zone helpers, the lead's meeting form (`features/EditMeeting`: create and edit, presets, preview line, validation, re-key and stale handling) and the occu…
+- [x] 07-19-PLAN.md — Add the My work **Upcoming meetings** card, the Settings → **Meetings** card (reminder switches, calendar subscription with the reveal-once modal), and the bell rows for the fiv…
+- [x] 07-20-PLAN.md — Close out the documentation (ARCHITECTURE and its anchor case, CLAUDE.md, MIGRATIONS.md, CHANGELOG, env docs, the deploy runbook), prove the ADR and migration numbers sit only w…
+
+**UI hint**: yes
+**Notes**:
+
+- Lane 7 (its own worktree branch `lane-7/calendar`), nominal migration 0020 and ADR 0025, renumbered at the merge if main moved.
+- `TZ-` is taken by the ТЗ items: the time-zone requirement prefix is `PROF-TZ-`.
+
 ## Progress
 
 **Execution Order:**
@@ -679,3 +724,4 @@ Phases 1 → 5 executed in order. After Phase 5, lanes: Lane A 5.1 → 6 (its ow
 | 5.3. ТЗ Coverage | 9/9 | Complete    | 2026-11-09 |
 | 5.4. WIP Limits and Async Daily | 19/19 | Complete    | 2026-11-09 |
 | 6. Telegram Notifications | 15/15 | Complete    | 2026-11-09 |
+| 7. Meeting Calendar and Time Zones | 20/20 | Reviewed and secured, merging | - |
