@@ -66,6 +66,7 @@ const detail = (over: Partial<MeetingOccurrenceDetail> = {}): MeetingOccurrenceD
   status: 'scheduled',
   moved_from: null,
   my_rsvp: null,
+  my_reason: null,
   rsvp_counts: { going: 1, maybe: 0, cant: 1, none: 1 },
   notes_path: 'meetings/2026-11-12-weekly-sync',
   doc_path: 'project/sync',
@@ -202,6 +203,7 @@ describe('OccurrenceDrawer', () => {
     renderDrawer(
       detail({
         my_rsvp: 'cant',
+        my_reason: 'on a train',
         attendees: [attendee(LEAD, 'going'), attendee(ALICE, 'cant', 'on a train')],
       }),
     )

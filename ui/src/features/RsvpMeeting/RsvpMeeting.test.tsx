@@ -57,6 +57,7 @@ const occurrence = (over: Partial<MeetingOccurrence> = {}): MeetingOccurrence =>
   status: 'scheduled',
   moved_from: null,
   my_rsvp: null,
+  my_reason: null,
   rsvp_counts: { going: 0, maybe: 0, cant: 0, none: 1 },
   notes_path: null,
   doc_path: null,
@@ -184,7 +185,8 @@ describe('RsvpMeeting', () => {
     expect(writes()[0]).toEqual({
       method: 'PUT',
       path: '/meetings/3/occurrences/2026-11-12/rsvp',
-      body: { response: 'going' },
+      // Going clears a saved reason explicitly: a missing key keeps it (R1 WR-01).
+      body: { response: 'going', reason: null },
     })
     expect(within(group).getByRole('radio', { name: 'Going' })).toBeChecked()
     for (const name of ['Going', 'Maybe', "Can't"]) {
@@ -203,14 +205,48 @@ describe('RsvpMeeting', () => {
     expect(within(after).getByRole('radio', { name: 'Going' })).not.toBeDisabled()
   })
 
-  it('Maybe from a row sends only the response: the list carries no reason to re-send', async () => {
-    renderRows(() => [occurrence({ my_rsvp: 'going' })], () => json(200, detail(occurrence(), 'maybe')))
+  it('Maybe from a row sends no reason key, so the server keeps the saved reason (R1 WR-01)', async () => {
+    renderRows(
+      () => [occurrence({ my_rsvp: 'cant', my_reason: 'at work until 21:00' })],
+      () => json(200, detail(occurrence(), 'maybe')),
+    )
     const group = await screen.findByRole('radiogroup')
     pointerClick(within(group).getByRole('radio', { name: 'Maybe' }))
     expect(await screen.findByText('Marked as maybe')).toBeInTheDocument()
     expect(writes()).toEqual([
       { method: 'PUT', path: '/meetings/3/occurrences/2026-11-12/rsvp', body: { response: 'maybe' } },
     ])
+  })
+
+  it("a row's Can't opens the modal with the saved reason (my_reason) (R1 WR-01)", async () => {
+    renderRows(
+      () => [occurrence({ my_rsvp: 'maybe', my_reason: 'on a train' })],
+      () => json(200, detail(occurrence(), 'cant')),
+    )
+    const group = await screen.findByRole('radiogroup')
+    pointerClick(within(group).getByRole('radio', { name: "Can't" }))
+    const dialog = await screen.findByRole('dialog', { name: "Can't make Weekly sync on Thu 12 Nov?" })
+    expect(within(dialog).getByLabelText('Let the organizer know why (optional)')).toHaveValue('on a train')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Send answer' }))
+    await screen.findByText("Marked as can't make it")
+    expect(writes()).toEqual([
+      {
+        method: 'PUT',
+        path: '/meetings/3/occurrences/2026-11-12/rsvp',
+        body: { response: 'cant', reason: 'on a train' },
+      },
+    ])
+  })
+
+  it('Going from a row with a saved reason sends reason: null (R1 WR-01)', async () => {
+    renderRows(
+      () => [occurrence({ my_rsvp: 'cant', my_reason: 'on a train' })],
+      () => json(200, detail(occurrence(), 'going')),
+    )
+    const group = await screen.findByRole('radiogroup')
+    pointerClick(within(group).getByRole('radio', { name: 'Going' }))
+    expect(await screen.findByText("You're going")).toBeInTheDocument()
+    expect(writes().map((w) => w.body)).toEqual([{ response: 'going', reason: null }])
   })
 
   it('a lead who is not invited sees "Not invited" instead of the group', async () => {
@@ -335,7 +371,7 @@ describe("RsvpMeeting: Can't, clear, failures and the keyboard", () => {
     expect(radio(group, "Can't")).toBeChecked()
   })
 
-  it("Send answer with only spaces sends Can't with no reason", async () => {
+  it("Send answer with only spaces sends Can't and clears the reason", async () => {
     const group = renderControl({ answer: null }, ok('cant'))
     pointerClick(radio(group, "Can't"))
     const dialog = await screen.findByRole('dialog')
@@ -344,7 +380,7 @@ describe("RsvpMeeting: Can't, clear, failures and the keyboard", () => {
     })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Send answer' }))
     await screen.findByText("Marked as can't make it")
-    expect(writes()).toEqual([{ method: 'PUT', path: RSVP, body: { response: 'cant' } }])
+    expect(writes()).toEqual([{ method: 'PUT', path: RSVP, body: { response: 'cant', reason: null } }])
   })
 
   it.each([
@@ -378,6 +414,14 @@ describe("RsvpMeeting: Can't, clear, failures and the keyboard", () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Send answer' }))
     await screen.findByText("Marked as can't make it")
     expect(writes()).toEqual([{ method: 'PUT', path: RSVP, body: { response: 'cant', reason: 'on a plane' } }])
+  })
+
+  it('Maybe over a saved reason sends no reason key and still shows the reason after the save (R1 WR-01)', async () => {
+    const group = renderControl({ answer: 'cant', reason: 'on a train' }, ok('maybe'))
+    pointerClick(radio(group, 'Maybe'))
+    expect(await screen.findByText('Marked as maybe')).toBeInTheDocument()
+    expect(writes()).toEqual([{ method: 'PUT', path: RSVP, body: { response: 'maybe' } }])
+    expect(screen.getByText('Your reason: on a train')).toBeInTheDocument()
   })
 
   it('Edit reason only on Can\'t, Clear my answer only when answered', () => {
@@ -455,7 +499,7 @@ describe("RsvpMeeting: Can't, clear, failures and the keyboard", () => {
     expect(writes()).toHaveLength(0)
     fireEvent.focusOut(radio(group, 'Going'), { relatedTarget: document.body })
     expect(await screen.findByText("You're going")).toBeInTheDocument()
-    expect(writes()).toEqual([{ method: 'PUT', path: RSVP, body: { response: 'going' } }])
+    expect(writes()).toEqual([{ method: 'PUT', path: RSVP, body: { response: 'going', reason: null } }])
   })
 
   it("arrowing onto Can't and pressing Enter opens the modal, still with no request", async () => {

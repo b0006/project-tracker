@@ -1,5 +1,4 @@
 import { useId, type CSSProperties, type ReactNode } from 'react'
-import { useSelector } from 'react-redux'
 import { Link as RouterLink } from 'react-router-dom'
 import { Alert, App, Button, Drawer, Flex, Grid, Result, Skeleton, Typography, theme } from 'antd'
 import {
@@ -26,7 +25,6 @@ import {
   type MeetingOccurrenceDetail,
   type OccurrenceAttendee,
 } from '@/entities/Meeting'
-import { selectUser } from '@/entities/User'
 import {
   canChangeOccurrence,
   CreateNotesButton,
@@ -150,7 +148,6 @@ interface BodyProps {
 const OccurrenceBody = ({ occ, isLead, viewerZone, now, onEditSeries }: BodyProps) => {
   const { token } = theme.useToken()
   const { message } = App.useApp()
-  const me = useSelector(selectUser)
   const small: CSSProperties = { fontSize: token.fontSizeSM }
   const off = isOffStatus(occ.status)
   const past = isPastOccurrence(occ, now)
@@ -160,7 +157,6 @@ const OccurrenceBody = ({ occ, isLead, viewerZone, now, onEditSeries }: BodyProp
     endIso: occ.end,
     range: true,
   })
-  const myReason = occ.attendees.find((a) => a.user.id === me?.id)?.reason ?? null
   const showJoin = !past && !off && isSafeCallUrl(occ.call_url)
   const answer = answerView(occ, isLead, now)
 
@@ -260,7 +256,6 @@ const OccurrenceBody = ({ occ, isLead, viewerZone, now, onEditSeries }: BodyProp
             isLead={isLead}
             viewerZone={viewerZone}
             now={now}
-            reason={myReason}
             showExtras
           />
         </Section>

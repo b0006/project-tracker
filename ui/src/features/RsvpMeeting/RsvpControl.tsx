@@ -98,7 +98,7 @@ export interface RsvpControlProps {
   dateLabel: string
   /** The viewer's saved answer (`going` | `maybe` | `cant`), or null. */
   answer: string | null
-  /** The viewer's saved reason, when the caller has it (the Drawer); rows do not. */
+  /** The viewer's saved reason (`my_reason` on every row and in the Drawer). */
   reason?: string | null
   /** `small` in rows from `md`, the default size elsewhere. */
   size?: 'small' | 'middle'
@@ -112,9 +112,11 @@ export interface RsvpControlProps {
 /**
  * The answer group (D-18, U13; UI-SPEC "RSVP control", Interaction Contract 7): **Going** ·
  * **Maybe** · **Can't** as solid buttons, labelled "Your answer for {title} on {date}".
- * - A pointer click on Going or Maybe sends one `PUT …/rsvp` at once (Maybe re-sends the saved
- *   reason, Going drops it). Can't opens the Can't modal and sends nothing until **Send answer**;
- *   Can't again from Can't does nothing (the Radio does not fire).
+ * - A pointer click on Going or Maybe sends one `PUT …/rsvp` at once. Maybe sends no `reason` key,
+ *   so the server keeps the saved reason; Going sends `reason: null`, which clears it (R1 WR-01).
+ *   Can't opens the Can't modal, filled with the saved reason, and sends nothing until **Send
+ *   answer** (an emptied field clears the reason); Can't again from Can't does nothing (the Radio
+ *   does not fire).
  * - The keyboard: the group is one tab stop and the arrows move and select (AntD), but an arrow
  *   selection commits only on Space or Enter, or when the focus leaves the group, so arrowing
  *   past an option sends nothing (the 5.4 date-input rule).
@@ -167,12 +169,16 @@ export const RsvpControl = ({
     }
   }
 
-  const put = (response: Answer, nextReason: string | null) =>
-    run({ answer: response, reason: nextReason }, () =>
+  /**
+   * One answer. `reason: undefined` sends no `reason` key, so the server keeps the stored one;
+   * `null` clears it (R1 WR-01).
+   */
+  const put = (response: Answer, nextReason: string | null | undefined) =>
+    run({ answer: response, reason: nextReason === undefined ? saved.reason : nextReason }, () =>
       putRsvp({
         meetingId,
         occurrenceDate,
-        rsvpPut: nextReason ? { response, reason: nextReason } : { response },
+        rsvpPut: nextReason === undefined ? { response } : { response, reason: nextReason },
       }).unwrap(),
     )
 
@@ -187,7 +193,7 @@ export const RsvpControl = ({
     setDraft(null)
     if (pending || value === saved.answer) return
     if (value === 'going') void put('going', null)
-    else if (value === 'maybe') void put('maybe', saved.reason)
+    else if (value === 'maybe') void put('maybe', undefined)
     else openCant(saved.reason ?? '', true)
   }
 
@@ -309,7 +315,15 @@ export const RsvpControl = ({
 
 type AnswerSource = Pick<
   MeetingOccurrence,
-  'meeting_id' | 'occurrence_date' | 'title' | 'start' | 'end' | 'status' | 'is_attendee' | 'my_rsvp'
+  | 'meeting_id'
+  | 'occurrence_date'
+  | 'title'
+  | 'start'
+  | 'end'
+  | 'status'
+  | 'is_attendee'
+  | 'my_rsvp'
+  | 'my_reason'
 >
 
 export interface MeetingAnswerProps {
@@ -320,7 +334,6 @@ export interface MeetingAnswerProps {
   viewerZone: string
   /** The page's minute clock: a past occurrence shows the past wording. */
   now: number
-  reason?: string | null
   size?: 'small' | 'middle'
   /** The Drawer: the extras under the group. */
   showExtras?: boolean
@@ -330,14 +343,14 @@ export interface MeetingAnswerProps {
  * What an occurrence shows for the viewer's answer (Interaction Contract 7, UI Considerations
  * "partial"): nothing on a skipped or cancelled occurrence; `Not invited` (12px secondary) for a
  * lead who is not an attendee; on a past occurrence the past wording when they answered; else the
- * answer group. Rows and the Drawer both use it.
+ * answer group, with the viewer's saved reason (`my_reason`). Rows, the My work card and the
+ * Drawer all use it.
  */
 export const MeetingAnswer = ({
   occurrence: occ,
   isLead,
   viewerZone,
   now,
-  reason,
   size,
   showExtras,
 }: MeetingAnswerProps) => {
@@ -359,7 +372,7 @@ export const MeetingAnswer = ({
       title={occ.title}
       dateLabel={formatMeetingDate(occ.start, viewerZone, now)}
       answer={occ.my_rsvp}
-      reason={reason}
+      reason={occ.my_reason ?? null}
       size={size}
       showExtras={showExtras}
     />
