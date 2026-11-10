@@ -949,6 +949,11 @@ def _occurrence_date(raw: str) -> date | None:
     return parsed if MIN_DATE <= parsed <= MAX_DATE else None
 
 
+def occurrence_key(raw: object) -> date | None:
+    """An occurrence key (`YYYY-MM-DD`, in range) from a path or a notice payload, else None."""
+    return _occurrence_date(raw) if isinstance(raw, str) else None
+
+
 async def get_occurrence(
     db: AsyncSession,
     *,

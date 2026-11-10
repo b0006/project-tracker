@@ -5,7 +5,9 @@ Ticket notifications carry their event; a notice without one (`report_reminder`,
 `event: null` and its `link`. A `member_joined` row also carries `subject_user` (who registered,
 D-32), or null when that account is gone; a `meeting_rsvp` row names who answered the same way.
 A meeting notice carries `meeting` (null when the meeting is gone or the reader may no longer
-see it, D-09) and its `payload`. Events, subjects and meetings are each loaded in one IN query.
+see it, D-09) and its `payload`; `meeting.occurrence` is the payload's occurrence as it stands
+now (R1 WR-06), computed from the meetings' exceptions. Events, subjects, meetings and the
+meetings' exceptions are each loaded in one IN query.
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ...core import recurrence
 from ...core.db import get_db
 from ...core.deps import get_current_user
 from ...models import ActivityEvent, Meeting, Notification, User
@@ -23,6 +26,7 @@ from ...schemas import (
     EventResponse,
     MarkReadRequest,
     NotificationMeeting,
+    NotificationOccurrence,
     NotificationResponse,
     NotificationSubjectUser,
     UnreadCountResponse,
@@ -30,6 +34,45 @@ from ...schemas import (
 from ...services import meeting_service
 
 router = APIRouter()
+
+
+def _occurrence(
+    meeting: Meeting,
+    payload: object,
+    exceptions: dict[int, list[recurrence.ExceptionRule]],
+) -> NotificationOccurrence | None:
+    """The occurrence a meeting notice's payload names, as it stands now (R1 WR-06)."""
+    day = meeting_service.occurrence_key(
+        payload.get("occurrence_date") if isinstance(payload, dict) else None
+    )
+    if day is None:
+        return None
+    try:
+        occ = recurrence.occurrence_on(
+            meeting_service.rule_of(meeting), exceptions.get(meeting.id, []), day
+        )
+    except Exception:  # a meeting that can no longer be expanded: no state to show
+        return None
+    if occ is None:
+        return None
+    return NotificationOccurrence(
+        status=meeting_service.occurrence_status(meeting, occ), start=occ.start, end=occ.end
+    )
+
+
+def _meeting_out(
+    meeting: Meeting, payload: object, exceptions: dict[int, list[recurrence.ExceptionRule]]
+) -> NotificationMeeting:
+    return NotificationMeeting(
+        id=meeting.id,
+        title=meeting.title,
+        call_url=meeting.call_url,
+        tz=meeting.tz,
+        recurrence=meeting.recurrence,
+        duration_min=meeting.duration_min,
+        cancelled=meeting.cancelled_at is not None,
+        occurrence=_occurrence(meeting, payload, exceptions),
+    )
 
 
 @router.get("", response_model=list[NotificationResponse])
@@ -85,6 +128,9 @@ async def list_notifications(
             .all()
         )
         meetings_by_id = {m.id: m for m in meeting_rows}
+    exceptions = (
+        await meeting_service.exception_rules(db, sorted(meetings_by_id)) if meetings_by_id else {}
+    )
 
     out: list[NotificationResponse] = []
     for n in rows:
@@ -116,13 +162,7 @@ async def list_notifications(
                     else None
                 ),
                 meeting=(
-                    NotificationMeeting(
-                        id=meeting.id,
-                        title=meeting.title,
-                        call_url=meeting.call_url,
-                        tz=meeting.tz,
-                        recurrence=meeting.recurrence,
-                    )
+                    _meeting_out(meeting, n.payload_json, exceptions)
                     if meeting is not None
                     else None
                 ),

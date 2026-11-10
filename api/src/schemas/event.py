@@ -34,15 +34,32 @@ class NotificationSubjectUser(BaseModel):
     github_login: str | None
 
 
+class NotificationOccurrence(BaseModel):
+    """The notice's occurrence as it stands now (R1 WR-06), computed on read: `status`
+    scheduled | moved | skipped | cancelled (the series was cancelled before it started), and
+    its current UTC `start` and `end` (a move may have changed both since the notice)."""
+
+    status: str
+    start: datetime
+    end: datetime
+
+
 class NotificationMeeting(BaseModel):
     """The meeting a meeting notice is about (D-21): enough for the bell to name it, offer the
-    call link and word its time in the reader's zone (with `payload`)."""
+    call link and word its time in the reader's zone (with `payload`). `duration_min` is the
+    series' length, `cancelled` whether the series is cancelled, and `occurrence` the state now
+    of the occurrence the payload names (null when the payload names none, or a date the series
+    no longer has), so the bell offers Join only for a call that is still on, until its real
+    end (R1 WR-06)."""
 
     id: int
     title: str
     call_url: str | None
     tz: str
     recurrence: str
+    duration_min: int
+    cancelled: bool
+    occurrence: NotificationOccurrence | None = None
 
 
 class NotificationResponse(BaseModel):

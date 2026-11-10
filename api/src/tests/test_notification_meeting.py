@@ -84,6 +84,13 @@ async def test_tracer_meeting_reminder_reaches_the_bell_with_its_meeting(
         "call_url": "https://meet.example.com/sync",
         "tz": "Europe/Moscow",
         "recurrence": "weekly",
+        "duration_min": 60,
+        "cancelled": False,
+        "occurrence": {
+            "status": "scheduled",
+            "start": "2026-11-12T17:00:00Z",
+            "end": "2026-11-12T18:00:00Z",
+        },
     }
     assert row["payload"] == payload
     assert row["payload"]["lead"] == "15m"
@@ -151,6 +158,69 @@ async def test_a_notice_with_no_meeting_reads_meeting_null(
     assert rows["meeting_rsvp"]["payload"] == {"occurrence_date": DAY, "response": "cant"}
     assert rows["report_reminder"]["meeting"] is None
     assert rows["report_reminder"]["payload"] is None
+
+
+async def _as_lead(lead_id: int, fn, /, **kwargs) -> None:
+    async with SessionLocal() as db:
+        actor = await db.get(User, lead_id)
+        await fn(db, actor=actor, now=NOV_9, **kwargs)
+        await db.commit()
+
+
+async def test_the_bell_meeting_says_what_became_of_the_call(
+    client: AsyncClient, lead, alice, alice_auth
+):
+    """R1 WR-06: the bell's `meeting` carries the series' length, whether it is cancelled and
+    the notice's occurrence as it stands now (skipped, moved with its new start and end, or
+    cancelled with the series), so Join is offered only for a call that is still on."""
+    moved = await _meeting(lead.id, title="Moved")
+    skipped = await _meeting(lead.id, title="Skipped")
+    cancelled = await _meeting(lead.id, title="Cancelled", duration_min=45)
+    await _as_lead(
+        lead.id,
+        meeting_service.set_exception,
+        meeting_id=moved,
+        date_raw=DAY,
+        action="move",
+        start_local="2026-11-13T21:00",
+        duration_min=90,
+    )
+    await _as_lead(
+        lead.id, meeting_service.set_exception, meeting_id=skipped, date_raw=DAY, action="skip"
+    )
+    await _as_lead(lead.id, meeting_service.cancel_meeting, meeting_id=cancelled)
+    for meeting_id in (moved, skipped, cancelled):
+        await _notify(
+            alice.id,
+            reason=MEETING_REMINDER,
+            link=f"/meetings?occ={meeting_id}:{DAY}",
+            meeting_id=meeting_id,
+            payload={"occurrence_date": DAY, "start": "2026-11-12T17:00:00Z", "lead": "24h"},
+        )
+    await _notify(  # a series notice with no occurrence, and one naming a date the series lacks
+        alice.id, reason=MEETING_CHANGED, link="/meetings", meeting_id=moved, payload={}
+    )
+    await _notify(
+        alice.id,
+        reason=MEETING_CHANGED,
+        link="/meetings",
+        meeting_id=moved,
+        payload={"occurrence_date": "2026-11-13"},
+    )
+
+    rows = (await client.get("/api/v1/notifications", headers=alice_auth)).json()
+    by = [(r["meeting"]["title"], r["meeting"]) for r in rows]
+    meetings = {title: m for title, m in by if m["occurrence"] is not None}
+    assert meetings["Moved"]["occurrence"] == {
+        "status": "moved",
+        "start": "2026-11-13T18:00:00Z",
+        "end": "2026-11-13T19:30:00Z",
+    }
+    assert (meetings["Moved"]["duration_min"], meetings["Moved"]["cancelled"]) == (60, False)
+    assert meetings["Skipped"]["occurrence"]["status"] == "skipped"
+    assert meetings["Cancelled"]["occurrence"]["status"] == "cancelled"
+    assert (meetings["Cancelled"]["duration_min"], meetings["Cancelled"]["cancelled"]) == (45, True)
+    assert [m["occurrence"] for title, m in by if title == "Moved"].count(None) == 2
 
 
 async def _bell_queries(client: AsyncClient, auth) -> tuple[int, int]:
