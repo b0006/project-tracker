@@ -2,6 +2,7 @@ import {
   MONTHS,
   WEEKDAYS,
   wallParts,
+  wallToUtc,
   zoneLabel,
   zoneOffsetMinutes,
   type WallParts,
@@ -165,15 +166,13 @@ const dayWord = (v: WallParts, opts: MeetingTimeOptions): string => {
 export const meetingTimeText = (t: MeetingTime): string => (t.hint ? `${t.viewer} · ${t.hint}` : t.viewer)
 
 /**
- * The UTC instant of 00:00 on the day `key` in `zone` (the first valid minute when a DST gap
- * swallows midnight). Two passes over the zone's offset, so a change during that day is caught.
+ * The UTC instant of 00:00 on the day `key` in `zone`, by the one wall-time rule (`wallToUtc`,
+ * the server's `fold=0`): when a DST gap swallows midnight (Santiago, Havana) it is the first
+ * valid minute of that day, 01:00, never 23:00 of the day before. `NaN` for a malformed key.
  */
 export const zonedMidnight = (key: string, zone: string | null | undefined): number => {
-  const { y, m, d } = keyParts(key)
-  const guess = Date.UTC(y, m - 1, d)
-  const first = guess - zoneOffsetMinutes(zone, guess) * 60_000
-  const second = guess - zoneOffsetMinutes(zone, first) * 60_000
-  return second
+  const iso = wallToUtc(key, '00:00', zone)
+  return iso === null ? Number.NaN : Date.parse(iso)
 }
 
 /**

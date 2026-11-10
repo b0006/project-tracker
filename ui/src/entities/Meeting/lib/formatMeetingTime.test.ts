@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   agendaRange,
+  dayKeyOf,
   describeRepeat,
   formatDuration,
   formatMeetingDate,
@@ -9,6 +10,7 @@ import {
   meetingTimeText,
   mondayOf,
   weekRange,
+  zonedMidnight,
   type MeetingTimeOptions,
 } from './formatMeetingTime'
 
@@ -196,6 +198,24 @@ describe('zonedMidnight across a change between UTC midnight and local midnight'
       from: '2027-04-03T11:00:00.000Z',
       to: '2027-05-03T12:00:00.000Z',
     })
+  })
+})
+
+describe('zonedMidnight when a DST gap swallows midnight west of UTC (R1 WR-02)', () => {
+  it.each([
+    // Santiago springs from 00:00 -04 to 01:00 -03 on Sun 6 Sep 2026: the day starts at 01:00 -03.
+    ['2026-09-06', 'America/Santiago', '2026-09-06T04:00:00.000Z'],
+    // Havana springs from 00:00 -05 to 01:00 -04 on Sun 14 Mar 2027.
+    ['2027-03-14', 'America/Havana', '2027-03-14T05:00:00.000Z'],
+    // Beirut, east of UTC, already came out right.
+    ['2027-03-28', 'Asia/Beirut', '2027-03-27T22:00:00.000Z'],
+  ])('%s in %s starts at %s, never at 23:00 the day before', (key, zone, iso) => {
+    expect(new Date(zonedMidnight(key, zone)).toISOString()).toBe(iso)
+    expect(dayKeyOf(zonedMidnight(key, zone), zone)).toBe(key)
+  })
+
+  it('the Agenda on that Santiago day asks from 01:00 local, not from 23:00 the day before', () => {
+    expect(agendaRange('2026-09-06T15:00:00Z', 'America/Santiago').from).toBe('2026-09-06T04:00:00.000Z')
   })
 })
 
