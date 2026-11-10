@@ -537,12 +537,15 @@ describe('MeetingFormDrawer: presets, preview and checks', () => {
 
     type('Title', 'Weekly sync')
     press('Discard draft')
-    expect(await screen.findByText('Discard your changes?')).toBeInTheDocument()
-    expect(screen.getByText('Nothing you typed here is saved.')).toBeInTheDocument()
+    // AntD's confirm repeats its title for screen readers.
+    expect((await screen.findAllByText('Discard your changes?')).length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Nothing you typed here is saved.').length).toBeGreaterThan(0)
     fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }))
     expect(onClose).toHaveBeenCalledTimes(1)
     press('Discard draft')
-    fireEvent.click(await screen.findByRole('button', { name: 'Discard changes' }))
+    // The first confirm may still be leaving: the newest one is the last in the document.
+    const discard = await screen.findAllByRole('button', { name: 'Discard changes' })
+    fireEvent.click(discard[discard.length - 1])
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(2))
   })
 })
@@ -626,7 +629,7 @@ describe('MeetingFormDrawer: edit mode', () => {
     press('Reload meeting')
     fireEvent.click(await screen.findByRole('button', { name: 'Discard changes' }))
     await waitFor(() => expect(within(drawer()).getByLabelText('Title')).toHaveValue('Their title'))
-    expect(screen.queryByText('Someone else changed this meeting.')).toBeNull()
+    await waitFor(() => expect(screen.queryByText('Someone else changed this meeting.')).toBeNull())
 
     writeAnswer = (r) =>
       r.method === 'PATCH' ? json(200, { meeting: version, orphaned: { rsvps: 0, exceptions: 0 } }) : null

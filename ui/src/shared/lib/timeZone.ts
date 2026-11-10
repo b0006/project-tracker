@@ -145,3 +145,42 @@ export const wallParts = (at: Date | number, tz: string | null | undefined): Wal
 /** The `HH:mm` (24-hour) at `at` in `tz`. */
 export const formatClock = (at: Date | number, tz: string | null | undefined): string =>
   wallParts(at, tz).time
+
+const HOUR_MS = 3_600_000
+
+/**
+ * The UTC instant (ISO) of the wall time `date` (`YYYY-MM-DD`) `time` (`HH:mm`) in `tz`, by the
+ * server's rule (`zoneinfo` with `fold=0`, RESEARCH A1): an ambiguous fall-back time is its first
+ * instant; a time inside a spring-forward gap takes the offset from before the gap, so 02:30 in
+ * Berlin on 2027-03-28 is 01:30Z, which the zone shows as 03:30. Only previews use this: a write
+ * sends the wall time and the zone as typed. `null` for a malformed date or time; an unknown zone
+ * falls back to the browser's (through `safeZone`), never throws.
+ */
+export const wallToUtc = (date: string, time: string, tz: string | null | undefined): string | null => {
+  const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date)
+  const t = /^(\d{2}):(\d{2})$/.exec(time)
+  if (!d || !t) return null
+  const [y, m, day, h, min] = [d[1], d[2], d[3], t[1], t[2]].map(Number)
+  const wall = Date.UTC(y, m - 1, day, h, min)
+  const check = new Date(wall)
+  if (
+    check.getUTCFullYear() !== y ||
+    check.getUTCMonth() !== m - 1 ||
+    check.getUTCDate() !== day ||
+    check.getUTCHours() !== h ||
+    check.getUTCMinutes() !== min
+  ) {
+    return null
+  }
+  // The offsets a day either side: at most one change sits between them (tzdata has no zone
+  // with two changes within 48 hours since 2000).
+  const before = zoneOffsetMinutes(tz, wall - 24 * HOUR_MS)
+  const after = zoneOffsetMinutes(tz, wall + 24 * HOUR_MS)
+  const candidates = [...new Set([before, after])]
+    .map((offset) => wall - offset * 60_000)
+    .filter((at) => wall - zoneOffsetMinutes(tz, at) * 60_000 === at)
+  // Two valid instants: the wall time repeats (fall back), take the first. None: a gap (spring
+  // forward), take the offset from before it.
+  const at = candidates.length > 0 ? Math.min(...candidates) : wall - before * 60_000
+  return new Date(at).toISOString()
+}

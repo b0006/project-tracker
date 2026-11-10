@@ -1,4 +1,17 @@
-import { KIND_LABELS, MEETING_DURATIONS, type MeetingCreate } from '@/entities/Meeting'
+import {
+  dayKeyOf,
+  formatDayKey,
+  formatMeetingTime,
+  isDayKey,
+  KIND_LABELS,
+  MEETING_DURATIONS,
+  shiftDayKey,
+  type MeetingCreate,
+  type MeetingPatch,
+  type MeetingSeries,
+} from '@/entities/Meeting'
+import { plural } from '@/shared/lib/plural'
+import { wallParts, wallToUtc, zoneLabel } from '@/shared/lib/timeZone'
 
 /**
  * The lead's meeting form model (D-10, D-17; UI-SPEC "Meeting form", Interaction Contract 6).
@@ -183,4 +196,172 @@ export const toCreateBody = (v: MeetingFormValues): MeetingCreate => {
   if (v.agenda_md.trim()) body.agenda_md = v.agenda_md
   if (v.doc_path) body.doc_path = v.doc_path
   return body
+}
+
+/**
+ * The fields a type preset fills (U22), for the fields the lead has not touched since opening
+ * (`touched` holds the form names the lead changed). The audience follows the preset too while
+ * untouched: a 1:1 is Selected people with the lead prefilled, every other type the whole team.
+ */
+export const presetValues = (
+  kind: string,
+  touched: ReadonlySet<string>,
+  leadId: number | undefined,
+): Partial<MeetingFormValues> => {
+  const preset = TYPE_PRESETS[kind]
+  if (!preset) return {}
+  const next: Partial<MeetingFormValues> = {}
+  if (!touched.has('duration') && !touched.has('custom_min')) {
+    next.duration = preset.duration
+    next.custom_min = null
+  }
+  if (!touched.has('recurrence')) next.recurrence = preset.recurrence
+  if (!touched.has('audience') && !touched.has('attendee_ids')) {
+    next.audience = preset.audience
+    next.attendee_ids = preset.audience === 'selected' && leadId !== undefined ? [leadId] : []
+  }
+  return next
+}
+
+/** The form values of a loaded series (edit mode). */
+export const formValuesOf = (series: MeetingSeries): MeetingFormValues => ({
+  title: series.title,
+  kind: series.kind,
+  date: series.start_local.slice(0, 10),
+  time: series.start_local.slice(11, 16),
+  tz: series.tz,
+  ...durationFields(series.duration_min),
+  recurrence: (isRepeat(series.recurrence) ? series.recurrence : 'once') as Recurrence,
+  until_date: series.until_date ?? '',
+  audience: series.audience === 'selected' ? 'selected' : 'team',
+  attendee_ids: series.audience === 'selected' ? series.attendees.map((a) => a.id) : [],
+  call_url: series.call_url ?? '',
+  agenda_md: series.agenda_md,
+  doc_path: series.doc_path,
+})
+
+const sortedIds = (ids: readonly number[]) => [...ids].sort((a, b) => a - b)
+const sameIds = (a: readonly number[], b: readonly number[]) =>
+  JSON.stringify(sortedIds(a)) === JSON.stringify(sortedIds(b))
+
+/**
+ * The `PATCH /meetings/{id}` body (D-10, 07-07): only the fields that differ from the loaded
+ * series, plus its `revision`; `{}` when nothing changed. Switching to Once over a stored end date
+ * sends `until_date: null` in the same body (the server re-checks the end with the rule); cleared
+ * optional fields send `null` (the agenda `''`).
+ */
+export const toPatchBody = (v: MeetingFormValues, loaded: MeetingSeries): MeetingPatch => {
+  const base = formValuesOf(loaded)
+  const body: MeetingPatch = {}
+  const title = v.title.trim()
+  if (title !== loaded.title) body.title = title
+  if (v.kind !== loaded.kind) body.kind = v.kind
+  if (v.date !== base.date || v.time !== base.time) body.start_local = startLocalOf(v)
+  if (v.tz !== loaded.tz) body.tz = v.tz
+  const minutes = durationOf(v)
+  if (minutes !== loaded.duration_min) body.duration_min = minutes
+  if (v.recurrence !== base.recurrence) body.recurrence = v.recurrence
+  const until = isRepeat(v.recurrence) && v.until_date ? v.until_date : null
+  if (until !== (loaded.until_date ?? null)) body.until_date = until
+  if (v.audience !== base.audience) {
+    body.audience = v.audience
+    if (v.audience === 'selected') body.attendee_ids = sortedIds(v.attendee_ids)
+  } else if (v.audience === 'selected' && !sameIds(v.attendee_ids, base.attendee_ids)) {
+    body.attendee_ids = sortedIds(v.attendee_ids)
+  }
+  const url = v.call_url.trim() || null
+  if (url !== (loaded.call_url ?? null)) body.call_url = url
+  if (v.agenda_md !== loaded.agenda_md) body.agenda_md = v.agenda_md
+  const doc = v.doc_path || null
+  if (doc !== (loaded.doc_path ?? null)) body.doc_path = doc
+  if (Object.keys(body).length === 0) return body
+  return { ...body, revision: loaded.revision }
+}
+
+/** True once the date, start time, zone or repeat differs from the loaded series (D-12, U25). */
+export const rekeyChanged = (v: MeetingFormValues, loaded: MeetingSeries): boolean => {
+  const base = formValuesOf(loaded)
+  return (
+    v.date !== base.date ||
+    v.time !== base.time ||
+    (v.tz ?? null) !== loaded.tz ||
+    v.recurrence !== base.recurrence
+  )
+}
+
+/** The fields whose change sends attendees a notice about the new time (07-11 `_TIME_FIELDS`). */
+export const TIME_FIELDS = ['start_local', 'tz', 'recurrence'] as const
+
+/**
+ * The info toast after an edit that re-keyed occurrences (U25): the hidden answers and one-off
+ * changes, zero parts left out; `null` when nothing was hidden.
+ */
+export const orphanedNotice = (orphaned: { rsvps: number; exceptions: number }): string | null => {
+  const parts: string[] = []
+  if (orphaned.rsvps > 0) parts.push(plural(orphaned.rsvps, 'answer'))
+  if (orphaned.exceptions > 0) parts.push(plural(orphaned.exceptions, 'one-off change'))
+  if (parts.length === 0) return null
+  return orphaned.rsvps + orphaned.exceptions === 1
+    ? `${parts[0]} no longer matches a date, so it's hidden.`
+    : `${parts.join(' and ')} no longer match a date, so they're hidden.`
+}
+
+export const INCOMPLETE_PREVIEW = 'Pick a date and a start time to see when it happens.'
+
+const DAY_MS = 86_400_000
+
+/** The date-in-the-past warning under Date (a warning, never an error), or null. */
+export const pastWarning = (v: MeetingFormValues, now: number): string | null => {
+  if (!isDayKey(v.date) || !v.tz) return null
+  if (isRepeat(v.recurrence)) return v.date < dayKeyOf(now, v.tz) ? COPY.pastRepeat : null
+  const at = wallToUtc(v.date, v.time, v.tz)
+  return at !== null && Date.parse(at) < now ? COPY.pastOnce : null
+}
+
+/**
+ * The preview line (D-17, U24), client-side from the form values: the rule in the meeting's zone
+ * and the next two dates on or after today there (`date + k·7` or `k·14` days, stopping at Ends):
+ * `Every Thu 20:00 MSK · next: Thu 12 Nov, Thu 19 Nov`, `Every 2 weeks on Thu 20:00 MSK · …`,
+ * `Once · Thu 12 Nov 20:00 MSK`, `… · until Thu 17 Dec`, `… · next: Thu 12 Nov (last one)`. When
+ * the lead's wall clock differs (the time display rule), a second sentence `For you: Thu 22:00.`
+ * A one-off shows the instant the server will store (a spring-forward 02:30 reads 03:30, A1).
+ */
+export const previewLine = (
+  v: MeetingFormValues,
+  { leadZone, now }: { leadZone: string | null | undefined; now: number },
+): string => {
+  const first = isDayKey(v.date) && v.tz ? wallToUtc(v.date, v.time, v.tz) : null
+  if (first === null || !v.tz) return INCOMPLETE_PREVIEW
+  const tz = v.tz
+  const year = wallParts(now, tz).year
+  const day = (key: string) => formatDayKey(key, year)
+  let main: string
+  let at = Date.parse(first)
+  if (!isRepeat(v.recurrence)) {
+    const w = wallParts(at, tz)
+    main = `Once · ${day(w.date)} ${w.time} ${zoneLabel(tz, at)}`
+  } else {
+    const step = v.recurrence === 'weekly' ? 7 : 14
+    const today = dayKeyOf(now, tz)
+    const behind = Math.round((Date.parse(today) - Date.parse(v.date)) / DAY_MS)
+    const k = behind > 0 ? Math.ceil(behind / step) : 0
+    const until = isDayKey(v.until_date) ? v.until_date : null
+    const next: string[] = []
+    for (let i = 0; i < 2; i += 1) {
+      const key = shiftDayKey(v.date, (k + i) * step)
+      if (until !== null && key > until) break
+      next.push(key)
+    }
+    const nextAt = next.length > 0 ? wallToUtc(next[0], v.time, tz) : null
+    if (nextAt !== null) at = Date.parse(nextAt)
+    const weekday = formatDayKey(v.date).slice(0, 3)
+    const where = `${weekday} ${v.time} ${zoneLabel(tz, at)}`
+    const parts = [v.recurrence === 'weekly' ? `Every ${where}` : `Every 2 weeks on ${where}`]
+    if (next.length === 2) parts.push(`next: ${day(next[0])}, ${day(next[1])}`)
+    if (next.length === 1) parts.push(`next: ${day(next[0])} (last one)`)
+    if (until !== null && next.length !== 1) parts.push(`until ${day(until)}`)
+    main = parts.join(' · ')
+  }
+  const mine = formatMeetingTime(new Date(at).toISOString(), { viewerZone: leadZone, organizerZone: tz })
+  return mine.hint ? `${main}. For you: ${mine.when}.` : main
 }
