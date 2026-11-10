@@ -146,12 +146,11 @@ const isOff = (occ: NotificationOccurrence) => occ.status === 'skipped' || occ.s
 /**
  * The 15-minute reminder's **Join** stays while its call is still on (R1 WR-05): only for an
  * occurrence the server still names (R2 WR-01: `occurrence: null` is "a date the series no longer
- * has", so no Join), not skipped, cancelled or moved since the reminder (the reminder's start is
- * not the occurrence's now), and only until the occurrence's real end.
+ * has", so no Join), not skipped or cancelled, and only until the occurrence's real end. Its one
+ * caller runs only when the occurrence has not moved since the reminder (R3 IN-06).
  */
-const joinOpen = (occ: NotificationOccurrence | null, start: string, now: number): boolean => {
+const joinOpen = (occ: NotificationOccurrence | null, now: number): boolean => {
   if (!occ || isOff(occ)) return false
-  if (Date.parse(occ.start) !== Date.parse(start)) return false
   return now < Date.parse(occ.end)
 }
 
@@ -240,7 +239,7 @@ const describeMeetingNotice = (n: Notification, viewerZone: string, now: number)
       const moved = Date.parse(at) !== Date.parse(start)
       if (p.lead === '15m' && !moved) {
         const url = n.meeting?.call_url
-        const open = joinOpen(occurrence, start, now)
+        const open = joinOpen(occurrence, now)
         return { ...line(<>{t} in 15 minutes.</>), joinUrl: open && isSafeCallUrl(url) ? url : null }
       }
       const today = dayKeyOf(now, viewerZone)
