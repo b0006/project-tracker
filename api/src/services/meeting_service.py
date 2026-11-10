@@ -22,6 +22,7 @@ cycle.
 
 from __future__ import annotations
 
+import logging
 import re
 import unicodedata
 from collections.abc import Iterable, Mapping, Sequence
@@ -50,6 +51,8 @@ from ..models import (
 )
 from .authz import Actor, SystemActor, is_lead, require_lead
 
+log = logging.getLogger("tracker.meetings")
+
 KINDS = ("intro", "sync", "retro", "demo", "rehearsal", "one_on_one", "other")
 AUDIENCES = ("team", "selected")
 RESPONSES = ("going", "maybe", "cant")
@@ -60,6 +63,9 @@ ATTENDEES_MAX = 50
 DURATION_MIN = 5
 DURATION_MAX = 480
 LIST_MAX_DAYS = 92
+# The most occurrences one list or one calendar feed holds, over every meeting together (R1
+# IN-04): beyond it the earliest are kept and one log line says so (counts only).
+OCCURRENCES_MAX = 2000
 NEXT_COUNT = 10
 # A cancelled series stays in lists, with status `cancelled`, this long after the cancel (D-16).
 CANCELLED_SHOWN = timedelta(days=7)
@@ -821,8 +827,8 @@ async def list_occurrences(
     now: datetime | None = None,
 ) -> list[OccurrenceView]:
     """Every occurrence the actor may see in the window (`parse_window`), sorted by start, then
-    meeting id. Skipped occurrences only for leads; a cancelled series only within
-    `CANCELLED_SHOWN` of its cancel, with status `cancelled`. Meetings, exceptions, attendees,
+    meeting id, at most `OCCURRENCES_MAX` (the earliest). Skipped occurrences only for leads; a
+    cancelled series only within `CANCELLED_SHOWN` of its cancel, with status `cancelled`. Meetings, exceptions, attendees,
     RSVPs and notes load in one batched query each (no N+1)."""
     at = _at(now)
     start, end = parse_window(from_raw, to_raw, zone=_zone_of(actor), now=at)
@@ -853,10 +859,20 @@ async def list_occurrences(
             include_skipped=include_skipped,
         ):
             found.append((meeting, occ))
+    found.sort(key=lambda item: (item[1].start, item[0].id))
+    found = cap_occurrences(found, "list")
     ctx = await _context(db, actor, meetings, (occ.occurrence_date for _, occ in found))
     views = [_occurrence_view(m, occ, actor, ctx) for m, occ in found]
     views.sort(key=lambda v: (v.start, v.meeting_id))
     return views
+
+
+def cap_occurrences(found: list, where: str) -> list:
+    """`found` (sorted by start) cut to `OCCURRENCES_MAX`, the earliest kept (R1 IN-04)."""
+    if len(found) <= OCCURRENCES_MAX:
+        return found
+    log.warning("meetings: %s held %d occurrences, cut to %d", where, len(found), OCCURRENCES_MAX)
+    return found[:OCCURRENCES_MAX]
 
 
 async def series_view(

@@ -269,7 +269,8 @@ def _cancelled(meeting: FeedMeeting, occ: recurrence.Occurrence) -> bool:
 
 def render_feed(data: FeedData) -> str:
     """The whole calendar of a loaded feed (pure): one event per occurrence overlapping the
-    window, skipped ones included as cancelled, sorted by start, then meeting id."""
+    window, skipped ones included as cancelled, sorted by start, then meeting id, at most
+    `meeting_service.OCCURRENCES_MAX` (the earliest)."""
     found: list[tuple[datetime, int, ics.IcsEvent]] = []
     for meeting in data.meetings:
         agenda = ics.plain_text(meeting.agenda_md, ics.DESCRIPTION_MAX)  # once, not per occurrence
@@ -294,4 +295,5 @@ def render_feed(data: FeedData) -> str:
             )
             found.append((occ.start, meeting.id, event))
     found.sort(key=lambda item: (item[0], item[1]))
+    found = meeting_service.cap_occurrences(found, "feed")  # the earliest kept (R1 IN-04)
     return ics.render_calendar(event for _, _, event in found)

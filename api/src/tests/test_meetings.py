@@ -766,6 +766,55 @@ async def test_a_meeting_up_to_2100_reads_and_a_later_one_is_refused(client, lea
     assert (r.status_code, r.json()["code"]) == (422, "invalid_range")
 
 
+async def test_one_list_holds_at_most_the_occurrence_cap(
+    client, lead, alice, login, monkeypatch, caplog
+):
+    """R1 IN-04: the cap counts every meeting together; past it the earliest are kept and one
+    log line (counts only) says so. The feed is cut the same way."""
+    import logging
+
+    from src.services import calendar_feed_service, meeting_service
+
+    monkeypatch.setattr(meeting_service, "OCCURRENCES_MAX", 3)
+    lead_auth, alice_auth = await _auths(client, login, lead, alice)
+    await _make(client, lead_auth, THURSDAY_SYNC)
+    await _make(client, lead_auth, {**THURSDAY_SYNC, "start_local": "2026-11-10T20:00"})
+    caplog.set_level(logging.WARNING, logger="tracker.meetings")
+    window = {"from": "2026-11-09", "to": "2026-11-30"}
+    rows = (await _get(client, alice_auth, "/meetings", **window)).json()
+    assert [r["occurrence_date"] for r in rows] == ["2026-11-10", "2026-11-12", "2026-11-17"]
+    assert [r.getMessage() for r in caplog.records if r.name == "tracker.meetings"] == [
+        "meetings: list held 6 occurrences, cut to 3"
+    ]
+
+    async with SessionLocal() as db:
+        from src.services.calendar_feed_service import FeedData, FeedMeeting
+
+        meetings = (await db.execute(select(Meeting).order_by(Meeting.id))).scalars().all()
+        data = FeedData(
+            window_start=NOV_9,
+            window_end=datetime(2026, 11, 30, tzinfo=UTC),
+            ui_url="https://tracker.example",
+            meetings=tuple(
+                FeedMeeting(
+                    id=m.id,
+                    title=m.title,
+                    agenda_md="",
+                    call_url=None,
+                    rule=meeting_service.rule_of(m),
+                    exceptions=(),
+                    cancelled_at=None,
+                    created_at=m.created_at,
+                    changes=(),
+                )
+                for m in meetings
+            ),
+        )
+    text = calendar_feed_service.render_feed(data)
+    assert text.count("BEGIN:VEVENT") == 3
+    assert "DTSTART:20261110T170000Z" in text and "DTSTART:20261124T170000Z" not in text
+
+
 async def _list_queries(client, auth) -> int:
     count = 0
 
