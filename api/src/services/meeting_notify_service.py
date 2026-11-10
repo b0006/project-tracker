@@ -343,7 +343,8 @@ def _plan_burst(
     exceptions: list[recurrence.ExceptionRule],
     now: datetime,
 ) -> list[_Planned]:
-    """The notices one ready burst asks for (D-20, D-25, A4, A19): a cancel wins the burst; a
+    """The notices one ready burst asks for (D-20, D-25, A4, A19): a burst of a cancelled series
+    with no cancel in it (a restore, D-35) asks for nothing; a cancel wins the burst; a
     create is one `meeting_created` of the final state; otherwise a series time edit, each
     occurrence's last move / skip / restore and the attendee edits. At most one notice per
     recipient per kind and occurrence; the variant is `c<id of the row that decided it>`; the
@@ -362,6 +363,10 @@ def _plan_burst(
     cancels = [r for r in rows if r.kind == "cancel"]
     creates = [r for r in rows if r.kind == "create"]
     edits = [r for r in rows if r.kind == "edit"]
+    if meeting.cancelled_at is not None and not cancels:
+        # A cancelled series announces nothing but its cancellation (R1 CR-01): a restore of a
+        # skip or a move is allowed on it (D-35), but its occurrences are not happening.
+        return []
     if cancels:
         # A series created and cancelled within one burst was never announced: nothing.
         if creates or nxt is None:

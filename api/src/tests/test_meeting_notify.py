@@ -380,6 +380,33 @@ async def test_a_skip_cancels_the_occurrence_and_a_restore_changes_it_back(lead,
     assert restore.payload_json["start"] == "2026-11-19T17:00:00Z"
 
 
+async def test_a_restore_on_a_cancelled_series_announces_nothing(lead, alice):
+    """R1 CR-01: a restore is allowed on a cancelled series (D-35), but its occurrence is not
+    happening, so neither a restored skip nor a restored move reads as "back on" or "moved"."""
+    meeting_id = await _announced(lead)
+    await _skip(lead, meeting_id, "2026-11-19", T1)
+    await _move(lead, meeting_id, "2026-11-26", "2026-11-27T20:00", T1)
+    await _notify(T1 + timedelta(seconds=61))
+    later = T1 + timedelta(minutes=5)
+    await _cancel(lead, meeting_id, later)
+    await _notify(later + timedelta(seconds=61))
+    mark = await _last_note_id()
+
+    again = later + timedelta(minutes=5)
+    await _restore(lead, meeting_id, "2026-11-19", again)
+    await _restore(lead, meeting_id, "2026-11-26", again)
+    assert await _notify(again + timedelta(seconds=61)) == 0
+    assert await _since(mark) == []
+    async with SessionLocal() as db:  # the burst is consumed, not left for a later minute
+        cursor = await db.get(MeetingNotifyCursor, meeting_id)
+        last = (
+            await db.execute(
+                select(func.max(MeetingChange.id)).where(MeetingChange.meeting_id == meeting_id)
+            )
+        ).scalar_one()
+    assert cursor.last_change_id == last
+
+
 async def test_a_cancel_wins_its_burst_and_is_the_only_notice(lead, alice, bob):
     meeting_id = await _announced(lead)
     mark = await _last_note_id()
