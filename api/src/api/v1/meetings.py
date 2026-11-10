@@ -130,8 +130,9 @@ async def update_meeting(
     db: AsyncSession = Depends(get_db),
 ) -> MeetingEditResult:
     """Edit the whole series (lead only) with the `revision` you loaded. Answers the series and
-    `orphaned {rsvps, exceptions}`: the stored answers and skips or moves whose dates the new
-    start, zone, recurrence or end date no longer has (kept, not shown). 422
+    `orphaned {rsvps, exceptions}`: the stored answers and skips or moves of occurrences not
+    over yet whose dates the new start date, recurrence or end date no longer has (kept, not
+    shown; a time or zone change alone keeps every date). 422
     `revision_required` and the create codes; 409 `stale_meeting` (body `revision`),
     `meeting_cancelled`."""
     result = await meeting_service.update_meeting(

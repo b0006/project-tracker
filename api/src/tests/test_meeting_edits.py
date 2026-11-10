@@ -453,6 +453,26 @@ async def test_a_re_key_counts_what_it_hides(client, lead, alice, bob, login, ch
     assert await _count(MeetingException) == 1
 
 
+async def test_orphaned_counts_only_occurrences_not_over_yet(client, lead, alice, bob, login):
+    """R1 IN-02: on Fri 20 Nov the 12th and 19th calls are over, so re-keying the series to
+    Fridays counts only the skip of the 26th: the old answers are history, not a loss."""
+    (lead_auth,) = await _auths(client, login, lead)
+    meeting = await _make(client, lead_auth)
+    await _answers_and_a_skip(meeting, lead, alice, bob)
+    friday = datetime(2026, 11, 20, 9, 0, tzinfo=UTC)
+    (late_auth,) = await _auths(client, login, lead, at=friday)
+    r = await _call(
+        client,
+        "PATCH",
+        late_auth,
+        f"/meetings/{meeting['id']}",
+        json={"revision": 1, "start_local": "2026-11-06T20:00"},
+        at=friday,
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["orphaned"] == {"rsvps": 0, "exceptions": 1}
+
+
 async def test_a_re_keyed_series_hides_the_old_answers_and_skips(client, lead, alice, bob, login):
     lead_auth, alice_auth = await _auths(client, login, lead, alice)
     meeting = await _make(client, lead_auth)

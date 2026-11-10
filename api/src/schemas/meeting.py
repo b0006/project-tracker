@@ -108,8 +108,9 @@ class MeetingPatch(MeetingCreate):
 
 
 class Orphaned(BaseModel):
-    """How many stored answers and one-off changes (skips, moves) this edit hides: their dates
-    were series dates before the edit and are not after it. They are kept, inactive."""
+    """How many stored answers and one-off changes (skips, moves) of occurrences not over yet
+    this edit hides: their dates were series dates before the edit and are not after it. They
+    are kept, inactive; those of calls already over are history and not counted."""
 
     rsvps: int
     exceptions: int

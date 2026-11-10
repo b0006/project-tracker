@@ -1372,8 +1372,9 @@ EDITABLE = (
 
 @dataclass(frozen=True)
 class EditResult:
-    """An edit's answer: the series after it and how many stored RSVPs and exceptions this
-    edit newly orphaned (their dates were series dates before and are not after, D-12)."""
+    """An edit's answer: the series after it and how many stored RSVPs and exceptions of
+    occurrences not over yet this edit newly orphaned (their dates were series dates before and
+    are not after, D-12; R1 IN-02)."""
 
     series: SeriesView
     orphaned_rsvps: int
@@ -1428,17 +1429,30 @@ def _payload_value(value: object) -> object:
 
 
 async def _orphaned(
-    db: AsyncSession, model: type[MeetingRsvp] | type[MeetingException], meeting_id: int, old, new
+    db: AsyncSession,
+    model: type[MeetingRsvp] | type[MeetingException],
+    meeting_id: int,
+    old: recurrence.SeriesRule,
+    new: recurrence.SeriesRule,
+    *,
+    exceptions: Sequence[recurrence.ExceptionRule],
+    at: datetime,
 ) -> int:
-    """The stored rows of `model` whose date the old rule has and the new one does not."""
+    """The stored rows of `model` whose date the old rule has and the new one does not, for
+    occurrences that were not over yet (R1 IN-02): an answer or a skip of a call long past is
+    history, not something the edit takes away. Whether a date is over is read under the old
+    rule with its exceptions (a moved occurrence by its moved end)."""
     days = (
         await db.execute(select(model.occurrence_date).where(model.meeting_id == meeting_id))
     ).scalars()
-    return sum(
-        1
-        for d in days
-        if recurrence.is_original_date(old, d) and not recurrence.is_original_date(new, d)
-    )
+    count = 0
+    for d in days:
+        if not recurrence.is_original_date(old, d) or recurrence.is_original_date(new, d):
+            continue
+        occ = recurrence.occurrence_on(old, exceptions, d)
+        if occ is not None and occ.end > at:
+            count += 1
+    return count
 
 
 async def update_meeting(
@@ -1499,8 +1513,13 @@ async def update_meeting(
     new_rule = rule_of(meeting)
     rsvps = exceptions = 0
     if new_rule != old_rule:
-        rsvps = await _orphaned(db, MeetingRsvp, meeting.id, old_rule, new_rule)
-        exceptions = await _orphaned(db, MeetingException, meeting.id, old_rule, new_rule)
+        stored = (await _exceptions(db, [meeting.id]))[meeting.id]
+        rsvps = await _orphaned(
+            db, MeetingRsvp, meeting.id, old_rule, new_rule, exceptions=stored, at=at
+        )
+        exceptions = await _orphaned(
+            db, MeetingException, meeting.id, old_rule, new_rule, exceptions=stored, at=at
+        )
     _record(
         db,
         meeting=meeting,
