@@ -176,6 +176,8 @@ async def _truncate(_init_db):
             await conn.execute(sa_text(f"DROP TRIGGER IF EXISTS {trigger}"))
         for table in (
             # Phase 7: the meeting tables, children first, all before users (FKs).
+            "meeting_notices",
+            "meeting_notify_cursors",
             "meeting_changes",
             "meeting_occurrence_notes",
             "meeting_rsvps",

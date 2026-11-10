@@ -23,7 +23,9 @@ three. While a network job runs, `keepalive` (the loop's heartbeat writer) is ca
 
 Jobs: `friday_drafts` (period = cycle key), `daily_reminder` (period = today's `TEAM_TZ` date on
 a weekday once `DAILY_DUE_TIME` has passed, never another day; not run at all while
-`DAILY_REMINDER_ENABLED` is off, through its `enabled`), `prune` (period = `TEAM_TZ` date),
+`DAILY_REMINDER_ENABLED` is off, through its `enabled`), `meeting_notify` (period = the UTC
+minute like `2026-11-12T16:45Z`, the current minute only; skipped while `MEETING_NOTIFY_ENABLED`
+is off; its dedupe is the `meeting_notices` ledger, not the claim), `prune` (period = `TEAM_TZ` date),
 `github_reconcile` (period = `TEAM_TZ` date, due from 03:00, only with a token) and
 `github_delivery_sweep` (period = UTC half-hour like `2026-11-08T03:30Z`, only with a token,
 `GITHUB_HOOK_ID` and `GITHUB_HOOK_SCOPE`) and `docs_sync` (period = the docs bundle key,
@@ -186,6 +188,23 @@ async def _half_hour_keys(_db: AsyncSession, now: datetime) -> list[str]:
     return [half_hour_key(now)]
 
 
+def minute_key(now: datetime) -> str:
+    """The UTC minute of `now`: `2026-11-12T16:45Z` (the `meeting_notify` period, D-20)."""
+    return f"{now.astimezone(UTC):%Y-%m-%dT%H:%M}Z"
+
+
+async def _minute_keys(_db: AsyncSession, now: datetime) -> list[str]:
+    return [minute_key(now)]
+
+
+async def _run_meeting_notify(db: AsyncSession, *, period_key: str, now: datetime) -> None:
+    # Only the current minute: a stale period (a failed row retried a minute later) does nothing,
+    # since the current minute's own run catches up on its own (the ledger dedupes).
+    if period_key != minute_key(now):
+        return
+    await jobs.meeting_notify(db, now=now)
+
+
 def _has_client(client: Any) -> bool:
     return client is not None
 
@@ -198,6 +217,11 @@ def _daily_reminder_on(_client: Any) -> bool:
     """The one runtime check of `DAILY_REMINDER_ENABLED` (`run_due` skips the job when it is
     off). `github_service._off_reason` reads the same setting only to label the jobs view."""
     return settings.DAILY_REMINDER_ENABLED
+
+
+def _meeting_notify_on(_client: Any) -> bool:
+    """The one runtime check of `MEETING_NOTIFY_ENABLED` (`run_due` skips the job when off)."""
+    return settings.MEETING_NOTIFY_ENABLED
 
 
 async def _run_reconcile(
@@ -247,6 +271,13 @@ JOBS: dict[str, Job] = {
         periods=_daily_reminder_keys,
         enabled=_daily_reminder_on,
         needs="daily_reminder_enabled",
+    ),
+    "meeting_notify": Job(
+        name="meeting_notify",
+        kind="db",
+        run=_run_meeting_notify,
+        periods=_minute_keys,
+        enabled=_meeting_notify_on,
     ),
     "prune": Job(name="prune", kind="db", run=_run_prune, periods=_today_key),
     "github_reconcile": Job(

@@ -529,6 +529,7 @@ async def test_every_registered_job_is_listed_and_the_github_ones_are_off_withou
     assert list(jobs) == [
         "friday_drafts",
         "daily_reminder",
+        "meeting_notify",
         "prune",
         "github_reconcile",
         "github_delivery_sweep",

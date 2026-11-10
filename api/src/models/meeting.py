@@ -187,3 +187,48 @@ class MeetingChange(Base):
         Index("ix_meeting_changes_meeting_id_id", "meeting_id", "id"),
         {"sqlite_autoincrement": True},
     )
+
+
+class MeetingNotifyCursor(Base):
+    """How far the `meeting_notify` job has read one meeting's `meeting_changes` (D-20, A5): the
+    id of the last row of the last fully processed burst. Only `meeting_notify_service` writes
+    it; `meeting_changes` itself is never updated."""
+
+    __tablename__ = "meeting_notify_cursors"
+
+    meeting_id: Mapped[int] = mapped_column(
+        ForeignKey("meetings.id", ondelete="CASCADE"), primary_key=True
+    )
+    last_change_id: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+class MeetingNotice(Base):
+    """The meeting notices' dedupe ledger (D-20, A4): a bell notice is written only when its
+    row is new (`INSERT … ON CONFLICT DO NOTHING RETURNING`, in the job's transaction). `kind` is
+    the notice reason, `variant` tells notices of the same kind and occurrence apart
+    (`c<change id>` for a change notice). Pruned after 30 days."""
+
+    __tablename__ = "meeting_notices"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    meeting_id: Mapped[int] = mapped_column(
+        ForeignKey("meetings.id", ondelete="CASCADE"), nullable=False
+    )
+    occurrence_date: Mapped[date] = mapped_column(Date, nullable=False)
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    variant: Mapped[str] = mapped_column(String(40), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=_utcnow)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id",
+            "meeting_id",
+            "occurrence_date",
+            "kind",
+            "variant",
+            name="uq_meeting_notices_key",
+        ),
+        Index("ix_meeting_notices_created_at", "created_at"),
+        {"sqlite_autoincrement": True},
+    )

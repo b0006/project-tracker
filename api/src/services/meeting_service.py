@@ -707,6 +707,40 @@ def _attendee_ids(meeting: Meeting, ctx: _Context) -> list[int]:
     return [uid for uid in ctx.listed.get(meeting.id, []) if uid in ctx.roster]
 
 
+async def roster_ids(db: AsyncSession) -> set[int]:
+    """The ids of every active non-system user: a `team` meeting's audience now (D-33)."""
+    return set(await _roster(db))
+
+
+async def current_attendees(db: AsyncSession, meetings: Sequence[Meeting]) -> dict[int, set[int]]:
+    """Each meeting's audience now (the notify job's recipients, D-20): every active non-system
+    user for `team`, the listed people who are still active for `selected`. The organizer of a
+    `selected` meeting is an attendee only when listed. Two queries for any number of
+    meetings."""
+    roster = await roster_ids(db)
+    out: dict[int, set[int]] = {
+        m.id: set(roster) if m.audience == "team" else set() for m in meetings
+    }
+    selected = [m.id for m in meetings if m.audience == "selected"]
+    if selected:
+        rows = await db.execute(
+            select(MeetingAttendee.meeting_id, MeetingAttendee.user_id).where(
+                MeetingAttendee.meeting_id.in_(selected)
+            )
+        )
+        for meeting_id, user_id in rows:
+            if user_id in roster:
+                out[meeting_id].add(user_id)
+    return out
+
+
+async def exception_rules(
+    db: AsyncSession, ids: Sequence[int]
+) -> dict[int, list[recurrence.ExceptionRule]]:
+    """The stored skips and moves of each meeting, as pure rules (one query)."""
+    return await _exceptions(db, ids)
+
+
 def _shown_path(path: str | None, ctx: _Context) -> str | None:
     return path if path is not None and path in ctx.visible_paths else None
 

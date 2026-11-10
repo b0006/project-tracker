@@ -173,6 +173,10 @@ class Settings(BaseSettings):
     # The worker's weekday `daily_reminder` bell notice at `DAILY_DUE_TIME` for members with no
     # post that day (D-16): the lead switches the 13:00 bell off without a UI.
     DAILY_REMINDER_ENABLED: bool = True
+    # --- Meeting notices (Phase 7, D-20) ---
+    # The worker's minute `meeting_notify` job: meeting notices (created, moved, cancelled) and
+    # reminders in the bell. Off = the job is skipped (the jobs view says `turned_off`).
+    MEETING_NOTIFY_ENABLED: bool = True
 
     # --- Background worker (`python -m src.worker`, D-02) ---
     # Seconds between ticks: short enough that the week closes and the inbox drains promptly,

@@ -98,6 +98,9 @@ CAL_TABLES = {
     "meeting_rsvps",
     "meeting_occurrence_notes",
     "meeting_changes",
+    # 07-11: the meeting_notify job's per-meeting cursors and its dedupe ledger.
+    "meeting_notify_cursors",
+    "meeting_notices",
 }
 
 
@@ -2100,6 +2103,7 @@ def test_calendar_migration_creates_and_drops_the_meeting_tables(db: Path):
     assert _names(db, "trigger") == triggers | CAL_TRIGGERS
     assert "ix_meeting_changes_meeting_id_id" in _names(db, "index")
     assert "ix_meeting_attendees_user_id" in _names(db, "index")
+    assert "ix_meeting_notices_created_at" in _names(db, "index")
     assert _q(db, "SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH 'Kept'") == [(1,)]
     # A series, its audit row, and the append-only triggers at work.
     uid = _q(db, "SELECT id FROM users WHERE username = 'andrew'")[0][0]
@@ -2131,11 +2135,26 @@ def test_calendar_migration_creates_and_drops_the_meeting_tables(db: Path):
             ),
         )
 
+    # The notify ledger: one row per (user, meeting, occurrence, kind, variant); the cursor
+    # cascades with its meeting.
+    ledger = (
+        "INSERT INTO meeting_notices (user_id, meeting_id, occurrence_date, kind, variant,"
+        " created_at) VALUES (?, 1, '2026-10-15', 'meeting_created', 'c1', '2026-10-10')"
+    )
+    _exec(db, (ledger, (uid,)), ("INSERT INTO meeting_notify_cursors VALUES (1, 1)", ()))
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+        _exec(db, (ledger, (uid,)))
+    assert _q(db, "SELECT last_change_id FROM meeting_notify_cursors") == [(1,)]
+    assert _q(db, "SELECT name FROM sqlite_sequence WHERE name = 'meeting_notices'") == [
+        ("meeting_notices",)
+    ]
+
     _ok(db, "downgrade", CAL_PREV)
 
     assert _version(db) == CAL_PREV
     assert _names(db, "table") == tables
     assert _names(db, "trigger") == triggers
+    assert "ix_meeting_notices_created_at" not in _names(db, "index")
     assert _q(db, "SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH 'Kept'") == [(1,)]
 
     _ok(db, "upgrade", HEAD)

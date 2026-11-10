@@ -15,6 +15,8 @@ from .meeting import (
     MeetingAttendee,
     MeetingChange,
     MeetingException,
+    MeetingNotice,
+    MeetingNotifyCursor,
     MeetingOccurrenceNote,
     MeetingRsvp,
 )
@@ -53,6 +55,8 @@ __all__ = [
     "MeetingAttendee",
     "MeetingChange",
     "MeetingException",
+    "MeetingNotice",
+    "MeetingNotifyCursor",
     "MeetingOccurrenceNote",
     "MeetingRsvp",
     "Notification",

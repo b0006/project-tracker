@@ -25,6 +25,13 @@ D-01, D-36 (CONTEXT of Phase 7).
 - meeting_changes (D-11, A6): the append-only history of every meeting write and the notices'
   source. AUTOINCREMENT; UPDATE and DELETE are refused by the two triggers below (the 0019
   form, mirrored in `tests/conftest.py`). Its FK to meetings has no ON DELETE.
+- meeting_notify_cursors (D-11, D-20, A5): one row per meeting, the id of the last
+  `meeting_changes` row the worker's `meeting_notify` job turned into notices. It advances only
+  past a fully processed burst; `meeting_changes` itself is never updated. FK CASCADE.
+- meeting_notices (D-20, A4): the notices' dedupe ledger. A notice is written only when its row
+  (user_id, meeting_id, occurrence_date, kind, variant) is new (uq_meeting_notices_key, INSERT
+  … ON CONFLICT DO NOTHING in the job's transaction); `prune` drops rows older than 30 days
+  (ix_meeting_notices_created_at). AUTOINCREMENT; both FKs cascade.
 - notifications (D-21): rebuilt once, last in `upgrade()` and first in `downgrade()`: the
   event-or-reminder CHECK gains the five meeting reasons (`_CHECK_CALENDAR`), plus nullable
   `meeting_id` (fk_notifications_meeting_id_meetings, ON DELETE SET NULL) and `payload_json`.
@@ -238,6 +245,55 @@ def _meeting_prefs_down() -> None:
         op.drop_column("users", column)
 
 
+# --- the meeting_notify job's cursors and ledger (D-20, A4, A5) ----------------------------
+
+
+def _notify_tables_up() -> None:
+    op.create_table(
+        "meeting_notify_cursors",
+        sa.Column(
+            "meeting_id",
+            sa.Integer(),
+            sa.ForeignKey("meetings.id", ondelete="CASCADE"),
+            primary_key=True,
+        ),
+        sa.Column("last_change_id", sa.Integer(), nullable=False),
+    )
+    op.create_table(
+        "meeting_notices",
+        sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
+        sa.Column(
+            "user_id", sa.Integer(), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+        ),
+        sa.Column(
+            "meeting_id",
+            sa.Integer(),
+            sa.ForeignKey("meetings.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
+        sa.Column("occurrence_date", sa.Date(), nullable=False),
+        sa.Column("kind", sa.String(length=20), nullable=False),
+        sa.Column("variant", sa.String(length=40), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.UniqueConstraint(
+            "user_id",
+            "meeting_id",
+            "occurrence_date",
+            "kind",
+            "variant",
+            name="uq_meeting_notices_key",
+        ),
+        sqlite_autoincrement=True,
+    )
+    op.create_index("ix_meeting_notices_created_at", "meeting_notices", ["created_at"])
+
+
+def _notify_tables_down() -> None:
+    op.drop_index("ix_meeting_notices_created_at", table_name="meeting_notices")
+    op.drop_table("meeting_notices")
+    op.drop_table("meeting_notify_cursors")
+
+
 # --- notifications: the meeting notices (D-21, D-36) -----------------------------------------
 # One batch rebuild of `notifications` only (no FTS, no triggers, nothing references it; never
 # `tickets` or `comments`): the event-or-reminder CHECK gains the five meeting reasons, and the
@@ -345,6 +401,7 @@ def upgrade() -> None:
     _users_timezone_up()
     _meetings_up()
     _meeting_prefs_up()
+    _notify_tables_up()
     # Last: the FK needs `meetings`. Later sections go before this line.
     _notifications_up()
 
@@ -352,6 +409,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     # First: the FK names `meetings`. Later sections go after this line.
     _notifications_down()
+    _notify_tables_down()
     _meeting_prefs_down()
     _meetings_down()
     _users_timezone_down()
