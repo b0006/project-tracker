@@ -271,28 +271,40 @@ def _only_keys(data: Mapping[str, Any] | Iterable[str], allowed: Iterable[str]) 
 
 
 # A title is one line (R1 IN-06): no control character (newlines and tabs included), no line or
-# paragraph separator and no lone surrogate. No format character either (R2 IN-02): the bidi
-# overrides and isolates (U+202A..U+202E, U+2066..U+2069) would render the title reversed or
-# spoofed in the bell, Telegram, the calendar and MCP, and zero-width ones (U+200B, U+2060,
-# U+FEFF, tag characters) hide text. Only the zero-width joiner and non-joiner stay (an emoji
-# family, Indic scripts); variation selectors are not format characters and stay too.
-_TITLE_REFUSED = frozenset({"Cc", "Cs", "Zl", "Zp", "Cf"})
-_TITLE_KEPT_FORMAT = frozenset("\u200c\u200d")
+# paragraph separator and no lone surrogate. Of the format characters, only the ones that
+# reorder or hide text are refused (R2 IN-02, narrowed to a deny-list in R3 WR-05): the bidi
+# controls (U+061C, U+200E/U+200F, the embeddings and overrides U+202A..U+202E, the isolates
+# U+2066..U+2069) would render the title reversed or spoofed in the bell, Telegram, the calendar
+# and MCP; the zero-width space U+200B, the word joiner and invisible operators U+2060..U+2064
+# and the BOM U+FEFF hide text. Every other format character stays: the zero-width joiner and
+# non-joiner (an emoji family, Indic scripts), the tag characters of the England, Scotland and
+# Wales flags (U+E0020..U+E007F) and the soft hyphen U+00AD pasted from web pages. The UI
+# mirrors the rule (`ui/src/features/EditMeeting/meetingForm.ts`, `hasHiddenCharacter`).
+_TITLE_REFUSED = frozenset({"Cc", "Cs", "Zl", "Zp"})
+_TITLE_HIDDEN = frozenset(
+    "\u061c\u200b\u200e\u200f\u202a\u202b\u202c\u202d\u202e"
+    "\u2060\u2061\u2062\u2063\u2064\u2066\u2067\u2068\u2069\ufeff"
+)
+# Why a title was refused (`extra.reason`, for the UI's wording, like `invalid_occurrence_move`).
+TITLE_LENGTH = "length"
+TITLE_CHARACTERS = "characters"
 
 
 def _title(raw: object) -> str:
-    """1..`TITLE_MAX` characters after trimming, on one line (422 `invalid_meeting_title`)."""
+    """1..`TITLE_MAX` characters after trimming (422 `invalid_meeting_title`, reason `length`),
+    on one line with no hidden character (reason `characters`)."""
     title = raw.strip() if isinstance(raw, str) else ""
     if not 1 <= len(title) <= TITLE_MAX:
         raise UnprocessableError(
-            "invalid_meeting_title", f"Give the meeting a title of 1 to {TITLE_MAX} characters."
+            "invalid_meeting_title",
+            f"Give the meeting a title of 1 to {TITLE_MAX} characters.",
+            extra={"reason": TITLE_LENGTH},
         )
-    if any(
-        unicodedata.category(ch) in _TITLE_REFUSED and ch not in _TITLE_KEPT_FORMAT for ch in title
-    ):
+    if any(unicodedata.category(ch) in _TITLE_REFUSED or ch in _TITLE_HIDDEN for ch in title):
         raise UnprocessableError(
             "invalid_meeting_title",
-            "Keep the title on one line, with no control or invisible formatting characters.",
+            "Keep the title on one line, with no control or hidden characters.",
+            extra={"reason": TITLE_CHARACTERS},
         )
     return title
 

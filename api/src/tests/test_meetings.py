@@ -201,9 +201,9 @@ async def _create(client, auth, body):
 @pytest.mark.parametrize(
     ("changes", "code", "extra"),
     [
-        ({"title": "   "}, "invalid_meeting_title", {}),
-        ({"title": _DROP}, "invalid_meeting_title", {}),
-        ({"title": "x" * 121}, "invalid_meeting_title", {}),
+        ({"title": "   "}, "invalid_meeting_title", {"reason": "length"}),
+        ({"title": _DROP}, "invalid_meeting_title", {"reason": "length"}),
+        ({"title": "x" * 121}, "invalid_meeting_title", {"reason": "length"}),
         ({"kind": "party"}, "invalid_meeting_kind", {}),
         ({"kind": _DROP}, "invalid_meeting_kind", {}),
         ({"tz": "UTC+3"}, "invalid_timezone", {"field": "tz"}),  # R1 IN-04: the body field
@@ -286,22 +286,27 @@ async def test_each_invalid_field_has_its_own_code(client, lead, login, changes,
             "invalid_attendees",
             {"ids": [2**70]},
         ),
-        ({"title": ["x"]}, "invalid_meeting_title", {}),
+        ({"title": ["x"]}, "invalid_meeting_title", {"reason": "length"}),
         # R1 IN-06: one line, no control characters.
-        ({"title": "Sync\n# Injected"}, "invalid_meeting_title", {}),
-        ({"title": "Sync\tweekly"}, "invalid_meeting_title", {}),
-        ({"title": "Sync\x00"}, "invalid_meeting_title", {}),
-        ({"title": "Sync\x85now"}, "invalid_meeting_title", {}),
-        ({"title": "Sync\u2028now"}, "invalid_meeting_title", {}),
-        # R2 IN-02: bidi controls and other invisible format characters.
-        ({"title": "Sync \u202egnp.exe"}, "invalid_meeting_title", {}),
-        ({"title": "Sync \u202a\u202c"}, "invalid_meeting_title", {}),
-        ({"title": "Sync \u2066x\u2069"}, "invalid_meeting_title", {}),
-        ({"title": "Sync\u200e"}, "invalid_meeting_title", {}),
-        ({"title": "Sy\u200bnc"}, "invalid_meeting_title", {}),
-        ({"title": "Sync\ufeff"}, "invalid_meeting_title", {}),
-        ({"title": "Sync\U000e0041"}, "invalid_meeting_title", {}),
-        ({"title": "Sync\u00ad"}, "invalid_meeting_title", {}),
+        ({"title": "Sync\n# Injected"}, "invalid_meeting_title", {"reason": "characters"}),
+        ({"title": "Sync\tweekly"}, "invalid_meeting_title", {"reason": "characters"}),
+        ({"title": "Sync\x00"}, "invalid_meeting_title", {"reason": "characters"}),
+        ({"title": "Sync\x85now"}, "invalid_meeting_title", {"reason": "characters"}),
+        ({"title": "Sync\u2028now"}, "invalid_meeting_title", {"reason": "characters"}),
+        # R2 IN-02, R3 WR-05: the deny-list of bidi controls and text-hiding format characters.
+        ({"title": "Sync \u202egnp.exe"}, "invalid_meeting_title", {"reason": "characters"}),
+        ({"title": "Sync \u202a\u202c"}, "invalid_meeting_title", {"reason": "characters"}),
+        ({"title": "Sync \u202b\u202d"}, "invalid_meeting_title", {"reason": "characters"}),
+        ({"title": "Sync \u2066x\u2069"}, "invalid_meeting_title", {"reason": "characters"}),
+        ({"title": "Sync \u2067\u2068"}, "invalid_meeting_title", {"reason": "characters"}),
+        ({"title": "Sync\u200e"}, "invalid_meeting_title", {"reason": "characters"}),
+        ({"title": "Sync\u200f"}, "invalid_meeting_title", {"reason": "characters"}),
+        ({"title": "Sync\u061c"}, "invalid_meeting_title", {"reason": "characters"}),
+        ({"title": "Sy\u200bnc"}, "invalid_meeting_title", {"reason": "characters"}),
+        ({"title": "Sy\u2060nc"}, "invalid_meeting_title", {"reason": "characters"}),
+        ({"title": "Sy\u2064nc"}, "invalid_meeting_title", {"reason": "characters"}),
+        ({"title": "Sync\ufeff"}, "invalid_meeting_title", {"reason": "characters"}),
+        ({"title": "\ufeffSync"}, "invalid_meeting_title", {"reason": "characters"}),
         ({"bogus": 1}, "invalid_input", {}),
     ],
 )
@@ -322,8 +327,10 @@ async def test_a_lead_body_is_checked_strictly_with_each_fields_code(
 async def test_a_title_keeps_emoji_and_inner_spaces(client, lead, login):
     with _travel(OCT_10):
         auth = await login(client, lead.username)
-    # The zero-width joiner and non-joiner stay (R2 IN-02), and so do variation selectors.
-    title = "Демо 👨\u200d👩\u200d👧 sync ❤\ufe0f क\u200cष"
+    # The zero-width joiner and non-joiner stay (R2 IN-02), and so do variation selectors. R3
+    # WR-05: so do the tag characters of a subdivision flag and a pasted soft hyphen.
+    england = "\U0001f3f4\U000e0067\U000e0062\U000e0065\U000e006e\U000e0067\U000e007f"
+    title = f"Демо 👨\u200d👩\u200d👧 sync ❤\ufe0f क\u200cष {england} co\u00adop"
     r = await _create(client, auth, _body(title=f"  {title}  "))
     assert r.status_code == 201, r.text
     assert r.json()["title"] == title
