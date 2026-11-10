@@ -437,6 +437,18 @@ describe('SettingsPage', () => {
       await waitFor(() => expect(toasts()).toContain(toast))
     })
 
+    it("a saved switch shows the server's answer at once and never flips back before the refetch (R1 IN-06)", async () => {
+      const put = deferPut()
+      renderSettings()
+      const day = switchOf('Remind me a day before')
+      fireEvent.click(day)
+      // The GET cache (`prefsState`) still says on: the refetch has not landed.
+      await act(async () => put.resolve({ ...PREFS, remind_24h: false }))
+      await waitFor(() => expect(toasts()).toContain('Day-before reminders off'))
+      expect(day).not.toBeChecked()
+      expect(day).not.toHaveClass('ant-switch-loading')
+    })
+
     it('a failed save leaves the switch at its saved value and toasts the fallback', async () => {
       const put = deferPut()
       renderSettings()

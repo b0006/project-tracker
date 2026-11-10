@@ -1,7 +1,7 @@
 import { useId, useState } from 'react'
 import { Alert, App, Button, Flex, Skeleton, Switch, Typography, theme } from 'antd'
 import { useGetMeetingPrefsQuery, usePutMeetingPrefsMutation } from '@/entities/Meeting'
-import { errorMessage, GENERIC_ERROR, getErrorCode } from '@/shared/api'
+import { errorMessage, GENERIC_ERROR, getErrorCode, type MeetingPrefs } from '@/shared/api'
 
 const { Text } = Typography
 
@@ -36,15 +36,20 @@ const bypassHelper = (remind15m: boolean, quietHours: string | null) => {
  * Settings → Meetings → Reminders (D-23, U33, U40, U41; Interaction Contract 9): the three
  * switches from `GET /meetings/prefs`. Each saves on toggle with `PUT /meetings/prefs` carrying
  * only its own key, shows `loading` while in flight and is never optimistic: it keeps the saved
- * value until the server answers, the `MeetingPrefs` tag then refetches it, and a failure leaves it
- * there with a toast. The bypass is disabled while the 15-minute reminder is off (its saved value
+ * value until the server answers, then shows the server's answer (the PUT returns the prefs) until
+ * the `MeetingPrefs` refetch lands, so a saved switch never flips back for a moment (R1 IN-06); a
+ * failure leaves it there with a toast. The bypass is disabled while the 15-minute reminder is off (its saved value
  * is kept). Rendered by `pages/SettingsPage` inside the Meetings card.
  */
 export const EditMeetingPrefs = () => {
   const { message } = App.useApp()
   const { token } = theme.useToken()
-  const { data: prefs, isError, isFetching, refetch } = useGetMeetingPrefsQuery()
+  const { data: loaded, isError, isFetching, refetch } = useGetMeetingPrefsQuery()
   const [putPrefs] = usePutMeetingPrefsMutation()
+  // The server's answer to the last save, kept against the prefs it was saved over: once the
+  // refetch brings newer prefs, they win.
+  const [confirmed, setConfirmed] = useState<{ over: MeetingPrefs; value: MeetingPrefs } | null>(null)
+  const prefs = loaded && confirmed && confirmed.over === loaded ? confirmed.value : loaded
   const [saving, setSaving] = useState<Partial<Record<PrefKey, boolean>>>({})
   const ids = {
     remind_24h: useId(),
@@ -75,7 +80,8 @@ export const EditMeetingPrefs = () => {
   const save = async (key: PrefKey, value: boolean) => {
     setSaving((s) => ({ ...s, [key]: true }))
     try {
-      await putPrefs({ meetingPrefsPut: { [key]: value } }).unwrap()
+      const answer = await putPrefs({ meetingPrefsPut: { [key]: value } }).unwrap()
+      if (loaded) setConfirmed({ over: loaded, value: answer })
       message.success(`${SAVED[key]} ${value ? 'on' : 'off'}`)
     } catch (e: unknown) {
       const copy = errorMessage(getErrorCode(e))
