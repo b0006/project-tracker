@@ -5,8 +5,9 @@ I/O, no DB, no settings.
 - §3.1 content lines: CRLF endings, folded so no physical line is longer than 75 octets (the
   leading space of a continuation line counts), never inside a UTF-8 sequence (`fold`).
 - §3.3.11 TEXT (`SUMMARY`, `DESCRIPTION`, `LOCATION`, `UID`): backslash first, then `;`, `,`
-  and every newline form as `\\n` (`escape_text`); colons stay. Other control characters are
-  dropped (TSAFE-CHAR has none), so no value can start a property of its own (T-07-11).
+  and every newline form as `\\n` (`escape_text`); colons stay. Other control characters (C0,
+  DEL, C1 with NEL) and U+2028/U+2029 are dropped (TSAFE-CHAR has none), so no value can start a
+  property of its own in any parser (T-07-11).
 - §3.6.1 a VEVENT carries `UID` and `DTSTAMP`; every date-time is UTC `YYYYMMDDTHHMMSSZ`
   (`format_utc`), which every client imports with no VTIMEZONE (D-27).
 
@@ -36,7 +37,9 @@ STATUSES = ("CONFIRMED", "CANCELLED")
 CANCELLED_PREFIX = "Cancelled: "
 ELLIPSIS = "\u2026"
 
-_CONTROL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+# Every control character but the newlines (C0, DEL, C1 with NEL) and the Unicode line and
+# paragraph separators, which some parsers split a line on (R1 IN-01).
+_CONTROL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028\u2029]")
 
 
 @dataclass(frozen=True)

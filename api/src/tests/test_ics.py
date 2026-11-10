@@ -491,3 +491,12 @@ def test_the_feed_turns_each_agenda_into_text_once_per_meeting(monkeypatch):
     assert text.count("BEGIN:VEVENT") > 20
     assert text.count("DESCRIPTION:Demo the board") == text.count("BEGIN:VEVENT")
     assert calls == ["**Demo** the board"]
+
+
+@pytest.mark.parametrize("ch", ["\x85", "\x80", "\x9f", "\u2028", "\u2029", "\x0b", "\x7f"])
+def test_escape_text_drops_every_line_breaking_control(ch):
+    """R1 IN-01: NEL, the other C1 controls and the Unicode line and paragraph separators are
+    dropped like the C0 ones, so no parser that splits on them sees a property of its own."""
+    value = f"Sync{ch}END:VEVENT{ch}BEGIN:VEVENT"
+    assert escape_text(value) == "SyncEND:VEVENTBEGIN:VEVENT"
+    assert "".join(escape_text(value).splitlines()) == escape_text(value)
