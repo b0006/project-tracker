@@ -21,6 +21,7 @@ from .tools.cycles import (
 from .tools.daily import post_daily, team_daily
 from .tools.docs import get_conventions, get_doc, list_docs, save_doc
 from .tools.github import link_pr, ticket_dev_status
+from .tools.meetings import upcoming_meetings
 from .tools.reports import (
     draft_weekly_report,
     post_team_report,
@@ -86,6 +87,7 @@ __all__ = [
     "ticket_history",
     "tools",
     "tz_coverage",
+    "upcoming_meetings",
     "update_ticket",
     "whoami",
 ]

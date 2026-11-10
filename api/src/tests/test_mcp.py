@@ -305,6 +305,8 @@ ROADMAP_TOOLS = {"roadmap", "list_phases", "get_phase"}
 TZ_TOOLS = {"tz_coverage"}
 # Phase 5.4 (D-17): the async daily, posted with a preview first and read for the team's day.
 DAILY_TOOLS = {"post_daily", "team_daily"}
+# Phase 7 (D-29, D-30): the read-only meeting calendar, the slot ADR 0025 adds (cap 37).
+MEETING_TOOLS = {"upcoming_meetings"}
 ALL_TOOLS = (
     TICKET_TOOLS
     | CYCLE_TOOLS
@@ -316,6 +318,7 @@ ALL_TOOLS = (
     | ROADMAP_TOOLS
     | TZ_TOOLS
     | DAILY_TOOLS
+    | MEETING_TOOLS
 )
 TOOLS_TAKING_A_TICKET = {
     "get_ticket",
@@ -335,12 +338,14 @@ async def test_tool_names_are_exactly_the_locked_set_and_never_handle_passwords(
     one slot for Phase 6. ADR 0022 (docs/adr/0022-mcp-tool-budget-36.md, 5.2 D-14) raised the cap
     to 36 and allocated the slots per phase; Phase 6 took its slot for post_team_report (D-22),
     5.3 (D-09) took one for `tz_coverage`, and ADR 0024 (docs/adr/0024-soft-wip-limits-async-daily.md)
-    fills Phase 5.4's two slots: 36 of 36, the cap. A new tool means updating this set and that
+    fills Phase 5.4's two slots: 36 of 36. ADR 0025 (docs/adr/0025-meeting-calendar.md, Phase 7
+    D-30) raised the cap to 37 for one read-only tool, `upcoming_meetings`: 37 of 37, the cap.
+    There is no MCP write tool for meetings or RSVPs. A new tool means updating this set and that
     budget on purpose (a new ADR)."""
     names = {t.name for t in await m.mcp.list_tools()}
     assert names == ALL_TOOLS
-    assert len(names) == 36
-    assert len(names) <= 36
+    assert len(names) == 37
+    assert len(names) <= 37
     assert not any("create_user" in n or "reset_password" in n for n in names)
 
 
