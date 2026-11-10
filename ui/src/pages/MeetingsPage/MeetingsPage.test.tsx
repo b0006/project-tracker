@@ -67,10 +67,14 @@ const occurrence = (over: Partial<MeetingOccurrence> = {}): MeetingOccurrence =>
 const fetchMock = vi.fn()
 const requests: { path: string; params: URLSearchParams }[] = []
 const listRequests = () => requests.filter((r) => r.path === '/meetings')
+const occurrenceRequests = () => requests.filter((r) => r.path.includes('/occurrences/'))
+// The answer to `GET /meetings/{id}/occurrences/{date}` (07-17's Drawer); null falls to the 404.
+let occurrenceAnswer: (path: string) => unknown = () => null
 
 beforeEach(() => {
   fetchMock.mockReset()
   requests.length = 0
+  occurrenceAnswer = () => null
   vi.stubGlobal('fetch', fetchMock)
   setAccessToken(freshToken())
 })
@@ -127,6 +131,8 @@ const renderPage = (
       const answer = await (typeof list === 'function' ? list(url.searchParams) : list)
       return answer instanceof Response ? answer : json(200, answer)
     }
+    const occ = req.method === 'GET' ? occurrenceAnswer(path) : null
+    if (occ) return json(200, occ)
     return json(404, { detail: 'nope', code: 'not_found' })
   })
   return render(
@@ -525,3 +531,82 @@ describe('MeetingsPage: the device zone hint (U47)', () => {
     expect(screen.queryByText(/Your device is set to/)).toBeNull()
   })
 })
+
+/** The detail of `occurrence()` for the Drawer. */
+const detailOf = (occ: MeetingOccurrence) => ({
+  ...occ,
+  agenda_md: '',
+  attendees: [],
+  audience: 'team',
+  cancelled_at: null,
+  cancelled_by: null,
+  organizer: { id: 1, name: 'Lead', username: 'lead', avatar_color: null },
+  revision: 1,
+  until_date: null,
+})
+
+describe('MeetingsPage: the occurrence Drawer (?occ, U10, U11)', () => {
+  const answerSync = () => {
+    occurrenceAnswer = (path) =>
+      path === '/meetings/3/occurrences/2026-11-12' ? detailOf(occurrence()) : null
+  }
+
+  it.each(['/meetings?occ=3:2026-11-12', '/meetings?view=agenda&occ=3%3A2026-11-12'])(
+    '%s opens the Drawer and asks for that occurrence',
+    async (entry) => {
+      freeze(WED)
+      answerSync()
+      renderPage(member('Europe/Moscow'), [occurrence()], entry)
+      const dialog = await screen.findByRole('dialog')
+      expect(await within(dialog).findByText('Organized by Lead')).toBeInTheDocument()
+      expect(occurrenceRequests().map((r) => r.path)).toEqual(['/meetings/3/occurrences/2026-11-12'])
+      expect(location()).toBe(`POP ${entry.slice('/meetings'.length)}`)
+    },
+  )
+
+  it.each(['12:2026-13-40', 'abc', '3:2026-02-30', '3:2026-11-12x', '1234567890123456789:2026-11-12'])(
+    'a malformed ?occ=%s is removed with replace and nothing is requested',
+    async (occ) => {
+      freeze(WED)
+      answerSync()
+      renderPage(member('Europe/Moscow'), [occurrence()], `/meetings?week=2026-11-09&occ=${occ}`)
+      await waitFor(() => expect(location()).toBe('REPLACE ?week=2026-11-09'))
+      await screen.findByRole('link', { name: 'Weekly sync' })
+      expect(occurrenceRequests()).toHaveLength(0)
+      expect(screen.queryByRole('dialog')).toBeNull()
+    },
+  )
+
+  it('closing a deep-linked Drawer replaces occ away and puts focus on the active tab', async () => {
+    freeze(WED)
+    answerSync()
+    renderPage(member('Europe/Moscow'), [occurrence()], '/meetings?week=2026-11-09&occ=3:2026-11-12')
+    const dialog = await screen.findByRole('dialog')
+    await within(dialog).findByText('Organized by Lead')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(location()).toBe('REPLACE ?week=2026-11-09'))
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Week' })))
+  })
+
+  it('closing a Drawer opened from a row goes back in history, and focus returns to the title link', async () => {
+    freeze(WED)
+    answerSync()
+    renderPage(member('Europe/Moscow'), [occurrence()], '/meetings?week=2026-11-09')
+    const link = await screen.findByRole('link', { name: 'Weekly sync' })
+    fireEvent.click(link)
+    const dialog = await screen.findByRole('dialog')
+    await within(dialog).findByText('Organized by Lead')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(location()).toBe('POP ?week=2026-11-09'))
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Weekly sync' })))
+  })
+
+  it('a 404 occurrence shows the Result in the Drawer; Back to meetings removes occ', async () => {
+    freeze(WED)
+    renderPage(member('Europe/Moscow'), [occurrence()], '/meetings?occ=3:2026-11-12')
+    expect(await screen.findByText("This meeting isn't available.")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Back to meetings' }))
+    await waitFor(() => expect(location()).toBe('REPLACE '))
+  })
+})
+
