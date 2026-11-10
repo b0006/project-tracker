@@ -867,6 +867,29 @@ async def test_a_skipped_move_restored_onto_another_call_is_refused(client, lead
     assert await _row(meeting, date(2026, 11, 12)) == ("skip", "2026-11-14T20:00", None)
 
 
+@pytest.mark.parametrize("first", ["move", "skip"])
+async def test_a_restore_onto_a_slot_another_call_took_is_refused(client, lead, login, first):
+    """R4 WR-01: 12 Nov is moved away (or skipped), then 19 Nov is moved onto 12 Nov 20:00;
+    restoring 12 Nov would put two calls at one start, so it is 422 `collision`, like the
+    PUT move-back, and the exception row stays."""
+    (lead_auth,) = await _auths(client, login, lead)
+    meeting = await _make(client, lead_auth)
+    away = (
+        {"action": "move", "start_local": "2026-11-14T20:00"}
+        if first == "move"
+        else {"action": "skip"}
+    )
+    assert (await _exception(client, lead_auth, meeting, "2026-11-12", away)).status_code == 200
+    onto = {"action": "move", "start_local": "2026-11-12T20:00"}
+    assert (await _exception(client, lead_auth, meeting, "2026-11-19", onto)).status_code == 200
+    r = await _call(client, "DELETE", lead_auth, _exception_path(meeting, "2026-11-12"))
+    assert r.status_code == 422, r.text
+    assert (r.json()["code"], r.json()["reason"]) == ("invalid_occurrence_move", "collision")
+    rows = (await _call(client, "GET", lead_auth, "/meetings", params=WINDOW)).json()
+    starts = [x["start"] for x in rows if x["status"] != "skipped"]
+    assert len(starts) == len(set(starts))
+
+
 async def test_restore_needs_an_exception_on_a_series_date(client, lead, login):
     (lead_auth,) = await _auths(client, login, lead)
     meeting = await _make(client, lead_auth)

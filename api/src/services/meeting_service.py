@@ -1396,6 +1396,12 @@ async def clear_exception(
             "occurrence_past",
             "The original time of this occurrence has passed, so it can't be restored.",
         )
+    if _collides(meeting, exceptions, day, occ.original_start):
+        # R4 WR-01: another occurrence was moved onto the original slot since; a restore must
+        # not put two calls at one start (the PUT move-back refuses the same case).
+        raise _invalid_move(
+            "Another occurrence of this meeting starts at that time.", MOVE_COLLISION
+        )
     was = row.action
     await db.delete(row)
     _record(
