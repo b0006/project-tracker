@@ -521,3 +521,37 @@ async def test_the_cursor_moves_only_past_a_ready_burst_and_changes_stay_untouch
             for c in (await db.execute(select(MeetingChange).order_by(MeetingChange.id))).scalars()
         ]
     assert after == before
+
+
+async def test_a_time_edit_undone_within_the_burst_notifies_nobody(lead, alice):
+    meeting_id = await _announced(lead)
+    mark = await _last_note_id()
+    await _edit(lead, meeting_id, T1, start_local="2026-11-12T19:00", duration_min=45)
+    await _edit(lead, meeting_id, T1 + timedelta(seconds=20), start_local="2026-11-12T20:00")
+    assert await _notify(T1 + timedelta(seconds=81)) == 0
+    assert await _since(mark) == []
+
+
+async def test_someone_invited_in_a_burst_that_also_moves_the_series_hears_only_created(
+    lead, alice, carol
+):
+    meeting_id = await _announced(lead, audience="selected", attendee_ids=[alice.id])
+    mark = await _last_note_id()
+    await _edit(
+        lead,
+        meeting_id,
+        T1,
+        attendee_ids=[alice.id, carol.id],
+        start_local="2026-11-12T19:00",
+    )
+    assert await _notify(T1 + timedelta(seconds=61)) == 2
+    assert sorted((n.user_id, n.reason) for n in await _since(mark)) == sorted(
+        [(alice.id, MEETING_CHANGED), (carol.id, MEETING_CREATED)]
+    )
+
+
+async def test_a_meeting_created_and_cancelled_within_the_debounce_is_never_announced(lead, alice):
+    meeting_id = await _create(lead, MONDAY)
+    await _cancel(lead, meeting_id, MONDAY + timedelta(seconds=30))
+    assert await _notify(MONDAY + timedelta(seconds=91)) == 0
+    assert await _notices() == []

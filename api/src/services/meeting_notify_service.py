@@ -25,7 +25,7 @@ call, nothing Telegram.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
@@ -36,7 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..core import recurrence
 from ..models import Meeting, MeetingChange, MeetingNotice, MeetingNotifyCursor
 from . import meeting_service, notification_service
-from .notification_service import MEETING_CREATED
+from .notification_service import MEETING_CANCELLED, MEETING_CHANGED, MEETING_CREATED
 
 # A meeting's burst of changes is turned into notices once its newest row is this old (D-20).
 CHANGE_DEBOUNCE = timedelta(seconds=60)
@@ -126,34 +126,36 @@ class _Planned:
     payload: dict[str, Any]
 
 
-async def _ready_bursts(db: AsyncSession, now: datetime) -> list[tuple[int, int]]:
-    """`(meeting_id, last change id)` of every meeting whose pending changes (above its cursor)
-    have been quiet for `CHANGE_DEBOUNCE`. One grouped query; nothing pending, nothing read."""
-    cursor = (
+async def _ready_bursts(db: AsyncSession, now: datetime) -> list[tuple[int, int, int]]:
+    """`(meeting_id, cursor, last change id)` of every meeting whose pending changes (above its
+    cursor) have been quiet for `CHANGE_DEBOUNCE` (Pitfall 5: the newest row's age decides).
+    One grouped query; with nothing pending it returns nothing and nothing else is read."""
+    cursor = func.coalesce(
         select(MeetingNotifyCursor.last_change_id)
         .where(MeetingNotifyCursor.meeting_id == MeetingChange.meeting_id)
-        .scalar_subquery()
+        .scalar_subquery(),
+        0,
     )
     rows = await db.execute(
         select(
             MeetingChange.meeting_id,
+            func.max(cursor),
             func.max(MeetingChange.id),
             func.max(MeetingChange.created_at),
         )
-        .where(MeetingChange.id > func.coalesce(cursor, 0))
+        .where(MeetingChange.id > cursor)
         .group_by(MeetingChange.meeting_id)
         .order_by(MeetingChange.meeting_id)
     )
-    ready: list[tuple[int, int]] = []
-    for meeting_id, last_id, newest in rows:
-        # max() over a UTCDateTime column comes back as SQLite text, not through the type.
-        newest_at = _as_utc(newest)
-        if newest_at <= now - CHANGE_DEBOUNCE:
-            ready.append((meeting_id, last_id))
-    return ready
+    return [
+        (meeting_id, cursor_id, last_id)
+        for meeting_id, cursor_id, last_id, newest in rows
+        if _as_utc(newest) <= now - CHANGE_DEBOUNCE
+    ]
 
 
 def _as_utc(value: datetime | str) -> datetime:
+    """`max()` over the timestamp column, defensively: SQLite may hand back the stored text."""
     if isinstance(value, str):
         value = datetime.fromisoformat(value)
     return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
@@ -172,17 +174,6 @@ async def _burst_rows(
         .order_by(MeetingChange.id)
     )
     return list(rows.scalars())
-
-
-async def _cursor_of(db: AsyncSession, meeting_id: int) -> int:
-    value = (
-        await db.execute(
-            select(MeetingNotifyCursor.last_change_id).where(
-                MeetingNotifyCursor.meeting_id == meeting_id
-            )
-        )
-    ).scalar_one_or_none()
-    return value or 0
 
 
 async def _advance(db: AsyncSession, meeting_id: int, last_id: int) -> None:
@@ -224,31 +215,221 @@ def _payload(
     }
 
 
+# The `edit` fields that move the series in time (D-20). Title, agenda, call link, duration,
+# end date and doc page edits notify nobody.
+_TIME_FIELDS = ("start_local", "tz", "recurrence")
+_PEOPLE_FIELDS = ("audience", "attendee_ids")
+_OCCURRENCE_KINDS = ("move", "skip", "restore")
+
+
+def _fields(row: MeetingChange) -> dict[str, list[Any]]:
+    return row.payload_json.get("fields", {}) if row.kind == "edit" else {}
+
+
+def _first_before(rows: list[MeetingChange], name: str) -> tuple[bool, Any]:
+    """The value of `name` before the burst: the `before` half of the first edit that changed
+    it. `(False, None)` when no edit of the burst touched it."""
+    for row in rows:
+        pair = _fields(row).get(name)
+        if pair is not None:
+            return True, pair[0]
+    return False, None
+
+
+def _instant(raw: str) -> datetime:
+    return datetime.fromisoformat(raw.replace("Z", "+00:00")).astimezone(UTC)
+
+
+def _rule_before(meeting: Meeting, edits: list[MeetingChange]) -> recurrence.SeriesRule:
+    """The series' time as it stood before the burst (start, zone and rhythm only)."""
+    current = meeting_service.rule_of(meeting)
+    values: dict[str, Any] = {}
+    for name in _TIME_FIELDS:
+        changed, before = _first_before(edits, name)
+        if changed:
+            values[name] = recurrence.parse_local(before) if name == "start_local" else before
+    return replace(current, **values)
+
+
+def _people_diff(
+    meeting: Meeting,
+    edits: list[MeetingChange],
+    *,
+    attendees: set[int],
+    roster: set[int],
+) -> tuple[set[int], set[int], list[MeetingChange]]:
+    """Who the burst's attendee edits invited and who they took off (D-25, A19): the audience
+    before the first such edit against the audience now. A `team` audience is every active
+    non-system user at run time."""
+    rows = [r for r in edits if any(name in _fields(r) for name in _PEOPLE_FIELDS)]
+    if not rows:
+        return set(), set(), []
+    changed, audience = _first_before(rows, "audience")
+    if not changed:
+        audience = meeting.audience
+    changed, listed = _first_before(rows, "attendee_ids")
+    if not changed:
+        listed = attendees if meeting.audience == "selected" else ()
+    before = set(roster) if audience == "team" else set(listed) & roster
+    return attendees - before, before - attendees, rows
+
+
+def _occurrence_notice(
+    rule: recurrence.SeriesRule,
+    exceptions: list[recurrence.ExceptionRule],
+    day: date,
+    rows: list[MeetingChange],
+    now: datetime,
+) -> tuple[str, datetime, datetime | None] | None:
+    """`(kind, start, old_start)` for one occurrence's moves, skips and restores in a burst, from
+    its state before the burst (the first row) and now: skipped now → `meeting_cancelled`;
+    happening at another time, or again after a skip → `meeting_changed`; the same as before
+    (moved and moved back in one burst), over, or no longer a series date → nothing."""
+    first, last = rows[0].payload_json, rows[-1]
+    before_start = _instant(first["from_start"])
+    before_skipped = rows[0].kind == "restore" and first.get("was") == "skip"
+    occ = recurrence.occurrence_on(rule, exceptions, day)
+    if occ is None:
+        return None
+    if occ.status == "skipped":
+        if before_skipped or last.kind != "skip":
+            return None
+        start = _instant(last.payload_json["from_start"])
+        minutes = last.payload_json.get("duration_min") or rule.duration_min
+        if start + timedelta(minutes=minutes) <= now:
+            return None
+        return MEETING_CANCELLED, start, None
+    if occ.end <= now or (not before_skipped and occ.start == before_start):
+        return None
+    return MEETING_CHANGED, occ.start, None if before_skipped else before_start
+
+
 def _plan_burst(
     meeting: Meeting,
     rows: list[MeetingChange],
     *,
     attendees: set[int],
+    roster: set[int],
     exceptions: list[recurrence.ExceptionRule],
     now: datetime,
 ) -> list[_Planned]:
-    """The notices one ready burst asks for (D-20, D-25)."""
+    """The notices one ready burst asks for (D-20, D-25, A4, A19): a cancel wins the burst; a
+    create is one `meeting_created` of the final state; otherwise a series time edit, each
+    occurrence's last move / skip / restore and the attendee edits. At most one notice per
+    recipient per kind and occurrence; the variant is `c<id of the row that decided it>`; the
+    actors of the deciding rows are never told."""
     rule = meeting_service.rule_of(meeting)
-    variant = f"c{rows[-1].id}"
-    if any(r.kind == "create" for r in rows):
-        # Created (and maybe edited) within the debounce: one notice of the final state.
-        actors = {r.actor_id for r in rows if r.kind in ("create", "edit")}
-        nxt = _next_occurrence(rule, exceptions, now)
+    nxt = _next_occurrence(rule, exceptions, now)
+
+    def to(
+        users: set[int], kind: str, occ_date: date, decided: MeetingChange, payload: dict[str, Any]
+    ) -> list[_Planned]:
+        return [_Planned(u, kind, occ_date, f"c{decided.id}", payload) for u in sorted(users)]
+
+    def actors(of: list[MeetingChange]) -> set[int | None]:
+        return {r.actor_id for r in of}
+
+    cancels = [r for r in rows if r.kind == "cancel"]
+    creates = [r for r in rows if r.kind == "create"]
+    edits = [r for r in rows if r.kind == "edit"]
+    if cancels:
+        # A series created and cancelled within one burst was never announced: nothing.
+        if creates or nxt is None:
+            return []
+        payload = _payload(
+            meeting, scope="series", occurrence_date=nxt.occurrence_date, start=nxt.start
+        )
+        return to(
+            attendees - actors(cancels),
+            MEETING_CANCELLED,
+            nxt.occurrence_date,
+            cancels[-1],
+            payload,
+        )
+    if creates:
         if nxt is None:
             return []
         payload = _payload(
             meeting, scope="series", occurrence_date=nxt.occurrence_date, start=nxt.start
         )
-        return [
-            _Planned(uid, MEETING_CREATED, nxt.occurrence_date, variant, payload)
-            for uid in sorted(attendees - actors)
+        decided = creates + edits
+        return to(
+            attendees - actors(decided), MEETING_CREATED, nxt.occurrence_date, rows[-1], payload
+        )
+
+    added, removed, people = _people_diff(meeting, edits, attendees=attendees, roster=roster)
+    told = attendees - added  # the newly invited hear `meeting_created` instead
+    planned: list[_Planned] = []
+
+    timed = [r for r in edits if any(name in _fields(r) for name in _TIME_FIELDS)]
+    if timed and nxt is not None:
+        old_rule = _rule_before(meeting, edits)
+        if old_rule != rule:  # edited and edited back within the burst: nothing
+            old = _next_occurrence(old_rule, exceptions, now)
+            payload = _payload(
+                meeting,
+                scope="series",
+                occurrence_date=nxt.occurrence_date,
+                start=nxt.start,
+                old_start=old.start if old else None,
+            )
+            planned += to(
+                told - actors(timed), MEETING_CHANGED, nxt.occurrence_date, timed[-1], payload
+            )
+
+    by_day: dict[date, list[MeetingChange]] = {}
+    for r in rows:
+        if r.kind in _OCCURRENCE_KINDS and r.occurrence_date is not None:
+            by_day.setdefault(r.occurrence_date, []).append(r)
+    for day, day_rows in sorted(by_day.items()):
+        found = _occurrence_notice(rule, exceptions, day, day_rows, now)
+        if found is None:
+            continue
+        kind, start, old_start = found
+        payload = _payload(
+            meeting, scope="occurrence", occurrence_date=day, start=start, old_start=old_start
+        )
+        planned += to(told - actors(day_rows), kind, day, day_rows[-1], payload)
+
+    if added and nxt is not None:
+        payload = _payload(
+            meeting, scope="series", occurrence_date=nxt.occurrence_date, start=nxt.start
+        )
+        planned += to(
+            added - actors(people), MEETING_CREATED, nxt.occurrence_date, people[-1], payload
+        )
+    if removed:
+        # One notice per removed person for what they lose in the next 14 days (A19).
+        lost = [
+            occ
+            for occ in recurrence.expand(rule, exceptions, start=now, end=now + REMOVED_HORIZON)
+            if occ.end > now
         ]
-    return []
+        if lost:
+            payload = _payload(
+                meeting,
+                scope="removed",
+                occurrence_date=lost[0].occurrence_date,
+                start=lost[0].start,
+                lost_dates=[occ.occurrence_date.isoformat() for occ in lost],
+            )
+            planned += to(
+                removed - actors(people),
+                MEETING_CANCELLED,
+                lost[0].occurrence_date,
+                people[-1],
+                payload,
+            )
+
+    # One notice per recipient per kind and occurrence: the first planned one wins.
+    seen: set[tuple[int, str, date]] = set()
+    unique: list[_Planned] = []
+    for p in planned:
+        key = (p.user_id, p.kind, p.occurrence_date)
+        if key not in seen:
+            seen.add(key)
+            unique.append(p)
+    return unique
 
 
 async def change_notices(db: AsyncSession, *, now: datetime) -> int:
@@ -257,20 +438,22 @@ async def change_notices(db: AsyncSession, *, now: datetime) -> int:
     ready = await _ready_bursts(db, now)
     if not ready:
         return 0
-    ids = [meeting_id for meeting_id, _ in ready]
+    ids = [meeting_id for meeting_id, _, _ in ready]
     meetings = {
         m.id: m for m in (await db.execute(select(Meeting).where(Meeting.id.in_(ids)))).scalars()
     }
     attendees = await meeting_service.current_attendees(db, list(meetings.values()))
+    roster = await meeting_service.roster_ids(db)
     exceptions = await meeting_service.exception_rules(db, ids)
     written = 0
-    for meeting_id, last_id in ready:
+    for meeting_id, cursor_id, last_id in ready:
         meeting = meetings[meeting_id]
-        rows = await _burst_rows(db, meeting_id, await _cursor_of(db, meeting_id), last_id)
+        rows = await _burst_rows(db, meeting_id, cursor_id, last_id)
         planned = _plan_burst(
             meeting,
             rows,
             attendees=attendees.get(meeting_id, set()),
+            roster=roster,
             exceptions=exceptions.get(meeting_id, []),
             now=now,
         )
