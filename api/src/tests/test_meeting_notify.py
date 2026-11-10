@@ -831,12 +831,18 @@ async def test_prune_drops_old_minute_runs_and_old_ledger_rows_only(lead, alice)
                     finished_at=at,
                 )
             )
-        for variant, age in (("old", timedelta(days=31)), ("new", timedelta(days=29))):
+        long_ago = (now - timedelta(days=31)).date()
+        for variant, age, day in (
+            ("old", timedelta(days=31), long_ago),
+            ("new", timedelta(days=29), long_ago),
+            # R1 IN-02: an old row for an occurrence still ahead (a can't alert) is kept.
+            ("ahead", timedelta(days=31), NOV_12),
+        ):
             db.add(
                 MeetingNotice(
                     user_id=alice.id,
                     meeting_id=meeting_id,
-                    occurrence_date=NOV_12,
+                    occurrence_date=day,
                     kind=MEETING_CREATED,
                     variant=variant,
                     created_at=now - age,
@@ -856,4 +862,4 @@ async def test_prune_drops_old_minute_runs_and_old_ledger_rows_only(lead, alice)
             "meeting_notify-1",
         ]
         variants = await db.execute(select(MeetingNotice.variant))
-        assert list(variants.scalars()) == ["new"]
+        assert sorted(variants.scalars()) == ["ahead", "new"]

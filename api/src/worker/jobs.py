@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -123,7 +123,8 @@ async def prune(db: AsyncSession, *, now: datetime) -> None:
     or a lease to expire), and `telegram_state` is never touched.
 
     Phase 7 (D-20, A18): also `meeting_notify` runs started more than 2 days ago (every other
-    job keeps the 180-day rule) and `meeting_notices` ledger rows created more than 30 days ago."""
+    job keeps the 180-day rule) and `meeting_notices` ledger rows created more than 30 days ago
+    whose occurrence date is more than 30 days past (R1 IN-02)."""
     await db.execute(
         delete(GithubDelivery).where(
             GithubDelivery.status.in_(("done", "ignored")),
@@ -137,7 +138,14 @@ async def prune(db: AsyncSession, *, now: datetime) -> None:
             ScheduledRun.started_at < now - NOTIFY_RUN_RETENTION,
         )
     )
-    await db.execute(delete(MeetingNotice).where(MeetingNotice.created_at < now - NOTICE_RETENTION))
+    # R1 IN-02: by the occurrence date too, so a `cant:<user id>` alert for an occurrence months
+    # ahead keeps its "once per person and occurrence" row until the occurrence is long over.
+    await db.execute(
+        delete(MeetingNotice).where(
+            MeetingNotice.created_at < now - NOTICE_RETENTION,
+            MeetingNotice.occurrence_date < (now - NOTICE_RETENTION).astimezone(UTC).date(),
+        )
+    )
     await db.execute(delete(AuthLink).where(AuthLink.created_at < now - LINK_RETENTION))
     await db.execute(
         delete(OutboundEmail).where(
