@@ -30,6 +30,7 @@ export const RoutePaths = {
   phase: '/roadmap/:num',
   tz: '/tz',
   daily: '/daily',
+  meetings: '/meetings',
 } as const
 
 export const getRouteRoot = () => RoutePaths.root
@@ -65,8 +66,9 @@ export const getRouteUsers = () => RoutePaths.users
 // The lead's GitHub status page (UI-SPEC U23); members get the RequireLead 403 in place.
 export const getRouteGitHub = () => RoutePaths.github
 // `password` jumps to the Change password card (the link-session banner, UI-SPEC Contract 1);
-// `telegram` to the Telegram card (the team chat modal, Phase 6 UI-SPEC Contract 2).
-export const getRouteSettings = (section?: 'password' | 'telegram') =>
+// `telegram` to the Telegram card (the team chat modal, Phase 6 UI-SPEC Contract 2); `timezone` to
+// the Profile card's zone field and `meetings` to the Meetings card (Phase 7 UI-SPEC Contract 1).
+export const getRouteSettings = (section?: 'password' | 'telegram' | 'timezone' | 'meetings') =>
   section ? `${RoutePaths.settings}#${section}` : RoutePaths.settings
 export const getRouteHealth = () => RoutePaths.health
 // The roadmap overview (D-11), for everyone.
@@ -83,6 +85,21 @@ export const getRouteDaily = (opts: { day?: string; user?: string | number } = {
   if (opts.user !== undefined && opts.user !== '') params.set('user', String(opts.user))
   const query = params.toString()
   return `${RoutePaths.daily}${query ? `?${query}` : ''}`
+}
+
+// The meetings page (D-17; Phase 7 UI-SPEC Contract 1): the Week tab (no `view`) or the Agenda
+// (`view=agenda`), the Monday of the shown week (`week` = YYYY-MM-DD) and the open occurrence
+// (`occ` = `<meeting_id>:<YYYY-MM-DD>`). Built through URLSearchParams, so a value can never add
+// parameters; MeetingsPage still validates every param it reads (U10).
+export const getRouteMeetings = (
+  opts: { view?: 'agenda'; week?: string; occ?: string } = {},
+) => {
+  const params = new URLSearchParams()
+  if (opts.view === 'agenda') params.set('view', 'agenda')
+  if (opts.week) params.set('week', opts.week)
+  if (opts.occ) params.set('occ', opts.occ)
+  const query = params.toString()
+  return `${RoutePaths.meetings}${query ? `?${query}` : ''}`
 }
 
 // The ТЗ coverage page (05.3, D-13), for everyone, with its URL state: the scope (`all`; absent =

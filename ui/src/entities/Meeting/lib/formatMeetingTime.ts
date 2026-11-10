@@ -1,0 +1,219 @@
+import { wallParts, zoneLabel, zoneOffsetMinutes, type WallParts } from '@/shared/lib/timeZone'
+
+/**
+ * The meeting time display rule and its date helpers (D-07; Phase 7 UI-SPEC "Time display rule",
+ * U3, U5, U6). Pure, `Intl` only (through `shared/lib/timeZone`): every zone goes through
+ * `safeZone` there, so a zone this browser does not know falls back to the browser's zone and
+ * nothing throws in render. Nothing here reads the host zone on its own: callers pass the viewer's
+ * zone (`me.timezone`) and the organizer's (`occurrence.tz`).
+ */
+
+const DAY_MS = 86_400_000
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const
+
+type Instant = string | number | Date
+
+const toMs = (at: Instant): number =>
+  at instanceof Date ? at.getTime() : typeof at === 'number' ? at : Date.parse(at)
+
+/** The kind tag text (UI-SPEC "Meeting row"): `one_on_one` is `1:1`, the others capitalised. */
+export const KIND_LABELS: Readonly<Record<string, string>> = {
+  intro: 'Intro',
+  sync: 'Sync',
+  retro: 'Retro',
+  demo: 'Demo',
+  rehearsal: 'Rehearsal',
+  one_on_one: '1:1',
+  other: 'Other',
+}
+
+/** The kind's label; an unknown kind from a newer server reads as itself, capitalised. */
+export const kindLabel = (kind: string): string =>
+  KIND_LABELS[kind] ?? (kind ? kind.charAt(0).toUpperCase() + kind.slice(1) : '')
+
+/** True for a strict `YYYY-MM-DD` that is a real calendar date. */
+export const isDayKey = (value: string | null | undefined): value is string => {
+  if (!value || !DAY_RE.test(value)) return false
+  const [y, m, d] = value.split('-').map(Number)
+  const at = new Date(Date.UTC(y, m - 1, d))
+  return at.getUTCFullYear() === y && at.getUTCMonth() === m - 1 && at.getUTCDate() === d
+}
+
+const keyParts = (key: string) => {
+  const [y, m, d] = key.split('-').map(Number)
+  return { y, m, d }
+}
+
+/** `key` plus `days` calendar days (`2026-11-09` + 7 → `2026-11-16`), zone-free. */
+export const shiftDayKey = (key: string, days: number): string => {
+  const { y, m, d } = keyParts(key)
+  return new Date(Date.UTC(y, m - 1, d) + days * DAY_MS).toISOString().slice(0, 10)
+}
+
+/** The weekday of a day key, `0` = Sunday. */
+const weekdayOf = (key: string): number => {
+  const { y, m, d } = keyParts(key)
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay()
+}
+
+/** The viewer's calendar day (`YYYY-MM-DD`) at `at` in `zone`. */
+export const dayKeyOf = (at: Instant, zone: string | null | undefined): string =>
+  wallParts(toMs(at), zone).date
+
+/**
+ * `Thu 12 Nov` for a day key, plus ` 2027` when its year is not `currentYear` (U6). The weekday
+ * and month names are fixed English, never ICU's.
+ */
+export const formatDayKey = (key: string, currentYear?: number): string => {
+  const { y, m, d } = keyParts(key)
+  const base = `${WEEKDAYS[weekdayOf(key)]} ${d} ${MONTHS[m - 1]}`
+  return currentYear === undefined || y === currentYear ? base : `${base} ${y}`
+}
+
+/**
+ * The meeting date of an instant in `zone`: `Thu 12 Nov`, plus ` 2027` when the year differs from
+ * the viewer's current year (at `now` in the same zone).
+ */
+export const formatMeetingDate = (at: Instant, zone: string | null | undefined, now: Instant): string =>
+  formatDayKey(dayKeyOf(at, zone), wallParts(toMs(now), zone).year)
+
+/** `15 min`, `45 min`, `1 h`, `1 h 30 min`, `8 h`. */
+export const formatDuration = (minutes: number): string => {
+  const total = Math.max(0, Math.round(minutes))
+  const h = Math.floor(total / 60)
+  const m = total % 60
+  if (h === 0) return `${m} min`
+  return m === 0 ? `${h} h` : `${h} h ${m} min`
+}
+
+export interface MeetingTimeOptions {
+  /** The viewer's effective zone (`me.timezone`). */
+  viewerZone: string | null | undefined
+  /** The organizer's zone (`occurrence.tz`). */
+  organizerZone: string | null | undefined
+  /** The end, for `range`. */
+  endIso?: string
+  /** Put the end on the viewer side (`22:00–23:00`), rule 7. */
+  range?: boolean
+  /** Show the viewer's weekday in cases 2 and 3 (default true); case 4 always keeps both, rule 5. */
+  weekday?: boolean
+  /** `Today` / `Tomorrow` instead of the viewer's weekday when it applies, rule 6. Needs `now`. */
+  relative?: boolean
+  /** The current instant, for `relative`. */
+  now?: Instant
+}
+
+export interface MeetingTime {
+  /** The viewer side as one string: `Thu 22:00 (your time)`, or `Thu 20:00` with no hint. */
+  viewer: string
+  /** The viewer's time alone (`22:00–23:00`, `Fri 03:00`), the part a row sets in 600. */
+  when: string
+  /** The organizer side (`20:00 MSK`, `Thu 20:00 MSK`), `null` when both wall clocks agree. */
+  hint: string | null
+}
+
+/**
+ * The time display rule (D-07, UI-SPEC rules 1-8). Compares the viewer's and the organizer's wall
+ * date and time (U5: two zones with the same offset show no hint):
+ * - same wall clock: only the viewer side, `Thu 20:00`;
+ * - same date, other time: `Thu 22:00 (your time)` with the hint `20:00 MSK`;
+ * - other date: the weekday on both sides, `Fri 03:00 (your time)` with `Thu 20:00 MSK`.
+ * `weekday: false` drops the viewer's weekday in the first two cases only; `relative` says
+ * `Today` / `Tomorrow` (in the viewer's zone) instead of the viewer's weekday; `range` puts the
+ * end on the viewer side only. Join `viewer` and `hint` with ` · `.
+ */
+export const formatMeetingTime = (startIso: string, opts: MeetingTimeOptions): MeetingTime => {
+  const start = toMs(startIso)
+  const v = wallParts(start, opts.viewerZone)
+  const o = wallParts(start, opts.organizerZone)
+  const sameDate = v.date === o.date
+  const sameClock = sameDate && v.time === o.time
+
+  let time = v.time
+  if (opts.range && opts.endIso) time = `${v.time}–${wallParts(toMs(opts.endIso), opts.viewerZone).time}`
+
+  const word = dayWord(v, opts)
+  const showWord = !sameDate || opts.weekday !== false || (opts.relative && word !== v.weekday)
+  const when = showWord ? `${word} ${time}` : time
+
+  if (sameClock) return { viewer: when, when, hint: null }
+  const label = zoneLabel(opts.organizerZone, start)
+  const hint = sameDate ? `${o.time} ${label}` : `${o.weekday} ${o.time} ${label}`
+  return { viewer: `${when} (your time)`, when, hint }
+}
+
+/** The viewer's day word: `Today` / `Tomorrow` under `relative`, else the weekday. */
+const dayWord = (v: WallParts, opts: MeetingTimeOptions): string => {
+  if (!opts.relative || opts.now === undefined) return v.weekday
+  const today = dayKeyOf(opts.now, opts.viewerZone)
+  if (v.date === today) return 'Today'
+  if (v.date === shiftDayKey(today, 1)) return 'Tomorrow'
+  return v.weekday
+}
+
+/** `viewer · hint`, or `viewer` alone: the plain-text form of a time line (aria labels, tests). */
+export const meetingTimeText = (t: MeetingTime): string => (t.hint ? `${t.viewer} · ${t.hint}` : t.viewer)
+
+/**
+ * The UTC instant of 00:00 on the day `key` in `zone` (the first valid minute when a DST gap
+ * swallows midnight). Two passes over the zone's offset, so a change during that day is caught.
+ */
+export const zonedMidnight = (key: string, zone: string | null | undefined): number => {
+  const { y, m, d } = keyParts(key)
+  const guess = Date.UTC(y, m - 1, d)
+  const first = guess - zoneOffsetMinutes(zone, guess) * 60_000
+  const second = guess - zoneOffsetMinutes(zone, first) * 60_000
+  return second
+}
+
+/**
+ * The Monday (`YYYY-MM-DD`) of the week holding `date`: a day key as is, an instant as its day in
+ * `zone` (the viewer's). ISO weeks: Monday first, Sunday last.
+ */
+export const mondayOf = (date: Instant, zone: string | null | undefined): string => {
+  const key = typeof date === 'string' && DAY_RE.test(date) ? date : dayKeyOf(date, zone)
+  const back = (weekdayOf(key) + 6) % 7
+  return shiftDayKey(key, -back)
+}
+
+export interface IsoRange {
+  from: string
+  to: string
+}
+
+/** The week query (Contract 2): Monday 00:00 → next Monday 00:00 in `zone`, as UTC ISO. */
+export const weekRange = (monday: string, zone: string | null | undefined): IsoRange => ({
+  from: new Date(zonedMidnight(monday, zone)).toISOString(),
+  to: new Date(zonedMidnight(shiftDayKey(monday, 7), zone)).toISOString(),
+})
+
+/** The number of days the Agenda covers from today (U20). */
+export const AGENDA_DAYS = 30
+
+/** The Agenda query (Contract 2): today 00:00 in `zone` → 30 days later, as UTC ISO. */
+export const agendaRange = (now: Instant, zone: string | null | undefined): IsoRange => {
+  const today = dayKeyOf(now, zone)
+  return {
+    from: new Date(zonedMidnight(today, zone)).toISOString(),
+    to: new Date(zonedMidnight(shiftDayKey(today, AGENDA_DAYS), zone)).toISOString(),
+  }
+}
+
+/**
+ * The week label (UI-SPEC "Week tab"): `9–15 Nov`, `30 Nov – 6 Dec`, and the year on both ends
+ * when the week spans years or is not in `currentYear` (`28 Dec 2026 – 3 Jan 2027`).
+ */
+export const formatWeekLabel = (monday: string, currentYear: number): string => {
+  const sunday = shiftDayKey(monday, 6)
+  const a = keyParts(monday)
+  const b = keyParts(sunday)
+  const withYear = a.y !== b.y || a.y !== currentYear
+  if (a.m === b.m && a.y === b.y) {
+    return `${a.d}–${b.d} ${MONTHS[b.m - 1]}${withYear ? ` ${b.y}` : ''}`
+  }
+  const end = (p: { y: number; m: number; d: number }) =>
+    `${p.d} ${MONTHS[p.m - 1]}${withYear ? ` ${p.y}` : ''}`
+  return `${end(a)} – ${end(b)}`
+}

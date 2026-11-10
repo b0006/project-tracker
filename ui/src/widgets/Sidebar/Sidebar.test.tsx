@@ -72,15 +72,17 @@ describe('Sidebar', () => {
     expect(item).toHaveClass('ant-menu-item-selected')
   })
 
-  it('shows My work (HomeOutlined), Team (TeamOutlined), Daily (CarryOutOutlined) then Report (FileTextOutlined) at the top', () => {
+  it('shows My work (HomeOutlined), Team (TeamOutlined), Daily (CarryOutOutlined), Meetings (CalendarOutlined) then Report (FileTextOutlined) at the top', () => {
     renderAs('member')
-    const [home, team, daily, report] = screen.getAllByRole('menuitem')
+    const [home, team, daily, meetings, report] = screen.getAllByRole('menuitem')
     expect(home).toHaveTextContent('My work')
     expect(home.querySelector('.anticon-home')).not.toBeNull()
     expect(team).toHaveTextContent('Team')
     expect(team.querySelector('.anticon-team')).not.toBeNull()
     expect(daily).toHaveTextContent('Daily')
     expect(daily.querySelector('.anticon-carry-out')).not.toBeNull()
+    expect(meetings).toHaveTextContent('Meetings')
+    expect(meetings.querySelector('.anticon-calendar')).not.toBeNull()
     expect(report).toHaveTextContent('Report')
     expect(report.querySelector('.anticon-file-text')).not.toBeNull()
   })
@@ -136,13 +138,14 @@ describe('Sidebar', () => {
     expect(selected).toHaveLength(1)
   })
 
-  it('orders the whole menu for a lead: Daily right after Team (UI-SPEC U2)', () => {
+  it('orders the whole menu for a lead: Daily right after Team (UI-SPEC U2), Meetings right after Daily (U48)', () => {
     renderAs('lead')
     const labels = screen.getAllByRole('menuitem').map((el) => el.textContent)
     expect(labels).toEqual([
       'My work',
       'Team',
       'Daily',
+      'Meetings',
       'Report',
       'Board',
       'Cycles',
@@ -159,13 +162,14 @@ describe('Sidebar', () => {
     ])
   })
 
-  it('orders the whole menu for a member: Daily after Team; Roadmap, ТЗ and Docs follow Archive, no lead items', () => {
+  it('orders the whole menu for a member: Daily after Team, Meetings after Daily; Roadmap, ТЗ and Docs follow Archive, no lead items', () => {
     renderAs('member')
     const labels = screen.getAllByRole('menuitem').map((el) => el.textContent)
     expect(labels).toEqual([
       'My work',
       'Team',
       'Daily',
+      'Meetings',
       'Report',
       'Board',
       'Cycles',
@@ -208,6 +212,26 @@ describe('Sidebar', () => {
     const daily = screen.getAllByRole('menuitem').find((el) => el.textContent === 'Daily')
     fireEvent.click(daily!)
     expect(screen.getByLabelText('location')).toHaveTextContent('/daily')
+  })
+
+  it.each(['/meetings', '/meetings?view=agenda', '/meetings?week=2026-11-16', '/meetings?occ=3:2026-11-12'])(
+    'lights Meetings (CalendarOutlined) on %s, and only Meetings',
+    (path) => {
+      renderAs('member', path)
+      const items = screen.getAllByRole('menuitem')
+      const meetings = items.find((el) => el.textContent === 'Meetings')
+      expect(meetings).toHaveClass('ant-menu-item-selected')
+      expect(meetings?.querySelector('.anticon-calendar')).not.toBeNull()
+      const selected = items.filter((el) => el.classList.contains('ant-menu-item-selected'))
+      expect(selected).toHaveLength(1)
+    },
+  )
+
+  it('goes to /meetings from the Meetings item', () => {
+    renderAs('member', '/daily')
+    const meetings = screen.getAllByRole('menuitem').find((el) => el.textContent === 'Meetings')
+    fireEvent.click(meetings!)
+    expect(screen.getByLabelText('location')).toHaveTextContent('/meetings')
   })
 
   it.each(['/roadmap', '/roadmap/5.2'])('lights Roadmap (NodeIndexOutlined) on %s', (path) => {

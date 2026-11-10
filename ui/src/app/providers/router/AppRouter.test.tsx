@@ -155,6 +155,7 @@ const renderRoute = (role: 'lead' | 'member', url = '/github') => {
     if (path === '/roadmap') return json(200, emptyRoadmap)
     if (path === '/daily/me') return json(200, emptyDaily)
     if (path === '/tz') return json(200, emptyTz)
+    if (path === '/meetings') return json(200, [])
     return json(404, { detail: 'nope', code: 'not_found' })
   })
   render(
@@ -383,6 +384,17 @@ describe('AppRouter: /daily route', () => {
     expect(screen.queryByText('Leads only')).toBeNull()
     expect(shell.renders).toBeGreaterThan(0)
     await waitFor(() => expect(requests).toContain('/daily/me'))
+  })
+})
+
+describe('AppRouter: /meetings route', () => {
+  it('loads the lazy Meetings page for a member, inside the shell, with no lead gate', async () => {
+    renderRoute('member', '/meetings')
+    expect(await screen.findByRole('heading', { level: 3, name: 'Meetings' })).toBeInTheDocument()
+    expect(screen.queryByText('Leads only')).toBeNull()
+    expect(shell.renders).toBeGreaterThan(0)
+    expect(await screen.findByText('No meetings this week.')).toBeInTheDocument()
+    expect(requests).toContain('/meetings')
   })
 })
 

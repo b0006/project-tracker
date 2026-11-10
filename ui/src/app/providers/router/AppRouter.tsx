@@ -32,6 +32,7 @@ import {
   getRouteChangePassword,
   getRouteCycles,
   getRouteDaily,
+  getRouteMeetings,
   getRouteDashboard,
   getRouteDocs,
   getRouteGitHub,
@@ -72,6 +73,10 @@ const PhasePage = lazyWithRetry(() =>
 // The async daily (05.4-09): its own chunk, loaded on the first visit to /daily.
 const DailyPage = lazyWithRetry(() =>
   import('@/pages/DailyPage').then((m) => ({ default: m.DailyPage })),
+)
+// The meetings page (07-16, D-17): its own chunk, loaded on the first visit to /meetings.
+const MeetingsPage = lazyWithRetry(() =>
+  import('@/pages/MeetingsPage').then((m) => ({ default: m.MeetingsPage })),
 )
 // The ТЗ coverage page (05.3-04): its own chunk, loaded on the first visit, for everyone.
 const TzPage = lazyWithRetry(() => import('@/pages/TzPage').then((m) => ({ default: m.TzPage })))
@@ -123,6 +128,15 @@ export const AppRouter = () => (
         element={
           <PageFallback>
             <DailyPage />
+          </PageFallback>
+        }
+      />
+      {/* For everyone: the team's meetings in the viewer's own zone (D-17). */}
+      <Route
+        path={getRouteMeetings()}
+        element={
+          <PageFallback>
+            <MeetingsPage />
           </PageFallback>
         }
       />
