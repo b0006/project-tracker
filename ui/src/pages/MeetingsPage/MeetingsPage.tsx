@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useSelector } from 'react-redux'
 import { Alert, Button, Flex, Grid, Skeleton, Tabs, Typography } from 'antd'
-import { CloseOutlined, GlobalOutlined } from '@ant-design/icons'
+import { CloseOutlined, GlobalOutlined, PlusOutlined } from '@ant-design/icons'
 import { useMinuteClock } from '@/entities/Daily'
 import {
   agendaRange,
@@ -15,6 +15,7 @@ import {
   type MeetingOccurrence,
 } from '@/entities/Meeting'
 import { selectIsLead, selectUser } from '@/entities/User'
+import { MeetingFormDrawer } from '@/features/EditMeeting'
 import { answerView, MeetingAnswer } from '@/features/RsvpMeeting'
 import { AgendaList, WeekList, WeekNavigator } from '@/widgets/MeetingList'
 import { OccurrenceDrawer, type OccurrenceKey } from '@/widgets/OccurrenceDrawer'
@@ -34,6 +35,10 @@ const MEMBER_EMPTY = 'When the lead plans a meeting, it shows up here with its t
 const LEAD_EMPTY = "Plan the team's sync, retro or a 1:1, and everyone sees it in their own time zone."
 
 type View = 'week' | 'agenda'
+
+/** The lead's meeting form: closed, a new meeting, or an edit of one series. */
+type OpenForm = { open: true; mode: 'create' } | { open: true; mode: 'edit'; meetingId: number }
+type FormState = { open: false } | OpenForm
 
 /** `?occ=<meeting_id>:<YYYY-MM-DD>` (Contract 1; T-07-57): the shape, then a real date. */
 const OCC_RE = /^\d{1,18}:\d{4}-\d{2}-\d{2}$/
@@ -155,6 +160,13 @@ export const MeetingsPage = () => {
   const now = useMinuteClock()
   const screens = Grid.useBreakpoint()
   const viewerZone = me?.timezone || browserZone() || 'UTC'
+  const [meetingForm, setMeetingForm] = useState<FormState>({ open: false })
+  // The last form opened stays mounted while it closes, so the Drawer animates out with its mode.
+  const [lastForm, setLastForm] = useState<OpenForm>({ open: true, mode: 'create' })
+  const openForm = (next: OpenForm) => {
+    setLastForm(next)
+    setMeetingForm(next)
+  }
 
   const fix = normalisedSearch(params)
   useEffect(() => {
@@ -209,11 +221,22 @@ export const MeetingsPage = () => {
     }, 0)
   }
 
+  const newMeetingButton = (
+    <Button
+      type="primary"
+      icon={<PlusOutlined aria-hidden />}
+      onClick={() => openForm({ open: true, mode: 'create' })}
+    >
+      New meeting
+    </Button>
+  )
+
   const listProps = {
     viewerZone,
     now,
     isLead,
     emptyBody: isLead ? LEAD_EMPTY : MEMBER_EMPTY,
+    emptyAction: isLead ? newMeetingButton : undefined,
     hrefOf,
     onOpen,
     // Line 4 of a row (Interaction Contract 7): the answer group for an attendee on a future or
@@ -263,6 +286,7 @@ export const MeetingsPage = () => {
             Times in your zone: {teamZoneLabel(viewerZone)} ({zoneOffsetLabel(viewerZone, now)})
           </Text>
         </Flex>
+        {isLead && newMeetingButton}
       </Flex>
       <DeviceZoneHint profileZone={viewerZone} now={now} />
       <div ref={tabsRef} style={{ minWidth: 0 }}>
@@ -283,6 +307,14 @@ export const MeetingsPage = () => {
         viewerZone={viewerZone}
         now={now}
       />
+      {isLead && (
+        <MeetingFormDrawer
+          open={meetingForm.open}
+          mode={lastForm.mode}
+          meetingId={lastForm.mode === 'edit' ? lastForm.meetingId : undefined}
+          onClose={() => setMeetingForm({ open: false })}
+        />
+      )}
     </Flex>
   )
 }

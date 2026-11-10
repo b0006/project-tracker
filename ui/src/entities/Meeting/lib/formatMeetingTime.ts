@@ -79,6 +79,9 @@ export const formatDayKey = (key: string, currentYear?: number): string => {
 export const formatMeetingDate = (at: Instant, zone: string | null | undefined, now: Instant): string =>
   formatDayKey(dayKeyOf(at, zone), wallParts(toMs(now), zone).year)
 
+/** The lengths the meeting form and the Move modal offer (UI-SPEC "Meeting form"); the rest is Custom. */
+export const MEETING_DURATIONS: readonly number[] = [15, 30, 45, 60, 90]
+
 /** `15 min`, `45 min`, `1 h`, `1 h 30 min`, `8 h`. */
 export const formatDuration = (minutes: number): string => {
   const total = Math.max(0, Math.round(minutes))

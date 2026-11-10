@@ -73,3 +73,15 @@ trackerApi.enhanceEndpoints({
     deleteCalendarFeed: { invalidatesTags: (_result, error) => (error ? [] : ['CalendarFeed']) },
   },
 })
+
+/**
+ * Refetch one occurrence (and the lists) after a write the server refused because the schedule
+ * moved under the lead (`occurrence_past`, `meeting_cancelled`, `unknown_occurrence`): a refused
+ * write invalidates nothing on its own.
+ */
+export const refreshOccurrence = (meetingId: number, occurrenceDate: string) =>
+  trackerApi.util.invalidateTags([
+    'Meetings',
+    meeting(meetingId),
+    occurrence(meetingId, occurrenceDate),
+  ])

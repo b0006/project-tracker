@@ -1,5 +1,7 @@
 import './api/cacheTags'
 
+export { refreshOccurrence } from './api/cacheTags'
+
 // Meeting endpoints are generated from the OpenAPI schema (tag `meetings`, 07-06 onward); the rest
 // of the UI reaches them only through this barrel. Run `npm run codegen` after changing a meeting
 // route. The cache tags (Interaction Contract 2) live in `./api/cacheTags`: only successful writes
@@ -23,10 +25,15 @@ export {
   useDeleteCalendarFeedMutation,
 } from '@/shared/api'
 export type {
+  ExceptionPut,
+  MeetingCreate,
+  MeetingEditResult,
   MeetingOccurrence,
   MeetingOccurrenceDetail,
+  MeetingPatch,
   MeetingPerson,
   MeetingSeries,
+  NotesResult,
   OccurrenceAttendee,
   RsvpCounts as RsvpCountsData,
 } from '@/shared/api'
@@ -43,6 +50,7 @@ export {
   isDayKey,
   KIND_LABELS,
   kindLabel,
+  MEETING_DURATIONS,
   meetingTimeText,
   mondayOf,
   shiftDayKey,

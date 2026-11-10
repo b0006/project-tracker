@@ -70,11 +70,16 @@ const listRequests = () => requests.filter((r) => r.path === '/meetings')
 const occurrenceRequests = () => requests.filter((r) => r.path.includes('/occurrences/'))
 // The answer to `GET /meetings/{id}/occurrences/{date}` (07-17's Drawer); null falls to the 404.
 let occurrenceAnswer: (path: string) => unknown = () => null
+// The answer to any write (07-18's form and Manage actions); null falls to the 404.
+let writeAnswer: (method: string, path: string, body: unknown) => Response | null = () => null
+const writes: { method: string; path: string; body: unknown }[] = []
 
 beforeEach(() => {
   fetchMock.mockReset()
   requests.length = 0
   occurrenceAnswer = () => null
+  writeAnswer = () => null
+  writes.length = 0
   vi.stubGlobal('fetch', fetchMock)
   setAccessToken(freshToken())
 })
@@ -130,6 +135,13 @@ const renderPage = (
     if (path === '/meetings' && req.method === 'GET') {
       const answer = await (typeof list === 'function' ? list(url.searchParams) : list)
       return answer instanceof Response ? answer : json(200, answer)
+    }
+    if (req.method !== 'GET') {
+      const text = await req.clone().text()
+      const body: unknown = text ? JSON.parse(text) : null
+      writes.push({ method: req.method, path, body })
+      const answer = writeAnswer(req.method, path, body)
+      if (answer) return answer
     }
     const occ = req.method === 'GET' ? occurrenceAnswer(path) : null
     if (occ) return json(200, occ)
@@ -616,3 +628,40 @@ describe('MeetingsPage: the occurrence Drawer (?occ, U10, U11)', () => {
   })
 })
 
+
+describe('MeetingsPage: New meeting (07-18)', () => {
+  it('a member sees no New meeting, in the title row or the empty state', async () => {
+    freeze(WED)
+    renderPage(member('Europe/Moscow'), [])
+    expect(await screen.findByText('No meetings this week.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'New meeting' })).toBeNull()
+  })
+
+  it('a lead gets New meeting in the title row and the empty state; creating refetches the week with the new row', async () => {
+    freeze(WED)
+    let created = false
+    writeAnswer = (method, path) =>
+      method === 'POST' && path === '/meetings' ? ((created = true), json(201, { id: 3 })) : null
+    renderPage(lead('Europe/Moscow'), () => (created ? [occurrence()] : []))
+    expect(await screen.findByText('No meetings this week.')).toBeInTheDocument()
+    const buttons = screen.getAllByRole('button', { name: 'New meeting' })
+    expect(buttons).toHaveLength(2)
+    expect(listRequests()).toHaveLength(1)
+
+    fireEvent.click(buttons[0])
+    const form = await screen.findByRole('dialog')
+    expect(within(form).getByText('New meeting')).toBeInTheDocument()
+    fireEvent.change(within(form).getByLabelText('Title'), { target: { value: 'Weekly sync' } })
+    fireEvent.change(within(form).getByLabelText('Date'), { target: { value: '2026-11-12' } })
+    fireEvent.change(within(form).getByLabelText('Start time'), { target: { value: '20:00' } })
+    fireEvent.click(within(form).getByRole('button', { name: 'Create meeting' }))
+
+    expect(
+      await screen.findByText('Meeting created. Attendees get a notice in a minute.'),
+    ).toBeInTheDocument()
+    expect(writes.filter((w) => w.path === '/meetings')).toHaveLength(1)
+    expect(await screen.findByRole('link', { name: 'Weekly sync' })).toBeInTheDocument()
+    // The first GET, the POST, and the GET the Meetings tag set off.
+    expect(listRequests()).toHaveLength(3)
+  })
+})
