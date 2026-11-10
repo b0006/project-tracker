@@ -134,3 +134,214 @@ async def test_tracer_user_creates_link_and_calendar_app_fetches_meetings(
     (row,) = rows
     assert re.fullmatch(r"[0-9a-f]{64}", row["token_sha256"])
     assert all(token not in str(value) for value in row.values())
+
+
+# ── The URL is a secret: no oracle, HEAD, limits, logs (Task 2; D-27, A12, A13) ─────────────
+
+
+@pytest.fixture
+async def feed(client, lead, alice, login) -> dict:
+    """alice's feed over a weekly team sync: her sign-in, the feed path and its raw token."""
+    with _travel():
+        lead_auth = await login(client, lead.username)
+        alice_auth = await login(client, alice.username)
+    await _meeting(client, lead_auth)
+    created = await _create_feed(client, alice_auth)
+    path = _path(created["url"])
+    return {
+        "auth": alice_auth,
+        "lead_auth": lead_auth,
+        "path": path,
+        "token": path.rsplit("/", 1)[1].removesuffix(".ics"),
+    }
+
+
+def _random_path() -> str:
+    import secrets
+
+    return f"{API}/calendar/ulcal_{secrets.token_urlsafe(32)}.ics"
+
+
+def _assert_bare_404(r) -> None:
+    assert r.status_code == 404
+    assert r.content == b""
+    assert "content-type" not in r.headers
+    assert "cache-control" not in r.headers
+
+
+async def test_every_failing_token_answers_the_same_empty_404(client, feed, alice, mk_user):
+    from src.core.security import hash_secret
+    from src.models import CalendarFeed, User
+
+    answers = {}
+    answers["unknown"] = await _fetch(client, _random_path())
+    answers["no prefix"] = await _fetch(client, f"{API}/calendar/{'A' * 49}.ics")
+    answers["bad chars"] = await _fetch(client, f"{API}/calendar/ulcal_{'%21' * 43}.ics")
+    answers["short"] = await _fetch(client, f"{API}/calendar/ulcal_abc.ics")
+    answers["the management path"] = await _fetch(client, f"{API}/calendar/feed.ics")
+
+    # Regenerated: the old URL dies at once, the new one works.
+    old = feed["path"]
+    new = _path((await _create_feed(client, feed["auth"]))["url"])
+    answers["regenerated"] = await _fetch(client, old)
+    assert (await _fetch(client, new)).status_code == 200
+
+    # The system user's token (it never signs in, but a row could exist).
+    system = await mk_user("github-bot", "GitHub")
+    raw = "ulcal_" + "s" * 43
+    async with SessionLocal() as db:
+        (await db.get(User, system.id)).is_system = True
+        db.add(CalendarFeed(user_id=system.id, token_sha256=hash_secret(raw), created_at=NOV_9))
+        await db.commit()
+    answers["system user"] = await _fetch(client, f"{API}/calendar/{raw}.ics")
+
+    # A deactivated owner.
+    async with SessionLocal() as db:
+        (await db.get(User, alice.id)).is_active = False
+        await db.commit()
+    answers["deactivated owner"] = await _fetch(client, new)
+    async with SessionLocal() as db:
+        (await db.get(User, alice.id)).is_active = True
+        await db.commit()
+    assert (await _fetch(client, new)).status_code == 200
+
+    # Revoked.
+    with _travel():
+        assert (
+            await client.delete(f"{API}/calendar/feed", headers=feed["auth"])
+        ).status_code == 204
+    answers["revoked"] = await _fetch(client, new)
+
+    for case, r in answers.items():
+        assert r.status_code == 404, case
+        _assert_bare_404(r)
+    shapes = {
+        (r.status_code, r.content, tuple(sorted(r.headers.items()))) for r in answers.values()
+    }
+    assert len(shapes) == 1, "every failure must look the same"
+
+
+async def test_head_answers_the_headers_without_a_body(client, feed):
+    r = await _fetch(client, feed["path"], method="HEAD")
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "text/calendar; charset=utf-8"
+    assert r.headers["cache-control"] == "private, no-store"
+    assert r.content == b""
+    _assert_bare_404(await _fetch(client, _random_path(), method="HEAD"))
+
+
+async def test_one_token_is_limited_to_30_fetches_an_hour(client, feed):
+    codes = [(await _fetch(client, feed["path"])).status_code for _ in range(31)]
+    assert codes[:30] == [200] * 30
+    r = await _fetch(client, feed["path"])
+    assert r.status_code == 429
+    assert r.json()["code"] == "rate_limited"
+    # An hour later the token works again.
+    assert (await _fetch(client, feed["path"], NOV_9 + timedelta(minutes=61))).status_code == 200
+
+
+async def test_one_address_is_limited_to_60_fetches_an_hour_over_any_tokens(client, feed):
+    codes = [(await _fetch(client, _random_path())).status_code for _ in range(60)]
+    assert codes == [404] * 60
+    r = await _fetch(client, _random_path())
+    assert r.status_code == 429
+    assert r.json()["code"] == "rate_limited"
+    # Another address is not affected.
+    from httpx import ASGITransport
+
+    from src.main import app
+
+    transport = ASGITransport(app=app, client=("198.51.100.20", 1234))
+    async with AsyncClient(transport=transport, base_url="http://test") as other:
+        assert (await _fetch(other, feed["path"])).status_code == 200
+
+
+async def test_the_limit_counters_never_hold_the_raw_token(client, feed):
+    from src.core.security import hash_secret
+
+    for _ in range(31):
+        await _fetch(client, feed["path"])
+    keys = [str(k) for k in limiter._storage.storage]
+    assert any(f"calfeed:{hash_secret(feed['token'])[:16]}" in k for k in keys), keys
+    assert not any(feed["token"] in k for k in keys)
+    assert not any("/calendar/" in k for k in keys)
+
+
+async def test_no_log_record_holds_the_token(client, feed, caplog):
+    caplog.set_level(logging.DEBUG)
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # the test client's own request log
+    assert (await _fetch(client, feed["path"])).status_code == 200
+    for _ in range(30):
+        await _fetch(client, feed["path"])
+    assert (await _fetch(client, feed["path"])).status_code == 429
+    unknown = _random_path()
+    assert (await _fetch(client, unknown)).status_code == 404
+    secrets_ = (feed["token"], unknown.rsplit("/", 1)[1].removesuffix(".ics"))
+    assert any(rec.name == "slowapi" for rec in caplog.records), "the 429 was not logged"
+    for rec in caplog.records:
+        text_ = f"{rec.getMessage()} {rec.args!r} {rec.exc_text or ''}"
+        assert not any(s in text_ for s in secrets_), rec.name
+        assert "/api/v1/calendar/ulcal_" not in text_, rec.name
+
+
+def _access_record(path: str) -> logging.LogRecord:
+    # uvicorn's access format: '%s - "%s %s HTTP/%s" %d'.
+    return logging.LogRecord(
+        "uvicorn.access",
+        logging.INFO,
+        __file__,
+        1,
+        '%s - "%s %s HTTP/%s" %d',
+        ("203.0.113.5:4242", "GET", path, "1.1", 200),
+        None,
+    )
+
+
+def test_uvicorn_access_lines_with_a_token_path_are_dropped():
+    from src.main import _DropTokenPaths
+
+    f = _DropTokenPaths()
+    assert f.filter(_access_record("/api/v1/calendar/ulcal_x.ics")) is False
+    assert f.filter(_access_record("/mcp/t/skut_x/")) is False
+    assert f.filter(_access_record("/api/v1/tickets")) is True
+    assert any(isinstance(x, _DropTokenPaths) for x in logging.getLogger("uvicorn.access").filters)
+
+
+def _nginx_blocks() -> dict[str, list[list[str]]]:
+    """Every statement of ui/nginx.conf, grouped by its innermost block's header."""
+    from src.tests.test_nginx_csp import _TOKEN, NGINX_CONF, _strip_comments
+
+    tokens = _TOKEN.findall(_strip_comments(NGINX_CONF.read_text()))
+    stack: list[str] = []
+    stmt: list[str] = []
+    blocks: dict[str, list[list[str]]] = {}
+    for tok in tokens:
+        if tok == "{":
+            stack.append(" ".join(stmt))
+            blocks.setdefault(stack[-1], [])
+            stmt = []
+        elif tok == "}":
+            stack.pop()
+            stmt = []
+        elif tok == ";":
+            if stmt and stack:
+                blocks[stack[-1]].append(stmt)
+            stmt = []
+        else:
+            stmt.append(tok)
+    return blocks
+
+
+def test_nginx_does_not_log_the_feed_path_and_proxies_it_like_the_api():
+    blocks = _nginx_blocks()
+    feed_block = blocks.get("location ^~ /api/v1/calendar/")
+    assert feed_block is not None, "nginx needs a location ^~ /api/v1/calendar/"
+    assert ["access_log", "off"] in feed_block
+    api = blocks["location /api/"]
+    for name in ("proxy_pass", "proxy_http_version"):
+        assert [s for s in feed_block if s[0] == name] == [s for s in api if s[0] == name], name
+    for header in ("Host", "X-Forwarded-Proto", "X-Forwarded-For"):
+        wanted = [s for s in api if s[:2] == ["proxy_set_header", header]]
+        assert wanted and [s for s in feed_block if s[:2] == ["proxy_set_header", header]] == wanted
+    # No add_header of its own, so the server-level security headers still apply.
+    assert not [s for s in feed_block if s[0] == "add_header"]
