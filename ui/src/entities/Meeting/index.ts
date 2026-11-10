@@ -19,6 +19,7 @@ export {
   AGENDA_DAYS,
   agendaRange,
   dayKeyOf,
+  describeRepeat,
   formatDayKey,
   formatDuration,
   formatMeetingDate,
@@ -35,6 +36,7 @@ export {
   type IsoRange,
   type MeetingTime,
   type MeetingTimeOptions,
+  type RepeatSource,
 } from './lib/formatMeetingTime'
 export {
   isInProgress,

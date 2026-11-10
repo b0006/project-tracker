@@ -189,6 +189,16 @@ describe('mondayOf, weekRange and agendaRange', () => {
   })
 })
 
+describe('zonedMidnight across a change between UTC midnight and local midnight', () => {
+  it('Auckland leaves daylight time on Sun 4 Apr 2027 (14:00Z the day before): midnight is still NZDT', () => {
+    // A single offset pass would read +12 at 2027-04-04T00:00Z and land on 01:00 local.
+    expect(agendaRange('2027-04-04T01:00:00Z', 'Pacific/Auckland')).toEqual({
+      from: '2027-04-03T11:00:00.000Z',
+      to: '2027-05-03T12:00:00.000Z',
+    })
+  })
+})
+
 describe('formatWeekLabel', () => {
   it.each([
     ['2026-11-09', 2026, '9–15 Nov'],

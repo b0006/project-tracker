@@ -229,5 +229,27 @@ export interface RepeatSource {
   until_date?: string | null
 }
 
-/** The repeat line of the Drawer (UI-SPEC "Occurrence Drawer"). Not implemented yet (RED). */
-export const describeRepeat: (series: RepeatSource, now?: Instant) => string = () => ''
+/**
+ * The repeat line of the Drawer (UI-SPEC "Occurrence Drawer"), in the organizer's zone:
+ * `Every Thu at 20:00 MSK · 1 h`, `Every 2 weeks on Thu at 20:00 MSK · 1 h 30 min` or
+ * `One-off · 15 min`, plus ` · until Thu 17 Dec` (with the year when it is not the current one in
+ * that zone at `now`) for a repeat with an end. The zone label is taken at the series' start.
+ */
+export const describeRepeat = (series: RepeatSource, now: Instant = Date.now()): string => {
+  const duration = formatDuration(series.duration_min)
+  if (series.recurrence !== 'weekly' && series.recurrence !== 'biweekly') return `One-off · ${duration}`
+  const day = series.start_local.slice(0, 10)
+  const time = series.start_local.slice(11, 16)
+  const weekday = isDayKey(day) ? WEEKDAYS[weekdayOf(day)] : ''
+  // The start's instant, near enough for the label (EST vs EDT): the wall time read as UTC, moved
+  // by the zone's offset there.
+  const wall = Date.parse(`${series.start_local}:00Z`)
+  const at = Number.isNaN(wall) ? toMs(now) : wall - zoneOffsetMinutes(series.tz, wall) * 60_000
+  const where = `${time} ${zoneLabel(series.tz, at)}`
+  const line =
+    series.recurrence === 'weekly'
+      ? `Every ${weekday} at ${where} · ${duration}`
+      : `Every 2 weeks on ${weekday} at ${where} · ${duration}`
+  if (!series.until_date || !isDayKey(series.until_date)) return line
+  return `${line} · until ${formatDayKey(series.until_date, wallParts(toMs(now), series.tz).year)}`
+}
