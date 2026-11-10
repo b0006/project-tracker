@@ -685,3 +685,92 @@ async def test_the_calendar_is_rendered_after_the_commit(client, lead, alice, lo
     monkeypatch.setattr(calendar_feed_service, "render_feed", render_spy)
     assert (await _fetch(client, path)).status_code == 200
     assert seen == [False]
+
+
+# ── The account lifecycle (07-15, D-26): a lead reset and a deactivation delete the feed ──
+
+
+async def _feed_rows(user_id: int) -> int:
+    async with SessionLocal() as db:
+        return (
+            await db.execute(
+                text("SELECT count(*) FROM calendar_feeds WHERE user_id = :u"), {"u": user_id}
+            )
+        ).scalar_one()
+
+
+async def _status(client, auth: dict) -> dict:
+    with _travel():
+        r = await client.get(f"{API}/calendar/feed", headers=auth)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def _own_password(client, username: str, current: str, new: str) -> dict:
+    """Sign in with `current` and set `new` (a forced change after a reset, or a self change);
+    answers the new session's headers."""
+    with _travel():
+        r = await client.post(f"{API}/auth/login", json={"username": username, "password": current})
+        assert r.status_code == 200, r.status_code
+        auth = {"Authorization": f"Bearer {r.json()['access_token']}"}
+        r = await client.post(
+            f"{API}/auth/change-password",
+            headers=auth,
+            json={"current_password": current, "new_password": new},
+        )
+    assert r.status_code == 200, r.status_code
+    return {"Authorization": f"Bearer {r.json()['access_token']}"}
+
+
+async def test_a_lead_reset_over_rest_deletes_the_feed_for_good(client, feed, alice):
+    with _travel():
+        r = await client.post(f"{API}/users/{alice.id}/reset-password", headers=feed["lead_auth"])
+    assert r.status_code == 200, r.status_code
+    temp = r.json()["temporary_password"]
+    assert await _feed_rows(alice.id) == 0
+    _assert_bare_404(await _fetch(client, feed["path"]))
+    # alice sets her own password: the old URL stays dead, and she has no feed until she
+    # creates a new one.
+    auth = await _own_password(client, alice.username, temp, "new-pw-87654321")
+    _assert_bare_404(await _fetch(client, feed["path"]))
+    assert (await _status(client, auth))["active"] is False
+
+
+async def test_a_cli_reset_deletes_the_feed(client, feed, alice):
+    """The CLI's `reset-password` is `user_service.reset_password` with the SYSTEM actor."""
+    from src.services import user_service
+    from src.services.authz import SYSTEM
+
+    async with SessionLocal() as db:
+        await user_service.reset_password(db, actor=SYSTEM, user_id=alice.id)
+        await db.commit()
+    assert await _feed_rows(alice.id) == 0
+    _assert_bare_404(await _fetch(client, feed["path"]))
+
+
+async def test_a_deactivation_deletes_the_feed_and_a_reactivation_does_not_revive_it(
+    client, feed, alice
+):
+    with _travel():
+        r = await client.delete(f"{API}/users/{alice.id}", headers=feed["lead_auth"])
+    assert r.status_code == 204, r.status_code
+    assert await _feed_rows(alice.id) == 0
+    _assert_bare_404(await _fetch(client, feed["path"]))
+    with _travel():
+        r = await client.post(f"{API}/users/{alice.id}/reactivate", headers=feed["lead_auth"])
+    assert r.status_code == 200, r.status_code
+    _assert_bare_404(await _fetch(client, feed["path"]))
+    with _travel():
+        r = await client.post(
+            f"{API}/auth/login", json={"username": alice.username, "password": "pw-12345678"}
+        )
+    assert r.status_code == 200, r.status_code
+    auth = {"Authorization": f"Bearer {r.json()['access_token']}"}
+    assert (await _status(client, auth))["active"] is False
+
+
+async def test_a_self_password_change_keeps_the_feed(client, feed, alice):
+    auth = await _own_password(client, alice.username, "pw-12345678", "new-pw-87654321")
+    assert await _feed_rows(alice.id) == 1
+    assert (await _fetch(client, feed["path"])).status_code == 200
+    assert (await _status(client, auth))["active"] is True

@@ -11,18 +11,26 @@ The notes (07-09): the 1:1's notes page is lead-only (A3), so its `notes_path` i
 non-lead on every read, bob (the attendee) included, and the page itself answers him and alice
 like a page that does not exist; creating notes is lead-only, refused before any lookup.
 
-A new meeting read path gets a case here (later plans add MCP, the ICS feed and the bell; the bell's notify-job case is 07-12's), like
+The outside readers (07-15): MCP `upcoming_meetings` and the ICS feed. alice's AI client and her
+calendar app never show the 1:1; bob's do. The MCP rows carry `doc_path` and `notes_path` exactly
+as the list does: the lead-only page's path is null for alice and bob, set for the lead.
+
+A new meeting read path gets a case here (the bell's notify-job case is 07-12's), like
 `test_docs_visibility.py` for Docs.
 """
 
 from __future__ import annotations
 
+import logging
+import re
 from datetime import UTC, datetime, timedelta
 
 import pytest
 import time_machine
 from sqlalchemy import select
 
+from src import mcp_server as m
+from src.api.v1.auth import limiter
 from src.core.db import SessionLocal
 from src.models import Notification, User
 from src.services import docs_service, meeting_notify_service, meeting_service, notification_service
@@ -327,3 +335,72 @@ async def test_an_outsider_never_gets_a_meeting_notice_for_the_1_1(lead, alice, 
             notification_service.MEETING_REMINDER,
         ]
     )
+
+
+# ── The outside readers (07-15): MCP upcoming_meetings and the ICS feed ──
+
+
+async def _upcoming(monkeypatch, user: User) -> dict[int, dict]:
+    """`user`'s AI client asks for the next 7 days (Thursday 12 November is the one day)."""
+    monkeypatch.setattr("src.mcp_server.auth._token_user_id", lambda: user.id)
+    with _travel():
+        r = await m.upcoming_meetings()
+    return {row["meeting_id"]: row for row in r["meetings"] if row["occurrence_date"] == DAY}
+
+
+async def test_mcp_upcoming_meetings_leaves_the_hidden_meeting_out(
+    monkeypatch, lead, alice, bob, hidden
+):
+    one_on_one, team = hidden["one_on_one"], hidden["team"]
+    assert set(await _upcoming(monkeypatch, alice)) == {team}
+    assert set(await _upcoming(monkeypatch, bob)) == {one_on_one, team}
+    assert set(await _upcoming(monkeypatch, lead)) == {one_on_one, team}
+
+
+async def test_mcp_rows_carry_doc_and_notes_paths_only_for_who_may_open_them(
+    client, monkeypatch, lead, alice, bob, hidden
+):
+    await _with_notes(client, lead, hidden)
+    one_on_one, team = hidden["one_on_one"], hidden["team"]
+    alice_rows = await _upcoming(monkeypatch, alice)
+    assert alice_rows[team]["doc_path"] is None
+    bob_rows = await _upcoming(monkeypatch, bob)
+    assert bob_rows[team]["doc_path"] is None
+    assert bob_rows[one_on_one]["doc_path"] is None
+    assert bob_rows[one_on_one]["notes_path"] is None
+    lead_rows = await _upcoming(monkeypatch, lead)
+    assert lead_rows[team]["doc_path"] == DOC
+    assert lead_rows[one_on_one]["doc_path"] == DOC
+    assert lead_rows[one_on_one]["notes_path"] == NOTES
+
+
+_FEED_URL_RE = re.compile(r"/api/v1/calendar/ulcal_[A-Za-z0-9_-]{43}\.ics$")
+
+
+async def _feed_meetings(client, auth) -> set[int]:
+    """The meeting ids in the auth's own ICS feed (the URL is a credential: never printed)."""
+    created = await _call(client, "POST", auth, "/calendar/feed")
+    assert created.status_code == 201, created.status_code
+    url = created.json()["url"]
+    match = _FEED_URL_RE.search(url)
+    assert match is not None, "the feed URL has the wrong shape"
+    with _travel():
+        r = await client.get(match.group(0))
+    assert r.status_code == 200, r.status_code
+    uids = re.findall(r"^UID:meeting-(\d+)-[0-9-]+@.+\r$", r.text, flags=re.MULTILINE)
+    return {int(u) for u in uids}
+
+
+async def test_the_ics_feed_leaves_the_hidden_meeting_out(client, hidden):
+    log = logging.getLogger("httpx")  # the test client logs request URLs; this one is a secret
+    level = log.level
+    log.setLevel(logging.WARNING)
+    limiter.reset()
+    try:
+        one_on_one, team = hidden["one_on_one"], hidden["team"]
+        assert await _feed_meetings(client, hidden["alice"]) == {team}
+        assert await _feed_meetings(client, hidden["bob"]) == {one_on_one, team}
+        assert await _feed_meetings(client, hidden["lead"]) == {one_on_one, team}
+    finally:
+        limiter.reset()
+        log.setLevel(level)
