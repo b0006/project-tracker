@@ -17,7 +17,8 @@ from __future__ import annotations
 
 import re
 import uuid
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 from httpx import AsyncClient
@@ -29,6 +30,7 @@ from src.integrations.telegram_format import cut_words
 from src.models import ActivityEvent, Notification, OutboundTelegram, TelegramState, User
 from src.services import (
     cycle_service,
+    meeting_service,
     notification_service,
     telegram_outbox_service,
     user_service,
@@ -71,6 +73,10 @@ def _no_daily_reminder(monkeypatch) -> None:
     Phase 5.4 `daily_reminder` job would add a bell notice after the fan-out and move the top id
     past the watermark these tests compare. That job has its own tests (test_daily_reminder)."""
     monkeypatch.setattr(settings, "DAILY_REMINDER_ENABLED", False)
+    # The same for the Phase 7 `meeting_notify` job: the meeting cases below write their notices
+    # through `notify_user` themselves (the job has its own tests, test_meeting_notify and
+    # test_meeting_reminders).
+    monkeypatch.setattr(settings, "MEETING_NOTIFY_ENABLED", False)
 
 
 @pytest.fixture(autouse=True)
@@ -546,3 +552,103 @@ async def test_a_notice_that_cannot_be_rendered_is_skipped_and_the_rest_flow(
     assert line.endswith(": AttributeError")
     # The next run starts after it: nothing is retried or wedged.
     assert await fanout_step(SessionLocal, now=NOW, enabled=True) == 0
+
+
+# ── Meeting notices (Phase 7, CAL-05; D-07, D-22, A21) ──────────────────────────────────────
+
+# The weekly Thursday 20:00 Moscow retro: 17:00Z, first on Thursday 2026-11-12.
+RETRO_START = datetime(2026, 11, 12, 17, 0, tzinfo=UTC)
+RETRO_CALL = 'https://meet.example.com/retro?x=1&y="2"'
+RETRO: dict[str, Any] = {
+    "title": "Retro <b>&</b>",
+    "kind": "retro",
+    "tz": "Europe/Moscow",
+    "start_local": "2026-11-12T20:00",
+    "duration_min": 60,
+    "recurrence": "weekly",
+    "audience": "team",
+    "call_url": RETRO_CALL,
+}
+
+
+async def new_meeting(lead: User, **overrides: Any) -> int:
+    async with SessionLocal() as db:
+        actor = await db.get(User, lead.id)
+        with _travel(NOW):
+            meeting = await meeting_service.create_meeting(
+                db, actor=actor, data={**RETRO, **overrides}, now=NOW
+            )
+        await db.commit()
+        return meeting.id
+
+
+async def set_zone(user: User, zone: str | None) -> None:
+    async with SessionLocal() as db:
+        (await db.get(User, user.id)).timezone = zone
+        await db.commit()
+
+
+def occ_link(meeting_id: int, day: str = "2026-11-12") -> str:
+    return f"/meetings?occ={meeting_id}:{day}"
+
+
+async def meeting_notice(
+    user: User,
+    meeting_id: int | None,
+    reason: str,
+    *,
+    at: datetime,
+    start: datetime | None = RETRO_START,
+    subject_user_id: int | None = None,
+    **payload: Any,
+) -> int:
+    """One meeting notice as the `meeting_notify` job writes it (07-11, 07-12 payload keys)."""
+    body: dict[str, Any] = {
+        "scope": "occurrence",
+        "occurrence_date": "2026-11-12",
+        "start": start.strftime("%Y-%m-%dT%H:%M:%SZ") if start is not None else None,
+        "title": RETRO["title"],
+        **payload,
+    }
+    async with SessionLocal() as db:
+        with _travel(at):
+            note = await notification_service.notify_user(
+                db,
+                user_id=user.id,
+                reason=reason,
+                link=occ_link(meeting_id or 0),
+                meeting_id=meeting_id,
+                subject_user_id=subject_user_id,
+                payload=body,
+            )
+        await db.commit()
+        return note.id
+
+
+def test_the_dm_set_holds_exactly_the_five_meeting_reasons():
+    assert telegram_outbox_service.MEETING_REASONS == notification_service.MEETING_REASONS
+    assert telegram_outbox_service.MEETING_REASONS <= telegram_outbox_service.TELEGRAM_REASONS
+
+
+async def test_tracer_meeting_reminder_becomes_a_dm_in_the_recipient_zone(lead, member):
+    await link(member, MEMBER_CHAT)
+    await set_zone(member, "Asia/Yekaterinburg")  # UTC+5: the 20:00 Moscow retro is 22:00 there
+    meeting_id = await new_meeting(lead)
+    at = RETRO_START - timedelta(minutes=15)  # 19:45 Moscow time, outside the quiet hours
+    await meeting_notice(member, meeting_id, "meeting_reminder", at=at, lead="15m")
+
+    api = FakeBotApi()
+    assert (await tick(api, now=at)).ok is True
+
+    assert await dms() == [(member.id, "meeting_reminder")]
+    (text,) = texts(api, MEMBER_CHAT)
+    assert text == (
+        "<b>Reminder</b> · Retro &lt;b&gt;&amp;&lt;/b&gt; · in 15 minutes"
+        " · Thu 12 Nov 22:00 (your time) · 20:00 MSK"
+        ' · <a href="https://meet.example.com/retro?x=1&amp;y=&quot;2&quot;">Join</a>'
+        f' · <a href="{BASE}{occ_link(meeting_id)}">Open</a>'
+    )
+    assert "<b>&</b>" not in text
+    (row,) = await dm_rows()
+    assert (row.status, row.dedupe_key) == ("sent", f"n:{row.notification_id}")
+    assert await watermark() == await top_notice()

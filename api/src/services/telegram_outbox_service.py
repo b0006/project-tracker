@@ -71,21 +71,49 @@ from sqlalchemy import func, select, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..core import meeting_time, timezones
 from ..core.config import settings
 from ..core.errors import ConflictError, ServiceUnavailableError, UnprocessableError
 from ..core.ticket_keys import format_ticket_key
 from ..integrations import telegram_format
 from ..integrations.telegram_format import DmInput, cut_words, dm_line, u16
-from ..models import ActivityEvent, Comment, Notification, OutboundTelegram, Ticket, User
-from . import report_service, telegram_service
+from ..models import (
+    ActivityEvent,
+    Comment,
+    Meeting,
+    Notification,
+    OutboundTelegram,
+    Ticket,
+    User,
+)
+from . import meeting_service, report_service, telegram_service
 from .authz import Actor, require_lead
 
 log = logging.getLogger("tracker.telegram")
 
-# The reasons a DM is sent for (D-06). `watching` and `member_joined` stay bell-only.
-TELEGRAM_REASONS = frozenset(
-    {"assigned", "mention", "review_requested", "blocked_on_you", "report_reminder"}
+# The reasons a DM is sent for (D-06). `watching`, `member_joined` and `daily_reminder` stay
+# bell-only. The five meeting reasons come from the worker's `meeting_notify` job (Phase 7,
+# D-22): it already applied the reminder switches, so they are not checked again here. Spelled
+# out, and equal to `notification_service.MEETING_REASONS` (test_telegram_fanout locks it).
+MEETING_REASONS = frozenset(
+    {
+        "meeting_created",
+        "meeting_changed",
+        "meeting_cancelled",
+        "meeting_reminder",
+        "meeting_rsvp",
+    }
 )
+TELEGRAM_REASONS = (
+    frozenset({"assigned", "mention", "review_requested", "blocked_on_you", "report_reminder"})
+    | MEETING_REASONS
+)
+# The meeting notices that carry the call link (a cancel, a removal or an RSVP alert does not).
+_JOIN_REASONS = frozenset({"meeting_created", "meeting_changed", "meeting_reminder"})
+# The detail line of the notice to someone taken off a meeting (payload `scope` `removed`).
+REMOVED_DETAIL = "You're no longer invited"
+# How someone who answered "can't" reads when their account is gone.
+SOMEONE = "Someone"
 # The GitHub reasons whose DM names the PR.
 _PR_REASONS = frozenset({"review_requested", "blocked_on_you"})
 # Notices read per fan-out run.
@@ -186,9 +214,87 @@ async def _mention_excerpt(db: AsyncSession, payload: dict) -> str | None:
     return None
 
 
-async def dm_input(db: AsyncSession, note: Notification, event: ActivityEvent | None) -> DmInput:
+def meeting_start(note: Notification) -> datetime | None:
+    """The UTC start a meeting notice is about (payload `start`, `YYYY-MM-DDTHH:MM:SSZ`), or
+    None when it is missing or malformed."""
+    raw = (note.payload_json or {}).get("start") if isinstance(note.payload_json, dict) else None
+    if not isinstance(raw, str):
+        return None
+    try:
+        value = datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    return value.astimezone(UTC) if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+
+async def _meeting_dm_input(db: AsyncSession, note: Notification, *, now: datetime) -> DmInput:
+    """The facts of a meeting DM (D-07, D-22, A21): the time in the recipient's zone with the
+    organizer's hint (`core.meeting_time.describe_for`, the bell's rule), the title and call link
+    of the live meeting through the one visibility filter (D-09, as the bell resolves it), the
+    occurrence link, and for an RSVP alert who can't make it and why. A meeting the recipient no
+    longer sees keeps the payload's title snapshot (the bell shows the same) and has no call link;
+    a meeting that is gone gives a line with neither title nor link."""
+    payload = note.payload_json if isinstance(note.payload_json, dict) else {}
+    recipient = await db.get(User, note.user_id)
+    zone = timezones.effective(recipient.timezone if recipient is not None else None)[0]
+    meeting = await db.get(Meeting, note.meeting_id) if note.meeting_id is not None else None
+    visible = False
+    if meeting is not None and recipient is not None:
+        visible = (
+            await db.execute(
+                select(Meeting.id).where(
+                    Meeting.id == meeting.id, meeting_service.visible_clause(recipient)
+                )
+            )
+        ).scalar_one_or_none() is not None
+    start = meeting_start(note)
+    when = None
+    if start is not None:
+        organizer_tz = meeting.tz if meeting is not None else zone
+        when = meeting_time.describe_for(start, zone, organizer_tz, now=now)
+    removed = payload.get("scope") == "removed"
+    title: str | None = None
+    if meeting is not None:
+        snapshot = payload.get("title")
+        title = meeting.title if visible else snapshot if isinstance(snapshot, str) else None
+    detail: str | None = None
+    if removed:
+        detail = REMOVED_DETAIL
+    elif note.reason == "meeting_rsvp":
+        subject = (
+            await db.get(User, note.subject_user_id) if note.subject_user_id is not None else None
+        )
+        name = subject.name if subject is not None and not subject.is_system else SOMEONE
+        reason = payload.get("reason")
+        detail = f"{name}: {reason}" if isinstance(reason, str) and reason.strip() else name
+    lead = payload.get("lead")
+    return DmInput(
+        reason=note.reason,
+        link=note.link if meeting is not None else None,
+        meeting_title=title,
+        when=when,
+        call_url=(
+            meeting.call_url
+            if meeting is not None and visible and not removed and note.reason in _JOIN_REASONS
+            else None
+        ),
+        detail=detail,
+        lead=lead if isinstance(lead, str) else None,
+    )
+
+
+async def dm_input(
+    db: AsyncSession,
+    note: Notification,
+    event: ActivityEvent | None,
+    *,
+    now: datetime | None = None,
+) -> DmInput:
     """The plain facts of the DM for `note`. Only names, the ticket key and title and the comment
-    text: never an email, a token or lead-only data (D-08)."""
+    text: never an email, a token or lead-only data (D-08). A meeting notice goes to
+    `_meeting_dm_input` (`now` decides whether its date names the year)."""
+    if note.reason in MEETING_REASONS:
+        return await _meeting_dm_input(db, note, now=now or datetime.now(UTC))
     if event is None:
         return DmInput(reason=note.reason, link=note.link)
     payload = event.payload_json or {}
@@ -309,7 +415,7 @@ async def _fan_out_one(
     """The `dm` row for one notice, when it is one (1), else 0. Only flushes."""
     if not (wants_dm(note, event) and may_get_dms(user) and _aware(note.created_at) > oldest):
         return 0
-    item = await dm_input(db, note, event)
+    item = await dm_input(db, note, event, now=now)
     body = dm_line(item, base_url=settings.PUBLIC_UI_URL)
     if user.id not in due_at:
         due_at[user.id] = await dm_not_before(db, user_id=user.id, now=now)

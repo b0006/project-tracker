@@ -15,7 +15,12 @@ Lengths are measured on the visible text in UTF-16 code units (`u16`, F29, A11),
 - `dm_line(item, base_url=...)`: one notice as one line (a mention adds the excerpt as a second
   line): the reason in bold, a middle dot, the ticket key linked to `/tickets/UL-N`, the title,
   the PR number for the GitHub reasons and an em dash with the actor's name. The Friday reminder
-  reads "Friday report · Your weekly report isn't submitted yet. Open it".
+  reads "Friday report · Your weekly report isn't submitted yet. Open it". A meeting notice
+  (Phase 7, D-22) reads "Reminder · Retro · in 15 minutes · Thu 12 Nov 22:00 (your time) ·
+  20:00 MSK · Join · Open": the reason, the title, the lead of a 15-minute reminder, the time
+  (pre-formatted by the caller in the reader's zone, so this module stays pure), a Join link
+  only for an `https://` call link and the tracker link; a detail (who can't make it and why,
+  or "You're no longer invited") goes on a second line.
 - `digest(lines, base_url=..., budget=...)`: the due lines of one chat as one message. One line
   is the message itself; two or more get the header "Ulbi Tracker · N updates". At most
   `DIGEST_MAX_LINES` lines, and no line that would push the visible text past `budget` (A12);
@@ -71,7 +76,20 @@ REASON_WORDS: dict[str, str] = {
     "review_requested": "Review requested",
     "blocked_on_you": "Blocked on you",
     "report_reminder": "Friday report",
+    # The meeting notices (Phase 7, D-22), from the worker's `meeting_notify` job.
+    "meeting_created": "New meeting",
+    "meeting_changed": "Meeting moved",
+    "meeting_cancelled": "Meeting cancelled",
+    "meeting_reminder": "Reminder",
+    "meeting_rsvp": "Can't make it",
 }
+MEETING_REASONS = frozenset(
+    {"meeting_created", "meeting_changed", "meeting_cancelled", "meeting_reminder", "meeting_rsvp"}
+)
+DEFAULT_MEETING_TITLE = "A meeting"
+LEAD_15M_TEXT = "in 15 minutes"
+JOIN_TEXT = "Join"
+OPEN_TEXT = "Open"
 REMINDER_TEXT = "Your weekly report isn't submitted yet."
 REMINDER_LINK_TEXT = "Open it"
 DEFAULT_REMINDER_LINK = "/report"
@@ -81,6 +99,8 @@ DEFAULT_REMINDER_LINK = "/report"
 _TAG_RE = re.compile(r"<[^>]+>")
 # A notice link is a path inside the tracker: one leading slash, never `//host`.
 _PATH_RE = re.compile(r"^/(?!/)[^\s]*$")
+# A call link is shown as Join only when it is a plain https URL (no other scheme, no space).
+_CALL_RE = re.compile(r"^https://[^\s]+$")
 
 
 def esc(s: str) -> str:
@@ -129,6 +149,13 @@ class DmInput:
     excerpt: str | None = None
     pr_number: int | None = None
     link: str | None = None
+    # A meeting notice (Phase 7, D-22): the title, the time already worded in the reader's zone
+    # (`core.meeting_time.describe_for`), the call link, a detail line and the reminder's lead.
+    meeting_title: str | None = None
+    when: str | None = None
+    call_url: str | None = None
+    detail: str | None = None
+    lead: str | None = None
 
 
 def _href(base_url: str, path: str) -> str:
@@ -139,6 +166,8 @@ def dm_line(item: DmInput, *, base_url: str) -> str:
     """One notice as HTML (D-08): the reason, the linked key, the title, the PR number and the
     actor; a mention adds its excerpt on a second line in curly quotes."""
     words = REASON_WORDS.get(item.reason, "Update")
+    if item.reason in MEETING_REASONS:
+        return _meeting_line(item, words, base_url)
     if item.reason == "report_reminder":
         link = item.link if item.link and _PATH_RE.fullmatch(item.link) else DEFAULT_REMINDER_LINK
         return (
@@ -158,6 +187,26 @@ def dm_line(item: DmInput, *, base_url: str) -> str:
     line = "".join(out)
     if item.reason == "mention" and item.excerpt:
         line += f"\n{LEFT_QUOTE}{esc(item.excerpt)}{RIGHT_QUOTE}"
+    return line
+
+
+def _meeting_line(item: DmInput, words: str, base_url: str) -> str:
+    """A meeting notice (D-22, D-34): every text escaped, the Join link only for `https://`,
+    the tracker link only for a path inside the tracker."""
+    sep = f" {MIDDLE_DOT} "
+    out = [f"<b>{esc(words)}</b>", sep, esc(item.meeting_title or DEFAULT_MEETING_TITLE)]
+    if item.reason == "meeting_reminder" and item.lead == "15m":
+        out += [sep, esc(LEAD_15M_TEXT)]
+    if item.when:
+        out += [sep, esc(item.when)]
+    if item.call_url and _CALL_RE.fullmatch(item.call_url):
+        out += [sep, f'<a href="{attr(item.call_url)}">{esc(JOIN_TEXT)}</a>']
+    if item.link and _PATH_RE.fullmatch(item.link):
+        out += [sep, f'<a href="{_href(base_url, item.link)}">{esc(OPEN_TEXT)}</a>']
+    line = "".join(out)
+    detail = cut_words(item.detail) if item.detail else ""
+    if detail:
+        line += "\n" + esc(detail)
     return line
 
 
