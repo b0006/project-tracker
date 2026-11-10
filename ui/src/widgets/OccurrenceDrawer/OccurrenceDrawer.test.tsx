@@ -309,6 +309,28 @@ describe('OccurrenceDrawer', () => {
     expect(screen.queryByRole('radiogroup')).toBeNull()
   })
 
+  it('a lead gets no Create notes on a cancelled series, only "No notes yet." (409 meeting_cancelled, R1)', async () => {
+    renderDrawer(
+      detail({ status: 'cancelled', notes_path: null, cancelled_at: '2026-11-05T10:00:00Z', cancelled_by: LEAD }),
+      { viewer: me(1, 'lead') },
+    )
+    expect(await screen.findByText('This meeting is cancelled.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Create notes' })).toBeNull()
+    expect(within(section('Notes')).getByText('No notes yet.')).toBeInTheDocument()
+    expect(screen.queryByText('Manage')).toBeNull()
+  })
+
+  it('an occurrence held before its series was cancelled keeps its own status: no cancelled Alert, no lead actions (R1)', async () => {
+    renderDrawer(
+      detail({ status: 'scheduled', notes_path: null, cancelled_at: '2026-11-12T17:30:00Z', cancelled_by: LEAD }),
+      { viewer: me(1, 'lead') },
+    )
+    await screen.findByText('Organized by Lead')
+    expect(screen.queryByText('This meeting is cancelled.')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Create notes' })).toBeNull()
+    expect(screen.queryByText('Manage')).toBeNull()
+  })
+
   it('a lead sees the skipped Alert on a skipped occurrence', async () => {
     renderDrawer(detail({ status: 'skipped' }), { viewer: me(1, 'lead') })
     expect(await screen.findByText('This occurrence is skipped.')).toBeInTheDocument()

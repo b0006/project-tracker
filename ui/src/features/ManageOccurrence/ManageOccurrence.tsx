@@ -21,6 +21,7 @@ import {
 import { errorMessage, getErrorCode } from '@/shared/api'
 import {
   canChangeOccurrence,
+  canRestoreOccurrence,
   isCancelledSeries,
   REFRESH_CODES,
   type Occ,
@@ -213,7 +214,7 @@ export const ManageOccurrence = ({ occurrence: occ, viewerZone, now, onEditSerie
         )}
         {changeable &&
           (changed ? (
-            <RestoreOccurrenceButton occurrence={occ} block={block} />
+            canRestoreOccurrence(occ, now) && <RestoreOccurrenceButton occurrence={occ} block={block} />
           ) : (
             <Button icon={<StopOutlined aria-hidden />} danger block={block} onClick={skip}>
               Skip this occurrence

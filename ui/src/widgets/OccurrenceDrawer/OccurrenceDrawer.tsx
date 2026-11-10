@@ -26,7 +26,7 @@ import {
   type OccurrenceAttendee,
 } from '@/entities/Meeting'
 import {
-  canChangeOccurrence,
+  canRestoreOccurrence,
   CreateNotesButton,
   isCancelledSeries,
   ManageOccurrence,
@@ -218,7 +218,7 @@ const OccurrenceBody = ({ occ, isLead, viewerZone, now, onEditSeries }: BodyProp
             title="This occurrence is skipped."
             description="Attendees don't see it, and calendars show it as cancelled."
             action={
-              canChangeOccurrence(occ, now) ? (
+              canRestoreOccurrence(occ, now) ? (
                 <RestoreOccurrenceButton occurrence={occ} size="small" />
               ) : undefined
             }
@@ -278,7 +278,8 @@ const OccurrenceBody = ({ occ, isLead, viewerZone, now, onEditSeries }: BodyProp
           <RouterLink to={getRouteDoc(occ.notes_path)} style={WRAP}>
             <FileTextOutlined aria-hidden /> {occ.notes_path}
           </RouterLink>
-        ) : isLead ? (
+        ) : isLead && !isCancelledSeries(occ) ? (
+          // A cancelled series takes no notes (409 `meeting_cancelled`, R1).
           <CreateNotesButton occurrence={occ} />
         ) : (
           <Text type="secondary" style={small}>

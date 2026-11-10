@@ -173,7 +173,13 @@ describe('ManageOccurrence: what the lead sees', () => {
     expect(labels()).toEqual(['Edit series', 'Cancel meeting'])
   })
 
-  it('a cancelled series shows nothing here (only Create notes, in Notes)', () => {
+  it('a moved occurrence whose original start has passed offers Move but no Restore (409 occurrence_past, R1)', () => {
+    // Moved from Mon 9 Nov 08:00Z (passed at NOW, 09:00Z) to Thu 12 Nov.
+    manage(occurrence({ status: 'moved', moved_from: '2026-11-09T08:00:00Z' }))
+    expect(labels()).toEqual(['Edit series', 'Move this occurrence', 'Cancel meeting'])
+  })
+
+  it('a cancelled series shows nothing here', () => {
     manage(occurrence({ status: 'cancelled', cancelled_at: '2026-11-05T10:00:00Z' }))
     expect(screen.queryAllByRole('button')).toHaveLength(0)
   })

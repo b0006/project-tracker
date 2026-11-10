@@ -4,16 +4,27 @@ import { wallParts, wallToUtc, zoneLabel } from '@/shared/lib/timeZone'
 /** The occurrence fields the lead actions read. */
 export type Occ = Pick<
   MeetingOccurrenceDetail,
-  'meeting_id' | 'occurrence_date' | 'start' | 'status' | 'cancelled_at'
+  'meeting_id' | 'occurrence_date' | 'start' | 'status' | 'cancelled_at' | 'moved_from'
 >
 
-/** A cancelled series: nothing but Create notes (U30). */
+/**
+ * A cancelled series: no lead action at all, Create notes included (the server answers 409
+ * `meeting_cancelled`, R1). Occurrences held before the cancel keep their own `status`.
+ */
 export const isCancelledSeries = (occ: Occ): boolean =>
   occ.status === 'cancelled' || occ.cancelled_at !== null
 
 /** Move, Skip and Restore are for an occurrence that has not started, of a live series (U28). */
 export const canChangeOccurrence = (occ: Occ, now: number): boolean =>
   !isCancelledSeries(occ) && Date.parse(occ.start) > now
+
+/**
+ * Restore puts the series' own time back, so it is offered only while that original start is
+ * still ahead too: a moved occurrence whose original start has passed answers 409
+ * `occurrence_past` (R1).
+ */
+export const canRestoreOccurrence = (occ: Occ, now: number): boolean =>
+  canChangeOccurrence(occ, now) && (occ.moved_from === null || Date.parse(occ.moved_from) > now)
 
 /** The codes that mean the schedule moved under the lead: close, toast and refetch (U29). */
 export const REFRESH_CODES: ReadonlySet<string> = new Set([
