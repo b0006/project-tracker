@@ -114,8 +114,8 @@ describe('buildTimeZoneOptions (D-05, U2)', () => {
     expect(offered(null, 'Europe/Kyiv')).toEqual(['Europe/Kiev', 'Europe/Kyiv', 'Europe/Moscow', 'UTC'])
   })
 
-  it('without supportedValuesOf, the server list filtered by what Intl can format', () => {
-    const names = buildTimeZoneOptions({ serverNames: SERVER, browser: '', supported: null, at: AT })
+  it('a name Intl lists but cannot format is never offered', () => {
+    const names = buildTimeZoneOptions({ serverNames: SERVER, browser: '', supported: new Set(SERVER), at: AT })
       .groups.flatMap((g) => g.options.map((o) => o.value))
     expect(names.sort()).toEqual(['Europe/Kiev', 'Europe/Kyiv', 'Europe/Moscow', 'UTC'])
   })
@@ -124,7 +124,7 @@ describe('buildTimeZoneOptions (D-05, U2)', () => {
     const { groups } = buildTimeZoneOptions({
       serverNames: ['UTC', 'Europe/Moscow', 'Asia/Kolkata', 'Europe/Minsk', 'America/New_York', 'Europe/Berlin'],
       browser: 'Europe/Moscow',
-      supported: null,
+      supported: new Set(['Europe/Moscow', 'Asia/Kolkata', 'Europe/Minsk', 'America/New_York', 'Europe/Berlin']),
       at: AT,
     })
     expect(groups.map((g) => g.label)).toEqual(['Your device', 'All time zones'])
@@ -142,7 +142,7 @@ describe('buildTimeZoneOptions (D-05, U2)', () => {
     const { groups } = buildTimeZoneOptions({
       serverNames: ['UTC', 'Europe/Moscow'],
       browser: 'Asia/Tokyo',
-      supported: null,
+      supported: new Set(['Europe/Moscow']),
       at: AT,
     })
     expect(groups.map((g) => g.label)).toEqual(['All time zones'])
@@ -159,10 +159,57 @@ describe('buildTimeZoneOptions (D-05, U2)', () => {
     ['  New York  ', 'America/New_York'],
     ['-5', 'America/New_York'],
   ])('the search %j finds %s', (query, name) => {
-    const { groups } = buildTimeZoneOptions({ serverNames: SEARCH_ZONES, browser: '', supported: null, at: AT })
+    const { groups } = buildTimeZoneOptions({
+      serverNames: SEARCH_ZONES,
+      browser: '',
+      supported: new Set(SEARCH_ZONES),
+      at: AT,
+    })
     const matches = groups.flatMap((g) => g.options).filter((o) => matchZoneOption(query, o))
     expect(matches.map((o) => o.value)).toContain(name)
     expect(matches.map((o) => o.value)).not.toContain('Europe/Berlin')
+  })
+
+  describe('renamed cities stay searchable under either spelling (R1 WR-05)', () => {
+    // The server accepts both spellings; a Chromium-class browser lists only the old one.
+    const SERVER_BOTH = [
+      'Europe/Kiev',
+      'Europe/Kyiv',
+      'Asia/Calcutta',
+      'Asia/Kolkata',
+      'Asia/Saigon',
+      'Asia/Ho_Chi_Minh',
+      'Europe/Berlin',
+      'Europe/Moscow',
+    ]
+    const searchIn = (supported: string[], query: string) =>
+      buildTimeZoneOptions({ serverNames: SERVER_BOTH, browser: '', supported: new Set(supported), at: AT })
+        .groups.flatMap((g) => g.options)
+        .filter((o) => matchZoneOption(query, o))
+        .map((o) => o.value)
+    const CHROMIUM = ['Europe/Kiev', 'Asia/Calcutta', 'Asia/Saigon', 'Europe/Berlin', 'Europe/Moscow']
+    const FIREFOX = ['Europe/Kyiv', 'Asia/Kolkata', 'Asia/Ho_Chi_Minh', 'Europe/Berlin', 'Europe/Moscow']
+
+    it.each([
+      ['kyiv', 'Europe/Kiev'],
+      ['kiev', 'Europe/Kiev'],
+      ['kolkata', 'Asia/Calcutta'],
+      ['ho chi minh', 'Asia/Saigon'],
+    ])('a Chromium-like list: %j finds %s, and only it', (query, name) => {
+      expect(searchIn(CHROMIUM, query)).toEqual([name])
+    })
+
+    it.each([
+      ['kiev', 'Europe/Kyiv'],
+      ['calcutta', 'Asia/Kolkata'],
+      ['saigon', 'Asia/Ho_Chi_Minh'],
+    ])('a Firefox-like list: %j finds %s, and only it', (query, name) => {
+      expect(searchIn(FIREFOX, query)).toEqual([name])
+    })
+
+    it('the left-out spelling is never offered as a second option', () => {
+      expect(searchIn(CHROMIUM, 'europe/')).toEqual(['Europe/Berlin', 'Europe/Kiev', 'Europe/Moscow'])
+    })
   })
 })
 

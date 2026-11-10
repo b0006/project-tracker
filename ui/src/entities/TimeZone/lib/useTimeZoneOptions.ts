@@ -21,25 +21,79 @@ export interface TimeZoneGroup {
 export const DEVICE_GROUP = 'Your device'
 export const ALL_GROUP = 'All time zones'
 
-/** `Intl.supportedValuesOf('timeZone')`, or `null` where the engine lacks it (old Safari). */
-const supportedZones = (): ReadonlySet<string> | null => {
-  if (typeof Intl.supportedValuesOf !== 'function') return null
+/**
+ * `Intl.supportedValuesOf('timeZone')`. Every engine the app runs on has it: the `shortOffset`
+ * labels the picker needs came later still (R1 IN-01).
+ */
+const supportedZones = (): ReadonlySet<string> => new Set(Intl.supportedValuesOf('timeZone'))
+
+/**
+ * Renamed zones, current ↔ old spelling. Chromium-class ICU lists only the old one (`Europe/Kiev`,
+ * `Asia/Calcutta`), Firefox the new; the server accepts both. Used only for search, where `Intl`
+ * does not say which listed name a left-out one stands for (R1 WR-05).
+ */
+const RENAMED: readonly (readonly [string, string])[] = [
+  ['Europe/Kyiv', 'Europe/Kiev'],
+  ['Asia/Kolkata', 'Asia/Calcutta'],
+  ['Asia/Ho_Chi_Minh', 'Asia/Saigon'],
+  ['Asia/Kathmandu', 'Asia/Katmandu'],
+  ['Asia/Yangon', 'Asia/Rangoon'],
+  ['America/Nuuk', 'America/Godthab'],
+  ['Atlantic/Faroe', 'Atlantic/Faeroe'],
+  ['Africa/Asmara', 'Africa/Asmera'],
+  ['Pacific/Chuuk', 'Pacific/Truk'],
+  ['Pacific/Pohnpei', 'Pacific/Ponape'],
+  ['Pacific/Kanton', 'Pacific/Enderbury'],
+  ['America/Argentina/Buenos_Aires', 'America/Buenos_Aires'],
+  ['America/Indiana/Indianapolis', 'America/Indianapolis'],
+]
+
+/** The listed name `Intl` resolves `name` to (`Europe/Kyiv` → `Europe/Kiev` in Chromium). */
+const resolvedName = (name: string): string | undefined => {
   try {
-    return new Set(Intl.supportedValuesOf('timeZone'))
+    return new Intl.DateTimeFormat('en-US', { timeZone: name }).resolvedOptions().timeZone
   } catch {
-    return null
+    return undefined
   }
 }
 
-const toOption = (name: string, at: Date): TimeZoneOption => {
+/** The search words of a zone name: as written and with `_` as a space. */
+const nameWords = (name: string): string => `${name} ${name.replace(/_/g, ' ')}`
+
+const toOption = (name: string, at: Date, aliases: readonly string[] = []): TimeZoneOption => {
   const offsetLabel = zoneOffsetLabel(name, at)
   const off = offsetLabel.slice('UTC'.length)
+  const words = [name, ...aliases].map(nameWords).join(' ')
   return {
     value: name,
     label: `${name} (${offsetLabel})`,
-    search: `${name} ${name.replace(/_/g, ' ')} utc${off} gmt${off} ${off}`.toLowerCase(),
+    search: `${words} utc${off} gmt${off} ${off}`.toLowerCase(),
     offsetMinutes: offsetLabelMinutes(offsetLabel),
   }
+}
+
+/**
+ * The server's other spellings of each offered name (R1 WR-05): a name the picker leaves out
+ * because this browser lists it under another spelling is searchable through that option, so
+ * `kyiv` finds `Europe/Kiev` and `kolkata` finds `Asia/Calcutta`.
+ */
+const aliasesOf = (serverNames: readonly string[], offered: ReadonlySet<string>): Map<string, string[]> => {
+  const partner = new Map<string, string>()
+  for (const [a, b] of RENAMED) {
+    partner.set(a, b)
+    partner.set(b, a)
+  }
+  const aliases = new Map<string, string[]>()
+  for (const name of serverNames) {
+    if (offered.has(name)) continue
+    const resolved = resolvedName(name)
+    if (resolved === undefined) continue
+    const pair = partner.get(name)
+    const target =
+      resolved !== name && offered.has(resolved) ? resolved : pair !== undefined && offered.has(pair) ? pair : null
+    if (target !== null) aliases.set(target, [...(aliases.get(target) ?? []), name])
+  }
+  return aliases
 }
 
 /** The extra of a zone field whose list failed to load (UI-SPEC "Time zone picker"). Shared by
@@ -63,8 +117,8 @@ export interface BuildOptionsInput {
   value?: string | null
   /** The browser's resolved zone (`browserZone()`). */
   browser: string
-  /** `Intl.supportedValuesOf('timeZone')`, or null to use the server list as it is. */
-  supported: ReadonlySet<string> | null
+  /** `Intl.supportedValuesOf('timeZone')`. */
+  supported: ReadonlySet<string>
   at: Date
 }
 
@@ -72,8 +126,9 @@ export interface BuildOptionsInput {
  * The picker's options (D-05, U2): the server's names this browser lists, plus the field's value,
  * the browser's zone and `UTC` when the server lists them (browser lists often leave out
  * `Europe/Kyiv` and `UTC`), each kept only when `Intl` can format it, so the picker never offers
- * a name the server would refuse or this browser cannot show. **Your device** (the browser's zone)
- * comes first, then **All time zones** by current offset, then name.
+ * a name the server would refuse or this browser cannot show. A left-out name stays searchable
+ * through the option this browser lists it as (`kyiv` finds `Europe/Kiev`). **Your device** (the
+ * browser's zone) comes first, then **All time zones** by current offset, then name.
  */
 export const buildTimeZoneOptions = ({
   serverNames,
@@ -85,10 +140,11 @@ export const buildTimeZoneOptions = ({
   const server = new Set(serverNames)
   const always = new Set([value, browser, 'UTC'].filter((n): n is string => !!n && server.has(n)))
   const names = serverNames.filter(
-    (name) => (supported === null || supported.has(name) || always.has(name)) && canFormatZone(name),
+    (name) => (supported.has(name) || always.has(name)) && canFormatZone(name),
   )
+  const aliases = aliasesOf(serverNames, new Set(names))
   const byName = new Map<string, TimeZoneOption>()
-  for (const name of names) byName.set(name, toOption(name, at))
+  for (const name of names) byName.set(name, toOption(name, at, aliases.get(name)))
   const device = byName.get(browser)
   const rest = [...byName.values()]
     .filter((o) => o !== device)
