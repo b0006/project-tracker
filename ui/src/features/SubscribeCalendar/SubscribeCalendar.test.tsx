@@ -231,6 +231,19 @@ describe('SubscribeCalendar (D-26, U37-U39)', () => {
     expect(modal.getByLabelText('Calendar link')).toHaveTextContent(urlOf(5))
   })
 
+  it('two clicks before the Button shows loading still send one POST (R1 IN-01)', async () => {
+    renderFeed()
+    const button = await screen.findByRole('button', { name: /Subscribe/ })
+    // Both clicks land before React re-renders the Button as loading.
+    act(() => {
+      button.click()
+      button.click()
+    })
+    const modal = within(await screen.findByRole('dialog'))
+    expect(modal.getByLabelText('Calendar link')).toHaveTextContent(urlOf(1))
+    expect(requests.filter((r) => r.method === 'POST')).toHaveLength(1)
+  })
+
   it('Keep this link sends nothing', async () => {
     feed = { active: true, created_at: '2026-11-10T09:00:00Z', last_fetched_at: null }
     renderFeed()

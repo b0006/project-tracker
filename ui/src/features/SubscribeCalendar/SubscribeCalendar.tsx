@@ -177,8 +177,13 @@ export const SubscribeCalendar = () => {
   const [issuing, setIssuing] = useState(false)
   const [link, setLink] = useState<CalendarLink | null>(null)
   const [revealOpen, setRevealOpen] = useState(false)
+  // A second POST would revoke the first link, and answers out of order would reveal a dead one:
+  // one request at a time, whatever the Button's `loading` has caught up with (R1 IN-01).
+  const busy = useRef(false)
 
   const issue = async () => {
+    if (busy.current) return
+    busy.current = true
     setIssuing(true)
     try {
       const req = createFeed()
@@ -190,6 +195,7 @@ export const SubscribeCalendar = () => {
     } catch (e: unknown) {
       message.error(errorMessage(getErrorCode(e)))
     } finally {
+      busy.current = false
       setIssuing(false)
     }
   }
