@@ -30,7 +30,8 @@ async def list_timezones(response: Response) -> TimezoneListResponse:
     Public: the registration page lists the zones before sign-in (A14)."""
     now = datetime.now(UTC)
     zones = []
-    # Every name here is already in `timezones.ACCEPTED`, so `ZoneInfo` only reads wheel files.
+    # Every name here is in `timezones.ACCEPTED` (the wheel's names), and `PYTHONTZPATH=""` in
+    # the image (and the tests) leaves `zoneinfo` no source but the pinned `tzdata` wheel.
     for name in timezones.zone_names():
         offset = now.astimezone(ZoneInfo(name)).utcoffset()
         minutes = int(offset.total_seconds() // 60) if offset is not None else 0

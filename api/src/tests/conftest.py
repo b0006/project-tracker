@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import zoneinfo
 from pathlib import Path
 
 import pytest
@@ -34,6 +35,12 @@ from src.core.db import SessionLocal, engine, make_engine
 from src.core.security import hash_password
 from src.main import app
 from src.models import Base, User
+
+# Zone rules only from the pinned `tzdata` wheel, as in the image (`PYTHONTZPATH=""`, R1 IN-02),
+# never the host's zone files (macOS here, the runner's in CI). No app module keeps a `ZoneInfo`
+# from its import, so emptying the path and the cache here covers every zone a test reads.
+zoneinfo.reset_tzpath(to=())
+zoneinfo.ZoneInfo.clear_cache()
 
 
 @pytest.fixture(scope="session")

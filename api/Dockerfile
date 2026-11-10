@@ -5,6 +5,11 @@ FROM python:3.12-slim
 
 WORKDIR /app
 
+# Zone rules come only from the pinned `tzdata` wheel (R1 IN-02): an empty PYTHONTZPATH makes
+# `zoneinfo` skip the image's /usr/share/zoneinfo, so offsets and DST rules are the same set
+# that `core/timezones.ACCEPTED` is built from and the tests run against.
+ENV PYTHONTZPATH=""
+
 # System deps
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential \

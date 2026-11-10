@@ -149,3 +149,16 @@ def test_the_rule_never_reads_the_host_zone_directory():
     # RESEARCH Pitfall 2: `available_timezones()` differs by host; the module must not use it.
     source = Path(timezones.__file__).read_text(encoding="utf-8")
     assert "available_timezones" not in source
+
+
+def test_zone_rules_come_only_from_the_tzdata_wheel():
+    """R1 IN-02: the image sets `PYTHONTZPATH=""` (and the suite resets the path the same way),
+    so `zoneinfo` has no host directory to read before the pinned wheel."""
+    import re
+    import zoneinfo
+    from pathlib import Path
+
+    dockerfile = (Path(__file__).resolve().parents[2] / "Dockerfile").read_text()
+    assert re.search(r'^ENV PYTHONTZPATH=""$', dockerfile, re.MULTILINE)
+    assert zoneinfo.TZPATH == ()
+    assert str(zoneinfo.ZoneInfo("Europe/Moscow")) == "Europe/Moscow"  # found in the wheel
