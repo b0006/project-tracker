@@ -72,7 +72,8 @@ Do not rename them. Codes in use:
   as `tz_requirements[3].id`, which never echo document text); invalid_range (a meeting list
   window that is empty, longer than 92 days, naive or not a date or instant, or an expansion over
   366 days or 500 occurrences, see `core/recurrence.expand`); the meeting create codes of
-  `meeting_service` (D-35): invalid_meeting_title (not 1-120 characters after trimming),
+  `meeting_service` (D-35): invalid_meeting_title (not 1-120 characters after trimming, or not one
+  line: a control, separator or format character but ZWJ/ZWNJ),
   invalid_meeting_kind, invalid_timezone (also a user's zone; the REST body adds `field`),
   invalid_meeting_duration (not 5-480 minutes), invalid_recurrence (not once / weekly /
   biweekly, or an `until_date` that is malformed, before the first date or on a one-off),

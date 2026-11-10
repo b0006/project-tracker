@@ -268,8 +268,13 @@ def _only_keys(data: Mapping[str, Any] | Iterable[str], allowed: Iterable[str]) 
 
 
 # A title is one line (R1 IN-06): no control character (newlines and tabs included), no line or
-# paragraph separator and no lone surrogate. Format characters stay (an emoji's zero-width joiner).
-_TITLE_REFUSED = frozenset({"Cc", "Cs", "Zl", "Zp"})
+# paragraph separator and no lone surrogate. No format character either (R2 IN-02): the bidi
+# overrides and isolates (U+202A..U+202E, U+2066..U+2069) would render the title reversed or
+# spoofed in the bell, Telegram, the calendar and MCP, and zero-width ones (U+200B, U+2060,
+# U+FEFF, tag characters) hide text. Only the zero-width joiner and non-joiner stay (an emoji
+# family, Indic scripts); variation selectors are not format characters and stay too.
+_TITLE_REFUSED = frozenset({"Cc", "Cs", "Zl", "Zp", "Cf"})
+_TITLE_KEPT_FORMAT = frozenset("\u200c\u200d")
 
 
 def _title(raw: object) -> str:
@@ -279,9 +284,12 @@ def _title(raw: object) -> str:
         raise UnprocessableError(
             "invalid_meeting_title", f"Give the meeting a title of 1 to {TITLE_MAX} characters."
         )
-    if any(unicodedata.category(ch) in _TITLE_REFUSED for ch in title):
+    if any(
+        unicodedata.category(ch) in _TITLE_REFUSED and ch not in _TITLE_KEPT_FORMAT for ch in title
+    ):
         raise UnprocessableError(
-            "invalid_meeting_title", "Keep the title on one line, with no control characters."
+            "invalid_meeting_title",
+            "Keep the title on one line, with no control or invisible formatting characters.",
         )
     return title
 

@@ -293,6 +293,15 @@ async def test_each_invalid_field_has_its_own_code(client, lead, login, changes,
         ({"title": "Sync\x00"}, "invalid_meeting_title", {}),
         ({"title": "Sync\x85now"}, "invalid_meeting_title", {}),
         ({"title": "Sync\u2028now"}, "invalid_meeting_title", {}),
+        # R2 IN-02: bidi controls and other invisible format characters.
+        ({"title": "Sync \u202egnp.exe"}, "invalid_meeting_title", {}),
+        ({"title": "Sync \u202a\u202c"}, "invalid_meeting_title", {}),
+        ({"title": "Sync \u2066x\u2069"}, "invalid_meeting_title", {}),
+        ({"title": "Sync\u200e"}, "invalid_meeting_title", {}),
+        ({"title": "Sy\u200bnc"}, "invalid_meeting_title", {}),
+        ({"title": "Sync\ufeff"}, "invalid_meeting_title", {}),
+        ({"title": "Sync\U000e0041"}, "invalid_meeting_title", {}),
+        ({"title": "Sync\u00ad"}, "invalid_meeting_title", {}),
         ({"bogus": 1}, "invalid_input", {}),
     ],
 )
@@ -313,7 +322,8 @@ async def test_a_lead_body_is_checked_strictly_with_each_fields_code(
 async def test_a_title_keeps_emoji_and_inner_spaces(client, lead, login):
     with _travel(OCT_10):
         auth = await login(client, lead.username)
-    title = "Демо 👨\u200d👩\u200d👧 sync"
+    # The zero-width joiner and non-joiner stay (R2 IN-02), and so do variation selectors.
+    title = "Демо 👨\u200d👩\u200d👧 sync ❤\ufe0f क\u200cष"
     r = await _create(client, auth, _body(title=f"  {title}  "))
     assert r.status_code == 201, r.text
     assert r.json()["title"] == title
