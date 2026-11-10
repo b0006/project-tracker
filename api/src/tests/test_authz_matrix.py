@@ -131,6 +131,41 @@ LEAD_ONLY_REST_BY_ID: list[tuple[str, str, dict | None, str]] = [
     ("POST", "/api/v1/meetings/999999/occurrences/2030-01-02/notes", {}, "not_found"),
 ]
 
+# Lead-only meeting writes with a body only the service refuses (R1 WR-04): an unknown key, a
+# wrong type, an over-long string, a body that is not an object. The schema lets every one
+# through, so a member gets 403 `forbidden` and only a lead hears what is wrong (422, or 404 for
+# the missing meeting when the field rules run after the lookup). Only an absent body or
+# malformed JSON is the framework's 422 first, as for `PATCH /team/settings`.
+MEETING = "/api/v1/meetings"
+EXCEPTION = "/api/v1/meetings/999999/occurrences/2030-01-02/exception"
+LEAD_ONLY_JUNK_BODIES: list[tuple[str, str, object]] = [
+    ("POST", MEETING, {"bogus": 1}),
+    ("POST", MEETING, {"duration_min": "abc"}),
+    ("POST", MEETING, {"duration_min": 60.0, "title": "x" * 5000}),
+    ("POST", MEETING, {"attendee_ids": "123", "audience": "selected"}),
+    ("POST", MEETING, [1, 2]),
+    ("POST", MEETING, "x"),
+    ("PATCH", f"{MEETING}/999999", {"revision": 1, "bogus": 1}),
+    ("PATCH", f"{MEETING}/999999", {"revision": True}),
+    ("PATCH", f"{MEETING}/999999", {"revision": 1, "agenda_md": 5}),
+    ("PUT", EXCEPTION, {"action": "skip", "x": 1}),
+    ("PUT", EXCEPTION, {"action": 5, "duration_min": 1.5}),
+    ("PUT", EXCEPTION, [{"action": "skip"}]),
+]
+
+
+@pytest.mark.parametrize("case", LEAD_ONLY_JUNK_BODIES, ids=lambda c: f"{c[0]} {c[1]} {c[2]!r:.30}")
+async def test_a_member_is_forbidden_whatever_the_meeting_body(
+    client: AsyncClient, member_auth, lead_auth, case
+):
+    method, path, body = case
+    r = await client.request(method, path, json=body, headers=member_auth)
+    assert r.status_code == 403, r.text
+    assert r.json()["code"] == "forbidden"
+    r = await client.request(method, path, json=body, headers=lead_auth)
+    assert r.status_code in (404, 422), r.text
+
+
 # Lead-only routes that need server configuration the test env does not have: a member gets 403
 # `forbidden`, a lead the listed configuration `code`, which proves authorization runs first.
 LEAD_ONLY_REST_UNCONFIGURED: list[tuple[str, str, dict | None, str]] = [

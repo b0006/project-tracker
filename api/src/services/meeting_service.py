@@ -256,6 +256,17 @@ class _Fields:
     doc_path: str | None
 
 
+def _only_keys(data: Mapping[str, Any] | Iterable[str], allowed: Iterable[str]) -> None:
+    """A lead body names only its documented fields (R1 WR-04): the schema lets any key through
+    so this runs after `require_lead`; a typo never saves nothing silently (422
+    `invalid_input`). The detail lists the fields, never what was sent."""
+    known = set(allowed)
+    if any(key not in known for key in data):
+        raise UnprocessableError(
+            "invalid_input", f"Send only these fields: {', '.join(sorted(known))}."
+        )
+
+
 def _title(raw: object) -> str:
     """1..`TITLE_MAX` characters after trimming (422 `invalid_meeting_title`)."""
     title = raw.strip() if isinstance(raw, str) else ""
@@ -341,7 +352,15 @@ async def _attendees(
     audience = "team" if audience_raw is None else audience_raw
     if audience not in AUDIENCES:
         raise _invalid_attendees("Pick team or selected people.")
-    ids = tuple(sorted(set(ids_raw or ())))  # type: ignore[arg-type]
+    raw_ids = [] if ids_raw is None else ids_raw
+    # A list of whole user ids (R1 WR-04, WR-07): never a string, a bool or a float, and never a
+    # number SQLite cannot hold.
+    if not isinstance(raw_ids, (list, tuple)) or any(type(i) is not int for i in raw_ids):
+        raise _invalid_attendees("Send the people as a list of user ids.")
+    out_of_range = sorted({i for i in raw_ids if not 1 <= i <= _MAX_ID})
+    if out_of_range:
+        raise _invalid_attendees("These people can't be invited.", out_of_range)
+    ids = tuple(sorted(set(raw_ids)))
     if audience == "team":
         if ids:
             raise _invalid_attendees("A team meeting is for everyone: leave the people out.")
@@ -386,7 +405,11 @@ def _call_url(raw: object) -> str | None:
 
 
 def _agenda(raw: object) -> str:
-    agenda = "" if raw is None else str(raw)
+    if raw is not None and not isinstance(raw, str):
+        raise UnprocessableError(
+            "invalid_input", "The agenda must be text.", extra={"field": "agenda_md"}
+        )
+    agenda = raw or ""
     if len(agenda) > AGENDA_MAX:
         raise UnprocessableError(
             "meeting_too_long",
@@ -503,8 +526,10 @@ async def create_meeting(
 ) -> Meeting:
     """Create a series (lead only, D-08), its attendee rows for a `selected` audience and one
     `create` row in `meeting_changes` (D-11), then flush. `data` is the request body's fields
-    (`MeetingCreate`); `tz` left out is the lead's own effective zone."""
+    (`MeetingCreate`); `tz` left out is the lead's own effective zone. Any other key is 422
+    `invalid_input`, checked after the role (R1 WR-04)."""
     require_lead(actor)
+    _only_keys(data, EDITABLE)
     fields = await _validate_fields(db, actor=actor, data=data)
     at = _at(now)
     actor_id = _actor_id(actor)
@@ -1136,6 +1161,7 @@ async def set_exception(
     action: object,
     start_local: object = None,
     duration_min: object = None,
+    extra_keys: Iterable[str] = (),
     now: datetime | None = None,
 ) -> OccurrenceDetailView:
     """Skip one occurrence or move it to a new wall time in the meeting's zone (lead only,
@@ -1143,8 +1169,10 @@ async def set_exception(
     the future and must not start when another occurrence does (422 `invalid_occurrence_move`);
     a move back to the original start and duration removes the exception instead (a `restore`
     row). Repeating the stored exception writes nothing. Answers the occurrence as the lead
-    sees it."""
+    sees it. `extra_keys` are the body's unknown keys (422 `invalid_input` after the role, R1
+    WR-04)."""
     require_lead(actor)
+    _only_keys(extra_keys, ())
     meeting = await _visible_meeting(db, actor, meeting_id)
     _not_cancelled(meeting)
     at = _at(now)
@@ -1337,7 +1365,11 @@ class EditResult:
 def _check_meeting_revision(meeting: Meeting, revision: object) -> None:
     if revision is None:
         raise UnprocessableError("revision_required", "Send the revision you loaded.")
-    if isinstance(revision, bool) or revision != meeting.revision:
+    if type(revision) is not int:  # R1 WR-07: `true`, `1.0` and `"1"` are no revision
+        raise UnprocessableError(
+            "invalid_input", "revision is a whole number.", extra={"field": "revision"}
+        )
+    if revision != meeting.revision:
         raise ConflictError(
             "stale_meeting",
             "Someone else changed this meeting. Reload it and try again.",
@@ -1404,8 +1436,10 @@ async def update_meeting(
     the keys the client sent (`model_dump(exclude_unset=True)`), so a left-out field is kept and
     an explicit null clears it. A change bumps the revision once, records `updated_by` and one
     `edit` row with each changed field as `[before, after]`; an edit that changes nothing writes
-    nothing. Re-keyed RSVPs and exceptions are kept, inactive, and counted (D-12, A17)."""
+    nothing. Re-keyed RSVPs and exceptions are kept, inactive, and counted (D-12, A17). Any
+    other key is 422 `invalid_input`, checked right after the role (R1 WR-04)."""
     require_lead(actor)
+    _only_keys(changes, (*EDITABLE, "revision"))
     meeting = await _visible_meeting(db, actor, meeting_id)
     _not_cancelled(meeting)
     _check_meeting_revision(meeting, changes.get("revision"))

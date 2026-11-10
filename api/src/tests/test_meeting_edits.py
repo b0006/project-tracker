@@ -178,6 +178,44 @@ async def test_an_edit_needs_the_loaded_revision(client, lead, login):
     assert (await _stored(meeting["id"])).title == "Sync"
 
 
+@pytest.mark.parametrize("revision", [True, 1.0, "1"])
+async def test_a_revision_that_is_not_a_whole_number_is_invalid_input(
+    client, lead, login, revision
+):
+    """R1 WR-07: `true` is no longer revision 1, nor `1.0` or `"1"`."""
+    (lead_auth,) = await _auths(client, login, lead)
+    meeting = await _make(client, lead_auth)
+    r = await _call(
+        client,
+        "PATCH",
+        lead_auth,
+        f"/meetings/{meeting['id']}",
+        json={"revision": revision, "title": "Renamed"},
+    )
+    assert r.status_code == 422, r.text
+    assert (r.json()["code"], r.json()["field"]) == ("invalid_input", "revision")
+
+
+@pytest.mark.parametrize(
+    ("body", "code"),
+    [
+        ({"action": "move", "start_local": "2026-11-13T20:00", "duration_min": True}, None),
+        ({"action": "move", "start_local": "2026-11-13T20:00", "duration_min": 30.0}, None),
+        ({"action": "skip", "bogus": 1}, "invalid_input"),
+        ({"action": ["skip"]}, "invalid_occurrence_move"),
+    ],
+)
+async def test_an_exception_body_is_checked_strictly(client, lead, login, body, code):
+    """R1 WR-04, WR-07: a bool or float duration is `invalid_meeting_duration` (never 1 or 30
+    minutes), an unknown key `invalid_input`, a non-text action `invalid_occurrence_move`."""
+    (lead_auth,) = await _auths(client, login, lead)
+    meeting = await _make(client, lead_auth)
+    r = await _exception(client, lead_auth, meeting, "2026-11-12", body)
+    assert r.status_code == 422, r.text
+    assert r.json()["code"] == (code or "invalid_meeting_duration")
+    assert await _count(MeetingException) == 0
+
+
 async def test_an_edit_that_changes_nothing_writes_nothing(client, lead, login):
     (lead_auth,) = await _auths(client, login, lead)
     meeting = await _make(client, lead_auth)

@@ -1,9 +1,10 @@
 """/api/v1 meeting calendar (Phase 7, CAL-01..CAL-03; D-08..D-16).
 
 A thin adapter over `meeting_service` (the same functions MCP, the ICS feed and the notify job
-use). Only a lead creates, edits, cancels, skips, moves or restores (07-07): the service checks
-`require_lead` before it looks the meeting up or reads the body, so a member's invalid body, or
-a missing meeting, is still 403 `forbidden`. Every signed-in user reads the meetings
+use). Only a lead creates, edits, cancels, skips, moves or restores (07-07): the lead bodies are
+loose models (any key, any JSON value), so the service checks `require_lead` before it reads
+the body or looks the meeting up, and a member's invalid body, or a missing meeting, is still
+403 `forbidden` (R1 WR-04; only an empty body or malformed JSON is the framework's 422 first). Every signed-in user reads the meetings
 they may see (D-09): a meeting they may not see answers 404 `not_found`, like one that does not
 exist. Any attendee answers an occurrence for themselves (RSVP, 07-08, D-18). A lead makes an
 occurrence's notes page in Docs (07-09, D-19). Handlers commit;
@@ -199,6 +200,7 @@ async def put_meeting_exception(
         action=body.action,
         start_local=body.start_local,
         duration_min=body.duration_min,
+        extra_keys=tuple(body.model_extra or ()),
     )
     await db.commit()
     return occurrence_detail_out(view)

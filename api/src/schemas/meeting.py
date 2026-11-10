@@ -7,18 +7,25 @@ original local date (`occurrence_date`, stable across a move) and carries its UT
 time in the viewer's zone and shows the organizer's alongside (D-07). Meeting text (title,
 agenda) is people-written and returned as stored, never rendered by the API.
 
-The request body has loose caps only; the real rules and their codes live in `meeting_service`
-(422 `invalid_meeting_title`, `invalid_meeting_kind`, `invalid_timezone`, `invalid_input` with
-`field: "start_local"`, `invalid_meeting_duration`, `invalid_recurrence`, `invalid_attendees`
-with `ids`, `invalid_call_url`, `meeting_too_long` with `field`, `unknown_doc`).
+The lead-only bodies (`MeetingCreate`, `MeetingPatch`, `ExceptionPut`) are loose on purpose (R1
+WR-04, WR-07, IN-01; the Phase 5.4 `TeamSettingsPatch` pattern): every value is `Any` and any
+key and any JSON value get through, so `meeting_service` checks `require_lead` before anything
+in the body and a member always gets 403. The published schema stays a closed object of the
+documented types. The service then refuses an unknown key (422 `invalid_input`) and checks each
+value strictly with its own code (422 `invalid_meeting_title`, `invalid_meeting_kind`,
+`invalid_timezone` with `field: "tz"`, `invalid_input` with `field` for a malformed
+`start_local`, a non-text agenda or a non-integer `revision`, `invalid_meeting_duration`,
+`invalid_recurrence`, `invalid_attendees` with `ids`, `invalid_call_url`, `meeting_too_long`
+with `field`, `unknown_doc`, `invalid_occurrence_move` with `reason`): a bool or a float is
+never an integer, and no length cap here pre-empts those codes.
 """
 
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, WithJsonSchema, model_validator
 
 if TYPE_CHECKING:
     from ..services.meeting_service import (
@@ -34,25 +41,60 @@ if TYPE_CHECKING:
     )
 
 
-class MeetingCreate(BaseModel):
+# The key a JSON body that is not an object is put under: never a field, so the service refuses
+# it after the role check (a member's `[1]` is 403, a lead's 422 `invalid_input`).
+NOT_AN_OBJECT_KEY = "<not an object>"
+
+
+def _closed_object(schema: dict[str, Any]) -> None:
+    """The models keep unknown keys only so the service can refuse them after the role check;
+    the published contract is a closed object."""
+    schema["additionalProperties"] = False
+
+
+def _nullable(schema: dict[str, Any], description: str | None = None) -> WithJsonSchema:
+    out: dict[str, Any] = {"anyOf": [schema, {"type": "null"}]}
+    if description:
+        out["description"] = description
+    return WithJsonSchema(out)
+
+
+_STR = _nullable({"type": "string"})
+_INT = _nullable({"type": "integer"})
+_LOCAL = _nullable({"type": "string"}, "YYYY-MM-DDTHH:MM in `tz`")
+
+
+class _LeadBody(BaseModel):
+    """A lead-only meeting body, checked by `meeting_service` after `require_lead` (R1 WR-04)."""
+
+    model_config = ConfigDict(extra="allow", json_schema_extra=_closed_object)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _any_json_body(cls, data: Any) -> Any:
+        """A JSON body that is not an object (`[1]`, `"x"`, `null`) becomes one unknown key, so
+        it reaches the service and a member still gets 403 before the lead's 422. An empty body
+        or malformed JSON never gets here: FastAPI answers 422 first."""
+        return data if isinstance(data, dict) else {NOT_AN_OBJECT_KEY: True}
+
+
+class MeetingCreate(_LeadBody):
     """`POST /meetings` (lead only). `tz` left out is the lead's own zone; `recurrence` left out
     is `once` and `audience` `team`. `attendee_ids` lists the people of a `selected` meeting
     (1 to 50 active users; none for `team`). Any other key is 422 `invalid_input`."""
 
-    model_config = ConfigDict(extra="forbid")
-
-    title: str | None = Field(None, max_length=500)
-    kind: str | None = Field(None, max_length=50)
-    tz: str | None = Field(None, max_length=200)
-    start_local: str | None = Field(None, max_length=50, description="YYYY-MM-DDTHH:MM in `tz`")
-    duration_min: int | None = None
-    recurrence: str | None = Field(None, max_length=50)
-    until_date: str | None = Field(None, max_length=50, description="YYYY-MM-DD, inclusive")
-    audience: str | None = Field(None, max_length=50)
-    attendee_ids: list[int] | None = Field(None, max_length=200)
-    call_url: str | None = Field(None, max_length=2000)
-    agenda_md: str | None = Field(None, max_length=20_000)
-    doc_path: str | None = Field(None, max_length=400)
+    title: Annotated[Any, _STR] = None
+    kind: Annotated[Any, _STR] = None
+    tz: Annotated[Any, _STR] = None
+    start_local: Annotated[Any, _LOCAL] = None
+    duration_min: Annotated[Any, _INT] = None
+    recurrence: Annotated[Any, _STR] = None
+    until_date: Annotated[Any, _nullable({"type": "string"}, "YYYY-MM-DD, inclusive")] = None
+    audience: Annotated[Any, _STR] = None
+    attendee_ids: Annotated[Any, _nullable({"type": "array", "items": {"type": "integer"}})] = None
+    call_url: Annotated[Any, _STR] = None
+    agenda_md: Annotated[Any, _STR] = None
+    doc_path: Annotated[Any, _STR] = None
 
 
 class MeetingPatch(MeetingCreate):
@@ -62,7 +104,7 @@ class MeetingPatch(MeetingCreate):
     and `doc_path`, and `agenda_md: ""` clears the agenda. The edit applies to every occurrence
     of the series; a skip or a move of one occurrence is the exception route."""
 
-    revision: int | None = None
+    revision: Annotated[Any, _INT] = None
 
 
 class Orphaned(BaseModel):
@@ -73,17 +115,15 @@ class Orphaned(BaseModel):
     exceptions: int
 
 
-class ExceptionPut(BaseModel):
+class ExceptionPut(_LeadBody):
     """`PUT /meetings/{id}/occurrences/{date}/exception` (lead only): `action` `skip` or `move`.
     A move takes `start_local` (`YYYY-MM-DDTHH:MM` in the meeting's zone; it may fall on another
     date) and optionally `duration_min` (5 to 480; left out keeps the series' duration). Any
     other key is 422 `invalid_input`; the rules and their codes live in `meeting_service`."""
 
-    model_config = ConfigDict(extra="forbid")
-
-    action: str | None = Field(None, max_length=50, description="skip | move")
-    start_local: str | None = Field(None, max_length=50, description="YYYY-MM-DDTHH:MM in `tz`")
-    duration_min: int | None = None
+    action: Annotated[Any, _nullable({"type": "string"}, "skip | move")] = None
+    start_local: Annotated[Any, _LOCAL] = None
+    duration_min: Annotated[Any, _INT] = None
 
 
 class RsvpPut(BaseModel):
@@ -95,8 +135,9 @@ class RsvpPut(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    response: str | None = Field(None, max_length=50, description="going | maybe | cant")
-    reason: str | None = Field(None, max_length=1000)
+    # No length caps here (R1 IN-01): an over-long reason is the service's 422 `invalid_rsvp`.
+    response: str | None = Field(None, description="going | maybe | cant")
+    reason: str | None = None
 
 
 class MeetingPrefs(BaseModel):

@@ -253,6 +253,66 @@ async def test_each_invalid_field_has_its_own_code(client, lead, login, changes,
     await _nothing_written()
 
 
+@pytest.mark.parametrize(
+    ("changes", "code", "extra"),
+    [
+        # R1 WR-07: a bool, a float or a string is never an integer.
+        ({"duration_min": 60.0}, "invalid_meeting_duration", {}),
+        ({"duration_min": "60"}, "invalid_meeting_duration", {}),
+        ({"duration_min": False}, "invalid_meeting_duration", {}),
+        # R1 IN-01: no schema cap pre-empts the field codes.
+        ({"title": "x" * 600}, "invalid_meeting_title", {}),
+        ({"agenda_md": "x" * 25_000}, "meeting_too_long", {"field": "agenda_md"}),
+        ({"call_url": "https://m.example.com/" + "x" * 3000}, "invalid_call_url", {}),
+        ({"kind": "k" * 80}, "invalid_meeting_kind", {}),
+        ({"recurrence": "r" * 80}, "invalid_recurrence", {}),
+        ({"until_date": "d" * 80}, "invalid_recurrence", {}),
+        ({"audience": "a" * 80}, "invalid_attendees", {"ids": []}),
+        ({"tz": "Z/" * 150}, "invalid_timezone", {}),
+        ({"start_local": "s" * 80}, "invalid_input", {"field": "start_local"}),
+        ({"doc_path": "product/" + "p" * 500}, "unknown_doc", {}),
+        (
+            {"audience": "selected", "attendee_ids": list(range(1, 300))},
+            "invalid_attendees",
+            {"ids": []},
+        ),
+        # R1 WR-04: the types the schema used to check are the service's now.
+        ({"agenda_md": 5}, "invalid_input", {"field": "agenda_md"}),
+        ({"audience": "selected", "attendee_ids": "12"}, "invalid_attendees", {"ids": []}),
+        ({"audience": "selected", "attendee_ids": [1, "2"]}, "invalid_attendees", {"ids": []}),
+        ({"audience": "selected", "attendee_ids": [True]}, "invalid_attendees", {"ids": []}),
+        (
+            {"audience": "selected", "attendee_ids": [2**70]},
+            "invalid_attendees",
+            {"ids": [2**70]},
+        ),
+        ({"title": ["x"]}, "invalid_meeting_title", {}),
+        ({"bogus": 1}, "invalid_input", {}),
+    ],
+)
+async def test_a_lead_body_is_checked_strictly_with_each_fields_code(
+    client, lead, login, changes, code, extra
+):
+    with _travel(OCT_10):
+        auth = await login(client, lead.username)
+    r = await _create(client, auth, _body(**changes))
+    assert r.status_code == 422, r.text
+    body = r.json()
+    assert body["code"] == code, body
+    for key, value in extra.items():
+        assert body[key] == value, body
+    await _nothing_written()
+
+
+@pytest.mark.parametrize("raw", [[1], "x", 5, None])
+async def test_a_create_body_that_is_not_an_object_is_invalid_input(client, lead, login, raw):
+    with _travel(OCT_10):
+        auth = await login(client, lead.username)
+    r = await _create(client, auth, raw)
+    assert (r.status_code, r.json()["code"]) == (422, "invalid_input"), r.text
+    await _nothing_written()
+
+
 async def test_the_selected_people_must_be_active_humans(client, lead, alice, mk_user, login):
     await _system_user()
     gone = await mk_user("gone", "Gone")

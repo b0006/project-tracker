@@ -266,6 +266,16 @@ async def test_an_answer_outside_the_rules_is_invalid_rsvp(client, lead, alice, 
     assert await _rsvp_changes(meeting["id"]) == []
 
 
+async def test_an_over_long_reason_is_invalid_rsvp_not_invalid_input(client, lead, alice, login):
+    """R1 IN-01: no schema cap pre-empts the service's `invalid_rsvp`."""
+    lead_auth, alice_auth = await _auths(client, login, lead, alice)
+    meeting = await _make(client, lead_auth)
+    path = _rsvp_path(meeting, "2026-11-12")
+    for body in ({"response": "cant", "reason": "x" * 1500}, {"response": "r" * 80}):
+        r = await _call(client, "PUT", alice_auth, path, json=body)
+        assert (r.status_code, r.json()["code"]) == (422, "invalid_rsvp"), body
+
+
 async def test_the_reason_is_trimmed_and_capped(client, lead, alice, login):
     lead_auth, alice_auth = await _auths(client, login, lead, alice)
     meeting = await _make(client, lead_auth)
