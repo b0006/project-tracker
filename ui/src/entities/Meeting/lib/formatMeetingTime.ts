@@ -110,7 +110,7 @@ export interface MeetingTimeOptions {
   organizerZone: string | null | undefined
   /** The end, for `range`. */
   endIso?: string
-  /** Put the end on the viewer side (`22:00–23:00`), rule 7. */
+  /** Put the end on the viewer side (`22:00–23:00`, `23:30–00:30 +1 day`), rule 7. */
   range?: boolean
   /** Show the viewer's weekday in cases 2 and 3 (default true); case 4 always keeps both, rule 5. */
   weekday?: boolean
@@ -137,7 +137,8 @@ export interface MeetingTime {
  * - other date: the weekday on both sides, `Fri 03:00 (your time)` with `Thu 20:00 MSK`.
  * `weekday: false` drops the viewer's weekday in the first two cases only; `relative` says
  * `Today` / `Tomorrow` (in the viewer's zone) instead of the viewer's weekday; `range` puts the
- * end on the viewer side only. Join `viewer` and `hint` with ` · `.
+ * end on the viewer side only, with ` +1 day` when it falls on the viewer's next day. Join
+ * `viewer` and `hint` with ` · `.
  */
 export const formatMeetingTime = (startIso: string, opts: MeetingTimeOptions): MeetingTime => {
   const start = toMs(startIso)
@@ -147,7 +148,12 @@ export const formatMeetingTime = (startIso: string, opts: MeetingTimeOptions): M
   const sameClock = sameDate && v.time === o.time
 
   let time = v.time
-  if (opts.range && opts.endIso) time = `${v.time}–${wallParts(toMs(opts.endIso), opts.viewerZone).time}`
+  if (opts.range && opts.endIso) {
+    const end = toMs(opts.endIso)
+    time = `${v.time}–${wallParts(end, opts.viewerZone).time}`
+    // Ends on the viewer's next day (an end at 00:00 sharp does not count): ` +1 day` (R1 IN-02).
+    if (wallParts(end - 60_000, opts.viewerZone).date !== v.date) time = `${time} +1 day`
+  }
 
   const word = dayWord(v, opts)
   const showWord = !sameDate || opts.weekday !== false || (opts.relative && word !== v.weekday)

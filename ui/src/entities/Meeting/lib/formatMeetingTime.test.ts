@@ -132,6 +132,37 @@ describe('formatMeetingTime: the pinned table (D-07, U3, U5)', () => {
   })
 })
 
+describe('a range across the viewer\'s midnight (R1 IN-02)', () => {
+  it.each([
+    // 23:30–00:30 Moscow (20:30Z–21:30Z).
+    ['Europe/Moscow', '2026-11-12T20:30:00Z', '2026-11-12T21:30:00Z', '23:30–00:30 +1 day'],
+    // The same call from Yekaterinburg starts after midnight: one day, no marker.
+    ['Asia/Yekaterinburg', '2026-11-12T20:30:00Z', '2026-11-12T21:30:00Z', 'Fri 01:30–02:30 (your time) · Thu 23:30 MSK'],
+    // An end at 00:00 sharp stays on the day.
+    ['Europe/Moscow', '2026-11-12T20:00:00Z', '2026-11-12T21:00:00Z', '23:00–00:00'],
+  ])('%s: %s–%s reads %j', (viewerZone, start, end, out) => {
+    const t = formatMeetingTime(start, {
+      viewerZone,
+      organizerZone: 'Europe/Moscow',
+      endIso: end,
+      range: true,
+      weekday: false,
+    })
+    expect(meetingTimeText(t)).toBe(out)
+  })
+
+  it('the viewer side carries the marker before "(your time)"', () => {
+    const t = formatMeetingTime('2026-11-12T18:30:00Z', {
+      viewerZone: 'Asia/Yekaterinburg',
+      organizerZone: 'Europe/Moscow',
+      endIso: '2026-11-12T19:30:00Z',
+      range: true,
+      weekday: true,
+    })
+    expect(meetingTimeText(t)).toBe('Thu 23:30–00:30 +1 day (your time) · 21:30 MSK')
+  })
+})
+
 describe('formatMeetingDate (U6)', () => {
   it('adds the year when it differs from the viewer’s current year', () => {
     expect(formatMeetingDate('2027-01-08T17:00:00Z', 'Europe/Moscow', '2026-11-12T08:00:00Z')).toBe(

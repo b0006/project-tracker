@@ -204,7 +204,7 @@ Inputs: the occurrence `start` (and `end` for ranges) as UTC ISO, the viewer's e
 4. **Different date:** the weekday on both sides, always: `Fri 03:00 (your time) · Thu 20:00 MSK`.
 5. `weekday: false` (rows under a day heading) drops the viewer's weekday in cases 2 and 3 only; case 4 keeps both weekdays.
 6. `relative: true` (the My work card, bell reminders) replaces the viewer's weekday with `Today` / `Tomorrow` when it applies (in the viewer's zone); the organizer side keeps its weekday in case 4.
-7. `range: true` puts the end on the viewer side only: `22:00–23:00 (your time) · 20:00 MSK`.
+7. `range: true` puts the end on the viewer side only: `22:00–23:00 (your time) · 20:00 MSK`. When the end falls on the viewer's next day (an end at 00:00 sharp does not count), ` +1 day` follows the end: `23:30–00:30 +1 day` (R1 IN-02).
 8. "(your time)" is body text; ` · 20:00 MSK` is `Text type="secondary"`.
 
 **Zone label** (`shared/lib/timeZone.ts` `zoneLabel(tz, at)`), first match wins (U3):
@@ -225,6 +225,7 @@ The server's DM wording (`telegram_format`) should use the same three steps so a
 | Asia/Vladivostok | Europe/Moscow | weekday | `Fri 03:00 (your time) · Thu 20:00 MSK` |
 | Asia/Yekaterinburg | Europe/Moscow | range, no weekday | `22:00–23:00 (your time) · 20:00 MSK` |
 | Asia/Vladivostok | Europe/Moscow | range, no weekday | `Fri 03:00–04:00 (your time) · Thu 20:00 MSK` |
+| Europe/Moscow | Europe/Moscow (start 20:30Z, end 21:30Z) | range, no weekday | `23:30–00:30 +1 day` |
 | Europe/Moscow | Europe/Berlin (start 19:00Z) | weekday | `Thu 22:00 (your time) · 20:00 Berlin` |
 | Europe/Moscow | America/New_York (start 2026-11-13T01:00Z) | weekday | `Fri 04:00 (your time) · Thu 20:00 EST` |
 | Europe/Moscow | Europe/Moscow, viewer's today is 2026-11-12 | relative | `Today 20:00` |
