@@ -13,14 +13,18 @@ import { trackerApi } from '@/shared/api'
 //   RSVP control shows its pending choice in component state instead (U13);
 // - an answer (`putMeetingRsvp`, `deleteMeetingRsvp`) invalidates `Meetings` (the counts on every
 //   row) and its `Occurrence`; the reminder switches invalidate `MeetingPrefs` and `auth` (the
-//   switches are also on `/auth/me`); the feed writes invalidate `CalendarFeed`.
+//   switches are also on `/auth/me`); the feed writes invalidate `CalendarFeed`;
+// - **Create notes** writes a Docs page: it also invalidates that page (`Doc`, id = its path) and,
+//   when the page is new, the Docs tree (`DocTree`), so Docs shows it at once (R1 IN-05).
 type Tag =
   | 'Meetings'
   | 'MeetingPrefs'
   | 'CalendarFeed'
   | 'auth'
+  | 'DocTree'
   | { type: 'Meeting'; id: number }
   | { type: 'Occurrence'; id: string }
+  | { type: 'Doc'; id: string }
 
 const meeting = (meetingId: number): Tag => ({ type: 'Meeting', id: meetingId })
 const occurrence = (meetingId: number, occurrenceDate: string): Tag => ({
@@ -63,7 +67,16 @@ trackerApi.enhanceEndpoints({
     },
     putMeetingException: { invalidatesTags: occurrenceWrite },
     deleteMeetingException: { invalidatesTags: occurrenceWrite },
-    createMeetingNotes: { invalidatesTags: occurrenceWrite },
+    createMeetingNotes: {
+      invalidatesTags: (result, error, arg) =>
+        result
+          ? [
+              ...occurrenceWrite(result, error, arg),
+              { type: 'Doc', id: result.notes_path },
+              ...(result.created ? (['DocTree'] as Tag[]) : []),
+            ]
+          : [],
+    },
     putMeetingRsvp: { invalidatesTags: answerWrite },
     deleteMeetingRsvp: { invalidatesTags: answerWrite },
     putMeetingPrefs: { invalidatesTags: (result) => (result ? ['MeetingPrefs', 'auth'] : []) },
