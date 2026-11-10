@@ -665,3 +665,75 @@ describe('MeetingsPage: New meeting (07-18)', () => {
     expect(listRequests()).toHaveLength(3)
   })
 })
+
+describe('MeetingsPage: the lead tools in the Drawer (07-18)', () => {
+  const SERIES = {
+    ...detailOf(occurrence()),
+    id: 3,
+    start_local: '2026-11-12T20:00',
+    created_at: '2026-11-01T10:00:00Z',
+    updated_at: '2026-11-01T10:00:00Z',
+    next_occurrences: [],
+  }
+  const sectionTitles = (dialog: HTMLElement) =>
+    Array.from(dialog.querySelectorAll('section > div > strong, section strong')).map((el) => el.textContent)
+
+  it('a member gets no Manage section, no Restore and no Create notes', async () => {
+    freeze(WED)
+    occurrenceAnswer = (path) =>
+      path === '/meetings/3/occurrences/2026-11-12' ? detailOf(occurrence()) : null
+    renderPage(member('Europe/Moscow'), [occurrence()], '/meetings?occ=3:2026-11-12')
+    const dialog = await screen.findByRole('dialog')
+    await within(dialog).findByText('Organized by Lead')
+    expect(within(dialog).queryByText('Manage')).toBeNull()
+    expect(within(dialog).queryByRole('button', { name: 'Create notes' })).toBeNull()
+    expect(within(dialog).queryByRole('button', { name: 'Restore this occurrence' })).toBeNull()
+    expect(within(dialog).queryByRole('button', { name: 'Edit series' })).toBeNull()
+    expect(within(dialog).getByText('No notes yet.')).toBeInTheDocument()
+  })
+
+  it('a lead gets Manage as the last section and Create notes in Notes; Edit series closes the Drawer and opens the form', async () => {
+    freeze(WED)
+    occurrenceAnswer = (path) => {
+      if (path === '/meetings/3/occurrences/2026-11-12') return detailOf(occurrence())
+      if (path === '/meetings/3') return SERIES
+      return null
+    }
+    renderPage(lead('Europe/Moscow'), [occurrence()], '/meetings?occ=3:2026-11-12')
+    const dialog = await screen.findByRole('dialog')
+    await within(dialog).findByText('Organized by Lead')
+    const titles = sectionTitles(dialog)
+    expect(titles[titles.length - 1]).toBe('Manage')
+    expect(within(dialog).getByRole('button', { name: 'Create notes' })).toBeInTheDocument()
+    expect(within(dialog).queryByText('No notes yet.')).toBeNull()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Edit series' }))
+    await waitFor(() => expect(location()).toBe('REPLACE '))
+    expect(await screen.findByText('Edit Weekly sync')).toBeInTheDocument()
+  })
+
+  it("a lead's skipped occurrence has Restore in the Alert; Create notes links the new page after the refetch", async () => {
+    freeze(WED)
+    let notes: string | null = null
+    occurrenceAnswer = (path) =>
+      path === '/meetings/3/occurrences/2026-11-12'
+        ? detailOf(occurrence({ status: 'skipped', notes_path: notes }))
+        : null
+    writeAnswer = (method, path) => {
+      if (method === 'POST' && path.endsWith('/notes')) {
+        notes = 'meetings/2026-11-12-sync'
+        return json(200, { created: true, notes_path: notes })
+      }
+      return null
+    }
+    renderPage(lead('Europe/Moscow'), [occurrence({ status: 'skipped' })], '/meetings?occ=3:2026-11-12')
+    const dialog = await screen.findByRole('dialog')
+    const alert = (await within(dialog).findByText('This occurrence is skipped.')).closest('.ant-alert') as HTMLElement
+    expect(within(alert).getByRole('button', { name: 'Restore this occurrence' })).toBeInTheDocument()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create notes' }))
+    expect(await screen.findByText('Notes page meetings/2026-11-12-sync is ready.')).toBeInTheDocument()
+    expect(await within(dialog).findByRole('link', { name: /meetings\/2026-11-12-sync/ })).toBeInTheDocument()
+    expect(within(dialog).queryByRole('button', { name: 'Create notes' })).toBeNull()
+  })
+})
