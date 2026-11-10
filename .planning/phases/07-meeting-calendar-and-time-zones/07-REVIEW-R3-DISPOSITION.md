@@ -1,0 +1,13 @@
+# Phase 7 — Code review R3 disposition (orchestrator, 2026-11-10)
+
+R3 (07-REVIEW-R3.md): 0 Critical, 3 High, 3 Medium, 6 Info. All fixed (IN-items included); one fixer, api first, then ui.
+
+- WR-01 FIX (server route): a skip on a moved occurrence keeps the move's `start_local` / `duration_min` on the exception row (action `skip`). Restore of such a skip turns it back into the move (not the original time); the "past" checks for skip/move/restore use the occurrence's effective (moved) start. The UI shows Restore while that effective start is ahead, and the skip confirm copy says where Restore returns ("Restore brings it back at {moved time}"). Tests for: skip-moved then restore before start → moved time; original start passed but moved start ahead → Restore/Move allowed; effective start passed → 409 `occurrence_past`.
+- WR-02 FIX: failure logs carry `describe_error` (class + code) plus traceback frames only (no exception args, no SQL parameters); `raise MeetingNotifyError(...) from None`; a test asserts a meeting title in a failing statement never reaches the log.
+- WR-03 FIX: the run fails only when at least two distinct meetings fail and none succeeds; a single poison meeting is logged (throttled) while the run stays `done`; poison-only test; runbook line corrected.
+- WR-04 FIX: a queued series DM is stale once its named occurrence has started at its current time (moved earlier and held).
+- WR-05 FIX: replace the blanket `Cf` refusal with an explicit deny-list (bidi controls U+202A..U+202E, U+2066..U+2069, U+200E/U+200F, U+061C; zero-width space U+200B; word joiners U+2060..U+2064; BOM U+FEFF) — tag characters (flag sequences) and the soft hyphen are allowed; `invalid_meeting_title` gains `extra.reason` `length` | `characters`; the UI mirrors the rule client-side (`COPY.titleHidden`: "This title has a hidden character, often from pasted text. Retype the title to remove it.") and the server fallback copy becomes "Give the meeting a title of up to 120 characters, on one line, with no hidden characters." Update UI-SPEC rows.
+- WR-06 FIX: the Drawer's held-call line shows only for a non-skipped occurrence that started before `cancelled_at`, worded "This series was cancelled on {date}; this call took place before that." (UI-SPEC row updated).
+- IN-01 FIX (docstring). IN-02 FIX (MCP `upcoming_meetings` rows carry `series_cancelled`). IN-03 FIX (throttle resets when a meeting succeeds). IN-04 FIX (unknown zone: the Move preview labels the time with the organizer zone name, not the browser's). IN-05 FIX (per-switch state immune to other switches' refetch). IN-06 FIX (remove the dead comparison).
+
+Gates: OpenAPI + codegen; ruff; alembic round trip; full api suite; load test; full ui suite; lint; build (sequential).
