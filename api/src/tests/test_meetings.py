@@ -691,6 +691,42 @@ async def test_a_cancelled_series_stays_listed_for_a_week(client, lead, alice, l
     assert series["next_occurrences"] == []
 
 
+async def test_a_cancel_keeps_the_occurrences_held_before_it(
+    client, lead, alice, login, monkeypatch
+):
+    """R1 WR-02: the feed's rule everywhere. Cancelled on Thursday 19 Nov at 20:10 Moscow, during
+    the call: the 12 Nov call (held) and the 19 Nov one (under way) keep `scheduled`; only the
+    later ones are `cancelled`, on the list, the occurrence read and MCP."""
+    from src import mcp_server
+
+    lead_auth, alice_auth = await _auths(client, login, lead, alice)
+    meeting = await _make(client, lead_auth, THURSDAY_SYNC)
+    during = datetime(2026, 11, 19, 17, 10, tzinfo=UTC)
+    with _travel(during):
+        auth = await login(client, lead.username)
+        r = await client.post(f"/api/v1/meetings/{meeting['id']}/cancel", headers=auth)
+        assert r.status_code == 200, r.text
+        alice_auth = await login(client, alice.username)
+    window = {"from": "2026-11-10", "to": "2026-11-27"}
+    rows = (await _get(client, alice_auth, "/meetings", at=during, **window)).json()
+    assert [(r["occurrence_date"], r["status"]) for r in rows] == [
+        ("2026-11-12", "scheduled"),
+        ("2026-11-19", "scheduled"),
+        ("2026-11-26", "cancelled"),
+    ]
+    path = f"/meetings/{meeting['id']}/occurrences"
+    held = (await _get(client, alice_auth, f"{path}/2026-11-12", at=during)).json()
+    later = (await _get(client, alice_auth, f"{path}/2026-11-26", at=during)).json()
+    assert (held["status"], later["status"]) == ("scheduled", "cancelled")
+
+    monkeypatch.setattr("src.mcp_server.auth._token_user_id", lambda: alice.id)
+    with _travel(during):
+        out = await mcp_server.upcoming_meetings()
+    assert [(m["occurrence_date"], m["status"]) for m in out["meetings"]] == [
+        ("2026-11-19", "scheduled")
+    ]
+
+
 async def _list_queries(client, auth) -> int:
     count = 0
 

@@ -741,6 +741,19 @@ async def exception_rules(
     return await _exceptions(db, ids)
 
 
+def cancelled_by_series(cancelled_at: datetime | None, occ: recurrence.Occurrence) -> bool:
+    """Whether a cancelled series cancels this occurrence (R1 WR-02, flow 29 step 4): only one
+    that had not started when the series was cancelled. One that started before the cancel was
+    held (or is under way) and keeps its own status. The one rule of the read model (REST, MCP,
+    the bell) and the ICS feed."""
+    return cancelled_at is not None and occ.start >= cancelled_at
+
+
+def occurrence_status(meeting: Meeting, occ: recurrence.Occurrence) -> str:
+    """`scheduled | moved | skipped | cancelled` of one occurrence as every surface shows it."""
+    return "cancelled" if cancelled_by_series(meeting.cancelled_at, occ) else occ.status
+
+
 def _shown_path(path: str | None, ctx: _Context) -> str | None:
     return path if path is not None and path in ctx.visible_paths else None
 
@@ -758,7 +771,7 @@ def _occurrence_view(
     me = _actor_id(actor)
     is_attendee = me is not None and me in attendees
     mine = answers.get(me) if is_attendee and me is not None else None
-    status = "cancelled" if meeting.cancelled_at is not None else occ.status
+    status = occurrence_status(meeting, occ)
     return OccurrenceView(
         meeting_id=meeting.id,
         occurrence_date=occ.occurrence_date,

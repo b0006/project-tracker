@@ -165,7 +165,8 @@ class RsvpCounts(BaseModel):
 
 class MeetingOccurrence(BaseModel):
     """One occurrence the caller may see. `status`: scheduled | moved | skipped (leads only) |
-    cancelled (the series was cancelled; shown for 7 days after). `moved_from` is the original
+    cancelled (the series was cancelled before this occurrence started; shown for 7 days after.
+    One that started before the cancel was held and keeps its status). `moved_from` is the original
     UTC start of a moved occurrence. `notes_path` / `doc_path` are null when the caller cannot
     see that Docs page."""
 

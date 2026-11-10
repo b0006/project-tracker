@@ -263,7 +263,7 @@ def _cancelled(meeting: FeedMeeting, occ: recurrence.Occurrence) -> bool:
     was cancelled (an occurrence that already took place stays confirmed)."""
     if occ.status == "skipped":
         return True
-    return meeting.cancelled_at is not None and occ.start >= meeting.cancelled_at
+    return meeting_service.cancelled_by_series(meeting.cancelled_at, occ)
 
 
 def render_feed(data: FeedData) -> str:
