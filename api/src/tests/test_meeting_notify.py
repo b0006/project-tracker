@@ -588,7 +588,8 @@ async def test_a_crash_after_the_ledger_rolls_everything_back_and_the_next_minut
 
     monkeypatch.setattr(meeting_notify_service.notification_service, "notify_user", boom)
     outcomes = await _run(MONDAY + timedelta(seconds=61))
-    assert [o.status for o in outcomes] == ["failed"]
+    # R1 WR-03: the meeting's savepoint rolls its burst back; the minute itself is done.
+    assert [o.status for o in outcomes] == ["done"]
     assert await _count(MeetingNotice) == 0
     assert await _notices() == []
     async with SessionLocal() as db:
@@ -598,6 +599,76 @@ async def test_a_crash_after_the_ledger_rolls_everything_back_and_the_next_minut
     assert [o.status for o in await _run(MONDAY + timedelta(seconds=121))] == ["done"]
     assert sorted(n.user_id for n in await _notices()) == sorted([alice.id, bob.id])
     assert await _count(MeetingNotice) == 2
+
+
+async def _poison_zone(meeting_id: int) -> None:
+    """A stored zone the tzdata no longer has (a rename in a tzdata update): every expansion of
+    the meeting raises."""
+    from sqlalchemy import update
+
+    async with SessionLocal() as db:
+        await db.execute(update(Meeting).where(Meeting.id == meeting_id).values(tz="Gone/Zone"))
+        await db.commit()
+
+
+async def test_one_failing_meeting_is_skipped_and_never_stops_the_others(lead, alice, caplog):
+    """R1 WR-03: a meeting whose burst or reminders raise is logged by id and exception class
+    (no traceback) and skipped with its cursor where it was; every other meeting's change
+    notices and reminders still go out in the same minute."""
+    # A hand-repaired change row with no `from_start` (KeyError in the burst) on this one.
+    torn = await _announced(lead, MONDAY, start_local="2026-11-10T21:00", recurrence="once")
+    later = MONDAY + timedelta(minutes=5)
+    bad = await _create(lead, later)
+    good = await _create(lead, later, start_local="2026-11-10T20:00", recurrence="once")
+    async with SessionLocal() as db:
+        db.add(
+            MeetingChange(
+                meeting_id=torn,
+                actor_id=lead.id,
+                kind="move",
+                occurrence_date=date(2026, 11, 10),
+                payload_json={},
+                created_at=later,
+            )
+        )
+        await db.commit()
+    await _poison_zone(bad)
+
+    # Monday 21:00:30 Moscow: inside the 24 h lead of Tuesday's 20:00 and 21:00 calls.
+    at = datetime(2026, 11, 9, 18, 0, 30, tzinfo=UTC)
+    caplog.set_level(logging.WARNING, logger="tracker.worker")
+    result_outcomes = await _run(at)
+    assert [o.status for o in result_outcomes] == ["done"]
+
+    created = [n for n in await _notices(MEETING_CREATED) if n.meeting_id == good]
+    assert [n.user_id for n in created] == [alice.id]
+    async with SessionLocal() as db:
+        reminders = (
+            await db.execute(
+                select(Notification.meeting_id, Notification.user_id).where(
+                    Notification.reason == "meeting_reminder"
+                )
+            )
+        ).all()
+        assert sorted(reminders) == sorted(
+            (m, u) for m in (good, torn) for u in (lead.id, alice.id)
+        )
+        assert await db.get(MeetingNotifyCursor, bad) is None
+        torn_cursor = await db.get(MeetingNotifyCursor, torn)
+        last_torn = (
+            await db.execute(
+                select(func.max(MeetingChange.id)).where(MeetingChange.meeting_id == torn)
+            )
+        ).scalar_one()
+    assert torn_cursor.last_change_id < last_torn  # not moved past the failing burst
+
+    lines = [r for r in caplog.records if "meeting_notify: meeting" in r.getMessage()]
+    assert {r.getMessage() for r in lines} == {
+        f"meeting_notify: meeting {bad} skipped (changes): ZoneInfoNotFoundError",
+        f"meeting_notify: meeting {bad} skipped (reminders): ZoneInfoNotFoundError",
+        f"meeting_notify: meeting {torn} skipped (changes): KeyError",
+    }
+    assert all(r.exc_info is None for r in lines)
 
 
 async def test_the_cursor_moves_only_past_a_ready_burst_and_changes_stay_untouched(lead, alice):

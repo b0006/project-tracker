@@ -34,6 +34,7 @@ call, nothing Telegram.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -60,6 +61,8 @@ from .notification_service import (
     MEETING_REMINDER,
     MEETING_RSVP,
 )
+
+log = logging.getLogger("tracker.worker")
 
 # A meeting's burst of changes is turned into notices once its newest row is this old (D-20).
 CHANGE_DEBOUNCE = timedelta(seconds=60)
@@ -581,55 +584,85 @@ async def rsvp_alerts(
     return written
 
 
+def _skipped(meeting_id: int, step: str, exc: BaseException) -> None:
+    """R1 WR-03: one meeting that fails is logged by id and exception class only (no payload
+    text, no traceback) and skipped; the rest of the minute goes on and commits."""
+    log.warning("meeting_notify: meeting %s skipped (%s): %s", meeting_id, step, type(exc).__name__)
+
+
+async def _one_burst(
+    db: AsyncSession,
+    meeting_id: int,
+    cursor_id: int,
+    last_id: int,
+    *,
+    attendees: set[int],
+    roster: set[int],
+    exceptions: list[recurrence.ExceptionRule],
+    now: datetime,
+) -> tuple[int, int]:
+    """One ready burst: its notices, its RSVP alerts and the cursor past it."""
+    # `get`, not the batch's object: a failed meeting's savepoint rollback may have expired it.
+    meeting = await db.get(Meeting, meeting_id)
+    assert meeting is not None  # a meeting is never deleted (D-10)
+    rows = await _burst_rows(db, meeting_id, cursor_id, last_id)
+    planned = _plan_burst(
+        meeting, rows, attendees=attendees, roster=roster, exceptions=exceptions, now=now
+    )
+    written = 0
+    for p in planned:
+        if await _notice(
+            db,
+            user_id=p.user_id,
+            meeting_id=meeting_id,
+            occurrence_date=p.occurrence_date,
+            kind=p.kind,
+            variant=p.variant,
+            link=link_for(meeting_id, p.occurrence_date),
+            payload=p.payload,
+            now=now,
+        ):
+            written += 1
+    alerts = await rsvp_alerts(
+        db, meeting, rows, attendees=attendees, roster=roster, exceptions=exceptions, now=now
+    )
+    await _advance(db, meeting_id, last_id)
+    return written, alerts
+
+
 async def change_notices(db: AsyncSession, *, now: datetime) -> tuple[int, int]:
     """Turn every ready burst of `meeting_changes` into notices and the organizer's RSVP alerts,
-    and move its meeting's cursor past it (D-20, A5). Returns `(change notices, rsvp alerts)`
-    written. Flush only."""
+    and move its meeting's cursor past it (D-20, A5). Each burst runs in its own savepoint (R1
+    WR-03): one that raises (a hand-repaired change row, a zone the tzdata no longer has) is
+    rolled back, logged and skipped with its cursor where it was, and never holds back another
+    meeting's notices. Returns `(change notices, rsvp alerts)` written. Flush only."""
     ready = await _ready_bursts(db, now)
     if not ready:
         return 0, 0
     ids = [meeting_id for meeting_id, _, _ in ready]
-    meetings = {
-        m.id: m for m in (await db.execute(select(Meeting).where(Meeting.id.in_(ids)))).scalars()
-    }
-    attendees = await meeting_service.current_attendees(db, list(meetings.values()))
+    meetings = list((await db.execute(select(Meeting).where(Meeting.id.in_(ids)))).scalars())
+    attendees = await meeting_service.current_attendees(db, meetings)
     roster = await meeting_service.roster_ids(db)
     exceptions = await meeting_service.exception_rules(db, ids)
     written = alerts = 0
     for meeting_id, cursor_id, last_id in ready:
-        meeting = meetings[meeting_id]
-        rows = await _burst_rows(db, meeting_id, cursor_id, last_id)
-        planned = _plan_burst(
-            meeting,
-            rows,
-            attendees=attendees.get(meeting_id, set()),
-            roster=roster,
-            exceptions=exceptions.get(meeting_id, []),
-            now=now,
-        )
-        for p in planned:
-            if await _notice(
-                db,
-                user_id=p.user_id,
-                meeting_id=meeting_id,
-                occurrence_date=p.occurrence_date,
-                kind=p.kind,
-                variant=p.variant,
-                link=link_for(meeting_id, p.occurrence_date),
-                payload=p.payload,
-                now=now,
-            ):
-                written += 1
-        alerts += await rsvp_alerts(
-            db,
-            meeting,
-            rows,
-            attendees=attendees.get(meeting_id, set()),
-            roster=roster,
-            exceptions=exceptions.get(meeting_id, []),
-            now=now,
-        )
-        await _advance(db, meeting_id, last_id)
+        try:
+            async with db.begin_nested():
+                w, a = await _one_burst(
+                    db,
+                    meeting_id,
+                    cursor_id,
+                    last_id,
+                    attendees=attendees.get(meeting_id, set()),
+                    roster=roster,
+                    exceptions=exceptions.get(meeting_id, []),
+                    now=now,
+                )
+        except Exception as exc:
+            _skipped(meeting_id, "changes", exc)
+            continue
+        written += w
+        alerts += a
     await db.flush()
     return written, alerts
 
@@ -665,14 +698,21 @@ async def reminders(db: AsyncSession, *, now: datetime) -> int:
         return 0
     ids = [m.id for m in meetings]
     exceptions = await meeting_service.exception_rules(db, ids)
+    # Plain values before any savepoint: a rolled-back one may expire the ORM rows (R1 WR-03).
+    titles = {m.id: m.title for m in meetings}
     due: list[tuple[Meeting, recurrence.Occurrence, str]] = []
     for meeting in meetings:
-        for occ in recurrence.expand(
-            meeting_service.rule_of(meeting),
-            exceptions.get(meeting.id, []),
-            start=now,
-            end=now + REMINDER_SCAN,
-        ):
+        try:
+            found = recurrence.expand(
+                meeting_service.rule_of(meeting),
+                exceptions.get(meeting.id, []),
+                start=now,
+                end=now + REMINDER_SCAN,
+            )
+        except Exception as exc:  # R1 WR-03: one bad meeting never stops every reminder
+            _skipped(meeting.id, "reminders", exc)
+            continue
+        for occ in found:
             lead = due_lead(occ.start, now) if occ.status != "skipped" else None
             if lead is not None:
                 due.append((meeting, occ, lead))
@@ -698,33 +738,73 @@ async def reminders(db: AsyncSession, *, now: datetime) -> int:
             )
         )
     }
-    written = 0
+    by_meeting: dict[int, list[tuple[recurrence.Occurrence, str]]] = {}
     for meeting, occ, lead in due:
-        day = occ.occurrence_date
-        payload = {
-            "scope": "occurrence",
-            "occurrence_date": day.isoformat(),
-            "start": _iso(occ.start),
-            "lead": lead,
-            "title": meeting.title,
-        }
-        variant = f"{lead}@{occ.start.astimezone(UTC):%Y-%m-%dT%H:%M}Z"
-        for uid in sorted(attendees.get(meeting.id, set())):
-            if not switches.get(uid, {}).get(lead) or (meeting.id, day, uid) in cant:
-                continue
-            if await _notice(
-                db,
-                user_id=uid,
-                meeting_id=meeting.id,
-                occurrence_date=day,
-                kind=MEETING_REMINDER,
-                variant=variant,
-                link=link_for(meeting.id, day),
-                payload=payload,
-                now=now,
-            ):
-                written += 1
+        by_meeting.setdefault(meeting.id, []).append((occ, lead))
+    written = 0
+    for meeting_id, items in by_meeting.items():
+        try:
+            async with db.begin_nested():  # R1 WR-03: one savepoint per meeting
+                count = 0
+                for occ, lead in items:
+                    count += await _remind(
+                        db,
+                        meeting_id,
+                        titles[meeting_id],
+                        occ,
+                        lead,
+                        users=attendees.get(meeting_id, set()),
+                        switches=switches,
+                        cant=cant,
+                        now=now,
+                    )
+        except Exception as exc:
+            _skipped(meeting_id, "reminders", exc)
+            continue
+        written += count
     await db.flush()
+    return written
+
+
+async def _remind(
+    db: AsyncSession,
+    meeting_id: int,
+    title: str,
+    occ: recurrence.Occurrence,
+    lead: str,
+    *,
+    users: set[int],
+    switches: dict[int, dict[str, bool]],
+    cant: set[tuple[int, date, int]],
+    now: datetime,
+) -> int:
+    """The `lead` reminders of one occurrence for every attendee whose switch is on and who has
+    not answered `cant`. Returns how many were written."""
+    day = occ.occurrence_date
+    payload = {
+        "scope": "occurrence",
+        "occurrence_date": day.isoformat(),
+        "start": _iso(occ.start),
+        "lead": lead,
+        "title": title,
+    }
+    variant = f"{lead}@{occ.start.astimezone(UTC):%Y-%m-%dT%H:%M}Z"
+    written = 0
+    for uid in sorted(users):
+        if not switches.get(uid, {}).get(lead) or (meeting_id, day, uid) in cant:
+            continue
+        if await _notice(
+            db,
+            user_id=uid,
+            meeting_id=meeting_id,
+            occurrence_date=day,
+            kind=MEETING_REMINDER,
+            variant=variant,
+            link=link_for(meeting_id, day),
+            payload=payload,
+            now=now,
+        ):
+            written += 1
     return written
 
 
