@@ -206,8 +206,8 @@ async def _create(client, auth, body):
         ({"title": "x" * 121}, "invalid_meeting_title", {}),
         ({"kind": "party"}, "invalid_meeting_kind", {}),
         ({"kind": _DROP}, "invalid_meeting_kind", {}),
-        ({"tz": "UTC+3"}, "invalid_timezone", {"field": "timezone"}),
-        ({"tz": "europe/berlin"}, "invalid_timezone", {"field": "timezone"}),
+        ({"tz": "UTC+3"}, "invalid_timezone", {"field": "tz"}),  # R1 IN-04: the body field
+        ({"tz": "europe/berlin"}, "invalid_timezone", {"field": "tz"}),
         ({"start_local": "2026-11-12 20:00"}, "invalid_input", {"field": "start_local"}),
         ({"start_local": "2026-02-30T20:00"}, "invalid_input", {"field": "start_local"}),
         ({"start_local": "1999-12-31T20:00"}, "invalid_input", {"field": "start_local"}),

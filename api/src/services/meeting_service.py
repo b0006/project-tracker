@@ -277,6 +277,15 @@ def _title(raw: object) -> str:
     return title
 
 
+def _meeting_zone(raw: object) -> str:
+    """The meeting's `tz` (the one zone rule), reported on the body's own field name (R1
+    IN-04): 422 `invalid_timezone` with `field: "tz"`."""
+    try:
+        return timezones.normalise_zone(raw)
+    except UnprocessableError as exc:
+        raise UnprocessableError(exc.code, exc.detail, extra={"field": "tz"}) from None
+
+
 def _kind(raw: object) -> str:
     if raw not in KINDS:
         raise UnprocessableError("invalid_meeting_kind", f"Pick a kind: {', '.join(KINDS)}.")
@@ -459,9 +468,9 @@ async def _validate_fields(
     kind = _kind(data.get("kind")) if sent("kind") else current.kind
     if current is None:
         zone = data.get("tz")
-        tz = _zone_of(actor) if zone is None else timezones.normalise_zone(zone)
+        tz = _zone_of(actor) if zone is None else _meeting_zone(zone)
     else:
-        tz = timezones.normalise_zone(data["tz"]) if "tz" in data else current.tz
+        tz = _meeting_zone(data["tz"]) if "tz" in data else current.tz
     start_local = (
         _start_local(data.get("start_local")) if sent("start_local") else current.start_local
     )

@@ -178,6 +178,21 @@ async def test_an_edit_needs_the_loaded_revision(client, lead, login):
     assert (await _stored(meeting["id"])).title == "Sync"
 
 
+async def test_an_edit_with_a_bad_zone_names_the_tz_field(client, lead, login):
+    """R1 IN-04: the meeting's zone is `tz` in the body, so the error says `field: "tz"`."""
+    (lead_auth,) = await _auths(client, login, lead)
+    meeting = await _make(client, lead_auth)
+    r = await _call(
+        client,
+        "PATCH",
+        lead_auth,
+        f"/meetings/{meeting['id']}",
+        json={"revision": meeting["revision"], "tz": "Mars/Olympus"},
+    )
+    assert r.status_code == 422, r.text
+    assert (r.json()["code"], r.json()["field"]) == ("invalid_timezone", "tz")
+
+
 @pytest.mark.parametrize("revision", [True, 1.0, "1"])
 async def test_a_revision_that_is_not_a_whole_number_is_invalid_input(
     client, lead, login, revision
