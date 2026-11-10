@@ -1045,8 +1045,16 @@ def _unknown_occurrence() -> UnprocessableError:
     return UnprocessableError("unknown_occurrence", "The meeting has no occurrence on that date.")
 
 
-def _invalid_move(detail: str) -> UnprocessableError:
-    return UnprocessableError("invalid_occurrence_move", detail)
+# Why a skip or move was refused (`extra.reason`, for the UI's wording): the body is not a
+# skip or a move with a `YYYY-MM-DDTHH:MM` start in range, the new start is not in the future,
+# or another occurrence of the series starts then.
+MOVE_MALFORMED = "malformed"
+MOVE_PAST = "past"
+MOVE_COLLISION = "collision"
+
+
+def _invalid_move(detail: str, reason: str = MOVE_MALFORMED) -> UnprocessableError:
+    return UnprocessableError("invalid_occurrence_move", detail, extra={"reason": reason})
 
 
 async def _exception_row(db: AsyncSession, meeting_id: int, day: date) -> MeetingException | None:
@@ -1186,10 +1194,12 @@ async def set_exception(
         raise _invalid_move("Give the new start as YYYY-MM-DDTHH:MM in the meeting's zone.")
     new_start = recurrence.to_utc(local, meeting.tz)
     if new_start <= at:
-        raise _invalid_move("The new start is in the past.")
+        raise _invalid_move("The new start is in the past.", MOVE_PAST)
     minutes = None if duration_min is None else _duration(duration_min)
     if _collides(meeting, exceptions, day, new_start):
-        raise _invalid_move("Another occurrence of this meeting starts at that time.")
+        raise _invalid_move(
+            "Another occurrence of this meeting starts at that time.", MOVE_COLLISION
+        )
 
     effective_minutes = minutes if minutes is not None else meeting.duration_min
     if new_start == occ.original_start and effective_minutes == meeting.duration_min:

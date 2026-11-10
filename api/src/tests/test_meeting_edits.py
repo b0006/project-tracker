@@ -590,6 +590,28 @@ async def test_an_exception_is_refused_with_its_code(client, lead, login, day, b
     assert [c.kind for c in await _changes(meeting["id"])] == ["create"]
 
 
+@pytest.mark.parametrize(
+    ("body", "reason"),
+    [
+        ({"action": "hide"}, "malformed"),
+        ({"action": "skip", "start_local": "2026-11-13T20:00"}, "malformed"),
+        ({"action": "move"}, "malformed"),
+        ({"action": "move", "start_local": "2026-11-13 20:00"}, "malformed"),
+        ({"action": "move", "start_local": "2101-01-01T20:00"}, "malformed"),
+        ({"action": "move", "start_local": "2026-11-08T20:00"}, "past"),
+        ({"action": "move", "start_local": "2026-11-26T20:00"}, "collision"),
+    ],
+)
+async def test_a_refused_move_says_why(client, lead, login, body, reason):
+    """`invalid_occurrence_move` carries `reason` (malformed | past | collision) so the UI can
+    word it (ui-features WR-04)."""
+    (lead_auth,) = await _auths(client, login, lead)
+    meeting = await _make(client, lead_auth)
+    r = await _exception(client, lead_auth, meeting, "2026-11-12", body)
+    assert r.status_code == 422, r.text
+    assert (r.json()["code"], r.json()["reason"]) == ("invalid_occurrence_move", reason)
+
+
 async def test_a_started_occurrence_can_no_longer_change(client, lead, login):
     (lead_auth,) = await _auths(client, login, lead)
     meeting = await _make(client, lead_auth)

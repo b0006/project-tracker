@@ -189,8 +189,8 @@ async def put_meeting_exception(
 ) -> MeetingOccurrenceDetail:
     """Skip one occurrence or move it to a new start in the meeting's zone (lead only),
     keyed by its original date. Answers the occurrence. 422 `unknown_occurrence` (not a date of
-    the series), `invalid_occurrence_move`, `invalid_meeting_duration`; 409 `occurrence_past`,
-    `meeting_cancelled`."""
+    the series), `invalid_occurrence_move` (`reason`: `malformed`, `past` or `collision`),
+    `invalid_meeting_duration`; 409 `occurrence_past`, `meeting_cancelled`."""
     view = await meeting_service.set_exception(
         db,
         actor=current_user,
