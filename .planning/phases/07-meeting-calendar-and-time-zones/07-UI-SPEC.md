@@ -398,7 +398,8 @@ Lead action copy:
 | Preview (12px, `colorFillQuaternary` block) | New time: {Fri 13 Nov 20:00 MSK}. Your time: {Fri 13 Nov 22:00} (the second sentence only when the lead's zone differs, by the time display rule) |
 | Footer | **Keep current time** (default; closes with nothing changed) · **Move occurrence** (primary) |
 | Moved: toast | Moved to {Fri 13 Nov 20:00}. Attendees get a notice in a minute. |
-| Errors | `invalid_occurrence_move` under Start time; `occurrence_past`, `meeting_cancelled`, `unknown_occurrence` close the modal with the toast and refetch the occurrence |
+| Errors | `invalid_occurrence_move` under Start time, worded by its `extra.reason` (R1 WR-04): `collision` the code's line below; `past` That time has passed. Pick a later one. (also checked before sending); `malformed` That date or time can't be used. Pick a date before 2100 and a time like 20:00. `occurrence_past`, `meeting_cancelled`, `unknown_occurrence` close the modal with the toast and refetch the occurrence |
+| Prefill | The occurrence's `start_local` (the organizer's wall time from the server, never this browser's `Intl`, R1 WR-03) and its length |
 
 ### Meeting form (Drawer, lead; `features/EditMeeting`)
 

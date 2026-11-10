@@ -346,6 +346,51 @@ describe('MoveOccurrenceModal', () => {
   })
 
   it.each([
+    ['past', 'That time has passed. Pick a later one.'],
+    ['malformed', "That date or time can't be used. Pick a date before 2100 and a time like 20:00."],
+    ['collision', 'Another occurrence of this meeting already starts then. Pick a different time.'],
+  ])('a refused move with reason %s says why under Start time (R1 WR-04)', async (reason, line) => {
+    writeAnswer = () => json(422, { detail: 'no', code: 'invalid_occurrence_move', reason })
+    manage(occurrence())
+    fireEvent.click(button('Move this occurrence'))
+    await screen.findByText('Move Weekly sync on Thu 12 Nov')
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Move occurrence' }))
+    await waitFor(() => expect(fieldError('Start time')).toBe(line))
+    expect(screen.getByText('Move Weekly sync on Thu 12 Nov')).toBeInTheDocument()
+  })
+
+  it('a start before now is refused on the client and nothing is sent (R1 WR-04)', async () => {
+    manage(occurrence()) // now: Mon 9 Nov, 12:00 in Moscow
+    fireEvent.click(button('Move this occurrence'))
+    await screen.findByText('Move Weekly sync on Thu 12 Nov')
+    fireEvent.change(field('Date'), { target: { value: '2026-11-09' } })
+    fireEvent.change(field('Start time'), { target: { value: '11:30' } })
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Move occurrence' }))
+    await waitFor(() => expect(fieldError('Start time')).toBe('That time has passed. Pick a later one.'))
+    expect(writes()).toHaveLength(0)
+    // Later the same day is fine.
+    fireEvent.change(field('Start time'), { target: { value: '12:30' } })
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Move occurrence' }))
+    await waitFor(() => expect(writes()).toHaveLength(1))
+    expect(writes()[0].body).toEqual({ action: 'move', start_local: '2026-11-09T12:30', duration_min: 60 })
+  })
+
+  it("prefills the server's organizer wall time, even when this browser does not know the zone (R1 WR-03)", async () => {
+    const real = Intl.DateTimeFormat.prototype.resolvedOptions
+    vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockImplementation(function (
+      this: Intl.DateTimeFormat,
+    ) {
+      return { ...real.call(this), timeZone: 'Asia/Yekaterinburg' }
+    })
+    // A zone this browser's Intl cannot format: it would read 17:00Z as Yekaterinburg's 22:00.
+    manage(occurrence({ tz: 'Mars/Olympus' }), { viewerZone: 'Asia/Yekaterinburg' })
+    fireEvent.click(button('Move this occurrence'))
+    await screen.findByRole('dialog')
+    expect(field('Date')).toHaveValue('2026-11-12')
+    expect(field('Start time')).toHaveValue('20:00')
+  })
+
+  it.each([
     ['occurrence_past', "This meeting is already over, so it can't be changed."],
     ['meeting_cancelled', "This meeting is cancelled, so it can't be changed."],
     ['unknown_occurrence', "That meeting doesn't happen on that date. Reload to see the current schedule."],

@@ -9,8 +9,8 @@ import {
   usePutMeetingExceptionMutation,
   type MeetingOccurrenceDetail,
 } from '@/entities/Meeting'
-import { errorMessage, getErrorCode } from '@/shared/api'
-import { formatClock, teamZoneLabel, wallParts } from '@/shared/lib/timeZone'
+import { errorMessage, getErrorCode, getErrorExtra } from '@/shared/api'
+import { formatClock, teamZoneLabel, wallParts, wallToUtc } from '@/shared/lib/timeZone'
 import { movePreview, REFRESH_CODES } from './lib/occurrenceActions'
 
 const { Text } = Typography
@@ -33,14 +33,36 @@ const COPY = {
   dateRequired: 'Pick a date.',
   timeRequired: 'Pick a start time.',
   durationRange: 'Use 5 to 480 minutes.',
+  // `invalid_occurrence_move` by its `extra.reason` (R1 WR-04); `collision` keeps the code's line.
+  past: 'That time has passed. Pick a later one.',
+  malformed: "That date or time can't be used. Pick a date before 2100 and a time like 20:00.",
 }
+
+/** The line under Start time for a refused move, by the server's `extra.reason`. */
+const moveRefusal = (error: unknown): string => {
+  const reason = getErrorExtra(error).reason
+  if (reason === 'past') return COPY.past
+  if (reason === 'malformed') return COPY.malformed
+  return errorMessage('invalid_occurrence_move')
+}
+
+const LOCAL_RE = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/
 
 const minutesOf = (v: MoveValues): number | null => (v.duration === 'custom' ? v.custom_min : v.duration)
 
-const checkMove = (v: MoveValues): Partial<Record<keyof MoveValues, string>> => {
+/**
+ * The client checks: a date, a start time not before the page's minute clock (by the server's
+ * wall-time rule in the meeting's zone, R1 WR-04; the server checks again) and a length from 5 to
+ * 480 minutes.
+ */
+const checkMove = (v: MoveValues, tz: string, now: number): Partial<Record<keyof MoveValues, string>> => {
   const errors: Partial<Record<keyof MoveValues, string>> = {}
   if (!/^\d{4}-\d{2}-\d{2}$/.test(v.date)) errors.date = COPY.dateRequired
   if (!/^\d{2}:\d{2}$/.test(v.time)) errors.time = COPY.timeRequired
+  else {
+    const at = wallToUtc(v.date, v.time, tz)
+    if (at !== null && Date.parse(at) <= now) errors.time = COPY.past
+  }
   const m = minutesOf(v)
   if (m === null || !Number.isInteger(m) || m < 5 || m > 480) {
     errors[v.duration === 'custom' ? 'custom_min' : 'duration'] = COPY.durationRange
@@ -57,8 +79,9 @@ export interface MoveOccurrenceModalProps {
 
 /**
  * **Move this occurrence** (D-14, U28; UI-SPEC "Move this occurrence"): mounted while open,
- * prefilled with the occurrence's current wall date and time in the meeting's zone and its
- * length. **Move occurrence** sends `PUT …/exception {action: 'move', start_local, duration_min}`
+ * prefilled with the occurrence's current wall date and time in the meeting's zone, as the server
+ * sends it (`start_local`, never this browser's `Intl`, R1 WR-03), and its length. A start in the
+ * past is refused before sending. **Move occurrence** sends `PUT …/exception {action: 'move', start_local, duration_min}`
  * (the wall time as typed, never UTC); **Keep current time** closes with nothing sent.
  * `invalid_occurrence_move` lands under Start time; a schedule that moved under the lead
  * (`occurrence_past`, `meeting_cancelled`, `unknown_occurrence`) closes with the toast and a
@@ -72,7 +95,10 @@ export const MoveOccurrenceModal = ({ occurrence: occ, viewerZone, now, onClose 
   const [put, { isLoading }] = usePutMeetingExceptionMutation()
   const busy = useRef(false)
   const [initial] = useState<MoveValues>(() => {
-    const wall = wallParts(Date.parse(occ.start), occ.tz)
+    // The organizer's wall time from the server: an `Intl` that does not know `occ.tz` would
+    // prefill the browser's wall clock, and Move would shift the occurrence (R1 WR-03).
+    const local = LOCAL_RE.exec(occ.start_local)
+    const wall = local ? { date: local[1], time: local[2] } : wallParts(Date.parse(occ.start), occ.tz)
     const preset = MEETING_DURATIONS.includes(occ.duration_min)
     return {
       date: wall.date,
@@ -87,7 +113,7 @@ export const MoveOccurrenceModal = ({ occurrence: occ, viewerZone, now, onClose 
   const readValues = (): MoveValues => ({ ...initial, ...form.getFieldsValue(true) })
   const rule = (field: keyof MoveValues) => ({
     validator: async () => {
-      const text = checkMove(readValues())[field]
+      const text = checkMove(readValues(), occ.tz, now)[field]
       if (text) throw new Error(text)
     },
   })
@@ -107,7 +133,7 @@ export const MoveOccurrenceModal = ({ occurrence: occ, viewerZone, now, onClose 
         return
       }
       const values = readValues()
-      const errors = checkMove(values)
+      const errors = checkMove(values, occ.tz, now)
       if (Object.keys(errors).length > 0) {
         form.setFields(
           Object.entries(errors).map(([name, text]) => ({ name: name as keyof MoveValues, errors: [text] })),
@@ -134,7 +160,7 @@ export const MoveOccurrenceModal = ({ occurrence: occ, viewerZone, now, onClose 
       } catch (error) {
         const code = getErrorCode(error)
         if (code === 'invalid_occurrence_move') {
-          form.setFields([{ name: 'time', errors: [errorMessage(code)] }])
+          form.setFields([{ name: 'time', errors: [moveRefusal(error)] }])
           return
         }
         message.error(errorMessage(code))
