@@ -11,20 +11,21 @@ The notes (07-09): the 1:1's notes page is lead-only (A3), so its `notes_path` i
 non-lead on every read, bob (the attendee) included, and the page itself answers him and alice
 like a page that does not exist; creating notes is lead-only, refused before any lookup.
 
-A new meeting read path gets a case here (later plans add MCP, the ICS feed and the bell), like
+A new meeting read path gets a case here (later plans add MCP, the ICS feed and the bell; the bell's notify-job case is 07-12's), like
 `test_docs_visibility.py` for Docs.
 """
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 import time_machine
+from sqlalchemy import select
 
 from src.core.db import SessionLocal
-from src.models import User
-from src.services import docs_service, notification_service
+from src.models import Notification, User
+from src.services import docs_service, meeting_notify_service, meeting_service, notification_service
 
 NOV_9 = datetime(2026, 11, 9, 9, 0, tzinfo=UTC)  # a Monday, 12:00 Moscow
 API = "/api/v1"
@@ -271,3 +272,57 @@ async def test_the_bell_names_only_a_meeting_the_reader_may_see(client, alice, b
     assert seen[f"/meetings?occ={team}:{DAY}"]["title"] == "Thursday sync"
     seen = await bell(hidden["bob"])
     assert seen[f"/meetings?occ={one_on_one}:{DAY}"]["title"] == "1:1 Bob"
+
+
+async def test_an_outsider_never_gets_a_meeting_notice_for_the_1_1(lead, alice, bob, hidden):
+    """The bell case of the sweep (07-12, D-09, D-32): after the 1:1's creation, a move and the
+    whole reminder window, alice (a member, not invited) has no meeting notice for it at all,
+    while bob has his created, changed and both reminders. The team meeting reaches her."""
+    one_on_one, team = hidden["one_on_one"], hidden["team"]
+
+    async def notify(at: datetime) -> None:
+        async with SessionLocal() as db:
+            with time_machine.travel(at, tick=False):
+                await meeting_notify_service.run(db, now=at)
+            await db.commit()
+
+    minute = timedelta(minutes=1)
+    await notify(NOV_9 + minute + timedelta(seconds=1))  # the created notices
+    moved = NOV_9 + timedelta(minutes=5)
+    async with SessionLocal() as db:
+        actor = await db.get(User, lead.id)
+        with time_machine.travel(moved, tick=False):
+            await meeting_service.set_exception(
+                db,
+                actor=actor,
+                meeting_id=one_on_one,
+                date_raw=DAY,
+                action="move",
+                start_local=f"{DAY}T21:00",
+                now=moved,
+            )
+        await db.commit()
+    await notify(moved + minute + timedelta(seconds=1))  # the changed notices
+    start = datetime(2026, 11, 12, 18, 0, tzinfo=UTC)  # the moved 1:1 (21:00 Moscow)
+    for at in (start - timedelta(hours=24), start - timedelta(minutes=15)):
+        await notify(at)
+
+    async with SessionLocal() as db:
+        rows = await db.execute(
+            select(Notification.user_id, Notification.meeting_id, Notification.reason).where(
+                Notification.reason.in_(notification_service.MEETING_REASONS)
+            )
+        )
+        got = list(rows)
+    outsider = {(m, reason) for u, m, reason in got if u == alice.id}
+    assert {m for m, _ in outsider} == {team}
+    assert (team, notification_service.MEETING_REMINDER) in outsider
+    insider = sorted(reason for u, m, reason in got if u == bob.id and m == one_on_one)
+    assert insider == sorted(
+        [
+            notification_service.MEETING_CREATED,
+            notification_service.MEETING_CHANGED,
+            notification_service.MEETING_REMINDER,
+            notification_service.MEETING_REMINDER,
+        ]
+    )

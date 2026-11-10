@@ -19,7 +19,7 @@ from src.core import recurrence
 from src.core.db import SessionLocal, engine
 from src.models import MeetingNotice, Notification, User
 from src.services import meeting_notify_service, meeting_service
-from src.services.notification_service import MEETING_REMINDER
+from src.services.notification_service import MEETING_REMINDER, MEETING_RSVP
 from src.worker import scheduler
 
 MONDAY = datetime(2026, 11, 9, 9, 0, tzinfo=UTC)  # 12:00 Moscow
@@ -372,3 +372,102 @@ async def test_the_reminder_scan_reads_only_the_next_24_hours_and_a_minute(
         assert await meeting_notify_service.reminders(db, now=at) == 0
         await db.rollback()
     assert windows == [(at, at + timedelta(hours=24, minutes=1))]
+
+
+# ── RSVP alerts (Task 3): the organizer hears once when someone can't make it ──────────────
+
+T = MONDAY + timedelta(minutes=10)
+SETTLED = timedelta(seconds=61)
+
+
+async def _alerts(user: User) -> list[Notification]:
+    return await _notices(MEETING_RSVP, user=user)
+
+
+async def test_the_organizer_hears_once_when_someone_cant_make_it(lead, alice):
+    meeting_id = await _create(lead)
+    await _notify(MONDAY + SETTLED)  # the created notices
+    await _rsvp(alice, meeting_id, T, "cant", reason="At work")
+
+    assert (await _notify(T + timedelta(seconds=30))).rsvp_alerts == 0  # still settling
+    result = await _notify(T + SETTLED)
+    assert result.rsvp_alerts == 1
+    (note,) = await _alerts(lead)
+    assert (note.subject_user_id, note.meeting_id, note.event_id) == (alice.id, meeting_id, None)
+    assert note.link == f"/meetings?occ={meeting_id}:2026-11-12"
+    assert note.payload_json == {
+        "scope": "occurrence",
+        "occurrence_date": "2026-11-12",
+        "start": "2026-11-12T17:00:00Z",
+        "title": "Retro",
+        "response": "cant",
+        "reason": "At work",
+    }
+    assert await _alerts(alice) == []
+    assert (await _notify(T + 2 * SETTLED)).rsvp_alerts == 0
+    assert len(await _alerts(lead)) == 1
+
+
+async def test_only_a_change_into_cant_alerts_and_a_repeat_never_does(lead, alice, bob):
+    meeting_id = await _create(lead)
+    # One burst: alice going -> cant (one alert), bob cant -> going (none).
+    await _rsvp(alice, meeting_id, T, "going")
+    await _rsvp(bob, meeting_id, T, "cant")
+    await _rsvp(alice, meeting_id, T + timedelta(seconds=10), "cant", reason="Sick")
+    await _rsvp(bob, meeting_id, T + timedelta(seconds=10), "going")
+    await _notify(T + timedelta(seconds=10) + SETTLED)
+    assert [(n.subject_user_id, n.payload_json["reason"]) for n in await _alerts(lead)] == [
+        (alice.id, "Sick")
+    ]
+
+    # alice changes her mind and back: a second can't for the same occurrence is not re-alerted.
+    later = T + timedelta(minutes=10)
+    await _rsvp(alice, meeting_id, later, "going")
+    await _notify(later + SETTLED)
+    await _rsvp(alice, meeting_id, later + timedelta(minutes=5), "cant")
+    await _notify(later + timedelta(minutes=5) + SETTLED)
+    # Answering maybe is not can't either.
+    await _rsvp(bob, meeting_id, later + timedelta(minutes=5), "maybe")
+    await _notify(later + timedelta(minutes=7))
+    assert len(await _alerts(lead)) == 1
+
+    # Can't for another occurrence is a new alert.
+    await _rsvp(alice, meeting_id, later + timedelta(minutes=10), "cant", day="2026-11-19")
+    await _notify(later + timedelta(minutes=10) + SETTLED)
+    assert [n.payload_json["occurrence_date"] for n in await _alerts(lead)] == [
+        "2026-11-12",
+        "2026-11-19",
+    ]
+
+
+async def test_two_people_who_cant_make_it_are_two_alerts(lead, alice, bob):
+    meeting_id = await _create(lead)
+    await _rsvp(alice, meeting_id, T, "cant")
+    await _rsvp(bob, meeting_id, T, "cant", reason="Travelling")
+    assert (await _notify(T + SETTLED)).rsvp_alerts == 2
+    assert sorted(
+        (n.subject_user_id, n.payload_json["reason"]) for n in await _alerts(lead)
+    ) == sorted([(alice.id, None), (bob.id, "Travelling")])
+
+
+async def test_the_organizer_answering_for_themselves_is_no_alert(lead, alice):
+    meeting_id = await _create(lead)  # a team meeting: the lead is an attendee
+    await _rsvp(lead, meeting_id, T, "cant", reason="Clash")
+    assert (await _notify(T + SETTLED)).rsvp_alerts == 0
+    assert await _alerts(lead) == []
+
+
+async def test_a_cant_for_an_occurrence_that_has_started_is_no_alert(lead, alice):
+    meeting_id = await _create(lead)
+    # Answered 30 s before the start; the burst is ready only after the start.
+    await _rsvp(alice, meeting_id, S - timedelta(seconds=30), "cant")
+    assert (await _notify(S + timedelta(seconds=31))).rsvp_alerts == 0
+    assert await _alerts(lead) == []
+
+
+async def test_a_deactivated_organizer_gets_no_alert(lead, alice):
+    meeting_id = await _create(lead)
+    await _rsvp(alice, meeting_id, T, "cant")
+    await _set(lead, is_active=False)
+    assert (await _notify(T + SETTLED)).rsvp_alerts == 0
+    assert await _alerts(lead) == []
