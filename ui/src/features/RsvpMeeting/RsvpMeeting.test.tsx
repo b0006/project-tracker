@@ -1,5 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -11,7 +11,7 @@ import {
 } from '@/entities/Meeting'
 import { authReducer, setUser, type User } from '@/entities/User'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
-import { MeetingAnswer } from './RsvpControl'
+import { MeetingAnswer, RsvpControl, type RsvpControlProps } from './RsvpControl'
 
 // Every case passes explicit zones and a frozen clock (Pitfall 10).
 
@@ -267,3 +267,214 @@ describe('RsvpMeeting', () => {
     expect(lists()).toHaveLength(1)
   })
 })
+
+interface ControlOpts {
+  answer?: string | null
+  reason?: string | null
+  showExtras?: boolean
+}
+
+/** The control alone, as the Drawer composes it (the saved answer and reason as props). */
+const renderControl = (opts: ControlOpts, onWrite: Handler) => {
+  const store = configureStore({
+    reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
+    middleware: (gDM) => gDM().concat(rtkApi.middleware),
+  })
+  store.dispatch(setUser(alice))
+  fetchMock.mockImplementation(async (input: unknown) => {
+    const req = input as Request
+    const path = new URL(req.url).pathname.replace(/^\/api\/v1/, '')
+    const text = req.method === 'GET' ? '' : await req.text()
+    const entry = { method: req.method, path, body: text ? JSON.parse(text) : null }
+    sent.push(entry)
+    return onWrite(entry)
+  })
+  const props: RsvpControlProps = {
+    meetingId: 3,
+    occurrenceDate: '2026-11-12',
+    title: 'Weekly sync',
+    dateLabel: 'Thu 12 Nov',
+    answer: opts.answer ?? null,
+    reason: opts.reason ?? null,
+    showExtras: opts.showExtras ?? true,
+  }
+  render(
+    <Provider store={store}>
+      <App>
+        <RsvpControl {...props} />
+      </App>
+    </Provider>,
+  )
+  return screen.getByRole('radiogroup', { name: 'Your answer for Weekly sync on Thu 12 Nov' })
+}
+
+/** Let any request the last event started reach the fetch mock, so "nothing sent" means it. */
+const settle = () => act(() => new Promise<void>((r) => setTimeout(r, 50)))
+
+const ok = (answer: string | null) => () => json(200, detail(occurrence(), answer))
+const radio = (group: HTMLElement, name: string) => within(group).getByRole('radio', { name })
+const RSVP = '/meetings/3/occurrences/2026-11-12/rsvp'
+
+describe("RsvpMeeting: Can't, clear, failures and the keyboard", () => {
+  it("Can't opens the modal with no request; Send answer sends the trimmed reason", async () => {
+    const group = renderControl({ answer: 'going' }, ok('cant'))
+    pointerClick(radio(group, "Can't"))
+    const dialog = await screen.findByRole('dialog', { name: "Can't make Weekly sync on Thu 12 Nov?" })
+    await settle()
+    expect(writes()).toHaveLength(0)
+    const field = within(dialog).getByLabelText('Let the organizer know why (optional)')
+    expect(field).toHaveAttribute('placeholder', 'For example: at work until 21:00')
+    expect(field).toHaveAttribute('maxlength', '300')
+    expect(within(dialog).getByText('0 / 300')).toBeInTheDocument()
+    await waitFor(() => expect(document.activeElement).toBe(field))
+
+    fireEvent.change(field, { target: { value: '  at work  ' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Send answer' }))
+    expect(await screen.findByText("Marked as can't make it")).toBeInTheDocument()
+    expect(writes()).toEqual([{ method: 'PUT', path: RSVP, body: { response: 'cant', reason: 'at work' } }])
+    expect(radio(group, "Can't")).toBeChecked()
+  })
+
+  it("Send answer with only spaces sends Can't with no reason", async () => {
+    const group = renderControl({ answer: null }, ok('cant'))
+    pointerClick(radio(group, "Can't"))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText('Let the organizer know why (optional)'), {
+      target: { value: '   ' },
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Send answer' }))
+    await screen.findByText("Marked as can't make it")
+    expect(writes()).toEqual([{ method: 'PUT', path: RSVP, body: { response: 'cant' } }])
+  })
+
+  it.each([
+    ['going', 'Going'],
+    [null, null],
+  ])('Keep my answer sends nothing and keeps the previous answer (%s)', async (answer, label) => {
+    const group = renderControl({ answer }, ok('cant'))
+    pointerClick(radio(group, "Can't"))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Keep my answer' }))
+    await waitFor(() => expect(radio(group, "Can't")).not.toBeChecked())
+    if (label) expect(radio(group, label)).toBeChecked()
+    else for (const name of ['Going', 'Maybe', "Can't"]) expect(radio(group, name)).not.toBeChecked()
+    await settle()
+    expect(writes()).toHaveLength(0)
+  })
+
+  it("Can't again from Can't does nothing; Edit reason reopens the modal with the saved reason", async () => {
+    const group = renderControl({ answer: 'cant', reason: 'on a train' }, ok('cant'))
+    pointerClick(radio(group, "Can't"))
+    await settle()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(writes()).toHaveLength(0)
+    expect(screen.getByText('Your reason: on a train')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit reason' }))
+    const dialog = await screen.findByRole('dialog', { name: "Can't make Weekly sync on Thu 12 Nov?" })
+    const field = within(dialog).getByLabelText('Let the organizer know why (optional)')
+    expect(field).toHaveValue('on a train')
+    fireEvent.change(field, { target: { value: 'on a plane' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Send answer' }))
+    await screen.findByText("Marked as can't make it")
+    expect(writes()).toEqual([{ method: 'PUT', path: RSVP, body: { response: 'cant', reason: 'on a plane' } }])
+  })
+
+  it('Edit reason only on Can\'t, Clear my answer only when answered', () => {
+    renderControl({ answer: 'going' }, ok('going'))
+    expect(screen.queryByRole('button', { name: 'Edit reason' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Clear my answer' })).toBeInTheDocument()
+  })
+
+  it('no extras at all without an answer', () => {
+    renderControl({ answer: null }, ok(null))
+    expect(screen.queryByRole('button', { name: 'Edit reason' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Clear my answer' })).toBeNull()
+  })
+
+  it('Clear my answer sends DELETE and toasts "Answer cleared"', async () => {
+    const group = renderControl({ answer: 'maybe' }, ok(null))
+    fireEvent.click(screen.getByRole('button', { name: 'Clear my answer' }))
+    expect(await screen.findByText('Answer cleared')).toBeInTheDocument()
+    expect(writes()).toEqual([{ method: 'DELETE', path: RSVP, body: null }])
+    for (const name of ['Going', 'Maybe', "Can't"]) expect(radio(group, name)).not.toBeChecked()
+  })
+
+  it('a 409 occurrence_past reverts to the saved answer and toasts its line', async () => {
+    const group = renderControl({ answer: 'maybe' }, () =>
+      json(409, { detail: 'raw', code: 'occurrence_past' }),
+    )
+    pointerClick(radio(group, 'Going'))
+    expect(await screen.findByText("This meeting is already over, so it can't be changed.")).toBeInTheDocument()
+    expect(radio(group, 'Maybe')).toBeChecked()
+    expect(radio(group, 'Going')).not.toBeChecked()
+  })
+
+  it("a network error on Send answer reverts and toasts the fallback", async () => {
+    const group = renderControl({ answer: 'going' }, () => Promise.reject(new TypeError('Failed to fetch')))
+    pointerClick(radio(group, "Can't"))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Send answer' }))
+    expect(
+      await screen.findByText("Couldn't save your answer. Check your connection and try again."),
+    ).toBeInTheDocument()
+    expect(radio(group, 'Going')).toBeChecked()
+  })
+
+  // The browser's arrow keys move the focus and select the next radio with a click that no
+  // pointer press came before (what React's onChange hears).
+  const arrowTo = (from: HTMLElement, to: HTMLElement) => {
+    fireEvent.keyDown(from, { key: 'ArrowRight' })
+    to.focus()
+    fireEvent.click(to)
+  }
+
+  it('arrowing through the group sends nothing; Space sends one PUT for the focused option', async () => {
+    const group = renderControl({ answer: 'going' }, ok('maybe'))
+    radio(group, 'Going').focus()
+    arrowTo(radio(group, 'Going'), radio(group, 'Maybe'))
+    arrowTo(radio(group, 'Maybe'), radio(group, "Can't"))
+    arrowTo(radio(group, "Can't"), radio(group, 'Going'))
+    arrowTo(radio(group, 'Going'), radio(group, 'Maybe'))
+    await settle()
+    expect(writes()).toHaveLength(0)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(radio(group, 'Maybe')).toBeChecked()
+
+    fireEvent.keyDown(radio(group, 'Maybe'), { key: ' ' })
+    expect(await screen.findByText('Marked as maybe')).toBeInTheDocument()
+    expect(writes()).toEqual([{ method: 'PUT', path: RSVP, body: { response: 'maybe' } }])
+  })
+
+  it('leaving the group after arrowing sends one PUT', async () => {
+    const group = renderControl({ answer: null }, ok('going'))
+    radio(group, 'Going').focus()
+    arrowTo(radio(group, 'Going'), radio(group, 'Maybe'))
+    arrowTo(radio(group, 'Maybe'), radio(group, 'Going'))
+    await settle()
+    expect(writes()).toHaveLength(0)
+    fireEvent.focusOut(radio(group, 'Going'), { relatedTarget: document.body })
+    expect(await screen.findByText("You're going")).toBeInTheDocument()
+    expect(writes()).toEqual([{ method: 'PUT', path: RSVP, body: { response: 'going' } }])
+  })
+
+  it("arrowing onto Can't and pressing Enter opens the modal, still with no request", async () => {
+    const group = renderControl({ answer: 'going' }, ok('cant'))
+    radio(group, 'Going').focus()
+    arrowTo(radio(group, 'Going'), radio(group, 'Maybe'))
+    arrowTo(radio(group, 'Maybe'), radio(group, "Can't"))
+    fireEvent.keyDown(radio(group, "Can't"), { key: 'Enter' })
+    expect(await screen.findByRole('dialog', { name: "Can't make Weekly sync on Thu 12 Nov?" })).toBeInTheDocument()
+    await settle()
+    expect(writes()).toHaveLength(0)
+  })
+
+  it('a click sends exactly one PUT', async () => {
+    const group = renderControl({ answer: null }, ok('maybe'))
+    pointerClick(radio(group, 'Maybe'))
+    expect(await screen.findByText('Marked as maybe')).toBeInTheDocument()
+    await settle()
+    expect(writes()).toHaveLength(1)
+  })
+})
+
