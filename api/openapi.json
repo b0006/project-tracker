@@ -2767,7 +2767,6 @@
           "action": {
             "anyOf": [
               {
-                "maxLength": 50,
                 "type": "string"
               },
               {
@@ -2791,7 +2790,6 @@
           "start_local": {
             "anyOf": [
               {
-                "maxLength": 50,
                 "type": "string"
               },
               {
@@ -3576,7 +3574,6 @@
           "agenda_md": {
             "anyOf": [
               {
-                "maxLength": 20000,
                 "type": "string"
               },
               {
@@ -3591,7 +3588,6 @@
                 "items": {
                   "type": "integer"
                 },
-                "maxItems": 200,
                 "type": "array"
               },
               {
@@ -3603,7 +3599,6 @@
           "audience": {
             "anyOf": [
               {
-                "maxLength": 50,
                 "type": "string"
               },
               {
@@ -3615,7 +3610,6 @@
           "call_url": {
             "anyOf": [
               {
-                "maxLength": 2000,
                 "type": "string"
               },
               {
@@ -3627,7 +3621,6 @@
           "doc_path": {
             "anyOf": [
               {
-                "maxLength": 400,
                 "type": "string"
               },
               {
@@ -3650,7 +3643,6 @@
           "kind": {
             "anyOf": [
               {
-                "maxLength": 50,
                 "type": "string"
               },
               {
@@ -3662,7 +3654,6 @@
           "recurrence": {
             "anyOf": [
               {
-                "maxLength": 50,
                 "type": "string"
               },
               {
@@ -3674,7 +3665,6 @@
           "start_local": {
             "anyOf": [
               {
-                "maxLength": 50,
                 "type": "string"
               },
               {
@@ -3687,7 +3677,6 @@
           "title": {
             "anyOf": [
               {
-                "maxLength": 500,
                 "type": "string"
               },
               {
@@ -3699,7 +3688,6 @@
           "tz": {
             "anyOf": [
               {
-                "maxLength": 200,
                 "type": "string"
               },
               {
@@ -3711,7 +3699,6 @@
           "until_date": {
             "anyOf": [
               {
-                "maxLength": 50,
                 "type": "string"
               },
               {
@@ -3743,7 +3730,7 @@
         "type": "object"
       },
       "MeetingOccurrence": {
-        "description": "One occurrence the caller may see. `status`: scheduled | moved | skipped (leads only) |\ncancelled (the series was cancelled; shown for 7 days after). `moved_from` is the original\nUTC start of a moved occurrence. `notes_path` / `doc_path` are null when the caller cannot\nsee that Docs page.",
+        "description": "One occurrence the caller may see. `status`: scheduled | moved | skipped (leads only) |\ncancelled (the series was cancelled before this occurrence started; shown for 7 days after.\nOne that started before the cancel was held and keeps its status). `moved_from` is the original\nUTC start of a moved occurrence. `notes_path` / `doc_path` are null when the caller cannot\nsee that Docs page.",
         "properties": {
           "call_url": {
             "anyOf": [
@@ -3799,6 +3786,17 @@
               }
             ],
             "title": "Moved From"
+          },
+          "my_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "My Reason"
           },
           "my_rsvp": {
             "anyOf": [
@@ -3871,6 +3869,7 @@
           "status",
           "moved_from",
           "my_rsvp",
+          "my_reason",
           "rsvp_counts",
           "notes_path",
           "doc_path",
@@ -3974,6 +3973,17 @@
             ],
             "title": "Moved From"
           },
+          "my_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "My Reason"
+          },
           "my_rsvp": {
             "anyOf": [
               {
@@ -4064,6 +4074,7 @@
           "status",
           "moved_from",
           "my_rsvp",
+          "my_reason",
           "rsvp_counts",
           "notes_path",
           "doc_path",
@@ -4087,7 +4098,6 @@
           "agenda_md": {
             "anyOf": [
               {
-                "maxLength": 20000,
                 "type": "string"
               },
               {
@@ -4102,7 +4112,6 @@
                 "items": {
                   "type": "integer"
                 },
-                "maxItems": 200,
                 "type": "array"
               },
               {
@@ -4114,7 +4123,6 @@
           "audience": {
             "anyOf": [
               {
-                "maxLength": 50,
                 "type": "string"
               },
               {
@@ -4126,7 +4134,6 @@
           "call_url": {
             "anyOf": [
               {
-                "maxLength": 2000,
                 "type": "string"
               },
               {
@@ -4138,7 +4145,6 @@
           "doc_path": {
             "anyOf": [
               {
-                "maxLength": 400,
                 "type": "string"
               },
               {
@@ -4161,7 +4167,6 @@
           "kind": {
             "anyOf": [
               {
-                "maxLength": 50,
                 "type": "string"
               },
               {
@@ -4173,7 +4178,6 @@
           "recurrence": {
             "anyOf": [
               {
-                "maxLength": 50,
                 "type": "string"
               },
               {
@@ -4196,7 +4200,6 @@
           "start_local": {
             "anyOf": [
               {
-                "maxLength": 50,
                 "type": "string"
               },
               {
@@ -4209,7 +4212,6 @@
           "title": {
             "anyOf": [
               {
-                "maxLength": 500,
                 "type": "string"
               },
               {
@@ -4221,7 +4223,6 @@
           "tz": {
             "anyOf": [
               {
-                "maxLength": 200,
                 "type": "string"
               },
               {
@@ -4233,7 +4234,6 @@
           "until_date": {
             "anyOf": [
               {
-                "maxLength": 50,
                 "type": "string"
               },
               {
@@ -4836,7 +4836,7 @@
         "type": "object"
       },
       "NotificationMeeting": {
-        "description": "The meeting a meeting notice is about (D-21): enough for the bell to name it, offer the\ncall link and word its time in the reader's zone (with `payload`).",
+        "description": "The meeting a meeting notice is about (D-21): enough for the bell to name it, offer the\ncall link and word its time in the reader's zone (with `payload`). `duration_min` is the\nseries' length, `cancelled` whether the series is cancelled, and `occurrence` the state now\nof the occurrence the payload names (null when the payload names none, or a date the series\nno longer has), so the bell offers Join only for a call that is still on, until its real\nend (R1 WR-06).",
         "properties": {
           "call_url": {
             "anyOf": [
@@ -4849,9 +4849,27 @@
             ],
             "title": "Call Url"
           },
+          "cancelled": {
+            "title": "Cancelled",
+            "type": "boolean"
+          },
+          "duration_min": {
+            "title": "Duration Min",
+            "type": "integer"
+          },
           "id": {
             "title": "Id",
             "type": "integer"
+          },
+          "occurrence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotificationOccurrence"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "recurrence": {
             "title": "Recurrence",
@@ -4871,9 +4889,37 @@
           "title",
           "call_url",
           "tz",
-          "recurrence"
+          "recurrence",
+          "duration_min",
+          "cancelled"
         ],
         "title": "NotificationMeeting",
+        "type": "object"
+      },
+      "NotificationOccurrence": {
+        "description": "The notice's occurrence as it stands now (R1 WR-06), computed on read: `status`\nscheduled | moved | skipped | cancelled (the series was cancelled before it started), and\nits current UTC `start` and `end` (a move may have changed both since the notice).",
+        "properties": {
+          "end": {
+            "format": "date-time",
+            "title": "End",
+            "type": "string"
+          },
+          "start": {
+            "format": "date-time",
+            "title": "Start",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "start",
+          "end"
+        ],
+        "title": "NotificationOccurrence",
         "type": "object"
       },
       "NotificationResponse": {
@@ -5056,7 +5102,7 @@
         "type": "object"
       },
       "Orphaned": {
-        "description": "How many stored answers and one-off changes (skips, moves) this edit hides: their dates\nwere series dates before the edit and are not after it. They are kept, inactive.",
+        "description": "How many stored answers and one-off changes (skips, moves) of occurrences not over yet\nthis edit hides: their dates were series dates before the edit and are not after it. They\nare kept, inactive; those of calls already over are history and not counted.",
         "properties": {
           "exceptions": {
             "title": "Exceptions",
@@ -6780,12 +6826,11 @@
       },
       "RsvpPut": {
         "additionalProperties": false,
-        "description": "`PUT /meetings/{id}/occurrences/{date}/rsvp`: your own answer for one occurrence,\n`going`, `maybe` or `cant`, with an optional `reason` (at most 300 characters; blank = none).\nAnything else is 422 `invalid_rsvp`; any other key, a user field included, is 422\n`invalid_input` (you only ever answer for yourself).",
+        "description": "`PUT /meetings/{id}/occurrences/{date}/rsvp`: your own answer for one occurrence,\n`going`, `maybe` or `cant`, with an optional `reason` (at most 300 characters). A `reason`\nleft out keeps the stored one; null or blank clears it.\nAnything else is 422 `invalid_rsvp`; any other key, a user field included, is 422\n`invalid_input` (you only ever answer for yourself).",
         "properties": {
           "reason": {
             "anyOf": [
               {
-                "maxLength": 1000,
                 "type": "string"
               },
               {
@@ -6797,7 +6842,6 @@
           "response": {
             "anyOf": [
               {
-                "maxLength": 50,
                 "type": "string"
               },
               {
@@ -12966,7 +13010,7 @@
         ]
       },
       "patch": {
-        "description": "Edit the whole series (lead only) with the `revision` you loaded. Answers the series and\n`orphaned {rsvps, exceptions}`: the stored answers and skips or moves whose dates the new\nstart, zone, recurrence or end date no longer has (kept, not shown). 422\n`revision_required` and the create codes; 409 `stale_meeting` (body `revision`),\n`meeting_cancelled`.",
+        "description": "Edit the whole series (lead only) with the `revision` you loaded. Answers the series and\n`orphaned {rsvps, exceptions}`: the stored answers and skips or moves of occurrences not\nover yet whose dates the new start date, recurrence or end date no longer has (kept, not\nshown; a time or zone change alone keeps every date). 422\n`revision_required` and the create codes; 409 `stale_meeting` (body `revision`),\n`meeting_cancelled`.",
         "operationId": "update_meeting",
         "parameters": [
           {
@@ -13184,7 +13228,7 @@
         ]
       },
       "put": {
-        "description": "Skip one occurrence or move it to a new start in the meeting's zone (lead only),\nkeyed by its original date. Answers the occurrence. 422 `unknown_occurrence` (not a date of\nthe series), `invalid_occurrence_move`, `invalid_meeting_duration`; 409 `occurrence_past`,\n`meeting_cancelled`.",
+        "description": "Skip one occurrence or move it to a new start in the meeting's zone (lead only),\nkeyed by its original date. Answers the occurrence. 422 `unknown_occurrence` (not a date of\nthe series), `invalid_occurrence_move` (`reason`: `malformed`, `past` or `collision`),\n`invalid_meeting_duration`; 409 `occurrence_past`, `meeting_cancelled`.",
         "operationId": "put_meeting_exception",
         "parameters": [
           {
@@ -13251,7 +13295,7 @@
     },
     "/meetings/{meeting_id}/occurrences/{occurrence_date}/notes": {
       "post": {
-        "description": "Make the Docs notes page of one occurrence from `meetings/template` (lead only), linked\nboth ways: the page's first line links to the occurrence, the occurrence gets `notes_path`.\nSafe to repeat: an occurrence with notes, or a page already at the path, is only linked\n(`created: false`) and never overwritten. A 1:1's notes are lead-only. 409\n`notes_template_missing`; 422 `unknown_occurrence`; 404 `not_found`.",
+        "description": "Make the Docs notes page of one occurrence from `meetings/template` (lead only), linked\nboth ways: the page's first line links to the occurrence, the occurrence gets `notes_path`.\nSafe to repeat: an occurrence with notes, or a page already at the path, is only linked\n(`created: false`) and never overwritten. A 1:1's notes are lead-only. 409\n`notes_template_missing`, `meeting_cancelled`; 422 `unknown_occurrence`; 404 `not_found`.",
         "operationId": "create_meeting_notes",
         "parameters": [
           {
@@ -13363,7 +13407,7 @@
         ]
       },
       "put": {
-        "description": "Answer one occurrence for yourself (any attendee): `going`, `maybe` or `cant`, with an\noptional reason. Allowed until the occurrence ends. Answers the occurrence with `my_rsvp`\nand the counts. 404 `not_found` (a meeting you may not see); 409 `not_an_attendee`,\n`meeting_cancelled`, `occurrence_past`; 422 `unknown_occurrence`, `invalid_rsvp`.",
+        "description": "Answer one occurrence for yourself (any attendee): `going`, `maybe` or `cant`, with an\noptional reason. Leave `reason` out to keep the one you gave; send null or \"\" to clear it.\nAllowed until the occurrence ends. Answers the occurrence with `my_rsvp`, `my_reason` and\nthe counts. 404 `not_found` (a meeting you may not see); 409 `not_an_attendee`,\n`meeting_cancelled`, `occurrence_past`; 422 `unknown_occurrence`, `invalid_rsvp`.",
         "operationId": "put_meeting_rsvp",
         "parameters": [
           {

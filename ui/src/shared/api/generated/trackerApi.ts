@@ -2044,6 +2044,7 @@ export type MeetingOccurrence = {
   kind: string;
   meeting_id: number;
   moved_from: string | null;
+  my_reason: string | null;
   my_rsvp: string | null;
   notes_path: string | null;
   occurrence_date: string;
@@ -2148,6 +2149,7 @@ export type MeetingOccurrenceDetail = {
   kind: string;
   meeting_id: number;
   moved_from: string | null;
+  my_reason: string | null;
   my_rsvp: string | null;
   notes_path: string | null;
   occurrence_date: string;
