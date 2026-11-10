@@ -1817,3 +1817,83 @@ async def create_notes(
     )
     await db.flush()
     return NotesView(notes_path=path, created=created)
+
+
+# ── The «Созвоны» page and the notes template (D-31, A15, A21) ───────────────
+#
+# The production Docs page `meetings` (the hand-kept schedule) gains one Russian note pointing at
+# `/meetings`, and `meetings/template` is created when missing so Create notes works after the
+# deploy. Both through `docs_service` (attributed to the lead), both idempotent. The CLI command
+# `meetings-doc-note --as <lead>` and the dev `seed` call `ensure_docs_pages`.
+
+SCHEDULE_PATH = "meetings"
+SCHEDULE_TITLE = "Созвоны"
+DOCS_NOTE = (
+    "Расписание созвонов теперь в трекере: [/meetings](/meetings) — время показывается в вашем "
+    "часовом поясе."
+)
+TEMPLATE_TITLE = "Шаблон заметок созвона"
+TEMPLATE_BODY = "# Встреча\n\n## Повестка\n\n-\n\n## Решения\n\n-\n\n## Задачи\n\n-\n"
+SCHEDULE_MISSING = (
+    f"The Docs page '{SCHEDULE_PATH}' does not exist. Create it first, then run this again."
+)
+
+
+@dataclass(frozen=True)
+class DocsSetupResult:
+    note_added: bool
+    template_created: bool
+    schedule_created: bool = False
+    schedule_version: int = 0  # the `meetings` page's current version afterwards
+
+
+async def ensure_docs_pages(
+    db: AsyncSession, *, actor: Actor, create_schedule_page: bool = False
+) -> DocsSetupResult:
+    """Put the D-31 note at the top of the Docs page `meetings` (a new version, unless its body
+    already holds the note) and create `meetings/template` when no page has that path. A missing
+    `meetings` page is 404 `not_found` with `SCHEDULE_MISSING` and nothing is written, unless
+    `create_schedule_page` (the dev seed), which creates it with `# Созвоны` and the note. Lead
+    only. Only flushes."""
+    require_lead(actor)
+    from . import docs_service  # here, not at the top: no service imports (module docstring)
+
+    schedule_created = note_added = False
+    try:
+        schedule = await docs_service.get_page(db, actor=actor, path=SCHEDULE_PATH)
+    except NotFoundError:
+        if not create_schedule_page:
+            raise NotFoundError("not_found", SCHEDULE_MISSING) from None
+        page = await docs_service.create_page(
+            db,
+            actor=actor,
+            path=SCHEDULE_PATH,
+            title=SCHEDULE_TITLE,
+            body_md=f"# {SCHEDULE_TITLE}\n\n{DOCS_NOTE}\n",
+        )
+        schedule_created = note_added = True
+    else:
+        page = schedule.page
+        if DOCS_NOTE not in schedule.body_md:
+            await docs_service.save_page(
+                db,
+                actor=actor,
+                page_id=page.id,
+                revision=page.revision,
+                body_md=f"{DOCS_NOTE}\n\n{schedule.body_md}",
+            )
+            note_added = True
+    template_taken = (
+        await db.execute(select(DocPage.id).where(DocPage.path == TEMPLATE_PATH))
+    ).first()
+    if template_taken is None:
+        await docs_service.create_page(
+            db, actor=actor, path=TEMPLATE_PATH, title=TEMPLATE_TITLE, body_md=TEMPLATE_BODY
+        )
+    await db.flush()
+    return DocsSetupResult(
+        note_added=note_added,
+        template_created=template_taken is None,
+        schedule_created=schedule_created,
+        schedule_version=page.current_version,
+    )

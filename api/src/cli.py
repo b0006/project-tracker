@@ -1,6 +1,6 @@
 """Admin CLI: `python -m src.cli create-user | reset-password | login-link | set-role |
 create-api-token | revoke-api-token | github-reconcile | docs-sync | import-roadmap | import-tz |
-telegram-test | seed`.
+telegram-test | meetings-doc-note | seed`.
 
 The operator (shell access on the box) acts as `SYSTEM`, which passes the lead checks in
 `user_service`. Passwords are never taken on the command line, where they would land in shell
@@ -47,6 +47,12 @@ user) and notifying nobody. `--file -` reads the file from stdin (at most 2 MB),
 production runs it, inside the api container with no API token (`compose exec -T api python -m
 src.cli import-tz --file - --as <lead> < slack-analog-roadmap.json`, `deploy/README.md`). It
 previews unless `--apply` is given.
+
+`meetings-doc-note --as <lead>` (Phase 7, D-31, A15) puts one Russian note pointing at `/meetings`
+at the top of the Docs page `meetings` («Созвоны») as a new version by the lead, and creates
+`meetings/template` when it is missing, so Create notes works after the deploy. It is idempotent
+(a note already there and an existing template are left alone), and a missing `meetings` page is
+refused with a plain sentence and nothing written. `seed` creates both pages for local work.
 """
 
 from __future__ import annotations
@@ -77,6 +83,7 @@ from .integrations.github_client import GitHubClient, GitHubError
 from .models import ApiToken, Ticket, User
 from .services import (
     docs_service,
+    meeting_service,
     roadmap_service,
     signin_service,
     telegram_outbox_service,
@@ -634,6 +641,64 @@ def import_tz(
         typer.echo(line)
 
 
+class CommandRefusedError(Exception):
+    """A refusal the command prints as a plain sentence (no error code) and exits 1 on."""
+
+
+async def _meetings_doc_note(username: str) -> list[str]:
+    """`meetings-doc-note`: the D-31 note on the Docs page `meetings` and `meetings/template`,
+    both written as the `--as` lead (an active lead, never the system user). Commits; answers
+    one line per outcome."""
+    async with SessionLocal() as db:
+        # exclude_system=False: the GitHub account is then refused with `system_user`, which says
+        # why, where `not_found` would mislead (as import-tz does).
+        user = await user_service.get_user_by_username_ci(db, username, exclude_system=False)
+        if user is None:
+            raise NotFoundError("not_found", f"No user named {username.strip()!r}.")
+        if user.is_system:
+            raise ConflictError("system_user", "The built-in GitHub account can't edit Docs.")
+        if not is_lead(user):
+            raise ForbiddenError("forbidden", f"{user.username} is not an active lead.")
+        try:
+            result = await meeting_service.ensure_docs_pages(db, actor=user)
+        except NotFoundError:
+            raise CommandRefusedError(meeting_service.SCHEDULE_MISSING) from None
+        await db.commit()
+        page, template = meeting_service.SCHEDULE_PATH, meeting_service.TEMPLATE_PATH
+        return [
+            (
+                f"Added the note to the Docs page '{page}' "
+                f"(version {result.schedule_version}, by {user.username})."
+                if result.note_added
+                else f"The note is already present on the Docs page '{page}'."
+            ),
+            (
+                f"Created the Docs page '{template}'."
+                if result.template_created
+                else f"The Docs page '{template}' already exists."
+            ),
+        ]
+
+
+@app.command("meetings-doc-note")
+def meetings_doc_note(
+    as_username: str = typer.Option(..., "--as", help="the active lead the new versions are by"),
+) -> None:
+    """Point the Docs page «Созвоны» (`meetings`) at /meetings with a short note at its top, and
+    create `meetings/template` when it is missing, so Create notes works. Safe to run again: a
+    note already there and an existing template are left alone. Run on the box after the
+    deploy (deploy/README.md)."""
+    try:
+        lines = asyncio.run(_meetings_doc_note(as_username))
+    except CommandRefusedError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(1) from None
+    except AppError as e:
+        raise _fail(e) from None
+    for line in lines:
+        typer.echo(line)
+
+
 async def _seed() -> list[str]:
     """Create a handful of demo users + tickets. Idempotent: skips existing usernames."""
     lines: list[str] = []
@@ -658,6 +723,14 @@ async def _seed() -> list[str]:
                 lines.append(f"  user {username} / {password}")
             users_by_username[username] = user
         await db.commit()
+
+        # The Docs pages Create notes needs (D-31), before the ticket seed may return early.
+        docs = await meeting_service.ensure_docs_pages(db, actor=SYSTEM, create_schedule_page=True)
+        await db.commit()
+        if docs.schedule_created:
+            lines.append(f"  docs page {meeting_service.SCHEDULE_PATH}")
+        if docs.template_created:
+            lines.append(f"  docs page {meeting_service.TEMPLATE_PATH}")
 
         existing_ticket_count = (
             await db.execute(select(func.count()).select_from(Ticket))

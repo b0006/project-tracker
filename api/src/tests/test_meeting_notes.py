@@ -442,7 +442,7 @@ async def test_the_command_keeps_a_note_the_lead_moved_and_an_existing_template(
 async def test_a_missing_schedule_page_creates_nothing(lead):
     from src import cli
 
-    with pytest.raises(cli.CommandRefused) as refused:
+    with pytest.raises(cli.CommandRefusedError) as refused:
         await cli._meetings_doc_note("lead")
     assert str(refused.value) == MISSING_PAGE
     assert await _count(DocPage) == 0
@@ -451,6 +451,10 @@ async def test_a_missing_schedule_page_creates_nothing(lead):
 async def test_the_service_refuses_a_member(alice, lead):
     from src.core.errors import ForbiddenError
 
+    async with SessionLocal() as db:  # refused before the page is looked up
+        actor = await db.get(User, alice.id)
+        with pytest.raises(ForbiddenError):
+            await meeting_service.ensure_docs_pages(db, actor=actor)
     await _page(lead, "meetings", SCHEDULE_BODY)
     async with SessionLocal() as db:
         actor = await db.get(User, alice.id)
