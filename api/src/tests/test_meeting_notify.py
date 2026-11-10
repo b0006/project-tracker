@@ -629,12 +629,12 @@ async def test_a_stale_minute_does_nothing(lead, alice):
 
 
 async def test_an_idle_run_writes_only_its_claim(lead):
-    assert [o.status for o in await _run(MONDAY)] == ["done"]
+    assert [o.status for o in await _run(MONDAY + timedelta(minutes=7, seconds=12))] == ["done"]
     async with SessionLocal() as db:
         runs = await db.execute(
             select(ScheduledRun.period_key).where(ScheduledRun.job == "meeting_notify")
         )
-        assert list(runs.scalars()) == ["2026-11-09T09:00Z"]
+        assert list(runs.scalars()) == ["2026-11-09T09:07Z"]
     assert await _count(MeetingNotifyCursor) == 0
     assert await _count(MeetingNotice) == 0
     assert await _count(Notification) == 0

@@ -97,14 +97,19 @@ class Job:
     raises `Interrupted` soon after `stop` (the worker's shutdown event) is set (WR-06).
     `enabled(client)` says whether the job may run at all (a token, the hook settings, the
     job's own on/off setting); `needs` names that prerequisite for the lead's jobs view
-    (`GET /system/jobs`)."""
+    (`GET /system/jobs`). A `quiet` job (the minute `meeting_notify`, A18) logs its done line at
+    DEBUG; its failures still log at ERROR."""
 
     name: str
     kind: Literal["db", "network"]
     run: Callable[..., Awaitable[None]]
     periods: Callable[[AsyncSession, datetime], Awaitable[list[str]]]
     enabled: Callable[[Any], bool] = _always
-    needs: Literal["token", "token_and_hook", "daily_reminder_enabled"] | None = None
+    needs: (
+        Literal["token", "token_and_hook", "daily_reminder_enabled", "meeting_notify_enabled"]
+        | None
+    ) = None
+    quiet: bool = False
 
 
 @dataclass(frozen=True)
@@ -278,6 +283,8 @@ JOBS: dict[str, Job] = {
         run=_run_meeting_notify,
         periods=_minute_keys,
         enabled=_meeting_notify_on,
+        needs="meeting_notify_enabled",
+        quiet=True,
     ),
     "prune": Job(name="prune", kind="db", run=_run_prune, periods=_today_key),
     "github_reconcile": Job(
@@ -298,6 +305,12 @@ JOBS: dict[str, Job] = {
     ),
     "docs_sync": Job(name="docs_sync", kind="db", run=_run_docs_sync, periods=_docs_bundle_key),
 }
+
+
+def _log_done(job: Job, period_key: str) -> None:
+    log.log(
+        logging.DEBUG if job.quiet else logging.INFO, "job %s done for %s", job.name, period_key
+    )
 
 
 # ── Claim, finish, fail ──────────────────────────────────────────────────────
@@ -386,7 +399,7 @@ async def _run_db_job(
                 return None
             await job.run(db, period_key=period_key, now=now)
             await db.commit()
-            log.info("job %s done for %s", job.name, period_key)
+            _log_done(job, period_key)
             return RunOutcome(job=job.name, period_key=period_key, status="done")
         except Exception as exc:
             await db.rollback()
@@ -528,7 +541,7 @@ async def _run_network_job(
         await _finish_network(session_factory, job.name, period_key, _finished_at(now), error=error)
         return RunOutcome(job=job.name, period_key=period_key, status="failed", error=error)
     await _finish_network(session_factory, job.name, period_key, _finished_at(now), error=None)
-    log.info("job %s done for %s", job.name, period_key)
+    _log_done(job, period_key)
     return RunOutcome(job=job.name, period_key=period_key, status="done")
 
 

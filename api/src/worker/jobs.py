@@ -24,6 +24,7 @@ from ..models import (
     Cycle,
     DailyPost,
     GithubDelivery,
+    MeetingNotice,
     OutboundEmail,
     OutboundTelegram,
     ScheduledRun,
@@ -42,6 +43,10 @@ log = logging.getLogger("tracker.worker")
 # a year (the Friday job never looks further back than last week).
 DELIVERY_RETENTION = timedelta(days=30)
 RUN_RETENTION = timedelta(days=180)
+# Phase 7 (D-20, A18): the minute `meeting_notify` job claims 1,440 runs a day, kept 2 days; its
+# dedupe ledger is kept 30 days (far longer than any notice or reminder can be re-planned).
+NOTIFY_RUN_RETENTION = timedelta(days=2)
+NOTICE_RETENTION = timedelta(days=30)
 # Sign-in and confirmation links live 15 minutes to 48 hours; a week of rows is plenty for the
 # per-address caps and an audit look (D-06). Sent or failed mail has no body left (D-13).
 LINK_RETENTION = timedelta(days=7)
@@ -115,7 +120,10 @@ async def prune(db: AsyncSession, *, now: datetime) -> None:
     Phase 6 (D-02, D-04): also `telegram_link_tokens` created more than 7 days ago, used or not,
     and `sent`, `failed` or `skipped` Telegram outbound rows created more than 7 days ago.
     `pending` and `sending` rows are kept whatever their age (they wait for quiet hours, a token
-    or a lease to expire), and `telegram_state` is never touched."""
+    or a lease to expire), and `telegram_state` is never touched.
+
+    Phase 7 (D-20, A18): also `meeting_notify` runs started more than 2 days ago (every other
+    job keeps the 180-day rule) and `meeting_notices` ledger rows created more than 30 days ago."""
     await db.execute(
         delete(GithubDelivery).where(
             GithubDelivery.status.in_(("done", "ignored")),
@@ -123,6 +131,13 @@ async def prune(db: AsyncSession, *, now: datetime) -> None:
         )
     )
     await db.execute(delete(ScheduledRun).where(ScheduledRun.started_at < now - RUN_RETENTION))
+    await db.execute(
+        delete(ScheduledRun).where(
+            ScheduledRun.job == "meeting_notify",
+            ScheduledRun.started_at < now - NOTIFY_RUN_RETENTION,
+        )
+    )
+    await db.execute(delete(MeetingNotice).where(MeetingNotice.created_at < now - NOTICE_RETENTION))
     await db.execute(delete(AuthLink).where(AuthLink.created_at < now - LINK_RETENTION))
     await db.execute(
         delete(OutboundEmail).where(
