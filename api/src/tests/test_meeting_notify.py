@@ -9,12 +9,14 @@ year: the weekly Thursday 20:00 Moscow sync is 17:00Z, first on Thursday 2026-11
 from __future__ import annotations
 
 import asyncio
+import logging
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import time_machine
 from sqlalchemy import func, select
 
+from src.core.config import settings
 from src.core.db import SessionLocal
 from src.models import (
     Meeting,
@@ -31,7 +33,7 @@ from src.services.notification_service import (
     MEETING_CHANGED,
     MEETING_CREATED,
 )
-from src.worker import scheduler
+from src.worker import jobs, scheduler
 
 MONDAY = datetime(2026, 11, 9, 9, 0, tzinfo=UTC)  # 12:00 Moscow
 NOV_12 = date(2026, 11, 12)
@@ -555,3 +557,135 @@ async def test_a_meeting_created_and_cancelled_within_the_debounce_is_never_anno
     await _cancel(lead, meeting_id, MONDAY + timedelta(seconds=30))
     assert await _notify(MONDAY + timedelta(seconds=91)) == 0
     assert await _notices() == []
+
+
+# ── The job itself (Task 3): switch, jobs view, quiet log, stale period, idle, prune ─────────
+
+
+async def test_the_jobs_view_lists_the_job_and_its_switch_turns_it_off(
+    client, lead_auth, monkeypatch
+):
+    jobs = (await client.get("/api/v1/system/jobs", headers=lead_auth)).json()
+    assert [j["job"] for j in jobs] == [
+        "friday_drafts",
+        "daily_reminder",
+        "meeting_notify",
+        "prune",
+        "github_reconcile",
+        "github_delivery_sweep",
+        "docs_sync",
+    ]
+    row = next(j for j in jobs if j["job"] == "meeting_notify")
+    assert (row["enabled"], row["off_reason"]) == (True, None)
+
+    monkeypatch.setattr(settings, "MEETING_NOTIFY_ENABLED", False)
+    jobs = (await client.get("/api/v1/system/jobs", headers=lead_auth)).json()
+    row = next(j for j in jobs if j["job"] == "meeting_notify")
+    assert (row["enabled"], row["off_reason"]) == (False, "turned_off")
+    assert await _run(MONDAY) == []
+    async with SessionLocal() as db:
+        runs = await db.execute(select(func.count()).where(ScheduledRun.job == "meeting_notify"))
+        assert runs.scalar_one() == 0
+
+
+async def test_a_done_run_logs_at_debug_and_a_failing_one_at_error(lead, caplog, monkeypatch):
+    caplog.set_level(logging.DEBUG, logger="tracker.worker")
+    await _run(MONDAY)
+    done = [
+        r
+        for r in caplog.records
+        if r.getMessage().startswith("job ") and " done " in r.getMessage()
+    ]
+    levels = {r.getMessage().split()[1]: r.levelno for r in done}
+    assert levels["meeting_notify"] == logging.DEBUG
+    assert levels["prune"] == logging.INFO
+    assert levels["friday_drafts" if "friday_drafts" in levels else "docs_sync"] == logging.INFO
+
+    async def boom(*_args: Any, **_kwargs: Any) -> None:
+        raise RuntimeError("broken")
+
+    caplog.clear()
+    monkeypatch.setattr(scheduler.jobs, "meeting_notify", boom)
+    await _run(MONDAY + timedelta(minutes=1))
+    failed = [r for r in caplog.records if "job meeting_notify failed" in r.getMessage()]
+    assert [r.levelno for r in failed] == [logging.ERROR]
+
+
+async def test_a_stale_minute_does_nothing(lead, alice):
+    meeting_id = await _create(lead, MONDAY)
+    now = MONDAY + timedelta(minutes=5)
+    async with SessionLocal() as db:
+        with _travel(now):
+            await scheduler._run_meeting_notify(
+                db, period_key=scheduler.minute_key(now - timedelta(minutes=1)), now=now
+            )
+        await db.commit()
+    assert await _notices() == []
+    async with SessionLocal() as db:
+        assert await db.get(MeetingNotifyCursor, meeting_id) is None
+    assert scheduler.minute_key(datetime(2026, 11, 12, 16, 45, 59, tzinfo=UTC)) == (
+        "2026-11-12T16:45Z"
+    )
+
+
+async def test_an_idle_run_writes_only_its_claim(lead):
+    assert [o.status for o in await _run(MONDAY)] == ["done"]
+    async with SessionLocal() as db:
+        runs = await db.execute(
+            select(ScheduledRun.period_key).where(ScheduledRun.job == "meeting_notify")
+        )
+        assert list(runs.scalars()) == ["2026-11-09T09:00Z"]
+    assert await _count(MeetingNotifyCursor) == 0
+    assert await _count(MeetingNotice) == 0
+    assert await _count(Notification) == 0
+
+
+async def test_prune_drops_old_minute_runs_and_old_ledger_rows_only(lead, alice):
+    meeting_id = await _create(lead, MONDAY - timedelta(days=40))
+    now = MONDAY
+
+    async with SessionLocal() as db:
+        for job, age in (
+            ("meeting_notify", timedelta(days=3)),
+            ("meeting_notify", timedelta(days=1)),
+            ("daily_reminder", timedelta(days=3)),
+            ("friday_drafts", timedelta(days=170)),
+            ("friday_drafts", timedelta(days=190)),
+        ):
+            at = now - age
+            db.add(
+                ScheduledRun(
+                    job=job,
+                    period_key=f"{job}-{age.days}",
+                    status="done",
+                    attempts=1,
+                    started_at=at,
+                    finished_at=at,
+                )
+            )
+        for variant, age in (("old", timedelta(days=31)), ("new", timedelta(days=29))):
+            db.add(
+                MeetingNotice(
+                    user_id=alice.id,
+                    meeting_id=meeting_id,
+                    occurrence_date=NOV_12,
+                    kind=MEETING_CREATED,
+                    variant=variant,
+                    created_at=now - age,
+                )
+            )
+        await db.commit()
+
+    async with SessionLocal() as db:
+        await jobs.prune(db, now=now)
+        await db.commit()
+
+    async with SessionLocal() as db:
+        runs = await db.execute(select(ScheduledRun.period_key).order_by(ScheduledRun.period_key))
+        assert list(runs.scalars()) == [
+            "daily_reminder-3",
+            "friday_drafts-170",
+            "meeting_notify-1",
+        ]
+        variants = await db.execute(select(MeetingNotice.variant))
+        assert list(variants.scalars()) == ["new"]
