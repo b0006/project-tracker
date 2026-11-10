@@ -656,7 +656,16 @@ describe('MeetingsPage: the occurrence Drawer (?occ, U10, U11)', () => {
     },
   )
 
-  it.each(['12:2026-13-40', 'abc', '3:2026-02-30', '3:2026-11-12x', '1234567890123456789:2026-11-12'])(
+  it.each([
+    '12:2026-13-40',
+    'abc',
+    '3:2026-02-30',
+    '3:2026-11-12x',
+    '1234567890123456789:2026-11-12',
+    // Past Number.MAX_SAFE_INTEGER's 16 digits, the id would be read as another one (R1 IN-04).
+    '1234567890123456:2026-11-12',
+    '999999999999999999:2026-11-12',
+  ])(
     'a malformed ?occ=%s is removed with replace and nothing is requested',
     async (occ) => {
       freeze(WED)
@@ -668,6 +677,14 @@ describe('MeetingsPage: the occurrence Drawer (?occ, U10, U11)', () => {
       expect(screen.queryByRole('dialog')).toBeNull()
     },
   )
+
+  it('the longest id kept (15 digits) is asked for exactly as written (R1 IN-04)', async () => {
+    freeze(WED)
+    renderPage(member('Europe/Moscow'), [occurrence()], '/meetings?week=2026-11-09&occ=999999999999999:2026-11-12')
+    await screen.findByRole('dialog')
+    await waitFor(() => expect(occurrenceRequests().map((r) => r.path)).toEqual(['/meetings/999999999999999/occurrences/2026-11-12']))
+    expect(location()).toBe('POP ?week=2026-11-09&occ=999999999999999:2026-11-12')
+  })
 
   it('closing a deep-linked Drawer replaces occ away and puts focus on the active tab', async () => {
     motion = false

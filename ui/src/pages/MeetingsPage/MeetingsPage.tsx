@@ -43,7 +43,7 @@ type OpenForm = { open: true; mode: 'create' } | { open: true; mode: 'edit'; mee
 type FormState = { open: false } | OpenForm
 
 /** `?occ=<meeting_id>:<YYYY-MM-DD>` (Contract 1; T-07-57): the shape, then a real date. */
-const OCC_RE = /^\d{1,18}:\d{4}-\d{2}-\d{2}$/
+const OCC_RE = /^\d{1,15}:\d{4}-\d{2}-\d{2}$/
 
 /** The occurrence in `?occ`, `null` when there is none, `'invalid'` for a malformed value. */
 const parseOcc = (raw: string | null): OccurrenceKey | 'invalid' | null => {

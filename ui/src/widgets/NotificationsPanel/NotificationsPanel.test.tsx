@@ -691,6 +691,8 @@ describe('NotificationsPanel: meeting notices in the reader\'s zone (D-21, U34-U
     ['https://evil.example/meetings?occ=3:2026-11-12'],
     ['/meetings?occ=3:2026-11-12&next=/users'],
     ['/meetings?occ=3'],
+    // More digits than a safe integer holds (R1 IN-04).
+    ['/meetings?occ=1234567890123456:2026-11-12'],
     ['/meetings/../users'],
     ['/users'],
     [null],

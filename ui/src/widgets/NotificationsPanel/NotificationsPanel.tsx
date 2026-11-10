@@ -101,7 +101,7 @@ const isMeetingReason = (reason: NotificationReason | undefined) =>
 // A meeting notice opens its occurrence (the Drawer route) only when the link is exactly
 // `/meetings?occ=<id>:<YYYY-MM-DD>` and the meeting is still there for the reader; anything else
 // (another path, an absolute URL, extra parameters) opens `/meetings` (D-17, D-21, T-07-64).
-const MEETING_LINK = /^\/meetings\?occ=\d{1,18}:\d{4}-\d{2}-\d{2}$/
+const MEETING_LINK = /^\/meetings\?occ=\d{1,15}:\d{4}-\d{2}-\d{2}$/
 const meetingLinkOf = (n: Notification) =>
   n.meeting && typeof n.link === 'string' && MEETING_LINK.test(n.link) ? n.link : getRouteMeetings()
 
