@@ -578,13 +578,24 @@ def _meeting_dm_stale(
     exceptions: list[recurrence.ExceptionRule],
     answers: dict[tuple[int, date, int], str],
 ) -> bool:
-    """Whether a queued meeting DM no longer tells the truth (R1 WR-02, D-25)."""
+    """Whether a queued meeting DM no longer tells the truth (R1 WR-02, D-25).
+
+    A series notice (`meeting_created`, a series-scope `meeting_changed`: an invite or a series
+    time change) is about the series, not about the occurrence it names as "the next call"
+    (R2 WR-02): it is stale only when the series is cancelled or the reader is no longer
+    invited, so a skip or a move of that next occurrence never swallows the invite or the new
+    time (the skip or move has its own notice). Occurrence notices and reminders keep the
+    occurrence check."""
     payload = note.payload_json if isinstance(note.payload_json, dict) else {}
     day = _payload_day(payload)
     if day is None:
         return True
     if meeting.cancelled_at is not None:
         return True
+    if note.reason == "meeting_created" or (
+        note.reason == "meeting_changed" and payload.get("scope") == "series"
+    ):
+        return note.user_id not in attendees
     occ = recurrence.occurrence_on(meeting_service.rule_of(meeting), exceptions, day)
     if occ is None or occ.status == "skipped":
         return True
@@ -603,7 +614,8 @@ async def _stale_meeting_dms(db: AsyncSession, *, now: datetime) -> None:
     """Fail the due meeting DMs whose notice no longer holds (R1 WR-02): a DM is rendered at
     fan-out and may be held for the night, so at claim its meeting is read again (the series
     cancelled, the occurrence skipped or moved, the reader no longer an attendee, a reminder
-    after a can't; an RSVP alert whose series is cancelled or occurrence skipped).
+    after a can't; an RSVP alert whose series is cancelled or occurrence skipped; a series
+    notice only for a cancel or the reader taken off, R2 WR-02).
     Such a row fails `meeting_changed`, body nulled. A batched read of the meetings involved; a
     notice with no meeting (gone) is left to the renderer, which shows no title and no Join."""
     rows = (
