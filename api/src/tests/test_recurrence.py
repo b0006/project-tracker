@@ -395,6 +395,27 @@ def test_move_out_of_the_window_is_gone() -> None:
     assert got == []
 
 
+def test_a_skipped_move_sits_at_the_moved_time() -> None:
+    """R3 WR-01: a skip of a moved occurrence keeps the move's start and duration, so the skipped
+    occurrence is at the moved time (found from outside the window too), not the original."""
+    skip = ExceptionRule(date(2026, 10, 22), "skip", parse_local("2026-11-03T20:00"), 30)
+    got = expand(BERLIN, [skip], start=_utc(2026, 11, 2), end=_utc(2026, 11, 4))
+    assert got == []
+    got = expand(
+        BERLIN, [skip], include_skipped=True, start=_utc(2026, 11, 2), end=_utc(2026, 11, 4)
+    )
+    assert [(o.occurrence_date, o.status, o.start, o.end) for o in got] == [
+        (date(2026, 10, 22), "skipped", _utc(2026, 11, 3, 19), _utc(2026, 11, 3, 19, 30))
+    ]
+    occ = occurrence_on(BERLIN, [skip], date(2026, 10, 22))
+    assert occ is not None
+    assert (occ.status, occ.start, occ.original_start) == (
+        "skipped",
+        _utc(2026, 11, 3, 19),
+        _utc(2026, 10, 22, 18),
+    )
+
+
 def test_exception_for_a_date_that_is_not_an_occurrence_is_inactive() -> None:
     stale = [
         ExceptionRule(date(2026, 10, 23), "skip", None, None),

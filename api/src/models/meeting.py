@@ -108,7 +108,8 @@ class MeetingException(Base):
     )
     occurrence_date: Mapped[date] = mapped_column(Date, primary_key=True)
     action: Mapped[str] = mapped_column(String(4), nullable=False)
-    # A move's new wall time in the meeting's `tz` (`YYYY-MM-DDTHH:MM`); NULL for a skip.
+    # A move's new wall time in the meeting's `tz` (`YYYY-MM-DDTHH:MM`). NULL for a skip, except
+    # a skip of a moved occurrence, which keeps the move's time and duration (R3 WR-01).
     start_local: Mapped[str | None] = mapped_column(String(16), nullable=True)
     duration_min: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
@@ -121,7 +122,7 @@ class MeetingException(Base):
             name="ck_meeting_exceptions_duration",
         ),
         CheckConstraint(
-            "(action = 'move') = (start_local IS NOT NULL)",
+            "action = 'skip' OR start_local IS NOT NULL",
             name="ck_meeting_exceptions_move_start",
         ),
     )

@@ -1204,8 +1204,10 @@ async def set_exception(
     now: datetime | None = None,
 ) -> OccurrenceDetailView:
     """Skip one occurrence or move it to a new wall time in the meeting's zone (lead only,
-    D-14), keyed by its original local date. A move may land on another date, must start in
-    the future and must not start when another occurrence does (422 `invalid_occurrence_move`);
+    D-14), keyed by its original local date. Either needs the occurrence's current start (the
+    moved one for a moved occurrence) in the future. A skip of a moved occurrence keeps the
+    moved time (R3 WR-01). A move may land on another date, must start in the future and must
+    not start when another occurrence does (422 `invalid_occurrence_move`);
     a move back to the original start and duration removes the exception instead (a `restore`
     row). Repeating the stored exception writes nothing. Answers the occurrence as the lead
     sees it. `extra_keys` are the body's unknown keys (422 `invalid_input` after the role, R1
@@ -1232,7 +1234,10 @@ async def set_exception(
             if row is None:
                 row = MeetingException(meeting_id=meeting.id, occurrence_date=day)
                 db.add(row)
-            row.action, row.start_local, row.duration_min = "skip", None, None
+            # A skip of a moved occurrence keeps the move's start and duration (R3 WR-01): the
+            # skipped occurrence stays at the moved time, so a restore brings the move back and
+            # the "already started" checks are judged against that time, not the original.
+            row.action = "skip"
             row.created_by, row.created_at = actor_id, at
             _record(
                 db,
@@ -1332,10 +1337,14 @@ async def clear_exception(
     date_raw: str,
     now: datetime | None = None,
 ) -> OccurrenceDetailView:
-    """Restore one occurrence to the series' time (lead only, D-14): delete its skip or move
-    and record one `restore` row. Allowed on a cancelled series (D-35). Nothing to restore is
-    404 `not_found`; an occurrence whose current start or original start is not in the future
-    is 409 `occurrence_past` (R1 WR-03)."""
+    """Undo one occurrence's skip or move (lead only, D-14) and record one `restore` row.
+    Allowed on a cancelled series (D-35). Nothing to restore is 404 `not_found`.
+
+    A skip of a moved occurrence turns back into that move (R3 WR-01): it needs only the moved
+    start in the future (409 `occurrence_past` otherwise), and no other occurrence starting then
+    (422 `invalid_occurrence_move`, reason `collision`). Any other skip or move is deleted, so
+    the occurrence is back at the series' time: that needs both its current start and its
+    original start in the future (409 `occurrence_past`, R1 WR-03)."""
     require_lead(actor)
     meeting = await _visible_meeting(db, actor, meeting_id)
     at = _at(now)
@@ -1345,7 +1354,29 @@ async def clear_exception(
     row = await _exception_row(db, meeting.id, day)
     if row is None:
         raise NotFoundError("not_found", "This occurrence has no skip or move to undo.")
-    day, occ, _ = await _current_occurrence(db, meeting, date_raw, at)
+    day, occ, exceptions = await _current_occurrence(db, meeting, date_raw, at)
+    actor_id = _actor_id(actor)
+    if row.action == "skip" and row.start_local is not None:
+        # R3 WR-01: back to the move the skip replaced, at the moved time (`occ.start`).
+        if _collides(meeting, exceptions, day, occ.start):
+            raise _invalid_move(
+                "Another occurrence of this meeting starts at that time.", MOVE_COLLISION
+            )
+        row.action = "move"
+        if actor_id is not None:
+            row.created_by = actor_id
+        row.created_at = at
+        _record(
+            db,
+            meeting=meeting,
+            actor_id=actor_id,
+            kind="restore",
+            day=day,
+            payload={"from_start": _iso(occ.start), "to_start": _iso(occ.start), "was": "skip"},
+            at=at,
+        )
+        await db.flush()
+        return await get_occurrence(db, actor=actor, meeting_id=meeting.id, date_raw=date_raw)
     if occ.original_start <= at:
         # R1 WR-03: a restore puts the occurrence back at its original start; once that has
         # passed it would be a "held" call that never took place (a move there is refused too).
@@ -1358,7 +1389,7 @@ async def clear_exception(
     _record(
         db,
         meeting=meeting,
-        actor_id=_actor_id(actor),
+        actor_id=actor_id,
         kind="restore",
         day=day,
         payload={

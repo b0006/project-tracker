@@ -738,6 +738,135 @@ async def test_a_move_whose_original_start_has_passed_cannot_be_restored(client,
     assert r.json()["status"] == "scheduled"
 
 
+async def _row(meeting: dict, day: date) -> tuple[str, str | None, int | None]:
+    async with SessionLocal() as db:
+        row = (
+            await db.execute(
+                select(MeetingException).where(
+                    MeetingException.meeting_id == meeting["id"],
+                    MeetingException.occurrence_date == day,
+                )
+            )
+        ).scalar_one()
+        return row.action, row.start_local, row.duration_min
+
+
+MOVED_TO_SATURDAY = {"action": "move", "start_local": "2026-11-14T20:00", "duration_min": 45}
+
+
+async def test_a_skipped_move_restores_to_the_moved_time(client, lead, login):
+    """R3 WR-01: a skip of a moved occurrence keeps the move's time and duration, the skipped
+    occurrence sits there, and a restore brings the move back (not the original time)."""
+    (lead_auth,) = await _auths(client, login, lead)
+    meeting = await _make(client, lead_auth)
+    assert (
+        await _exception(client, lead_auth, meeting, "2026-11-12", MOVED_TO_SATURDAY)
+    ).status_code == 200
+    r = await _exception(client, lead_auth, meeting, "2026-11-12", {"action": "skip"})
+    assert r.status_code == 200, r.text
+    skipped = r.json()
+    assert (skipped["status"], skipped["start"], skipped["end"]) == (
+        "skipped",
+        "2026-11-14T17:00:00Z",
+        "2026-11-14T17:45:00Z",
+    )
+    assert await _row(meeting, date(2026, 11, 12)) == ("skip", "2026-11-14T20:00", 45)
+    rows = (await _call(client, "GET", lead_auth, "/meetings", params=WINDOW)).json()
+    assert [(row["occurrence_date"], row["status"], row["start"]) for row in rows] == [
+        ("2026-11-12", "skipped", "2026-11-14T17:00:00Z"),
+        ("2026-11-19", "scheduled", "2026-11-19T17:00:00Z"),
+    ]
+
+    r = await _call(client, "DELETE", lead_auth, _exception_path(meeting, "2026-11-12"))
+    assert r.status_code == 200, r.text
+    back = r.json()
+    assert (back["status"], back["start"], back["end"], back["moved_from"]) == (
+        "moved",
+        "2026-11-14T17:00:00Z",
+        "2026-11-14T17:45:00Z",
+        "2026-11-12T17:00:00Z",
+    )
+    assert await _row(meeting, date(2026, 11, 12)) == ("move", "2026-11-14T20:00", 45)
+    changes = await _changes(meeting["id"])
+    assert [c.kind for c in changes] == ["create", "move", "skip", "restore"]
+    assert changes[2].payload_json == {
+        "from_start": "2026-11-14T17:00:00Z",
+        "to_start": None,
+        "duration_min": 45,
+        "was": "move",
+    }
+    assert changes[3].payload_json == {
+        "from_start": "2026-11-14T17:00:00Z",
+        "to_start": "2026-11-14T17:00:00Z",
+        "was": "skip",
+    }
+    # A second restore removes the move: the occurrence is back at the series' time.
+    r = await _call(client, "DELETE", lead_auth, _exception_path(meeting, "2026-11-12"))
+    assert (r.status_code, r.json()["status"], r.json()["start"]) == (
+        200,
+        "scheduled",
+        "2026-11-12T17:00:00Z",
+    )
+
+
+async def test_a_moved_occurrence_is_judged_by_its_moved_start(client, lead, login):
+    """R3 WR-01: on Fri 13 Nov the original start (Thu 12 Nov) has passed but the moved one (Sat
+    14 Nov) is ahead: the skip, its restore (back to the move) and a move all work. Once the
+    moved start has passed, each is 409 `occurrence_past`."""
+    (lead_auth,) = await _auths(client, login, lead)
+    meeting = await _make(client, lead_auth)
+    assert (
+        await _exception(client, lead_auth, meeting, "2026-11-12", MOVED_TO_SATURDAY)
+    ).status_code == 200
+    friday = datetime(2026, 11, 13, 9, 0, tzinfo=UTC)
+    (friday_auth,) = await _auths(client, login, lead, at=friday)
+    path = _exception_path(meeting, "2026-11-12")
+
+    r = await _exception(client, friday_auth, meeting, "2026-11-12", {"action": "skip"}, at=friday)
+    assert (r.status_code, r.json()["status"], r.json()["start"]) == (
+        200,
+        "skipped",
+        "2026-11-14T17:00:00Z",
+    )
+    r = await _call(client, "DELETE", friday_auth, path, at=friday)
+    assert (r.status_code, r.json()["status"], r.json()["start"]) == (
+        200,
+        "moved",
+        "2026-11-14T17:00:00Z",
+    )
+    later = {"action": "move", "start_local": "2026-11-14T21:00"}
+    r = await _exception(client, friday_auth, meeting, "2026-11-12", later, at=friday)
+    assert (r.status_code, r.json()["start"]) == (200, "2026-11-14T18:00:00Z")
+    r = await _exception(client, friday_auth, meeting, "2026-11-12", {"action": "skip"}, at=friday)
+    assert r.status_code == 200, r.text
+
+    # Sat 14 Nov 21:05 Moscow: the (skipped) moved start has passed.
+    started = datetime(2026, 11, 14, 18, 5, tzinfo=UTC)
+    (late_auth,) = await _auths(client, login, lead, at=started)
+    r = await _call(client, "DELETE", late_auth, path, at=started)
+    assert (r.status_code, r.json()["code"]) == (409, "occurrence_past")
+    for body in ({"action": "skip"}, {"action": "move", "start_local": "2026-11-15T20:00"}):
+        r = await _exception(client, late_auth, meeting, "2026-11-12", body, at=started)
+        assert (r.status_code, r.json()["code"]) == (409, "occurrence_past")
+    assert await _row(meeting, date(2026, 11, 12)) == ("skip", "2026-11-14T21:00", None)
+
+
+async def test_a_skipped_move_restored_onto_another_call_is_refused(client, lead, login):
+    """R3 WR-01: while 12 Nov's move to 14 Nov 20:00 is skipped, 19 Nov is moved to that time;
+    a restore of 12 Nov would put two calls there, so it is 422 `collision`."""
+    (lead_auth,) = await _auths(client, login, lead)
+    meeting = await _make(client, lead_auth)
+    move = {"action": "move", "start_local": "2026-11-14T20:00"}
+    assert (await _exception(client, lead_auth, meeting, "2026-11-12", move)).status_code == 200
+    skip = {"action": "skip"}
+    assert (await _exception(client, lead_auth, meeting, "2026-11-12", skip)).status_code == 200
+    assert (await _exception(client, lead_auth, meeting, "2026-11-19", move)).status_code == 200
+    r = await _call(client, "DELETE", lead_auth, _exception_path(meeting, "2026-11-12"))
+    assert r.status_code == 422, r.text
+    assert (r.json()["code"], r.json()["reason"]) == ("invalid_occurrence_move", "collision")
+    assert await _row(meeting, date(2026, 11, 12)) == ("skip", "2026-11-14T20:00", None)
+
+
 async def test_restore_needs_an_exception_on_a_series_date(client, lead, login):
     (lead_auth,) = await _auths(client, login, lead)
     meeting = await _make(client, lead_auth)

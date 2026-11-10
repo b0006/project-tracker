@@ -16,7 +16,8 @@ D-01, D-36 (CONTEXT of Phase 7).
 - meeting_attendees: the people of a `selected` meeting (a `team` meeting has none: its audience
   is every active non-system user at read time). Both FKs cascade.
 - meeting_exceptions (D-14): one skip or move per (meeting, original local date); a move has a
-  `start_local`, a skip has none (ck_meeting_exceptions_move_start).
+  `start_local`, a skip has none unless it skipped a moved occurrence, when it keeps the move's
+  time (R3 WR-01; ck_meeting_exceptions_move_start).
 - meeting_rsvps (D-18) and meeting_occurrence_notes (D-19): keyed by the original local date,
   so they survive a move. A notes page path is linked to one occurrence only (UNIQUE).
 - users.meeting_remind_24h, users.meeting_remind_15m, users.meeting_15m_quiet_bypass (D-23):
@@ -158,7 +159,7 @@ def _meetings_up() -> None:
             name="ck_meeting_exceptions_duration",
         ),
         sa.CheckConstraint(
-            "(action = 'move') = (start_local IS NOT NULL)",
+            "action = 'skip' OR start_local IS NOT NULL",
             name="ck_meeting_exceptions_move_start",
         ),
     )

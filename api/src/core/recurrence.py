@@ -17,7 +17,9 @@ UTC start (`wall`), so the page, MCP and the ICS feed agree on what the clock sa
 The occurrence key is the ORIGINAL local date (`occurrence_date`), stable across a move: RSVPs,
 exceptions, notes and notices are stored under it. A skip removes the occurrence (kept with
 status `skipped` only on request); a move gives it a new local start in the series' zone, which
-may fall on another date. An exception for a date the series no longer has (after an edit) is
+may fall on another date. A skip of a moved occurrence keeps the move's start and duration (R3
+WR-01): the skipped occurrence sits at the moved time, so a restore (back to the move) and the
+"already started" checks are judged against it. An exception for a date the series no longer has (after an edit) is
 inactive (D-12): it is ignored, never an error.
 
 A window is a UTC instant range; an occurrence is inside it when it overlaps (`end > start` of
@@ -74,8 +76,9 @@ class ExceptionRule:
     def __post_init__(self) -> None:
         if self.action not in EXCEPTION_ACTIONS:
             raise ValueError("exception action must be skip or move")
-        if (self.action == "move") != (self.start_local is not None):
-            raise ValueError("a move needs a start_local and a skip has none")
+        # A skip may keep the start of the move it replaced (R3 WR-01); a move needs one.
+        if self.action == "move" and self.start_local is None:
+            raise ValueError("a move needs a start_local")
 
 
 @dataclass(frozen=True)
@@ -163,11 +166,11 @@ def is_original_date(rule: SeriesRule, d: date) -> bool:
 
 def _build(rule: SeriesRule, d: date, exception: ExceptionRule | None) -> Occurrence:
     original_start = to_utc(datetime.combine(d, rule.start_local.time()), rule.tz)
-    if exception is not None and exception.action == "move":
-        assert exception.start_local is not None  # ExceptionRule guarantees it
+    if exception is not None and exception.start_local is not None:
+        # A move, or a skip of a moved occurrence (R3 WR-01): it sits at the moved time.
         start = to_utc(exception.start_local, rule.tz)
         duration = exception.duration_min or rule.duration_min
-        status = "moved"
+        status = "moved" if exception.action == "move" else "skipped"
     else:
         start = original_start
         duration = rule.duration_min
@@ -220,8 +223,9 @@ def expand(
     active = _active_exceptions(rule, exceptions)
 
     candidates = set(original_dates(rule, lo, hi))
-    # A move may bring an occurrence into the window from a date outside it; moves are few.
-    candidates.update(d for d, ex in active.items() if ex.action == "move")
+    # A move (or a skipped move, R3 WR-01) may bring an occurrence into the window from a date
+    # outside it; moves are few.
+    candidates.update(d for d, ex in active.items() if ex.start_local is not None)
 
     found: list[Occurrence] = []
     for d in candidates:
