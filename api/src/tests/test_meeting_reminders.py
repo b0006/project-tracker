@@ -305,13 +305,54 @@ async def test_a_moved_occurrence_is_reminded_at_its_new_start_and_never_at_the_
     await _notify(new - DAY)
     await _notify(new - QUARTER)
     notes = await _notices(MEETING_REMINDER, user=alice)
+    # R1 IN-01: the 24 h reminder is once per occurrence (the move is its own notice); the
+    # 15-minute one follows the new start.
     assert [(n.payload_json["lead"], n.payload_json["start"]) for n in notes] == [
         ("24h", "2026-11-12T17:00:00Z"),
-        ("24h", "2026-11-13T17:00:00Z"),
         ("15m", "2026-11-13T17:00:00Z"),
     ]
     # Still keyed by the original date: the link opens the same occurrence.
     assert {n.link for n in notes} == {f"/meetings?occ={meeting_id}:2026-11-12"}
+
+
+async def test_a_move_inside_the_last_day_brings_no_second_24_hour_reminder(lead, alice):
+    """R1 IN-01: moved by an hour after the 24 h reminder went out, the occurrence gets the
+    `meeting_changed` notice and its 15-minute reminder at the new time, never another
+    "tomorrow" reminder. A ledger row of the old `24h@<start>Z` variant counts too."""
+    meeting_id = await _create(lead)
+    second = await _create(lead, title="Second", start_local="2026-11-12T21:00")
+    await _notify(S - DAY)
+    await _notify(S - DAY + timedelta(hours=1))
+    assert await _reminders(alice) == ["24h", "24h"]
+    async with SessionLocal() as db:  # the second meeting's row as the job wrote it before
+        row = (
+            await db.execute(
+                select(MeetingNotice).where(
+                    MeetingNotice.meeting_id == second,
+                    MeetingNotice.user_id == alice.id,
+                    MeetingNotice.kind == MEETING_REMINDER,
+                )
+            )
+        ).scalar_one()
+        assert row.variant == "24h"
+        row.variant = "24h@2026-11-12T18:00Z"
+        await db.commit()
+    for meeting, start_local in ((meeting_id, "2026-11-12T21:00"), (second, "2026-11-12T22:00")):
+        await _write(
+            lead,
+            S - timedelta(hours=22, minutes=30),
+            meeting_service.set_exception,
+            meeting_id=meeting,
+            date_raw="2026-11-12",
+            action="move",
+            start_local=start_local,
+        )
+    for at in (S - timedelta(hours=22), S + timedelta(hours=1) - QUARTER):
+        await _notify(at)
+    leads = [
+        (n.meeting_id, n.payload_json["lead"]) for n in await _notices(MEETING_REMINDER, user=alice)
+    ]
+    assert sorted(leads) == sorted([(meeting_id, "24h"), (second, "24h"), (meeting_id, "15m")])
 
 
 async def test_a_meeting_three_days_away_writes_no_ledger_row(lead, alice):
@@ -352,7 +393,7 @@ async def test_the_reminder_scan_runs_a_bounded_number_of_queries(lead, alice):
         await _create(lead, title=f"Sync {i}", start_local=f"2026-11-12T{10 + i}:00", **picked)
     ten = await _reminder_queries(S - timedelta(hours=20))
     assert one == ten
-    assert one <= 7  # the six batched reads and the BEGIN
+    assert one <= 8  # the seven batched reads (R1 IN-01: the 24 h ledger) and the BEGIN
 
 
 async def test_the_reminder_scan_reads_only_the_next_24_hours_and_a_minute(

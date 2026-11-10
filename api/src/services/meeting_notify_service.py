@@ -20,8 +20,8 @@ upcoming, is dropped.
 
 **Reminders.** Every occurrence starting within `REMINDER_SCAN` (24 h + 1 minute) of a meeting
 that is not cancelled gets, for each attendee whose switch is on and who has not answered
-`cant`, one `meeting_reminder` per lead (`24h`, `15m`) and start: the nearest due lead only, and
-never once the occurrence has started.
+`cant`, one `24h` `meeting_reminder` per occurrence and one `15m` per start: the nearest due
+lead only, and never once the occurrence has started.
 
 **RSVP alerts.** An `rsvp` row is part of its meeting's burst like any change; when the burst is
 ready, an answer that moved into `cant` before the occurrence started is one `meeting_rsvp`
@@ -687,9 +687,9 @@ async def reminders(db: AsyncSession, *, now: datetime) -> int:
     """The `meeting_reminder` notices due now (D-20 step 2, D-23, D-25, A4, Pitfall 6): for every
     occurrence of a meeting that is not cancelled, not skipped and starts within
     `REMINDER_SCAN`, each attendee (now) whose switch for the due lead is on and whose answer is
-    not `cant` gets one reminder per lead and start. The variant `<lead>@<start UTC minute>Z`
-    keys the start, so a moved occurrence is reminded again at its new time and never at the
-    old one. A bounded number of queries for any number of meetings; with nothing due it writes
+    not `cant` gets the `24h` reminder once per occurrence (variant `24h`, R1 IN-01) and the
+    `15m` one per start (variant `15m@<start UTC minute>Z`), so a moved occurrence gets its
+    15-minute reminder at its new time and never at the old one. A bounded number of queries for any number of meetings; with nothing due it writes
     nothing. Returns how many reminders were written."""
     meetings = list(
         (await db.execute(select(Meeting).where(Meeting.cancelled_at.is_(None)))).scalars()
@@ -738,6 +738,24 @@ async def reminders(db: AsyncSession, *, now: datetime) -> int:
             )
         )
     }
+    # The 24 h reminder goes out once per person and occurrence, whatever its start (R1 IN-01):
+    # a move or a series retime inside the last day is its own `meeting_changed` notice, so it
+    # never brings a second "tomorrow" reminder. `24h@…` is the variant before the fix.
+    reminded = set()
+    if any(lead == "24h" for _, _, lead in due):
+        reminded = {
+            (meeting_id, day, uid)
+            for meeting_id, day, uid in await db.execute(
+                select(
+                    MeetingNotice.meeting_id, MeetingNotice.occurrence_date, MeetingNotice.user_id
+                ).where(
+                    MeetingNotice.kind == MEETING_REMINDER,
+                    MeetingNotice.variant.startswith("24h"),
+                    MeetingNotice.meeting_id.in_({m.id for m, _, _ in due}),
+                    MeetingNotice.occurrence_date.in_({occ.occurrence_date for _, occ, _ in due}),
+                )
+            )
+        }
     by_meeting: dict[int, list[tuple[recurrence.Occurrence, str]]] = {}
     for meeting, occ, lead in due:
         by_meeting.setdefault(meeting.id, []).append((occ, lead))
@@ -756,6 +774,7 @@ async def reminders(db: AsyncSession, *, now: datetime) -> int:
                         users=attendees.get(meeting_id, set()),
                         switches=switches,
                         cant=cant,
+                        reminded=reminded,
                         now=now,
                     )
         except Exception as exc:
@@ -776,10 +795,12 @@ async def _remind(
     users: set[int],
     switches: dict[int, dict[str, bool]],
     cant: set[tuple[int, date, int]],
+    reminded: set[tuple[int, date, int]],
     now: datetime,
 ) -> int:
     """The `lead` reminders of one occurrence for every attendee whose switch is on and who has
-    not answered `cant`. Returns how many were written."""
+    not answered `cant` (nor, for `24h`, already had one for this occurrence). Returns how many
+    were written."""
     day = occ.occurrence_date
     payload = {
         "scope": "occurrence",
@@ -788,10 +809,13 @@ async def _remind(
         "lead": lead,
         "title": title,
     }
-    variant = f"{lead}@{occ.start.astimezone(UTC):%Y-%m-%dT%H:%M}Z"
+    variant = "24h" if lead == "24h" else f"{lead}@{occ.start.astimezone(UTC):%Y-%m-%dT%H:%M}Z"
     written = 0
     for uid in sorted(users):
-        if not switches.get(uid, {}).get(lead) or (meeting_id, day, uid) in cant:
+        key = (meeting_id, day, uid)
+        if not switches.get(uid, {}).get(lead) or key in cant:
+            continue
+        if lead == "24h" and key in reminded:
             continue
         if await _notice(
             db,
