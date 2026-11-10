@@ -652,12 +652,18 @@ async def test_all_five_meeting_reasons_fan_out_and_only_to_people_who_may_get_d
         ({"old_start": None, "change": "back_on"}, "Meeting is back on"),
         ({"old_start": None}, "Meeting is back on"),  # written before R1 WR-05
         ({"old_start": "2026-11-11T17:00:00Z", "change": "moved"}, "Meeting moved"),
-        ({"scope": "series", "old_start": None, "change": "retimed"}, "Meeting moved"),
+        # R2 IN-03: a series time change (a new time or a weekly→biweekly switch) moved nothing.
+        ({"scope": "series", "old_start": None, "change": "retimed"}, "Meeting time changed"),
+        (
+            {"scope": "series", "old_start": "2026-11-12T16:00:00Z", "change": "retimed"},
+            "Meeting time changed",
+        ),
     ],
 )
 async def test_a_meeting_back_on_after_a_skip_is_never_worded_moved(lead, member, payload, words):
     """R1 WR-05: a `meeting_changed` notice with `change: back_on` (a restore or a move of a
-    skipped occurrence) reads "Meeting is back on"."""
+    skipped occurrence) reads "Meeting is back on"; R2 IN-03: `retimed` reads "Meeting time
+    changed"."""
     await link(member, MEMBER_CHAT)
     meeting_id = await new_meeting(lead)
     await meeting_notice(member, meeting_id, "meeting_changed", at=NOW, **payload)

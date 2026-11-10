@@ -90,6 +90,10 @@ MEETING_REASONS = frozenset(
 # `back_on`, R1 WR-05): it did not move from anywhere, it is happening again.
 BACK_ON_TEXT = "Meeting is back on"
 CHANGE_BACK_ON = "back_on"
+# A series time change (payload `change` `retimed`, R2 IN-03): a new time or rhythm for the
+# series, not one call moved.
+RETIMED_TEXT = "Meeting time changed"
+CHANGE_RETIMED = "retimed"
 DEFAULT_MEETING_TITLE = "A meeting"
 LEAD_15M_TEXT = "in 15 minutes"
 JOIN_TEXT = "Join"
@@ -202,6 +206,8 @@ def _meeting_line(item: DmInput, words: str, base_url: str) -> str:
     sep = f" {MIDDLE_DOT} "
     if item.reason == "meeting_changed" and item.change == CHANGE_BACK_ON:
         words = BACK_ON_TEXT
+    elif item.reason == "meeting_changed" and item.change == CHANGE_RETIMED:
+        words = RETIMED_TEXT
     out = [f"<b>{esc(words)}</b>", sep, esc(item.meeting_title or DEFAULT_MEETING_TITLE)]
     if item.reason == "meeting_reminder" and item.lead == "15m":
         out += [sep, esc(LEAD_15M_TEXT)]
