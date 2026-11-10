@@ -1,6 +1,6 @@
 import { configureStore } from '@reduxjs/toolkit'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { App } from 'antd'
+import { App, ConfigProvider } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -73,8 +73,12 @@ let occurrenceAnswer: (path: string) => unknown = () => null
 // The answer to any write (07-18's form and Manage actions); null falls to the 404.
 let writeAnswer: (method: string, path: string, body: unknown) => Response | null = () => null
 const writes: { method: string; path: string; body: unknown }[] = []
+// AntD's CSS motion never ends in jsdom, so a closing Drawer never reaches `afterOpenChange`.
+// The focus-return tests turn motion off, so a close completes as it does in a browser.
+let motion = true
 
 beforeEach(() => {
+  motion = true
   fetchMock.mockReset()
   requests.length = 0
   occurrenceAnswer = () => null
@@ -150,19 +154,21 @@ const renderPage = (
   return render(
     <Provider store={store}>
       <MemoryRouter initialEntries={[entry]}>
-        <App>
-          <Routes>
-            <Route
-              path="/meetings"
-              element={
-                <>
-                  <MeetingsPage />
-                  <LocationProbe />
-                </>
-              }
-            />
-          </Routes>
-        </App>
+        <ConfigProvider theme={{ token: { motion } }}>
+          <App>
+            <Routes>
+              <Route
+                path="/meetings"
+                element={
+                  <>
+                    <MeetingsPage />
+                    <LocationProbe />
+                  </>
+                }
+              />
+            </Routes>
+          </App>
+        </ConfigProvider>
       </MemoryRouter>
     </Provider>,
   )
@@ -656,6 +662,7 @@ describe('MeetingsPage: the occurrence Drawer (?occ, U10, U11)', () => {
   )
 
   it('closing a deep-linked Drawer replaces occ away and puts focus on the active tab', async () => {
+    motion = false
     freeze(WED)
     answerSync()
     renderPage(member('Europe/Moscow'), [occurrence()], '/meetings?week=2026-11-09&occ=3:2026-11-12')
@@ -673,6 +680,7 @@ describe('MeetingsPage: the occurrence Drawer (?occ, U10, U11)', () => {
   })
 
   it('closing a Drawer opened from a row goes back in history, and focus returns to the title link', async () => {
+    motion = false
     freeze(WED)
     answerSync()
     renderPage(member('Europe/Moscow'), [occurrence()], '/meetings?week=2026-11-09')
@@ -776,6 +784,35 @@ describe('MeetingsPage: the lead tools in the Drawer (07-18)', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Edit series' }))
     await waitFor(() => expect(location()).toBe('REPLACE '))
     expect(await screen.findByText('Edit Weekly sync')).toBeInTheDocument()
+  })
+
+  it('Edit series from a Drawer opened from a row leaves focus on the form Title; closing the form returns it to the row title (R1 WR-04)', async () => {
+    motion = false
+    freeze(WED)
+    occurrenceAnswer = (path) => {
+      if (path === '/meetings/3/occurrences/2026-11-12') return detailOf(occurrence())
+      if (path === '/meetings/3') return SERIES
+      return null
+    }
+    renderPage(lead('Europe/Moscow'), [occurrence()], '/meetings?week=2026-11-09')
+    const link = await screen.findByRole('link', { name: 'Weekly sync' })
+    link.focus()
+    fireEvent.click(link)
+    const dialog = await screen.findByRole('dialog')
+    await within(dialog).findByText('Organized by Lead')
+    const editButton = within(dialog).getByRole('button', { name: 'Edit series' })
+    editButton.focus()
+    fireEvent.click(editButton)
+    await waitFor(() => expect(location()).toBe('POP ?week=2026-11-09'))
+    const title = await screen.findByRole('textbox', { name: 'Title' })
+    await waitFor(() => expect(document.activeElement).toBe(title))
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    expect(document.activeElement).toBe(title)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Stop editing' }))
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Weekly sync' })))
   })
 
   it("a lead's skipped occurrence has Restore in the Alert; Create notes links the new page after the refetch", async () => {

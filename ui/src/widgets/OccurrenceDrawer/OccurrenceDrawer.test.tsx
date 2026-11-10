@@ -1,7 +1,8 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { App } from 'antd'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { App, ConfigProvider } from 'antd'
 import { Provider } from 'react-redux'
+import { useState } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MeetingOccurrenceDetail, OccurrenceAttendee } from '@/entities/Meeting'
@@ -332,5 +333,64 @@ describe('OccurrenceDrawer', () => {
     await screen.findByText('Organized by Lead')
     expect(screen.queryByRole('link', { name: /Join/ })).toBeNull()
     expect(screen.queryByRole('button', { name: /Copy link/ })).toBeNull()
+  })
+})
+
+describe('OccurrenceDrawer: the focus return belongs to the page (R1 WR-04)', () => {
+  it('the Drawer never refocuses the element active when it opened, and calls onAfterClose once it has closed', async () => {
+    const store = configureStore({
+      reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
+      middleware: (gDM) => gDM().concat(rtkApi.middleware),
+    })
+    store.dispatch(setUser(me(4, 'member')))
+    fetchMock.mockImplementation(async () => json(200, detail()))
+    const onAfterClose = vi.fn()
+    const Harness = () => {
+      const [open, setOpen] = useState(false)
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            Opener
+          </button>
+          <OccurrenceDrawer
+            occ={{ meetingId: 3, occurrenceDate: '2026-11-12' }}
+            open={open}
+            onClose={() => setOpen(false)}
+            onAfterClose={onAfterClose}
+            isLead={false}
+            viewerZone="Asia/Yekaterinburg"
+            now={Date.now()}
+          />
+        </>
+      )
+    }
+    render(
+      <Provider store={store}>
+        <MemoryRouter>
+          {/* Without motion a close ends at once, as the animation's end does in a browser. */}
+          <ConfigProvider theme={{ token: { motion: false } }}>
+            <App>
+              <Harness />
+            </App>
+          </ConfigProvider>
+        </MemoryRouter>
+      </Provider>,
+    )
+    const opener = screen.getByRole('button', { name: 'Opener' })
+    opener.focus()
+    fireEvent.click(opener)
+    const dialog = await screen.findByRole('dialog')
+    await within(dialog).findByText('Organized by Lead')
+    expect(onAfterClose).not.toHaveBeenCalled()
+
+    // Focus inside the Drawer (where the trap keeps it in a browser), then close.
+    const close = within(dialog).getByRole('button', { name: 'Close' })
+    close.focus()
+    fireEvent.click(close)
+    await waitFor(() => expect(onAfterClose).toHaveBeenCalledTimes(1))
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(document.activeElement).not.toBe(opener)
   })
 })

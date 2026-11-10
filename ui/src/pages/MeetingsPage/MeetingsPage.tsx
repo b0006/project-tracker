@@ -206,27 +206,43 @@ export const MeetingsPage = () => {
 
   const parsedOcc = fix === null ? parseOcc(params.get('occ')) : null
   const openOcc = parsedOcc === 'invalid' ? null : parsedOcc
-  /** Focus back on the title link that opened the Drawer, else (a deep link) the active tab. */
-  const returnFocus = () => {
+  /** Focus the title link that opened the Drawer, else (a deep link) the active tab. */
+  const focusOpener = () => {
     const opener = openerRef.current
     openerRef.current = null
-    window.setTimeout(() => {
-      const target =
-        opener?.isConnected === true
-          ? opener
-          : tabsRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
-      target?.focus()
-    }, 0)
+    const target =
+      opener?.isConnected === true
+        ? opener
+        : tabsRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+    target?.focus()
   }
+  /** The same, after the form Drawer that Edit series opened has closed. */
+  const returnFocus = () => {
+    window.setTimeout(focusOpener, 0)
+  }
+  // Set by Edit series: the form takes focus, so the Drawer's close leaves focus alone.
+  const handedToForm = useRef(false)
   /**
    * Close the Drawer (Contract 1): a Drawer opened from a row goes back in history, so Back never
-   * reopens it; a deep-linked one replaces `occ` away. Focus returns to the title link that opened
-   * it, else (a deep link) to the active tab.
+   * reopens it; a deep-linked one replaces `occ` away. The focus return waits for the Drawer's
+   * close animation (`afterDrawerClose`), when the history change has landed and the Drawer's
+   * focus trap is gone (R1 WR-04).
    */
   const closeDrawer = (refocus = true) => {
+    handedToForm.current = !refocus
     if ((state as { fromList?: boolean } | null)?.fromList) navigate(-1)
     else navigate(withParams({ occ: null }), { replace: true })
-    if (refocus) returnFocus()
+  }
+  /**
+   * The Drawer has closed (by its button, Back to meetings or the browser's Back): focus returns to
+   * the title link that opened it, else (a deep link) to the active tab; not after Edit series.
+   */
+  const afterDrawerClose = () => {
+    if (handedToForm.current) {
+      handedToForm.current = false
+      return
+    }
+    focusOpener()
   }
   /**
    * **Edit series** (Contract 5): the Drawer closes the same way, then the form opens in edit mode
@@ -324,6 +340,7 @@ export const MeetingsPage = () => {
         occ={openOcc}
         open={openOcc !== null}
         onClose={() => closeDrawer()}
+        onAfterClose={afterDrawerClose}
         isLead={isLead}
         viewerZone={viewerZone}
         now={now}

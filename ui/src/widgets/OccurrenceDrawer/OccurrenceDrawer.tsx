@@ -55,8 +55,13 @@ export interface OccurrenceDrawerProps {
   /** The occurrence in `?occ` (already validated by the page), or null. */
   occ: OccurrenceKey | null
   open: boolean
-  /** Close: the page goes back or removes `occ`, and returns focus. */
+  /** Close: the page goes back or removes `occ`. */
   onClose: () => void
+  /**
+   * After the close animation, however the Drawer was closed (R1 WR-04): the page owns the focus
+   * return, so the Drawer never restores focus itself.
+   */
+  onAfterClose?: () => void
   isLead: boolean
   /** The viewer's effective zone (`me.timezone`). */
   viewerZone: string
@@ -334,6 +339,7 @@ export const OccurrenceDrawer = ({
   occ,
   open,
   onClose,
+  onAfterClose,
   isLead,
   viewerZone,
   now,
@@ -389,6 +395,12 @@ export const OccurrenceDrawer = ({
       size={screens.sm === false ? '100%' : 480}
       open={open}
       onClose={onClose}
+      // The page alone returns focus, once the Drawer has closed and released its focus trap; the
+      // Drawer's own restore would race it (and the form that Edit series opens) (R1 WR-04).
+      focusable={{ focusTriggerAfterClose: false }}
+      afterOpenChange={(opened) => {
+        if (!opened) onAfterClose?.()
+      }}
       destroyOnHidden
       title={currentData ? <span style={WRAP}>{currentData.title}</span> : undefined}
     >
