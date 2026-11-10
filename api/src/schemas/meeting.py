@@ -25,6 +25,7 @@ if TYPE_CHECKING:
         AttendeeView,
         EditResult,
         MeetingPrefsView,
+        NotesView,
         OccurrenceDetailView,
         OccurrenceView,
         PersonView,
@@ -118,6 +119,15 @@ class MeetingPrefsPut(BaseModel):
     remind_24h: StrictBool | None = None
     remind_15m: StrictBool | None = None
     quiet_bypass: StrictBool | None = None
+
+
+class NotesResult(BaseModel):
+    """`POST /meetings/{id}/occurrences/{date}/notes` (lead only): the Docs path of the
+    occurrence's notes, and whether this call made the page (`created: false` when the
+    occurrence already had notes, or a page already sat at the path and was only linked)."""
+
+    notes_path: str
+    created: bool
 
 
 class MeetingPerson(BaseModel):
@@ -308,3 +318,7 @@ def prefs_out(view: MeetingPrefsView) -> MeetingPrefs:
         quiet_bypass=view.quiet_bypass,
         quiet_hours=view.quiet_hours,
     )
+
+
+def notes_out(view: NotesView) -> NotesResult:
+    return NotesResult(notes_path=view.notes_path, created=view.created)

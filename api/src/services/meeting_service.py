@@ -35,7 +35,7 @@ from sqlalchemy import exists, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
-from ..core import recurrence, timezones
+from ..core import doc_outline, recurrence, timezones
 from ..core.config import settings
 from ..core.errors import ConflictError, NotFoundError, UnprocessableError
 from ..models import (
@@ -1620,3 +1620,200 @@ async def set_prefs(
         setattr(actor, PREF_COLUMNS[key], value)
     await db.flush()
     return get_prefs(actor)
+
+
+# ── Notes (D-19, A2, A3, A20) ────────────────────────────────────────────────
+#
+# A lead makes one Docs page per occurrence from `meetings/template`, linked both ways: the
+# page's first line links to the occurrence, and `meeting_occurrence_notes` gives the occurrence
+# its `notes_path`. Order of checks (RESEARCH Pattern 3): `require_lead(actor)` → load (404) →
+# the occurrence (422 `unknown_occurrence`; a cancelled series still takes notes) → the
+# occurrence's link (idempotent: answered as is) → the path → a page already at that path is
+# linked, never written → else the template (409 `notes_template_missing`) → the page, the link
+# and one `notes` change row in the same flush. Pages are written only through `docs_service`
+# (version 1, attributed to the lead); nothing notifies (D-11, D-20).
+
+TEMPLATE_PATH = "meetings/template"
+NOTES_ROOT = "meetings"
+# The kind as it appears in a notes path: the Docs path rule has no underscore (A2).
+KIND_SLUG = {"one_on_one": "one-on-one"}
+_SLUG_JUNK = re.compile(r"[^a-z0-9]+")
+
+
+@dataclass(frozen=True)
+class NotesView:
+    notes_path: str
+    created: bool
+
+
+def _slug(raw: str) -> str:
+    """A username as a path part: lowercased, every run of characters outside a-z0-9 one `-`,
+    `-` trimmed (A2)."""
+    return _SLUG_JUNK.sub("-", raw.lower()).strip("-")
+
+
+def _cut(path: str, limit: int) -> str:
+    return path[:limit].rstrip("-")
+
+
+def notes_path_for(
+    meeting: Meeting,
+    occurrence_date: date,
+    attendee_usernames: Iterable[str],
+    taken: set[str],
+) -> str:
+    """The notes path of one occurrence (A2): `meetings/<YYYY-MM-DD>-<kind slug>`; a 1:1 adds
+    its attendees' usernames except the organizer's (sorted case-insensitively, each `_slug`ged,
+    empty parts dropped, joined by `-`). A path in `taken` (linked to another occurrence) gets
+    `-<meeting id>`. At most `PATH_MAX` characters, never ending in `-`; always a valid team path
+    (`docs_service.check_team_path`)."""
+    from . import docs_service  # here, not at the top: no service imports (module docstring)
+
+    limit = doc_outline.PATH_MAX
+    parts = [occurrence_date.isoformat(), KIND_SLUG.get(meeting.kind, meeting.kind)]
+    if meeting.kind == "one_on_one":
+        names = sorted(attendee_usernames, key=lambda n: (n.casefold(), n))
+        parts.extend(s for s in (_slug(n) for n in names) if s)
+    path = _cut(f"{NOTES_ROOT}/{'-'.join(parts)}", limit)
+    if path in taken:
+        suffix = f"-{meeting.id}"
+        path = _cut(path, limit - len(suffix)) + suffix
+    docs_service.check_team_path(path)
+    return path
+
+
+async def _note_row(db: AsyncSession, meeting_id: int, day: date) -> MeetingOccurrenceNote | None:
+    return (
+        await db.execute(
+            select(MeetingOccurrenceNote).where(
+                MeetingOccurrenceNote.meeting_id == meeting_id,
+                MeetingOccurrenceNote.occurrence_date == day,
+            )
+        )
+    ).scalar_one_or_none()
+
+
+async def _notes_usernames(db: AsyncSession, meeting: Meeting) -> list[str]:
+    """The usernames a 1:1's notes path names: its listed people except the organizer."""
+    rows = await db.execute(
+        select(User.username)
+        .join(MeetingAttendee, MeetingAttendee.user_id == User.id)
+        .where(
+            MeetingAttendee.meeting_id == meeting.id,
+            User.id != meeting.organizer_id,
+            User.is_system.is_(False),
+        )
+    )
+    return list(rows.scalars())
+
+
+async def _taken_paths(db: AsyncSession, day: date) -> set[str]:
+    """Every notes path already linked to an occurrence of that local date (they all start with
+    `meetings/<date>-`)."""
+    prefix = f"{NOTES_ROOT}/{day.isoformat()}-"
+    rows = await db.execute(
+        select(MeetingOccurrenceNote.doc_path).where(
+            MeetingOccurrenceNote.doc_path.startswith(prefix, autoescape=True)
+        )
+    )
+    return set(rows.scalars())
+
+
+def _link_text(text: str) -> str:
+    """Text safe inside a Markdown link label."""
+    return re.sub(r"([\\\[\]])", r"\\\1", text)
+
+
+def notes_body(meeting: Meeting, day: date, template_md: str) -> str:
+    """The first version of a notes page: a link back to the occurrence, a blank line, then the
+    template with its first `# ` heading replaced by `# {title} · {date}` (prepended when the
+    template has none)."""
+    stamp = day.isoformat()
+    backlink = (
+        f"[{_link_text(meeting.title)} on {stamp} in the tracker]"
+        f"(/meetings?occ={meeting.id}:{stamp})"
+    )
+    heading = f"# {meeting.title} · {stamp}"
+    lines = template_md.splitlines()
+    for i, line in enumerate(lines):
+        if line.startswith("# "):
+            lines[i] = heading
+            body = "\n".join(lines)
+            break
+    else:
+        body = heading + ("\n\n" + template_md if template_md.strip() else "")
+    if not body.endswith("\n"):
+        body += "\n"
+    return f"{backlink}\n\n{body}"
+
+
+async def create_notes(
+    db: AsyncSession,
+    *,
+    actor: Actor,
+    meeting_id: int,
+    date_raw: str,
+    now: datetime | None = None,
+) -> NotesView:
+    """The notes page of one occurrence keyed by its original date (lead only, D-19): made from
+    `meetings/template` (`created: true`) or, when the occurrence already has notes or a page
+    already sits at its path, only linked (`created: false`, the page untouched). A 1:1's notes
+    are `lead` visibility, so their path is null for everyone else on every read (A3, A20)."""
+    require_lead(actor)
+    if isinstance(actor, SystemActor):
+        # A notes link names the lead who made it (`created_by`); the CLI has no user row.
+        raise UnprocessableError("invalid_input", "The CLI can't create meeting notes.")
+    at = _at(now)
+    meeting = await _visible_meeting(db, actor, meeting_id)
+    day = _occurrence_date(date_raw)
+    if day is None:
+        raise _unknown_occurrence()
+    exceptions = (await _exceptions(db, [meeting.id]))[meeting.id]
+    if recurrence.occurrence_on(rule_of(meeting), exceptions, day) is None:
+        raise _unknown_occurrence()
+    linked = await _note_row(db, meeting.id, day)
+    if linked is not None:
+        return NotesView(notes_path=linked.doc_path, created=False)
+
+    from . import docs_service  # here, not at the top: no service imports (module docstring)
+
+    usernames = await _notes_usernames(db, meeting) if meeting.kind == "one_on_one" else []
+    path = notes_path_for(meeting, day, usernames, await _taken_paths(db, day))
+    existing = (await db.execute(select(DocPage.id).where(DocPage.path == path))).first()
+    created = existing is None
+    if created:
+        try:
+            template = await docs_service.get_page(db, actor=actor, path=TEMPLATE_PATH)
+        except NotFoundError:
+            raise ConflictError(
+                "notes_template_missing",
+                f"The Docs page {TEMPLATE_PATH} does not exist yet. Create it first.",
+            ) from None
+        await docs_service.create_page(
+            db,
+            actor=actor,
+            path=path,
+            title=f"{meeting.title} · {day.isoformat()}"[: docs_service.TITLE_MAX],
+            body_md=notes_body(meeting, day, template.body_md),
+            visibility="lead" if meeting.kind == "one_on_one" else "team",
+        )
+    db.add(
+        MeetingOccurrenceNote(
+            meeting_id=meeting.id,
+            occurrence_date=day,
+            doc_path=path,
+            created_by=actor.id,
+            created_at=at,
+        )
+    )
+    _record(
+        db,
+        meeting=meeting,
+        actor_id=actor.id,
+        kind="notes",
+        day=day,
+        payload={"doc_path": path, "created": created},
+        at=at,
+    )
+    await db.flush()
+    return NotesView(notes_path=path, created=created)

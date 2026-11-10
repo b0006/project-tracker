@@ -5,7 +5,8 @@ use). Only a lead creates, edits, cancels, skips, moves or restores (07-07): the
 `require_lead` before it looks the meeting up or reads the body, so a member's invalid body, or
 a missing meeting, is still 403 `forbidden`. Every signed-in user reads the meetings
 they may see (D-09): a meeting they may not see answers 404 `not_found`, like one that does not
-exist. Any attendee answers an occurrence for themselves (RSVP, 07-08, D-18). Handlers commit;
+exist. Any attendee answers an occurrence for themselves (RSVP, 07-08, D-18). A lead makes an
+occurrence's notes page in Docs (07-09, D-19). Handlers commit;
 the service only flushes.
 
 The handler names drive the generated hook names (`useCreateMeetingMutation`,
@@ -32,8 +33,10 @@ from ...schemas.meeting import (
     MeetingPrefs,
     MeetingPrefsPut,
     MeetingSeries,
+    NotesResult,
     RsvpPut,
     edit_result_out,
+    notes_out,
     occurrence_detail_out,
     occurrence_out,
     prefs_out,
@@ -264,3 +267,25 @@ async def delete_meeting_rsvp(
     )
     await db.commit()
     return occurrence_detail_out(view)
+
+
+@router.post(
+    "/meetings/{meeting_id}/occurrences/{occurrence_date}/notes",
+    response_model=NotesResult,
+)
+async def create_meeting_notes(
+    meeting_id: int,
+    occurrence_date: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> NotesResult:
+    """Make the Docs notes page of one occurrence from `meetings/template` (lead only), linked
+    both ways: the page's first line links to the occurrence, the occurrence gets `notes_path`.
+    Safe to repeat: an occurrence with notes, or a page already at the path, is only linked
+    (`created: false`) and never overwritten. A 1:1's notes are lead-only. 409
+    `notes_template_missing`; 422 `unknown_occurrence`; 404 `not_found`."""
+    view = await meeting_service.create_notes(
+        db, actor=current_user, meeting_id=meeting_id, date_raw=occurrence_date
+    )
+    await db.commit()
+    return notes_out(view)

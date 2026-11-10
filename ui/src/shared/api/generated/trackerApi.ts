@@ -475,6 +475,16 @@ const injectedRtkApi = api
         }),
         invalidatesTags: ["meetings"],
       }),
+      createMeetingNotes: build.mutation<
+        CreateMeetingNotesApiResponse,
+        CreateMeetingNotesApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/meetings/${queryArg.meetingId}/occurrences/${queryArg.occurrenceDate}/notes`,
+          method: "POST",
+        }),
+        invalidatesTags: ["meetings"],
+      }),
       deleteMeetingRsvp: build.mutation<
         DeleteMeetingRsvpApiResponse,
         DeleteMeetingRsvpApiArg
@@ -1120,6 +1130,12 @@ export type PutMeetingExceptionApiArg = {
   meetingId: number;
   occurrenceDate: string;
   exceptionPut: ExceptionPut;
+};
+export type CreateMeetingNotesApiResponse =
+  /** status 200 Successful Response */ NotesResult;
+export type CreateMeetingNotesApiArg = {
+  meetingId: number;
+  occurrenceDate: string;
 };
 export type DeleteMeetingRsvpApiResponse =
   /** status 200 Successful Response */ MeetingOccurrenceDetail;
@@ -2114,6 +2130,10 @@ export type ExceptionPut = {
   /** YYYY-MM-DDTHH:MM in `tz` */
   start_local?: string | null;
 };
+export type NotesResult = {
+  created: boolean;
+  notes_path: string;
+};
 export type RsvpPut = {
   reason?: string | null;
   /** going | maybe | cant */
@@ -2893,6 +2913,7 @@ export const {
   useLazyGetMeetingOccurrenceQuery,
   useDeleteMeetingExceptionMutation,
   usePutMeetingExceptionMutation,
+  useCreateMeetingNotesMutation,
   useDeleteMeetingRsvpMutation,
   usePutMeetingRsvpMutation,
   useListTimezonesQuery,

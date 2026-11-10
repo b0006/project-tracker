@@ -4751,6 +4751,25 @@
         "title": "MyWorkResponse",
         "type": "object"
       },
+      "NotesResult": {
+        "description": "`POST /meetings/{id}/occurrences/{date}/notes` (lead only): the Docs path of the\noccurrence's notes, and whether this call made the page (`created: false` when the\noccurrence already had notes, or a page already sat at the path and was only linked).",
+        "properties": {
+          "created": {
+            "title": "Created",
+            "type": "boolean"
+          },
+          "notes_path": {
+            "title": "Notes Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "notes_path",
+          "created"
+        ],
+        "title": "NotesResult",
+        "type": "object"
+      },
       "NotificationResponse": {
         "properties": {
           "created_at": {
@@ -13027,6 +13046,63 @@
           }
         ],
         "summary": "Put Meeting Exception",
+        "tags": [
+          "meetings"
+        ]
+      }
+    },
+    "/meetings/{meeting_id}/occurrences/{occurrence_date}/notes": {
+      "post": {
+        "description": "Make the Docs notes page of one occurrence from `meetings/template` (lead only), linked\nboth ways: the page's first line links to the occurrence, the occurrence gets `notes_path`.\nSafe to repeat: an occurrence with notes, or a page already at the path, is only linked\n(`created: false`) and never overwritten. A 1:1's notes are lead-only. 409\n`notes_template_missing`; 422 `unknown_occurrence`; 404 `not_found`.",
+        "operationId": "create_meeting_notes",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "meeting_id",
+            "required": true,
+            "schema": {
+              "title": "Meeting Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "occurrence_date",
+            "required": true,
+            "schema": {
+              "title": "Occurrence Date",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotesResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Meeting Notes",
         "tags": [
           "meetings"
         ]
