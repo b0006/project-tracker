@@ -267,12 +267,21 @@ def _only_keys(data: Mapping[str, Any] | Iterable[str], allowed: Iterable[str]) 
         )
 
 
+# A title is one line (R1 IN-06): no control character (newlines and tabs included), no line or
+# paragraph separator and no lone surrogate. Format characters stay (an emoji's zero-width joiner).
+_TITLE_REFUSED = frozenset({"Cc", "Cs", "Zl", "Zp"})
+
+
 def _title(raw: object) -> str:
-    """1..`TITLE_MAX` characters after trimming (422 `invalid_meeting_title`)."""
+    """1..`TITLE_MAX` characters after trimming, on one line (422 `invalid_meeting_title`)."""
     title = raw.strip() if isinstance(raw, str) else ""
     if not 1 <= len(title) <= TITLE_MAX:
         raise UnprocessableError(
             "invalid_meeting_title", f"Give the meeting a title of 1 to {TITLE_MAX} characters."
+        )
+    if any(unicodedata.category(ch) in _TITLE_REFUSED for ch in title):
+        raise UnprocessableError(
+            "invalid_meeting_title", "Keep the title on one line, with no control characters."
         )
     return title
 

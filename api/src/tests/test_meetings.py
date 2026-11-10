@@ -287,6 +287,12 @@ async def test_each_invalid_field_has_its_own_code(client, lead, login, changes,
             {"ids": [2**70]},
         ),
         ({"title": ["x"]}, "invalid_meeting_title", {}),
+        # R1 IN-06: one line, no control characters.
+        ({"title": "Sync\n# Injected"}, "invalid_meeting_title", {}),
+        ({"title": "Sync\tweekly"}, "invalid_meeting_title", {}),
+        ({"title": "Sync\x00"}, "invalid_meeting_title", {}),
+        ({"title": "Sync\x85now"}, "invalid_meeting_title", {}),
+        ({"title": "Sync\u2028now"}, "invalid_meeting_title", {}),
         ({"bogus": 1}, "invalid_input", {}),
     ],
 )
@@ -302,6 +308,15 @@ async def test_a_lead_body_is_checked_strictly_with_each_fields_code(
     for key, value in extra.items():
         assert body[key] == value, body
     await _nothing_written()
+
+
+async def test_a_title_keeps_emoji_and_inner_spaces(client, lead, login):
+    with _travel(OCT_10):
+        auth = await login(client, lead.username)
+    title = "Демо 👨\u200d👩\u200d👧 sync"
+    r = await _create(client, auth, _body(title=f"  {title}  "))
+    assert r.status_code == 201, r.text
+    assert r.json()["title"] == title
 
 
 @pytest.mark.parametrize("raw", [[1], "x", 5, None])
