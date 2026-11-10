@@ -1,5 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'react-router-dom'
@@ -92,10 +92,27 @@ const LocationProbe = () => {
 }
 const location = () => screen.getByTestId('location').textContent
 
-type ListAnswer = MeetingOccurrence[] | ((params: URLSearchParams) => Response | MeetingOccurrence[])
+type ListAnswer =
+  | MeetingOccurrence[]
+  | ((params: URLSearchParams) => Response | MeetingOccurrence[] | Promise<Response>)
 
-// `GET /meetings` answers `list` (an array, or a function of the query that may return a Response).
-const renderPage = (user: User, list: ListAnswer = [], entry = '/meetings') => {
+const realResolvedOptions = Intl.DateTimeFormat.prototype.resolvedOptions
+const mockBrowserZone = (timeZone: string) =>
+  vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockImplementation(function (
+    this: Intl.DateTimeFormat,
+  ) {
+    return { ...realResolvedOptions.call(this), timeZone }
+  })
+
+// `GET /meetings` answers `list` (an array, or a function of the query that may return a Response
+// or a promise). The browser zone is the profile zone unless `browser` says otherwise.
+const renderPage = (
+  user: User,
+  list: ListAnswer = [],
+  entry = '/meetings',
+  browser: string = user.timezone,
+) => {
+  mockBrowserZone(browser)
   const store = configureStore({
     reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
     middleware: (gDM) => gDM().concat(rtkApi.middleware),
@@ -107,7 +124,7 @@ const renderPage = (user: User, list: ListAnswer = [], entry = '/meetings') => {
     const path = url.pathname.replace(/^\/api\/v1/, '')
     requests.push({ path, params: url.searchParams })
     if (path === '/meetings' && req.method === 'GET') {
-      const answer = typeof list === 'function' ? list(url.searchParams) : list
+      const answer = await (typeof list === 'function' ? list(url.searchParams) : list)
       return answer instanceof Response ? answer : json(200, answer)
     }
     return json(404, { detail: 'nope', code: 'not_found' })
@@ -172,5 +189,322 @@ describe('MeetingsPage', () => {
     expect(document.title).toBe(`Meetings · ${APP_NAME}`)
     // A clean URL is left alone.
     expect(location()).toBe('POP ')
+  })
+})
+
+const lead = (timezone: string) => member(timezone, { id: 1, username: 'lead', name: 'Lead', role: 'lead' })
+
+// Wed 11 Nov 2026, 12:00 in Moscow: this week is Mon 9 – Sun 15 Nov.
+const WED = '2026-11-11T09:00:00Z'
+const MOSCOW_WEEK = { from: '2026-11-08T21:00:00.000Z', to: '2026-11-15T21:00:00.000Z' }
+
+const rowOf = (title: string) => {
+  const link = screen.getByRole('link', { name: title })
+  return link.closest('[data-meeting-row]') as HTMLElement
+}
+
+describe('MeetingsPage: loading and errors', () => {
+  it('shows the 4-row skeleton in the tab body while the list loads', async () => {
+    freeze(WED)
+    renderPage(member('Europe/Moscow'), () => new Promise<Response>(() => {}))
+    await waitFor(() => expect(listRequests()).toHaveLength(1))
+    const skeleton = document.querySelector('.ant-tabs-tabpane-active .ant-skeleton')
+    expect(skeleton).not.toBeNull()
+    expect(skeleton!.querySelectorAll('.ant-skeleton-paragraph > li')).toHaveLength(4)
+  })
+
+  it("says Couldn't load meetings. with Reload meetings, which asks again", async () => {
+    freeze(WED)
+    let calls = 0
+    renderPage(member('Europe/Moscow'), () =>
+      ++calls === 1 ? json(500, { detail: 'boom', code: 'internal' }) : [occurrence()],
+    )
+    expect(await screen.findByText("Couldn't load meetings.")).toBeInTheDocument()
+    expect(screen.getByText('Check your connection and try again.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Reload meetings' }))
+    expect(await screen.findByRole('link', { name: 'Weekly sync' })).toBeInTheDocument()
+    expect(listRequests()).toHaveLength(2)
+  })
+})
+
+describe('MeetingsPage: empty, one empty day and many', () => {
+  it('a fully empty week is the Empty state with the member body and no day headings', async () => {
+    freeze(WED)
+    renderPage(member('Europe/Moscow'), [])
+    expect(await screen.findByText('No meetings this week.')).toBeInTheDocument()
+    expect(
+      screen.getByText('When the lead plans a meeting, it shows up here with its time in your zone.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { level: 5 })).toBeNull()
+  })
+
+  it('a lead gets the lead body', async () => {
+    freeze(WED)
+    renderPage(lead('Europe/Moscow'), [])
+    expect(
+      await screen.findByText(
+        "Plan the team's sync, retro or a 1:1, and everyone sees it in their own time zone.",
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('an empty day says No meetings with no box; three meetings on one day are three rows in one box', async () => {
+    freeze(WED)
+    renderPage(member('Europe/Moscow'), [
+      occurrence({ meeting_id: 5, title: 'Retro', start: '2026-11-12T15:00:00Z', end: '2026-11-12T16:30:00Z' }),
+      occurrence(),
+      occurrence({ meeting_id: 7, title: 'Demo', start: '2026-11-12T10:00:00Z', end: '2026-11-12T11:00:00Z' }),
+    ])
+    const thursday = await screen.findByRole('region', { name: 'Thu 12 Nov' })
+    const box = within(thursday).getByRole('list', { name: 'Thu 12 Nov' })
+    const rows = within(box).getAllByRole('listitem')
+    expect(rows).toHaveLength(3)
+    // Sorted by start.
+    expect(rows.map((r) => within(r).getAllByRole('link')[0].textContent)).toEqual([
+      'Demo',
+      'Retro',
+      'Weekly sync',
+    ])
+    const monday = screen.getByRole('region', { name: 'Mon 9 Nov' })
+    expect(within(monday).getByText('No meetings')).toBeInTheDocument()
+    expect(within(monday).queryByRole('list')).toBeNull()
+    expect(screen.getAllByRole('heading', { level: 5 })).toHaveLength(7)
+  })
+})
+
+describe('MeetingsPage: Agenda', () => {
+  it('?view=agenda shows the intro and only dates with meetings, with Today and Tomorrow', async () => {
+    freeze('2026-11-12T08:00:00Z') // Thu 12 Nov, 11:00 in Moscow
+    renderPage(
+      member('Europe/Moscow'),
+      [
+        occurrence(),
+        occurrence({ meeting_id: 4, title: 'Demo', start: '2026-11-13T12:00:00Z', end: '2026-11-13T13:00:00Z', occurrence_date: '2026-11-13' }),
+        occurrence({ meeting_id: 5, title: 'Retro', start: '2026-11-16T15:00:00Z', end: '2026-11-16T16:30:00Z', occurrence_date: '2026-11-16' }),
+      ],
+      '/meetings?view=agenda',
+    )
+    expect(screen.getByRole('tab', { name: 'Agenda' })).toHaveAttribute('aria-selected', 'true')
+    expect(await screen.findByText('The next 30 days, in your time zone.')).toBeInTheDocument()
+    await screen.findByRole('link', { name: 'Retro' })
+    expect(screen.getAllByRole('heading', { level: 5 }).map((h) => h.textContent)).toEqual([
+      'Today · Thu 12 Nov',
+      'Tomorrow · Fri 13 Nov',
+      'Mon 16 Nov',
+    ])
+    // Today 00:00 → 30 days later in Moscow.
+    expect(listRequests()[0].params.get('from')).toBe('2026-11-11T21:00:00.000Z')
+    expect(listRequests()[0].params.get('to')).toBe('2026-12-11T21:00:00.000Z')
+  })
+
+  it('an empty agenda says No meetings in the next 30 days.', async () => {
+    freeze(WED)
+    renderPage(member('Europe/Moscow'), [], '/meetings?view=agenda')
+    expect(await screen.findByText('No meetings in the next 30 days.')).toBeInTheDocument()
+  })
+
+  it('switching tabs pushes ?view', async () => {
+    freeze(WED)
+    renderPage(member('Europe/Moscow'), [])
+    await screen.findByText('No meetings this week.')
+    fireEvent.click(screen.getByRole('tab', { name: 'Agenda' }))
+    expect(location()).toBe('PUSH ?view=agenda')
+    expect(await screen.findByText('No meetings in the next 30 days.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: 'Week' }))
+    expect(location()).toBe('PUSH ')
+  })
+})
+
+describe('MeetingsPage: ?week and the navigator', () => {
+  it('?week=2026-11-11 is replaced by its Monday before the list request', async () => {
+    freeze(WED)
+    renderPage(member('Europe/Moscow'), [], '/meetings?week=2026-11-11')
+    await waitFor(() => expect(location()).toBe('REPLACE ?week=2026-11-09'))
+    await screen.findByText('No meetings this week.')
+    expect(listRequests().map((r) => [r.params.get('from'), r.params.get('to')])).toEqual([
+      [MOSCOW_WEEK.from, MOSCOW_WEEK.to],
+    ])
+  })
+
+  it.each(['junk', '2026-02-30', '2026-11-9'])('?week=%s is removed before any request', async (bad) => {
+    freeze(WED)
+    renderPage(member('Europe/Moscow'), [], `/meetings?week=${bad}&view=agenda`)
+    await waitFor(() => expect(location()).toBe('REPLACE ?view=agenda'))
+    await screen.findByText('No meetings in the next 30 days.')
+    expect(listRequests()).toHaveLength(1)
+  })
+
+  it('an unknown ?view is dropped with replace', async () => {
+    freeze(WED)
+    renderPage(member('Europe/Moscow'), [], '/meetings?view=grid')
+    await waitFor(() => expect(location()).toBe('REPLACE '))
+    expect(screen.getByRole('tab', { name: 'Week' })).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it('Previous and Next push; This week shows only off this week and removes week; the label is live', async () => {
+    freeze(WED)
+    renderPage(member('Europe/Moscow'), [])
+    const label = await screen.findByText('9–15 Nov')
+    expect(label).toHaveAttribute('aria-live', 'polite')
+    expect(screen.queryByRole('button', { name: 'This week' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next week' }))
+    expect(location()).toBe('PUSH ?week=2026-11-16')
+    expect(await screen.findByText('16–22 Nov')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Next week' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Next week' }))
+    expect(location()).toBe('PUSH ?week=2026-11-30')
+    expect(await screen.findByText('30 Nov – 6 Dec')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Previous week' }))
+    expect(location()).toBe('PUSH ?week=2026-11-23')
+    fireEvent.click(screen.getByRole('button', { name: 'This week' }))
+    expect(location()).toBe('PUSH ')
+    expect(await screen.findByText('9–15 Nov')).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'This week' })).toBeNull())
+  })
+
+  it('a week across the new year carries the year on both ends', async () => {
+    freeze(WED)
+    renderPage(member('Europe/Moscow'), [], '/meetings?week=2026-12-28')
+    expect(await screen.findByText('28 Dec 2026 – 3 Jan 2027')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'This week' })).toBeInTheDocument()
+  })
+
+  it('opening a row pushes ?occ with { fromList: true }', async () => {
+    freeze(WED)
+    renderPage(member('Europe/Moscow'), [occurrence()], '/meetings?week=2026-11-09')
+    fireEvent.click(await screen.findByRole('link', { name: 'Weekly sync' }))
+    expect(location()).toBe('PUSH ?week=2026-11-09&occ=3%3A2026-11-12 fromList')
+  })
+})
+
+describe('MeetingsPage: row states', () => {
+  it('a moved row shows Moved with the original time in the viewer zone in a tooltip', async () => {
+    freeze(WED)
+    renderPage(member('Asia/Yekaterinburg'), [
+      occurrence({
+        status: 'moved',
+        start: '2026-11-13T17:00:00Z',
+        end: '2026-11-13T18:00:00Z',
+        moved_from: '2026-11-12T17:00:00Z',
+      }),
+    ])
+    await screen.findByRole('link', { name: 'Weekly sync' })
+    const tag = within(rowOf('Weekly sync')).getByText('Moved')
+    expect(tag.closest('.ant-tag')).toHaveClass('ant-tag-warning')
+    fireEvent.mouseEnter(tag)
+    expect(await screen.findByText('Moved from Thu 12 Nov 22:00')).toBeInTheDocument()
+  })
+
+  it('a lead sees a skipped row struck through with Skipped and no counts; a cancelled row shows Cancelled', async () => {
+    freeze(WED)
+    renderPage(lead('Europe/Moscow'), [
+      occurrence({ status: 'skipped', rsvp_counts: { going: 2, maybe: 0, cant: 0, none: 1 } }),
+      occurrence({ meeting_id: 8, title: 'Old demo', status: 'cancelled', occurrence_date: '2026-11-13', start: '2026-11-13T12:00:00Z', end: '2026-11-13T13:00:00Z' }),
+    ])
+    const skipped = rowOf((await screen.findByRole('link', { name: 'Weekly sync' })).textContent!)
+    expect(within(skipped).getByText('Skipped')).toBeInTheDocument()
+    expect(within(skipped).getByRole('link', { name: 'Weekly sync' })).toHaveStyle({
+      textDecoration: 'line-through',
+    })
+    expect(within(skipped).queryByText(/going|No answers yet/)).toBeNull()
+    expect(within(skipped).queryByRole('link', { name: /^Join/ })).toBeNull()
+
+    const cancelled = rowOf('Old demo')
+    expect(within(cancelled).getByText('Cancelled')).toBeInTheDocument()
+    expect(within(cancelled).getByRole('link', { name: 'Old demo' })).toHaveStyle({
+      textDecoration: 'line-through',
+    })
+    expect(within(cancelled).queryByRole('link', { name: /^Join/ })).toBeNull()
+    expect(within(cancelled).queryByText('No answers yet')).toBeNull()
+  })
+
+  it('a member never sees a skipped row, even if one arrives', async () => {
+    freeze(WED)
+    renderPage(member('Europe/Moscow'), [occurrence({ status: 'skipped' })])
+    expect(await screen.findByText('No meetings this week.')).toBeInTheDocument()
+  })
+
+  it('no call link means no Join; the counts leave out zero parts; nobody answered is No answers yet', async () => {
+    freeze(WED)
+    renderPage(member('Europe/Moscow'), [
+      occurrence({ call_url: null, rsvp_counts: { going: 2, maybe: 0, cant: 1, none: 3 } }),
+      occurrence({ meeting_id: 9, title: '1:1 Max', kind: 'one_on_one', occurrence_date: '2026-11-13', start: '2026-11-13T12:00:00Z', end: '2026-11-13T12:15:00Z' }),
+      occurrence({ meeting_id: 10, title: 'Bad link', call_url: 'javascript:alert(1)', occurrence_date: '2026-11-14', start: '2026-11-14T12:00:00Z', end: '2026-11-14T12:15:00Z' }),
+    ])
+    const sync = rowOf((await screen.findByRole('link', { name: 'Weekly sync' })).textContent!)
+    expect(within(sync).getByText("2 going · 1 can't · 3 no answer")).toBeInTheDocument()
+    expect(within(sync).queryByRole('link', { name: /^Join/ })).toBeNull()
+
+    const one = rowOf('1:1 Max')
+    expect(within(one).getByText('No answers yet')).toBeInTheDocument()
+    expect(within(one).getByText('1:1')).toBeInTheDocument()
+    const join = within(one).getByRole('link', { name: 'Join' })
+    expect(join).toHaveAttribute('href', 'https://meet.example.com/sync')
+    expect(join).toHaveAttribute('target', '_blank')
+    expect(join).toHaveAttribute('rel', 'noopener noreferrer')
+    expect(join).toHaveAccessibleDescription('(opens in a new tab)')
+
+    expect(within(rowOf('Bad link')).queryByRole('link', { name: /^Join/ })).toBeNull()
+  })
+
+  it('a title with markup renders as text', async () => {
+    freeze(WED)
+    const title = '<img src=x onerror=alert(1)>'
+    renderPage(member('Europe/Moscow'), [occurrence({ title })])
+    expect(await screen.findByRole('link', { name: title })).toBeInTheDocument()
+    expect(document.querySelector('img[src="x"]')).toBeNull()
+  })
+
+  it('a page left open turns Join into Join now at start − 15 min, shows Now at the start and turns past at the end, with no refetch', async () => {
+    // shouldAdvanceTime: Testing Library's own polling runs on the faked setInterval too.
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], shouldAdvanceTime: true })
+    vi.setSystemTime(new Date('2026-11-12T16:44:00Z')) // 16 minutes before 17:00Z
+    renderPage(member('Europe/Moscow'), [occurrence()])
+    await screen.findByRole('link', { name: 'Weekly sync' })
+    const row = () => rowOf('Weekly sync')
+    const join = () => within(row()).queryByRole('link', { name: /^Join/ })
+    expect(join()).toHaveTextContent(/^Join$/)
+    expect(join()).not.toHaveClass('ant-btn-primary')
+
+    act(() => vi.advanceTimersByTime(60_000)) // start − 15 min
+    expect(join()).toHaveTextContent('Join now')
+    expect(join()).toHaveClass('ant-btn-primary')
+    expect(within(row()).queryByText('Now')).toBeNull()
+
+    act(() => vi.advanceTimersByTime(15 * 60_000)) // the start
+    expect(within(row()).getByText('Now').closest('.ant-tag')).toHaveClass('ant-tag-success')
+    expect(join()).toHaveTextContent('Join now')
+
+    act(() => vi.advanceTimersByTime(60 * 60_000)) // the end
+    expect(join()).toBeNull()
+    expect(within(row()).queryByText('Now')).toBeNull()
+    expect(listRequests()).toHaveLength(1)
+  })
+})
+
+describe('MeetingsPage: the device zone hint (U47)', () => {
+  it('a Yekaterinburg device with a Moscow profile gets the info Alert with Change in Settings; closing hides it', async () => {
+    freeze(WED)
+    renderPage(member('Europe/Moscow'), [], '/meetings', 'Asia/Yekaterinburg')
+    const title = 'Your device is set to Asia/Yekaterinburg (UTC+5).'
+    await waitFor(() => expect(screen.queryByText(title)).not.toBeNull())
+    const alert = screen.getByText(title).closest('.ant-alert') as HTMLElement
+    expect(alert).toHaveClass('ant-alert-info')
+    expect(within(alert).getByText('Times here use your profile zone, Europe/Moscow.')).toBeInTheDocument()
+    expect(within(alert).getByRole('link', { name: 'Change in Settings' })).toHaveAttribute(
+      'href',
+      '/settings#timezone',
+    )
+    fireEvent.click(within(alert).getByRole('button', { name: /close/i }))
+    await waitFor(() => expect(screen.queryByText(/Your device is set to/)).toBeNull())
+  })
+
+  it('Minsk on a Moscow profile (the same offset) gets no hint', async () => {
+    freeze(WED)
+    renderPage(member('Europe/Moscow'), [], '/meetings', 'Europe/Minsk')
+    await screen.findByText('No meetings this week.')
+    expect(screen.queryByText(/Your device is set to/)).toBeNull()
   })
 })
