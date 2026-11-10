@@ -11,6 +11,7 @@ Moscow is UTC+3 all year, so a weekly Thursday 20:00 Moscow sync is 17:00Z every
 
 from __future__ import annotations
 
+import sqlite3
 from datetime import UTC, date, datetime
 
 import pytest
@@ -368,3 +369,171 @@ def test_a_title_with_brackets_keeps_the_backlink_a_link():
     assert body.splitlines()[0] == (
         "[Demo \\[beta\\] \\\\ v2 on 2026-11-12 in the tracker](/meetings?occ=3:2026-11-12)"
     )
+
+
+# ── The «Созвоны» note and the template (D-31, A15, A21) ─────────────────────────────────────
+
+NOTE = (
+    "Расписание созвонов теперь в трекере: [/meetings](/meetings) — время показывается в вашем "
+    "часовом поясе."
+)
+SCHEDULE_BODY = "# Созвоны\n\nПн 20:00 — синк.\n"
+MISSING_PAGE = "The Docs page 'meetings' does not exist. Create it first, then run this again."
+
+
+async def _page_state(path: str) -> tuple[DocPage, list[DocPageVersion]] | None:
+    async with SessionLocal() as db:
+        page = (await db.execute(select(DocPage).where(DocPage.path == path))).scalar_one_or_none()
+        if page is None:
+            return None
+        versions = await db.execute(
+            select(DocPageVersion)
+            .where(DocPageVersion.page_id == page.id)
+            .order_by(DocPageVersion.version)
+        )
+        return page, list(versions.scalars())
+
+
+async def test_the_command_adds_the_note_and_the_template_once(lead):
+    from src import cli
+
+    await _page(lead, "meetings", SCHEDULE_BODY, title="Созвоны")
+
+    lines = await cli._meetings_doc_note("LEAD")
+    assert lines == [
+        "Added the note to the Docs page 'meetings' (version 2, by lead).",
+        "Created the Docs page 'meetings/template'.",
+    ]
+    _, versions = await _page_state("meetings")
+    assert [v.version for v in versions] == [1, 2]
+    assert versions[-1].author_id == lead.id
+    assert versions[-1].body_md == NOTE + "\n\n" + SCHEDULE_BODY
+    template, template_versions = await _page_state("meetings/template")
+    assert (template.visibility, template.created_by) == ("team", lead.id)
+    assert template_versions[0].author_id == lead.id
+    assert template_versions[0].body_md.startswith("# Встреча\n")
+    for heading in ("## Повестка", "## Решения", "## Задачи"):
+        assert heading in template_versions[0].body_md
+
+    lines = await cli._meetings_doc_note("lead")
+    assert lines == [
+        "The note is already present on the Docs page 'meetings'.",
+        "The Docs page 'meetings/template' already exists.",
+    ]
+    _, versions = await _page_state("meetings")
+    assert len(versions) == 2
+    _, template_versions = await _page_state("meetings/template")
+    assert len(template_versions) == 1
+
+
+async def test_the_command_keeps_a_note_the_lead_moved_and_an_existing_template(lead):
+    from src import cli
+
+    await _page(lead, "meetings", f"# Созвоны\n\n{NOTE}\n", title="Созвоны")
+    await _page(lead, "meetings/template", "# Своя\n", title="Template", visibility="lead")
+    assert await cli._meetings_doc_note("lead") == [
+        "The note is already present on the Docs page 'meetings'.",
+        "The Docs page 'meetings/template' already exists.",
+    ]
+    _, versions = await _page_state("meetings")
+    assert len(versions) == 1
+
+
+async def test_a_missing_schedule_page_creates_nothing(lead):
+    from src import cli
+
+    with pytest.raises(cli.CommandRefused) as refused:
+        await cli._meetings_doc_note("lead")
+    assert str(refused.value) == MISSING_PAGE
+    assert await _count(DocPage) == 0
+
+
+async def test_the_service_refuses_a_member(alice, lead):
+    from src.core.errors import ForbiddenError
+
+    await _page(lead, "meetings", SCHEDULE_BODY)
+    async with SessionLocal() as db:
+        actor = await db.get(User, alice.id)
+        with pytest.raises(ForbiddenError):
+            await meeting_service.ensure_docs_pages(db, actor=actor)
+    assert await _page_state("meetings/template") is None
+
+
+async def test_the_seed_pages_make_create_notes_work(client, lead, login):
+    from src.services.authz import SYSTEM
+
+    for _ in range(2):
+        async with SessionLocal() as db:
+            await meeting_service.ensure_docs_pages(db, actor=SYSTEM, create_schedule_page=True)
+            await db.commit()
+    page, versions = await _page_state("meetings")
+    assert len(versions) == 1
+    assert NOTE in versions[0].body_md
+    assert page.visibility == "team"
+    assert (await _page_state("meetings/template"))[0].visibility == "team"
+
+    (lead_auth,) = await _auths(client, login, lead)
+    meeting = await _make(client, lead_auth)
+    r = await _call(client, "POST", lead_auth, _notes(meeting))
+    assert r.json() == {"notes_path": "meetings/2026-11-12-sync", "created": True}
+    body = (await _doc(client, lead_auth, "meetings/2026-11-12-sync")).json()["body_md"]
+    assert f"# Thursday sync · {DAY}" in body.splitlines()
+    assert "## Повестка" in body
+
+
+# The command as the operator runs it: a subprocess on a fresh migrated file DB (test_cli.py).
+
+
+def _doc_rows(tmp_path) -> dict[str, tuple]:
+    with sqlite3.connect(tmp_path / "cli.db") as conn:
+        rows = conn.execute(
+            "SELECT p.path, p.visibility, p.current_version, v.body_md FROM doc_pages p "
+            "JOIN doc_page_versions v ON v.page_id = p.id AND v.version = p.current_version"
+        ).fetchall()
+    return {path: (visibility, version, body) for path, visibility, version, body in rows}
+
+
+def test_the_command_after_the_seed_changes_nothing(tmp_path):
+    from .test_cli import _cli, _run
+
+    assert _run(tmp_path, "-m", "alembic", "upgrade", "head").returncode == 0
+    for _ in range(2):
+        r = _cli(tmp_path, "seed")
+        assert r.returncode == 0, r.stdout + r.stderr
+    rows = _doc_rows(tmp_path)
+    assert rows["meetings"][:2] == ("team", 1)
+    assert NOTE in rows["meetings"][2]
+    assert rows["meetings/template"][:2] == ("team", 1)
+
+    r = _cli(tmp_path, "create-user", "--username", "Andrew", "--name", "Andrew", "--role", "lead")
+    assert r.returncode == 0, r.stdout + r.stderr
+    r = _cli(tmp_path, "meetings-doc-note", "--as", "andrew")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert r.stdout.splitlines() == [
+        "The note is already present on the Docs page 'meetings'.",
+        "The Docs page 'meetings/template' already exists.",
+    ]
+    assert _doc_rows(tmp_path) == rows
+
+
+def test_the_command_refuses_plainly(tmp_path):
+    from .test_cli import _cli, _run
+
+    assert _run(tmp_path, "-m", "alembic", "upgrade", "head").returncode == 0
+    assert (
+        _cli(tmp_path, "create-user", "-u", "andrew", "-n", "A", "--role", "lead").returncode == 0
+    )
+    assert _cli(tmp_path, "create-user", "-u", "mira", "-n", "Mira").returncode == 0
+
+    r = _cli(tmp_path, "meetings-doc-note", "--as", "andrew")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert r.stderr.strip() == MISSING_PAGE
+    assert "Traceback" not in r.stderr
+    assert _doc_rows(tmp_path) == {}
+
+    for who, code in (("mira", "forbidden"), ("github", "system_user"), ("nobody", "not_found")):
+        r = _cli(tmp_path, "meetings-doc-note", "--as", who)
+        assert r.returncode == 1, (who, r.stdout + r.stderr)
+        assert f"(code: {code})" in r.stderr, (who, r.stderr)
+        assert "Traceback" not in r.stderr
+    assert _doc_rows(tmp_path) == {}
