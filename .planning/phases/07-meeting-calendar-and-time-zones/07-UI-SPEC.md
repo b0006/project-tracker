@@ -364,6 +364,7 @@ The server's DM wording (`telegram_format`) should use the same three steps so a
 | Moved line (12px secondary, moved only) | Moved from {Thu 12 Nov 20:00}. |
 | Skipped (lead) | Alert info: title **This occurrence is skipped.** Description: Attendees don't see it, and calendars show it as cancelled. Action: **Restore this occurrence** |
 | Cancelled | Alert info: title **This meeting is cancelled.** Description: Cancelled on {Thu 5 Nov} by {name}. Nothing else is planned for it. |
+| Held when its series was cancelled (`cancelled_at` set, its own status kept, R2 IN-06) | One 12px secondary line: This meeting was cancelled on {Thu 19 Nov}; this call was already on. No answer group (R2 WR-05); Join stays while the call is on |
 | Join row | **Join** / **Join now** · `type="link"` **Copy link** (`CopyOutlined`; toast: Call link copied. / refused: Couldn't copy. Open the meeting and copy the link from the browser.) |
 | No call link | Not rendered |
 | Section **Your answer** | The RSVP control (default size), its extras; `Not invited` for a lead who is not an attendee; on a past occurrence the past wording of the row |
@@ -608,7 +609,7 @@ Each D-35 code that reaches the UI gets exactly one static line. The forms map f
 
 ### 7. RSVP (`features/RsvpMeeting`)
 
-- **Rendered for** attendees on future or in-progress occurrences that are not skipped or cancelled. A lead who sees but is not invited gets `Not invited` (the server's `not_an_attendee` is the backstop).
+- **Rendered for** attendees on future or in-progress occurrences that are not skipped or cancelled, of a series that is not cancelled (`series_cancelled`: a held occurrence keeps `scheduled` but every answer is 409 `meeting_cancelled`, so rows, the My work card and the Drawer show no group there; a past answer still reads in the past wording, R2 WR-05). A lead who sees but is not invited gets `Not invited` (the server's `not_an_attendee` is the backstop).
 - **Going / Maybe:** one click sends `PUT …/rsvp {response}` (an existing reason is kept: the UI re-sends it unchanged for Maybe and drops it for Going). The clicked choice shows at once; the group is disabled until the answer; a failure reverts to the saved answer and toasts.
 - **Can't:** opens the Can't modal (no request yet). **Send answer** sends `{response: 'cant', reason}` (trimmed; empty → no reason). **Keep my answer** closes it and keeps the previous answer. Answering Can't again from Can't does nothing (the Radio does not fire); **Edit reason** reopens the modal with the saved reason.
 - **Clear my answer** sends `DELETE …/rsvp`; toast "Answer cleared".

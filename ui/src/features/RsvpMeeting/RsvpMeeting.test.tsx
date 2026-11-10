@@ -256,6 +256,26 @@ describe('RsvpMeeting', () => {
     expect(screen.queryByRole('radiogroup')).toBeNull()
   })
 
+  it.each([
+    ['a member', false],
+    ['a lead', true],
+  ])('%s sees no answer group on a cancelled series, even for a call held or not over yet (R2 WR-05)', async (_who, lead) => {
+    renderRows(
+      () => [occurrence({ series_cancelled: true }), occurrence({ series_cancelled: true, is_attendee: false, occurrence_date: '2026-11-19', start: '2026-11-19T17:00:00Z', end: '2026-11-19T18:00:00Z' })],
+      () => json(500, {}),
+      lead,
+    )
+    await screen.findAllByText('No answers yet')
+    expect(screen.queryByRole('radiogroup')).toBeNull()
+    expect(screen.queryByText('Not invited')).toBeNull()
+  })
+
+  it('a past answer still reads on a cancelled series (R2 WR-05)', async () => {
+    vi.setSystemTime(new Date('2026-11-12T18:00:00Z')) // the end
+    renderRows(() => [occurrence({ series_cancelled: true, my_rsvp: 'going' })], () => json(500, {}))
+    expect(await screen.findByText('You went')).toBeInTheDocument()
+  })
+
   it('a member who is not invited sees nothing there', async () => {
     renderRows(() => [occurrence({ is_attendee: false })], () => json(500, {}))
     await screen.findByText('No answers yet')

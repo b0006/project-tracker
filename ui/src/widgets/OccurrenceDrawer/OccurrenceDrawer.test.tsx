@@ -332,6 +332,32 @@ describe('OccurrenceDrawer', () => {
     expect(screen.queryByText('Manage')).toBeNull()
   })
 
+  it('a call under way when its series was cancelled keeps Join but offers no answer, and says so (R2 WR-05, IN-06)', async () => {
+    vi.setSystemTime(new Date('2026-11-12T17:20:00Z')) // 20 minutes into the call
+    renderDrawer(
+      detail({
+        status: 'scheduled',
+        my_rsvp: 'going',
+        series_cancelled: true,
+        cancelled_at: '2026-11-12T17:10:00Z',
+        cancelled_by: LEAD,
+      }),
+    )
+    expect(
+      await screen.findByText('This meeting was cancelled on Thu 12 Nov; this call was already on.'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Join/ })).toBeInTheDocument()
+    expect(screen.queryByRole('radiogroup')).toBeNull()
+    expect(screen.queryByText('Your answer')).toBeNull()
+    expect(screen.queryByText('This meeting is cancelled.')).toBeNull()
+  })
+
+  it('a live series has no cancelled line', async () => {
+    renderDrawer(detail())
+    await screen.findByText('Organized by Lead')
+    expect(screen.queryByText(/this call was already on/)).toBeNull()
+  })
+
   it('a lead sees the skipped Alert on a skipped occurrence', async () => {
     renderDrawer(detail({ status: 'skipped' }), { viewer: me(1, 'lead') })
     expect(await screen.findByText('This occurrence is skipped.')).toBeInTheDocument()

@@ -324,6 +324,7 @@ type AnswerSource = Pick<
   | 'is_attendee'
   | 'my_rsvp'
   | 'my_reason'
+  | 'series_cancelled'
 >
 
 export interface MeetingAnswerProps {

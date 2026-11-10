@@ -24,11 +24,14 @@ interface AnswerFacts {
   status: string
   is_attendee: boolean
   my_rsvp: string | null
+  /** The series is cancelled (R2): a held occurrence keeps its status but takes no answer. */
+  series_cancelled: boolean
 }
 
 /**
  * What an occurrence shows for the viewer's answer (Interaction Contract 7): `none` on a skipped
- * or cancelled occurrence, for a member who is not invited and on a past one they did not answer;
+ * or cancelled occurrence, for a member who is not invited, on a past one they did not answer and
+ * on one not over yet of a cancelled series (`series_cancelled`, R2 WR-05);
  * `not_invited` for a lead who is not an attendee; `past` for the past wording; else `control`.
  */
 export const answerView = (
@@ -37,7 +40,10 @@ export const answerView = (
   now: number,
 ): 'none' | 'not_invited' | 'past' | 'control' => {
   if (occ.status === 'skipped' || occ.status === 'cancelled') return 'none'
-  if (!occ.is_attendee) return isLead ? 'not_invited' : 'none'
+  if (!occ.is_attendee) return isLead && !occ.series_cancelled ? 'not_invited' : 'none'
   if (Date.parse(occ.end) <= now) return pastAnswerText(occ.my_rsvp) ? 'past' : 'none'
+  // A call held or under way when its series was cancelled keeps `scheduled`, but every answer
+  // is refused (409 `meeting_cancelled`), so no answer group is offered (R2 WR-05).
+  if (occ.series_cancelled) return 'none'
   return 'control'
 }
