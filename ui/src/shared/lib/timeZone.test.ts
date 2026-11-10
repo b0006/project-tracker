@@ -6,6 +6,7 @@ import {
   safeZone,
   teamZoneLabel,
   wallParts,
+  wallToUtc,
   zoneLabel,
   zoneOffsetLabel,
   zoneOffsetMinutes,
@@ -142,5 +143,37 @@ describe('the zone checks', () => {
     expect(teamZoneLabel('America/New_York')).toBe('New York')
     expect(teamZoneLabel('Europe/Moscow')).toBe('Moscow')
     expect(teamZoneLabel(undefined)).toBe('')
+  })
+})
+
+describe('wallToUtc (the server\'s fold=0 rule, RESEARCH A1)', () => {
+  it('turns a wall time in a zone into its UTC instant', () => {
+    expect(wallToUtc('2026-11-12', '20:00', 'Europe/Moscow')).toBe('2026-11-12T17:00:00.000Z')
+    expect(wallToUtc('2026-10-29', '20:00', 'Europe/Berlin')).toBe('2026-10-29T19:00:00.000Z')
+    expect(wallToUtc('2026-10-22', '20:00', 'Europe/Berlin')).toBe('2026-10-22T18:00:00.000Z')
+    expect(wallToUtc('2026-11-12', '20:00', 'Asia/Kolkata')).toBe('2026-11-12T14:30:00.000Z')
+    expect(wallToUtc('2026-11-13', '00:00', 'Asia/Vladivostok')).toBe('2026-11-12T14:00:00.000Z')
+  })
+
+  it('a time inside a spring-forward gap takes the offset before the gap (02:30 Berlin is 03:30 CEST)', () => {
+    const at = wallToUtc('2027-03-28', '02:30', 'Europe/Berlin')
+    expect(at).toBe('2027-03-28T01:30:00.000Z')
+    expect(wallParts(Date.parse(at as string), 'Europe/Berlin').time).toBe('03:30')
+    expect(wallToUtc('2027-03-14', '02:30', 'America/New_York')).toBe('2027-03-14T07:30:00.000Z')
+  })
+
+  it('an ambiguous fall-back time is its first instant', () => {
+    expect(wallToUtc('2026-11-01', '01:30', 'America/New_York')).toBe('2026-11-01T05:30:00.000Z')
+    expect(wallToUtc('2026-10-25', '02:30', 'Europe/Berlin')).toBe('2026-10-25T00:30:00.000Z')
+    // Just after the repeated hour, one instant again.
+    expect(wallToUtc('2026-10-25', '03:00', 'Europe/Berlin')).toBe('2026-10-25T02:00:00.000Z')
+  })
+
+  it('an unknown zone falls back to the browser zone without throwing; a malformed input is null', () => {
+    mockBrowserZone('UTC')
+    expect(wallToUtc('2026-11-12', '20:00', 'Mars/Olympus')).toBe('2026-11-12T20:00:00.000Z')
+    expect(wallToUtc('2026-11-12', '', 'Europe/Moscow')).toBeNull()
+    expect(wallToUtc('2026-13-40', '20:00', 'Europe/Moscow')).toBeNull()
+    expect(wallToUtc('2026-11-12', '25:00', 'Europe/Moscow')).toBeNull()
   })
 })
