@@ -2176,3 +2176,175 @@ def test_calendar_migration_adds_and_drops_the_meeting_prefs(db: Path):
     assert _q(db, f"SELECT {', '.join(_MEETING_PREFS)} FROM users WHERE username = 'andrew'") == [
         (1, 1, 1)
     ]
+
+
+# The notifications rebuild (07-10, D-21, D-36): the CHECK gains the five meeting reasons, and
+# the table gains meeting_id (FK meetings ON DELETE SET NULL) and payload_json, in one batch of
+# `notifications` only.
+CAL_NOTE_COLUMNS = {"meeting_id", "payload_json"}
+_MEETING_REASONS = (
+    "meeting_created",
+    "meeting_changed",
+    "meeting_cancelled",
+    "meeting_reminder",
+    "meeting_rsvp",
+)
+_MEETING_FK = ("meetings", "meeting_id", "id", "SET NULL")
+_INSERT_MEETING = (
+    "INSERT INTO meetings (title, kind, tz, start_local, duration_min, recurrence, audience,"
+    " organizer_id, created_at, updated_at) VALUES ('Sync', 'sync', 'Europe/Berlin',"
+    " '2026-10-15T20:00', 60, 'weekly', 'team', 1, '2026-10-10', '2026-10-10')"
+)
+_INSERT_MEETING_NOTE = (
+    "INSERT INTO notifications (user_id, event_id, reason, link, meeting_id, payload_json,"
+    " created_at) VALUES (?, NULL, ?, '/meetings?occ=1:2026-10-15', ?, ?, datetime('now'))"
+)
+
+
+def _fts_tables_sql(db: Path) -> dict[str, str]:
+    """The DDL of tickets, comments, their FTS tables and their triggers."""
+    return dict(
+        _q(
+            db,
+            "SELECT name, sql FROM sqlite_master WHERE tbl_name IN"
+            " ('tickets', 'comments', 'tickets_fts', 'comments_fts')",
+        )
+    )
+
+
+def _notifications_check(db: Path) -> str:
+    (ddl,) = _q(db, _NOTIFICATIONS_DDL)[0]
+    match = re.search(r"CONSTRAINT ck_notifications_event_or_reminder CHECK \((.*?)\)(,|\n)", ddl)
+    assert match, ddl
+    return match.group(1)
+
+
+def _seed_calendar_notifications(db: Path) -> None:
+    """Users 1 and 2, a ticket, an event notice, a report reminder, a member_joined notice and a
+    daily_reminder (ids 1..4), then a fifth row deleted: the mark (5) is above max(id) (4)."""
+    _make_notifications_autoincrement(db)
+    _exec(db, (_INSERT_USER, ("andrew", "Andrew")), (_INSERT_TICKET, ("Kept ticket",)))
+    _seed_flow_notifications(db)
+    _exec(db, (_INSERT_EVENTLESS, (2, "daily_reminder", "/daily", None)))
+    _exec(db, (_INSERT_EVENTLESS, (1, "report_reminder", "/report", None)))
+    _exec(db, ("DELETE FROM notifications WHERE id = 5", ()))
+
+
+def test_calendar_check_prev_is_the_flow_check():
+    """The downgrade restores exactly the CHECK 0019 set, and the upgrade keeps all of it."""
+    assert _CAL._CHECK_PREV == _FLOW._CHECK_DAILY
+    assert _CAL._CHECK_CALENDAR.startswith(_FLOW._CHECK_DAILY[:-1] + ", ")
+    assert set(re.findall(r"'([^']*)'", _CAL._CHECK_CALENDAR)) == set(
+        re.findall(r"'([^']*)'", _FLOW._CHECK_DAILY)
+    ) | set(_MEETING_REASONS)
+    assert tuple(_CAL.MEETING_REASONS) == _MEETING_REASONS
+
+
+def test_calendar_migration_rebuilds_notifications_safely(db: Path):
+    _ok(db, "upgrade", CAL_PREV)
+    _seed_calendar_notifications(db)
+    assert _autoincrement(db, "notifications") == (True, 5)
+    notes = _q(db, f"SELECT {_FLOW_NOTE_COLUMNS} FROM notifications ORDER BY id")
+    columns = _columns(db, "notifications")
+    fks = _notification_fks(db)
+    triggers = _names(db, "trigger")
+    fts_sql = _fts_tables_sql(db)
+    autoincrement = _autoincrement(db, "notifications")
+    assert _notifications_check(db) == _FLOW._CHECK_DAILY
+
+    _ok(db, "upgrade", HEAD)
+
+    assert _version(db) == HEAD
+    _assert_notifications_autoincrement_kept(db, autoincrement)
+    # Every row survives, read by the 0019 release's named columns.
+    assert _q(db, f"SELECT {_FLOW_NOTE_COLUMNS} FROM notifications ORDER BY id") == notes
+    # Only the two nullable columns are new, so the previous release's ORM still reads the table.
+    assert columns < _columns(db, "notifications")
+    assert _columns(db, "notifications") - columns == CAL_NOTE_COLUMNS
+    assert _q(db, "SELECT DISTINCT meeting_id, payload_json FROM notifications") == [(None, None)]
+    assert _names(db, "index") >= NOTIFICATION_INDEXES
+    assert _notification_fks(db) == fks | {_MEETING_FK}
+    assert _notifications_check(db) == _CAL._CHECK_CALENDAR
+    # tickets and comments are untouched: same DDL, same triggers, FTS still matching.
+    assert _fts_tables_sql(db) == fts_sql
+    assert _names(db, "trigger") == triggers | CAL_TRIGGERS
+    assert _q(db, "SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH 'Kept'") == [(1,)]
+    _exec(db, (_INSERT_TICKET, ("Fresh calendar ticket",)))
+    assert _q(db, "SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH 'Fresh'") == [(2,)]
+
+    # A meeting notice with no event is accepted, and gets id 6, not the deleted 5.
+    _exec(db, (_INSERT_MEETING, ()))
+    _exec(db, (_INSERT_MEETING_NOTE, (2, "meeting_reminder", 1, '{"lead": "15m"}')))
+    assert _q(
+        db, "SELECT id, event_id, meeting_id, payload_json FROM notifications WHERE meeting_id = 1"
+    ) == [(6, None, 1, '{"lead": "15m"}')]
+    for reason in _MEETING_REASONS:
+        _exec(db, (_INSERT_MEETING_NOTE, (2, reason, 1, None)))
+    # The 0019 release writes by named columns and still can.
+    _exec(db, (_INSERT_EVENTLESS, (2, "daily_reminder", "/daily", None)))
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        _exec(db, (_INSERT_MEETING_NOTE, (2, "bogus", 1, None)))
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        _exec(db, (_INSERT_EVENTLESS, (2, "watching", None, None)))
+    # ON DELETE SET NULL: the notice outlives its meeting.
+    con = sqlite3.connect(db)
+    try:
+        con.execute("PRAGMA foreign_keys=ON")
+        con.execute("DELETE FROM meetings WHERE id = 1")
+        con.commit()
+    finally:
+        con.close()
+    assert _q(db, "SELECT COUNT(*) FROM notifications WHERE reason LIKE 'meeting_%'") == [(6,)]
+    assert _q(db, "SELECT COUNT(*) FROM notifications WHERE meeting_id IS NOT NULL") == [(0,)]
+
+
+def test_calendar_migration_downgrade_restores_the_0019_notifications(db: Path):
+    _ok(db, "upgrade", CAL_PREV)
+    _make_notifications_autoincrement(db)
+    columns = _columns(db, "notifications")
+    fks = _notification_fks(db)
+    _ok(db, "upgrade", HEAD)
+    _seed_calendar_notifications(db)
+    _exec(db, (_INSERT_MEETING, ()))
+    for reason in _MEETING_REASONS:  # ids 6..10
+        _exec(db, (_INSERT_MEETING_NOTE, (2, reason, 1, '{"occurrence_date": "2026-10-15"}')))
+    _exec(db, (_INSERT_EVENTLESS, (1, "report_reminder", "/report", None)))  # id 11
+    _exec(db, ("DELETE FROM notifications WHERE id = 11", ()))
+    kept = _q(
+        db,
+        f"SELECT {_FLOW_NOTE_COLUMNS} FROM notifications WHERE reason NOT LIKE 'meeting_%'"
+        " ORDER BY id",
+    )
+    triggers = _names(db, "trigger")
+    fts_sql = _fts_tables_sql(db)
+    autoincrement = _autoincrement(db, "notifications")
+    assert autoincrement == (True, 11)
+
+    _ok(db, "downgrade", CAL_PREV)
+
+    assert _version(db) == CAL_PREV
+    _assert_notifications_autoincrement_kept(db, autoincrement)
+    # Only the meeting notices go; every other row is as it was.
+    assert _q(db, f"SELECT {_FLOW_NOTE_COLUMNS} FROM notifications ORDER BY id") == kept
+    assert [r[0] for r in kept] == [1, 2, 3, 4]
+    assert _columns(db, "notifications") == columns
+    assert not CAL_NOTE_COLUMNS & _columns(db, "notifications")
+    assert _notification_fks(db) == fks
+    assert _notifications_check(db) == _FLOW._CHECK_DAILY
+    assert _names(db, "index") >= NOTIFICATION_INDEXES
+    assert _fts_tables_sql(db) == fts_sql
+    assert _names(db, "trigger") == triggers - CAL_TRIGGERS
+    assert _q(db, "SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH 'Kept'") == [(1,)]
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        _exec(db, (_INSERT_EVENTLESS, (2, "meeting_reminder", "/meetings", None)))
+    # No id comes back: neither the meeting notices' 6..10 nor the deleted top row's 11.
+    assert _next_notification_id(db) == 12
+
+    _ok(db, "upgrade", HEAD)
+    assert _version(db) == HEAD
+    _assert_notifications_autoincrement_kept(db, autoincrement)
+    assert _columns(db, "notifications") == columns | CAL_NOTE_COLUMNS
+    assert _notification_fks(db) == fks | {_MEETING_FK}
+    assert _names(db, "trigger") == triggers
+    _exec(db, ("DELETE FROM notifications WHERE id = 12", ()))
+    assert _next_notification_id(db) == 13
