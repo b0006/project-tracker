@@ -19,9 +19,10 @@ export const canChangeOccurrence = (occ: Occ, now: number): boolean =>
   !isCancelledSeries(occ) && Date.parse(occ.start) > now
 
 /**
- * Restore puts the series' own time back, so it is offered only while that original start is
- * still ahead too: a moved occurrence whose original start has passed answers 409
- * `occurrence_past` (R1).
+ * Restore is offered only while the time it returns to is still ahead. A moved occurrence goes
+ * back to the series' own time, so its original start must be ahead too (409 `occurrence_past`
+ * otherwise, R1). A skipped one sits at the time Restore brings back (the moved time when a moved
+ * occurrence was skipped, R3 WR-01; its `moved_from` is null), so its own `start` decides.
  */
 export const canRestoreOccurrence = (occ: Occ, now: number): boolean =>
   canChangeOccurrence(occ, now) && (occ.moved_from === null || Date.parse(occ.moved_from) > now)

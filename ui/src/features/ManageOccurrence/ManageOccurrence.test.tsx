@@ -193,6 +193,17 @@ describe('ManageOccurrence: what the lead sees', () => {
     expect(writes()[0].body).toEqual({ action: 'skip' })
   })
 
+  it('a skipped move whose original start has passed but whose moved start is ahead offers Move and Restore (R3 WR-01)', () => {
+    // The server keeps the moved time on the skip: `start` is the moved Thu 12 Nov, `moved_from`
+    // is null on a skipped occurrence, and the original Mon 9 Nov 08:00Z has passed at NOW.
+    manage(occurrence({ status: 'skipped' }))
+    expect(labels()).toEqual(['Edit series', 'Move this occurrence', 'Restore this occurrence', 'Cancel meeting'])
+    cleanup()
+    // Once that (moved) start has passed: nothing to change, no Restore.
+    manage(occurrence({ status: 'skipped' }), { now: Date.parse('2026-11-12T17:05:00Z') })
+    expect(labels()).toEqual(['Edit series', 'Cancel meeting'])
+  })
+
   it('a cancelled series shows nothing here', () => {
     manage(occurrence({ status: 'cancelled', cancelled_at: '2026-11-05T10:00:00Z' }))
     expect(screen.queryAllByRole('button')).toHaveLength(0)
@@ -225,6 +236,29 @@ describe('ManageOccurrence: Skip, Restore and Cancel', () => {
       body: { action: 'skip' },
     })
     expect(await screen.findByText('Occurrence skipped. Attendees get a notice in a minute.')).toBeInTheDocument()
+  })
+
+  it('the skip confirm of a moved occurrence says Restore brings it back at the moved time (R3 WR-01)', async () => {
+    manage(occurrence({ status: 'moved', moved_from: '2026-11-11T17:00:00Z' }))
+    fireEvent.click(button('Skip this occurrence'))
+    expect(
+      (
+        await screen.findAllByText(
+          'Attendees get a notice that this one is off. The rest of the series stays, and you can restore it before it starts. Restore brings it back at Thu 12 Nov 20:00.',
+        )
+      ).length,
+    ).toBeGreaterThan(0)
+    cleanup()
+    manage(occurrence())
+    fireEvent.click(button('Skip this occurrence'))
+    expect(
+      (
+        await screen.findAllByText(
+          'Attendees get a notice that this one is off. The rest of the series stays, and you can restore it before it starts.',
+        )
+      ).length,
+    ).toBeGreaterThan(0)
+    expect(screen.queryByText(/Restore brings it back/)).toBeNull()
   })
 
   it('a refused skip still closes the confirm, toasts and refetches the occurrence', async () => {

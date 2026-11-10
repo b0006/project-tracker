@@ -19,6 +19,7 @@ import {
   type MeetingOccurrenceDetail,
 } from '@/entities/Meeting'
 import { errorMessage, getErrorCode } from '@/shared/api'
+import { formatClock } from '@/shared/lib/timeZone'
 import {
   canChangeOccurrence,
   canRestoreOccurrence,
@@ -140,9 +141,10 @@ export interface ManageOccurrenceProps {
 /**
  * The lead's **Manage** buttons in the occurrence Drawer (D-08, D-14, D-17; UI-SPEC "Occurrence
  * Drawer", "Lead action copy", Interaction Contract 5, U26-U30): **Edit series**, **Move this
- * occurrence** (the Move modal), **Restore this occurrence** on a skipped or moved one (while its
- * original start is ahead), **Skip this occurrence** (a danger confirm) on any one not skipped, a
- * moved one included (R2 WR-04), and **Cancel meeting** (a danger confirm). Move, Skip
+ * occurrence** (the Move modal), **Restore this occurrence** on a skipped or moved one (while the
+ * time it returns to is ahead), **Skip this occurrence** (a danger confirm) on any one not
+ * skipped, a moved one included (R2 WR-04: the skip keeps the moved time and its confirm says
+ * Restore brings it back there, R3 WR-01), and **Cancel meeting** (a danger confirm). Move, Skip
  * and Restore are not rendered once the occurrence has started; a cancelled series renders
  * nothing here. Each confirm's `onOk` awaits its write and always resolves (a failure toasts).
  * Stacked `block` below `sm`, a wrapping row from `sm`. The Drawer renders this for leads only;
@@ -161,12 +163,16 @@ export const ManageOccurrence = ({ occurrence: occ, viewerZone, now, onEditSerie
   const changeable = canChangeOccurrence(occ, now)
   const changed = occ.status === 'skipped' || occ.status === 'moved'
   const dateLabel = formatMeetingDate(occ.start, viewerZone, now)
+  // A skip of a moved occurrence keeps its moved time (R3 WR-01): Restore brings it back there.
+  const skipContent =
+    occ.status === 'moved'
+      ? `Attendees get a notice that this one is off. The rest of the series stays, and you can restore it before it starts. Restore brings it back at ${dateLabel} ${formatClock(new Date(occ.start), viewerZone)}.`
+      : 'Attendees get a notice that this one is off. The rest of the series stays, and you can restore it before it starts.'
 
   const skip = () =>
     modal.confirm({
       title: `Skip ${occ.title} on ${dateLabel}?`,
-      content:
-        'Attendees get a notice that this one is off. The rest of the series stays, and you can restore it before it starts.',
+      content: skipContent,
       okText: 'Skip occurrence',
       okButtonProps: { danger: true },
       cancelText: 'Keep it',
