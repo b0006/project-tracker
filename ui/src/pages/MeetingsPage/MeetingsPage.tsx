@@ -7,6 +7,7 @@ import { useMinuteClock } from '@/entities/Daily'
 import {
   agendaRange,
   isDayKey,
+  isShownWeek,
   mondayOf,
   shiftDayKey,
   useListMeetingsQuery,
@@ -55,7 +56,8 @@ const parseOcc = (raw: string | null): OccurrenceKey | 'invalid' | null => {
 /**
  * The URL after normalising `view`, `week` and `occ` (U10, Contract 1; T-07-55, T-07-57), or
  * `null` when it is already clean: an unknown `view` is dropped; a `week` that is not a real
- * `YYYY-MM-DD` is dropped and a real date that is not a Monday becomes its Monday; a malformed or
+ * `YYYY-MM-DD`, or whose week is outside 2000..2099 (`isShownWeek`), is dropped and a real date
+ * that is not a Monday becomes its Monday; a malformed or
  * impossible `occ` is dropped (the Drawer does not open). Applied with `replace`, before any
  * request.
  */
@@ -65,8 +67,10 @@ const normalisedSearch = (params: URLSearchParams): string | null => {
   if (view !== null && view !== 'agenda') next.delete('view')
   const week = params.get('week')
   if (week !== null) {
-    if (!isDayKey(week)) next.delete('week')
-    else if (mondayOf(week, null) !== week) next.set('week', mondayOf(week, null))
+    const monday = isDayKey(week) ? mondayOf(week, null) : null
+    // Outside the weeks the server answers (2000 to 2099, R1 WR-01): dropped, not crashed on.
+    if (monday === null || !isShownWeek(monday)) next.delete('week')
+    else if (monday !== week) next.set('week', monday)
   }
   if (parseOcc(params.get('occ')) === 'invalid') next.delete('occ')
   const before = params.toString()

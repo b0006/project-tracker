@@ -365,6 +365,33 @@ describe('MeetingsPage: ?week and the navigator', () => {
     expect(listRequests()).toHaveLength(1)
   })
 
+  it.each(['9999-12-27', '9999-12-31', '2099-12-28', '1999-12-27', '1066-10-14'])(
+    '?week=%s, outside the weeks the server answers, is removed and the page still renders (R1 WR-01)',
+    async (far) => {
+      freeze(WED)
+      renderPage(member('Europe/Moscow'), [], `/meetings?week=${far}`)
+      await waitFor(() => expect(location()).toBe('REPLACE '))
+      expect(await screen.findByText('9–15 Nov')).toBeInTheDocument()
+      await screen.findByText('No meetings this week.')
+      expect(listRequests().map((r) => [r.params.get('from'), r.params.get('to')])).toEqual([
+        [MOSCOW_WEEK.from, MOSCOW_WEEK.to],
+      ])
+    },
+  )
+
+  it('Next week is disabled on the last week and Previous week on the first (R1 WR-01)', async () => {
+    freeze(WED)
+    const { unmount } = renderPage(member('Europe/Moscow'), [], '/meetings?week=2099-12-21')
+    expect(await screen.findByText('21–27 Dec 2099')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Next week' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Previous week' })).toBeEnabled()
+    unmount()
+    renderPage(member('Europe/Moscow'), [], '/meetings?week=2000-01-03')
+    expect(await screen.findByText('3–9 Jan 2000')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Previous week' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Next week' })).toBeEnabled()
+  })
+
   it('an unknown ?view is dropped with replace', async () => {
     freeze(WED)
     renderPage(member('Europe/Moscow'), [], '/meetings?view=grid')

@@ -3,8 +3,10 @@ import { Button, Empty, Flex, Tag, Typography, theme } from 'antd'
 import { LeftOutlined, RightOutlined } from '@ant-design/icons'
 import {
   dayKeyOf,
+  FIRST_WEEK,
   formatDayKey,
   formatWeekLabel,
+  LAST_WEEK,
   mondayOf,
   shiftDayKey,
   type MeetingOccurrence,
@@ -206,7 +208,8 @@ interface NavigatorProps {
 /**
  * The week navigator (UI-SPEC "Week tab", Contract 4): the week label on its own line, a polite
  * live region so Previous / Next announce the new week, then **Previous week** · **Next week** ·
- * **This week** (a link, only off the current week) in a wrapping row.
+ * **This week** (a link, only off the current week) in a wrapping row. Previous and Next are
+ * disabled at the first and last week the server answers (R1 WR-01).
  */
 export const WeekNavigator = ({ monday, viewerZone, now, onPrev, onNext, onThisWeek }: NavigatorProps) => {
   const { token } = theme.useToken()
@@ -221,10 +224,15 @@ export const WeekNavigator = ({ monday, viewerZone, now, onPrev, onNext, onThisW
         {formatWeekLabel(monday, year)}
       </div>
       <Flex align="center" gap={8} wrap>
-        <Button icon={<LeftOutlined aria-hidden />} onClick={onPrev}>
+        <Button icon={<LeftOutlined aria-hidden />} onClick={onPrev} disabled={monday <= FIRST_WEEK}>
           Previous week
         </Button>
-        <Button icon={<RightOutlined aria-hidden />} iconPlacement="end" onClick={onNext}>
+        <Button
+          icon={<RightOutlined aria-hidden />}
+          iconPlacement="end"
+          onClick={onNext}
+          disabled={monday >= LAST_WEEK}
+        >
           Next week
         </Button>
         {monday !== thisWeek && (

@@ -6,9 +6,13 @@ import {
   formatDuration,
   formatMeetingDate,
   formatMeetingTime,
+  FIRST_WEEK,
   formatWeekLabel,
+  isShownWeek,
+  LAST_WEEK,
   meetingTimeText,
   mondayOf,
+  shiftDayKey,
   weekRange,
   zonedMidnight,
   type MeetingTimeOptions,
@@ -216,6 +220,25 @@ describe('zonedMidnight when a DST gap swallows midnight west of UTC (R1 WR-02)'
 
   it('the Agenda on that Santiago day asks from 01:00 local, not from 23:00 the day before', () => {
     expect(agendaRange('2026-09-06T15:00:00Z', 'America/Santiago').from).toBe('2026-09-06T04:00:00.000Z')
+  })
+})
+
+describe('the weeks the page can show (R1 WR-01)', () => {
+  it('shiftDayKey is safe past year 9999 (no "+010000" key)', () => {
+    expect(shiftDayKey('9999-12-27', 7)).toBe('10000-01-03')
+    expect(shiftDayKey('2026-11-09', 7)).toBe('2026-11-16')
+    expect(shiftDayKey('2000-01-03', -7)).toBe('1999-12-27')
+  })
+
+  it('the first and last week are the ones the server answers (2000-01-01 to 2100-01-01)', () => {
+    expect(isShownWeek(FIRST_WEEK)).toBe(true)
+    expect(isShownWeek(LAST_WEEK)).toBe(true)
+    expect(isShownWeek('1999-12-27')).toBe(false)
+    expect(isShownWeek('2099-12-28')).toBe(false)
+    expect(isShownWeek('9999-12-27')).toBe(false)
+    // Even the zone furthest ahead asks from 2000 on, and the furthest behind ends by 2100-01-01.
+    expect(weekRange(FIRST_WEEK, 'Pacific/Kiritimati').from.slice(0, 10) >= '2000-01-01').toBe(true)
+    expect(weekRange(LAST_WEEK, 'Pacific/Pago_Pago').to.slice(0, 10) <= '2100-01-01').toBe(true)
   })
 })
 

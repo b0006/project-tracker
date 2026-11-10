@@ -52,10 +52,16 @@ const keyParts = (key: string) => {
   return { y, m, d }
 }
 
-/** `key` plus `days` calendar days (`2026-11-09` + 7 → `2026-11-16`), zone-free. */
+const pad = (n: number, width: number) => String(n).padStart(width, '0')
+
+/**
+ * `key` plus `days` calendar days (`2026-11-09` + 7 → `2026-11-16`), zone-free. Built from the
+ * UTC parts, never `toISOString` (which writes year 10000 as `+010000`).
+ */
 export const shiftDayKey = (key: string, days: number): string => {
   const { y, m, d } = keyParts(key)
-  return new Date(Date.UTC(y, m - 1, d) + days * DAY_MS).toISOString().slice(0, 10)
+  const at = new Date(Date.UTC(y, m - 1, d) + days * DAY_MS)
+  return `${pad(at.getUTCFullYear(), 4)}-${pad(at.getUTCMonth() + 1, 2)}-${pad(at.getUTCDate(), 2)}`
 }
 
 /** The weekday of a day key, `0` = Sunday. */
@@ -184,6 +190,18 @@ export const mondayOf = (date: Instant, zone: string | null | undefined): string
   const back = (weekdayOf(key) + 6) % 7
   return shiftDayKey(key, -back)
 }
+
+/**
+ * The weeks `/meetings` can show (R1 WR-01): the server answers dates from 2000-01-01 to
+ * 2100-01-01 only, so the first week is the one starting Mon 3 Jan 2000 and the last is the one
+ * starting Mon 21 Dec 2099 (the week after it would end past 2100-01-01). A `?week` outside them
+ * is dropped, and Previous / Next stop there.
+ */
+export const FIRST_WEEK = '2000-01-03'
+export const LAST_WEEK = '2099-12-21'
+
+/** True for a Monday key the week view can ask the server for. */
+export const isShownWeek = (monday: string): boolean => monday >= FIRST_WEEK && monday <= LAST_WEEK
 
 export interface IsoRange {
   from: string
