@@ -69,6 +69,38 @@ vi.mock('@/features/ThemeSwitcher', () => ({ ThemeSwitcher: () => null }))
 vi.mock('@/features/ConnectTelegram', () => ({
   ConnectTelegram: () => <div data-testid="connect-telegram" />,
 }))
+// The calendar subscription has its own tests (features/SubscribeCalendar); here only its place.
+vi.mock('@/features/SubscribeCalendar', () => ({
+  SubscribeCalendar: () => <div data-testid="subscribe-calendar" />,
+}))
+
+// The reminder switches (07-19, D-23, U33, U40, U41): `GET /meetings/prefs` and the PUT, stubbed.
+type Prefs = { remind_24h: boolean; remind_15m: boolean; quiet_bypass: boolean; quiet_hours: string | null }
+const PREFS: Prefs = { remind_24h: true, remind_15m: true, quiet_bypass: false, quiet_hours: '22-09' }
+let prefsState: { data?: Prefs; isError: boolean; isFetching: boolean; refetch: () => void } = {
+  data: PREFS,
+  isError: false,
+  isFetching: false,
+  refetch: () => {},
+}
+const refetchPrefs = vi.fn()
+const putPrefs = vi.fn()
+vi.mock('@/entities/Meeting', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/entities/Meeting')>()),
+  useGetMeetingPrefsQuery: () => prefsState,
+  usePutMeetingPrefsMutation: () => [putPrefs, { isLoading: false }],
+}))
+/** A PUT whose answer the test settles. */
+const deferPut = () => {
+  let resolve!: (v: unknown) => void
+  let reject!: (e: unknown) => void
+  const done = new Promise((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  putPrefs.mockReturnValue({ unwrap: () => done })
+  return { resolve, reject }
+}
 
 const baseUser: User = {
   id: 3,
@@ -122,6 +154,7 @@ describe('SettingsPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     clearAccessToken()
+    prefsState = { data: PREFS, isError: false, isFetching: false, refetch: refetchPrefs }
     zoneList = { data: ZONE_FIXTURE, isLoading: false, isError: false }
     mockBrowser('Europe/Moscow')
   })
@@ -145,6 +178,7 @@ describe('SettingsPage', () => {
       'Avatar color',
       'Profile',
       'Telegram',
+      'Meetings',
       'Change password',
       'API tokens',
     ])
@@ -339,6 +373,146 @@ describe('SettingsPage', () => {
     expect(scroll.mock.contexts).toEqual([card])
     expect(card?.style.scrollMarginTop).toBe(`${HEADER_HEIGHT + 16}px`)
     expect(screen.getByLabelText('New password')).not.toHaveFocus()
+  })
+
+  describe('Meetings card (07-19, D-23, D-26, U33, U40, U41)', () => {
+    const meetingsCard = () => document.getElementById('meetings') as HTMLElement
+    const switchOf = (label: string) => screen.getByRole('switch', { name: label })
+    const toasts = () => document.querySelector('.ant-message')?.textContent ?? ''
+
+    it('sits after Telegram and before Change password with the reminders and the subscription', () => {
+      renderSettings()
+      const card = meetingsCard()
+      expect(card.querySelector('.ant-card-head-title')?.textContent).toBe('Meetings')
+      const telegram = document.getElementById('telegram') as HTMLElement
+      const password = document.getElementById('password') as HTMLElement
+      expect(telegram.compareDocumentPosition(card)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+      expect(card.compareDocumentPosition(password)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+      expect(card.style.scrollMarginTop).toBe(`${HEADER_HEIGHT + 16}px`)
+      const inCard = within(card)
+      expect(inCard.getByText('Reminders')).toBeInTheDocument()
+      expect(
+        inCard.getByText(
+          "Reminders arrive in the bell, and in Telegram when it's connected. Notices about new, moved and cancelled meetings always arrive.",
+        ),
+      ).toBeInTheDocument()
+      expect(switchOf('Remind me a day before')).toBeChecked()
+      expect(switchOf('Remind me 15 minutes before')).toBeChecked()
+      expect(switchOf('Send the 15-minute reminder during quiet hours')).not.toBeChecked()
+      expect(inCard.getByText('Calendar subscription')).toBeInTheDocument()
+      expect(inCard.getByTestId('subscribe-calendar')).toBeInTheDocument()
+    })
+
+    it('/settings#meetings scrolls the Meetings card in below the header, once', async () => {
+      const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
+      renderSettings({}, '/settings#meetings')
+      await waitFor(() => expect(scroll).toHaveBeenCalledWith({ block: 'start' }))
+      expect(scroll).toHaveBeenCalledTimes(1)
+      expect(scroll.mock.contexts).toEqual([meetingsCard()])
+    })
+
+    it('turning the day-before reminder off sends only that key, loads, then toasts; never optimistic', async () => {
+      const put = deferPut()
+      renderSettings()
+      const day = switchOf('Remind me a day before')
+      fireEvent.click(day)
+      expect(putPrefs).toHaveBeenCalledTimes(1)
+      expect(putPrefs).toHaveBeenCalledWith({ meetingPrefsPut: { remind_24h: false } })
+      // Still the saved value while the PUT runs, with the loading state.
+      expect(day).toBeChecked()
+      expect(day).toHaveClass('ant-switch-loading')
+      await act(async () => put.resolve({ ...PREFS, remind_24h: false }))
+      await waitFor(() => expect(toasts()).toContain('Day-before reminders off'))
+      expect(day).not.toHaveClass('ant-switch-loading')
+    })
+
+    it.each([
+      ['Remind me 15 minutes before', { remind_15m: false }, '15-minute reminders off'],
+      ['Send the 15-minute reminder during quiet hours', { quiet_bypass: true }, 'Quiet-hours bypass on'],
+    ])('%s saves %o and toasts %s', async (label, body, toast) => {
+      const put = deferPut()
+      renderSettings()
+      fireEvent.click(switchOf(label))
+      expect(putPrefs).toHaveBeenCalledWith({ meetingPrefsPut: body })
+      await act(async () => put.resolve({ ...PREFS, ...body }))
+      await waitFor(() => expect(toasts()).toContain(toast))
+    })
+
+    it('a failed save leaves the switch at its saved value and toasts the fallback', async () => {
+      const put = deferPut()
+      renderSettings()
+      const day = switchOf('Remind me a day before')
+      fireEvent.click(day)
+      await act(async () => put.reject({ status: 500, data: { detail: 'boom' } }))
+      await waitFor(() =>
+        expect(toasts()).toContain("Couldn't save. Check your connection and try again."),
+      )
+      expect(day).toBeChecked()
+      expect(day).not.toHaveClass('ant-switch-loading')
+    })
+
+    it('a failed save with a known code toasts its copy', async () => {
+      const put = deferPut()
+      renderSettings()
+      fireEvent.click(switchOf('Remind me a day before'))
+      await act(async () => put.reject({ status: 422, data: { detail: 'x', code: 'invalid_input' } }))
+      await waitFor(() => expect(toasts()).not.toBe(''))
+      expect(toasts()).not.toContain('Day-before reminders')
+    })
+
+    it('names the quiet hours the server sends in the bypass helper', () => {
+      renderSettings()
+      expect(
+        screen.getByText(
+          'Telegram messages wait during quiet hours (22-09). With this on, the 15-minute reminder still arrives.',
+        ),
+      ).toBeInTheDocument()
+      const bypass = switchOf('Send the 15-minute reminder during quiet hours')
+      expect(bypass).not.toBeDisabled()
+      expect(bypass.getAttribute('aria-describedby')).toBeTruthy()
+      expect(document.getElementById(bypass.getAttribute('aria-describedby') as string)).toHaveTextContent(
+        'Telegram messages wait during quiet hours (22-09).',
+      )
+    })
+
+    it('drops the times when the server has quiet hours off (no hard-coded hours)', () => {
+      prefsState = { ...prefsState, data: { ...PREFS, quiet_hours: null } }
+      renderSettings()
+      expect(
+        screen.getByText(
+          'Telegram messages wait during quiet hours. With this on, the 15-minute reminder still arrives.',
+        ),
+      ).toBeInTheDocument()
+      expect(screen.queryByText(/22-09/)).not.toBeInTheDocument()
+    })
+
+    it('with the 15-minute reminder off the bypass is disabled, keeps its saved value and says why', () => {
+      prefsState = { ...prefsState, data: { ...PREFS, remind_15m: false, quiet_bypass: true } }
+      renderSettings()
+      const bypass = switchOf('Send the 15-minute reminder during quiet hours')
+      expect(bypass).toBeDisabled()
+      expect(bypass).toBeChecked()
+      expect(screen.getByText('Turn on the 15-minute reminder to use this.')).toBeInTheDocument()
+      fireEvent.click(bypass)
+      expect(putPrefs).not.toHaveBeenCalled()
+    })
+
+    it('shows a 3-row skeleton while the meeting settings load', () => {
+      prefsState = { data: undefined, isError: false, isFetching: true, refetch: refetchPrefs }
+      renderSettings()
+      const skeleton = meetingsCard().querySelector('.ant-skeleton')
+      expect(skeleton).not.toBeNull()
+      expect(skeleton!.querySelectorAll('.ant-skeleton-paragraph > li')).toHaveLength(3)
+      expect(screen.queryByRole('switch', { name: 'Remind me a day before' })).not.toBeInTheDocument()
+    })
+
+    it("says Couldn't load your meeting settings. and Reload meeting settings asks again", () => {
+      prefsState = { data: undefined, isError: true, isFetching: false, refetch: refetchPrefs }
+      renderSettings()
+      expect(within(meetingsCard()).getByText("Couldn't load your meeting settings.")).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Reload meeting settings' }))
+      expect(refetchPrefs).toHaveBeenCalledTimes(1)
+    })
   })
 
   it('plain /settings neither scrolls nor moves the focus', () => {
