@@ -351,6 +351,19 @@ def test_nginx_does_not_log_the_feed_path_and_proxies_it_like_the_api():
     assert not [s for s in feed_block if s[0] == "add_header"]
 
 
+def test_nginx_proxy_errors_never_print_a_token_path():
+    """R1 WR-04: `access_log off` covers only the access log; a proxy error (a 502 while the api
+    restarts during a deploy, an upstream timeout) is logged at `error` with the request line,
+    so both token-carrying locations raise their error log to `crit`."""
+    blocks = _nginx_blocks()
+    for name in (
+        "location ^~ /api/v1/calendar/",
+        "location ~ ^/(mcp|\\.well-known/oauth-protected-resource)",
+    ):
+        assert name in blocks, name
+        assert ["error_log", "/dev/stderr", "crit"] in blocks[name], name
+
+
 async def test_a_token_over_its_limit_does_not_spend_its_address_budget(client, feed):
     with _travel():
         # slowapi checks the bottom decorator first and counts every limit checked before a failure
