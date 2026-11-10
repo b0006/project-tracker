@@ -44,8 +44,8 @@ const useOccurrenceFailure = (occ: Occ) => {
 
 /**
  * **Restore this occurrence** (D-14, U28): `DELETE …/exception` with no confirm (it puts the
- * series' own time back), toast "Occurrence restored.". Used in the Manage section and in the
- * Drawer's skipped Alert.
+ * series' own time back, or, for a skipped moved occurrence, the moved time: R3 WR-01), toast
+ * "Occurrence restored.". Used in the Manage section and in the Drawer's skipped Alert.
  */
 export const RestoreOccurrenceButton = ({
   occurrence: occ,
