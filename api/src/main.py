@@ -50,12 +50,22 @@ class _TokenInPath:
         await self.app(scope, receive, send)
 
 
+# Request paths that carry a secret: `/mcp/t/<skut_ token>/` (above) and the calendar feed,
+# `/api/v1/calendar/<ulcal_ token>.ics` (Phase 7, A12; the authed `/api/v1/calendar/feed` lines
+# go too, they carry nothing worth keeping).
+_TOKEN_PATHS = ("/mcp/t/", "/api/v1/calendar/")
+
+
 class _DropTokenPaths(logging.Filter):
+    """Drops uvicorn access lines whose path carries a token (the MCP URL token and the
+    calendar feed token are both in the path)."""
+
     def filter(self, record: logging.LogRecord) -> bool:
         try:
-            return "/mcp/t/" not in record.getMessage()
+            message = record.getMessage()
         except Exception:
             return True
+        return not any(path in message for path in _TOKEN_PATHS)
 
 
 logging.getLogger("uvicorn.access").addFilter(_DropTokenPaths())

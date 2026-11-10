@@ -12,15 +12,19 @@ from __future__ import annotations
 
 import logging
 import re
+import secrets
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
 import time_machine
-from httpx import AsyncClient
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 
 from src.api.v1.auth import limiter
 from src.core.db import SessionLocal
+from src.core.security import hash_secret
+from src.main import app
+from src.models import CalendarFeed, User
 
 API = "/api/v1"
 NOV_9 = datetime(2026, 11, 9, 9, 0, tzinfo=UTC)  # a Monday, 12:00 Moscow
@@ -57,6 +61,11 @@ def _fresh_limits():
 
 def _travel(at: datetime = NOV_9):
     return time_machine.travel(at, tick=False)
+
+
+# The limit tests hold one travel for their whole body: slowapi's in-memory storage expires its
+# counters from a timer thread, which would see the real clock (hours after NOV_9) between two
+# per-request travels and drop the counts.
 
 
 async def _meeting(client: AsyncClient, auth: dict, **fields) -> int:
@@ -157,8 +166,6 @@ async def feed(client, lead, alice, login) -> dict:
 
 
 def _random_path() -> str:
-    import secrets
-
     return f"{API}/calendar/ulcal_{secrets.token_urlsafe(32)}.ics"
 
 
@@ -170,9 +177,6 @@ def _assert_bare_404(r) -> None:
 
 
 async def test_every_failing_token_answers_the_same_empty_404(client, feed, alice, mk_user):
-    from src.core.security import hash_secret
-    from src.models import CalendarFeed, User
-
     answers = {}
     answers["unknown"] = await _fetch(client, _random_path())
     answers["no prefix"] = await _fetch(client, f"{API}/calendar/{'A' * 49}.ics")
@@ -231,57 +235,57 @@ async def test_head_answers_the_headers_without_a_body(client, feed):
 
 
 async def test_one_token_is_limited_to_30_fetches_an_hour(client, feed):
-    codes = [(await _fetch(client, feed["path"])).status_code for _ in range(31)]
-    assert codes[:30] == [200] * 30
-    r = await _fetch(client, feed["path"])
-    assert r.status_code == 429
-    assert r.json()["code"] == "rate_limited"
-    # An hour later the token works again.
-    assert (await _fetch(client, feed["path"], NOV_9 + timedelta(minutes=61))).status_code == 200
+    with _travel():
+        codes = [(await _fetch(client, feed["path"])).status_code for _ in range(30)]
+        assert codes == [200] * 30
+        r = await _fetch(client, feed["path"])  # the 31st
+        assert r.status_code == 429
+        assert r.json()["code"] == "rate_limited"
+        # An hour later the token works again.
+        assert (
+            await _fetch(client, feed["path"], NOV_9 + timedelta(minutes=61))
+        ).status_code == 200
 
 
 async def test_one_address_is_limited_to_60_fetches_an_hour_over_any_tokens(client, feed):
-    codes = [(await _fetch(client, _random_path())).status_code for _ in range(60)]
-    assert codes == [404] * 60
-    r = await _fetch(client, _random_path())
-    assert r.status_code == 429
-    assert r.json()["code"] == "rate_limited"
-    # Another address is not affected.
-    from httpx import ASGITransport
-
-    from src.main import app
-
-    transport = ASGITransport(app=app, client=("198.51.100.20", 1234))
-    async with AsyncClient(transport=transport, base_url="http://test") as other:
-        assert (await _fetch(other, feed["path"])).status_code == 200
+    with _travel():
+        codes = [(await _fetch(client, _random_path())).status_code for _ in range(60)]
+        assert codes == [404] * 60
+        r = await _fetch(client, _random_path())
+        assert r.status_code == 429
+        assert r.json()["code"] == "rate_limited"
+        # Another address is not affected.
+        transport = ASGITransport(app=app, client=("198.51.100.20", 1234))
+        async with AsyncClient(transport=transport, base_url="http://test") as other:
+            assert (await _fetch(other, feed["path"])).status_code == 200
 
 
 async def test_the_limit_counters_never_hold_the_raw_token(client, feed):
-    from src.core.security import hash_secret
-
-    for _ in range(31):
-        await _fetch(client, feed["path"])
-    keys = [str(k) for k in limiter._storage.storage]
-    assert any(f"calfeed:{hash_secret(feed['token'])[:16]}" in k for k in keys), keys
-    assert not any(feed["token"] in k for k in keys)
-    assert not any("/calendar/" in k for k in keys)
+    with _travel():
+        for _ in range(31):
+            await _fetch(client, feed["path"])
+        keys = [str(k) for k in limiter._storage.storage]
+        assert any(f"calfeed:{hash_secret(feed['token'])[:16]}" in k for k in keys)
+        assert not any(feed["token"] in k for k in keys)
+        assert not any("/calendar/" in k for k in keys)
 
 
 async def test_no_log_record_holds_the_token(client, feed, caplog):
-    caplog.set_level(logging.DEBUG)
-    logging.getLogger("httpx").setLevel(logging.WARNING)  # the test client's own request log
-    assert (await _fetch(client, feed["path"])).status_code == 200
-    for _ in range(30):
-        await _fetch(client, feed["path"])
-    assert (await _fetch(client, feed["path"])).status_code == 429
-    unknown = _random_path()
-    assert (await _fetch(client, unknown)).status_code == 404
-    secrets_ = (feed["token"], unknown.rsplit("/", 1)[1].removesuffix(".ics"))
-    assert any(rec.name == "slowapi" for rec in caplog.records), "the 429 was not logged"
-    for rec in caplog.records:
-        text_ = f"{rec.getMessage()} {rec.args!r} {rec.exc_text or ''}"
-        assert not any(s in text_ for s in secrets_), rec.name
-        assert "/api/v1/calendar/ulcal_" not in text_, rec.name
+    with _travel():
+        caplog.set_level(logging.DEBUG)
+        logging.getLogger("httpx").setLevel(logging.WARNING)  # the test client's own request log
+        assert (await _fetch(client, feed["path"])).status_code == 200
+        for _ in range(30):
+            await _fetch(client, feed["path"])
+        assert (await _fetch(client, feed["path"])).status_code == 429
+        unknown = _random_path()
+        assert (await _fetch(client, unknown)).status_code == 404
+        secrets_ = (feed["token"], unknown.rsplit("/", 1)[1].removesuffix(".ics"))
+        assert any(rec.name == "slowapi" for rec in caplog.records), "the 429 was not logged"
+        for rec in caplog.records:
+            text_ = f"{rec.getMessage()} {rec.args!r} {rec.exc_text or ''}"
+            assert not any(s in text_ for s in secrets_), rec.name
+            assert "/api/v1/calendar/ulcal_" not in text_, rec.name
 
 
 def _access_record(path: str) -> logging.LogRecord:
@@ -345,3 +349,14 @@ def test_nginx_does_not_log_the_feed_path_and_proxies_it_like_the_api():
         assert wanted and [s for s in feed_block if s[:2] == ["proxy_set_header", header]] == wanted
     # No add_header of its own, so the server-level security headers still apply.
     assert not [s for s in feed_block if s[0] == "add_header"]
+
+
+async def test_a_token_over_its_limit_does_not_spend_its_address_budget(client, feed):
+    with _travel():
+        # slowapi checks the bottom decorator first and counts every limit checked before a failure
+        # (WR-30): the per-token limit sits closest to the function, so refused fetches of one token
+        # leave the address's 60/hour untouched.
+        codes = [(await _fetch(client, feed["path"])).status_code for _ in range(70)]
+        assert codes == [200] * 30 + [429] * 40
+        others = [(await _fetch(client, _random_path())).status_code for _ in range(31)]
+        assert others == [404] * 30 + [429]
