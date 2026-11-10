@@ -223,15 +223,18 @@ async def test_only_a_date_of_the_series_takes_notes(client, lead, login, day):
     assert await _count(MeetingOccurrenceNote) == 0
 
 
-async def test_a_cancelled_series_still_takes_notes(client, lead, login):
+async def test_a_cancelled_series_takes_no_notes(client, lead, login):
+    """R1 WR-06, D-35: every write on a cancelled series but a restore is 409
+    `meeting_cancelled`, notes included; nothing is written."""
     (lead_auth,) = await _auths(client, login, lead)
     await _template(lead)
     meeting = await _make(client, lead_auth)
     r = await _call(client, "POST", lead_auth, f"/meetings/{meeting['id']}/cancel", json={})
     assert r.status_code == 200, r.text
     r = await _call(client, "POST", lead_auth, _notes(meeting, "2026-11-05"))
-    assert r.status_code == 200, r.text
-    assert r.json() == {"notes_path": "meetings/2026-11-05-sync", "created": True}
+    assert (r.status_code, r.json()["code"]) == (409, "meeting_cancelled")
+    assert await _count(MeetingOccurrenceNote) == 0
+    assert await _notes_changes(meeting["id"]) == []
 
 
 def _one_on_one(*ids: int) -> dict:

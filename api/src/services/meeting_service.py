@@ -1785,9 +1785,10 @@ async def set_prefs(
 #
 # A lead makes one Docs page per occurrence from `meetings/template`, linked both ways: the
 # page's first line links to the occurrence, and `meeting_occurrence_notes` gives the occurrence
-# its `notes_path`. Order of checks (RESEARCH Pattern 3): `require_lead(actor)` → load (404) →
-# the occurrence (422 `unknown_occurrence`; a cancelled series still takes notes) → the
-# occurrence's link (idempotent: answered as is) → the path → a page already at that path is
+# its `notes_path`. Order of checks (RESEARCH Pattern 3): `require_lead(actor)` → load (404) → a
+# cancelled series (409 `meeting_cancelled`, D-35, R1 WR-06) → the occurrence (422
+# `unknown_occurrence`) → the occurrence's link (idempotent: answered as is) → the path → a
+# page already at that path is
 # linked, never written → else the template (409 `notes_template_missing`) → the page, the link
 # and one `notes` change row in the same flush. Pages are written only through `docs_service`
 # (version 1, attributed to the lead); nothing notifies (D-11, D-20).
@@ -1924,6 +1925,7 @@ async def create_notes(
         raise UnprocessableError("invalid_input", "The CLI can't create meeting notes.")
     at = _at(now)
     meeting = await _visible_meeting(db, actor, meeting_id)
+    _not_cancelled(meeting)  # D-35: every write on a cancelled series but a restore (R1 WR-06)
     day = _occurrence_date(date_raw)
     if day is None:
         raise _unknown_occurrence()

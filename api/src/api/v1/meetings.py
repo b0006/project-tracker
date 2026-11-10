@@ -287,7 +287,7 @@ async def create_meeting_notes(
     both ways: the page's first line links to the occurrence, the occurrence gets `notes_path`.
     Safe to repeat: an occurrence with notes, or a page already at the path, is only linked
     (`created: false`) and never overwritten. A 1:1's notes are lead-only. 409
-    `notes_template_missing`; 422 `unknown_occurrence`; 404 `not_found`."""
+    `notes_template_missing`, `meeting_cancelled`; 422 `unknown_occurrence`; 404 `not_found`."""
     view = await meeting_service.create_notes(
         db, actor=current_user, meeting_id=meeting_id, date_raw=occurrence_date
     )
