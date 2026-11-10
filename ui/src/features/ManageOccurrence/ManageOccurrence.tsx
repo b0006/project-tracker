@@ -31,6 +31,9 @@ import { MoveOccurrenceModal } from './MoveOccurrenceModal'
 
 const { Text } = Typography
 
+const RESTORE_COLLISION =
+  "Another occurrence now starts at that time, so this one can't be restored. Move it instead."
+
 /** A failed occurrence write: the mapped toast, and a refetch when the schedule moved under us. */
 const useOccurrenceFailure = (occ: Occ) => {
   const { message } = App.useApp()
@@ -57,6 +60,7 @@ export const RestoreOccurrenceButton = ({
   size?: ButtonProps['size']
 }) => {
   const { message } = App.useApp()
+  const dispatch = useDispatch()
   const [restore, { isLoading }] = useDeleteMeetingExceptionMutation()
   const fail = useOccurrenceFailure(occ)
   const busy = useRef(false)
@@ -67,7 +71,13 @@ export const RestoreOccurrenceButton = ({
       await restore({ meetingId: occ.meeting_id, occurrenceDate: occ.occurrence_date }).unwrap()
       message.success('Occurrence restored.')
     } catch (error) {
-      fail(error)
+      if (getErrorCode(error) === 'invalid_occurrence_move') {
+        // R4 IN-02: Restore takes no time, so a collision gets its own line and a refetch.
+        message.error(RESTORE_COLLISION)
+        dispatch(refreshOccurrence(occ.meeting_id, occ.occurrence_date))
+      } else {
+        fail(error)
+      }
     } finally {
       busy.current = false
     }

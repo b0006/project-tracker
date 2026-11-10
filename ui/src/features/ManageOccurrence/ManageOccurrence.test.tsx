@@ -282,6 +282,22 @@ describe('ManageOccurrence: Skip, Restore and Cancel', () => {
     expect(await screen.findByText('Occurrence restored.')).toBeInTheDocument()
   })
 
+  it('a Restore refused as a collision says so (no time to pick) and refetches', async () => {
+    writeAnswer = () =>
+      json(422, { detail: 'taken', code: 'invalid_occurrence_move', reason: 'collision' })
+    const { dispatch } = manage(occurrence({ status: 'skipped' }))
+    fireEvent.click(button('Restore this occurrence'))
+    expect(
+      await screen.findByText(
+        "Another occurrence now starts at that time, so this one can't be restored. Move it instead.",
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Pick a different time/)).toBeNull()
+    expect(
+      dispatch.mock.calls.some(([action]) => (action as { type?: string }).type?.includes('invalidateTags')),
+    ).toBe(true)
+  })
+
   it('RestoreOccurrenceButton on its own (the skipped Alert) does the same', async () => {
     renderWith(<RestoreOccurrenceButton occurrence={occurrence({ status: 'skipped' })} />)
     fireEvent.click(button('Restore this occurrence'))
@@ -444,7 +460,7 @@ describe('MoveOccurrenceModal', () => {
     await screen.findByRole('dialog')
     expect(
       within(dialog()).getByText(
-        "This browser doesn't know the time zone Mars/Olympus, so the preview may be off. The server checks the time.",
+        "This browser doesn't know the time zone Mars/Olympus, so the preview shows the time as typed. The server checks the time.",
       ),
     ).toBeInTheDocument()
     fireEvent.change(field('Date'), { target: { value: '2026-11-09' } })

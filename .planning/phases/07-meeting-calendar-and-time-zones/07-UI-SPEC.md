@@ -384,7 +384,7 @@ Lead action copy:
 |--------|------|
 | Skip confirm | Title: **Skip {title} on {Thu 12 Nov}?** Content: Attendees get a notice that this one is off. The rest of the series stays, and you can restore it before it starts. On a moved occurrence it adds: Restore brings it back at {Sat 14 Nov 20:00}. (the moved time in the lead's zone: the skip keeps it, R3 WR-01). OK (`danger`): **Skip occurrence** · Cancel: **Keep it** |
 | Skipped: toast | Occurrence skipped. Attendees get a notice in a minute. |
-| Restore (no confirm, restorative) | Toast: Occurrence restored. |
+| Restore (no confirm, restorative) | Toast: Occurrence restored. Refused as `invalid_occurrence_move` (another occurrence took the slot, R4 IN-02): error toast Another occurrence now starts at that time, so this one can't be restored. Move it instead. and the occurrence refetches |
 | Cancel confirm | Title: **Cancel {title}?** Content: Every upcoming occurrence is called off, and attendees get a notice. The meeting stays in history, and calendars show it as cancelled. This can't be undone. OK (`danger`): **Cancel meeting** · Cancel: **Keep meeting** |
 | Cancelled: toast | Meeting cancelled. Attendees get a notice in a minute. |
 | Create notes: toast | Created: Notes page {path} is ready. / `created: false`: A notes page already existed at {path}. It's linked now. |
@@ -402,7 +402,7 @@ Lead action copy:
 | Moved: toast | Moved to {Fri 13 Nov 20:00}. Attendees get a notice in a minute. |
 | Errors | `invalid_occurrence_move` under Start time, worded by its `extra.reason` (R1 WR-04): `collision` the code's line below; `past` That time has passed. Pick a later one. (also checked before sending, unless this browser does not know the meeting's zone, R2 WR-02); `malformed` That date or time can't be used. Pick a date up to 1 Jan 2100 and a time like 20:00. (R2 IN-04: the server's last date is 2100-01-01) `occurrence_past`, `meeting_cancelled`, `unknown_occurrence` close the modal with the toast and refetch the occurrence |
 | Prefill | The occurrence's `start_local` (the organizer's wall time from the server, never this browser's `Intl`, R1 WR-03) and its length |
-| Unknown zone (warning `Alert` under the intro, only when this browser's `Intl` cannot format the meeting's zone, R2 WR-02) | This browser doesn't know the time zone {Mars/Olympus}, so the preview may be off. The server checks the time. The preview then reads only New time: {Fri 13 Nov 13:00} ({Mars/Olympus}, as typed). with no zone label and no Your time sentence (R3 IN-04) |
+| Unknown zone (warning `Alert` under the intro, only when this browser's `Intl` cannot format the meeting's zone, R2 WR-02) | This browser doesn't know the time zone {Mars/Olympus}, so the preview shows the time as typed. The server checks the time. The preview then reads only New time: {Fri 13 Nov 13:00} ({Mars/Olympus}, as typed). with no zone label and no Your time sentence (R3 IN-04) |
 
 ### Meeting form (Drawer, lead; `features/EditMeeting`)
 

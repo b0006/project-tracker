@@ -38,7 +38,7 @@ const COPY = {
   malformed: "That date or time can't be used. Pick a date up to 1 Jan 2100 and a time like 20:00.",
   // R2 WR-02: this browser's `Intl` has no rules for the meeting's zone.
   unknownZone: (tz: string) =>
-    `This browser doesn't know the time zone ${tz}, so the preview may be off. The server checks the time.`,
+    `This browser doesn't know the time zone ${tz}, so the preview shows the time as typed. The server checks the time.`,
 }
 
 /** The line under Start time for a refused move, by the server's `extra.reason`. */
